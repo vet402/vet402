@@ -14,7 +14,7 @@ One npm package for buyer checks and seller-side x402 middleware. The buyer side
 - https://vet402.com/observatory
 
 ```bash
-npm install vet402@0.1.12
+npm install vet402@0.1.13
 ```
 
 Setup guide for each stack: [vet402.com/connect](https://vet402.com/connect).
@@ -76,7 +76,7 @@ if (r.status === "paid") console.log((await r.response?.text()) || "The money mo
 else console.log(r.status, r.paymentState, r.decision.reason_codes);
 ```
 
-This pays real USDC on Base from the wallet in `BUYER_PRIVATE_KEY`, and needs `npm install vet402@0.1.12 viem`. Earlier versions of `vet402` pay without returning the answer. For a POST seller, add
+This pays real USDC on Base from the wallet in `BUYER_PRIVATE_KEY`, and needs `npm install vet402@0.1.13 viem`. Versions before 0.1.12 pay without returning the answer. For a POST seller, add
 `method: "POST"`, `headers` and `body`. `"refused"` stops before a signature. `"failed"` means a payment was signed and no
 confirmed answer came back. `r.paymentState` then says whether the money moved: `"paid"`, `"may_have_paid"` or `"not_paid"`.
 The same request is not signed again until that is known.

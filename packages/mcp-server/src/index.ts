@@ -56,7 +56,7 @@ async function resourceIdFromUrl(method: string, url: string): Promise<string> {
 
 const server = new McpServer({
   name: "vouch-trust",
-    version: "0.5.0",
+    version: "0.5.1",
 });
 
 

@@ -65,8 +65,8 @@ export const CONNECT_KEYLESS_SDK =
 
 export const CONNECT_PASTE_HREF = "https://vet402.com/#lp-paste-url";
 
-/** The first `vet402` whose payOrRefuse returns the answer and paymentState. An older one would pay and lose the answer, so the install names it. */
-export const VET402_PAY_VERSION = "0.1.12";
+/** The `vet402` version the install names. From 0.1.12 on, payOrRefuse returns the answer and paymentState. An older one would pay and lose the answer. */
+export const VET402_PAY_VERSION = "0.1.13";
 
 export const CONNECT_MCP: ConnectStack = {
   stack: "MCP",

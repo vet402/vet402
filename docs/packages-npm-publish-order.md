@@ -1,3 +1,12 @@
 # npm publish order
 
-Publish `@vet402/sdk@0.15.0` (or newer) to npm **before** `@vet402/mcp-server` versions that declare `"@vet402/sdk": "^0.15.0"`, or fresh `npm install @vet402/mcp-server` fails registry resolution. The root app still pins `vendor/vet402-sdk-0.10.2.tgz` for older in-repo import paths; Solana L1 settlement uses `src/lib/observatory/sol402-payer.ts` in this repo, not that tarball on web3 v3.
+Publish in this order, and wait until `npm view <name> version` shows each one before the next. `scripts/release-packages.mjs` uses the same order.
+
+1. `@vet402/sdk@0.15.1`: depends on no other vet402 package.
+2. `@vet402/middleware@0.5.4`: depends on no other vet402 package.
+3. `vet402@0.1.13`: declares `"@vet402/sdk": "^0.15.1"` and `"@vet402/middleware": "^0.5.4"`.
+4. `@vet402/mcp-server@0.5.1`: declares `"@vet402/sdk": "^0.15.1"` and `"vet402": "^0.1.10"`.
+
+A package that is published before one it depends on cannot be installed: `npm install` finds no matching version. The site names exact versions (`/connect`, `/docs/safe-pay`, the home page), so merge the change of those numbers to `main` after all four are on npm.
+
+The root app pins `vendor/vet402-sdk-0.15.0.tgz`. Solana L1 settlement uses `src/lib/observatory/sol402-payer.ts` in this repo, not that tarball.

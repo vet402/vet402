@@ -1,6 +1,6 @@
 {
   "name": "vet402",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -27,8 +27,8 @@
     "test": "npm run build && node --test 'test/*.test.mjs'"
   },
   "dependencies": {
-    "@vet402/middleware": "^0.5.2",
-    "@vet402/sdk": "^0.15.0"
+    "@vet402/middleware": "^0.5.4",
+    "@vet402/sdk": "^0.15.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",

@@ -1,7 +1,15 @@
 # @vet402/mcp-server
 
-## Unreleased (0.5.1)
+## 0.5.1
 
+- A result that an earlier payment stopped says so: `payment_state` and `previous_payment` describe that payment, also on Solana and after a restart. The same request is signed again only when the chain shows that the earlier payment expired unused.
+- `find_and_pay` returns the status `paid_outcome_unknown` where an earlier payment for the job stops it. The status was `refused`.
+- The README section "A payment that stays unclear" lists what the owner of the wallet can do when a payment stays at `may_have_paid`.
+- `check_resource_decision` takes `network` and returns `decision_network`. `pay_if_trusted` reads the verdict for the chain of its payee.
+- `keyless_daily_limit` and `rate_limited` come with the next step: set `VET402_API_KEY`, or call again after 00:00 UTC. Nothing is signed.
+- Browser approval links also work for `price_above_ceiling`, in `pay_if_trusted`, `safe_pay` and `find_and_pay`. For the link, `pay_if_trusted` asks the seller for its price once, without a payment.
+- The decision rules in the tool description are the text of rules 2026-12-27.2.
+- Depends on `@vet402/sdk` ^0.15.1. Upgrade every server and SDK that uses the same `VET402_SPEND_DIR` together.
 - Tool and client copy match the hosted API key-less `/decision` cap (60 a minute per IP).
 - README lists every hosted read-only tool, including `check_after_payment`, and drops stale unreleased notes.
 

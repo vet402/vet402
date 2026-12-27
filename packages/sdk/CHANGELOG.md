@@ -1,7 +1,17 @@
 # @vet402/sdk
 
-## Unreleased (0.15.1)
+## 0.15.1
 
+- One rule for a repeated request, in every paying function: the SDK signs again only when the chain shows that the earlier payment expired unused. An earlier payment that settled, can still settle or cannot be read is reported in `paymentState` and `previousPayment`, also when the call stops before its payment step. See "What happened to the money" in the README.
+- `findAndPay` and `buyFindAndBuy` return the status `paid_outcome_unknown` where an earlier payment for the job stops the call. The status was `refused`. Read `paymentState` and `previousPayment` for the money.
+- The spend ledger also remembers Solana payments, and an earlier one is looked up at `svm.rpcUrl`, for at most 20 seconds and 10 pages of the wallet's history. Use an RPC with full history.
+- Upgrade every process that shares one spend ledger folder together, `@vet402/mcp-server` included. The reader leaves out fields that it does not know. A `SpendLedger` of your own can add the optional `listOpenPayments()`.
+- `keyless_daily_limit` and `rate_limited` are named next to `evidence_unavailable` by `payOrRefuse`, `pay`, `safePay`, `findAndPay` and `buyFindAndBuy`. `payChecked` returns the word in `vet402Limit`. Nothing is signed for that URL.
+- `payChecked` takes `apiKey`, applies `rules.maxPerTxUsd` to the price the seller asks for, and names the reason of a refusal in `refusedBy`.
+- `checkVet402Resource` and `vet402BeforePay` take `network` (CAIP-2, or a name such as `base` or `solana`), and `Vet402ResourceCheckResult` has `network`.
+- `pay` and `createVet402Fetch`: after the caller's `signal` aborts, the wallet is not asked, and a call that sent no payment ends without waiting for a chain read.
+- New exports: `spendLedgerRequestKey`, `findBuyJobKeySha256`, `isLocalHost` and the type `Vet402LimitCode`.
+- Types: `refusedBy` of `payChecked` and `FindAndPaySignatureOutcome` have more values, so an exhaustive `switch` over them needs the new cases. New optional fields: `unreadableReason` and `reasonCodes` on `EarlierPaymentReport`, `spendLedger`, `svmRpcUrl` and `jobKeys` on `EarlierPaymentQuery`, `onWalletAsked` on `PayOrRefuseInput`.
 - Seller lint maps Solana v1 network slugs to the same genesis ids as payments.
 - `payChecked` journals the vet402 recommendation (WARN, BLOCK, or unknown) before signing.
 - `pay()` reads the same 402 accept as `payOrRefuse` and refuses when the picked price is above the first protocol-eligible offer.
