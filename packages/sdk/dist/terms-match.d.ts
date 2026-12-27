@@ -1,8 +1,7 @@
-import { SOLANA_MAINNET_NETWORK } from "./solana-network-ids.js";
 /** chain-profile.ts の CHAIN_PROFILES.base.network と同じ値。 */
 export declare const TERMS_BASE_NETWORK = "eip155:8453";
 /** pay-or-refuse.ts の SOLANA_MAINNET と同じ値（tests が一致を確かめる）。 */
-export { SOLANA_MAINNET_NETWORK };
+export declare const SOLANA_MAINNET_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 /** 照合が返す語。どれも PayRefuseReason の語（新しい語は無い）。 */
 export type TermsMismatchReason = "payee_mismatch" | "price_above_declared" | "chain_or_asset_mismatch" | "evidence_unavailable" | "payee_unverified_on_rail" | "price_unverified";
 /** 照合が読む判定の欄だけ。`/resources/{id}/decision?role=payer` の本文がそのまま当てはまる。 */

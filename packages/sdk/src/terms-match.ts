@@ -1,5 +1,3 @@
-import { SOLANA_MAINNET_NETWORK } from "./solana-network-ids.js";
-
 // ============================================================
 // 402 の accept と vet402 の判定（verified_terms・verified_pay_to_by_network・facts.payees）の照合（2026-11-27 F7）。
 // pay-or-refuse.ts から移した。中身は変えていない。`payOrRefuse` が署名の前に使い、vet402 の
@@ -22,7 +20,7 @@ export const TERMS_BASE_NETWORK = "eip155:8453";
 /** 台帳の額の桁（USDC と同じ 6）。 */
 const USDC_DECIMALS = 6;
 /** pay-or-refuse.ts の SOLANA_MAINNET と同じ値（tests が一致を確かめる）。 */
-export { SOLANA_MAINNET_NETWORK };
+export const SOLANA_MAINNET_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 
 /** 照合が返す語。どれも PayRefuseReason の語（新しい語は無い）。 */
 export type TermsMismatchReason =
@@ -246,3 +244,4 @@ export function normalizeAccept(raw: unknown): TermsAccept | null {
     ...(typeof rec.extra === "object" && rec.extra !== null ? { extra: rec.extra as Record<string, unknown> } : {}),
   };
 }
+
