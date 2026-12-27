@@ -4,6 +4,7 @@
  */
 import { clientIdentityHeaders } from "./user-agent.js";
 import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
+import { isLocalHost } from "./local-host.js";
 const DEFAULT_API = "https://vet402.com/api/v1";
 const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
 function apiRoot(base) {
@@ -21,6 +22,38 @@ async function readJson(response) {
     catch {
         return null;
     }
+}
+function vet402BearerApiKey(options) {
+    const raw = options.apiKey;
+    if (raw === undefined || typeof raw !== "string")
+        return undefined;
+    const trimmed = raw.trim();
+    return trimmed !== "" ? trimmed : undefined;
+}
+/** Server quota errors on resolve/decision (429 always; keyless_daily_limit may be 402 when x402 overage is offered). */
+function vet402LimitReasonCode(status, body) {
+    if (!isPlainObject(body))
+        return null;
+    const err = body.error;
+    if (err === "keyless_daily_limit" && (status === 429 || status === 402))
+        return "keyless_daily_limit";
+    if (err === "rate_limited" && status === 429)
+        return "rate_limited";
+    return null;
+}
+async function unavailableRecord(started, host, reasonCode, options) {
+    const record = {
+        verdict: "unavailable",
+        host,
+        reasonCode,
+        latencyMs: Math.round(performance.now() - started),
+        recommendation: null,
+        degraded: false,
+        blockedByPolicy: true,
+    };
+    if (options.recordSpan !== false)
+        await recordVet402SpanAttributes(record);
+    return record;
 }
 function resourceIdOf(resolved) {
     if (!isPlainObject(resolved))
@@ -97,19 +130,7 @@ export function urlForVet402Lookup(resourceUrl) {
         return "";
     }
 }
-/** Loopback, private-range and local names. Calls to them (for example an OTLP collector) are never sent to vet402. */
-function isLocalHost(hostname) {
-    const h = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-    if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal"))
-        return true;
-    if (h.includes(":"))
-        return h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd");
-    const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
-    if (!m)
-        return false;
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    return a === 127 || a === 10 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-}
+export { isLocalHost };
 /** True when beforePay does not ask vet402 (local, non-HTTP, or vet402's own API). */
 export function vet402SkipsResourceLookup(resourceUrl, apiBase) {
     return shouldSkipUrl(resourceUrl, apiRoot(apiBase));
@@ -182,7 +203,12 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
             await recordVet402SpanAttributes(record);
         return record;
     }
-    const headers = { accept: "application/json", ...clientIdentityHeaders() };
+    const apiKey = vet402BearerApiKey(options);
+    const headers = {
+        accept: "application/json",
+        ...clientIdentityHeaders(),
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+    };
     let recommendation = null;
     let degraded = false;
     let reasonCodes = [];
@@ -191,6 +217,10 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
         const resolveUrl = `${root}/resolve?q=${encodeURIComponent(lookupUrl)}&method=${encodeURIComponent(method)}`;
         const resolveRes = await fetchImpl(resolveUrl, { headers, signal: options.signal ?? undefined });
         const resolved = await readJson(resolveRes);
+        const resolveLimit = vet402LimitReasonCode(resolveRes.status, resolved);
+        if (resolveLimit !== null) {
+            return unavailableRecord(started, host, resolveLimit, options);
+        }
         const resourceId = resolveRes.ok ? resourceIdOf(resolved) : null;
         if (!resourceId) {
             // resolve answered but vet402 has no listing for this URL (an LLM API, a trace exporter, any
@@ -215,20 +245,12 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
         const decisionUrl = `${root}/resources/${resourceId}/decision?role=payer&url=${encodeURIComponent(lookupUrl)}`;
         const decisionRes = await fetchImpl(decisionUrl, { headers, signal: options.signal ?? undefined });
         const body = await readJson(decisionRes);
+        const decisionLimit = vet402LimitReasonCode(decisionRes.status, body);
+        if (decisionLimit !== null) {
+            return unavailableRecord(started, host, decisionLimit, options);
+        }
         if (!decisionRes.ok || !isPlainObject(body)) {
-            const latencyMs = Math.round(performance.now() - started);
-            const record = {
-                verdict: "unavailable",
-                host,
-                reasonCode: "evidence_unavailable",
-                latencyMs,
-                recommendation: null,
-                degraded: false,
-                blockedByPolicy: true,
-            };
-            if (options.recordSpan !== false)
-                await recordVet402SpanAttributes(record);
-            return record;
+            return unavailableRecord(started, host, "evidence_unavailable", options);
         }
         const rec = body.recommendation;
         recommendation = typeof rec === "string" ? rec : null;

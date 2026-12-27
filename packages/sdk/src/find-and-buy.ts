@@ -55,6 +55,7 @@ export type FindAndBuyQuoteOptions = {
   apiUrl?: string;
   fetch?: typeof fetch;
   checkTimeoutMs?: number;
+  apiKey?: string;
   allowWarn?: boolean;
   allowUnknown?: boolean;
 };
@@ -107,6 +108,8 @@ export type FindAndBuyOptions = {
   apiKey?: string;
   allowWarn?: boolean;
   rpcUrl?: string | null;
+  /** When true, delivery keeps the job held until {@link acknowledgePayment} (callers like MCP pass this explicitly). */
+  holdUntilAcknowledged?: boolean;
 };
 
 export type FindAndBuyResult = {
@@ -227,10 +230,16 @@ async function quotePolicyRefusal(
   url: string,
   fetchFn: typeof fetch,
   apiBase: string,
+  apiKey: string | undefined,
   allowWarn: boolean | undefined,
   allowUnknown: boolean | undefined,
 ): Promise<string | null> {
-  const check = await checkVet402Resource(url, { fetch: fetchFn, apiBase, method: "GET" });
+  const check = await checkVet402Resource(url, {
+    fetch: fetchFn,
+    apiBase,
+    method: "GET",
+    ...(apiKey === undefined ? {} : { apiKey }),
+  });
   if (check.recommendation === "ALLOW") return null;
   if (check.recommendation === "WARN") {
     return allowWarn === true ? null : "payee_recommendation_not_allow";
@@ -238,6 +247,9 @@ async function quotePolicyRefusal(
   if (check.recommendation === "BLOCK") return "payee_recommendation_block";
   if (check.verdict === "unlisted") {
     return allowUnknown === true ? null : "resource_uncatalogued";
+  }
+  if (check.reasonCode === "keyless_daily_limit" || check.reasonCode === "rate_limited") {
+    return check.reasonCode;
   }
   if (check.blockedByPolicy || check.verdict === "unavailable") return "evidence_unavailable";
   return allowUnknown === true ? null : "resource_uncatalogued";
@@ -588,6 +600,10 @@ export async function quoteFindAndBuy(
   const jobKey = await findBuyJobKeySha256(payer, source);
   const fetchFn = options.fetch ?? globalThis.fetch;
   const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
+  const quoteApiKey =
+    options.apiKey !== undefined && typeof options.apiKey === "string" && options.apiKey.trim() !== ""
+      ? options.apiKey.trim()
+      : undefined;
   const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS;
   const cap = resolveMaxPerTxUsd(options.maxUsd, options.maxPerTxCeilingUsd);
   if (cap.refusedInput) {
@@ -686,6 +702,7 @@ export async function quoteFindAndBuy(
       url,
       fetchFn,
       apiBase,
+      quoteApiKey,
       options.allowWarn,
       options.allowUnknown,
     );
@@ -851,6 +868,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
     fetch: fetchFn,
     checkTimeoutMs,
     spendLedger: options.spendLedger,
+    ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
     jobKeys: [jobKey],
     network: "base" as const,
     ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),

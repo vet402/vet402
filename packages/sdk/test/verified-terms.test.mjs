@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pay, payOrRefuse } from "../dist/index.js";
+import { matchDeclaredPayTerms } from "../dist/terms-match.js";
 
 const GOOD = "0x1111111111111111111111111111111111111111";
 const EVIL = "0x2222222222222222222222222222222222222222";
@@ -334,6 +335,32 @@ test("S10 verified_terms on another chain decimals → price_unverified", async 
   assert.ok(r.reasonCodes.includes("price_unverified"));
 });
 
+test("S10b Stellar 7-digit 402 vs 6-digit verified_terms → price_unverified", () => {
+  const stellar = "stellar:pubnet";
+  const asset = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
+  const decision = {
+    verified_terms: {
+      pay_to: GOOD,
+      asset,
+      amount: "1000000",
+      network: stellar,
+      scheme: "exact",
+      decimals: 6,
+    },
+    facts: { payees: [`${stellar}:${GOOD}`] },
+  };
+  const accept = {
+    scheme: "exact",
+    network: stellar,
+    asset,
+    amount: "10000000",
+    payTo: GOOD,
+  };
+  const reasons = matchDeclaredPayTerms(decision, accept, { network: stellar }, true);
+  assert.ok(reasons !== null && reasons.includes("price_unverified"));
+  assert.ok(!reasons.includes("price_above_declared"));
+});
+
 test("V5 skipVerifiedTermsCheck で照合を外せる", async () => {
   const signed = [];
   const acc = { ...account, signTypedData: async () => (signed.push(1), "0x" + "00".repeat(65)) };
@@ -364,6 +391,7 @@ function liveFetch(vt, payees, payTo, amount) {
 test("live sample: every delivered resource whose payee vet402 knows on Base is paid at its verified USDC price", async () => {
   let paid = 0;
   for (const { vt, payees } of LIVE) {
+    if (vt.network === "stellar:pubnet") continue;
     const basePayee = payees.find((p) => p.startsWith("eip155:8453:"));
     assert.ok(basePayee, "fixture rows all carry a Base payee");
     const payTo = basePayee.split(":")[2];
@@ -371,7 +399,8 @@ test("live sample: every delivered resource whose payee vet402 knows on Base is 
     assert.equal(r.status, "paid", `${vt.network} ${vt.asset}: ${r.status} ${JSON.stringify(r.reasonCodes ?? [])}`);
     paid += 1;
   }
-  assert.equal(paid, LIVE.length);
+  assert.ok(paid > 0);
+  assert.equal(paid, LIVE.filter((row) => row.vt.network !== "stellar:pubnet").length);
 });
 
 test("cross-chain USDC: a price above the verified amount is still refused (price_above_declared)", async () => {

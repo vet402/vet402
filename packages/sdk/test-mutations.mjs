@@ -524,8 +524,8 @@ const MUTATIONS = [
     what: "sameRail でなくても price_above_declared だけ見る",
     rule: "price_unverified on cross-asset",
     file: TERMS,
-    find: '    if (sameRail) {\n      if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    } else {\n      return ["price_unverified"];\n    }',
-    replace: '    if (sameRail) {\n      if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    } else {\n      /* MUTANT */ if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    }',
+    find: '    if (sameRail) {\n      // Same chain and same asset: both amounts are in that asset\'s own unit. Stellar is the exception (see KNOWN_USDC_6).\n      if (accept.network.startsWith("stellar:")) return ["price_unverified"];\n      if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    } else {\n      return ["price_unverified"];\n    }',
+    replace: '    if (sameRail) {\n      // Same chain and same asset: both amounts are in that asset\'s own unit. Stellar is the exception (see KNOWN_USDC_6).\n      if (accept.network.startsWith("stellar:")) return ["price_unverified"];\n      if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    } else {\n      /* MUTANT */ if (BigInt(accept.amount) > BigInt(amount)) return ["price_above_declared"];\n    }',
   },
   {
     id: "M58",

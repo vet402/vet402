@@ -31,6 +31,8 @@ export declare function isKnownUsdc6(network: string | null, asset: unknown): bo
 export declare function matchDeclaredPayTerms(decision: TermsDecision | null, accept: TermsAccept, profile: {
     network: string;
 }, requireVet402Allow: boolean): TermsMismatchReason[] | null;
+/** CAIP-2 ids and published slugs for listing networks (shared by normalizeAccept and presign hooks). */
+export declare function canonicalListingNetwork(network: string): string;
 /**
  * v1 の綴りを v2 の形へ揃える。実在する v1 の壁は `network: "base"` と
  * `maxAmountRequired` を使う（本番 `x402-payer.ts` の normalizeAccept と同じ規則）。

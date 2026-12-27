@@ -10,8 +10,9 @@
 // ============================================================
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, chmodSync, mkdirSync, appendFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, readFileSync, writeFileSync, chmodSync, mkdirSync, appendFileSync, existsSync, unlinkSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 
 const { payChecked, readDemoDecisions, readL1Decisions } = await import("../dist/index.js");
@@ -303,6 +304,51 @@ test("安全 7: 生きている持ち主のロックは、古くても外さな�
   assert.equal(r.refusedBy, "store_unreadable");
   assert.deepEqual(h.w.signAccesses(), []);
   assert.ok(readFileSync(h.store + ".lock", "utf8").includes("held-by-someone"), "他人のロックを消さない");
+});
+
+async function runWithLock(lockText, onTick) {
+  const h = harness();
+  writeFileSync(h.store, "");
+  writeFileSync(h.store + ".lock", lockText);
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  try {
+    let settled = false;
+    const p = call(h, { rules: COUNT_ONE }).then((v) => { settled = true; return v; }, (e) => { settled = true; throw e; });
+    for (let i = 0; i < 2000 && !settled; i++) {
+      await new Promise((res) => setImmediate(res));
+      onTick?.(i, h);
+      mock.timers.tick(20);
+    }
+    return { h, r: await p };
+  } finally {
+    mock.timers.reset();
+  }
+}
+/** この機械で動いていない番号。 */
+const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
+
+for (const [name, row] of [
+  ["別の機械の錠", (pid) => ({ pid, hostname: "another-host.example", at: 1, token: "other-host" })],
+  ["hostname の無い古い錠", (pid) => ({ pid, at: 1, token: "other-host" })],
+]) {
+  test(`安全 7b: ${name}は、番号が死んでいても奪わない`, async () => {
+    const { h, r } = await runWithLock(JSON.stringify(row(deadPid())));
+    assert.equal(r.paid, false);
+    assert.equal(r.refusedBy, "store_unreadable");
+    assert.deepEqual(h.w.signAccesses(), []);
+    assert.ok(readFileSync(h.store + ".lock", "utf8").includes("other-host"), "他人の錠を消さない");
+  });
+}
+
+test("安全 7c: この機械の、番号が死んでいる錠は外して払う", async () => {
+  const { h, r } = await runWithLock(JSON.stringify({ pid: deadPid(), hostname: hostname(), at: 1, token: "dead" }));
+  assert.equal(r.paid, true, JSON.stringify(r.refusedBy));
+  assert.equal(existsSync(h.store + ".lock"), false);
+});
+
+test("安全 7d: 書きかけの錠は、すぐに止めずに待つ", async () => {
+  const { r } = await runWithLock("", (i, h) => { if (i === 40) unlinkSync(h.store + ".lock"); });
+  assert.equal(r.paid, true, JSON.stringify(r.refusedBy));
 });
 
 test("安全 8: 時刻が有限の数でない支出の行があれば止める", async () => {

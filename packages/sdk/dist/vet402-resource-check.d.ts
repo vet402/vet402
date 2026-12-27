@@ -1,7 +1,10 @@
 import { type Vet402SpanRecord } from "./vet402-otel.js";
+import { isLocalHost } from "./local-host.js";
 export type Vet402ResourceCheckOptions = {
     fetch?: typeof fetch;
     apiBase?: string;
+    /** Sent as Authorization: Bearer on resolve and decision only (same trimming as safePay / beforePay). */
+    apiKey?: string;
     method?: string;
     recordSpan?: boolean;
     /** Stops the two vet402 reads (resolve, decision) when it fires. */
@@ -20,6 +23,7 @@ export type Vet402ResourceCheckResult = Vet402SpanRecord & {
  * Exported for tests.
  */
 export declare function urlForVet402Lookup(resourceUrl: string): string;
+export { isLocalHost };
 /** True when beforePay does not ask vet402 (local, non-HTTP, or vet402's own API). */
 export declare function vet402SkipsResourceLookup(resourceUrl: string, apiBase?: string): boolean;
 export declare function vet402GuardWouldBlock(result: Pick<Vet402ResourceCheckResult, "recommendation" | "degraded" | "blockedByPolicy"> & {

@@ -2035,6 +2035,10 @@
             "nullable": true,
             "type": "integer"
           },
+          "network_unmatched": {
+            "description": "Present and true only when network named a chain on which this URL has no listing. recommendation is null. Omitted on every other answer.",
+            "type": "boolean"
+          },
           "not_attempted_reason": {
             "description": "Sub-code for `l1_not_attempted`, present when that reason code is in `reason_codes` and the record names one of these two causes. `spending_halted`: vet402 stopped its own spending — a fact about the measurer. `no_eligible_accept`: the wall offered nothing machine-payable, so nothing was signed. Null otherwise, including the other ways an attempt can end before the signature (over cap, price mismatch, payee mismatch): those are published per attempt in the decision ledger at `/api/v1/observatory/decisions`, not summarised here.",
             "enum": [

@@ -40,6 +40,10 @@ export type SpendLedgerRow = {
     svm: SpendLedgerSvmFacts | null;
     txHash: string | null;
     delivered: boolean | null;
+    /** True while the answer is not acknowledged by the caller (optional, forward-compatible). */
+    answerPending?: boolean;
+    /** Path on disk when the answer was saved but not delivered to the caller (optional). */
+    answerSavedPath?: string;
     tool: string | null;
     sent?: boolean;
     approvalUrl?: string;
@@ -96,6 +100,9 @@ export declare function microsToUsd(micros: bigint): number;
 /** Rows that should feed spend-rule windows. Future-dated rows still count when the clock moves back. */
 export declare function ledgerRowsToSpendRecords(rows: SpendLedgerRow[], nowMs: number): SpendRecord[];
 export declare function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): SpendLedgerRow[];
+/** When an approval hold ends. Unreadable expiry leans toward staying held. The hold is never longer than 25 minutes from `at`. */
+export declare function approvalHoldExpiresAtMs(row: SpendLedgerRow): number;
+export declare function isApprovalHoldExpired(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function isApprovalHoldActive(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function pendingCollisionRefusalCode(collision: SpendLedgerRow, allowRepeatPayment: boolean): "previous_payment_pending" | "previous_payment_settled";
@@ -155,6 +162,7 @@ export type FinishPaymentInput = {
     outcome: "released" | "unknown" | {
         kind: "settled";
         delivered: boolean;
+        answerPending?: boolean;
     } | {
         kind: "hold_unknown";
         sent?: boolean;
@@ -172,6 +180,8 @@ export type FinishPaymentIfUnchangedInput = FinishPaymentInput & {
     expectedUpdatedAt: number;
 };
 export declare function finishPaymentIfUnchangedOnLedger(ledger: SpendLedgerFile, input: FinishPaymentIfUnchangedInput): FinishPaymentResult;
+export declare function acknowledgeAnswerOnLedger(ledger: SpendLedgerFile, nonce: string, nowMs: number): FinishPaymentResult;
+export declare function recordAnswerSavedPathOnLedger(ledger: SpendLedgerFile, nonce: string, path: string, nowMs: number): FinishPaymentResult;
 export declare function finishPaymentOnLedger(ledger: SpendLedgerFile, input: FinishPaymentInput): FinishPaymentResult;
 /** Sum micro-dollars for rows in the rolling day that count toward production totals. */
 export declare function sumLedgerMicrosInDay(rows: SpendLedgerRow[], nowMs: number): bigint;
@@ -253,4 +263,13 @@ export type SpendLedger = {
         ok: false;
         refusal: SpendLedgerRefusal;
     }>;
+    acknowledgeAnswer(input: {
+        nonce: string;
+        nowMs?: number;
+    }): Promise<boolean>;
+    recordAnswerSavedPath?(input: {
+        nonce: string;
+        path: string;
+        nowMs?: number;
+    }): Promise<boolean>;
 };

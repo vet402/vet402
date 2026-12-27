@@ -667,6 +667,16 @@ test("vet402 decision body stall with signal-ignoring fetch stops at requestTime
   assert.ok(Date.now() - started < 400);
 });
 
+test("pay adds a summary when vet402 answers network_unmatched", async () => {
+  const h = harness({
+    decision: () => json(200, verdict(null, { network_unmatched: true, reason_codes: [] })),
+  });
+  const r = await pay(URL_A, undefined, { account: h.account, fetch: h.fetchImpl });
+  assert.equal(r.status, "refused");
+  assert.match(r.summary, /another network/);
+  assert.ok(r.reasonCodes.includes("payee_recommendation_not_allow"));
+});
+
 test("URLSearchParams form Content-Type is kept on the paid seller call", async () => {
   const h = harness();
   const body = new URLSearchParams({ q: "x", y: "z" });
