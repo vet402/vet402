@@ -9,8 +9,10 @@
 - `keyless_daily_limit` and `rate_limited` are named next to `evidence_unavailable` by `payOrRefuse`, `pay`, `safePay`, `findAndPay` and `buyFindAndBuy`. `payChecked` returns the word in `vet402Limit`. Nothing is signed for that URL.
 - `payChecked` takes `apiKey`, applies `rules.maxPerTxUsd` to the price the seller asks for, and names the reason of a refusal in `refusedBy`.
 - `checkVet402Resource` and `vet402BeforePay` take `network` (CAIP-2, or a name such as `base` or `solana`), and `Vet402ResourceCheckResult` has `network`.
+- Adds `vet402BeforeSign(client, http)` for `@x402/fetch` and `@x402/axios` 2.23.0 or later: one line that asks vet402 before the wallet signs. The lookup uses the URL you called.
+- `vet402BeforePaymentHook` and `vet402OnPaymentRequested` follow `onUnknown` when the 402 has no URL that vet402 can look up: no URL, a URL that is not https, a local host or vet402's own API. With the default `"allow"` the payment goes ahead. The README says which URL each hook looks up.
 - `pay` and `createVet402Fetch`: after the caller's `signal` aborts, the wallet is not asked, and a call that sent no payment ends without waiting for a chain read.
-- New exports: `spendLedgerRequestKey`, `findBuyJobKeySha256`, `isLocalHost` and the type `Vet402LimitCode`.
+- New exports: `vet402BeforeSign` (types `Vet402SigningClient` and `Vet402HttpClient`), `spendLedgerRequestKey`, `findBuyJobKeySha256`, `isLocalHost` and the type `Vet402LimitCode`.
 - Types: `refusedBy` of `payChecked` and `FindAndPaySignatureOutcome` have more values, so an exhaustive `switch` over them needs the new cases. New optional fields: `unreadableReason` and `reasonCodes` on `EarlierPaymentReport`, `spendLedger`, `svmRpcUrl` and `jobKeys` on `EarlierPaymentQuery`, `onWalletAsked` on `PayOrRefuseInput`.
 - Seller lint maps Solana v1 network slugs to the same genesis ids as payments.
 - `payChecked` journals the vet402 recommendation (WARN, BLOCK, or unknown) before signing.
