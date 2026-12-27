@@ -65,6 +65,7 @@ const USES_OF_ACTION: Readonly<Record<string, readonly string[]>> = {
 };
 /**
  * 動作の ing 形と、動作としてしか読めない過去形を、元の形で読む（sending an email、bought bitcoin）。
+ * 用途を外すかどうかだけに使う。用途の無い文の語は、前と同じに読む（generated an image は image）。
  * scheduled・paid・updated などの過去形は、用途を飾る語（scheduled flight status）なので入れない。
  */
 const DOUBLED = new Set(["swap", "transfer"]);
