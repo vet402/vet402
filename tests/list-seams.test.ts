@@ -7,6 +7,7 @@ import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import type { DecisionResult } from "@/lib/decision/decide";
 import { evaluateProtectPlan } from "@/lib/protect/safe-pay-plan-protect";
 import { runSafePayProtectEligibility } from "@/lib/protect/safe-pay-eligibility";
+import { checkSeller } from "@/lib/mcp/tools";
 
 const URL = "https://block-list-check.example/weather";
 const PAY = "0x0000000000000000000000000000000000000abc";
@@ -102,6 +103,59 @@ test("runSafePayProtectEligibility: per-key list alone does not block keyless el
   assert.equal(out.enabled, true);
   if (!out.enabled || !("eval" in out)) throw new Error("expected eval");
   assert.notEqual(out.eval.next_action.action_kind, "abort");
+});
+
+test("runSafePayProtectEligibility: list miss matches a list that names another wallet", async () => {
+  process.env.SAFE_PAY_PLAN_PROTECT_ENABLED = "1";
+  const empty = new ManualListLookupSession();
+  const other = new ManualListLookupSession();
+  other.seedPolicyForTest(undefined, "0x" + "11".repeat(20), {
+    effective: "blacklist",
+    visible: "blacklist",
+    isGlobal: true,
+  });
+  let blacklistCalls = 0;
+  const deps = fakeCheckDeps(empty);
+  deps.decide = async (req) => {
+    if (req.operatorBlacklist) blacklistCalls += 1;
+    return req.operatorBlacklist ? blockDecision() : allowDecision();
+  };
+  const miss = await runSafePayProtectEligibility(deps as never, { url: URL, amount_usd: 1 });
+  const unrelated = await runSafePayProtectEligibility(fakeCheckDeps(other) as never, {
+    url: URL,
+    amount_usd: 1,
+  });
+  assert.deepEqual(miss, unrelated);
+  if (!miss.enabled || !("eval" in miss)) throw new Error("expected eval");
+  assert.notEqual(miss.eval.next_action.action_kind, "abort");
+  assert.equal(blacklistCalls, 0);
+});
+
+test("runSafePayProtectEligibility: unlisted global block follows checkSeller", async () => {
+  process.env.SAFE_PAY_PLAN_PROTECT_ENABLED = "1";
+  const session = new ManualListLookupSession();
+  session.seedPolicyForTest(undefined, PAY, { effective: "blacklist", visible: "blacklist", isGlobal: true });
+  const listed = fakeCheckDeps(session);
+  const resolved = await listed.resolve();
+  const deps = {
+    ...listed,
+    omitManualListOnCheck: false,
+    resolve: async () => ({
+      ...resolved,
+      resource: { ...resolved.resource, catalog_status: "unlisted" },
+    }),
+  };
+  const check = await checkSeller(deps as never, { url: URL, method: "GET" });
+  const out = await runSafePayProtectEligibility(deps as never, { url: URL, amount_usd: 1 });
+  if (!out.enabled || !("eval" in out)) throw new Error("expected eval");
+  if (check.recommendation === "BLOCK") {
+    assert.ok(check.reason_codes.includes("operator_blacklist"));
+    assert.equal(out.eval.next_action.action_kind, "abort");
+    assert.equal(out.eval.next_action.reason_code, "score_blocked");
+    assert.equal(out.eval.protect.available, false);
+  } else {
+    assert.notEqual(out.eval.next_action.action_kind, "abort");
+  }
 });
 
 test("runSafePayProtectEligibility: unreadable list throws manual_list_unavailable", async () => {

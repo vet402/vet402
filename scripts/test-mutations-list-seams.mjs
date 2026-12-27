@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * list-seams 変異（4件）。
+ * list-seams 変異（5件）。
  * TEST_DATABASE_URL=postgres://localhost/vouch_seams node scripts/test-mutations-list-seams.mjs
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -66,13 +66,49 @@ const MUTATIONS = [
     }`,
     replace: "    /* MUTANT swallow list failure */",
   },
+  {
+    id: "LS05",
+    what: "agent trust が掲載ごとに ensurePolicies し、まとめ読みを外す",
+    file: "src/lib/protect/agent-trust-profile.ts",
+    find: `  if (walletsForBatch.size > 0) {
+    await session.ensurePolicies(undefined, [...walletsForBatch]);
+  }
+
+  const listings: AgentTrustListing[] = [];
+  let overall: Recommendation | "UNKNOWN" = "UNKNOWN";
+  let deliveredSum = 0;
+  let judgedSum = 0;
+  let protectQualified = 0;
+  let anyProtectSupportedListing = false;
+
+  for (const { ep } of listingCandidates) {
+    const neutral = neutralByObs.get(ep.observatory_id) ?? null;
+    let decision = neutral;
+    if (neutral && (await session.isSellerBlacklisted(undefined, sellerWalletsForManualList(ep, neutral)))) {`,
+    replace: `  /* MUTANT no batch prefetch */
+
+  const listings: AgentTrustListing[] = [];
+  let overall: Recommendation | "UNKNOWN" = "UNKNOWN";
+  let deliveredSum = 0;
+  let judgedSum = 0;
+  let protectQualified = 0;
+  let anyProtectSupportedListing = false;
+
+  for (const { ep } of listingCandidates) {
+    const neutral = neutralByObs.get(ep.observatory_id) ?? null;
+    let decision = neutral;
+    if (neutral) {
+      await session.ensurePolicies(undefined, sellerWalletsForManualList(ep, neutral));
+    }
+    if (neutral && (await session.isSellerBlacklisted(undefined, sellerWalletsForManualList(ep, neutral)))) {`,
+  },
 ];
 
 async function runTests() {
   return new Promise((resolve, reject) => {
     const child = spawn(
       "./node_modules/.bin/tsx",
-      ["--test", "--test-concurrency=2", "--test-force-exit", ...TEST_FILES],
+      ["--test", "--test-concurrency=1", "--test-force-exit", ...TEST_FILES],
       {
         cwd: ROOT,
         env: {
