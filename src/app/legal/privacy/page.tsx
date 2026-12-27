@@ -206,7 +206,16 @@ export default async function PrivacyPage() {
               <code>mcp:safe_pay_plan</code>. Since 2026-12-23 it also counts calls under the route{" "}
               <code>mcp:gateway_pay_plan</code>. The
               client name is one of a short fixed list:{" "}
-              <code>vet402-hermes/</code>, <code>vet402-sdk/</code> or <code>vet402-mcp/</code>{" "}
+              <code>vet402-hermes/</code>, <code>vet402-sdk/</code>, <code>vet402-mcp/</code>,{" "}
+              <code>vet402-codex/</code>,{" "}
+              <code>vet402-n8n/</code>,{" "}
+              <code>vet402-opencode/</code>,{" "}
+              <code>vet402-openclaw/</code>,{" "}
+              <code>vet402-solana-agent-kit/</code>,{" "}
+              <code>vet402-crewai/</code>,{" "}
+              <code>vet402-copilot/</code>,{" "}
+              <code>vet402-cline/</code> or{" "}
+              <code>vet402-goat/</code>{" "}
               followed by a version number for the tools vet402 publishes,{" "}
               <code>innovation-lab-vet402-check/</code>,{" "}
               <code>olas-mech-vet402-check/</code>,{" "}
