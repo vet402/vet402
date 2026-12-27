@@ -141,7 +141,7 @@ export default async function UsageMonthlyPage({
           00:00 UTC on the 3rd day of the next month, and later reads return that stored copy. Answers are grouped by
           relation. A labeled relation shows the number of owners and the three counts. An owner across the three uses
           counts once. Payment hook answers are counted since 2026-12-24. Batch check answers are counted since
-          2026-12-29. Fewer than 3 owners shows &lt;3 and leaves the three counts off this page. An unclassified relation
+          2026-12-26. Fewer than 3 owners shows &lt;3 and leaves the three counts off this page. An unclassified relation
           leaves the three counts off this page. This table lists keyed decision answers, keyed payment hook answers and
           keyed batch check answers. Key-less call
           counts by network are kept in client_usage_daily_network and are not listed on this page. Relation is

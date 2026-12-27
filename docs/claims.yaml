@@ -921,7 +921,7 @@ claims:
   - id: privacy_monthly_table_omits_keyless_chain_counts
     surface: src/app/legal/privacy/page.tsx
     quote: "This table lists keyed decision answers, keyed payment hook answers and keyed batch check answers."
-    means: "公開の月次表は鍵ありの判定、鍵ありの支払い前 hook（2026-12-24 から）、鍵ありの一括 check（2026-12-29 から）を別の列で載せる。鍵なしで network が分かる呼び出しは 2026-11-26 から client_usage_daily_network に日・client・route・network・件数で数え、月次表には載せない"
+    means: "公開の月次表は鍵ありの判定、鍵ありの支払い前 hook（2026-12-24 から）、鍵ありの一括 check（2026-12-26 から）を別の列で載せる。鍵なしで network が分かる呼び出しは 2026-11-26 から client_usage_daily_network に日・client・route・network・件数で数え、月次表には載せない"
     check: null
     why_unverifiable: "保存と公開の約束。tests/client-usage.pg.test.ts が client_usage_daily_network の列を day / client / route / network / count に固定し、tests/decision-usage.pg.test.ts が月次の公開 JSON に鍵なしが無いことを固定する"
     verified_at: 2026-12-26

@@ -196,7 +196,7 @@ export default async function PrivacyPage() {
             <li>
               <strong>Key-less API call counts</strong> (<code>client_usage_daily</code>): for
               requests to the public resolve and decision APIs, to the seller check (<code>GET /api/v1/check</code>,
-              route <code>rest:check</code>) and to its presign form (<code>GET /api/v1/check/presign</code>, route{" "}
+              route <code>rest:check</code>) and to its presign form (<code>POST /api/v1/check/presign</code>, route{" "}
               <code>rest:presign</code>) made without an API key, a count per UTC day, client name and API route. Since 2026-12-06 a key-less call made by the{" "}
               <code>safePay</code> function of <code>@vet402/sdk</code> is counted under the route{" "}
               <code>rest:safepay</code> instead. Since 2026-10-28 the same table also counts calls to
@@ -376,7 +376,7 @@ export default async function PrivacyPage() {
             <li>
               <strong>Keyed decision counts</strong> (<code>decision_usage_daily</code>): for decision
               answers made with an API key, a count per key, per UTC day and per chain of the listing
-              looked up. Seller checks made with an API key on <code>GET /api/v1/check</code> and <code>GET /api/v1/decision</code> are counted in the same table, per key, per UTC day and per chain. Since 2026-12-29 the same row also holds the number of URLs in <code>POST /api/v1/check/batch</code> that got an ALLOW, WARN or BLOCK verdict. No URL is stored. The row holds no email address and no name, and it is kept apart from the
+              looked up. Seller checks made with an API key on <code>GET /api/v1/check</code> and <code>GET /api/v1/decision</code> are counted in the same table, per key, per UTC day and per chain. Since 2026-12-26 the same row also holds the number of URLs in <code>POST /api/v1/check/batch</code> that got an ALLOW, WARN or BLOCK verdict. No URL is stored. The row holds no email address and no name, and it is kept apart from the
               usage meter for billing. An operator may label a key by hand as <code>self</code>,{" "}
               <code>related</code>, <code>external</code> or <code>prezenti_grantee</code>{" "}
               (<code>api_keys.owner_relation</code>) to tell calls by vet402 and people close to it from
