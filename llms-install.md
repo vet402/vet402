@@ -1,6 +1,6 @@
 # Installing the vet402 MCP server
 
-vet402 runs a hosted MCP server at `https://vet402.com/mcp` (Streamable HTTP). There is nothing to clone, build or install, and no API key or wallet is needed. The server holds no wallet key and signs nothing. `request_payment_approval` opens a page where a person can sign one payment on Base from their own wallet.
+vet402 runs a hosted MCP server at `https://vet402.com/mcp` (Streamable HTTP). There is nothing to clone, build or install, and no API key or wallet is needed. Without a key, calls to tools other than `check_x402_seller` count toward the first 100 free calls per IP each UTC day. The server holds no wallet key and signs nothing. `request_payment_approval` opens a page where a person can sign one payment on Base from their own wallet.
 
 ## Cline
 

@@ -6,6 +6,7 @@
 // 方式の説明は x402 の仕様（specs/schemes/exact と auth-capture）に合わせる。
 // 公開文: we/our/us・セミコロン・ダッシュを使わない。vet402 は資金を預からず、返金もしない。
 // ============================================================
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import type { Metadata } from "next";
 import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
 import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
@@ -230,7 +231,7 @@ export default async function RefundsPage() {
           Read the <code>scheme</code> and <code>extra.paymentFlow</code> of each entry in <code>accepts</code> to see
           which rules apply. Then read the purchases
           vet402 made from that seller: <code>GET /api/v1/check?url=</code> answers with no key, and the hosted MCP
-          server answers the same question for an agent. The steps are in{" "}
+          server answers the same question for an agent.{keylessDailyNote()} The steps are in{" "}
           <Link href="/x402/check-a-seller" className="doc-link">
             How to check an x402 seller before paying
           </Link>

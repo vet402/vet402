@@ -40,3 +40,22 @@ export function withHttpsScheme(raw: string): string {
   if (/\s/.test(v) || !BARE_HOST_START.test(v)) return v;
   return `https://${v}`;
 }
+
+/**
+ * What GET /api/v1/check, check/batch, find and the MCP tools read as a URL. The scheme itself is added by withHttpsScheme.
+ * It is added to a plain domain name and nothing else: text with a port, an IP address or localhost comes back unchanged,
+ * and the caller's https check then refuses it as before. Text that already names a scheme comes back as it was sent.
+ */
+export function completeHttpsUrl(raw: string): string {
+  const v = raw.trim();
+  if (/^[^/?#]*:/.test(v)) return raw;
+  const completed = withHttpsScheme(v);
+  if (completed === v) return raw;
+  try {
+    // The parsed host is what a request would reach: 127.1 and full-width digits become an IP address here.
+    const last = new URL(completed).hostname.split(".").at(-1) ?? "";
+    return last !== "localhost" && /^(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/.test(last) ? completed : raw;
+  } catch {
+    return raw;
+  }
+}

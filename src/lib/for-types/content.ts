@@ -1,5 +1,6 @@
 // /for/* audience pages. Snippets come from README, beforePaySnippets, and /docs/mcp.
 // tests/for-types.test.ts locks copy, forbidden words, and sitemap rows.
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import { BEFORE_PAY_MCP_LINE, beforePaySnippets } from "@/lib/find/snippets";
 import { HOME_PASTE_EXAMPLE_URL } from "@/lib/site/paste-example-url";
 import { SITE_URL } from "@/lib/site-url";
@@ -82,7 +83,7 @@ export const FOR_TYPE_PAGES: Record<ForTypeSlug, ForTypePage> = {
         id: "curl",
         heading: "curl, from any language",
         paragraphs: [
-          "GET /api/v1/check needs no key. Send the seller URL, and the method when it is not GET.",
+          `GET /api/v1/check needs no key.${keylessDailyNote()} Send the seller URL, and the method when it is not GET.`,
         ],
         code: { label: "GET /api/v1/check", code: checkCurl },
       },

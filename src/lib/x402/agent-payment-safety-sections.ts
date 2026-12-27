@@ -2,6 +2,7 @@
 // AGENT_PAYMENT_SAFETY_PUBLISHED、AGENT_PAYMENT_SAFETY_PAGE、AGENT_PAYMENT_SAFETY_CLI、AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE を export する。
 // 入口: AGENT_PAYMENT_SAFETY_PUBLISHED、AGENT_PAYMENT_SAFETY_PAGE、AGENT_PAYMENT_SAFETY_CLI、AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE。
 // ============================================================
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import { KEYLESS_READ_STOP, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { VET402_PAY_VERSION } from "@/lib/connect/snippets";
@@ -38,7 +39,7 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
     cli: {
       title: "Stop a script from the terminal",
       body:
-        "npx vet402 check followed by the URL prints vet402's decision for that URL. It exits 0 for ALLOW, 1 for BLOCK, 2 for WARN or UNKNOWN, and 3 for a usage or network error, so a script can stop on any code other than 0. It needs no key and no wallet, and nothing is paid.",
+        "npx vet402 check followed by the URL prints vet402's decision for that URL. It exits 0 for ALLOW, 1 for BLOCK, 2 for WARN or UNKNOWN, and 3 for a usage or network error, so a script can stop on any code other than 0. It needs no key and no wallet, and nothing is paid." + keylessDailyNote(),
     },
     presign: {
       title: "Scan the 402 before signing",
