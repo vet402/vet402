@@ -48,19 +48,27 @@ test("each AI citation answer page is in the sitemap with the expected lastmod",
   assert.equal(post?.updatedAt, AI_CITATION_ANSWER_LASTMOD[`/blog/${BLOG_SLUG}`]);
 });
 
+const HOME_FOOT_LABELS: Record<string, string> = {
+  "/x402/seller-reputation-api": "Seller reputation API",
+  "/x402/trust-score": "x402 trust score",
+  "/erc-8004": "ERC-8004",
+  [`/blog/${BLOG_SLUG}`]: "Do sellers deliver?",
+};
+
 test("home, API docs, and /x402 link to the four previously unindexed answer pages", () => {
   const home = read("src/app/page.tsx");
   const api = read("src/app/docs/api/page.tsx");
   const hub = read("src/app/x402/page.tsx");
   for (const { href, label } of UNINDEXED_FOUR) {
     for (const [name, src] of [
-      ["home", home],
       ["docs/api", api],
       ["/x402", hub],
     ] as const) {
       assert.ok(src.includes(`href="${href}"`), `${name} missing link to ${href}`);
       assert.ok(src.includes(label), `${name} missing anchor text for ${href}`);
     }
+    assert.ok(home.includes(`href: "${href}"`) || home.includes(`href="${href}"`), `home missing link to ${href}`);
+    assert.ok(home.includes(HOME_FOOT_LABELS[href] ?? label), `home missing footer label for ${href}`);
   }
   const homeLinks = UNINDEXED_FOUR.filter(({ href }) => home.includes(`href="${href}"`)).length;
   assert.ok(homeLinks <= 4, "home has more than four links to the four answer pages");

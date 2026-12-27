@@ -471,12 +471,10 @@ test("rendered reason copy and REASON_TEXT have no semicolons", async () => {
 
 test("home hero exposes connect and try-job without a third buyer CTA", () => {
   const page = readFileSync("src/app/page.tsx", "utf8");
-  const hero = page.slice(page.indexOf("className={s.heroActions}"), page.indexOf("<HomeTryJobShell"));
+  const hero = page.slice(page.indexOf("className={s.heroText}"), page.indexOf("className={s.heroTry}"));
   const pillClasses = [...hero.matchAll(/className=\{s\.(btn|btnQuiet)\}/g)];
   assert.equal(pillClasses.length, 2);
-  const paste = readFileSync("src/components/site/home/PasteCheck.tsx", "utf8");
-  const submits = [...paste.matchAll(/type="submit"/g)];
-  assert.equal(submits.length, 2, "default and tryJob forms each have one submit");
+  assert.match(readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8"), /id="lp-paste-url"/);
 });
 
 test("the live verdict line is screen-reader only, so the card's Verdict is the one visible verdict", async () => {

@@ -13,7 +13,8 @@ import {
 import { cardDeliveredLabel, sellerRecordParts } from "@/lib/observatory/home-example";
 import { explorerTxUrl, isPublicExplorerTxUrl } from "@/lib/observatory/chains";
 
-const css = readFileSync("src/app/home.module.css", "utf8");
+const css = readFileSync("src/app/home-lp.module.css", "utf8");
+const tryJob = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
 const page = readFileSync("src/app/page.tsx", "utf8");
 const banner = readFileSync("src/components/site/StatusBanner.tsx", "utf8");
 const chrome = readFileSync("src/components/site/SiteChrome.tsx", "utf8");
@@ -67,15 +68,15 @@ test("the home route does not paint the strip, and other routes keep a linked qu
 });
 
 test("the first screen is a two-column grid that stacks on small viewports", () => {
-  const hero = css.slice(css.indexOf(".heroGrid {"), css.indexOf(".heroEyebrow"));
-  assert.match(hero, /grid-template-columns:\s*1fr 1fr/);
-  assert.match(css, /@media \(max-width: 900px\)\s*\{\s*\.heroGrid\s*\{[^}]*grid-template-columns:\s*1fr/);
-  assert.match(css, /\.heroTitle\s*\{[^}]*letter-spacing:\s*-0\.03em/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.pasteResultRise\s*\{\s*animation:\s*none/);
+  const hero = css.slice(css.indexOf(".hero {"), css.indexOf(".h1 {"));
+  assert.match(hero, /grid-template-columns:\s*minmax\(0,\s*1\.2fr\) minmax\(0,\s*1fr\)/);
+  assert.match(css, /@media \(max-width: 960px\)[\s\S]*\.hero[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(css, /\.h1\s*\{[^}]*letter-spacing:\s*-0\.038em/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*animation:\s*none/);
   const textAt = page.indexOf("className={s.heroText}");
-  const tryAt = page.indexOf("className={s.tryJobCol}");
+  const tryAt = page.indexOf("className={s.heroTry}");
   assert.ok(textAt >= 0 && textAt < tryAt, "source order is hero text, then try job");
-  assert.match(page, /<HomeHeroStats/);
+  assert.match(page, /className=\{s\.stats\}/);
 });
 
 test("a one-call seller row names the sample, and the day phrase does not wrap", () => {
@@ -83,26 +84,25 @@ test("a one-call seller row names the sample, and the day phrase does not wrap",
   assert.equal(small.lead + small.days + small.tail, "1 of 1 paid calls in the last 30 days delivered.");
   const wide = sellerRecordParts(12, 20, 30);
   assert.equal(wide.lead + wide.days + wide.tail, "12 of 20 paid calls delivered, last 30 days");
-  assert.match(css, /\.nowrap\s*\{[^}]*white-space:\s*nowrap/);
-  const latest = readFileSync("src/components/site/home/HomeLatestPurchaseCard.tsx", "utf8");
-  assert.match(latest, /sellerLine\.days/);
-  assert.match(latest, /className=\{s\.nowrap\}/);
+  assert.match(css, /\.h1Line\s*\{[^}]*white-space:\s*nowrap/);
+  assert.match(page, /Latest vet402 purchase/);
+  assert.match(page, /<time dateTime=\{receipt\.attemptedAt\}>/);
 });
 
-test("the headline leading is 1.08", () => {
-  const h1 = css.slice(css.indexOf(".h1 {"), css.indexOf(".lede {"));
-  assert.match(h1, /line-height:\s*1\.08/);
+test("the headline leading is 1.06", () => {
+  const h1 = css.slice(css.indexOf(".h1 {"), css.indexOf(".h1Line {"));
+  assert.match(h1, /line-height:\s*1\.06/);
 });
 
 test("the first screen offers try-job and pricing without forbidden copy", () => {
   assert.match(page, /keyed calls a month/);
   assert.match(page, /href="\/pricing"/);
-  assert.match(page, /id="lp-check"/);
-  assert.match(readFileSync("src/components/site/home/PasteCheck.tsx", "utf8"), /id="lp-paste-url"/);
+  assert.match(tryJob, /id="lp-check"/);
+  assert.match(tryJob, /id="lp-paste-url"/);
   assert.equal(cardDeliveredLabel({ held: false, delivered: true, httpStatus: 200 }), "Yes");
-  assert.match(readFileSync("src/components/site/home/HomeLatestPurchaseCard.tsx", "utf8"), /cardDeliveredLabel\(receipt\)/);
+  assert.match(page, /VerdictPill verdict="DELIVERED"/);
   assert.doesNotMatch(page, /yes, 2xx|lookups a month/);
-  const lede = page.slice(page.indexOf("heroLede"), page.indexOf("<HomeTryJobShell"));
+  const lede = page.slice(page.indexOf("className={s.lede}"), page.indexOf("<div className={s.actions}>"));
   assert.doesNotMatch(lede, /—|–|;|\b(we|our)\b/);
 });
 
@@ -136,8 +136,7 @@ test("a transaction link is https on a known explorer host", () => {
   assert.equal(isPublicExplorerTxUrl(`https://basescan.org.evil.example/tx/${evm}`), false);
   assert.equal(isPublicExplorerTxUrl("javascript:alert(1)"), false);
   assert.equal(isPublicExplorerTxUrl(null), false);
-  const latest = readFileSync("src/components/site/home/HomeLatestPurchaseCard.tsx", "utf8");
-  assert.ok((latest.match(/isPublicExplorerTxUrl\(/g) ?? []).length >= 1);
+  assert.ok((page.match(/isPublicExplorerTxUrl\(/g) ?? []).length >= 1);
 });
 
 test("the machine-readable description matches the page metadata, and paid prices are visible when offered", () => {
@@ -151,41 +150,19 @@ test("the machine-readable description matches the page metadata, and paid price
   assert.match(page, /price: "199"/);
 });
 
-test("a missing purchase card leaves one text column", () => {
-  const hero = css.slice(css.indexOf(".hero {"), css.indexOf(".hero:has(.record)"));
-  assert.match(hero, /minmax\(0,\s*40rem\)/);
-  assert.match(hero, /"text"\s*"facts"/);
-  assert.match(css, /\.hero:has\(\.record\)\s*\{[^}]*minmax\(0,\s*1fr\) minmax\(0,\s*440px\)/);
-});
-
-test("the purchase card does not fade in from off-screen", () => {
-  assert.match(css, /animation:\s*lpRise 180ms ease-out both/);
-  const lp = /@keyframes lpRise \{[\s\S]*?\n\}/.exec(css)?.[0] ?? "";
-  assert.ok(lp, "lpRise keyframes exist");
-  assert.doesNotMatch(lp, /opacity:\s*0[;.]/);
-  assert.doesNotMatch(lp, /translateY/);
-});
-
-test("only the paste result rises, and only without reduced motion (UX6 P2-3)", () => {
-  assert.match(css, /\.pasteResultRise\s*\{\s*animation:\s*pasteRise 520ms/);
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)[\s\S]*\.pasteResultRise/);
-});
-
 test("CC BY links to the license, and the home page uses its own footer", () => {
   assert.match(page, /href="https:\/\/creativecommons.org\/licenses\/by\/4.0\/"/);
-  assert.match(page, /const FOOT_MAIN/);
+  assert.match(page, /const FOOT_GROUPS/);
   assert.match(chrome, /isHome \? null : <SiteFooter/);
   assert.match(chrome, /<SiteHeader \/>/);
 });
 
 test("footer type, link underlines, and the quiet button border stay grey", () => {
-  assert.match(css, /\.foot\s*\{[^}]*font-size:\s*1rem/);
   assert.match(css, /\.footLinks a\s*\{[^}]*min-height:\s*44px/);
   assert.match(css, /\.footNote\s*\{[^}]*font-size:\s*0\.875rem/);
-  assert.match(css, /text-decoration-color:\s*var\(--lp-ink-4\)/);
-  assert.match(css, /border-color:\s*rgba\(255,\s*255,\s*255,\s*0\.28\)/);
+  const verdictStripped = css.replace(/--verdict-[^;]+;/g, "");
   const bad: string[] = [];
-  for (const m of css.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g)) {
+  for (const m of verdictStripped.matchAll(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/g)) {
     if (!(m[1] === m[2] && m[2] === m[3])) bad.push(m[0]);
   }
   assert.deepEqual(bad, []);
@@ -209,10 +186,12 @@ test("the home page sets Martian and Fragment next to Inter", () => {
 test("get-started card and sections use the lp-new layout tokens", () => {
   assert.doesNotMatch(page, /style=\{\{ margin:/);
   assert.match(page, /<HomeGetStarted/);
-  assert.match(css, /\.getStartedCard\s*\{/);
-  assert.match(css, /\.section\s*\{/);
+  assert.match(page, /id="lp-get-started"/);
+  assert.match(css, /\.band\s*\{/);
+  assert.match(css, /\.section,\s*\n\.band/);
 });
 
 test("the live counts still say what delivered means (2026-11-10, kept when the middle became three entries)", () => {
-  assert.match(page, /Delivered means a non-empty 2xx other than 202 Accepted\. A 4xx is inconclusive, because it can come from the shape of/);
+  const norm = page.replace(/\s+/g, " ");
+  assert.match(norm, /Delivered means a non-empty 2xx other than 202 Accepted\. A 4xx is inconclusive, because it can come from the shape of/);
 });

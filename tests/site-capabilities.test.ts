@@ -14,7 +14,7 @@ const ENTRY_CHAR_MAX = 160;
 
 const HOME_SOURCE = [
   readFileSync("src/app/page.tsx", "utf8"),
-  readFileSync("src/components/site/home/FindDelivered.tsx", "utf8"),
+  readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8"),
 ].join("\n");
 
 const DOC_ANCHOR_SOURCES: Record<string, string> = {
@@ -79,7 +79,7 @@ test("home links to try-job anchors; capabilities stay in SITE_CAPABILITIES for 
   assert.match(page, /<HomeGetStarted/);
   assert.doesNotMatch(page, /HomeCapabilities/);
   const hrefs = SITE_CAPABILITIES.map((c) => c.href);
-  assert.ok(hrefs.includes("/#lp-check") && hrefs.includes("/#lp-find"));
-  assert.match(page, /id="lp-check"/);
-  assert.match(readFileSync("src/components/site/home/HomeTryJobShell.tsx", "utf8"), /id="lp-find"/);
+  assert.ok(hrefs.includes("/#lp-check"));
+  assert.match(readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8"), /id="lp-check"/);
+  assert.match(readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8"), /id="lp-paste-url"/);
 });

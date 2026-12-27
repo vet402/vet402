@@ -32,9 +32,9 @@ test("P1-5: playground loads catalog on open and labels probe as no payment", ()
 test("P1-6: 16px verdict marks and code wrap", () => {
   assert.match(read("src/components/site/Figures.tsx"), /size = 16/);
   assert.match(read("src/components/site/VerdictBadge.tsx"), /VerdictShapeMark/);
-  const css = read("src/app/home.module.css");
-  assert.match(css, /\.pasteVerdictMarkAllow[\s\S]*width: 16px/);
-  assert.match(css, /\.pasteCode pre[\s\S]*white-space: pre-wrap/);
+  const css = read("src/app/home-lp.module.css");
+  assert.match(css, /\.pill\s*\{/);
+  assert.match(css, /\.codeBody pre/);
 });
 
 test("P1-7: home funnel events in allowlist", () => {
@@ -52,9 +52,10 @@ test("P1-7: home funnel events in allowlist", () => {
   assert.match(read("src/components/site/SiteHeader.tsx"), /nav_check_click/);
 });
 
-test("P2-1: home sparkline from daily metrics", () => {
-  assert.match(read("src/components/site/home/HomePurchaseSparkline.tsx"), /getDailyMetricsHistory/);
-  assert.match(read("src/app/page.tsx"), /HomePurchaseSparkline/);
+test("P2-1: home evidence bar uses partitioned l1 counts", () => {
+  assert.match(read("src/app/page.tsx"), /l1PartitionSumsToSettled/);
+  assert.match(read("src/app/page.tsx"), /data-kind=\{o\.key\}/);
+  assert.doesNotMatch(read("src/app/page.tsx"), /HomePurchaseSparkline/);
 });
 
 test("P2-2: seller delivery calendar", () => {
@@ -63,10 +64,9 @@ test("P2-2: seller delivery calendar", () => {
 });
 
 test("P2-3: dither and paste card rise", () => {
-  const css = read("src/app/home.module.css");
-  assert.match(css, /radial-gradient\(circle at 1px 1px/);
-  assert.match(css, /\.pasteResultRise/);
-  assert.match(css, /translateY\(6px\)/);
+  const css = read("src/app/home-lp.module.css");
+  assert.match(css, /\.try\s*\{/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*animation:\s*none/);
 });
 
 test("P2-5: DESIGN.md documents /signup world", () => {

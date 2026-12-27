@@ -8,7 +8,7 @@ import { HOME_PROTECT_LABEL, HOME_PROTECT_LIMITS } from "@/lib/home/lp-fold-copy
 import { l1PartitionSumsToSettled } from "@/lib/home/evidence-partition";
 
 const page = readFileSync("src/app/page.tsx", "utf8");
-const css = readFileSync("src/app/home.module.css", "utf8");
+const css = readFileSync("src/app/home-lp.module.css", "utf8");
 
 const FORBIDDEN = /\b(DEMO|mock|Mock Review|sample-|example seller|17,731)\b/i;
 
@@ -29,7 +29,7 @@ test("Protect stays inside a closed details block with the testing label", () =>
 
 test("pricing tiers read limits from BILLING_PLANS and seller host watches", () => {
   assert.match(page, /BILLING_PLANS\.free\.monthlyLimit\.toLocaleString/);
-  assert.match(page, /sellerChangeAlertsLimitFor\("free"\)/);
+  assert.match(page, /sellerChangeAlertsLimitFor\(p\.id\)/);
   assert.match(page, /keyed calls a month/);
   assert.equal(BILLING_PLANS.free.monthlyLimit, 3000);
   assert.equal(sellerChangeAlertsLimitFor("free"), 3);
@@ -49,7 +49,7 @@ test("forbidden demo strings are absent from page source", () => {
 });
 
 test("verdict colours are named tokens and scoped to paste marks", () => {
-  assert.match(css, /--lp-verdict-allow-bg/);
-  assert.match(css, /--lp-verdict-block-ink/);
-  assert.match(css, /\.pasteVerdictMarkAllow/);
+  assert.match(css, /--verdict-allow-bg/);
+  assert.match(css, /--verdict-block/);
+  assert.match(css, /\.pillAllow/);
 });

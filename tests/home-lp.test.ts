@@ -1,0 +1,106 @@
+// 2026-12-27 lp-new: first-screen promises and layout tied to shipped copy constants.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  HOME_CONNECT_BUTTON,
+  HOME_COPY_PROMPT_BUTTON,
+  HOME_H1,
+  HOME_H1_LINES,
+  HOME_LEDE,
+} from "@/lib/og/home-copy";
+import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
+import { l1PartitionSumsToSettled } from "@/lib/home/evidence-partition";
+
+const HOME_MAIN_SECTION_MAX = 6;
+
+/** Stat card labels on the hero (first screen). */
+const HOME_STAT_LABELS = ["real purchases", "APIs delivered", "chains"] as const;
+
+const page = readFileSync("src/app/page.tsx", "utf8");
+const css = readFileSync("src/app/home-lp.module.css", "utf8");
+const tryJob = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
+
+function wordCount(text: string): number {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+function mainBlock(src: string): string {
+  const start = src.indexOf("<main");
+  const end = src.indexOf("</main>", start);
+  assert.ok(start >= 0 && end > start);
+  return src.slice(start, end);
+}
+
+test("first-screen copy from constants stays within 45 words (h1, lede, buttons, stat labels)", () => {
+  const h1 = `${HOME_H1_LINES[0]} ${HOME_H1_LINES[1]}`;
+  assert.equal(HOME_H1, h1);
+  const blob = [h1, HOME_LEDE, HOME_CONNECT_BUTTON, HOME_COPY_PROMPT_BUTTON, ...HOME_STAT_LABELS].join(" ");
+  const n = wordCount(blob);
+  assert.ok(n <= 45, `word count ${n}: ${blob}`);
+});
+
+test("main has at most six top-level sections", () => {
+  const sections = [...mainBlock(page).matchAll(/<section\b/g)];
+  assert.ok(sections.length <= HOME_MAIN_SECTION_MAX, String(sections.length));
+});
+
+test("try-job anchors and explorer links match the shipped components", () => {
+  assert.match(page, /<HomeTryJob/);
+  assert.match(tryJob, /id="lp-check"/);
+  assert.match(tryJob, /id="lp-paste-url"/);
+  assert.match(page, /isPublicExplorerTxUrl\(receipt\.txUrl\)/);
+  assert.ok((page.match(/isPublicExplorerTxUrl\(/g) ?? []).length >= 1);
+  const evm = `0x${"ab".repeat(32)}`;
+  assert.equal(isPublicExplorerTxUrl(`https://basescan.org/tx/${evm}`), true);
+});
+
+test("hero is two columns until 960px, then one column", () => {
+  assert.match(css, /\.hero\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.2fr\) minmax\(0,\s*1fr\)/);
+  assert.match(css, /@media \(max-width: 960px\)[\s\S]*\.hero[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+});
+
+test("ledger partition on page matches state API identity", async () => {
+  const { GET } = await import("@/app/api/v1/observatory/state/route");
+  const { NextRequest } = await import("next/server");
+  const res = await GET(new NextRequest("http://localhost/api/v1/observatory/state"));
+  if (res.status !== 200) return;
+  const body = await res.json();
+  assert.equal(l1PartitionSumsToSettled(body.l1), true);
+  assert.match(page, /stats\.l1\.settledNotDelivered/);
+  assert.match(page, /stats\.l1\.settledResultUnseen/);
+  assert.match(page, /stats\.l1\.inconclusiveSettled/);
+});
+
+test("footer groups link /for routes, /memo, /check, and four learn pages", () => {
+  assert.match(page, /const FOOT_GROUPS/);
+  for (const href of ["/for/agent-developers", "/for/wallets", "/for/operators", "/memo", "/check", "/erc-8004"]) {
+    assert.match(page, new RegExp(href.replaceAll("/", "\\/")));
+  }
+});
+
+test("verdict colours are tokens outside neutral greys", () => {
+  const stripped = css.replace(/--verdict-[^;]+;/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  const bad: string[] = [];
+  for (const m of stripped.matchAll(/#([0-9a-f]{3}|[0-9a-f]{6})\b/gi)) {
+    const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+    const [r, g, b] = [0, 2, 4].map((i) => h.slice(i, i + 2).toLowerCase());
+    if (!(r === g && g === b)) bad.push(m[0]);
+  }
+  assert.deepEqual(bad, []);
+  assert.match(css, /--verdict-allow/);
+  assert.match(css, /\.pillAllow/);
+});
+
+test("delivered definition and read timestamp stay in the evidence fold", () => {
+  const norm = page.replace(/\s+/g, " ").replace(/&apos;/g, "'");
+  assert.match(
+    norm,
+    /Delivered means a non-empty 2xx other than 202 Accepted\. A 4xx is inconclusive, because it can come from the shape of/,
+  );
+  assert.match(page, /<time dateTime=\{readAt\}>/);
+});
+
+test("BLOCK sample row hides seller hostname on the home list", () => {
+  assert.match(page, /row\.recommendation === "BLOCK" \? `Seller \$\{row\.subjectLabel\.slice\(0, 10\)\}…`/);
+});

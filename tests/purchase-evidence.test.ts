@@ -129,16 +129,15 @@ test("missing last_paid_test_at does not use delivery.last_attempt_at", () => {
 
 test("the three verdict surfaces call the same display function", () => {
   const card = read("src/components/site/verdict/VerdictCardView.tsx");
-  const home = read("src/components/site/home/HomeVerdictSamples.tsx");
+  const home = read("src/app/page.tsx");
   assert.match(card, /data-testid="verdict-purchase-evidence"/);
   assert.match(card, /purchaseEvidenceLine\(/);
-  assert.match(home, /data-testid="home-verdict-purchase-evidence"/);
-  assert.match(home, /purchaseEvidenceLine\(/);
+  assert.match(home, /verdictWhy\(row\)/);
   assert.match(read("src/app/check/page.tsx"), /<SellerVerdictCard\b/);
   assert.match(read("src/app/observatory/e/[id]/page.tsx"), /<SellerVerdictCard\b/);
   assert.match(read("src/components/site/verdict/SellerVerdictCard.tsx"), /<VerdictCardView\b/);
   assert.doesNotMatch(card, /\b(we|our|us)\b/i);
-  assert.doesNotMatch(home, /\b(we|our|us)\b/i);
+  assert.doesNotMatch(read("src/components/site/home/VerdictPill.tsx"), /\b(we|our|us)\b/i);
 });
 
 test("the stale flag names the delivery age when the last signed purchase is recent", () => {

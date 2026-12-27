@@ -32,7 +32,8 @@ test("HOME sentences are the approved lines, and the title fits 60", () => {
   assert.ok(HOME_OG_TITLE.length <= 60, String(HOME_OG_TITLE.length));
   assert.equal(HOME_FIND_BUTTON, "Find a seller");
   assert.equal(HOME_CHECK_BUTTON, "Check a seller");
-  assert.equal(HOME_BODY_WITH_COUNT, HOME_BODY_WITHOUT_COUNT);
+  assert.notEqual(HOME_BODY_WITH_COUNT, HOME_BODY_WITHOUT_COUNT);
+  assert.ok(HOME_BODY_WITH_COUNT.includes("17,000+"));
   assert.ok(HOME_BODY_WITH_COUNT.length <= 155, String(HOME_BODY_WITH_COUNT.length));
   assert.ok(HOME_BODY_WITHOUT_COUNT.length <= 155, String(HOME_BODY_WITHOUT_COUNT.length));
   assert.equal(/\b(we|our|us)\b/i.test(`${HOME_H1} ${HOME_BODY_WITH_COUNT} ${HOME_BODY_WITHOUT_COUNT}`), false);
@@ -41,7 +42,7 @@ test("HOME sentences are the approved lines, and the title fits 60", () => {
 test("meta description uses the lede without a thousands claim", () => {
   assert.equal(homeBodyForSettledCount(17_000), HOME_BODY_WITH_COUNT);
   assert.equal(homeBodyForSettledCount(17_381), HOME_BODY_WITH_COUNT);
-  assert.equal(homeBodyForSettledCount(18_160), HOME_BODY_WITHOUT_COUNT);
+  assert.match(homeBodyForSettledCount(18_160), /18,000\+/);
   assert.equal(homeBodyForSettledCount(16_999), HOME_BODY_WITHOUT_COUNT);
   assert.equal(homeBodyForSettledCount(0), HOME_BODY_WITHOUT_COUNT);
   assert.equal(homeBodyForSettledCount(null), HOME_BODY_WITHOUT_COUNT);
@@ -53,14 +54,14 @@ test("meta description uses the lede without a thousands claim", () => {
 
 test("the home page sends try-job to the paste field and keeps connect in the hero", () => {
   const page = read("src/app/page.tsx");
-  const link = read("src/components/site/home/FindFieldLink.tsx");
-  assert.match(page, /<FindFieldLink/);
+  const tryJob = read("src/components/site/home/HomeTryJob.tsx");
   assert.match(page, /HOME_H1_LINES/);
   assert.match(page, /HOME_H1_UNDERLINE/);
-  assert.match(link, /const FIELD_ID = "lp-paste-url"/);
-  assert.match(page, /id="lp-check"/);
-  assert.match(page, /HOME_TRY_JOB_BUTTON/);
-  assert.match(page, /<HomeTryJobShell/);
+  assert.match(tryJob, /id="lp-paste-url"/);
+  assert.match(tryJob, /id="lp-check"/);
+  assert.match(page, /HOME_TRY_LINE/);
+  assert.match(page, /<HomeTryJob/);
+  assert.match(page, /HOME_CONNECT_BUTTON/);
   assert.doesNotMatch(page, /<FindDelivered/);
 });
 
@@ -109,7 +110,7 @@ test("agent card names find and check, both mouths, and no unpaid transport", ()
     }
     assert.match(high.description, /17,000\+/);
     assert.equal(low.description.includes("17,000"), false);
-    assert.match(high.description, /^Your agent's first x402 call should be one that delivers\./);
+    assert.match(high.description, /^All-in-one API buying for AI agents\./);
   } finally {
     if (saved.funnel === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
     else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = saved.funnel;

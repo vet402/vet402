@@ -72,7 +72,7 @@ test("C5-002: state HTML mentions spendingHalted and lastAttemptAt", () => {
 
 test("G2-002: home four-count caption keeps machine readAt on dateTime", () => {
   assert.match(read("src/app/page.tsx"), /<time dateTime=\{readAt\}>/);
-  assert.match(read("src/app/page.tsx"), /\{ledger\.readDate\} \{ledger\.readTime\} UTC/);
+  assert.match(read("src/app/page.tsx"), /\{utc\(readAt, false\)\} UTC/);
 });
 
 test("G1-001: same-host paste lists every returned listing and prompts for a full URL", () => {
@@ -83,5 +83,5 @@ test("G1-001: same-host paste lists every returned listing and prompts for a ful
 
 test("C1-004: no-record paste shows NONE verdict mark", () => {
   assert.match(read("src/components/site/home/PasteCheck.tsx"), /verdict="NONE"/);
-  assert.match(read("src/app/home.module.css"), /\.pasteVerdictMarkNone/);
+  assert.match(read("src/app/home-lp.module.css"), /\.pillNone/);
 });

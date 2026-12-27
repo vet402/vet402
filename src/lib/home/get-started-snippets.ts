@@ -1,75 +1,35 @@
-import { beforePaySnippets } from "@/lib/find/snippets";
+import { CONNECT_CHOICES } from "@/lib/connect/snippets";
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-connect-cursor-json";
-import { HOME_PASTE_PLACEHOLDER } from "@/lib/site/paste-example-url";
 
-const REST_CHECK_CURL =
-  beforePaySnippets(HOME_PASTE_PLACEHOLDER).find((s) => s.id === "curl")?.code ??
-  `curl -s "https://vet402.com/api/v1/check?url=${encodeURIComponent(HOME_PASTE_PLACEHOLDER)}"`;
+export type GetStartedTab = { id: "pay" | "search" | "sdk" | "rest"; label: string; hint: string; code: string };
 
-export type GetStartedTab = "agent-mcp" | "hosted-mcp" | "sdk" | "rest";
-
-export const GET_STARTED_TAB_LABEL: Record<GetStartedTab, string> = {
-  "agent-mcp": "Pay from your agent",
-  "hosted-mcp": "Search and check",
-  sdk: "SDK",
-  rest: "REST",
-};
-
-export const GET_STARTED_TAB_HINT: Record<GetStartedTab, string> = {
-  "agent-mcp": "Runs on your machine. Your wallet key stays there.",
-  "hosted-mcp": "No key needed. It searches and checks. It does not pay.",
-  sdk: "TypeScript client on npm at @vet402/sdk 0.14.0.",
-  rest: "curl against vet402.com with no key for a 200 JSON body.",
-};
-
-const SAMPLE = HOME_PASTE_PLACEHOLDER;
-
+/** Local MCP. viem is the library that signs, so it is installed next to the server. The two caps are the owner's. */
 export const LOCAL_MCP_JSON = `{
   "mcpServers": {
     "vet402": {
       "command": "npx",
-      "args": ["-y", "@vet402/mcp-server@0.4.0"],
+      "args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.4.0", "vet402-mcp"],
       "env": {
-        "VOUCH_API_URL": "https://vet402.com/api/v1",
-        "VOUCH_PAYER_PRIVATE_KEY": "0x…"
+        "VOUCH_PAYER_PRIVATE_KEY": "0x...",
+        "VOUCH_MAX_PER_TX_USD": "0.10",
+        "VOUCH_SESSION_MAX_USD": "1"
       }
     }
   }
 }`;
 
-const SDK_SNIPPET = `import { createVouchClient } from "@vet402/sdk";
-import { payOrRefuse } from "@vet402/sdk/buyer";
-import { privateKeyToAccount } from "viem/accounts";
+const REST_FIND = `curl -s "https://vet402.com/api/v1/find?q=web%20search"`;
 
-const vouch = createVouchClient();
-const url = ${JSON.stringify(SAMPLE)};
-const found = await vouch.resolve(url);
-const resourceId = found.resource?.resource_id;
-if (!resourceId) throw new Error("no listing");
-const d = await vouch.getDecision(resourceId, { role: "payer" });
-if (d.recommendation !== "ALLOW" || !d.verifiedTerms) throw new Error("not ALLOW");
-const account = privateKeyToAccount(process.env.BUYER_PRIVATE_KEY as \`0x\${string}\`);
-const paid = await payOrRefuse({
-  payee: d.verifiedTerms.pay_to,
-  resource: url,
-  amountUsd: 0.05,
-  fetch,
-  account,
-  rules: { maxPerTxUsd: 1, dailyBudgetUsd: 5 },
-});
-if (paid.status !== "paid") throw new Error(paid.status);`;
-
-export function getStartedCode(tab: GetStartedTab): string {
-  switch (tab) {
-    case "agent-mcp":
-      return LOCAL_MCP_JSON;
-    case "hosted-mcp":
-      return MCP_DOCS_CONNECT_CURSOR;
-    case "sdk":
-      return SDK_SNIPPET;
-    case "rest":
-      return REST_CHECK_CURL;
-    default:
-      return LOCAL_MCP_JSON;
-  }
+/** The TypeScript snippet of /connect. tests/connect-snippet-runs-1223.test.ts runs it as written. */
+function sdkSnippet(): string {
+  const code = CONNECT_CHOICES.find((c) => c.id === "buy")?.stacks.find((x) => x.stack === "TypeScript")?.code;
+  if (!code) throw new Error("the TypeScript snippet of /connect is missing");
+  return code;
 }
+
+export const GET_STARTED_TABS: GetStartedTab[] = [
+  { id: "pay", label: "MCP", hint: "Finds, checks and pays. Your key stays on your machine.", code: LOCAL_MCP_JSON },
+  { id: "search", label: "Hosted MCP", hint: "Finds and checks. No key.", code: MCP_DOCS_CONNECT_CURSOR },
+  { id: "sdk", label: "TypeScript", hint: "npm install vet402 viem", code: sdkSnippet() },
+  { id: "rest", label: "REST", hint: "No key.", code: REST_FIND },
+];

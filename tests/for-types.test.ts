@@ -67,12 +67,12 @@ test("home links to the three /for routes in one row under the hero", () => {
   assert.match(home, /\/for\/agent-developers/);
   assert.match(home, /\/for\/wallets/);
   assert.match(home, /\/for\/operators/);
-  assert.match(home, /For agent developers/);
-  assert.match(home, /For wallets/);
-  assert.match(home, /For operators/);
-  const paste = home.indexOf("<PasteCheck");
+  assert.match(home, /Agent developers/);
+  assert.match(home, /Wallets/);
+  assert.match(home, /Operators/);
+  const footer = home.indexOf("const FOOT_GROUPS");
   const forLink = home.indexOf("/for/agent-developers");
-  assert.ok(paste > 0 && forLink > paste, "for links sit below PasteCheck in hero");
+  assert.ok(footer > 0 && forLink > footer, "for links live in the footer groups");
 });
 
 test("wallets snippet is GET /api/v1/check and operators snippet is sellers.json", () => {

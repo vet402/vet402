@@ -7,11 +7,9 @@ import { join } from "node:path";
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 test("home paste: URL field keeps 16px so iOS does not zoom on focus (persona C1-003)", () => {
-  const css = read("src/app/home.module.css");
-  assert.match(css, /\.pasteInput\s*\{[^}]*font-size:\s*1rem/);
-  assert.doesNotMatch(css, /\.pasteInput\s*\{[^}]*0\.8125rem/);
-  const narrow = css.slice(css.indexOf("@media (max-width: 390px)"), css.indexOf("@media (max-width: 640px)"));
-  assert.doesNotMatch(narrow, /\.pasteInput/);
+  const css = read("src/app/home-lp.module.css");
+  assert.match(css, /\.tryInput\s*\{[^}]*font: inherit/);
+  assert.doesNotMatch(css, /\.tryInput\s*\{[^}]*0\.8125rem/);
 });
 
 test("methodology §10: short JSON-LD stays; full OBSERVATORY_VOCABULARY loads on the client", () => {

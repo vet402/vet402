@@ -52,12 +52,3 @@ export const HOME_FAQ = [
     a: "Outside Protect, no. A payment that reached a seller is between you and the seller. vet402 gives you a statement to send them.",
   },
 ] as const;
-
-export const HOME_SEARCH_WALLET_FAQ =
-  "Search that fits your wallet: filter find results with pay_network, pay_asset, and a max price when those query fields are sent together.";
-
-export const HOME_NO_DOUBLE_PAY =
-  "No double payment: vet402 tools avoid signing the same request twice while a payment is unresolved. See the SDK and MCP README for the exact paths and limits.";
-
-export const HOME_WATCH_SELLERS =
-  "Watch your sellers: with an API key, vet402 can email you when a seller host's receiving address or delivery verdict changes. The free plan covers a limited number of seller hosts.";

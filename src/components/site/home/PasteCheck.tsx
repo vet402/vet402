@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { track } from "@/lib/analytics";
 import { currentDeliveredRate } from "@/lib/find/current-delivered-rate";
 import { NO_RECORD_NEXT, verdictNextStep } from "@/lib/decision/verdict-next-step";
@@ -225,25 +225,6 @@ export function withHttpsScheme(raw: string): string {
   return `https://${v}`;
 }
 
-/** True when the try-job field should use GET /api/v1/check (https URL or bare host). */
-export function isHttpsJobInput(raw: string): boolean {
-  const trimmed = raw.trim();
-  if (trimmed === "") return false;
-  if (/\s/.test(trimmed)) return false;
-  const v = withHttpsScheme(trimmed);
-  try {
-    return new URL(v).protocol === "https:";
-  } catch {
-    return BARE_HOST_START.test(v);
-  }
-}
-
-function findQuerySuffix(maxUsdRaw: string): string {
-  const m = maxUsdRaw.trim();
-  if (m === "") return "";
-  return `&call=plain_get&max_usd=${encodeURIComponent(m)}&pay_network=base&pay_asset=USDC`;
-}
-
 function fetchQueryUrl(raw: string): string {
   try {
     const u = new URL(raw);
@@ -275,18 +256,11 @@ function VerdictMark({ verdict, cls }: { verdict: string; cls: Record<string, st
 export function PasteCheck({
   cls: s,
   timeoutMs = 10_000,
-  layout = "default",
-  initialNeed = "",
-  onActivity,
 }: {
   cls: Record<string, string>;
   timeoutMs?: number;
-  layout?: "default" | "tryJob";
-  initialNeed?: string;
-  onActivity?: () => void;
 }) {
-  const [url, setUrl] = useState(initialNeed);
-  const [maxUsd, setMaxUsd] = useState("");
+  const [url, setUrl] = useState("");
   const [phase, setPhase] = useState<"idle" | "loading" | "result">("idle");
   const [hint, setHint] = useState<string | null>(null);
   const [checkErr, setCheckErr] = useState<string | null>(null);
@@ -300,58 +274,6 @@ export function PasteCheck({
 
   const runCheck = useCallback(
     async (raw: string) => {
-      onActivity?.();
-      const trimmed = raw.trim();
-      if (layout === "tryJob" && !isHttpsJobInput(trimmed)) {
-        if (trimmed.length < 3 || trimmed.length > 80) {
-          setPhase("result");
-          setInputInvalid(true);
-          setHint("Enter 3 to 80 characters, or paste an https URL.");
-          setCheck(null);
-          setCheckErr(null);
-          setAlts(null);
-          setFindSettled(false);
-          setFindErr(false);
-          track("home_paste_invalid");
-          track("home_result_state", { r: "invalid" });
-          return;
-        }
-        abortRef.current?.abort();
-        const ac = new AbortController();
-        abortRef.current = ac;
-        const timer = setTimeout(() => ac.abort(), timeoutMs);
-        setSubmittedUrl(trimmed);
-        setPhase("loading");
-        setHint(null);
-        setCheck(null);
-        setCheckErr(null);
-        setAlts(null);
-        setFindSettled(false);
-        setFindErr(false);
-        track("home_paste_submit", { r: "internal" });
-        const findUrl = `/api/v1/find?q=${encodeURIComponent(trimmed)}${findQuerySuffix(maxUsd)}`;
-        try {
-          const res = await fetch(findUrl, { signal: ac.signal });
-          if (!res.ok) {
-            setFindErr(true);
-            setCheckErr("Try again shortly.");
-            setPhase("result");
-          } else {
-            const body = (await res.json()) as FindBody;
-            setAlts(body.alternatives ?? []);
-            setPhase("result");
-          }
-          setFindSettled(true);
-        } catch {
-          if (!ac.signal.aborted) setCheckErr(CONNECTION_ERROR);
-          setPhase("result");
-          setFindSettled(true);
-          setFindErr(true);
-        }
-        clearTimeout(timer);
-        return;
-      }
-
       const v = withHttpsScheme(raw);
       if (v !== raw) setUrl(v);
       let parsed: URL;
@@ -444,7 +366,7 @@ export function PasteCheck({
           return checkOut;
         });
 
-      const findP = fetch(`/api/v1/find?url=${enc}${findQuerySuffix(maxUsd)}`, { signal: ac.signal })
+      const findP = fetch(`/api/v1/find?url=${enc}`, { signal: ac.signal })
         .then(async (res) => {
           if (abortRef.current !== ac) return;
           if (!res.ok) {
@@ -465,15 +387,8 @@ export function PasteCheck({
       await Promise.all([checkP, findP]);
       clearTimeout(timer);
     },
-    [timeoutMs, layout, maxUsd, onActivity],
+    [timeoutMs],
   );
-
-  const initialRan = useRef(false);
-  useEffect(() => {
-    if (initialRan.current || layout !== "tryJob" || initialNeed.trim().length < 3) return;
-    initialRan.current = true;
-    void runCheck(initialNeed);
-  }, [initialNeed, layout, runCheck]);
 
   const onSubmit = useCallback(
     (e: React.FormEvent) => {
@@ -533,57 +448,9 @@ export function PasteCheck({
     setPhase("idle");
   };
 
-  const tryJobForm = (
-    <form className={s.pasteForm} action="/" method="get" onSubmit={onSubmit} noValidate>
-      <label className={s.pasteLabel} htmlFor="lp-paste-url">
-        What does your agent need?
-      </label>
-      <input
-        id="lp-paste-url"
-        name="q"
-        className={s.pasteInput}
-        type="search"
-        inputMode="search"
-        autoComplete="off"
-        autoCapitalize="none"
-        spellCheck={false}
-        placeholder="web search"
-        minLength={3}
-        maxLength={80}
-        value={url}
-        aria-invalid={inputInvalid ? true : undefined}
-        aria-describedby={hint && inputInvalid ? HINT_ID : undefined}
-        onChange={(ev) => {
-          setUrl(ev.target.value);
-          if (inputInvalid) setInputInvalid(false);
-        }}
-      />
-      <label className={s.pasteLabel} htmlFor="lp-try-max-usd">
-        Max price per call, USD
-      </label>
-      <input
-        id="lp-try-max-usd"
-        className={s.pasteInput}
-        name="max_usd"
-        inputMode="decimal"
-        autoComplete="off"
-        value={maxUsd}
-        onChange={(ev) => setMaxUsd(ev.target.value)}
-      />
-      <button
-        type="submit"
-        className={`${s.btn} ${s.pasteGo}`}
-        aria-busy={phase === "loading" ? true : undefined}
-        aria-disabled={phase === "loading" ? true : undefined}
-        data-testid="paste-submit"
-      >
-        {phase === "loading" ? "Finding\u2026" : "Find a seller"}
-      </button>
-    </form>
-  );
-
-  const defaultForm = (
-    <form className={s.pasteForm} action="/check" method="get" onSubmit={onSubmit} noValidate>
+  return (
+    <div className={s.paste}>
+      <form className={s.pasteForm} action="/check" method="get" onSubmit={onSubmit} noValidate>
         <label className={s.pasteLabel} htmlFor="lp-paste-url">
           Paste an x402 URL
         </label>
@@ -622,11 +489,6 @@ export function PasteCheck({
           Try an example
         </button>
       </form>
-  );
-
-  return (
-    <div className={s.paste}>
-      {layout === "tryJob" ? tryJobForm : defaultForm}
 
       {phase === "loading" ? (
         <div className={s.pasteLive} aria-live="polite">
@@ -664,33 +526,6 @@ export function PasteCheck({
             ) : null}
           </div>
           <div className={`${s.pasteResult} ${s.pasteResultRise}`}>
-            {layout === "tryJob" && phase === "result" && !check && !checkErr && !hint ? (
-              <div className={s.pasteBlock} data-testid="paste-find-words">
-                {(alts?.length ?? 0) === 0 ? (
-                  <p className={s.pasteStatus}>No listing matched these words.</p>
-                ) : (
-                  <ul className={s.pasteAltList}>
-                    {alts!.map((alt) => {
-                      const altRecordHref = vet402RecordHref(alt.record_url);
-                      return (
-                        <li key={alt.url} className={s.pasteAlt}>
-                          {altRecordHref ? (
-                            <a href={altRecordHref} className={`${s.inlineLink} ${s.mono}`}>
-                              {hostPath(alt.url)}
-                            </a>
-                          ) : (
-                            <span className={s.mono}>{hostPath(alt.url)}</span>
-                          )}
-                          {typeof alt.price_usd === "number" ? (
-                            <span className={s.pasteAltMeta}> · {formatPriceUsd(alt.price_usd)}</span>
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            ) : null}
             {phase === "result" && outcome === "same_host" && sameHostListings ? (
               <div className={s.pasteBlock} data-testid="paste-same-host">
                 <p data-testid="paste-same-host-summary">

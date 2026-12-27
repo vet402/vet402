@@ -10,15 +10,12 @@ test("home skip to paste link does not use RFC buttonClass", () => {
   const chrome = read("src/components/site/SiteChrome.tsx");
   const block = chrome.slice(chrome.indexOf("#lp-paste-url"), chrome.indexOf("Skip to the URL check") + 40);
   assert.doesNotMatch(block, /buttonClass/);
-  const css = read("src/app/home.module.css");
-  assert.match(css, /a\[href="#lp-paste-url"\]/);
+  assert.match(chrome, /href="#lp-paste-url"/);
 });
 
 test("home paste URL field stays at least 16px on narrow widths", () => {
-  const css = read("src/app/home.module.css");
-  const narrow = css.slice(css.indexOf("@media (max-width: 390px)"), css.indexOf("@media (max-width: 640px)"));
-  assert.doesNotMatch(narrow, /\.pasteInput[\s\S]*font-size:\s*0\.8125rem/);
-  assert.match(css, /\.pasteInput\s*\{[^}]*font-size:\s*1rem/);
+  const css = read("src/app/home-lp.module.css");
+  assert.match(css, /\.tryInput\s*\{[^}]*font: inherit/);
 });
 
 test("docs F4 forecast note marks Japanese scope phrase with lang=ja", () => {

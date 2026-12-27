@@ -31,7 +31,7 @@ export const SITE_CAPABILITIES: SiteCapability[] = [
     phase: "before",
     name: "Find an API that delivers",
     sentence: "Search by use. The results are sellers that delivered in a vet402 paid test.",
-    href: "/#lp-find",
+    href: "/#lp-check",
   },
   {
     phase: "before",

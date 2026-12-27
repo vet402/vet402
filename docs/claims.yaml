@@ -124,6 +124,8 @@ allow_phrases:
     why: "MCP request_payment_approval documents the one chain the approve flow supports (eip155:8453 or base slug)"
   - phrase: "plain text only"
     why: "agent_purpose on the approve page is shown as escaped text, not as a hyperlink"
+  - phrase: "All-in-one"
+    why: "製品見出し（HOME_H1 / HOME_H1_LINES）の固有名。網羅や頻度の断定ではない"
 
 claims:
   - id: catalogs_badge_no_key_no_daily_limit
@@ -1353,16 +1355,16 @@ claims:
     verified_at: 2026-09-04
   - id: home_hero_settled_not_delivered_excludes_4xx
     surface: src/app/page.tsx
-    quote: "Settled, not delivered"
-    means: "トップの件数は settled − delivered − l1.inconclusiveSettled（state の「Settled but not delivered and not 4xx」と同じ分子）"
+    quote: "not delivered"
+    means: "トップの件数は l1.settledNotDelivered（state の l1-settledNotDelivered と同じ分子）"
     check:
       url: https://vet402.com/api/v1/observatory/state
       assert: "l1.settled >= 0"
     verified_at: 2026-11-16
   - id: home_hero_settled_inconclusive_4xx
     surface: src/app/page.tsx
-    quote: "Settled, inconclusive (4xx)"
-    means: "トップの件数は l1.inconclusiveSettled（state の of which settled and answered 4xx と同じ分子）"
+    quote: "request error after payment"
+    means: "トップの件数は l1.inconclusiveSettled（state の l1-inconclusiveSettled と同じ分子）"
     check:
       url: https://vet402.com/api/v1/observatory/state
       assert: "l1.inconclusiveSettled >= 0"
@@ -2864,14 +2866,14 @@ claims:
     check: null
     why_unverifiable: "製品仕様の宣言。tests/watch-free-seller.test.ts が hint 文言と欄の存在を固定する"
     verified_at: 2026-12-10
-  - id: ux6_home_sparkline_daily_purchases
-    surface: src/components/site/home/HomePurchaseSparkline.tsx
-    quote: "Daily paid attempts and settled purchases"
-    means: "ホームのスパークラインが描く系列は observatory history の日次 L1 集計（l1Attempts・l1Settled）"
+  - id: home_evidence_outcome_labels
+    surface: src/app/page.tsx
+    quote: "result not seen"
+    means: "証拠セクションの内訳は l1.delivered・settledNotDelivered・settledResultUnseen・inconclusiveSettled をそのまま出し、和が settled になる（l1PartitionSumsToSettled）"
     check:
-      url: https://vet402.com/api/v1/observatory/history
-      assert: "days.0.l1Attempts >= 0"
-    verified_at: 2026-11-21
+      url: https://vet402.com/api/v1/observatory/state
+      assert: "l1.settled >= 0"
+    verified_at: 2026-12-27
   - id: ux6_seller_delivery_calendar_legend
     surface: src/components/site/sellers/SellerDeliveryCalendar.tsx
     quote: "One cell per listing per UTC day."

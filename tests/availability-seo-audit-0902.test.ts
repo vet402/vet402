@@ -47,7 +47,7 @@ test("pageMetadata は openGraph.images と twitter.images を既定で継承す
 
 const APPROVED_OG_ALT =
   "vet402: Know if an x402 seller delivers before your agent pays. Check a seller before paying. Check delivery after.";
-const APPROVED_OG_TITLE = "Your agent's first x402 call should be one that delivers.";
+const LAYOUT_DEFAULT_TITLE = "All-in-one API buying for AI agents";
 
 test("og:image:alt と既定の og:title は、承認済みの共有画像と LP の見出しと同じ文", () => {
   const meta = pageMetadata({ title: "T", description: "D", path: "/faq" });
@@ -66,8 +66,11 @@ test("og:image:alt と既定の og:title は、承認済みの共有画像と LP
   assert.equal(ethAlt, APPROVED_OG_ALT);
 
   const layout = read("src/app/layout.tsx");
-  const siteTitle = layout.match(/const SITE_TITLE = "([^"]+)"/)?.[1];
-  assert.equal(siteTitle, APPROVED_OG_TITLE);
+  assert.match(layout, /const SITE_TITLE = HOME_OG_TITLE/);
+  const siteTitle = HOME_OG_TITLE;
+  assert.equal(siteTitle, LAYOUT_DEFAULT_TITLE);
+  assert.match(read("src/app/page.tsx"), /title:\s*HOME_OG_TITLE/);
+  assert.equal(HOME_OG_TITLE, "All-in-one API buying for AI agents");
   assert.equal(/\b(we|our|us)\b/i.test(siteTitle ?? ""), false);
   assert.equal(/[;—–]/.test(siteTitle ?? ""), false);
   assert.match(layout, /openGraph:\s*\{[^}]*title:\s*SITE_TITLE/);

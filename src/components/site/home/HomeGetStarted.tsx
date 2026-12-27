@@ -1,84 +1,55 @@
 "use client";
 
-import { useState } from "react";
-import {
-  GET_STARTED_TAB_HINT,
-  GET_STARTED_TAB_LABEL,
-  getStartedCode,
-  type GetStartedTab,
-} from "@/lib/home/get-started-snippets";
-import { PromptCopyButton } from "@/components/docs/PromptCopyButton";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
+import type { GetStartedTab } from "@/lib/home/get-started-snippets";
 
-const TABS: GetStartedTab[] = ["agent-mcp", "hosted-mcp", "sdk", "rest"];
+/** Code tabs of the home page. The snippets come from the server, so this file ships no copy of them twice. */
+export function HomeGetStarted({ tabs, s }: { tabs: GetStartedTab[]; s: Record<string, string> }) {
+  const [active, setActive] = useState(0);
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const tab = tabs[active]!;
 
-const PHASES = [
-  {
-    n: 1,
-    title: "Before you pay",
-    body: "Name the job. Get sellers that delivered in a paid test.",
-  },
-  {
-    n: 2,
-    title: "While you pay",
-    body: "Set a budget. Payments made through the vet402 tools stop at your limit, or wait for your wallet to approve.",
-  },
-  {
-    n: 3,
-    title: "After you pay",
-    body: "See if the money reached the right seller, and check the signed receipt yourself.",
-  },
-] as const;
+  function onKeyDown(e: KeyboardEvent) {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    const next = (active + step + tabs.length) % tabs.length;
+    setActive(next);
+    refs.current[next]?.focus();
+  }
 
-type Styles = Record<string, string>;
-
-export function HomeGetStarted({ s }: { s: Styles }) {
-  const [tab, setTab] = useState<GetStartedTab>("agent-mcp");
-  const code = getStartedCode(tab);
   return (
-    <section id="lp-get-started" aria-labelledby="lp-get-started-title" className={s.section}>
-      <h2 id="lp-get-started-title" className={s.h2}>
-        One place, from search to receipt
-      </h2>
-      <div className={s.getStartedPhases}>
-        {PHASES.map((p) => (
-          <SettingsRow key={p.n} phase={p} s={s} />
-        ))}
-      </div>
-      <div className={s.getStartedCard}>
-        <div className={s.getStartedTabs} role="tablist" aria-label="Integration path">
-          {TABS.map((id) => (
+    <div className={s.code}>
+      <div className={s.codeHead}>
+        <div className={s.tabs} role="tablist" aria-label="Ways to connect" onKeyDown={onKeyDown}>
+          {tabs.map((t, i) => (
             <button
-              key={id}
+              key={t.id}
+              ref={(el) => {
+                refs.current[i] = el;
+              }}
               type="button"
               role="tab"
-              aria-selected={tab === id}
-              className={tab === id ? s.getStartedTabOn : s.getStartedTab}
-              onClick={() => setTab(id)}
+              id={`lp-tab-${t.id}`}
+              aria-selected={i === active}
+              aria-controls="lp-tab-panel"
+              tabIndex={i === active ? 0 : -1}
+              className={s.tab}
+              onClick={() => setActive(i)}
             >
-              {GET_STARTED_TAB_LABEL[id]}
+              {t.label}
             </button>
           ))}
         </div>
-        <p className={s.getStartedHint}>{GET_STARTED_TAB_HINT[tab]}</p>
-        <div className={s.getStartedCodeWrap}>
-          <pre className={s.getStartedCode}>
-            <code>{code}</code>
-          </pre>
-          <PromptCopyButton prompt={code} label="Copy" />
-        </div>
+        <CopyPromptButton key={tab.id} text={tab.code} label="Copy" className={s.copy} fallbackClassName={s.manualCopy} />
       </div>
-    </section>
-  );
-}
-
-function SettingsRow({ phase, s }: { phase: (typeof PHASES)[number]; s: Styles }) {
-  return (
-    <article className={s.getStartedPhase}>
-      <span className={s.getStartedPhaseN}>{phase.n}</span>
-      <div>
-        <h3 className={s.getStartedPhaseTitle}>{phase.title}</h3>
-        <p className={s.body}>{phase.body}</p>
+      <div role="tabpanel" id="lp-tab-panel" aria-labelledby={`lp-tab-${tab.id}`} tabIndex={0} className={s.codeBody}>
+        <p className={s.codeHint}>{tab.hint}</p>
+        <pre>
+          <code>{tab.code}</code>
+        </pre>
       </div>
-    </article>
+    </div>
   );
 }

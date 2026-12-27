@@ -57,8 +57,8 @@ test("cell 3: the home lede does not promise a question find or a paid find", ()
     assert.doesNotMatch(text, /paid\/find/);
     assert.match(text, /vet402/);
   }
-  const find = read("src/components/site/home/FindDelivered.tsx");
-  assert.match(find, /One string of 3 to 80 characters goes to GET \/api\/v1\/find as q/);
+  const tryJob = read("src/components/site/home/HomeTryJob.tsx");
+  assert.match(tryJob, /\/api\/v1\/find\?/);
   assert.doesNotMatch(JSON.stringify(agentCardForSettled(null)), /\/api\/v1\/paid\/find/);
 });
 
