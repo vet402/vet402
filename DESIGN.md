@@ -2,38 +2,43 @@
 
 Do not mix them. A methodology page that looks like a dashboard card grid, or Operate chrome on the home page, is a product error.
 
-## Front page (short sentences, a box that works, 2026-12-27)
+## Front page (one working box, 2026-12-27)
 
-The page answers one question for a developer whose agent buys APIs: what can I do here, and what do I press. The first screen holds a two-line heading, one sentence, two buttons, three counts, and a box that searches real sellers. Everything longer is one click down.
+The page tells a developer whose agent buys APIs what vet402 does, and lets them try it at once. The first screen holds a two-line heading, one sentence, three counts, two buttons, and a box that searches real sellers. Everything longer is one press down.
 
-Applies to: `/` only. Implementation: `src/app/page.tsx`, `src/app/home-lp.module.css`, `src/components/site/home/HomeTryJob.tsx`. `src/app/home.module.css` now serves only the paste check embedded on `/x402/check-a-seller`. This replaces the 2026-12-09 question and receipt page, which had replaced the 2026-11-21 first screen that was paste-and-check only.
+Applies to: `/` only, which draws its own bar and footer. Implementation: `src/app/page.tsx`, `src/app/home-lp.module.css`, `src/components/site/home/*`, copy in `src/lib/home/lp-copy.ts` and `src/lib/og/home-copy.ts`. `src/app/home.module.css` now serves only the paste check embedded on `/x402/check-a-seller`. This replaces the 2026-12-09 question and receipt page.
 
 ### Order
 
-First screen, `Find. Pay. Prove.` with the setup tabs, `vet402 buys first. Your agent buys next.` with the outcome bar and one live row per verdict, pricing, folded questions, footer groups.
+First screen, `One integration, from search to proof.` with six stages and the setup tabs, `vet402 buys first. Your agent buys next.` with the flow, one live row per verdict, the outcome bar and `What vet402 does not do`, pricing, developer details, footer.
 
 ### Layout
 
-- Content width 1200px. Hero is two columns, 1.2fr / 1fr, and one column at 960px and below. No horizontal scroll at 375px.
-- Section bands alternate `--bg` and `--surface`, split by 1px lines. Buttons use an 8px radius, and only the box in the hero has a soft shadow.
-- Touch targets are 44px or taller on small screens. Input text is 16px or larger.
+- The hero is two equal columns from 769px up and one column at 768px and below. No sideways page scroll from 320px up.
+- Panels use a 1px line and a 10px to 16px radius. The answer card in the box tilts with a mouse on wide screens. Static cards stay still.
+- At 768px and below, targets are 44px or taller, input text is 16px, and the comparison column of the six stages stays folded behind a `+` button.
+- Code never breaks inside a token. It scrolls sideways in its own box.
 
 ### Type
 
-Inter carries every word. Fragment Mono is for code. The heading is `clamp(2.25rem, 4.2vw, 3.625rem)`, weight 700, two lines that do not wrap on wide screens. Body text is 15px to 17px.
+Geist carries every word. JetBrains Mono is for code, hosts, counts, prices and times. Both are self-hosted through `next/font`. The heading has a line height of 1.16 and two lines that do not wrap.
 
 ### Colour
 
-- Greys are neutral (R = G = B) in light and dark, and dark follows `prefers-color-scheme`. Tokens sit on `.lp`.
-- The three verdict colours are the only hues: `--verdict-allow`, `--verdict-warn` and `--verdict-block`, each with a `-bg` pair. They are defined once, in `globals.css`. A verdict always shows its word and a mark, so the meaning does not depend on the colour.
+- Greys are neutral (R = G = B) in light and dark, and dark follows `prefers-color-scheme`.
+- The three verdict colours are the only hues: `--lp-allow`, `--lp-warn` and `--lp-block`, each with `-bg` and `-line`. They are defined once, in `globals.css`. A verdict always shows its word, so the meaning does not depend on the colour.
+- The light that crosses the answer card is painted behind the text.
 
 ### Front page rules
 
-- A section is a one-line heading and at most one sentence. Definitions, limits and the roadmap go in a fold or on another page.
 - Counts come from the ledger read. When it cannot be read, the page shows no number. The outcome bar appears only when its four parts add up to the settled total.
-- The box calls the API only after a press, never on load, and never pays.
-- A BLOCK row shows a shortened seller id and links to its record.
-- The only looping motion is the spinner while the box waits for an answer. It and all transitions are off under `prefers-reduced-motion: reduce`.
+- The box opens with a live search result the server read, and only when that result is ALLOW and at most six hours old. Otherwise it opens with the latest delivered purchase.
+- The browser calls the API only after a press, and the page never pays.
+- The card shows one short reason. The sentences of the API sit in the fold under it, unshortened.
+- A BLOCK row shows a shortened seller id, without its host.
+- The footer always carries "If a check cannot be verified, do not pay." with the status link.
+- What vet402 does not do is written once, in its own block.
+- Loops, tilt and transitions stop under `prefers-reduced-motion: reduce`, and the loops and tilt also stop at 768px and below.
 
 ## Public default (monochrome, 2026-11-29 D1)
 
