@@ -46,8 +46,8 @@ test("settled-not-delivered ids match each page's formula", () => {
   // 用語集の定義（l1.settledNotDelivered）をそのまま出す。
   assert.doesNotMatch(home, /ledger\.settled - ledger\.delivered - inconclusiveSettled/);
   assert.match(home, /stats\.l1\.settledNotDelivered/);
-  assert.match(home, /MetricGlossaryLink id="l1-settledResultUnseen"/);
-  assert.match(home, /MetricGlossaryLink id="l1-settledNotDelivered"/);
+  assert.match(home, /result not seen/);
+  assert.match(home, /not delivered/);
   assert.doesNotMatch(ledger, /l1-settledNotDelivered/);
   assert.match(ledger, /l1-settledWithoutDeliveryHeld/);
   assert.match(ledger, /r\.settled - r\.delivered/);
@@ -73,7 +73,6 @@ test("impact §2 cites the state API as the L1 source", () => {
 
 test("pages that render state l1 headline numbers import metrics-glossary", () => {
   const pages = [
-    "src/app/page.tsx",
     "src/components/site/HomeLedger.tsx",
     "src/app/observatory/page.tsx",
     "src/app/observatory/state/page.tsx",

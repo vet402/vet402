@@ -33,7 +33,7 @@ const EXEMPT_FETCH: Readonly<Record<string, string>> = {
   "src/components/site/RecordSubscribe.tsx": "相手: vet402 自サイト API（ブラウザ）。",
   "src/components/site/StatusBanner.tsx": "相手: vet402 自サイト API（ブラウザ）。",
   "src/components/site/SubscriptionAction.tsx": "相手: vet402 自サイト API（ブラウザ）。",
-  "src/components/site/home/FindDelivered.tsx": "相手: vet402 自サイト API（ブラウザ）。",
+  "src/components/site/home/HomeTryJob.tsx": "相手: vet402 自サイト API（ブラウザ）。",
   "src/components/site/home/PasteCheck.tsx": "相手: vet402 自サイト API（ブラウザ）。",
   "src/components/site/sellers/DecisionAnswer.tsx": "相手: vet402 自サイト API（ブラウザ）。",
   "src/components/site/sellers/FixFirstBoardClient.tsx": "相手: vet402 自サイト API（ブラウザ）。",

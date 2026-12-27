@@ -92,9 +92,12 @@ test("static sitemap includes only /sellers/{host} index URLs, not /sellers inde
 });
 
 test("internal links: home and /sellers use indexable host list", () => {
-  assert.match(read("src/app/page.tsx"), /HomeIndexedSellers/);
-  assert.match(read("src/components/site/home/HomeIndexedSellers.tsx"), /href="\/sellers"/);
-  assert.doesNotMatch(read("src/components/site/home/HomeIndexedSellers.tsx"), /sellerPath/);
+  const home = read("src/app/page.tsx");
+  assert.match(home, /href="\/sellers"/);
+  assert.doesNotMatch(home, /HomeIndexedSellers/);
+  assert.doesNotMatch(home, /sellerPath\s*\(/);
+  assert.doesNotMatch(home, /href=\{`\/sellers\/\$\{/);
+  assert.doesNotMatch(home, /\/sellers\/" \+/);
   assert.match(read("src/app/sellers/page.tsx"), /indexableHosts=/);
   const views = read("src/components/site/sellers/SellersViews.tsx");
   assert.match(views, /delivery in the last 30 days or a signed payee claim/);

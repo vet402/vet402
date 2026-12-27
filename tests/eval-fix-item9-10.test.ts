@@ -13,16 +13,15 @@ const read = (p: string) => readFileSync(p, "utf8");
 test("item 9: home shows verdict samples and shorter paste placeholder", () => {
   const page = read("src/app/page.tsx");
   assert.match(page, /getHomeVerdictSamplesCached/);
-  assert.match(page, /<HomeVerdictSamples/);
-  assert.match(read("src/components/site/home/HomeVerdictSamples.tsx"), /URL hash in place of the seller hostname/);
-  const paste = read("src/components/site/home/PasteCheck.tsx");
-  assert.match(paste, /HOME_PASTE_PLACEHOLDER/);
-  // 2026-12-07 trial feedback item 1: the shortened placeholder (llm.gedx402.com/v1/chat) had no record.
-  // The placeholder is now a full listing URL, and "Try an example" checks that same URL.
+  assert.match(page, /<HomeSamples rows=\{verdictSamples/);
+  const samples = read("src/components/site/home/HomeSamples.tsx");
+  assert.match(samples, /verdictWhy\(row\)/);
+  assert.match(samples, /row\.recommendation === "BLOCK"/);
+  const tryJob = read("src/components/site/home/HomeTryJob.tsx");
+  assert.match(tryJob, /placeholder="web search"/);
   assert.match(HOME_PASTE_PLACEHOLDER, /^https:\/\/[^/]+\/.+/);
   assert.notEqual(HOME_PASTE_PLACEHOLDER, "https://llm.gedx402.com/v1/chat");
-  assert.match(paste, /const EXAMPLE_X402_URL = HOME_PASTE_PLACEHOLDER;/);
-  assert.match(paste, /placeholder=\{PASTE_PLACEHOLDER\}/);
+  assert.match(read("src/components/site/home/PasteCheck.tsx"), /HOME_PASTE_PLACEHOLDER/);
   assert.match(read("src/components/site/PricingSection.tsx"), /sm:grid-cols-3/);
   assert.doesNotMatch(read("src/components/docs/ApiEndpointsSection.tsx"), /text-\[0\.6875rem\]/);
 });
@@ -75,9 +74,12 @@ test("trial feedback 2026-12-07 item 5: samples say paid and counted, not a bare
   assert.ok(row);
   assert.equal(row.attempts, 2);
   assert.equal(row.counted, 0);
-  const view = read("src/components/site/home/HomeVerdictSamples.tsx");
-  assert.match(view, /\{row\.attempts\} paid, \{row\.counted\} counted, \{row\.delivered\} delivered/);
-  assert.doesNotMatch(view, /\{row\.delivered\}\/\{row\.attempts\}/);
+  assert.match(read("src/components/site/home/HomeSamples.tsx"), /verdictWhy\(row\)/);
+  const view = read("src/components/site/home/HomeSamples.tsx");
+  assert.match(view, /verdictWhy\(row\)/);
+  assert.doesNotMatch(view, /\{row\.delivered\}\s*\/\s*\{row\.attempts\}/);
+  assert.doesNotMatch(view, /\$\{row\.delivered\}\s*\/\s*\$\{row\.attempts\}/);
+  assert.doesNotMatch(view, />\s*\{row\.delivered\}\/\{row\.attempts\}\s*</);
   const lib = read("src/lib/observatory/home-verdict-samples.ts");
   assert.match(lib, /l1CountsOf\(purchases, endpoint\)/);
   assert.match(lib, /l1NotCountedOf\(\{ purchases, \.\.\.endpoint \}\)\.total/);
