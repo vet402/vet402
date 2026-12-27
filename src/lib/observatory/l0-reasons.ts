@@ -13,6 +13,7 @@
 // ============================================================
 import {
   BODY_OVER_CAP_REASON,
+  BODY_READ_ERROR_REASON,
   L0_BODY_CAP_BYTES,
   L0_BODY_CAP_RAISED_ON,
   L0_LEGACY_BODY_CAP_BYTES,
@@ -80,6 +81,12 @@ export const L0_REASON_CODES: readonly L0ReasonCode[] = [
     code: BODY_OVER_CAP_REASON,
     verdict: "unverified",
     meaning: `The 402 body was larger than the ${L0_BODY_CAP_BYTES / 1024} KB vet402 reads and no PAYMENT-REQUIRED header was readable, so the envelope was not read in full.`,
+  },
+  {
+    code: BODY_READ_ERROR_REASON,
+    verdict: "unverified",
+    meaning:
+      "The 402 body read stopped before the envelope was read in full and no PAYMENT-REQUIRED header was readable, so the envelope was not measured.",
   },
   {
     code: "method_undeclared",
@@ -188,6 +195,8 @@ export function l0ReasonDetail(p: L0ProbeDetail): string | null {
       return `Unpaid ${p.method === "POST" ? "POST with an empty JSON body" : "request"} answered ${p.httpStatus ?? "4xx"} before any payment challenge; not measured (vet402 does not guess the input).`;
     case BODY_OVER_CAP_REASON:
       return `402 body over ${L0_BODY_CAP_BYTES / 1024} KB with no readable PAYMENT-REQUIRED header; envelope not read in full, not measured.`;
+    case BODY_READ_ERROR_REASON:
+      return "402 body read stopped before the envelope was read in full with no readable PAYMENT-REQUIRED header. The envelope was not measured.";
     default: {
       const r = l0ReasonCode(code);
       return r ? r.meaning : null;

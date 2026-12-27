@@ -177,6 +177,7 @@ export const L0_FAIL_FACT: Readonly<Record<string, string>> = {
   metadata_mismatch: "The 402 payTo or network differs from the listing.",
   no_mpp_challenge: "The 402 carried no Payment challenge an MPP client can pay.",
   body_over_cap: "The 402 body was larger than vet402 reads, so the envelope was not read in full.",
+  body_read_error: "The 402 body read stopped before the envelope was read in full.",
   stale_declaration: "The 402 payTo or network differs from a stale catalog declaration.",
 };
 
