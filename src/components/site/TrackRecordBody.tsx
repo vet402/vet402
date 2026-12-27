@@ -2,16 +2,18 @@ import Link from "next/link";
 import { TableScroll } from "@/components/site/TableScroll";
 import {
   missChain,
-  TRACK_RECORD_OUTCOME_LABEL,
+  missRecordLinks,
+  missResultText,
   TRACK_RECORD_TABLE_HEAD,
   TRACK_RECORD_VOTE_HEAD,
   trackRecordCite,
+  trackRecordCountNotes,
   trackRecordMissSections,
   trackRecordRows,
   trackRecordVoteRows,
   type TrackRecord,
 } from "@/lib/observatory/track-record";
-import { TRACK_RECORD_API_PATH, TRACK_RECORD_PATH, TRACK_RECORD_TITLE } from "@/lib/observatory/track-record-copy";
+import { TRACK_RECORD_API_PATH, TRACK_RECORD_CHANGES_NOTE, TRACK_RECORD_PATH, TRACK_RECORD_TITLE } from "@/lib/observatory/track-record-copy";
 
 function CountTable({ caption, head, rows }: { caption: string; head: readonly string[]; rows: string[][] }) {
   return (
@@ -62,21 +64,23 @@ export function TrackRecordBody({ record }: { record: TrackRecord }) {
 
       <h1 className="page-title mt-8">{TRACK_RECORD_TITLE}</h1>
       <p className="doc-p text-brand-deep font-medium">{record.answer}</p>
-      <p className="doc-p">
-        vet402 pays x402 sellers with its own money and keeps what came back. This page lines those purchases up and asks
-        how well one result told the next.
-      </p>
+      <p className="doc-p">{record.scope}</p>
 
       <section className="space-y-3">
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
-          <span>The next purchase, by the result of the previous one</span>
+          <span>The next payment, by the result of the previous one</span>
         </h2>
         <CountTable
-          caption="Next purchase by the result of the previous purchase"
+          caption="Next payment by the result of the previous payment"
           head={TRACK_RECORD_TABLE_HEAD}
           rows={trackRecordRows(record)}
         />
+        <ul className="list-disc space-y-2 pl-5">
+          {trackRecordCountNotes(record).map((n) => (
+            <li key={n}>{n}</li>
+          ))}
+        </ul>
       </section>
 
       <section className="space-y-3">
@@ -85,17 +89,18 @@ export function TrackRecordBody({ record }: { record: TrackRecord }) {
           <span>One vote per URL and per seller</span>
         </h2>
         <p className="doc-p">
-          A few sellers that vet402 pays often could set the rate above. Here each URL, and then each seller host, counts
-          once with its own rate.
+          A few sellers that vet402 pays often could set the share above. Here each URL, and then each seller host, counts
+          once with its own share.
         </p>
-        <CountTable caption="Rates with one vote per URL and per seller host" head={TRACK_RECORD_VOTE_HEAD} rows={trackRecordVoteRows(record)} />
+        <CountTable caption="Shares with one vote per URL and per seller host" head={TRACK_RECORD_VOTE_HEAD} rows={trackRecordVoteRows(record)} />
       </section>
 
       <section className="space-y-3">
         <h2 className="sec-head">
           <span className="sec-no">3.</span>
-          <span>Where the previous result was a wrong guide</span>
+          <span>Where the result changed</span>
         </h2>
+        <p className="doc-p">{TRACK_RECORD_CHANGES_NOTE}</p>
         {trackRecordMissSections(record).map((s) => (
           <div key={s.title} className="space-y-2">
             <h3 className="font-semibold text-brand-deep">
@@ -123,20 +128,23 @@ export function TrackRecordBody({ record }: { record: TrackRecord }) {
                           <span className="block w-[14rem] break-all">{m.url}</span>
                         </td>
                         <td>
-                          <time dateTime={m.nextAt}>{m.nextAt}</time> {TRACK_RECORD_OUTCOME_LABEL[m.nextOutcome]}
+                          <time dateTime={m.nextAt}>{m.nextAt}</time> {missResultText(m, m.nextOutcome)}
                         </td>
                         <td>
-                          <time dateTime={m.previousAt}>{m.previousAt}</time> {TRACK_RECORD_OUTCOME_LABEL[m.previousOutcome]}
+                          <time dateTime={m.previousAt}>{m.previousAt}</time> {missResultText(m, m.previousOutcome)}
                         </td>
                         <td>{missChain(m)}</td>
                         <td>
-                          <a
-                            href={m.recordUrl}
-                            aria-label={`Purchase record for ${m.url}`}
-                            className="doc-link inline-flex min-h-11 min-w-11 items-center"
-                          >
-                            Record
-                          </a>
+                          {missRecordLinks(m).map((l) => (
+                            <a
+                              key={l.label}
+                              href={l.url}
+                              aria-label={`${l.label} for ${m.url}`}
+                              className="doc-link inline-flex min-h-11 min-w-11 items-center"
+                            >
+                              {l.label}
+                            </a>
+                          ))}
                         </td>
                       </tr>
                     ))}

@@ -9,7 +9,7 @@ import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
 /**
- * /track-record（2026-12-28）: 前の購入の結果が次の購入の結果をどれだけ当てたか。
+ * /track-record（2026-12-28）: vet402 が支払いを送った時に中身が返ったかを、直前の支払いの結果ごとに数える。
  * 数え方は src/lib/observatory/track-record.ts。JSON・.md と同じ 1 つの読みから描く。
  */
 export const metadata: Metadata = pageMetadata({

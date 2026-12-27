@@ -168,7 +168,7 @@ export const getBazaarPriceDriftCached: () => Promise<BazaarPriceDriftRead | nul
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
 
-const trackRecordCached = unstable_cache(() => readTrackRecord(), ["observatory:track-record:v1"], {
+const trackRecordCached = unstable_cache(() => readTrackRecord(), ["observatory:track-record:v2"], {
   revalidate: PUBLIC_READ_REVALIDATE,
   tags: ["observatory"],
 });

@@ -4,22 +4,35 @@
 export const TRACK_RECORD_PATH = "/track-record";
 export const TRACK_RECORD_API_PATH = "/api/v1/track-record";
 
-export const TRACK_RECORD_TITLE = "Does the last delivery predict the next one?";
+/** 数がこれより少ない行・平均は、率を出さず件数だけ出す。 */
+export const TRACK_RECORD_MIN_COUNT = 30;
+
+export const TRACK_RECORD_TITLE = "When vet402 sent a payment, did the content come back?";
 
 export const TRACK_RECORD_DESCRIPTION =
-  "How often an x402 purchase was delivered when vet402's previous purchase at the same URL was delivered, when it was not, and on a first purchase. Counted from vet402's own paid purchases, with each miss linked to its record.";
+  "How often the content came back when vet402 sent an x402 payment, by the result of its previous payment at the same URL. Payments that did not settle are counted. Counts, dates and limits.";
+
+/** answer のすぐ後に置く（頁・.md・JSON の scope）。 */
+export const TRACK_RECORD_SCOPE =
+  "The share says how often content came back to vet402. It does not say whose side a failure was on. vet402 decides which sellers to pay and when, including retests that sellers asked for, so this is not a random sample and does not show that one result causes the next. It is not a score for ALLOW, WARN or BLOCK.";
+
+/** 結果が変わった購入の一覧のすぐ上に置く。 */
+export const TRACK_RECORD_CHANGES_NOTE =
+  "Each row is two payments in sequence at one URL. Both settled, one was delivered and one was not delivered. A row does not say whose side the failure was on. The linked record does, and it needs failures on two different UTC days before it names the seller's side. Payments that did not settle, and results vet402 could not judge, are counted in the table above and are not listed here.";
 
 export const TRACK_RECORD_UNREAD =
   "vet402 could not read its purchase records just now, so no numbers are shown.";
 
 /** 数え方と限界。頁の箇条書き・.md・JSON の limits が同じ配列を読む。 */
 export const TRACK_RECORD_LIMITS: readonly string[] = [
-  "These are vet402's own purchases. vet402 chose which sellers to pay and when to pay them again, so this is not a random sample of x402 sellers.",
-  "A purchase counts here once vet402 has re-read its payment on chain. Purchases still waiting for that re-read, and payment attempts that did not settle, are left out.",
-  "Delivered has the same definition as l1.delivered on GET /api/v1/observatory/state: the payment settled, the paid answer was a 2xx other than 202, and the body was not recorded as empty. A 202 counts when vet402 later fetched the result and found it complete.",
-  "A paid answer of HTTP 4xx can come from the way vet402 formed its request, and a 202 or a missing answer means vet402 did not see the result. Neither shows here that a seller was at fault. They stay in the totals as purchases without a delivery, and the table gives each its own column.",
-  "Purchases are lined up by URL, HTTP method and payment chain. The previous purchase can be older than the window. A purchase with no earlier one in that line is a first purchase.",
-  "This is the record of the previous purchase. It does not grade ALLOW, WARN or BLOCK, because vet402 has not recomputed here which verdict stood at the time of each purchase.",
+  "A payment counts here once vet402 has signed it, sent it to the seller and finished checking it. Attempts that ended before vet402 sent a payment, such as a price over vet402's cap or a listing without an HTTP 402 answer, are left out.",
+  "Content came back means the paid request answered with a 2xx other than 202 and the body was not recorded as empty. A 202 counts when the payment settled and vet402 later fetched the result and found it complete. When the payment also settled, this is l1.delivered on GET /api/v1/observatory/state. That endpoint does not count content whose payment vet402 could not confirm.",
+  "Payment did not settle means vet402 sent a signed payment, found no settled payment for it on chain, and got no content back. The seller may have refused the payment, the settlement may have failed, or vet402 may have formed the request in a way the seller did not accept. If vet402 later finds the payment on chain, the row moves to another column.",
+  "Settled and not delivered has the same definition as l1.settledNotDelivered on GET /api/v1/observatory/state: the payment settled and the answer was an HTTP 5xx, another status outside 2xx and 4xx, or an empty 2xx. A purchase the seller later refunded stays in this count.",
+  "Settled and not judged means an HTTP 4xx after payment, which can come from the way vet402 formed its request, or a 202 or missing answer, where vet402 did not see the result. These payments stay in the total, so they lower the share.",
+  `A share or mean over fewer than ${TRACK_RECORD_MIN_COUNT} payments, URLs or hosts is not shown. A share with any miss in it is shown as 99.9% at most.`,
+  "Payments are lined up by URL, HTTP method and payment chain. The previous payment can be older than the window. A payment with no earlier one in that line is in the last row, even when vet402 had paid the same URL on another chain.",
+  "vet402 has not recomputed here which verdict stood at the time of each payment.",
   "Purchases vet402 keeps hidden until a later date are left out until that date. Rows copied from the vet402-solana delivery ledger are left out, as they are in vet402's public totals.",
-  "The numbers describe past purchases. The next payment can turn out differently.",
+  "The numbers describe past payments. The next one can turn out differently.",
 ];
