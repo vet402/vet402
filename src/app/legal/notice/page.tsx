@@ -335,7 +335,9 @@ export default async function LegalNoticePage() {
                     ? "The paid seller check and the paid seller search take no payment on Base at the moment. "
                     : ""}
                   {solanaOverage
-                    ? "The paid seller check at /api/v1/paid/check can also be paid in USDC on Solana over MPP. The paid seller search and the RWA facts record take USDC on Base."
+                    ? rails.base === null
+                      ? "The paid seller check at /api/v1/paid/check can be paid in USDC on Solana over MPP. The RWA facts record takes USDC on Base."
+                      : "The paid seller check at /api/v1/paid/check can also be paid in USDC on Solana over MPP. The paid seller search and the RWA facts record take USDC on Base."
                     : "Payment in USDC on Solana over MPP is closed at the moment."}{" "}
                   {overageOffered
                     ? "A key-less check past the free limit is a separate purchase, and its payment methods are in its own row below."

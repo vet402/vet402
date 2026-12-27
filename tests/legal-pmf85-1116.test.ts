@@ -103,7 +103,7 @@ test("terms and privacy: revision and last-updated dates match the November 2026
     LEGAL_PRIVACY_DISPLAY,
   } = await import("@/lib/legal/document-dates");
   for (const [f, display, dateConst, expected] of [
-    ["src/app/legal/terms/page.tsx", LEGAL_TERMS_PRIVACY_DISPLAY, "LEGAL_TERMS_PRIVACY_DISPLAY", "December 28, 2026"],
+    ["src/app/legal/terms/page.tsx", LEGAL_TERMS_PRIVACY_DISPLAY, "LEGAL_TERMS_PRIVACY_DISPLAY", "December 29, 2026"],
     ["src/app/legal/privacy/page.tsx", LEGAL_PRIVACY_DISPLAY, "LEGAL_PRIVACY_DISPLAY", "December 29, 2026"],
   ] as const) {
     const src = read(f);

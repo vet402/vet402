@@ -131,9 +131,10 @@ export default async function PrivacyPage() {
             <li>
               <strong>Stored answers for a repeated decision request</strong> (<code>decision_idempotency</code>): when a
               call with an API key to <code>/api/v1/resources/{"{id}"}/decision</code> carries an{" "}
-              <code>Idempotency-Key</code> header, vet402 stores the answer, which can include the payer address given in
-              the request, under a one-way hash of the request details. The same request gets that answer for 10 minutes.
-              After that the row is deleted when a later answer is stored
+              <code>Idempotency-Key</code> header, vet402 stores the answer under a one-way hash of the request details.
+              The answer can include the payer address given in the request. The same request gets that answer for 10
+              minutes, unless a block list change affects it. In that case vet402 computes the answer again and stores the
+              new one. Expired rows are deleted when a later answer is stored
             </li>
             <li>Billing metadata via Stripe (vet402 does not store card numbers)</li>
             {/* 2026-12-08 privacy D4: x402_overage_payments（src/lib/paid-check/ledger.ts）。列は network / rail / payer /
@@ -144,20 +145,21 @@ export default async function PrivacyPage() {
               reference, the API route that was paid for, when it settled, and whether the payer was one of
               vet402&apos;s own wallets. vet402 keeps these as the record of what was paid. The row holds no IP
               address, no User-Agent and no query of the request. For a payment over MPP that got no verdict,{" "}
-              <code>mpp_unused_prepaid</code> also holds the paying wallet address, the receiving address, the amount, the
-              transaction signature, the API route, the reason, and the refund transaction if there was one
+              <code>mpp_unused_prepaid</code> also holds the network, the paying wallet address, the receiving address, the
+              amount, the transaction signature, the API route, the reason and the time. After a refund it also holds the
+              refund time and transaction
             </li>
             {/* 2026-12-28: payment_approval_requests（src/lib/approve/store.ts・get.ts・constants.ts）。 */}
             <li>
-              <strong>Payment approval links</strong> (<code>payment_approval_requests</code>): when an agent asks vet402
-              for a link where a person approves a payment, vet402 stores the full URL to be paid, the method, the
-              network, the token, the amount, the receiving address, the payment terms from the seller&apos;s 402 answer,
-              the vet402 verdict, a payment nonce, the short purpose text if the agent sent one, and one-way hashes of the
-              two access tokens of the link. A link that nobody approves expires after 15 minutes. When you approve, vet402
-              also stores your paying wallet address and the signed payment header. vet402 gives that header to the agent
-              once and then deletes it from the row. A header that was not picked up cannot be given out later than 10
-              minutes after the approval, and vet402 deletes it the next time an approval is read. The rest of the row
-              stays
+              <strong>Payment approval links</strong> (<code>payment_approval_requests</code>): an agent can ask vet402
+              for a link where a person approves a payment. vet402 then stores the full URL to be paid, the method, the
+              network, the token, the amount and the receiving address. It also stores the payment terms from the
+              seller&apos;s 402 answer, the vet402 verdict, a payment nonce, the short purpose text if the agent sent one,
+              and one-way hashes of the two access tokens of the link. A link that nobody approves expires after 15
+              minutes. When you approve, vet402 also stores your paying wallet address and the signed payment header.
+              vet402 gives that header to the agent once and then deletes it from the row. A header that was not picked up
+              cannot be given out later than 10 minutes after the approval. vet402 deletes it the next time that approval
+              is opened, or the next time an agent asks for the status of any approval. The rest of the row stays
             </li>
             {/* 2026-12-23 オーナー承認（13:41）。payment_authorizations（src/lib/db/schema.ts・src/lib/payments/core）。 */}
             <li>
@@ -184,9 +186,9 @@ export default async function PrivacyPage() {
               kinds of payment details as above, and when the paid period ends. For vet402 Pro paid in USDC, the internal
               account id, a reference to the payment and when the paid period ends. When Pro is bought without an API key,
               vet402 also keeps which account belongs to the paying wallet address. vet402 also keeps which host proved
-              control before a seller plan payment and when (<code>seller_plan_proofs</code>), the paying wallet address and
-              nonce of a seller plan payment it refused (<code>seller_plan_browser_refused_nonces</code>), and, when a wallet
-              that bought Pro signs a message to get a new key, a one-way hash of that message, the wallet address and
+              control for a seller plan, and when (<code>seller_plan_proofs</code>). For a seller plan payment it refused, it
+              keeps the paying wallet address and nonce (<code>seller_plan_browser_refused_nonces</code>). When a wallet that
+              bought Pro signs a message to get a new key, it keeps a one-way hash of that message, the wallet address and
               the time (<code>pro_keyless_recovery_uses</code>). The rows hold no signature, no IP
               address and no User-Agent
             </li>
@@ -257,11 +259,10 @@ export default async function PrivacyPage() {
               <code>rest:presign</code>) made without an API key, a count per UTC day, client name and API route. Since 2026-12-06 a key-less call made by the{" "}
               <code>safePay</code> function of <code>@vet402/sdk</code> is counted under the route{" "}
               <code>rest:safepay</code> instead. The same table also counts key-less answers from seller search (
-              <code>GET /api/v1/find</code>, route <code>rest:find</code>) and paid seller search (
-              <code>/api/v1/paid/find</code>, route <code>paid:find</code>), and requests for{" "}
-              <code>/.well-known/agent-card.json</code>, <code>/.well-known/agent.json</code>, <code>/llms.txt</code>,{" "}
-              <code>/llms-full.txt</code> and <code>/.well-known/x402</code>, under routes that start with{" "}
-              <code>discovery:</code>. Since 2026-10-28 the same table also counts calls to
+              <code>GET /api/v1/find</code> as <code>rest:find</code>, <code>/api/v1/paid/find</code> as{" "}
+              <code>paid:find</code>). It also counts requests for <code>/.well-known/agent-card.json</code>,{" "}
+              <code>/.well-known/agent.json</code>, <code>/llms.txt</code>, <code>/llms-full.txt</code> and{" "}
+              <code>/.well-known/x402</code>, under routes that start with <code>discovery:</code>. Since 2026-10-28 the same table also counts calls to
               the MCP server at https://vet402.com/mcp that are answered with HTTP 200, under the
               routes <code>mcp:initialize</code>, <code>mcp:check_x402_seller</code>,{" "}
               <code>mcp:check_my_x402_endpoint</code>, <code>mcp:find_x402_sellers</code> and{" "}
@@ -425,9 +426,9 @@ export default async function PrivacyPage() {
               <strong>Weekly key-less caller counts</strong>: for key-less API requests, vet402 uses a
               secret salt that is replaced every week. For each request vet402 computes{" "}
               <code>sha256(salt + IP address + line break + User-Agent)</code> with that week&apos;s salt; the IP address
-              and User-Agent are not stored. vet402 keeps the digest, which UTC calendar dates it appeared
-              on, how many calls it made on each date, and whether bloom-filter positions carried from the prior week mark the caller as active
-              the previous week; during the week it writes those positions into the following week&apos;s
+              and User-Agent are not stored. vet402 keeps the digest, the UTC calendar dates it appeared
+              on, and the number of calls on each date. It also keeps whether bloom-filter positions carried from the prior
+              week mark the caller as active the previous week. During the week it writes those positions into the following week&apos;s
               table and does not keep the previous week&apos;s salt. When vet402 closes a UTC week it deletes
               that week&apos;s salt, digests, and carry bits for that week. Only five counts remain: how
               many distinct callers, how many called the key-less API on 2 or more UTC days in the week,
@@ -710,10 +711,10 @@ export default async function PrivacyPage() {
             To ask about removal, use the email address above.
           </p>
           <p>
-            Deleting your account does not delete these records either: the usage meter (<code>api_usage</code> with the
-            internal key id, <code>owner_usage</code> with the internal account id), quota notices with the internal
-            account id, outcome reports with the internal key id, the note and the evidence link, and payments you reported
-            with the internal key id. They have no scheduled deletion and are kept without an expiry date.
+            Deleting your account also leaves these records: the usage meter (<code>api_usage</code> keeps the internal key
+            id and <code>owner_usage</code> the internal account id), quota notices (internal account id), outcome reports
+            (internal key id, note and evidence link) and payments you reported (internal key id). They have no scheduled
+            deletion and are kept without an expiry date.
           </p>
           <p>
             Payment approval rows have no scheduled deletion. The signed payment header in a row is deleted as described
@@ -1010,6 +1011,12 @@ export default async function PrivacyPage() {
           <p>
             Site usage counts on vet402.com use no cookies. vet402 sets no analytics cookies and no
             advertising cookies.
+          </p>
+          <p>
+            Separately from cookies, some pages keep items in your browser&apos;s <code>sessionStorage</code> for the open
+            tab: a service status message, recent decision answers, a marker that you signed in to the dashboard, your
+            remaining prepaid lookups, a proof token for a seller plan, and the token from a confirm or unsubscribe link in
+            an email.
           </p>
         </section>
 
