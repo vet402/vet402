@@ -232,7 +232,7 @@ test("env 行: VOUCH_API_KEY 未設定は `unset (keyless: 60/min per IP)`、他
 test("refuse の画にも env 行が出て、鍵なしは keyless と名乗る", () => {
   const keyless = renderRefuse({ ...refuseView, envReady: { GRAPH_API_KEY: true, VOUCH_API_KEY: false } });
   const text = keyless.join("\n");
-  assert.match(text, /env\s+GRAPH_API_KEY=set\s+VOUCH_API_KEY=unset \(keyless: 10\/min per IP\)/, text);
+  assert.match(text, /env\s+GRAPH_API_KEY=set\s+VOUCH_API_KEY=unset \(keyless: 60\/min per IP\)/, text);
   for (const line of keyless) assert.ok(line.length <= MAX_WIDTH, `${line.length} 桁ある: ${line}`);
   const withKey = renderRefuse({ ...refuseView, envReady: { GRAPH_API_KEY: true, VOUCH_API_KEY: true } }).join("\n");
   assert.match(withKey, /VOUCH_API_KEY=set/);

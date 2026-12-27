@@ -193,7 +193,7 @@ test("VOUCH_API_KEY 無しでも空撃ちは走り、Authorization を付けず�
   }
   assert.equal(view.envReady.VOUCH_API_KEY, false);
   assert.equal(view.envReady.GRAPH_API_KEY, true);
-  assert.match(out.join("\n"), /VOUCH_API_KEY=unset \(keyless: 10\/min per IP\)/, out.join("\n"));
+  assert.match(out.join("\n"), /VOUCH_API_KEY=unset \(keyless: 60\/min per IP\)/, out.join("\n"));
   assert.deepEqual(w.signAccesses(), []);
 });
 

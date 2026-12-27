@@ -177,7 +177,7 @@ test("VOUCH_API_KEY 無しでも refuse は走り、/decision に Authorization 
   assert.equal(view.vet402.recommendation, "WARN");
   assert.deepEqual(view.envReady, { GRAPH_API_KEY: true, VOUCH_API_KEY: false });
   const text = lines.join("\n");
-  assert.match(text, /VOUCH_API_KEY=unset \(keyless: 10\/min per IP\)/, text);
+  assert.match(text, /VOUCH_API_KEY=unset \(keyless: 60\/min per IP\)/, text);
   assert.match(text, /GRAPH_API_KEY=set/);
 });
 
