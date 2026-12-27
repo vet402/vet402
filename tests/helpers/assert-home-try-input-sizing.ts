@@ -34,7 +34,7 @@ function pxAtLeast(value: string, min: number, where: string): void {
   assert.ok(Number(m[1]) >= min, `${where} min-height ${value.trim()}`);
 }
 
-function balancedBody(css: string, header: string): string {
+export function balancedBody(css: string, header: string): string {
   const at = css.indexOf(header);
   assert.ok(at >= 0, header);
   const open = css.indexOf("{", at);
@@ -58,6 +58,13 @@ export function assertReducedMotionStopsSpin(): void {
   assert.match(block, /\.lp \*/);
   assert.match(block, /animation:\s*none/);
   assert.match(block, /transition:\s*none/);
+}
+
+export function assertNarrowMotionStops(): void {
+  const css = readFileSync("src/app/home-lp.module.css", "utf8");
+  const block = balancedBody(css, "@media (max-width: 768px)");
+  assert.match(block, /animation:\s*none/);
+  assert.match(block, /transform:\s*none/);
 }
 
 export function assertHeroColumnAt960(): void {

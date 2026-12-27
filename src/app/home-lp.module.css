@@ -936,6 +936,7 @@
 
 .codeHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   min-height: 34px;
@@ -1421,6 +1422,12 @@ button.sampleRow:hover {
 }
 
 @media (max-width: 768px) {
+  /* A touch screen has no hover to show the cut part of a URL. */
+  .url > span {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
   .hero {
     grid-template-columns: minmax(0, 1fr);
   }

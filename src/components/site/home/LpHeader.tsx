@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import TrackedLink from "@/components/site/TrackedLink";
 import { ReceiptSeal } from "@/components/site/home/LpMark";
@@ -9,6 +9,19 @@ import { HOME_CONNECT_BUTTON } from "@/lib/og/home-copy";
 
 export function LpHeader({ s }: { s: Record<string, string> }) {
   const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [open]);
+
   const links = LP_NAV.map((n) => (
     <a key={n.href} href={n.href} onClick={() => setOpen(false)}>
       {n.label}
@@ -26,7 +39,7 @@ export function LpHeader({ s }: { s: Record<string, string> }) {
       <TrackedLink href="/connect" event="home_cta" props={{ target: "connect_agent" }} className={`${s.btn} ${s.barCta}`}>
         {HOME_CONNECT_BUTTON}
       </TrackedLink>
-      <button type="button" className={s.menuBtn} aria-expanded={open} aria-controls="lp-menu" onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" className={s.menuBtn} aria-expanded={open} aria-controls="lp-menu" onClick={() => setOpen(!open)}>
         {open ? "Close" : "Menu"}
       </button>
       {open ? (

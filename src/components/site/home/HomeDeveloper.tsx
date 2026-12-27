@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { urlOf } from "@/lib/home/typed-url";
+import { urlOf, withoutCredentials } from "@/lib/home/typed-url";
 import { LP_CHECKS } from "@/lib/home/lp-copy";
 import { readBodyCapped } from "@/lib/net/read-capped";
 
@@ -10,6 +10,7 @@ type Answer = { at: "idle" } | { at: "loading" } | { at: "error"; text: string }
 const FAILED = "Could not load the public record. Try again.";
 const MAX_ANSWER_BYTES = 1_000_000;
 const LIMITED = "Free keyless limit reached. See pricing for more checks.";
+const TIMED_OUT = "This took too long and was stopped. Try again.";
 const BUSY = "Too many tries. Wait a minute, then try again.";
 const NOT_READ = "That could not be read. Paste a full https URL, or search with 3 to 80 characters.";
 
@@ -18,13 +19,17 @@ async function ask(path: string): Promise<Answer> {
   try {
     const res = await fetch(path, { signal: AbortSignal.timeout(12_000), cache: "no-store" });
     if (res.status === 402) return { at: "error", text: LIMITED };
-    if (res.status === 400) return { at: "error", text: NOT_READ };
     const body: unknown = JSON.parse(await readBodyCapped(res, MAX_ANSWER_BYTES));
+    if (res.status === 400) {
+      // The API names the part it refused, for example an unknown network.
+      const why = (body as { reason?: unknown } | null)?.reason;
+      return { at: "error", text: typeof why === "string" ? `Not accepted: ${why.replaceAll("_", " ")}.` : NOT_READ };
+    }
     if (res.status === 429) return { at: "error", text: (body as { error?: string } | null)?.error === "keyless_daily_limit" ? LIMITED : BUSY };
     if (!res.ok) return { at: "error", text: FAILED };
     return { at: "json", text: JSON.stringify(body, null, 2) };
-  } catch {
-    return { at: "error", text: FAILED };
+  } catch (e) {
+    return { at: "error", text: (e as { name?: string } | null)?.name === "TimeoutError" ? TIMED_OUT : FAILED };
   }
 }
 
@@ -59,8 +64,16 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
       box.current.scrollIntoView();
     };
     open();
+    // A second press on the same link changes no hash, so the link itself is watched as well.
+    const again = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest?.('a[href="#lp-developers"]')) setTimeout(open);
+    };
     window.addEventListener("hashchange", open);
-    return () => window.removeEventListener("hashchange", open);
+    document.addEventListener("click", again);
+    return () => {
+      window.removeEventListener("hashchange", open);
+      document.removeEventListener("click", again);
+    };
   }, []);
 
   async function onCheck(e: FormEvent) {
@@ -82,7 +95,7 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
     const f = new FormData(e.currentTarget);
     const job = String(f.get("q")).trim();
     const q = new URLSearchParams({
-      q: urlOf(job)?.href ?? job,
+      q: urlOf(job)?.href ?? withoutCredentials(job),
       pay_network: String(f.get("network")),
       pay_asset: String(f.get("asset")),
       max_usd: String(f.get("max")),

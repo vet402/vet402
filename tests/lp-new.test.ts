@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { sellerChangeAlertsLimitFor } from "@/lib/billing/plans";
-import { HOME_H1, HOME_LEDE } from "@/lib/og/home-copy";
+import { HOME_CONNECT_BUTTON, HOME_COPY_PROMPT_BUTTON, HOME_H1, HOME_LEDE } from "@/lib/og/home-copy";
 import { HOME_PROTECT_LABEL, HOME_PROTECT_LIMITS } from "@/lib/home/lp-fold-copy";
 
 const page = readFileSync("src/app/page.tsx", "utf8");
@@ -13,9 +13,13 @@ const FORBIDDEN = /\b(DEMO|mock|Mock Review|sample-|example seller|17,731)\b/i;
 
 test("hero uses approved H1 and lede", () => {
   assert.match(page, /HOME_H1_LINES/);
-  assert.match(page, /HOME_LEDE/);
   assert.equal(HOME_H1, "All-in-one API buying for AI agents");
-  assert.ok(HOME_LEDE.length > 20);
+  assert.equal(HOME_LEDE, "Pass a task and a budget: find and check APIs, buy from your wallet, then verify the payment.");
+  assert.equal(HOME_CONNECT_BUTTON, "Connect your agent");
+  assert.equal(HOME_COPY_PROMPT_BUTTON, "Copy agent prompt");
+  assert.match(page, /HOME_LEDE/);
+  assert.match(page, /vet402 buys first\./);
+  assert.match(page, /Your agent buys next\./);
 });
 
 test("Protect stays in a closed details block and does not invite or make an unconditional custody claim", () => {

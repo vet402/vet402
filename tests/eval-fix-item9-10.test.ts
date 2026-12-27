@@ -75,6 +75,11 @@ test("trial feedback 2026-12-07 item 5: samples say paid and counted, not a bare
   assert.equal(row.attempts, 2);
   assert.equal(row.counted, 0);
   assert.match(read("src/components/site/home/HomeSamples.tsx"), /verdictWhy\(row\)/);
+  const view = read("src/components/site/home/HomeSamples.tsx");
+  assert.match(view, /verdictWhy\(row\)/);
+  assert.doesNotMatch(view, /\{row\.delivered\}\s*\/\s*\{row\.attempts\}/);
+  assert.doesNotMatch(view, /\$\{row\.delivered\}\s*\/\s*\$\{row\.attempts\}/);
+  assert.doesNotMatch(view, />\s*\{row\.delivered\}\/\{row\.attempts\}\s*</);
   const lib = read("src/lib/observatory/home-verdict-samples.ts");
   assert.match(lib, /l1CountsOf\(purchases, endpoint\)/);
   assert.match(lib, /l1NotCountedOf\(\{ purchases, \.\.\.endpoint \}\)\.total/);

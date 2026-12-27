@@ -10,7 +10,7 @@ import { LP_FLOW, LP_FLOW_SCOPE } from "@/lib/home/lp-copy";
 import { WORKBENCH_ASK, type WorkbenchAsk } from "@/lib/home/lp-events";
 import { HOME_TRY_LINE } from "@/lib/og/home-copy";
 import { shortReason } from "@/lib/home/short-reason";
-import { urlOf } from "@/lib/home/typed-url";
+import { urlOf, withoutCredentials } from "@/lib/home/typed-url";
 import { SplitUrl } from "@/components/site/home/SplitUrl";
 
 /**
@@ -52,6 +52,11 @@ type State =
   | { at: "loading"; text: string }
   | { at: "message"; text: string; href?: string; link?: string }
   | { at: "found"; shown: Shown; others: Alternative[] };
+
+/** Only the daily limit has somewhere to go. Every other stop can be tried again. */
+function stopped(text: string): State {
+  return text === DAILY_LIMIT ? { at: "message", text, href: "/pricing", link: "See pricing" } : { at: "message", text };
+}
 
 class Stop extends Error {
   constructor(
@@ -125,6 +130,7 @@ function looksLikeUserinfoUrl(raw: string): boolean {
 export type LatestPurchase = { host: string; path: string; amount: string; asset: string; caption: string; txUrl: string | null };
 
 const FALLBACK: Partial<Record<GateTone, string>> = {
+  WAIT: "Name a job, or paste an https URL.",
   ALLOW: "Payment terms are checked before your agent signs.",
   WARN: "Stop and review this seller before paying.",
   BLOCK: "Your agent stops before paying this seller.",
@@ -158,6 +164,8 @@ export function HomeTryJob({
   const [state, setState] = useState<State>({ at: "idle" });
   const run = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
+  /** The last row asked for from the public record, so Try again repeats that and does not start a search. */
+  const asked = useRef<WorkbenchAsk | null>(null);
 
   async function checkUrl(url: string, method: string | undefined, signal: AbortSignal): Promise<Check | null> {
     const checkTarget = httpsWithoutUserinfo(url);
@@ -181,7 +189,7 @@ export function HomeTryJob({
     }
     const list = found.body?.alternatives ?? [];
     if (list.length === 0) {
-      return { at: "message", text: "No delivered APIs found for this task and limit." };
+      return { at: "message", text: "No delivered APIs found for this task and limit. Jobs that work today: web search, weather, token price, image." };
     }
     let first: Shown | null = null;
     for (const alt of list.slice(0, MAX_CHECKS)) {
@@ -209,6 +217,7 @@ export function HomeTryJob({
 
   async function start(raw: string, maxUsd = limit) {
     const value = raw.trim();
+    asked.current = null;
     run.current?.abort();
     run.current = null;
     if (value.length < 3) {
@@ -224,12 +233,14 @@ export function HomeTryJob({
     const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
     const url = urlOf(value);
     // A user name and password leave the box as well as the request.
+    const job = withoutCredentials(value);
     if (url && value.includes("@")) setText(url.href);
+    else if (!url && job !== value) setText(job);
     track("home_paste_submit", { r: "internal" });
     setState({ at: "loading", text: "Checking the public record…" });
     let next: State;
     try {
-      next = url ? await byUrl(url, ac.signal) : await byJob(value.slice(0, 80), maxUsd, ac.signal);
+      next = url ? await byUrl(url, ac.signal) : await byJob(job.slice(0, 80), maxUsd, ac.signal);
       if (next.at === "found") {
         const v = pillOf(next.shown.check);
         track("home_result_state", { r: v === "NONE" ? "none" : "record" });
@@ -237,7 +248,7 @@ export function HomeTryJob({
       }
     } catch (e) {
       const stop = e instanceof Stop ? e : new Stop(UNREADABLE, "other");
-      next = { at: "message", text: stop.message, ...(stop.message === DAILY_LIMIT ? { href: "/pricing", link: "See pricing" } : {}) };
+      next = stopped(stop.message);
       if (run.current === ac) track("home_paste_error", { kind: stop.kind });
     } finally {
       clearTimeout(timer);
@@ -249,6 +260,7 @@ export function HomeTryJob({
   useEffect(() => {
     async function onAsk(e: Event) {
       const { path, subject } = (e as CustomEvent<WorkbenchAsk>).detail;
+      asked.current = { path, subject };
       run.current?.abort();
       const ac = new AbortController();
       run.current = ac;
@@ -262,7 +274,7 @@ export function HomeTryJob({
         const check = (await readJson<Check>(path, ac.signal)).body;
         next = check ? { at: "found", shown: { url: subject, priceUsd: null, check }, others: [] } : { at: "message", text: UNREADABLE };
       } catch (err) {
-        next = { at: "message", text: err instanceof Stop ? err.message : UNREADABLE };
+        next = stopped(err instanceof Stop ? err.message : UNREADABLE);
       } finally {
         clearTimeout(timer);
       }
@@ -339,7 +351,7 @@ export function HomeTryJob({
           answer={first}
           latest={latest}
           s={s}
-          onRetry={() => void start(text)}
+          onRetry={() => (asked.current ? window.dispatchEvent(new CustomEvent(WORKBENCH_ASK, { detail: asked.current })) : void start(text))}
           onAnother={() => {
             input.current?.focus();
             input.current?.select();

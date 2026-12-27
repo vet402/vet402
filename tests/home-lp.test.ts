@@ -116,9 +116,15 @@ test("verdict colours use globals lp tokens; other literals are neutral grey", (
 
 test("delivered definition and read timestamp stay in the evidence fold", () => {
   const norm = page.replace(/\s+/g, " ").replace(/&apos;/g, "'");
+  assert.match(norm, /Every vet402 purchase is public, including those that did not deliver\./);
+  assert.match(norm, /Delivery rate = delivered purchases \/ all paid purchases\./);
+  const evidence = page.slice(page.indexOf('id="lp-evidence"'));
+  assert.match(page, /delivered: stats\.l1\.delivered,/);
+  assert.match(page, /formatPct1\(outcomes\.delivered, ledger\.settled\)/);
+  assert.match(evidence, /\{rate\}/);
   assert.match(
     norm,
-    /Delivered means a non-empty 2xx other than 202 Accepted\. A 4xx is inconclusive, because it can come from the shape of/,
+    /Delivered means a non-empty 2xx other than 202 Accepted, or a 202 Accepted whose result vet402 later fetched and found complete\. A 4xx is inconclusive, because it can come from the shape of/,
   );
   assert.match(page, /<time dateTime=\{readAt\}>/);
 });

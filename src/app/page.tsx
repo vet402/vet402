@@ -58,6 +58,7 @@ import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } 
 import { paidCheckRails } from "@/lib/paid-check/config";
 import { HomeTryJob } from "@/components/site/home/HomeTryJob";
 import { getHomeFirstAnswerCached, HOME_FIRST_JOB, HOME_FIRST_MAX_USD } from "@/lib/observatory/home-first-answer";
+import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import { formatPct1 } from "@/lib/util/pct";
 import { operatorRunByLine } from "@/lib/operator";
 import s from "./home-lp.module.css";
@@ -101,6 +102,7 @@ const FOOT_LINKS = [
 ] as const;
 /** What a reader has to be able to find before paying: who runs this, on what terms, and how to reach them. */
 const FOOT_LEGAL = [
+  { label: "Sign in", href: "/dashboard/login" },
   { label: "About", href: "/about" },
   { label: "Terms", href: "/legal/terms" },
   { label: "Privacy", href: "/legal/privacy" },
@@ -168,7 +170,7 @@ export default async function Home({ searchParams }: HomeProps) {
   const receipt = example?.receipt ?? null;
   const description = await homeDescription();
   const organization = organizationJsonLd(
-    "Independent verification of the x402 agent-payment economy. vet402 buys from x402 endpoints, re-reads each payment on-chain, records what came back, checks it against the seller's output declaration when there is one, and publishes the results.",
+    "vet402 buys from x402 endpoints, re-reads each payment on-chain, records what came back, checks it against the seller's output declaration when there is one, and publishes the results.",
   );
   const webSiteJsonLd = {
     "@context": "https://schema.org",
@@ -241,7 +243,7 @@ export default async function Home({ searchParams }: HomeProps) {
     ? [
         { title: "vet402 pays", text: `${numbers.paid} purchases with vet402's own money` },
         { title: "Content delivered", text: `${numbers.delivered} purchases returned content` },
-        { title: "APIs recorded", text: `${numbers.apis} APIs delivered; purchases recorded on ${numbers.chains} chains` },
+        { title: "APIs recorded", text: `${numbers.apis} APIs delivered. Purchases recorded on ${numbers.chains} chains` },
         { title: "Your agent finds", text: "Search returns APIs that delivered within your limit." },
       ]
     : [];
@@ -311,6 +313,11 @@ export default async function Home({ searchParams }: HomeProps) {
                 <CopyPromptButton text={AGENT_SETUP_PROMPT} label={HOME_COPY_PROMPT_BUTTON} className={s.btnQuiet} fallbackClassName={s.manualCopy} />
               </div>
             </div>
+            <noscript>
+              <p className={s.sub}>
+                Search, tabs, and copy buttons need JavaScript. <a href="/connect">Connect</a> and <a href="/docs">Docs</a> work without it.
+              </p>
+            </noscript>
             <HomeTryJob s={s} first={first} latest={latest} initialNeed={findQuery ?? ""} />
           </section>
 
@@ -406,12 +413,12 @@ export default async function Home({ searchParams }: HomeProps) {
               <summary>How this is counted</summary>
               <p>Since Aug 14, 2026. {read ? `Read ${read}. ` : ""}Counts cover purchases paid by vet402.</p>
               <p>
-                Delivered means a non-empty 2xx other than 202 Accepted. A 4xx is inconclusive, because it can come from the shape of vet402&apos;s own
+                Delivered means a non-empty 2xx other than 202 Accepted, or a 202 Accepted whose result vet402 later fetched and found complete. A 4xx is inconclusive, because it can come from the shape of vet402&apos;s own
                 request.
               </p>
               <p>
                 Delivery rate = delivered purchases / all paid purchases.
-                {numbers ? ` Records cover ${numbers.chains} chains; payment tools do not pay on every chain.` : ""}
+                {numbers ? ` Records cover ${numbers.chains} chains. Payment tools do not pay on every chain.` : ""}
               </p>
               <p className={s.links}>
                 <Link href="/how-verdicts-work">Methodology</Link>
@@ -445,8 +452,8 @@ export default async function Home({ searchParams }: HomeProps) {
               ))}
             </ul>
             <div className={s.scope}>
-              <p>Pay for Pro or Scale by card. Pro also takes USDC, for 30 days without auto-renewal.</p>
-              <p>Watched sellers: get an email when a payee or a verdict changes.</p>
+              {isStripeConfigured() ? <p>Pay for Pro or Scale by card. Pro also takes USDC, for 30 days without auto-renewal.</p> : null}
+              {paidChangeNotifyEnabled() ? <p>Watched sellers: get an email when a payee or a verdict changes.</p> : null}
               <p>Move to Pro or Scale when you need more keyed calls or more watched sellers.</p>
               <p>API purchases are paid separately, from your own wallet to the seller.</p>
             </div>

@@ -15,7 +15,7 @@ export const LP_STAGES = [
   { stage: "Set limits", own: "Write your own spending tracker.", vet: "Set per-payment, session, and 24-hour limits. Approve overages from your wallet." },
   { stage: "Pay", own: "Build signing and retry logic for each chain.", vet: "Estimate and buy with one tool. No second signature while the first payment may still settle." },
   { stage: "Prove", own: "Read transactions and keep your own records.", vet: "Check who received the money. Verify signed receipts for vet402's own purchases." },
-  { stage: "If not delivered", own: "Write to the seller yourself.", vet: "Generate a refund request to send to the seller." },
+  { stage: "If not delivered", own: "Write to the seller yourself.", vet: "safe_pay returns a refund request to send to the seller." },
 ] as const;
 export const LP_SCOPE = "x402 APIs only. find_and_pay: Base USDC, plain GET. POST APIs: safe_pay.";
 
@@ -30,7 +30,7 @@ export const LP_CODE_NOTES = [
 ] as const;
 
 export const LP_FLOW = [
-  { label: "Estimate", text: "find_and_pay estimates first and buys only from ALLOW sellers." },
+  { label: "Estimate", text: "Mode quote shows the price and pays nothing. Without it, find_and_pay buys, from ALLOW sellers only." },
   { label: "Cap", text: "Per-payment, per-session, and shared 24-hour limits." },
   { label: "Pay", text: "find_and_pay signs once at most. Your key stays with you." },
   { label: "Proof", text: "check_after_payment on the hosted MCP checks who received the money." },
@@ -44,19 +44,19 @@ export const LP_TRUST = [
 export const LP_BOUNDARIES = [
   { title: "Hold your money", text: "Your agent pays the seller from your wallet. Only in Protect, now in testing and closed to outside users, does a smart contract hold USDC." },
   { title: "Judge answer quality", text: "Delivered means content came back. vet402 does not judge how good the answer is." },
-  { title: "Issue refunds", text: "Outside Protect, a payment is between you and the seller. vet402 writes a refund request you can send." },
+  { title: "Issue refunds", text: "Outside Protect, a payment is between you and the seller. safe_pay writes a refund request you can send." },
 ] as const;
 
 export const LP_CHECKS = [
   { name: "Before signing", text: "Compare the seller's 402 payment terms with the public record before signing." },
   { name: "Payment request", text: "Read the price, currency, and recipient without paying." },
   { name: "POST /api/v1/check/batch", code: true, text: "Check up to 100 items at once, with a chain for each item. API key required." },
-  { name: "/api/v1/lookalike", code: true, text: "See changed recipients and sellers that look like the one you checked." },
+  { name: "/api/v1/lookalike", code: true, text: "See earlier listings that look like the one you checked but pay a different wallet." },
   { name: "Custom blocklist", text: "Attach a blocklist to your API key to BLOCK payments to wallets you list." },
   { name: "check_github_repo", code: true, text: "Compare a seller's public GitHub code and SDK versions with public vulnerability data." },
   { name: "check_8004_agent", code: true, text: "Check on chain whether an ERC-8004 review is tied to a real payment." },
   { name: "gateway_pay_plan", code: true, text: "View Circle Gateway balance and fees without moving funds." },
-  { name: "MetaMask", text: "Wallets delegated to MetaMask's own contract are accepted; delegation to unknown contracts is stopped." },
+  { name: "MetaMask", text: "Wallets delegated to MetaMask's own contract are accepted. Delegation to unknown contracts is stopped." },
   { name: "Human approval", text: "Over a limit, get a link to review the seller and amount and sign with your own wallet. Base only, up to 5 USDC, valid for 15 minutes." },
   { name: "Payment result", text: "Each payment returns paid, possibly paid, or not paid." },
   { name: "check_after_payment", code: true, text: "Read the transaction on chain and compare the recipient with the seller's listing." },
@@ -64,7 +64,7 @@ export const LP_CHECKS = [
 ] as const;
 
 export const LP_FAQ = [
-  { q: "Which APIs can my agent buy?", a: "APIs sold through x402. find_and_pay supports Base USDC and plain GET APIs. For POST APIs, specify the URL with safe_pay." },
+  { q: "Which APIs can my agent buy?", a: "APIs sold through x402. Search knows a short list of jobs today, such as web search, weather, token price, and image. For any other job, give the API's URL. find_and_pay supports Base USDC and plain GET APIs. For POST APIs, specify the URL with safe_pay." },
   { q: "What if a seller has no record?", a: "vet402 says so. You decide whether your agent may pay." },
   { q: "Can sellers pay for better verdicts?", a: "No. Sellers on paid plans are judged by the same rules." },
 ] as const;

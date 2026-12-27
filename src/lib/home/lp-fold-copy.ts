@@ -2,8 +2,6 @@
 
 export const HOME_PROTECT_LABEL = "In testing. Not open to outside buyers or sellers yet.";
 
-export const HOME_PROTECT_HEADING = "Pay when it delivers. Get it back when it fails.";
-
 export const HOME_PROTECT_BODY =
   "With Protect, the USDC for an order waits in a smart contract on Base until it is released to the seller or returned to the buyer.";
 
@@ -33,22 +31,3 @@ export const HOME_ROADMAP_LATER = [
 ] as const;
 
 export const HOME_ROADMAP_FOOTER = "Nothing on this list works yet.";
-
-export const HOME_FAQ = [
-  {
-    q: "Does vet402 hold my money?",
-    a: "Outside Protect, no. Your agent pays the seller from your own wallet. With Protect, the USDC waits in a smart contract, and vet402's judge decides whether it goes to the seller or back to the buyer.",
-  },
-  {
-    q: "Does ALLOW mean I will get what I want?",
-    a: "It means vet402 paid and got an answer. vet402 does not judge how good the answer is.",
-  },
-  {
-    q: "What if a seller has no record?",
-    a: "vet402 says so. You decide whether your agent may pay.",
-  },
-  {
-    q: "Can I get a refund through vet402?",
-    a: "Outside Protect, no. A payment that reached a seller is between you and the seller. vet402 gives you a statement to send them.",
-  },
-] as const;

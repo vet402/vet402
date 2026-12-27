@@ -13,7 +13,7 @@ import {
 } from "@/lib/observatory/home-first-answer";
 import { shortReason } from "@/lib/home/short-reason";
 import { SplitUrl } from "@/components/site/home/SplitUrl";
-import { LP_BOUNDARIES } from "@/lib/home/lp-copy";
+import { LP_BOUNDARIES, LP_SCOPE } from "@/lib/home/lp-copy";
 
 const page = readFileSync("src/app/page.tsx", "utf8");
 
@@ -80,7 +80,8 @@ test("readHomeFirstAnswer does not read past the third seller", async () => {
   assert.equal(checks, 3);
 });
 
-test("homeFirstAnswerIsFresh accepts exactly six hours and rejects stale or bad timestamps", () => {
+test("homeFirstAnswerIsFresh accepts exactly one hour and rejects stale or bad timestamps", () => {
+  assert.equal(HOME_FIRST_ANSWER_MAX_AGE_MS, 60 * 60 * 1000);
   const readAt = "2026-12-27T12:00:00.000Z";
   const answer = (t: string): HomeFirstAnswer => ({
     url: "https://a.example/",
@@ -97,11 +98,19 @@ test("homeFirstAnswerIsFresh accepts exactly six hours and rejects stale or bad 
 test("shortReason follows ALLOW, limits, and prototype-safe defaults", () => {
   assert.equal(shortReason("ALLOW", [{ code: "l1_delivered" }]), "Delivered when vet402 paid.");
   assert.equal(shortReason("ALLOW", [{ code: "l0_pass" }]), "Passed vet402's checks.");
-  assert.equal(shortReason("BLOCK", [{ code: "max_recommendation", max_recommendation: "BLOCK" }]), "vet402's checks say stop.");
-  assert.equal(shortReason("WARN", [{ code: "toString", max_recommendation: "WARN" }]), "Read the reasons before paying.");
-  const long = shortReason("BLOCK", [{ code: "l0_fail" }]);
-  assert.ok(long.length <= 60);
+  assert.doesNotMatch(shortReason("ALLOW", [{ code: "l0_pass" }]), /delivered/i);
   assert.equal(shortReason("ALLOW", undefined), "Passed vet402's checks.");
+  assert.equal(shortReason("BLOCK", [{ code: "max_recommendation", max_recommendation: "BLOCK" }]), "vet402's checks say stop.");
+  assert.equal(shortReason("WARN", [{ code: "toString" }]), "Read the reasons before paying.");
+  assert.equal(shortReason("ALLOW", [{ code: "toString" }]), "Passed vet402's checks.");
+  assert.equal(shortReason("BLOCK", [{ code: "constructor" }]), shortReason("BLOCK", [{ code: "not_a_real_code_zz" }]));
+  for (const verdict of ["ALLOW", "WARN", "BLOCK"] as const) {
+    const text = shortReason(verdict, [{ code: "toString" }]);
+    assert.equal(typeof text, "string");
+    assert.ok(text.length <= 60, text);
+    assert.doesNotMatch(text, /function|native code/i);
+  }
+  assert.ok(shortReason("BLOCK", [{ code: "l0_fail" }]).length <= 60);
 });
 
 test("SplitUrl prints host and path on separate lines with a root-only path collapsed", async () => {
@@ -127,30 +136,51 @@ test("HomeStages toggles data-compare and renders six table rows", async () => {
   assert.equal((html.match(/role="row"/g) ?? []).length, 7);
 });
 
-test("section 2 scope note is LP_SCOPE only; refund and custody copy stay in LP_BOUNDARIES or Protect", () => {
+test("section 2 scope note is the approved LP_SCOPE line, and boundary copy stays outside it", () => {
+  assert.equal(LP_SCOPE, "x402 APIs only. find_and_pay: Base USDC, plain GET. POST APIs: safe_pay.");
   const getStarted = page.slice(page.indexOf('id="lp-get-started"'), page.indexOf('id="lp-evidence"'));
-  assert.match(getStarted, /\{LP_SCOPE\}/);
-  assert.equal((getStarted.match(/LP_SCOPE/g) ?? []).length, 1);
+  assert.equal((getStarted.match(/\{LP_SCOPE\}/g) ?? []).length, 1);
   assert.doesNotMatch(getStarted, /HOME_PROTECT_BODY|HOME_PROTECT_LIMITS/);
+  for (const b of LP_BOUNDARIES) {
+    assert.equal(getStarted.includes(b.text), false, b.text);
+  }
+  assert.equal(getStarted.includes("smart contract hold USDC"), false);
+  assert.doesNotMatch(getStarted, /refund/i);
   assert.match(page, /LP_BOUNDARIES\.map/);
   assert.match(page, /<summary>vet402 Protect<\/summary>/);
-  const inlinedHold = page.match(/smart contract hold USDC/g) ?? [];
-  assert.ok(inlinedHold.length <= 1);
   assert.ok(LP_BOUNDARIES.some((b) => b.text.includes("smart contract hold USDC")));
 });
 
-test("pricing copy names card checkout once and never claims Scale takes USDC", () => {
+test("pricing copy names card checkout once, below the three cards, and never claims Scale takes USDC", () => {
   const payLine = "Pay for Pro or Scale by card. Pro also takes USDC, for 30 days without auto-renewal.";
-  assert.equal((page.match(new RegExp(payLine.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) ?? []).length, 1);
-  const pricing = page.slice(page.indexOf('id="home-pricing"'));
-  assert.doesNotMatch(pricing, /Scale also takes USDC|Scale takes USDC/i);
+  assert.equal(page.split(payLine).length - 1, 1);
+  assert.doesNotMatch(page, /Scale (also )?takes USDC/i);
+  const pricingStart = page.indexOf('id="home-pricing"');
+  const pricingEnd = page.indexOf("</section>", pricingStart);
+  assert.ok(pricingStart > 0 && pricingEnd > pricingStart);
+  const pricing = page.slice(pricingStart, pricingEnd);
+  const lineAt = pricing.indexOf(payLine);
+  assert.ok(lineAt > 0);
+  const mapAt = pricing.lastIndexOf(".map(", lineAt);
+  assert.ok(mapAt > 0, "the three cards are rendered by a map before the pay line");
+  assert.match(pricing.slice(mapAt, lineAt), /\)\)\}/);
 });
 
 test("home does not invent an ALLOW when first answer is missing or stale", () => {
+  const lib = readFileSync("src/lib/observatory/home-first-answer.ts", "utf8");
   assert.match(page, /readDecoration\(\(\) => getHomeFirstAnswerCached\(\), null\)/);
-  assert.match(page, /const first = firstAnswer\s*\?/);
   assert.doesNotMatch(page, /firstAnswer \?\? \{ url:/);
-  assert.match(readFileSync("src/lib/observatory/home-first-answer.ts", "utf8"), /catch \(error\)[\s\S]*return null/);
+  assert.match(lib, /export const HOME_FIRST_ANSWER_MAX_AGE_MS = 60 \* 60 \* 1000/);
+  const wired =
+    /homeFirstAnswerIsFresh\(/.test(page) ||
+    /function getHomeFirstAnswerCached[\s\S]*homeFirstAnswerIsFresh\(/.test(lib);
+  assert.equal(wired, true);
+  const catches = [...lib.matchAll(/catch \([^)]*\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]);
+  assert.ok(catches.some((body) => /return null;/.test(body)));
+  for (const body of catches) {
+    assert.doesNotMatch(body, /recommendation:\s*"ALLOW"/);
+    assert.doesNotMatch(body, /return \{[^}]*url:/);
+  }
 });
 
 test("hero stats appear only on the first screen and in the flow list, not as mid-page number cards", () => {
@@ -275,13 +305,41 @@ test("without a search answer the opening card shows the latest purchase and nev
 
 test("an unknown seller and an answer without a verdict are told apart", async () => {
   const card = async (check: object) => {
-    const m = await mount(React.createElement(HomeTryJob, { s: css, first: { shown: { url: "https://a.example/x", priceUsd: null, check }, caption: "c" }, latest: null }));
-    const out = m.box.querySelector(".stamp b")!.textContent;
+    g.fetch = ((input: RequestInfo) => {
+      const u = String(input);
+      if (u.includes("/api/v1/check?")) {
+        return Promise.resolve(new Response(JSON.stringify(check), { status: 200 }));
+      }
+      return Promise.resolve(new Response("{}", { status: 404 }));
+    }) as typeof fetch;
+    const m = await mount(React.createElement(HomeTryJob, { s: css, latest: null }));
+    const inputEl = m.box.querySelector("#lp-paste-url") as HTMLInputElement;
+    const form = m.box.querySelector('form[role="search"]') as HTMLFormElement;
+    const setVal = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setVal.call(inputEl, "https://a.example/x");
+      inputEl.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      form.requestSubmit();
+      await new Promise((r) => setTimeout(r, 150));
+    });
+    const stamp = m.box.querySelector(".stamp")!;
+    const out = {
+      text: stamp.querySelector("b")!.textContent,
+      tone: `${stamp.className} ${m.box.querySelector(".result")?.className ?? ""} ${m.box.querySelector(".result")?.getAttribute("data-tone") ?? ""}`,
+      body: m.box.textContent ?? "",
+    };
     await m.done();
     return out;
   };
-  assert.equal(await card({ recommendation: null }), "No record");
-  assert.equal(await card({ recommendation: "UNVERIFIED" }), "No verdict");
+  const none = await card({ recommendation: null });
+  assert.equal(none.text, "No record");
+  assert.match(none.body, /vet402 has no record of this seller\./);
+  assert.match(none.tone, /tNone/);
+  assert.doesNotMatch(none.tone, /tAllow|ALLOW/);
+  const other = await card({ recommendation: "UNVERIFIED" });
+  assert.equal(other.text, "No verdict");
+  assert.match(other.tone, /tNone/);
+  assert.doesNotMatch(other.tone, /tAllow|ALLOW/);
 });
 
 test("the comparison opens and closes with the button", async () => {
@@ -300,10 +358,32 @@ test("the comparison opens and closes with the button", async () => {
 });
 
 test("a BLOCK sample shows no host, no path and no title attribute", async () => {
-  const { HomeSamples } = await import("@/components/site/home/HomeSamples");
   const src = readFileSync("src/components/site/home/HomeSamples.tsx", "utf8");
-  assert.equal(typeof HomeSamples, "function");
-  assert.doesNotMatch(src, /title=/);
+  const at = src.search(/recommendation === "BLOCK"/);
+  assert.ok(at > 0);
+  const branch = src.slice(at, at + 500);
+  assert.match(branch, /Seller \$\{row\.subjectLabel\.slice\(0,\s*10\)\}…/);
+  assert.doesNotMatch(branch, /title=|row\.(url|host|hostname)|https?:/);
+  const { HomeSamples } = await import("@/components/site/home/HomeSamples");
+  const host = "blocked-host.example";
+  const row = {
+    recommendation: "BLOCK" as const,
+    subjectLabel: host,
+    href: "/api/v1/resources/blocked/decision",
+    topReason: "l0_fail",
+    attempts: 1,
+    counted: 1,
+    delivered: 0,
+    daysSinceLastPurchase: null,
+    windowDays: 30,
+  };
+  const html = (await import("react-dom/server")).renderToStaticMarkup(
+    (await import("react")).createElement(HomeSamples, { rows: [row], s: css }),
+  );
+  assert.match(html, /Seller blocked-ho…/);
+  assert.equal(html.includes(host), false);
+  assert.equal(html.includes("secret-path"), false);
+  assert.equal(/title="/i.test(html), false);
 });
 
 test("the light on the card stays behind the text", () => {
@@ -315,7 +395,7 @@ test("the light on the card stays behind the text", () => {
 });
 
 test("range notes keep the words registered in docs/claims.yaml", () => {
-  assert.match(page, /payment tools do not pay on every chain\./);
+  assert.match(page, /Payment tools do not pay on every chain\./);
   assert.match(readFileSync("src/components/site/home/HomeDeveloper.tsx", "utf8"), /Plain GET only/);
 });
 
@@ -331,12 +411,26 @@ test("the footer always carries the fail-closed line with the status link, with 
   assert.doesNotMatch(sheet, /\.statusLink[^}]*display:\s*none/);
 });
 
-test("phone layout: three figures in one row, four tabs in one row, code scrolls sideways, the comparison button shows a plus", () => {
+test("phone layout: three figures in one row, four tabs in one row, code scrolls sideways, the comparison button shows a plus", async () => {
   const sheet = readFileSync("src/app/home-lp.module.css", "utf8");
-  const phone = sheet.slice(sheet.indexOf("@media (max-width: 480px)"), sheet.indexOf("@media (prefers-reduced-motion"));
-  assert.doesNotMatch(phone, /repeat\(2/);
-  assert.match(sheet, /\.stats\s*\{[^}]*repeat\(3, minmax\(0, 1fr\)\)/);
+  const { balancedBody } = await import("./helpers/assert-home-try-input-sizing");
+  assert.match(sheet, /\.stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  for (const header of ["@media (max-width: 768px)", "@media (max-width: 480px)"]) {
+    const body = balancedBody(sheet, header);
+    const statsRules = [...body.matchAll(/\.stats\s*\{[^}]*\}/g)].map((m) => m[0]);
+    for (const rule of statsRules) {
+      if (/grid-template-columns/.test(rule)) {
+        assert.match(rule, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/, header);
+      }
+    }
+    assert.doesNotMatch(body, /\.stats\s*\{[^}]*repeat\(2/, header);
+    assert.doesNotMatch(body, /\.stats\s*\{[^}]*grid-template-columns:\s*1fr\b/, header);
+  }
+  const phone = balancedBody(sheet, "@media (max-width: 480px)");
   assert.match(phone, /\.tab\s*\{[^}]*flex:\s*1 1 auto/);
+  const tabRules = [...sheet.matchAll(/([^{}]*tab[^{}]*)\{([^}]*)\}/gi)];
+  const wrapping = tabRules.filter((m) => /flex-wrap:\s*wrap/.test(m[2]));
+  assert.deepEqual(wrapping.map((m) => m[1].trim()), []);
   const code = sheet.slice(sheet.indexOf(".codeBody {"), sheet.indexOf("}", sheet.indexOf(".codeBody {")));
   assert.match(code, /white-space:\s*pre;/);
   assert.match(code, /overflow:\s*auto/);
@@ -482,4 +576,83 @@ test("the workbench reads only public API paths, and never a kept copy", async (
   assert.equal(seen.length, 1);
   assert.equal(seen[0]![1]!.cache, "no-store");
   await done();
+});
+
+test("a user name and password inside a sentence never reach the search", async () => {
+  const { withoutCredentials } = await import("@/lib/home/typed-url");
+  assert.equal(withoutCredentials("see https://alice:Secret1@seller.example/v1 now"), "see https://seller.example/v1 now");
+  assert.equal(withoutCredentials("https://x.example/@user and mail a@b.example"), "https://x.example/@user and mail a@b.example");
+  const seen: string[] = [];
+  g.fetch = (async (path: string) => {
+    if (!String(path).includes("site-events")) seen.push(path);
+    return Response.json({ alternatives: [] });
+  }) as unknown as typeof fetch;
+  const { box, done } = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: null, initialNeed: "see https://alice:Secret1@seller.example/v1" }));
+  await act(async () => {
+    (box.querySelector("form") as HTMLFormElement).requestSubmit();
+    await new Promise((r) => setTimeout(r, 50));
+  });
+  assert.equal(seen.length, 1, seen.join(" | "));
+  assert.doesNotMatch(decodeURIComponent(seen[0]!), /alice|Secret1/);
+  assert.equal((box.querySelector("input[name=q]") as HTMLInputElement).value, "see https://seller.example/v1");
+  await done();
+});
+
+test("Try again after a row of the public record asks for that row, and the daily limit points to pricing", async () => {
+  const seen: string[] = [];
+  let answer = () => new Response("{}", { status: 500 });
+  g.fetch = (async (path: string) => {
+    if (!String(path).includes("site-events")) seen.push(path);
+    return answer();
+  }) as unknown as typeof fetch;
+  const { box, done } = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: null }));
+  const path = `/api/v1/resources/${"a".repeat(64)}/decision?role=payer`;
+  const wait = () => new Promise((r) => setTimeout(r, 50));
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.CustomEvent("lp-workbench-ask", { detail: { path, subject: "Seller aaaaaaaaaa…" } }));
+    await wait();
+  });
+  answer = () => Response.json({ error: "keyless_daily_limit" }, { status: 429 });
+  await act(async () => {
+    ([...box.querySelectorAll("button")].find((b) => b.textContent === "Try again") as HTMLButtonElement).click();
+    await wait();
+  });
+  assert.deepEqual(seen, [path, path]);
+  assert.ok(box.querySelector('a[href="/pricing"]'));
+  await done();
+});
+
+test("Escape closes the menu and gives the focus back to its button", async () => {
+  const { LpHeader } = await import("@/components/site/home/LpHeader");
+  const { box, done } = await mount(React.createElement(LpHeader, { s: css }));
+  const button = [...box.querySelectorAll("button")].find((b) => b.textContent === "Menu") as HTMLButtonElement;
+  await act(async () => button.click());
+  assert.ok(box.querySelector("#lp-menu"));
+  await act(async () => {
+    dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape" }));
+  });
+  assert.equal(box.querySelector("#lp-menu"), null);
+  assert.equal(dom.window.document.activeElement, button);
+  await done();
+});
+
+test("numbers written in the copy are the numbers the code uses", async () => {
+  const { APPROVAL_TTL_MS, APPROVAL_MAX_AMOUNT_ATOMIC } = await import("@/lib/approve/constants");
+  const { CHECK_BATCH_MAX_ITEMS } = await import("@/lib/api/check-batch-handler");
+  const { PRO_USDC_PERIOD_DAYS } = await import("@/lib/billing/pro-usdc-plan");
+  const { DISTRIBUTED_CLIENTS } = await import("@/lib/api/client-usage");
+  const { LP_CODE_NOTES, LP_CHECKS, LP_PLUGINS } = await import("@/lib/home/lp-copy");
+  const limit = `up to ${Number(APPROVAL_MAX_AMOUNT_ATOMIC) / 1e6} USDC, valid for ${APPROVAL_TTL_MS / 60_000} minutes`;
+  assert.ok(LP_CODE_NOTES[1].includes(limit));
+  assert.ok(LP_CHECKS.find((c) => c.name === "Human approval")!.text.includes(limit));
+  assert.ok(LP_CHECKS.find((c) => c.name.includes("check/batch"))!.text.includes(`up to ${CHECK_BATCH_MAX_ITEMS} items`));
+  assert.ok(readFileSync("src/app/page.tsx", "utf8").includes(`Pro also takes USDC, for ${PRO_USDC_PERIOD_DAYS} days`));
+  for (const name of LP_PLUGINS.replace("Plugins: ", "").replace(/\.$/, "").split(", ")) {
+    assert.ok((DISTRIBUTED_CLIENTS as readonly string[]).includes(`vet402-${name.toLowerCase().replaceAll(" ", "-")}`), name);
+  }
+});
+
+test("every job the page names is one the search knows", async () => {
+  const { termsOfJob } = await import("@/lib/find/terms");
+  for (const job of ["web search", "weather", "token price", "image"]) assert.ok(termsOfJob(job).length > 0, job);
 });

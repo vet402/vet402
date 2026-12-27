@@ -65,7 +65,7 @@ test("cell 3: the home lede does not promise a question find or a paid find", ()
   assert.equal((tryJob.match(/\/api\/v1\/check\?/g) ?? []).length, 1);
   assert.equal((tryJob.match(/type="submit"/g) ?? []).length, 1);
   assert.match(tryJob, /if \(value\.length < 3\) \{/);
-  assert.match(tryJob, /value\.slice\(0, 80\)/);
+  assert.match(tryJob, /job\.slice\(0, 80\)/);
   assert.match(
     tryJob,
     /new URLSearchParams\(\{ q: job, call: "plain_get", max_usd: maxUsd, pay_network: "base", pay_asset: "USDC" \}\)/,

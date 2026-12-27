@@ -15,8 +15,8 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 const MAX_FIND_BYTES = 1_000_000;
 export const HOME_FIRST_JOB = "web search";
 export const HOME_FIRST_MAX_USD = "0.05";
-/** An ALLOW is a statement about now. A cached one older than this is not shown. */
-export const HOME_FIRST_ANSWER_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+/** An ALLOW is a statement about now. The cache hands out an old answer while its refresh keeps failing, so one older than this is not shown. */
+export const HOME_FIRST_ANSWER_MAX_AGE_MS = 60 * 60 * 1000;
 
 export type HomeFirstAnswer = {
   url: string;

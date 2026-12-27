@@ -12,7 +12,11 @@ import {
 } from "@/lib/health/banner-message";
 import { cardDeliveredLabel, sellerRecordParts } from "@/lib/observatory/home-example";
 import { explorerTxUrl, isPublicExplorerTxUrl } from "@/lib/observatory/chains";
-import { assertHeroColumnAt960, assertReducedMotionStopsSpin } from "./helpers/assert-home-try-input-sizing";
+import {
+  assertHeroColumnAt960,
+  assertNarrowMotionStops,
+  assertReducedMotionStopsSpin,
+} from "./helpers/assert-home-try-input-sizing";
 
 const css = readFileSync("src/app/home-lp.module.css", "utf8");
 const tryJob = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
@@ -73,6 +77,7 @@ test("the first screen is a two-column grid that stacks on small viewports", () 
   assert.match(hero, /grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
   assertHeroColumnAt960();
   assertReducedMotionStopsSpin();
+  assertNarrowMotionStops();
   assert.match(css, /\.h1\s*\{[^}]*letter-spacing:\s*-0\.03em/);
   const textAt = page.indexOf("className={s.heroText}");
   const tryAt = page.indexOf("<HomeTryJob", textAt);
@@ -85,9 +90,15 @@ test("a one-call seller row names the sample, and the day phrase does not wrap",
   assert.equal(small.lead + small.days + small.tail, "1 of 1 paid calls in the last 30 days delivered.");
   const wide = sellerRecordParts(12, 20, 30);
   assert.equal(wide.lead + wide.days + wide.tail, "12 of 20 paid calls delivered, last 30 days");
+  const partial = sellerRecordParts(2, 5, 30);
+  assert.equal(partial.lead + partial.days + partial.tail, "Only 2 of 5 paid calls in the last 30 days delivered.");
   assert.match(css, /\.h1Line\s*\{[^}]*white-space:\s*nowrap/);
   assert.match(page, /Latest vet402 purchase/);
-  assert.match(page, /caption: `Latest vet402 purchase/);
+  const capAt = page.indexOf("caption: `Latest vet402 purchase");
+  assert.ok(capAt > 0);
+  const cap = page.slice(capAt, page.indexOf("`", capAt + "caption: `".length));
+  assert.match(cap, /Latest vet402 purchase, on \$\{/);
+  assert.match(cap, /UTC/);
   assert.match(tryJob, /first\.caption/);
 });
 
@@ -104,6 +115,8 @@ test("the first screen offers try-job and pricing without forbidden copy", () =>
   assert.match(tryJob, /id="lp-check"/);
   assert.match(tryJob, /id="lp-paste-url"/);
   assert.equal(cardDeliveredLabel({ held: false, delivered: true, httpStatus: 200 }), "Yes");
+  assert.equal(cardDeliveredLabel({ held: false, delivered: false, httpStatus: 500 }), "No");
+  assert.equal(cardDeliveredLabel({ held: true, delivered: false, httpStatus: 400 }), "held, inconclusive");
   assert.match(tryJob, /\? "DELIVERED"/);
   assert.doesNotMatch(page, /yes, 2xx|lookups a month/);
   const lede = page.slice(page.indexOf("className={s.lede}"), page.indexOf("className={s.actions}"));
@@ -189,5 +202,5 @@ test("get-started card and sections use the shipped panel layout tokens", () => 
 
 test("the live counts still say what delivered means (2026-11-10, kept when the middle became three entries)", () => {
   const norm = page.replace(/\s+/g, " ");
-  assert.match(norm, /Delivered means a non-empty 2xx other than 202 Accepted\. A 4xx is inconclusive, because it can come from the shape of/);
+  assert.match(norm, /Delivered means a non-empty 2xx other than 202 Accepted, or a 202 Accepted whose result vet402 later fetched and found complete\. A 4xx is inconclusive, because it can come from the shape of/);
 });

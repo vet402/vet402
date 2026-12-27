@@ -29,6 +29,18 @@ const s: Record<string, string> = new Proxy(
   { get: (_t, key) => (typeof key === "string" ? key : undefined) },
 ) as Record<string, string>;
 
+function leakedAttrs(root: ParentNode): string {
+  const parts: string[] = [];
+  for (const el of root.querySelectorAll("*")) {
+    if (el.id === "lp-paste-url") continue;
+    parts.push(el.getAttribute("title") ?? "", el.getAttribute("aria-label") ?? "", el.getAttribute("href") ?? "");
+    for (const node of el.childNodes) {
+      if (node.nodeType === 3) parts.push(node.textContent ?? "");
+    }
+  }
+  return parts.join("\n");
+}
+
 before(async () => {
   React = await import("react");
   act = React.act;
@@ -84,6 +96,9 @@ test("unparseable credential URL is rejected without find or check and without e
   const live = dom.window.document.querySelector("[aria-live]");
   assert.match(live?.textContent ?? "", /That URL can't be checked/);
   assert.doesNotMatch(live?.textContent ?? "", /secret/);
+  assert.doesNotMatch(leakedAttrs(dom.window.document.body), /alice|secret/);
+  const input = dom.window.document.querySelector("#lp-paste-url") as HTMLInputElement;
+  assert.match(input.value, /alice:secret@/);
   assert.equal(productFetchCount(), 0);
   unmount();
 });
@@ -114,6 +129,10 @@ test("parseable credential URL sends check without userinfo in the query", async
   assert.doesNotMatch(check, /alice|secret/);
   assert.match(check, /seller\.example/);
   assert.doesNotMatch(dom.window.document.body.textContent ?? "", /alice|secret/);
+  assert.doesNotMatch(leakedAttrs(dom.window.document.body), /alice|secret/);
+  const input = dom.window.document.querySelector("#lp-paste-url") as HTMLInputElement;
+  assert.doesNotMatch(input.value, /alice|secret/);
+  assert.match(input.value, /seller\.example/);
   unmount();
 });
 
@@ -164,6 +183,7 @@ test("find alternatives strip userinfo from shown URLs and check queries", async
   }
   const body = dom.window.document.body.textContent ?? "";
   assert.doesNotMatch(body, /alice|secret|bob|pass/);
+  assert.doesNotMatch(leakedAttrs(dom.window.document.body), /alice|secret|bob|pass/);
   assert.match(body, /seller\.example/);
   unmount();
 });
