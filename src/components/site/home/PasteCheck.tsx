@@ -1,5 +1,6 @@
 "use client";
 
+import { withHttpsScheme } from "@/lib/ids/url-text";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { track } from "@/lib/analytics";
@@ -187,11 +188,6 @@ function vet402RecordHref(url: string | undefined | null): string | null {
 }
 
 /** P2-4: a bare domain ("example.com/path") gets https:// before it is checked. A URL that names any scheme is left as typed. */
-/**
- * 2026-12-08 監査 N-7: https:// を補うのは「空白が無く、ドット付きのホスト名で始まる」入力だけ。
- * それ以外（"not a url" など）はそのまま返し、new URL が落ちて画面内の例つき案内になる（サーバーへ送らない）。
- */
-const BARE_HOST_START = /^[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)+(?::\d{1,5})?(?:[/?#]|$)/u;
 
 /** /watch へは host だけ渡す（貼られた URL の query に api_key などが入っていても、ページ URL や Referer に残さない）。 */
 export function watchHrefFor(raw: string): string {
@@ -216,13 +212,6 @@ export function retestHrefFor(raw: string): string {
   } catch {
     return `/sellers/plan?utm_source=${NO_RECORD_UTM_SOURCE}#free-remeasure`;
   }
-}
-
-export function withHttpsScheme(raw: string): string {
-  const v = raw.trim();
-  if (v === "" || /^[a-z][a-z0-9+.-]*:\/\//i.test(v)) return v;
-  if (/\s/.test(v) || !BARE_HOST_START.test(v)) return v;
-  return `https://${v}`;
 }
 
 function fetchQueryUrl(raw: string): string {

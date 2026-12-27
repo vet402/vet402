@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { track } from "@/lib/analytics";
-import { formatPriceUsd, withHttpsScheme } from "@/components/site/home/PasteCheck";
+import { formatPriceUsd } from "@/components/site/home/PasteCheck";
+import { withHttpsScheme } from "@/lib/ids/url-text";
 import type { PillVerdict } from "@/components/site/home/VerdictPill";
 import { PaymentGate, StampSeal, toneClass, type GateTone } from "@/components/site/home/LpMark";
 import { LP_FLOW, LP_FLOW_SCOPE } from "@/lib/home/lp-copy";

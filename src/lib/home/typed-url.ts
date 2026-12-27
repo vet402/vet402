@@ -1,6 +1,5 @@
 import { isSecretQueryName } from "@/lib/ids/volatile-query";
-import { withoutUrlSecrets } from "@/lib/ids/url-text";
-import { withHttpsScheme } from "@/components/site/home/PasteCheck";
+import { withHttpsScheme, withoutUrlSecrets } from "@/lib/ids/url-text";
 
 /** What the search route may see: a URL inside the sentence keeps its site and path only. */
 export const searchText = withoutUrlSecrets;

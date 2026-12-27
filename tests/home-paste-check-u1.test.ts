@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { REASON_TEXT, reasonTextOf } from "@/lib/decision/reason-text";
-import { formatPriceUsd, withHttpsScheme } from "@/components/site/home/PasteCheck";
+import { formatPriceUsd } from "@/components/site/home/PasteCheck";
+import { withHttpsScheme } from "@/lib/ids/url-text";
 
 const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", {
   url: "https://vet402.com/",

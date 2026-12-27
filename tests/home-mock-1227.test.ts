@@ -5,7 +5,7 @@ import { isPlainListingUrl } from "@/lib/ids/volatile-query";
 import { buyPrompt } from "@/lib/home/buy-prompt";
 import { test, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import {
   HOME_FIRST_ANSWER_MAX_AGE_MS,
@@ -876,4 +876,17 @@ test("a row of the public record keeps the chosen limit and its method in the bu
     assert.match(copied, /Method: POST/);
     await m.done();
   });
+});
+
+test("shared code takes no value from a browser-only file", () => {
+  // Next replaces every export of a "use client" file with a reference on the server. Calling one there answers 500.
+  const files = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []));
+  const browserOnly = (spec: string) =>
+    [".tsx", ".ts", "/index.tsx", "/index.ts"].map((e) => spec.replace(/^@\//, "src/") + e).some((f) => existsSync(f) && /^\s*["']use client["']/.test(readFileSync(f, "utf8")));
+  const isClient = (f: string) => /^\s*["']use client["']/.test(readFileSync(f, "utf8"));
+  const bad = files("src/lib")
+    .filter((f) => !isClient(f))
+    .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/import\s+(?!type\b)[^;]*?from\s+["'](@\/[^"']+)["']/g)].filter((m) => browserOnly(m[1]!)).map((m) => `${f} -> ${m[1]}`));
+  assert.deepEqual(bad, []);
 });
