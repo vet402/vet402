@@ -4628,6 +4628,7 @@
                 "type": "string"
               },
               "content_type_match": {
+                "description": "Whether the Content-Type header of the paid response contained \"json\". It does not compare the header with the listing. null means vet402 did not compute it.",
                 "nullable": true,
                 "type": "boolean"
               },
