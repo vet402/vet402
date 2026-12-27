@@ -76,7 +76,8 @@ export default async function CheckPage({ searchParams }: Props) {
   }
 
   const subject = checkPageSubject(url);
-  const dropped = one(sp.dropped) === "1";
+  // proxy が付ける時、url にはクエリも # も残っていない。残っていれば、その印は proxy の物ではない。
+  const dropped = one(sp.dropped) === "1" && !/[?#]/.test(url);
   const reqHeaders = await headers();
   const ip = getClientIp(new Request("http://internal", { headers: reqHeaders }));
   const limited = await consumeIpRateLimit(`check_page:${ip}`, RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS).catch(

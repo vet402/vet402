@@ -274,6 +274,7 @@ test("捨てた時の /check の頁: 確かめ方を出し、「まだ払って�
   const page = readFileSync(join(process.cwd(), "src/app/check/page.tsx"), "utf8");
   assert.match(page, /\{URL_PREFIX_DROPPED_NOTE\} \{URL_PREFIX_FULL_URL_NEXT\}/);
   assert.match(page, /\{dropped \? URL_PREFIX_NO_RECORD_DROPPED : NO_RECORD_NEXT\}/);
+  assert.ok(page.includes('const dropped = one(sp.dropped) === "1" && !/[?#]/.test(url);'));
 });
 
 test("記録なしの文: ALLOW でも BLOCK でもないと言い、払う時の一手を出す", () => {
@@ -306,7 +307,7 @@ test("受けないホストの断り文は、そのホストを確かめる場�
 
 test("使い方の文: 鍵とログインを URL に入れない・頭に付ける位置を言う", () => {
   const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8").replace(/\s+/g, " ");
-  for (const p of ["src/app/docs/api/page.tsx", "public/llms.txt"]) assert.ok(read(p).includes("The query string is dropped. Leave API keys and logins out of the URL."), p);
+  for (const p of ["src/app/docs/api/page.tsx", "public/llms.txt", "src/app/connect/page.tsx"]) assert.ok(read(p).replace(/\s+/g, " ").includes("The query string is dropped. Leave API keys and logins out of the URL."), p);
   assert.ok(read("src/app/connect/page.tsx").includes("To read it as plain text, put https://vet402.com/ in front of the seller URL:"));
 });
 

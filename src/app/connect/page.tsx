@@ -102,7 +102,8 @@ export default async function ConnectPage() {
               <MonoCode code={CONNECT_KEYLESS_CHECK_CURL} label="curl check without a key" />
               <p className={styles.keylessLabel}>
                 To read it as plain text, put https://vet402.com/ in front of the seller URL:{" "}
-                <code className={styles.inlineCode}>{URL_PREFIX_EXAMPLE}</code>
+                <code className={styles.inlineCode}>{URL_PREFIX_EXAMPLE}</code>. The query string is dropped. Leave API keys
+                and logins out of the URL.
               </p>
             </li>
             <li className={styles.keylessItem}>
