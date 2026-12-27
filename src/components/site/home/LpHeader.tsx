@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import TrackedLink from "@/components/site/TrackedLink";
-import { ReceiptSeal } from "@/components/site/home/LpMark";
+import { BrandMark } from "@/components/site/home/LpMark";
 import { LP_NAV } from "@/lib/home/lp-copy";
 import { HOME_CONNECT_BUTTON } from "@/lib/og/home-copy";
 
@@ -50,7 +50,7 @@ export function LpHeader({ s }: { s: Record<string, string> }) {
       }}
     >
       <Link href="/" className={s.brand}>
-        <ReceiptSeal tone="ALLOW" size={24} s={s} />
+        <BrandMark size={34} />
         vet402
       </Link>
       <nav aria-label="Main navigation" className={s.nav}>

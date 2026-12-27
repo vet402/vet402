@@ -1090,3 +1090,20 @@ test("the latest purchase is not called latest once its cached read is over an h
   const src = readFileSync("src/lib/observatory/home-example.ts", "utf8");
   assert.match(src, /Date\.now\(\) - readAt <= HOME_FIRST_ANSWER_MAX_AGE_MS \? example : null/);
 });
+
+test("the header carries the approved vet402 mark, shape for shape", async () => {
+  const { LpHeader } = await import("@/components/site/home/LpHeader");
+  const { box, done } = await mount(React.createElement(LpHeader, { s: css }));
+  const file = readFileSync("public/brand/mark.svg", "utf8");
+  const digits = [...file.matchAll(/<path transform="([^"]+)" d="([^"]+)"/g)].map((m) => `${m[1]}|${m[2]}`);
+  const lines = [...file.matchAll(/<path d="([^"]+)"/g)].map((m) => m[1]!);
+  assert.equal(digits.length, 3);
+  assert.equal(lines.length, 8);
+  const svg = box.querySelector("header a svg")!;
+  assert.deepEqual([...svg.querySelectorAll("path[transform]")].map((e) => `${e.getAttribute("transform")}|${e.getAttribute("d")}`), digits);
+  assert.equal([...svg.querySelectorAll("path:not([transform])")].map((e) => e.getAttribute("d")).join(""), lines.join(""));
+  const dashed = [...svg.querySelectorAll("path")].filter((e) => e.getAttribute("stroke-dasharray"));
+  assert.equal(dashed.length, 1);
+  assert.equal(dashed[0]!.getAttribute("stroke-dasharray"), "38 21.5");
+  await done();
+});

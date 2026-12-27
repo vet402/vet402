@@ -155,8 +155,8 @@
   letter-spacing: -0.02em;
 }
 
-.brand .seal {
-  color: var(--lp-allow);
+.brand svg {
+  flex: none;
 }
 
 .nav {
@@ -639,11 +639,6 @@
 .seal {
   display: block;
   flex: none;
-}
-
-.sealPaper {
-  fill: var(--l1);
-  stroke: var(--line-strong);
 }
 
 .stampPaper {
@@ -1725,6 +1720,17 @@ button.sampleRow:hover {
 
   .legend dt {
     font-size: 0.8125rem;
+  }
+}
+
+@media (max-width: 374px) {
+  .brand {
+    gap: 6px;
+  }
+
+  .brand svg {
+    width: 26px;
+    height: 26px;
   }
 }
 
