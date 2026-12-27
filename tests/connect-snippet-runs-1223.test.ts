@@ -49,7 +49,8 @@ async function run(code: string, opts: { path?: string; payTo?: `0x${string}`; g
   const source = [
     ...imports,
     `export default async ({ ${names.join(", ")} }: any, console: any, process: any) => {`,
-    body.replace(/^export /gm, ""),
+    // A sample that keeps payment records writes them to its own temporary directory.
+    body.replace(/^export /gm, "").replaceAll('"./payments"', JSON.stringify(mkdtempSync(join(tmpdir(), "vet402-journal-")))),
     opts.after ?? "",
     `};`,
   ].join("\n");
@@ -150,9 +151,7 @@ test("/docs/safe-pay, pay function: after a lost answer it does not offer other 
     after:
       'return payX402({ url: "https://api.example.com/v1/quote", maxUsd: 0.05, idempotencyKey: "demo-job-2" }, account);',
   });
-  assert.equal(value.ok, false);
-  assert.deepEqual(value.alternatives, []);
-  assert.match(value.paymentState, /^(paid|may_have_paid)$/);
+  assert.deepEqual([value.ok, value.paymentState, value.alternatives], [false, "paid", []]);
 });
 
 // An older release would run some of these samples up to the payment and lose the answer. So each page that pays names the

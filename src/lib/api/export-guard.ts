@@ -43,7 +43,7 @@ export const EXPORT_BUSY_RETRY_AFTER_SEC = 5;
 
 /** 公開 docs の CSV export 説明用（api-endpoints-data など）。 */
 export const EXPORT_CONCURRENCY_NOTE =
-  "Only one CSV export reads the store at a time across these routes; when another export is in flight the response is 503 export_busy with Retry-After.";
+  "One CSV export runs at a time across these routes. While another export is running, the answer is 503 export_busy with Retry-After.";
 
 let memoryLeaseUntil = 0;
 

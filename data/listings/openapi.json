@@ -17858,7 +17858,7 @@
             "description": "Not frozen yet"
           },
           "503": {
-            "description": "Store unavailable (`unavailable`)"
+            "description": "Store unavailable (`unavailable`), or another CSV export is running (`export_busy`, with Retry-After)"
           }
         },
         "security": [],

@@ -31,7 +31,7 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
       body:
         `vet402 pays x402 sellers with its own funds and records whether each paid call delivered. GET /api/v1/check?url= returns that record with an ALLOW, WARN, or BLOCK recommendation. It needs no API key and allows ${keylessResolvePerMinute()} requests a minute per IP.` +
         (keylessDailyEnabled()
-          ? ` Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} seller checks per IP each UTC day are free, counted with /api/v1/decision and most hosted MCP tools; past that, checking a URL with a verdict costs ${overagePriceUsdcLabel()} USDC on Base over HTTP when configured, and hosted MCP asks for an API key.`
+          ? ` Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} seller checks per IP each UTC day are free. Decision calls and most hosted MCP calls share that count. Past it, checking a URL that has a verdict costs ${overagePriceUsdcLabel()} USDC on Base over HTTP, and hosted MCP asks for an API key.`
           : "") +
         ` ${KEYLESS_READ_STOP}`,
     },
