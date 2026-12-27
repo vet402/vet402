@@ -269,8 +269,10 @@ if (!TEST_DB) {
 
       // A name that never resolves ends at the delivery timeout.
       setWebhookDeliveryForTests({ resolve: () => new Promise(() => {}) } as never);
-      const { dispatchWebhookEvent } = await import("@/lib/webhooks");
+      const { dispatchWebhookEvent, DELIVERY_TIMEOUT_MS } = await import("@/lib/webhooks");
+      const started = Date.now();
       assert.equal((await dispatchWebhookEvent(key.id, "watch.verdict_changed", {}))[0]!.ok, false);
+      assert.ok(Date.now() - started < 2 * DELIVERY_TIMEOUT_MS);
     } finally {
       setWebhookDeliveryForTests(null);
     }

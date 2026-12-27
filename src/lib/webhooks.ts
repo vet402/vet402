@@ -103,7 +103,7 @@ export function webhookCreateLimitReached(existingCount: number, plan: BillingPl
   return existingCount >= webhookLimitFor(plan);
 }
 export const DISABLE_AFTER_FAILURES = 20;
-const DELIVERY_TIMEOUT_MS = 5_000;
+export const DELIVERY_TIMEOUT_MS = 5_000;
 
 // ---- pure helpers (unit-tested without a database) -------------------------
 
