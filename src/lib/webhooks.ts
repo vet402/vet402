@@ -1,7 +1,7 @@
 import { createHmac, createCipheriv, createDecipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import https from "node:https";
 import { checkServerIdentity as tlsCheckServerIdentity } from "node:tls";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import {
   isPublicUnicastIp,
   resolvePublicTarget,
@@ -9,7 +9,7 @@ import {
 } from "./net/public-address";
 import { getDb } from "./db/client";
 import { isMissingSchemaError } from "./db/pg-errors";
-import { webhooks } from "./db/schema";
+import { apiKeys, webhooks } from "./db/schema";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { webhookLimitFor, type BillingPlanId } from "@/lib/billing/plans";
 
@@ -594,10 +594,11 @@ export async function dispatchWebhookEvent(
   let rows: WebhookRow[];
   try {
     const found = await db
-      .select()
+      .select({ hook: webhooks })
       .from(webhooks)
-      .where(and(eq(webhooks.apiKeyId, apiKeyId), eq(webhooks.active, true)));
-    rows = found.map((r) => ({
+      .innerJoin(apiKeys, eq(apiKeys.id, webhooks.apiKeyId))
+      .where(and(eq(webhooks.apiKeyId, apiKeyId), eq(webhooks.active, true), isNull(apiKeys.revokedAt)));
+    rows = found.map(({ hook: r }) => ({
       id: r.id,
       apiKeyId: r.apiKeyId,
       url: r.url,

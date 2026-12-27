@@ -53,7 +53,7 @@ export const FAQS: FaqItem[] = [
   {
     question: "What is ERC-8004?",
     answer:
-      "ERC-8004 is an Ethereum standard for on-chain agent identity and reputation. It gives an autonomous agent a registered identity (an agent ID) that can accumulate reputation signals over time, separate from any single wallet address. vet402 reads ERC-8004 identity and reputation data, alongside raw wallet activity, as one of the signal groups behind a trust score.",
+      "ERC-8004 is an Ethereum standard for on-chain agent identity and reputation. It gives an autonomous agent a registered identity (an agent ID) that can accumulate reputation signals over time, separate from any single wallet address. vet402 reads ERC-8004 identity and reputation data, alongside raw wallet activity, as one of the signal groups behind its older 0 to 100 trust score, which is deprecated.",
   },
   {
     question: "What does vet402 actually compute?",

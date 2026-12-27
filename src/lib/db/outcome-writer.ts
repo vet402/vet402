@@ -5,7 +5,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { getDb } from "./client";
 import { isMissingSchemaError } from "./pg-errors";
-import { apiKeys, trustEvents, verdictOutcomes, x402Payments } from "./schema";
+import { trustEvents, verdictOutcomes, x402Payments } from "./schema";
 import { BASE_USDC_ADDRESS } from "@/lib/chain/config";
 import { dispatchWebhookEvent } from "@/lib/webhooks";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -268,10 +268,8 @@ export type WalletOutcomeRow = {
   /**
    * The reporting partner key for source='partner:{id}' rows, null for auto
    * rows. Carried so the payee scorer can ask whether that reporter is a
-   * verified counterparty of the subject wallet, and collapse many keys of one
-   * account to a single voice — see getNegativeReporterCorroboration and
-   * src/lib/scoring/outcome-adjustment.ts. Without it a lone unverified fraud
-   * report could BLOCK any wallet (vet402 2026-08-13, negative-poison).
+   * verified counterparty of the subject wallet (see
+   * getNegativeReporterCorroboration and src/lib/scoring/outcome-adjustment.ts).
    */
   apiKeyId: string | null;
   detectedAt: Date;
@@ -279,18 +277,12 @@ export type WalletOutcomeRow = {
 };
 
 /**
- * The corroboration facts the payee scorer needs to decide whether a NEGATIVE
- * partner report is allowed to move a public score. Two independent bindings:
- *
- *  - verifiedCounterparties: reporter keys shown to control a wallet that
- *    actually settled a score-eligible x402 payment TO the subject wallet. A
- *    single such report is trusted — it is not self-attested.
- *  - accountByReporter: reporter key → owning account (userId). Collapses the
- *    independent-reporter count so one actor's many keys count once.
+ * What the payee scorer needs to decide whether a NEGATIVE partner report may
+ * move a public score: the reporter keys shown to control a wallet that settled
+ * a score-eligible x402 payment TO the subject wallet.
  */
 export type NegativeReporterCorroboration = {
   verifiedCounterparties: Set<string>;
-  accountByReporter: Map<string, string | null>;
 };
 
 /**
@@ -313,14 +305,14 @@ export type NegativeReporterCorroboration = {
  */
 export async function getOutcomesForWallet(
   wallet: string,
-  limit = 20,
+  limit = 200,
 ): Promise<WalletOutcomeRow[]> {
   const db = getDb();
   if (!db) return [];
 
   try {
     const rows = await db
-      .select({
+      .selectDistinctOn([sql`(${verdictOutcomes.source} = 'auto')`, verdictOutcomes.outcomeType, verdictOutcomes.source], {
         outcomeType: verdictOutcomes.outcomeType,
         source: verdictOutcomes.source,
         apiKeyId: verdictOutcomes.apiKeyId,
@@ -341,7 +333,14 @@ export async function getOutcomesForWallet(
           sql`${verdictOutcomes.source} <> 'operator_benchmark'`,
         ),
       )
-      .orderBy(desc(verdictOutcomes.detectedAt))
+      // One row per outcome type and reporter, the chain-observed rows first, so
+      // the row limit never depends on how many reports one reporter files.
+      .orderBy(
+        sql`(${verdictOutcomes.source} = 'auto') desc`,
+        verdictOutcomes.outcomeType,
+        verdictOutcomes.source,
+        desc(verdictOutcomes.detectedAt),
+      )
       .limit(limit);
 
     return rows;
@@ -359,20 +358,14 @@ export async function getOutcomesForWallet(
 }
 
 /**
- * For a set of reporter keys that filed a NEGATIVE outcome on `wallet`, gather
- * the two facts the scorer needs to decide whether those reports may move the
- * public score (vet402 2026-08-13, negative-poison):
- *
- *   1. Which reporters are VERIFIED COUNTERPARTIES — they control a wallet that
- *      actually settled a score-eligible x402 payment TO the subject. Read from
- *      x402_payments: payee = wallet, api_key_id = reporter, and the same
- *      score-eligibility gate (USDC + amount- + ownership-verified) the payee
- *      stats already use. ownership_verified is the load-bearing column: it
- *      proves the reporter controls the PAYING wallet, so posting a stranger's
- *      real transfer records a row but does not make that stranger a
- *      counterparty of anyone.
- *   2. Which ACCOUNT each reporter belongs to, so the multi-reporter path can
- *      collapse one actor's many keys to a single voice.
+ * For a set of reporter keys that filed a NEGATIVE outcome on `wallet`, find
+ * which ones are VERIFIED COUNTERPARTIES: they control a wallet that settled a
+ * score-eligible x402 payment TO the subject. Read from x402_payments: payee =
+ * wallet, api_key_id = reporter, and the same score-eligibility gate (USDC +
+ * amount- + ownership-verified) the payee stats already use. ownership_verified
+ * is the load-bearing column: it proves the reporter controls the PAYING wallet,
+ * so posting a stranger's real transfer records a row but does not make that
+ * stranger a counterparty of anyone.
  *
  * FAILURE DIRECTION. This is a NEW, dependent read on the scoring path. A
  * missing table/column (migration lag) reads as "no corroboration available" —
@@ -388,7 +381,6 @@ export async function getNegativeReporterCorroboration(
 ): Promise<NegativeReporterCorroboration> {
   const empty: NegativeReporterCorroboration = {
     verifiedCounterparties: new Set(),
-    accountByReporter: new Map(),
   };
   const db = getDb();
   if (!db || reporterKeyIds.length === 0) return empty;
@@ -414,17 +406,7 @@ export async function getNegativeReporterCorroboration(
       if (row.apiKeyId != null) verifiedCounterparties.add(row.apiKeyId);
     }
 
-    const keyRows = await db
-      .select({ id: apiKeys.id, userId: apiKeys.userId })
-      .from(apiKeys)
-      .where(inArray(apiKeys.id, uniqueKeyIds));
-
-    const accountByReporter = new Map<string, string | null>();
-    for (const row of keyRows) {
-      accountByReporter.set(row.id, row.userId ?? null);
-    }
-
-    return { verifiedCounterparties, accountByReporter };
+    return { verifiedCounterparties };
   } catch (err) {
     if (isMissingSchemaError(err)) {
       logServerErrorSafe(

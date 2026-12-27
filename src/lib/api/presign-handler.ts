@@ -11,6 +11,7 @@
 // 保存するのは client_usage_daily の件数だけ（route = rest:presign）。402 の本文・URL は保存しない（IP は GET /api/v1/check と同じく回数制限の桶のキーにだけ使う）。
 // ============================================================
 import { matchDeclaredPayTerms, normalizeAccept, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
+import { withCanonicalNetwork } from "@/lib/api/accept-network";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getCheckSellerCached, type CheckSellerCacheTiming } from "@/lib/api/check-seller-cache";
 import { formatPresignCheckTiming } from "@/lib/api/check-seller-miss-timing";
@@ -191,7 +192,7 @@ function acceptRow(index: number, accept: TermsAccept | null): Omit<PresignAccep
 /** accept ごとに SDK と同じ照合をかける。decision が null（カタログに無い）なら照合しない。 */
 export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDecision | null): PresignAcceptResult[] {
   return rawAccepts.map((raw, index) => {
-    const accept = normalizeAccept(raw);
+    const accept = normalizeAccept(withCanonicalNetwork(raw));
     const row = acceptRow(index, accept);
     // 額が 10 進の整数でない accept は読めない扱い（SDK は照合の前に evaluateMoneyGate で同じ確かめをする。BigInt を投げさせない）。
     if (accept === null || !/^[0-9]+$/.test(accept.amount)) {
@@ -204,10 +205,11 @@ export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDe
 }
 
 /** verified_terms が無いときだけ facts.payees を読む（SDK はそのとき facts.payees で照合する）。 */
-async function payeesFor(deps: CheckSellerDeps, url: string, method: string | null): Promise<string[]> {
+async function payeesFor(deps: CheckSellerDeps, url: string, method: string | null, network: string | undefined): Promise<string[]> {
+  const opts = { ...(method ? { method } : {}), ...(network ? { network } : {}) };
   const resolved = deps.resolveForRoute
-    ? (await deps.resolveForRoute(url, method ? { method } : {})).result
-    : await deps.resolve(url, method ? { method } : {});
+    ? (await deps.resolveForRoute(url, opts)).result
+    : await deps.resolve(url, opts);
   if (!resolved.resource) return [];
   const decision = await deps.decide({
     role: "payer",
@@ -225,10 +227,11 @@ async function catalogPayeesForTerms(
   url: string,
   method: string | null,
   cacheTiming: CheckSellerCacheTiming,
+  network: string | undefined,
 ): Promise<string[]> {
   if (cacheTiming.catalogPayees) return cacheTiming.catalogPayees;
   const t0 = performance.now();
-  const payees = await payeesFor(deps, url, method);
+  const payees = await payeesFor(deps, url, method, network);
   const miss = (cacheTiming.miss ??= {});
   miss.terms_payees = performance.now() - t0;
   return payees;
@@ -241,9 +244,10 @@ export async function termsDecisionForCheckOutput(
   method: string | null,
   out: CheckSellerOutput,
   cacheTiming: CheckSellerCacheTiming = {},
+  network?: string,
 ): Promise<TermsDecision | null> {
   if (out.not_in_catalog) return null;
-  const payees = out.verified_terms ? [] : await catalogPayeesForTerms(deps, url, method, cacheTiming);
+  const payees = out.verified_terms ? [] : await catalogPayeesForTerms(deps, url, method, cacheTiming, network);
   return {
     verified_terms: out.verified_terms,
     verified_pay_to_by_network: out.verified_pay_to_by_network,
@@ -343,7 +347,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const cacheMs = performance.now() - tCache;
     const cachePath = cacheTiming.path ?? "";
     const tTerms = performance.now();
-    const decision = await termsDecisionForCheckOutput(deps, url, parsed.method, out, cacheTiming);
+    const decision = await termsDecisionForCheckOutput(deps, url, parsed.method, out, cacheTiming, networkParsed.pickOpts.network);
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision);
     const termsMs = performance.now() - tTerms;
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);

@@ -42,9 +42,14 @@ export type ConnectChoice = {
 };
 
 import { keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
+import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 
 const SAMPLE_URL = HOME_PASTE_EXAMPLE_URL;
-const KEYLESS_DECISION = keylessDecisionPerMinute();
+const KEYLESS_LIMITS = `${keylessDecisionPerMinute()} requests a minute and ${KEYLESS_DAILY_FREE_LIMIT} a day per IP`;
+
+/** What the seller gate does with its default policy. Shown next to every seller snippet. */
+export const SELLER_GATE_DEFAULT_SENTENCE =
+  'With the default policy, a paying wallet that is not ALLOW gets a 403. That includes a wallet with no record yet. The policy option in the package README changes this.';
 
 const keylessCheck = beforePaySnippets(SAMPLE_URL);
 
@@ -74,7 +79,7 @@ const BUY: ConnectStack[] = [
   {
     stack: "curl",
     intro:
-      `Look up the URL, then read the decision for its resource_id. Needs jq. Works without a key at ${KEYLESS_DECISION} requests a minute. When RESOURCE_ID is null, vet402 has no record of the URL.`,
+      `Look up the URL, then read the decision for its resource_id. Needs jq. Works without a key at ${KEYLESS_LIMITS}. When RESOURCE_ID is null, vet402 has no record of the URL.`,
     code: [
       `RESOURCE_ID=$(curl -s --get --data-urlencode "q=${SAMPLE_URL}" https://vet402.com/api/v1/resolve | jq -r .resource.resource_id)`,
       `curl -s "https://vet402.com/api/v1/resources/$RESOURCE_ID/decision?role=payer"`,
@@ -110,7 +115,7 @@ const BUY: ConnectStack[] = [
   },
   {
     stack: "Python",
-    intro: `pip install httpx. No key needed at ${KEYLESS_DECISION} requests a minute.`,
+    intro: `pip install httpx. No key needed at ${KEYLESS_LIMITS}.`,
     code: [
       `import httpx`,
       `url = "${SAMPLE_URL}"`,
@@ -137,7 +142,7 @@ const BUY: ConnectStack[] = [
 const SELL: ConnectStack[] = [
   {
     stack: "Express",
-    intro: "npm install @vet402/middleware. Mount it after x402 verification so req.payer is set.",
+    intro: `npm install @vet402/middleware. Mount it after x402 verification so req.payer is set. ${SELLER_GATE_DEFAULT_SENTENCE}`,
     code: [
       `import { createExpressGate } from "@vet402/middleware/express";`,
       ``,
@@ -151,7 +156,7 @@ const SELL: ConnectStack[] = [
   },
   {
     stack: "Hono",
-    intro: "npm install @vet402/middleware",
+    intro: `npm install @vet402/middleware. Mount it after x402 verification so the payer is set. ${SELLER_GATE_DEFAULT_SENTENCE}`,
     code: [
       `import { createHonoGate } from "@vet402/middleware/hono";`,
       ``,
@@ -165,7 +170,7 @@ const SELL: ConnectStack[] = [
   },
   {
     stack: "Next.js",
-    intro: "npm install @vet402/middleware. App Router route handler.",
+    intro: `npm install @vet402/middleware. App Router route handler. verifiedPayer is your own function: it returns the payer your x402 verification confirmed. ${SELLER_GATE_DEFAULT_SENTENCE}`,
     code: [
       `import { withVouchGate } from "@vet402/middleware/next";`,
       ``,
@@ -173,7 +178,7 @@ const SELL: ConnectStack[] = [
       `  {`,
       `    apiUrl: process.env.VET402_API_URL!,`,
       `    apiKey: process.env.VET402_API_KEY!,`,
-      `    getAddress: (req) => new URL(req.url).searchParams.get("payer") ?? undefined,`,
+      `    getAddress: (req) => verifiedPayer(req), // the payer from the verified payment`,
       `  },`,
       `  async (req, trust) => Response.json({ ok: true, trust }),`,
       `);`,
@@ -188,7 +193,7 @@ export const CONNECT_CHOICES: ConnectChoice[] = [
     label: "I buy",
     summary: "Your agent pays x402 sellers. Read what vet402 saw when it paid the same URL before your agent signs.",
     steps: [
-      `Paste a URL on the home page or call GET /api/v1/check?url= with no key (${KEYLESS_DECISION} requests a minute).`,
+      `Paste a URL on the home page or call GET /api/v1/check?url= with no key (${KEYLESS_LIMITS}).`,
       "Pick your stack below.",
       "Copy the snippet into your agent.",
     ],

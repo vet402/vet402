@@ -40,6 +40,20 @@ function normAmount(meta: unknown, catalogAmount: string | null): string | null 
   return catalogAmount;
 }
 
+type MatchedTerms = { payTo: string | null; amount: string | null; asset: string | null };
+
+/** The accept a passing probe matched against the listing (raw_response_meta.matched). Null on probes without it. */
+function matchedTerms(meta: unknown, catalogNetwork: string | null): MatchedTerms | null {
+  const matched = jsonRecord(jsonRecord(meta).matched);
+  const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v : null);
+  if (Object.keys(matched).length === 0) return null;
+  return {
+    payTo: offeredPayToFromProbeMeta({ offered: [matched] }, catalogNetwork),
+    amount: text(matched.amount),
+    asset: text(matched.asset)?.toLowerCase() ?? null,
+  };
+}
+
 async function insertEndpointEvent(
   db: EndpointEventsDb,
   row: typeof x402DelistingEvents.$inferInsert,
@@ -121,11 +135,17 @@ export async function recordEndpointEventsAfterProbe(
           .limit(20)
       : [];
   // payTo の読めない pass は飛ばし、読める直前の pass と比べる。
+  // 掲載と一致した accept の控えがある pass どうしは、その控えで比べる。無い頃の行とは offered どうしで比べる。
+  const curMatched = matchedTerms(curMeta, catalog.network);
+  const prevMatched = curMatched
+    ? (prevPasses.map((p) => matchedTerms(p.meta, catalog.network)).find((m) => m !== null) ?? null)
+    : null;
+  const byMatched = curMatched !== null && prevMatched !== null;
   const prevPass = prevPasses.find((p) => offeredPayToFromProbeMeta(p.meta, catalog.network) !== null) ?? prevPasses[0];
   const prevMeta = prevPass?.meta ?? null;
 
-  const curPay = offeredPayToFromProbeMeta(curMeta, catalog.network);
-  const prevPay = prevPass ? offeredPayToFromProbeMeta(prevMeta, catalog.network) : null;
+  const curPay = byMatched ? curMatched.payTo : offeredPayToFromProbeMeta(curMeta, catalog.network);
+  const prevPay = byMatched ? prevMatched.payTo : prevPass ? offeredPayToFromProbeMeta(prevMeta, catalog.network) : null;
   if (curPay && prevPay && curPay !== prevPay && probe.verdict === "pass") {
     const last = await latestEvent(db, endpointId, "payto_changed");
     const lastPay = typeof jsonRecord(last?.newValue).payTo === "string" ? jsonRecord(last?.newValue).payTo : null;
@@ -141,8 +161,9 @@ export async function recordEndpointEventsAfterProbe(
   }
 
   // 価格はプローブが読んだ値どうしだけで比べる（カタログの値を混ぜると、読めなかった回が値上げに見える）。
-  const curAmt = normAmount(curMeta, null);
-  const prevAmt = prevPass ? normAmount(prevMeta, null) : null;
+  const sameAsset = !byMatched || curMatched.asset === prevMatched.asset;
+  const curAmt = byMatched ? curMatched.amount : normAmount(curMeta, null);
+  const prevAmt = !sameAsset ? null : byMatched ? prevMatched.amount : prevPass ? normAmount(prevMeta, null) : null;
   if (curAmt && prevAmt && curAmt !== prevAmt && probe.verdict === "pass") {
     const last = await latestEvent(db, endpointId, "price_changed");
     const lastAmt = typeof jsonRecord(last?.newValue).amount === "string" ? jsonRecord(last?.newValue).amount : null;

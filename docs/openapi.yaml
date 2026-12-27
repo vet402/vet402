@@ -651,8 +651,10 @@ paths:
         `outcomeType` again for the same event returns the existing row (`200`)
         instead of creating a duplicate.
 
-        This feeds the public accuracy ledger at `GET /api/v1/accuracy`; it does
-        not affect the reported agent's live trust score.
+        This feeds the public accuracy ledger at `GET /api/v1/accuracy`. A negative
+        report also lowers the reported wallet's payee score when the reporting key
+        has a verified x402 payment to that wallet. Without such a payment the
+        report is kept and the score stays as measured.
 
         You may only report outcomes on **your own** verdicts. A `trustEventId`
         belonging to another API key is refused as `404` — the same answer as an
@@ -11694,7 +11696,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-27.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-27.2. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -11737,7 +11739,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-27.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-27.2 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.

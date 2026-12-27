@@ -1619,7 +1619,9 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   let verifiedPayeeWallets = new Set<string>();
   // 兄弟の L0 を使う時は、payTo の変化の合図も同じプローブ列から読む（pass だけを借りない）。
   const probes = siblingL0 ? siblingL0.probes : ownProbes;
-  const paytoPreview = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);
+  // 応答に載せる 10 件で切る前の全部と比べる（前に配達を確かめた受取先へ戻しただけの出品を、変わったと読まない）。
+  const deliveredPayTos = verifiedPayToByNetworkOf(rowsOf<Record<string, unknown>>(verifiedPayToRows), Number.POSITIVE_INFINITY);
+  const paytoPreview = paytoChangeSignalsOf(probes, deliveredPayTos, verifiedPayeeWallets, ep.network, ep.pay_to);
   if (paytoPreview.currentPayTo) {
     const w = paytoPreview.currentPayTo;
     const hit = rowsOf<{ hit: number }>(
@@ -1629,7 +1631,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     );
     if (hit.length > 0) verifiedPayeeWallets = new Set([w]);
   }
-  const paytoChange = paytoChangeSignalsOf(probes, verifiedPayToByNetwork, verifiedPayeeWallets, ep.network);
+  const paytoChange = paytoChangeSignalsOf(probes, deliveredPayTos, verifiedPayeeWallets, ep.network, ep.pay_to);
 
   const lastDeliveredAt = toIsoUtc(lastSigned?.last_delivered ?? null);
   const declaredSchema = ep.declared_schema ?? null;

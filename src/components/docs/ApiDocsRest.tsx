@@ -32,6 +32,15 @@ import {
 } from "@/lib/observatory/delivery-export";
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-connect-cursor-json";
 import DocBodySection from "@/components/docs/DocBodySection";
+import {
+  LOCAL_MCP_KEYED_TOOLS,
+  LOCAL_MCP_PAYING_TOOLS,
+  LOCAL_MCP_READING_TOOLS,
+  LOCAL_MCP_TOOLS,
+  LocalToolNames,
+} from "@/components/docs/local-mcp-tools";
+import { SELLER_GATE_DEFAULT_SENTENCE } from "@/lib/connect/snippets";
+import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 
 const SELLER_FIX_LABEL: Record<SellerCanFix, string> = { yes: "Yes", partly: "Partly", no: "No", "n/a": "n/a" };
 
@@ -404,7 +413,7 @@ app.use("/api/paid", createExpressGate({
         />
         <p className="text-[0.8125rem] text-brand-lift">
           Anything but <code>ALLOW</code> returns{" "}
-          <code>403 {"{ error: \"trust_blocked\" }"}</code> before your handler runs. An{" "}
+          <code>403 {"{ error: \"trust_blocked\" }"}</code> before your handler runs. {SELLER_GATE_DEFAULT_SENTENCE} An{" "}
           <code>ALLOW</code> continues with the full decision on <code>req.vouchTrust</code>.
         </p>
         <p className="text-[0.8125rem] text-brand">
@@ -442,7 +451,8 @@ app.use("/api/paid", createExpressGate({
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">Local @vet402/mcp-server (can sign and pay)</h3>
         <p className="text-[0.8125rem] text-brand">
           <code>@vet402/mcp-server</code> runs on your machine. With a payer key configured,{" "}
-          <code>pay_if_trusted</code> can sign and pay when checks pass. The client launches it with <code>npx</code>.
+          <LocalToolNames names={LOCAL_MCP_PAYING_TOOLS} /> can sign and pay when checks pass. The client launches it
+          with <code>npx</code>.{" "}
           Add this to the client config (
           <code>~/Library/Application Support/Claude/claude_desktop_config.json</code> on macOS,{" "}
           <code>%APPDATA%\Claude\claude_desktop_config.json</code> on Windows) and restart:
@@ -461,23 +471,15 @@ app.use("/api/paid", createExpressGate({
   }
 }`}
         />
-        {/* 2026-09-29 敵対的監査: ここは「道具 5 つ・VOUCH_API_KEY 必須」と書いていたが、実物は
-            7 本（check_resource_decision と pay_if_trusted が 09-02 / 09-05 に増えた）で、
-            鍵は 09-07 から任意（/decision は鍵なしで答える）。packages/mcp-server/src/index.ts の
-            server.tool 呼び出しと README の表に合わせる。 */}
+        {/* 道具の名前と数は local-mcp-tools.ts。packages/mcp-server/src/index.ts の登録と一致することを試験が固定する。 */}
         <p className="text-[0.8125rem] text-brand">
-          <code>VOUCH_API_KEY</code> is optional. Without it the two <code>/decision</code> tools
-          work key-less ({keylessDecisionPerMinute()}/min per IP) and the five score and attest tools answer{" "}
-          <code>missing_api_key</code>; with one, created at <code>/dashboard/keys</code>, those
-          five work too. <code>VOUCH_API_URL</code> is optional and defaults to the hosted API. The
-          seven tools: <code>check_resource_decision</code> and <code>pay_if_trusted</code> (the{" "}
-          <code>/decision</code> route; <code>pay_if_trusted</code> can sign and pay when a payer key is configured), and{" "}
-          <code>check_agent_trust</code>, <code>check_wallet_trust</code>,{" "}
-          <code>check_payee_trust</code>, <code>explain_trust_score</code> and{" "}
-          <code>attest_x402_payment</code> (key required). In 0.3.1 on npm,{" "}
-          <code>check_resource_decision</code> accepts the sha256 <code>resourceId</code> from{" "}
-          <code>/api/v1/resolve</code> or the URL itself. Same fail-closed reading as the SDK: treat anything but{" "}
-          <code>ALLOW</code> as &ldquo;do not pay yet&rdquo;.
+          The server has {LOCAL_MCP_TOOLS.length} tools. These can sign and pay when a payer key is configured:{" "}
+          <LocalToolNames names={LOCAL_MCP_PAYING_TOOLS} />. These read and never sign:{" "}
+          <LocalToolNames names={LOCAL_MCP_READING_TOOLS} />. These need an API key from <code>/dashboard/keys</code> and
+          answer <code>missing_api_key</code> without one: <LocalToolNames names={LOCAL_MCP_KEYED_TOOLS} />.{" "}
+          <code>VOUCH_API_KEY</code> is optional for the rest: verdicts are free without a key at{" "}
+          {keylessDecisionPerMinute()}/min and {KEYLESS_DAILY_FREE_LIMIT}/day per IP. <code>VOUCH_API_URL</code> is optional
+          and defaults to the hosted API. Treat anything but <code>ALLOW</code> as &ldquo;do not pay yet&rdquo;.
         </p>
       </DocBodySection>
 

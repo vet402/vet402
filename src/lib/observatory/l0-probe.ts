@@ -713,6 +713,15 @@ export async function probeEndpoint(
     learnedPayTo = matched ? matched.payTo.toLowerCase() : null;
   }
 
+  // 一致した accept の受取先と額を残す。次の pass と比べて、受取先と価格の変化を知らせる（endpoint-events.ts）。
+  const matchedAccept = accepts.find(
+    (a) =>
+      priceMatches(a) &&
+      (target.payTo === null || payToEqual(target.payTo, a.payTo)) &&
+      (declaredNetwork === null || toCaip2(a.network) === declaredNetwork),
+  );
+  if (matchedAccept) meta.matched = offeredSummary([matchedAccept])[0];
+
   return {
     method,
     verdict: "pass",

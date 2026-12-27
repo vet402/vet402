@@ -26,7 +26,7 @@ The full description of each tool, including how to read a `check_payee_trust` r
 
 ## Prerequisites
 
-An API key: create one at [vet402.com/dashboard/keys](https://vet402.com/dashboard/keys).
+The verdict and payment tools work without a key. The score and attest tools need an API key: create one at [vet402.com/dashboard/keys](https://vet402.com/dashboard/keys).
 (Self-hosting the API? `npm run api-key:create -- --owner-relation self` mints a database-backed key. `--owner-relation` is required.)
 
 ## Claude Desktop

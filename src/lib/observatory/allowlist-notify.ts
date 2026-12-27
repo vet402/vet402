@@ -3,7 +3,7 @@
 // 入口: formatCursor, parseCursor, AllowlistNotifySummary, NOTIFY_RETRY_ATTEMPTS, NOTIFY_RETRY_BASE_MS, setNotifySleepForTests, NOTIFY_RETRY_DEADLINE_MS, dispatchWithRetry, notifyAllowlistChanges。
 // 注意: カーソルが無い初回はデータベースの now() から始め、過去の変化は送らない。
 // ============================================================
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import {
@@ -16,6 +16,7 @@ import {
 } from "@/lib/db/schema";
 import { buildSellerChangeAlertMail } from "@/lib/observatory/seller-change-alert-mail";
 import { sendMail, type SendResult } from "@/lib/mail/send";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { sellerHostOfResourceKey } from "@/lib/sellers/host";
 import {
   dispatchWebhookEvent,
@@ -96,6 +97,30 @@ export async function dispatchWithRetry(
     const results = (await dispatch(apiKeyId, eventType, payload, { eventId, countFailure: last })) ?? null;
     const delivered = results === null || results.length === 0 || results.some((r) => r.ok);
     if (delivered || last) return delivered;
+    await sleep(NOTIFY_RETRY_BASE_MS * 2 ** attempt);
+  }
+}
+
+/** Sends one change mail with the same retry steps as the webhook. An unset mail provider counts as done. */
+export async function mailWithRetry(
+  mail: SendMailFn,
+  message: Parameters<SendMailFn>[0],
+  canRetry: () => boolean = () => true,
+): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt >= NOTIFY_RETRY_ATTEMPTS || !canRetry();
+    let error: unknown;
+    try {
+      const outcome = await mail(message);
+      if (!outcome || "skipped" in outcome || outcome.sent) return true;
+      error = new Error(outcome.error);
+    } catch (thrown) {
+      error = thrown;
+    }
+    if (last) {
+      logServerErrorSafe("allowlist_notify_mail", error);
+      return false;
+    }
     await sleep(NOTIFY_RETRY_BASE_MS * 2 ** attempt);
   }
 }
@@ -219,6 +244,7 @@ export async function notifyAllowlistChanges(
             eq(watchlistEntries.targetType, "seller"),
             eq(watchlistEntries.target, sellerHost),
             eq(watchlistEntries.active, true),
+            isNull(apiKeys.revokedAt),
           ),
         );
 
@@ -228,7 +254,12 @@ export async function notifyAllowlistChanges(
         if (await sellerSelfExclusionForOwner(ownerId, sellerHost)) continue;
         if (w.ownerEmail) {
           const mail = buildSellerChangeAlertMail(payload);
-          await mailFn({ to: w.ownerEmail, subject: mail.subject, text: mail.text });
+          const mailed = await mailWithRetry(
+            mailFn,
+            { to: w.ownerEmail, subject: mail.subject, text: mail.text },
+            () => Date.now() - runStartedAt < NOTIFY_RETRY_DEADLINE_MS,
+          );
+          if (!mailed) undelivered++;
         }
         const ok = await dispatchWithRetry(
           dispatch,

@@ -58,9 +58,9 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
     "A mismatch is on record without named missing keys, so vet402 cannot say what differed.",
   offer_drifting: "The price, asset, or payTo changed three or more times within 24 hours.",
   payto_changed_unverified:
-    "The payTo on the latest L0 pass differs from an earlier pass in the last 30 days and vet402 has not delivered to that payTo on that network yet.",
+    "The payTo of this listing differs from the one vet402 saw before, and vet402 has no delivered purchase to the payTo in use now on that network.",
   payto_changed_declared:
-    "The new payTo on the latest L0 pass is a signed verified payee wallet, a registration not tied to this seller, so payto_changed_unverified stays.",
+    "The new payTo of this listing is a signed verified payee wallet, a registration not tied to this seller, so payto_changed_unverified stays.",
   wash_dominated:
     "Real payments are 10 percent or less of at least 10 settlements to this seller from payers other than vet402 and listed measurement services in the 30 day window.",
   dialect_mismatch: "The HTTP 402 speaks a different x402 version than the caller_dialect you sent.",

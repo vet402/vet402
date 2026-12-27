@@ -23,7 +23,7 @@ export function offeredPayToFromProbeMeta(meta: unknown, catalogNetwork: string 
 }
 
 export type PaytoChangeSignals = {
-  /** Latest payTo differs from the prior pass probe and has no delivered proof on that network. */
+  /** The payTo in use now differs from an earlier one (a pass probe or a delivered purchase) and has no delivered proof on that network. */
   unverified: boolean;
   /** The new payTo is a registered verified payee wallet (declaration only). */
   declared: boolean;
@@ -40,7 +40,27 @@ function verifiedPayToHit(verified: readonly VerifiedPayTo[], network: string | 
 }
 
 /**
- * Compare the newest pass probe that carries a readable payTo with the latest earlier pass probe whose payTo differs.
+ * Compare the payTo of the listing now with the payTo of the purchases vet402 saw delivered on the same network.
+ * Null when the listing names no payTo or network, or when no delivered purchase on that network is on record.
+ */
+function listedPayToWithoutDelivery(
+  listedPayTo: string | null,
+  network: string | null,
+  verified: readonly VerifiedPayTo[],
+): { previous: string; current: string } | null {
+  if (!network || !listedPayTo || listedPayTo.trim() === "") return null;
+  const net = toCaip2(network) ?? network;
+  const onNetwork = verified.filter((v) => (toCaip2(v.network) ?? v.network) === net);
+  if (onNetwork.length === 0) return null;
+  const current = normPayTo(listedPayTo.trim());
+  if (onNetwork.some((v) => normPayTo(v.pay_to) === current)) return null;
+  const latest = onNetwork.reduce((a, b) => (Date.parse(b.verified_at) > Date.parse(a.verified_at) ? b : a));
+  return { previous: normPayTo(latest.pay_to), current };
+}
+
+/**
+ * Two readings, either one is enough. First, the payTo listed now against the payTo of delivered purchases on the
+ * same network (rules 2026-12-27.2). Second, compare the newest pass probe that carries a readable payTo with the latest earlier pass probe whose payTo differs.
  * probesNewestFirst: newest first, as in seller-facts.
  */
 export function paytoChangeSignalsOf(
@@ -48,6 +68,7 @@ export function paytoChangeSignalsOf(
   verified: readonly VerifiedPayTo[],
   verifiedPayeeWallets: ReadonlySet<string>,
   catalogNetwork: string | null,
+  listedPayTo: string | null = null,
 ): PaytoChangeSignals {
   const none: PaytoChangeSignals = {
     unverified: false,
@@ -56,6 +77,16 @@ export function paytoChangeSignalsOf(
     currentPayTo: null,
     network: catalogNetwork,
   };
+  const listed = listedPayToWithoutDelivery(listedPayTo, catalogNetwork, verified);
+  if (listed) {
+    return {
+      unverified: true,
+      declared: verifiedPayeeWallets.has(listed.current),
+      previousPayTo: listed.previous,
+      currentPayTo: listed.current,
+      network: catalogNetwork,
+    };
+  }
   const passes = probesNewestFirst.filter((p) => p.verdict === "pass");
   const readable: { payTo: string; meta: unknown }[] = [];
   for (const p of passes) {

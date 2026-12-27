@@ -7,6 +7,8 @@
 //   check: Exit code: 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error.
 import { check } from "./check.js";
 const CHECK_USAGE = "usage: npx vet402 check <url> [--json]";
+const DAILY_LIMIT_HELP = "keyless_daily_limit: the free checks without a key are used up for today on this IP. They come back at 00:00 UTC.\n" +
+    "To go on now, create a free key at https://vet402.com/signup and set it as VET402_API_KEY.";
 const LINT_USAGE = "usage: npx vet402 lint <url> [--method GET|POST] [--pay-to ADDR] [--network NET] [--price-amount AMT] [--price-asset ASSET] [--json]";
 const AUDIT_USAGE = "usage: npx vet402 audit <path> [--live <url>] [--advisories] [--json] [--sarif]";
 export function exitCodeOf(r) {
@@ -124,9 +126,13 @@ async function runCheck(argv, out, err, json) {
     }
     let r;
     try {
-        r = await check(url);
+        r = await check(url, { apiKey: process.env["VET402_API_KEY"]?.trim() || undefined });
     }
     catch (e) {
+        if (e instanceof Error && e.message === "keyless_daily_limit") {
+            err.write(`${DAILY_LIMIT_HELP}\n`);
+            return 3;
+        }
         err.write(`${e instanceof Error ? e.message : String(e)}\n`);
         return 3;
     }
