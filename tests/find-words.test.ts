@@ -197,11 +197,12 @@ test("jobs that act on something else, and jobs with a side topic", () => {
   for (const q of ["sending an email", "sent an email", "creating a wallet", "generated a wallet", "booking a flight", "buying bitcoin",
     "bought bitcoin", "transferring eth", "hiring for jobs", "posting a tweet", eighty]) {
     assert.equal(jobOf(q).uses.length, 0, q);
-    assert.deepEqual(termsOfJob(q), [], q);
+    assert.deepEqual(termsOfJob(q), q === "generated a wallet" ? ["generate"] : [], q);
   }
-  // The forms only decide whether a use is left out. A job without a use reads as it did before.
-  assert.deepEqual(termsOfJob("generated an image"), ["image"]);
-  assert.deepEqual(termsOfJob("converted this png to webp"), ["image"]);
+  // The past forms count as the action in the words that come back, as before this change.
+  assert.deepEqual(termsOfJob("generated an image"), ["generate", "image"]);
+  assert.deepEqual(termsOfJob("converted this png to webp"), ["convert", "image"]);
+  assert.deepEqual(termsOfJob("scraped an image"), ["scrape", "image"]);
   assert.deepEqual(termsOfJob("generating a wallet"), ["generate"]);
   assert.match(FIND_RULE, /order, create or update something, also as sending or booking,/);
   const coin = (path: string) => listing(`https://a.example${path}`, "Bitcoin and Ethereum price");
