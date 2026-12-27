@@ -122,6 +122,26 @@ test("row4 not_recorded vs unknown when the prepaid table write fails", async ()
   assert.equal(ub.already_paid, true);
 });
 
+test("row4 a push whose refund row can be neither written nor read keeps the refund offer", async () => {
+  const sig = `sig-paynotes-4-${++serial}`;
+  let written = false;
+  const down = async () => { written = true; throw new Error("db down"); };
+  const base = prepaidDeps(new Map(), new Set());
+  const req = new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(TARGET)}`, {
+    headers: { authorization: await cred(sig), "x-real-ip": IP },
+  });
+  const res = await handlePaidCheck(req, {
+    handleCheck: (async () => new Response(JSON.stringify({ not_in_catalog: true, recommendation: null }), { status: 200 })) as never,
+    ...base,
+    keepUnusedPrepaid: down,
+    mppVerifyDeps: () => ({ ...base.mppVerifyDeps(), isSignatureUsed: async () => { if (written) throw new Error("db down"); return false; } }),
+  });
+  assert.equal(res.headers.get("X-Payment-Status"), "unused_prepaid");
+  const body = await res.json();
+  assert.equal(body.already_paid, true);
+  assert.equal(body.prepaid?.refund, "on_request");
+});
+
 test("row5 payment_landed_late push keeps unused row and names the transaction in detail", async () => {
   const sig = `sig-paynotes-5-${++serial}`;
   const unused = new Map<string, "open">();
@@ -193,6 +213,17 @@ test("row9 the public documents say what an unknown result and an unanswered pay
   const page = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
   assert.match(page, /do not sign a new payment until then/);
   assert.match(page, /When the MPP refund row is open, X-Payment-Status is unused_prepaid and the body carries already_paid, detail and prepaid/);
+  const listed = listing.replace(/\\n/g, " ").replace(/\\"/g, '"');
+  for (const text of [op, listed, page]) {
+    assert.match(text, /cannot tell whether the signature was stored/);
+    assert.match(text, /When the signature is already used,.{0,80}already_used/);
+  }
+  for (const text of [op, listed]) {
+    assert.match(text, /cannot tell whether it was stored, the body keeps `already_paid: true`/);
+    assert.match(text, /`temporarily_unavailable` with `charged: "unknown"` and no `already_paid`/);
+  }
+  const runbook = readFileSync("docs/INCIDENT_RUNBOOK.md", "utf8");
+  assert.match(runbook, /`payment_landed_late` の行は、.*判定には交換できない/);
 });
 
 test("a used transaction that landed late gets no refund offer", async () => {
@@ -211,6 +242,10 @@ test("a late landing whose refund row could not be written asks for the same hea
   assert.equal(body.prepaid.status, "not_used_retry_same_payment");
   assert.match(body.detail, /Do not pay again\. Send the same Authorization header again/);
   assert.match(body.detail, /sig-late-nr/);
+  const unknown = await (await landedLatePrepaidAnswer(verified, "unknown", {})).json();
+  assert.equal(unknown.already_paid, true);
+  assert.equal(unknown.prepaid.status, "unused");
+  assert.equal(unknown.prepaid.refund, "on_request");
 });
 
 test("paid/check push that runs out of time keeps the refund and does not invite a retry", async () => {

@@ -107,9 +107,24 @@ if (!TEST_DB) {
     await handlePaidCheck(ask(urlA, refunded.header, ip), { ...deps, handleCheck: noVerdict });
     assert.equal(await openRows(refunded.signature), 1);
     await db.execute(sql`UPDATE mpp_unused_prepaid SET refunded_at = now() WHERE signature = ${refunded.signature}`);
-    const after = await (await handlePaidCheck(ask(urlB, refunded.header, ip), { ...deps, handleCheck: answer(urlB) })).json();
+    const afterRes = await handlePaidCheck(ask(urlB, refunded.header, ip), { ...deps, handleCheck: answer(urlB) });
+    assert.equal(afterRes.status, 409);
+    const after = await afterRes.json();
+    assert.equal(after.error, "signature_reused");
     assert.equal(after.recommendation, undefined);
     assert.equal(after.prepaid?.refund, undefined);
+
+    // Landed late: asking again gives no verdict, and the open refund row stays one.
+    const late = credentialFor(`sig-paynotes-pg3l-${randomBytes(4).toString("hex")}`);
+    const lateRpc = { ...rpc, getTransaction: async () => ({ ...(await rpc.getTransaction()), blockTime: Math.floor((t0 + PAID_CHECK_CHALLENGE_TTL_MS + 400_000) / 1000) }) };
+    for (let i = 0; i < 2; i += 1) {
+      const res = await handlePaidCheck(ask(urlA, late.header, ip), { ...deps, mppVerifyDeps: () => ({ ...deps.mppVerifyDeps(), rpc: lateRpc as never }) });
+      const body = await res.json();
+      assert.equal(res.status, 409);
+      assert.equal(body.error, "payment_landed_late");
+      assert.equal(body.recommendation, undefined);
+      assert.equal(await openRows(late.signature), 1);
+    }
 
     // At the same time: a verdict and an open refund never both stay.
     for (let round = 0; round < 10; round += 1) {
