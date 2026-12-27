@@ -9,8 +9,11 @@ import { buildRefundBasis } from "@/lib/after-pay/wallet-month";
 import { payableAssetsOnNetwork } from "@/lib/find/pay-with";
 import { checkAfterPaymentOutput } from "@/lib/mcp/schemas";
 import { eurcAssetForNetwork } from "@/lib/observatory/chains";
+import { TEMPO_USDC_E } from "@/lib/observatory/mpp-payer";
+import { TEMPO_TRANSFER_WITH_MEMO_TOPIC } from "@/lib/observatory/settlement-verify-tempo";
+import { SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
 import { BASE_USDC } from "@/lib/observatory/x402-payer";
-import { classifyPaymentNetwork, readPaymentOnChain } from "@/lib/payment-proof/chain";
+import { classifyPaymentNetwork, readPaymentOnChain, type PaymentProofReaders } from "@/lib/payment-proof/chain";
 import { readPaymentProof } from "@/lib/payment-proof/handle";
 
 delete process.env.DATABASE_URL;
@@ -186,4 +189,121 @@ test("既定の読み方（ERC-8004 の照合と safepay の報告）は決済�
   assert.deepEqual(await readPaymentOnChain(net.network, TX, PAYER, readers), {
     state: "confirmed", block: "123", from: null, to: null, asset: null, amount: null,
   });
+});
+
+/** その網の読み手で after-pay を通す。掲載は 1 件（無ければ掲載なし）。 */
+async function runOn(network: string, tx: string, readers: PaymentProofReaders, payer: string | null, listed?: { payTo: string; asset: string }) {
+  const base = deps(null);
+  const [row] = await base.listingsByUrl(URL_A, null);
+  const rows = listed
+    ? [{ ref: { ...row!.ref, payee_id: `${network}:${listed.payTo}` }, accepts: [{ network, pay_to: listed.payTo, asset: listed.asset }] }]
+    : [];
+  const out = await buildAfterPay(
+    { network, transaction: tx, payer, url: URL_A, method: null },
+    { ...base, proof: (input) => readPaymentProof(input, { now: () => NOW, readers }), listingsByUrl: async () => rows },
+  );
+  checkAfterPaymentOutput.parse(out);
+  return out;
+}
+
+const log = (asset: string, from: string, to: string, amount: bigint, topic = TOPIC) => ({
+  address: asset,
+  topics: [topic, pad(from as `0x${string}`, { size: 32 }), pad(to as `0x${string}`, { size: 32 })],
+  data: `0x${amount.toString(16).padStart(64, "0")}`,
+});
+
+test("Tempo: 網の手数料の送金は受取人に数えず、売り手への支払いを照合する", async () => {
+  const fee = "0xfeec000000000000000000000000000000000000";
+  const reader = (logs: unknown[]) =>
+    ({ tempo: () => ({ getChainId: async () => 4217, getTransactionReceipt: async () => ({ status: "success", blockNumber: 9n, logs }) }) }) as never;
+  const paid = [
+    log(TEMPO_USDC_E, PAYER, SELLER, 40_000n),
+    log(TEMPO_USDC_E, PAYER, SELLER, 40_000n, TEMPO_TRANSFER_WITH_MEMO_TOPIC),
+    log(TEMPO_USDC_E, PAYER, fee, 34n),
+  ];
+  for (const payer of [null, PAYER]) {
+    const out = await runOn("eip155:4217", TX, reader(paid), payer, { payTo: SELLER, asset: TEMPO_USDC_E.toLowerCase() });
+    assert.equal(out.payment.ambiguous, false);
+    assert.equal(out.payment.amount, "40000");
+    assert.equal(out.payee.status, "match");
+  }
+  const feeOnly = await runOn("eip155:4217", TX, reader([log(TEMPO_USDC_E, STRANGER, SELLER, 5n), log(TEMPO_USDC_E, PAYER, fee, 34n)]), PAYER);
+  assert.equal(feeOnly.payment.payer_found, null);
+  assert.deepEqual(feeOnly.refund_basis.grounds, []);
+});
+
+test("取引を送った財布には、送金が読めなくても payer_not_in_transaction を付けない", async () => {
+  const base = client([{ from: STRANGER, to: SELLER, amount: 9n }]);
+  const readers = {
+    evm: () => ({ ...base, getTransactionReceipt: async () => ({ ...(await base.getTransactionReceipt()), from: PAYER }) }),
+  } as never;
+  const out = await runOn(BASE, TX, readers, PAYER);
+  assert.equal(out.payment.payer_found, null);
+  assert.deepEqual(out.refund_basis.grounds, []);
+});
+
+test("Solana: 受け手が 2 人なら ambiguous、読まない mint を動かした payer は無いと言わない", async () => {
+  const net = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+  const [a, b, c] = ["A", "B", "C"].map((x) => x.repeat(43)) as [string, string, string];
+  const sig = "5".repeat(88);
+  type Row = [owner: string, mint: string, before: number, after: number];
+  const reader = (rows: Row[]) => {
+    const side = (i: 2 | 3) => rows.map((r, accountIndex) => ({ accountIndex, owner: r[0], mint: r[1], uiTokenAmount: { amount: String(r[i]), decimals: 6 } }));
+    return {
+      solana: () => ({
+        getGenesisHash: async () => "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+        getSignatureStatus: async () => ({ value: { slot: 5, err: null, confirmationStatus: "finalized" } }),
+        getTransaction: async () => ({ slot: 5, meta: { err: null, preTokenBalances: side(2), postTokenBalances: side(3) } }),
+      }),
+    } as never;
+  };
+  const two = await runOn(net, sig, reader([[a, SOLANA_USDC_MINT, 100, 0], [b, SOLANA_USDC_MINT, 0, 90], [c, SOLANA_USDC_MINT, 0, 10]]), null);
+  assert.equal(two.payment.ambiguous, true);
+  assert.equal(two.payee.status, "not_checked");
+  assert.match(two.refund_basis.summary, /pays more than one recipient/);
+  assert.doesNotMatch(two.refund_basis.summary, /Pass payer/);
+  const one: Row[] = [[a, SOLANA_USDC_MINT, 100, 0], [b, SOLANA_USDC_MINT, 0, 100]];
+  assert.equal((await runOn(net, sig, reader([...one, [c, "OtherMint", 9, 0]]), c)).payment.payer_found, null);
+  const absent = await runOn(net, sig, reader(one), c);
+  assert.equal(absent.payment.payer_found, false);
+  assert.deepEqual(absent.refund_basis.grounds, ["payer_not_in_transaction"]);
+  assert.match((await run(deps([{ to: SELLER, amount: 9n }, { to: FEE, amount: 1n }]))).refund_basis.summary, /Pass payer to read the transfers from one wallet/);
+});
+
+test("XRPL: 送り手でない payer は payer_found が false", async () => {
+  const readers = {
+    xrpl: () => async (method: string) =>
+      method === "server_info"
+        ? { info: { network_id: 0 } }
+        : { validated: true, ledger_index: 7, TransactionType: "Payment", Account: "rPayer", Destination: "rSeller", meta: { TransactionResult: "tesSUCCESS", delivered_amount: "10" } },
+  } as never;
+  const net = classifyPaymentNetwork("xrpl:0");
+  assert.ok(net.kind === "supported");
+  const read = (payer: string | null) => readPaymentOnChain(net.network, "AB".repeat(32), payer, readers, { allAcceptedAssets: true });
+  assert.equal((await read("rOther")).payerFound, false);
+  assert.equal((await read("rPayer")).payerFound, true);
+  assert.equal((await read(null)).payerFound, null);
+});
+
+test("Stellar: 宛先が 2 つなら資産の種類を問わず ambiguous、送り手でない payer は payer_found が false", async () => {
+  const issuer = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+  const hash = "ab".repeat(32);
+  const op = (to: string, amount: string, code = "USDC") => ({ type: "payment", from: "GPAYER", to, amount, asset_code: code, asset_issuer: issuer });
+  const read = async (ops: unknown[], payer: string | null) => {
+    const net = classifyPaymentNetwork("stellar:pubnet");
+    assert.ok(net.kind === "supported");
+    const horizon = {
+      root: async () => ({ network_passphrase: "Public Global Stellar Network ; September 2015" }),
+      transaction: async () => ({ successful: true, hash, ledger: 9, operation_count: ops.length, created_at: "2026-12-01T00:00:00Z" }),
+      operations: async () => ({ _embedded: { records: ops } }),
+      effects: async () => ({ _embedded: { records: [] } }),
+    };
+    return readPaymentOnChain(net.network, hash, payer, { stellar: () => horizon } as never, { allAcceptedAssets: true });
+  };
+  const two = await read([op("GSELLER", "1.0"), op("GFEE", "0.1")], "GPAYER");
+  assert.equal(two.recipientUndecided, true);
+  assert.equal(two.payerFound, true);
+  assert.equal((await read([op("GSELLER", "1.0"), op("GFEE", "9.0", "EURC")], null)).recipientUndecided, true);
+  assert.equal((await read([op("GSELLER", "1.0"), op("GSELLER", "0.1")], null)).recipientUndecided, false);
+  assert.equal((await read([op("GSELLER", "1.0")], "GOTHER")).payerFound, false);
 });

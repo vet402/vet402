@@ -87,9 +87,10 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ entry }, { status: 201 });
 }
 
-function notSavedResponse(): NextResponse {
+/** lines: CSV の取り込みでは、行番号つきの結果も返す。 */
+function notSavedResponse(lines: Partial<Awaited<ReturnType<typeof importCustomerListEntries>>> = {}): NextResponse {
   return NextResponse.json(
-    { error: "list_entry_not_saved", message: dashboardErrorMessage("list_entry_not_saved") },
+    { ...lines, error: "list_entry_not_saved", message: dashboardErrorMessage("list_entry_not_saved") },
     { status: 503, headers: { "Retry-After": "30" } },
   );
 }
@@ -152,7 +153,7 @@ export async function PUT(request: NextRequest) {
     for (const entry of entries) {
       await invalidateAfterSave(entry.wallet);
     }
-    if (result.imported === 0 && result.not_saved > 0) return notSavedResponse();
+    if (result.imported === 0 && result.not_saved > 0) return notSavedResponse(result);
 
     return NextResponse.json(result);
   } catch (error) {

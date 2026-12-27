@@ -460,7 +460,7 @@ export function refundSummary(parts: Parts): string {
     lines.push(`vet402 does not read ${payment.network}, so transaction ${payment.tx} was not checked.`);
   } else if (payment.ambiguous) {
     lines.push(
-      `Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. It pays more than one recipient, so vet402 cannot tell which transfer is this payment and did not compare the recipient.${parts.input.payer ? "" : " Pass payer to read the transfers from one wallet."}`,
+      `Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. It pays more than one recipient, so vet402 cannot tell which transfer is this payment and did not compare the recipient.${parts.input.payer || payment.network.startsWith("solana:") ? "" : " Pass payer to read the transfers from one wallet."}`,
     );
   } else if (!payment.to) {
     const reads = `On ${payment.network} vet402 reads transfers of ${assetsReadText(payment)}.`;

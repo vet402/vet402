@@ -382,6 +382,7 @@ async function executeResourceDecisionGet(
           }),
         )
       : null;
+  let replaceSaved = false;
   if (idemHash && apiKeyId && idemKey) {
     try {
       const named = networkParsed.pickOpts.network ?? null;
@@ -396,6 +397,7 @@ async function executeResourceDecisionGet(
         res.headers.set("Idempotent-Replay", "true");
         return res;
       }
+      replaceSaved = saved !== null;
     } catch (error) {
       logServerErrorSafe("decision.replay", error);
       return fail(caller, 503, "decision_unavailable");
@@ -475,7 +477,7 @@ async function executeResourceDecisionGet(
     // 2026-09-02: §12 の SLO（p95 < 200ms・キャッシュヒット）はサーバ内時間で測る。東京からの
     // 壁時計（0.44–0.77s）では往復が混ざるので、計算時間を Server-Timing で返す。
     // 成功応答だけ保存する（404/503 は再送で再計算してよい——直った可能性がある）。
-    if (idemHash && !opts.preview) await saveIdempotentResponse(idemHash, result, IDEMPOTENCY_TTL_MS);
+    if (idemHash && !opts.preview) await saveIdempotentResponse(idemHash, result, IDEMPOTENCY_TTL_MS, replaceSaved);
     // 2026-10-07 / 10-11: 鍵なしの呼び出しを、決まった client の名前に寄せて日別の件数で数える（応答の後・失敗しても
     // 応答は変わらない）。2026-11-26: network が分かるときだけ client_usage_daily_network にも足す。調べた URL やクエリは保存しない。
     // 2026-10-26: 鍵ありだけ、api_usage の課金を変えず、decision_usage_daily に鍵・日・チェーンで足す。

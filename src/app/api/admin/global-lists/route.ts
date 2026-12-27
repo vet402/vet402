@@ -86,6 +86,10 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     logServerErrorSafe("admin.global_lists.add", error);
+    // 登録だけ保存できていることがあるので、スコアのキャッシュはここでも掃除する。
+    await invalidateScoreCacheForListChange(parsed.data.wallet).catch((e: unknown) =>
+      logServerErrorSafe("admin.global_lists.invalidate", e),
+    );
     return NextResponse.json(
       { error: "list_entry_not_saved", message: "The entry or its public log line was not saved. Send the same request again." },
       { status: 503, headers: { "Retry-After": "30" } },

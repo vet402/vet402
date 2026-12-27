@@ -47,6 +47,18 @@ if (!TEST_DB) {
   // 外へ出さない: 判定に使わない受取人スコアの読み（RPC・Blockscout）には、残高 0・取引なしを返す。
   const originalFetch = globalThis.fetch;
 
+  /** この鍵の今月の使用量（持ち主の無い鍵は鍵の id で数える）。 */
+  const usage = async (): Promise<number> => {
+    const { db, sql } = await ctx();
+    const { rowsOf } = await import("@/lib/settlements/upsert");
+    return rowsOf<{ n: number }>(await db.execute(sql`SELECT coalesce(sum(count), 0)::int AS n FROM owner_usage WHERE user_id = ${key.id}`))[0]!.n;
+  };
+  /** 枠を戻すのは応答の後なので、少し待って落ち着いた値を見る。 */
+  const usageBecomes = async (expected: number, label: string) => {
+    for (let i = 0; i < 40 && (await usage()) !== expected; i += 1) await new Promise((r) => setTimeout(r, 25));
+    assert.equal(await usage(), expected, label);
+  };
+
   before(async () => {
     globalThis.fetch = async (_url, init) =>
       Response.json(
@@ -135,5 +147,46 @@ if (!TEST_DB) {
     } finally {
       ManualListLookupSession.prototype.ensurePolicies = original;
     }
+  });
+
+  test("再送は枠を使わない。名簿の追加と削除の後も、2 回目の再送は計算し直した答えを返す", async () => {
+    const { db, sql } = await ctx();
+    const q = "role=payer&allow_without_l1=true";
+    const idem = "usage-1228";
+    let used = await usage();
+    const step = async (label: string, blocked: boolean) => {
+      const fresh = await ask(q, idem);
+      assert.equal(fresh.replay, null, label);
+      assert.equal(fresh.body.reason_codes.includes("operator_blacklist"), blocked, label);
+      used += 1;
+      await usageBecomes(used, label);
+      for (let i = 0; i < 2; i += 1) {
+        const again = await ask(q, idem);
+        assert.equal(again.replay, "true", label);
+        assert.equal(again.body.recommendation, fresh.body.recommendation, label);
+        await usageBecomes(used, `${label} の再送`);
+      }
+    };
+    await step("最初", false);
+    await block(PAY, key.id);
+    await step("登録の後", true);
+    await db.execute(sql`TRUNCATE customer_lists`);
+    await step("削除の後", false);
+  });
+
+  test("鍵が違う 401 と枠が尽きた 429 も private, no-store", async () => {
+    const { db, sql } = await ctx();
+    const good = key;
+    key = { ...good, key: "vk_not_a_key" };
+    const denied = await ask("role=payer", null);
+    key = good;
+    assert.equal(denied.status, 401);
+    assert.equal(denied.cache, "private, no-store");
+    await ask("role=payer", null);
+    await db.execute(sql`UPDATE owner_usage SET count = 1000000000 WHERE user_id = ${key.id}`);
+    const spent = await ask("role=payer", null);
+    await db.execute(sql`DELETE FROM owner_usage WHERE user_id = ${key.id}`);
+    assert.equal(spent.status, 429);
+    assert.equal(spent.cache, "private, no-store");
   });
 }

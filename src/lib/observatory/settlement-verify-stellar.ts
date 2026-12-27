@@ -557,7 +557,7 @@ export type StellarMovementRead =
       to: string | null;
       asset: string | null;
       amount: string | null;
-      /** 選んだ送金と同じ種類の送金に、宛先が 2 つ以上ある。 */
+      /** 読んだ送金（payer があればその財布からの物）に、宛先が 2 つ以上ある。 */
       recipientUndecided: boolean;
       /** payer から出た送金を読めたか。null = payer なし、または読める送金が無い。 */
       payerFound: boolean | null;
@@ -644,9 +644,9 @@ function pickStellarMove(moves: Move[], payer: string | null): { move: Move | nu
   for (const move of pool) {
     if (!best || move.stroops > best.stroops) best = move;
   }
-  // 同じ送金が operation と SAC の effect の両方に出るので、宛先は operation があればその側だけで数える。
-  const fromOperations = pool.filter((m) => !m.asset.startsWith("contract:"));
-  const counted = fromOperations.length > 0 ? fromOperations : pool;
+  // 宛先は資産の種類を問わずに数える。同じ送金が operation と SAC の effect の両方に出るので、operation があればその側だけで数える。
+  const fromOperations = fromPayer.filter((m) => !m.asset.startsWith("contract:"));
+  const counted = fromOperations.length > 0 ? fromOperations : fromPayer;
   return { move: best, recipients: new Set(counted.map((m) => m.to).filter((to) => to !== "")).size };
 }
 

@@ -22,6 +22,8 @@ if (!TEST_DB) {
   // route の試験では要求の外なので、cookie の読み手だけを差し替える。
   const headersModule = createRequire(__filename)("next/headers") as { cookies: unknown };
   const originalCookies = headersModule.cookies;
+  // 外へ出さない（キャッシュの掃除が登録簿を引く）。
+  const originalFetch = globalThis.fetch;
 
   const ctx = async () => {
     const { getDb } = await import("@/lib/db/client");
@@ -42,10 +44,27 @@ if (!TEST_DB) {
       $f$ BEGIN IF lower(NEW.wallet) = '${wallet}' THEN RAISE EXCEPTION 'save refused'; END IF; RETURN NEW; END $f$`));
     await db.execute(sql.raw(`CREATE OR REPLACE TRIGGER list_save_1228 BEFORE INSERT OR UPDATE ON customer_lists FOR EACH ROW EXECUTE FUNCTION list_save_1228()`));
   };
+  /** 最初の n 回の保存を、一意の索引に当たった時と同じ番号で失敗させる（同時の登録の代わり）。 */
+  const conflictFirst = async (n: number) => {
+    const { db, sql } = await ctx();
+    await db.execute(sql.raw(`CREATE SEQUENCE list_save_1228_seq`));
+    await db.execute(sql.raw(`CREATE OR REPLACE FUNCTION list_save_1228() RETURNS trigger LANGUAGE plpgsql AS
+      $f$ BEGIN IF nextval('list_save_1228_seq') <= ${n} THEN RAISE EXCEPTION 'conflict' USING ERRCODE = '23505'; END IF; RETURN NEW; END $f$`));
+    await db.execute(sql.raw(`CREATE TRIGGER list_save_1228 BEFORE INSERT OR UPDATE ON customer_lists FOR EACH ROW EXECUTE FUNCTION list_save_1228()`));
+  };
+  /** その表への書き込みだけを失敗させる。 */
+  const failWritesTo = async (table: "cache_epochs" | "operator_overrides") => {
+    const { db, sql } = await ctx();
+    await db.execute(sql.raw(`CREATE OR REPLACE FUNCTION list_save_1228() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'write refused'; END $f$`));
+    await db.execute(sql.raw(`CREATE TRIGGER list_save_1228 BEFORE INSERT OR UPDATE ON ${table} FOR EACH ROW EXECUTE FUNCTION list_save_1228()`));
+  };
   const allowSaves = async () => {
     const { db, sql } = await ctx();
     await db.execute(sql.raw(`DROP TRIGGER IF EXISTS list_save_1228 ON customer_lists`));
+    await db.execute(sql.raw(`DROP TRIGGER IF EXISTS list_save_1228 ON cache_epochs`));
+    await db.execute(sql.raw(`DROP TRIGGER IF EXISTS list_save_1228 ON operator_overrides`));
     await db.execute(sql.raw(`DROP FUNCTION IF EXISTS list_save_1228()`));
+    await db.execute(sql.raw(`DROP SEQUENCE IF EXISTS list_save_1228_seq`));
   };
   const call = async (method: "POST" | "PUT", body: unknown) => {
     const route = await import("@/app/api/dashboard/lists/route");
@@ -58,6 +77,7 @@ if (!TEST_DB) {
   };
 
   before(async () => {
+    globalThis.fetch = async () => new Response("{}", { status: 404 });
     const { db, sql } = await ctx();
     const { rowsOf } = await import("@/lib/settlements/upsert");
     const { createApiKey } = await import("@/lib/db/api-keys");
@@ -75,6 +95,7 @@ if (!TEST_DB) {
   });
   after(async () => {
     headersModule.cookies = originalCookies;
+    globalThis.fetch = originalFetch;
     await allowSaves();
     const { db, sql } = await ctx();
     await db.execute(sql`TRUNCATE customer_lists, ip_rate_limits`);
@@ -119,6 +140,8 @@ if (!TEST_DB) {
     const none = await call("PUT", { csv: `wallet,list_type\n${W},blacklist\n` });
     assert.equal(none.status, 503);
     assert.equal(none.body.error, "list_entry_not_saved");
+    assert.deepEqual(none.body.not_saved_lines, [2]);
+    assert.deepEqual(none.body.skipped_lines, [2]);
   });
 
   test("運営の全体の名簿も、保存できなければ 503 で元の登録が残る", async () => {
@@ -137,5 +160,41 @@ if (!TEST_DB) {
     assert.equal(res.status, 503);
     assert.equal(((await res.json()) as { error: string }).error, "list_entry_not_saved");
     assert.deepEqual(await rowsNow(), kept);
+  });
+
+  test("同時の登録に当たったら 1 回だけやり直し、続けて当たれば 409", async () => {
+    await conflictFirst(1);
+    const saved = await call("POST", { wallet: W, listType: "blacklist" });
+    assert.equal(saved.status, 201);
+    assert.deepEqual((await rowsNow()).map((r) => [r.wallet, r.t]), [[W, "blacklist"]]);
+    await allowSaves();
+    await conflictFirst(2);
+    const refused = await call("POST", { wallet: W2, listType: "blacklist" });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.error, "duplicate_list_entry");
+  });
+
+  test("保存できた登録は、キャッシュの掃除が失敗しても 201", async () => {
+    await failWritesTo("cache_epochs");
+    assert.equal((await call("POST", { wallet: W, listType: "blacklist" })).status, 201);
+    assert.deepEqual((await rowsNow()).map((r) => r.wallet), [W]);
+  });
+
+  test("全体の名簿は、公開ログを書けない 503 でもスコアのキャッシュを掃除する", async () => {
+    const { db, sql } = await ctx();
+    const { getCacheEpoch } = await import("@/lib/scoring/cache-epoch");
+    await db.execute(sql`DELETE FROM cache_epochs WHERE scope = ${W}`);
+    const before = await getCacheEpoch(W);
+    await failWritesTo("operator_overrides");
+    const { POST } = await import("@/app/api/admin/global-lists/route");
+    const res = await POST(
+      new NextRequest("http://localhost/api/admin/global-lists", {
+        method: "POST",
+        headers: { authorization: "Bearer list-save-test-admin", "content-type": "application/json", "x-real-ip": "203.0.113.9" },
+        body: JSON.stringify({ wallet: W, listType: "blacklist", reason: "test" }),
+      }),
+    );
+    assert.equal(res.status, 503);
+    assert.ok((await getCacheEpoch(W)) > before);
   });
 }

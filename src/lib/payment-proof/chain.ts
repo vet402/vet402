@@ -137,7 +137,9 @@ async function readMovement(
   options: ReadPaymentOptions | undefined,
 ): Promise<ChainMovement> {
   if (network.kind === "evm") return readEvm(network.chain, evmAssetsOf(network.chain, options), tx, payer, readers?.evm);
-  if (network.kind === "tempo") return readTempo(tx, payer, readers?.tempo);
+  if (network.kind === "tempo") {
+    return readTempo(tx, payer, readers?.tempo, options?.allAcceptedAssets ? [TEMPO_FEE_MANAGER] : []);
+  }
   if (network.kind === "solana") return readSolana(network.caip, tx, payer, readers?.solana);
   if (network.kind === "xrpl") return readXrpl(tx, payer, readers?.xrpl);
   return readStellar(tx, payer, readers?.stellar);
@@ -172,6 +174,9 @@ function topicToAddress(topic: string): string {
   return `0x${topic.slice(-40)}`.toLowerCase();
 }
 
+/** Tempo の手数料の受け口。ここへの Transfer は網の手数料で、支払いではない。 */
+const TEMPO_FEE_MANAGER = "0xfeec000000000000000000000000000000000000";
+
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 function pickLeg(
@@ -205,6 +210,7 @@ function payerFoundOf(payer: string | null, legFound: boolean, readable: number,
 }
 
 type ReceiptLike = {
+  from?: string | null;
   status?: string;
   blockNumber?: bigint | number;
   logs?: readonly { address?: string; topics?: readonly string[]; data?: string }[];
@@ -217,6 +223,7 @@ async function readEvmLike(
   tx: string,
   payer: string | null,
   client: EvmVerifyClient,
+  feeRecipients: readonly string[] = [],
 ): Promise<ChainMovement> {
   const chainIdPromise = client.getChainId();
   const receiptPromise = client
@@ -239,13 +246,18 @@ async function readEvmLike(
   const assetSet = new Set(assets.map((asset) => asset.toLowerCase()));
   const topicSet = new Set(topics.map((topic) => topic.toLowerCase()));
   const legs: Leg[] = [];
-  let payerMovedUnread = false;
+  // 取引を送った財布は、Transfer に出ない網の通貨で払っていることがある。送金が無いとは言わない。
+  let payerMovedUnread = payer !== null && receipt.from?.toLowerCase() === payer.toLowerCase();
   for (const log of receipt.logs ?? []) {
     const topic0 = log.topics?.[0]?.toLowerCase();
     if (!topic0 || !topicSet.has(topic0)) continue;
     const fromTopic = log.topics?.[1];
     const toTopic = log.topics?.[2];
     if (!fromTopic || !toTopic || !log.data) continue;
+    if (feeRecipients.includes(topicToAddress(toTopic))) {
+      if (payer !== null && topicToAddress(fromTopic) === payer.toLowerCase()) payerMovedUnread = true;
+      continue;
+    }
     const assetLower = log.address?.toLowerCase();
     if (!assetLower || !assetSet.has(assetLower)) {
       if (payer !== null && topicToAddress(fromTopic) === payer.toLowerCase()) payerMovedUnread = true;
@@ -279,10 +291,16 @@ async function readEvm(
   return readEvmLike(chain.chainId, assets, [TRANSFER_TOPIC], tx, payer, client);
 }
 
-async function readTempo(tx: string, payer: string | null, reader: PaymentProofReaders["tempo"]): Promise<ChainMovement> {
+async function readTempo(
+  tx: string,
+  payer: string | null,
+  reader: PaymentProofReaders["tempo"],
+  feeRecipients: readonly string[],
+): Promise<ChainMovement> {
   const client = await callReader(() => (reader ? reader() : defaultTempoVerifyClient()));
   if (!client) return empty("unavailable");
-  return readEvmLike(TEMPO_CHAIN_ID, [TEMPO_USDC_E], [TEMPO_TRANSFER_TOPIC, TEMPO_TRANSFER_WITH_MEMO_TOPIC], tx, payer, client);
+  const topics = [TEMPO_TRANSFER_TOPIC, TEMPO_TRANSFER_WITH_MEMO_TOPIC];
+  return readEvmLike(TEMPO_CHAIN_ID, [TEMPO_USDC_E], topics, tx, payer, client, feeRecipients);
 }
 
 async function readSolana(

@@ -7,6 +7,7 @@ import { ensureOwnerUserId } from "./api-keys";
 import { getDb } from "./client";
 import { dispatchWebhookEvent } from "@/lib/webhooks";
 import { recordOperatorOverride } from "./operator-overrides";
+import { isUniqueViolationError } from "./pg-errors";
 import { apiKeys, customerLists } from "./schema";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -264,7 +265,7 @@ export async function addCustomerListEntry(params: {
     : sql`api_key_id IS NULL`;
   // 1 文で置き換える: 同じ持ち主の同じ財布の行があれば 1 行を書き換え、残りの重なりを消し、無ければ足す。
   // 途中で失敗すれば全部が元のまま残る（本番の neon-http は対話的な transaction を持たない）。
-  const [row] = rowsOf<SavedRow>(
+  const save = async () => rowsOf<SavedRow>(
     await db.execute(sql`
       WITH keep AS (
         SELECT id FROM customer_lists
@@ -289,6 +290,11 @@ export async function addCustomerListEntry(params: {
       UNION ALL
       SELECT id::text, api_key_id::text, wallet, list_type, created_at::text FROM added`),
   );
+  // 同時の登録が先に入って一意の索引に当たったら、1 回だけやり直す（次は入った行の書き換えになる）。
+  const [row] = await save().catch((error: unknown) => {
+    if (!isUniqueViolationError(error)) throw error;
+    return save();
+  });
   if (!row) throw new Error("list_entry_not_saved");
 
   // C-9: the customer's own audit trail. Fire-and-forget; a webhook must
