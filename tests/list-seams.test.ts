@@ -1,6 +1,7 @@
 // Protect の2つの口でも同じブロック名簿を使う（設計 2026-12-27 list-seams）。
 import { readFileSync } from "node:fs";
-import { execSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
@@ -134,41 +135,44 @@ test("protect-eligibility route maps manual_list_unavailable to E_UNAVAILABLE 50
   assert.match(src, /E_UNAVAILABLE/);
 });
 
-const CHECK_SELLER_BUNDLE_ALLOW: ReadonlyArray<{ file: string; reason: string }> = [
-  { file: "src/lib/mcp/tools.ts", reason: "checkSeller and safe_pay_plan apply manual list after bundle" },
-  { file: "src/lib/api/check-seller-cache.ts", reason: "shared check cache applies manual list after neutral bundle" },
-  { file: "src/lib/api/check-batch-handler.ts", reason: "batch re-runs bundle with operatorBlacklist for blocked items" },
-  { file: "src/lib/protect/safe-pay-eligibility.ts", reason: "protect eligibility applies manual list after bundle" },
+const CHECK_SELLER_BUNDLE_ALLOW: ReadonlyArray<{ file: string; sites: number; reason: string }> = [
+  { file: "src/lib/mcp/tools.ts", sites: 3, reason: "checkSeller and safe_pay_plan apply manual list after bundle" },
+  { file: "src/lib/api/check-seller-cache.ts", sites: 1, reason: "shared check cache applies manual list after neutral bundle" },
+  { file: "src/lib/api/check-batch-handler.ts", sites: 1, reason: "batch re-runs bundle with operatorBlacklist for blocked items" },
+  { file: "src/lib/protect/safe-pay-eligibility.ts", sites: 1, reason: "protect eligibility applies manual list after bundle" },
 ];
 
-const OPERATOR_BLACKLIST_FALSE_ALLOW: ReadonlyArray<{ file: string; reason: string }> = [
-  { file: "src/lib/decision/manual-list-enforce.ts", reason: "neutral decide before list hit" },
-  { file: "src/lib/mcp/tools.ts", reason: "sibling listing previews inside checkSellerBundle" },
-  { file: "src/lib/observatory/home-verdict-samples.ts", reason: "observatory sample cards, not a payment mouth" },
-  { file: "src/lib/approve/vet402-record.ts", reason: "internal payee record read" },
-  { file: "src/lib/api/presign-handler.ts", reason: "payees read for terms match, not final verdict" },
-  { file: "src/lib/alternatives/index-read.ts", reason: "alternatives index build" },
-  { file: "src/lib/alternatives/confirm.ts", reason: "alternative confirmation" },
-  { file: "src/lib/protect/agent-trust-profile.ts", reason: "neutral decide pass before batched manual list" },
+const OPERATOR_BLACKLIST_FALSE_ALLOW: ReadonlyArray<{ file: string; sites: number; reason: string }> = [
+  { file: "src/lib/decision/manual-list-enforce.ts", sites: 2, reason: "neutral decide before list hit" },
+  { file: "src/lib/mcp/tools.ts", sites: 1, reason: "sibling listing previews inside checkSellerBundle" },
+  { file: "src/lib/observatory/home-verdict-samples.ts", sites: 1, reason: "observatory sample cards, not a payment mouth" },
+  { file: "src/lib/approve/vet402-record.ts", sites: 1, reason: "internal payee record read" },
+  { file: "src/lib/api/presign-handler.ts", sites: 1, reason: "payees read for terms match, not final verdict" },
+  { file: "src/lib/alternatives/index-read.ts", sites: 1, reason: "alternatives index build" },
+  { file: "src/lib/alternatives/confirm.ts", sites: 1, reason: "alternative confirmation" },
+  { file: "src/lib/protect/agent-trust-profile.ts", sites: 1, reason: "neutral decide pass before batched manual list" },
 ];
+
+/** How many times each file under src has the text. A second call added to a listed file changes the count too. */
+function countsInSrc(needle: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const rel of readdirSync("src", { recursive: true, encoding: "utf8" })) {
+    if (!/\.tsx?$/.test(rel)) continue;
+    const file = join("src", rel);
+    const n = readFileSync(file, "utf8").split(needle).length - 1;
+    if (n > 0) out[file] = n;
+  }
+  return out;
+}
+
+const listed = (rows: ReadonlyArray<{ file: string; sites: number }>) => Object.fromEntries(rows.map((r) => [r.file, r.sites]));
 
 test("seam guardian: checkSellerBundle call sites are allowlisted or apply manual list", () => {
-  const out = execSync(`rg -l 'checkSellerBundle\\(' src`, { cwd: process.cwd(), encoding: "utf8" }).trim();
-  const hits: string[] = [];
-  for (const rel of out.split("\n").filter(Boolean)) {
-    if (!CHECK_SELLER_BUNDLE_ALLOW.some((a) => rel === a.file)) hits.push(rel);
-  }
-  assert.deepEqual(hits, [], `unexpected checkSellerBundle callers: ${hits.join(", ")}`);
+  assert.deepEqual(countsInSrc("checkSellerBundle("), listed(CHECK_SELLER_BUNDLE_ALLOW));
 });
 
 test("seam guardian: operatorBlacklist false direct decide sites stay allowlisted", () => {
-  const out = execSync(`rg -n 'operatorBlacklist: false' src`, { cwd: process.cwd(), encoding: "utf8" }).trim();
-  const offenders: string[] = [];
-  for (const line of out.split("\n").filter(Boolean)) {
-    const file = line.split(":")[0]!;
-    if (!OPERATOR_BLACKLIST_FALSE_ALLOW.some((a) => file === a.file)) offenders.push(line);
-  }
-  assert.deepEqual(offenders, [], `unexpected operatorBlacklist:false: ${offenders.join("; ")}`);
+  assert.deepEqual(countsInSrc("operatorBlacklist: false"), listed(OPERATOR_BLACKLIST_FALSE_ALLOW));
 });
 
 test("evaluateProtectPlan: BLOCK stays abort regardless of registration", () => {
