@@ -7,11 +7,13 @@ import { track } from "@/lib/analytics";
 export function CopyPromptButton({
   text,
   label,
+  copiedLabel = "Copied",
   className,
   fallbackClassName,
 }: {
   text: string;
   label: string;
+  copiedLabel?: string;
   className: string;
   fallbackClassName?: string;
 }) {
@@ -48,7 +50,7 @@ export function CopyPromptButton({
             </>
           )}
         </svg>
-        <span aria-live="polite">{state === "copied" ? "Copied" : label}</span>
+        <span aria-live="polite">{state === "copied" ? copiedLabel : label}</span>
       </button>
       {state === "manual" ? (
         <textarea

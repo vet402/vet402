@@ -58,6 +58,7 @@ import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } 
 import { paidCheckRails } from "@/lib/paid-check/config";
 import { HomeTryJob } from "@/components/site/home/HomeTryJob";
 import { getHomeFirstAnswerCached, HOME_FIRST_JOB, HOME_FIRST_MAX_USD } from "@/lib/observatory/home-first-answer";
+import { withoutCredentials } from "@/lib/home/typed-url";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import { formatPct1 } from "@/lib/util/pct";
 import { operatorRunByLine } from "@/lib/operator";
@@ -99,6 +100,7 @@ const FOOT_LINKS = [
   { label: "Docs", href: "/docs/api" },
   { label: "Blog", href: "/blog" },
   { label: "Updates", href: "/updates" },
+  { label: "Who uses vet402", href: "/integrations" },
 ] as const;
 /** What a reader has to be able to find before paying: who runs this, on what terms, and how to reach them. */
 const FOOT_LEGAL = [
@@ -222,7 +224,7 @@ export default async function Home({ searchParams }: HomeProps) {
 
   const first = firstAnswer
     ? {
-        shown: { url: firstAnswer.url, priceUsd: firstAnswer.priceUsd, check: firstAnswer.check },
+        shown: { url: firstAnswer.url, priceUsd: firstAnswer.priceUsd, check: firstAnswer.check, method: "GET", maxUsd: HOME_FIRST_MAX_USD },
         caption: `Search: ${HOME_FIRST_JOB}, up to $${HOME_FIRST_MAX_USD}. Read ${utc(firstAnswer.readAt, false)} UTC.`,
       }
     : null;
@@ -307,7 +309,7 @@ export default async function Home({ searchParams }: HomeProps) {
                 <p className={`${s.stats} ${s.meta}`}>Data unavailable</p>
               )}
               <div className={s.actions}>
-                <TrackedLink href="/connect" event="home_cta" props={{ target: "connect_agent" }} className={s.btn}>
+                <TrackedLink href="#lp-connect" event="home_cta" props={{ target: "connect_agent" }} className={s.btn}>
                   {HOME_CONNECT_BUTTON}
                 </TrackedLink>
                 <CopyPromptButton text={AGENT_SETUP_PROMPT} label={HOME_COPY_PROMPT_BUTTON} className={s.btnQuiet} fallbackClassName={s.manualCopy} />
@@ -318,7 +320,7 @@ export default async function Home({ searchParams }: HomeProps) {
                 Search, tabs, and copy buttons need JavaScript. <a href="/connect">Connect</a> and <a href="/docs">Docs</a> work without it.
               </p>
             </noscript>
-            <HomeTryJob s={s} first={first} latest={latest} initialNeed={findQuery ?? ""} />
+            <HomeTryJob s={s} first={first} latest={latest} initialNeed={withoutCredentials(findQuery ?? "")} />
           </section>
 
           <section id="lp-get-started" aria-labelledby="lp-get-started-title" className={`${s.panel} ${s.block}`}>
@@ -335,6 +337,10 @@ export default async function Home({ searchParams }: HomeProps) {
                     <li key={step}>{step}</li>
                   ))}
                 </ol>
+                <div className={s.connectMore}>
+                  <CopyPromptButton text={AGENT_SETUP_PROMPT} label="Copy setup prompt" className={s.btnQuiet} fallbackClassName={s.manualCopy} />
+                  <Link href="/connect">Python, Express, and more ways</Link>
+                </div>
                 <div className={s.scope}>
                   {LP_CODE_NOTES.map((line) => (
                     <p key={line}>{line}</p>
@@ -413,7 +419,7 @@ export default async function Home({ searchParams }: HomeProps) {
               <summary>How this is counted</summary>
               <p>Since Aug 14, 2026. {read ? `Read ${read}. ` : ""}Counts cover purchases paid by vet402.</p>
               <p>
-                Delivered means a non-empty 2xx other than 202 Accepted, or a 202 Accepted whose result vet402 later fetched and found complete. A 4xx is inconclusive, because it can come from the shape of vet402&apos;s own
+                Delivered means a non-empty 2xx other than 202 Accepted, or a 202 Accepted whose result vet402 later fetched and found to carry more than status words. A 4xx is inconclusive, because it can come from the shape of vet402&apos;s own
                 request.
               </p>
               <p>
@@ -453,7 +459,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </ul>
             <div className={s.scope}>
               {isStripeConfigured() ? <p>Pay for Pro or Scale by card. Pro also takes USDC, for 30 days without auto-renewal.</p> : null}
-              {paidChangeNotifyEnabled() ? <p>Watched sellers: get an email when a payee or a verdict changes.</p> : null}
+              {paidChangeNotifyEnabled() ? <p>Watched sellers: <Link href="/watch">get an email</Link> when a payee or a verdict changes.</p> : null}
               <p>Move to Pro or Scale when you need more keyed calls or more watched sellers.</p>
               <p>API purchases are paid separately, from your own wallet to the seller.</p>
             </div>

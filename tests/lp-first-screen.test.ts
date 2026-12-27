@@ -202,5 +202,5 @@ test("get-started card and sections use the shipped panel layout tokens", () => 
 
 test("the live counts still say what delivered means (2026-11-10, kept when the middle became three entries)", () => {
   const norm = page.replace(/\s+/g, " ");
-  assert.match(norm, /Delivered means a non-empty 2xx other than 202 Accepted, or a 202 Accepted whose result vet402 later fetched and found complete\. A 4xx is inconclusive, because it can come from the shape of/);
+  assert.match(norm, /Delivered means a non-empty 2xx other than 202 Accepted, or a 202 Accepted whose result vet402 later fetched and found to carry more than status words\. A 4xx is inconclusive, because it can come from the shape of/);
 });

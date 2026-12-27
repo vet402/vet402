@@ -13,6 +13,7 @@ export function LpHeader({ s }: { s: Record<string, string> }) {
 
   useEffect(() => {
     if (!open) return;
+    document.querySelector<HTMLElement>("#lp-menu a")?.focus();
     const close = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setOpen(false);
@@ -36,7 +37,7 @@ export function LpHeader({ s }: { s: Record<string, string> }) {
       <nav aria-label="Main navigation" className={s.nav}>
         {links}
       </nav>
-      <TrackedLink href="/connect" event="home_cta" props={{ target: "connect_agent" }} className={`${s.btn} ${s.barCta}`}>
+      <TrackedLink href="#lp-connect" event="home_cta" props={{ target: "connect_agent" }} className={`${s.btn} ${s.barCta}`}>
         {HOME_CONNECT_BUTTON}
       </TrackedLink>
       <button ref={button} type="button" className={s.menuBtn} aria-expanded={open} aria-controls="lp-menu" onClick={() => setOpen(!open)}>

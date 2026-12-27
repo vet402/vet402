@@ -1733,3 +1733,32 @@ button.sampleRow:hover {
 .lp :is(input, pre, p, span, b, dd, dt) {
   font-variant-ligatures: none;
 }
+
+/* The two skip links sit before the page in the body. They show only while they hold the focus. */
+:global(body):has(.lp) > a[href="#main-content"]:focus,
+:global(body):has(.lp) > a[href="#lp-paste-url"]:focus {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 8px;
+  background: #141414;
+  color: #fcfcfc;
+  font: 600 0.875rem/1 system-ui, sans-serif;
+  text-decoration: none;
+}
+
+.connectMore {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin: 16px 0;
+}
+.connectMore > a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}

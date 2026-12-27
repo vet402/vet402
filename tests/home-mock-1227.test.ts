@@ -1,4 +1,5 @@
 // 2026-12-27 owner-approved home mock: behavior tests for first-answer, copy layout, and try-job idle reads.
+import { buyPrompt } from "@/lib/home/buy-prompt";
 import "./helpers/css-module-stub";
 import { test, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -260,6 +261,8 @@ const FIRST = {
   shown: {
     url: "https://api.example.com/v1/search",
     priceUsd: 0.002,
+    method: "GET",
+    maxUsd: "0.05",
     check: {
       recommendation: "ALLOW",
       reasons: [
@@ -588,13 +591,13 @@ test("a user name and password inside a sentence never reach the search", async 
     return Response.json({ alternatives: [] });
   }) as unknown as typeof fetch;
   const { box, done } = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: null, initialNeed: "see https://alice:Secret1@seller.example/v1" }));
+  // The job came with the link, so the search starts by itself.
   await act(async () => {
-    (box.querySelector("form") as HTMLFormElement).requestSubmit();
     await new Promise((r) => setTimeout(r, 50));
   });
   assert.equal(seen.length, 1, seen.join(" | "));
   assert.doesNotMatch(decodeURIComponent(seen[0]!), /alice|Secret1/);
-  assert.equal((box.querySelector("input[name=q]") as HTMLInputElement).value, "see https://seller.example/v1");
+  assert.equal((box.querySelector("#lp-paste-url") as HTMLInputElement).value, "see https://seller.example/v1");
   await done();
 });
 
@@ -655,4 +658,74 @@ test("numbers written in the copy are the numbers the code uses", async () => {
 test("every job the page names is one the search knows", async () => {
   const { termsOfJob } = await import("@/lib/find/terms");
   for (const job of ["web search", "weather", "token price", "image"]) assert.ok(termsOfJob(job).length > 0, job);
+});
+
+test("without script the box sends nothing into the address bar", () => {
+  const src = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
+  const form = src.slice(src.indexOf("<form"), src.indexOf("</form>"));
+  assert.doesNotMatch(form, /\bname=|\baction=|\bmethod=/);
+  assert.match(readFileSync("src/app/page.tsx", "utf8"), /initialNeed=\{withoutCredentials\(findQuery/);
+});
+
+test("the main button goes to the setup steps on this page, and the full connect page stays one link away", () => {
+  const page = readFileSync("src/app/page.tsx", "utf8");
+  const header = readFileSync("src/components/site/home/LpHeader.tsx", "utf8");
+  for (const src of [page, header]) assert.match(src, /<TrackedLink href="#lp-connect" event="home_cta" props=\{\{ target: "connect_agent" \}\}/);
+  assert.match(page, /id="lp-connect"/);
+  assert.match(page, /<Link href="\/connect">Python, Express, and more ways<\/Link>/);
+});
+
+test("the buy prompt names the exact seller, the cap, and a step that waits for a yes", () => {
+  const text = buyPrompt({ url: "https://seller.example/v1/news?lang=en", method: "GET", maxUsd: "0.05" })!;
+  assert.match(text, /^URL: https:\/\/seller\.example\/v1\/news\?lang=en$/m);
+  assert.match(text, /^Method: GET$/m);
+  assert.match(text, /maxUsd 0\.05, and fallback "off"/);
+  assert.ok(text.indexOf("diagnose_x402_url") < text.indexOf("Buy only after I say yes"));
+  assert.ok(text.indexOf("Buy only after I say yes") < text.indexOf("Call safe_pay"));
+  assert.match(text, /Never ask me to paste a key in chat/);
+  const unknown = buyPrompt({ url: "https://seller.example/a", method: null, maxUsd: "0.25" })!;
+  assert.doesNotMatch(unknown, /^Method:/m);
+  assert.match(unknown, /If GET shows no price, try POST\./);
+  assert.match(unknown, /the method that showed the price, maxUsd 0\.25/);
+  for (const url of ["http://seller.example/a", "https://a:b@seller.example/x", "javascript:alert(1)", `https://seller.example/${"a".repeat(600)}`, "https://seller.example/a'b"]) {
+    assert.equal(buyPrompt({ url, method: "GET", maxUsd: "0.05" }), null, url);
+  }
+  // Every tool and input the prompt names exists in the published server.
+  const server = readFileSync("packages/mcp-server/src/index.ts", "utf8");
+  for (const name of ['"diagnose_x402_url"', '"safe_pay"', "maxUsd: z", 'z.enum(["same-use", "off"])']) assert.ok(server.includes(name), name);
+});
+
+test("an ALLOW offers the buy prompt for that seller, and any other verdict does not", async () => {
+  const { box, done } = await mount(React.createElement(HomeTryJob, { s: css, first: FIRST, latest: LATEST }));
+  assert.match(box.textContent!, /Copy buy prompt/);
+  assert.match(box.textContent!, /Connect to buy/);
+  await done();
+  const warn = { ...FIRST, shown: { ...FIRST.shown, check: { ...FIRST.shown.check, recommendation: "WARN" } } };
+  const other = await mount(React.createElement(HomeTryJob, { s: css, first: warn, latest: LATEST }));
+  assert.doesNotMatch(other.box.textContent!, /Copy buy prompt|Connect to buy/);
+  await other.done();
+});
+
+test("a page opened without a job asks nothing, and a link with a job searches once", async () => {
+  const seen: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const path = String(input);
+    if (path.includes("/api/v1/site-events")) return new Response(null, { status: 204 });
+    seen.push(path);
+    return Response.json({ alternatives: [] });
+  }) as typeof fetch;
+  try {
+    const plain = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: LATEST }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    assert.deepEqual(seen, []);
+    await plain.done();
+    const linked = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: LATEST, initialNeed: "weather" }));
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    assert.equal(seen.length, 1);
+    assert.match(seen[0]!, /^\/api\/v1\/find\?q=weather&/);
+    await linked.done();
+  } finally {
+    globalThis.fetch = real;
+  }
 });

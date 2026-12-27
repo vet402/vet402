@@ -11,6 +11,8 @@ import { WORKBENCH_ASK, type WorkbenchAsk } from "@/lib/home/lp-events";
 import { HOME_TRY_LINE } from "@/lib/og/home-copy";
 import { shortReason } from "@/lib/home/short-reason";
 import { urlOf, withoutCredentials } from "@/lib/home/typed-url";
+import { buyPrompt } from "@/lib/home/buy-prompt";
+import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
 import { SplitUrl } from "@/components/site/home/SplitUrl";
 
 /**
@@ -46,7 +48,7 @@ type Check = {
   not_in_catalog?: boolean;
   record_url?: string | null;
 };
-type Shown = { url: string; priceUsd: number | null; check: Check };
+type Shown = { url: string; priceUsd: number | null; check: Check; method: string | null; maxUsd: string | null };
 type State =
   | { at: "idle" }
   | { at: "loading"; text: string }
@@ -174,11 +176,11 @@ export function HomeTryJob({
     return (await readJson<Check>(`/api/v1/check?${q}`, signal)).body;
   }
 
-  async function byUrl(url: URL, signal: AbortSignal): Promise<State> {
+  async function byUrl(url: URL, maxUsd: string, signal: AbortSignal): Promise<State> {
     if (url.protocol !== "https:") return { at: "message", text: "vet402 checks https URLs. Start the URL with https://." };
     const check = await checkUrl(url.href, undefined, signal);
     if (!check) return { at: "message", text: "That URL can't be checked. Paste the full https URL." };
-    return { at: "found", shown: { url: url.href, priceUsd: null, check }, others: [] };
+    return { at: "found", shown: { url: url.href, priceUsd: null, check, method: null, maxUsd }, others: [] };
   }
 
   async function byJob(job: string, maxUsd: string, signal: AbortSignal): Promise<State> {
@@ -196,14 +198,14 @@ export function HomeTryJob({
       const safeUrl = httpsWithoutUserinfo(alt.url);
       const check = await checkUrl(alt.url, alt.call_with?.method, signal);
       if (!check || !safeUrl) continue;
-      const shown: Shown = { url: safeUrl, priceUsd: alt.price_usd ?? null, check };
+      const shown: Shown = { url: safeUrl, priceUsd: alt.price_usd ?? null, check, method: alt.call_with?.method?.toUpperCase() ?? null, maxUsd };
       first ??= shown;
       if (check.recommendation === "ALLOW") {
         first = shown;
         break;
       }
     }
-    if (!first) throw new Stop(UNREADABLE, "other");
+    if (!first) return { at: "message", text: "The sellers found could not be checked. Try another job, or paste an https URL." };
     const picked = first;
     const others = list
       .flatMap((a) => {
@@ -240,7 +242,7 @@ export function HomeTryJob({
     setState({ at: "loading", text: "Checking the public record…" });
     let next: State;
     try {
-      next = url ? await byUrl(url, ac.signal) : await byJob(job.slice(0, 80), maxUsd, ac.signal);
+      next = url ? await byUrl(url, maxUsd, ac.signal) : await byJob(job.slice(0, 80), maxUsd, ac.signal);
       if (next.at === "found") {
         const v = pillOf(next.shown.check);
         track("home_result_state", { r: v === "NONE" ? "none" : "record" });
@@ -272,7 +274,7 @@ export function HomeTryJob({
       try {
         if (!path.startsWith("/api/v1/")) throw new Stop(UNREADABLE, "other");
         const check = (await readJson<Check>(path, ac.signal)).body;
-        next = check ? { at: "found", shown: { url: subject, priceUsd: null, check }, others: [] } : { at: "message", text: UNREADABLE };
+        next = check ? { at: "found", shown: { url: subject, priceUsd: null, check, method: null, maxUsd: "0.05" }, others: [] } : { at: "message", text: UNREADABLE };
       } catch (err) {
         next = stopped(err instanceof Stop ? err.message : UNREADABLE);
       } finally {
@@ -284,6 +286,12 @@ export function HomeTryJob({
     return () => window.removeEventListener(WORKBENCH_ASK, onAsk);
   }, []);
 
+  // A link that carries a job, /?q=weather, is a request to search for it.
+  const begin = useRef(start);
+  useEffect(() => {
+    if (initialNeed.trim().length >= 3) void begin.current(initialNeed);
+  }, [initialNeed]);
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     void start(text);
@@ -292,7 +300,7 @@ export function HomeTryJob({
   const loading = state.at === "loading";
   return (
     <div className={`${s.panel} ${s.try}`} id="lp-check">
-      <form onSubmit={onSubmit} action="/" method="get" noValidate role="search">
+      <form onSubmit={onSubmit} noValidate role="search">
         <div className={s.tryHead}>
           <label htmlFor="lp-paste-url" className={s.tryLabel}>
             <span className={s.live} aria-hidden="true" />
@@ -304,7 +312,6 @@ export function HomeTryJob({
           <input
             id="lp-paste-url"
             ref={input}
-            name="q"
             type="text"
             className={s.input}
             value={text}
@@ -405,6 +412,7 @@ function Card({
   const caption = first ? first.caption : state.at === "loading" || state.at === "message" ? state.text : opening ? opening.caption : shown && tone === "NONE" ? noVerdictLine(shown.check) : (FALLBACK[tone] ?? "");
   const price = first ? `${first.amount} ${first.asset}` : shown?.priceUsd != null ? formatPriceUsd(shown.priceUsd) : null;
   const subject = first ? `${first.host}${first.path === "/" ? "" : first.path}` : shown ? shown.url : "";
+  const prompt = tone === "ALLOW" && shown?.maxUsd ? buyPrompt({ url: shown.url, method: shown.method, maxUsd: shown.maxUsd }) : null;
   const record = shown ? recordHref(shown.check.record_url) : null;
 
   return (
@@ -430,9 +438,12 @@ function Card({
       ) : null}
       <div className={s.cardActions}>
         {tone === "ALLOW" ? (
-          <a href="#lp-connect" className={s.btn}>
-            Connect to buy
-          </a>
+          <>
+            {prompt ? <CopyPromptButton key={prompt} text={prompt} label="Copy buy prompt" copiedLabel="Copied. Paste into your agent" className={s.btn} fallbackClassName={s.manualCopy} /> : null}
+            <a href="#lp-connect" className={prompt ? s.btnQuiet : s.btn}>
+              Connect to buy
+            </a>
+          </>
         ) : null}
         {tone === "WARN" ? (
           <button type="button" className={s.btn} onClick={() => setOpen(true)}>
