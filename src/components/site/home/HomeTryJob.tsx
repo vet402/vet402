@@ -327,9 +327,9 @@ export function HomeTryJob({
   // A link that carries a job, /?q=weather, is a request to search for it.
   const begin = useRef(start);
   useEffect(() => {
-    // What the server took out of the text must not travel on in the address.
-    const q = new URLSearchParams(window.location.search).get("q");
-    if (q && q.trim() !== initialNeed) window.history.replaceState(null, "", window.location.pathname);
+    // The server never sees what follows #, so a key there is taken out of the address here.
+    const { pathname, search, hash } = window.location;
+    if (search.includes("q=") && hash.includes("=")) window.history.replaceState(null, "", pathname + search);
     if (!acted.current && initialNeed.trim().length >= 3) void begin.current(initialNeed, limitNow.current);
   }, [initialNeed]);
 
@@ -432,6 +432,7 @@ export function HomeTryJob({
           latest={latest}
           offered={offered}
           onPick={pick}
+          limit={limit}
           s={s}
           onRetry={() => (asked.current ? window.dispatchEvent(new CustomEvent(WORKBENCH_ASK, { detail: asked.current })) : void start(text))}
           onAnother={() => {
@@ -489,6 +490,7 @@ function Card({
   latest,
   offered,
   onPick,
+  limit,
   s,
   onRetry,
   onAnother,
@@ -498,6 +500,8 @@ function Card({
   latest: LatestPurchase | null;
   offered: readonly string[];
   onPick: (job: string) => void;
+  /** The limit chosen now. A result found under another one does not hand over a prompt with the old amount. */
+  limit: string;
   s: Record<string, string>;
   onRetry: () => void;
   onAnother: () => void;
@@ -511,7 +515,8 @@ function Card({
   const caption = first ? first.caption : state.at === "loading" || state.at === "message" ? state.text : opening ? opening.caption : shown && tone === "NONE" ? noVerdictLine(shown.check) : (FALLBACK[tone] ?? "");
   const price = first ? `${first.amount} ${first.asset}` : shown?.priceUsd != null ? formatPriceUsd(shown.priceUsd) : null;
   const subject = first ? `${first.host}${first.path === "/" ? "" : first.path}` : shown ? shown.url : "";
-  const prompt = tone === "ALLOW" && shown?.maxUsd ? buyPrompt({ url: shown.url, method: shown.method, maxUsd: shown.maxUsd }) : null;
+  const oldLimit = tone === "ALLOW" && shown?.maxUsd && shown.maxUsd !== limit ? shown.maxUsd : null;
+  const prompt = tone === "ALLOW" && shown?.maxUsd && !oldLimit ? buyPrompt({ url: shown.url, method: shown.method, maxUsd: shown.maxUsd }) : null;
   const record = shown ? recordHref(shown.check.record_url) : null;
   const sameHost = (shown?.check.not_in_catalog ? (shown.check.same_host_listings ?? []) : []).flatMap((row) => {
     const href = recordHref(row.record_url);
@@ -564,6 +569,11 @@ function Card({
         {tone === "ALLOW" ? (
           <>
             {prompt ? <CopyPromptButton key={prompt} text={prompt} label="Copy buy prompt" copiedLabel="Copied. Paste into your agent" className={s.btn} fallbackClassName={s.manualCopy} /> : null}
+            {oldLimit ? (
+              <p>
+                Found with a max of ${oldLimit}. Press Find to use ${limit}.
+              </p>
+            ) : null}
             <a href="#lp-connect" className={prompt ? s.btnQuiet : s.btn}>
               Connect to buy
             </a>

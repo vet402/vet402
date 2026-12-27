@@ -11,13 +11,14 @@ import { FIND_MIN_DELIVERED_RATE, FIND_WINDOW_DAYS } from "@/lib/find/rank";
 import { isPlainListingUrl } from "@/lib/ids/volatile-query";
 import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { SITE_URL } from "@/lib/site-url";
+import { HOME_FIRST_ANSWER_MAX_AGE_MS } from "@/lib/observatory/public-read-revalidate";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 const MAX_FIND_BYTES = 1_000_000;
 export const HOME_FIRST_JOB = "web search";
 export const HOME_FIRST_MAX_USD = "0.05";
 /** An ALLOW is a statement about now. The cache hands out an old answer while its refresh keeps failing, so one older than this is not shown. */
-export const HOME_FIRST_ANSWER_MAX_AGE_MS = 60 * 60 * 1000;
+export { HOME_FIRST_ANSWER_MAX_AGE_MS };
 
 export type HomeFirstAnswer = {
   url: string;

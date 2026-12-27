@@ -31,3 +31,10 @@ export function typedNeed(text: string): string {
   const trimmed = text.trim();
   return urlOf(trimmed)?.href ?? searchText(trimmed);
 }
+
+/** Where /?q= goes when the job in it holds a key: the same page without it. Null when the address is clean. */
+export function cleanJobAddress(job: string): string | null {
+  const need = typedNeed(job);
+  if (job.trim() === need) return null;
+  return need.length >= 3 ? `/?q=${encodeURIComponent(need)}` : "/";
+}

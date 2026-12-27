@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Geist, JetBrains_Mono } from "next/font/google";
 import TrackView from "@/components/site/TrackView";
 import TrackedLink from "@/components/site/TrackedLink";
@@ -60,7 +61,7 @@ import { paidCheckRails } from "@/lib/paid-check/config";
 import { HomeTryJob } from "@/components/site/home/HomeTryJob";
 import { getHomeJobsCached } from "@/lib/observatory/home-jobs";
 import { getHomeFirstAnswerCached, HOME_FIRST_JOB, HOME_FIRST_MAX_USD } from "@/lib/observatory/home-first-answer";
-import { typedNeed } from "@/lib/home/typed-url";
+import { cleanJobAddress, typedNeed } from "@/lib/home/typed-url";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import { formatPct1 } from "@/lib/util/pct";
 import { operatorRunByLine } from "@/lib/operator";
@@ -150,7 +151,10 @@ const PLAN_IDS = ["free", "pro", "scale"] as const;
 
 export default async function Home({ searchParams }: HomeProps) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const findQuery = oneParam((await searchParams).q);
+  const findQuery = oneParam((await searchParams).q) ?? "";
+  // A key inside the job must not travel on in the address, in links or in the referrer.
+  const cleaned = cleanJobAddress(findQuery);
+  if (cleaned) redirect(cleaned);
   // The page stays up when the record cannot be read. Every number on it then says so.
   const stats = await readDecoration(() => getObservatoryStatsCached(), null);
   const [example, verdictSamples, firstAnswer, jobs] = await Promise.all([
@@ -324,7 +328,7 @@ export default async function Home({ searchParams }: HomeProps) {
                 Search, checks, sample rows, tabs, and copy buttons need JavaScript. <a href="/connect">Connect</a> and <a href="/docs">Docs</a> work without it.
               </p>
             </noscript>
-            <HomeTryJob s={s} first={first} latest={latest} jobs={jobs} initialNeed={typedNeed(findQuery ?? "")} />
+            <HomeTryJob s={s} first={first} latest={latest} jobs={jobs} initialNeed={typedNeed(findQuery)} />
           </section>
 
           <section id="lp-get-started" aria-labelledby="lp-get-started-title" className={`${s.panel} ${s.block}`}>
@@ -431,7 +435,7 @@ export default async function Home({ searchParams }: HomeProps) {
               <summary>How this is counted</summary>
               <p>Since Aug 14, 2026. {read ? `Read ${read}. ` : ""}Counts cover purchases paid by vet402.</p>
               <p>
-                Delivered means a non-empty 2xx other than 202 Accepted, or a 202 Accepted whose result vet402 later fetched and found to carry more than status words. A 4xx is inconclusive, because it can come from the shape of vet402&apos;s own
+                Delivered means a non-empty 2xx other than 202 Accepted, or a 202 Accepted whose result vet402 later fetched and found complete, with more than status words. A 4xx is inconclusive, because it can come from the shape of vet402&apos;s own
                 request.
               </p>
               <p>

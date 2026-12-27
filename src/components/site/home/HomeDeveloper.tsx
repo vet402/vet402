@@ -57,7 +57,8 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
   const box = useRef<HTMLDetailsElement | null>(null);
   const checkRun = useRef(0);
   const findRun = useRef(0);
-  const sent = useRef("");
+  const checkSent = useRef("");
+  const findSent = useRef("");
   const [tab, setTab] = useState<"check" | "find">("check");
   const [url, setUrl] = useState("");
   const [plain, setPlain] = useState(true);
@@ -92,8 +93,8 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
       return;
     }
     // A second press on the same request would spend another free check for the same answer.
-    if (answer.at === "loading" && sent.current === target.href) return;
-    sent.current = target.href;
+    if (answer.at === "loading" && checkSent.current === target.href) return;
+    checkSent.current = target.href;
     const mine = ++checkRun.current;
     setAnswer({ at: "loading" });
     const next = await ask(`/api/v1/check?url=${encodeURIComponent(target.href)}`);
@@ -115,8 +116,8 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
       q.set("call", "plain_get");
       q.set("max_usd", String(f.get("max")));
     }
-    if (found.at === "loading" && sent.current === q.toString()) return;
-    sent.current = q.toString();
+    if (found.at === "loading" && findSent.current === q.toString()) return;
+    findSent.current = q.toString();
     const mine = ++findRun.current;
     setFound({ at: "loading" });
     const next = await ask(`/api/v1/find?${q}`);

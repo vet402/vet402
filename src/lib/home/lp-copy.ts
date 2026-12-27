@@ -65,7 +65,7 @@ export const LP_CHECKS = [
 
 export const LP_FAQ = [
   { q: "Which APIs can my agent buy?", a: "APIs sold through x402. The list under the search box shows the jobs that find an API now, such as web search, news, and exchange rate. For any other job, give the API's URL. find_and_pay supports Base USDC and plain GET APIs. For POST APIs, specify the URL with safe_pay." },
-  { q: "What if a seller has no record?", a: "vet402 says so. find_and_pay and safe_pay do not pay that seller." },
+  { q: "What if a seller has no record?", a: "vet402 says so and does not pay that seller. By default, safe_pay may then buy from another ALLOW seller that takes the same input. Set fallback to off to stop instead." },
   { q: "Can sellers pay for better verdicts?", a: "No. Sellers on paid plans are judged by the same rules." },
 ] as const;
 

@@ -173,7 +173,9 @@ test("home does not invent an ALLOW when first answer is missing or stale", () =
   const lib = readFileSync("src/lib/observatory/home-first-answer.ts", "utf8");
   assert.match(page, /readDecoration\(\(\) => getHomeFirstAnswerCached\(\), null\)/);
   assert.doesNotMatch(page, /firstAnswer \?\? \{ url:/);
-  assert.match(lib, /export const HOME_FIRST_ANSWER_MAX_AGE_MS = 60 \* 60 \* 1000/);
+  assert.match(readFileSync("src/lib/observatory/public-read-revalidate.ts", "utf8"), /export const HOME_FIRST_ANSWER_MAX_AGE_MS = 60 \* 60 \* 1000/);
+  // The sample rows print verdicts too, so they leave the page at the same age.
+  assert.match(readFileSync("src/lib/observatory/home-verdict-samples.ts", "utf8"), /Date\.parse\(samples\.readAt\) <= HOME_FIRST_ANSWER_MAX_AGE_MS \? samples : null/);
   const wired =
     /homeFirstAnswerIsFresh\(/.test(page) ||
     /function getHomeFirstAnswerCached[\s\S]*homeFirstAnswerIsFresh\(/.test(lib);
@@ -676,7 +678,7 @@ test("without script the box sends nothing into the address bar", () => {
   const src = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
   const form = src.slice(src.indexOf("<form"), src.indexOf("</form>"));
   assert.doesNotMatch(form, /\bname=|\baction=|\bmethod=/);
-  assert.match(readFileSync("src/app/page.tsx", "utf8"), /initialNeed=\{typedNeed\(findQuery/);
+  assert.match(readFileSync("src/app/page.tsx", "utf8"), /const cleaned = cleanJobAddress\(findQuery\);\s*if \(cleaned\) redirect\(cleaned\);/);
 });
 
 test("the main button goes to the setup steps on this page, and the full connect page stays one link away", () => {
@@ -749,6 +751,10 @@ test("a search never carries a password, a key or a cut-off job", async () => {
     ["use https://a.example/x?password=sekrit", "use https://a.example/x"],
     ["use a.example/x?access_token=sekrit now", "use a.example/x now"],
     ["use https:/user:sekrit@a.example/x", "use https:/a.example/x"],
+    ["https://a.example/x #access_token=sekrit", "https://a.example/x"],
+    ["see https://user:se/krit@a.example/x", "see https://a.example/x"],
+    ["https://a.example:8080/@name/x", "https://a.example:8080/@name/x"],
+    ["check https://a.example/x is #1", "check https://a.example/x is #1"],
   ] as const) assert.equal(searchText(typed), sent);
   assert.equal(typedNeed(" https://a.example/x?api_key=sekrit&q=eth "), "https://a.example/x?q=eth");
   assert.equal(typedNeed("use https://a.example/x?password=sekrit"), "use https://a.example/x");
@@ -889,4 +895,31 @@ test("shared code takes no value from a browser-only file", () => {
     .filter((f) => !isClient(f))
     .flatMap((f) => [...readFileSync(f, "utf8").matchAll(/import\s+(?!type\b)[^;]*?from\s+["'](@\/[^"']+)["']/g)].filter((m) => browserOnly(m[1]!)).map((m) => `${f} -> ${m[1]}`));
   assert.deepEqual(bad, []);
+});
+
+test("a job in the address that holds a key is sent on without it, and a clean one stays", async () => {
+  const { cleanJobAddress } = await import("@/lib/home/typed-url");
+  assert.equal(cleanJobAddress("https://a.example/x?client_secret=sekrit&q=eth"), `/?q=${encodeURIComponent("https://a.example/x?q=eth")}`);
+  assert.equal(cleanJobAddress("https://a.example/x #token=sekrit"), `/?q=${encodeURIComponent("https://a.example/x")}`);
+  // The address it is sent to is clean, so there is no second trip.
+  for (const clean of ["", "https://a.example/x?q=eth", "https://a.example/x", "web search", "what is the weather?", " weather "]) assert.equal(cleanJobAddress(clean), null, clean);
+});
+
+test("a prompt with an old limit is not handed over after the limit changes", async () => {
+  await withApi(
+    (u) => (u.startsWith("/api/v1/find") ? Response.json({ alternatives: [{ url: "https://a.example/x", price_usd: 0.004, call_with: { method: "GET" } }] }) : Response.json({ recommendation: "ALLOW", reasons: [] })),
+    async () => {
+      const m = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: null, initialNeed: "weather" }));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+      assert.ok(buttonOf(m.box, "Copy buy prompt"));
+      await press(buttonOf(m.box, "$0.01"));
+      assert.doesNotMatch(m.box.textContent ?? "", /Copy buy prompt/);
+      assert.match(m.box.textContent ?? "", /Found with a max of \$0\.05\. Press Find to use \$0\.01\./);
+      await press(buttonOf(m.box, "$0.05"));
+      assert.match(m.box.textContent ?? "", /Copy buy prompt/);
+      await m.done();
+    },
+  );
 });

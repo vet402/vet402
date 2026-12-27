@@ -18,7 +18,7 @@ import { purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases
 import { groupFeedWindowRows, loadFeedWindowRows } from "@/lib/delivery/sellers-feed";
 import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
 import { isPlainListingUrl } from "@/lib/ids/volatile-query";
-import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
+import { HOME_FIRST_ANSWER_MAX_AGE_MS, PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export type HomeVerdictSampleRow = {
@@ -253,7 +253,9 @@ const readHomeVerdictSamplesCached = unstable_cache(readHomeVerdictSamples, ["ho
 
 export async function getHomeVerdictSamplesCached(): Promise<HomeVerdictSamples | null> {
   try {
-    return await readHomeVerdictSamplesCached();
+    const samples = await readHomeVerdictSamplesCached();
+    // The cache hands out an old answer while its refresh keeps failing. A verdict is a statement about now.
+    return samples && Date.now() - Date.parse(samples.readAt) <= HOME_FIRST_ANSWER_MAX_AGE_MS ? samples : null;
   } catch (error) {
     logServerErrorSafe("home_verdict_samples", error);
     return null;

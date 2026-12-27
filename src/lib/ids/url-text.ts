@@ -7,8 +7,10 @@
 export function withoutUrlSecrets(text: string): string {
   return text
     .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, "$1")
+    // A password may hold a slash. A port may not, so host:8080/@name keeps its host.
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s@/?#]*:(?!\d+(?:[/?#]|$))[^\s@]*@/gi, "$1")
     .replace(/[^\s/:@]+:[^\s/@]*@(?=\S)/g, "")
-    .replace(/(:\/\/[^\s?#]*)[?#]\S*/g, "$1")
+    .replace(/(:\/\/[^\s?#]*)\s*[?#]\S*/g, "$1")
     .replace(/\?[^\s=?]+=\S*/g, "");
 }
 
