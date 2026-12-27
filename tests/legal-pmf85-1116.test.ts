@@ -103,7 +103,7 @@ test("terms and privacy: revision and last-updated dates match the November 2026
     LEGAL_PRIVACY_DISPLAY,
   } = await import("@/lib/legal/document-dates");
   for (const [f, display, dateConst, expected] of [
-    ["src/app/legal/terms/page.tsx", LEGAL_TERMS_PRIVACY_DISPLAY, "LEGAL_TERMS_PRIVACY_DISPLAY", "December 27, 2026"],
+    ["src/app/legal/terms/page.tsx", LEGAL_TERMS_PRIVACY_DISPLAY, "LEGAL_TERMS_PRIVACY_DISPLAY", "December 28, 2026"],
     ["src/app/legal/privacy/page.tsx", LEGAL_PRIVACY_DISPLAY, "LEGAL_PRIVACY_DISPLAY", "December 29, 2026"],
   ] as const) {
     const src = read(f);
@@ -126,11 +126,11 @@ test("privacy: weekly key-less caller counts (H-2)", () => {
   assert.match(privacy, /Weekly key-less caller counts/);
   assert.match(privacy, /secret salt/);
   assert.match(privacy, /replaced every week/);
-  assert.match(privacy, /sha256\(salt \+ IP address \+ User-Agent\)/);
+  assert.match(privacy, /sha256\(salt \+ IP address \+ line break \+ User-Agent\)/);
   assert.match(privacy, /IP address and User-Agent are not stored/);
   assert.match(privacy, /closes a UTC week/);
   assert.match(privacy, /deletes that week.*salt, digests, and carry bits/);
-  assert.match(privacy, /Only three counts remain/);
+  assert.match(privacy, /Only five counts remain/);
   assert.match(privacy, /how many distinct callers/);
   assert.match(privacy, /2 or more UTC days/);
   assert.match(privacy, /also calling the key-less API the previous week/);
@@ -146,7 +146,7 @@ test("privacy: weekly key-less erasure states no stored IP or UA (H-2)", () => {
     sliceBetween(privacySrc, "For weekly key-less caller counts, vet402 does not store", "To exercise any of these, email"),
   );
   assert.match(block, /does not store an IP address or User-Agent/);
-  assert.match(block, /only the three aggregate counts for that week remain/);
+  assert.match(block, /only the five aggregate counts for that week remain/);
   assert.match(block, /cannot be linked to a particular caller/);
   assert.doesNotMatch(block, /delete every row/);
 });

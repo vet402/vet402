@@ -2603,10 +2603,10 @@ claims:
     verified_at: 2026-11-16
   - id: privacy_weekly_keyless_caller_counts_retention_only_three
     surface: src/app/legal/privacy/page.tsx
-    quote: "When vet402 closes a UTC week it deletes that week&apos;s salt, digests, and carry bits for that week. Only three counts remain"
-    means: "UTC 週を閉じるとその週のソルト・ダイジェスト・carry bits を消し、週あたり 3 種類の件数（ユニーク呼び手・週内 2 UTC 日以上・前週も呼んだとマークされた人）だけが keyless_caller_weekly に残る"
+    quote: "When vet402 closes a UTC week it deletes that week&apos;s salt, digests, and carry bits for that week. Only five counts remain"
+    means: "UTC 週を閉じるとその週のソルト・ダイジェスト・carry bits を消し、週あたり 5 種類の件数（ユニーク呼び手・週内 2 UTC 日以上・前週も呼んだとマークされた人・合計の呼び出し・最も多い呼び手の呼び出し）だけが keyless_caller_weekly に残る"
     check: null
-    why_unverifiable: "サーバの中の処理の記述で公開 GET では確かめられない。根拠は src/lib/api/keyless-callers-close.ts の closeCompletedKeylessWeeks。tests/keyless-callers.pg.test.ts が週次クローズで行とソルト削除と 3 件数保存を固定する"
+    why_unverifiable: "サーバの中の処理の記述で公開 GET では確かめられない。根拠は src/lib/api/keyless-callers-close.ts の closeCompletedKeylessWeeks。tests/keyless-callers.pg.test.ts が週次クローズで行とソルトの削除を、tests/wo1-keyless-calls.pg.test.ts が合計と最も多い呼び手の件数の保存を固定する"
     verified_at: 2026-11-16
   - id: privacy_weekly_keyless_caller_counts_bloom_carry_not_prior_salt
     surface: src/app/legal/privacy/page.tsx
@@ -2617,10 +2617,10 @@ claims:
     verified_at: 2026-11-16
   - id: privacy_weekly_keyless_caller_counts_erasure_only_three_remain
     surface: src/app/legal/privacy/page.tsx
-    quote: "only the three aggregate counts for that week remain"
-    means: "週を閉じた後は当該週の 3 件数だけが残り、ハッシュは含まず特定の呼び手に結び付けられない（IP と UA は元から保存しない）"
+    quote: "only the five aggregate counts for that week remain"
+    means: "週を閉じた後は当該週の 5 件数だけが残り、ハッシュは含まず特定の呼び手に結び付けられない（IP と UA は元から保存しない）"
     check: null
-    why_unverifiable: "ポリシー上の事実の記述。根拠は keyless-callers-close の削除と keyless_caller_weekly の 3 列のみ。tests/keyless-callers.pg.test.ts が IP/UA 列の不在を固定する"
+    why_unverifiable: "ポリシー上の事実の記述。根拠は keyless-callers-close の削除と keyless_caller_weekly の 5 列のみ。tests/keyless-callers.pg.test.ts が IP/UA 列の不在を固定する"
     verified_at: 2026-11-16
   # 2026-10-21: public/llms.txt を走査に加えた。抽出器は .txt を TSX として読み、バッククォートを文字列の境界にするため、断定は文ではなく断片になる。引用はその断片とファイルの両方にある短い範囲。
   - id: llms_pinned_purchase_reservation
