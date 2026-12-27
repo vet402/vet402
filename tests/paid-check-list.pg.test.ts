@@ -29,9 +29,13 @@ if (!TEST_DB) {
   after(async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
-    await getDb()!.execute(
-      sql`TRUNCATE payment_authorizations, x402_endpoints, customer_lists, api_keys, accounts RESTART IDENTITY CASCADE`,
-    );
+    const db = getDb()!;
+    // Payments go to the memory store here. The payments table refuses TRUNCATE, so only this file's own rows go.
+    await db.execute(sql`TRUNCATE x402_endpoints, customer_lists RESTART IDENTITY CASCADE`);
+    for (const owner of [OWNER, OTHER_OWNER]) {
+      await db.execute(sql`DELETE FROM api_keys WHERE user_id = ${owner}::uuid`);
+      await db.execute(sql`DELETE FROM accounts WHERE id = ${owner}::uuid`);
+    }
   });
 
   async function seedListing(db: NonNullable<Awaited<ReturnType<typeof import("@/lib/db/client").getDb>>>) {
