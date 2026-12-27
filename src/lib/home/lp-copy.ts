@@ -32,7 +32,7 @@ export const LP_CODE_NOTES = [
 export const LP_FLOW = [
   { label: "Estimate", text: "Mode quote shows the price and pays nothing. Without it, find_and_pay buys, from ALLOW sellers only." },
   { label: "Cap", text: "Per-payment, per-session, and shared 24-hour limits." },
-  { label: "Pay", text: "find_and_pay signs once at most. Your key stays with you." },
+  { label: "Pay", text: "find_and_pay signs at most once per call. Your key stays with you." },
   { label: "Proof", text: "check_after_payment on the hosted MCP checks who received the money." },
 ] as const;
 export const LP_FLOW_SCOPE = "find_and_pay: Base USDC, plain GET APIs. POST APIs: safe_pay.";
@@ -58,7 +58,7 @@ export const LP_CHECKS = [
   { name: "gateway_pay_plan", code: true, text: "View Circle Gateway balance and fees without moving funds." },
   { name: "MetaMask", text: "The approval page accepts wallets delegated to MetaMask's own contract and stops unknown ones." },
   { name: "Human approval", text: "A plain GET over the per-payment or 24-hour limit returns a link to review the seller and amount and sign with your own wallet. Base USDC only, up to 5 USDC, valid for 15 minutes." },
-  { name: "Payment result", text: "Each payment returns paid, possibly paid, or not paid." },
+  { name: "Payment result", text: "Each payment returns paid, may_have_paid, or not_paid. Pay again only on not_paid." },
   { name: "check_after_payment", code: true, text: "Read the transaction on chain and compare the recipient with the seller's listing." },
   { name: "Signed receipts", text: "Verify receipts for vet402 purchases recorded since Dec 1, 2026 against the public daily record." },
 ] as const;

@@ -52,11 +52,11 @@ type Check = {
   same_host_listings?: Array<{ url: string; method?: string | null; record_url?: string | null }>;
   record_url?: string | null;
 };
-type Shown = { url: string; priceUsd: number | null; check: Check; method: string | null; maxUsd: string | null };
+type Shown = { url: string; priceUsd: number | null; check: Check; method: string | null; maxUsd: string | null; searched?: true };
 type State =
   | { at: "idle" }
   | { at: "loading"; text: string }
-  | { at: "message"; text: string; href?: string; link?: string; empty?: true }
+  | { at: "message"; text: string; href?: string; link?: string; empty?: true; maxUsd?: string }
   | { at: "found"; shown: Shown; others: Alternative[] };
 
 /** Only the daily limit has somewhere to go. Every other stop can be tried again. */
@@ -214,7 +214,7 @@ export function HomeTryJob({
     }
     const list = found.body?.alternatives ?? [];
     if (list.length === 0) {
-      return { at: "message", text: "No delivered API found for this job and limit.", empty: true };
+      return { at: "message", text: "No delivered API found for this job and limit.", empty: true, maxUsd };
     }
     let first: Shown | null = null;
     for (const alt of list.slice(0, MAX_CHECKS)) {
@@ -228,7 +228,7 @@ export function HomeTryJob({
         throw e;
       }
       if (!check || !safeUrl) continue;
-      const shown: Shown = { url: safeUrl, priceUsd: alt.price_usd ?? null, check, method: alt.call_with?.method?.toUpperCase() ?? null, maxUsd };
+      const shown: Shown = { url: safeUrl, priceUsd: alt.price_usd ?? null, check, method: alt.call_with?.method?.toUpperCase() ?? null, maxUsd, searched: true };
       first ??= shown;
       if (check.recommendation === "ALLOW") {
         first = shown;
@@ -528,7 +528,9 @@ function Card({
   const caption = first ? first.caption : state.at === "loading" || state.at === "message" ? state.text : opening ? opening.caption : shown && tone === "NONE" ? noVerdictLine(shown.check) : (FALLBACK[tone] ?? "");
   const price = first ? `${first.amount} ${first.asset}` : shown?.priceUsd != null ? formatPriceUsd(shown.priceUsd) : null;
   const subject = first ? `${first.host}${first.path === "/" ? "" : first.path}` : shown ? shown.url : "";
-  const oldLimit = tone === "ALLOW" && shown?.maxUsd && shown.maxUsd !== limit ? shown.maxUsd : null;
+  // A pasted URL is checked without the limit. Only a search result, or a prompt with an amount in it, can be out of date.
+  const usedLimit = state.at === "message" ? state.maxUsd : tone === "ALLOW" || shown?.searched ? shown?.maxUsd : undefined;
+  const oldLimit = usedLimit && usedLimit !== limit ? usedLimit : null;
   const prompt = tone === "ALLOW" && shown?.maxUsd && !oldLimit ? buyPrompt({ url: shown.url, method: shown.method, maxUsd: shown.maxUsd }) : null;
   const record = shown ? recordHref(shown.check.record_url) : null;
   const sameHost = (shown?.check.not_in_catalog ? (shown.check.same_host_listings ?? []) : []).flatMap((row) => {
@@ -579,14 +581,14 @@ function Card({
         </>
       ) : null}
       <div className={s.cardActions}>
+        {oldLimit ? (
+          <p>
+            {state.at === "message" ? "Searched" : "Found"} with a max of ${oldLimit}. Press Find to use ${limit}.
+          </p>
+        ) : null}
         {tone === "ALLOW" ? (
           <>
             {prompt ? <CopyPromptButton key={prompt} text={prompt} label="Copy buy prompt" copiedLabel="Copied. Paste into your agent" className={s.btn} fallbackClassName={s.manualCopy} /> : null}
-            {oldLimit ? (
-              <p>
-                Found with a max of ${oldLimit}. Press Find to use ${limit}.
-              </p>
-            ) : null}
             <a href="#lp-connect" className={prompt ? s.btnQuiet : s.btn}>
               Connect to buy
             </a>

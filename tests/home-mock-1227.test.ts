@@ -967,6 +967,39 @@ test("a prompt with an old limit is not handed over after the limit changes", as
   );
 });
 
+test("an empty search and a WARN from a search say which max they used, and a pasted URL does not", async () => {
+  const wait = () => act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+  const note = /with a max of/;
+  for (const [need, alternatives, text] of [
+    ["qqqqqq", [], /Searched with a max of \$0\.05\. Press Find to use \$1\.00\./],
+    ["weather", [{ url: "https://a.example/x", price_usd: 0.004, call_with: { method: "GET" } }], /Found with a max of \$0\.05\. Press Find to use \$1\.00\./],
+    ["https://a.example/x", [], null],
+  ] as const) {
+    await withApi(
+      (u) => Response.json(u.startsWith("/api/v1/find") ? { alternatives } : { recommendation: "WARN", reasons: [] }),
+      async () => {
+        const m = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: null, initialNeed: need }));
+        await wait();
+        assert.doesNotMatch(m.box.textContent ?? "", note, need);
+        await press(buttonOf(m.box, "$1.00"));
+        if (text) assert.match(m.box.textContent ?? "", text, need);
+        else assert.doesNotMatch(m.box.textContent ?? "", note, need);
+        await m.done();
+      },
+    );
+  }
+});
+
+test("the payment result names are the ones the package returns", async () => {
+  const { LP_CHECKS } = await import("@/lib/home/lp-copy");
+  const text = LP_CHECKS.find((c) => c.name === "Payment result")?.text ?? "";
+  const sdk = readFileSync("packages/sdk/README.md", "utf8");
+  for (const name of ["paid", "may_have_paid", "not_paid"]) {
+    assert.match(text, new RegExp(`(^|[^a-z_])${name}(?![a-z_])`));
+    assert.ok(sdk.includes(`"${name}"`), name);
+  }
+});
+
 test("after the limit changes on the opening answer, Find has a job to search for", async () => {
   const { box, done } = await mount(React.createElement(HomeTryJob, { s: css, first: FIRST, latest: LATEST }));
   const input = box.querySelector("input")!;
