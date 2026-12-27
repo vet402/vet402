@@ -138,6 +138,11 @@ test("each listed use has a matching listing and three near misses", () => {
   }
 });
 
+test("a page that reports the status of chat models is not a chat model", () => {
+  assert.equal(listingMatchesUse(listing("https://a.example/ai/llm-status", "LLM uptime status"), "chat model"), false);
+  assert.equal(listingMatchesUse(listing("https://a.example/ai/llm", "LLM chat completion"), "chat model"), true);
+});
+
 test("company use drops jobs stack and procurement paths", () => {
   const job = jobOf("company info");
   const good = fitRow("https://corp.example/v1/company", "Company profile lookup");

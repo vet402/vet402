@@ -38,7 +38,9 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "llm"
   ],
   "describes": "chat completion|llm",
-  "not_path": []
+  "not_path": [
+   "status"
+  ]
  },
  "company": {
   "ask": [
