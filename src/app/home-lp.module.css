@@ -12,12 +12,6 @@
   --btn: #111111;
   --btn-ink: #ffffff;
   --mark: #d4d4d4;
-  --verdict-allow-bg: #e1fbf2;
-  --verdict-allow: #08704a;
-  --verdict-warn-bg: #fdeddd;
-  --verdict-warn: #8a4b12;
-  --verdict-block-bg: #ffd8df;
-  --verdict-block: #8a0f2e;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 12px 32px -12px rgba(0, 0, 0, 0.14);
   --mono: var(--font-fragment), ui-monospace, monospace;
   background: var(--bg);
@@ -41,12 +35,6 @@
     --btn: #ffffff;
     --btn-ink: #111111;
     --mark: #555555;
-    --verdict-allow-bg: #143625;
-    --verdict-allow: #6bd0a8;
-    --verdict-warn-bg: #3f2705;
-    --verdict-warn: #f0c078;
-    --verdict-block-bg: #470914;
-    --verdict-block: #ff98ac;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 16px 40px -12px rgba(0, 0, 0, 0.7);
   }
 }

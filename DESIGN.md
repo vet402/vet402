@@ -2,68 +2,38 @@
 
 Do not mix them. A methodology page that looks like a dashboard card grid, or Operate chrome on the home page, is a product error.
 
-## Front page (monochrome, question and receipt, 2026-12-09)
+## Front page (short sentences, a box that works, 2026-12-27)
 
-Neutral greys only (R = G = B), on white; dark follows `prefers-color-scheme`. The page owns one question, **"You paid. Did it arrive?"**, and answers it with a real receipt: the latest delivered purchase vet402 made with its own money, read from the public export, not a sample. No paste-field-first hero, no card grid.
+The page answers one question for a developer whose agent buys APIs: what can I do here, and what do I press. The first screen holds a two-line heading, one sentence, two buttons, three counts, and a box that searches real sellers. Everything longer is one click down.
 
-Applies to: `/` only. `SiteChrome` hides the shared header and footer on `/` only. Implementation: `src/app/page.tsx`, `src/app/home.module.css` (sections from `2026-12-09` on; the receipt and its stack live there). Direction contract: `.impeccable/surfaces/src-app-page-tsx.md`.
+Applies to: `/` only. Implementation: `src/app/page.tsx`, `src/app/home-lp.module.css`, `src/components/site/home/HomeTryJob.tsx`. `src/app/home.module.css` now serves only the paste check embedded on `/x402/check-a-seller`. This replaces the 2026-12-09 question and receipt page, which had replaced the 2026-11-21 first screen that was paste-and-check only.
 
-This replaces the 2026-11-21 first screen that was paste-and-check only (URL field as the hero). The paste check now sits directly below the hero as "Check a seller".
+### Order
 
-### First screen (`.qHero`)
+First screen, `Find. Pay. Prove.` with the setup tabs, `vet402 buys first. Your agent buys next.` with the outcome bar and one live row per verdict, pricing, folded questions, footer groups.
 
-Two columns, 7fr / 5fr, gap `clamp(40px, 6vw, 88px)`; one column under `960px` (receipt capped at `560px`).
+### Layout
 
-- Left: `h1` in two lines ("You paid." / "Did it arrive?"), Inter 800, `clamp(3.25rem, 8.2vw, 6rem)`, line-height `0.96`, tracking `-0.04em`. One lede (`clamp(1.0625rem, 1.5vw, 1.25rem)`, max `32em`). Two square buttons (radius `0`, min-height `52px`): **Add to your agent** filled black, **Check a seller** outlined in ink. Then four ledger counts under a 1px ink rule: Fragment Mono numbers (`clamp(1.375rem, 2.2vw, 1.75rem)`, tabular) over Inter labels; 2 x 2 under `760px`.
-- Right: the receipt stack.
-- Ground: a 22px dot grid (`rgba(0,0,0,.09)`, dark `rgba(255,255,255,.08)`) behind the first screen only, fading out at the bottom. The paste field lives in the next section (`#lp-check`), not in the hero.
-
-### The receipt (signature component)
-
-- **Sheet:** 1px ink border, page background, padding `26px 28px 22px`. Head: "vet402 receipt" and the purchase time in UTC (Fragment Mono) over a **2px ink rule**. The small uppercase, tracked head is the receipt's own printed header; it is not a label style for headings elsewhere.
-- **Rows:** Seller, Paid (amount, asset, chain), Transaction (explorer link when public). Labels Inter in `--lp-ink-3`; values Fragment Mono. Foot: source line (public export link) above a dashed rule.
-- **Stamps L0 / L1 / L2:** one row each with a 28px SVG mark, `L0`–`L2` in bold plus a plain label, and the value in Fragment Mono on the right. Shapes carry the verdict, never hue:
-  - filled square = pass
-  - dashed square (`stroke-dasharray 4 3`) = unverified / not checked
-  - square with a cross = fail
-  The L0–L2 story is told by these stamps; no separate L0–L2 section on `/`.
-- **Paper stack and tilt:** two blank sheets behind the receipt, offset and rotated (`translate(14px,14px) rotate(1.6deg)` and `translate(26px,26px) rotate(3.2deg)` at 0.7 opacity). The receipt rests at `rotateX(2deg) rotateY(-4deg)` under `perspective: 1400px` with a three-layer soft shadow; on hover it straightens and lifts `6px`. Soft, neutral shadows only; no hard offset shadow.
-- **Dark paper:** page `#090909`, receipt face `#161616` with a `rgba(255,255,255,.55)` border and a 1px inner top highlight, back sheets `#111111`.
-
-### Motion (once, on load)
-
-Print, then stamp. Type uses seven sizes only: 13, 15, 17, 20, 28, 36 and 96px (section headings 36px/700). Stamps sit a few degrees off square. Back sheets fan out (`900ms`); the receipt prints top to bottom (clip-path reveal with a settling tilt, `1100ms`); then the stamps press in order L0, L1, L2 at `900 / 1040 / 1180ms` (scale `1.7` to `1`, blur `3px` to `0`, `520ms`). Ease `cubic-bezier(0.16, 1, 0.3, 1)` throughout. It plays once and never loops. Primary hero button lifts `2px` on hover.
-
-**`prefers-reduced-motion: reduce`:** stamps, sheets and receipt print do not animate (shown set); receipt, button and moment transitions are off.
+- Content width 1200px. Hero is two columns, 1.2fr / 1fr, and one column at 960px and below. No horizontal scroll at 375px.
+- Section bands alternate `--bg` and `--surface`, split by 1px lines. Buttons use an 8px radius, and only the box in the hero has a soft shadow.
+- Touch targets are 44px or taller on small screens. Input text is 16px or larger.
 
 ### Type
 
-Inter (`next/font/google`, `--font-inter`) carries every word: question, lede, buttons, labels, stamp names. Fragment Mono (`--font-fragment`, self-hosted) only for hosts, transaction strings, amounts, times and numbers (receipt values, stamp values, ledger counts). Martian appears on the wordmark in the local top bar only.
+Inter carries every word. Fragment Mono is for code. The heading is `clamp(2.25rem, 4.2vw, 3.625rem)`, weight 700, two lines that do not wrap on wide screens. Body text is 15px to 17px.
 
-### Tokens (`home.module.css`, on `.lp`)
+### Colour
 
-| Token | Light | Dark |
-| --- | --- | --- |
-| `--lp-bg` | `#ffffff` | `#090909` |
-| `--lp-surface` | `#f7f7f7` | `rgba(255,255,255,.03)` |
-| `--lp-ink` | `#000000` | `#f7f7f7` |
-| `--lp-ink-2` | `#333333` | `#d1d1d1` |
-| `--lp-ink-3` | `#5c5c5c` | `#a3a3a3` |
-| `--lp-ink-4` | `#6e6e6e` | `#8f8f8f` |
-| `--lp-rule` | `#dedede` | `rgba(255,255,255,.1)` |
-| `--lp-rule-soft` | `#ededed` | `rgba(255,255,255,.06)` |
-| `--lp-btn-bg` / `--lp-btn-ink` | `#000000` / `#ffffff` | `#f7f7f7` / `#090909` |
-| `--lp-focus` | `#000000` | `#f7f7f7` |
-| receipt face / back sheet (dark only, literal) | — | `#161616` / `#111111` |
+- Greys are neutral (R = G = B) in light and dark, and dark follows `prefers-color-scheme`. Tokens sit on `.lp`.
+- The three verdict colours are the only hues: `--verdict-allow`, `--verdict-warn` and `--verdict-block`, each with a `-bg` pair. They are defined once, in `globals.css`. A verdict always shows its word and a mark, so the meaning does not depend on the colour.
 
 ### Front page rules
 
-- Colours stay R = G = B greyscale with no accent hue, in light and dark.
-- Verdict meaning comes from the stamp shape; grey ink may repeat, the mark must differ.
-- Mono only on hosts, transactions, amounts, times and numbers.
-- The receipt shows a real purchase from the public data, never a mock row. The four counts render only when the ledger has a read time (`readAt`), which is printed in the open-data block below.
-- Motion happens once on load, in the order print then stamp; reduced motion shows the finished state.
-- Capability rows label shipped work **Live** and planned work **Coming**.
+- A section is a one-line heading and at most one sentence. Definitions, limits and the roadmap go in a fold or on another page.
+- Counts come from the ledger read. When it cannot be read, the page shows no number. The outcome bar appears only when its four parts add up to the settled total.
+- The box calls the API only after a press, never on load, and never pays.
+- A BLOCK row shows a shortened seller id and links to its record.
+- The only looping motion is the spinner while the box waits for an answer. It and all transitions are off under `prefers-reduced-motion: reduce`.
 
 ## Public default (monochrome, 2026-11-29 D1)
 
@@ -91,7 +61,7 @@ Ground: white paper sheets on a `#f7f7f7` field with a light dot grid on `html` 
 
 ### Verdicts and ALLOW/WARN/BLOCK
 
-Colour does not carry verdict meaning on the public default surface. Use shape and wording: filled square = pass/ALLOW, dashed square = WARN/unverified, square with cross = fail/BLOCK (`VerdictShapeMark.tsx`, `Figures.tsx` / `VerdictMark`). Grey ink may repeat; the mark must differ.
+The home page uses the three verdict colours described above. On the rest of the public default surface, colour does not carry verdict meaning. Use shape and wording: filled square = pass/ALLOW, dashed square = WARN/unverified, square with cross = fail/BLOCK (`VerdictShapeMark.tsx`, `Figures.tsx` / `VerdictMark`). Grey ink may repeat; the mark must differ.
 
 Applies to: all public routes except `/`, the methodology document list below, and `/dashboard/*`.
 

@@ -1137,3 +1137,24 @@ a:hover {
     white-space: normal;
   }
 }
+
+/* 判定の3色（ALLOW・WARN・BLOCK）。色を持つのはここだけで、画面は変数で使う（2026-12-27）。 */
+:root {
+  --verdict-allow-bg: #e1fbf2;
+  --verdict-allow: #08704a;
+  --verdict-warn-bg: #fdeddd;
+  --verdict-warn: #8a4b12;
+  --verdict-block-bg: #ffd8df;
+  --verdict-block: #8a0f2e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --verdict-allow-bg: #143625;
+    --verdict-allow: #6bd0a8;
+    --verdict-warn-bg: #3f2705;
+    --verdict-warn: #f0c078;
+    --verdict-block-bg: #470914;
+    --verdict-block: #ff98ac;
+  }
+}
