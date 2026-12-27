@@ -312,7 +312,7 @@ gate, unchanged from the SDK. For a `0x` payee: Base mainnet, canonical USDC `0x
 EIP-3009, EIP-712 domain pinned to the token's on-chain values (never read from the seller), a
 120-second authorization window, and a per-payment ceiling (`maxPerTxUsd`, default $1). For a base58 payee:
 Solana USDC over x402 v2 with a facilitator `extra.feePayer`, signed with
-`VOUCH_SOLANA_PAYER_SECRET_KEY`.
+`VOUCH_SOLANA_PAYER_SECRET_KEY`. That path also needs `SOLANA_RPC_URL`.
 
 **The ceiling is the operator's, not the model's** (2026-09-12 audit H-1). `maxPerTxUsd` is a tool
 input, which means it is *model output*: before this fix, `maxPerTxUsd: 500` signed a $500

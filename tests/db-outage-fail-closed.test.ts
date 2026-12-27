@@ -17,6 +17,7 @@ import { GET as resolveRoute } from "@/app/api/v1/resolve/route";
 import { GET as decisionRoute } from "@/app/api/v1/resources/[resourceId]/decision/route";
 import { authenticateRequest } from "@/lib/api/auth";
 import { applyRateLimit } from "@/lib/api/guard";
+import { runSignup } from "@/lib/dashboard/signup-core";
 import { currentVerdict, getStatusHistory, STATUS_STALE_AFTER_MS } from "@/lib/health/snapshot";
 
 /** どのメソッドを呼んでも接続拒否で投げる DB。drizzle のメソッド連鎖の先頭で落ちる。 */
@@ -83,6 +84,15 @@ test("鍵あり: 月次枠の DB が投げたら 503 rate_limit_unavailable", as
 });
 
 // ---- /status（監査4周目・重要度 高）: DB 障害が頁に出ない ----
+
+test("sign-up: a limit store that cannot be read is 503 database_unavailable", async () => {
+  const r = await runSignup({ email: "outage@example.com" }, "203.0.113.90");
+  assert.ok(r.ok === false);
+  assert.deepEqual(
+    [r.error, r.status, r.retryAfter],
+    ["database_unavailable", 503, IP_RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC],
+  );
+});
 
 test("getStatusHistory: DB が投げたら throw せず unreadable（ISR が直前の ok を出し続けない）", async () => {
   const h = await getStatusHistory(30);

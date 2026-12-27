@@ -46,3 +46,22 @@ test("the skill files name both rails and the daily free count", () => {
   assert.doesNotMatch(runbook, /Base mainnet only/);
   assert.match(runbook, /https:\/\/vet402\.com\/mcp/);
 });
+
+test("sign-in, sign-up and list routes answer 503 when the limit store cannot be read", () => {
+  for (const p of [
+    "src/lib/dashboard/signup-core.ts",
+    "src/app/api/dashboard/session/route.ts",
+    "src/app/api/dashboard/lists/route.ts",
+  ]) {
+    const src = readFileSync(p, "utf8");
+    assert.match(src, /limited\.unavailable/, p);
+    assert.match(src, /database_unavailable/, p);
+    assert.match(src, /503/, p);
+  }
+});
+
+test("the Japanese README limits the free count to the seller check", () => {
+  const ja = readFileSync("docs/ja/README.md", "utf8");
+  assert.match(ja, /鍵なしの売り手チェック（`GET \/api\/v1\/check`）は 1 IP・1 UTC 日に最初の 100 回が無料/);
+  assert.match(ja, /`check_x402_seller` はこの数に入らない/);
+});
