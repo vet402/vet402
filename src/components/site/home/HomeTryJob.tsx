@@ -338,7 +338,7 @@ export function HomeTryJob({
   useEffect(() => {
     // The server never sees what follows #, so a key there is taken out of the address here.
     const { pathname, search, hash } = window.location;
-    if (search.includes("q=") && hash.includes("=")) window.history.replaceState(null, "", pathname + search);
+    if (hash.includes("=")) window.history.replaceState(null, "", pathname + search);
     if (!acted.current && initialNeed.trim().length >= 3) void begin.current(initialNeed, limitNow.current);
   }, [initialNeed]);
 

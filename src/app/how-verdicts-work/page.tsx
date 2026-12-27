@@ -248,12 +248,12 @@ export default async function HowVerdictsWorkPage() {
 
           <h2 className="sec-head">Which delivered share to read first</h2>
           <p className="doc-p">
-            The home page and{" "}
             <Link href="/observatory/state" className="doc-link">
               /observatory/state
             </Link>{" "}
-            show three delivered shares from <code>l1Rates</code> on{" "}
-            <code>GET /api/v1/observatory/state</code>. They share one numerator, <code>l1.delivered</code>. Read{" "}
+            shows three delivered shares from <code>l1Rates</code> on{" "}
+            <code>GET /api/v1/observatory/state</code>. They share one numerator, <code>l1.delivered</code>. The home
+            page shows <code>l1.delivered</code> over <code>l1.settled</code> instead. Of the three, read{" "}
             <strong>{wideShare.heading}</strong> first. Its denominator keeps held attempts and attempts awaiting an
             on-chain re-read, and takes out settled rows whose result vet402 did not see. Read{" "}
             <strong>{finalShare.heading}</strong> second. That denominator also takes out held attempts and attempts

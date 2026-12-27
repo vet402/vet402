@@ -117,7 +117,7 @@ test("verdict colours use globals lp tokens; other literals are neutral grey", (
 test("delivered definition and read timestamp stay in the evidence fold", () => {
   const norm = page.replace(/\s+/g, " ").replace(/&apos;/g, "'");
   assert.match(norm, /Every vet402 purchase goes public, including those that did not deliver\./);
-  assert.match(norm, /This share = delivered purchases \/ all paid purchases\. The delivery rate in Methodology leaves out purchases without a clear result\./);
+  assert.match(norm, /This share = delivered purchases \/ all paid purchases\. Methodology explains three other shares\. Each leaves out purchases whose result was not seen\./);
   const evidence = page.slice(page.indexOf('id="lp-evidence"'));
   assert.match(page, /delivered: stats\.l1\.delivered,/);
   assert.match(page, /formatPct1\(outcomes\.delivered, ledger\.settled\)/);

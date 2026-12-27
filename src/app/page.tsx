@@ -61,7 +61,7 @@ import { paidCheckRails } from "@/lib/paid-check/config";
 import { HomeTryJob } from "@/components/site/home/HomeTryJob";
 import { getHomeJobsCached } from "@/lib/observatory/home-jobs";
 import { getHomeFirstAnswerCached, HOME_FIRST_JOB, HOME_FIRST_MAX_USD } from "@/lib/observatory/home-first-answer";
-import { cleanJobAddress, typedNeed } from "@/lib/home/typed-url";
+import { cleanHomeAddress, typedNeed } from "@/lib/home/typed-url";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import { formatPct1 } from "@/lib/util/pct";
 import { operatorRunByLine } from "@/lib/operator";
@@ -151,10 +151,11 @@ const PLAN_IDS = ["free", "pro", "scale"] as const;
 
 export default async function Home({ searchParams }: HomeProps) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const findQuery = oneParam((await searchParams).q) ?? "";
-  // A key inside the job must not travel on in the address, in links or in the referrer.
-  const cleaned = cleanJobAddress(findQuery);
+  const params = await searchParams;
+  // A key in the address must not travel on in links or in the referrer.
+  const cleaned = cleanHomeAddress(params);
   if (cleaned) redirect(cleaned);
+  const findQuery = oneParam(params.q) ?? "";
   // The page stays up when the record cannot be read. Every number on it then says so.
   const stats = await readDecoration(() => getObservatoryStatsCached(), null);
   const [example, verdictSamples, firstAnswer, jobs] = await Promise.all([
@@ -440,7 +441,7 @@ export default async function Home({ searchParams }: HomeProps) {
                 request.
               </p>
               <p>
-                This share = delivered purchases / all paid purchases. The delivery rate in Methodology leaves out purchases without a clear result.
+                This share = delivered purchases / all paid purchases. Methodology explains three other shares. Each leaves out purchases whose result was not seen.
                 {numbers ? ` Records cover ${numbers.chains} chains. Payment tools do not pay on every chain.` : ""}
               </p>
               <p className={s.links}>

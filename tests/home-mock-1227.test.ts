@@ -697,7 +697,7 @@ test("without script the box sends nothing into the address bar", () => {
   const src = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
   const form = src.slice(src.indexOf("<form"), src.indexOf("</form>"));
   assert.doesNotMatch(form, /\bname=|\baction=|\bmethod=/);
-  assert.match(readFileSync("src/app/page.tsx", "utf8"), /const cleaned = cleanJobAddress\(findQuery\);\s*if \(cleaned\) redirect\(cleaned\);/);
+  assert.match(readFileSync("src/app/page.tsx", "utf8"), /const cleaned = cleanHomeAddress\(params\);\s*if \(cleaned\) redirect\(cleaned\);/);
 });
 
 test("the main button goes to the setup steps on this page, and the full connect page stays one link away", () => {
@@ -916,12 +916,32 @@ test("shared code takes no value from a browser-only file", () => {
   assert.deepEqual(bad, []);
 });
 
-test("a job in the address that holds a key is sent on without it, and a clean one stays", async () => {
-  const { cleanJobAddress } = await import("@/lib/home/typed-url");
-  assert.equal(cleanJobAddress("https://a.example/x?client_secret=sekrit&q=eth"), `/?q=${encodeURIComponent("https://a.example/x?q=eth")}`);
-  assert.equal(cleanJobAddress("https://a.example/x #token=sekrit"), `/?q=${encodeURIComponent("https://a.example/x")}`);
-  // The address it is sent to is clean, so there is no second trip.
-  for (const clean of ["", "https://a.example/x?q=eth", "https://a.example/x", "web search", "what is the weather?", " weather "]) assert.equal(cleanJobAddress(clean), null, clean);
+test("a key in the home address is dropped before the page renders, and a clean address stays", async () => {
+  const { cleanHomeAddress: clean, urlOf } = await import("@/lib/home/typed-url");
+  const target = (query: string) => {
+    const read: Record<string, string | string[]> = {};
+    for (const [k, v] of new URLSearchParams(query)) read[k] = k in read ? [read[k]!, v].flat() : v;
+    return clean(read);
+  };
+  for (const dirty of [
+    "q=https%3A%2F%2Fa.example%2Fx%3Fclient_secret%3Dsekrit%26q%3Deth",
+    "q=https://a.example/x?q=eth&api_key=sekrit",
+    "q=weather&q=https://a.example/x?api_key=sekrit",
+    "q=weather&amp;api_key=sekrit",
+    "q=https%3A%2F%2Fa.example%2Fx%3Fq%3Deth%26amp%3Bapi_key%3Dsekrit",
+    "q=https%3A%2F%2Fa.example%2Fx%20%23token%3Dsekrit",
+    "access_token=sekrit",
+    "utm_source=x&token=sekrit",
+  ]) {
+    const to = target(dirty);
+    assert.ok(to, dirty);
+    assert.doesNotMatch(to, /sekrit/, dirty);
+    // The address it is sent to is clean, so there is no second trip.
+    assert.equal(target(to.slice(2)), null, dirty);
+  }
+  assert.equal(target("utm_source=x&token=sekrit"), "/?utm_source=x");
+  for (const query of ["", "q=https%3A%2F%2Fa.example%2Fx%3Fq%3Deth", "q=web%20search", "q=what%20is%20the%20weather%3F", "q=%20weather%20", "utm_source=x&q=weather"]) assert.equal(target(query), null, query);
+  assert.equal(urlOf("https://a.example/x?q=eth&amp;api_key=sekrit")?.href, "https://a.example/x?q=eth");
 });
 
 test("a prompt with an old limit is not handed over after the limit changes", async () => {

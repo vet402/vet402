@@ -48,5 +48,6 @@ export function isSecretQueryName(name: string): boolean {
 export function isPlainListingUrl(raw: string): boolean {
   if (!URL.canParse(raw)) return false;
   const u = new URL(raw);
-  return !u.username && !u.password && ![...u.searchParams.keys()].some(isSecretQueryName);
+  const names = [...u.searchParams.keys(), ...new URLSearchParams(u.hash.slice(1)).keys()];
+  return !u.username && !u.password && !names.some(isSecretQueryName);
 }
