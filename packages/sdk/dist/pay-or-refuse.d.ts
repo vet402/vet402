@@ -2,8 +2,8 @@ import type { DecisionResult, PayeeScoreResult } from "./index.js";
 import type { Eip3009Authorization, PayerAccount, X402Accept, X402Settlement } from "./x402-pay.js";
 import { type ChainProfile, type ChainProfileName } from "./chain-profile.js";
 import { type SellerRequestBody } from "./seller-request.js";
-import { type PaymentState } from "./payment-guard.js";
-import { type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
+import { spendLedgerRequestKey, type AskedPayment, type PaymentState } from "./payment-guard.js";
+import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 import { type SpendLedger } from "./spend-ledger.js";
 import { type AuthCaptureOptions, type AuthCaptureReceipt } from "./auth-capture.js";
 import type { EnsAttestationPolicy, EnsOfferCheck } from "./ens-attestation.js";
@@ -404,6 +404,11 @@ export type PayOrRefuseBaseInput = {
     /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
     jobKeys?: string[];
     /**
+     * Called after every check and record, right before the wallet is asked to sign. If `payOrRefuse` throws and this was
+     * not called, the wallet was never asked. The facts are what a later chain read needs.
+     */
+    onWalletAsked?: (payment: AskedPayment) => void;
+    /**
      * When set, the chosen accept must match these bound terms (find-and-buy quote). Checked after
      * the 402 accept is selected and before signing.
      */
@@ -647,7 +652,7 @@ export declare function payerDecisionUrl(q: {
 export declare function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseResult>;
 /** Stable sha256 hex for a find-and-pay job line or other cross-seller link. */
 export declare function spendJobKeySha256(text: string): Promise<string>;
-export declare function spendLedgerRequestKey(key: string, named: boolean, network: string, payer: string): Promise<string>;
+export { spendLedgerRequestKey };
 /** 既定の保存先。呼び出し側の cwd からの相対。 */
 export declare const DEFAULT_DECISION_STORE = ".vet402/decisions.jsonl";
 export type DecisionStoreOptions = {

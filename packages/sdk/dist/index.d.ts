@@ -10,6 +10,8 @@ export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file
 export { SpendLedgerRefusal, type SpendLedger, type SpendLedgerRow, type SpendLedgerFailureCode, type ApprovalHoldInput, APPROVAL_HOLD_TTL_MS, approvalHoldExpiresAtMs, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, type LedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
 export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, paymentRequestKey, type EarlierPaymentQuery, type EarlierPaymentReport, type PaymentState, } from "./payment-guard.js";
 export { acknowledgePayment, recordAnswerSavedPath, type AcknowledgePaymentInput, type RecordAnswerSavedPathInput, } from "./acknowledge-payment.js";
+export { isLocalHost } from "./local-host.js";
+export { findBuyJobKeySha256 } from "./find-buy-job.js";
 export { beginAnswerAckClearing, waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { type SellerRequestBody } from "./seller-request.js";
 export { createMemoryPaymentJournal, AUTHORIZATION_USED_TOPIC, AUTHORIZATION_STATE_SELECTOR, type SafePayJournal, type SafePayJournalRecord, type SafePayConfirmation, } from "./safe-pay-journal.js";

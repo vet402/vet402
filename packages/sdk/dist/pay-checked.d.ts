@@ -84,7 +84,7 @@ export type PayCheckedInput = {
 export type PayCheckedStop = "store_unreadable" | "payment_pending"
 /** An earlier payment for the same request went through without an answer. */
  | "already_paid" | "payee_unknown" | "decision_unavailable"
-/** The payment step ended with an error before anything was signed. */
+/** The payment step ended with an error, and no signature reached the SDK. */
  | "payment_error";
 export type PayCheckedResult = {
     /** True only when `payOrRefuse` returned `status: "paid"`. False does not mean the money stayed: read `paymentState`. */

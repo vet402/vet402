@@ -11,7 +11,8 @@
  * - With `paymentJournal` (for example {@link createFilePaymentJournal}): calls in other processes too, because the record is written before the wallet signs.
  *   Two processes that start at the same moment can both read an empty journal, so the journal needs one writer
  *   at a time per job.
- * - With a spend ledger: a row whose result is unclear holds the request in every process that shares the ledger.
+ * - With a spend ledger: a row whose result is unclear holds the request in every process that shares the ledger, and
+ *   a call that stops before it signs reads the row to say what happened to the money.
  * - Solana payments are remembered in memory and on the spend ledger, not in the journal.
  *
  * A payment counts as answered only when the whole body arrived (`paid-answer.ts`). After an answer that was cut,
@@ -65,6 +66,17 @@ export async function paymentRequestKey(input) {
     const head = [input.network, input.payer.startsWith("0x") ? input.payer.toLowerCase() : input.payer, input.request.method, url.href].join("\n");
     const body = await sha256Hex(sellerBodyBytes(input.request));
     return `${REQUEST_KEY_PREFIX}${await sha256Hex(new TextEncoder().encode(`${head}\n${body}`))}`;
+}
+/** The key of one request on the spend ledger. A name is one job per wallet and chain. */
+export async function spendLedgerRequestKey(key, named, network, payer) {
+    const hash = (text) => sha256Hex(new TextEncoder().encode(text));
+    if (named)
+        return hash(`named\n${network}\n${payer.startsWith("0x") ? payer.toLowerCase() : payer}\n${key}`);
+    if (key.startsWith(REQUEST_KEY_PREFIX))
+        return key.slice(REQUEST_KEY_PREFIX.length).toLowerCase();
+    if (/^[0-9a-f]{64}$/i.test(key))
+        return key.toLowerCase();
+    return hash(key);
 }
 /** Best effort: the transaction that used this authorization. Null when the RPC does not serve the logs. */
 async function findSettlementTx(rpc, record) {
@@ -126,6 +138,10 @@ function svmMessageB64(transactionB64) {
         binary += String.fromCharCode(b);
     return btoa(binary);
 }
+/** A CAIP-2 Solana name carries the first 32 characters of the genesis hash of its chain. */
+function isGenesisOf(genesis, network) {
+    return typeof genesis === "string" && genesis.length > 32 && `solana:${genesis.slice(0, 32)}` === network;
+}
 /**
  * Reads whether a signed Solana transaction landed.
  *
@@ -133,10 +149,13 @@ function svmMessageB64(transactionB64) {
  * memo. So two things decide, and neither can be made by someone else:
  * - Paid: a successful transaction whose message is byte for byte the one that was signed.
  * - Not paid: the finalized chain is past the last block the blockhash was good for, and the payer's history, read
- *   from a node at least that far along and reaching back past the signature, holds no such transaction.
+ *   from a node at least that far along, holds no such transaction. The history must reach back past the signature:
+ *   nodes drop old records, and one that dropped them answers with an empty list. So the same answer must show an
+ *   older transaction of the payer, because a second request can be served by another node. After it, the RPC must
+ *   name the chain of the payment and still hold the block it was signed at.
  * A failed transaction says nothing. Anything unreadable is unverified, which holds the next payment.
  */
-async function checkSvmPayment(row, fetchFn) {
+export async function checkSvmPayment(row, fetchFn) {
     const unread = { kind: "unverified", reason: "journal_rpc_unreadable" };
     try {
         const rpc = rpcCaller(fetchFn, row.rpcUrl, RPC_TIMEOUT_MS);
@@ -175,10 +194,14 @@ async function checkSvmPayment(row, fetchFn) {
         if (height <= row.lastValidBlockHeight)
             return { kind: "unexpired_unused" };
         const oldest = rows.at(-1);
-        const reachesBack = rows.length < SVM_HISTORY_LIMIT ||
-            (oldest !== undefined && beforeSigning(oldest)) ||
-            (typeof oldest?.blockTime === "number" && oldest.blockTime * 1000 < row.signedAtMs - 60_000);
-        return reachesBack ? { kind: "expired_unused" } : unread;
+        if (oldest === undefined || !beforeSigning(oldest))
+            return unread;
+        // Read after the history: a node only ever forgets more, so what it holds now it also held then.
+        const genesis = await rpc("getGenesisHash", []);
+        const first = await rpc("getFirstAvailableBlock", []);
+        if (!isGenesisOf(genesis, row.network) || row.signedSlot === null)
+            return unread;
+        return Number.isSafeInteger(first) && first <= row.signedSlot ? { kind: "expired_unused" } : unread;
     }
     catch {
         return unread;
@@ -198,14 +221,16 @@ export async function checkSvmTransaction(args) {
     }
     if (messageB64 === null)
         return { kind: "unverified", reason: "journal_record_invalid" };
-    const { memo, lastValidBlockHeight, signedSlot, payer, rpcUrl, signedAtMs } = args;
-    return checkSvmPayment({ resource: "", memo, messageB64, lastValidBlockHeight, signedSlot, payer, rpcUrl, signedAtMs }, args.fetch);
+    const { memo, lastValidBlockHeight, signedSlot, payer, rpcUrl } = args;
+    const network = args.network ?? SOLANA_MAINNET_NETWORK;
+    return checkSvmPayment({ resource: "", network, memo, messageB64, lastValidBlockHeight, signedSlot, payer, rpcUrl, signedAtMs: 0 }, args.fetch);
 }
 function settledDetail(record) {
     if (record?.answerPending === true)
         return "journal_authorization_used:answer_not_delivered";
     return "journal_authorization_used";
 }
+const ledgerKeyOf = (ctx) => spendLedgerRequestKey(ctx.key, ctx.named, ctx.network, ctx.payer);
 function isJournalRecord(v) {
     return recordIsWellFormed(v);
 }
@@ -365,10 +390,9 @@ async function finishLedgerRow(ctx, liveRow, outcome) {
     }
 }
 function reconcileProfileAndRpc(ctx, pending) {
-    // The row decides which chain is read, not the call. Only Solana mainnet is signed here, so svmRpcUrl is a mainnet RPC.
-    if (pending.svm !== null) {
-        return pending.network === SOLANA_MAINNET_NETWORK ? { profile: ctx.profile, rpcUrl: ctx.svmRpcUrl ?? null } : null;
-    }
+    // The row decides which chain is read, not the call. The check compares the RPC's genesis hash with the row's network.
+    if (pending.svm !== null)
+        return { profile: ctx.profile, rpcUrl: ctx.svmRpcUrl ?? null };
     const callNetwork = ctx.ledgerFacts?.network ?? ctx.profile.network;
     if (pending.network === callNetwork) {
         return { profile: ctx.profile, rpcUrl: ctx.rpcUrl };
@@ -400,35 +424,36 @@ export function journalRecordFromSpendLedgerRow(row, profile) {
         state,
         txHash: row.txHash,
         ...(row.delivered === null || row.delivered === undefined ? {} : { delivered: row.delivered }),
+        ...(row.answerPending === true ? { answerPending: true } : {}),
     };
 }
-async function chainOutcomeForPendingRow(ctx, pending) {
-    const rail = reconcileProfileAndRpc(ctx, pending);
+/** Reads the chain for one ledger row. Null when this call has no way to read that chain. */
+async function checkLedgerRow(ctx, row) {
+    const rail = reconcileProfileAndRpc(ctx, row);
     if (rail === null)
         return null;
-    if (pending.evm !== null) {
-        const base = journalRecordFromSpendLedgerRow(pending, rail.profile);
-        if (base === null)
-            return null;
+    const base = journalRecordFromSpendLedgerRow(row, rail.profile);
+    if (base !== null) {
         const record = { ...base, state: "signing", txHash: null };
-        return ledgerOutcomeOf(await checkEvmPayment({ record, profile: rail.profile, rpcUrl: rail.rpcUrl, fetch: ctx.fetch }));
+        return checkEvmPayment({ record, profile: rail.profile, rpcUrl: rail.rpcUrl, fetch: ctx.fetch });
     }
-    if (pending.svm !== null) {
-        if (rail.rpcUrl === null)
-            return null;
-        const check = await checkSvmPayment({
-            resource: "",
-            memo: pending.svm.memo,
-            messageB64: pending.svm.messageB64,
-            lastValidBlockHeight: pending.svm.lastValidBlockHeight,
-            signedSlot: pending.svm.signedSlot,
-            payer: pending.payer,
-            rpcUrl: rail.rpcUrl,
-            signedAtMs: pending.at,
-        }, ctx.fetch);
-        return ledgerOutcomeOf(check);
-    }
-    return null;
+    if (row.svm === null || rail.rpcUrl === null)
+        return null;
+    return checkSvmPayment({
+        resource: "",
+        network: row.network,
+        memo: row.svm.memo,
+        messageB64: row.svm.messageB64,
+        lastValidBlockHeight: row.svm.lastValidBlockHeight,
+        signedSlot: row.svm.signedSlot,
+        payer: row.payer,
+        rpcUrl: rail.rpcUrl,
+        signedAtMs: row.at,
+    }, ctx.fetch);
+}
+async function chainOutcomeForPendingRow(ctx, pending) {
+    const check = await checkLedgerRow(ctx, pending);
+    return check === null ? null : ledgerOutcomeOf(check);
 }
 async function tryReconcileLedgerPending(ctx, pending) {
     if (ctx.spendLedger === null)
@@ -655,7 +680,9 @@ export async function claimPayment(ctx) {
     return { earlier, claim };
 }
 const NO_EARLIER = { paymentState: "not_paid", previousPayment: null, unreadable: false };
-const UNREAD_EARLIER = { paymentState: "may_have_paid", previousPayment: null, unreadable: true };
+const UNREAD_EARLIER = {
+    paymentState: "may_have_paid", previousPayment: null, unreadable: true, unreadableReason: "journal_unreadable",
+};
 /**
  * The state of the money for a call that stopped before it signed. Every such call ends here, because the reason for
  * the stop (the seller is down, the verdict changed, a limit is used up) says nothing about an earlier payment for the
@@ -668,10 +695,16 @@ async function reportOf(reads) {
             const earlier = await read();
             if (earlier.ok)
                 continue;
+            const codes = earlier.ledgerCodes === undefined ? {} : { reasonCodes: earlier.ledgerCodes };
             if (earlier.reason === "previous_payment_settled")
-                return { paymentState: "paid", previousPayment: earlier.record, unreadable: false };
+                return { paymentState: "paid", previousPayment: earlier.record, unreadable: false, ...codes };
             if (found === NO_EARLIER) {
-                found = { paymentState: "may_have_paid", previousPayment: earlier.record, unreadable: earlier.detail === "journal_unreadable" };
+                const unread = earlier.detail === "journal_unreadable" || earlier.detail === "spend_ledger_unreadable" ? earlier.detail : null;
+                found = {
+                    paymentState: "may_have_paid", previousPayment: earlier.record, unreadable: unread !== null,
+                    ...(unread === null ? {} : { unreadableReason: unread }),
+                    ...codes,
+                };
             }
         }
         return found;
@@ -680,21 +713,100 @@ async function reportOf(reads) {
         return UNREAD_EARLIER;
     }
 }
+const UNREAD_LEDGER = {
+    ok: false, reason: "previous_payment_pending", detail: "spend_ledger_unreadable", record: null, ledgerCodes: ["spend_ledger_unreadable"],
+};
+/** Open rows of one request that one call reads on the chain. */
+const MAX_LEDGER_ROWS_READ = 5;
+/**
+ * What the spend ledger knows about earlier payments, for a call that stopped before it reserved. It reads the ledger,
+ * and the chain once for each open row that matches, and it writes nothing: the next reservation corrects the rows.
+ * A ledger that cannot be read, or has no {@link SpendLedger.listOpenPayments}, leaves the question open. A caller that
+ * allows a repeat knows about the payment that went through, so only an unclear one is told.
+ */
+async function readLedgerPayments(ctx, matches) {
+    if (ctx.spendLedger === null)
+        return { ok: true, clearedExpired: false };
+    let rows;
+    try {
+        const listed = await ctx.spendLedger.listOpenPayments?.();
+        if (listed?.ok !== true)
+            return UNREAD_LEDGER;
+        rows = [];
+        for (const row of listed.rows)
+            if (await matches(row))
+                rows.push(row);
+    }
+    catch {
+        return UNREAD_LEDGER;
+    }
+    let pending = null;
+    for (const [i, row] of rows.entries()) {
+        const profile = profileForCaip2(row.network) ?? ctx.profile;
+        const record = journalRecordFromSpendLedgerRow(row, profile);
+        const settled = (txHash) => ({
+            ok: false, reason: "previous_payment_settled", detail: settledDetail(record), ledgerCodes: ["previous_payment_settled", settledDetail(record)],
+            record: record === null || txHash === null ? record : { ...record, txHash },
+        });
+        if (row.state === "settled") {
+            if (ctx.allowRepeatPayment === true)
+                continue;
+            return settled(null);
+        }
+        const check = i < MAX_LEDGER_ROWS_READ ? await checkLedgerRow(ctx, row) : null;
+        if (check?.kind === "used") {
+            if (ctx.allowRepeatPayment === true)
+                continue;
+            return settled(check.txHash);
+        }
+        if (check?.kind !== "expired_unused") {
+            const detail = check?.kind === "unexpired_unused" ? "journal_authorization_unexpired" : check?.reason ?? "journal_rpc_unreadable";
+            pending ??= { ok: false, reason: "previous_payment_pending", detail, record, ledgerCodes: ["previous_payment_pending", detail] };
+        }
+    }
+    return pending ?? { ok: true, clearedExpired: rows.length > 0 };
+}
+const rowHasKey = (keys) => (row) => keys.has(row.requestKey) || row.jobKeys.some((k) => keys.has(k));
+/** False only when the ledger was read and holds no open payment at all. Then there is nothing to look up. */
+async function ledgerMayHoldPayment(ledger) {
+    if (ledger === null)
+        return false;
+    try {
+        const listed = await ledger.listOpenPayments?.();
+        return listed?.ok !== true || listed.rows.length > 0;
+    }
+    catch {
+        return true;
+    }
+}
+/** What the spend ledger knows about a job that is not one request, for example a find-and-buy job. Never throws. */
+export function reportLedgerJob(args) {
+    const profile = CHAIN_PROFILES.base;
+    return reportOf(async () => [() => readLedgerPayments({
+            profile, rpcUrl: args.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : args.rpcUrl,
+            fetch: args.fetch, spendLedger: args.ledger, ledgerFacts: null,
+        }, rowHasKey(new Set(args.jobKeys)))]);
+}
 /**
  * {@link reportOf} for the functions of this package. A result that carries a signature of this call is left alone.
- * The wallet's address is read only when there is something to look up. `unreadable` adds the reason to the result.
+ * The wallet's address is read only when there is something to look up. `explain` adds reasons to the result.
+ * `jobKeys` are the other keys the payment would have had on the spend ledger.
  */
-export async function reportEarlierPayment(result, journal, context, unreadable) {
-    if (result.signed || result.paymentState !== "not_paid" || (live.size === 0 && journal === null))
+export async function reportEarlierPayment(result, kept, context, explain) {
+    if (result.signed || result.paymentState !== "not_paid")
+        return result;
+    if (live.size === 0 && kept.journal === null && !(await ledgerMayHoldPayment(kept.spendLedger)))
         return result;
     const report = await reportOf(async () => {
         const ctx = { ...(await context()), allowRepeatPayment: false };
-        return [() => readEarlierPayment(ctx)];
+        const ledger = { ...ctx, allowRepeatPayment: kept.allowRepeatPayment };
+        return [() => readEarlierPayment(ctx), async () => readLedgerPayments(ledger, rowHasKey(new Set([await ledgerKeyOf(ctx), ...kept.jobKeys])))];
     });
     if (report.paymentState === "not_paid")
         return result;
     const told = { ...result, paymentState: report.paymentState, previousPayment: report.previousPayment };
-    return report.unreadable ? unreadable(told) : told;
+    const reasons = report.reasonCodes ?? (report.unreadableReason === undefined ? [] : [report.unreadableReason]);
+    return reasons.length === 0 ? told : explain(told, reasons);
 }
 /**
  * For a tool that stops a request before it calls a paying function: what happened to earlier payments for it.
@@ -709,26 +821,31 @@ export function findEarlierPayment(query) {
         scope: query.journalScope ?? null,
         named: query.idempotencyKey !== undefined,
         allowRepeatPayment: false,
-        spendLedger: null,
+        svmRpcUrl: query.svmRpcUrl ?? null,
+        spendLedger: query.spendLedger ?? null,
         ledgerFacts: null,
     });
+    const jobKeys = query.jobKeys ?? [];
+    const allowRepeatPayment = query.allowRepeatPayment === true;
     return reportOf(async () => {
         const { url, payer } = query;
+        const keyOf = (network, wallet, resource) => paymentRequestKey({
+            ...(query.idempotencyKey === undefined ? {} : { idempotencyKey: query.idempotencyKey }),
+            network, payer: wallet, resource,
+            request: { method: (query.method ?? "GET").toUpperCase(), body: query.body ?? null },
+        });
         if (typeof url === "string" && payer !== null) {
             const of = async (network, profile, kept) => ({
-                ...base(profile),
+                ...base(profile), network, payer,
                 journal: kept,
-                key: await paymentRequestKey({
-                    ...(query.idempotencyKey === undefined ? {} : { idempotencyKey: query.idempotencyKey }),
-                    network, payer, resource: url,
-                    request: { method: (query.method ?? "GET").toUpperCase(), body: query.body ?? null },
-                }),
+                key: await keyOf(network, payer, url),
             });
             const profiles = query.network === undefined ? Object.values(CHAIN_PROFILES) : [CHAIN_PROFILES[query.network]];
             const contexts = payer.startsWith("0x")
                 ? await Promise.all(profiles.map((p) => of(p.network, p, journal)))
                 : [await of(SOLANA_MAINNET_NETWORK, CHAIN_PROFILES.base, null)];
-            return contexts.map((ctx) => () => readEarlierPayment(ctx));
+            const keys = new Set([...(await Promise.all(contexts.map(ledgerKeyOf))), ...jobKeys]);
+            return [...contexts.map((ctx) => () => readEarlierPayment(ctx)), () => readLedgerPayments({ ...contexts[0], allowRepeatPayment }, rowHasKey(keys))];
         }
         const same = typeof url === "function" ? url : sameUrl(url);
         // A journal that cannot list its records cannot answer this question.
@@ -743,6 +860,12 @@ export function findEarlierPayment(query) {
         return [
             ...inMemory.map(([key, r]) => () => readRow({ ...base(profileOf(r.record?.network ?? "")), journal: null, key }, key)),
             ...stored.filter((r) => same(r.resource)).map((r) => () => readRow({ ...base(profileOf(r.network)), journal, key: r.idempotencyKey, named: false }, NO_MEMORY)),
+            ...(typeof url === "string"
+                ? [() => readLedgerPayments({ ...base(CHAIN_PROFILES.base), allowRepeatPayment }, async (row) => rowHasKey(new Set([
+                        await spendLedgerRequestKey(await keyOf(row.network, row.payer, url), query.idempotencyKey !== undefined, row.network, row.payer),
+                        ...jobKeys,
+                    ]))(row))]
+                : [async () => ((await ledgerMayHoldPayment(query.spendLedger ?? null)) ? UNREAD_LEDGER : { ok: true, clearedExpired: false })]),
         ];
     });
 }

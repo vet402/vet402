@@ -783,6 +783,8 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
   const stoppedByEarlier = (r: PayResult): SafePayStatus | null => {
     // Also when the seller was down or the verdict changed before pay() came to its own check.
     if (r.status !== "refused" || r.signed || r.paymentState === "not_paid") return null;
+    // Only the ledger could not say. It names no payment, and an alternative asks the ledger again under this job's key before it signs.
+    if (r.previousPayment === null && r.reasonCodes.includes("spend_ledger_unreadable") && !r.reasonCodes.includes("journal_unreadable")) return null;
     return r.paymentState === "paid" ? "already_paid" : "authorization_pending";
   };
 

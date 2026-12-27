@@ -1,50 +1,62 @@
 import { normalizeResourceUrlForAuth } from "./authorization-resource-key.js";
 import { moneySummary } from "./paid-content.js";
 async function report(lookup) {
-    const { url, payer, method, body, paymentJournal, rpcUrl, fetch } = lookup;
+    const { url, payer, job, method, body, paymentJournal, spendLedger, rpcUrl, svmRpcUrl, fetch } = lookup;
     try {
         const sdk = (await import("@vet402/sdk"));
-        return await sdk.findEarlierPayment({
-            url: payer !== null
-                ? url
-                : (other) => normalizeResourceUrlForAuth(other) === normalizeResourceUrlForAuth(url),
+        const common = {
             method,
             body: body ?? null,
             payer,
-            paymentJournal,
+            ...(lookup.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
             ...(rpcUrl === undefined ? {} : { rpcUrl }),
+            ...(svmRpcUrl === undefined ? {} : { svmRpcUrl }),
             ...(fetch === undefined ? {} : { fetch }),
-        });
-    }
-    catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        if (msg.includes("findEarlierPayment") || msg.includes("does not provide an export")) {
-            return { paymentState: "may_have_paid", previousPayment: null, unreadable: true };
+        };
+        // A job that is not valid was never paid for.
+        const jobKeys = job === undefined || payer === null ? [] : await sdk.findBuyJobKeySha256(payer, job).then((key) => [key], () => []);
+        if (url === undefined) {
+            return jobKeys.length === 0
+                ? { paymentState: "not_paid", previousPayment: null, unreadable: false }
+                : await sdk.findEarlierPayment({ ...common, url: JOB_ONLY_URL, spendLedger, jobKeys });
         }
-        return { paymentState: "may_have_paid", previousPayment: null, unreadable: true };
+        if (payer !== null)
+            return await sdk.findEarlierPayment({ ...common, url, paymentJournal, spendLedger, jobKeys });
+        const same = (other) => normalizeResourceUrlForAuth(other) === normalizeResourceUrlForAuth(url);
+        const kept = await sdk.findEarlierPayment({ ...common, url: same, paymentJournal });
+        // The spend ledger holds no URL, only a hash of the request, so it is asked with the request itself.
+        return kept.paymentState === "not_paid" && spendLedger !== undefined
+            ? await sdk.findEarlierPayment({ ...common, url, spendLedger })
+            : kept;
+    }
+    catch {
+        return { paymentState: "may_have_paid", previousPayment: null, unreadable: true, unreadableReason: "journal_unreadable" };
     }
 }
-function earlierLine(state, url, unreadable) {
-    const reasonCodes = unreadable ? ["journal_unreadable"] : [];
-    return moneySummary({ state, answer: "none", url, earlier: true, status: "refused", reasonCodes });
+/** No request has this URL, so only the job key can match. */
+const JOB_ONLY_URL = "https://find-and-pay.invalid/";
+function unreadRecordOf(earlier) {
+    return earlier.unreadableReason ?? (earlier.unreadable ? "journal_unreadable" : null);
 }
 /** Maps {@link EarlierPaymentReport} to tool fields. Shared by cap exits and refusal upgrades. */
 export function paymentStateFromEarlierReport(earlier, url) {
-    if (earlier.paymentState === "not_paid" && earlier.unreadable) {
-        return { payment_state: "may_have_paid", summary: earlierLine("may_have_paid", url, true) };
-    }
-    if (earlier.paymentState === "not_paid") {
+    const unread = unreadRecordOf(earlier);
+    const state = unread !== null && earlier.paymentState === "not_paid" ? "may_have_paid" : earlier.paymentState;
+    if (state === "not_paid")
         return { payment_state: paymentStateWhenNoEarlierLookup(), summary: "" };
-    }
     return {
-        payment_state: earlier.paymentState,
-        summary: earlierLine(earlier.paymentState, url, earlier.unreadable),
+        payment_state: state,
+        summary: moneySummary({
+            state, answer: "none", url, earlier: true, status: "refused",
+            reasonCodes: unread === null ? [] : [unread], previousPayment: earlier.previousPayment,
+        }),
     };
 }
 /** Use when no earlier-payment lookup ran (for example session cap with no resource URL). */
 export function paymentStateWhenNoEarlierLookup() {
     return "not_paid";
 }
+const withCode = (codes, code) => (codes.includes(code) ? codes : [...codes, code]);
 /** The only exit that turns a fresh "not_paid" refusal into paid / may_have_paid when records say so. */
 export async function applyEarlierPayment(result, lookup) {
     if (result.signed || result.payment_state !== "not_paid" || lookup === null)
@@ -53,40 +65,19 @@ export async function applyEarlierPayment(result, lookup) {
     if (reasons.some((r) => r === "wallet_did_not_sign" || r === "payment_journal_unwritable"))
         return result;
     const earlier = await report(lookup);
-    if (earlier.paymentState === "not_paid" && !earlier.unreadable)
+    const mapped = paymentStateFromEarlierReport(earlier, lookup.label ?? lookup.url ?? "");
+    if (mapped.payment_state === "not_paid")
         return result;
-    const mapped = paymentStateFromEarlierReport(earlier, lookup.url);
-    if (earlier.paymentState === "not_paid" && earlier.unreadable) {
-        const withReason = { ...result };
-        if (Array.isArray(withReason.reason_codes) && !withReason.reason_codes.includes("journal_unreadable")) {
-            withReason.reason_codes = [...withReason.reason_codes, "journal_unreadable"];
-        }
-        if (Array.isArray(withReason.refuse_reasons) && !withReason.refuse_reasons.includes("journal_unreadable")) {
-            withReason.refuse_reasons = [...withReason.refuse_reasons, "journal_unreadable"];
-        }
-        return {
-            ...withReason,
-            payment_state: mapped.payment_state,
-            summary: [withReason.summary, mapped.summary].filter(Boolean).join(" "),
-        };
-    }
-    const line = mapped.summary;
-    const withReason = { ...result };
-    if (earlier.unreadable) {
-        if (Array.isArray(withReason.reason_codes) && !withReason.reason_codes.includes("journal_unreadable")) {
-            withReason.reason_codes = [...withReason.reason_codes, "journal_unreadable"];
-        }
-        if (Array.isArray(withReason.refuse_reasons) && !withReason.refuse_reasons.includes("journal_unreadable")) {
-            withReason.refuse_reasons = [...withReason.refuse_reasons, "journal_unreadable"];
-        }
-    }
+    const unread = unreadRecordOf(earlier);
     return {
-        ...withReason,
+        ...result,
+        ...(unread !== null && Array.isArray(result.reason_codes) ? { reason_codes: withCode(result.reason_codes, unread) } : {}),
+        ...(unread !== null && Array.isArray(result.refuse_reasons) ? { refuse_reasons: withCode(result.refuse_reasons, unread) } : {}),
         payment_state: mapped.payment_state,
-        previous_payment: earlier.previousPayment ?? withReason.previous_payment ?? null,
-        summary: [withReason.summary, line].filter(Boolean).join(" "),
+        previous_payment: earlier.previousPayment ?? result.previous_payment ?? null,
+        summary: [result.summary, mapped.summary].filter(Boolean).join(" "),
     };
 }
 export async function earlierPaymentState(lookup) {
-    return paymentStateFromEarlierReport(await report(lookup), lookup.url);
+    return paymentStateFromEarlierReport(await report(lookup), lookup.label ?? lookup.url ?? "");
 }

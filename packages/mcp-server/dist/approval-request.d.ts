@@ -94,7 +94,7 @@ export declare function approvalSiteHostname(env: Record<string, string | undefi
 export declare function isTrustedApprovalUrl(url: string, env: Record<string, string | undefined>): boolean;
 /**
  * One unpaid request to the seller, for an approval link after a refusal above the ceiling. It signs nothing and sends
- * no payment header. Undefined when the seller does not ask this payee's price, or asks no more than the ceiling.
+ * no payment header. Undefined for a URL that cannot be paid, and when the seller does not ask this payee's price, or asks no more than the ceiling.
  */
 export declare function readSellerOffer(input: {
     url: string;

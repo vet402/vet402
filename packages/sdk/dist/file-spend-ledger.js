@@ -3,7 +3,7 @@
  */
 import { hostname } from "node:os";
 import { waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
-import { acknowledgeAnswerOnLedger, recordAnswerSavedPathOnLedger, emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, parseSpendLedgerFile, pickExpiredPendingForReconcile, beginApprovalHoldOnLedger, finalizeApprovalHoldOnLedger, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
+import { acknowledgeAnswerOnLedger, recordAnswerSavedPathOnLedger, emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, openPaymentsOnLedger, parseSpendLedgerFile, pickExpiredPendingForReconcile, beginApprovalHoldOnLedger, finalizeApprovalHoldOnLedger, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
 import { loadSpendRulesFile } from "./spend-rules-file.js";
 export const LEDGER_BASENAME = "ledger-v1.json";
 export const LOCK_BASENAME = "ledger.lock";
@@ -541,6 +541,19 @@ export function createFileSpendLedger(options) {
             }
             catch {
                 return false;
+            }
+        },
+        listOpenPayments: async () => {
+            await waitBeforeReadingPaymentStores();
+            try {
+                // No lock: the file is replaced in one step, so a read sees one whole version of it.
+                return { ok: true, rows: openPaymentsOnLedger((await readLedgerOrThrow()).rows, clock()) };
+            }
+            catch {
+                const { lstat } = await import("node:fs/promises");
+                // A file stands where a folder of this path would be, so there is no ledger.
+                const code = await lstat(ledgerPath).then(() => undefined, errnoCode);
+                return code === "ENOTDIR" ? { ok: true, rows: [] } : { ok: false };
             }
         },
         recordAnswerSavedPath: async (input) => {

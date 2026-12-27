@@ -489,6 +489,10 @@ export function isSpendRowPending(row, nowMs) {
     }
     return false;
 }
+/** The rows of {@link SpendLedger.listOpenPayments}. */
+export function openPaymentsOnLedger(rows, nowMs) {
+    return rows.filter((row) => row.kind !== "approval_hold" && isSpendRowPending(row, nowMs)).sort((a, b) => b.at - a.at);
+}
 function keysForCollision(row) {
     const keys = [row.requestKey, ...row.jobKeys];
     return [...new Set(keys)];

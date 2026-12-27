@@ -10,7 +10,7 @@ import { buyFindAndBuy, createSessionSpendReserve, quoteFindAndBuy } from "../di
 import { createFileSpendLedger } from "../dist/file-spend-ledger.js";
 import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import * as spendLedgerModule from "../dist/spend-ledger.js";
-import { BASE, earlierPaymentWorld, ledgerRows, SOL_RPC, tempFolder, URL_A } from "./_earlier-payment-world.mjs";
+import { BASE, DEVNET_GENESIS, earlierPaymentWorld, ledgerRows, SIGNED_SLOT, SOL_RPC, SOLANA_GENESIS, tempFolder, URL_A } from "./_earlier-payment-world.mjs";
 
 const JOB = { q: "weather" };
 const ledgerIn = (folder, over = {}) => createFileSpendLedger({ dir: folder.spend, rulesPath: null, ...over });
@@ -61,6 +61,71 @@ test("a Base call held by a Solana row has no Solana RPC, so it stops and signs 
   assert.deepEqual(evm.rpc, []);
 });
 
+// Not found on Solana is an answer only from an RPC that is on the row's chain and whose records reach back to the signing.
+const SOL_RECORDS = {
+  "with an older transaction and the signing slot": [{}, true],
+  "whose oldest block is the signing slot": [{ first: SIGNED_SLOT }, true],
+  "that starts one block after the signing slot": [{ first: SIGNED_SLOT + 1 }, false],
+  "with an empty history": [{ older: false }, false],
+  "of another chain": [{ genesis: DEVNET_GENESIS }, false],
+  "without a genesis hash": [{ genesis: null }, false],
+  "with a short genesis hash": [{ genesis: SOLANA_GENESIS.slice(0, 20) }, false],
+  "without a first block": [{ first: null }, false],
+};
+for (const kept of ["memory", "ledger after a restart"]) {
+  for (const [name, [sol, resolves]] of Object.entries(SOL_RECORDS)) {
+    test(`Solana, ${kept}: past the last valid block, an RPC ${name} ${resolves ? "allows" : "stops"} a new signature`, async (t) => {
+      const folder = tempFolder(t);
+      const w = earlierPaymentWorld({ rail: "svm" });
+      await pay(w, { spendLedger: ledgerIn(folder) });
+      if (kept !== "memory") resetPaymentGuardForTests();
+      Object.assign(w, { chain: "expired", seller: "ok" });
+      Object.assign(w.sol, sol);
+      const r = await pay(w, { spendLedger: ledgerIn(folder) });
+      assert.deepEqual([w.signs, r.paymentState], resolves ? [2, "paid"] : [1, "may_have_paid"], JSON.stringify(reasons(r)));
+    });
+  }
+}
+
+for (const sol of [{ landed: false, older: false }, { landed: false, older: false, first: 90 }]) {
+  test(`Solana: a payment on chain that the RPC no longer lists is not signed again (${JSON.stringify(sol)})`, async (t) => {
+    const folder = tempFolder(t);
+    const w = earlierPaymentWorld({ rail: "svm" });
+    await pay(w, { spendLedger: ledgerIn(folder) });
+    resetPaymentGuardForTests();
+    Object.assign(w, { chain: "used", seller: "ok" });
+    Object.assign(w.sol, sol);
+    const r = await pay(w, { spendLedger: ledgerIn(folder) });
+    assert.deepEqual([w.signs, r.paymentState, ledgerRows(folder.spend).map((x) => x.state)], [1, "may_have_paid", ["unknown"]]);
+
+    const named = tempFolder(t);
+    const w2 = earlierPaymentWorld({ rail: "svm" });
+    await checked(w2, named, { idempotencyKey: "job" });
+    resetPaymentGuardForTests();
+    Object.assign(w2, { chain: "used", seller: "ok" });
+    Object.assign(w2.sol, sol);
+    assert.deepEqual([(await checked(w2, named, { idempotencyKey: "job" })).paymentState, w2.signs], ["may_have_paid", 1]);
+  });
+}
+
+test("a Solana row is compared with the chain it names, not with the chain of the call", async (t) => {
+  for (const [genesis, signs] of [[SOLANA_GENESIS, 1], [DEVNET_GENESIS, 2]]) {
+    const folder = tempFolder(t);
+    resetPaymentGuardForTests();
+    const w = earlierPaymentWorld({ rail: "svm" });
+    await pay(w, { spendLedger: ledgerIn(folder) });
+    resetPaymentGuardForTests();
+    const path = join(folder.spend, "ledger-v1.json");
+    const file = JSON.parse(readFileSync(path, "utf8"));
+    Object.assign(file.rows[0], { network: "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1", testnet: true });
+    writeFileSync(path, JSON.stringify(file), { mode: 0o600 });
+    Object.assign(w, { chain: "expired", seller: "ok" });
+    w.sol.genesis = genesis;
+    await pay(w, { spendLedger: ledgerIn(folder) });
+    assert.equal(w.signs, signs, genesis);
+  }
+});
+
 // --- findAndPay ---
 
 const find = (w, memory, over = {}) => findAndPay(JOB, undefined, { account: w.account, fetch: w.fetch, chainCheckMs: 0, signatureStore: memory, ...over });
@@ -99,6 +164,18 @@ test("findAndPay: a kept record without its authorization holds the job", async 
   assert.deepEqual([w.signs, r.paymentState, r.reasonCodes], [1, "may_have_paid", ["already_signed"]]);
 });
 
+for (const chain of ["live", "broken"]) {
+  test(`findAndPay: the signature store alone holds a job after a restart while the chain is ${chain}`, async () => {
+    const w = earlierPaymentWorld();
+    const memory = createFindAndPaySignatureStore();
+    await find(w, memory);
+    resetPaymentGuardForTests();
+    Object.assign(w, { chain, seller: "ok" });
+    const r = await find(w, memory);
+    assert.deepEqual([w.signs, r.paymentState], [1, "may_have_paid"], JSON.stringify(r.reasonCodes));
+  });
+}
+
 test("findAndPay: rpcUrl null reads nothing and holds the job", async () => {
   const w = earlierPaymentWorld();
   const memory = createFindAndPaySignatureStore();
@@ -132,6 +209,24 @@ for (const quoted of [false, true]) {
     });
   }
 }
+
+test("a buy whose wallet signed never says that the wallet did not sign, also when the work after it throws", async (t) => {
+  const folder = tempFolder(t);
+  const w = Object.assign(earlierPaymentWorld(), { seller: "ok" });
+  const { subtle } = globalThis.crypto;
+  const digest = subtle.digest;
+  t.after(() => { delete subtle.digest; });
+  const fetchThenThrow = async (url, init) => {
+    const response = await w.fetch(url, init);
+    // The first hash after the paid answer fails once.
+    if (new Headers(init?.headers).has("payment-signature")) {
+      subtle.digest = () => { subtle.digest = digest; throw new Error("no hash"); };
+    }
+    return response;
+  };
+  const r = await buyFindAndBuy(JOB, buyOptions(w, folder, { fetch: fetchThenThrow }));
+  assert.deepEqual([w.signs, r.paymentState, r.reasonCodes.includes("wallet_did_not_sign")], [1, "may_have_paid", false], JSON.stringify(r.reasonCodes));
+});
 
 // --- quote then buy ---
 
@@ -200,6 +295,69 @@ test("payChecked: a name whose call ended before a signature can be used again",
     assert.deepEqual([second.paid, w.signs], [true, 1], `${refusedBy}: ${JSON.stringify(second)}`);
     await checked(w, folder, over);
     assert.equal(w.signs, 1, "a name that paid is not paid again");
+  }
+});
+
+for (const rail of ["evm", "svm"]) {
+  for (const [chain, want] of [
+    ["live", [1, "may_have_paid", "payment_pending"]],
+    ["broken", [1, "may_have_paid", "payment_pending"]],
+    ["used", [1, "paid", "already_paid"]],
+    ["expired", [2, "paid", null]],
+  ]) {
+    test(`payChecked, ${rail}: after the wallet threw, the same name asks the chain first: ${chain}`, async (t) => {
+      const folder = tempFolder(t);
+      const w = Object.assign(earlierPaymentWorld({ rail }), { seller: "ok", wallet: "submits" });
+      const first = await checked(w, folder, { idempotencyKey: "job" });
+      assert.deepEqual([first.paid, first.paymentState, first.refusedBy], [false, "not_paid", "payment_error"]);
+      resetPaymentGuardForTests();
+      Object.assign(w, { wallet: "sign", chain });
+      const r = await checked(w, folder, { idempotencyKey: "job" });
+      assert.deepEqual([w.signs, r.paymentState, r.refusedBy ?? null], want, JSON.stringify(r));
+      if (chain !== "expired") return;
+      await checked(w, folder, { idempotencyKey: "job" });
+      assert.equal(w.signs, 2, "a name that paid is not paid again");
+    });
+  }
+
+  test(`payChecked, ${rail}: a declined payment frees its name at once, in every form of the refusal`, async (t) => {
+    const nested = Object.assign(new Error("wallet"), { cause: Object.assign(new Error("inner"), { error: { code: 4001 } }) });
+    for (const error of [{ code: 4001 }, { code: "ACTION_REJECTED" }, nested]) {
+      const folder = tempFolder(t);
+      const w = Object.assign(earlierPaymentWorld({ rail }), { seller: "ok", chain: "live" });
+      const say = async () => { throw error; };
+      const declines = rail === "evm" ? { account: { ...w.account, signTypedData: say } } : { svm: { ...w.svm, account: { ...w.svm.account, signTransaction: say } } };
+      assert.equal((await checked(w, folder, { idempotencyKey: "job", ...declines })).refusedBy, "payment_error");
+      const r = await checked(w, folder, { idempotencyKey: "job" });
+      assert.deepEqual([r.paid, w.signs], [true, 1], JSON.stringify(r));
+    }
+  });
+}
+
+test("payChecked: a payment_error row that does not say what the wallet was asked holds its name", async (t) => {
+  const folder = tempFolder(t);
+  const w = Object.assign(earlierPaymentWorld(), { seller: "ok", wallet: "decline" });
+  await checked(w, folder, { idempotencyKey: "job" });
+  const lines = readFileSync(folder.store, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  for (const l of lines) if (l.payChecked) delete l.payChecked.wallet;
+  writeFileSync(folder.store, `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+  Object.assign(w, { wallet: "sign", chain: "expired" });
+  const r = await checked(w, folder, { idempotencyKey: "job" });
+  assert.deepEqual([r.refusedBy, w.signs], ["payment_error", 0]);
+});
+
+test("payChecked: a closing row whose result cannot be read keeps its name closed", async (t) => {
+  for (const result of [null, "x", { paid: "yes" }]) {
+    const folder = tempFolder(t);
+    const w = priced("10000");
+    await checked(w, folder, { idempotencyKey: "job" });
+    const lines = readFileSync(folder.store, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    const closing = lines.findLast((l) => l.payChecked);
+    Object.assign(closing.payChecked, { result, spend: null });
+    writeFileSync(folder.store, `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+    resetPaymentGuardForTests();
+    const r = await checked(w, folder, { idempotencyKey: "job" });
+    assert.deepEqual([r.paid, r.paymentState, w.signs], [false, "may_have_paid", 1], JSON.stringify(r));
   }
 });
 

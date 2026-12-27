@@ -26,7 +26,7 @@ import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
 import type { SpendLedger } from "./spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayAttempt, type SafePayOptions, type SafePayResult } from "./safe-pay.js";
 import { profileForCaip2 } from "./chain-profile.js";
-import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, type PaymentState } from "./payment-guard.js";
+import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, reportLedgerJob, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournalRecord } from "./safe-pay-journal.js";
 import type { SafePayReceipt } from "./safe-pay-receipt.js";
 import { clientIdentityHeaders } from "./user-agent.js";
@@ -437,6 +437,34 @@ function rowsOf(body: Record<string, unknown>): string[] | null {
 }
 
 export async function findAndPay(
+  source: FindAndPaySource,
+  init: RequestInit | undefined,
+  options: FindAndPayOptions,
+): Promise<FindAndPayResult> {
+  const result = await findAndPayOnce(source, init, options);
+  if (result.paymentState !== "not_paid" || options.spendLedger === undefined) return result;
+  // The signature store of this call may be new. The ledger also knows what earlier processes paid for the job.
+  const job = jobKey(readSource(source), init, String(options.account.address));
+  const earlier = await reportLedgerJob({
+    ledger: options.spendLedger, jobKeys: [await spendJobKeySha256(job)], rpcUrl: options.rpcUrl, fetch: options.fetch ?? globalThis.fetch,
+  });
+  if (earlier.paymentState === "not_paid") return result;
+  const reasonCodes = [...new Set([...result.reasonCodes, ...(earlier.reasonCodes ?? [])])];
+  if (earlier.unreadable) return { ...result, paymentState: earlier.paymentState, reasonCodes };
+  const row = earlier.previousPayment;
+  return {
+    ...result,
+    status: result.status === "refused" ? "paid_outcome_unknown" : result.status,
+    paymentState: earlier.paymentState,
+    reasonCodes: ["already_signed", ...reasonCodes],
+    evidence: result.evidence ?? {
+      url: row?.resource ?? "", nonce: row?.nonce ?? null, txHash: row?.txHash ?? null,
+      response: { status: null, contentType: null, deliveryReason: "no_response" },
+    },
+  };
+}
+
+async function findAndPayOnce(
   source: FindAndPaySource,
   init: RequestInit | undefined,
   options: FindAndPayOptions,

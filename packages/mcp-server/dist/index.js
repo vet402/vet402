@@ -13,7 +13,7 @@ import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
 import { approvalLinkFeatureEnabled, enrichEarlyRefusalPayload, enrichToolPayloadWithApproval, readSellerOffer } from "./approval-request.js";
 import { BASE_MAINNET_NETWORK, refusedOnlyByCeiling, SOLANA_MAINNET_NETWORK, SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
-import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
+import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup, spendLedgerForLookup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, paymentNonceFromSdkResult, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
 import { dropPaymentAck, installPaymentAckOnStdioTransport, paymentNonceFromPayIfTrusted, answerAckPersistFieldsFromResponse, planPaymentAckAfterTool, } from "./payment-answer-ack.js";
@@ -263,10 +263,15 @@ async function resolvePayer() {
 }
 /** A refusal before signing still says what happened to an earlier payment for the same request. */
 async function earlierForEarlyRefusal(input) {
-    if (input.url === undefined)
+    if (input.url === undefined && input.job === undefined)
         return { payment_state: paymentStateWhenNoEarlierLookup(), summary: "" };
+    const spendLedger = await spendLedgerForLookup(process.env);
     return earlierPaymentState({
         url: input.url,
+        label: input.url ?? "this job",
+        ...(input.job === undefined ? {} : { job: input.job }),
+        ...(spendLedger === undefined ? {} : { spendLedger }),
+        ...(input.svmRpcUrl === undefined ? {} : { svmRpcUrl: input.svmRpcUrl }),
         method: input.method,
         body: input.body ?? null,
         payer: input.payer ?? null,
@@ -556,6 +561,7 @@ async function main() {
                         method,
                         body,
                         payer: solanaPayee ? svmPayer?.signer.address : signer?.address,
+                        svmRpcUrl: svmPayer?.rpcUrl,
                     });
                     const refusal = enrichEarlyRefusalPayload({
                         decision: "REFUSE",
@@ -582,6 +588,8 @@ async function main() {
                         body: body ?? null,
                         payer: (solanaPayee ? svmPayer?.signer.address : signer?.address) ?? null,
                         paymentJournal: journal,
+                        ...(spendSetup.ledger === undefined ? {} : { spendLedger: spendSetup.ledger }),
+                        ...(svmPayer?.rpcUrl ? { svmRpcUrl: svmPayer.rpcUrl } : {}),
                         ...(process.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: process.env[PAYMENT_RPC_URL_ENV] } : {}),
                         fetch,
                     })
@@ -732,6 +740,7 @@ async function main() {
                         method: "GET",
                         body: undefined,
                         payer: signer?.address,
+                        ...(url !== undefined && q === undefined ? { job: { url } } : q !== undefined && url === undefined ? { job: { q } } : {}),
                     });
                     const refusal = enrichEarlyRefusalPayload({
                         mode_effective: "buy",

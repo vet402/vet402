@@ -525,6 +525,11 @@ export function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean {
   return false;
 }
 
+/** The rows of {@link SpendLedger.listOpenPayments}. */
+export function openPaymentsOnLedger(rows: readonly SpendLedgerRow[], nowMs: number): SpendLedgerRow[] {
+  return rows.filter((row) => row.kind !== "approval_hold" && isSpendRowPending(row, nowMs)).sort((a, b) => b.at - a.at);
+}
+
 function keysForCollision(row: SpendLedgerRow): string[] {
   const keys = [row.requestKey, ...row.jobKeys];
   return [...new Set(keys)];
@@ -1189,4 +1194,10 @@ export type SpendLedger = {
   finalizeApprovalHold(input: FinalizeApprovalHoldInput): Promise<{ ok: true } | { ok: false; refusal: SpendLedgerRefusal }>;
   acknowledgeAnswer(input: { nonce: string; nowMs?: number }): Promise<boolean>;
   recordAnswerSavedPath?(input: { nonce: string; path: string; nowMs?: number }): Promise<boolean>;
+  /**
+   * Every payment row that still holds its request: the result is unclear, or the answer did not arrive or was not
+   * acknowledged. Newest first. Reads only, and does not wait for a writer. `ok: false` when the ledger cannot be read.
+   * Without this method a call that stops before it signs says "may_have_paid", because it cannot look.
+   */
+  listOpenPayments?(): Promise<{ ok: true; rows: SpendLedgerRow[] } | { ok: false }>;
 };

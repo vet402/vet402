@@ -84,7 +84,7 @@ import { refusalReasonCodes } from "./decision.js";
 import { KEYLESS_DAILY_LIMIT_HINT, PRO_KEYLESS_LIMIT_HINT } from "./pro-keyless-hint.js";
 import { MCP_USER_AGENT } from "./version.js";
 import { authorizationResourceKey, normalizeResourceUrlForAuth } from "./authorization-resource-key.js";
-import { answerKind, MAX_CONTENT_BYTES, moneySummary, READ_LIMIT_MS, readPaidContent, type PaidContent, type ToolPaymentState } from "./paid-content.js";
+import { answerKind, MAX_CONTENT_BYTES, moneySummary, WALLET_ERROR_SUMMARY, READ_LIMIT_MS, readPaidContent, type PaidContent, type ToolPaymentState } from "./paid-content.js";
 import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
@@ -352,7 +352,10 @@ function earlierLookup(input: PayIfTrustedInput): Parameters<typeof applyEarlier
     body: input.body ?? null,
     payer: (solanaPayee ? input.svmPayerAddress : input.payerAddress) ?? null,
     paymentJournal: input.paymentJournal,
+    ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
+    ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     ...(input.paymentRpcUrl ? { rpcUrl: input.paymentRpcUrl } : {}),
+    ...(input.solanaRpcUrl ? { svmRpcUrl: input.solanaRpcUrl } : {}),
     fetch: input.fetch,
   };
 }
@@ -746,7 +749,7 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     // 署名の前の例外（RPC の一時的な失敗・URL の形・署名器の例外）。署名は無いので、印を戻す（adversary-N1）。
     if (authKey !== null) clearPendingAuthorization(authKey);
     if (wallet.asked()) {
-      return refuse(m, serverReasonCodes(["wallet_did_not_sign"]), "Not paid. The wallet returned an error and signed nothing. Calling again is safe.");
+      return refuse(m, serverReasonCodes(["wallet_did_not_sign"]), WALLET_ERROR_SUMMARY);
     }
     if (error instanceof Error && error.message.startsWith("payment_journal_unwritable")) {
       return refuse(m, serverReasonCodes(["payment_journal_unwritable"]), JOURNAL_UNWRITABLE);
@@ -772,7 +775,7 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     const summary =
       state === "not_paid"
         ? `Do not pay: ${reasons.join(", ") || "the payment gate refused"}.`
-        : moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused", reasonCodes: reasons });
+        : moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused", reasonCodes: reasons, previousPayment: paid.previousPayment });
     return {
       ...refuse(m, merged, summary),
       payment_state: state,

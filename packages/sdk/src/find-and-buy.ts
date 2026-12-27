@@ -38,7 +38,7 @@ import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import type { SessionSpendReserve } from "./session-spend-reserve.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayOptions } from "./safe-pay.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
-import { DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, reconcileSpendLedgerRow } from "./payment-guard.js";
+import { DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, reconcileSpendLedgerRow, reportLedgerJob } from "./payment-guard.js";
 import {
   findBuyCandidates,
   MAX_FIND_BUY_CANDIDATES,
@@ -206,8 +206,9 @@ async function quoteLedgerStop(
   if (seen.gate === "allowed") return null;
   if (seen.gate === "unreadable" || seen.row === null) return refuseBuy(["spend_ledger_unreadable"], true);
   if (seen.gate === "blocked_pending") return stoppedByEarlierPayment("previous_payment_pending", seen.row, quote.url);
-  // Paid and answered: the job is done, so only the quote is old. Paid without an answer: that payment is the news.
-  if (seen.row.delivered === false) return stoppedByEarlierPayment("previous_payment_settled", seen.row, quote.url);
+  // Paid and answered: the job is done, so only the quote is old. Paid, and the answer is missing or waits for its
+  // acknowledgement: that payment is the news.
+  if (seen.row.delivered === false || seen.row.answerPending === true) return stoppedByEarlierPayment("previous_payment_settled", seen.row, quote.url);
   return refuseBuy(["quote_stale"], true);
 }
 
@@ -832,6 +833,32 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
   if (!options.spendLedger) {
     return refuseBuy(["spend_ledger_unreadable"]);
   }
+  const result = await buyOnce(source, options);
+  if (result.paymentState !== "not_paid" || result.reasonCodes.includes("wallet_did_not_sign")) return result;
+  // Why this call stopped says nothing about an earlier payment for the job, so the ledger is asked.
+  let jobKey: string;
+  try {
+    jobKey = await findBuyJobKeySha256(String(options.account.address), source);
+  } catch {
+    // Not a job, so nothing was ever paid for it.
+    return result;
+  }
+  const earlier = await reportLedgerJob({
+    ledger: options.spendLedger, jobKeys: [jobKey], rpcUrl: options.rpcUrl, fetch: options.fetch ?? globalThis.fetch,
+  });
+  if (earlier.paymentState === "not_paid") return result;
+  const reasonCodes = [...new Set([...result.reasonCodes, ...(earlier.reasonCodes ?? [])])];
+  if (earlier.unreadable) return { ...result, paymentState: earlier.paymentState, reasonCodes };
+  return {
+    ...result,
+    status: result.status === "refused" ? "paid_outcome_unknown" : result.status,
+    paymentState: earlier.paymentState,
+    previousPayment: earlier.previousPayment,
+    reasonCodes,
+  };
+}
+
+async function buyOnce(source: FindBuySource, options: FindAndBuyOptions): Promise<FindAndBuyResult> {
   let norm;
   try {
     norm = normalizeFindBuySource(source);

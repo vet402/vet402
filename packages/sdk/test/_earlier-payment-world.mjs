@@ -17,6 +17,10 @@ const SOL_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const API = "https://vet402.com/api/v1";
 const RESOURCE_ID = "d".repeat(64);
 const LAST_VALID = 100;
+/** The slot a Solana payment is signed at. */
+export const SIGNED_SLOT = 40;
+export const SOLANA_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+export const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
 
 const solPayer = await keypairFromSeedFill(1);
 const b58 = async (fill) => (await keypairFromSeedFill(fill)).publicKey.toBase58();
@@ -40,9 +44,13 @@ export function earlierPaymentWorld({ rail = "evm", amount = "10000", verdict = 
     chain: "broken",
     /** "lost": the paid request is cut. "ok": it is answered. */
     seller: "lost",
-    /** "sign": signs. "decline": throws and signs nothing. */
+    /** "sign": signs. "decline": throws and signs nothing. "submits": signs, sends the payment itself, then throws. */
     wallet: "sign",
     decisionDown: false,
+    /** The seller answers every request with 500. */
+    sellerDown: false,
+    /** What the Solana RPC keeps: its chain, its oldest block, and whether the wallet's history reaches back to an older transaction and to this payment. */
+    sol: { genesis: SOLANA_GENESIS, first: 0, older: true, landed: true },
     /** `{ on: "resolve" | "decision", status, error }`: vet402 answers that read with this error. */
     limit: null,
     /** Verdict per network the read names. "" is a read that names none. */
@@ -62,15 +70,20 @@ export function earlierPaymentWorld({ rail = "evm", amount = "10000", verdict = 
       if (w.wallet === "decline") throw Object.assign(new Error("User rejected the request."), { code: w.walletErrorCode ?? 4001 });
       w.signs += 1;
       signedNonces.add(typed.message.nonce.toLowerCase());
+      if (w.wallet === "submits") throw new Error("The wallet did not answer in time.");
       return `0x${"ab".repeat(65)}`;
     },
   };
   const svmAccount = {
     address: solPayer.publicKey.toBase58(),
     signTransaction: async (tx) => {
-      if (w.wallet === "decline") throw new Error("User rejected the request.");
+      if (w.wallet === "decline") throw Object.assign(new Error("User rejected the request."), { code: w.walletErrorCode ?? 4001 });
       w.signs += 1;
       await tx.sign([solPayer]);
+      if (w.wallet === "submits") {
+        w.sent.push(Buffer.from(tx.serialize()).toString("base64"));
+        throw new Error("The wallet did not answer in time.");
+      }
       return tx;
     },
   };
@@ -91,14 +104,20 @@ export function earlierPaymentWorld({ rail = "evm", amount = "10000", verdict = 
   };
   const solRpc = ({ method, params, id }) => {
     const answer = (result) => json(200, { jsonrpc: "2.0", id, result });
-    if (method === "getLatestBlockhash") return answer({ context: { slot: 40 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: LAST_VALID } });
+    if (method === "getLatestBlockhash") return answer({ context: { slot: SIGNED_SLOT }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: LAST_VALID } });
     if (w.chain === "broken") return json(502, {});
     const height = w.chain === "expired" || w.chain === "used" ? LAST_VALID + 1 : LAST_VALID - 10;
     if (method === "getEpochInfo") return answer({ absoluteSlot: height + 10, blockHeight: height });
     const landed = w.chain === "used" ? w.sent : [];
     if (method === "getSignaturesForAddress") {
-      return answer(landed.map((_, i) => ({ signature: `sig${i}`, slot: 41, err: null, memo: null, blockTime: Math.floor(Date.now() / 1000) })));
+      const now = Math.floor(Date.now() / 1000);
+      return answer([
+        ...(w.sol.landed ? landed.map((_, i) => ({ signature: `sig${i}`, slot: SIGNED_SLOT + 1, err: null, memo: null, blockTime: now })) : []),
+        ...(w.sol.older ? [{ signature: "older", slot: SIGNED_SLOT - 1, err: null, memo: null, blockTime: now - 86_400 }] : []),
+      ]);
     }
+    if (method === "getGenesisHash") return answer(w.sol.genesis);
+    if (method === "getFirstAvailableBlock") return answer(w.sol.first);
     if (method === "getTransaction") return answer({ slot: 41, transaction: [landed[Number(params[0].slice(3))], "base64"] });
     return answer(null);
   };
@@ -134,6 +153,7 @@ export function earlierPaymentWorld({ rail = "evm", amount = "10000", verdict = 
       return json(200, {});
     }
     if (url !== URL_A) throw new Error(`unexpected request ${url}`);
+    if (w.sellerDown) return json(500, {});
     const paid = new Headers(init.headers).get("payment-signature");
     if (paid === null) {
       return json(402, {}, { "payment-required": b64({ x402Version: 2, resource: { url: URL_A }, accepts: [{ ...accept, amount: w.amount }] }) });

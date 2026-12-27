@@ -23,7 +23,7 @@ import {
   answerNotDeliveredSummary,
   DEFAULT_CONTENT_CHARS,
   MAX_CONTENT_BYTES,
-  moneySummary,
+  moneySummary, WALLET_ERROR_SUMMARY,
   PAID_CONTENT_DIR_ENV,
   readPaidContent,
   READ_LIMIT_MS,
@@ -161,6 +161,8 @@ function earlierLookup(input: SafePayToolInput, deps: SafePayToolDeps): Paramete
     body: input.body ?? null,
     payer: deps.signer?.address ?? null,
     paymentJournal: deps.paymentJournal as SafePayJournal | undefined,
+    ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
+    ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
   };
@@ -300,6 +302,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
               earlier: !signed,
               status: result.status,
               reasonCodes: result.reasonCodes,
+              previousPayment: result.previousPayment,
             });
     const responseOut =
       prevSaved !== null && content !== null && content.saved_to === null
@@ -353,7 +356,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
     if (error instanceof Error && error.message.startsWith("payment_journal_unwritable")) {
       return refused("payment_journal_unwritable", maxUsd, JOURNAL_UNWRITABLE);
     }
-    if (wallet.asked()) return refused("wallet_did_not_sign", maxUsd, "Not paid. The wallet returned an error and signed nothing. Calling again is safe.");
+    if (wallet.asked()) return refused("wallet_did_not_sign", maxUsd, WALLET_ERROR_SUMMARY);
     // Bad input. Nothing was signed.
     throw error;
   } finally {

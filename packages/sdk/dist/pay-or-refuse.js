@@ -67,8 +67,7 @@ import { CHAIN_PROFILES, profileFor, profileForCaip2 } from "./chain-profile.js"
 // **売り手への要求には使わない**（402 の取得と支払いつきの再送は今までの形のまま）。
 import { clientIdentityHeaders } from "./user-agent.js";
 import { assertSellerRequest, CLOCK_SKEW_NOTICE_SECONDS, clockSkewSeconds, readChallengeHeader, sellerErrorReason, sellerRequestInit, } from "./seller-request.js";
-import { checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, claimPayment, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, } from "./payment-guard.js";
-import { REQUEST_KEY_PREFIX } from "./safe-pay-journal.js";
+import { checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, claimPayment, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, spendLedgerRequestKey, } from "./payment-guard.js";
 import { ledgerTestnetForNetwork } from "./spend-ledger.js";
 import { vet402LimitReasonCode } from "./vet402-limit.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer } from "./paid-answer.js";
@@ -520,14 +519,24 @@ export async function payOrRefuse(input) {
         return facts.afterClaim.failed();
     });
     // 番人（段 4.9）より前で断った時も、同じ要求の前の支払いを隠さない。
-    const decided = await reportEarlierPayment(first, first.rail === "evm" ? input.paymentJournal ?? null : null, async () => {
+    const kept = {
+        journal: first.rail === "evm" ? input.paymentJournal ?? null : null,
+        spendLedger: input.spendLedger ?? null,
+        jobKeys: input.jobKeys ?? [],
+        allowRepeatPayment: input.allowRepeatPayment === true,
+    };
+    const decided = await reportEarlierPayment(first, kept, async () => {
         const profile = CHAIN_PROFILES[input.network ?? "base"];
         const svm = first.rail === "evm" ? null : input.svm;
+        const network = svm ? SOLANA_MAINNET : profile.network;
+        const payer = String(svm ? svm.account.address : input.account?.address);
         return {
+            network,
+            payer,
             key: await paymentRequestKey({
                 ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-                network: svm ? SOLANA_MAINNET : profile.network,
-                payer: String(svm ? svm.account.address : input.account?.address),
+                network,
+                payer,
                 resource: input.resource,
                 request: { method: (input.method ?? "GET").toUpperCase(), headers: input.headers, body: input.body ?? null },
             }),
@@ -535,14 +544,14 @@ export async function payOrRefuse(input) {
             rpcUrl: input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : input.rpcUrl,
             svmRpcUrl: svm?.rpcUrl ?? null,
             fetch: input.fetch,
-            journal: first.rail === "evm" ? input.paymentJournal ?? null : null,
+            journal: kept.journal,
             scope: input.journalScope ?? null,
             named: input.idempotencyKey !== undefined,
             allowRepeatPayment: false,
-            spendLedger: null,
+            spendLedger: kept.spendLedger,
             ledgerFacts: null,
         };
-    }, (r) => ({ ...r, decision: { ...r.decision, reason_codes: [...r.decision.reason_codes, "journal_unreadable"] } }));
+    }, (r, reasons) => ({ ...r, decision: { ...r.decision, reason_codes: [...new Set([...r.decision.reason_codes, ...reasons])] } }));
     // 控えは結果そのものから組む（理由・402 の値・nonce・送った取引を写し間違えない）。決定行の JSONL には足さない。
     const result = { ...decided, receipt: receiptOf(input.resource, decided, facts) };
     if (input.decisionStore === undefined)
@@ -1360,6 +1369,17 @@ async function decideAndPay(input, facts) {
             return { paid: usable, state: "paid", txHash: outcome.txHash, reasons };
         return { paid: false, state: "may_have_paid", txHash: outcome.txHash, reasons };
     };
+    const svmFacts = (info, svmRpc) => ({
+        resource: input.resource, network: accept.network, memo: info.memo, messageB64: info.messageB64,
+        lastValidBlockHeight: info.lastValidBlockHeight, signedSlot: info.signedSlot, payer: info.payer, rpcUrl: svmRpc,
+    });
+    const onSigning = async (authorization) => {
+        const record = journalRecordOf(authorization, accept, profile, input.resource);
+        await claim.signingEvm(record);
+        input.onWalletAsked?.({
+            evm: { ...record, idempotencyKey: "", recordedAt: new Date().toISOString(), state: "signing", txHash: null }, svm: null,
+        });
+    };
     if (svm !== null) {
         // Solana（SVM exact）。**支払い実装と @solana/web3.js はここで初めて評価される**（第3層・EVM と同じ形）。
         // 取引は SDK が組み、呼び手の署名者は署名するだけ。attest は POST しない（attest API は 0x の txHash しか受けない）。
@@ -1379,10 +1399,9 @@ async function decideAndPay(input, facts) {
             rawAccept,
             fetch: fetchFn,
             onSigning: async (info) => {
-                await claim.signingSvm({
-                    resource: input.resource, memo: info.memo, messageB64: info.messageB64, lastValidBlockHeight: info.lastValidBlockHeight,
-                    signedSlot: info.signedSlot, payer: info.payer, rpcUrl: svm.rpcUrl,
-                });
+                const signing = svmFacts(info, svm.rpcUrl);
+                await claim.signingSvm(signing);
+                input.onWalletAsked?.({ evm: null, svm: { ...signing, signedAtMs: Date.now() } });
             },
             onSigned: (info) => {
                 svmMemo = info.memo;
@@ -1391,10 +1410,7 @@ async function decideAndPay(input, facts) {
                 facts.svmLastValidBlockHeight = info.lastValidBlockHeight;
                 facts.svmSignedSlot = info.signedSlot;
                 facts.payer = info.payer;
-                claim.signedSvm({
-                    resource: input.resource, memo: info.memo, messageB64: info.messageB64, lastValidBlockHeight: info.lastValidBlockHeight,
-                    signedSlot: info.signedSlot, payer: info.payer, rpcUrl: svm.rpcUrl,
-                });
+                claim.signedSvm(svmFacts(info, svm.rpcUrl));
             },
             onSending: ({ transactionB64 }) => {
                 svmSentTransaction = transactionB64;
@@ -1471,7 +1487,7 @@ async function decideAndPay(input, facts) {
             body: input.body ?? null,
             rawAccept,
             fetch: fetchFn,
-            onSigning: (authorization) => claim.signingEvm(journalRecordOf(authorization, accept, profile, input.resource)),
+            onSigning,
             ...(input.maxResponseBytes !== undefined ? { maxResponseBytes: input.maxResponseBytes } : {}),
             ...(input.authCapture?.deliveryTimeoutMs !== undefined ? { deliveryTimeoutMs: input.authCapture.deliveryTimeoutMs } : {}),
             ...(input.authCapture?.stateReader !== undefined ? { stateReader: input.authCapture.stateReader } : {}),
@@ -1564,7 +1580,7 @@ async function decideAndPay(input, facts) {
         body: input.body ?? null,
         rawAccept,
         // 控えは署名の前に書く。書けなければ署名しない。
-        onSigning: (authorization) => claim.signingEvm(journalRecordOf(authorization, accept, profile, input.resource)),
+        onSigning,
         fetch: fetchFn,
         sellerWaitOwnedByFetch: input.source === "sdk-pay",
         onSigned: ({ nonce, authorization }) => {
@@ -1691,17 +1707,7 @@ async function sha256HexUtf8(text) {
 export async function spendJobKeySha256(text) {
     return sha256HexUtf8(text);
 }
-export async function spendLedgerRequestKey(key, named, network, payer) {
-    if (named) {
-        const normalized = payer.startsWith("0x") ? payer.toLowerCase() : payer;
-        return sha256HexUtf8(`named\n${network}\n${normalized}\n${key}`);
-    }
-    if (key.startsWith(REQUEST_KEY_PREFIX))
-        return key.slice(REQUEST_KEY_PREFIX.length).toLowerCase();
-    if (/^[0-9a-f]{64}$/i.test(key))
-        return key.toLowerCase();
-    return sha256HexUtf8(key);
-}
+export { spendLedgerRequestKey };
 function ledgerHostFromResource(resource) {
     try {
         return new URL(resource).hostname;

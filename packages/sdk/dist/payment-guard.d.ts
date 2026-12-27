@@ -11,7 +11,8 @@
  * - With `paymentJournal` (for example {@link createFilePaymentJournal}): calls in other processes too, because the record is written before the wallet signs.
  *   Two processes that start at the same moment can both read an empty journal, so the journal needs one writer
  *   at a time per job.
- * - With a spend ledger: a row whose result is unclear holds the request in every process that shares the ledger.
+ * - With a spend ledger: a row whose result is unclear holds the request in every process that shares the ledger, and
+ *   a call that stops before it signs reads the row to say what happened to the money.
  * - Solana payments are remembered in memory and on the spend ledger, not in the journal.
  *
  * A payment counts as answered only when the whole body arrived (`paid-answer.ts`). After an answer that was cut,
@@ -34,8 +35,10 @@ export type PaymentState = "paid" | "may_have_paid" | "not_paid";
 export declare const DEFAULT_PAYMENT_RPC_URLS: Record<keyof typeof CHAIN_PROFILES, string>;
 /** How long the chain is read after a lost answer. A settlement made while the answer was in flight shows up within a few blocks. */
 export declare const DEFAULT_CHAIN_CHECK_MS = 4000;
-type SvmLive = {
+export type SvmLive = {
     resource: string;
+    /** CAIP-2 name of the chain it was signed for. The RPC must be on that chain before "not found" means anything. */
+    network: string;
     memo: string;
     /** The exact message that was signed, base64. A transaction on chain is this payment only when its message is the same bytes. */
     messageB64: string;
@@ -45,6 +48,14 @@ type SvmLive = {
     payer: string;
     rpcUrl: string;
     signedAtMs: number;
+};
+/** The payment a wallet was asked to sign. One of the two is set. Nothing here is a signature. */
+export type AskedPayment = {
+    evm: SafePayJournalRecord;
+    svm: null;
+} | {
+    evm: null;
+    svm: SvmLive;
 };
 /** Facts written to the spend ledger at signing time (no rail-specific authorization yet). */
 export type SpendLedgerGuardFacts = {
@@ -85,6 +96,8 @@ export declare function paymentRequestKey(input: {
     resource: string;
     request: SellerRequest;
 }): Promise<string>;
+/** The key of one request on the spend ledger. A name is one job per wallet and chain. */
+export declare function spendLedgerRequestKey(key: string, named: boolean, network: string, payer: string): Promise<string>;
 /** Reads whether one EIP-3009 authorization was used. Sends nothing but reads. */
 export declare function checkEvmPayment(args: {
     record: SafePayJournalRecord;
@@ -94,6 +107,20 @@ export declare function checkEvmPayment(args: {
     /** Keep reading this long while the authorization is unused. Set when the answer was lost, so the settlement may be only seconds old. */
     waitMs?: number;
 }): Promise<PaymentCheck>;
+/**
+ * Reads whether a signed Solana transaction landed.
+ *
+ * Anyone can put a transaction that names the payer and copies the memo on chain, because the seller has seen the
+ * memo. So two things decide, and neither can be made by someone else:
+ * - Paid: a successful transaction whose message is byte for byte the one that was signed.
+ * - Not paid: the finalized chain is past the last block the blockhash was good for, and the payer's history, read
+ *   from a node at least that far along, holds no such transaction. The history must reach back past the signature:
+ *   nodes drop old records, and one that dropped them answers with an empty list. So the same answer must show an
+ *   older transaction of the payer, because a second request can be served by another node. After it, the RPC must
+ *   name the chain of the payment and still hold the block it was signed at.
+ * A failed transaction says nothing. Anything unreadable is unverified, which holds the next payment.
+ */
+export declare function checkSvmPayment(row: SvmLive, fetchFn: typeof fetch): Promise<PaymentCheck>;
 /**
  * Reads the chain for a signed Solana transaction that was written down, for example in a receipt. Unverified when the
  * record does not say when the transaction stops being valid and the chain does not hold it.
@@ -105,8 +132,8 @@ export declare function checkSvmTransaction(args: {
     signedSlot: number | null;
     payer: string;
     rpcUrl: string;
-    /** The record's own time. An earlier one only makes the check read further back. */
-    signedAtMs: number;
+    /** Default: Solana mainnet. */
+    network?: string;
     fetch: typeof fetch;
 }): Promise<PaymentCheck>;
 export type EarlierPayment = {
@@ -118,6 +145,8 @@ export type EarlierPayment = {
     /** "in_progress", or the word of the chain read. */
     detail: string;
     record: SafePayJournalRecord | null;
+    /** Set when the spend ledger told: what a paying function adds to its reason codes. */
+    ledgerCodes?: string[];
 };
 export type GuardContext = {
     key: string;
@@ -136,6 +165,11 @@ export type GuardContext = {
     holdUntilAcknowledged?: boolean;
     spendLedger: SpendLedger | null;
     ledgerFacts: SpendLedgerGuardFacts | null;
+};
+/** The context of a call that stopped early, with what its key on the spend ledger is made of. */
+export type EarlyStopContext = GuardContext & {
+    network: string;
+    payer: string;
 };
 /** The wallet was asked and did not sign, so no payment exists behind this record. */
 export declare function isUnsigned(stored: unknown): boolean;
@@ -192,16 +226,34 @@ export type EarlierPaymentReport = {
     previousPayment: SafePayJournalRecord | null;
     /** True when the record of earlier payments could not be read, so it is not known whether there is one. */
     unreadable: boolean;
+    /** Which record could not be read. */
+    unreadableReason?: UnreadableRecord;
+    /** The reason codes of the paying functions for it. Set when the spend ledger is what told. */
+    reasonCodes?: string[];
 };
+type UnreadableRecord = "journal_unreadable" | "spend_ledger_unreadable";
+/** What the spend ledger knows about a job that is not one request, for example a find-and-buy job. Never throws. */
+export declare function reportLedgerJob(args: {
+    ledger: SpendLedger;
+    jobKeys: readonly string[];
+    rpcUrl: string | null | undefined;
+    fetch: typeof fetch;
+}): Promise<EarlierPaymentReport>;
 /**
  * {@link reportOf} for the functions of this package. A result that carries a signature of this call is left alone.
- * The wallet's address is read only when there is something to look up. `unreadable` adds the reason to the result.
+ * The wallet's address is read only when there is something to look up. `explain` adds reasons to the result.
+ * `jobKeys` are the other keys the payment would have had on the spend ledger.
  */
 export declare function reportEarlierPayment<T extends {
     signed: boolean;
     paymentState?: PaymentState;
     previousPayment?: SafePayJournalRecord | null;
-}>(result: T, journal: SafePayJournal | null, context: () => Promise<GuardContext>, unreadable: (result: T) => T): Promise<T>;
+}>(result: T, kept: {
+    journal: SafePayJournal | null;
+    spendLedger: SpendLedger | null;
+    jobKeys: readonly string[];
+    allowRepeatPayment: boolean;
+}, context: () => Promise<EarlyStopContext>, explain: (result: T, reasons: string[]) => T): Promise<T>;
 export type EarlierPaymentQuery = {
     /** The request, as it was or would be given to the paying function. A function matches URLs instead, whatever the method, body and wallet. */
     url: string | ((url: string) => boolean);
@@ -215,7 +267,19 @@ export type EarlierPaymentQuery = {
     paymentJournal?: SafePayJournal;
     /** Where the caller keeps its own record for the same key, when it is not `paymentJournal`. */
     journalScope?: object;
+    /**
+     * The spend ledger of the paying function. It names a request by a hash of its method, URL and body, so a `url` that
+     * is a function cannot be compared with it: open payments there are then reported as `spend_ledger_unreadable`. With
+     * `payer: null` a string `url` is looked up for every wallet on the ledger.
+     */
+    spendLedger?: SpendLedger;
+    /** Other keys of the payment on the spend ledger, for example from `findBuyJobKeySha256`. */
+    jobKeys?: readonly string[];
+    /** The request asks for another payment, so one on the spend ledger that went through is not reported. */
+    allowRepeatPayment?: boolean;
     rpcUrl?: string | null;
+    /** The Solana RPC. A Solana payment on the spend ledger is read there and nowhere else. */
+    svmRpcUrl?: string | null;
     fetch?: typeof fetch;
 };
 /**

@@ -388,7 +388,12 @@ export async function pay(url, init, options) {
         }
     };
     /** A result of this call without a signature. An earlier payment for the same request is still reported. */
-    const unsigned = (result) => reportEarlierPayment(result, options.paymentJournal ?? null, async () => ({
+    const unsigned = (result) => reportEarlierPayment(result, {
+        journal: options.paymentJournal ?? null, spendLedger: options.spendLedger ?? null, jobKeys: options.jobKeys ?? [],
+        allowRepeatPayment: options.allowRepeatPayment === true,
+    }, async () => ({
+        network: CHAIN_PROFILES[network].network,
+        payer: String(options.account.address),
         key: await paymentRequestKey({
             ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
             network: CHAIN_PROFILES[network].network,
@@ -403,9 +408,9 @@ export async function pay(url, init, options) {
         scope: options.journalScope ?? null,
         named: options.idempotencyKey !== undefined,
         allowRepeatPayment: false,
-        spendLedger: null,
+        spendLedger: options.spendLedger ?? null,
         ledgerFacts: null,
-    }), (r) => ({ ...r, reasonCodes: [...r.reasonCodes, "journal_unreadable"] }));
+    }), (r, reasons) => ({ ...r, reasonCodes: [...new Set([...r.reasonCodes, ...reasons])] }));
     const refusedEarly = (reason) => unsigned(refused(reason));
     let first;
     try {

@@ -30,9 +30,11 @@ import {
 import type { PayerAccount, PayReceipt, SvmPayOptions } from "./pay-or-refuse.js";
 import {
   checkEvmPayment,
+  checkSvmPayment,
   checkSvmTransaction,
   DEFAULT_PAYMENT_RPC_URLS,
   findEarlierPayment,
+  type AskedPayment,
   type PaymentCheck,
   type PaymentState,
 } from "./payment-guard.js";
@@ -42,6 +44,7 @@ import { CHAIN_PROFILES } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 import { vet402LimitReasonCode, type Vet402LimitCode } from "./vet402-limit.js";
 import { deliveryRateOf } from "./delivery-rate.js";
+import { walletDeclined } from "./wallet-decline.js";
 import { hostname as localHostname } from "node:os";
 import {
   evaluateSpendRules,
@@ -116,7 +119,7 @@ export type PayCheckedStop =
   | "already_paid"
   | "payee_unknown"
   | "decision_unavailable"
-  /** The payment step ended with an error before anything was signed. */
+  /** The payment step ended with an error, and no signature reached the SDK. */
   | "payment_error";
 
 export type PayCheckedResult = {
@@ -189,6 +192,13 @@ type SavedChecked = {
   /** Present when this row counts as a spend. A refusal leaves it null. */
   spend?: SavedSpend | null;
   result?: PayCheckedResult | null;
+  /**
+   * On a row for `payment_error`: what the wallet was asked. "nothing": it was not asked, or its owner declined. The
+   * payment itself: the wallet failed in another way, so it may have signed. Absent in rows of earlier versions.
+   */
+  wallet?: "nothing" | AskedPayment;
+  /** This call signed nothing, and the spend ledger could not say whether an earlier payment exists. */
+  ledgerUnread?: true;
 };
 
 type SavedLine = { payChecked?: SavedChecked };
@@ -671,19 +681,27 @@ function historyOf(lines: SavedLine[]): SpendRecord[] {
 type IdempotencyHit =
   | { kind: "none" }
   | { kind: "replay"; result: PayCheckedResult }
-  | { kind: "pending" };
+  | { kind: "pending" }
+  /** The wallet was asked under this key and failed. The chain decides whether the key is free. */
+  | { kind: "asked"; pendingId: string; payment: AskedPayment };
 
 /** A call that ended before anything was signed, and that no earlier payment stopped. It says nothing about the next call. */
 function endedUnsigned(saved: SavedChecked, result: PayCheckedResult): boolean {
-  return !saved.spend && !result.paid && result.paymentState === "not_paid" && result.receipt?.retry?.signed !== true;
+  if (saved.spend || result.paid || result.receipt?.retry?.signed === true) return false;
+  if (saved.ledgerUnread === true) return true;
+  return result.paymentState === "not_paid" && (result.refusedBy !== "payment_error" || saved.wallet === "nothing");
 }
 
 /**
  * The result of a signed payment for this key is returned as-is. A pending row that no later row closed refuses. A call
- * that ended before a signature leaves the key free. A different payment under the same key throws.
+ * that ended before a signature leaves the key free. A wallet that failed holds the key until the chain shows that what it
+ * was asked to sign expired unused (`expired` holds those). A different payment under the same key throws.
  */
-function idempotencyHit(lines: SavedLine[], key: string, url: string, amountUsd: number, rulesJson: string): IdempotencyHit {
+function idempotencyHit(
+  lines: SavedLine[], key: string, url: string, amountUsd: number, rulesJson: string, expired: ReadonlySet<string>,
+): IdempotencyHit {
   let replay: PayCheckedResult | null = null;
+  let asked: Extract<IdempotencyHit, { kind: "asked" }> | null = null;
   // Rows from before pendingId have none. They are closed by the next closing row for the key.
   const pending = new Set<string>();
   for (const line of lines) {
@@ -704,6 +722,11 @@ function idempotencyHit(lines: SavedLine[], key: string, url: string, amountUsd:
       pending.add(saved.pendingId ?? "");
       continue;
     }
+    if (typeof saved.wallet === "object" && typeof saved.pendingId === "string" && !saved.spend) {
+      pending.delete(saved.pendingId);
+      if (!expired.has(saved.pendingId)) asked = { kind: "asked", pendingId: saved.pendingId, payment: saved.wallet };
+      continue;
+    }
     const unsigned = endedUnsigned(saved, result);
     // A refusal carries no pendingId, so it must not close a pending row that has none either.
     if (saved.pendingId !== undefined || !unsigned) pending.delete(saved.pendingId ?? "");
@@ -711,7 +734,7 @@ function idempotencyHit(lines: SavedLine[], key: string, url: string, amountUsd:
   }
   if (replay) return { kind: "replay", result: replay };
   if (pending.size > 0) return { kind: "pending" };
-  return { kind: "none" };
+  return asked ?? { kind: "none" };
 }
 
 /** Every result of a call that signed nothing. {@link payChecked} looks up the earlier payment before it returns a "not_paid" made here. */
@@ -754,8 +777,7 @@ async function checkReceipt(input: PayCheckedInput, receipt: PayReceipt, fetchIm
     if (input.svm === undefined || s.transaction === null || receipt.payer === null) return null;
     return checkSvmTransaction({
       memo: s.memo, transactionB64: s.transaction, lastValidBlockHeight: s.lastValidBlockHeight ?? null, signedSlot: s.signedSlot ?? null,
-      // No time of its own. Zero makes the check insist that the history is complete.
-      payer: receipt.payer, rpcUrl: input.svm.rpcUrl, signedAtMs: 0, fetch: fetchImpl,
+      payer: receipt.payer, rpcUrl: input.svm.rpcUrl, fetch: fetchImpl,
     });
   }
   const a = receipt.retry?.authorization;
@@ -770,6 +792,21 @@ async function checkReceipt(input: PayCheckedInput, receipt: PayReceipt, fetchIm
     },
     profile: CHAIN_PROFILES.base, rpcUrl, fetch: fetchImpl,
   });
+}
+
+/** Reads the chain for a payment the wallet was asked to sign. The RPC is the one of this call. */
+async function checkAsked(input: PayCheckedInput, asked: AskedPayment, fetchImpl: typeof fetch): Promise<PaymentCheck> {
+  const unread = { kind: "unverified", reason: "journal_record_invalid" } as const;
+  try {
+    if (asked.evm !== null) {
+      const rpcUrl = input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS.base : input.rpcUrl;
+      return await checkEvmPayment({ record: asked.evm, profile: CHAIN_PROFILES.base, rpcUrl, fetch: fetchImpl });
+    }
+    return input.svm === undefined ? unread : await checkSvmPayment({ ...asked.svm, rpcUrl: input.svm.rpcUrl }, fetchImpl);
+  } catch {
+    // The saved facts are not whole.
+    return unread;
+  }
 }
 
 type DecisionRow = Parameters<typeof appendDecision>[0];
@@ -886,6 +923,7 @@ async function loadRemote(
 
 type Prepared =
   | { kind: "result"; result: PayCheckedResult }
+  | Extract<IdempotencyHit, { kind: "asked" }>
   | { kind: "pay"; pendingId: string; spentAt: number; payTo: string; resourceId: string };
 
 async function prepare(input: {
@@ -900,12 +938,14 @@ async function prepare(input: {
   payTo: string | null;
   resourceId: string | null;
   decision: unknown;
+  expired: ReadonlySet<string>;
 }): Promise<Prepared> {
   const read = await readStore(input.store);
   if (!read.ok) return { kind: "result", result: await storeStopped(input.store, input.evidenceUrl) };
 
   if (input.key) {
-    const hit = idempotencyHit(read.lines, input.key, input.url, input.amountUsd, input.rulesJson);
+    const hit = idempotencyHit(read.lines, input.key, input.url, input.amountUsd, input.rulesJson, input.expired);
+    if (hit.kind === "asked") return hit;
     if (hit.kind === "replay") return { kind: "result", result: hit.result };
     if (hit.kind === "pending") return { kind: "result", result: unpaid("payment_pending", input.evidenceUrl) };
   }
@@ -1040,6 +1080,7 @@ async function executePayment(
   payTo: string,
   resourceId: string,
   store: string,
+  onWalletAsked: (payment: AskedPayment) => void,
 ): Promise<{ payment: Awaited<ReturnType<typeof payOrRefuse>>; delivered: boolean }> {
   const cap = ownCap(input.rules);
   const common = {
@@ -1061,6 +1102,7 @@ async function executePayment(
     ...(cap === undefined ? {} : { policy: { maxPerTxUsd: cap } }),
     ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
     apiUrl: apiRoot(input.baseUrl),
+    onWalletAsked,
     ...(resourceId !== "" ? { resourceId } : {}),
   };
   const payment =
@@ -1089,7 +1131,9 @@ export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResu
     ...(input.method === undefined ? {} : { method: input.method }),
     ...(input.body === undefined ? {} : { body: input.body }),
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
+    ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
     ...(input.rpcUrl === undefined ? {} : { rpcUrl: input.rpcUrl }),
+    ...(input.svm === undefined ? {} : { svmRpcUrl: input.svm.rpcUrl }),
     ...(input.idempotencyKey === undefined || input.idempotencyKey === ""
       ? {}
       : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(input.store ?? DEFAULT_DECISION_STORE) }),
@@ -1144,10 +1188,13 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
   const evidenceUrl = evidenceUrlOf(remote.decision);
   const payTo = payeeOf(remote.decision, remote.resolved);
 
+  // Keyed by row: what the chain showed as expired unused in this call.
+  const expired = new Set<string>();
   let prepared: Prepared;
   try {
-    prepared = await withStoreLock(store, () =>
+    const next = () => withStoreLock(store, () =>
       prepare({
+        expired,
         store,
         rules: input.rules,
         rulesJson,
@@ -1161,6 +1208,16 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
         decision: remote.decision,
       }),
     );
+    prepared = await next();
+    while (prepared.kind === "asked") {
+      const check = await checkAsked(input, prepared.payment, fetchImpl);
+      if (check.kind === "expired_unused") {
+        expired.add(prepared.pendingId);
+        prepared = await next();
+      } else {
+        prepared = { kind: "result", result: unpaid(check.kind === "used" ? "already_paid" : "payment_pending", evidenceUrl) };
+      }
+    }
   } catch (error) {
     if (error instanceof StoreLockError) return stopped(await storeStopped(store, evidenceUrl));
     throw error;
@@ -1173,10 +1230,13 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
 
   let payment: Awaited<ReturnType<typeof payOrRefuse>>;
   let delivered: boolean;
+  let asked: AskedPayment | null = null;
   try {
-    ({ payment, delivered } = await executePayment(input, withDecision(fetchImpl, remote.decisionUrl, remote.decision), payer, prepared.payTo, prepared.resourceId, store));
+    ({ payment, delivered } = await executePayment(input, withDecision(fetchImpl, remote.decisionUrl, remote.decision), payer, prepared.payTo, prepared.resourceId, store, (p) => { asked = p; }));
   } catch (error) {
-    // payOrRefuse throws only before anything is signed.
+    // payOrRefuse throws only when no signature reached it. A wallet that failed for another reason than its owner's no may
+    // still have signed, so what it was asked is kept and holds the key.
+    const wallet = asked === null || walletDeclined(error) ? "nothing" : asked;
     const paymentErrorResult = unpaid("payment_error", evidenceUrl);
     try {
       await withStoreLock(store, () =>
@@ -1199,6 +1259,7 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
               url: input.url,
               spend: null,
               result: paymentErrorResult,
+              wallet,
             },
           }),
         ),
@@ -1254,6 +1315,7 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
         : null,
       // Only the facts. The body goes to the caller and is not written down.
       result: { ...result, response: null },
+      ...(!signed && (payment.decision.reason_codes as readonly string[]).includes("spend_ledger_unreadable") ? { ledgerUnread: true } : {}),
     },
   });
   try {

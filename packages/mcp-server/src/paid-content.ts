@@ -262,6 +262,10 @@ function reasonMentionsAnswerNotDelivered(codes: readonly string[]): boolean {
   return codes.some((c) => String(c).includes("answer_not_delivered"));
 }
 
+/** The wallet was asked and gave an error, so this server holds no signature. */
+export const WALLET_ERROR_SUMMARY =
+  "Not paid by this server. The wallet returned an error, so no signature reached this SDK. If your signer can submit on its own, check the chain before calling again.";
+
 /** One wording for what happened to the money, used by safe_pay and pay_if_trusted. */
 export function moneySummary(input: {
   state: ToolPaymentState;
@@ -271,6 +275,8 @@ export function moneySummary(input: {
   earlier: boolean;
   status: string;
   reasonCodes?: readonly string[];
+  /** The record of the earlier payment, when one was found. */
+  previousPayment?: unknown;
 }): string {
   const { state, answer, url, earlier, status } = input;
   const codes = input.reasonCodes ?? [];
@@ -281,6 +287,12 @@ export function moneySummary(input: {
     return (
       `This call signed nothing for ${url}. The record of earlier payments could not be read, so it is not known whether one was made. ` +
       `Check that this server can read and write the directory in ${PAYMENT_JOURNAL_ENV} (default ~/.vet402/payments).`
+    );
+  }
+  if (earlier && state === "may_have_paid" && input.previousPayment == null && codes.includes("spend_ledger_unreadable")) {
+    return (
+      `This call signed nothing for ${url}. The spend ledger could not be read, so it is not known whether an earlier payment was made. ` +
+      "The owner should check the files in the spend directory."
     );
   }
   const onChain = codes.includes("settlement_confirmed_on_chain") || codes.includes("paid_without_answer");

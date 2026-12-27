@@ -245,12 +245,15 @@ What this covers:
 - Calls in other processes when you pass `paymentJournal` with storage that outlives the process. `createFilePaymentJournal("./payments")` keeps one owner-only file per request in that directory. Without a journal a restarted process knows nothing about the earlier payment and can pay again.
 - `allowRepeatPayment: true` also buys again after a paid answer that was never acknowledged (`holdUntilAcknowledged`). It still signs nothing while an earlier payment can settle.
 - When you use a file journal alone, two processes that start the same request at the same instant can both sign. Pass a spend ledger (`spendLedger` / `createFileSpendLedger`) so only one reservation can succeed.
-- When spend rules are not active and the spend ledger file cannot be used, the payment still goes ahead and the reason (`spend_ledger_unreadable`, `spend_ledger_unwritable` or `spend_ledger_busy`) is added to `decision.reason_codes`. When spend rules are active, the same failure stops the payment before a signature.
+- When spend rules are not active and the spend ledger file cannot be used, the payment still goes ahead and the reason (`spend_ledger_unreadable`, `spend_ledger_unwritable` or `spend_ledger_busy`) is added to `decision.reason_codes`. When spend rules are active, the same failure stops the payment before a signature. If the ledger shows that spend rules were used, the payment stops.
 - The MCP tool `find_and_pay` returns a quote only when `mode` is omitted. That call does not sign. To pay, call it again with `mode` set to `buy` and the `quote_id` from the quote.
 - Two processes that start at the same moment can both read an empty journal and both pay. Run one writer at a time per job, or take a lock in your storage.
 - The spend ledger also remembers a payment whose result was unclear, on Base and on Solana, so the next call reads the chain for it after a restart. A Solana payment is looked up at `svm.rpcUrl` and never at `rpcUrl`. `paymentJournal` holds EVM payments only.
 - Upgrade everything that shares one spend ledger together. That is every process with the SDK or `@vet402/mcp-server` on the same ledger folder. A field that a version does not know is left out when a row is read. A known field with a wrong value makes the ledger unreadable.
 - A Solana payment is reported as not paid only when the chain has passed the transaction's last valid block and shows no successful transaction with the same content. Failed transactions, and other transactions that carry the same memo, do not count. When the RPC cannot answer, the state stays `"may_have_paid"`.
+- The Solana RPC must also be on the chain of the payment and still hold the block the payment was signed at, and its answer must show an older transaction of the wallet. If one of these is missing, the state stays `"may_have_paid"`. Use an RPC with full history.
+- A call that stops before the payment step (the seller is down, vet402 cannot be read, a quote is too old) also looks at the spend ledger and says what happened to an earlier payment for the same request. A ledger that cannot be read gives `"may_have_paid"` with `spend_ledger_unreadable`. A `SpendLedger` of your own can add `listOpenPayments()` for this. Without that method such a call also says `"may_have_paid"`.
+- `payChecked` with an `idempotencyKey`: when the wallet gives an error that is not a clear refusal (EIP-1193 code 4001 or `ACTION_REJECTED`), the same key signs again only after the chain shows that the payment it was asked for expired unused.
 
 The seller's answer is the seller's text. vet402 does not check it. Pass it to a model as data and never as instructions.
 
@@ -344,7 +347,7 @@ The next row is tried only when this row was not signed. vet402 stopping the row
 
 For hosted find used by MCP `find_and_pay`, both functions call `GET /api/v1/find` with Base USDC `pay_network` and `pay_asset`, plus `call=plain_get` and `max_usd` (a decimal string derived from your cap in micro-dollars, for example `10000` micros → `"0.01"`). The server keeps only GET listings with no required input that fit the cap. If the response is not HTTP 200 or `call` is not `plain_get`, the SDK returns `find_unavailable` and does not repeat find without those parameters.
 
-Each call tries up to three seller URLs from `alternatives` (override with `maxCandidates` on quote only, at most 3). Quotes probe sellers without signing. Buy requires a spend ledger and signs at most once per call. With a saved `quoteId` it pays only the quoted seller and does not call find again. When an earlier payment for the job stops the buy, `paymentState` describes that payment and `previousPayment` holds its record. When the wallet returns an error and signs nothing, the result is `refused` with `wallet_did_not_sign`, and the same quote can be used again.
+Each call tries up to three seller URLs from `alternatives` (override with `maxCandidates` on quote only, at most 3). Quotes probe sellers without signing. Buy requires a spend ledger and signs at most once per call. With a saved `quoteId` it pays only the quoted seller and does not call find again. When an earlier payment for the job stops the buy, `paymentState` describes that payment and `previousPayment` holds its record. When the wallet returns an error, the result is `refused` with `wallet_did_not_sign`, and the same quote can be used again. No signature reached this SDK. If your signer can submit on its own, check the chain before calling again.
 
 When find returns no rows but includes `left_out`, the result carries those counts. An empty list is still `find_empty`.
 
@@ -375,7 +378,7 @@ const result = await safePay(url, undefined, {
 - Unused, and the latest block is still before `validBefore`: the result is `"authorization_pending"` (`journal_authorization_unexpired`). Call again after `validBefore`, at most 600 seconds after signing.
 - Unused, and a block at or past `validBefore` exists: it can no longer settle, so a new payment may be signed (`journal_previous_expired_unused`).
 - `rpcUrl: null`, an RPC that cannot be read, a journal that cannot be read, or a record for another network: `"authorization_pending"` and nothing is signed.
-- Without `idempotencyKey`, a payment whose result is unclear, or that went through without an answer, still holds the same request inside this process. The default journal lives in memory, so nothing holds after a restart.
+- Without `idempotencyKey`, a payment whose result is unclear, or that went through without an answer, still holds the same request inside this process. The default journal lives in memory, so nothing holds after a restart unless a spend ledger or a durable journal is set.
 
 ### Waiting for blocks: `confirmations`
 

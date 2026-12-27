@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readSellerOffer } from "../dist/approval-request.js";
 import { runFindAndPayTool } from "../dist/find-and-pay-tool.js";
-import { payIfTrusted } from "../dist/pay-if-trusted.js";
+import { payIfTrusted, refusedOnlyByCeiling } from "../dist/pay-if-trusted.js";
 import { resetSessionSpendForTests } from "../dist/policy-env.js";
 import { runSafePayTool } from "../dist/safe-pay-tool.js";
 import { SPEND_DIR_ENV, SPEND_TEST_HOME_ENV } from "../dist/spend-ledger-env.js";
@@ -154,4 +154,31 @@ test("the offer read for an approval link is one unpaid request, and only the pa
   }
   assert.equal((await readOffer([offer()], { fetch: async () => { throw new TypeError("down"); } })).accept, undefined);
   assert.equal((await readOffer([offer()], { fetch: async () => Response.json({}) })).accept, undefined);
+});
+
+test("the offer read for an approval link does not follow a redirect", async () => {
+  const seen = [];
+  await readOffer([offer()], { fetch: async (url, init) => { seen.push([url, init.redirect]); return new Response(null, { status: 302, headers: { location: `${URL_A}/next` } }); } });
+  assert.deepEqual(seen, [[URL_A, "manual"]]);
+});
+
+test("the offer read for an approval link asks only a URL that could be paid", async () => {
+  for (const [url, calls] of [
+    ["https://seller.test/a", 1], ["http://localhost:9/a", 1], ["http://127.0.0.1:9/a", 1], ["http://[::1]:9/a", 1], ["https://127.0.0.1:9/a", 1],
+    ["http://seller.test/a", 0], ["http://10.0.0.5/a", 0], ["https://10.0.0.5/a", 0], ["https://printer.local/a", 0], ["http://127.0.0.1.seller.test/a", 0],
+    ["ftp://localhost/a", 0], ["file:///etc/hosts", 0], ["not a url", 0],
+  ]) {
+    assert.equal((await readOffer([offer()], { url })).calls.length, calls, url);
+  }
+});
+
+test("a refusal by the ceiling asks the seller's price only when vet402 says ALLOW", async () => {
+  for (const [recommendation, asks] of [["ALLOW", true], ["WARN", false], ["BLOCK", false]]) {
+    const w = Object.assign(earlierPaymentWorld({ verdict: recommendation }), { seller: "ok" });
+    const out = await trusted(w, { amountUsd: 2, maxPerTxUsd: 1 });
+    // The verdict decides, also when the ceiling is the only word in the reasons.
+    const onlyCeiling = { ...out, refuse_reasons: ["price_above_ceiling"], measurement: { ...out.measurement, caller_policy: { reason_codes: ["price_above_ceiling"] } } };
+    assert.equal(out.measurement.recommendation, recommendation);
+    assert.equal(refusedOnlyByCeiling(onlyCeiling), asks, recommendation);
+  }
 });

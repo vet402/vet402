@@ -394,9 +394,17 @@ function offerOfPayee(header: string | null, payee: string): X402AcceptSummary |
   return undefined;
 }
 
+/** The rule of the paying functions: public https, or a server on this machine. */
+async function isSellerUrl(raw: string): Promise<boolean> {
+  const { protocol, hostname } = new URL(raw);
+  if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]") return protocol === "https:" || protocol === "http:";
+  const { isLocalHost } = await import("@vet402/sdk");
+  return protocol === "https:" && !isLocalHost(hostname);
+}
+
 /**
  * One unpaid request to the seller, for an approval link after a refusal above the ceiling. It signs nothing and sends
- * no payment header. Undefined when the seller does not ask this payee's price, or asks no more than the ceiling.
+ * no payment header. Undefined for a URL that cannot be paid, and when the seller does not ask this payee's price, or asks no more than the ceiling.
  */
 export async function readSellerOffer(input: {
   url: string;
@@ -406,6 +414,7 @@ export async function readSellerOffer(input: {
   fetch: typeof fetch;
 }): Promise<X402AcceptSummary | undefined> {
   try {
+    if (!(await isSellerUrl(input.url))) return undefined;
     const method = input.method.toUpperCase();
     const response = await input.fetch(input.url, {
       method,

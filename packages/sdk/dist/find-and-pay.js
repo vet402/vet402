@@ -25,7 +25,7 @@ import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { profileForCaip2 } from "./chain-profile.js";
-import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS } from "./payment-guard.js";
+import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, reportLedgerJob } from "./payment-guard.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 /** How many find rows one call may try. The server returns at most three. Two leaves one retry. */
 export const DEFAULT_FIND_AND_PAY_MAX_CANDIDATES = 2;
@@ -291,6 +291,32 @@ function rowsOf(body) {
     return urls;
 }
 export async function findAndPay(source, init, options) {
+    const result = await findAndPayOnce(source, init, options);
+    if (result.paymentState !== "not_paid" || options.spendLedger === undefined)
+        return result;
+    // The signature store of this call may be new. The ledger also knows what earlier processes paid for the job.
+    const job = jobKey(readSource(source), init, String(options.account.address));
+    const earlier = await reportLedgerJob({
+        ledger: options.spendLedger, jobKeys: [await spendJobKeySha256(job)], rpcUrl: options.rpcUrl, fetch: options.fetch ?? globalThis.fetch,
+    });
+    if (earlier.paymentState === "not_paid")
+        return result;
+    const reasonCodes = [...new Set([...result.reasonCodes, ...(earlier.reasonCodes ?? [])])];
+    if (earlier.unreadable)
+        return { ...result, paymentState: earlier.paymentState, reasonCodes };
+    const row = earlier.previousPayment;
+    return {
+        ...result,
+        status: result.status === "refused" ? "paid_outcome_unknown" : result.status,
+        paymentState: earlier.paymentState,
+        reasonCodes: ["already_signed", ...reasonCodes],
+        evidence: result.evidence ?? {
+            url: row?.resource ?? "", nonce: row?.nonce ?? null, txHash: row?.txHash ?? null,
+            response: { status: null, contentType: null, deliveryReason: "no_response" },
+        },
+    };
+}
+async function findAndPayOnce(source, init, options) {
     const query = readSource(source);
     const { maxMicros, maxCandidates, checkTimeoutMs } = validate(options);
     const fetchFn = options.fetch ?? globalThis.fetch;

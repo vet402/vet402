@@ -2127,7 +2127,7 @@ test("§2.6 ledger busy without rules → sign 1, paid, notice", async () => {
   assert.ok(r.decision.reason_codes.includes("spend_ledger_busy"));
 });
 
-test("spend_ledger_unreadable keeps paymentState not_paid and previousPayment null", async () => {
+test("spend_ledger_unreadable: paymentState is may_have_paid and previousPayment is null", async () => {
   const dir = freshDir("slp-unreadable-");
   const ledger = createTestSpendLedger(dir, 5, { rulesEnforced: true });
   writeFileSync(join(dir, "ledger-v1.json"), "{not-valid-json", { mode: 0o600 });
@@ -2147,7 +2147,7 @@ test("spend_ledger_unreadable keeps paymentState not_paid and previousPayment nu
   });
   assert.equal(r.signed, false);
   assert.equal(signs.length, 0);
-  assert.equal(r.paymentState, "not_paid");
+  assert.equal(r.paymentState, "may_have_paid");
   assert.equal(r.previousPayment, null);
   assert.ok(r.decision.reason_codes.includes("spend_ledger_unreadable"));
 });

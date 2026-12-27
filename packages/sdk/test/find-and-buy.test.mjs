@@ -1130,6 +1130,7 @@ test("mid1 buyFindAndBuy pay exception maps safe_pay seller ledger", async () =>
     },
     finishPayment: (input) => innerLedger.finishPayment(input),
     finishPaymentIfUnchanged: (input) => innerLedger.finishPaymentIfUnchanged(input),
+    listOpenPayments: () => innerLedger.listOpenPayments(),
   };
   const typeErr = await buyFindAndBuy({ q: FIND_JOB }, {
     account: w.account,

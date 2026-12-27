@@ -1019,6 +1019,19 @@ test("pay_if_trusted: a seller vet402 does not allow gets no approval link above
   }
 });
 
+test("pay_if_trusted: when the server waives the verdict, a WARN above the ceiling still asks the seller nothing", async () => {
+  const { spendDir, rulesPath } = spendLayout();
+  const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
+  try {
+    const env = baseEnv(spendDir, rulesPath, mock, { ...OVER_CAP, VOUCH_ALLOW_WAIVE_VET402: "true", VOUCH_MIN_L1_DELIVERIES: "1" });
+    const out = await overCapTools.pay_if_trusted(env, { decisionProfile: "block" });
+    assert.ok(out.payload.refuse_reasons.includes("price_above_ceiling"), JSON.stringify(out.payload.refuse_reasons));
+    assert.deepEqual([out.sellerStats.unpaidGets, out.signCount, mock.state.calls], [0, 0, 0]);
+  } finally {
+    await mock.close();
+  }
+});
+
 test("pay_if_trusted: without spend rules a price above the ceiling asks the seller nothing", async () => {
   const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
   try {

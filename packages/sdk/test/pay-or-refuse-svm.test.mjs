@@ -620,7 +620,9 @@ function lostAnswerHarness(state) {
         own !== undefined ? own(req)
         : req.method === "getLatestBlockhash" ? { context: { slot: 40 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: LAST_VALID } }
         : req.method === "getEpochInfo" ? { absoluteSlot: state.height + 10, blockHeight: state.height }
-        : req.method === "getSignaturesForAddress" ? state.history
+        : req.method === "getSignaturesForAddress" ? (state.onlyHistory ? state.history : [...state.history, rowOf("older", "x", { slot: 39 })])
+        : req.method === "getGenesisHash" ? "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+        : req.method === "getFirstAvailableBlock" ? 0
         : req.method === "getTransaction" ? (state.txs.has(req.params[0]) ? { slot: 41, transaction: [state.txs.get(req.params[0]), "base64"] } : null)
         : null;
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result }), { status: 200, headers: { "content-type": "application/json" } });
@@ -746,6 +748,7 @@ for (const [method, answer] of Object.entries(unreadable)) {
 test("S36 Solana: 履歴が署名の時まで遡れない時（1000 件で埋められた）は、払わない。遡れていれば払える", async () => {
   const { state, call, sent } = await lostSvmPayment();
   state.height = LAST_VALID + 1;
+  state.onlyHistory = true;
   state.history = Array.from({ length: 1000 }, (_, i) => rowOf(`spam${i}`, "x", { slot: 60 }));
   assert.equal((await call()).paymentState, "may_have_paid");
   assert.equal(sent(), 1);

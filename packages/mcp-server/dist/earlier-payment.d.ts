@@ -2,16 +2,29 @@
  * Before a tool answer says "not_paid", read what is known about an earlier payment for the same request.
  * Never signs and never throws to callers.
  */
-import type { EarlierPaymentReport, SafePayJournal } from "@vet402/sdk";
+import type { EarlierPaymentReport, SafePayJournal, SpendLedger } from "@vet402/sdk";
 import { type ToolPaymentState } from "./paid-content.js";
 export type EarlierPaymentLookup = {
-    url: string;
+    /** Undefined for a find-and-pay job named by a search. Its payment is found by `job`. */
+    url: string | undefined;
+    /** What was asked for, as the summary names it. Default: `url`. */
+    label?: string;
     method?: string;
     body?: string | null;
     /** Null looks up by URL only across payers. */
     payer: string | null;
+    /** The find-and-pay job. Its payment has a key of its own on the spend ledger. */
+    job?: {
+        q: string;
+    } | {
+        url: string;
+    };
     paymentJournal?: SafePayJournal;
+    spendLedger?: SpendLedger;
+    /** The call asks for another payment for the same request. */
+    allowRepeatPayment?: boolean;
     rpcUrl?: string;
+    svmRpcUrl?: string;
     fetch?: typeof fetch;
 };
 /** Maps {@link EarlierPaymentReport} to tool fields. Shared by cap exits and refusal upgrades. */

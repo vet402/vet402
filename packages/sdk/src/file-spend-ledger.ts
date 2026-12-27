@@ -11,6 +11,7 @@ import {
   finishPaymentOnLedger,
   isMaxPerDaySpendRule,
   ledgerInfraShouldBlockWhenRulesOptional,
+  openPaymentsOnLedger,
   parseSpendLedgerFile,
   pickExpiredPendingForReconcile,
   beginApprovalHoldOnLedger,
@@ -555,6 +556,18 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
         });
       } catch {
         return false;
+      }
+    },
+    listOpenPayments: async () => {
+      await waitBeforeReadingPaymentStores();
+      try {
+        // No lock: the file is replaced in one step, so a read sees one whole version of it.
+        return { ok: true as const, rows: openPaymentsOnLedger((await readLedgerOrThrow()).rows, clock()) };
+      } catch {
+        const { lstat } = await import("node:fs/promises");
+        // A file stands where a folder of this path would be, so there is no ledger.
+        const code = await lstat(ledgerPath).then(() => undefined, errnoCode);
+        return code === "ENOTDIR" ? { ok: true as const, rows: [] } : { ok: false as const };
       }
     },
     recordAnswerSavedPath: async (input) => {

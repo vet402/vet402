@@ -153,6 +153,8 @@ export {
   type AcknowledgePaymentInput,
   type RecordAnswerSavedPathInput,
 } from "./acknowledge-payment.js";
+export { isLocalHost } from "./local-host.js";
+export { findBuyJobKeySha256 } from "./find-buy-job.js";
 export { beginAnswerAckClearing, waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { type SellerRequestBody } from "./seller-request.js";
 export {
