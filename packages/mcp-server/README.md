@@ -213,7 +213,7 @@ The 24-hour and hourly totals of the spend rules start at zero in the new folder
 
 `pay_if_trusted` takes optional `onUnresolved`: `uncatalogued` (default, judge like any seller outside the catalogue) or `refuse` (stop on a shared host when the URL matches no listing).
 
-Requests to the vet402 API carry `User-Agent: vet402-mcp/<version>` (unreleased, lands with 0.3.1), so
+Requests to the vet402 API carry `User-Agent: vet402-mcp/<version>`, so
 vet402 can count calls per client version. Sellers are not sent it.
 
 > **0.1.0 defaults `VOUCH_API_URL` to `http://localhost:3000/api/v1`** — a

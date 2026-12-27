@@ -2,9 +2,9 @@
 
 ## 0.15.1
 
-- One rule for a repeated request, in every paying function: the SDK signs again only when the chain shows that the earlier payment expired unused. An earlier payment that settled, can still settle or cannot be read is reported in `paymentState` and `previousPayment`, also when the call stops before its payment step. See "What happened to the money" in the README.
+- One rule for a request whose earlier payment is unclear or brought no answer, in every paying function: without `allowRepeatPayment`, the same request with the same `idempotencyKey` is signed again only when the chain shows that the earlier payment expired unused. A purchase that was answered does not hold the next one, so the same call buys again. An earlier payment that holds the request is reported in `paymentState` and `previousPayment`, also when the call stops before its payment step. See "What happened to the money" in the README.
 - `findAndPay` and `buyFindAndBuy` return the status `paid_outcome_unknown` where an earlier payment for the job stops the call. The status was `refused`. Read `paymentState` and `previousPayment` for the money.
-- The spend ledger also remembers Solana payments, and an earlier one is looked up at `svm.rpcUrl`, for at most 20 seconds and 10 pages of the wallet's history. Use an RPC with full history.
+- An earlier Solana payment on the spend ledger is now looked up on the chain at `svm.rpcUrl`, for at most 20 seconds and 10 pages of the wallet's history. Use an RPC with full history.
 - Upgrade every process that shares one spend ledger folder together, `@vet402/mcp-server` included. The reader leaves out fields that it does not know. A `SpendLedger` of your own can add the optional `listOpenPayments()`.
 - `keyless_daily_limit` and `rate_limited` are named next to `evidence_unavailable` by `payOrRefuse`, `pay`, `safePay`, `findAndPay` and `buyFindAndBuy`. `payChecked` returns the word in `vet402Limit`. Nothing is signed for that URL.
 - `payChecked` takes `apiKey`, applies `rules.maxPerTxUsd` to the price the seller asks for, and names the reason of a refusal in `refusedBy`.

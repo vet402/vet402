@@ -3,8 +3,8 @@
 ## 0.1.13
 
 - `npx vet402 check` sends the key in `VET402_API_KEY` when it is set. When the free checks without a key are used up for the day, the command says so, names the time they come back, and exits with code 3.
-- `vet402/buyer` uses `@vet402/sdk` 0.15.1. `payOrRefuse` signs the same request again only when the chain shows that the earlier payment expired unused, and it names `keyless_daily_limit` and `rate_limited`. See the CHANGELOG of `@vet402/sdk` for 0.14.0 to 0.15.1.
-- `vet402/seller` uses `@vet402/middleware` 0.5.4. The facilitator wrapper reads more network names and returns `payToReason`.
+- `vet402/buyer` uses `@vet402/sdk` 0.15.1. While an earlier payment is unclear or brought no answer, `payOrRefuse` signs the same request again only when the chain shows that the payment expired unused, unless you pass `allowRepeatPayment`. A purchase that was answered does not hold the next one. It also names `keyless_daily_limit` and `rate_limited`. See the CHANGELOG of `@vet402/sdk` for 0.14.0 to 0.15.1.
+- `vet402/seller` uses `@vet402/middleware` 0.5.4. The facilitator wrapper, imported from `@vet402/middleware/facilitator`, reads more network names and returns `payToReason`.
 
 ## 0.1.12
 

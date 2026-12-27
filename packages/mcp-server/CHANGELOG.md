@@ -2,7 +2,8 @@
 
 ## 0.5.1
 
-- A result that an earlier payment stopped says so: `payment_state` and `previous_payment` describe that payment, also on Solana and after a restart. The same request is signed again only when the chain shows that the earlier payment expired unused.
+- A result that an earlier payment stopped says so: `payment_state` and `previous_payment` describe that payment, also on Solana and after a restart. While that payment is unclear or brought no answer, the same request is signed again only when the chain shows that it expired unused, or when `allow_repeat_payment` is true and the payment went through. A purchase that was answered does not hold the next one.
+- `@vet402/mcp-server` 0.5.0 also gets `@vet402/sdk` 0.15.1 on a new install. With that pair, a repeat purchase that the spend rules stop returns no approval link. Upgrade to 0.5.1 for the link.
 - `find_and_pay` returns the status `paid_outcome_unknown` where an earlier payment for the job stops it. The status was `refused`.
 - The README section "A payment that stays unclear" lists what the owner of the wallet can do when a payment stays at `may_have_paid`.
 - `check_resource_decision` takes `network` and returns `decision_network`. `pay_if_trusted` reads the verdict for the chain of its payee.

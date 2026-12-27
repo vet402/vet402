@@ -2870,7 +2870,7 @@ function assertChainReaders(rail: PayRail, primary: unknown, cross: unknown, pro
       "invalid_evidence_policy: evidence.minChainReceipts counts USDC receipts on an EVM chain; a base58 (Solana) payee cannot use it.",
     );
   }
-  // 当面は testnet だけ（2026-09-25 Takeshi 決定）。payTo 宛ての USDC 受領は売り手が自分で作れるので、
+  // 当面は testnet だけ（2026-09-25 決定）。payTo 宛ての USDC 受領は売り手が自分で作れるので、
   // 本番 Base で vet402 の判定を外す床としては弱い。Tokyo の後で広げるかを決める。
   if (profile.name !== "base-sepolia") {
     throw new Error(
