@@ -55,7 +55,12 @@
     "claude",
     "cursor",
     "vet402",
-    "agent-payments"
+    "agent-payments",
+    "reputation",
+    "seller-reputation",
+    "trust",
+    "guard",
+    "payment-guard"
   ],
   "files": [
     "dist",

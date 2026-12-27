@@ -53,7 +53,13 @@
     "agent-to-agent",
     "buyer",
     "seller",
-    "sdk"
+    "sdk",
+    "seller-check",
+    "reputation",
+    "seller-reputation",
+    "trust",
+    "guard",
+    "payment-guard"
   ],
   "files": [
     "dist",

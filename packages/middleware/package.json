@@ -64,7 +64,12 @@
     "nextjs",
     "base",
     "onchain",
-    "vet402"
+    "vet402",
+    "reputation",
+    "seller-reputation",
+    "trust",
+    "guard",
+    "payment-guard"
   ],
   "files": [
     "dist",
