@@ -1,12 +1,12 @@
 // S2 acceptance tests 32–41: approval links via tools/call (safe_pay + pay_if_trusted).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, chmodSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, chmodSync, existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resetSessionSpendForTests } from "../dist/policy-env.js";
-import { resetSpendLedgerEnvForTests, SPEND_DIR_ENV, SPEND_RULES_ENV } from "../dist/spend-ledger-env.js";
+import { resetSpendLedgerEnvForTests, SPEND_DIR_ENV, SPEND_RULES_ENV, SPEND_TEST_HOME_ENV } from "../dist/spend-ledger-env.js";
 import { createServer as createHttpsServer } from "node:https";
 import { execSync } from "node:child_process";
 import { callMcpTool, callMcpToolSequence } from "./helpers/call-mcp-tool.mjs";
@@ -1041,5 +1041,23 @@ test("pay_if_trusted: without spend rules a price above the ceiling asks the sel
     assert.deepEqual([out.sellerStats.unpaidGets, out.signCount, mock.state.calls], [0, 0, 0]);
   } finally {
     await mock.close();
+  }
+});
+
+test("a server whose ledger setting stops every payment still reads the ledger it has before it says what happened", async () => {
+  const calls = {
+    pay_if_trusted: PIT_ARGS,
+    safe_pay: { url: SHARED_URL, maxUsd: 1 },
+    find_and_pay: { q: "weather", mode: "buy" },
+  };
+  for (const [ledger, state] of [[null, "not_paid"], ["{", "may_have_paid"]]) {
+    const home = mkdtempSync(join(tmpdir(), "appr-home-"));
+    mkdirSync(join(home, "spend"), { mode: 0o700 });
+    if (ledger !== null) writeFileSync(join(home, "spend", "ledger-v1.json"), ledger, { mode: 0o600 });
+    const env = { [SPEND_TEST_HOME_ENV]: home, [SPEND_DIR_ENV]: "0", VOUCH_PAYER_PRIVATE_KEY: `0x${"11".repeat(32)}` };
+    for (const [tool, args] of Object.entries(calls)) {
+      const out = await callMcpTool(tool, args, env, { payFlow: true, sellerUsd: 0.06 });
+      assert.deepEqual([out.payload.payment_state, out.signCount], [state, 0], `${tool}: ${JSON.stringify(out.payload)}`);
+    }
   }
 });

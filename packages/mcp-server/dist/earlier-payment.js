@@ -16,9 +16,7 @@ async function report(lookup) {
         // A job that is not valid was never paid for.
         const jobKeys = job === undefined || payer === null ? [] : await sdk.findBuyJobKeySha256(payer, job).then((key) => [key], () => []);
         if (url === undefined) {
-            return jobKeys.length === 0
-                ? { paymentState: "not_paid", previousPayment: null, unreadable: false }
-                : await sdk.findEarlierPayment({ ...common, url: JOB_ONLY_URL, spendLedger, jobKeys });
+            return await sdk.findEarlierPayment({ ...common, url: JOB_ONLY_URL, jobKeys, ...(jobKeys.length === 0 ? {} : { spendLedger }) });
         }
         if (payer !== null)
             return await sdk.findEarlierPayment({ ...common, url, paymentJournal, spendLedger, jobKeys });
