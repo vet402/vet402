@@ -40,12 +40,14 @@ test("the note is at most 6 lines with its markers, in ASCII, and says when, how
   assert.equal(NOTE_LINES.at(-1), NOTE_END);
   assert.match(NOTE, /^[\x20-\x7e\n]+$/);
   assert.match(NOTE, /HTTP 402/);
-  assert.match(NOTE, /curl -sG https:\/\/vet402\.com\/api\/v1\/check --data-urlencode "url=THE_URL"/);
-  assert.ok(NOTE.indexOf("/api/v1/check") < NOTE.indexOf("https://vet402.com/https://host/path"));
-  assert.match(NOTE, /`BLOCK`: do not pay/);
-  assert.match(NOTE, /says nothing good or bad about the seller/);
-  assert.match(NOTE, /your own spending limit/);
-  assert.match(NOTE, /answers 402 or 429, the URL was not checked: ask your user before paying/);
+  assert.ok(NOTE_LINES.slice(1, -1).join(" ").split(/\s+/).length <= 90);
+  // The short form comes first. -L is needed: the server folds the // with a 308.
+  assert.match(NOTE, /- Run `curl -sL https:\/\/vet402\.com\/https:\/\/host\/path`, or for a URL with `\?`: `curl -sG https:\/\/vet402\.com\/api\/v1\/check --data-urlencode "url=URL"`/);
+  assert.match(NOTE, /Leave out keys and personal data/);
+  assert.match(NOTE, /`BLOCK` = do not pay\./);
+  assert.match(NOTE, /`ALLOW` = past purchases returned content, no promise about the next one/);
+  assert.match(NOTE, /`NO RECORD` or `null` = unknown, neither good nor bad/);
+  assert.match(NOTE, /`NOT CHECKED`, 402 or 429 from vet402 = unchecked\. Do not pay for the check, ask your user/);
   assert.match(NOTE, /npx vet402 init --remove/);
   // One comment per marker line and no other hidden text. Public wording rules of the site.
   assert.equal(NOTE.match(/<!--/g).length, 2);
@@ -129,7 +131,7 @@ test("bytes outside the note survive adding, updating and removing: line ends, B
     assert.equal(/\r\n/.test(added), crlf, `${name}: line ends`);
     if (crlf) assert.doesNotMatch(added, /(?<!\r)\n/, `${name}: line ends`);
     // An older note in the same place is updated, and the file goes back to the same bytes.
-    writeFileSync(join(p.dir, "AGENTS.md"), Buffer.from(written.toString("latin1").replace("Read `recommendation`.", "Old text."), "latin1"));
+    writeFileSync(join(p.dir, "AGENTS.md"), Buffer.from(written.toString("latin1").replace("- `BLOCK` =", "- Old text."), "latin1"));
     const update = await p.run(["--yes"]);
     assert.match(update.out, /\n-- Old text\./, name);
     assert.deepEqual(p.read("AGENTS.md"), written, `${name}: update`);

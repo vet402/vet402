@@ -3,13 +3,13 @@
 // markers goes back to disk byte for byte, whatever the encoding of the file is.
 export const NOTE_START = "<!-- vet402:start -->";
 export const NOTE_END = "<!-- vet402:end -->";
-/** Six lines with the markers. ASCII, so the bytes are the same in every encoding init accepts. */
+/** Six lines with the markers and at most 90 words, because an agent loads them in each conversation. -L follows the 308 that folds `//`. ASCII, so the bytes are the same in every encoding init accepts. */
 export const NOTE_LINES = [
     NOTE_START,
-    "## Before paying an x402 URL: check it with vet402",
-    '- When a URL answers HTTP 402 with x402 payment terms, first run `curl -sG https://vet402.com/api/v1/check --data-urlencode "url=THE_URL"`. It needs no key. Leave keys, logins and personal data out of THE_URL. Where the short form is live, `https://vet402.com/https://host/path` answers in plain text.',
-    "- Read `recommendation`. `BLOCK`: do not pay. `null`: vet402 has no verdict, which says nothing good or bad about the seller. `ALLOW` and `WARN` describe past purchases. Set your own spending limit in each case.",
-    "- If vet402 itself answers 402 or 429, the URL was not checked: ask your user before paying for a check. To remove this note, run `npx vet402 init --remove`.",
+    "## Before paying an x402 URL (HTTP 402), check it with vet402",
+    '- Run `curl -sL https://vet402.com/https://host/path`, or for a URL with `?`: `curl -sG https://vet402.com/api/v1/check --data-urlencode "url=URL"`. Leave out keys and personal data.',
+    "- `BLOCK` = do not pay. `ALLOW` = past purchases returned content, no promise about the next one. `NO RECORD` or `null` = unknown, neither good nor bad.",
+    "- `NOT CHECKED`, 402 or 429 from vet402 = unchecked. Do not pay for the check, ask your user. Remove this note: `npx vet402 init --remove`.",
     NOTE_END,
 ];
 /** A new Cursor rule file needs this header: Cursor reads `.mdc` files and applies them by their frontmatter. */

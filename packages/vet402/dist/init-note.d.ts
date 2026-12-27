@@ -1,6 +1,6 @@
 export declare const NOTE_START = "<!-- vet402:start -->";
 export declare const NOTE_END = "<!-- vet402:end -->";
-/** Six lines with the markers. ASCII, so the bytes are the same in every encoding init accepts. */
+/** Six lines with the markers and at most 90 words, because an agent loads them in each conversation. -L follows the 308 that folds `//`. ASCII, so the bytes are the same in every encoding init accepts. */
 export declare const NOTE_LINES: readonly string[];
 export type NoteState = {
     state: "none";
