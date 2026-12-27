@@ -1723,6 +1723,17 @@ button.sampleRow:hover {
   }
 }
 
+@media (max-width: 374px) {
+  .brand {
+    gap: 6px;
+  }
+
+  .brand svg {
+    width: 26px;
+    height: 26px;
+  }
+}
+
 @media (max-width: 360px) {
   .bar {
     flex-wrap: wrap;
