@@ -370,7 +370,7 @@ test("the developer check keeps a typed user name and password out of the reques
     asked.push(path);
     return new Promise<Response>((resolve) => answers.push(resolve));
   }) as unknown as typeof fetch;
-  const { box, done } = await mount(React.createElement(HomeDeveloper, { s: css, children: null }));
+  const { box, done } = await mount(React.createElement(HomeDeveloper, { s: css } as never));
   const input = box.querySelector("input")!;
   const form = box.querySelector("form")!;
   const type = async (value: string) => {
@@ -389,5 +389,37 @@ test("the developer check keeps a typed user name and password out of the reques
   const out = box.querySelector("pre")!.textContent!;
   assert.match(out, /second/);
   assert.doesNotMatch(out, /first/);
+  await done();
+});
+
+test("a BLOCK row never puts the seller's address in the box, the card or a title", async () => {
+  const { HomeSamples } = await import("@/components/site/home/HomeSamples");
+  const row = { recommendation: "BLOCK", subjectLabel: "https://pay.example/v1/secret", href: "/api/v1/resources/x/decision", topReason: "l1_never_delivered", delivered: 0, attempts: 3, counted: 3 };
+  g.fetch = (async () => Response.json({ recommendation: "BLOCK", reason_codes: ["l1_never_delivered"], reasons: [] })) as unknown as typeof fetch;
+  const card = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: null }));
+  dom.window.matchMedia = (() => ({ matches: true })) as never;
+  dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+  const list = await mount(React.createElement(HomeSamples, { rows: [row as never], s: css }));
+  await act(async () => void list.box.querySelector("button")!.click());
+  await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+  for (const html of [card.box.innerHTML, list.box.innerHTML]) assert.doesNotMatch(html, /pay\.example\/|secret/);
+  assert.equal(card.box.querySelector("input")!.value, "");
+  assert.match(card.box.textContent!, /BLOCK/);
+  await card.done();
+  await list.done();
+});
+
+test("a link to the developer section opens it and aims at it again once it has its full height", async () => {
+  const { HomeDeveloper } = await import("@/components/site/home/HomeDeveloper");
+  let aimed = 0;
+  dom.window.HTMLElement.prototype.scrollIntoView = () => void (aimed += 1);
+  const { box, done } = await mount(React.createElement(HomeDeveloper, { s: css } as never));
+  const fold = box.querySelector("details")!;
+  assert.equal(fold.open, false);
+  dom.window.location.hash = "#lp-developers";
+  await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+  assert.equal(fold.open, true);
+  assert.equal(aimed, 1);
+  dom.window.location.hash = "";
   await done();
 });

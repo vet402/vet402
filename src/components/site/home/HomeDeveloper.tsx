@@ -51,7 +51,10 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
 
   useEffect(() => {
     const open = () => {
-      if (window.location.hash === "#lp-developers" && box.current) box.current.open = true;
+      if (window.location.hash !== "#lp-developers" || !box.current || box.current.open) return;
+      box.current.open = true;
+      // The browser aimed at the closed, shorter page. Aim again now that the section has its full height.
+      box.current.scrollIntoView();
     };
     open();
     window.addEventListener("hashchange", open);
@@ -75,8 +78,9 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
   async function onFind(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
+    const job = String(f.get("q")).trim();
     const q = new URLSearchParams({
-      q: String(f.get("q")),
+      q: urlOf(job)?.href ?? job,
       pay_network: String(f.get("network")),
       pay_asset: String(f.get("asset")),
       max_usd: String(f.get("max")),

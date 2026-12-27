@@ -222,6 +222,8 @@ export function HomeTryJob({
     run.current = ac;
     const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
     const url = urlOf(value);
+    // A user name and password leave the box as well as the request.
+    if (url && value.includes("@")) setText(url.href);
     track("home_paste_submit", { r: "internal" });
     setState({ at: "loading", text: "Checking the public record…" });
     let next: State;
@@ -250,7 +252,8 @@ export function HomeTryJob({
       const ac = new AbortController();
       run.current = ac;
       const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
-      setText(subject);
+      // A masked seller is not something a reader can search for, so it stays out of the box.
+      setText(urlOf(subject) ? subject : "");
       setState({ at: "loading", text: "Checking the public record…" });
       let next: State;
       try {
