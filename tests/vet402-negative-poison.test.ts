@@ -1,19 +1,11 @@
 // ============================================================
-// vet402 2026-08-13 — negative-score poisoning (HIGH-A, R3 backdoor round).
+// Which reports may move a wallet's PUBLIC payee score (the number the SDK's
+// SpendGuard reads before releasing funds).
 //
-// The attack: any free key could BLOCK any payee's PUBLIC score with two
-// requests. Score the victim V (mint a trust_event you own, wallet=V), then
-// POST confirmed_fraud on your OWN verdict. getOutcomesForWallet(V) returned
-// that row, and applyOutcomeAdjustment capped the score at 15 → BLOCK the
-// moment ANY negative existed — reporter trust, payment relationship, and
-// report count all unchecked. That BLOCK is what the SDK's SpendGuard reads
-// before releasing funds, so a competitor's payments stopped.
-//
-// The fix (this suite drives the pure decision): a negative label caps the
-// public score only when it is TRUSTED — auto (chain-observed), a verified
-// counterparty (the reporter actually paid the subject), or corroborated by
-// enough independent accounts. A lone self-authored partner report is retained
-// but UNCORROBORATED, and cannot move the money-facing number.
+// A negative label caps the score only when the chain ties it to the wallet:
+// auto (chain-observed) or a verified counterparty (the reporter paid the
+// subject). Every other partner report is kept and disclosed, and the score
+// stays as measured, whatever the number of reporters.
 //
 // Run: npm test  (or: npx tsx --test tests/vet402-negative-poison.test.ts)
 // ============================================================
@@ -23,7 +15,6 @@ import type { WalletOutcomeRow } from "@/lib/db/outcome-writer";
 import {
   applyOutcomeAdjustment,
   EMPTY_OUTCOME_TRUST,
-  REQUIRED_INDEPENDENT_REPORTERS,
   type OutcomeTrust,
 } from "@/lib/scoring/outcome-adjustment";
 
@@ -55,7 +46,6 @@ function autoOutcome(outcomeType: string): WalletOutcomeRow {
 function trust(overrides: Partial<OutcomeTrust> = {}): OutcomeTrust {
   return {
     verifiedCounterparties: overrides.verifiedCounterparties ?? new Set(),
-    accountByReporter: overrides.accountByReporter ?? new Map(),
   };
 }
 
@@ -71,32 +61,18 @@ test("ATTACK: a lone self-authored partner fraud report cannot move the public s
   assert.deepEqual(result.uncorroboratedNegativeTypes, ["confirmed_fraud"], "it is retained, not discarded");
 });
 
-test("ATTACK: two throwaway keys are still below the corroboration bar", () => {
-  // Two distinct anonymous keys (unknown accounts) — the cheapest sybil. Must
-  // stay uncorroborated: the bar is REQUIRED_INDEPENDENT_REPORTERS = 3.
-  const outcomes = [partnerNegative("throwaway-1"), partnerNegative("throwaway-2")];
-  const result = applyOutcomeAdjustment(CLEAN_SCORE, outcomes, EMPTY_OUTCOME_TRUST);
-  assert.equal(result.score, CLEAN_SCORE);
-  assert.equal(REQUIRED_INDEPENDENT_REPORTERS, 3);
-});
-
-test("ATTACK: many keys under ONE account collapse to a single voice", () => {
-  // One actor, three api keys, all under account "acct-sybil". Independence is
-  // by account, so this is one reporter, not three — stays uncorroborated.
-  const outcomes = [
-    partnerNegative("key-a"),
-    partnerNegative("key-b"),
-    partnerNegative("key-c"),
-  ];
-  const accountByReporter = new Map<string, string | null>([
-    ["key-a", "acct-sybil"],
-    ["key-b", "acct-sybil"],
-    ["key-c", "acct-sybil"],
-  ]);
-  const result = applyOutcomeAdjustment(CLEAN_SCORE, outcomes, trust({ accountByReporter }));
-  assert.equal(result.score, CLEAN_SCORE, "one actor cannot manufacture a crowd from many keys");
-  assert.deepEqual(result.uncorroboratedNegativeTypes, ["confirmed_fraud"]);
-});
+for (const reporters of [2, 3, 10, 200]) {
+  test(`${reporters} reporters with no payment to the wallet leave the public score as measured`, () => {
+    const outcomes = Array.from({ length: reporters }, (_, i) =>
+      partnerNegative(`key-${i}`, i % 2 === 0 ? "confirmed_fraud" : "chargeback_dispute"),
+    );
+    const result = applyOutcomeAdjustment(CLEAN_SCORE, outcomes, EMPTY_OUTCOME_TRUST);
+    assert.equal(result.score, CLEAN_SCORE);
+    assert.equal(result.adjustment, 0);
+    assert.deepEqual(result.trustedNegativeTypes, []);
+    assert.deepEqual([...result.uncorroboratedNegativeTypes].sort(), ["chargeback_dispute", "confirmed_fraud"]);
+  });
+}
 
 // ---- LEGITIMATE NEGATIVES STILL BITE ---------------------------------------
 
@@ -118,32 +94,16 @@ test("REGRESSION: an auto-detected rug_pull_outflow still caps at 15", () => {
   assert.deepEqual(result.trustedNegativeTypes, ["rug_pull_outflow"]);
 });
 
-test("three INDEPENDENT accounts corroborate and cap the score", () => {
+test("one verified counterparty among many reporters caps the score, with its own type only", () => {
   const outcomes = [
-    partnerNegative("k1"),
-    partnerNegative("k2"),
-    partnerNegative("k3"),
+    partnerNegative("k1", "chargeback_dispute"),
+    partnerNegative("k2", "chargeback_dispute"),
+    partnerNegative("paid", "confirmed_fraud"),
   ];
-  const accountByReporter = new Map<string, string | null>([
-    ["k1", "acct-1"],
-    ["k2", "acct-2"],
-    ["k3", "acct-3"],
-  ]);
-  const result = applyOutcomeAdjustment(CLEAN_SCORE, outcomes, trust({ accountByReporter }));
-  assert.equal(result.score, 15, "three independent accounts is corroboration");
-  assert.equal(result.trustedNegativeTypes.includes("confirmed_fraud"), true);
-});
-
-test("three distinct anonymous keys (no known account) also corroborate", () => {
-  // Unknown-account reporters fall back to per-key independence. Three genuinely
-  // distinct keys is still three voices.
-  const outcomes = [
-    partnerNegative("anon-1"),
-    partnerNegative("anon-2"),
-    partnerNegative("anon-3"),
-  ];
-  const result = applyOutcomeAdjustment(CLEAN_SCORE, outcomes, EMPTY_OUTCOME_TRUST);
+  const result = applyOutcomeAdjustment(CLEAN_SCORE, outcomes, trust({ verifiedCounterparties: new Set(["paid"]) }));
   assert.equal(result.score, 15);
+  assert.deepEqual(result.trustedNegativeTypes, ["confirmed_fraud"]);
+  assert.deepEqual(result.uncorroboratedNegativeTypes, ["chargeback_dispute"]);
 });
 
 // ---- POSITIVES / MIXTURES --------------------------------------------------

@@ -154,6 +154,87 @@ test("D2 judgeDelivery covers each reason", () => {
   assert.deepEqual(judgeDelivery({ status: 200, contentType: null, body: body("x") }, { mimeType: null, outputSchema: null }), { delivered: true, shapeMatches: null, reason: "ok" });
 });
 
+test("readDeclaredOutput reads the accept of the paid network when accepts share a payTo", () => {
+  const row = (network, type) => ({ scheme: "exact", network, asset: "0x1", amount: "1", payTo: "0xa", outputSchema: { output: { type } } });
+  const two = { accepts: [row("eip155:8453", "object"), row("eip155:42220", "array")] };
+  assert.deepEqual(readDeclaredOutput(two, "0xa", "eip155:42220").outputSchema, { type: "array" });
+  assert.deepEqual(readDeclaredOutput(two, "0xa", "eip155:8453").outputSchema, { type: "object" });
+  assert.equal(readDeclaredOutput(two, "0xa", "eip155:1").outputSchema, null, "none fits, so no other option's shape is used");
+  const same = { accepts: [row("eip155:8453", "object"), row("eip155:42220", "object")] };
+  assert.deepEqual(readDeclaredOutput(same, "0xa", "eip155:1").outputSchema, { type: "object" });
+  const twoTokens = { accepts: [row("eip155:42220", "object"), { ...row("eip155:42220", "array"), asset: "0x2" }] };
+  assert.equal(readDeclaredOutput(twoTokens, "0xa", "eip155:42220").outputSchema, null);
+  const v1Types = { accepts: [{ ...row("eip155:8453", "object"), mimeType: "text/csv" }, { ...row("eip155:42220", "object"), mimeType: "application/json" }] };
+  assert.equal(readDeclaredOutput(v1Types, "0xa", "eip155:1").mimeType, null);
+  const solana = { accepts: [{ ...row("solana", "object"), payTo: "AbC" }, { ...row("solana", "array"), payTo: "Abc" }] };
+  assert.deepEqual(readDeclaredOutput(solana, "Abc").outputSchema, { type: "array" });
+});
+
+test("readDeclaredOutput ignores JSON Schema envelope wrappers", () => {
+  const envelope = {
+    type: "object",
+    properties: { type: { type: "string" }, example: { type: "object" } },
+    required: ["type", "example"],
+  };
+  const challenge = {
+    accepts: [
+      {
+        scheme: "exact",
+        network: "eip155:8453",
+        asset: "0x1",
+        amount: "1",
+        payTo: "0xa",
+        outputSchema: { output: envelope },
+      },
+    ],
+  };
+  assert.equal(readDeclaredOutput(challenge).outputSchema, null);
+  const body = (s) => new TextEncoder().encode(s);
+  const decl = readDeclaredOutput(challenge);
+  assert.deepEqual(
+    judgeDelivery({ status: 200, contentType: "application/json", body: body('{"type":"x"}') }, decl),
+    { delivered: true, shapeMatches: null, reason: "ok" },
+  );
+});
+
+test("a type and example wrapper is never the shape of the body, and a declaration without example is", () => {
+  const read = (output) =>
+    readDeclaredOutput({ accepts: [{ scheme: "exact", network: "eip155:8453", asset: "0x1", amount: "1", payTo: "0xa", outputSchema: { output } }] }).outputSchema;
+  const str = { type: "string" };
+  const wrappers = [
+    { type: "object", properties: { type: { type: "object", properties: { a: str } }, example: { type: "object" } } },
+    { type: "object", properties: { type: str, example: {}, format: str }, required: ["type", "format", "example"] },
+    { type: "object", properties: { type: { const: "json" }, example: {} }, required: ["example"] },
+  ];
+  for (const w of wrappers) assert.equal(read(w), null, JSON.stringify(w));
+  const real = [
+    { type: "object", properties: { type: str }, required: ["type"] },
+    { type: "object", properties: { type: str, format: str } },
+    { type: "object", properties: { type: str, example: {}, price: str } },
+    { type: "object", properties: { type: str, example: {} }, required: ["type", "price"] },
+  ];
+  for (const s of real) assert.deepEqual(read(s), s);
+});
+
+test("readDeclaredOutput with no payTo filters by network on every accept row", () => {
+  const row = (network, type) => ({ scheme: "exact", network, asset: "0x1", payTo: "0xa", outputSchema: { output: { type } } });
+  const two = { accepts: [row("eip155:8453", "object"), row("eip155:42220", "array")] };
+  assert.deepEqual(readDeclaredOutput(two, null, "eip155:42220").outputSchema, { type: "array" });
+  assert.equal(readDeclaredOutput(two, null, "eip155:1").outputSchema, null);
+});
+
+test("readDeclaredOutput applies the same network slug map on the receipt network", () => {
+  const row = (network, mime) => ({ scheme: "exact", network, asset: "0x1", amount: "1", payTo: "0xa", mimeType: mime });
+  const v1 = { accepts: [row("eip155:8453", "application/json"), row("eip155:42220", "text/csv")] };
+  assert.equal(readDeclaredOutput(v1, "0xa", "base").mimeType, "application/json");
+});
+
+test("readDeclaredOutput keeps a row without amount when the network matches", () => {
+  const withAmount = { scheme: "exact", network: "eip155:42220", asset: "0x2", amount: "1", payTo: "0xa", mimeType: "application/json" };
+  const noAmount = { scheme: "exact", network: "eip155:42220", asset: "0x2", payTo: "0xa", mimeType: "text/csv" };
+  assert.equal(readDeclaredOutput({ accepts: [noAmount, withAmount] }, "0xa", "eip155:42220").mimeType, null);
+});
+
 test("D3 readDeclaredOutput reads v2 resource.mimeType, v1 accept fields and the Bazaar schema", () => {
   assert.deepEqual(readDeclaredOutput({ resource: { mimeType: "text/csv" }, accepts: [] }), { mimeType: "text/csv", outputSchema: null });
   const v1 = { accepts: [{ payTo: "0xA", mimeType: "application/json", outputSchema: { output: { type: "object" } } }] };

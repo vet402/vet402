@@ -1,7 +1,7 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { getDb } from "./db/client";
 import { isMissingSchemaError } from "./db/pg-errors";
-import { watchlistEntries, x402Endpoints } from "./db/schema";
+import { apiKeys, watchlistEntries, x402Endpoints } from "./db/schema";
 import { paidChangeNotifyEnabled } from "./observatory/paid-change-notify";
 import { parseSellerHostParam, sellerHostSql } from "./sellers/host";
 import {
@@ -9,6 +9,7 @@ import {
   sellerSelfExclusionForOwner,
 } from "./observatory/seller-self-exclusion";
 import { scoreAgentById, scoreWallet } from "./scoring/engine";
+import { hasUnavailableInput } from "./scoring/verdict";
 import { dispatchWebhookEvent } from "./webhooks";
 import { invalidatePayeeCacheForVerdictChange } from "./payee/cache-guard";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -190,39 +191,85 @@ export async function removeWatch(apiKeyId: string, id: string): Promise<boolean
   }
 }
 
-/** One cron pass: re-score active entries, persist, webhook on verdict change. */
-export async function scanWatchlist(limit = 100): Promise<{
+/** Wall-clock budget of one pass. The route's maxDuration is 300 s, so a pass ends with time left to answer. */
+export const WATCHLIST_SCAN_BUDGET_MS = 240_000;
+const WATCHLIST_SCAN_CONCURRENCY = 4;
+
+type WatchScanScore = {
+  trustScore: number;
+  recommendation: string;
+  blockReason?: string | null;
+  signals?: { sybil?: { flags?: string[] } };
+};
+
+/** The rule persistScoreResult uses: a score computed from an input vet402 could not read is not a measurement. */
+function watchScoreReadable(result: WatchScanScore): boolean {
+  return !hasUnavailableInput(result.signals?.sybil?.flags ?? []) && !result.blockReason?.endsWith("_unavailable");
+}
+export type WatchScanDeps = {
+  now?: () => number;
+  budgetMs?: number;
+  score?: (row: typeof watchlistEntries.$inferSelect) => Promise<WatchScanScore>;
+};
+
+/**
+ * One cron pass: re-score active entries of live keys, persist, webhook on verdict change.
+ * Half of the workers take the entry checked longest ago first, the other half take entries in random order. The pass goes on until every entry is done or the
+ * time budget is used, and `remaining` counts what is left for the next pass.
+ */
+export async function scanWatchlist(
+  limit?: number,
+  deps: WatchScanDeps = {},
+): Promise<{
   scanned: number;
   changed: number;
   errors: number;
+  remaining: number;
 }> {
   const db = getDb();
-  if (!db) return { scanned: 0, changed: 0, errors: 0 };
+  if (!db) return { scanned: 0, changed: 0, errors: 0, remaining: 0 };
+  const now = deps.now ?? Date.now;
+  const deadline = now() + (deps.budgetMs ?? WATCHLIST_SCAN_BUDGET_MS);
+  const score =
+    deps.score ??
+    (async (row) =>
+      row.targetType === "agent"
+        ? scoreAgentById(BigInt(row.target), { apiKeyId: row.apiKeyId, chainId: row.chainId })
+        : scoreWallet(row.target, { apiKeyId: row.apiKeyId }));
   let rows: (typeof watchlistEntries.$inferSelect)[];
   try {
-    rows = await db
-      .select()
-      .from(watchlistEntries)
-      .where(and(eq(watchlistEntries.active, true), sql`${watchlistEntries.targetType} IN ('agent','wallet')`))
-      .limit(limit);
+    rows = (
+      await db
+        .select({ entry: watchlistEntries })
+        .from(watchlistEntries)
+        .innerJoin(apiKeys, eq(apiKeys.id, watchlistEntries.apiKeyId))
+        .where(
+          and(
+            eq(watchlistEntries.active, true),
+            isNull(apiKeys.revokedAt),
+            sql`${watchlistEntries.targetType} IN ('agent','wallet')`,
+          ),
+        )
+        .orderBy(sql`${watchlistEntries.lastCheckedAt} asc nulls first`, watchlistEntries.id)
+    ).map((row) => row.entry);
   } catch (error) {
-    if (isMissingSchemaError(error)) return { scanned: 0, changed: 0, errors: 0 };
+    if (isMissingSchemaError(error)) return { scanned: 0, changed: 0, errors: 0, remaining: 0 };
     throw error;
   }
+  const due = limit === undefined ? rows : rows.slice(0, limit);
 
   let scanned = 0;
   let changed = 0;
   let errors = 0;
-  for (const row of rows) {
+  const scanOne = async (row: (typeof due)[number]): Promise<void> => {
     scanned += 1;
     try {
-      const result =
-        row.targetType === "agent"
-          ? await scoreAgentById(BigInt(row.target), {
-              apiKeyId: row.apiKeyId,
-              chainId: row.chainId,
-            })
-          : await scoreWallet(row.target, { apiKeyId: row.apiKeyId });
+      const result = await score(row);
+      if (!watchScoreReadable(result)) {
+        // 読めなかった回は、判定も時刻も書かない。最後に確かめたのが古いまま残り、次の回で先に見る。
+        errors += 1;
+        return;
+      }
 
       const verdictChanged =
         row.lastRecommendation !== null && row.lastRecommendation !== result.recommendation;
@@ -248,7 +295,7 @@ export async function scanWatchlist(limit = 100): Promise<{
           previous: row.lastRecommendation,
           current: result.recommendation,
         });
-        void dispatchWebhookEvent(row.apiKeyId, "watch.verdict_changed", {
+        await dispatchWebhookEvent(row.apiKeyId, "watch.verdict_changed", {
           watchId: row.id,
           targetType: row.targetType,
           target: row.target,
@@ -261,8 +308,25 @@ export async function scanWatchlist(limit = 100): Promise<{
       errors += 1;
       logServerErrorSafe("watchlist_scan_entry", error);
     }
-  }
-  return { scanned, changed, errors };
+  };
+  // 半分は古い順、半分は無作為の順に読み、どの行にも順番が回るようにする。
+  const taken = new Set<string>();
+  const worker = async (queue: typeof due): Promise<void> => {
+    for (const row of queue) {
+      if (now() >= deadline) return;
+      if (taken.has(row.id)) continue;
+      taken.add(row.id);
+      await scanOne(row);
+    }
+  };
+  const anyOrder = due
+    .map((row) => ({ row, k: Math.random() }))
+    .sort((a, b) => a.k - b.k)
+    .map(({ row }) => row);
+  await Promise.all(Array.from({ length: WATCHLIST_SCAN_CONCURRENCY }, (_, i) => worker(i % 2 === 0 ? due : anyOrder)));
+  const remaining = rows.length - scanned;
+  if (remaining > 0) logServerErrorSafe("watchlist_scan_remaining", new Error(`remaining=${remaining}`));
+  return { scanned, changed, errors, remaining };
 }
 
 // ============================================================

@@ -1,4 +1,5 @@
 // POST /api/v1/check/batch — terms_match の短い語と SDK の TermsMismatchReason の対応（1 か所）。
+import { withCanonicalNetwork } from "@/lib/api/accept-network";
 import {
   matchDeclaredPayTerms,
   normalizeAccept,
@@ -75,7 +76,7 @@ export function batchItemTermsMatch(
   decision: TermsDecision | null,
   acceptRaw: unknown,
 ): BatchItemTermsResult {
-  const accept = normalizeAccept(acceptRaw);
+  const accept = normalizeAccept(withCanonicalNetwork(acceptRaw));
   const unreadable =
     accept === null || !/^[0-9]+$/.test(accept?.amount ?? "");
   if (unreadable) {

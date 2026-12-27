@@ -139,11 +139,10 @@ See [MCP setup](./mcp-setup.md).
 ## Next steps (Phase 2+)
 
 - On-chain safety gateway with the same agent ID space
-- Raise `SCORE_WEIGHTS.x402` toward 15–20% once settlement volume is meaningful
 
 ## Settlement write-back (Phase 1.5 — live)
 
-After x402 verifies payment, POST an attestation so settlement history weights into the score (10% today):
+After x402 verifies payment, POST an attestation so settlement history counts in the score (the weights are at https://vet402.com/docs/api):
 
 ```bash
 curl -X POST https://vet402.com/api/v1/payments/x402 \

@@ -51,7 +51,7 @@ openssl rand -hex 32   # CRON_SECRET
 | `STRIPE_WEBHOOK_SECRET` | Public β | webhook signing secret |
 | `STRIPE_PRICE_PRO` | Public β | Stripe Price ID |
 | `STRIPE_PRICE_SCALE` | Public β | Stripe Price ID |
-| `NEXT_PUBLIC_APP_URL` | Public β | `https://your-domain.com` |
+| `NEXT_PUBLIC_APP_URL` | Optional | loopback only (e.g. `http://localhost:3000` for local Stripe redirects; production billing URLs use `NEXT_PUBLIC_SITE_URL`) |
 
 **Never set in production:** `DEV_API_KEY`, `SKIP_CHAIN_READS`.
 

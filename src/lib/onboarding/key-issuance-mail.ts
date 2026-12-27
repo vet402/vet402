@@ -10,6 +10,7 @@ import {
 } from "@/lib/docs/signup-first-call";
 import { celoExampleDecisionCurl, type CeloPublicExample } from "@/lib/docs/celo-example-snippets";
 import { getCeloPublicExample } from "@/lib/docs/celo-example";
+import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { getAccountById } from "@/lib/db/accounts";
 import { sendMail } from "@/lib/mail/send";
 import { SITE_URL, allowedSiteOrigin } from "@/lib/site-url";
@@ -59,6 +60,9 @@ export function buildKeyIssuanceMail(input: {
   return { subject: KEY_ISSUANCE_MAIL_SUBJECT, text };
 }
 
+/** Mails per account in 24 hours after a key is created or its secret is replaced. The key itself is shown on screen. */
+export const KEY_ISSUANCE_MAILS_PER_DAY = 5;
+
 export function queueKeyIssuanceMail(input: {
   to: string;
   apiKey: string;
@@ -99,6 +103,8 @@ export function scheduleKeyIssuanceMailForUser(input: {
     runAfterResponse(async () => {
       const account = await getAccountById(input.userId);
       if (!account?.email) return;
+      const quota = await consumeIpRateLimit(`key_issuance_mail:${input.userId}`, KEY_ISSUANCE_MAILS_PER_DAY, 24 * 60 * 60_000);
+      if (!quota.allowed) return;
       let celoExample: CeloPublicExample | null = null;
       try {
         celoExample = await getCeloPublicExample();

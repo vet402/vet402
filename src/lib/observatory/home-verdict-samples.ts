@@ -12,12 +12,14 @@ import {
   type PurchaseInput,
 } from "@/lib/decision/seller-facts";
 import { daysSinceIso, newestIso } from "@/lib/verdict/purchase-evidence";
+import { decide } from "@/lib/decision/decide";
 import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
 import { decidePayer, l1BasisOf, L1_WINDOW_DAYS, type PayerOptions, type Recommendation } from "@/lib/decision/rules";
 import { purchaseInputFromL1WindowRow } from "@/lib/decision/l1-window-purchases";
 import { groupFeedWindowRows, loadFeedWindowRows } from "@/lib/delivery/sellers-feed";
 import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
-import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
+import { isPlainListingUrl } from "@/lib/ids/volatile-query";
+import { HOME_FIRST_ANSWER_MAX_AGE_MS, PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export type HomeVerdictSampleRow = {
@@ -167,6 +169,8 @@ export function sampleRow(
       windowDays,
     };
   }
+  // This URL is printed on the page for everyone.
+  if (!isPlainListingUrl(resourceUrl)) return null;
   return {
     recommendation,
     subjectLabel: resourceUrl,
@@ -180,7 +184,17 @@ export function sampleRow(
   };
 }
 
-export async function readHomeVerdictSamples(): Promise<HomeVerdictSamples | null> {
+/** The rows above are read in bulk without every signal a decision uses, so a sample is shown when the decision itself agrees. */
+const MAX_CONFIRMATIONS = 24;
+
+async function decisionFor(endpointId: string): Promise<Recommendation | null> {
+  const d = await decide({ role: "payer", observatoryId: endpointId, operatorBlacklist: false, callerMaterial: null, skipScore: true });
+  return d?.recommendation ?? null;
+}
+
+export async function readHomeVerdictSamples(
+  confirm: (endpointId: string) => Promise<Recommendation | null> = decisionFor,
+): Promise<HomeVerdictSamples | null> {
   const db = getDb();
   if (!db) return null;
   const readAt = new Date().toISOString();
@@ -190,6 +204,7 @@ export async function readHomeVerdictSamples(): Promise<HomeVerdictSamples | nul
   const probesMap = await recentProbesByEndpoint(db, endpointIds);
   const want = new Set<Recommendation>(["ALLOW", "WARN", "BLOCK"]);
   const found = new Map<Recommendation, HomeVerdictSampleRow>();
+  let confirmations = 0;
 
   for (const endpointId of endpointIds) {
     if (want.size === 0) break;
@@ -231,6 +246,13 @@ export async function readHomeVerdictSamples(): Promise<HomeVerdictSamples | nul
       L1_WINDOW_DAYS,
     );
     if (!row) continue;
+    if (confirmations >= MAX_CONFIRMATIONS) break;
+    confirmations += 1;
+    const own = await confirm(endpointId).catch((error) => {
+      logServerErrorSafe("home_verdict_confirm", error);
+      return null;
+    });
+    if (own !== recommendation) continue;
     found.set(recommendation, row);
     want.delete(recommendation);
   }
@@ -243,14 +265,16 @@ export async function readHomeVerdictSamples(): Promise<HomeVerdictSamples | nul
   };
 }
 
-const readHomeVerdictSamplesCached = unstable_cache(readHomeVerdictSamples, ["home:verdict-samples:v3"], {
+const readHomeVerdictSamplesCached = unstable_cache(() => readHomeVerdictSamples(), ["home:verdict-samples:v3"], {
   revalidate: PUBLIC_READ_REVALIDATE,
   tags: ["observatory"],
 });
 
 export async function getHomeVerdictSamplesCached(): Promise<HomeVerdictSamples | null> {
   try {
-    return await readHomeVerdictSamplesCached();
+    const samples = await readHomeVerdictSamplesCached();
+    // The cache hands out an old answer while its refresh keeps failing. A verdict is a statement about now.
+    return samples && Date.now() - Date.parse(samples.readAt) <= HOME_FIRST_ANSWER_MAX_AGE_MS ? samples : null;
   } catch (error) {
     logServerErrorSafe("home_verdict_samples", error);
     return null;

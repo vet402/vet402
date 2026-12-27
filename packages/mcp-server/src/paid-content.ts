@@ -82,6 +82,27 @@ async function defaultDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), "vet402-paid-"));
 }
 
+/** Writes text for an answer that never left stdio. Does not run during a normal completed call. */
+export async function writeAnswerTextSnapshot(text: string, options: { dir?: string } = {}): Promise<string | null> {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const named = options.dir?.trim() ?? "";
+  try {
+    const dir = named !== "" ? named : await defaultDir();
+    if (named !== "") await mkdir(dir, { recursive: true, mode: 0o700 });
+    const path = join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}-${Math.random().toString(16).slice(2)}.bin`);
+    const fh = await open(path, "wx", 0o600);
+    try {
+      await fh.write(Buffer.from(trimmed, "utf8"));
+    } finally {
+      await fh.close();
+    }
+    return path;
+  } catch {
+    return null;
+  }
+}
+
 async function dropOldFiles(dir: string): Promise<void> {
   try {
     for (const name of await readdir(dir)) {
@@ -229,6 +250,17 @@ export function answerKind(input: { status: number | null; bytes: number; reason
   return input.contentTypeMismatch === true ? "other_type" : "arrived";
 }
 
+/** When an earlier payment's answer never reached the MCP caller (stdio ack missing). */
+export function answerNotDeliveredSummary(url: string, savedPath?: string | null): string {
+  const saved =
+    typeof savedPath === "string" && savedPath.length > 0 ? ` The answer is saved at ${savedPath}.` : "";
+  return `An earlier call paid ${url}, and its answer did not reach you. This call signed nothing.${saved} To buy it again, pass allow_repeat_payment: true.`;
+}
+
+function reasonMentionsAnswerNotDelivered(codes: readonly string[]): boolean {
+  return codes.some((c) => String(c).includes("answer_not_delivered"));
+}
+
 /** One wording for what happened to the money, used by safe_pay and pay_if_trusted. */
 export function moneySummary(input: {
   state: ToolPaymentState;
@@ -241,6 +273,9 @@ export function moneySummary(input: {
 }): string {
   const { state, answer, url, earlier, status } = input;
   const codes = input.reasonCodes ?? [];
+  if (earlier && state === "paid" && reasonMentionsAnswerNotDelivered(codes)) {
+    return answerNotDeliveredSummary(url);
+  }
   if (codes.includes("journal_unreadable")) {
     return (
       `This call signed nothing for ${url}. The record of earlier payments could not be read, so it is not known whether one was made. ` +

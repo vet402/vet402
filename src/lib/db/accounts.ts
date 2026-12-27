@@ -1,6 +1,6 @@
 // ============================================================
-// AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan を export する。
-// 入口: AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan。
+// AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、isWalletVet402ReservedEmail、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan、applyAccountBilling を export する。
+// 入口: AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、isWalletVet402ReservedEmail、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan、applyAccountBilling。
 // ============================================================
 import { eq, sql } from "drizzle-orm";
 import { isProduction } from "@/lib/config/env";
@@ -138,6 +138,15 @@ export async function getAccountByStripeCustomerId(
   return readAccount(sql`stripe_customer_id = ${customerId}`);
 }
 
+/** wallet.vet402.invalid とその下のメールは通常の登録に使えない（鍵なし Pro 専用の領域）。 */
+export function isWalletVet402ReservedEmail(email: string): boolean {
+  const normalized = email.toLowerCase().trim();
+  const at = normalized.lastIndexOf("@");
+  if (at < 0) return false;
+  const domain = normalized.slice(at + 1);
+  return domain === "wallet.vet402.invalid" || domain.endsWith(".wallet.vet402.invalid");
+}
+
 /**
  * Create the account and its first API key in a single SQL statement.
  * neon-http has no interactive transactions; a CTE still commits atomically,
@@ -157,6 +166,9 @@ export async function createAccountWithApiKey(params: {
   }
 
   const normalized = params.email.toLowerCase().trim();
+  if (isWalletVet402ReservedEmail(normalized)) {
+    throw new Error("invalid_request");
+  }
   const key = generateApiKey();
   const keyHash = hashApiKey(key);
 
@@ -263,4 +275,34 @@ export async function updateAccountPlan(accountId: string, plan: string): Promis
     .where(eq(apiKeys.userId, accountId));
 
   await db.update(accounts).set({ plan: normalized }).where(eq(accounts.id, accountId));
+}
+
+/** Stripe の一覧から決めた結果を、口座と鍵へ1文で残す。途中の状態は外から見えない。書いた後の行の値を返す。 */
+export async function applyAccountBilling(
+  accountId: string,
+  params: { plan: string; stripeCustomerId: string; stripeSubscriptionId: string | null },
+): Promise<{ plan: string; proUntil: Date | null }> {
+  const db = getDb();
+  // 黙って戻ると webhook が 200 を返し、払われたのに付かないまま Stripe も送り直さない。
+  if (!db) throw new Error("applyAccountBilling: no database");
+  const plan = normalizePlan(params.plan);
+  // USDC の期間が残る口座に free を書かない。Stripe を読む間に期間が付くことがあるので、書く瞬間の行で決める。
+  const row = rowsOf<{ plan: string; pro_until: Date | string | null }>(
+    await db.execute(sql`
+      WITH acc AS (
+        UPDATE accounts
+        SET plan = CASE WHEN ${plan}::text = 'free' AND accounts.pro_until > now() THEN 'pro' ELSE ${plan}::text END,
+            stripe_customer_id = ${params.stripeCustomerId},
+            stripe_subscription_id = ${params.stripeSubscriptionId}
+        WHERE accounts.id = ${accountId}::uuid
+        RETURNING accounts.id, accounts.plan, accounts.pro_until
+      ),
+      keys AS (
+        UPDATE api_keys SET plan = acc.plan FROM acc WHERE api_keys.user_id = acc.id
+        RETURNING api_keys.id
+      )
+      SELECT plan, pro_until FROM acc`),
+  )[0];
+  if (!row) throw new Error("applyAccountBilling: account not found");
+  return { plan: row.plan, proUntil: asDate(row.pro_until) };
 }

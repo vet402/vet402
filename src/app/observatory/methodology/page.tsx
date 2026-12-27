@@ -3,6 +3,7 @@ import {
   decisionRulesTextAt,
   L2_SIBLING_DELIVERY_RULE_TEXT,
 } from "@/lib/decision/rules-text";
+import { FIND_USES_RULE } from "@/lib/find/find-handler";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -1516,9 +1517,8 @@ export default async function ObservatoryMethodologyPage() {
           differs, and the list is named there rather than left implicit. Three more paths in section 6
           change when a listing is bought: a seller&apos;s free request for a one-time re-purchase, a paid
           priority re-measure ({priorityRetestPriceLabel()}), and the long-wait run described in section 2. They
-          use the same pipeline, gates and publication rules. No operator gets a
-          different measurement, a suppressed result, or a softer word for the same finding, and
-          that is what partners are told they cannot buy. These observatory pages publish facts with reason
+          use the same pipeline, gates and publication rules. No operator gets a different judgment, a
+          suppressed result, or a softer word for the same finding, and that is what partners are told they cannot buy. These observatory pages publish facts with reason
           codes and timestamps; they do not publish composite scores, rankings, or evaluative
           language about any operator.
           Corrections follow the site-wide{" "}
@@ -1807,7 +1807,7 @@ export default async function ObservatoryMethodologyPage() {
           searching counts as search. converting and converter count as convert. translating, translator
           and translated count as translate. scraping and scraper count as scrape. drawing counts as draw.
           generating and generator count as generate. articles count as article. texts count as text.
-          Other words are left out, so a job that names none of these matches nothing. A listing matches
+          Other words are left out unless they name a listed use. {FIND_USES_RULE} A listing matches
           an action when that word is a path segment, or when the description uses it as a verb or names
           that action. A past participle placed before a noun, such as scraped pages, does not count.
           Words inside double quotes do not count. A listing matches an object when that word is a path

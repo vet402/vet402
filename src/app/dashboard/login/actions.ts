@@ -24,7 +24,8 @@ export async function loginAction(formData: FormData): Promise<void> {
   const requestHeaders = await headers();
   const ip = getClientIp(new Request("http://internal", { headers: requestHeaders }));
   const limited = await consumeIpRateLimit(`dash_login:${ip}`, 20, 60_000);
-  if (!limited.allowed) redirect("/dashboard/login?error=rate_limit_exceeded");
+  if (limited.unavailable) redirect("/dashboard/login?error=database_unavailable");
+  if (!limited.allowed) redirect("/dashboard/login?error=rate_limited");
 
   const auth = await authenticateDashboardLogin(apiKey);
   if (!auth) redirect("/dashboard/login?error=invalid_api_key");

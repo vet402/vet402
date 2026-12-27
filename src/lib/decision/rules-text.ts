@@ -20,6 +20,7 @@ import {
   INTEGRITY_1_3_RELEASE,
   L0_SIBLING_PROBE_RULES_ROW,
   CROSS_NETWORK_PURCHASE_RULES_ROW,
+  LISTED_PAYTO_RULES_ROW,
   L2_BINARY_DECLARATION_RULES_ROW,
   L2_SIBLING_DELIVERY_RULES_ROW,
   rulesVersionAt,
@@ -94,6 +95,10 @@ export const L2_BINARY_DECLARATION_RULE_TEXT =
 export const CROSS_NETWORK_PURCHASE_RULE_TEXT =
   `Since rules ${CROSS_NETWORK_PURCHASE_RULES_ROW.version}, a delivered purchase that vet402 made on this listing's network to this listing's pay_to counts for this listing when it is recorded under a listing of the same resource on another network. L2 reads it the way it reads a sibling delivery, and the evidence names the listing that holds it. Purchases on another network or to another pay_to do not count this way. `;
 
+/** 2026-12-27.2 で足す 1 文。発効より前の版の文には入れない。 */
+export const LISTED_PAYTO_RULE_TEXT =
+  `Since rules ${LISTED_PAYTO_RULES_ROW.version}, when this listing's pay_to differs from each pay_to that vet402 has a delivered purchase to on this listing's network, the decision carries payto_changed_unverified, a WARN, until a purchase delivers to the pay_to in use now. A delivery on another network does not count, and a listing with no delivery on its network is not compared this way. `;
+
 function rulesCoreText(rulesVersion: string): string {
   return (
   `Rules ${rulesVersion} (rules_version). ${PURCHASE_CLASSIFICATION_TEXT} ` +
@@ -107,6 +112,7 @@ function rulesCoreText(rulesVersion: string): string {
   (ruleRowIn(rulesVersion, L0_SIBLING_PROBE_RULES_ROW) ? L0_SIBLING_PROBE_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, L2_BINARY_DECLARATION_RULES_ROW) ? L2_BINARY_DECLARATION_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, CROSS_NETWORK_PURCHASE_RULES_ROW) ? CROSS_NETWORK_PURCHASE_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, LISTED_PAYTO_RULES_ROW) ? LISTED_PAYTO_RULE_TEXT : "") +
   "A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). " +
   `When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than ${LATE_LINK_PENDING_MINUTES} minutes ago), ` +
   "l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. " +

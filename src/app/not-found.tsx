@@ -5,8 +5,12 @@ import type { Metadata } from "next";
 // 世界観から完全に外れるため、faq/page.tsx と同じ紙面文法（sheet /
 // doc-head / doc-title / rule-double / doc-link）で組む。ヘッダ・フッタは
 // layout.tsx の SiteChrome が自動で付く。文言は事実語のみ。
+// Root layout sets alternates.canonical to "./" for every route; null here removes the
+// self-referential canonical on missing pages (2026-12-27 short-urls).
 export const metadata: Metadata = {
   title: "404 Not Found",
+  robots: { index: false, follow: true },
+  alternates: { canonical: null },
 };
 
 export default function NotFound() {

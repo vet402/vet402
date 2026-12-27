@@ -536,9 +536,20 @@ test("スイッチ off: 判定の数と理由の文が origin/main と同じ。�
   // 判定（WARN/ALLOW・理由・L1/L2 の数・settledNotDelivered）と理由の文は 1 文字も変わらない。
   assert.deepEqual(got.decisions, expected.decisions);
   // 2026-12-24.3 で足した新しい語だけは main の写しに無い。それ以外の語の文は 1 文字も変わらない。
-  const { l2_conform_binary_media: addedCode, ...reasonTextBefore } = got.texts.reasonText;
+  // 2026-12-27.2 で受取先の変化の数え方を変えたので、その 2 語の文は名指しで外し、今の文を下で固定する。
+  const { l2_conform_binary_media: addedCode, payto_changed_unverified: unverified, payto_changed_declared: declared, ...reasonTextBefore } =
+    got.texts.reasonText;
   assert.equal(typeof addedCode, "string");
-  assert.deepEqual(reasonTextBefore, expected.texts.reasonText);
+  const { payto_changed_unverified: _u, payto_changed_declared: _d, ...reasonTextOnMain } = expected.texts.reasonText;
+  assert.deepEqual(reasonTextBefore, reasonTextOnMain);
+  assert.equal(
+    unverified,
+    "The payTo of this listing differs from the one vet402 saw before, and vet402 has no delivered purchase to the payTo in use now on that network.",
+  );
+  assert.equal(
+    declared,
+    "The new payTo of this listing is a signed verified payee wallet, a registration not tied to this seller, so payto_changed_unverified stays.",
+  );
   // 許す差 1: 版名（main は 2026-12-08.1、変更後は 2026-12-08.2、2026-12-09 から 2026-12-09.1）。
   assert.equal(expected.texts.rulesVersion, "2026-12-08.1");
   assert.equal(got.texts.rulesVersion, ASYNC_RESULT_CONTENT_RULES_ROW.version);

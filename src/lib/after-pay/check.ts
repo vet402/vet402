@@ -42,10 +42,12 @@ export type AfterPayListing = {
 /**
  * payee_match_asset_unverified: 払ったチェーンの受取先は宣言のどれかと合うが、資産が宣言と違う（表記の違いを含む）。
  * 売り手を誤って責めないため、返金の根拠にも英語の返金の要約の Request にも入れない（2026-12-08 確認役の指示）。
+ * past_payee_match: 今の掲載が示す受取先とは違うが、vet402 自身がこの出品へ同じ網で払い、着金を確かめた受取先と合う。返金の根拠にしない。
  */
 export type AfterPayPayeeStatus =
   | "match"
   | "payee_match_asset_unverified"
+  | "past_payee_match"
   | "mismatch"
   | "no_listing"
   | "no_declaration"
@@ -81,6 +83,8 @@ export type AfterPayResult = {
     declared_pay_tos_total: number;
     /** 受取先を掲げる掲載の件数（payee_index のとき）。 */
     listings_declaring_paid_to: number | null;
+    /** この受取先へ vet402 自身が払い、着金を確かめた記録（past_payee_match のとき）。 */
+    past_payments: { settled_payments: number; last_settled_at: string | null } | null;
   };
   delivery: {
     status: AfterPayDeliveryStatus;
@@ -113,6 +117,9 @@ export type AfterPayDeliveryRecord = { field: BazaarDeliveryField; purchase_netw
 
 export type AfterPayDeliveryQuery = { url: string; method: string; network: string; endpointId: string | null };
 
+/** vet402 自身の購入で着金を確かめた受取先（掲載の行 × 受取先）。 */
+export type PastPayee = { endpoint_id: string; pay_to: string; settled_payments: number; last_settled_at: string | null };
+
 export type AfterPayDeps = {
   proof: (input: { network: string; transaction: string; payer: string | null }) => Promise<PaymentProof>;
   /** 呼び手の URL の全部の行（method が null なら GET と POST の両方）。 */
@@ -123,6 +130,8 @@ export type AfterPayDeps = {
   listingsByPayee: (payeeId: string) => Promise<AfterPayCandidate[]>;
   /** vet402 の有料購入の記録（直近 30 日・掲載中の行だけ）を、払ったチェーンで絞って読む。 */
   delivery: (q: AfterPayDeliveryQuery) => Promise<AfterPayDeliveryRecord | null>;
+  /** 掲載の行（observatory_id）と網を渡し、vet402 の公開してよい購入で着金を確かめた受取先を読む。 */
+  pastPayees?: (q: { endpointIds: string[]; network: string }) => Promise<PastPayee[]>;
   now?: () => Date;
 };
 
@@ -274,6 +283,25 @@ function compareAll(payment: PaymentProof, candidates: AfterPayCandidate[]): Com
   return { status: declared.length === 0 ? "no_declaration" : "mismatch", matched: null, matchedCandidates, declared };
 }
 
+/** 払った先が、vet402 自身の購入で着金を確かめた受取先か。同じ受取先の行が複数なら新しい方。 */
+async function pastPayeeOf(payment: PaymentProof, candidates: AfterPayCandidate[], deps: AfterPayDeps): Promise<PastPayee | null> {
+  const to = payment.to;
+  if (!to || !deps.pastPayees) return null;
+  const network = caipOf(payment.network);
+  const endpointIds = [...new Set(candidates.map((c) => c.ref.observatory_id).filter((id) => id !== null))];
+  const hits = (await deps.pastPayees({ endpointIds, network })).filter(
+    (p) => endpointIds.includes(p.endpoint_id) && sameAddress(network, p.pay_to, to),
+  );
+  hits.sort((a, b) => (b.last_settled_at ?? "").localeCompare(a.last_settled_at ?? ""));
+  return hits[0] ?? null;
+}
+
+/** 読む資産の名前（英語の並び）。古い形の答えで欄が無ければ総称。 */
+function assetsReadText(payment: PaymentProof): string {
+  const names = payment.assets_read ?? [];
+  return names.length > 0 ? names.join(" and ") : "the stablecoins it accepts";
+}
+
 export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): Promise<AfterPayResult> {
   const asOf = (deps.now ?? (() => new Date()))().toISOString();
   const payment = await deps.proof({ network: input.network, transaction: input.transaction, payer: input.payer });
@@ -286,6 +314,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     declared_pay_tos: [],
     declared_pay_tos_total: 0,
     listings_declaring_paid_to: null,
+    past_payments: null,
   };
 
   if (payment.status !== "confirmed") {
@@ -295,9 +324,14 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     const delivery = emptyDelivery("not_checked", null, "The payment is not a confirmed transfer, so delivery was not looked up.");
     return finish({ payment, payee: notChecked, delivery, grounds, asOf, input });
   }
+  // 宛先の違う送金が 2 つ以上: 相手を 1 つに決めず、受取先も届いた記録も照合しない。
+  if (payment.ambiguous) {
+    const delivery = emptyDelivery("not_checked", null, "This transaction pays more than one recipient, so vet402 did not pick a listing to look up.");
+    return finish({ payment, payee: notChecked, delivery, grounds, asOf, input });
+  }
   if (!payment.to) {
-    if (input.payer) grounds.push("payer_not_in_transaction");
-    const delivery = emptyDelivery("not_checked", null, "No stablecoin transfer to a recipient was found in this transaction.");
+    if (input.payer && payment.payer_found === false) grounds.push("payer_not_in_transaction");
+    const delivery = emptyDelivery("not_checked", null, "vet402 did not read a recipient in this transaction, so delivery was not looked up.");
     return finish({ payment, payee: notChecked, delivery, grounds, asOf, input });
   }
 
@@ -317,10 +351,16 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     }
   }
 
-  const compared = candidates.length === 0 ? null : compareAll(payment, candidates);
+  let compared = candidates.length === 0 ? null : compareAll(payment, candidates);
+  let past: PastPayee | null = null;
+  if (compared?.status === "mismatch") {
+    past = await pastPayeeOf(payment, candidates, deps);
+    const hit = past ? candidates.find((c) => c.ref.observatory_id === past?.endpoint_id) : undefined;
+    if (past && hit) compared = { ...compared, status: "past_payee_match", matchedCandidates: [hit] };
+  }
   const payeeStatus: AfterPayPayeeStatus = compared ? compared.status : "no_listing";
   if (payeeStatus === "mismatch") grounds.push("paid_to_not_declared_pay_to");
-  const shownCandidate = compared?.matched?.candidate ?? candidates[0] ?? null;
+  const shownCandidate = compared?.matched?.candidate ?? compared?.matchedCandidates[0] ?? candidates[0] ?? null;
   const payee: AfterPayResult["payee"] = {
     status: payeeStatus,
     paid_to: payment.to,
@@ -329,6 +369,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     declared_pay_tos: (compared?.declared ?? []).slice(0, AFTER_PAY_DECLARED_SHOWN),
     declared_pay_tos_total: compared?.declared.length ?? 0,
     listings_declaring_paid_to: declaringCount,
+    past_payments: past ? { settled_payments: past.settled_payments, last_settled_at: past.last_settled_at } : null,
   };
 
   const paidNetwork = caipOf(payment.network);
@@ -347,7 +388,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
       url: shownCandidate.ref.canonical_url,
       method: shownCandidate.ref.method,
       network: paidNetwork,
-      endpointId: compared?.matched ? compared.matched.candidate.ref.observatory_id : null,
+      endpointId: compared?.matchedCandidates[0]?.ref.observatory_id ?? null,
     });
     if (!record) {
       delivery = emptyDelivery(
@@ -358,7 +399,9 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     } else {
       const field = record.field;
       const nets = [...new Set(record.purchase_networks.map((n) => caipOf(n)))];
-      const paidChainOnly = nets.length === 1 && sameNetwork(nets[0]!, paidNetwork) && (field.network === null || sameNetwork(field.network, paidNetwork));
+      const paidChainOnly =
+        field.network !== null && sameNetwork(caipOf(field.network), paidNetwork);
+      const countNetworks = paidChainOnly ? [paidNetwork] : nets;
       const status = deliveryStatusOf(field);
       if (status === "not_delivered") grounds.push("seller_not_delivering_in_vet402_record");
       if (status === "mixed") grounds.push("seller_mixed_delivery_in_vet402_record");
@@ -367,7 +410,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
         window_days: AFTER_PAY_WINDOW_DAYS,
         network: paidNetwork,
         counts_scope: paidChainOnly ? "paid_chain" : "all_chains",
-        purchase_networks: nets,
+        purchase_networks: countNetworks,
         paid_attempts_30d: field.paidAttempts30d,
         delivered_30d: field.delivered30d,
         settled_not_delivered_30d: field.settledNotDelivered30d,
@@ -408,16 +451,28 @@ const SUMMARY_DECLARED_SHOWN = 5;
 export function refundSummary(parts: Parts): string {
   const { payment, payee, delivery, grounds } = parts;
   const lines: string[] = [];
+  const inBlock = payment.block ? ` in block ${payment.block}` : "";
   if (payment.status === "not_found") {
-    lines.push(`Transaction ${payment.tx} was not found on ${payment.network}. There is no on-chain payment to refund.`);
+    lines.push(`Transaction ${payment.tx} was not found on ${payment.network} yet. It may not be indexed yet. Check again later.`);
   } else if (payment.status === "failed") {
     lines.push(`Transaction ${payment.tx} on ${payment.network} failed on chain${payment.block ? ` in block ${payment.block}` : ""}. No funds moved.`);
   } else if (payment.status === "unsupported_network") {
     lines.push(`vet402 does not read ${payment.network}, so transaction ${payment.tx} was not checked.`);
-  } else if (!payment.to) {
+  } else if (payment.ambiguous) {
     lines.push(
-      `Transaction ${payment.tx} on ${payment.network} is confirmed${payment.block ? ` in block ${payment.block}` : ""}, but it carries no stablecoin transfer${parts.input.payer ? ` from ${parts.input.payer}` : ""}.`,
+      `Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. It pays more than one recipient, so vet402 cannot tell which transfer is this payment and did not compare the recipient.${parts.input.payer || payment.network.startsWith("solana:") ? "" : " Pass payer to read the transfers from one wallet."}`,
     );
+  } else if (!payment.to) {
+    const reads = `On ${payment.network} vet402 reads transfers of ${assetsReadText(payment)}.`;
+    if (payment.from) {
+      lines.push(`Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. vet402 read a transfer from ${payment.from} and could not read its recipient.`);
+    } else if (parts.input.payer && payment.payer_found === false) {
+      lines.push(`Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. ${reads} The transfers of those assets in it do not come from ${parts.input.payer}.`);
+    } else {
+      lines.push(
+        `Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. ${reads} It found none of them${parts.input.payer ? ` from ${parts.input.payer}` : ""} in this transaction. A transfer of another asset is not checked here.`,
+      );
+    }
   } else {
     lines.push(
       `Payment: transaction ${payment.tx} on ${payment.network}, confirmed in block ${payment.block ?? "unknown"}, moved ${payment.amount ?? "an unknown amount"} atomic units of ${payment.asset ?? "an unknown asset"} from ${payment.from ?? "an unknown sender"} to ${payment.to}.${payment.explorer ? ` Explorer: ${payment.explorer}` : ""}`,
@@ -431,6 +486,12 @@ export function refundSummary(parts: Parts): string {
     } else if (payee.status === "payee_match_asset_unverified" && l) {
       lines.push(
         `Recipient: ${payment.network}:${payment.to} is a payTo the vet402 catalog lists for ${l.method} ${l.url}. The asset of this payment (${payment.asset ?? "unknown"}) is not the asset written in that catalog entry, or is written differently, so vet402 did not confirm the asset. This is not counted as a wrong recipient.`,
+      );
+    } else if (payee.status === "past_payee_match" && l) {
+      const n = payee.past_payments?.settled_payments ?? 0;
+      const last = payee.past_payments?.last_settled_at;
+      lines.push(
+        `Recipient: ${payment.network}:${payment.to} is not the recipient the vet402 catalog lists now for ${l.method} ${l.url}. vet402's own purchase record has ${n} settled ${n === 1 ? "payment" : "payments"} to it for this listing on this chain${last ? `, the latest at ${last}` : ""}. This is not counted as a wrong recipient.`,
       );
     } else if (payee.status === "mismatch" && l) {
       const shown = payee.declared_pay_tos.slice(0, SUMMARY_DECLARED_SHOWN).join(", ");
@@ -460,7 +521,9 @@ export function refundSummary(parts: Parts): string {
     }
   }
   if (grounds.includes("paid_to_not_declared_pay_to")) {
-    lines.push("Request: this payment went to an address the listing does not name. Please confirm who received it and refund it if it was not meant for this API.");
+    lines.push(
+      "Request: this payment went to an address the listing does not name now. vet402 compares with the current listing and its own purchases, so an earlier recipient of this API can be missing here. Please confirm who received it and refund it if it was not meant for this API.",
+    );
   } else if (grounds.includes("seller_not_delivering_in_vet402_record")) {
     lines.push("Request: vet402's own paid requests to this listing were settled without a usable response. If my paid request also came back without one, please refund this payment.");
   } else if (grounds.includes("seller_mixed_delivery_in_vet402_record")) {

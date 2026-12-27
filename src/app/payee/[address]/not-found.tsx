@@ -1,5 +1,12 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { INVALID_PAYEE_DETAIL, INVALID_PAYEE_H1 } from "@/lib/payee/invalid-address-page";
+
+export const metadata: Metadata = {
+  title: "404 Not Found",
+  robots: { index: false, follow: true },
+  alternates: { canonical: null },
+};
 
 // 2026-08-06 (UX audit item 8): PayeePage calls notFound() only when the
 // address fails isValidAddress — a valid-but-unregistered wallet still renders

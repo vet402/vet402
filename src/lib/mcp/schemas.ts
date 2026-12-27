@@ -1201,6 +1201,7 @@ export const findSellersOutput = z
   .object({
     query: z.string(),
     note: z.string().nullable().optional(),
+    known_jobs: z.array(z.string()).optional(),
     sellers: z.array(
       z
         .object({
@@ -1324,6 +1325,9 @@ export const checkPaymentProofOutput = z
     status: z.enum(["confirmed", "failed", "not_found", "unsupported_network"]),
     explorer: z.string().nullable(),
     as_of: iso,
+    assets_read: z.array(z.string()),
+    ambiguous: z.boolean(),
+    payer_found: z.boolean().nullable(),
   })
   .strict();
 
@@ -1333,7 +1337,7 @@ export const checkAfterPaymentOutput = z
     payment: checkPaymentProofOutput,
     payee: z
       .object({
-        status: z.enum(["match", "payee_match_asset_unverified", "mismatch", "no_listing", "no_declaration", "not_checked"]),
+        status: z.enum(["match", "payee_match_asset_unverified", "past_payee_match", "mismatch", "no_listing", "no_declaration", "not_checked"]),
         paid_to: z.string().nullable(),
         listing: z
           .object({
@@ -1349,6 +1353,10 @@ export const checkAfterPaymentOutput = z
         declared_pay_tos: z.array(z.string()),
         declared_pay_tos_total: z.number().int(),
         listings_declaring_paid_to: z.number().int().nullable(),
+        past_payments: z
+          .object({ settled_payments: z.number().int(), last_settled_at: z.string().nullable() })
+          .strict()
+          .nullable(),
       })
       .strict(),
     delivery: z

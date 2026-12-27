@@ -90,8 +90,13 @@ function safePayFieldsForFindBuy(url, result) {
         ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
 }
-async function quotePolicyRefusal(url, fetchFn, apiBase, allowWarn, allowUnknown) {
-    const check = await checkVet402Resource(url, { fetch: fetchFn, apiBase, method: "GET" });
+async function quotePolicyRefusal(url, fetchFn, apiBase, apiKey, allowWarn, allowUnknown) {
+    const check = await checkVet402Resource(url, {
+        fetch: fetchFn,
+        apiBase,
+        method: "GET",
+        ...(apiKey === undefined ? {} : { apiKey }),
+    });
     if (check.recommendation === "ALLOW")
         return null;
     if (check.recommendation === "WARN") {
@@ -101,6 +106,9 @@ async function quotePolicyRefusal(url, fetchFn, apiBase, allowWarn, allowUnknown
         return "payee_recommendation_block";
     if (check.verdict === "unlisted") {
         return allowUnknown === true ? null : "resource_uncatalogued";
+    }
+    if (check.reasonCode === "keyless_daily_limit" || check.reasonCode === "rate_limited") {
+        return check.reasonCode;
     }
     if (check.blockedByPolicy || check.verdict === "unavailable")
         return "evidence_unavailable";
@@ -434,6 +442,9 @@ export async function quoteFindAndBuy(source, options) {
     const jobKey = await findBuyJobKeySha256(payer, source);
     const fetchFn = options.fetch ?? globalThis.fetch;
     const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
+    const quoteApiKey = options.apiKey !== undefined && typeof options.apiKey === "string" && options.apiKey.trim() !== ""
+        ? options.apiKey.trim()
+        : undefined;
     const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS;
     const cap = resolveMaxPerTxUsd(options.maxUsd, options.maxPerTxCeilingUsd);
     if (cap.refusedInput) {
@@ -525,7 +536,7 @@ export async function quoteFindAndBuy(source, options) {
             alternatives.push({ url, host: hostOf(url), quoteStatus: "skipped_cap" });
             continue;
         }
-        const policyCode = await quotePolicyRefusal(url, fetchFn, apiBase, options.allowWarn, options.allowUnknown);
+        const policyCode = await quotePolicyRefusal(url, fetchFn, apiBase, quoteApiKey, options.allowWarn, options.allowUnknown);
         if (policyCode !== null) {
             alternatives.push({ url, host: hostOf(url), quoteStatus: policyCode });
             continue;
@@ -699,6 +710,7 @@ export async function buyFindAndBuy(source, options) {
         fetch: fetchFn,
         checkTimeoutMs,
         spendLedger: options.spendLedger,
+        ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
         jobKeys: [jobKey],
         network: "base",
         ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),

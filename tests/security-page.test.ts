@@ -69,6 +69,7 @@ test("security page internal links exist under src/app", () => {
     if (path) assert.ok(existsSync(path), `missing route for ${href}`);
   }
   assert.ok(existsSync(join(ROOT, "public/.well-known/security.txt")));
+  assert.match(page, /href="\/\.well-known\/security\.txt"[^>]*prefetch=\{false\}/);
 });
 
 test("security page prose style", () => {

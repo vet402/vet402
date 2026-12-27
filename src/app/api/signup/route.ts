@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
       plan: result.plan,
       inviteRequired: result.inviteRequired,
     },
-    { status: 201 },
+    { status: 201, headers: { "Cache-Control": "no-store" } },
   );
   return setDashboardSessionCookie(response, result.sessionToken);
 }
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
 export async function GET() {
   return NextResponse.json({
     inviteRequired: inviteRequired(),
-    plans: ["free", "pro", "scale"],
+    plans: ["free"],
   });
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET", "POST"]);

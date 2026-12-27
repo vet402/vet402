@@ -23,6 +23,7 @@ export type RawPurchaseSnapshotRow = {
   status: string;
   httpStatusPaid: number | null;
   payloadNonEmpty: boolean | null;
+  asyncResultDelivered?: boolean | null;
   amountUnits: string;
   network: string;
   asset: string;
@@ -78,6 +79,7 @@ function mapPurchases(
       status: r.status,
       httpStatusPaid: r.httpStatusPaid,
       payloadNonEmpty: r.payloadNonEmpty,
+      asyncResultDelivered: r.asyncResultDelivered ?? null,
       amountMicro,
       eurcMicro,
     };

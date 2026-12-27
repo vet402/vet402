@@ -7,6 +7,7 @@ import {
   DELIVERY_FEED_LICENSE_URL,
   DELIVERY_FEED_METHOD_URL,
   DELIVERY_FEED_WINDOW_DAYS,
+  rowMatchesNetwork,
   type DeliveryFeedRow,
   type DeliveryFeedSnapshot,
 } from "./sellers-feed";
@@ -53,15 +54,6 @@ export type PayPolicyYamlModel = {
   allow_any_asset: false;
   allow: PayPolicyAllowRow[];
 };
-
-function rowMatchesNetwork(row: DeliveryFeedRow, network: string): boolean {
-  const ids = networkFilterIds(network);
-  if (ids.length === 0) return false;
-  const lower = ids.map((id) => id.toLowerCase());
-  const catalog = (row.network ?? "").toLowerCase();
-  if (lower.some((id) => id === catalog)) return true;
-  return row.window_purchase_networks.some((p) => lower.includes(p.toLowerCase()));
-}
 
 function allowMatchesNetwork(allowNetwork: string, filterNetwork: string): boolean {
   const ids = networkFilterIds(filterNetwork);

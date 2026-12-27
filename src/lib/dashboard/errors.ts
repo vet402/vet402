@@ -12,12 +12,14 @@ const ERROR_MESSAGES: Record<string, string> = {
   connection_failed: "Could not connect to the server. Try again.",
   session_expired: "Your session expired. Please sign in again.",
   rate_limit_exceeded: "Monthly quota used. Upgrade on Billing, or wait until next month.",
+  rate_limited: "Too many tries. Try again later. The limit resets within an hour.",
   database_unavailable: "Database is temporarily unavailable. Try again shortly.",
   service_unavailable: "Service is temporarily unavailable.",
   key_limit_reached: "You have reached the maximum number of active API keys (10). Revoke an unused key first.",
   cannot_revoke_active_session_key:
     "Sign out first, then revoke this key from another active session or create a new key.",
   duplicate_list_entry: "This wallet is already on your list.",
+  list_entry_not_saved: "The change was not saved. An earlier entry for this wallet stays as it was. Try again shortly.",
   import_failed: "CSV import failed. Check the format and try again.",
   no_valid_entries: "No valid wallet addresses found in the CSV.",
   csv_too_large: "CSV exceeds the maximum number of entries.",
@@ -35,6 +37,14 @@ const ERROR_MESSAGES: Record<string, string> = {
     "USDC Pro is still active. Starting a Stripe subscription now would charge you again before that term ends.",
   update_payment_method:
     "Update the card via Manage subscription before changing plans. Opening checkout now would charge twice.",
+  subscription_payment_pending:
+    "Payment received. Your plan updates here in a moment. You do not need to pay again.",
+  checkout_changed_try_again:
+    "Another checkout was opened for this account. Press the button again.",
+  stripe_unreadable:
+    "The card payment service could not be read just now. Try again in a moment.",
+  usdc_payment_in_progress:
+    "A USDC payment for this account is being confirmed. Try again in a minute.",
   agent_id_or_wallet_required: "Enter a payee wallet, or a payer agent ID.",
   invalid_wallet_address: "That is not a valid wallet address.",
   invalid_agent_id: "That is not a valid agent ID.",

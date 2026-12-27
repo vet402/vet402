@@ -12,3 +12,6 @@
  * その 5 分をここに書いておく方が、鮮度を刻んで得られる速度より価値がある。
  */
 export const PUBLIC_READ_REVALIDATE = 300;
+
+/** How old a verdict printed on the home page may be. */
+export const HOME_FIRST_ANSWER_MAX_AGE_MS = 60 * 60 * 1000;

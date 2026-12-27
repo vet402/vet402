@@ -20,6 +20,7 @@ export default function DashboardListsPage() {
   const [csv, setCsv] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [notSavedMessage, setNotSavedMessage] = useState<string | null>(null);
 
   async function load() {
     const result = await dashboardFetch<{ entries: Entry[] }>("/api/dashboard/lists");
@@ -64,22 +65,33 @@ export default function DashboardListsPage() {
     event.preventDefault();
     setError(null);
     setImportMessage(null);
+    setNotSavedMessage(null);
 
     try {
-      const result = await dashboardFetch<{ imported: number; skipped: number }>(
-        "/api/dashboard/lists",
-        {
-          method: "PUT",
-          body: JSON.stringify({ csv }),
-        },
-      );
-      setCsv("");
-      await load();
+      const result = await dashboardFetch<{
+        imported: number;
+        skipped: number;
+        skipped_lines?: number[];
+        not_saved?: number;
+        not_saved_lines?: number[];
+      }>("/api/dashboard/lists", {
+        method: "PUT",
+        body: JSON.stringify({ csv }),
+      });
+      const notSavedLines = new Set(result.not_saved_lines ?? []);
+      const skippedLines = (result.skipped_lines ?? []).filter((line) => !notSavedLines.has(line));
+      // 保存できなかった行があるときは CSV を残す。その行だけ、もう一度取り込める。
+      if (result.not_saved) {
+        setNotSavedMessage(`Not saved: ${result.not_saved}. Lines: ${[...notSavedLines].join(", ")}. Import those lines again.`);
+      } else {
+        setCsv("");
+      }
       setImportMessage(
-        result.skipped > 0
-          ? `Imported ${result.imported}. Skipped ${result.skipped} (already listed or invalid).`
+        skippedLines.length > 0
+          ? `Imported ${result.imported}. Skipped ${skippedLines.length} (invalid). Lines: ${skippedLines.join(", ")}.`
           : `Imported ${result.imported}.`,
       );
+      await load();
       setTimeout(() => setImportMessage(null), 6000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "import_failed");
@@ -115,8 +127,9 @@ export default function DashboardListsPage() {
       <div>
         <h2 className="dash-title">Allow and block lists</h2>
         <p className="dash-lede">
-          Wallets on your allow list skip extra caution. Wallets on your block list always return
-          BLOCK for this key.
+          Wallets on your allow list affect keyed payee trust scores only. Seller checks still use the
+          same BLOCK, WARN, and ALLOW rules. Wallets on your block list always return BLOCK for this
+          key.
         </p>
       </div>
 
@@ -128,7 +141,7 @@ export default function DashboardListsPage() {
 
       <form onSubmit={addEntry} className="dash-card grid gap-3 sm:grid-cols-[1fr_auto_auto]">
         <input
-
+          aria-label="Wallet address"
           value={wallet}
           onChange={(event) => setWallet(event.target.value)}
           placeholder="0x..."
@@ -136,7 +149,7 @@ export default function DashboardListsPage() {
           required
         />
         <select
-
+          aria-label="List type"
           value={listType}
           onChange={(event) => setListType(event.target.value as "whitelist" | "blacklist")}
           className="dash-select"
@@ -152,7 +165,7 @@ export default function DashboardListsPage() {
       <form onSubmit={importCsv} className="dash-card space-y-3">
         <h3 className="text-[0.8125rem] font-medium text-zinc-800">CSV import</h3>
         <textarea
-
+          aria-label="CSV import"
           value={csv}
           onChange={(event) => setCsv(event.target.value)}
           placeholder={"wallet,list_type\n0x...,whitelist"}
@@ -162,6 +175,11 @@ export default function DashboardListsPage() {
         <button type="submit" className={buttonClass({ variant: "secondary" })}>
           Import CSV
         </button>
+        {notSavedMessage && (
+          <p role="alert" aria-live="assertive" className="dash-alert dash-alert-error">
+            {notSavedMessage}
+          </p>
+        )}
         {importMessage && <p className="text-[0.8125rem] text-emerald-700">{importMessage}</p>}
       </form>
 

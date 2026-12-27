@@ -1137,3 +1137,51 @@ a:hover {
     white-space: normal;
   }
 }
+
+/* 判定の3色（ALLOW・WARN・BLOCK）。色を持つのはここだけで、画面は変数で使う（2026-12-27）。 */
+:root {
+  --verdict-allow-bg: #e1fbf2;
+  --verdict-allow: #08704a;
+  --verdict-warn-bg: #fdeddd;
+  --verdict-warn: #8a4b12;
+  --verdict-block-bg: #ffd8df;
+  --verdict-block: #8a0f2e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --verdict-allow-bg: #143625;
+    --verdict-allow: #6bd0a8;
+    --verdict-warn-bg: #3f2705;
+    --verdict-warn: #f0c078;
+    --verdict-block-bg: #470914;
+    --verdict-block: #ff98ac;
+  }
+}
+
+/* Verdict colours of the home page, read off the owner's mock (2026-12-27). */
+:root {
+  --lp-allow: #0a7d4b;
+  --lp-allow-bg: #e6f7ee;
+  --lp-allow-line: rgba(10, 125, 75, 0.35);
+  --lp-warn: #94560a;
+  --lp-warn-bg: #fdf0dc;
+  --lp-warn-line: rgba(148, 86, 10, 0.35);
+  --lp-block: #c0203c;
+  --lp-block-bg: #ffe6ea;
+  --lp-block-line: rgba(192, 32, 60, 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lp-allow: #34d391;
+    --lp-allow-bg: #123727;
+    --lp-allow-line: rgba(52, 211, 145, 0.35);
+    --lp-warn: #ffae42;
+    --lp-warn-bg: #3c2a12;
+    --lp-warn-line: rgba(255, 174, 66, 0.35);
+    --lp-block: #ff6474;
+    --lp-block-bg: #3c1820;
+    --lp-block-line: rgba(255, 100, 116, 0.35);
+  }
+}

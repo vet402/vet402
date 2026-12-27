@@ -42,7 +42,7 @@ export const AGGREGATOR_CONTRACT_ITEMS: readonly ContractItem[] = [
     id: "feed",
     title: "Signed delivery feed",
     detail:
-      "The delivery record for each listing, signed with Vet402-Signature. The public feed can be read today. A contract adds a daily and a 6-hour snapshot of your catalog.",
+      "The delivery record per listing URL, method and paid chain, signed with Vet402-Signature. The public feed can be read today. A contract adds a daily and a 6-hour snapshot of your catalog.",
     status: "available",
     href: "/api/v1/delivery/sellers.json",
     hrefLabel: "GET /api/v1/delivery/sellers.json",

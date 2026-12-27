@@ -14,6 +14,7 @@ import { SITE_URL } from "@/lib/site-url";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { VERDICT_SDK_DEFAULT_POLICY_SENTENCE } from "@/lib/decision/warn-payment-guards";
 
 /**
  * GET /api/v1/accuracy — public, unauthenticated accuracy report.
@@ -81,8 +82,7 @@ function buildInterpretation(report: AccuracyReport, benchmark: BenchmarkReport)
       `On that ${benchmark.knownBad.detectionRate ?? 0}%: a detection here counts BLOCK or WARN. ` +
         `${benchmark.knownBad.warned} of the ${benchmark.knownBad.total} known-bad addresses ` +
         `${one ? "scores" : "score"} WARN rather than BLOCK, so an integration that lets WARN ` +
-        `through would pay ${one ? "it" : "them"}. The SDK and the middleware default to ` +
-        `allow-only, which is why that default exists.`,
+        `through would pay ${one ? "it" : "them"}. ${VERDICT_SDK_DEFAULT_POLICY_SENTENCE}`,
     );
   }
 

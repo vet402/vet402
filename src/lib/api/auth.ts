@@ -29,8 +29,8 @@ async function enforceAuthIpLimit(ip: string): Promise<NextResponse | null> {
       );
     }
     return NextResponse.json(
-      { error: "rate_limit_exceeded", retryAfter: limited.retryAfter },
-      { status: 429 },
+      { error: "rate_limited", retryAfter: limited.retryAfter },
+      { status: 429, headers: { "Retry-After": String(limited.retryAfter ?? 60) } },
     );
   }
   return null;

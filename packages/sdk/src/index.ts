@@ -1,3 +1,4 @@
+import { KEYLESS_DECISION_PER_MINUTE } from "./keyless-copy.js";
 import { SpendGuard, type SpendGuardPolicy } from "./spend-guard.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
@@ -128,6 +129,7 @@ export {
   type SpendLedgerFailureCode,
   type ApprovalHoldInput,
   APPROVAL_HOLD_TTL_MS,
+  approvalHoldExpiresAtMs,
   LEDGER_VERSION,
   ledgerRawTextImpliesRulesSeen,
   spendRulesAreActive,
@@ -144,6 +146,13 @@ export {
   type EarlierPaymentReport,
   type PaymentState,
 } from "./payment-guard.js";
+export {
+  acknowledgePayment,
+  recordAnswerSavedPath,
+  type AcknowledgePaymentInput,
+  type RecordAnswerSavedPathInput,
+} from "./acknowledge-payment.js";
+export { beginAnswerAckClearing, waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { type SellerRequestBody } from "./seller-request.js";
 export {
   createMemoryPaymentJournal,
@@ -713,6 +722,8 @@ export type DecisionResult = {
   }[];
   /** sha256 of the checked listing's input shape alone (since 2026-12-06, SAFE_PAY A2). null for role=payee and for listings with no readable input. Older servers omit the key. */
   inputShapeHash?: string | null;
+  /** True when the URL has listings on other networks but none on the network named in the query. */
+  network_unmatched?: boolean;
 };
 
 /**
@@ -900,7 +911,7 @@ export class VouchClient {
     }
     if (options.apiKey !== undefined && typeof options.apiKey !== "string") {
       throw new Error(
-        "invalid_api_key: apiKey must be a string when given — create one at https://vet402.com/dashboard/keys, or omit it to read /decision key-less (10/min per IP)",
+        `invalid_api_key: apiKey must be a string when given. Create one at https://vet402.com/dashboard/keys, or omit it to read /decision key-less (${KEYLESS_DECISION_PER_MINUTE}/min per IP)`,
       );
     }
     const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;

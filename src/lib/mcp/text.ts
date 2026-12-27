@@ -32,7 +32,8 @@ export const SERVER_INSTRUCTIONS =
 
 export const TOOL_EMPTY_HINT = {
   check_my_x402_endpoint: "Pass url: any https URL on your host, such as https://api.exa.ai/search.",
-  find_x402_sellers: "Pass query: words to match listing URLs and descriptions, such as weather.",
+  find_x402_sellers:
+    "Pass query: a job in plain words, such as weather or news. When it knows none of the words, the tool returns known_jobs, the names it knows. The matching rule is at https://vet402.com/observatory/methodology#find-ranking.",
   check_concordium_agent: "Pass agent: a Concordium CIS-8004 agent token id, such as 1350, or the Concordium account that owns it.",
   check_8004_agent:
     "Pass agentId: the ERC-8004 token id. Add client and feedbackIndex when the person names them.",
@@ -246,7 +247,7 @@ export const TOOL_TEXT = {
     description:
       "Required: payment_response (base64 JSON from PAYMENT-RESPONSE), or both network (for example eip155:8453) and transaction (hash on that chain). Optional: url you paid, method, payer. " +
       "Use it after your own wallet paid an x402 seller. It reads the transaction on its chain, compares the chain, asset and recipient with each payTo the vet402 catalog lists for that URL and method (each listing row, one per chain, and each entry of its accepts). " +
-      "It is a match when one of them fits and a mismatch when no recipient fits. When the recipient fits but the asset differs from the listing, or is written differently, the status is payee_match_asset_unverified and it is not a refund ground. It adds the counts of vet402's own paid requests to that listing in the last 30 days, read like sellers.json filters by network. delivery.counts_scope says whether the counts are from the paid chain alone (paid_chain) or from any chain (all_chains). " +
+      "It is a match when one of them fits and a mismatch when no recipient fits. When the recipient fits but the asset differs from the listing, or is written differently, the status is payee_match_asset_unverified and it is not a refund ground. When the transaction pays more than one recipient, payment.ambiguous is true, payee.status is not_checked and no recipient is compared. When the recipient is not in the current listing but purchases vet402 made of that listing settled to it on that chain, the status is past_payee_match, payee.past_payments counts them, and it is not a refund ground. payment.status not_found means not found yet, so check again later. It adds the counts of vet402's own paid requests to that listing in the last 30 days, read like sellers.json filters by network. delivery.counts_scope says whether the counts are from the paid chain alone (paid_chain) or from any chain (all_chains). " +
       "refund_basis lists the grounds found (for example paid_to_not_declared_pay_to or seller_not_delivering_in_vet402_record) and an English summary you can send the seller. " +
       "vet402 does not see the response you received. It does not pay and does not sign. " +
       "It changes no data, needs no API key and has no charge. Up to 20 calls per minute per IP.",
@@ -258,6 +259,7 @@ export const TOOL_TEXT = {
       "Read a seller payment receipt on its chain. Read-only. It does not pay. " +
       "Reads a seller PAYMENT-RESPONSE header, or a network and a transaction hash, on a chain vet402 reads again after a purchase. " +
       "It returns whether the transaction is on that chain, plus from, to, asset and amount in atomic units. " +
+      "On an EVM chain it reads transfers of USDC and EURC where vet402 accepts them, USD1 on BNB Chain and USDC.e on Tempo. assets_read names the assets read on that chain. ambiguous is true when the transfers pay more than one recipient, and to is then the largest one or null. When several transfers go to the same recipient, asset and amount are those of the largest one. payer_found is false when readable transfers exist, none comes from the payer and the payer is not seen paying another way, and null when vet402 cannot tell, for example when the payer sent the transaction itself. not_found means not found yet, so check again later. " +
       "A chain outside that set comes back as unsupported_network. vet402 does not pay and does not sign. " +
       "Use it to confirm the transaction a seller returned after a payment. For the vet402 purchase record of a URL, use check_x402_seller. " +
       "It changes no data, needs no API key and has no charge. Up to 20 calls per minute per IP.",

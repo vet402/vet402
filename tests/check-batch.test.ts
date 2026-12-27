@@ -21,6 +21,7 @@ import { consumeRateLimit, refundRateLimit } from "@/lib/api/rate-limit";
 import { __setDbForTests } from "@/lib/db/client";
 import { setMcpDepsForTest } from "@/lib/mcp/deps";
 import type { McpDeps } from "@/lib/mcp/tools";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import { POST as batchPOST } from "@/app/api/v1/check/batch/route";
 
 const NOW = "2026-11-30T08:00:00.000Z";
@@ -32,6 +33,17 @@ const PAY_TO = "0x6246eee0355dd7a93c888fe59e1151388a0cc5a1";
 const ARB_USDC = "0xaf88d065e77c8cc2239327c5edb3a432268e5831";
 
 type Case = "catalog_allow" | "not_in_catalog" | "warn" | "block" | "unavailable";
+
+function manualListSessionForBatchTests(): ManualListLookupSession {
+  const session = new ManualListLookupSession();
+  const none = { effective: "none" as const, visible: "none" as const, isGlobal: false };
+  const wallets = [PAY_TO, PAY_TO.toLowerCase(), "0x6246eee0355dd7a93c888fe59e1151388a0cc5a1"];
+  const keys: Array<string | undefined> = [undefined, "k-bill", "k-terms", "k-refund", "pro-key", "key-rate"];
+  for (const key of keys) {
+    for (const w of wallets) session.seedPolicyForTest(key, w, none);
+  }
+  return session;
+}
 
 function depsFor(caseKind: Case): McpDeps & { resolveN: number; decideN: number } {
   const stats = { resolveN: 0, decideN: 0 };
@@ -115,6 +127,7 @@ function depsFor(caseKind: Case): McpDeps & { resolveN: number; decideN: number 
     l1Purchases: async () => [],
     sellerPage: {} as McpDeps["sellerPage"],
     hostExtras: async () => ({}) as never,
+    manualListSession: manualListSessionForBatchTests(),
   } as unknown as McpDeps & { resolveN: number; decideN: number };
 }
 
