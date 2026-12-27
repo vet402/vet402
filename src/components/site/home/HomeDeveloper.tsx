@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
 import { urlOf } from "@/lib/home/typed-url";
 import { LP_CHECKS } from "@/lib/home/lp-copy";
 import { readBodyCapped } from "@/lib/net/read-capped";
@@ -15,7 +16,7 @@ const NOT_READ = "That could not be read. Paste a full https URL, or search with
 /** Reads one public route and shows its answer as it came. Nothing is filled in when it fails. */
 async function ask(path: string): Promise<Answer> {
   try {
-    const res = await fetch(path, { signal: AbortSignal.timeout(12_000) });
+    const res = await fetch(path, { signal: AbortSignal.timeout(12_000), cache: "no-store" });
     if (res.status === 402) return { at: "error", text: LIMITED };
     if (res.status === 400) return { at: "error", text: NOT_READ };
     const body: unknown = JSON.parse(await readBodyCapped(res, MAX_ANSWER_BYTES));
@@ -32,6 +33,7 @@ function Inspector({ answer, s }: { answer: Answer; s: Record<string, string> })
     <div className={s.code}>
       <div className={s.codeHead}>
         <span>Response JSON</span>
+        {answer.at === "error" && answer.text === LIMITED ? <Link href="/pricing">See pricing</Link> : null}
       </div>
       <pre className={s.codeBody} tabIndex={0} aria-live="polite">
         {answer.at === "json" ? answer.text : answer.at === "error" ? answer.text : answer.at === "loading" ? "Checking the public record…" : ""}

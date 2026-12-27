@@ -90,6 +90,7 @@ const FOOT_LINKS = [
   { label: "Connect", href: "/connect" },
   { label: "How verdicts work", href: "/how-verdicts-work" },
   { label: "Integrity", href: "/integrity" },
+  { label: "Decisions", href: "/decisions" },
   { label: "Trust", href: "/trust" },
   { label: "Reliability", href: "/reliability" },
   { label: "Paying wallets", href: "/wallets" },
@@ -104,6 +105,7 @@ const FOOT_LEGAL = [
   { label: "Terms", href: "/legal/terms" },
   { label: "Privacy", href: "/legal/privacy" },
   { label: "Commercial disclosure", href: "/legal/notice#commercial-transactions" },
+  { label: "Relationships", href: "/legal/notice#relationships" },
   { label: "Contact", href: "/legal/notice#contact" },
   { label: "Corrections", href: "/corrections" },
 ] as const;
@@ -127,7 +129,7 @@ type HomeProps = { searchParams: Promise<Record<string, string | string[] | unde
 
 function oneParam(v: string | string[] | undefined): string | null {
   const x = Array.isArray(v) ? v[0] : v;
-  return typeof x === "string" && x.trim() ? x : null;
+  return typeof x === "string" && x.trim() ? x.slice(0, 2048) : null;
 }
 
 const OUTCOMES = [
@@ -426,7 +428,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </h2>
             <p className={s.sub}>
               {keylessDailyEnabled()
-                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. ${paidCheckRails().base !== null ? `Beyond that, pay ${overagePriceUsdcLabel()} USDC per call on Base.` : "The count starts again at 00:00 UTC."}`
+                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. One search on this page uses up to 3. ${paidCheckRails().base !== null ? `Beyond that, pay ${overagePriceUsdcLabel()} USDC per call on Base.` : "The count starts again at 00:00 UTC."}`
                 : "Check URLs without a key."}
             </p>
             <ul className={s.plans}>

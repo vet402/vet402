@@ -65,7 +65,8 @@ class Stop extends Error {
 async function readJson<T>(path: string, signal: AbortSignal): Promise<{ status: number; body: T | null }> {
   let res: Response;
   try {
-    res = await fetch(path, { signal });
+    // A browser may otherwise show a verdict it kept for some minutes.
+    res = await fetch(path, { signal, cache: "no-store" });
   } catch {
     throw signal.aborted ? new Stop(TIMED_OUT, "timeout") : new Stop(OFFLINE, "other");
   }
@@ -257,6 +258,7 @@ export function HomeTryJob({
       setState({ at: "loading", text: "Checking the public record…" });
       let next: State;
       try {
+        if (!path.startsWith("/api/v1/")) throw new Stop(UNREADABLE, "other");
         const check = (await readJson<Check>(path, ac.signal)).body;
         next = check ? { at: "found", shown: { url: subject, priceUsd: null, check }, others: [] } : { at: "message", text: UNREADABLE };
       } catch (err) {

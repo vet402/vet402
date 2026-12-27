@@ -454,3 +454,32 @@ test("the spend rules file shown on the page is one the server accepts", async (
   const json = /save (\{.*\}) as ~\/\.vet402\/spend-rules\.json/.exec(LP_CODE_NOTES[0])![1]!;
   assert.equal(parseSpendRulesFileJson(JSON.parse(json))?.maxPerDayUsd, 1);
 });
+
+test("the prompt an agent gets names the local server, asks before buying, and never asks for a key", async () => {
+  const { AGENT_SETUP_PROMPT } = await import("@/lib/home/agent-prompt");
+  const v = (JSON.parse(readFileSync("packages/mcp-server/package.json", "utf8")) as { version: string }).version;
+  assert.ok(AGENT_SETUP_PROMPT.includes(`npx -y -p viem -p @vet402/mcp-server@${v} vet402-mcp`));
+  assert.match(AGENT_SETUP_PROMPT, /Never ask me to paste a key in chat\./);
+  assert.match(AGENT_SETUP_PROMPT, /buy only after I say yes/);
+});
+
+test("the workbench reads only public API paths, and never a kept copy", async () => {
+  const seen: Array<[string, RequestInit | undefined]> = [];
+  g.fetch = (async (path: string, init?: RequestInit) => {
+    seen.push([path, init]);
+    return Response.json({ recommendation: "ALLOW", reasons: [] });
+  }) as unknown as typeof fetch;
+  const { box, done } = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: null }));
+  const ask = (path: string) =>
+    act(async () => {
+      dom.window.dispatchEvent(new dom.window.CustomEvent("lp-workbench-ask", { detail: { path, subject: "https://a.example/x" } }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+  await ask("https://evil.example/api/v1/check");
+  assert.equal(seen.length, 0);
+  assert.match(box.textContent!, /Could not load the public record/);
+  await ask("/api/v1/check?url=https%3A%2F%2Fa.example%2Fx");
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]![1]!.cache, "no-store");
+  await done();
+});

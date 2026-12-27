@@ -70,4 +70,4 @@ export const LP_FAQ = [
 ] as const;
 
 export const LP_PLUGINS = "Plugins: Codex, n8n, OpenCode, OpenClaw, Solana Agent Kit, CrewAI, Copilot, Cline, GOAT.";
-export const LP_PACKAGES = "Hosted MCP (14 tools, no payments) · @vet402/mcp-server 0.4.0 · @vet402/sdk 0.14.0 · vet402 CLI 0.1.12";
+export const LP_PACKAGES = "Hosted MCP (14 tools, never signs a payment) · @vet402/mcp-server 0.4.0 · @vet402/sdk 0.14.0 · vet402 CLI 0.1.12";
