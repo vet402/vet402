@@ -1,0 +1,34 @@
+{
+  "x402Version": 2,
+  "resources": [
+    {
+      "tool": "check_url_custom",
+      "type": "mcp",
+      "url": "https://aemb.pro/v1/check/ping",
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "eip155:8453",
+          "payTo": "0xD004278bC57FE4B9F743ABf17d713ed4169A88E9",
+          "amount": "1000",
+          "maxAmountRequired": "1000"
+        }
+      ]
+    },
+    {
+      "tool": "compute_spot_prices",
+      "type": "http",
+      "method": "GET",
+      "url": "https://aemb.pro/v1/markets/compute/spot",
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "eip155:8453",
+          "payTo": "0xD004278bC57FE4B9F743ABf17d713ed4169A88E9",
+          "amount": "250000",
+          "maxAmountRequired": "250000"
+        }
+      ]
+    }
+  ]
+}
