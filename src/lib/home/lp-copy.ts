@@ -12,7 +12,7 @@ export const LP_STAGES_TITLE = "One integration, from search to proof.";
 export const LP_STAGES = [
   { stage: "Find", own: "Browse a directory and test each API.", vet: "Name a task and a limit. Get APIs that delivered when vet402 paid." },
   { stage: "Check", own: "Trust the seller or run a small test.", vet: "Get ALLOW, WARN, or BLOCK with a reason. Payment terms are checked before signing." },
-  { stage: "Set limits", own: "Write your own spending tracker.", vet: "Set per-payment, session, and 24-hour limits. A session limit stops the call. Over the others, approve from your wallet." },
+  { stage: "Set limits", own: "Write your own spending tracker.", vet: "Set per-payment, session, and 24-hour limits. Approve a larger payment from your wallet." },
   { stage: "Pay", own: "Build signing and retry logic for each chain.", vet: "Estimate and buy with one tool. No second signature while the first payment may still settle." },
   { stage: "Prove", own: "Read transactions and keep your own records.", vet: "Check who received the money. Verify signed receipts for vet402's own purchases." },
   { stage: "If not delivered", own: "Write to the seller yourself.", vet: "safe_pay returns a refund request to send to the seller." },
@@ -39,7 +39,7 @@ export const LP_FLOW_SCOPE = "find_and_pay: Base USDC, plain GET APIs.";
 
 export const LP_TRUST = [
   "Public CSV, daily record fingerprints, and signed receipts let you check vet402's records yourself.",
-  "Some purchases leave off the vet402 name and use a wallet that is not listed while in use. They join the public record when that wallet is retired. Paid seller plans use the same verdict rules.",
+  "Some purchases do not tell the seller it is vet402. Paid seller plans do not improve verdicts.",
 ] as const;
 export const LP_BOUNDARIES = [
   { title: "Hold your money", text: "Your agent pays the seller from your wallet. Only in Protect, now in testing and closed to outside users, does a smart contract hold USDC." },
@@ -56,8 +56,8 @@ export const LP_CHECKS = [
   { name: "check_github_repo", code: true, text: "Look for known mistakes in a seller's public GitHub code, and compare its x402 SDK versions with public vulnerability data." },
   { name: "check_8004_agent", code: true, text: "Check on chain whether an ERC-8004 review is tied to a real payment." },
   { name: "gateway_pay_plan", code: true, text: "View Circle Gateway balance and fees without moving funds." },
-  { name: "MetaMask", text: "The approval page accepts a wallet delegated to MetaMask's own contract. It stops one delegated to any other contract." },
-  { name: "Human approval", text: "With the spend-rules file, a payment over the per-payment or 24-hour limit returns a link to review the seller and amount and sign with your own wallet. Base only, up to 5 USDC, valid for 15 minutes." },
+  { name: "MetaMask", text: "The approval page accepts wallets delegated to MetaMask's own contract and stops unknown ones." },
+  { name: "Human approval", text: "Over the per-payment or 24-hour limit, get a link to review the seller and amount and sign with your own wallet. Base only, up to 5 USDC, valid for 15 minutes." },
   { name: "Payment result", text: "Each payment returns paid, possibly paid, or not paid." },
   { name: "check_after_payment", code: true, text: "Read the transaction on chain and compare the recipient with the seller's listing." },
   { name: "Signed receipts", text: "Verify receipts for vet402 purchases recorded since Dec 1, 2026 against the public daily record." },
