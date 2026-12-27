@@ -304,6 +304,10 @@ test("a path use needs its words side by side", () => {
 test("the echoed job drops a name and password inside a pasted address", async () => {
   assert.equal(redactFindInput("scrape https://user:secret@a.example/x"), "scrape https://a.example/x");
   assert.equal(redactFindInput("mail me@a.example"), "mail me@a.example");
+  assert.equal(redactFindInput("scrape https://a.example/x?password=secret&q=1#secret now"), "scrape https://a.example/x now");
+  assert.equal(redactFindInput("scrape a.example/x?access_token=secret"), "scrape a.example/x");
+  assert.equal(redactFindInput("scrape https:/user:secret@a.example/x"), "scrape https:/a.example/x");
+  assert.equal(redactFindInput("what is the weather?"), "what is the weather?");
   const res = await handleFind(new Request(`https://vet402.com/api/v1/find?q=${encodeURIComponent("https://user:secret@a.example/x")}`), {
     findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [] }),
   });
@@ -403,7 +407,7 @@ test("MCP search: at most three untested sellers, picked after the match is read
   assert.deepEqual(out.untested.map((s) => s.url), ["https://d.example/v2/ip", "https://e.example/v2/ip", "https://f.example/v2/ip"]);
   assert.ok(seen[0]);
   assert.doesNotMatch(JSON.stringify(out), /secret/);
-  const empty = await findSellers(deps as never, { query: "tell me a joke https://user:secret@a.example/x" });
+  const empty = await findSellers(deps as never, { query: "tell me a joke https://a.example/x?key=secret" });
   assert.ok(typeof empty === "object" && empty.known_jobs);
   assert.doesNotMatch(JSON.stringify(empty), /secret/);
 });
