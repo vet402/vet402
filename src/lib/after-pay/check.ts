@@ -358,7 +358,9 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     } else {
       const field = record.field;
       const nets = [...new Set(record.purchase_networks.map((n) => caipOf(n)))];
-      const paidChainOnly = nets.length === 1 && sameNetwork(nets[0]!, paidNetwork) && (field.network === null || sameNetwork(field.network, paidNetwork));
+      const paidChainOnly =
+        field.network !== null && sameNetwork(caipOf(field.network), paidNetwork);
+      const countNetworks = paidChainOnly ? [paidNetwork] : nets;
       const status = deliveryStatusOf(field);
       if (status === "not_delivered") grounds.push("seller_not_delivering_in_vet402_record");
       if (status === "mixed") grounds.push("seller_mixed_delivery_in_vet402_record");
@@ -367,7 +369,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
         window_days: AFTER_PAY_WINDOW_DAYS,
         network: paidNetwork,
         counts_scope: paidChainOnly ? "paid_chain" : "all_chains",
-        purchase_networks: nets,
+        purchase_networks: countNetworks,
         paid_attempts_30d: field.paidAttempts30d,
         delivered_30d: field.delivered30d,
         settled_not_delivered_30d: field.settledNotDelivered30d,
