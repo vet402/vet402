@@ -2793,11 +2793,14 @@ paths:
         carries `extensions.bazaar`. When the Solana rail is on, the same 402
         also carries an MPP `WWW-Authenticate: Payment` challenge.
         A URL with no record (`not_in_catalog: true`) and any non-200 answer are
-        returned with `charged: false`. Over x402 nothing is settled then. An MPP
-        transaction that has already landed stays refundable: the body adds
-        `already_paid: true`, `detail` and `prepaid` with `refund: on_request`, and
-        `X-Payment-Status` is `unused_prepaid`. Do not pay again. Until the refund, the
-        same Authorization header can ask about another URL.
+        returned with `charged: false`. Over x402 nothing is settled then. When the MPP
+        refund row is open, the body adds `already_paid: true`, `detail` and `prepaid`
+        with `refund: on_request`, and `X-Payment-Status` is `unused_prepaid`. Do not pay
+        again. Until the refund, the same Authorization header can ask about another URL.
+        When the row cannot be written, `X-Payment-Status` is `not_settled` and
+        `prepaid.status` is `not_used_retry_same_payment`: send the same Authorization
+        header again. When the signature is already used, `X-Payment-Status` is
+        `not_settled` and `prepaid.status` is `already_used`.
         `X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (x402) or
         `Payment-Receipt` (MPP); `X-Bazaar-Status` reflects CDP Bazaar indexing
         when the facilitator reports it. `unknown` means the facilitator gave no
@@ -2817,7 +2820,9 @@ paths:
         challenge expired. After that the answers are the same 410, 429 and 409, with no
         new payment terms. A correct payment that landed later is 409 `payment_landed_late`:
         do not pay again, send the transaction signature to support@vet402.com. Its
-        body names the transaction, with `prepaid` when a refund is open.
+        body names the transaction, with `prepaid` when a refund is open. When the refund
+        row cannot be written, `prepaid.status` is `not_used_retry_same_payment`: send the
+        same Authorization header again.
         `payment_pending` means vet402 cannot see the transaction as final yet: send the
         same Authorization header again and do not pay again.
       security: []
@@ -2840,7 +2845,7 @@ paths:
           schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
       responses:
         "200":
-          description: "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, or `unknown`. On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then. A no-record answer carries `charged: false`."
+          description: "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, `unknown`, `unused_prepaid`, or `not_settled`. On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then. On `unused_prepaid`, the MPP refund row is open: send no new payment, and the body has `already_paid: true`, `detail` and `prepaid`. On `not_settled` for a landed MPP payment with no verdict, read `prepaid.status`. A no-record answer carries `charged: false`."
         "400":
           description: invalid_query, invalid_url or invalid_method (charged false)
         "402":

@@ -184,12 +184,15 @@ test("row9 the public documents say what an unknown result and an unanswered pay
   const start = yaml.indexOf("operationId: checkX402SellerPaid");
   const op = yaml.slice(start, yaml.indexOf("\n  /api/", start)).replace(/\s+/g, " ");
   assert.match(op, /On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then/);
-  assert.match(op, /stays refundable: the body adds `already_paid: true`, `detail` and `prepaid`/);
+  assert.match(op, /When the MPP refund row is open, the body adds `already_paid: true`, `detail` and `prepaid`/);
+  assert.match(op, /`unused_prepaid`, or `not_settled`/);
+  assert.match(op, /`not_used_retry_same_payment`/);
   const listing = readFileSync("data/listings/openapi.json", "utf8");
   assert.match(listing, /do not sign a new payment until then/);
+  assert.match(listing, /`unused_prepaid`, or `not_settled`/);
   const page = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
   assert.match(page, /do not sign a new payment until then/);
-  assert.match(page, /stays refundable: the body carries already_paid, detail and prepaid/);
+  assert.match(page, /When the MPP refund row is open, X-Payment-Status is unused_prepaid and the body carries already_paid, detail and prepaid/);
 });
 
 test("a used transaction that landed late gets no refund offer", async () => {
