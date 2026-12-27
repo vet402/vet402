@@ -4,6 +4,7 @@ import { isPublicScorePagePath, publicScoreRateLimitResponse } from "@/lib/scori
 import { isRecordPagePath, recordPageRateLimitResponse } from "@/lib/observatory/record-page-limit";
 import { invalidPayeeAddressHtml, isMalformedPayeePath } from "@/lib/payee/invalid-address-page";
 import { wantsDocsJson } from "@/lib/docs/docs-index";
+import { urlPrefixResponse } from "@/lib/url-prefix/proxy";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -25,6 +26,9 @@ function generateNonce(): string {
 }
 
 export async function proxy(request: NextRequest) {
+  // /https://host/path（2026-12-28）: 短い判定の文字か /check?url= の頁へ。それ以外の道は null で素通りする。
+  const urlPrefix = urlPrefixResponse(request);
+  if (urlPrefix) return urlPrefix;
   // /docs is HTML only when Accept includes text/html. Other clients keep the 308.
   // A 308 from this proxy drops the body (Next replaces it with the Location path).
   const docsPath = request.nextUrl.pathname;

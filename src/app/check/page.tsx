@@ -15,6 +15,7 @@ import { NO_RECORD_NEXT } from "@/lib/decision/verdict-next-step";
 import { checkPageHeading, checkPageSubject } from "@/lib/verdict/check-page";
 import { keylessDailyCheckPageGate } from "@/lib/keyless-daily/gate";
 import { keylessDailyCheckPageSharedPoolNote } from "@/lib/keyless-daily/limit-body";
+import { URL_PREFIX_DROPPED_NOTE, URL_PREFIX_FULL_URL_NEXT, URL_PREFIX_NO_RECORD_DROPPED } from "@/lib/url-prefix/answer-refusal";
 import { recordRestHostLookup } from "@/lib/api/host-lookup";
 
 /**
@@ -75,6 +76,8 @@ export default async function CheckPage({ searchParams }: Props) {
   }
 
   const subject = checkPageSubject(url);
+  // proxy が付ける時、url にはクエリも # も残っていない。残っていれば、その印は proxy の物ではない。
+  const dropped = one(sp.dropped) === "1" && !/[?#]/.test(url);
   const reqHeaders = await headers();
   const ip = getClientIp(new Request("http://internal", { headers: reqHeaders }));
   const limited = await consumeIpRateLimit(`check_page:${ip}`, RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS).catch(
@@ -110,6 +113,11 @@ export default async function CheckPage({ searchParams }: Props) {
           </div>
         </div>
         <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{checkPageHeading(url)}</h1>
+        {dropped ? (
+          <p className="doc-p mt-4 break-words [overflow-wrap:anywhere]" data-testid="check-page-dropped">
+            {URL_PREFIX_DROPPED_NOTE} {URL_PREFIX_FULL_URL_NEXT}
+          </p>
+        ) : null}
         {daily.kind === "exceeded" ? (
           <div className="mt-6 w-full max-w-[34rem]" data-testid="check-page-daily-limit" role="status">
             <p className="doc-p">
@@ -127,7 +135,7 @@ export default async function CheckPage({ searchParams }: Props) {
         ) : initial?.not_in_catalog ? (
           <div className="mt-6 w-full max-w-[34rem]" data-testid="check-page-no-record">
             <p className="doc-p">
-              <strong>No record.</strong> {NO_RECORD_NEXT}
+              <strong>No record.</strong> {dropped ? URL_PREFIX_NO_RECORD_DROPPED : NO_RECORD_NEXT}
             </p>
             <p className="doc-p">
               <Link href={`/watch?host=${encodeURIComponent(host)}`} className="underline">

@@ -9,6 +9,7 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import { TryItPanel } from "@/components/docs/TryItPanel";
 import DocsToc, { type TocItem } from "@/components/docs/DocsToc";
 import { WideColumn } from "@/components/site/WideColumn";
+import { URL_PREFIX_EXAMPLE } from "@/lib/url-prefix/answer-refusal";
 import { SITE_URL } from "@/lib/site-url";
 import { KEYLESS_READ_STOP, keylessDailySentence, keylessRatesSentence, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { DOCS_API_OG_DESCRIPTION, DOCS_API_OG_TITLE } from "@/lib/og/docs-copy";
@@ -240,6 +241,12 @@ export default async function ApiDocsPage() {
             <code>/api/v1/resolve</code>. {keylessResolvePerMinute()} requests per minute per IP, shared with{" "}
             <code>/api/v1/resolve</code>. {KEYLESS_READ_STOP} This listing is POST on{" "}
             <code className="text-brand-deep">https://api.exa.ai/search</code>.
+          </p>
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
+            For a tool that can open a page and nothing else, put <code>{SITE_URL}/</code> in front of the URL:{" "}
+            <code className="text-brand-deep [overflow-wrap:anywhere]">{URL_PREFIX_EXAMPLE}</code> answers in a few lines
+            of plain text and shares the limits of this check. The query string is dropped. Leave API keys and logins out
+            of the URL.
           </p>
           {/* 2026-12-08 監査 r2 B: 偽の鍵でも黙って 200 だった。答えは変えず、x-vet402-key と本文の api_key で知らせる。 */}
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
