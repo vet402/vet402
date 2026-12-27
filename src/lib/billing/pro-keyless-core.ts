@@ -32,7 +32,7 @@ import { isUniqueViolationOf } from "@/lib/db/pg-errors";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { KeylessDirectory } from "./pro-keyless-directory";
-import { recoveryMessageHash } from "./pro-keyless-directory";
+import { KeylessEnsureRefusedError, recoveryMessageHash } from "./pro-keyless-directory";
 import { confirmAccountOpenRows, type AccountOpenDecision } from "./pro-open-confirm";
 import { proUsdcClientCapNote } from "./pro-usdc-copy";
 import {
@@ -611,7 +611,16 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
     return withUnchargedKeyless(c, intake, json({ error: "too_slow_retry", charged: "unknown" }, 503, { "Retry-After": "1" }));
   }
 
-  const { accountId } = await deps.directory.ensure(intake.key.payer);
+  let accountId: string;
+  try {
+    ({ accountId } = await deps.directory.ensure(intake.key.payer));
+  } catch (error) {
+    if (error instanceof KeylessEnsureRefusedError) {
+      if (usedNonce) return jsonUnknownKeyless();
+      return withUnchargedKeyless(c, intake, json({ error: "invalid_request" }, 400, { "X-Payment-Status": "refused" }));
+    }
+    throw error;
+  }
   if (usedNonce) return answerUsedNonce(c, intake, accountId);
   if (!(await deps.store.insertReceived(freshRow(intake, accountId)))) {
     const row = await deps.store.get(intake.key);

@@ -48,6 +48,7 @@ if (!TEST_DB) {
     );
     const { createPgPaymentStore } = await import("@/lib/payments/core/store-pg");
     const { resolveDashboardSession, createDashboardSession } = await import("@/lib/dashboard/session");
+    const { hashApiKey } = await import("@/lib/db/api-keys");
     const { payer, signAuthorization, headerFor, facilitatorFor, FakeBaseChain } = await import("./helpers/pro-usdc-fakes");
     const { NO_CARD_SIDE } = await import("./helpers/no-card-side");
 
@@ -100,6 +101,29 @@ if (!TEST_DB) {
     const linked = await directory.ensure(orphanAddr);
     assert.equal(linked.accountId, orphanId);
 
+    const conflictAddr = payerAccount(`0x${randomBytes(32).toString("hex")}`).address.toLowerCase();
+    const conflictEmail = keylessAccountEmail(conflictAddr);
+    const conflictAcc = rowsOf<{ id: string }>(
+      await db.execute(sql`
+        WITH acc AS (
+          INSERT INTO accounts (email, plan) VALUES (${conflictEmail}, 'free') RETURNING id
+        )
+        INSERT INTO api_keys (user_id, name, key_hash, plan)
+        SELECT id, 'orphan', ${hashApiKey("vouch_live_" + "ff".repeat(24))}, 'free' FROM acc
+        RETURNING user_id::text AS id
+      `),
+    )[0];
+    assert.ok(conflictAcc?.id);
+    await assert.rejects(() => directory.ensure(conflictAddr), (e: unknown) => {
+      assert.equal((e as Error).name, "KeylessEnsureRefusedError");
+      return true;
+    });
+    await db.execute(sql`
+      INSERT INTO pro_keyless_wallets (payer, account_id) VALUES (${conflictAddr}, ${conflictAcc.id}::uuid)
+    `);
+    const boundAfterRace = await directory.ensure(conflictAddr);
+    assert.equal(boundAfterRace.accountId, conflictAcc.id);
+
     const raceAddr = payerAccount(`0x${randomBytes(32).toString("hex")}`).address.toLowerCase();
     const [a, b] = await Promise.all([directory.ensure(raceAddr), directory.ensure(raceAddr)]);
     assert.equal(a.accountId, b.accountId);
@@ -128,6 +152,65 @@ if (!TEST_DB) {
       resolver: null,
       nowMs: () => Date.now(),
     };
+
+    const conflictSigner = payerAccount(`0x${randomBytes(32).toString("hex")}`);
+    const conflictPayAddr = conflictSigner.address.toLowerCase();
+    const conflictPayEmail = keylessAccountEmail(conflictPayAddr);
+    await db.execute(sql`
+      WITH acc AS (
+        INSERT INTO accounts (email, plan, pro_until) VALUES (${conflictPayEmail}, 'free', NULL) RETURNING id
+      )
+      INSERT INTO api_keys (user_id, name, key_hash, plan)
+      SELECT id, 'blocked', ${hashApiKey("vouch_live_" + "ee".repeat(24))}, 'free' FROM acc
+    `);
+    const beforeSettle = settles.length;
+    const conflictNonce = `0x${randomBytes(32).toString("hex")}` as Hex;
+    const nowSec = Math.floor(Date.now() / 1000);
+    chain.use({
+      from: conflictPayAddr,
+      to: "0x6777E11fB0A7917b8110B7dab9188AA3F6D23986",
+      value: "49000000",
+      validAfter: nowSec - 600,
+      validBefore: nowSec + 600,
+      nonce: conflictNonce,
+    });
+    const conflictSigned = await signAuthorization({
+      nonce: conflictNonce,
+      validAfter: Math.floor(Date.now() / 1000) - 600,
+      validBefore: Math.floor(Date.now() / 1000) + 600,
+      account: conflictSigner,
+    });
+    const refusedPay = await handleProKeylessHttp(
+      new NextRequest(`https://vet402.com${PRO_KEYLESS_PATH}`, {
+        method: "POST",
+        headers: { "PAYMENT-SIGNATURE": headerFor(conflictSigned) },
+      }),
+      deps,
+    );
+    const refusedBody = await refusedPay.json();
+    assert.equal(refusedPay.status, 503);
+    assert.equal(refusedBody.charged, "unknown");
+    assert.equal(settles.length, beforeSettle);
+
+    const refusedFresh = await handleProKeylessHttp(
+      new NextRequest(`https://vet402.com${PRO_KEYLESS_PATH}`, {
+        method: "POST",
+        headers: {
+          "PAYMENT-SIGNATURE": headerFor(
+            await signAuthorization({
+              account: conflictSigner,
+              nonce: `0x${randomBytes(32).toString("hex")}` as Hex,
+              validAfter: nowSec - 600,
+              validBefore: nowSec + 600,
+            }),
+          ),
+        },
+      }),
+      deps,
+    );
+    assert.equal(refusedFresh.status, 400);
+    assert.equal((await refusedFresh.json()).error, "invalid_request");
+    assert.equal(settles.length, beforeSettle);
 
     const nonce1 = `0x${randomBytes(32).toString("hex")}`;
     const boughtSigned = await signAuthorization({

@@ -108,7 +108,16 @@ function world(lane: Lane) {
           mppVerifyDeps,
         });
       }
-      return handlePaidCheck(request, { handleCheck: answer as never, recordOverage: record, mppVerifyDeps });
+      return handlePaidCheck(request, {
+        handleCheck: answer as never,
+        recordOverage: record,
+        mppVerifyDeps,
+        keepUnusedPrepaid: (async ({ signature }: { signature: string }) => {
+          if (!w.used.has(signature)) w.unused.set(signature, "open");
+          w.used.add(signature);
+          return w.unused.get(signature) === "open";
+        }) as never,
+      });
     },
     /** その人が自分で取った challenge に、署名を付けたヘッダ。 */
     credential: async (target: string, ip: string, payload: Record<string, string>) => {

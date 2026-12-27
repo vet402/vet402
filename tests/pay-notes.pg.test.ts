@@ -1,0 +1,99 @@
+// pay-notes 設計表（pg）。TEST_DATABASE_URL=postgresql://localhost/vouch_paynotes createdb -T vouch_test vouch_paynotes
+// npx tsx --test --test-force-exit --test-concurrency=1 tests/pay-notes.pg.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { NextRequest } from "next/server";
+import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+
+const TEST_DB = process.env.TEST_DATABASE_URL;
+const SQL = ["2026-12-14-mpp-unused-prepaid.sql"];
+
+if (!TEST_DB) {
+  test("pay-notes pg (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
+} else {
+  assertTestDatabaseIsNotProduction(TEST_DB);
+  process.env.DATABASE_URL = TEST_DB;
+  process.env.API_KEY_PEPPER ??= "test_api_key_pepper_paynotes";
+  process.env.PAID_CHECK_SOLANA_RECIPIENT = "EwWqGE4ZFKLofuestmU4LDdK7XM1N4ALgdZccwYugwGd";
+  process.env.MPP_SECRET_KEY = "test-mpp-secret-key-32bytes!!!!!";
+  process.env.SOLANA_RPC_URL = "http://127.0.0.1:1/rpc-not-called";
+  process.env.PROXY_HEADER_SOURCE = "generic";
+
+  for (const file of SQL) {
+    execFileSync("psql", [TEST_DB, "-q", "-v", "ON_ERROR_STOP=1", "-f", join(process.cwd(), "scripts/sql", file)], { stdio: "pipe" });
+  }
+
+  test("row3 same Authorization returns the verdict once before refund clears the row", async () => {
+    const { sql } = await import("drizzle-orm");
+    const { getDb } = await import("@/lib/db/client");
+    const { rowsOf } = await import("@/lib/settlements/upsert");
+    const { handlePaidCheck } = await import("@/lib/paid-check/handler");
+    const { PAID_CHECK_CHALLENGE_TTL_MS } = await import("@/lib/paid-check/config");
+    const { SOLANA_USDC_MINT } = await import("@/lib/observatory/sol402-payer");
+    const db = getDb();
+    assert.ok(db);
+    const signature = `sig-paynotes-pg3-${randomBytes(4).toString("hex")}`;
+    const t0 = Date.now();
+    const requestB64 = Buffer.from(
+      JSON.stringify({ amount: "2000", currency: SOLANA_USDC_MINT, recipient: process.env.PAID_CHECK_SOLANA_RECIPIENT, methodDetails: { supportedModes: ["push"] } }),
+    ).toString("base64url");
+    const expires = new Date(t0 + PAID_CHECK_CHALLENGE_TTL_MS).toISOString();
+    const id = createHmac("sha256", process.env.MPP_SECRET_KEY!).update(["vet402.com", "solana", "charge", requestB64, expires].join("|")).digest("base64url");
+    const header = `Payment ${Buffer.from(JSON.stringify({ challenge: { id, realm: "vet402.com", method: "solana", intent: "charge", request: requestB64, expires }, payload: { type: "signature", signature } })).toString("base64url")}`;
+    const rpc = {
+      getGenesisHash: async () => "x",
+      getSignatureStatus: async () => ({ contextSlot: 1, value: { err: null, confirmationStatus: "finalized", slot: 1 } }),
+      getTransaction: async () => ({
+        slot: 1,
+        blockTime: Math.floor((t0 + 500) / 1000),
+        meta: {
+          err: null,
+          preTokenBalances: [{ accountIndex: 0, mint: SOLANA_USDC_MINT, owner: "Payer1111111111111111111111111111111111", uiTokenAmount: { amount: "5000" } }],
+          postTokenBalances: [
+            { accountIndex: 0, mint: SOLANA_USDC_MINT, owner: "Payer1111111111111111111111111111111111", uiTokenAmount: { amount: "3000" } },
+            { accountIndex: 1, mint: SOLANA_USDC_MINT, owner: process.env.PAID_CHECK_SOLANA_RECIPIENT, uiTokenAmount: { amount: "2000" } },
+          ],
+        },
+        tokenTransfers: [{ destinationIndex: 1, mint: SOLANA_USDC_MINT, amount: "2000" }],
+      }),
+    };
+    const urlA = "https://example.com/a";
+    const urlB = "https://example.com/b";
+    let pass = 0;
+    const answer = (target: string) =>
+      (async () => {
+        pass += 1;
+        return new Response(JSON.stringify({ recommendation: "ALLOW", target }), { status: 200 });
+      }) as never;
+    const deps = {
+      handleCheck: answer(urlA),
+      mppVerifyDeps: () => ({
+        secretKey: process.env.MPP_SECRET_KEY!,
+        expectedAmount: "2000",
+        expectedRecipient: process.env.PAID_CHECK_SOLANA_RECIPIENT!,
+        nowMs: () => t0 + 1_000,
+        rpc: rpc as never,
+      }),
+    };
+    const ip = "203.0.113.50";
+    const reqA = new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(urlA)}`, {
+      headers: { authorization: header, "x-real-ip": ip },
+    });
+    await db.execute(sql`DELETE FROM mpp_unused_prepaid WHERE signature = ${signature}`);
+    await db.execute(sql`DELETE FROM mpp_used_signatures WHERE signature = ${signature}`);
+    const noVerdict = (async () => new Response(JSON.stringify({ not_in_catalog: true, recommendation: null }), { status: 200 })) as never;
+    const first = await handlePaidCheck(reqA, { ...deps, handleCheck: noVerdict });
+    assert.equal(first.headers.get("X-Payment-Status"), "unused_prepaid");
+    const reqB = new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(urlB)}`, {
+      headers: { authorization: header, "x-real-ip": ip },
+    });
+    const second = await handlePaidCheck(reqB, { ...deps, handleCheck: answer(urlB) });
+    assert.equal(second.status, 200);
+    const rows = rowsOf(await db.execute(sql`SELECT 1 FROM mpp_unused_prepaid WHERE signature = ${signature}`)).length;
+    assert.equal(rows, 0);
+    await db.execute(sql`UPDATE mpp_unused_prepaid SET refunded_at = now() WHERE signature = ${signature}`);
+  });
+}
