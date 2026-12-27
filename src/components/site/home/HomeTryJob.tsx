@@ -265,8 +265,6 @@ export function HomeTryJob({
     const clean = url ? url.href : job;
     if (clean !== (url ? new URL(withHttpsScheme(value)).href : value)) {
       setText(clean);
-      // The address may carry the same text. It must not travel on to the next page.
-      if (new URLSearchParams(window.location.search).has("q")) window.history.replaceState(null, "", window.location.pathname);
     }
     track("home_paste_submit", { r: "internal" });
     setState({ at: "loading", text: "Checking the public record…" });
@@ -326,6 +324,9 @@ export function HomeTryJob({
   // A link that carries a job, /?q=weather, is a request to search for it.
   const begin = useRef(start);
   useEffect(() => {
+    // What the server took out of the text must not travel on in the address.
+    const q = new URLSearchParams(window.location.search).get("q");
+    if (q && q.trim() !== initialNeed) window.history.replaceState(null, "", window.location.pathname);
     if (!acted.current && initialNeed.trim().length >= 3) void begin.current(initialNeed);
   }, [initialNeed]);
 

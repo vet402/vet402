@@ -2,11 +2,6 @@ import { VOLATILE_QUERY_KEYS } from "@/lib/ids/volatile-query";
 import { withoutUrlSecrets } from "@/lib/ids/url-text";
 import { withHttpsScheme } from "@/components/site/home/PasteCheck";
 
-/** Takes a user name and password out of any URL inside a sentence. */
-export function withoutCredentials(text: string): string {
-  return text.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, "$1");
-}
-
 /** What the search route may see: a URL inside the sentence keeps its site and path only. */
 export const searchText = withoutUrlSecrets;
 
@@ -34,4 +29,10 @@ export function urlOf(text: string): URL | null {
   } catch {
     return null;
   }
+}
+
+/** The text of a link such as /?q=weather, as it may stand in the page: a URL without its secrets, or a job in words. */
+export function typedNeed(text: string): string {
+  const trimmed = text.trim();
+  return urlOf(trimmed)?.href ?? searchText(trimmed);
 }

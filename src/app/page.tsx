@@ -60,7 +60,7 @@ import { paidCheckRails } from "@/lib/paid-check/config";
 import { HomeTryJob } from "@/components/site/home/HomeTryJob";
 import { getHomeJobsCached } from "@/lib/observatory/home-jobs";
 import { getHomeFirstAnswerCached, HOME_FIRST_JOB, HOME_FIRST_MAX_USD } from "@/lib/observatory/home-first-answer";
-import { withoutCredentials } from "@/lib/home/typed-url";
+import { typedNeed } from "@/lib/home/typed-url";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
 import { formatPct1 } from "@/lib/util/pct";
 import { operatorRunByLine } from "@/lib/operator";
@@ -324,7 +324,7 @@ export default async function Home({ searchParams }: HomeProps) {
                 Search, sample rows, tabs, and copy buttons need JavaScript. <a href="/connect">Connect</a> and <a href="/docs">Docs</a> work without it.
               </p>
             </noscript>
-            <HomeTryJob s={s} first={first} latest={latest} jobs={jobs} initialNeed={withoutCredentials(findQuery ?? "")} />
+            <HomeTryJob s={s} first={first} latest={latest} jobs={jobs} initialNeed={typedNeed(findQuery ?? "")} />
           </section>
 
           <section id="lp-get-started" aria-labelledby="lp-get-started-title" className={`${s.panel} ${s.block}`}>
@@ -546,7 +546,7 @@ export default async function Home({ searchParams }: HomeProps) {
         <footer className={s.footer}>
           <div>
             <p>vet402: All-in-one API buying for AI agents</p>
-            <p>© 2026 vet402</p>
+            <p>© {new Date().getFullYear()} vet402</p>
             <p>
               <HomeLivenessNote linkClassName={s.statusLink} />
             </p>

@@ -36,7 +36,13 @@ export function LpHeader({ s }: { s: Record<string, string> }) {
     </a>
   ));
   return (
-    <header className={s.bar}>
+    <header
+      className={s.bar}
+      onBlur={(e) => {
+        // Tabbing past the last link leaves the menu, so it does not stay open over the page.
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+      }}
+    >
       <Link href="/" className={s.brand}>
         <ReceiptSeal tone="ALLOW" size={24} s={s} />
         vet402

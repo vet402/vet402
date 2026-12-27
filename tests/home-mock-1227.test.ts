@@ -1,6 +1,6 @@
 // 2026-12-27 owner-approved home mock: behavior tests for first-answer, copy layout, and try-job idle reads.
 import "./helpers/css-module-stub";
-import { searchText, urlOf } from "@/lib/home/typed-url";
+import { searchText, typedNeed, urlOf } from "@/lib/home/typed-url";
 import { isPlainListingUrl } from "@/lib/ids/volatile-query";
 import { buyPrompt } from "@/lib/home/buy-prompt";
 import { test, before, beforeEach } from "node:test";
@@ -544,6 +544,15 @@ test("the versions on the home page are the versions of the packages", async () 
   assert.ok(LP_PACKAGES.includes(`@vet402/mcp-server ${version("mcp-server")}`));
   assert.ok(LP_PACKAGES.includes(`@vet402/sdk ${version("sdk")}`));
   assert.ok(LP_PACKAGES.includes(`CLI ${version("vet402")}`));
+  const { mcpToolList } = await import("@/lib/mcp/tool-list");
+  const before = process.env.GATEWAY_PAY_PLAN_ENABLED;
+  process.env.GATEWAY_PAY_PLAN_ENABLED = "true";
+  try {
+    assert.ok(LP_PACKAGES.includes(`${mcpToolList().length} tools`));
+  } finally {
+    if (before === undefined) delete process.env.GATEWAY_PAY_PLAN_ENABLED;
+    else process.env.GATEWAY_PAY_PLAN_ENABLED = before;
+  }
   assert.ok(LOCAL_MCP_JSON.includes(`@vet402/mcp-server@${version("mcp-server")}`));
 });
 
@@ -584,9 +593,8 @@ test("the workbench reads only public API paths, and never a kept copy", async (
 });
 
 test("a user name and password inside a sentence never reach the search", async () => {
-  const { withoutCredentials } = await import("@/lib/home/typed-url");
-  assert.equal(withoutCredentials("see https://alice:Secret1@seller.example/v1 now"), "see https://seller.example/v1 now");
-  assert.equal(withoutCredentials("https://x.example/@user and mail a@b.example"), "https://x.example/@user and mail a@b.example");
+  assert.equal(searchText("see https://alice:Secret1@seller.example/v1 now"), "see https://seller.example/v1 now");
+  assert.equal(searchText("https://x.example/@user and mail a@b.example"), "https://x.example/@user and mail a@b.example");
   const seen: string[] = [];
   g.fetch = (async (path: string) => {
     if (!String(path).includes("site-events")) seen.push(path);
@@ -668,7 +676,7 @@ test("without script the box sends nothing into the address bar", () => {
   const src = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
   const form = src.slice(src.indexOf("<form"), src.indexOf("</form>"));
   assert.doesNotMatch(form, /\bname=|\baction=|\bmethod=/);
-  assert.match(readFileSync("src/app/page.tsx", "utf8"), /initialNeed=\{withoutCredentials\(findQuery/);
+  assert.match(readFileSync("src/app/page.tsx", "utf8"), /initialNeed=\{typedNeed\(findQuery/);
 });
 
 test("the main button goes to the setup steps on this page, and the full connect page stays one link away", () => {
@@ -742,6 +750,9 @@ test("a search never carries a password, a key or a cut-off job", async () => {
     ["use a.example/x?access_token=sekrit now", "use a.example/x now"],
     ["use https:/user:sekrit@a.example/x", "use https:/a.example/x"],
   ] as const) assert.equal(searchText(typed), sent);
+  assert.equal(typedNeed(" https://a.example/x?api_key=sekrit&q=eth "), "https://a.example/x?q=eth");
+  assert.equal(typedNeed("use https://a.example/x?password=sekrit"), "use https://a.example/x");
+  assert.equal(typedNeed("weather"), "weather");
   assert.equal(urlOf("https://a:b@a.example/x?password=p&secret=s&api_key=k&q=eth#frag")!.href, "https://a.example/x?q=eth");
   for (const plain of ["web search", "price at 10:30", "btc:usd price", "what is the weather?", "email bob@example.com"]) assert.equal(searchText(plain), plain);
   assert.equal(isPlainListingUrl("https://seller.example/v1?q=weather"), true);
@@ -836,4 +847,14 @@ test("an unknown URL names the listings of the same host, and links only vet402 
       await m.done();
     },
   );
+});
+
+test("the phone menu closes when the keyboard moves past it", async () => {
+  const { LpHeader } = await import("@/components/site/home/LpHeader");
+  const m = await mount(React.createElement("div", null, React.createElement(LpHeader, { s: css }), React.createElement("a", { href: "#x", id: "after" }, "after")));
+  await press(buttonOf(m.box, "Menu"));
+  assert.ok(m.box.querySelector("#lp-menu"));
+  await act(async () => (m.box.querySelector("#after") as HTMLElement).focus());
+  assert.equal(m.box.querySelector("#lp-menu"), null);
+  await m.done();
 });
