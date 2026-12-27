@@ -89,6 +89,7 @@ test("each MCP tool description that says no key or no charge carries the limit,
       if (description === undefined) continue;
       const saysFree = /no API key|no charge|not charge/i.test(description);
       assert.equal(description.includes(MCP_TOOL_DAILY_NOTE), saysFree && isKeylessDailyCountableMcpTool(name), name);
+      assert.ok(description.split(MCP_TOOL_DAILY_NOTE).length <= 2, `${name} states the limit once`);
     }
   }
   assert.match(TOOL_TEXT.check_x402_seller.description, /Its calls are not in the keyless count of the UTC day\./);

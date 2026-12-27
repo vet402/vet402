@@ -2904,7 +2904,8 @@ paths:
         `url` is an https URL (up to 2048 characters), like MCP `check_x402_seller`. Without
         `https://`, a domain name and path such as `api.exa.ai/search` is read as https, and the
         answer names the https URL. `http://`, localhost, an IP address, a port without `https://`,
-        `user:pass@host` and `//host` are 400 `invalid_url`.
+        an internationalized domain name (non-ASCII or `xn--`) without `https://`, `user:pass@host` and `//host`
+        are 400 `invalid_url`.
         Optional `method` is an HTTP method name (1–10 letters), like `/resolve`.
         Optional `network` is a CAIP-2 id or a published slug (`base`, `solana`).
         When several catalog listings share the same URL and method (siblings), vet402
@@ -2982,7 +2983,7 @@ paths:
             application/json:
               examples:
                 allow:
-                  $ref: "#/components/examples/CheckSellerAllow"
+                  $ref: "#/components/examples/CheckSellerAllowNoKey"
               schema:
                 $ref: "#/components/schemas/CheckSellerDocument"
         "400":
@@ -3298,7 +3299,8 @@ paths:
         Send `{ "items": [ … ] }` with 1 to 100 entries. Each entry is either
         `{ "url", "method"?, "pay_to"?, "amount"?, "asset"?, "network"?, "scheme"? }`
         or `{ "url"?, "method"?, "payment_requirements": <one x402 accept> }`.
-        `url` must be https when present, and a domain name and path without `https://` is read as https. v1 and v2 accept shapes are normalized like
+        `url` must be https when present. A domain name and path without `https://` is read as https
+        when `payment_requirements` names no https resource. v1 and v2 accept shapes are normalized like
         `POST /api/v1/check/presign`.
         Each answered element copies `canonical_url`, `method`, `not_in_catalog`,
         `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network`,
@@ -3876,8 +3878,38 @@ paths:
                         example_not_stored. The catalog row keeps the HTTP method. A purchase row keeps a hash of the query
                         and body vet402 sent.
                 rule: >-
-                  Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. This
-                  request set limit to 2, so at most 2 are returned.
+                  A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path
+                  of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read
+                  the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape,
+                  draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase
+                  token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif,
+                  svg and avif count as image. searching counts as search. converting and converter count as convert.
+                  translating, translator and translated count as translate. scraping and scraper count as scrape. drawing
+                  counts as draw. generating and generator count as generate. articles count as article. texts count as
+                  text. Other words are left out unless they name a listed use. A listing matches an action when that word
+                  is a path segment, or when the description uses it as a verb or names that action. A past participle
+                  placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A
+                  listing matches an object when that word is a path segment, or when the description uses it as a noun.
+                  When the job names an action and an object, a listing must match both. A listing that matches only one
+                  is left out. When the job names only an action or only an object, a listing must match that one. A job
+                  can also name one of these uses: bitcoin price, chat model, company, crypto price, cve, dns, domain,
+                  email check, ethereum price, exchange rate, flight status, funding rate, gas price, geocode, holiday,
+                  iban, instagram, ip address, jobs, markdown, news, nft, pdf, phone number, prediction market, qr code,
+                  real estate, reddit, sanctions, screenshot, sec filing, sentiment, speech, stock price, summarize, time
+                  zone, token risk, tweet, vat, wallet, yield, youtube. A listing matches a use only when its URL path
+                  names it and its description does too. When a job asks to send, book, buy, order, create or update
+                  something, also as sending or booking, the uses are left out unless the action is the use itself, as in
+                  create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A
+                  use right after not, no, without, except, never or non is left out. With two uses, the main one must
+                  match: the last one named before the first preposition, the last one named when none is before it, or
+                  summarize when it comes first. The others only raise the order. Order is that fit, then the 95% Wilson
+                  lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above
+                  a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered
+                  rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d
+                  (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the
+                  result). The pasted URL is left out. This request set limit to 2, so at most 2 are returned. rank is
+                  that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null
+                  on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.
                 method_url: https://vet402.com/observatory/methodology#find-ranking
                 window_days: 30
                 rate_formula: v1.1-wilson95
@@ -10623,6 +10655,88 @@ components:
         alternatives: []
         inputShapeHash: null
         protect_evidence: null
+    CheckSellerAllowNoKey:
+      summary: The same answer from GET /api/v1/check without a key, with api_key (example.com values)
+      value:
+        evidence_age:
+          last_delivered_at: '2026-12-27T06:30:00.000Z'
+          days_since_last_delivery: 0
+          last_paid_test_at: '2026-12-27T06:30:00.000Z'
+          tier: fresh
+          max_recommendation: ALLOW
+          waived_by_caller: false
+          fresh_within_days: 7
+          stale_after_days: 30
+          awaiting_confirmation: 0
+          awaiting_confirmation_since_last_delivery: 0
+          newest_awaiting_confirmation_at: null
+          text: vet402 last saw content come back from a paid test on 2026-12-27.
+        canonical_url: https://api.example.com/v1/weather
+        method: GET
+        not_in_catalog: false
+        recommendation: ALLOW
+        reason_codes:
+          - l0_pass
+          - l1_delivered
+        reasons: []
+        delivery:
+          paid_attempts: 3
+          delivered: 3
+          settled_not_delivered: 0
+          result_unseen: 0
+          last_attempt_at: '2026-12-27T06:30:00.000Z'
+          window_days: 30
+        l0_status: pass
+        l0_sibling_reading_note: null
+        verified_terms:
+          purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
+          pay_to: '0x2222222222222222222222222222222222222222'
+          asset: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913'
+          amount: '10000'
+          decimals: 6
+          network: eip155:8453
+          scheme: exact
+          protocol: x402
+          verified_at: '2026-12-27T06:30:00.000Z'
+        verified_pay_to_by_network:
+          - network: eip155:8453
+            pay_to: '0x2222222222222222222222222222222222222222'
+            purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
+            verified_at: '2026-12-27T06:30:00.000Z'
+        pay_to_flags: []
+        spending_halted: false
+        refunds: null
+        freshness:
+          l0: '2026-12-28T00:00:00.000Z'
+          l1: '2026-12-27T06:30:00.000Z'
+          l2: null
+        l1_purchases:
+          - attempted_at: '2026-12-27T06:30:00.000Z'
+            network: eip155:8453
+            status: settled
+            tx_hash: '0xabababababababababababababababababababababababababababababababab'
+            explorer_url: https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab
+        same_host_listings: []
+        same_resource_listings: []
+        listing_sources: []
+        note: null
+        record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
+        diagnose_url: null
+        method_url: https://vet402.com/observatory/methodology
+        as_of: '2026-12-28T00:00:00.000Z'
+        truncated: false
+        next_action: >-
+          Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment
+          can still fail after you pay.
+        rules_version: 2026-12-24.2
+        alternatives: []
+        inputShapeHash: null
+        protect_evidence: null
+        api_key:
+          get: https://vet402.com/signup
+          adds: >-
+            This seller check needs no key. A free key adds payee and wallet scores (3,000 lookups a month), a
+            watchlist and webhooks.
   headers:
     Vet402Signature:
       description: >-
@@ -12121,6 +12235,12 @@ components:
             query and body field names, types, required, keys sorted). Compare it with
             inputShapeHash on each alternative. null outside the catalog or when the listing
             declares no readable input or no query/body field.
+        api_key:
+          type: object
+          additionalProperties: true
+          description: >-
+            On GET /api/v1/check only. Without a key it says where to get one. With a refused key it
+            carries status invalid and used false.
 
     DeliveredOnNetwork:
       description: >-

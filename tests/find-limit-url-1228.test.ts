@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { handleCheck } from "@/lib/api/check-handler";
-import { handleCheckBatch } from "@/lib/api/check-batch-handler";
+import { handleCheckBatch, parseBatchItem } from "@/lib/api/check-batch-handler";
 import { __setCheckSellerCacheForTests } from "@/lib/api/check-seller-cache";
 import { hostLookupHostOf } from "@/lib/api/host-lookup";
 import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
@@ -49,7 +49,18 @@ const REFUSED = [
   "ftp://api.exa.ai/search",
   "api.exa.ai\\@evil.example/x",
   "two words.example/x",
+  "ａｐｉ.ｅｘａ.ａｉ/search",
+  "１２７.0.0.1/x",
+  "api。exa。ai/search",
+  "\u0430pi.exa.ai/search",
+  "例え.jp/search",
+  "xn--80ak6aa92e.com/x",
+  "api.xn--p1ai/x",
+  "api.exa.ai/two words",
 ];
+
+/** Some tools trim the text before they read it, so whitespace at the ends is only checked on completeHttpsUrl. */
+const WHITESPACE = [` ${BARE} `, `${BARE}\n`, `\t${BARE}`, "api.exa.ai\n/search", "api.exa.ai/se\narch", `\u3000${BARE}`];
 
 function world(opts: { listed?: boolean } = {}) {
   const seen: string[] = [];
@@ -247,10 +258,26 @@ test("the paid find path takes no limit and no URL without https", async () => {
 
 test("completeHttpsUrl completes a domain name and path, and leaves the rest as sent", () => {
   assert.equal(completeHttpsUrl(BARE), FULL);
-  assert.equal(completeHttpsUrl(` ${BARE} `), FULL);
+  assert.equal(completeHttpsUrl("API.EXA.AI/search"), "https://API.EXA.AI/search");
+  assert.equal(completeHttpsUrl("api.exa.ai/s?q=東京"), "https://api.exa.ai/s?q=東京");
   assert.equal(completeHttpsUrl("api.exa.ai/search?u=http://x.example/y"), "https://api.exa.ai/search?u=http://x.example/y");
   assert.equal(completeHttpsUrl(FULL), FULL);
-  for (const v of REFUSED) assert.equal(completeHttpsUrl(v), v, v);
+  for (const v of [...REFUSED, ...WHITESPACE]) assert.equal(completeHttpsUrl(v), v, JSON.stringify(v));
+});
+
+test("batch: an https resource is read before a url without https", () => {
+  const read = (url: string | undefined, resource: unknown) => {
+    const item = parseBatchItem({ ...(url === undefined ? {} : { url }), payment_requirements: { resource } }, 0);
+    return item.ok ? item.url : item.error;
+  };
+  assert.equal(read("api.exa.ai", FULL), FULL);
+  assert.equal(read("api.exa.ai", { url: FULL }), FULL);
+  assert.equal(read("weather", FULL), FULL);
+  assert.equal(read(undefined, FULL), FULL);
+  assert.equal(read("https://api.exa.ai/other", FULL), "https://api.exa.ai/other");
+  assert.equal(read(BARE, undefined), FULL);
+  assert.equal(read(BARE, "http://api.exa.ai/other"), FULL);
+  assert.equal(read(undefined, BARE), "invalid_url");
 });
 
 test("without https: check, decision and batch give the answer of the https URL", async () => {

@@ -88,6 +88,98 @@
             "verified_at": "2026-12-27T06:30:00.000Z"
           }
         }
+      },
+      "CheckSellerAllowNoKey": {
+        "summary": "The same answer from GET /api/v1/check without a key, with api_key (example.com values)",
+        "value": {
+          "alternatives": [],
+          "api_key": {
+            "adds": "This seller check needs no key. A free key adds payee and wallet scores (3,000 lookups a month), a watchlist and webhooks.",
+            "get": "https://vet402.com/signup"
+          },
+          "as_of": "2026-12-28T00:00:00.000Z",
+          "canonical_url": "https://api.example.com/v1/weather",
+          "delivery": {
+            "delivered": 3,
+            "last_attempt_at": "2026-12-27T06:30:00.000Z",
+            "paid_attempts": 3,
+            "result_unseen": 0,
+            "settled_not_delivered": 0,
+            "window_days": 30
+          },
+          "diagnose_url": null,
+          "evidence_age": {
+            "awaiting_confirmation": 0,
+            "awaiting_confirmation_since_last_delivery": 0,
+            "days_since_last_delivery": 0,
+            "fresh_within_days": 7,
+            "last_delivered_at": "2026-12-27T06:30:00.000Z",
+            "last_paid_test_at": "2026-12-27T06:30:00.000Z",
+            "max_recommendation": "ALLOW",
+            "newest_awaiting_confirmation_at": null,
+            "stale_after_days": 30,
+            "text": "vet402 last saw content come back from a paid test on 2026-12-27.",
+            "tier": "fresh",
+            "waived_by_caller": false
+          },
+          "freshness": {
+            "l0": "2026-12-28T00:00:00.000Z",
+            "l1": "2026-12-27T06:30:00.000Z",
+            "l2": null
+          },
+          "inputShapeHash": null,
+          "l0_sibling_reading_note": null,
+          "l0_status": "pass",
+          "l1_purchases": [
+            {
+              "attempted_at": "2026-12-27T06:30:00.000Z",
+              "explorer_url": "https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab",
+              "network": "eip155:8453",
+              "status": "settled",
+              "tx_hash": "0xabababababababababababababababababababababababababababababababab"
+            }
+          ],
+          "listing_sources": [],
+          "method": "GET",
+          "method_url": "https://vet402.com/observatory/methodology",
+          "next_action": "Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment can still fail after you pay.",
+          "not_in_catalog": false,
+          "note": null,
+          "pay_to_flags": [],
+          "protect_evidence": null,
+          "reason_codes": [
+            "l0_pass",
+            "l1_delivered"
+          ],
+          "reasons": [],
+          "recommendation": "ALLOW",
+          "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
+          "refunds": null,
+          "rules_version": "2026-12-24.2",
+          "same_host_listings": [],
+          "same_resource_listings": [],
+          "spending_halted": false,
+          "truncated": false,
+          "verified_pay_to_by_network": [
+            {
+              "network": "eip155:8453",
+              "pay_to": "0x2222222222222222222222222222222222222222",
+              "purchase_id": "eip155:8453:0xabababababababababababababababababababababababababababababababab",
+              "verified_at": "2026-12-27T06:30:00.000Z"
+            }
+          ],
+          "verified_terms": {
+            "amount": "10000",
+            "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "decimals": 6,
+            "network": "eip155:8453",
+            "pay_to": "0x2222222222222222222222222222222222222222",
+            "protocol": "x402",
+            "purchase_id": "eip155:8453:0xabababababababababababababababababababababababababababababababab",
+            "scheme": "exact",
+            "verified_at": "2026-12-27T06:30:00.000Z"
+          }
+        }
       }
     },
     "headers": {
@@ -1488,6 +1580,11 @@
               "$ref": "#/components/schemas/VerdictAlternative"
             },
             "type": "array"
+          },
+          "api_key": {
+            "additionalProperties": true,
+            "description": "On GET /api/v1/check only. Without a key it says where to get one. With a refused key it carries status invalid and used false.",
+            "type": "object"
           },
           "as_of": {
             "format": "date-time",
@@ -9090,7 +9187,7 @@
     },
     "/api/v1/check": {
       "get": {
-        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\nEach 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in\n`host_lookup_daily`, with no IP address, URL path, query or API key.\n`url` is an https URL (up to 2048 characters), like MCP `check_x402_seller`. Without\n`https://`, a domain name and path such as `api.exa.ai/search` is read as https, and the\nanswer names the https URL. `http://`, localhost, an IP address, a port without `https://`,\n`user:pass@host` and `//host` are 400 `invalid_url`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed. An invalid Bearer key is treated as keyless: the\naccount block list does not apply and the response carries\n`x-vet402-key: invalid`. Only a valid key applies the account block\nlist, which can return BLOCK. A request that sends an Authorization\nheader gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402\nchecked and refused), `ignored` (not a Bearer key) or `unchecked` (the\nkey store could not be read). An invalid key is not a 401 here: the\nanswer is still returned, and the 200 body carries `api_key` with\n`status: \"invalid\"`, `used: false`, a `message` and links to manage or\nget a key. Keyed routes such as `GET /api/v1/decision` answer 401\n`invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
+        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\nEach 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in\n`host_lookup_daily`, with no IP address, URL path, query or API key.\n`url` is an https URL (up to 2048 characters), like MCP `check_x402_seller`. Without\n`https://`, a domain name and path such as `api.exa.ai/search` is read as https, and the\nanswer names the https URL. `http://`, localhost, an IP address, a port without `https://`,\nan internationalized domain name (non-ASCII or `xn--`) without `https://`, `user:pass@host` and `//host`\nare 400 `invalid_url`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed. An invalid Bearer key is treated as keyless: the\naccount block list does not apply and the response carries\n`x-vet402-key: invalid`. Only a valid key applies the account block\nlist, which can return BLOCK. A request that sends an Authorization\nheader gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402\nchecked and refused), `ignored` (not a Bearer key) or `unchecked` (the\nkey store could not be read). An invalid key is not a 401 here: the\nanswer is still returned, and the 200 body carries `api_key` with\n`status: \"invalid\"`, `used: false`, a `message` and links to manage or\nget a key. Keyed routes such as `GET /api/v1/decision` answer 401\n`invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
         "operationId": "checkX402Seller",
         "parameters": [
           {
@@ -9133,7 +9230,7 @@
               "application/json": {
                 "examples": {
                   "allow": {
-                    "$ref": "#/components/examples/CheckSellerAllow"
+                    "$ref": "#/components/examples/CheckSellerAllowNoKey"
                   }
                 },
                 "schema": {
@@ -9248,7 +9345,7 @@
     },
     "/api/v1/check/batch": {
       "post": {
-        "description": "Facilitator batch read of seller records vet402 already has. Requires an API key.\nSend `{ \"items\": [ … ] }` with 1 to 100 entries. Each entry is either\n`{ \"url\", \"method\"?, \"pay_to\"?, \"amount\"?, \"asset\"?, \"network\"?, \"scheme\"? }`\nor `{ \"url\"?, \"method\"?, \"payment_requirements\": <one x402 accept> }`.\n`url` must be https when present, and a domain name and path without `https://` is read as https. v1 and v2 accept shapes are normalized like\n`POST /api/v1/check/presign`.\nEach answered element copies `canonical_url`, `method`, `not_in_catalog`,\n`recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network`,\n`evidence_age`, `rules_version`, `as_of` and `record_url` from the same cached\nread as `GET /api/v1/check`. Optional `network` on an item (or\n`payment_requirements.network`) selects the listing the same way as\n`GET /api/v1/check?network=`. When no listing is active on that chain,\n`recommendation` is null and `network_unmatched` is true, with\n`delivered_on_network` naming the newest delivered purchase vet402 made there, or\nnull when there is none.\nAn unrecognized `network` or `payment_requirements.network` on an item answers\n`error: invalid_network` on that index, the same rule as `GET /api/v1/check?network=`\nfor an unknown chain. Those elements do not consume quota.\nElements vet402 cannot read return `error` only and\ndo not consume quota.\nWhen payment fields or `payment_requirements` are present, `terms_match` is one of\n`match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,\n`evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from\nthe same function the vet402 SDK `payOrRefuse` runs before it signs.\nWhen an API key is present, each element's declared pay_to or payment_requirements.payTo\nis checked against that key's manual list the same way as `POST /api/v1/check/presign`.\nDuplicate `url`, `method` and listing network tuples are read once. Billing counts\none monthly unit per readable element, duplicates included. vet402 refunds one unit\nper element that returned temporarily_unavailable, and one unit per element whose\nrecommendation is null. An element whose recommendation is BLOCK, ALLOW, or WARN is not\nrefunded, including when not_in_catalog or network_unmatched is true. Body limit 256 KB.\nResponse carries `Vet402-Signature`\nand `X-RateLimit-*` headers. `GET /api/v1/check` stays keyless and unchanged.\n",
+        "description": "Facilitator batch read of seller records vet402 already has. Requires an API key.\nSend `{ \"items\": [ … ] }` with 1 to 100 entries. Each entry is either\n`{ \"url\", \"method\"?, \"pay_to\"?, \"amount\"?, \"asset\"?, \"network\"?, \"scheme\"? }`\nor `{ \"url\"?, \"method\"?, \"payment_requirements\": <one x402 accept> }`.\n`url` must be https when present. A domain name and path without `https://` is read as https\nwhen `payment_requirements` names no https resource. v1 and v2 accept shapes are normalized like\n`POST /api/v1/check/presign`.\nEach answered element copies `canonical_url`, `method`, `not_in_catalog`,\n`recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network`,\n`evidence_age`, `rules_version`, `as_of` and `record_url` from the same cached\nread as `GET /api/v1/check`. Optional `network` on an item (or\n`payment_requirements.network`) selects the listing the same way as\n`GET /api/v1/check?network=`. When no listing is active on that chain,\n`recommendation` is null and `network_unmatched` is true, with\n`delivered_on_network` naming the newest delivered purchase vet402 made there, or\nnull when there is none.\nAn unrecognized `network` or `payment_requirements.network` on an item answers\n`error: invalid_network` on that index, the same rule as `GET /api/v1/check?network=`\nfor an unknown chain. Those elements do not consume quota.\nElements vet402 cannot read return `error` only and\ndo not consume quota.\nWhen payment fields or `payment_requirements` are present, `terms_match` is one of\n`match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,\n`evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from\nthe same function the vet402 SDK `payOrRefuse` runs before it signs.\nWhen an API key is present, each element's declared pay_to or payment_requirements.payTo\nis checked against that key's manual list the same way as `POST /api/v1/check/presign`.\nDuplicate `url`, `method` and listing network tuples are read once. Billing counts\none monthly unit per readable element, duplicates included. vet402 refunds one unit\nper element that returned temporarily_unavailable, and one unit per element whose\nrecommendation is null. An element whose recommendation is BLOCK, ALLOW, or WARN is not\nrefunded, including when not_in_catalog or network_unmatched is true. Body limit 256 KB.\nResponse carries `Vet402-Signature`\nand `X-RateLimit-*` headers. `GET /api/v1/check` stays keyless and unchanged.\n",
         "operationId": "batchCheckX402Seller",
         "requestBody": {
           "content": {
@@ -11449,7 +11546,7 @@
                     "weather"
                   ],
                   "rate_formula": "v1.1-wilson95",
-                  "rule": "Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. This request set limit to 2, so at most 2 are returned.",
+                  "rule": "A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape, draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting and converter count as convert. translating, translator and translated count as translate. scraping and scraper count as scrape. drawing counts as draw. generating and generator count as generate. articles count as article. texts count as text. Other words are left out unless they name a listed use. A listing matches an action when that word is a path segment, or when the description uses it as a verb or names that action. A past participle placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A listing matches an object when that word is a path segment, or when the description uses it as a noun. When the job names an action and an object, a listing must match both. A listing that matches only one is left out. When the job names only an action or only an object, a listing must match that one. A job can also name one of these uses: bitcoin price, chat model, company, crypto price, cve, dns, domain, email check, ethereum price, exchange rate, flight status, funding rate, gas price, geocode, holiday, iban, instagram, ip address, jobs, markdown, news, nft, pdf, phone number, prediction market, qr code, real estate, reddit, sanctions, screenshot, sec filing, sentiment, speech, stock price, summarize, time zone, token risk, tweet, vat, wallet, yield, youtube. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order. Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. This request set limit to 2, so at most 2 are returned. rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.",
                   "rules_version": "2026-12-27.2",
                   "window_days": 30
                 },

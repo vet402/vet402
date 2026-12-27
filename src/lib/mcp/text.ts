@@ -238,7 +238,7 @@ export const TOOL_TEXT = {
     title: "NEAR AI TEE attestation snapshot",
     description:
       "Required: none. Pass an empty arguments object {}. " +
-      `Read the latest NEAR AI Cloud TEE snapshot after vet402 re-runs the published NEAR AI Inference SDK verification steps (pinned commit 085a304). Read-only. No API key. ${MCP_TOOL_DAILY_NOTE} ` +
+      `Read the latest NEAR AI Cloud TEE snapshot after vet402 re-runs the published NEAR AI Inference SDK verification steps (pinned commit 085a304). Read-only. No API key. ` +
       "Before the first daily run the answer is status no_run_yet with next_run_utc (09:00 UTC) and an empty models list. " +
       "After a run it lists Gateway keyless ECDSA TLS binding, Intel PCS TDX checks, and NRAS GPU JWKS results for vllm models with attestationSupported. " +
       "Out-of-date TCB with valid cryptography is advisory (SDK default accepts OutOfDate and TDRelaunchAdvised). Missing GPU evidence is reported as not provided and does not count as a pass. PCCS or NRAS outages are unverified. Two consecutive serious mismatches before fail. " +
@@ -414,7 +414,7 @@ export const ERROR_TEXT = {
     "Pass exactly one of url (absolute https x402 URL, for example https://api.exa.ai/search) and purchase_id (uuid from export.csv).",
   invalid_purchase_id: "purchase_id must be a uuid, as in export.csv.",
   invalid_url:
-    "url must be an https URL (up to 2048 characters). Example: https://api.exa.ai/search. Without https://, a domain name and path such as api.exa.ai/search is read as https. Write https:// out for an IP address or a port.",
+    "url must be an https URL (up to 2048 characters). Example: https://api.exa.ai/search. Without https://, a domain name and path such as api.exa.ai/search is read as https. Write https:// out for an IP address, a port or an internationalized domain name.",
   missing_x402_url:
     "Pass url: the absolute https x402 URL your agent is about to pay, such as https://api.exa.ai/search.",
   approval_url_or_query:

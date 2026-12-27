@@ -129,7 +129,8 @@ async function bodyOf(res: Response): Promise<unknown> {
 
 /** 鍵は "METHOD path"。答えの本文を返す。erc8004/check と observatory/state は試験の側で別に確かめる。 */
 export const OPENAPI_EXAMPLE_RUNS: Record<string, ExampleRun> = {
-  "get /api/v1/check": async (r) => bodyOf(await handleCheck(r, checkDeps(), { completeUrl: true })),
+  // The options keyless-check-route.ts passes for GET /api/v1/check without a key.
+  "get /api/v1/check": async (r) => bodyOf(await handleCheck(r, checkDeps(), { keyHint: true, allowEndpointPin: true, completeUrl: true })),
   "get /api/v1/decision": async (r) => bodyOf(await handleCheck(r, checkDeps(), { completeUrl: true })),
   "post /api/v1/check/presign": async (r) => bodyOf(await handlePresign(r, checkDeps())),
   "post /api/v1/check/batch": async (r) =>

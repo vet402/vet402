@@ -124,7 +124,7 @@ function acceptRawFromItem(item: Record<string, unknown>): unknown {
 }
 
 function urlFromItem(item: Record<string, unknown>): string | null {
-  const url = typeof item.url === "string" ? completeHttpsUrl(item.url) : null;
+  const url = typeof item.url === "string" ? item.url : null;
   if (url !== null && isHttpsAbsoluteUrl(url)) return url;
   const pr = item.payment_requirements;
   if (isObj(pr)) {
@@ -132,7 +132,9 @@ function urlFromItem(item: Record<string, unknown>): string | null {
     const res = pr.resource;
     if (isObj(res) && typeof res.url === "string" && isHttpsAbsoluteUrl(res.url)) return res.url;
   }
-  return null;
+  // Only when neither names an https URL: the resource of the 402 is more exact than a completed url.
+  const completed = url === null ? null : completeHttpsUrl(url);
+  return completed !== null && isHttpsAbsoluteUrl(completed) ? completed : null;
 }
 
 export type ParsedBatchItem =
