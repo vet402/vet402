@@ -32,6 +32,11 @@ test("offeredPayToFromProbeMeta reads payTo on matching network", () => {
   assert.equal(offeredPayToFromProbeMeta(meta(A), NET), A);
 });
 
+test("offeredPayToFromProbeMeta returns null when the catalog network is absent from offered", () => {
+  const wrongNet = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+  assert.equal(offeredPayToFromProbeMeta(meta(A), wrongNet), null);
+});
+
 test("payto_changed_unverified when payTo shifts and no delivery proof", () => {
   const probes = [probe("2026-11-30T12:00:00.000Z", B), probe("2026-11-29T12:00:00.000Z", A)];
   const s: PaytoChangeSignals = paytoChangeSignalsOf(probes, [], new Set(), NET);

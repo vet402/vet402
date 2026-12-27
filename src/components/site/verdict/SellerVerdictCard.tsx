@@ -18,6 +18,7 @@ export function SellerVerdictCard({
   method = null,
   endpointId = null,
   initial = null,
+  showPurchaseTableBelow = true,
 }: {
   host: string;
   listingUrl: string;
@@ -34,6 +35,8 @@ export function SellerVerdictCard({
    * 検索・AI・JS 無しでも結論が読める。渡されたらブラウザからは読み直さない。/sellers は渡さない（支払いのコードを読み込まない縛り）。
    */
   initial?: CheckJson | null;
+  /** When false, the unreadable verdict line does not claim a purchase table sits below (/check). */
+  showPurchaseTableBelow?: boolean;
 }) {
   const source = { method, endpoint: endpointId };
   const [state, setState] = useState<
@@ -90,9 +93,17 @@ export function SellerVerdictCard({
           </a>
           .
         </p>
-      ) : (
+      ) : showPurchaseTableBelow ? (
         <p>
           The verdict could not be read just now. The purchase record below is complete. The same answer is at{" "}
+          <a className="font-mono underline" href={checkApiUrl(listingUrl, source)}>
+            GET /api/v1/check
+          </a>
+          .
+        </p>
+      ) : (
+        <p>
+          The verdict could not be read just now. Reload this page, or open the same answer at{" "}
           <a className="font-mono underline" href={checkApiUrl(listingUrl, source)}>
             GET /api/v1/check
           </a>

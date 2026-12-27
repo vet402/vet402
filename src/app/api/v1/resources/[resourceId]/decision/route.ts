@@ -6,11 +6,15 @@ import { DECISION_KEYLESS_LIMIT, DECISION_KEYLESS_WINDOW_MS, keylessDecisionPerM
 import { keylessDecisionNextStep } from "@/lib/api/next-step";
 import { isDecisionKeylessReadEnabled } from "@/lib/config/env";
 import { getIdempotentResponse, idempotencyKeyHash, saveIdempotentResponse } from "@/lib/api/idempotency";
-import { lookupManualList } from "@/lib/db/customer-lists";
+import {
+  ManualListLookupSession,
+  decidePayeeWithManualList,
+  decidePayerWithManualList,
+} from "@/lib/decision/manual-list-enforce";
 import { decide, presentDecision, type DecisionResult } from "@/lib/decision/decide";
 import type { SellerFacts } from "@/lib/decision/types";
 import { getVerdictAlternativesIndexCached } from "@/lib/alternatives/cache";
-import { settledVerdictAlternativesOf, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
+import { settledVerdictAlternativePicksOf, walletByAlternativeKey, wantsVerdictAlternatives } from "@/lib/alternatives/pick";
 import { ALTERNATIVE_CONFIRM_BUDGET_MS, productionAlternativeGate } from "@/lib/alternatives/confirm";
 import { getDb } from "@/lib/db/client";
 import { evaluateCallerPolicy, parseCallerPolicy, type CallerPolicyInput } from "@/lib/decision/caller-policy";
@@ -31,6 +35,9 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 import { keylessDailyHttpGate } from "@/lib/keyless-daily/gate";
 import { OVERAGE_ROUTE_RESOURCE_DECISION, keylessDailyEnabled, overagePriceAtomic } from "@/lib/keyless-daily/config";
 import { isPaymentAuthorization } from "@/lib/keyless-daily/usage";
+import { mcpDeps } from "@/lib/mcp/deps";
+import { filterListedAlternatives } from "@/lib/api/check-seller-manual-list";
+import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
 
 export { DECISION_KEYLESS_LIMIT };
 
@@ -257,6 +264,8 @@ async function executeResourceDecisionGet(
   opts: { preview?: boolean; deferUsage?: (record: () => void) => void } = {},
 ): Promise<NextResponse> {
   const apiKeyId = caller.kind === "keyed" ? caller.ctx.apiKeyId : undefined;
+  const manualListSession = new ManualListLookupSession();
+  const manualListDeps: CheckSellerDeps = { ...mcpDeps(), apiKeyId, manualListSession };
 
   const { resourceId } = await context.params;
   if (!SHA256_HEX_RE.test(resourceId)) return fail(caller, 400, "invalid_resource_id");
@@ -292,7 +301,7 @@ async function executeResourceDecisionGet(
       try {
         const facts = result.facts as SellerFacts | undefined;
         const index = await getVerdictAlternativesIndexCached(getDb());
-        alternatives = await settledVerdictAlternativesOf(
+        const picks = await settledVerdictAlternativePicksOf(
           {
             recommendation: result.recommendation,
             observatoryId: result.subject?.observatory_id ?? null,
@@ -303,6 +312,15 @@ async function executeResourceDecisionGet(
           productionAlternativeGate,
           ALTERNATIVE_CONFIRM_BUDGET_MS,
         );
+        alternatives = picks.map((pick) => pick.alternative);
+        const walletsByKey = walletByAlternativeKey(picks);
+        if (alternatives.length > 0) {
+          await manualListSession.ensurePolicies(
+            apiKeyId,
+            [...new Set(walletsByKey.values())],
+          );
+        }
+        alternatives = await filterListedAlternatives(manualListDeps, alternatives, walletsByKey, manualListSession);
       } catch (error) {
         logServerErrorSafe("decision.alternatives", error);
         alternatives = [];
@@ -396,10 +414,12 @@ async function executeResourceDecisionGet(
     }
     // 顧客の WL/BL は私的ポリシー（§13）。判定に効かせるが facts には混ぜない。
     const ref = loaded.ref;
-    const listSubject = roleRaw === "payer" ? ref.payee_id ? parsePartyId(ref.payee_id)?.address ?? null : null : parsePartyId(payerId!)?.address ?? null;
-    const list = await lookupManualList(apiKeyId, listSubject && listSubject.startsWith("0x") ? listSubject : null);
-    const operatorBlacklist = list === "blacklist";
-
+    const listSubject =
+      roleRaw === "payer"
+        ? ref.payee_id
+          ? (parsePartyId(ref.payee_id)?.address ?? null)
+          : null
+        : (parsePartyId(payerId!)?.address ?? null);
     // 2026-09-29 監査 5 周目: 問い合わせは呼び手 × endpoint × UTC 日で 1 回だけ数える。6 周目: 数えるのは鍵ありの
     // 呼び手だけ・別サイトから（Sec-Fetch-Site: cross-site）と売り手頁の自動の呼び出しは数えない（lookup-caller.ts）。
     // 独立レビュー（中）: 数える単位は鍵ではなく鍵の持ち主（1 人が 10 本まで鍵を持てる）。
@@ -410,16 +430,33 @@ async function executeResourceDecisionGet(
     // 鍵ありは従来どおり（skipScore を渡さない）。
     const result =
       roleRaw === "payer"
-        ? await decide({
-            role: "payer",
-            observatoryId: ref.observatory_id,
-            callerDialect: dialectRaw ?? undefined,
-            allowWithoutL1,
-            operatorBlacklist,
-            callerMaterial,
-            ...(caller.kind === "keyless" ? { skipScore: true } : {}),
-          })
-        : await decide({ role: "payee", observatoryId: ref.observatory_id, payerId: payerId!, operatorBlacklist, callerMaterial });
+        ? await decidePayerWithManualList(
+            decide,
+            {
+              role: "payer",
+              observatoryId: ref.observatory_id,
+              callerDialect: dialectRaw ?? undefined,
+              allowWithoutL1,
+              callerMaterial,
+              ...(caller.kind === "keyless" ? { skipScore: true } : {}),
+            },
+            { apiKeyId, resource: ref, session: manualListSession },
+          )
+        : await decidePayeeWithManualList(
+            decide,
+            {
+              role: "payee",
+              observatoryId: ref.observatory_id,
+              payerId: payerId!,
+              callerMaterial,
+            },
+            {
+              apiKeyId,
+              payerWallet: listSubject && listSubject.startsWith("0x") ? listSubject : null,
+              resource: ref,
+              session: manualListSession,
+            },
+          );
     if (!result) return fail(caller, 404, "not_found");
     // 2026-09-02: §12 の SLO（p95 < 200ms・キャッシュヒット）はサーバ内時間で測る。東京からの
     // 壁時計（0.44–0.77s）では往復が混ざるので、計算時間を Server-Timing で返す。

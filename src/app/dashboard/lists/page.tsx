@@ -66,18 +66,23 @@ export default function DashboardListsPage() {
     setImportMessage(null);
 
     try {
-      const result = await dashboardFetch<{ imported: number; skipped: number }>(
-        "/api/dashboard/lists",
-        {
-          method: "PUT",
-          body: JSON.stringify({ csv }),
-        },
-      );
+      const result = await dashboardFetch<{
+        imported: number;
+        skipped: number;
+        skipped_lines?: number[];
+      }>("/api/dashboard/lists", {
+        method: "PUT",
+        body: JSON.stringify({ csv }),
+      });
       setCsv("");
       await load();
+      const lines =
+        result.skipped_lines && result.skipped_lines.length > 0
+          ? ` Lines: ${result.skipped_lines.join(", ")}.`
+          : "";
       setImportMessage(
         result.skipped > 0
-          ? `Imported ${result.imported}. Skipped ${result.skipped} (already listed or invalid).`
+          ? `Imported ${result.imported}. Skipped ${result.skipped} (already listed or invalid).${lines}`
           : `Imported ${result.imported}.`,
       );
       setTimeout(() => setImportMessage(null), 6000);
@@ -115,8 +120,9 @@ export default function DashboardListsPage() {
       <div>
         <h2 className="dash-title">Allow and block lists</h2>
         <p className="dash-lede">
-          Wallets on your allow list skip extra caution. Wallets on your block list always return
-          BLOCK for this key.
+          Wallets on your allow list affect keyed payee trust scores only. Seller checks still use the
+          same BLOCK, WARN, and ALLOW rules. Wallets on your block list always return BLOCK for this
+          key.
         </p>
       </div>
 
@@ -128,7 +134,7 @@ export default function DashboardListsPage() {
 
       <form onSubmit={addEntry} className="dash-card grid gap-3 sm:grid-cols-[1fr_auto_auto]">
         <input
-
+          aria-label="Wallet address"
           value={wallet}
           onChange={(event) => setWallet(event.target.value)}
           placeholder="0x..."
@@ -136,7 +142,7 @@ export default function DashboardListsPage() {
           required
         />
         <select
-
+          aria-label="List type"
           value={listType}
           onChange={(event) => setListType(event.target.value as "whitelist" | "blacklist")}
           className="dash-select"
@@ -152,7 +158,7 @@ export default function DashboardListsPage() {
       <form onSubmit={importCsv} className="dash-card space-y-3">
         <h3 className="text-[0.8125rem] font-medium text-zinc-800">CSV import</h3>
         <textarea
-
+          aria-label="CSV import"
           value={csv}
           onChange={(event) => setCsv(event.target.value)}
           placeholder={"wallet,list_type\n0x...,whitelist"}

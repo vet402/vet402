@@ -41,7 +41,7 @@ test("x-vet402-key values: valid, invalid, ignored, unchecked", () => {
   assert.equal(keyStatusHeaderValue({ kind: "valid", ctx: { apiKeyId: "k", plan: "free" } }), "valid");
   assert.equal(keyStatusHeaderValue({ kind: "rejected", error: new Response(null, { status: 401 }) }), "invalid");
   assert.equal(keyStatusHeaderValue({ kind: "none" }), "ignored");
-  assert.equal(keyStatusHeaderValue({ kind: "unavailable" }), "unchecked");
+  assert.equal(keyStatusHeaderValue({ kind: "unavailable", storeUnread: true }), "unchecked");
 });
 
 test("/check: no key answers 200 with the free-key hint and no x-vet402-key", async () => {

@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe, logServerWarnSafe } from "@/lib/util/log-safe";
+import { keyedRequestResult } from "@/lib/api/keyed-request";
 import { resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 
 const FUNNEL_HKDF_INFO = "vet402/funnel-events/v1";
@@ -24,8 +25,12 @@ export function utcDay(d = new Date()): string {
 }
 
 export async function funnelCallerMaterial(request: Request): Promise<string | null> {
-  const keyId = await resolveValidApiKeyId(request);
-  if (keyId) return `key:${keyId}`;
+  const known = keyedRequestResult(request);
+  if (known) return `key:${known}`;
+  if (known === undefined) {
+    const keyId = await resolveValidApiKeyId(request);
+    if (keyId) return `key:${keyId}`;
+  }
   const session = request.headers.get("mcp-session-id")?.trim();
   if (session) return `mcp:${session.slice(0, 128)}`;
   return null;

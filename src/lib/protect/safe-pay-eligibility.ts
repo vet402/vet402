@@ -60,9 +60,22 @@ export async function runSafePayProtectEligibility(
   const sellerRegistration = await loadSellerProtectRegistration(
     () => (deps.loadProtectRegistryForSellers ?? loadProtectRegistryForSellers)(),
   );
-  const { seller, catalogPayTo } = await checkSellerBundle(
-    { ...deps, sellerProtectRegistrationForRequest: sellerRegistration },
-    { url: input.url, method: input.method },
+  const checkInput = { url: input.url, method: input.method };
+  const planDeps = { ...deps, sellerProtectRegistrationForRequest: sellerRegistration, apiKeyId: undefined as undefined };
+  const neutral = await checkSellerBundle(planDeps, checkInput);
+  const catalogPayTo = neutral.catalogPayTo;
+  const { applyManualListToCheckSellerOutput } = await import("@/lib/api/check-seller-manual-list");
+  const seller = await applyManualListToCheckSellerOutput(
+    planDeps,
+    checkInput,
+    neutral.seller,
+    neutral.listWallets,
+    undefined,
+    checkSellerBundle,
+    {
+      siblingWallets: neutral.siblingWallets,
+      alternativeListWallets: neutral.alternativeListWallets,
+    },
   );
   const base = safePayPlanOf(input.url, seller);
   const require = input.protect_mode === "require";
