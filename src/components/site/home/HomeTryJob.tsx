@@ -303,7 +303,8 @@ export function HomeTryJob({
 
   useEffect(() => {
     async function onAsk(e: Event) {
-      const { path, subject } = (e as CustomEvent<WorkbenchAsk>).detail;
+      const { path, subject: asGiven } = (e as CustomEvent<WorkbenchAsk>).detail;
+      const subject = urlOf(asGiven)?.href ?? asGiven;
       if (busy.current === path) return;
       busy.current = path;
       acted.current = true;
