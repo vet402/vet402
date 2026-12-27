@@ -210,7 +210,7 @@ For a POST, pass the method, headers and body as the second argument, the same w
 | No record | Stops before signing | `allowUnknown: true` pays when the payee score passes |
 | BLOCK | Stops before signing | Always stops |
 
-`maxUsd` caps one payment and defaults to $1. If vet402 cannot be read, or the seller changes the price or payee after the check, nothing is signed. `paymentState` says what happened to the money: `"paid"`, `"may_have_paid"` or `"not_paid"`. A `"failed"` status can come with any of the three, see [What happened to the money](#what-happened-to-the-money-paymentstate). Vet402 reads stop on `requestTimeoutMs` (default 10 s) and on caller abort. Unpaid seller probes wait only for headers within that limit and close the connection on a header timeout, without cutting the body once headers land. After payment is sent, the call waits for headers up to `paidResponseTimeoutMs` (default 120 s) or until caller abort. The payment itself stays valid for the seller's `maxTimeoutSeconds`, from 60 to 600 seconds. That wait aborts the payment request, then returns `failed` with `signed: true` and a reconciliation `nonce` if headers never arrived. Once headers have arrived, the body is not cut. Paid and free seller bodies still complete once headers have arrived.
+`maxUsd` caps one payment and defaults to $1. If vet402 cannot be read, nothing is signed. If the seller raises the price or changes the payee after the check, nothing is signed. If the seller lowers the price, the call signs for the lower amount. `paymentState` says what happened to the money: `"paid"`, `"may_have_paid"` or `"not_paid"`. A `"failed"` status can come with any of the three, see [What happened to the money](#what-happened-to-the-money-paymentstate). Vet402 reads stop on `requestTimeoutMs` (default 10 s) and on caller abort. Unpaid seller probes wait only for headers within that limit and close the connection on a header timeout, without cutting the body once headers land. After payment is sent, the call waits for headers up to `paidResponseTimeoutMs` (default 120 s) or until caller abort. The payment itself stays valid for the seller's `maxTimeoutSeconds`, from 60 to 600 seconds. That wait aborts the payment request, then returns `failed` with `signed: true` and a reconciliation `nonce` if headers never arrived. Once headers have arrived, the body is not cut. Paid and free seller bodies still complete once headers have arrived.
 
 ### What happened to the money: `paymentState`
 
@@ -236,6 +236,8 @@ The answer is read to its end before the call returns, so the status describes w
 The defaults are 100 MiB and 120 seconds. Raise them for a seller with larger or slower answers.
 
 Two purchases of the same request that run at the same time count as one: the second stops with `previous_payment_pending`. To buy the same thing several times at once, give each purchase its own `idempotencyKey`.
+
+Another process on the same machine can pay twice for the same URL when neither call names an `idempotencyKey` and neither uses a shared `paymentJournal` or spend ledger. The example under [Retrying the same job](#retrying-the-same-job-idempotencykey) is a working pattern: the same key on every retry and a journal that survives a restart.
 
 What this covers:
 

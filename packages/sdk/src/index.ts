@@ -1,3 +1,4 @@
+import { KEYLESS_DECISION_PER_MINUTE } from "./keyless-copy.js";
 import { SpendGuard, type SpendGuardPolicy } from "./spend-guard.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
@@ -910,7 +911,7 @@ export class VouchClient {
     }
     if (options.apiKey !== undefined && typeof options.apiKey !== "string") {
       throw new Error(
-        "invalid_api_key: apiKey must be a string when given — create one at https://vet402.com/dashboard/keys, or omit it to read /decision key-less (10/min per IP)",
+        `invalid_api_key: apiKey must be a string when given. Create one at https://vet402.com/dashboard/keys, or omit it to read /decision key-less (${KEYLESS_DECISION_PER_MINUTE}/min per IP)`,
       );
     }
     const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;

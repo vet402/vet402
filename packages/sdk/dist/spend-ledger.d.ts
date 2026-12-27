@@ -1,3 +1,4 @@
+import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import { type SpendIntent, type SpendRecord, type SpendRuleRefusal, type SpendRules } from "./spend-rules.js";
 export declare const LEDGER_VERSION: 1;
 export declare const DAY_MS: number;
@@ -90,7 +91,7 @@ export declare function ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced: b
 export type LedgerPeekWhenRulesOptional = "rules_missing" | "unreadable_refuse" | "allow" | "allow_with_notice";
 /** Gate for {@link VET402_SPEND_DIR}=off peek when no spend-rules file is in effect. */
 export declare function classifyLedgerPeekWhenRulesOptional(rawText: string): LedgerPeekWhenRulesOptional;
-export declare const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+export { SOLANA_DEVNET_NETWORK };
 export declare function isMaxPerDaySpendRule(rule: SpendRuleRefusal | undefined): boolean;
 /** Up to `limit` pending rows due for §5 cap refresh (EVM `validBefore` passed, or SVM with `lastValidBlockHeight`). */
 export declare function pickExpiredPendingForReconcile(rows: SpendLedgerRow[], nowMs: number, limit: number): SpendLedgerRow[];

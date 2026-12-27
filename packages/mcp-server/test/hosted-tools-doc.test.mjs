@@ -6,16 +6,13 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = join(PKG, "..", "..");
 
 test("README Hosted endpoint lists every hosted read-only tool name", () => {
   const readme = readFileSync(join(PKG, "README.md"), "utf8");
-  const hosted = [
-    "check_x402_seller",
-    "check_my_x402_endpoint",
-    "find_x402_sellers",
-    "check_payment_proof",
-    "check_8004_agent",
-  ];
+  const hosted = JSON.parse(
+    readFileSync(join(ROOT, "tests/fixtures/mcp-tools-list-origin-main.json"), "utf8"),
+  ).toolNames.filter((name) => name !== "request_payment_approval" && name !== "get_payment_approval");
   for (const name of hosted) {
     assert.ok(readme.includes(`\`${name}\``), `README missing hosted tool ${name}`);
   }

@@ -16,7 +16,13 @@
  * `payOrRefuse` is called as it stands. This file does not sign anything itself
  * and does not touch `account` / `svm` until that call.
  */
-import { appendDecision, DEFAULT_DECISION_STORE, payOrRefuse, SOLANA_MAINNET } from "./pay-or-refuse.js";
+import {
+  appendDecision,
+  DEFAULT_DECISION_STORE,
+  payOrRefuse,
+  SOLANA_MAINNET,
+  type PayDecisionRecord,
+} from "./pay-or-refuse.js";
 import type { PayerAccount, PayReceipt, SvmPayOptions } from "./pay-or-refuse.js";
 import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal } from "./safe-pay-journal.js";
@@ -201,6 +207,13 @@ function evidenceUrlOf(decision: unknown): string | null {
     if (isPlain(row) && typeof row.url === "string" && row.url.length > 0) return row.url;
   }
   return null;
+}
+
+function journalRecommendation(decision: unknown): PayDecisionRecord["recommendation"] {
+  if (!isPlain(decision)) return "unknown";
+  const raw = decision.recommendation;
+  if (raw === "ALLOW" || raw === "WARN" || raw === "BLOCK" || raw === "REFUSE") return raw;
+  return "unknown";
 }
 
 function intentFromDecision(decision: unknown, payTo: string, host: string, resourceId: string, amountUsd: number): SpendIntent {
@@ -692,7 +705,7 @@ async function replayedState(input: PayCheckedInput, result: PayCheckedResult, f
 type DecisionRow = Parameters<typeof appendDecision>[0];
 
 function decisionRow(input: {
-  recommendation: "ALLOW" | "REFUSE";
+  recommendation: PayDecisionRecord["recommendation"];
   reasonCodes: string[];
   atMs: number;
   status: "paid" | "refused" | "failed";
@@ -892,7 +905,7 @@ async function prepare(input: {
     await appendRow(
       input.store,
       decisionRow({
-        recommendation: "ALLOW",
+        recommendation: journalRecommendation(input.decision),
         reasonCodes: [],
         atMs: spentAt,
         status: "refused",

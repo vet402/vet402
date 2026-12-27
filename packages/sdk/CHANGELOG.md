@@ -1,5 +1,14 @@
 # @vet402/sdk
 
+## Unreleased (0.15.1)
+
+- Seller lint maps Solana v1 network slugs to the same genesis ids as payments.
+- `payChecked` journals the vet402 recommendation (WARN, BLOCK, or unknown) before signing.
+- `pay()` reads the same 402 accept as `payOrRefuse` and refuses when the picked price is above the first protocol-eligible offer.
+- The per-payment cap is rounded down to a whole micro USDC and compared as an integer, so an amount over the cap is `price_above_ceiling`.
+- Public copy says key-less `/decision` is limited to 60 reads a minute per IP.
+- README states when a lowered seller price can be signed and documents cross-process double pay with `idempotencyKey`.
+
 ## 0.15.0
 
 - `checkVet402Resource` accepts optional `apiKey` and sends it on `/resolve` and `/resources/{id}/decision` only. `quoteFindAndBuy` passes `apiKey` through to that check and surfaces `keyless_daily_limit` and `rate_limited` as quote statuses instead of `evidence_unavailable`.
