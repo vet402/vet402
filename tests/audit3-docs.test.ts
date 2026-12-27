@@ -139,3 +139,18 @@ test("api-keys type comment states insert only below MAX_KEYS_PER_OWNER", () => 
   assert.match(src, new RegExp(`MAX_KEYS_PER_OWNER 未満`));
   assert.equal(MAX_KEYS_PER_OWNER, 10);
 });
+
+test("the seller check guide gives the daily free count while the daily limit is on", async () => {
+  const { checkSellerDailyLine } = await import("@/lib/x402/check-a-seller-sections");
+  const { KEYLESS_DAILY_FREE_LIMIT } = await import("@/lib/keyless-daily/config");
+  const before = process.env.KEYLESS_DAILY_X402;
+  try {
+    process.env.KEYLESS_DAILY_X402 = "1";
+    assert.match(checkSellerDailyLine(), new RegExp(`first ${KEYLESS_DAILY_FREE_LIMIT} seller checks per IP each UTC day`));
+    delete process.env.KEYLESS_DAILY_X402;
+    assert.equal(checkSellerDailyLine(), "");
+  } finally {
+    if (before === undefined) delete process.env.KEYLESS_DAILY_X402;
+    else process.env.KEYLESS_DAILY_X402 = before;
+  }
+});

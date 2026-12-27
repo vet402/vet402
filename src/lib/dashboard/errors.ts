@@ -12,6 +12,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   connection_failed: "Could not connect to the server. Try again.",
   session_expired: "Your session expired. Please sign in again.",
   rate_limit_exceeded: "Monthly quota used. Upgrade on Billing, or wait until next month.",
+  rate_limited: "Too many tries. Try again later. The limit resets within an hour.",
   database_unavailable: "Database is temporarily unavailable. Try again shortly.",
   service_unavailable: "Service is temporarily unavailable.",
   key_limit_reached: "You have reached the maximum number of active API keys (10). Revoke an unused key first.",

@@ -24,7 +24,7 @@ async function enforceListMutationLimit(apiKeyId: string): Promise<NextResponse 
   );
   if (!limited.allowed) {
     return NextResponse.json(
-      { error: "rate_limit_exceeded", retryAfter: limited.retryAfter },
+      { error: "rate_limited", retryAfter: limited.retryAfter },
       { status: 429 },
     );
   }

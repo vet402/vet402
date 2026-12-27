@@ -42,7 +42,7 @@ The suites it runs include the boundary-shape tests (`packages/sdk/test/_shapes.
 | step | why it must come first |
 |---|---|
 | 1. `packages/sdk` — `npm ci && npm run build` | everything else imports its `dist/` |
-| 2. `packages/mcp-server` — `npm ci && npm run build` | depends on `@vet402/sdk@^0.6.0`, which this repo's lockfile resolves to the local `../sdk`; `npm ci` here creates that link, so the SDK's `dist/` must already exist |
+| 2. `packages/mcp-server` — `npm ci && npm run build` | depends on `@vet402/sdk` at the range in its `package.json`, which this repo's lockfile resolves to the local `../sdk`; `npm ci` here creates that link, so the SDK's `dist/` must already exist |
 | 3. `examples/ethonline-2026-demo` — nothing to install | imports `packages/sdk/dist` by relative path; `npm test` and all three commands run without an install |
 | 4. `examples/ethonline-2026-ab` — `npm ci` here | the harness's x402 bridge signer imports `viem`, which is now a direct dependency of this example (it was a root-borrowed peer until 2026-09-07) |
 | 5. `packages/mcp-server` — `npm install viem` | only the last two blocks need it (*`pay_if_trusted` with The Graph evidence*, *Paying a seller outside the catalogue — live*), and step 2 does **not** bring it: viem is deliberately not a dependency of this package, because an MCP server that can hold a private key should be something you opt into. Without it `resolvePayer()` returns `null` exactly as it does with no key, the server withholds `resource` / `payee` / `amountUsd` from the SDK, and both blocks stop at `payer_not_configured` **before** The Graph is read — reproduced on a fresh clone 2026-09-10. Since 2026-09-11 those two blocks run `npm install --no-save viem@2.56.3` themselves (package.json untouched). After `npm run judge-check` it is usually already resolvable: that script's root `npm ci` installs viem, and node finds it from `packages/mcp-server` through the parent directory (measured 2026-09-11). Skip this step and everything above still runs |
@@ -308,9 +308,11 @@ SDK's `payOrRefuse`) are **not evaluated** on this path. To execute, configure t
 refusing with `payment_target_unknown` (floors not evaluated there either).
 
 `payee` is the address **you already expect**; the 402 challenge's `payTo` must match it. Money
-gate, unchanged from the SDK: Base mainnet only, canonical USDC `0x8335…2913`, scheme `exact`,
+gate, unchanged from the SDK. For a `0x` payee: Base mainnet, canonical USDC `0x8335…2913`, scheme `exact`,
 EIP-3009, EIP-712 domain pinned to the token's on-chain values (never read from the seller), a
-120-second authorization window, and a per-payment ceiling (`maxPerTxUsd`, default $1).
+120-second authorization window, and a per-payment ceiling (`maxPerTxUsd`, default $1). For a base58 payee:
+Solana USDC over x402 v2 with a facilitator `extra.feePayer`, signed with
+`VOUCH_SOLANA_PAYER_SECRET_KEY`.
 
 **The ceiling is the operator's, not the model's** (2026-09-12 audit H-1). `maxPerTxUsd` is a tool
 input, which means it is *model output*: before this fix, `maxPerTxUsd: 500` signed a $500
@@ -397,7 +399,7 @@ node src/run.ts refuse    # two sources side by side; refuses before a signature
 node src/run.ts pay       # dry run: fetches the real 402 challenge, signs nothing (no --live)
 ```
 
-**`VOUCH_API_KEY` is not optional for `pay`.** `/decision` answers key-less (60/min per IP), so
+**`VOUCH_API_KEY` is not optional for `pay`.** `/decision` answers key-less (60/min per IP, and the first 100 counted calls per IP each UTC day are free), so
 `refuse` is unaffected — measured key-less on 2026-09-08, same `WARN`, same refusal, and so is
 `judge` on a **catalogued** URL (`verdict ALLOW`, `verdict from decision`). But `pay`'s payee is The
 Graph, which is **not** in vet402's catalogue, so its verdict comes from the **payee score** — a keyed
@@ -877,4 +879,4 @@ Stated plainly, because a SKILL.md that oversells is worse than none.
 | **Evidence policy on the MCP tool** | Since 2026-09-06: `policy.requireVet402Allow` and `policy.evidence` (`source`, `minSubgraphReceipts`, `minL1Deliveries`) are tool inputs; the Graph key comes from `GRAPH_API_KEY`. See **`pay_if_trusted` with The Graph evidence**. |
 | **The uncatalogued-seller path in MCP** | Since 2026-09-06: when `resource` is given, a `/decision` 404 is handed to `payOrRefuse`, which judges from the 402 `payTo`, the payee score for that address and the caller's evidence floors (I23). Without `resource` a 404 still refuses with `evidence_unavailable`. See **Paying a seller outside the catalogue — live**. |
 | **npm publish** | The stdio server `@vet402/mcp-server` in this repository exposes 11 tools. The hosted MCP server exposes 14 tools (listed at https://vet402.com/docs/mcp). The 2026-09 submission counts are in [`docs/history/2026-09-submission.md`](./docs/history/2026-09-submission.md). This runbook and the plugin still build from the repo. |
-| **The hosted MCP gateway** | Two MCP surfaces, two roles. The Bazantic gateway (`https://2vjhqfgvw5dt5lja2zpjsjwrem.bazgateway.com/mcp`, Recipe `x402-payee-verification-via-vet402-gateway`) fronts vet402's REST API as **57 tools** (`tools/list`, measured 2026-09-06) — use it for discovery and every key-free read (`/decision`, `/resolve`, scores). `pay_if_trusted` is the one tool that holds a signer, and it is **only** in this package over stdio, not on the gateway. |
+| **The hosted MCP gateway** | Two MCP surfaces, two roles. The Bazantic gateway (`https://2vjhqfgvw5dt5lja2zpjsjwrem.bazgateway.com/mcp`, Recipe `x402-payee-verification-via-vet402-gateway`) fronts vet402's REST API as **57 tools** (`tools/list`, measured 2026-09-06) — for discovery and key-free reads, use the hosted server at `https://vet402.com/mcp` (14 tools) or the REST API. `pay_if_trusted` is the one tool that holds a signer, and it is **only** in this package over stdio, not on the gateway. |

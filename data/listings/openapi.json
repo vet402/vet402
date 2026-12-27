@@ -84,7 +84,7 @@
             }
           }
         },
-        "description": "Rate limit exceeded. On authenticated paths this means the monthly quota\nis spent (`rate_limit_exceeded`); on key-less paths it is the per-IP\nwindow (`rate_limited`).\n",
+        "description": "Rate limit exceeded. On authenticated paths this means the monthly quota\nis spent (`rate_limit_exceeded`). On key-less paths, and after repeated\ncalls with an API key vet402 does not accept, it is the per-IP window\n(`rate_limited`).\n",
         "headers": {
           "RateLimit-Limit": {
             "description": "Key-less paths — ceiling for the IP window. Sent on every response.",

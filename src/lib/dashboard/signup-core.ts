@@ -73,7 +73,11 @@ export async function runSignup(
 ): Promise<SignupSuccess | SignupFailure> {
   const limited = await consumeIpRateLimit(`signup:${ip}`, SIGNUP_LIMIT, SIGNUP_WINDOW_MS);
   if (!limited.allowed) {
-    return { ok: false, error: "rate_limit_exceeded", status: 429, retryAfter: limited.retryAfter };
+    // A limit store that could not be read says nothing about how often this caller tried.
+    if (limited.unavailable) {
+      return { ok: false, error: "database_unavailable", status: 503, retryAfter: limited.retryAfter };
+    }
+    return { ok: false, error: "rate_limited", status: 429, retryAfter: limited.retryAfter };
   }
 
   const parsed = signupSchema.safeParse(input);

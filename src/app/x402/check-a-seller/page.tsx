@@ -5,7 +5,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { CHECK_SELLER, GUIDE_UPDATED } from "@/components/site/x402-answers";
-import { CHECK_SELLER_SECTIONS } from "@/lib/x402/check-a-seller-sections";
+import { CHECK_SELLER_SECTIONS, checkSellerDailyLine } from "@/lib/x402/check-a-seller-sections";
 import { PasteCheckEmbed } from "@/components/site/home/PasteCheckEmbed";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -94,7 +94,8 @@ export default async function CheckSellerPage() {
         <p className="doc-p">
           <code>GET /api/v1/check?url=</code> returns what vet402 recorded when it paid that x402 URL, including{" "}
           <code>recommendation</code>, <code>delivery</code>, <code>verified_terms</code>, and recent purchases. It
-          needs no API key and shares the per-IP limit with <code>/api/v1/resolve</code>. {KEYLESS_READ_STOP} Shapes are
+          needs no API key and shares the per-minute limit for each IP with <code>/api/v1/resolve</code>.{" "}
+          {checkSellerDailyLine()} {KEYLESS_READ_STOP} Shapes are
           in the{" "}
           <Link href="/docs/api" className="doc-link">
             API reference

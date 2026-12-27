@@ -13568,8 +13568,9 @@ components:
     RateLimited:
       description: |
         Rate limit exceeded. On authenticated paths this means the monthly quota
-        is spent (`rate_limit_exceeded`); on key-less paths it is the per-IP
-        window (`rate_limited`).
+        is spent (`rate_limit_exceeded`). On key-less paths, and after repeated
+        calls with an API key vet402 does not accept, it is the per-IP window
+        (`rate_limited`).
       headers:
         Retry-After:
           description: Seconds until the window resets.

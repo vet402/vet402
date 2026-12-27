@@ -1219,7 +1219,7 @@ claims:
     verified_at: 2026-09-04
   - id: payee_detail_every_check_cleared_clear_to
     surface: src/app/payee/[address]/page.tsx
-    quote: "Every check cleared. Clear to pay."
+    quote: "Every check on this wallet cleared."
     means: "全チェックが通ったときの判定文"
     check: null
     why_unverifiable: "この文が述べているのは編集方針・設計上の性質であって、公開 GET が数値で返す種類の主張ではない"
