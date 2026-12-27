@@ -137,7 +137,16 @@ const FALLBACK: Partial<Record<GateTone, string>> = {
 };
 
 /** The search result the server read before the visitor asked for anything. */
-export type FirstAnswer = { shown: Shown; caption: string };
+/** Failures that come back the same until the text in the box changes. */
+const NEEDS_EDIT: ReadonlySet<string> = new Set([
+  "Name a job, for example web search.",
+  "That URL can't be checked. Paste the full https URL.",
+  "Use 3 to 80 characters, or paste an https URL.",
+  "vet402 checks https URLs. Start the URL with https://.",
+  "That search could not be read. Use 3 to 80 characters, or paste an https URL.",
+]);
+
+export type FirstAnswer = { shown: Shown; caption: string; job: string };
 
 /** The method a row of the public record was asked with. The API reads GET when the address names none. */
 function methodAsked(path: string): string | null {
@@ -336,6 +345,8 @@ export function HomeTryJob({
   function chooseLimit(l: string) {
     limitNow.current = l;
     setLimit(l);
+    // The opening answer came from a job the box only hints at. Find needs the job itself.
+    if (state.at === "idle" && first && !text.trim()) setText(first.job);
   }
 
   function onSubmit(e: FormEvent) {
@@ -599,7 +610,7 @@ function Card({
             <Link href={state.href} className={s.btn}>
               {state.link}
             </Link>
-          ) : state.empty ? (
+          ) : state.empty || NEEDS_EDIT.has(state.text) ? (
             <button type="button" className={s.btnQuiet} onClick={onAnother}>
               Change the job
             </button>

@@ -22,9 +22,15 @@ export function LpHeader({ s }: { s: Record<string, string> }) {
     const outside = (e: PointerEvent) => {
       if (!(e.target as Element).closest("header")) setOpen(false);
     };
+    // Turning a phone sideways hides the Menu button, so the open menu goes with it.
+    const wide = () => {
+      if (window.innerWidth > 768) setOpen(false);
+    };
+    window.addEventListener("resize", wide);
     window.addEventListener("keydown", close);
     window.addEventListener("pointerdown", outside);
     return () => {
+      window.removeEventListener("resize", wide);
       window.removeEventListener("keydown", close);
       window.removeEventListener("pointerdown", outside);
     };

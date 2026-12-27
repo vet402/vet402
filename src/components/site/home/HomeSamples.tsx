@@ -24,13 +24,15 @@ export function HomeSamples({ rows, s }: { rows: HomeVerdictSampleRow[]; s: Reco
         }
         // The home page never names a seller it stops on. The record behind the row does, with its reasons.
         const subject = row.recommendation === "BLOCK" ? `Seller ${row.subjectLabel.slice(0, 10)}…` : row.subjectLabel;
+        // The card a BLOCK opens lists its reasons and has no link to the record.
+        const why = verdictWhy(row);
         return (
           <button key={v} type="button" className={s.sampleRow} onClick={() => askWorkbench({ path: row.href, subject })}>
             {pill}
             <span className={s.sampleSubject}>
               {v === "BLOCK" ? subject : <SplitUrl url={subject} s={s} />}
             </span>
-            <span className={s.sampleWhy}>{verdictWhy(row)}</span>
+            <span className={s.sampleWhy}>{v === "BLOCK" && why === "see the record" ? "select to see why" : why}</span>
           </button>
         );
       })}

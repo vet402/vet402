@@ -233,6 +233,7 @@ export default async function Home({ searchParams }: HomeProps) {
   const first = firstAnswer
     ? {
         shown: { url: firstAnswer.url, priceUsd: firstAnswer.priceUsd, check: firstAnswer.check, method: "GET", maxUsd: HOME_FIRST_MAX_USD },
+        job: HOME_FIRST_JOB,
         caption: `Search: ${HOME_FIRST_JOB}, up to $${HOME_FIRST_MAX_USD}. Read ${utc(firstAnswer.readAt, false)} UTC.`,
       }
     : null;
@@ -457,7 +458,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </h2>
             <p className={s.sub}>
               {keylessDailyEnabled()
-                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. One search on this page uses up to 3, and most hosted MCP calls count too. ${paidCheckRails().base !== null ? `Past ${KEYLESS_DAILY_FREE_LIMIT}, a check over HTTP costs ${overagePriceUsdcLabel()} USDC on Base, and hosted MCP asks for an API key.` : "The count starts again at 00:00 UTC."}`
+                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. One search on this page uses up to 3. Decision calls and most hosted MCP calls share the count. ${paidCheckRails().base !== null ? `Past ${KEYLESS_DAILY_FREE_LIMIT}, checking a URL that has a verdict costs ${overagePriceUsdcLabel()} USDC on Base over HTTP, and hosted MCP asks for an API key.` : "The count starts again at 00:00 UTC."}`
                 : "Check URLs without a key."}
             </p>
             <ul className={s.plans}>

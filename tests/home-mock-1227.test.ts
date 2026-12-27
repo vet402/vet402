@@ -276,6 +276,7 @@ const FIRST = {
       record_url: "https://vet402.com/observatory/e/1",
     },
   },
+  job: "web search",
   caption: "Search: web search, up to $0.05. Read 2026-12-27 04:55 UTC.",
 };
 const LATEST = { host: "latest.example", path: "/v1", amount: "0.01", asset: "USDC", caption: "Latest delivered vet402 purchase, on Base, 2026-12-27 00:00 UTC", txUrl: null };
@@ -651,6 +652,24 @@ test("Escape closes the menu and gives the focus back to its button", async () =
   await done();
 });
 
+test("the phone menu closes when the screen turns wide", async () => {
+  const { LpHeader } = await import("@/components/site/home/LpHeader");
+  const { box, done } = await mount(React.createElement(LpHeader, { s: css }));
+  const was = globalThis.window.innerWidth;
+  const turn = (innerWidth: number) =>
+    act(async () => {
+      Object.defineProperty(dom.window, "innerWidth", { value: innerWidth, configurable: true });
+      dom.window.dispatchEvent(new dom.window.Event("resize"));
+    });
+  await press(buttonOf(box, "Menu"));
+  await turn(700);
+  assert.ok(box.querySelector("#lp-menu"));
+  await turn(844);
+  assert.equal(box.querySelector("#lp-menu"), null);
+  await turn(was);
+  await done();
+});
+
 test("numbers written in the copy are the numbers the code uses", async () => {
   const { APPROVAL_TTL_MS, APPROVAL_MAX_AMOUNT_ATOMIC } = await import("@/lib/approve/constants");
   const { CHECK_BATCH_MAX_ITEMS } = await import("@/lib/api/check-batch-handler");
@@ -922,4 +941,40 @@ test("a prompt with an old limit is not handed over after the limit changes", as
       await m.done();
     },
   );
+});
+
+test("after the limit changes on the opening answer, Find has a job to search for", async () => {
+  const { box, done } = await mount(React.createElement(HomeTryJob, { s: css, first: FIRST, latest: LATEST }));
+  const input = box.querySelector("input")!;
+  assert.equal(input.value, "");
+  await press(buttonOf(box, "$0.25"));
+  assert.equal(input.value, "web search");
+  assert.match(box.textContent ?? "", /Press Find to use \$0\.25\./);
+  await done();
+});
+
+test("a failure only the text can fix offers to change the text, and a lost connection offers to try again", async () => {
+  await withApi(
+    () => {
+      throw new TypeError("offline");
+    },
+    async () => {
+      const { box, done } = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: null }));
+      await press(buttonOf(box, "Find"));
+      assert.match(box.textContent ?? "", /Name a job, for example web search\./);
+      assert.ok(buttonOf(box, "Change the job"));
+      assert.doesNotMatch(box.textContent ?? "", /Try again/);
+      await done();
+      const lost = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: null, initialNeed: "weather" }));
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+      assert.ok(buttonOf(lost.box, "Try again"));
+      await lost.done();
+    },
+  );
+});
+
+test("the job list leaves the page at the same age as the verdicts", () => {
+  assert.match(readFileSync("src/lib/observatory/home-jobs.ts", "utf8"), /Date\.parse\(readAt\) <= HOME_FIRST_ANSWER_MAX_AGE_MS \? jobs : \[\]/);
 });

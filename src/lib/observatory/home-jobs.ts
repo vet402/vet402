@@ -11,7 +11,7 @@ import { readFindAlternatives, type FindListing } from "@/lib/find/reads";
 import { jobOf } from "@/lib/find/terms";
 import { USE_TOPICS } from "@/lib/find/topics";
 import { HOME_LIMITS, type HomeJob } from "@/lib/home/home-jobs";
-import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
+import { HOME_FIRST_ANSWER_MAX_AGE_MS, PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 /** Read a little above the number of APIs that deliver in 30 days (2,067 on 2026-12-27). */
@@ -67,7 +67,7 @@ async function readRows(): Promise<HomeJobsRows> {
   return { listings, records, schemas };
 }
 
-const readCached = unstable_cache(async () => homeJobsFrom(await readRows()), ["home:jobs:v1"], {
+const readCached = unstable_cache(async () => ({ jobs: homeJobsFrom(await readRows()), readAt: new Date().toISOString() }), ["home:jobs:v2"], {
   revalidate: PUBLIC_READ_REVALIDATE,
   tags: ["observatory"],
 });
@@ -75,7 +75,9 @@ const readCached = unstable_cache(async () => homeJobsFrom(await readRows()), ["
 /** An unreadable record lists nothing. The search box still works without the list. */
 export async function getHomeJobsCached(): Promise<HomeJob[]> {
   try {
-    return await readCached();
+    const { jobs, readAt } = await readCached();
+    // The cache hands out an old list while its refresh keeps failing. The list says "now".
+    return Date.now() - Date.parse(readAt) <= HOME_FIRST_ANSWER_MAX_AGE_MS ? jobs : [];
   } catch (error) {
     logServerErrorSafe("home_jobs", error);
     return [];
