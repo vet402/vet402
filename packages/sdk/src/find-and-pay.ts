@@ -27,6 +27,7 @@ import type { SpendLedger } from "./spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayAttempt, type SafePayOptions, type SafePayResult } from "./safe-pay.js";
 import { profileForCaip2 } from "./chain-profile.js";
 import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, reportLedgerJob, type PaymentState } from "./payment-guard.js";
+import { VET402_LIMIT_CODES } from "./vet402-limit.js";
 import type { SafePayJournalRecord } from "./safe-pay-journal.js";
 import type { SafePayReceipt } from "./safe-pay-receipt.js";
 import { clientIdentityHeaders } from "./user-agent.js";
@@ -521,6 +522,8 @@ async function findAndPayOnce(
 
   const undelivered: FindAndPayUndelivered[] = [];
   let spentMicros = 0;
+  /** Limits of vet402 that left a row unchecked. Named only when no row was paid. */
+  const limits = new Set<string>();
 
   const payThrough: Omit<SafePayOptions, "account" | "maxUsd" | "fallback" | "maxAttempts"> = {
     ...(options.network === undefined ? {} : { network: options.network }),
@@ -641,10 +644,11 @@ async function findAndPayOnce(
       store.put(job, record);
       return held(record, undelivered, spentMicros, [...result.reasonCodes, ...extra]);
     }
+    for (const word of VET402_LIMIT_CODES) if (result.reasonCodes.includes(word)) limits.add(word);
   }
 
   // A signature or an earlier payment returns inside the loop, so nothing was signed here.
-  return { ...blank("refused", extra), spentUsd: spentMicros / USDC_UNITS };
+  return { ...blank("refused", limits.size === 0 ? extra : ["evidence_unavailable", ...limits, ...extra]), spentUsd: spentMicros / USDC_UNITS };
   } finally {
     running.delete(job);
   }

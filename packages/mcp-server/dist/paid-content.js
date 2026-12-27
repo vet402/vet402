@@ -246,7 +246,7 @@ function reasonMentionsAnswerNotDelivered(codes) {
 }
 /** The wallet was asked and gave an error, so this server holds no signature. */
 export const WALLET_ERROR_SUMMARY = "Not paid by this server. The wallet returned an error, so no signature reached this SDK. If your signer can submit on its own, check the chain before calling again.";
-const STAYS_UNCLEAR_HINT = 'If the answer stays the same, ask the owner to check the wallet on the chain and to read "A payment that stays unclear" in the @vet402/mcp-server README.';
+const STAYS_UNCLEAR_HINT = 'If the answer stays the same, ask the owner to follow the steps under "A payment that stays unclear" in the @vet402/mcp-server README, in that order.';
 /** One wording for what happened to the money, used by safe_pay and pay_if_trusted. */
 export function moneySummary(input) {
     const { state, answer, url, earlier, status } = input;

@@ -2,7 +2,7 @@
 import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buyFindAndBuy, checkVet402Resource, pay, payChecked, payOrRefuse, quoteFindAndBuy, safePay, vet402BeforePay, Vet402BeforePayRefused } from "../dist/index.js";
+import { buyFindAndBuy, checkVet402Resource, createFindAndPaySignatureStore, findAndPay, pay, payChecked, payOrRefuse, quoteFindAndBuy, safePay, vet402BeforePay, Vet402BeforePayRefused } from "../dist/index.js";
 import { createFileSpendLedger } from "../dist/file-spend-ledger.js";
 import { BASE, earlierPaymentWorld, SOLANA, tempFolder, URL_A } from "./_earlier-payment-world.mjs";
 
@@ -24,6 +24,10 @@ const ENTRIES = {
   },
   safePay: async (w) => {
     const r = await safePay(URL_A, undefined, { account: w.account, fetch: w.fetch });
+    return { state: r.paymentState, words: r.reasonCodes };
+  },
+  findAndPay: async (w) => {
+    const r = await findAndPay(JOB, undefined, { account: w.account, fetch: w.fetch, signatureStore: createFindAndPaySignatureStore() });
     return { state: r.paymentState, words: r.reasonCodes };
   },
   payChecked: async (w, folder) => {
@@ -60,6 +64,11 @@ for (const [name, entry] of Object.entries(ENTRIES)) {
     assert.deepEqual([r.state, w.signs], ["not_paid", 0]);
   });
 }
+
+test("findAndPay keeps evidence_unavailable next to the limit word", async () => {
+  const w = Object.assign(earlierPaymentWorld(), { limit: LIMITS[0] });
+  assert.deepEqual((await ENTRIES.findAndPay(w)).words, ["evidence_unavailable", "keyless_daily_limit"]);
+});
 
 test("payOrRefuse keeps evidence_unavailable next to the limit word", async () => {
   const w = Object.assign(earlierPaymentWorld(), { limit: LIMITS[0] });

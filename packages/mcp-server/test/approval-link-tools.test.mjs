@@ -51,6 +51,7 @@ function startPinnedSeller(amountAtomic = "60000", asset = okAccept.asset) {
     const paid = req.headers["payment-signature"] ?? req.headers["PAYMENT-SIGNATURE"];
     const accept = { ...okAccept, asset, amount: amountAtomic };
     if (!paid) {
+      unpaidRequests += 1;
       res.writeHead(402, {
         "payment-required": b64({ x402Version: 2, resource: { url: sellerBase }, accepts: [accept] }),
       });
@@ -61,11 +62,13 @@ function startPinnedSeller(amountAtomic = "60000", asset = okAccept.asset) {
     res.end("{}");
   });
   let sellerBase = "";
+  let unpaidRequests = 0;
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
       sellerBase = `https://127.0.0.1:${server.address().port}/seller`;
       resolve({
         sellerUrl: sellerBase,
+        unpaidRequests: () => unpaidRequests,
         close: () => new Promise((done) => server.close(() => done())),
       });
     });
@@ -741,6 +744,26 @@ for (const [tool, args] of [["pay_if_trusted", () => PIT_ARGS], ["safe_pay", () 
     }
   });
 }
+
+test("pay_if_trusted: above the server's own ceiling, a payment that went through asks the seller nothing unless the call asks to buy again", async () => {
+  const seller = await startPinnedSeller();
+  const { spendDir, rulesPath } = spendLayout();
+  const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
+  try {
+    const env = { ...baseEnv(spendDir, rulesPath, mock), VOUCH_TEST_CANONICAL_SELLER_URL: seller.sellerUrl };
+    const ledgerPath = await bootstrapPaidPaymentRow(spendDir, env, "pay_if_trusted", PIT_ARGS);
+    mutateLedgerPaymentRow(ledgerPath, (row) => {
+      row.delivered = false;
+    });
+    const before = seller.unpaidRequests();
+    const out = await callMcpTool("pay_if_trusted", PIT_ARGS, { ...env, ...OVER_CAP }, { payFlow: true });
+    assert.deepEqual([out.payload.payment_state, out.payload.approval ?? null, out.signCount, mock.state.calls], ["paid", null, 0, 0], JSON.stringify(out.payload));
+    assert.equal(seller.unpaidRequests() - before, 0);
+  } finally {
+    await seller.close();
+    await mock.close();
+  }
+});
 
 test("#37 allow_repeat_payment stays approval_pending; expired hold allows a new request", async () => {
   const { spendDir, rulesPath } = spendLayout();

@@ -42,7 +42,7 @@ import type { SafePayJournal } from "./safe-pay-journal.js";
 import type { SellerRequestBody } from "./seller-request.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
-import { vet402LimitReasonCode, type Vet402LimitCode } from "./vet402-limit.js";
+import { VET402_LIMIT_CODES, vet402LimitReasonCode, type Vet402LimitCode } from "./vet402-limit.js";
 import { deliveryRateOf } from "./delivery-rate.js";
 import { walletDeclined } from "./wallet-decline.js";
 import { hostname as localHostname } from "node:os";
@@ -342,7 +342,6 @@ function payReason(codes: readonly string[]): PayRefuseReason | null {
   const known = codes.filter(isPayRefuseReason);
   return known.find((c) => !PAY_PATH_WORDS.has(c)) ?? known[0] ?? null;
 }
-const VET402_LIMITS: readonly Vet402LimitCode[] = ["keyless_daily_limit", "rate_limited"];
 const LOCK_LIMIT_MS = 10_000;
 const LOCK_RETRY_MS = 20;
 
@@ -1271,7 +1270,7 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
     return stopped({ ...paymentErrorResult, error: errorText(error) });
   }
   const signed = payment.signed === true || payment.status === "paid";
-  const limit = VET402_LIMITS.find((word) => (payment.decision.reason_codes as readonly string[]).includes(word));
+  const limit = VET402_LIMIT_CODES.find((word) => (payment.decision.reason_codes as readonly string[]).includes(word));
   const result: PayCheckedResult = {
     paid: payment.status === "paid",
     paymentState: payment.paymentState ?? (payment.status === "paid" ? "paid" : payment.signed ? "may_have_paid" : unpaid(null, null).paymentState),

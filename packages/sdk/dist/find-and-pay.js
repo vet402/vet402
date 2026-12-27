@@ -26,6 +26,7 @@ import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { profileForCaip2 } from "./chain-profile.js";
 import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, reportLedgerJob } from "./payment-guard.js";
+import { VET402_LIMIT_CODES } from "./vet402-limit.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 /** How many find rows one call may try. The server returns at most three. Two leaves one retry. */
 export const DEFAULT_FIND_AND_PAY_MAX_CANDIDATES = 2;
@@ -373,6 +374,8 @@ async function findAndPayOnce(source, init, options) {
         const selected = rows.slice(0, maxCandidates);
         const undelivered = [];
         let spentMicros = 0;
+        /** Limits of vet402 that left a row unchecked. Named only when no row was paid. */
+        const limits = new Set();
         const payThrough = {
             ...(options.network === undefined ? {} : { network: options.network }),
             ...(options.allowWarn === undefined ? {} : { allowWarn: options.allowWarn }),
@@ -491,9 +494,12 @@ async function findAndPayOnce(source, init, options) {
                 store.put(job, record);
                 return held(record, undelivered, spentMicros, [...result.reasonCodes, ...extra]);
             }
+            for (const word of VET402_LIMIT_CODES)
+                if (result.reasonCodes.includes(word))
+                    limits.add(word);
         }
         // A signature or an earlier payment returns inside the loop, so nothing was signed here.
-        return { ...blank("refused", extra), spentUsd: spentMicros / USDC_UNITS };
+        return { ...blank("refused", limits.size === 0 ? extra : ["evidence_unavailable", ...limits, ...extra]), spentUsd: spentMicros / USDC_UNITS };
     }
     finally {
         running.delete(job);

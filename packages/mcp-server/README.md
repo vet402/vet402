@@ -204,9 +204,12 @@ A second call with the same request signs nothing while an earlier payment for i
 
 While the spend ledger is on, no tool input clears it, because a model must not decide this. The owner of the wallet can:
 
-1. Open the wallet in a block explorer and look for a transfer to the seller for that amount, from the time of the call on. If it is there, the payment went through. Do not pay again. Ask the seller for the answer.
-2. If it is not there and more than 15 minutes have passed since the call, stop every server that uses the spend folder.
-3. Point `VET402_SPEND_DIR` to a new empty folder and start the server again. For an EVM payment also point `VET402_PAYMENT_JOURNAL` to a new empty folder. The next call can then sign. The 24-hour and hourly totals of the spend rules start at zero in the new folder. Keep the old folder as the record.
+1. Stop every server and program that uses the spend folder. Wait until at least 15 minutes have passed since the call that stayed unclear. Until then the payment can still go through.
+2. Then open the wallet in a block explorer. Look for any transfer of that amount out of the wallet from the time of the call on. The receiver can be a contract instead of the seller. If the transfer is there, the payment went through. Do not pay again. Ask the seller for the answer.
+3. Check every other payment that is still unclear in the same way. A new folder forgets all of them, and also payments that went through without an answer. The same request can then be paid a second time. Do not send a request again when its payment is on the chain.
+4. If the transfer is not there, point `VET402_SPEND_DIR` to a new empty folder in every server and program that used the old one. For an EVM payment also point `VET402_PAYMENT_JOURNAL` to a new empty folder. Then start them again. The next call can sign.
+
+The 24-hour and hourly totals of the spend rules start at zero in the new folder, so up to one more full limit can be spent that day. To avoid that, lower the limits in the spend-rules file for the next 24 hours. Saved quotes and open approval requests stay in the old folder and cannot be used. Keep the old folder as the record.
 
 `pay_if_trusted` takes optional `onUnresolved`: `uncatalogued` (default, judge like any seller outside the catalogue) or `refuse` (stop on a shared host when the URL matches no listing).
 

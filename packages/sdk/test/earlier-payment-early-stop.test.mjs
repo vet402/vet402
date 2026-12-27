@@ -199,6 +199,79 @@ for (const [where, silent] of Object.entries({
   });
 }
 
+const signalOf = (input, init) => init?.signal ?? (input instanceof Request ? input.signal : undefined);
+const isPaid = (init) => new Headers(init?.headers).has("payment-signature");
+/** One `createVet402Fetch` call of a new job, with its ledger, a journal in memory, and a way to abort it. */
+function abortable(t, over = {}) {
+  const folder = tempFolder(t);
+  const c = { w: Object.assign(earlierPaymentWorld(), { seller: "ok", chain: "live" }, over), folder, ledger: open(folder) };
+  const kept = new Map();
+  const controller = new AbortController();
+  c.journal = { get: (key) => kept.get(key) ?? null, put: (key, record) => { kept.set(key, record); c.onPut?.(record); } };
+  c.abort = () => controller.abort();
+  const run = (init) => createVet402Fetch({ account: c.w.account, maxUsd: 0.05, paymentJournal: c.journal, ...common(c), fetch: (...a) => c.w.fetch(...a) })(URL_A, init);
+  c.call = () => run({ signal: controller.signal }).catch((e) => e);
+  c.again = () => run(undefined);
+  return c;
+}
+
+test("createVet402Fetch: an abort just before the signature asks the wallet nothing, and the next call pays", async (t) => {
+  const c = abortable(t);
+  c.onPut = (record) => { if (record.state === "signing") c.abort(); };
+  const err = await c.call();
+  assert.equal(err.name, "AbortError");
+  assert.deepEqual([c.w.signs, err.vet402PayResult.signed, err.vet402PayResult.paymentState], [0, false, "not_paid"], JSON.stringify(err.vet402PayResult.reasonCodes));
+  assert.deepEqual(ledgerRows(c.folder.spend).map((r) => r.state), ["released"]);
+  c.onPut = undefined;
+  assert.equal((await c.again()).status, 200);
+  assert.equal(c.w.signs, 1);
+});
+
+test("createVet402Fetch: an abort while the wallet signs is may_have_paid, and holds only until that payment expired unused", async (t) => {
+  const c = abortable(t);
+  const { signTypedData } = c.w.account;
+  c.w.account.signTypedData = (typed) => { c.abort(); return signTypedData(typed); };
+  const err = await c.call();
+  assert.deepEqual([c.w.signs, c.w.sent.length, err.vet402PayResult.signed, err.vet402PayResult.paymentState], [1, 0, true, "may_have_paid"]);
+  c.w.account.signTypedData = signTypedData;
+  await assert.rejects(c.again());
+  assert.equal(c.w.signs, 1);
+  c.w.chain = "expired";
+  assert.equal((await c.again()).status, 200);
+  assert.equal(c.w.signs, 2);
+});
+
+for (const [chain, state] of [["used", "paid"], ["live", "may_have_paid"], ["broken", "may_have_paid"]]) {
+  test(`createVet402Fetch: an abort after the signed request was sent, payment ${chain} on the chain: ${state}`, async (t) => {
+    const c = abortable(t, { chain });
+    const { fetch } = c.w;
+    c.w.fetch = (input, init) => {
+      if (!isPaid(init)) return fetch(input, init);
+      setTimeout(c.abort, 5);
+      return unanswered(signalOf(input, init));
+    };
+    const err = await c.call();
+    assert.equal(err.name, "AbortError");
+    assert.deepEqual([c.w.signs, err.vet402PayResult.signed, err.vet402PayResult.paymentState], [1, true, state], JSON.stringify(err.vet402PayResult.reasonCodes));
+  });
+}
+
+test("createVet402Fetch returns when the caller aborts during the second unpaid read of the seller", async (t) => {
+  const c = abortable(t);
+  const { fetch } = c.w;
+  let asked = 0;
+  c.w.fetch = (input, init) => {
+    if (String(input) !== URL_A || (asked += 1) < 2) return fetch(input, init);
+    setTimeout(c.abort, 20);
+    return unanswered(signalOf(input, init));
+  };
+  const started = performance.now();
+  const err = await c.call();
+  assert.equal(err.name, "AbortError");
+  assert.deepEqual([asked, c.w.signs, err.vet402PayResult.paymentState], [2, 0, "not_paid"], JSON.stringify(err.vet402PayResult.reasonCodes));
+  assert.ok(performance.now() - started < 1_000, `${Math.round(performance.now() - started)} ms`);
+});
+
 test("a quote that cannot be used any more says what happened to an earlier payment for the job", async (t) => {
   const c = await unclear(t, ENTRIES.buyFindAndBuy, "evm");
   for (const [chain, state] of [["live", "may_have_paid"], ["used", "paid"]]) {

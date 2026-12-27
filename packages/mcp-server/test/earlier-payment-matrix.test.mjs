@@ -188,7 +188,7 @@ test("pay_if_trusted: a Solana payment that stays unclear names the way out, and
   c.w.sol.older = false;
   const held = await trusted(c);
   assert.deepEqual([held.payment_state, c.w.signs], ["may_have_paid", 1], held.summary);
-  assert.match(held.summary, /ask the owner to check the wallet on the chain and to read "A payment that stays unclear" in the @vet402\/mcp-server README/);
+  assert.match(held.summary, /ask the owner to follow the steps under "A payment that stays unclear" in the @vet402\/mcp-server README, in that order/);
   resetPaymentGuardForTests();
   c.ledger = openLedger(tempFolder(t));
   const next = await trusted(c);

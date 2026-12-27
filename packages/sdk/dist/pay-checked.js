@@ -20,7 +20,7 @@ import { appendDecision, DEFAULT_DECISION_STORE, DEFAULT_MAX_PER_TX_USD, payerDe
 import { checkEvmPayment, checkSvmPayment, checkSvmTransaction, DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, } from "./payment-guard.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
-import { vet402LimitReasonCode } from "./vet402-limit.js";
+import { VET402_LIMIT_CODES, vet402LimitReasonCode } from "./vet402-limit.js";
 import { deliveryRateOf } from "./delivery-rate.js";
 import { walletDeclined } from "./wallet-decline.js";
 import { hostname as localHostname } from "node:os";
@@ -170,7 +170,6 @@ function payReason(codes) {
     const known = codes.filter(isPayRefuseReason);
     return known.find((c) => !PAY_PATH_WORDS.has(c)) ?? known[0] ?? null;
 }
-const VET402_LIMITS = ["keyless_daily_limit", "rate_limited"];
 const LOCK_LIMIT_MS = 10_000;
 const LOCK_RETRY_MS = 20;
 class StoreLockError extends Error {
@@ -1043,7 +1042,7 @@ async function checkAndPay(input) {
         return stopped({ ...paymentErrorResult, error: errorText(error) });
     }
     const signed = payment.signed === true || payment.status === "paid";
-    const limit = VET402_LIMITS.find((word) => payment.decision.reason_codes.includes(word));
+    const limit = VET402_LIMIT_CODES.find((word) => payment.decision.reason_codes.includes(word));
     const result = {
         paid: payment.status === "paid",
         paymentState: payment.paymentState ?? (payment.status === "paid" ? "paid" : payment.signed ? "may_have_paid" : unpaid(null, null).paymentState),
