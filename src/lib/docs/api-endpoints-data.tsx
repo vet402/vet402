@@ -323,7 +323,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "GET",
     path: "/api/v1/paid/check?url=https%3A%2F%2Fapi.example.com%2Fx402",
-    note: "Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Over x402, no charge when vet402 has no record of the URL.",
+    note: "Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.",
     response: `HTTP 200 with the check document, history, and X-Payment-Status after a settled payment. history: { changes: [{ at, from, to, reason, evidenceUrl? }], window, asOf }. X-Payment-Status unknown means send the same payment header again to read the result and do not sign a new payment until then. An MPP transaction that landed and got no verdict stays refundable: the body carries already_paid, detail and prepaid. Do not pay again. HTTP 402 with PAYMENT-REQUIRED when the header is absent or refused.`,
   },
   {

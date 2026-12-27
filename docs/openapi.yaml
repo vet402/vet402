@@ -2781,7 +2781,7 @@ paths:
       tags: [Observatory]
       summary: Did this x402 seller deliver when vet402 paid it
       description: |
-        Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Over x402, no charge when vet402 has no record of the URL.
+        Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.
         Send your API key in the Authorization header to apply your own block list, the same way as GET /api/v1/check. This works when you pay with x402. A payment sent in the Authorization header (MPP) leaves no room for a key, so your own block list is not applied.
         The same fields as `GET /api/v1/check` for one seller URL, plus `history`
         (published verdict transitions and correction rows for that seller host,
