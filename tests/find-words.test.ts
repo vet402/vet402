@@ -1,16 +1,16 @@
-// find-words (2026-12-27): 43 uses, path + description match, legacy jobs unchanged.
+// find-words (2026-12-27): 42 uses, path + description match, legacy jobs unchanged.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { FIND_WORDS_RULES_ROW } from "@/lib/decision/rules-version";
 import { FIND_RULE } from "@/lib/find/find-handler";
 import { listingMatchesUse, listingFit } from "@/lib/find/fit";
-import { likesOfTerms } from "@/lib/find/pool";
-import { rankFindAlternatives } from "@/lib/find/rank";
+import { PAY_WITH_POOL_SIZE, readPlanOfJob } from "@/lib/find/pool";
+import { FIND_POOL_SIZE, rankFindAlternatives } from "@/lib/find/rank";
 import type { FindListing } from "@/lib/find/reads";
 import { inferUseBucket } from "@/lib/price-reference/infer-bucket";
-import { USE_TOPICS } from "@/lib/find/topics";
-import { jobOf, jobOfPath, termsOfJob } from "@/lib/find/terms";
+import { KNOWN_JOBS, USE_TOPICS, pathRegexOfUse } from "@/lib/find/topics";
+import { jobOf, jobOfPath, redactFindInput, termsOfJob } from "@/lib/find/terms";
 import { handleFind } from "@/lib/find/find-handler";
 import { originMainFindUrlOrder } from "./helpers/find-origin-main-legacy";
 import { searchLikePattern } from "@/lib/observatory/reader";
@@ -47,7 +47,7 @@ function listing(url: string, description: string | null): { url: string; descri
 
 test("rules row 2026-12-27.1 is find-only", () => {
   assert.equal(FIND_WORDS_RULES_ROW.version, "2026-12-27.1");
-  assert.equal(FIND_WORDS_RULES_ROW.effectiveAtUtc, "2026-12-27T07:00:00.000Z");
+  assert.equal(FIND_WORDS_RULES_ROW.effectiveAtUtc, "2026-12-27T10:00:00.000Z");
 });
 
 test("design table: legacy jobs stay the same in query_terms", () => {
@@ -146,10 +146,112 @@ test("company use drops jobs stack and procurement paths", () => {
   assert.equal(listingFit(jobs, job).kind, "none");
 });
 
-test("likes for a use read the longest token of the first path entry", () => {
-  const likes = likesOfTerms(["bitcoin price"]);
-  assert.deepEqual(likes, [searchLikePattern("price")]);
-  assert.deepEqual(likesOfTerms(["news"]), [searchLikePattern("news")]);
+test("the path expression reads exactly the listings the path check accepts", () => {
+  const paths = [
+    "/v1/ip", "/v1/ship", "/v1/recipient", "/ip-lookup", "/api/geoip", "/v1/description", "/v1/crypto/price", "/v1/crypto-price",
+    "/v1/crypto/market/price", "/token/price", "/v1/tokens/prices", "/v1/news", "/newsletter", "/v1/companies", "/company/jobs",
+    "/v1/rug-check", "/v1/rugs", "/fx", "/v1/fx_rate", "/v1/effects", "/QR", "/v1/qrcode.png", "/v1/time-zone", "/v1/timezones/x",
+  ];
+  const everything = Object.values(USE_TOPICS).map((t) => t.describes.split("|")[0]!.replace(/\(y\|ies\)/, "y").replace(/\(y\|ize\)/, "y")).join(" ");
+  let hits = 0;
+  for (const [key, topic] of Object.entries(USE_TOPICS)) {
+    if (topic.not_path.length > 0) continue;
+    for (const path of paths) {
+      const js = listingMatchesUse(listing(`https://a.example${path}`, `${everything} lat rental`), key);
+      const sqlSide = new RegExp(pathRegexOfUse(key)!, "i").test(`a.example${path}`);
+      assert.equal(sqlSide, js, `${key} ${path}`);
+      if (js) hits++;
+    }
+  }
+  assert.ok(hits > 10);
+});
+
+test("a job with a use is read once, on the path, with the wide pool", async () => {
+  const seen: { limit: number; pathRegex?: string }[] = [];
+  const res = await handleFind(new Request("https://vet402.com/api/v1/find?q=email%20check%20for%20a%20domain"), {
+    findAlternatives: async (_like, limit, ctx) => {
+      seen.push({ limit, pathRegex: ctx?.pathRegex });
+      return { fetchedAt: "2026-12-27T12:00:00.000Z", listings: [fitRow("https://a.example/v1/verify-email", "Email validation")] };
+    },
+  });
+  const body = await res.json();
+  assert.deepEqual(seen, [{ limit: PAY_WITH_POOL_SIZE, pathRegex: pathRegexOfUse("email check")! }]);
+  assert.equal(body.alternatives[0].url, "https://a.example/v1/verify-email");
+});
+
+test("a job without a use keeps one read per word and the small pool", async () => {
+  const seen: { like: string; limit: number; ctx: unknown }[] = [];
+  await handleFind(new Request("https://vet402.com/api/v1/find?q=convert%20this%20png%20to%20webp"), {
+    findAlternatives: async (like, limit, ctx) => {
+      seen.push({ like, limit, ctx });
+      return { fetchedAt: "2026-12-27T12:00:00.000Z", listings: [] };
+    },
+  });
+  assert.deepEqual(seen, [
+    { like: searchLikePattern("convert")!, limit: FIND_POOL_SIZE, ctx: undefined },
+    { like: searchLikePattern("image")!, limit: FIND_POOL_SIZE, ctx: undefined },
+  ]);
+  assert.deepEqual(readPlanOfJob(jobOf("weather")), { likes: [searchLikePattern("weather")!] });
+});
+
+test("the main use is the last one before the first preposition", () => {
+  const main = (q: string) => jobOf(q).uses.filter((u) => u.required).map((u) => u.key);
+  assert.deepEqual(main("company jobs"), ["jobs"]);
+  assert.deepEqual(main("company jobs in Tokyo"), ["jobs"]);
+  assert.deepEqual(main("sentiment of reddit posts"), ["sentiment"]);
+  assert.deepEqual(main("summarize this pdf"), ["summarize"]);
+  assert.deepEqual(main("from pdf to markdown"), ["markdown"]);
+});
+
+test("making, converting and collecting keep the use they are about", () => {
+  assert.deepEqual(termsOfJob("create a qr code"), ["qr code"]);
+  assert.deepEqual(termsOfJob("generate a qr code"), ["qr code"]);
+  assert.deepEqual(termsOfJob("convert text to speech"), ["speech"]);
+  assert.deepEqual(termsOfJob("convert currency"), ["exchange rate"]);
+  assert.deepEqual(termsOfJob("scrape reddit"), ["reddit"]);
+  assert.deepEqual(termsOfJob("make a phone call"), []);
+  assert.deepEqual(termsOfJob("create a company"), []);
+  assert.deepEqual(termsOfJob("generate an image of a stock price"), ["generate", "image"]);
+});
+
+test("a verb right after a use is read as a noun, and one before it is not", () => {
+  assert.deepEqual(termsOfJob("reddit post"), ["reddit"]);
+  assert.deepEqual(termsOfJob("news update"), ["news"]);
+  assert.deepEqual(termsOfJob("post to reddit"), []);
+  assert.deepEqual(termsOfJob("post a tweet"), []);
+});
+
+test("every known job works when it is written alone, and every use is listed", () => {
+  for (const name of KNOWN_JOBS) assert.deepEqual(termsOfJob(name), [name], name);
+  for (const key of Object.keys(USE_TOPICS)) assert.ok(KNOWN_JOBS.includes(key), key);
+});
+
+test("a word that is also an object property name is just a word", () => {
+  for (const q of ["constructor news", "news toString", "__proto__ news"]) assert.deepEqual(termsOfJob(q), ["news"], q);
+  assert.deepEqual(termsOfJob("constructor"), []);
+});
+
+test("a lone word names a use only when the job names nothing else", () => {
+  assert.deepEqual(termsOfJob("stocks"), ["stock price"]);
+  assert.deepEqual(termsOfJob("search bitcoin"), ["bitcoin price"]);
+  assert.deepEqual(termsOfJob("bitcoin news"), ["news"]);
+  assert.deepEqual(termsOfJob("buy bitcoin"), []);
+  assert.deepEqual(termsOfJob("draw a stock chart"), ["draw"]);
+  assert.deepEqual(jobOfPath("https://a.example/v1/crypto").terms, []);
+});
+
+test("a path use needs its words side by side", () => {
+  assert.equal(listingMatchesUse(listing("https://a.example/v1/crypto/price", "Crypto price"), "crypto price"), true);
+  assert.equal(listingMatchesUse(listing("https://a.example/v1/crypto/market/price", "Crypto price"), "crypto price"), false);
+});
+
+test("the echoed job drops a name and password inside a pasted address", async () => {
+  assert.equal(redactFindInput("scrape https://user:secret@a.example/x"), "scrape https://a.example/x");
+  assert.equal(redactFindInput("mail me@a.example"), "mail me@a.example");
+  const res = await handleFind(new Request(`https://vet402.com/api/v1/find?q=${encodeURIComponent("https://user:secret@a.example/x")}`), {
+    findAlternatives: async () => ({ fetchedAt: new Date().toISOString(), listings: [] }),
+  });
+  assert.doesNotMatch(await res.text(), /secret/);
 });
 
 test("infer-bucket for news company and gas paths is unchanged", () => {
@@ -161,7 +263,8 @@ test("infer-bucket for news company and gas paths is unchanged", () => {
   }
 });
 
-test("legacy main order on twenty jobs matches frozen expectations", () => {
+// 期待値は、この変更の前のコードに同じ20の仕事と同じ出品を通した時の順。
+test("twenty jobs without a use keep the order the previous code gave", () => {
   const fix = JSON.parse(readFileSync("tests/fixtures/find-words-legacy-order.json", "utf8")) as {
     jobs: { q: string; urls: string[] }[];
   };
@@ -206,12 +309,6 @@ test("FW04 two uses: domain after for is optional for fit", () => {
   const both = fitRow("https://mail.example/v1/verify-email/domain", "Email and domain check");
   assert.equal(listingFit(emailOnly, job).kind, "full");
   assert.equal(listingFit(both, job).score >= listingFit(emailOnly, job).score, true);
-});
-
-test("FW05 pay pool: use jobs use path like not FIND_POOL_SIZE cap in likes count", () => {
-  const terms = termsOfJob("latest news headlines");
-  assert.deepEqual(terms, ["news"]);
-  assert.equal(terms.length, 1);
 });
 
 test("FW06 infer-bucket ignores use topics on path", () => {

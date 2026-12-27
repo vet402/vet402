@@ -58,6 +58,8 @@ export type FindAlternativesReadContext = {
   discoveryFilterActive?: boolean;
   /** When true (pay_network and pay_asset sent), SQL reads PAY_WITH_POOL_SIZE rows per use word. */
   payWithActive?: boolean;
+  /** A listed use: match this expression on the path instead of the like word (topics.ts pathRegexOfUse). Reads PAY_WITH_POOL_SIZE rows. */
+  pathRegex?: string;
 };
 
 export class CapabilityTagsTableMissingError extends Error {
@@ -132,7 +134,10 @@ export function findAlternativesSql(
   opts: FindAlternativesOpts,
   includeCapabilityTags = true,
 ) {
-  const { limit, minDeliveredPct, windowDays } = opts;
+  const { limit, minDeliveredPct, windowDays, pathRegex } = opts;
+  const matches = pathRegex
+    ? sql`e.resource_key ~* ${pathRegex}::text`
+    : sql`(e.resource_key ILIKE ${like}::text OR e.description ILIKE ${like}::text)`;
   const tagsSelect = includeCapabilityTags ? sql`, ${CAPABILITY_TAGS_SELECT}` : sql``;
   return sql`
     WITH l1 AS (
@@ -180,7 +185,7 @@ export function findAlternativesSql(
       FROM l1
       JOIN x402_endpoints e ON e.id = l1.endpoint_id
       WHERE e.status = 'active'::text
-        AND (e.resource_key ILIKE ${like}::text OR e.description ILIKE ${like}::text)
+        AND ${matches}
     )
     SELECT id::text AS id,
            resource_key,

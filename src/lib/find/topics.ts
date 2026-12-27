@@ -1,4 +1,4 @@
-// Generated from find-words.table.json — single source for use topics (2026-12-27).
+// find が読む用途の閉じた表（2026-12-27）。ask は仕事の文の語、path は URL の道の語、describes は売り手の説明の式、not_path は道にあれば外す語。
 
 export type UseTopic = {
   ask: readonly string[];
@@ -589,18 +589,6 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
   "describes": "honeypot|rug|token risk|token safety|token structural risk|risk",
   "not_path": []
  },
- "translate": {
-  "ask": [
-   "translate",
-   "translation"
-  ],
-  "path": [
-   "translate",
-   "translation"
-  ],
-  "describes": "translat",
-  "not_path": []
- },
  "tweet": {
   "ask": [
    "twitter",
@@ -674,8 +662,8 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
  }
 } as const satisfies Record<string, UseTopic>;
 
+/** 0 件のときに返す一覧。1つだけ書いても通じる名前だけ（article と text は動作と一緒の時しか読まない）。 */
 export const KNOWN_JOBS: readonly string[] = [
-  "article",
   "bitcoin price",
   "chat model",
   "company",
@@ -717,7 +705,6 @@ export const KNOWN_JOBS: readonly string[] = [
   "speech",
   "stock price",
   "summarize",
-  "text",
   "time zone",
   "token price",
   "token risk",
@@ -730,16 +717,18 @@ export const KNOWN_JOBS: readonly string[] = [
   "youtube",
 ];
 
-export function isUseTopic(term: string): boolean {
-  return Object.prototype.hasOwnProperty.call(USE_TOPICS, term);
+/** 用途の path の語のうち一番長い1語。like だけで読む相手（試験の偽物など）に渡す。 */
+export function likeTokenOfUse(useKey: string): string | null {
+  const words = USE_TOPICS[useKey]?.path[0]?.split("_") ?? [];
+  return words.length === 0 ? null : words.reduce((best, word) => (word.length > best.length ? word : best));
 }
 
-export function usePathLikeToken(useKey: string): string | null {
-  const topic = USE_TOPICS[useKey];
-  if (!topic || topic.path.length === 0) return null;
-  const parts = topic.path[0]!.split('_').filter(Boolean);
-  if (parts.length === 0) return null;
-  let best = parts[0]!;
-  for (const p of parts) if (p.length > best.length) best = p;
-  return best;
+/**
+ * 用途の path の語が、resource_key（host と path）の道に単語として並ぶ行だけを読む式（Postgres の ~*）。
+ * fit.ts の hasPhrase と同じ切り方。1語の部分一致（ip が ship に当たる）で候補の枠を使い切らない。
+ */
+export function pathRegexOfUse(useKey: string): string | null {
+  const phrases = USE_TOPICS[useKey]?.path ?? [];
+  if (phrases.length === 0) return null;
+  return `/(.*[^a-z0-9])?(${phrases.map((p) => p.split("_").join("[^a-z0-9]+")).join("|")})([^a-z0-9]|$)`;
 }

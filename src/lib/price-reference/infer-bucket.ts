@@ -39,7 +39,7 @@ function tokenSet(resourceUrl: string, description: string | null): Set<string> 
   };
   for (const w of pathWords(resourceUrl)) add(w);
   for (const w of termsOfUrl(resourceUrl)) add(w);
-  const job = jobOfPath(resourceUrl);
+  const job = legacyJobOfPath(resourceUrl);
   for (const t of job.terms) add(t);
   if (description) {
     for (const part of description.toLowerCase().split(/[^a-z0-9]+/)) {

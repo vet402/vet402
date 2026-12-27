@@ -31,11 +31,12 @@ async function loadFind(q: string): Promise<{ error: string | null; rows: FindAl
     return { error: "no_ledger", rows: [] };
   }
   const res = await handleFind(new Request(`${SITE_URL}/api/v1/find?q=${encodeURIComponent(q)}`), {
-    findAlternatives: (like, limit) =>
+    findAlternatives: (like, limit, ctx) =>
       readFindAlternatives(db, like, {
         limit,
         minDeliveredPct: Math.round(FIND_MIN_DELIVERED_RATE * 100),
         windowDays: FIND_WINDOW_DAYS,
+        ...ctx,
       }),
   });
   const body = (await res.json()) as { error?: unknown; alternatives?: FindAlt[] };

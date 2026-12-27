@@ -175,7 +175,7 @@ test("ten job sentences on the 2026-12-12 public pools: before was 0, after foll
     assert.deepEqual(body.query_terms, job.terms, job.q);
     assert.equal(body.alternatives.length, job.after, job.q);
     assert.equal(calls, job.terms.length, job.q);
-    assert.equal(body.rules_version, rulesVersionAt(new Date(body.as_of as string)), job.q);
+    assert.equal(body.rules_version, job.terms.length === 0 ? rulesVersionAt(new Date()) : "2026-12-12.2", job.q);
     if (job.after === 0) {
       assert.deepEqual(body.alternatives, []);
       continue;

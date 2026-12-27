@@ -84,9 +84,9 @@ export const CROSS_NETWORK_PURCHASE_RULES_ROW = { version: "2026-12-25.1", effec
 
 /**
  * 2026-12-27.1  find の照合だけ。判定（ALLOW / WARN / BLOCK）の数え方は変えない。
- * 閉じた用途の表でニュース・会社・為替など 43 の用途を読む。道と説明の両方に当てる。
+ * 閉じた用途の表でニュース・会社・為替など 42 の用途を読む。道と説明の両方に当てる。
  */
-export const FIND_WORDS_RULES_ROW = { version: "2026-12-27.1", effectiveAtUtc: "2026-12-27T07:00:00.000Z" } as const;
+export const FIND_WORDS_RULES_ROW = { version: "2026-12-27.1", effectiveAtUtc: "2026-12-27T10:00:00.000Z" } as const;
 
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },

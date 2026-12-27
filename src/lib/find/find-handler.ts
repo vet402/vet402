@@ -31,12 +31,10 @@ import {
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor } from "./call-with";
-import { likesOfTerms, listingsForLikes } from "./pool";
+import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
 import { jobOf, jobOfPath, redactFindInput, type ParsedJob } from "./terms";
 
-export const FIND_USES_RULE =
-  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, create or change something, these uses are left out. With two uses, those before the first preposition must all match, and those after it only raise the order.`;
 import {
   allowedFindQueryKeys,
   FIND_CAPABILITY_TAGS_DOCS,
@@ -78,6 +76,9 @@ export type FindDeps = {
 };
 
 
+
+export const FIND_USES_RULE =
+  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order or post something, these uses are left out. With two uses, the main one must match: the last one named before the first preposition, or summarize when it comes first. The others only raise the order.`;
 
 export const FIND_RULE =
   "A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape, draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting and converter count as convert. translating, translator and translated count as translate. scraping and scraper count as scrape. drawing counts as draw. generating and generator count as generate. articles count as article. texts count as text. Other words are left out unless they name a listed use. A listing matches an action when that word is a path segment, or when the description uses it as a verb or names that action. A past participle placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A listing matches an object when that word is a path segment, or when the description uses it as a noun. When the job names an action and an object, a listing must match both. A listing that matches only one is left out. When the job names only an action or only an object, a listing must match that one. " +
@@ -280,7 +281,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
   }
 
   try {
-    const likes = likesOfTerms(queryTerms);
+    const { likes, pathRegex } = readPlanOfJob(job);
     if (likes.length === 0) {
       const asOf = new Date().toISOString();
       return signedJson(
@@ -313,9 +314,10 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         }
       : undefined;
     // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
-    const readCtx: FindAlternativesReadContext | undefined = payWith
-      ? { ...(baseReadCtx ?? {}), payWithActive: true }
-      : baseReadCtx;
+    const readCtx: FindAlternativesReadContext | undefined =
+      payWith || pathRegex
+        ? { ...baseReadCtx, ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}) }
+        : baseReadCtx;
     const found = await listingsForLikes(likes, deps.findAlternatives, readCtx);
     const asOf = found.fetchedAt;
     const db = deps.db !== undefined ? deps.db : getDb();

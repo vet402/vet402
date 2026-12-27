@@ -1201,6 +1201,7 @@ export const findSellersOutput = z
   .object({
     query: z.string(),
     note: z.string().nullable().optional(),
+    known_jobs: z.array(z.string()).optional(),
     sellers: z.array(
       z
         .object({
