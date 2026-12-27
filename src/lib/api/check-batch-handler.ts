@@ -461,21 +461,21 @@ async function applyBatchManualList(
     }
   });
 
-  for (const p of parsed) {
-    if (!p.ok) continue;
+  await mapWithConcurrency(parsed, CHECK_BATCH_CONCURRENCY, async (p) => {
+    if (!p.ok) return;
     const payTo = payToByIndex.get(p.index);
-    if (!payTo) continue;
+    if (!payTo) return;
     const loaded = loadedByKey.get(p.dedupeKey);
-    if (!loaded || loaded.kind === "fail") continue;
+    if (!loaded || loaded.kind === "fail") return;
 
-    if (!(await session.isSellerBlacklisted(deps.apiKeyId, [payTo]))) continue;
+    if (!(await session.isSellerBlacklisted(deps.apiKeyId, [payTo]))) return;
 
     if (
       !loaded.out.not_in_catalog &&
       loaded.out.recommendation === "BLOCK" &&
       loaded.out.reason_codes.includes("operator_blacklist")
     ) {
-      continue;
+      return;
     }
 
     try {
@@ -497,7 +497,7 @@ async function applyBatchManualList(
       logServerErrorSafe("check_batch_item_payto_list", error);
       loadedByKey.set(p.dedupeKey, { kind: "fail", error: "temporarily_unavailable" });
     }
-  }
+  });
 
   return itemOverrides;
 }
