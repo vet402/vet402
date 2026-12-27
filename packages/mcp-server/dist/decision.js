@@ -62,6 +62,7 @@ export function decideFromScore(score, now = Date.now()) {
  */
 export const CALLER_INPUT_ERROR_CODES = new Set([
     "invalid_query",
+    "invalid_network",
     "invalid_target",
     "invalid_request",
     "invalid_agent_id",
@@ -92,7 +93,9 @@ export function decideFromFailure(detail) {
     // as a reason too. Everything else stays lookup_failed alone.
     if (detail === "rate_limited")
         reasons.push("rate_limited");
-    const limitHint = detail === "rate_limited" ? ` ${PRO_KEYLESS_LIMIT_HINT}` : "";
+    if (code === "keyless_daily_limit")
+        reasons.push("keyless_daily_limit");
+    const limitHint = reasons.length > 1 ? ` ${PRO_KEYLESS_LIMIT_HINT}` : "";
     return refuse(reasons, `The trust check did not return an answer (${detail}). No answer is not an ALLOW — re-check before paying.${limitHint}`);
 }
 function refuse(reasons, summary) {

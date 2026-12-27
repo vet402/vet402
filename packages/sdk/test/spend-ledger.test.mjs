@@ -101,7 +101,7 @@ test("ledger row validation rejects secrets and non-numeric amountMicros", () =>
   assert.equal(validateSpendLedgerRow(row({ body: "secret" })), null);
   assert.equal(validateSpendLedgerRow(row({ amountMicros: "1.5" })), null);
   assert.equal(validateSpendLedgerRow(row({ amountMicros: "nope" })), null);
-  assert.equal(validateSpendLedgerRow(row({ extra: true })), null);
+  assert.deepEqual(validateSpendLedgerRow(row({ extra: true })), validateSpendLedgerRow(row()));
 });
 
 test("ledger row validation rejects URL hosts, short request keys, and query approval URLs", () => {

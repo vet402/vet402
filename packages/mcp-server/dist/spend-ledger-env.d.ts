@@ -42,5 +42,10 @@ export declare function resolveSpendRulesConfig(env: Record<string, string | und
     rulesActive: boolean;
 };
 export declare function resetSpendLedgerEnvForTests(): void;
+/**
+ * The ledger to read for a refusal that happens because no ledger is in use: the configured folder, else the default one.
+ * It is only read. A folder without a ledger holds no payments.
+ */
+export declare function spendLedgerForLookup(env: Record<string, string | undefined>): Promise<SpendLedger | undefined>;
 export declare function spendLedgerSetupFromEnv(env: Record<string, string | undefined>, recordOnly: boolean): Promise<SpendLedgerSetup>;
 export declare function getSpendLedgerSetup(env: Record<string, string | undefined>): Promise<SpendLedgerSetup>;

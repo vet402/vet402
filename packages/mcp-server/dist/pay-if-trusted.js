@@ -81,10 +81,10 @@
  */
 import { DEFAULT_API_URL, decisionQueryString } from "./api-client.js";
 import { refusalReasonCodes } from "./decision.js";
-import { PRO_KEYLESS_LIMIT_HINT } from "./pro-keyless-hint.js";
+import { KEYLESS_DAILY_LIMIT_HINT, PRO_KEYLESS_LIMIT_HINT } from "./pro-keyless-hint.js";
 import { MCP_USER_AGENT } from "./version.js";
 import { authorizationResourceKey, normalizeResourceUrlForAuth } from "./authorization-resource-key.js";
-import { answerKind, MAX_CONTENT_BYTES, moneySummary, READ_LIMIT_MS, readPaidContent } from "./paid-content.js";
+import { answerKind, MAX_CONTENT_BYTES, moneySummary, WALLET_ERROR_SUMMARY, READ_LIMIT_MS, readPaidContent } from "./paid-content.js";
 import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
@@ -93,6 +93,16 @@ import { createMcpBoundedFetch } from "./mcp-bounded-fetch.js";
 import { spendSummaryExtras } from "./spend-ledger-notes.js";
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
 export const SOLANA_PAYEE_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+export const BASE_MAINNET_NETWORK = "eip155:8453";
+export const SOLANA_MAINNET_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+/** vet402 allows the seller, and the per-payment ceiling is the only thing that refused. */
+export function refusedOnlyByCeiling(result) {
+    const m = result.measurement;
+    return (result.refuse_reasons.includes("price_above_ceiling") &&
+        m.recommendation === "ALLOW" &&
+        m.degraded !== true &&
+        (m.caller_policy?.reason_codes ?? []).every((word) => word === "price_above_ceiling"));
+}
 /**
  * この橋が**自分で足す**拒否語。型 {@link RefuseReason} はここから導く——`refuse(...)` の引数は
  * 裸の `string[]` ではないので、この配列に無い語をリテラルで書けばコンパイルで止まる
@@ -122,7 +132,14 @@ function serverReasonCodes(words) {
     return words;
 }
 const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
-/** 判定を引き、全部の関門を通ったときにだけ signer へ到達する。 */
+/** The payee decides the chain the payment is made on, so the decision is read for the listing on that chain. */
+function decisionNetworkOf(input) {
+    if (input.network !== undefined)
+        return input.network;
+    if (typeof input.payee !== "string")
+        return undefined;
+    return SOLANA_PAYEE_RE.test(input.payee) ? SOLANA_MAINNET_NETWORK : BASE_MAINNET_NETWORK;
+}
 function earlierLookup(input) {
     if (typeof input.resource !== "string")
         return null;
@@ -133,13 +150,17 @@ function earlierLookup(input) {
         body: input.body ?? null,
         payer: (solanaPayee ? input.svmPayerAddress : input.payerAddress) ?? null,
         paymentJournal: input.paymentJournal,
+        ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
         ...(input.paymentRpcUrl ? { rpcUrl: input.paymentRpcUrl } : {}),
+        ...(input.solanaRpcUrl ? { svmRpcUrl: input.solanaRpcUrl } : {}),
         fetch: input.fetch,
     };
 }
+/** 判定を引き、全部の関門を通ったときにだけ signer へ到達する。 */
 export async function payIfTrusted(input) {
     const notes = [];
     let result = await payIfTrustedCore(input, notes);
+    result.decision_network = decisionNetworkOf(input) ?? null;
     if (result.decision === "REFUSE") {
         result = await applyEarlierPayment(result, earlierLookup(input));
     }
@@ -224,6 +245,7 @@ async function payIfTrustedCore(input, notes) {
     //   - 結べない → /decision の 404 に url= を付けて host_known / host_sellers を聞く（下の 2）
     //   - 結べずホストにも無い → 本当にカタログ外の候補。/decision の 404 が host_known: false と言ったときだけ SDK へ
     //   - /resolve が読めない → 払わない（evidence_unavailable）
+    const network = decisionNetworkOf(input);
     let resourceId = input.resourceId;
     /** /resolve が URL を掲載に結べず、そのホストにも掲載が無いと言った。 */
     let resourceUnlisted = false;
@@ -232,7 +254,7 @@ async function payIfTrustedCore(input, notes) {
         let resolved = null;
         let resolvedOk = false;
         try {
-            const r = await fetchFn(`${apiUrl}/resolve?q=${encodeURIComponent(input.resource)}&method=${encodeURIComponent(method)}`, { headers });
+            const r = await fetchFn(`${apiUrl}/resolve?q=${encodeURIComponent(input.resource)}&method=${encodeURIComponent(method)}${network === undefined ? "" : `&network=${encodeURIComponent(network)}`}`, { headers });
             try {
                 resolved = await r.json();
             }
@@ -277,6 +299,7 @@ async function payIfTrustedCore(input, notes) {
     const waiverDeclared = !requireVet402Allow && l1FloorSent && l1Floor >= 1;
     const decisionQuery = decisionQueryString({
         role: "payer",
+        ...(network === undefined ? {} : { network }),
         ...(typeof input.amountUsd === "number" ? { amountUsd: input.amountUsd } : {}),
         ...(typeof input.maxPerTxUsd === "number" ? { maxPerTxUsd: input.maxPerTxUsd } : {}),
         ...(l1FloorSent ? { minL1Deliveries: l1Floor } : {}),
@@ -331,7 +354,7 @@ async function payIfTrustedCore(input, notes) {
             const serverError = body?.error;
             const serverWord = typeof serverError === "string" && /^[a-z0-9_]+$/.test(serverError) ? serverReasonCodes([serverError]) : [];
             const limitHint = serverWord[0] === "rate_limited" || serverWord[0] === "keyless_daily_limit"
-                ? ` ${PRO_KEYLESS_LIMIT_HINT}`
+                ? ` ${serverWord[0] === "keyless_daily_limit" ? `${KEYLESS_DAILY_LIMIT_HINT} ` : ""}${PRO_KEYLESS_LIMIT_HINT}`
                 : "";
             return refuse(measure(body), ["evidence_unavailable", ...serverWord], `The decision could not be read (HTTP ${response.status}${serverWord.length ? ` ${serverWord[0]}` : ""}) — no answer is not an ALLOW.${limitHint}`);
         }
@@ -347,7 +370,9 @@ async function payIfTrustedCore(input, notes) {
     // サーバの判定本文の語。この先の refuse には**この配列**を通す（`m.reason_codes` の裸の string[] は受けない）。
     // 2026-09-29 監査 5 周目: 拒否の理由にならない語（l0_pass・l1_delivered …）は refuse_reasons に混ぜない。
     // 全部の語は measurement.reason_codes にそのまま残る。
-    const serverWords = serverReasonCodes(refusalReasonCodes(m.reason_codes));
+    // The server says this in a field of its own, not in reason_codes. The word is passed on as the server spells it.
+    const networkUnmatched = body?.network_unmatched === true;
+    const serverWords = [...(serverReasonCodes(refusalReasonCodes(m.reason_codes))), ...serverReasonCodes(networkUnmatched ? ["network_unmatched"] : [])];
     // --- 3. degraded / ALLOW でない ---
     // カタログ外には判定本文が無い。この段の検査は判定本文に対するものなので飛ばし、
     // 受取人スコアの degraded / BLOCK / 非 ALLOW は SDK の 3' 段がそのまま持つ（H10）。
@@ -369,6 +394,9 @@ async function payIfTrustedCore(input, notes) {
     // `requireVet402Allow: false` のときは ALLOW でない判定を**ここでは**止めない。BLOCK・床・
     // degraded の境界は `payOrRefuse` が持ち（§3.2.1）、そこへ通すために非 ALLOW を先へ渡す。
     // MCP に同じ境界を写すと、次に SDK が境界を直したときこちらだけ古いまま残る（§14.2）。
+    if (!uncatalogued && networkUnmatched) {
+        return refuse(m, [...serverWords, "payee_recommendation_not_allow"], `Do not pay: vet402 lists this URL on another network and has no verdict for it on ${network ?? "this one"}.`);
+    }
     if (!uncatalogued && m.recommendation !== "ALLOW" && requireVet402Allow) {
         return refuse(m, [...serverWords, "payee_recommendation_not_allow"], `Do not pay: the recommendation is ${m.recommendation ?? "absent"}, not ALLOW.`);
     }
@@ -463,7 +491,7 @@ async function payIfTrustedCore(input, notes) {
         if (authKey !== null)
             clearPendingAuthorization(authKey);
         if (wallet.asked()) {
-            return refuse(m, serverReasonCodes(["wallet_did_not_sign"]), "Not paid. The wallet returned an error and signed nothing. Calling again is safe.");
+            return refuse(m, serverReasonCodes(["wallet_did_not_sign"]), WALLET_ERROR_SUMMARY);
         }
         if (error instanceof Error && error.message.startsWith("payment_journal_unwritable")) {
             return refuse(m, serverReasonCodes(["payment_journal_unwritable"]), JOURNAL_UNWRITABLE);
@@ -489,7 +517,7 @@ async function payIfTrustedCore(input, notes) {
             clearLiveAuthorization(authKey);
         const summary = state === "not_paid"
             ? `Do not pay: ${reasons.join(", ") || "the payment gate refused"}.`
-            : moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused", reasonCodes: reasons });
+            : moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused", reasonCodes: reasons, previousPayment: paid.previousPayment });
         return {
             ...refuse(m, merged, summary),
             payment_state: state,

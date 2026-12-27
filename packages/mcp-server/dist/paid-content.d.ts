@@ -45,6 +45,8 @@ export declare function answerKind(input: {
 }): AnswerKind;
 /** When an earlier payment's answer never reached the MCP caller (stdio ack missing). */
 export declare function answerNotDeliveredSummary(url: string, savedPath?: string | null): string;
+/** The wallet was asked and gave an error, so this server holds no signature. */
+export declare const WALLET_ERROR_SUMMARY = "Not paid by this server. The wallet returned an error, so no signature reached this SDK. If your signer can submit on its own, check the chain before calling again.";
 /** One wording for what happened to the money, used by safe_pay and pay_if_trusted. */
 export declare function moneySummary(input: {
     state: ToolPaymentState;
@@ -54,4 +56,6 @@ export declare function moneySummary(input: {
     earlier: boolean;
     status: string;
     reasonCodes?: readonly string[];
+    /** The record of the earlier payment, when one was found. */
+    previousPayment?: unknown;
 }): string;

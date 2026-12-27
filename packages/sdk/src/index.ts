@@ -20,6 +20,7 @@ export {
 // テストは dist から読む（rootDir: src / outDir: dist）ので、ここから re-export する。
 export {
   payOrRefuse,
+  spendLedgerRequestKey,
   isDecisionStale,
   readDemoDecisions,
   readL1Decisions,
@@ -152,6 +153,8 @@ export {
   type AcknowledgePaymentInput,
   type RecordAnswerSavedPathInput,
 } from "./acknowledge-payment.js";
+export { isLocalHost } from "./local-host.js";
+export { findBuyJobKeySha256 } from "./find-buy-job.js";
 export { beginAnswerAckClearing, waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { type SellerRequestBody } from "./seller-request.js";
 export {
@@ -1141,6 +1144,7 @@ export {
   primaryReasonCode,
   type Vet402SpanRecord,
 } from "./vet402-otel.js";
+export { type Vet402LimitCode } from "./vet402-limit.js";
 export {
   checkVet402Resource,
   type Vet402ResourceCheckOptions,

@@ -19,6 +19,11 @@ export type FacilitatorCheckResult = {
      * null: vet402 has no verified recipient for this network, or the network is unknown.
      */
     payToVerified: boolean | null;
+    /**
+     * "network_unknown": the requirement names a network this wrapper cannot turn into CAIP-2, so payTo was not checked
+     * and `payToVerified` is null. Null in every other case.
+     */
+    payToReason: "network_unknown" | null;
     /** Would this result be refused under mode "enforce"? Computed in both modes. */
     wouldBlock: boolean;
     reason: string;
@@ -62,6 +67,7 @@ export type FacilitatorGate = {
 };
 /** Seller URL from v1 requirements.resource or v2 payload.resource.url. */
 export declare function resourceUrlOf(requirements: PaymentRequirementsLike, payload?: unknown): string | null;
+/** CAIP-2 of a network name or id. Null when the name is not known. */
 export declare function toCaip2(network: unknown): string | null;
 export declare function createFacilitatorGate(config: FacilitatorGateConfig): FacilitatorGate;
 /** Anything with x402 facilitator verify/settle methods (payload first, requirements second). */

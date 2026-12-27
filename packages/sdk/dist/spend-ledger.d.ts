@@ -55,6 +55,8 @@ export type SpendLedgerFile = {
     rulesSeen: boolean;
     rows: SpendLedgerRow[];
 };
+/** Every field a ledger row may hold. {@link validateSpendLedgerRow} reads back each of them. */
+export declare const SPEND_LEDGER_ROW_FIELDS: readonly ["id", "state", "kind", "amountMicros", "network", "payer", "payTo", "asset", "host", "resourceId", "requestKey", "tool", "txHash", "at", "updatedAt", "testnet", "named", "jobKeys", "evm", "svm", "delivered", "answerPending", "answerSavedPath", "sent", "approvalUrl", "approvalExpiresAt"];
 export declare class SpendLedgerRefusal extends Error {
     readonly code: SpendLedgerFailureCode;
     readonly spendRule?: SpendRuleRefusal;
@@ -77,7 +79,10 @@ export declare class SpendLedgerRefusal extends Error {
         rulesActive?: boolean;
     });
 }
-/** Reject extra or secret-shaped fields on one ledger row. */
+/**
+ * One ledger row with every known field checked. A field this version does not know is left out. A field that would
+ * hold a secret, or a known field with a wrong value, makes the row unreadable.
+ */
 export declare function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null;
 export declare function parseSpendLedgerFile(parsed: unknown): SpendLedgerFile | null;
 export declare function emptySpendLedgerFile(): SpendLedgerFile;
@@ -106,6 +111,8 @@ export declare function approvalHoldExpiresAtMs(row: SpendLedgerRow): number;
 export declare function isApprovalHoldExpired(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function isApprovalHoldActive(row: SpendLedgerRow, nowMs: number): boolean;
 export declare function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean;
+/** The rows of {@link SpendLedger.listOpenPayments}. */
+export declare function openPaymentsOnLedger(rows: readonly SpendLedgerRow[], nowMs: number): SpendLedgerRow[];
 export declare function pendingCollisionRefusalCode(collision: SpendLedgerRow, allowRepeatPayment: boolean): "previous_payment_pending" | "previous_payment_settled";
 /**
  * Blocks repeat find-and-buy for the same job within the rolling day.
@@ -273,4 +280,15 @@ export type SpendLedger = {
         path: string;
         nowMs?: number;
     }): Promise<boolean>;
+    /**
+     * Every payment row that still holds its request: the result is unclear, or the answer did not arrive or was not
+     * acknowledged. Newest first. Reads only, and does not wait for a writer. `ok: false` when the ledger cannot be read.
+     * Without this method a call that stops before it signs says "may_have_paid", because it cannot look.
+     */
+    listOpenPayments?(): Promise<{
+        ok: true;
+        rows: SpendLedgerRow[];
+    } | {
+        ok: false;
+    }>;
 };

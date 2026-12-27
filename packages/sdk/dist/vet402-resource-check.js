@@ -5,6 +5,7 @@
 import { clientIdentityHeaders } from "./user-agent.js";
 import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
 import { isLocalHost } from "./local-host.js";
+import { vet402LimitReasonCode } from "./vet402-limit.js";
 const DEFAULT_API = "https://vet402.com/api/v1";
 const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
 function apiRoot(base) {
@@ -30,17 +31,6 @@ function vet402BearerApiKey(options) {
     const trimmed = raw.trim();
     return trimmed !== "" ? trimmed : undefined;
 }
-/** Server quota errors on resolve/decision (429 always; keyless_daily_limit may be 402 when x402 overage is offered). */
-function vet402LimitReasonCode(status, body) {
-    if (!isPlainObject(body))
-        return null;
-    const err = body.error;
-    if (err === "keyless_daily_limit" && (status === 429 || status === 402))
-        return "keyless_daily_limit";
-    if (err === "rate_limited" && status === 429)
-        return "rate_limited";
-    return null;
-}
 async function unavailableRecord(started, host, reasonCode, options) {
     const record = {
         verdict: "unavailable",
@@ -50,10 +40,15 @@ async function unavailableRecord(started, host, reasonCode, options) {
         recommendation: null,
         degraded: false,
         blockedByPolicy: true,
+        network: networkOf(options),
     };
     if (options.recordSpan !== false)
         await recordVet402SpanAttributes(record);
     return record;
+}
+function networkOf(options) {
+    const name = typeof options.network === "string" ? options.network.trim() : "";
+    return name === "" ? null : name;
 }
 function resourceIdOf(resolved) {
     if (!isPlainObject(resolved))
@@ -171,6 +166,8 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
     const root = apiRoot(options.apiBase);
     const fetchImpl = options.fetch ?? globalThis.fetch;
     const method = options.method ?? "GET";
+    const network = networkOf(options);
+    const networkQuery = network === null ? "" : `&network=${encodeURIComponent(network)}`;
     if (shouldSkipUrl(resourceUrl, root)) {
         const record = {
             verdict: "skip",
@@ -180,6 +177,7 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
             recommendation: null,
             degraded: false,
             blockedByPolicy: false,
+            network,
         };
         if (options.recordSpan !== false)
             await recordVet402SpanAttributes(record);
@@ -198,6 +196,7 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
             recommendation: null,
             degraded: false,
             blockedByPolicy: false,
+            network,
         };
         if (options.recordSpan !== false)
             await recordVet402SpanAttributes(record);
@@ -214,12 +213,16 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
     let reasonCodes = [];
     let formulaVersion;
     try {
-        const resolveUrl = `${root}/resolve?q=${encodeURIComponent(lookupUrl)}&method=${encodeURIComponent(method)}`;
+        const resolveUrl = `${root}/resolve?q=${encodeURIComponent(lookupUrl)}&method=${encodeURIComponent(method)}${networkQuery}`;
         const resolveRes = await fetchImpl(resolveUrl, { headers, signal: options.signal ?? undefined });
         const resolved = await readJson(resolveRes);
         const resolveLimit = vet402LimitReasonCode(resolveRes.status, resolved);
         if (resolveLimit !== null) {
             return unavailableRecord(started, host, resolveLimit, options);
+        }
+        // The network name was not understood, so this says nothing about the URL.
+        if (resolveRes.status === 400 && isPlainObject(resolved) && resolved.error === "invalid_network") {
+            return unavailableRecord(started, host, "invalid_network", options);
         }
         const resourceId = resolveRes.ok ? resourceIdOf(resolved) : null;
         if (!resourceId) {
@@ -237,12 +240,13 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
                 recommendation: null,
                 degraded: false,
                 blockedByPolicy: !unlisted,
+                network,
             };
             if (options.recordSpan !== false)
                 await recordVet402SpanAttributes(record);
             return record;
         }
-        const decisionUrl = `${root}/resources/${resourceId}/decision?role=payer&url=${encodeURIComponent(lookupUrl)}`;
+        const decisionUrl = `${root}/resources/${resourceId}/decision?role=payer&url=${encodeURIComponent(lookupUrl)}${networkQuery}`;
         const decisionRes = await fetchImpl(decisionUrl, { headers, signal: options.signal ?? undefined });
         const body = await readJson(decisionRes);
         const decisionLimit = vet402LimitReasonCode(decisionRes.status, body);
@@ -258,6 +262,8 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
         reasonCodes = Array.isArray(body.reason_codes)
             ? body.reason_codes.filter((r) => typeof r === "string")
             : [];
+        if (recommendation === null && body.network_unmatched === true)
+            reasonCodes = ["network_unmatched"];
         if (typeof body.rules_version === "string")
             formulaVersion = body.rules_version;
     }
@@ -271,6 +277,7 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
             recommendation: null,
             degraded: false,
             blockedByPolicy: true,
+            network,
         };
         if (options.recordSpan !== false)
             await recordVet402SpanAttributes(record);
@@ -288,6 +295,7 @@ export async function checkVet402Resource(resourceUrl, options = {}) {
         recommendation,
         degraded,
         blockedByPolicy,
+        network,
     };
     if (options.recordSpan !== false)
         await recordVet402SpanAttributes(record);
