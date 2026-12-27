@@ -390,7 +390,7 @@ export default async function Home({ searchParams }: HomeProps) {
               <div className={s.tile}>
                 <h3 className={s.h3}>From the public record</h3>
                 <p className={s.small}>
-                  Select a row to check it above.{verdictSamples ? ` Read ${utc(verdictSamples.readAt, false)} UTC.` : ""}
+                  {verdictSamples?.rows.length ? `Select a row to check it above. Read ${utc(verdictSamples.readAt, false)} UTC.` : "Data unavailable"}
                 </p>
                 <HomeSamples rows={verdictSamples?.rows ?? []} s={s} />
               </div>
@@ -471,14 +471,14 @@ export default async function Home({ searchParams }: HomeProps) {
                     {id === "free" ? null : <small> a month</small>}
                   </p>
                   <p>{BILLING_PLANS[id].monthlyLimit.toLocaleString("en-US")} keyed calls a month</p>
-                  {paidChangeNotifyEnabled() ? <p>{sellerChangeAlertsLimitFor(id)} sellers watched</p> : null}
+                  {paidChangeNotifyEnabled() ? <p>{sellerChangeAlertsLimitFor(id)} seller hosts watched</p> : null}
                 </li>
               ))}
             </ul>
             <div className={s.scope}>
               {isStripeConfigured() ? <p>Pay for Pro or Scale by card. Pro also takes USDC, for 30 days without auto-renewal.</p> : null}
-              {paidChangeNotifyEnabled() ? <p>Watched sellers: <Link href="/watch">get an email</Link> when a payee or a verdict changes.</p> : null}
-              <p>Move to Pro or Scale when you need more keyed calls{paidChangeNotifyEnabled() ? " or more watched sellers" : ""}.</p>
+              {paidChangeNotifyEnabled() ? <p>Watched seller hosts: <Link href="/watch">get an email</Link> when a payee or a delivery verdict changes.</p> : null}
+              <p>Move to Pro or Scale when you need more keyed calls{paidChangeNotifyEnabled() ? " or more watched seller hosts" : ""}.</p>
               <p>API purchases are paid separately, from your own wallet to the seller.</p>
             </div>
             <p className={s.actions}>

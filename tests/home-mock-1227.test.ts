@@ -931,6 +931,10 @@ test("a key in the home address is dropped before the page renders, and a clean 
     "q=https%3A%2F%2Fa.example%2Fx%3Fq%3Deth%26amp%3Bapi_key%3Dsekrit",
     "q=https%3A%2F%2Fa.example%2Fx%20%23token%3Dsekrit",
     "access_token=sekrit",
+    "q=api_key%3Dsekrit",
+    "q=weather%20api%20key%20client_secret%3A%20sekrit",
+    "q=Bearer%20sekrit-1234567890",
+    "q=weather%20sk_live_sekrit1234567890",
     "utm_source=x&token=sekrit",
   ]) {
     const to = target(dirty);
@@ -940,7 +944,7 @@ test("a key in the home address is dropped before the page renders, and a clean 
     assert.equal(target(to.slice(2)), null, dirty);
   }
   assert.equal(target("utm_source=x&token=sekrit"), "/?utm_source=x");
-  for (const query of ["", "q=https%3A%2F%2Fa.example%2Fx%3Fq%3Deth", "q=web%20search", "q=what%20is%20the%20weather%3F", "q=%20weather%20", "utm_source=x&q=weather"]) assert.equal(target(query), null, query);
+  for (const query of ["", "q=https%3A%2F%2Fa.example%2Fx%3Fq%3Deth", "q=web%20search", "q=what%20is%20the%20weather%3F", "q=%20weather%20", "utm_source=x&q=weather", "q=token%3A%20USDC%20price", "q=bearer%20bond%20prices", "q=token%3A0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "q=api%20key%20rotation"]) assert.equal(target(query), null, query);
   assert.equal(urlOf("https://a.example/x?q=eth&amp;api_key=sekrit")?.href, "https://a.example/x?q=eth");
 });
 
@@ -997,4 +1001,37 @@ test("a failure only the text can fix offers to change the text, and a lost conn
 
 test("the job list leaves the page at the same age as the verdicts", () => {
   assert.match(readFileSync("src/lib/observatory/home-jobs.ts", "utf8"), /Date\.parse\(readAt\) <= HOME_FIRST_ANSWER_MAX_AGE_MS \? jobs : \[\]/);
+});
+
+test("the developer check shows what it sent, and a refused entry is not replaced by an older answer", async () => {
+  const { HomeDeveloper } = await import("@/components/site/home/HomeDeveloper");
+  const asked: string[] = [];
+  let release: (r: Response) => void = () => {};
+  await withApi(
+    (u) => {
+      asked.push(u);
+      return new Promise<Response>((r) => (release = r)) as never;
+    },
+    async () => {
+      const { box, done } = await mount(React.createElement(HomeDeveloper, { s: css } as never));
+      const input = box.querySelector<HTMLInputElement>('input[aria-label="API URL"]')!;
+      const send = async (value: string) => {
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!.call(input, value);
+          input.dispatchEvent(new window.Event("input", { bubbles: true }));
+        });
+        await act(async () => {
+          input.form!.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+        });
+      };
+      await send("https://a.example/x?api_key=sekrit&q=eth");
+      assert.equal(input.value, "https://a.example/x?q=eth");
+      assert.doesNotMatch(asked.join(), /sekrit/);
+      await send("not a url");
+      await act(async () => release(Response.json({ recommendation: "ALLOW" })));
+      assert.match(box.textContent!, /That could not be read/);
+      assert.doesNotMatch(box.textContent!, /"recommendation"/);
+      await done();
+    },
+  );
 });

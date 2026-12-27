@@ -37,8 +37,13 @@ async function ask(path: string): Promise<Answer> {
 }
 
 function Inspector({ answer, s }: { answer: Answer; s: Record<string, string> }) {
+  const box = useRef<HTMLDivElement | null>(null);
+  // On a phone the answer sits below the list, so it comes into view when a request starts or is refused.
+  useEffect(() => {
+    if (answer.at === "loading" || answer.at === "error") box.current?.scrollIntoView?.({ block: "nearest" });
+  }, [answer]);
   return (
-    <div className={s.code}>
+    <div ref={box} className={s.code}>
       <div className={s.codeHead}>
         <span>Response JSON</span>
         {answer.at === "error" && answer.text === LIMITED ? <Link href="/pricing">See pricing</Link> : null}
@@ -88,7 +93,10 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
   async function onCheck(e: FormEvent) {
     e.preventDefault();
     const target = urlOf(url);
+    // What was typed may hold a key. The box shows what is sent.
+    if (target && target.href !== url) setUrl(target.href);
     if (!target || target.protocol !== "https:") {
+      checkRun.current++;
       setAnswer({ at: "error", text: NOT_READ });
       return;
     }
@@ -105,9 +113,11 @@ export function HomeDeveloper({ s, children }: { s: Record<string, string>; chil
   async function onFind(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
-    const job = String(f.get("q")).trim();
+    const job = searchText(String(f.get("q"))).trim();
+    const box = e.currentTarget.elements.namedItem("q");
+    if (box instanceof HTMLInputElement && box.value !== job) box.value = job;
     const q = new URLSearchParams({
-      q: searchText(job),
+      q: job,
       pay_network: String(f.get("network")),
       pay_asset: String(f.get("asset")),
     });
