@@ -310,8 +310,11 @@ export default async function Home({ searchParams }: HomeProps) {
                   </dl>
                   <p className={s.meta}>
                     Bought by vet402 since Aug 14, 2026. Read {readAt ? <time dateTime={readAt}>{read}</time> : null}.{" "}
-                    <a href={`${SITE_URL}/api/v1/observatory/state`}>Public record</a> ·{" "}
-                    <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">
+                    <a href={`${SITE_URL}/api/v1/observatory/state`} className={s.bodyLink}>
+                      Public record
+                    </a>{" "}
+                    ·{" "}
+                    <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener" className={s.bodyLink}>
                       CC BY 4.0
                     </a>
                   </p>
@@ -478,7 +481,15 @@ export default async function Home({ searchParams }: HomeProps) {
             </ul>
             <div className={s.scope}>
               {isStripeConfigured() ? <p>Pay for Pro or Scale by card. Pro also takes USDC, for 30 days without auto-renewal.</p> : null}
-              {paidChangeNotifyEnabled() ? <p>Watched seller hosts: <Link href="/watch">get an email</Link> when a payee or a delivery verdict changes.</p> : null}
+              {paidChangeNotifyEnabled() ? (
+                <p>
+                  Watched seller hosts:{" "}
+                  <Link href="/watch" className={s.bodyLink}>
+                    get an email
+                  </Link>{" "}
+                  when a payee or a delivery verdict changes.
+                </p>
+              ) : null}
               <p>Move to Pro or Scale when you need more keyed calls{paidChangeNotifyEnabled() ? " or more watched seller hosts" : ""}.</p>
               <p>API purchases are paid separately, from your own wallet to the seller.</p>
             </div>

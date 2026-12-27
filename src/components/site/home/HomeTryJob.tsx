@@ -646,7 +646,7 @@ function Card({
           <p>
             {LP_FLOW_SCOPE}{" "}
             {record ? (
-              <Link href={record} prefetch={false}>
+              <Link href={record} prefetch={false} className={s.bodyLink}>
                 See the record
               </Link>
             ) : null}

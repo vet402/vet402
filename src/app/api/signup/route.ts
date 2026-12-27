@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
 export async function GET() {
   return NextResponse.json({
     inviteRequired: inviteRequired(),
-    plans: ["free", "pro", "scale"],
+    plans: ["free"],
   });
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET", "POST"]);

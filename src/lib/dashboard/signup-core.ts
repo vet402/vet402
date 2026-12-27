@@ -4,7 +4,7 @@
 // ============================================================
 import { z } from "zod";
 import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
-import { createAccountWithApiKey, getAccountByEmail } from "@/lib/db/accounts";
+import { createAccountWithApiKey, getAccountByEmail, isWalletVet402ReservedEmail } from "@/lib/db/accounts";
 import { createDashboardSession } from "@/lib/dashboard/session";
 import { secureCompare } from "@/lib/util/secure-compare";
 import { recordLimitRefKeyCreated } from "@/lib/keyless-daily/limit-ref";
@@ -85,6 +85,10 @@ export async function runSignup(
     return { ok: false, error: "invalid_invite_code", status: 403 };
   }
 
+  if (isWalletVet402ReservedEmail(parsed.data.email)) {
+    return { ok: false, error: "invalid_request", status: 400 };
+  }
+
   const existing = await getAccountByEmail(parsed.data.email);
   if (existing) {
     return { ok: false, error: "email_already_registered", status: 409 };
@@ -119,6 +123,9 @@ export async function runSignup(
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "signup_failed";
+    if (message === "invalid_request") {
+      return { ok: false, error: "invalid_request", status: 400 };
+    }
     if (message === "email_already_registered") {
       return { ok: false, error: "email_already_registered", status: 409 };
     }
