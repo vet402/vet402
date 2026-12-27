@@ -1,7 +1,7 @@
 # vet402
 
 [![ci](https://github.com/vet402/vet402/actions/workflows/ci.yml/badge.svg)](https://github.com/vet402/vet402/actions/workflows/ci.yml)
-[![kzmttkc/vet402 MCP server](https://glama.ai/mcp/servers/kzmttkc/vet402/badges/score.svg)](https://glama.ai/mcp/servers/kzmttkc/vet402)
+[![vet402/vet402 MCP server](https://glama.ai/mcp/servers/vet402/vet402/badges/score.svg)](https://glama.ai/mcp/servers/vet402/vet402)
 
 **Independent Verification of the x402 Agent-Payment Economy**
 
@@ -19,13 +19,7 @@ npx vet402 check https://llm.gedx402.com/v1/chat/code
 
 Any x402 URL works. The one above is a listed seller, used only as an example.
 
-Example output (measured 2026-11-29, abridged). The verdict changes as the record ages:
-
-```
-ALLOW  https://llm.gedx402.com/v1/chat/code
-  reasons: l0_pass, l1_delivered, l2_conform, l2_conform_no_required_keys
-  record: https://vet402.com/observatory/e/473bbe6b-a442-44d2-ae7c-64d6e28160f0
-```
+The output shows the verdict (`ALLOW`, `WARN`, `BLOCK`, or `UNKNOWN`), the reason codes, and the record URL. The verdict changes as the record ages, so read it when you are about to pay.
 
 ```bash
 curl -sL "https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code"
@@ -78,19 +72,7 @@ ERC-8004: vet402 is agent 9907 on Celo ([registration file](https://vet402.com/.
 
 ## Chains vet402 buys on
 
-vet402 pays x402 sellers on the chains below with its own funds and publishes every attempt. Counts were read from https://vet402.com/api/v1/observatory/state at 2026-10-23 09:10 UTC (whole ledger). At that read vet402 had purchase activity on ten chains. Avalanche C-Chain started on 2026-10-26, after that read, so it has no row here. Robinhood Chain and any chain added later may also be missing from the table. For counts not in the table, read live `l1.byChain` at the same URL.
-
-| Chain | Network id | Asset paid | Paid attempts | Settled | Settled and answered 2xx |
-|---|---|---|---:|---:|---:|
-| Base | eip155:8453 | USDC | 15,208 | 9,616 | 8,912 |
-| Solana | solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp | USDC | 983 | 724 | 683 |
-| Tempo | eip155:4217 | USDC.e | 312 | 282 | 79 |
-| XRPL | xrpl:0 | RLUSD | 195 | 81 | 61 |
-| Celo | eip155:42220 | USDC | 168 | 140 | 135 |
-| Arc | eip155:5042 | USDC | 138 | 68 | 68 |
-| Stellar | stellar:pubnet | USDC | 77 | 70 | 70 |
-| BNB Chain | eip155:56 | USD1 | 59 | 41 | 38 |
-| Arbitrum One | eip155:42161 | USDC | 30 | 14 | 14 |
+vet402 pays x402 sellers with its own funds and publishes every attempt. For current counts by chain, read `l1.byChain` at https://vet402.com/api/v1/observatory/state.
 
 **BNB Chain.** vet402 pays sellers that accept USD1 (`0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d`) by EIP-3009 on eip155:56, and every settled BNB Chain row is bound to the nonce vet402 signed. To list them:
 
