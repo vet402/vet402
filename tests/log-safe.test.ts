@@ -10,6 +10,7 @@ import { join, relative } from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HttpRequestError } from "viem";
+import { generateApiKey } from "@/lib/db/api-keys";
 import { logAndSwallowSafe, logServerErrorSafe, logServerInfoSafe, logServerWarnSafe, redactSecretsForLog } from "@/lib/util/log-safe";
 
 function captureConsoleError(fn: () => void | Promise<unknown>): Promise<string[]> {
@@ -175,4 +176,13 @@ test("log-safe: token の契約アドレスは残し、secretKey・mnemonic は�
   assert.ok(out.includes("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"));
   assert.ok(!out.includes("LEAK"));
   assert.ok(!out.includes("a b c"));
+});
+
+test("redactSecretsForLog: vet402 の API 鍵は、文の中のどこにあっても残さない", () => {
+  const key = generateApiKey();
+  for (const text of [key, `lookup failed for ${key}.`, JSON.stringify({ detail: key }), `x_${key}`]) {
+    const out = redactSecretsForLog(text);
+    assert.ok(!out.includes(key.slice("vouch_live_".length)), out);
+    assert.ok(out.includes("<redacted>"), out);
+  }
 });

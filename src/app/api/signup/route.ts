@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
       plan: result.plan,
       inviteRequired: result.inviteRequired,
     },
-    { status: 201 },
+    { status: 201, headers: { "Cache-Control": "no-store" } },
   );
   return setDashboardSessionCookie(response, result.sessionToken);
 }

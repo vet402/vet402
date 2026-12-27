@@ -2781,7 +2781,7 @@ paths:
       tags: [Observatory]
       summary: Did this x402 seller deliver when vet402 paid it
       description: |
-        Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.
+        Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.
         The same fields as `GET /api/v1/check` for one seller URL, plus `history`
         (published verdict transitions and correction rows for that seller host,
         newest first).
@@ -3860,7 +3860,7 @@ paths:
           description: base64 JSON PaymentPayload (x402 v2, EIP-3009).
       responses:
         "200":
-          description: The find document. X-Payment-Status is settled when a payment was just taken, or already_settled when the same authorization is sent again. charged false when no seller matched and nothing was settled.
+          description: The find document. X-Payment-Status is settled when a payment was just taken, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). charged false when no seller matched and nothing was settled.
         "400":
           description: invalid_query or invalid_url. Nothing was settled.
         "402":
@@ -13568,8 +13568,9 @@ components:
     RateLimited:
       description: |
         Rate limit exceeded. On authenticated paths this means the monthly quota
-        is spent (`rate_limit_exceeded`); on key-less paths it is the per-IP
-        window (`rate_limited`).
+        is spent (`rate_limit_exceeded`). On key-less paths, and after repeated
+        calls with an API key vet402 does not accept, it is the per-IP window
+        (`rate_limited`).
       headers:
         Retry-After:
           description: Seconds until the window resets.

@@ -24,8 +24,14 @@ async function enforceListMutationLimit(apiKeyId: string): Promise<NextResponse 
   );
   if (!limited.allowed) {
     return NextResponse.json(
-      { error: "rate_limit_exceeded", retryAfter: limited.retryAfter },
-      { status: 429 },
+      {
+        error: limited.unavailable ? "database_unavailable" : "rate_limited",
+        retryAfter: limited.retryAfter,
+      },
+      {
+        status: limited.unavailable ? 503 : 429,
+        headers: { "Retry-After": String(limited.retryAfter ?? 60) },
+      },
     );
   }
   return null;
