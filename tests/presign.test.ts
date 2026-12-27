@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
-import { compareAccepts, handlePresign, parsePresignBody, resourceUrlOf } from "@/lib/api/presign-handler";
+import { compareAccepts, handlePresign, parsePresignBody, resourceUrlOf, termsDecisionForCheckOutput } from "@/lib/api/presign-handler";
 import { setMcpDepsForTest } from "@/lib/mcp/deps";
 import type { McpDeps } from "@/lib/mcp/tools";
 import { POST as presignPOST, GET as presignGET } from "@/app/api/v1/check/presign/route";
@@ -270,4 +270,28 @@ test("presign: an accept whose amount is not an integer string is evidence_unava
   assert.equal(res.status, 200);
   const body = (await res.json()) as { accepts: { readable: boolean; terms_match: boolean; reason_codes: string[] }[] };
   assert.deepEqual(body.accepts.map((a) => [a.readable, a.terms_match, a.reason_codes]), [[false, false, ["evidence_unavailable"]], [false, false, ["evidence_unavailable"]]]);
+});
+
+test("the payees behind terms_match are read for the listing on the named network", async () => {
+  __setCheckSellerCacheForTests(passthrough);
+  const d = deps({ verified: false });
+  const seen: (string | undefined)[] = [];
+  const inner = d.resolve as unknown as (url: string, opts?: { network?: string }) => Promise<unknown>;
+  (d as { resolve: unknown }).resolve = async (url: string, opts?: { network?: string }) => {
+    seen.push(opts?.network);
+    return inner(url, opts);
+  };
+  // An answer from the cache carries no payees, so they are read again.
+  await termsDecisionForCheckOutput(d, URL_A, "GET", { not_in_catalog: false, verified_terms: null } as never, {}, "eip155:42220");
+  const res = await handlePresign(post(CHALLENGE_V2, "/api/v1/check/presign?network=celo"), d);
+  assert.equal(res.status, 200);
+  assert.ok(seen.length >= 2);
+  assert.deepEqual([...new Set(seen)], ["eip155:42220"]);
+});
+
+test("batch and presign hand the named network to the payee read", () => {
+  const src = readFileSync("src/lib/api/check-batch-handler.ts", "utf8");
+  assert.match(src, /termsDecisionForCheckOutput\(deps, url, method, out, cacheTiming, listingNetwork\)/);
+  const presign = readFileSync("src/lib/api/presign-handler.ts", "utf8");
+  assert.match(presign, /termsDecisionForCheckOutput\(deps, url, parsed\.method, out, cacheTiming, networkParsed\.pickOpts\.network\)/);
 });

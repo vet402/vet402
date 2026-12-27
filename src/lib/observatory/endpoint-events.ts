@@ -40,6 +40,25 @@ function normAmount(meta: unknown, catalogAmount: string | null): string | null 
   return catalogAmount;
 }
 
+type MatchedTerms = { payTo: string | null; amount: string | null; asset: string | null };
+
+/** The accept a passing probe matched against the listing (raw_response_meta.matched). Null on probes without it. */
+function matchedTerms(meta: unknown, catalogNetwork: string | null): MatchedTerms | null {
+  const matched = jsonRecord(jsonRecord(meta).matched);
+  const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v : null);
+  if (Object.keys(matched).length === 0) return null;
+  return {
+    payTo: offeredPayToFromProbeMeta({ offered: [matched] }, catalogNetwork),
+    amount: text(matched.amount),
+    asset: text(matched.asset)?.toLowerCase() ?? null,
+  };
+}
+
+/** matched: null means the 402 named more than one set of terms for this listing, so there is no single payTo or price to compare. */
+function termsUndecided(meta: unknown): boolean {
+  return jsonRecord(meta).matched === null;
+}
+
 async function insertEndpointEvent(
   db: EndpointEventsDb,
   row: typeof x402DelistingEvents.$inferInsert,
@@ -110,22 +129,29 @@ export async function recordEndpointEventsAfterProbe(
   const prev = prior[1];
   const curMeta = probe.rawResponseMeta;
   // payTo と価格は、間に fail を挟んでも直前の pass と比べる（判定の paytoChangeSignalsOf と同じ相手）。
+  const comparable = probe.verdict === "pass" && !termsUndecided(curMeta);
   const prevPasses =
-    probe.verdict === "pass"
-      ? await db
+    comparable
+      ? (await db
           .select({ meta: x402L0Probes.rawResponseMeta })
           .from(x402L0Probes)
           .where(sql`${x402L0Probes.endpointId} = ${endpointId}::uuid AND ${x402L0Probes.verdict} = 'pass'`)
           .orderBy(desc(x402L0Probes.probedAt))
           .offset(1)
-          .limit(20)
+          .limit(20)).filter((p) => !termsUndecided(p.meta))
       : [];
   // payTo の読めない pass は飛ばし、読める直前の pass と比べる。
+  // 掲載と一致した accept の控えがある pass どうしは、その控えで比べる。無い頃の行とは offered どうしで比べる。
+  const curMatched = matchedTerms(curMeta, catalog.network);
+  const prevMatched = curMatched
+    ? (prevPasses.map((p) => matchedTerms(p.meta, catalog.network)).find((m) => m !== null) ?? null)
+    : null;
+  const byMatched = curMatched !== null && prevMatched !== null;
   const prevPass = prevPasses.find((p) => offeredPayToFromProbeMeta(p.meta, catalog.network) !== null) ?? prevPasses[0];
   const prevMeta = prevPass?.meta ?? null;
 
-  const curPay = offeredPayToFromProbeMeta(curMeta, catalog.network);
-  const prevPay = prevPass ? offeredPayToFromProbeMeta(prevMeta, catalog.network) : null;
+  const curPay = byMatched ? curMatched.payTo : offeredPayToFromProbeMeta(curMeta, catalog.network);
+  const prevPay = byMatched ? prevMatched.payTo : prevPass ? offeredPayToFromProbeMeta(prevMeta, catalog.network) : null;
   if (curPay && prevPay && curPay !== prevPay && probe.verdict === "pass") {
     const last = await latestEvent(db, endpointId, "payto_changed");
     const lastPay = typeof jsonRecord(last?.newValue).payTo === "string" ? jsonRecord(last?.newValue).payTo : null;
@@ -141,8 +167,9 @@ export async function recordEndpointEventsAfterProbe(
   }
 
   // 価格はプローブが読んだ値どうしだけで比べる（カタログの値を混ぜると、読めなかった回が値上げに見える）。
-  const curAmt = normAmount(curMeta, null);
-  const prevAmt = prevPass ? normAmount(prevMeta, null) : null;
+  const sameAsset = !byMatched || curMatched.asset === prevMatched.asset;
+  const curAmt = byMatched ? curMatched.amount : normAmount(curMeta, null);
+  const prevAmt = !sameAsset ? null : byMatched ? prevMatched.amount : prevPass ? normAmount(prevMeta, null) : null;
   if (curAmt && prevAmt && curAmt !== prevAmt && probe.verdict === "pass") {
     const last = await latestEvent(db, endpointId, "price_changed");
     const lastAmt = typeof jsonRecord(last?.newValue).amount === "string" ? jsonRecord(last?.newValue).amount : null;

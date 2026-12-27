@@ -51,7 +51,7 @@ export default function DashboardSettlementsPage() {
         <p className="dash-lede">
           Payment attestations written back by your gateways via{" "}
           <code className="rounded bg-zinc-100 px-1 text-zinc-700">POST /v1/payments/x402</code>. These feed
-          the 10% settlement weight in trust scores.
+          the settlement part of trust scores.
         </p>
       </div>
 

@@ -16,7 +16,7 @@ codes, identical error contract.
 > **Not yet published to PyPI.** Until then, install from a local checkout:
 >
 > ```bash
-> pip install -e path/to/agent-trust/packages/python-sdk
+> pip install -e path/to/vet402/packages/python-sdk
 > ```
 
 ## Quickstart
