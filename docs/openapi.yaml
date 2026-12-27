@@ -11864,13 +11864,19 @@ components:
             resource on another network. L2 reads it the way it reads a
             sibling delivery, and the evidence names the listing that holds
             it. Purchases on another network or to another pay_to do not
-            count this way. A failure where no money moved is at most a WARN
-            (l1_never_delivered when nothing was ever delivered). When no
-            result came back and it is not yet known whether money moved (an
-            empty 2xx with no settlement linked, a receipt still awaiting
-            on-chain verification, or a signed attempt that failed less than
-            90 minutes ago), l1_empty_2xx_settlement_unknown makes it a
-            WARN, never an ALLOW, until it settles. l1_latest_failed
+            count this way. Since rules 2026-12-27.2, when this listing's
+            pay_to differs from each pay_to that vet402 has a delivered
+            purchase to on this listing's network, the decision carries
+            payto_changed_unverified, a WARN, until a purchase delivers to
+            the pay_to in use now. A delivery on another network does not
+            count, and a listing with no delivery on its network is not
+            compared this way. A failure where no money moved is at most a
+            WARN (l1_never_delivered when nothing was ever delivered). When
+            no result came back and it is not yet known whether money moved
+            (an empty 2xx with no settlement linked, a receipt still
+            awaiting on-chain verification, or a signed attempt that failed
+            less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes
+            it a WARN, never an ALLOW, until it settles. l1_latest_failed
             (something delivered, but the latest counted attempt did not) is
             a WARN. ALLOW needs a delivery within 30 days
             (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the

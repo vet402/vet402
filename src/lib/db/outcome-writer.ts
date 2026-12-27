@@ -2,7 +2,7 @@
 // AutoOutcomeType、PartnerOutcomeType、TERMINAL_ACTIVITY_OUTCOME_TYPES、TrustEventRow、collectWatchedTrustEvents、recordAutoOutcome、getTrustEventById、WalletOutcomeRow、ほか 5 個 を export する。
 // 入口: AutoOutcomeType、PartnerOutcomeType、TERMINAL_ACTIVITY_OUTCOME_TYPES、TrustEventRow、collectWatchedTrustEvents、recordAutoOutcome、getTrustEventById、WalletOutcomeRow、NegativeReporterCorroboration、getOutcomesForWallet、getNegativeReporterCorroboration、RecordPartnerOutcomeInput、ほか 1 個。
 // ============================================================
-import { and, desc, eq, gte, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull, notInArray, sql, type SQL } from "drizzle-orm";
 import { getDb } from "./client";
 import { isMissingSchemaError } from "./pg-errors";
 import { trustEvents, verdictOutcomes, x402Payments } from "./schema";
@@ -285,6 +285,16 @@ export type NegativeReporterCorroboration = {
   verifiedCounterparties: Set<string>;
 };
 
+/** A settled USDC payment to `wallet` whose amount and paying wallet vet402 verified. */
+function verifiedPaymentTo(wallet: string): SQL | undefined {
+  return and(
+    sql`lower(${x402Payments.payee}) = ${wallet.toLowerCase()}`,
+    eq(x402Payments.token, BASE_USDC_ADDRESS.toLowerCase()),
+    eq(x402Payments.amountVerified, true),
+    eq(x402Payments.ownershipVerified, true),
+  );
+}
+
 /**
  * Outcome history for a wallet named as `relatedWallet` on any verdict —
  * used by the payee scoring engine (src/lib/scoring/payee-engine.ts) to
@@ -311,37 +321,53 @@ export async function getOutcomesForWallet(
   if (!db) return [];
 
   try {
-    const rows = await db
-      .selectDistinctOn([sql`(${verdictOutcomes.source} = 'auto')`, verdictOutcomes.outcomeType, verdictOutcomes.source], {
-        outcomeType: verdictOutcomes.outcomeType,
-        source: verdictOutcomes.source,
-        apiKeyId: verdictOutcomes.apiKeyId,
-        detectedAt: verdictOutcomes.detectedAt,
-        evidence: verdictOutcomes.evidence,
-      })
-      .from(verdictOutcomes)
-      // relatedWallet is not consistently lowercased at write time (it can
-      // come from a checksummed on-chain address), so compare case-insensitively.
-      // Operator-benchmark rows (2026-08-06) are excluded: this feed steers
-      // the payee scoring engine, and a benchmark must observe production
-      // scoring, never steer it — otherwise the benchmark changes the very
-      // thing it measures, and operator-written labels would leak into
-      // customer-facing verdicts through the back door.
-      .where(
-        and(
-          sql`lower(${verdictOutcomes.relatedWallet}) = ${wallet.toLowerCase()}`,
-          sql`${verdictOutcomes.source} <> 'operator_benchmark'`,
-        ),
-      )
-      // One row per outcome type and reporter, the chain-observed rows first, so
-      // the row limit never depends on how many reports one reporter files.
-      .orderBy(
-        sql`(${verdictOutcomes.source} = 'auto') desc`,
-        verdictOutcomes.outcomeType,
-        verdictOutcomes.source,
-        desc(verdictOutcomes.detectedAt),
-      )
-      .limit(limit);
+    const columns = {
+      outcomeType: verdictOutcomes.outcomeType,
+      source: verdictOutcomes.source,
+      apiKeyId: verdictOutcomes.apiKeyId,
+      detectedAt: verdictOutcomes.detectedAt,
+      evidence: verdictOutcomes.evidence,
+    };
+    // relatedWallet is not consistently lowercased at write time (it can
+    // come from a checksummed on-chain address), so compare case-insensitively.
+    // Operator-benchmark rows (2026-08-06) are excluded: this feed steers
+    // the payee scoring engine, and a benchmark must observe production
+    // scoring, never steer it — otherwise the benchmark changes the very
+    // thing it measures, and operator-written labels would leak into
+    // customer-facing verdicts through the back door.
+    const onWallet = and(
+      sql`lower(${verdictOutcomes.relatedWallet}) = ${wallet.toLowerCase()}`,
+      sql`${verdictOutcomes.source} <> 'operator_benchmark'`,
+    );
+    // Rows that can move the score come first and have the row limit to themselves: the chain-observed ones, then one
+    // per outcome type and reporter that paid this wallet. Every other report only names its outcome type, so one row
+    // per type stands for all of them and their number changes nothing.
+    const payers = db
+      .select({ id: x402Payments.apiKeyId })
+      .from(x402Payments)
+      .where(and(isNotNull(x402Payments.apiKeyId), verifiedPaymentTo(wallet)));
+    const readScoring = (scoring: SQL | undefined) =>
+      db
+        .selectDistinctOn([verdictOutcomes.outcomeType, verdictOutcomes.source], columns)
+        .from(verdictOutcomes)
+        .where(and(onWallet, scoring))
+        .orderBy(verdictOutcomes.outcomeType, verdictOutcomes.source, desc(verdictOutcomes.detectedAt))
+        .limit(limit);
+    const [observed, fromPayers, disclosed] = await Promise.all([
+      readScoring(eq(verdictOutcomes.source, "auto")),
+      readScoring(and(sql`${verdictOutcomes.source} <> 'auto'`, inArray(verdictOutcomes.apiKeyId, payers))).catch((err) => {
+        // No payments table yet: no reporter is a verified payer (getNegativeReporterCorroboration reads it the same way).
+        if (isMissingSchemaError(err)) return [];
+        throw err;
+      }),
+      db
+        .selectDistinctOn([verdictOutcomes.outcomeType], columns)
+        .from(verdictOutcomes)
+        .where(and(onWallet, sql`${verdictOutcomes.source} <> 'auto'`))
+        .orderBy(verdictOutcomes.outcomeType, desc(verdictOutcomes.detectedAt)),
+    ]);
+    const kept = new Set([...observed, ...fromPayers].map((r) => `${r.outcomeType}|${r.source}`));
+    const rows = [...observed, ...fromPayers, ...disclosed.filter((r) => !kept.has(`${r.outcomeType}|${r.source}`))];
 
     return rows;
   } catch (err) {
@@ -393,11 +419,8 @@ export async function getNegativeReporterCorroboration(
       .from(x402Payments)
       .where(
         and(
-          sql`lower(${x402Payments.payee}) = ${wallet.toLowerCase()}`,
+          verifiedPaymentTo(wallet),
           inArray(x402Payments.apiKeyId, uniqueKeyIds),
-          eq(x402Payments.token, BASE_USDC_ADDRESS.toLowerCase()),
-          eq(x402Payments.amountVerified, true),
-          eq(x402Payments.ownershipVerified, true),
         ),
       );
 

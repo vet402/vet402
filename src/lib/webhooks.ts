@@ -443,13 +443,20 @@ function postPinned(
 ): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     let settled = false;
+    let req: ReturnType<typeof https.request> | undefined;
+    // The socket timeout below counts idle time only. This one ends the whole request.
+    const hard = setTimeout(() => {
+      req?.destroy();
+      finish(false);
+    }, DELIVERY_TIMEOUT_MS);
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
+      clearTimeout(hard);
       resolve(ok);
     };
     try {
-      const req = https.request(
+      req = https.request(
         {
           host: ip, // connect to the verified address, not the name
           servername: url.hostname, // SNI stays the real host
@@ -469,7 +476,7 @@ function postPinned(
       );
       req.on("error", () => finish(false));
       req.on("timeout", () => {
-        req.destroy();
+        req?.destroy();
         finish(false);
       });
       req.end(body);
@@ -477,6 +484,21 @@ function postPinned(
       finish(false);
     }
   });
+}
+
+/** Null when `work` does not answer within the delivery timeout (a resolver can hang). */
+async function withinDeliveryTimeout<T>(work: Promise<T | null>): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), DELIVERY_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function recordDeliveryFailure(id: string): Promise<void> {
@@ -522,7 +544,9 @@ async function deliverOne(
   // public, and connect to that verified IP literal below. A hostname whose
   // record flipped to a private/metadata IP is dropped here, before any socket
   // opens. This is the invariant enforcement, not a best-effort narrowing.
-  const target = await resolveDeliveryTarget(url.hostname, webhookDeliveryForTests?.resolve ?? undefined);
+  const target = await withinDeliveryTimeout(
+    resolveDeliveryTarget(url.hostname, webhookDeliveryForTests?.resolve ?? undefined),
+  );
   if (!target) {
     return { ok: false, latencyMs: Date.now() - started, eventId: evtId };
   }

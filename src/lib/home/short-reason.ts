@@ -14,7 +14,7 @@ const SHORT: Readonly<Record<string, string>> = {
   l1_paid_result_unseen: "vet402 paid. The result was not seen.",
   l2_mismatch: "The answer did not match its spec.",
   l2_mismatch_unexplained: "The answer did not match its spec.",
-  payto_changed_unverified: "The payment address changed.",
+  payto_changed_unverified: "The payment address differs from the one vet402 saw before.",
   operator_blacklist: OWN_LIST_LINE,
 };
 

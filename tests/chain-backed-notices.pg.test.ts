@@ -58,7 +58,7 @@ if (!TEST_DB) {
     const buy = (payTo: string, n: number) =>
       db.insert(schema.x402L1Purchases).values({
         endpointId: ep!.id, method: "GET", network: NET, status: "settled", amountUnits: "1000", asset: USDC, payTo,
-        payer: `0x${"9".repeat(40)}`, txHash: `0x${String(n).repeat(64).slice(0, 64)}`, httpStatusPaid: 200, payloadNonEmpty: true,
+        payer: `0x${"9".repeat(40)}`, txHash: `0x${String(n).padStart(64, "0")}`, httpStatusPaid: 200, payloadNonEmpty: true,
         settlementVerifiedAt: new Date(), attemptedAt: new Date(Date.now() - 60_000 + n),
       } as never);
 
@@ -77,17 +77,79 @@ if (!TEST_DB) {
       );
     assert.deepEqual((await events()).map((e) => e.eventType), ["payto_changed"]);
 
+    // The home page samples are read in bulk. A sample is shown when the decision itself gives the same answer.
+    const { readHomeVerdictSamples } = await import("@/lib/observatory/home-verdict-samples");
+    const { decide } = await import("@/lib/decision/decide");
+    const own = await decide({ role: "payer", observatoryId: ep!.id, operatorBlacklist: false, callerMaterial: null, skipScore: true });
+    assert.equal(own!.recommendation, "WARN");
+    assert.ok(own!.reason_codes.includes("payto_changed_unverified"));
+    assert.equal((await readHomeVerdictSamples(async () => "ALLOW"))?.rows[0]?.recommendation, "ALLOW");
+    assert.deepEqual((await readHomeVerdictSamples())?.rows ?? [], []);
+
     await buy(B, 2);
     assert.equal((await loadSellerFacts(ep!.id))!.paytoChange!.unverified, false);
 
     await measure(B, "2000");
     assert.deepEqual((await events()).map((e) => e.eventType).sort(), ["payto_changed", "price_changed"]);
+
+    // 25 delivered payTos, the listed one oldest: the row limit of the answer does not turn it into a change.
+    const other = (n: number) => `0x${String(n).padStart(40, "0")}`;
+    for (let i = 0; i < 25; i++) await buy(other(i + 1), 10 + i);
+    await db.update(schema.x402Endpoints).set({ payTo: A }).where(eq(schema.x402Endpoints.id, ep!.id));
+    await db.execute(sql`DELETE FROM x402_l0_probes`);
+    assert.equal((await loadSellerFacts(ep!.id))!.paytoChange!.unverified, false);
+  });
+
+  test("the order of a seller's accepts is not a change", async () => {
+    const { probeEndpoint } = await import("@/lib/observatory/l0-probe");
+    const accept = (payTo: string, amount: string, asset = USDC) => ({
+      scheme: "exact", network: "base", maxAmountRequired: amount, asset, payTo, resource: "https://p.example/api",
+    });
+    const matchedOf = async (accepts: unknown[], payTo: string | null) => {
+      const r = await probeEndpoint(
+        { resourceUrl: "https://p.example/api", method: "GET", priceAmount: "1000", priceAsset: USDC, payTo, network: NET } as never,
+        {
+          fetchImpl: (async () =>
+            new Response(JSON.stringify({ x402Version: 1, accepts }), {
+              status: 402, headers: { "content-type": "application/json" },
+            })) as never,
+        },
+      );
+      assert.equal(r.verdict, "pass", JSON.stringify(r));
+      return (r.rawResponseMeta as { matched?: { payTo?: string; amount?: string } }).matched;
+    };
+    const cheap = accept(A, "500");
+    const listed = accept(A, "1000");
+    assert.deepEqual(await matchedOf([cheap, listed], A), await matchedOf([listed, cheap], A));
+    assert.equal((await matchedOf([cheap, listed], A))?.payTo, A);
+    // Two payTos fit a listing that names none: neither is recorded, in either order.
+    assert.equal(await matchedOf([accept(A, "1000"), accept(B, "1000")], null), undefined);
+    assert.equal(await matchedOf([accept(B, "1000"), accept(A, "1000")], null), undefined);
+    assert.equal((await matchedOf([listed, listed], null))?.payTo, A);
+  });
+
+  test("events compare the price in one asset only", async () => {
+    const { db, schema } = await load();
+    const { insertProbeWithTransition } = await import("@/lib/observatory/probe-transition");
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_delisting_events CASCADE`);
+    const [ep] = await db
+      .insert(schema.x402Endpoints)
+      .values({ source: "circle_discovery", resourceKey: "p.example/api", resourceUrl: "https://p.example/api", method: "GET", network: NET, payTo: A })
+      .returning();
+    const pass = (asset: string, amount: string) =>
+      insertProbeWithTransition(db, {
+        endpointId: ep!.id, method: "GET", verdict: "pass",
+        rawResponseMeta: { matched: { scheme: "exact", network: NET, asset, amount, payTo: A } },
+      });
+    await pass(USDC, "1000");
+    await pass(B, "500");
+    assert.deepEqual((await db.select().from(schema.x402DelistingEvents)).filter((e) => e.eventType !== "verdict_changed"), []);
   });
 
   test("the outcome history keeps the chain-observed row and one row per reporter, however many reports are on file", async () => {
     const { db, schema } = await load();
     const { getOutcomesForWallet } = await import("@/lib/db/outcome-writer");
-    await db.execute(sql`TRUNCATE verdict_outcomes, trust_events CASCADE`);
+    await db.execute(sql`TRUNCATE verdict_outcomes, trust_events, x402_payments CASCADE`);
     const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
     await db.insert(schema.verdictOutcomes).values([
       { trustEventId: id(1), outcomeType: "rug_pull_outflow", relatedWallet: A, windowMinutes: 60, source: "auto", detectedAt: new Date("2026-01-01T00:00:00Z") },
@@ -98,7 +160,30 @@ if (!TEST_DB) {
     ]);
     const rows = await getOutcomesForWallet(A);
     assert.equal(rows[0]!.source, "auto");
-    assert.equal(rows.length, 4);
+    // The rug pull, then one row for the one type the other reports name.
+    assert.deepEqual(rows.map((r) => r.outcomeType), ["rug_pull_outflow", "confirmed_fraud"]);
+
+    // A reporter that paid this wallet, among 250 other reporters whose type sorts first.
+    const payer = id(8000);
+    await db.insert(schema.x402Payments).values({
+      wallet: B, amount: "1000", txHash: `0x${"7".repeat(64)}`, apiKeyId: payer, payee: A,
+      token: USDC, onchainAmount: "1000", amountVerified: true, ownershipVerified: true,
+    } as never);
+    await db.insert(schema.verdictOutcomes).values([
+      { trustEventId: id(2), outcomeType: "confirmed_fraud", relatedWallet: A, windowMinutes: 60, source: `partner:${payer}`, apiKeyId: payer, detectedAt: new Date("2026-01-02T00:00:00Z") },
+      ...Array.from({ length: 250 }, (_, i) => ({
+        trustEventId: id(1000 + i), outcomeType: "chargeback_dispute", relatedWallet: A, windowMinutes: 60,
+        source: `partner:${id(7000 + i)}`, apiKeyId: id(7000 + i), detectedAt: new Date(),
+      })),
+    ]);
+    const kept = await getOutcomesForWallet(A);
+    assert.ok(kept.some((r) => r.apiKeyId === payer && r.outcomeType === "confirmed_fraud"));
+    assert.ok(kept.some((r) => r.outcomeType === "chargeback_dispute"));
+    const { getNegativeReporterCorroboration } = await import("@/lib/db/outcome-writer");
+    const { applyOutcomeAdjustment } = await import("@/lib/scoring/outcome-adjustment");
+    const trust = await getNegativeReporterCorroboration(A, kept.flatMap((r) => (r.apiKeyId ? [r.apiKeyId] : [])));
+    assert.deepEqual([...trust.verifiedCounterparties], [payer]);
+    void applyOutcomeAdjustment;
   });
 
   test("a watch pass reads every entry of a live key, oldest check first, and reports what is left", async () => {
@@ -129,11 +214,66 @@ if (!TEST_DB) {
     assert.ok(cut.scanned > 0 && cut.remaining > 0);
     assert.equal(cut.scanned + cut.remaining, 151);
 
+    // Rows that cannot be read stay first in line. The others are still read within a few passes.
+    await db.execute(sql`UPDATE watchlist_entries SET last_checked_at = NULL WHERE target <= ${`0x${String(60).padStart(40, "0")}`}`);
+    const readable = new Set<string>();
+    for (let pass = 0; pass < 12; pass++) {
+      let at = 0;
+      await scanWatchlist(undefined, {
+        now: () => at,
+        budgetMs: 200,
+        score: (async (row: { target: string; lastCheckedAt: Date | null }) => {
+          at += 5;
+          if (row.lastCheckedAt === null) {
+            await new Promise((r) => setTimeout(r, 5));
+            throw new Error("unreadable");
+          }
+          readable.add(row.target);
+          return { trustScore: 80, recommendation: "ALLOW" };
+        }) as never,
+      });
+    }
+    assert.ok(readable.size >= 60, `read ${readable.size}`);
+
     const unreadable = async () => ({ trustScore: 0, recommendation: "BLOCK", blockReason: "chain_reads_unavailable" });
     const failed = await scanWatchlist(3, { score: unreadable });
     assert.deepEqual([failed.changed, failed.errors], [0, 3]);
     const blocked = await db.select().from(schema.watchlistEntries).where(eq(schema.watchlistEntries.lastRecommendation, "BLOCK"));
     assert.equal(blocked.length, 0);
+  });
+
+  test("a watch pass ends after the webhooks it sends", async () => {
+    const { db, schema } = await load();
+    const { createApiKey } = await import("@/lib/db/api-keys");
+    const { scanWatchlist } = await import("@/lib/watchlist");
+    const { setWebhookDeliveryForTests, generateWebhookSecret } = await import("@/lib/webhooks");
+    await db.execute(sql`TRUNCATE api_keys, watchlist_entries, webhooks CASCADE`);
+    const key = await createApiKey({ plan: "pro", name: "slow hook" });
+    await db.insert(schema.webhooks).values({
+      apiKeyId: key.id, url: "https://hooks.example.com/x", secret: generateWebhookSecret(), events: ["watch.verdict_changed"], active: true,
+    } as never);
+    await db.insert(schema.watchlistEntries).values({ apiKeyId: key.id, targetType: "wallet", target: A, lastScore: 80, lastRecommendation: "ALLOW" } as never);
+    let delivered = 0;
+    setWebhookDeliveryForTests({
+      resolve: async () => [{ address: "93.184.216.34", family: 4 }],
+      post: async () => {
+        await new Promise((r) => setTimeout(r, 60));
+        delivered += 1;
+        return true;
+      },
+    } as never);
+    try {
+      const r = await scanWatchlist(undefined, { score: async () => ({ trustScore: 10, recommendation: "BLOCK" }) });
+      assert.equal(r.changed, 1);
+      assert.equal(delivered, 1);
+
+      // A name that never resolves ends at the delivery timeout.
+      setWebhookDeliveryForTests({ resolve: () => new Promise(() => {}) } as never);
+      const { dispatchWebhookEvent } = await import("@/lib/webhooks");
+      assert.equal((await dispatchWebhookEvent(key.id, "watch.verdict_changed", {}))[0]!.ok, false);
+    } finally {
+      setWebhookDeliveryForTests(null);
+    }
   });
 
   test("webhooks go out for a live key and stop when the key is revoked", async () => {
@@ -162,9 +302,79 @@ if (!TEST_DB) {
       calls = 0;
       assert.equal(await mailWithRetry(async () => (calls++, { sent: false, error: "x" }), message), false);
       assert.ok(calls > 1);
+      calls = 0;
+      assert.equal(await mailWithRetry(async () => (calls++, { sent: false, error: "resend_http_422" }), message), false);
+      assert.equal(calls, 1);
       assert.equal(await mailWithRetry(async () => ({ skipped: "mail_unset" }), message), true);
     } finally {
       setNotifySleepForTests(null);
+    }
+  });
+
+  test("seller change mails go to live keys, each with one stable idempotency key", async () => {
+    const { db, schema } = await load();
+    const { createApiKey, revokeApiKey } = await import("@/lib/db/api-keys");
+    const { insertProbeWithTransition } = await import("@/lib/observatory/probe-transition");
+    const { notifyAllowlistChanges } = await import("@/lib/observatory/allowlist-notify");
+    await db.execute(sql`TRUNCATE api_keys, accounts, watchlist_entries, webhooks, x402_endpoints, x402_l0_probes, x402_delisting_events, indexer_checkpoints CASCADE`);
+    await notifyAllowlistChanges({ dispatch: async () => {} });
+    const [ep] = await db
+      .insert(schema.x402Endpoints)
+      .values({ source: "circle_discovery", resourceKey: "p.example/api", resourceUrl: "https://p.example/api", method: "GET", network: NET, payTo: A })
+      .returning();
+    const keyFor = async (name: string) => {
+      const [account] = await db.insert(schema.accounts).values({ email: `${name}@example.com`, plan: "pro" } as never).returning();
+      const key = await createApiKey({ plan: "pro", name, userId: account!.id });
+      await db.insert(schema.watchlistEntries).values({ apiKeyId: key.id, targetType: "seller", target: "p.example" } as never);
+      return key;
+    };
+    const live = await keyFor("live");
+    const gone = await keyFor("gone");
+    await revokeApiKey(gone.id);
+    for (let i = 0; i < 2; i++) await insertProbeWithTransition(db, { endpointId: ep!.id, method: "GET", verdict: "fail" });
+    const mails: { to: string; idempotencyKey?: string }[] = [];
+    const hooks: string[] = [];
+    await notifyAllowlistChanges({
+      sendMail: (async (m: { to: string; idempotencyKey?: string }) => (mails.push(m), { sent: true, id: "1" })) as never,
+      dispatch: async (id) => void hooks.push(id),
+    });
+    const [event] = await db.select().from(schema.x402DelistingEvents);
+    assert.deepEqual(mails.map((m) => [m.to, m.idempotencyKey]), [["live@example.com", `evt_${event!.id}/${live.id}`]]);
+    assert.deepEqual(hooks, [live.id]);
+  });
+
+  test("key mails stop at the daily number per account, and the idempotency key reaches the mail service", async () => {
+    const { db, schema } = await load();
+    const { scheduleKeyIssuanceMailForUser, KEY_ISSUANCE_MAILS_PER_DAY } = await import("@/lib/onboarding/key-issuance-mail");
+    const { sendMail } = await import("@/lib/mail/send");
+    const after = await import("@/lib/util/after-response");
+    const [account] = await db.insert(schema.accounts).values({ email: "mails@example.com", plan: "free" } as never).returning();
+    const realFetch = globalThis.fetch;
+    const saved = [process.env.RESEND_API_KEY, process.env.MAIL_FROM];
+    process.env.RESEND_API_KEY = "test";
+    process.env.MAIL_FROM = "vet402 <test@example.com>";
+    const sent: Headers[] = [];
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      sent.push(new Headers(init?.headers));
+      return new Response(JSON.stringify({ id: "1" }), { status: 200 });
+    }) as typeof fetch;
+    const tasks: (() => Promise<unknown>)[] = [];
+    after.setAfterResponseSchedulerForTest((task) => void tasks.push(task as () => Promise<unknown>));
+    try {
+      for (let i = 0; i < KEY_ISSUANCE_MAILS_PER_DAY + 3; i++) scheduleKeyIssuanceMailForUser({ userId: account!.id, apiKey: "vouch_live_test" });
+      for (const task of tasks) await task();
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal(sent.length, KEY_ISSUANCE_MAILS_PER_DAY);
+      await sendMail({ to: "a@example.com", subject: "s", text: "t", idempotencyKey: "evt_1/k" });
+      assert.equal(sent.at(-1)!.get("idempotency-key"), "evt_1/k");
+      assert.equal(sent[0]!.get("idempotency-key"), null);
+    } finally {
+      after.setAfterResponseSchedulerForTest(null);
+      globalThis.fetch = realFetch;
+      for (const [i, name] of ["RESEND_API_KEY", "MAIL_FROM"].entries()) {
+        if (saved[i] === undefined) delete process.env[name];
+        else process.env[name] = saved[i];
+      }
     }
   });
 }

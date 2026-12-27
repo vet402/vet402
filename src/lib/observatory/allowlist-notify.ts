@@ -108,12 +108,14 @@ export async function mailWithRetry(
   canRetry: () => boolean = () => true,
 ): Promise<boolean> {
   for (let attempt = 0; ; attempt++) {
-    const last = attempt >= NOTIFY_RETRY_ATTEMPTS || !canRetry();
+    let last = attempt >= NOTIFY_RETRY_ATTEMPTS || !canRetry();
     let error: unknown;
     try {
       const outcome = await mail(message);
       if (!outcome || "skipped" in outcome || outcome.sent) return true;
       error = new Error(outcome.error);
+      // 4xx（429 を除く）は、送り直しても同じ答えになる。
+      if (/^resend_http_4(?!29)\d\d$/.test(outcome.error)) last = true;
     } catch (thrown) {
       error = thrown;
     }
@@ -256,7 +258,7 @@ export async function notifyAllowlistChanges(
           const mail = buildSellerChangeAlertMail(payload);
           const mailed = await mailWithRetry(
             mailFn,
-            { to: w.ownerEmail, subject: mail.subject, text: mail.text },
+            { to: w.ownerEmail, subject: mail.subject, text: mail.text, idempotencyKey: `evt_${ev.id}/${w.apiKeyId}` },
             () => Date.now() - runStartedAt < NOTIFY_RETRY_DEADLINE_MS,
           );
           if (!mailed) undelivered++;

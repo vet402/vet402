@@ -261,7 +261,6 @@ export async function scanWatchlist(
   let scanned = 0;
   let changed = 0;
   let errors = 0;
-  let next = 0;
   const scanOne = async (row: (typeof due)[number]): Promise<void> => {
     scanned += 1;
     try {
@@ -310,14 +309,21 @@ export async function scanWatchlist(
       logServerErrorSafe("watchlist_scan_entry", error);
     }
   };
-  const worker = async (): Promise<void> => {
-    while (next < due.length && now() < deadline) {
-      const row = due[next];
-      next += 1;
+  // 半分は古い順、半分は無作為の順に読む。読めない行は時刻を書かず先頭に残るので、古い順だけだと後ろの行まで届かない。
+  const taken = new Set<string>();
+  const worker = async (queue: typeof due): Promise<void> => {
+    for (const row of queue) {
+      if (now() >= deadline) return;
+      if (taken.has(row.id)) continue;
+      taken.add(row.id);
       await scanOne(row);
     }
   };
-  await Promise.all(Array.from({ length: WATCHLIST_SCAN_CONCURRENCY }, worker));
+  const anyOrder = due
+    .map((row) => ({ row, k: Math.random() }))
+    .sort((a, b) => a.k - b.k)
+    .map(({ row }) => row);
+  await Promise.all(Array.from({ length: WATCHLIST_SCAN_CONCURRENCY }, (_, i) => worker(i % 2 === 0 ? due : anyOrder)));
   const remaining = rows.length - scanned;
   if (remaining > 0) logServerErrorSafe("watchlist_scan_remaining", new Error(`remaining=${remaining}`));
   return { scanned, changed, errors, remaining };

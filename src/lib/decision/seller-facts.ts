@@ -75,6 +75,7 @@ import {
 import type { L1Timeline } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 import { pickL0Probes, siblingL0EndpointMatchSql, type L0SiblingProbeMaterial } from "./l0-sibling";
+import { LISTED_PAYTO_RULES_ROW } from "./rules-version";
 export { parseL2Detail, type PurchaseInput, type SellerRowView };
 export { pickL0Probes, L0_SIBLING_READING_NOTE } from "./l0-sibling";
 
@@ -1473,6 +1474,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
       AND pay_to IS NOT NULL AND asset IS NOT NULL AND amount_units IS NOT NULL AND network IS NOT NULL
     ORDER BY attempted_at DESC LIMIT 1
   `);
+  const listedPayToKey = ep.pay_to && /^0x/i.test(ep.pay_to) ? ep.pay_to.toLowerCase() : (ep.pay_to ?? null);
   const verifiedPayToP = db.execute(sql`
     SELECT tx_hash, pay_to, network, attempted_at FROM (
       SELECT DISTINCT ON (network, CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END)
@@ -1484,7 +1486,9 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
         AND pay_to IS NOT NULL AND network IS NOT NULL
       ORDER BY network, CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END, attempted_at DESC
     ) latest
-    ORDER BY attempted_ts DESC LIMIT ${VERIFIED_PAY_TO_SQL_LIMIT}
+    -- The listed payTo first, so the row limit cannot hide a delivery to it. The answer sorts by time again.
+    ORDER BY (CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END) IS NOT DISTINCT FROM ${listedPayToKey}::text DESC,
+             attempted_ts DESC LIMIT ${VERIFIED_PAY_TO_SQL_LIMIT}
   `);
   const settlements30dP = getSettlementWindowData({ endpointId: endpointUuid });
 
@@ -1621,7 +1625,8 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   const probes = siblingL0 ? siblingL0.probes : ownProbes;
   // 応答に載せる 10 件で切る前の全部と比べる（前に配達を確かめた受取先へ戻しただけの出品を、変わったと読まない）。
   const deliveredPayTos = verifiedPayToByNetworkOf(rowsOf<Record<string, unknown>>(verifiedPayToRows), Number.POSITIVE_INFINITY);
-  const paytoPreview = paytoChangeSignalsOf(probes, deliveredPayTos, verifiedPayeeWallets, ep.network, ep.pay_to);
+  const listedPayTo = Date.now() >= Date.parse(LISTED_PAYTO_RULES_ROW.effectiveAtUtc) ? ep.pay_to : null;
+  const paytoPreview = paytoChangeSignalsOf(probes, deliveredPayTos, verifiedPayeeWallets, ep.network, listedPayTo);
   if (paytoPreview.currentPayTo) {
     const w = paytoPreview.currentPayTo;
     const hit = rowsOf<{ hit: number }>(
@@ -1631,7 +1636,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     );
     if (hit.length > 0) verifiedPayeeWallets = new Set([w]);
   }
-  const paytoChange = paytoChangeSignalsOf(probes, deliveredPayTos, verifiedPayeeWallets, ep.network, ep.pay_to);
+  const paytoChange = paytoChangeSignalsOf(probes, deliveredPayTos, verifiedPayeeWallets, ep.network, listedPayTo);
 
   const lastDeliveredAt = toIsoUtc(lastSigned?.last_delivered ?? null);
   const declaredSchema = ep.declared_schema ?? null;
