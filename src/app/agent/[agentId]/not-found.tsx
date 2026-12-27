@@ -6,6 +6,8 @@ import type { Metadata } from "next";
 // title). Same title as the root not-found; the template appends " | vet402".
 export const metadata: Metadata = {
   title: "404 Not Found",
+  robots: { index: false, follow: true },
+  alternates: { canonical: null },
 };
 
 // A-10 — AgentPage calls notFound() only when parseAgentId fails (a
