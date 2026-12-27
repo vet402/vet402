@@ -1,0 +1,734 @@
+// find が読む用途の閉じた表（2026-12-27）。ask は仕事の文の語、path は URL の道の語、describes は売り手の説明の式、not_path は道にあれば外す語。
+
+export type UseTopic = {
+  ask: readonly string[];
+  path: readonly string[];
+  describes: string;
+  not_path: readonly string[];
+};
+
+export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
+ "bitcoin price": {
+  "ask": [
+   "bitcoin_price",
+   "btc_price",
+   "price_of_bitcoin",
+   "price_of_btc"
+  ],
+  "path": [
+   "btc_price",
+   "bitcoin_price",
+   "crypto_price",
+   "crypto_prices",
+   "price_token"
+  ],
+  "describes": "price",
+  "not_path": []
+ },
+ "chat model": {
+  "ask": [
+   "llm",
+   "chat_completion",
+   "chat_completions",
+   "llm_chat"
+  ],
+  "path": [
+   "chat_completions",
+   "chat",
+   "llm"
+  ],
+  "describes": "chat completion|llm",
+  "not_path": []
+ },
+ "company": {
+  "ask": [
+   "company_info",
+   "company_information",
+   "company_profile",
+   "company_data",
+   "company_lookup",
+   "company_search",
+   "company_details",
+   "company",
+   "companies"
+  ],
+  "path": [
+   "company",
+   "companies"
+  ],
+  "describes": "compan",
+  "not_path": [
+   "jobs",
+   "stack",
+   "tech",
+   "domain",
+   "procurement",
+   "changes",
+   "contract",
+   "business_days"
+  ]
+ },
+ "crypto price": {
+  "ask": [
+   "crypto_price",
+   "crypto_prices",
+   "coin_price",
+   "coin_prices",
+   "cryptocurrency_price",
+   "cryptocurrency_prices"
+  ],
+  "path": [
+   "crypto_price",
+   "crypto_prices",
+   "prices_crypto",
+   "coin_price",
+   "price_token",
+   "token_price",
+   "token_prices"
+  ],
+  "describes": "price",
+  "not_path": []
+ },
+ "cve": {
+  "ask": [
+   "cve",
+   "vulnerability",
+   "vulnerabilities"
+  ],
+  "path": [
+   "cve",
+   "vulnerability",
+   "vulnerabilities"
+  ],
+  "describes": "cve|vulnerabilit",
+  "not_path": []
+ },
+ "dns": {
+  "ask": [
+   "dns"
+  ],
+  "path": [
+   "dns"
+  ],
+  "describes": "dns",
+  "not_path": []
+ },
+ "domain": {
+  "ask": [
+   "domain",
+   "domains",
+   "whois",
+   "rdap"
+  ],
+  "path": [
+   "domain",
+   "domains",
+   "whois",
+   "rdap"
+  ],
+  "describes": "domain",
+  "not_path": [
+   "backlinks",
+   "stats",
+   "stack",
+   "mailbox",
+   "agent"
+  ]
+ },
+ "email check": {
+  "ask": [
+   "email_verification",
+   "email_validation",
+   "verify_email",
+   "validate_email",
+   "email_check",
+   "check_email",
+   "email"
+  ],
+  "path": [
+   "verify_email",
+   "email_verify",
+   "validate_email",
+   "email_validate",
+   "email",
+   "email_verification",
+   "email_validation"
+  ],
+  "describes": "email",
+  "not_path": [
+   "thread",
+   "finder",
+   "security",
+   "auth",
+   "reputation"
+  ]
+ },
+ "ethereum price": {
+  "ask": [
+   "ethereum_price",
+   "eth_price",
+   "ether_price",
+   "price_of_ethereum",
+   "price_of_eth"
+  ],
+  "path": [
+   "eth_price",
+   "ethereum_price",
+   "crypto_price",
+   "crypto_prices",
+   "price_token"
+  ],
+  "describes": "price",
+  "not_path": []
+ },
+ "exchange rate": {
+  "ask": [
+   "exchange_rate",
+   "exchange_rates",
+   "fx_rate",
+   "fx",
+   "forex",
+   "currency",
+   "currency_conversion",
+   "currency_converter"
+  ],
+  "path": [
+   "fx",
+   "forex",
+   "exchange_rate",
+   "exchange_rates",
+   "currency",
+   "fx_rate"
+  ],
+  "describes": "exchange rate|foreign exchange|currenc|fx",
+  "not_path": []
+ },
+ "flight status": {
+  "ask": [
+   "flight_status",
+   "flight_tracker",
+   "flight_tracking"
+  ],
+  "path": [
+   "flight_status",
+   "flights_status",
+   "flight"
+  ],
+  "describes": "flight status|flight tracker",
+  "not_path": []
+ },
+ "funding rate": {
+  "ask": [
+   "funding_rate",
+   "funding_rates"
+  ],
+  "path": [
+   "funding",
+   "funding_rate",
+   "funding_rates"
+  ],
+  "describes": "funding rate",
+  "not_path": []
+ },
+ "gas price": {
+  "ask": [
+   "gas",
+   "gas_price",
+   "gas_prices",
+   "gas_fee",
+   "gas_fees"
+  ],
+  "path": [
+   "gas"
+  ],
+  "describes": "gas price|gas fee|gwei|transaction cost|gas estimate|network fee",
+  "not_path": [
+   "drop"
+  ]
+ },
+ "geocode": {
+  "ask": [
+   "geocode",
+   "geocoding",
+   "coordinates_of"
+  ],
+  "path": [
+   "geocode",
+   "geocoding",
+   "geocode_place"
+  ],
+  "describes": "lat|coordinate",
+  "not_path": []
+ },
+ "holiday": {
+  "ask": [
+   "holiday",
+   "holidays",
+   "bank_holiday"
+  ],
+  "path": [
+   "holidays",
+   "bank_holidays",
+   "holiday"
+  ],
+  "describes": "holiday",
+  "not_path": []
+ },
+ "iban": {
+  "ask": [
+   "iban"
+  ],
+  "path": [
+   "iban"
+  ],
+  "describes": "iban",
+  "not_path": []
+ },
+ "instagram": {
+  "ask": [
+   "instagram"
+  ],
+  "path": [
+   "instagram"
+  ],
+  "describes": "instagram",
+  "not_path": []
+ },
+ "ip address": {
+  "ask": [
+   "ip_address",
+   "ip_lookup",
+   "ip_geolocation",
+   "geoip"
+  ],
+  "path": [
+   "ip",
+   "ip_lookup",
+   "ip_geo",
+   "geoip",
+   "ip_intel"
+  ],
+  "describes": "ip address|ipv4|ipv6",
+  "not_path": []
+ },
+ "jobs": {
+  "ask": [
+   "jobs",
+   "job_listings",
+   "job_postings",
+   "job_search"
+  ],
+  "path": [
+   "jobs"
+  ],
+  "describes": "job",
+  "not_path": []
+ },
+ "markdown": {
+  "ask": [
+   "markdown"
+  ],
+  "path": [
+   "markdown"
+  ],
+  "describes": "markdown",
+  "not_path": []
+ },
+ "news": {
+  "ask": [
+   "news",
+   "headline",
+   "headlines"
+  ],
+  "path": [
+   "news",
+   "headlines"
+  ],
+  "describes": "news|headline",
+  "not_path": [
+   "markets",
+   "feeds",
+   "sentiment"
+  ]
+ },
+ "nft": {
+  "ask": [
+   "nft",
+   "nfts"
+  ],
+  "path": [
+   "nft",
+   "nfts"
+  ],
+  "describes": "nft",
+  "not_path": []
+ },
+ "pdf": {
+  "ask": [
+   "pdf"
+  ],
+  "path": [
+   "pdf"
+  ],
+  "describes": "pdf",
+  "not_path": [
+   "unlock",
+   "render"
+  ]
+ },
+ "phone number": {
+  "ask": [
+   "phone",
+   "phone_number",
+   "phone_numbers"
+  ],
+  "path": [
+   "phone",
+   "phone_number"
+  ],
+  "describes": "phone number",
+  "not_path": []
+ },
+ "prediction market": {
+  "ask": [
+   "prediction_market",
+   "prediction_markets",
+   "polymarket",
+   "kalshi"
+  ],
+  "path": [
+   "polymarket",
+   "kalshi",
+   "prediction_market",
+   "prediction_markets"
+  ],
+  "describes": "polymarket|kalshi|prediction market",
+  "not_path": []
+ },
+ "qr code": {
+  "ask": [
+   "qr",
+   "qr_code"
+  ],
+  "path": [
+   "qr",
+   "qrcode"
+  ],
+  "describes": "qr",
+  "not_path": []
+ },
+ "real estate": {
+  "ask": [
+   "real_estate",
+   "property_data",
+   "property_value",
+   "rent_estimate",
+   "home_value"
+  ],
+  "path": [
+   "realestate",
+   "real_estate",
+   "property"
+  ],
+  "describes": "propert(y|ies)|rental|rent",
+  "not_path": []
+ },
+ "reddit": {
+  "ask": [
+   "reddit"
+  ],
+  "path": [
+   "reddit"
+  ],
+  "describes": "reddit|subreddit",
+  "not_path": []
+ },
+ "sanctions": {
+  "ask": [
+   "sanctions",
+   "sanction",
+   "ofac"
+  ],
+  "path": [
+   "sanctions",
+   "ofac"
+  ],
+  "describes": "sanction|ofac",
+  "not_path": [
+   "tx",
+   "latest"
+  ]
+ },
+ "screenshot": {
+  "ask": [
+   "screenshot",
+   "screenshots"
+  ],
+  "path": [
+   "screenshot",
+   "screenshots"
+  ],
+  "describes": "screenshot",
+  "not_path": []
+ },
+ "sec filing": {
+  "ask": [
+   "sec_filing",
+   "sec_filings",
+   "edgar",
+   "filings",
+   "10_k"
+  ],
+  "path": [
+   "sec_filings",
+   "filings",
+   "edgar",
+   "sec"
+  ],
+  "describes": "sec filing|edgar|10-k|form d|13f",
+  "not_path": [
+   "private",
+   "ticker",
+   "report"
+  ]
+ },
+ "sentiment": {
+  "ask": [
+   "sentiment"
+  ],
+  "path": [
+   "sentiment"
+  ],
+  "describes": "sentiment",
+  "not_path": []
+ },
+ "speech": {
+  "ask": [
+   "text_to_speech",
+   "tts",
+   "speech"
+  ],
+  "path": [
+   "text_to_speech",
+   "tts",
+   "speech",
+   "audio_speech"
+  ],
+  "describes": "speech|spoken|narration",
+  "not_path": []
+ },
+ "stock price": {
+  "ask": [
+   "stock_price",
+   "stock_quote",
+   "share_price",
+   "stock_prices",
+   "stock_quotes"
+  ],
+  "path": [
+   "stock_quote",
+   "stock_price",
+   "stocks_quote",
+   "stock",
+   "quote_stock"
+  ],
+  "describes": "stock price|stock quote|share price|quote for",
+  "not_path": []
+ },
+ "summarize": {
+  "ask": [
+   "summarize",
+   "summarise",
+   "summarization",
+   "summary"
+  ],
+  "path": [
+   "summarize",
+   "summarise",
+   "text_summarize",
+   "summary"
+  ],
+  "describes": "summar(y|ize) of a (page|document|topic)|summariz|page or pdf summary",
+  "not_path": [
+   "news"
+  ]
+ },
+ "time zone": {
+  "ask": [
+   "timezone",
+   "time_zone",
+   "timezones",
+   "time_zones"
+  ],
+  "path": [
+   "timezone",
+   "time_zone",
+   "timezones"
+  ],
+  "describes": "time zone|timezone",
+  "not_path": []
+ },
+ "token risk": {
+  "ask": [
+   "token_risk",
+   "token_safety",
+   "honeypot",
+   "rug_pull",
+   "rug_check",
+   "rug"
+  ],
+  "path": [
+   "honeypot",
+   "token_risk",
+   "token_safety",
+   "rug",
+   "rug_check",
+   "rugcheck",
+   "token_check"
+  ],
+  "describes": "honeypot|rug|token risk|token safety|token structural risk|risk",
+  "not_path": []
+ },
+ "tweet": {
+  "ask": [
+   "twitter",
+   "tweet",
+   "tweets"
+  ],
+  "path": [
+   "twitter",
+   "tweets",
+   "tweet"
+  ],
+  "describes": "tweet|twitter",
+  "not_path": [
+   "retweeted_by"
+  ]
+ },
+ "vat": {
+  "ask": [
+   "vat",
+   "vat_number",
+   "vat_check"
+  ],
+  "path": [
+   "vat"
+  ],
+  "describes": "vat",
+  "not_path": [
+   "logistics",
+   "mod97"
+  ]
+ },
+ "wallet": {
+  "ask": [
+   "wallet",
+   "wallet_balance",
+   "wallets"
+  ],
+  "path": [
+   "wallet",
+   "wallets"
+  ],
+  "describes": "balance|holding|portfolio",
+  "not_path": [
+   "ping",
+   "safety"
+  ]
+ },
+ "yield": {
+  "ask": [
+   "yield",
+   "yields",
+   "apy"
+  ],
+  "path": [
+   "yield",
+   "yields",
+   "apy"
+  ],
+  "describes": "apy|lending yield|defi yield",
+  "not_path": []
+ },
+ "youtube": {
+  "ask": [
+   "youtube"
+  ],
+  "path": [
+   "youtube"
+  ],
+  "describes": "youtube",
+  "not_path": []
+ }
+} as const satisfies Record<string, UseTopic>;
+
+/** 0 件のときに返す一覧。1つだけ書いても通じる名前だけ（article と text は動作と一緒の時しか読まない）。 */
+export const KNOWN_JOBS: readonly string[] = [
+  "bitcoin price",
+  "chat model",
+  "company",
+  "convert",
+  "crypto price",
+  "cve",
+  "dns",
+  "domain",
+  "draw",
+  "email check",
+  "ethereum price",
+  "exchange rate",
+  "flight status",
+  "funding rate",
+  "gas price",
+  "generate",
+  "geocode",
+  "holiday",
+  "iban",
+  "image",
+  "instagram",
+  "ip address",
+  "jobs",
+  "markdown",
+  "news",
+  "nft",
+  "pdf",
+  "phone number",
+  "prediction market",
+  "qr code",
+  "real estate",
+  "reddit",
+  "sanctions",
+  "scrape",
+  "screenshot",
+  "search",
+  "sec filing",
+  "sentiment",
+  "speech",
+  "stock price",
+  "summarize",
+  "time zone",
+  "token price",
+  "token risk",
+  "translate",
+  "tweet",
+  "vat",
+  "wallet",
+  "weather",
+  "yield",
+  "youtube",
+];
+
+/** 用途の path の語のうち一番長い1語。like だけで読む相手（試験の偽物など）に渡す。 */
+export function likeTokenOfUse(useKey: string): string | null {
+  const words = USE_TOPICS[useKey]?.path[0]?.split("_") ?? [];
+  return words.length === 0 ? null : words.reduce((best, word) => (word.length > best.length ? word : best));
+}
+
+/**
+ * 用途の path の語が、resource_key（host と path）の道に単語として並ぶ行だけを読む式（Postgres の ~*）。
+ * fit.ts の hasPhrase と同じ切り方。1語の部分一致（ip が ship に当たる）で候補の枠を使い切らない。
+ */
+export function pathRegexOfUse(useKey: string): string | null {
+  const phrases = USE_TOPICS[useKey]?.path ?? [];
+  if (phrases.length === 0) return null;
+  return `/(.*[^a-z0-9])?(${phrases.map((p) => p.split("_").join("[^a-z0-9]+")).join("|")})([^a-z0-9]|$)`;
+}

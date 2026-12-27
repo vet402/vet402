@@ -36,7 +36,9 @@ import { ALTERNATIVE_CONFIRM_BUDGET_MS, type AlternativeGate } from "@/lib/alter
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { FindListing } from "@/lib/find/reads";
-import { likesOfTerms, listingsForLikes } from "@/lib/find/pool";
+import { listingFit } from "@/lib/find/fit";
+import { listingsForLikes, readPlanOfJob } from "@/lib/find/pool";
+import { KNOWN_JOBS } from "@/lib/find/topics";
 import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
@@ -1499,9 +1501,9 @@ export async function findSellers(
   const terms = job.terms;
   if (terms.length === 0) {
     const asOf = (deps.now?.() ?? new Date()).toISOString();
-    return emptyBase(asOf, query);
+    return { ...emptyBase(asOf, query), known_jobs: [...KNOWN_JOBS] };
   }
-  const likes = likesOfTerms(terms);
+  const { likes, pathRegex } = readPlanOfJob(job);
   if (likes.length === 0) return "invalid_query";
   const limit = Math.min(Math.max(input.limit ?? 5, 1), 10);
   const includeSellerText = input.include_seller_text !== false;
@@ -1512,9 +1514,10 @@ export async function findSellers(
         discoveryFilterActive: filterActive,
         // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
         ...(payWith ? { payWithActive: true } : {}),
+        ...(pathRegex ? { pathRegex } : {}),
       } as const)
-    : payWith
-      ? ({ payWithActive: true } as const)
+    : payWith || pathRegex
+      ? { ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}) }
       : undefined;
   const sellerRegistration = blendOn
     ? await loadSellerProtectRegistration(protectRegistryLoader(deps))
@@ -1565,6 +1568,7 @@ export async function findSellers(
   const seenUrl = new Set<string>();
   let untestedPool = untestedLists.flat().filter((row) => {
     if (seenUrl.has(row.url)) return false;
+    if (pathRegex && listingFit(row, job).kind !== "full") return false;
     seenUrl.add(row.url);
     return true;
   });

@@ -31,8 +31,10 @@ import {
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor } from "./call-with";
-import { likesOfTerms, listingsForLikes } from "./pool";
-import { jobOf, jobOfPath, type ParsedJob } from "./terms";
+import { listingsForLikes, readPlanOfJob } from "./pool";
+import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
+import { jobOf, jobOfPath, redactFindInput, type ParsedJob } from "./terms";
+
 import {
   allowedFindQueryKeys,
   FIND_CAPABILITY_TAGS_DOCS,
@@ -75,8 +77,13 @@ export type FindDeps = {
 
 
 
+export const FIND_USES_RULE =
+  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order or post something, these uses are left out. With two uses, the main one must match: the last one named before the first preposition, or summarize when it comes first. The others only raise the order.`;
+
 export const FIND_RULE =
-  "A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape, draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting and converter count as convert. translating, translator and translated count as translate. scraping and scraper count as scrape. drawing counts as draw. generating and generator count as generate. articles count as article. texts count as text. Other words are left out, so a job that names none of these matches nothing. A listing matches an action when that word is a path segment, or when the description uses it as a verb or names that action. A past participle placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A listing matches an object when that word is a path segment, or when the description uses it as a noun. When the job names an action and an object, a listing must match both. A listing that matches only one is left out. When the job names only an action or only an object, a listing must match that one. Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. At most three are returned. rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
+  "A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape, draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting and converter count as convert. translating, translator and translated count as translate. scraping and scraper count as scrape. drawing counts as draw. generating and generator count as generate. articles count as article. texts count as text. Other words are left out unless they name a listed use. A listing matches an action when that word is a path segment, or when the description uses it as a verb or names that action. A past participle placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A listing matches an object when that word is a path segment, or when the description uses it as a noun. When the job names an action and an object, a listing must match both. A listing that matches only one is left out. When the job names only an action or only an object, a listing must match that one. " +
+  FIND_USES_RULE +
+  " Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. At most three are returned. rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
 
 function json(
   request: Request,
@@ -103,6 +110,8 @@ function successHeaders(retrievedAt: string, extra: Record<string, string> = {})
 
 function originAndPath(raw: string): string {
   const u = new URL(raw);
+  u.username = "";
+  u.password = "";
   return `${u.protocol}//${u.host}${u.pathname}`;
 }
 
@@ -242,7 +251,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       );
     }
     basis = "q";
-    input = q;
+    input = redactFindInput(q);
     job = jobOf(q);
   }
   const queryTerms = job.terms;
@@ -255,6 +264,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         basis,
         input,
         query_terms: [],
+        known_jobs: [...KNOWN_JOBS],
         alternatives: [],
         rule: FIND_RULE,
         method_url: FIND_METHOD_URL,
@@ -271,7 +281,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
   }
 
   try {
-    const likes = likesOfTerms(queryTerms);
+    const { likes, pathRegex } = readPlanOfJob(job);
     if (likes.length === 0) {
       const asOf = new Date().toISOString();
       return signedJson(
@@ -304,9 +314,10 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         }
       : undefined;
     // 払える出品に絞るときは、用途の語ごとに PAY_WITH_POOL_SIZE 件まで読む（pool.ts）。
-    const readCtx: FindAlternativesReadContext | undefined = payWith
-      ? { ...(baseReadCtx ?? {}), payWithActive: true }
-      : baseReadCtx;
+    const readCtx: FindAlternativesReadContext | undefined =
+      payWith || pathRegex
+        ? { ...baseReadCtx, ...(payWith ? { payWithActive: true } : {}), ...(pathRegex ? { pathRegex } : {}) }
+        : baseReadCtx;
     const found = await listingsForLikes(likes, deps.findAlternatives, readCtx);
     const asOf = found.fetchedAt;
     const db = deps.db !== undefined ? deps.db : getDb();

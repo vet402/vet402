@@ -3,6 +3,7 @@ import {
   decisionRulesTextAt,
   L2_SIBLING_DELIVERY_RULE_TEXT,
 } from "@/lib/decision/rules-text";
+import { FIND_USES_RULE } from "@/lib/find/find-handler";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -1806,7 +1807,7 @@ export default async function ObservatoryMethodologyPage() {
           searching counts as search. converting and converter count as convert. translating, translator
           and translated count as translate. scraping and scraper count as scrape. drawing counts as draw.
           generating and generator count as generate. articles count as article. texts count as text.
-          Other words are left out, so a job that names none of these matches nothing. A listing matches
+          Other words are left out unless they name a listed use. {FIND_USES_RULE} A listing matches
           an action when that word is a path segment, or when the description uses it as a verb or names
           that action. A past participle placed before a noun, such as scraped pages, does not count.
           Words inside double quotes do not count. A listing matches an object when that word is a path
