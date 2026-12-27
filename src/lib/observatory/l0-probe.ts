@@ -729,7 +729,7 @@ export async function probeEndpoint(
     String(a.amount) === String(b.amount) &&
     toCaip2(a.network) === toCaip2(b.network);
   const matchedAccept = candidates[0];
-  if (matchedAccept && candidates.every((a) => sameTerms(a, matchedAccept))) meta.matched = offeredSummary([matchedAccept])[0];
+  if (matchedAccept) meta.matched = candidates.every((a) => sameTerms(a, matchedAccept)) ? offeredSummary([matchedAccept])[0] : null;
 
   return {
     method,

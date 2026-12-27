@@ -1,4 +1,8 @@
 // 受取先の変化（L0 の測定 → 掲載の更新 → 判定と知らせ）、報告の読み方、見張りの一巡、止めた鍵の知らせを、本物の Postgres で通す。
+import http from "node:http";
+import https from "node:https";
+import type { AddressInfo } from "node:net";
+import { decisionRulesTextAt } from "@/lib/decision/rules-text";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq, sql } from "drizzle-orm";
@@ -123,8 +127,8 @@ if (!TEST_DB) {
     assert.deepEqual(await matchedOf([cheap, listed], A), await matchedOf([listed, cheap], A));
     assert.equal((await matchedOf([cheap, listed], A))?.payTo, A);
     // Two payTos fit a listing that names none: neither is recorded, in either order.
-    assert.equal(await matchedOf([accept(A, "1000"), accept(B, "1000")], null), undefined);
-    assert.equal(await matchedOf([accept(B, "1000"), accept(A, "1000")], null), undefined);
+    assert.equal(await matchedOf([accept(A, "1000"), accept(B, "1000")], null), null);
+    assert.equal(await matchedOf([accept(B, "1000"), accept(A, "1000")], null), null);
     assert.equal((await matchedOf([listed, listed], null))?.payTo, A);
   });
 
@@ -163,7 +167,7 @@ if (!TEST_DB) {
     // The rug pull, then one row for the one type the other reports name.
     assert.deepEqual(rows.map((r) => r.outcomeType), ["rug_pull_outflow", "confirmed_fraud"]);
 
-    // A reporter that paid this wallet, among 250 other reporters whose type sorts first.
+    // A reporter that paid this wallet, among 250 other reporters.
     const payer = id(8000);
     await db.insert(schema.x402Payments).values({
       wallet: B, amount: "1000", txHash: `0x${"7".repeat(64)}`, apiKeyId: payer, payee: A,
@@ -183,7 +187,7 @@ if (!TEST_DB) {
     const { applyOutcomeAdjustment } = await import("@/lib/scoring/outcome-adjustment");
     const trust = await getNegativeReporterCorroboration(A, kept.flatMap((r) => (r.apiKeyId ? [r.apiKeyId] : [])));
     assert.deepEqual([...trust.verifiedCounterparties], [payer]);
-    void applyOutcomeAdjustment;
+    assert.equal(applyOutcomeAdjustment(82, kept as never, trust).score, 15);
   });
 
   test("a watch pass reads every entry of a live key, oldest check first, and reports what is left", async () => {
@@ -214,7 +218,7 @@ if (!TEST_DB) {
     assert.ok(cut.scanned > 0 && cut.remaining > 0);
     assert.equal(cut.scanned + cut.remaining, 151);
 
-    // Rows that cannot be read stay first in line. The others are still read within a few passes.
+    // Every readable row is read within a few passes.
     await db.execute(sql`UPDATE watchlist_entries SET last_checked_at = NULL WHERE target <= ${`0x${String(60).padStart(40, "0")}`}`);
     const readable = new Set<string>();
     for (let pass = 0; pass < 12; pass++) {
@@ -378,5 +382,106 @@ if (!TEST_DB) {
         else process.env[name] = saved[i];
       }
     }
+  });
+
+  test("a reordered 402 gives no event and a real change gives one", async () => {
+    const { db, schema } = await load();
+    const { probeEndpoint } = await import("@/lib/observatory/l0-probe");
+    const { insertProbeWithTransition } = await import("@/lib/observatory/probe-transition");
+    const accept = (payTo: string, amount: string) => ({
+      scheme: "exact", network: "base", maxAmountRequired: amount, asset: USDC, payTo, resource: "https://p.example/api",
+    });
+    const events = async (payTo: string | null, first: unknown[], second: unknown[]) => {
+      await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_delisting_events CASCADE`);
+      const [ep] = await db
+        .insert(schema.x402Endpoints)
+        .values({ source: "circle_discovery", resourceKey: "p.example/api", resourceUrl: "https://p.example/api", method: "GET", network: NET, payTo, priceAmount: "1000", priceAsset: USDC })
+        .returning();
+      for (const accepts of [first, second]) {
+        const r = await probeEndpoint(
+          { resourceUrl: "https://p.example/api", method: "GET", priceAmount: "1000", priceAsset: USDC, payTo, network: NET } as never,
+          { fetchImpl: (async () => new Response(JSON.stringify({ x402Version: 1, accepts }), { status: 402, headers: { "content-type": "application/json" } })) as never },
+        );
+        assert.equal(r.verdict, "pass");
+        await insertProbeWithTransition(db, { endpointId: ep!.id, method: "GET", verdict: r.verdict, rawResponseMeta: r.rawResponseMeta } as never);
+      }
+      return (await db.select().from(schema.x402DelistingEvents)).map((e) => e.eventType).filter((t) => t !== "verdict_changed");
+    };
+    assert.deepEqual(await events(A, [accept(A, "500"), accept(A, "700")], [accept(A, "700"), accept(A, "500")]), []);
+    assert.deepEqual(await events(null, [accept(A, "500"), accept(B, "500")], [accept(B, "500"), accept(A, "500")]), []);
+    assert.deepEqual(await events(A, [accept(A, "500")], [accept(A, "700")]), ["price_changed"]);
+    assert.deepEqual(await events(null, [accept(A, "500")], [accept(B, "500")]), ["payto_changed"]);
+  });
+
+  test("a webhook request ends at the delivery timeout while bytes still arrive", async () => {
+    const { db, schema } = await load();
+    const { createApiKey } = await import("@/lib/db/api-keys");
+    const { dispatchWebhookEvent, generateWebhookSecret, setWebhookDeliveryForTests, DELIVERY_TIMEOUT_MS } = await import("@/lib/webhooks");
+    await db.execute(sql`TRUNCATE api_keys, webhooks CASCADE`);
+    const key = await createApiKey({ plan: "pro", name: "drip" });
+    await db.insert(schema.webhooks).values({
+      apiKeyId: key.id, url: "https://hooks.example.com/x", secret: generateWebhookSecret(), events: ["watch.verdict_changed"], active: true,
+    } as never);
+    let open = 0;
+    const server = http.createServer((_req, res) => {
+      res.writeProcessing();
+      const drip = setInterval(() => res.writeProcessing(), 200);
+      res.on("close", () => clearInterval(drip));
+    });
+    server.on("connection", (s) => (open++, s.on("close", () => open--)));
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const { port } = server.address() as AddressInfo;
+    const real = https.request;
+    (https as { request: unknown }).request = (o: object, cb: never) => http.request({ ...o, protocol: "http:", host: "127.0.0.1", port, agent: false } as never, cb);
+    setWebhookDeliveryForTests({ resolve: async () => [{ address: "93.184.216.34", family: 4 }] } as never);
+    try {
+      const started = performance.now();
+      const answer = await Promise.race([
+        dispatchWebhookEvent(key.id, "watch.verdict_changed", {}),
+        new Promise<null>((r) => setTimeout(() => r(null), 2 * DELIVERY_TIMEOUT_MS)),
+      ]);
+      assert.equal(answer?.[0]?.ok, false);
+      assert.ok(performance.now() - started < 1.5 * DELIVERY_TIMEOUT_MS);
+      await new Promise((r) => setTimeout(r, 50));
+      assert.equal(open, 0);
+    } finally {
+      (https as { request: unknown }).request = real;
+      setWebhookDeliveryForTests(null);
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  test("a store without the payments table still reads the outcome history", async () => {
+    const { db, schema } = await load();
+    const { getOutcomesForWallet } = await import("@/lib/db/outcome-writer");
+    await db.execute(sql`TRUNCATE verdict_outcomes CASCADE`);
+    await db.insert(schema.verdictOutcomes).values({
+      trustEventId: "00000000-0000-4000-8000-000000000001", outcomeType: "rug_pull_outflow", relatedWallet: A, windowMinutes: 60, source: "auto",
+    });
+    await db.execute(sql`ALTER TABLE x402_payments RENAME TO x402_payments_away`);
+    try {
+      assert.deepEqual((await getOutcomesForWallet(A)).map((r) => r.outcomeType), ["rug_pull_outflow"]);
+    } finally {
+      await db.execute(sql`ALTER TABLE x402_payments_away RENAME TO x402_payments`);
+    }
+  });
+
+  test("the home samples ask the decision a bounded number of times", async () => {
+    const { db } = await load();
+    const { readHomeVerdictSamples } = await import("@/lib/observatory/home-verdict-samples");
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases CASCADE`);
+    await db.execute(sql.raw(`INSERT INTO x402_endpoints(source,resource_key,resource_url,method,network,pay_to,price_amount,price_asset,status) SELECT 'circle_discovery','p'||g||'.example/api','https://p'||g||'.example/api','GET','${NET}','${A}','1000','${USDC}','active' FROM generate_series(1,40) g`));
+    await db.execute(sql.raw(`INSERT INTO x402_l0_probes(endpoint_id,method,verdict) SELECT id,'GET','pass' FROM x402_endpoints`));
+    await db.execute(sql.raw(`INSERT INTO x402_l1_purchases(endpoint_id,network,status,amount_units,asset,pay_to,payer,tx_hash,http_status_paid,payload_non_empty,settlement_verified_at,attempted_at) SELECT id,'${NET}','settled','1000','${USDC}','${A}','${A}','0x'||lpad(to_hex(row_number() over()),64,'0'),200,true,now(),now()-interval '1 hour' FROM x402_endpoints`));
+    let asked = 0;
+    assert.equal(await readHomeVerdictSamples(async () => (asked++, "BLOCK")), null);
+    assert.equal(asked, 24);
+  });
+
+  test("the listed pay_to sentence is in the text of rules 2026-12-27.2 and not in 2026-12-27.1", () => {
+    const sentence = "Since rules 2026-12-27.2, when this listing's pay_to differs";
+    assert.ok(!decisionRulesTextAt(new Date("2026-12-27T18:29:59.000Z")).includes(sentence));
+    assert.ok(decisionRulesTextAt(new Date("2026-12-27T18:30:00.000Z")).includes(sentence));
   });
 }

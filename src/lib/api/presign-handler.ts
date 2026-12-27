@@ -5,7 +5,7 @@
 // 判定は GET /api/v1/check と同じ読み手（getCheckSellerCached・60 秒）から取る。新しい判定の規則は無い:
 //   - recommendation / reason_codes / rules_version は check の値をそのまま返す（書き換えない）
 //   - accept ごとの照合は SDK の payOrRefuse が署名の前に使う matchDeclaredPayTerms（packages/sdk/src/terms-match.ts）
-//     をそのまま import して当てる。語も SDK の語（payee_mismatch・price_above_declared など）
+//     をそのまま import して当てる。網の名前は照合の前に CAIP-2 へ揃える。語も SDK の語（payee_mismatch・price_above_declared など）
 // verified_terms が無い掲載だけ、SDK と同じく facts.payees で照合する（check と同じ 1 回の読みから取る。取れなければ resolve と decide を読む）。
 // 鍵なし。回数制限は GET /api/v1/check と同じ IP の枠（"resolve" の桶）を分け合う。応答は signedJson で署名する。
 // 保存するのは client_usage_daily の件数だけ（route = rest:presign）。402 の本文・URL は保存しない（IP は GET /api/v1/check と同じく回数制限の桶のキーにだけ使う）。

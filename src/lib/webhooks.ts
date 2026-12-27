@@ -452,7 +452,6 @@ function postPinned(
     const finish = (ok: boolean) => {
       if (settled) return;
       settled = true;
-      clearTimeout(hard);
       resolve(ok);
     };
     try {
@@ -475,12 +474,15 @@ function postPinned(
         },
       );
       req.on("error", () => finish(false));
+      // The limit also covers an answer whose body never ends: it stays set until the socket is done with.
+      req.on("close", () => clearTimeout(hard));
       req.on("timeout", () => {
         req?.destroy();
         finish(false);
       });
       req.end(body);
     } catch {
+      clearTimeout(hard);
       finish(false);
     }
   });

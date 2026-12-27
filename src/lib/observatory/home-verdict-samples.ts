@@ -248,7 +248,11 @@ export async function readHomeVerdictSamples(
     if (!row) continue;
     if (confirmations >= MAX_CONFIRMATIONS) break;
     confirmations += 1;
-    if ((await confirm(endpointId)) !== recommendation) continue;
+    const own = await confirm(endpointId).catch((error) => {
+      logServerErrorSafe("home_verdict_confirm", error);
+      return null;
+    });
+    if (own !== recommendation) continue;
     found.set(recommendation, row);
     want.delete(recommendation);
   }

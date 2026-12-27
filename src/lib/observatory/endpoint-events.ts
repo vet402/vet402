@@ -54,6 +54,11 @@ function matchedTerms(meta: unknown, catalogNetwork: string | null): MatchedTerm
   };
 }
 
+/** matched: null means the 402 named more than one set of terms for this listing, so there is no single payTo or price to compare. */
+function termsUndecided(meta: unknown): boolean {
+  return jsonRecord(meta).matched === null;
+}
+
 async function insertEndpointEvent(
   db: EndpointEventsDb,
   row: typeof x402DelistingEvents.$inferInsert,
@@ -124,15 +129,16 @@ export async function recordEndpointEventsAfterProbe(
   const prev = prior[1];
   const curMeta = probe.rawResponseMeta;
   // payTo と価格は、間に fail を挟んでも直前の pass と比べる（判定の paytoChangeSignalsOf と同じ相手）。
+  const comparable = probe.verdict === "pass" && !termsUndecided(curMeta);
   const prevPasses =
-    probe.verdict === "pass"
-      ? await db
+    comparable
+      ? (await db
           .select({ meta: x402L0Probes.rawResponseMeta })
           .from(x402L0Probes)
           .where(sql`${x402L0Probes.endpointId} = ${endpointId}::uuid AND ${x402L0Probes.verdict} = 'pass'`)
           .orderBy(desc(x402L0Probes.probedAt))
           .offset(1)
-          .limit(20)
+          .limit(20)).filter((p) => !termsUndecided(p.meta))
       : [];
   // payTo の読めない pass は飛ばし、読める直前の pass と比べる。
   // 掲載と一致した accept の控えがある pass どうしは、その控えで比べる。無い頃の行とは offered どうしで比べる。

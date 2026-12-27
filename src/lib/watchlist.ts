@@ -214,7 +214,7 @@ export type WatchScanDeps = {
 
 /**
  * One cron pass: re-score active entries of live keys, persist, webhook on verdict change.
- * The entry checked longest ago comes first. The pass goes on until every entry is done or the
+ * Half of the workers take the entry checked longest ago first, the other half take entries in random order. The pass goes on until every entry is done or the
  * time budget is used, and `remaining` counts what is left for the next pass.
  */
 export async function scanWatchlist(
@@ -309,7 +309,7 @@ export async function scanWatchlist(
       logServerErrorSafe("watchlist_scan_entry", error);
     }
   };
-  // 半分は古い順、半分は無作為の順に読む。読めない行は時刻を書かず先頭に残るので、古い順だけだと後ろの行まで届かない。
+  // 半分は古い順、半分は無作為の順に読み、どの行にも順番が回るようにする。
   const taken = new Set<string>();
   const worker = async (queue: typeof due): Promise<void> => {
     for (const row of queue) {

@@ -1488,6 +1488,8 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     ) latest
     -- The listed payTo first, so the row limit cannot hide a delivery to it. The answer sorts by time again.
     ORDER BY (CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END) IS NOT DISTINCT FROM ${listedPayToKey}::text DESC,
+             (network IN (${ep.network}::text, ${toCaip2(ep.network) ?? ep.network}::text)
+               AND row_number() OVER (PARTITION BY network ORDER BY attempted_ts DESC) = 1) IS TRUE DESC,
              attempted_ts DESC LIMIT ${VERIFIED_PAY_TO_SQL_LIMIT}
   `);
   const settlements30dP = getSettlementWindowData({ endpointId: endpointUuid });

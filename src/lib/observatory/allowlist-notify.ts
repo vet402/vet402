@@ -114,8 +114,8 @@ export async function mailWithRetry(
       const outcome = await mail(message);
       if (!outcome || "skipped" in outcome || outcome.sent) return true;
       error = new Error(outcome.error);
-      // 4xx（429 を除く）は、送り直しても同じ答えになる。
-      if (/^resend_http_4(?!29)\d\d$/.test(outcome.error)) last = true;
+      // 4xx（処理中の 409 と 429 を除く）は、送り直しても同じ答えになる。
+      if (/^resend_http_4(?!09|29)\d\d$/.test(outcome.error)) last = true;
     } catch (thrown) {
       error = thrown;
     }
