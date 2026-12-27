@@ -58,7 +58,7 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "company",
    "companies"
   ],
-  "describes": "compan",
+  "describes": "compan(y|ies)\\b",
   "not_path": [
    "jobs",
    "stack",
@@ -156,7 +156,7 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "email_verification",
    "email_validation"
   ],
-  "describes": "email",
+  "describes": "email.{0,80}(check|verif|valid|deliverab|disposable|preflight)|(check|verif|valid|deliverab|detect).{0,80}email",
   "not_path": [
    "thread",
    "finder",
@@ -202,7 +202,7 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "currency",
    "fx_rate"
   ],
-  "describes": "exchange rate|foreign exchange|currenc|fx",
+  "describes": "exchange.?rate|foreign exchange|forex|fx\\b|currenc(y|ies).{0,80}(rate|conver)|(rate|conver).{0,80}currenc",
   "not_path": []
  },
  "flight status": {
@@ -259,7 +259,7 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "geocoding",
    "geocode_place"
   ],
-  "describes": "lat|coordinate",
+  "describes": "latitude|lat\\b|coordinate",
   "not_path": []
  },
  "holiday": {
@@ -487,7 +487,7 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "edgar",
    "sec"
   ],
-  "describes": "sec filing|edgar|10-k|form d|13f",
+  "describes": "sec filing|edgar|10-k|form d\\b|13f",
   "not_path": [
    "private",
    "ticker",
@@ -588,7 +588,7 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "rugcheck",
    "token_check"
   ],
-  "describes": "honeypot|rug|token risk|token safety|token structural risk|risk",
+  "describes": "honeypot|rug\\b|rug.?pull|token risk|token safety|token structural risk",
   "not_path": []
  },
  "tweet": {

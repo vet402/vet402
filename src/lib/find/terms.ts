@@ -76,6 +76,9 @@ const LONE_WORDS: Readonly<Record<string, string>> = {
   flights: "flight status",
   ip: "ip address",
 };
+/** すぐ後ろの用途を打ち消す語（news not sentiment、email check without a domain）。冠詞などは飛ばして見る。 */
+const NEGATIONS = new Set(["not", "no", "without", "except", "never", "non"]);
+const DETERMINERS = new Set(["a", "an", "the", "this", "that", "any", "my", "your"]);
 const TOPIC_PREPS = new Set(["about", "for", "of", "on", "in", "from", "to", "by", "with", "into", "at"]);
 type AskPattern = { key: string; tokens: readonly string[] };
 const ASK_PATTERNS: AskPattern[] = [];
@@ -240,6 +243,12 @@ function findUseSpans(tokens: string[], reserved: Set<number>): UseSpan[] {
   return spans;
 }
 
+function isNegated(tokens: string[], span: UseSpan): boolean {
+  let i = span.start - 1;
+  while (i >= 0 && DETERMINERS.has(tokens[i]!)) i--;
+  return i >= 0 && NEGATIONS.has(tokens[i]!);
+}
+
 function consumedOf(spans: UseSpan[]): Set<number> {
   const out = new Set<number>();
   for (const s of spans) for (let i = s.start; i < s.end; i++) out.add(i);
@@ -324,14 +333,18 @@ function mergeJob(
   const actions: string[] = [];
   const objects: string[] = [];
   const seenTerm = new Set<string>();
+  const uses = requiredUses(tokens, spans);
+  // 要る用途は、上限の数の中に必ず残す（読む物と、答えに出す語をそろえる）。
+  const main = uses.find((u) => u.required)?.key;
   for (const e of events) {
-    if (seenTerm.has(e.term) || terms.length >= MAX_JOB_TERMS) continue;
+    if (seenTerm.has(e.term)) continue;
+    const keep = main !== undefined && e.term !== main && !seenTerm.has(main) ? 1 : 0;
+    if (terms.length >= MAX_JOB_TERMS - keep) continue;
     seenTerm.add(e.term);
     terms.push(e.term);
     if (e.kind === "action") actions.push(e.term);
     else if (e.kind === "object") objects.push(e.term);
   }
-  const uses = requiredUses(tokens, spans);
   if (actions.length === 0) {
     return {
       terms: terms.filter((t) => !FIND_PAIRED_OBJECTS.has(t)),
@@ -346,11 +359,11 @@ function mergeJob(
 function parseTokens(tokens: string[], loneWords: boolean): ParsedJob {
   const legacy = rolesFromTokens(tokens);
   const reserved = reservedTokenPriceIndices(tokens);
-  const spans = findUseSpans(tokens, reserved);
+  const spans = findUseSpans(tokens, reserved).filter((s) => !isNegated(tokens, s));
   if (spans.length === 0) {
     const onlySearch = legacy.objects.length === 0 && legacy.actions.every((a) => a === "search");
     const at = tokens.findIndex((t) => Object.prototype.hasOwnProperty.call(LONE_WORDS, t));
-    if (!loneWords || !onlySearch || at < 0 || tokens.some((t) => JOB_VERBS.has(t))) return legacy;
+    if (!loneWords || !onlySearch || at < 0 || tokens.some((t) => JOB_VERBS.has(t) || NEGATIONS.has(t))) return legacy;
     const key = LONE_WORDS[tokens[at]!]!;
     return { terms: [key], actions: [], objects: [], uses: [{ key, required: true }] };
   }

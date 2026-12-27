@@ -21,6 +21,7 @@ import {
   isMissingCapabilityTagsTable,
   type FindAlternativesReadContext,
 } from "@/lib/find/reads";
+import { PAY_WITH_POOL_SIZE } from "@/lib/find/pool";
 import { protectRankingBlendEnabled } from "@/lib/protect/config";
 
 export type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -166,7 +167,7 @@ export function findUntestedSql(like: string, pathRegex?: string) {
     FROM hits h
     WHERE NOT EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = h.id AND pu.status IN (${PAID_LIST}) AND ${sql.raw(publicPurchaseVisible("pu"))})
     ORDER BY h.id
-    LIMIT ${FIND_UNTESTED_MAX}`;
+    LIMIT ${pathRegex ? PAY_WITH_POOL_SIZE : FIND_UNTESTED_MAX}`;
 }
 
 function findUntestedSqlWithoutTags(like: string, pathRegex?: string) {
@@ -177,10 +178,10 @@ function findUntestedSqlWithoutTags(like: string, pathRegex?: string) {
     FROM hits h
     WHERE NOT EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = h.id AND pu.status IN (${PAID_LIST}) AND ${sql.raw(publicPurchaseVisible("pu"))})
     ORDER BY h.id
-    LIMIT ${FIND_UNTESTED_MAX}`;
+    LIMIT ${pathRegex ? PAY_WITH_POOL_SIZE : FIND_UNTESTED_MAX}`;
 }
 
-/** vet402 が一度も払っていない掲載中の出品（最大 FIND_UNTESTED_MAX 件、id 順）。 */
+/** vet402 が一度も払っていない掲載中の出品（id 順。最大 FIND_UNTESTED_MAX 件、用途の仕事は判定の前に PAY_WITH_POOL_SIZE 件まで）。 */
 export async function readFindUntested(
   db: Db,
   like: string,

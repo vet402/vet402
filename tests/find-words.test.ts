@@ -30,6 +30,9 @@ const DESC_OVERRIDES: Record<string, string> = {
   "flight status": "Flight status tracker",
   "time zone": "Time zone conversion",
   tweet: "Twitter tweet lookup",
+  "email check": "Email validation",
+  company: "Company profile lookup",
+  geocode: "Latitude and longitude of a place",
 };
 
 function sampleDesc(key: string, describes: string): string {
@@ -143,6 +146,54 @@ test("a page that reports the status of chat models is not a chat model", () => 
   assert.equal(listingMatchesUse(listing("https://a.example/ai/llm", "LLM chat completion"), "chat model"), true);
 });
 
+test("a word that rules a use out leaves it out", () => {
+  const cases: [string, string[], string | undefined][] = [
+    ["not news", [], undefined],
+    ["non-news", [], undefined],
+    ["without the news", [], undefined],
+    ["not bitcoin", [], undefined],
+    ["email check without a domain", ["email check"], "email check"],
+    ["companies except jobs", ["company"], "company"],
+    ["news not sentiment", ["news"], "news"],
+    ["sentiment of not reddit", ["sentiment"], "sentiment"],
+    ["email check for a domain", ["email check", "domain"], "email check"],
+  ];
+  for (const [q, terms, required] of cases) {
+    const job = jobOf(q);
+    assert.deepEqual(job.terms, terms, q);
+    assert.equal(job.uses.find((u) => u.required)?.key, required, q);
+  }
+});
+
+test("the required use is always one of the words the answer shows", () => {
+  const job = jobOf("holiday dns domain email news company jobs");
+  assert.deepEqual(job.terms, ["holiday", "dns", "domain", "email check", "news", "jobs"]);
+  assert.deepEqual(job.uses.filter((u) => u.required).map((u) => u.key), ["jobs"]);
+});
+
+test("a description that only shares letters or a side word does not name the use", () => {
+  const rows: [string, string, string, boolean][] = [
+    ["email check", "/v1/email", "Send email fast", false],
+    ["email check", "/v1/email/verify", "Privacy-conscious email preflight", true],
+    ["exchange rate", "/currency", "Buy currency packs", false],
+    ["exchange rate", "/fx-rate", "Convert an amount between any two of 30 currencies", true],
+    ["sec filing", "/v1/edgar", "form data export", false],
+    ["geocode", "/geocode", "Available later", false],
+    ["token risk", "/rug", "Risky weather", false],
+    ["company", "/company", "Companion app", false],
+  ];
+  for (const [use, path, description, want] of rows) {
+    assert.equal(listingMatchesUse(listing(`https://a.example${path}`, description), use), want, `${use} ${description}`);
+  }
+});
+
+test("jobs that act on something else, and jobs with a side topic", () => {
+  assert.deepEqual(termsOfJob("latest news headlines"), ["news"]);
+  assert.deepEqual(termsOfJob("news about stocks"), ["news"]);
+  assert.deepEqual(termsOfJob("create a wallet"), []);
+  assert.deepEqual(termsOfJob("register a domain"), []);
+});
+
 test("company use drops jobs stack and procurement paths", () => {
   const job = jobOf("company info");
   const good = fitRow("https://corp.example/v1/company", "Company profile lookup");
@@ -157,7 +208,7 @@ test("the path expression reads exactly the listings the path check accepts", ()
     "/v1/crypto/market/price", "/token/price", "/v1/tokens/prices", "/v1/news", "/newsletter", "/v1/companies", "/company/jobs",
     "/v1/rug-check", "/v1/rugs", "/fx", "/v1/fx_rate", "/v1/effects", "/QR", "/v1/qrcode.png", "/v1/time-zone", "/v1/timezones/x",
   ];
-  const everything = Object.values(USE_TOPICS).map((t) => t.describes.split("|")[0]!.replace(/\(y\|ies\)/, "y").replace(/\(y\|ize\)/, "y")).join(" ");
+  const everything = Object.entries(USE_TOPICS).map(([key, t]) => sampleDesc(key, t.describes)).join(". ");
   let hits = 0;
   for (const [key, topic] of Object.entries(USE_TOPICS)) {
     if (topic.not_path.length > 0) continue;
@@ -329,4 +380,38 @@ test("rank: optional second use raises score", () => {
   ];
   const ranked = rankFindAlternatives(pool, null, 2, job, null);
   assert.equal(ranked.alternatives[0]!.url, pool[1]!.url);
+});
+
+test("MCP search: at most three untested sellers, picked after the match is read, and no login from a pasted URL in the answer", async () => {
+  const { findSellers } = await import("@/lib/mcp/tools");
+  const row = (id: string, path: string, description: string) => ({
+    observatoryId: id, url: `https://${id}.example${path}`, description, priceAmount: "1000", payTo: null, capabilityTags: [],
+    network: "eip155:8453", delivered30d: 0, paidAttempts30d: 0, lastAttemptAt: null,
+  });
+  const rows = [
+    ...["a", "b", "c"].map((id) => row(id, "/v1/ip", "Ship only")),
+    ...["d", "e", "f", "g"].map((id) => row(id, "/v2/ip", "IP address lookup")),
+  ];
+  const seen: (string | undefined)[] = [];
+  const deps = {
+    findAlternatives: async () => ({ fetchedAt: "2026-12-27T00:00:00.000Z", listings: [] }),
+    findUntested: async (_like: string, ctx?: { pathRegex?: string }) => (seen.push(ctx?.pathRegex), rows),
+    payWithRecords: async () => new Map(),
+  };
+  const out = await findSellers(deps as never, { query: "ip address https://user:secret@a.example/x" });
+  assert.ok(typeof out === "object");
+  assert.deepEqual(out.untested.map((s) => s.url), ["https://d.example/v2/ip", "https://e.example/v2/ip", "https://f.example/v2/ip"]);
+  assert.ok(seen[0]);
+  assert.doesNotMatch(JSON.stringify(out), /secret/);
+  const empty = await findSellers(deps as never, { query: "tell me a joke https://user:secret@a.example/x" });
+  assert.ok(typeof empty === "object" && empty.known_jobs);
+  assert.doesNotMatch(JSON.stringify(empty), /secret/);
+});
+
+test("the untested read takes the wide pool only for a listed use", async () => {
+  const { findUntestedSql } = await import("@/lib/mcp/reads");
+  const { PgDialect } = await import("drizzle-orm/pg-core");
+  const limitOf = (q: ReturnType<typeof findUntestedSql>) => new PgDialect().sqlToQuery(q).params.at(-1);
+  assert.equal(limitOf(findUntestedSql("%weather%")), 3);
+  assert.equal(limitOf(findUntestedSql("%news%", pathRegexOfUse("news")!)), PAY_WITH_POOL_SIZE);
 });

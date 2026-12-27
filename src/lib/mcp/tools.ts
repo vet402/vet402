@@ -43,7 +43,7 @@ import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
 } from "@/lib/find/find-discovery-query";
-import { jobOf } from "@/lib/find/terms";
+import { jobOf, redactFindInput } from "@/lib/find/terms";
 import {
   rankPayable,
   parsePayWith,
@@ -70,7 +70,7 @@ import { buildSellerAttestation } from "@/lib/seller-attestation/build";
 import { sellerAttestationApiEnabled } from "@/lib/seller-attestation/config";
 import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
-import type { FoundListing, HostExtras } from "./reads";
+import { FIND_UNTESTED_MAX, type FoundListing, type HostExtras } from "./reads";
 import {
   FIND_DISCOVERY_FILTER_REASON_CODE,
   p14FindDiscoveryFiltersEnabled,
@@ -1497,11 +1497,13 @@ export async function findSellers(
     };
   }
   if (!query) return "invalid_query";
+  // 住所に入った利用者名と合言葉は、答えに写さない（REST の find と同じ）。
+  const shown = redactFindInput(query);
   const job = jobOf(query);
   const terms = job.terms;
   if (terms.length === 0) {
     const asOf = (deps.now?.() ?? new Date()).toISOString();
-    return { ...emptyBase(asOf, query), known_jobs: [...KNOWN_JOBS] };
+    return { ...emptyBase(asOf, shown), known_jobs: [...KNOWN_JOBS] };
   }
   const { likes, pathRegex } = readPlanOfJob(job);
   if (likes.length === 0) return "invalid_query";
@@ -1581,7 +1583,8 @@ export async function findSellers(
     );
   }
   // 払える案内は配達の実績がある出品だけを返す（未購入の出品は accepts を照合しても実績が無い）。
-  const untested = payWith ? [] : untestedPool;
+  // 用途の仕事は広く読んで判定を通すので、件数はここで切る。
+  const untested = payWith ? [] : pathRegex ? untestedPool.slice(0, FIND_UNTESTED_MAX) : untestedPool;
 
   const mapSeller = (s: FindListing) => {
     const wilson = wilsonLower(s.delivered30d, findJudgedAttempts(s));
@@ -1613,7 +1616,7 @@ export async function findSellers(
   const sellers = ranked!.alternatives.map(mapSeller);
   return fitBudget<FindSellersOutput>(
     {
-      query,
+      query: shown,
       sellers,
       untested: untested.map((s) => ({
         url: s.url,
@@ -1633,7 +1636,7 @@ export async function findSellers(
         ? {
             next_action: nextAfterFind({
               hasSellers: sellers.length > 0,
-              query,
+              query: shown,
               topSellerUrl: sellers[0]?.url ?? null,
             }),
           }
