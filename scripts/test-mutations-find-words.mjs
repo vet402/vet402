@@ -97,6 +97,34 @@ const MUTATIONS = [
     find: "        known_jobs: [...KNOWN_JOBS],\n",
     replace: "",
   },
+  {
+    id: "FW13",
+    what: "打ち消しの語を見ない",
+    file: "src/lib/find/terms.ts",
+    find: "filter((s) => !isNegated(tokens, s))",
+    replace: "filter(() => true)",
+  },
+  {
+    id: "FW14",
+    what: "要る用途を上限の外に落とす",
+    file: "src/lib/find/terms.ts",
+    find: "!seenTerm.has(main) ? 1 : 0",
+    replace: "!seenTerm.has(main) ? 0 : 0",
+  },
+  {
+    id: "FW15",
+    what: "未購入を判定の前の件数で返す",
+    file: "src/lib/mcp/tools.ts",
+    find: "untestedPool.slice(0, FIND_UNTESTED_MAX)",
+    replace: "untestedPool",
+  },
+  {
+    id: "FW16",
+    what: "住所の合言葉を MCP の答えに写す",
+    file: "src/lib/mcp/tools.ts",
+    find: "const shown = redactFindInput(query);",
+    replace: "const shown = query; void redactFindInput;",
+  },
 ];
 
 /** @type {{ path: string, original: string } | null} */
