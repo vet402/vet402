@@ -109,6 +109,7 @@ test("geckoterminal /v1/networks: util-x402 /v1/uuid is still shown, but not pai
     schemaHash: keysForListing("https://x/", NO_INPUT).schemaHash,
     categoryKey: "uuid",
     inputShapeHash: inputShapeHash(NO_INPUT, "GET"),
+    payTo: null,
   };
   const allConfirmed: AlternativeGate = { isConfirmed: () => true, request: () => {} };
   const alternatives = verdictAlternativesOf(

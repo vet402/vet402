@@ -4,6 +4,18 @@
 // ============================================================
 import { publishedDecisionRulesVersion } from "@/lib/decision/rules-text";
 import { integrityUserAgentTerm } from "@/lib/integrity/integrity-copy";
+import { LEGAL_TEXT_INTEGRITY_NO_PAID_RESULTS_EFFECTIVE_MS } from "@/lib/legal/document-dates";
+
+const NO_PAID_RESULTS_LEGACY_TEXT =
+  "No operator gets a different measurement, a suppressed result, or a softer word for the same finding. Partners are told this is not for sale, and being bought from more often is not for sale either. A decision is computed from the recorded measurements and the published rules.";
+const NO_PAID_RESULTS_APPROVED_TEXT =
+  "No operator gets a different judgment, a suppressed result, or a softer word for the same finding. How often vet402 buys from a host can differ: a seller plan has that host's re-test requests read first and adds the paid test described on the Trust page, and vet402 buys from four hosts at short intervals, as described on the Partners page. None of this changes how any purchase is judged or whether it is published.";
+
+function noPaidResultsText(at: Date): string {
+  return at.getTime() >= LEGAL_TEXT_INTEGRITY_NO_PAID_RESULTS_EFFECTIVE_MS
+    ? NO_PAID_RESULTS_APPROVED_TEXT
+    : NO_PAID_RESULTS_LEGACY_TEXT;
+}
 
 const REPO = "https://github.com/vet402/vet402/blob/main";
 
@@ -21,7 +33,7 @@ export function integrityTermsAt(at: Date = new Date()): readonly IntegrityTerm[
     {
       id: "no-paid-results",
       title: "A result is not for sale",
-      text: "No operator gets a different measurement, a suppressed result, or a softer word for the same finding. Partners are told this is not for sale, and being bought from more often is not for sale either. A decision is computed from the recorded measurements and the published rules.",
+      text: noPaidResultsText(at),
       sources: [
         { label: "Methodology §8", href: "/observatory/methodology" },
         { label: "Design Partners §1", href: "/partners" },

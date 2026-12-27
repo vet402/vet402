@@ -4,9 +4,9 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { decide, presentDecision } from "@/lib/decision/decide";
-import { lookupManualList } from "@/lib/db/customer-lists";
+import { ManualListLookupSession, decidePayerWithManualList } from "@/lib/decision/manual-list-enforce";
 import { getDb } from "@/lib/db/client";
-import { parsePartyId, SHA256_HEX_RE } from "@/lib/ids/canonical";
+import { SHA256_HEX_RE } from "@/lib/ids/canonical";
 import { getResourceWithNetwork } from "@/lib/resolve/lookup";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { toPublicJudgment, utcDayOf } from "./public-judgment";
@@ -23,13 +23,12 @@ function shardUpperBound(prefix: string): string | null {
 
 export type BuildJudgmentDeps = {
   getResourceWithNetwork: typeof getResourceWithNetwork;
-  lookupManualList: typeof lookupManualList;
   decide: typeof decide;
+  manualListSession?: ManualListLookupSession;
 };
 
 const defaultBuildJudgmentDeps: BuildJudgmentDeps = {
   getResourceWithNetwork,
-  lookupManualList,
   decide,
 };
 
@@ -44,15 +43,19 @@ export async function buildJudgment(
   const ref = loaded.ref;
   if (ref.resource_id !== resourceId) return null;
   if (ref.catalog_status !== "listed") return null;
-  const listSubject = ref.payee_id ? (parsePartyId(ref.payee_id)?.address ?? null) : null;
-  const list = await deps.lookupManualList(undefined, listSubject && listSubject.startsWith("0x") ? listSubject : null);
-  const operatorBlacklist = list === "blacklist";
-  const result = await deps.decide({
-    role: "payer",
-    observatoryId: ref.observatory_id,
-    operatorBlacklist,
-    skipScore: true,
-  });
+  const result = await decidePayerWithManualList(
+    deps.decide,
+    {
+      role: "payer",
+      observatoryId: ref.observatory_id,
+      skipScore: true,
+    },
+    {
+      apiKeyId: undefined,
+      resource: ref,
+      session: deps.manualListSession,
+    },
+  );
   if (!result) return null;
   return toPublicJudgment(presentDecision(result, { includeScore: false }), day);
 }

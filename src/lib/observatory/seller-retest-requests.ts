@@ -1528,6 +1528,33 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-25",
     amountUnits: "2000",
   },
+  // 売り手の申し込み2件（2026-12-26 UTC・どちらも初めての購入）。402 は 2026-12-26 23:5x UTC に未払いで読んだ
+  // （Base USDC の exact 1 つ・extra.name "USD Coin" / version "2"）。Tideglass は tx を省くと固定の7件の答えを返す（openapi.json）。
+  {
+    id: "tideglass-2026-12-26-batch-audit",
+    requestedOn: "2026-12-26",
+    sellerDomain: "tideglass-batches.worker.beacon.host",
+    url: "https://tideglass-batches.worker.beacon.host/v1/batch-audit",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x68cfdead2a083f29a726ebd2437f890025428177",
+    expiresOn: "2027-01-26",
+    amountUnits: "10000",
+    sendDeclaredQuery: false,
+  },
+  // 本文は売り手が申し込みに書いた例のまま。
+  {
+    id: "routebench-2026-12-26-tour",
+    requestedOn: "2026-12-26",
+    sellerDomain: "routebench-tours.worker.beacon.host",
+    url: "https://routebench-tours.worker.beacon.host/v1/tour",
+    method: "POST",
+    body: '{"mode":"seconds","roundTrip":true,"costs":[[0,360,40,100,430],[350,0,245,160,65],[48,260,0,54,300],[110,150,65,0,170],[280,70,310,185,0]]}',
+    network: BASE_CAIP2,
+    payTo: "0x8BCeFca68E7C4EFCa8610e4F61ef2e0B84743F76",
+    expiresOn: "2027-01-26",
+    amountUnits: "30000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */

@@ -315,9 +315,15 @@ test("buildJudgment: operator blacklist uses key-less list lookup and decide sha
   const observatoryId = "obs-test-uuid";
   const payee = "eip155:8453:0x00000000000000000000000000000000000000dd";
   const resourceId = "c".repeat(64);
-  let listWallet: string | null = null;
   type DecideReq = Parameters<typeof import("@/lib/decision/decide").decide>[0];
   let decideInput: DecideReq | null = null;
+  const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+  const manualListSession = new ManualListLookupSession();
+  manualListSession.seedPolicyForTest(undefined, "0x00000000000000000000000000000000000000dd", {
+    effective: "blacklist",
+    visible: "none",
+    isGlobal: true,
+  });
 
   const doc = await buildJudgment(resourceId, "2026-11-15", {
     getResourceWithNetwork: async () => ({
@@ -334,10 +340,7 @@ test("buildJudgment: operator blacklist uses key-less list lookup and decide sha
       },
       network: "eip155:8453",
     }),
-    lookupManualList: async (_apiKeyId, wallet) => {
-      listWallet = wallet;
-      return "blacklist";
-    },
+    manualListSession,
     decide: async (req) => {
       decideInput = req;
       return {
@@ -364,7 +367,6 @@ test("buildJudgment: operator blacklist uses key-less list lookup and decide sha
     },
   });
 
-  assert.equal(listWallet, "0x00000000000000000000000000000000000000dd");
   assert.ok(decideInput);
   const payerReq = decideInput as Extract<DecideReq, { role: "payer" }>;
   assert.equal(payerReq.role, "payer");
@@ -372,6 +374,72 @@ test("buildJudgment: operator blacklist uses key-less list lookup and decide sha
   assert.equal(payerReq.skipScore, true);
   assert.equal("callerMaterial" in payerReq, false);
   assert.equal(doc?.recommendation, "BLOCK");
+
+  const manualListSessionOther = new ManualListLookupSession();
+  manualListSessionOther.seedPolicyForTest(undefined, "0x00000000000000000000000000000000000000dd", {
+    effective: "none",
+    visible: "none",
+    isGlobal: false,
+  });
+  manualListSessionOther.seedPolicyForTest(undefined, "0x00000000000000000000000000000000000000ee", {
+    effective: "blacklist",
+    visible: "none",
+    isGlobal: true,
+  });
+  const docOther = await buildJudgment(resourceId, "2026-11-15", {
+    getResourceWithNetwork: async () => ({
+      ref: {
+        endpoint_id: "e",
+        resource_id: resourceId,
+        observatory_id: observatoryId,
+        canonical_url: "https://example.test/x",
+        method: "GET",
+        payee_id: payee,
+        catalog_status: "listed",
+        first_seen: null,
+        last_seen: null,
+      },
+      network: "eip155:8453",
+    }),
+    manualListSession: manualListSessionOther,
+    decide: async (req) => {
+      const payerReq = req as Extract<DecideReq, { role: "payer" }>;
+      return {
+        subject: { type: "resource", id: resourceId, endpoint_id: "e", observatory_id: observatoryId, canonical_url: "https://example.test/x", method: "GET" },
+        role: "payer",
+        payer: null,
+        recommendation: payerReq.operatorBlacklist ? "BLOCK" : "ALLOW",
+        reason_codes: payerReq.operatorBlacklist ? ["operator_blacklist"] : [],
+        facts: { l0: { status: "unverified", observed_at: null, dialect: null, fail_reason: null } },
+        spending_halted: false,
+        not_attempted_reason: null,
+        freshness: { l0: null, l1: null, l2: null },
+        l1_basis: null,
+        verified_terms: null,
+        evidence: [],
+        degraded: false,
+        policy: "allow_only",
+        rules_version: "test",
+        registry: { status: "off", tx_hash: null },
+        scoredAt: "2026-11-15T00:00:00.000Z",
+        cacheExpiresAt: "2026-11-15T01:00:00.000Z",
+        disclaimer: "Scores are opinions.",
+      } as unknown as DecisionResult;
+    },
+  });
+  assert.notEqual(docOther?.recommendation, "BLOCK");
+
+  const { sellerWalletsForManualList } = await import("@/lib/decision/manual-list-enforce");
+  const listWallet = sellerWalletsForManualList(
+    { payee_id: payee },
+    {
+      catalog_pay_to: null,
+      verified_terms: { pay_to: "0x00000000000000000000000000000000000000dd" },
+      verified_pay_to_by_network: [],
+      facts: { payees: [] },
+    } as unknown as DecisionResult,
+  );
+  assert.equal(listWallet[0], "0x00000000000000000000000000000000000000dd");
 });
 // 2026-11-15 依頼主の指摘 3: 入れ子も許可リスト。DecisionResult の型に無い鍵は、名前に関わらず落ちる。
 test("toPublicJudgment: nested allowlist drops keys the DecisionResult types do not have", () => {
