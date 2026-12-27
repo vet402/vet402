@@ -289,6 +289,11 @@ export type BatchItemManualListOverride = {
   out: CheckSellerOutput;
 };
 
+type BatchManualListApplied = {
+  itemOverrides: Map<number, BatchItemManualListOverride>;
+  itemErrors: Map<number, "temporarily_unavailable">;
+};
+
 function itemFromLoaded(
   index: number,
   loaded: LoadedCheck,
@@ -390,8 +395,9 @@ async function applyBatchManualList(
   uniqueEntries: ReadonlyArray<[string, { url: string; method: string | null; needsTerms: boolean }]>,
   loadedByKey: Map<string, LoadedCheck>,
   parsed: ParsedBatchItem[],
-): Promise<Map<number, BatchItemManualListOverride>> {
+): Promise<BatchManualListApplied> {
   const itemOverrides = new Map<number, BatchItemManualListOverride>();
+  const itemErrors = new Map<number, "temporarily_unavailable">();
   const session = deps.manualListSession ?? new ManualListLookupSession();
   const payToByIndex = new Map<number, string>();
   const payTosByKey = new Map<string, string[]>();
@@ -424,16 +430,24 @@ async function applyBatchManualList(
     allWallets.push(...walletsForLookup);
     keysWithWallets.push(key);
   }
-  if (allWallets.length === 0) return itemOverrides;
+  if (allWallets.length === 0) return { itemOverrides, itemErrors };
 
   try {
     await session.ensurePolicies(deps.apiKeyId, allWallets);
   } catch (error) {
     logServerErrorSafe("check_batch_manual_list", error);
     for (const key of keysWithWallets) {
-      loadedByKey.set(key, { kind: "fail", error: "temporarily_unavailable" });
+      const listWallets = perKeyListWallets.get(key) ?? [];
+      if (listWallets.length > 0) {
+        loadedByKey.set(key, { kind: "fail", error: "temporarily_unavailable" });
+        continue;
+      }
+      for (const p of parsed) {
+        if (!p.ok || p.dedupeKey !== key) continue;
+        if (payToByIndex.has(p.index)) itemErrors.set(p.index, "temporarily_unavailable");
+      }
     }
-    return itemOverrides;
+    return { itemOverrides, itemErrors };
   }
 
   const { checkSellerBundle } = await import("@/lib/mcp/tools");
@@ -468,17 +482,17 @@ async function applyBatchManualList(
     const loaded = loadedByKey.get(p.dedupeKey);
     if (!loaded || loaded.kind === "fail") return;
 
-    if (!(await session.isSellerBlacklisted(deps.apiKeyId, [payTo]))) return;
-
-    if (
-      !loaded.out.not_in_catalog &&
-      loaded.out.recommendation === "BLOCK" &&
-      loaded.out.reason_codes.includes("operator_blacklist")
-    ) {
-      return;
-    }
-
     try {
+      if (!(await session.isSellerBlacklisted(deps.apiKeyId, [payTo]))) return;
+
+      if (
+        !loaded.out.not_in_catalog &&
+        loaded.out.recommendation === "BLOCK" &&
+        loaded.out.reason_codes.includes("operator_blacklist")
+      ) {
+        return;
+      }
+
       let blockedOut: CheckSellerOutput;
       if (loaded.out.not_in_catalog || loaded.out.recommendation === null) {
         blockedOut = blockOutputWithoutDecide(loaded.out);
@@ -495,11 +509,11 @@ async function applyBatchManualList(
       });
     } catch (error) {
       logServerErrorSafe("check_batch_item_payto_list", error);
-      loadedByKey.set(p.dedupeKey, { kind: "fail", error: "temporarily_unavailable" });
+      itemErrors.set(p.index, "temporarily_unavailable");
     }
   });
 
-  return itemOverrides;
+  return { itemOverrides, itemErrors };
 }
 
 export async function handleCheckBatch(
@@ -564,15 +578,22 @@ export async function handleCheckBatch(
     loadedByKey.set(key, await loadCheckEntry(deps, url, method, listingNetwork, needsTerms));
   });
 
-  const itemOverrides = await applyBatchManualList(deps, uniqueEntries, loadedByKey, parsed);
+  const { itemOverrides, itemErrors } = await applyBatchManualList(deps, uniqueEntries, loadedByKey, parsed);
 
   let refundUnits = 0;
   const items: CheckBatchItemResult[] = parsed.map((p) => {
     if (!p.ok) return { index: p.index, error: p.error };
     const loaded = loadedByKey.get(p.dedupeKey)!;
+    if (loaded.kind !== "fail") {
+      const forced = itemErrors.get(p.index);
+      if (forced) {
+        refundUnits++;
+        return { index: p.index, error: forced };
+      }
+    }
     const override = itemOverrides.get(p.index);
     const effectiveOut = override?.out ?? (loaded.kind === "ok" ? loaded.out : null);
-    // 読めない要素と、判定の無い 200（not_in_catalog・network_unmatched）は月次単位を戻す。
+    // 読めない要素と、recommendation が null の要素は月次単位を戻す。BLOCK / ALLOW / WARN は not_in_catalog でも戻さない。
     if (batchElementRefundsQuota(effectiveOut, loaded.kind === "fail")) refundUnits++;
     return itemFromLoaded(p.index, loaded, p.wantsTerms, p.acceptRaw, override);
   });

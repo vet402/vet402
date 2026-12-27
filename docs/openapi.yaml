@@ -3205,8 +3205,10 @@ paths:
         is checked against that key's manual list the same way as `POST /api/v1/check/presign`.
         Duplicate `url`, `method` and listing network tuples are read once. Billing counts
         one monthly unit per readable element, duplicates included. vet402 refunds one unit
-        per element that returned `temporarily_unavailable` or no verdict (`not_in_catalog`
-        or `network_unmatched`). Body limit 256 KB. Response carries `Vet402-Signature`
+        per element that returned temporarily_unavailable, and one unit per element whose
+        recommendation is null. An element whose recommendation is BLOCK, ALLOW, or WARN is not
+        refunded, including when not_in_catalog or network_unmatched is true. Body limit 256 KB.
+        Response carries `Vet402-Signature`
         and `X-RateLimit-*` headers. `GET /api/v1/check` stays keyless and unchanged.
       security:
         - ApiKeyAuth: []

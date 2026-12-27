@@ -425,4 +425,83 @@ if (!TEST_DB) {
       MLS.prototype.ensurePolicies = unreadableOrig;
     }
   });
+
+  test("manual list unreadable: only pay_to element is temporarily_unavailable", async () => {
+    const db = (await import("@/lib/db/client")).getDb()!;
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+    await db.execute(sql`TRUNCATE x402_endpoints, customer_lists RESTART IDENTITY CASCADE`);
+    await seedKeys(db);
+    await db.insert(schema.customerLists).values({ apiKeyId: KEY_ID, wallet: BLOCK_PAY, listType: "blacklist" });
+    invalidateDecisionCache();
+    const { ManualListLookupSession: MLS } = await import("@/lib/decision/manual-list-enforce");
+    const unreadableOrig = MLS.prototype.ensurePolicies;
+    MLS.prototype.ensurePolicies = async function () {
+      throw new Error("batch-payto-unreadable");
+    };
+    try {
+      const deps = {
+        ...mcpDeps(),
+        apiKeyId: KEY_ID,
+        manualListSession: new ManualListLookupSession(),
+        captureUsageNetwork: () => {},
+      };
+      const batch = await batchJson(deps, [
+        {
+          url: NOT_LISTED,
+          payment_requirements: { scheme: "exact", network: "eip155:8453", pay_to: BLOCK_PAY, asset: ASSET, amount: "1000" },
+        },
+        { url: NOT_LISTED, network: "eip155:8453" },
+      ]);
+      assert.equal(batch.items[0]?.error, "temporarily_unavailable");
+      assert.equal(batch.items[1]?.not_in_catalog, true);
+      assert.equal(batch.items[1]?.recommendation, null);
+      assert.equal("error" in (batch.items[1] ?? {}), false);
+    } finally {
+      MLS.prototype.ensurePolicies = unreadableOrig;
+    }
+  });
+
+  test("element pay_to list redecide failure stays on that index only", async () => {
+    const db = (await import("@/lib/db/client")).getDb()!;
+    const schema = await import("@/lib/db/schema");
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
+    const { __setCheckSellerCacheForTests, __resetCheckSellerLatencyHelpersForTests } = await import(
+      "@/lib/api/check-seller-cache",
+    );
+    await seedCatalog(db, URL, CATALOG_PAY);
+    await seedKeys(db);
+    await db.insert(schema.customerLists).values({ apiKeyId: KEY_ID, wallet: BLOCK_PAY, listType: "blacklist" });
+    invalidateDecisionCache();
+    __resetCheckSellerLatencyHelpersForTests();
+    __setCheckSellerCacheForTests(passthroughCache);
+    const baseDeps = mcpDeps();
+    const deps = {
+      ...baseDeps,
+      apiKeyId: KEY_ID,
+      manualListSession: new ManualListLookupSession(),
+      captureUsageNetwork: () => {},
+      decide: async (req: Parameters<typeof baseDeps.decide>[0]) => {
+        if (req.operatorBlacklist === true) throw new Error("batch-payto-bundle-fail");
+        return baseDeps.decide(req);
+      },
+    };
+    try {
+      const mk = (pay_to: string) => ({
+        url: URL,
+        payment_requirements: { scheme: "exact", network: "eip155:8453", pay_to, asset: ASSET, amount: "1000" },
+      });
+      const batch = await batchJson(deps, [mk(BLOCK_PAY), mk(OTHER_PAY)]);
+      assert.equal(batch.items[0]?.error, "temporarily_unavailable");
+      assert.notEqual(batch.items[1]?.recommendation, "BLOCK");
+      assert.equal("error" in (batch.items[1] ?? {}), false);
+    } finally {
+      __setCheckSellerCacheForTests(null);
+    }
+  });
 }
