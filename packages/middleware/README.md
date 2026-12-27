@@ -66,11 +66,14 @@ export const POST = withVouchGate(
   {
     apiUrl: process.env.VOUCH_API_URL!,
     apiKey: process.env.VOUCH_API_KEY!,
-    getAddress: (req) => new URL(req.url).searchParams.get("payer") ?? undefined,
+    getAddress: (req) => verifiedPayer(req), // the payer from the verified payment
   },
   async (req, trust) => Response.json({ ok: true, trust }),
 );
 ```
+
+`verifiedPayer` is your own function. It returns the payer address your x402
+verification confirmed for this request.
 
 Or inline with `createNextGate(...).check(address)` → `{ decision, response }`,
 returning `response` when it is non-null.

@@ -651,8 +651,10 @@ paths:
         `outcomeType` again for the same event returns the existing row (`200`)
         instead of creating a duplicate.
 
-        This feeds the public accuracy ledger at `GET /api/v1/accuracy`; it does
-        not affect the reported agent's live trust score.
+        This feeds the public accuracy ledger at `GET /api/v1/accuracy`. A negative
+        report also lowers the reported wallet's payee score when the reporting key
+        has a verified x402 payment to that wallet. Without such a payment the
+        report is kept and the score stays as measured.
 
         You may only report outcomes on **your own** verdicts. A `trustEventId`
         belonging to another API key is refused as `404` — the same answer as an
@@ -11197,11 +11199,11 @@ components:
         manual whitelist/blacklist changed. Scores themselves are not pushed.
         The seller.* and endpoint.* events are listed only when seller change
         alerts are on (Pro and Scale, watched seller hosts). endpoint.payto_changed
-        = an L0 probe read a payTo that differs from the one in the previous
-        passing probe. endpoint.down = the given number of failing L0 probes in a
+        = the payTo that matches the listing in a passing L0 probe differs from
+        the one in the earlier passing probe. endpoint.down = the given number of failing L0 probes in a
         row (default 3). endpoint.recovered = a passing probe after endpoint.down.
-        endpoint.price_changed = the amount read by a passing probe differs from
-        the previous passing probe. They are written when the probe runs and
+        endpoint.price_changed = the amount that matches the listing in a passing
+        probe differs from the one in the earlier passing probe, in the same asset. They are written when the probe runs and
         sent by the job that runs every 5 minutes.
 
     Webhook:
@@ -11721,7 +11723,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-27.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-27.2. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -11764,7 +11766,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-27.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-27.2 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -11889,13 +11891,19 @@ components:
             resource on another network. L2 reads it the way it reads a
             sibling delivery, and the evidence names the listing that holds
             it. Purchases on another network or to another pay_to do not
-            count this way. A failure where no money moved is at most a WARN
-            (l1_never_delivered when nothing was ever delivered). When no
-            result came back and it is not yet known whether money moved (an
-            empty 2xx with no settlement linked, a receipt still awaiting
-            on-chain verification, or a signed attempt that failed less than
-            90 minutes ago), l1_empty_2xx_settlement_unknown makes it a
-            WARN, never an ALLOW, until it settles. l1_latest_failed
+            count this way. Since rules 2026-12-27.2, when this listing's
+            pay_to differs from each pay_to that vet402 has a delivered
+            purchase to on this listing's network, the decision carries
+            payto_changed_unverified, a WARN, until a purchase delivers to
+            the pay_to in use now. A delivery on another network does not
+            count, and a listing with no delivery on its network is not
+            compared this way. A failure where no money moved is at most a
+            WARN (l1_never_delivered when nothing was ever delivered). When
+            no result came back and it is not yet known whether money moved
+            (an empty 2xx with no settlement linked, a receipt still
+            awaiting on-chain verification, or a signed attempt that failed
+            less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes
+            it a WARN, never an ALLOW, until it settles. l1_latest_failed
             (something delivered, but the latest counted attempt did not) is
             a WARN. ALLOW needs a delivery within 30 days
             (l1_basis.fresh_days); otherwise l1_stale and a WARN, also the
