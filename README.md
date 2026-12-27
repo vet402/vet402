@@ -19,7 +19,7 @@ npx vet402 check https://llm.gedx402.com/v1/chat/code
 
 Any x402 URL works. The one above is a listed seller, used only as an example.
 
-The output shows the verdict (`ALLOW`, `WARN`, `BLOCK`, or `UNKNOWN`), the reason codes, and the record URL. The verdict changes as the record ages, so read it when you are about to pay.
+The output shows the verdict (`ALLOW`, `WARN`, `BLOCK`, or `UNKNOWN`). For `ALLOW`, `WARN` and `BLOCK` it also shows any reason codes and the record URL. For `UNKNOWN` it shows the reason. The verdict can change as the record ages, so read it when you are about to pay.
 
 ```bash
 curl -sL "https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code"
@@ -72,7 +72,7 @@ ERC-8004: vet402 is agent 9907 on Celo ([registration file](https://vet402.com/.
 
 ## Chains vet402 buys on
 
-vet402 pays x402 sellers with its own funds and publishes every attempt. By December 28, 2026 it had paid sellers and received content on Base, Solana, Celo, Arc, Arbitrum One, Stellar, XRPL, Tempo, BNB Chain, Avalanche C-Chain, Robinhood Chain and Hedera. For current counts by chain, read `l1.byChain` at https://vet402.com/api/v1/observatory/state.
+vet402 pays x402 sellers with its own funds and publishes every attempt. By December 28, 2026 it had paid sellers and received content on Base, Solana, Celo, Arc, Arbitrum One, Stellar, XRPL, Tempo, BNB Chain, Avalanche C-Chain, Robinhood Chain and Hedera. For current counts and the network id of each chain, read `l1.byChain` at https://vet402.com/api/v1/observatory/state. vet402 pays in USDC.e on Tempo, RLUSD on XRPL and USD1 on BNB Chain. The assets it pays with are listed at https://vet402.com/observatory/methodology.
 
 **BNB Chain.** vet402 pays sellers that accept USD1 (`0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d`) by EIP-3009 on eip155:56, and every settled BNB Chain row is bound to the nonce vet402 signed. To list them:
 
