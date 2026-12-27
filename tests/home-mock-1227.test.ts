@@ -552,6 +552,11 @@ test("the versions on the home page are the versions of the packages", async () 
   process.env.GATEWAY_PAY_PLAN_ENABLED = "true";
   try {
     assert.ok(LP_PACKAGES.includes(`${mcpToolList().length} tools`));
+    const names = mcpToolList().map((t) => t.name).join(", ");
+    for (const file of ["public/llms.txt", "public/llms-full-prose.txt"]) {
+      assert.ok(readFileSync(file, "utf8").includes(`Tools (${mcpToolList().length}), in \`tools/list\` order: ${names}.`), file);
+    }
+    assert.deepEqual(mcpToolList().filter((t) => !t.readOnly).map((t) => t.name), ["request_payment_approval", "get_payment_approval"]);
   } finally {
     if (before === undefined) delete process.env.GATEWAY_PAY_PLAN_ENABLED;
     else process.env.GATEWAY_PAY_PLAN_ENABLED = before;

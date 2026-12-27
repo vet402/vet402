@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
     // 2026-12-13: 日の上限の get_key_url（?ref=）から来た鍵の作成を数える。応答の後に走り、作成の応答は変えない。
     recordLimitRefKeyCreated((body as { ref?: unknown } | null)?.ref);
     const sellerWatchCap = paidChangeNotifyEnabled() ? sellerChangeAlertsLimitFor(billingPlanIdFromAuth(created.plan)) : null;
-    const res = NextResponse.json({ ...created, sellerWatchCap }, { status: 201 });
+    const res = NextResponse.json({ ...created, sellerWatchCap }, { status: 201, headers: { "Cache-Control": "no-store" } });
     scheduleKeyIssuanceMailForUser({
       userId,
       apiKey: created.key,

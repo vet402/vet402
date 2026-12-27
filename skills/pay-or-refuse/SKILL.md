@@ -20,7 +20,7 @@ is a machine-readable list of reason codes, and it happens *before* money can mo
 ## When to use this skill
 
 - An HTTP call answered `402 Payment Required` with a `PAYMENT-REQUIRED` header (x402).
-- You hold a payer wallet and are deciding whether to sign a USDC transfer on Base.
+- You hold a payer wallet and are deciding whether to sign a USDC transfer on Base or Solana.
 - The user asks "is it safe to pay this seller?" or "pay this if it's legit".
 
 Do **not** use it to score a wallet or an ERC-8004 agent in general; that is `check_payee_trust` /
@@ -150,7 +150,7 @@ fails if this table and those constants drift apart. Server `reason_codes` (for 
 | `payee_mismatch` | the 402's `payTo` is not the `payee` you expected | stop; a changed payee is the classic redirect attack. Never "fix" `payee` from the 402 |
 | `payee_unverified_on_rail` | vet402 checked this payee on a different chain, and the payee list for the seller does not have it on the chain you would pay on | stop; nobody has checked this payee on this chain yet. Pay on the chain vet402 checked, or wait until this one is checked |
 | `price_unverified` | the price could not be compared: a different chain or asset, or the token's decimals differ from what vet402 recorded | stop when you allow WARN or waive vet402; the gate will not guess a price it cannot compare |
-| `chain_or_asset_mismatch` | no accept is Base mainnet + canonical USDC + scheme `exact` | stop; this gate pays USDC on Base only |
+| `chain_or_asset_mismatch` | no accept matches the payee: Base mainnet + canonical USDC for a `0x` payee, Solana USDC over x402 v2 for a base58 payee, scheme `exact` | stop; this gate pays USDC on Base and Solana only |
 | `no_eligible_accept` | the 402 was readable but offered no payable option | stop; report the seller's accepts to the user |
 | `evidence_unavailable` | `/decision` or the 402 could not be read (network, non-JSON, wrong API key) | not an ALLOW. Check `VOUCH_API_URL` / `VOUCH_API_KEY`, retry once later; do not pay blind |
 | `decision_stale` | the `/decision` body is outside the freshness window (or ALLOW with no `scoredAt` / `cacheExpiresAt`) | the SDK refetches once; if still stale, do not pay until vet402 rescored |
@@ -258,9 +258,10 @@ Environment for the MCP server (all optional; the gate refuses loudly for whatev
 | variable | when you need it |
 |---|---|
 | `VOUCH_API_URL` | defaults to `https://vet402.com/api/v1` in the plugin manifest |
-| `VOUCH_API_KEY` | any judgement of an *uncatalogued* seller (payee score is a keyed read). Catalogued sellers answer key-less at 60 requests/min per IP. Free at <https://vet402.com/signup> |
+| `VOUCH_API_KEY` | any judgement of an *uncatalogued* seller (payee score is a keyed read). Catalogued sellers answer key-less at 60 requests/min per IP, and the first 100 checks per IP each UTC day are free without a key. Free at <https://vet402.com/signup> |
 | `GRAPH_API_KEY` | `policy.evidence.source` = `subgraph` or `both` |
 | `VOUCH_PAYER_PRIVATE_KEY` + `npm i viem` in the server package | actually paying. Without both, every payment attempt refuses with `payer_not_configured`; the server cannot move money by default, on purpose |
+| `VOUCH_SOLANA_PAYER_SECRET_KEY` + `SOLANA_RPC_URL` | paying a base58 payee in Solana USDC |
 
 ## Where the code is
 

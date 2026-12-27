@@ -2,14 +2,21 @@
 // Body copy for /x402/check-a-seller (HTML and .md share these strings).
 // 入口: CHECK_SELLER_SECTIONS。
 // ============================================================
+import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled } from "@/lib/keyless-daily/config";
 import { KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { SITE_URL } from "@/lib/site-url";
+
+/** The daily free count, next to the per-minute limit. Empty while the daily limit is off. */
+export function checkSellerDailyLine(): string {
+  if (!keylessDailyEnabled()) return "";
+  return `Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} seller checks per IP each UTC day are free, and /api/v1/resolve is not in that count.`;
+}
 
 /** Body copy for /x402/check-a-seller (HTML and .md share these strings). */
 export const CHECK_SELLER_SECTIONS = {
   checkByUrl: {
     title: "Check by URL",
-    body: `GET /api/v1/check?url= returns what vet402 recorded when it paid that x402 URL, including recommendation, delivery, verified_terms, and recent purchases. It needs no API key and shares the per-IP limit with /api/v1/resolve. ${KEYLESS_READ_STOP} Shapes are in the API reference at https://vet402.com/docs/api.`,
+    body: `GET /api/v1/check?url= returns what vet402 recorded when it paid that x402 URL, including recommendation, delivery, verified_terms, and recent purchases. It needs no API key and shares the per-minute limit for each IP with /api/v1/resolve. ${checkSellerDailyLine()}${keylessDailyEnabled() ? " " : ""}${KEYLESS_READ_STOP} Shapes are in the API reference at https://vet402.com/docs/api.`,
   },
   bazaarDelivery: {
     title: "Check an x402 Bazaar seller before paying",

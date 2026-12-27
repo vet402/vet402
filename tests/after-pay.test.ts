@@ -455,7 +455,7 @@ test("知らない tx は not_found で、掲載も delivery も読まない", a
   assert.equal(out.payee.status, "not_checked");
   assert.equal(out.delivery.status, "not_checked");
   assert.deepEqual(out.refund_basis.grounds, ["payment_not_found"]);
-  assert.match(out.refund_basis.summary, /was not found on eip155:8453\. There is no on-chain payment to refund\./);
+  assert.match(out.refund_basis.summary, /was not found on eip155:8453 yet\. It may not be indexed yet\. Check again later\./);
   assert.deepEqual(calls, []);
 });
 

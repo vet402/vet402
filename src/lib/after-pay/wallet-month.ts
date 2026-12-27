@@ -396,6 +396,9 @@ export type RefundBasisResult = {
     paid_to: string | null;
     asset: string | null;
     amount: string | null;
+    assets_read: string[];
+    ambiguous: boolean;
+    payer_found: boolean | null;
   };
   listing: { url: string | null; method: string | null; payee_status: AfterPayResult["payee"]["status"]; declared_pay_to: string | null };
   this_payment: PaymentVerdictOf;
@@ -451,6 +454,9 @@ export async function buildRefundBasis(input: AfterPayInput, deps: RefundBasisDe
       paid_to: p.to,
       asset: p.asset,
       amount: p.amount,
+      assets_read: p.assets_read ?? [],
+      ambiguous: p.ambiguous ?? false,
+      payer_found: p.payer_found ?? null,
     },
     listing: {
       url: ap.payee.listing?.url ?? input.url,

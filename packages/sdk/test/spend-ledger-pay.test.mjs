@@ -42,6 +42,8 @@ import { allowlistFetch, decisionFreshness, defaultVerifiedTerms, withAutoResolv
 import { world, payToOf, API } from "./_safe-pay-harness.mjs";
 import { createFindAndPaySignatureStore } from "../dist/index.js";
 import { keypairFromSeedFill } from "./_solana-keypair.mjs";
+import { waitForLockFile } from "./_lock-held.mjs";
+import { LOCK_BASENAME } from "../dist/file-spend-ledger.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const worker = join(here, "spend-ledger-pay-worker.mjs");
@@ -2096,7 +2098,7 @@ test("§2.6 ledger busy with enforced rules → sign 0", async () => {
     mpWorker,
     JSON.stringify({ dir, rulesPath, rulesEnforced: "1", mode: "hold_lock", holdLockMs: "4000" }),
   ], { stdio: "ignore" });
-  await delay(400);
+  await waitForLockFile(join(dir, LOCK_BASENAME));
   const ledger = createTestSpendLedger(dir, 5, { rulesEnforced: true, testing: { lockWaitMs: 300 } });
   const { r, signs } = await payOrRefuseLedgerFaultCase({ dir, ledger });
   holder.kill("SIGKILL");
@@ -2112,7 +2114,7 @@ test("§2.6 ledger busy without rules → sign 1, paid, notice", async () => {
     mpWorker,
     JSON.stringify({ dir, rulesEnforced: "0", mode: "hold_lock", holdLockMs: "4000" }),
   ], { stdio: "ignore" });
-  await delay(400);
+  await waitForLockFile(join(dir, LOCK_BASENAME));
   const ledger = createTestSpendLedger(dir, 5, {
     rulesPath: null,
     rulesEnforced: false,

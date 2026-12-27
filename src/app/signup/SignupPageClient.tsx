@@ -21,7 +21,7 @@ const FREE_MONTHLY_SCORE_LOOKUPS = BILLING_PLANS.free.monthlyLimit.toLocaleStrin
 // in src/lib/dashboard/signup-core.ts), and anything unrecognized maps to "other".
 const KNOWN_SIGNUP_FAILURE_REASONS = new Set([
   "invalid_origin",
-  "rate_limit_exceeded",
+  "rate_limited",
   "invalid_request",
   "invalid_invite_code",
   "email_already_registered",

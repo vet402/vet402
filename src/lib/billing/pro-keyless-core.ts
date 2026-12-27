@@ -708,7 +708,16 @@ export async function handleProKeylessRecovery(request: NextRequest, deps: ProKe
     );
   }
   const minted = await deps.directory.replaceKey(accountId);
-  if (!minted) return json({ error: "temporarily_unavailable" }, 503, { "Retry-After": "2" });
+  if (!minted) {
+    return json(
+      {
+        error: "temporarily_unavailable",
+        detail: "No new key was made. This signature is used up: sign key_recovery.message with a new nonce and try again.",
+      },
+      503,
+      { "Retry-After": "2" },
+    );
+  }
   return json(
     {
       ok: true,
