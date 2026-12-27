@@ -62,6 +62,8 @@ if (!TEST_DB) {
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
     assert.equal(res.headers.get("x-robots-tag"), "noindex");
+    assert.equal(res.headers.get("cache-control"), "private, no-store");
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
     assert.match(await res.text(), /^ALLOW\. /);
     assert.equal(await used(ip), 1);
     assert.equal((await check(checkReq(ip))).status, 200);
@@ -151,5 +153,88 @@ if (!TEST_DB) {
     const cut = await (await route.GET(textReq("198.51.100.34", `${WITH_VERDICT_URL}?k=SEKRIT`))).text();
     assert.ok(cut.includes("Note: ") && !cut.includes("SEKRIT"));
     assert.equal(route.POST!().status, 405);
+  });
+
+  // Next は rewrite の後も request.url に打たれたままの URL を残す（2026-12-28 next start で実測）。
+  test("route に届いた request.url の問い合わせの文字列は、答え・ヘッダ・記録・画面のログに出ない", async () => {
+    const ctx = await setup();
+    const { GET } = await import("@/app/check/text/route");
+    const { readFileSync } = await import("node:fs");
+    const code = readFileSync("src/app/check/text/route.ts", "utf8").replace(/^\s*\/\/.*$/gm, "");
+    assert.doesNotMatch(code, /request\.(?:url|nextUrl)/);
+    const logged: string[] = [];
+    const real = { log: console.log, warn: console.warn, error: console.error, info: console.info };
+    for (const k of Object.keys(real) as (keyof typeof real)[]) console[k] = (...a: unknown[]) => void logged.push(a.map(String).join(" "));
+    let seen = "";
+    try {
+      const res = await GET(
+        new NextRequest(`https://vet402.com/https:/seller-with-record.example/v1/x?k=SEKRIT`, {
+          headers: { "x-real-ip": "198.51.100.36", "x-vet402-check-target": WITH_VERDICT_URL, "x-vet402-check-dropped": "1" },
+        }),
+      );
+      assert.equal(res.status, 200);
+      seen = `${await res.text()}${[...res.headers].join()}${JSON.stringify(await usage(ctx))}`;
+    } finally {
+      Object.assign(console, real);
+    }
+    const hosts = JSON.stringify(await ctx.db.execute(ctx.sql`SELECT * FROM host_lookup_daily`));
+    assert.match(hosts, /seller-with-record/);
+    assert.ok(!`${seen}${hosts}${logged.join()}`.includes("SEKRIT"));
+  });
+
+  // 2026-12-28 点検の再現: クエリつきの出品は別の物。2回買って2回届いた URL に「まだ払っていない」と答えていた。
+  test("クエリつきの出品: 捨てた後の住所の答えを、完全な URL の答えに見せない（本物の読み方と DB）", async () => {
+    const { db, sql } = await setup();
+    const { setMcpDepsForTest } = await import("@/lib/mcp/deps");
+    setMcpDepsForTest(null);
+    const C = await import("@/lib/ids/canonical");
+    const { proxy } = await import("@/proxy");
+    const { GET } = await import("@/app/check/text/route");
+    const { GET: check } = await import("@/app/api/v1/check/route");
+    const { URL_PREFIX_FULL_URL_NEXT } = await import("@/lib/url-prefix/answer-refusal");
+    const pay = `0x${"ab".repeat(20)}`;
+    const clean = async () => {
+      await db.execute(sql`DELETE FROM x402_l1_purchases WHERE pay_to = ${pay}`);
+      await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_key LIKE 'urlprefix-%'`);
+    };
+    const add = async (url: string, seq: number) => {
+      const r = (await db.execute(sql`INSERT INTO x402_endpoints (resource_key, resource_url, source, method, network, pay_to, price_amount, price_asset, status, canonical_url, resource_id, endpoint_hash, payee_id)
+        VALUES (${`urlprefix-${seq}`}, ${url}, 'cdp_bazaar', 'GET', 'eip155:8453', ${pay}, '1000', '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913', 'active', ${C.canonicalUrl(url)!.url}, ${C.resourceId("GET", url)}, ${C.endpointHash(url)}, ${C.payeeId("eip155:8453", pay)}) RETURNING id::text AS id`)) as unknown as { rows?: { id: string }[] };
+      const id = (r.rows ?? (r as unknown as { id: string }[]))[0]!.id;
+      for (let i = 0; i < 2; i++)
+        await db.execute(sql`INSERT INTO x402_l1_purchases (endpoint_id, status, network, pay_to, tx_hash, http_status_paid, payload_non_empty, settlement_verified, attempted_at)
+          VALUES (${id}::uuid, 'settled', 'eip155:8453', ${pay}, ${`0x${(1228_0000 + seq * 10 + i).toString(16).padStart(64, "0")}`}, 200, true, true, now() - interval '3 days')`);
+    };
+    let n = 40;
+    const prefixed = async (path: string) => {
+      const p = await proxy(new NextRequest(`https://vet402.com${path}`));
+      const headers: Record<string, string> = { "x-real-ip": `198.51.100.${++n}` };
+      for (const k of ["x-vet402-check-target", "x-vet402-check-dropped"]) {
+        const v = p.headers.get(`x-middleware-request-${k}`);
+        if (v) headers[k] = v;
+      }
+      return (await (await GET(new NextRequest(p.headers.get("x-middleware-rewrite")!, { headers }))).text()).split("\n");
+    };
+    await clean();
+    try {
+      // 1. 出品はクエリつきだけ
+      await add("https://urlprefix-q.example/x?type=b", 1);
+      const full = await (await check(new NextRequest(`https://vet402.com/api/v1/check?url=${encodeURIComponent("https://urlprefix-q.example/x?type=b")}`, { headers: { "x-real-ip": "198.51.100.40" } }))).json();
+      assert.deepEqual([full.not_in_catalog, full.delivery?.paid_attempts, full.delivery?.delivered], [false, 2, 2], "前提: 完全な URL には記録がある");
+      const cut = await prefixed("/https:/urlprefix-q.example/x?type=b");
+      assert.equal(cut[0], "NO RECORD. vet402 has no record for the address without the part that was dropped. It did not look up the full URL.");
+      assert.ok(cut.some((l) => l.startsWith(`Next: ${URL_PREFIX_FULL_URL_NEXT} `)));
+      assert.doesNotMatch(cut.join("\n"), /not paid it|type=b|No paid test/);
+      // 2. 出品はクエリの無い方だけ。その判定は、クエリつきの URL の判定ではない
+      await add("https://urlprefix-r.example/x", 2);
+      const bare = await prefixed("/https:/urlprefix-r.example/x");
+      const other = await prefixed("/https:/urlprefix-r.example/x?type=b");
+      const word = bare[0]!.split(".")[0]!;
+      assert.match(word, /^(?:ALLOW|WARN|BLOCK)$/);
+      assert.ok(other[0]!.startsWith(`${word}. This is for the address without the part that was dropped. `), other[0]);
+      assert.doesNotMatch(bare.join("\n"), /dropped|full URL/);
+    } finally {
+      await clean();
+    }
   });
 }

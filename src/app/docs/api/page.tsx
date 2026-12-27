@@ -245,7 +245,8 @@ export default async function ApiDocsPage() {
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
             For a tool that can open a page and nothing else, put <code>{SITE_URL}/</code> in front of the URL:{" "}
             <code className="text-brand-deep [overflow-wrap:anywhere]">{URL_PREFIX_EXAMPLE}</code> answers in a few lines
-            of plain text and shares the limits of this check. The query string is dropped.
+            of plain text and shares the limits of this check. The query string is dropped. Leave API keys and logins out
+            of the URL.
           </p>
           {/* 2026-12-08 監査 r2 B: 偽の鍵でも黙って 200 だった。答えは変えず、x-vet402-key と本文の api_key で知らせる。 */}
           <p className="mt-1 text-[0.8125rem] text-brand-lift">

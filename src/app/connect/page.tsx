@@ -101,7 +101,7 @@ export default async function ConnectPage() {
               </p>
               <MonoCode code={CONNECT_KEYLESS_CHECK_CURL} label="curl check without a key" />
               <p className={styles.keylessLabel}>
-                To read it as plain text, open the seller URL behind vet402.com:{" "}
+                To read it as plain text, put https://vet402.com/ in front of the seller URL:{" "}
                 <code className={styles.inlineCode}>{URL_PREFIX_EXAMPLE}</code>
               </p>
             </li>

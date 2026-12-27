@@ -23,7 +23,8 @@ const PREFIX_RE = /^\/([a-z][a-z0-9+.-]*)(:|%3a)(\/|%2f|$)/i;
 const UNSAFE_RE = /[\u0000-\u0020\u007f\\]/;
 
 /**
- * 打たれたままのホスト名。completeHttpsUrl（src/lib/ids/url-text.ts）と同じく、ASCII の [a-z0-9.-] だけを読む。
+ * 打たれたままのホスト名。completeHttpsUrl（src/lib/ids/url-text.ts）と同じく、名前は ASCII の [a-z0-9.-] だけを読む
+ * （あちらは https:// の無い文字を補うかの判断なので、ポートと IP アドレスも断る。ここは https:// つきなので通す）。
  * 全角・似た文字・xn-- は、見た目と違う売り手の記録を返すので断る（new URL は全角を ASCII に直してしまう）。
  */
 function isPlainTypedHost(rest: string): boolean {

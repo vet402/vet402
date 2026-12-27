@@ -6,24 +6,36 @@
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
 import { reasonTextOf } from "@/lib/decision/reason-text";
-import { NO_RECORD_NEXT, verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { SITE_URL } from "@/lib/site-url";
-import { URL_PREFIX_DROPPED_NOTE } from "@/lib/url-prefix/answer-refusal";
+import { URL_PREFIX_DROPPED_NOTE, URL_PREFIX_FULL_URL_NEXT, URL_PREFIX_NO_RECORD_DROPPED } from "@/lib/url-prefix/answer-refusal";
 import { lastDeliveredLabel, verdictCardDataFromCheck, type VerdictCardData } from "@/lib/verdict/card-data";
 import { checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
 
 /** 住所の形でない値（空白や文を含むもの）は出さない。 */
 const ADDRESS_RE = /^[A-Za-z0-9:._-]{1,128}$/;
 
-function verdictLine(check: CheckJson): string {
+const NO_RECORD_LINE = "vet402 has no paid test of this URL to show. This is neither an ALLOW nor a BLOCK.";
+/** 出品はクエリつきで別の物として数える。捨てた後の住所の判定を、完全な URL の判定に見せない。 */
+const DROPPED_SCOPE = "This is for the address without the part that was dropped.";
+
+function verdictLine(check: CheckJson, dropped: boolean): string {
+  if (check.not_in_catalog) return `NO RECORD. ${dropped ? URL_PREFIX_NO_RECORD_DROPPED : NO_RECORD_LINE}`;
+  return `${check.recommendation ?? "NO VERDICT"}. ${dropped ? `${DROPPED_SCOPE} ` : ""}${verdictReason(check)}`;
+}
+
+function verdictReason(check: CheckJson): string {
   const rec = check.recommendation;
-  if (check.not_in_catalog) return `NO RECORD. ${NO_RECORD_NEXT}`;
-  if (!rec) return "NO VERDICT. vet402 has a listing for this URL and no recommendation to give right now.";
+  if (!rec) return "vet402 has a listing for this URL and no recommendation to give right now.";
   const code = homeVerdictTopReason(rec, check.reason_codes);
   // l1_delivered の固定の文は 202 の扱いを別の長い文で補うので、どちらの届き方でも正しい短い文で言う。
-  if (code === "l1_delivered") return `${rec}. vet402 paid this URL within the 30 day window and content came back.`;
+  if (code === "l1_delivered") return "vet402 paid this URL within the 30 day window and content came back.";
+  // l0_unverified の固定の文は「隣のコードが理由を言う」で終わるが、この答えにコードは載らない。
+  if (code === "l0_unverified") {
+    return "vet402 has not measured a valid HTTP 402 from this URL recently. The cause is in reason_codes in the JSON.";
+  }
   const text = code ? reasonTextOf(code) : null;
-  return text ? `${rec}. ${withAsyncResultNote(code!, text)}` : `${rec}. The reason codes are in the JSON.`;
+  return text ? withAsyncResultNote(code!, text) : "The reason codes are in the JSON.";
 }
 
 function paidTestsLine(d: VerdictCardData): string {
@@ -36,7 +48,8 @@ function paidTestsLine(d: VerdictCardData): string {
 
 function priceLine(d: VerdictCardData): string {
   const t = d.terms;
-  if (!t || !ADDRESS_RE.test(t.payTo)) return "Price: not known, vet402 has no delivered purchase to read it from";
+  // 届いた購入があっても、受取先や資産を確かめられない記録（XRPL など）では条件が無い。
+  if (!t || !ADDRESS_RE.test(t.payTo)) return "Price: not known from this record. The 402 from the seller states it.";
   return `Price: ${t.amount} on ${t.network}, paid to ${t.payTo} (the last delivered purchase)`;
 }
 
@@ -44,21 +57,21 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
   const jsonUrl = checkApiUrl(url);
   const d = verdictCardDataFromCheck(check, url, jsonUrl);
   const next = check.not_in_catalog
-    ? `Watch this seller for a first record: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
+    ? `Pay only under your own ceiling, or pick a seller with a record. Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
     : check.recommendation
       ? verdictNextStep(check.recommendation, check.reason_codes)
       : "Read the record before you pay.";
   const lines = [
-    verdictLine(check),
-    `Last delivery: ${lastDeliveredLabel(d)}`,
+    verdictLine(check, dropped),
+    `Last delivery: ${check.not_in_catalog ? "none on record" : lastDeliveredLabel(d)}`,
     paidTestsLine(d),
     priceLine(d),
-    `Next: ${next}`,
+    `Next: ${dropped ? `${URL_PREFIX_FULL_URL_NEXT} ` : ""}${next}`,
     `Record: ${check.record_url ?? "none yet"}`,
     `JSON: ${jsonUrl}`,
   ];
   if (check.pay_to_flags.length > 0) {
-    lines.push("Flag: a recipient on this record is listed on the public OFAC SDN list. See pay_to_flags in the JSON.");
+    lines.splice(1, 0, "Flag: a recipient on this record is listed on the public OFAC SDN list. See pay_to_flags in the JSON.");
   }
   if (dropped) lines.push(`Note: ${URL_PREFIX_DROPPED_NOTE}`);
   return `${lines.join("\n")}\n`;

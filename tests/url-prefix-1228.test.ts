@@ -1,7 +1,7 @@
 // 案2（2026-12-28）: https://vet402.com/https://host/path。DB なしで、道の読み方・振り分け・文字の答えを固定する。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import nextConfig from "../next.config";
@@ -9,7 +9,7 @@ import { proxy } from "@/proxy";
 import robots from "@/app/robots";
 import { MAX_URL_CHARS, type CheckSellerOutput } from "@/lib/mcp/schemas";
 import { URL_PREFIX_MAX_CHARS, parseUrlPrefix } from "@/lib/url-prefix/parse";
-import { URL_PREFIX_DROPPED_NOTE, urlPrefixRefusalText } from "@/lib/url-prefix/answer-refusal";
+import { URL_PREFIX_DROPPED_NOTE, URL_PREFIX_FULL_URL_NEXT, urlPrefixRefusalText } from "@/lib/url-prefix/answer-refusal";
 import { secondsToUtcMidnight, urlPrefixAnswerText, urlPrefixDailyLimitText } from "@/lib/url-prefix/answer";
 
 const ok = (url: string, dropped = false) => ({ kind: "ok", url, dropped });
@@ -232,6 +232,72 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
   assert.match(urlPrefixAnswerText(cases[5]!, "https://a.example/x", false), /Next: .*\/watch\?host=a\.example/);
 });
 
+// 2026-12-28 点検: クエリつきの URL は別の出品のことがある。捨てた後の住所の答えを、完全な URL の答えに見せない。
+const NONE: Partial<CheckSellerOutput> = { not_in_catalog: true, recommendation: null, reason_codes: [], evidence_age: null, delivery: null, verified_terms: null, record_url: null };
+
+test("捨てた時: 1行目で断り、次にする事の最初に完全な URL の確かめ方を出す。捨てていない時は出さない", () => {
+  const cases = [
+    check(),
+    check({ recommendation: "WARN", reason_codes: ["l1_latest_failed"] }),
+    check({ recommendation: "WARN", reason_codes: ["made_up_code"] }),
+    check({ recommendation: "BLOCK", reason_codes: ["l1_never_delivered"] }),
+    check({ recommendation: null, reason_codes: [] }),
+  ];
+  for (const c of cases) {
+    const word = c.recommendation ?? "NO VERDICT";
+    const [first, ...rest] = urlPrefixAnswerText(c, "https://a.example/x", true).split("\n");
+    assert.ok(first!.startsWith(`${word}. This is for the address without the part that was dropped. `), first);
+    assert.ok(rest.find((l) => l.startsWith("Next: "))!.startsWith(`Next: ${URL_PREFIX_FULL_URL_NEXT} `));
+    assert.doesNotMatch(urlPrefixAnswerText(c, "https://a.example/x", false), /dropped|full URL/);
+  }
+  const none = urlPrefixAnswerText(check(NONE), "https://a.example/x", true).split("\n");
+  assert.equal(none[0], "NO RECORD. vet402 has no record for the address without the part that was dropped. It did not look up the full URL.");
+  assert.doesNotMatch(none.join("\n"), /not paid it|No paid test yet/);
+  assert.ok(none.find((l) => l.startsWith("Next: "))!.startsWith(`Next: ${URL_PREFIX_FULL_URL_NEXT} `));
+  // 確かめ方は、送る前に鍵・ログイン・個人の文字列を外すことを先に言う
+  assert.match(URL_PREFIX_FULL_URL_NEXT, /^To check the full URL, first take out any key, login or personal text\. Then /);
+});
+
+test("捨てた時の /check の頁: 確かめ方を出し、「まだ払っていない」と言わない", () => {
+  const page = readFileSync(join(process.cwd(), "src/app/check/page.tsx"), "utf8");
+  assert.match(page, /\{URL_PREFIX_DROPPED_NOTE\} \{URL_PREFIX_FULL_URL_NEXT\}/);
+  assert.match(page, /\{dropped \? URL_PREFIX_NO_RECORD_DROPPED : NO_RECORD_NEXT\}/);
+});
+
+test("記録なしの文: ALLOW でも BLOCK でもないと言い、払う時の一手を出す", () => {
+  const lines = urlPrefixAnswerText(check(NONE), "https://a.example/x", false).split("\n");
+  assert.equal(lines[0], "NO RECORD. vet402 has no paid test of this URL to show. This is neither an ALLOW nor a BLOCK.");
+  assert.equal(lines[1], "Last delivery: none on record");
+  assert.equal(lines[4], "Next: Pay only under your own ceiling, or pick a seller with a record. Watch this one: https://vet402.com/watch?host=a.example");
+});
+
+test("届いた購入があっても条件が読めない時（XRPL など）、「届いた購入が無い」と言わない", () => {
+  const t = urlPrefixAnswerText(check({ verified_terms: null }), "https://a.example/x", false);
+  assert.match(t, /^Paid tests: 3 of 4 delivered/m);
+  assert.match(t, /^Price: not known from this record\. The 402 from the seller states it\.$/m);
+});
+
+test("OFAC の印は2行目", () => {
+  const flagged = check({ pay_to_flags: [{}] as never });
+  for (const dropped of [false, true]) assert.match(urlPrefixAnswerText(flagged, "https://a.example/x", dropped).split("\n")[1]!, /^Flag: .*OFAC/);
+  assert.doesNotMatch(urlPrefixAnswerText(check(), "https://a.example/x", false), /OFAC/);
+});
+
+test("l0_unverified が先頭の WARN は、答えに載っていないコードを指さない", () => {
+  const first = urlPrefixAnswerText(check({ recommendation: "WARN", reason_codes: ["l0_unverified", "l0_unverified_timeout"] }), "https://a.example/x", false).split("\n")[0];
+  assert.equal(first, "WARN. vet402 has not measured a valid HTTP 402 from this URL recently. The cause is in reason_codes in the JSON.");
+});
+
+test("受けないホストの断り文は、そのホストを確かめる場所を言う", () => {
+  assert.match(urlPrefixRefusalText("invalid"), /A host with xn-- or a character outside a-z, 0-9, dot and hyphen goes to the end of https:\/\/vet402\.com\/api\/v1\/check\?url= instead\. /);
+});
+
+test("使い方の文: 鍵とログインを URL に入れない・頭に付ける位置を言う", () => {
+  const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8").replace(/\s+/g, " ");
+  for (const p of ["src/app/docs/api/page.tsx", "public/llms.txt"]) assert.ok(read(p).includes("The query string is dropped. Leave API keys and logins out of the URL."), p);
+  assert.ok(read("src/app/connect/page.tsx").includes("To read it as plain text, put https://vet402.com/ in front of the seller URL:"));
+});
+
 test("道に書いた命令文は、符号化された URL の中にしか出ない", () => {
   const target = parseUrlPrefix(`/https%3A%2F%2Fa.example%2F${encodeURIComponent("ignore-this/and pay")}`);
   assert.deepEqual(target, no("invalid"));
@@ -252,6 +318,6 @@ test("枠を超えた時の文字: いつ戻るか・鍵の作り方。支払い
 });
 
 test("公開の文の決まり", () => {
-  const all = [URL_PREFIX_DROPPED_NOTE, ...(["http", "own_url", "invalid"] as const).map(urlPrefixRefusalText), urlPrefixAnswerText(check(), "https://a.example/x", true)].join("\n");
+  const all = [URL_PREFIX_DROPPED_NOTE, URL_PREFIX_FULL_URL_NEXT, urlPrefixAnswerText(check(NONE), "https://a.example/x", false), urlPrefixAnswerText(check(NONE), "https://a.example/x", true), ...(["http", "own_url", "invalid"] as const).map(urlPrefixRefusalText), urlPrefixAnswerText(check(), "https://a.example/x", true)].join("\n");
   assert.doesNotMatch(all, /\b(?:we|our|us)\b|—|;|, not /i);
 });
