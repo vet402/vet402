@@ -1,0 +1,26 @@
+{
+  "x402Version": 2,
+  "resources": [
+    {
+      "resource": "https://priorseal.xyz/v1/verified-action",
+      "method": "GET",
+      "accepts": [
+        {
+          "scheme": "exact",
+          "network": "eip155:8453",
+          "amount": "120000",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0x5FBbbCbF2Ade44F5c604E5E55f11945E1ADdD231",
+          "maxTimeoutSeconds": 300
+        }
+      ],
+      "extensions": {
+        "bazaar": {
+          "info": {
+            "input": { "type": "http", "method": "GET" }
+          }
+        }
+      }
+    }
+  ]
+}

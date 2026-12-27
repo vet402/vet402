@@ -662,4 +662,52 @@ if (!TEST_DB) {
     assert.equal(byUrl[legacy]?.status, "active", "不完全なホストで legacy を閉じた");
     assert.equal(byUrl[free], undefined, "200 の新規を入れた");
   });
+
+  test("aemb.pro（url 欄・x402.json）と priorseal.xyz の行が入る", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { syncSellerWellKnown } = await import("@/lib/observatory/seller-well-known");
+    const { sellerWellKnownPublicUrl } = await import("@/lib/observatory/listing-sources");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_delisting_events`);
+
+    const aembUrl = "https://aemb.pro/v1/check/ping";
+    const priorUrl = "https://priorseal.xyz/v1/verified-action";
+
+    await syncSellerWellKnown({
+      today: "2026-12-27",
+      hosts: ["aemb.pro", "priorseal.xyz"],
+      fetchImpl: async (url) => {
+        if (url === sellerWellKnownPublicUrl("aemb.pro")) {
+          return new Response(
+            JSON.stringify({
+              resources: [{ url: aembUrl, accepts: accepts("1000") }],
+            }),
+            { status: 200 },
+          );
+        }
+        if (url === sellerWellKnownPublicUrl("priorseal.xyz")) {
+          return new Response(
+            JSON.stringify({
+              resources: [{ resource: priorUrl, method: "GET", accepts: accepts("120000") }],
+            }),
+            { status: 200 },
+          );
+        }
+        return live402(url, url === priorUrl ? "120000" : "1000");
+      },
+    });
+
+    const rows = (await db.execute(
+      sql`SELECT resource_url, status FROM x402_endpoints WHERE source = 'seller_well_known' ORDER BY resource_url`,
+    )) as unknown;
+    const list = (Array.isArray(rows) ? rows : ((rows as { rows?: unknown[] }).rows ?? [])) as {
+      resource_url: string;
+      status: string;
+    }[];
+    assert.equal(list.length, 2);
+    assert.equal(list[0]?.resource_url, aembUrl);
+    assert.equal(list[1]?.resource_url, priorUrl);
+    assert.ok(list.every((r) => r.status === "active"));
+  });
 }
