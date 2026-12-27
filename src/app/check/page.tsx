@@ -15,6 +15,7 @@ import { NO_RECORD_NEXT } from "@/lib/decision/verdict-next-step";
 import { checkPageHeading, checkPageSubject } from "@/lib/verdict/check-page";
 import { keylessDailyCheckPageGate } from "@/lib/keyless-daily/gate";
 import { keylessDailyCheckPageSharedPoolNote } from "@/lib/keyless-daily/limit-body";
+import { URL_PREFIX_DROPPED_NOTE } from "@/lib/url-prefix/answer-refusal";
 import { recordRestHostLookup } from "@/lib/api/host-lookup";
 
 /**
@@ -110,6 +111,11 @@ export default async function CheckPage({ searchParams }: Props) {
           </div>
         </div>
         <h1 className="page-title mt-8 break-words [overflow-wrap:anywhere]">{checkPageHeading(url)}</h1>
+        {one(sp.dropped) === "1" ? (
+          <p className="doc-p mt-4" data-testid="check-page-dropped">
+            {URL_PREFIX_DROPPED_NOTE}
+          </p>
+        ) : null}
         {daily.kind === "exceeded" ? (
           <div className="mt-6 w-full max-w-[34rem]" data-testid="check-page-daily-limit" role="status">
             <p className="doc-p">
