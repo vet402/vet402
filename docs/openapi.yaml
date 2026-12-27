@@ -5377,8 +5377,9 @@ paths:
         assets read on that chain. ambiguous is true when the transfers pay more than one
         recipient, and to is then the largest one or null. When several
         transfers go to the same recipient, asset and amount are those
-        of the largest one. payer_found is false when readable transfers exist and none comes from the
-        payer, and null when vet402 cannot tell. not_found means not
+        of the largest one. payer_found is false when readable transfers exist, none comes from the
+        payer and the payer is not seen paying another way, and null when vet402 cannot tell,
+        for example when the payer sent the transaction itself. not_found means not
         found yet, so check again later.
         20 requests a minute per IP. The chain read stops at 8 seconds. This route does not pay
         and does not sign.
