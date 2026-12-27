@@ -50,7 +50,7 @@ function listing(url: string, description: string | null): { url: string; descri
 
 test("rules row 2026-12-27.1 is find-only", () => {
   assert.equal(FIND_WORDS_RULES_ROW.version, "2026-12-27.1");
-  assert.equal(FIND_WORDS_RULES_ROW.effectiveAtUtc, "2026-12-27T10:00:00.000Z");
+  assert.equal(FIND_WORDS_RULES_ROW.effectiveAtUtc, "2026-12-27T08:30:00.000Z");
 });
 
 test("design table: legacy jobs stay the same in query_terms", () => {
