@@ -397,7 +397,6 @@ async function readRow(ctx: GuardContext, memory: string): Promise<EarlierPaymen
 }
 
 function judge(check: PaymentCheck, record: SafePayJournalRecord | null, ctx: GuardContext, svmDeadMs: number | null): EarlierPayment {
-  void svmDeadMs;
   if (check.kind === "expired_unused") return { ok: true, clearedExpired: true };
   if (check.kind === "used") {
     if (ctx.allowRepeatPayment) return { ok: true, clearedExpired: false };
@@ -405,7 +404,10 @@ function judge(check: PaymentCheck, record: SafePayJournalRecord | null, ctx: Gu
     return { ok: false, reason: "previous_payment_settled", detail: settledDetail(seen), record: seen };
   }
   if (check.kind === "unexpired_unused") return { ok: false, reason: "previous_payment_pending", detail: "journal_authorization_unexpired", record };
-  // Chain unreadable: do not clear a repeat from the local clock alone (allowRepeatPayment needs a chain read).
+  // The chain could not be read. Past validBefore the earlier payment cannot settle any more, so the only open
+  // question is whether it already did, and the caller may answer it with allowRepeatPayment.
+  const deadMs = svmDeadMs ?? (record === null ? null : Number(record.validBefore) * 1000 + 60_000);
+  if (ctx.allowRepeatPayment && deadMs !== null && Date.now() > deadMs) return { ok: true, clearedExpired: false };
   return { ok: false, reason: "previous_payment_pending", detail: check.reason, record };
 }
 

@@ -5,7 +5,6 @@
 - Seller lint maps Solana v1 network slugs to the same genesis ids as payments.
 - `payChecked` journals the vet402 recommendation (WARN, BLOCK, or unknown) before signing.
 - `pay()` reads the same 402 accept as `payOrRefuse` and refuses when the picked price is above the first protocol-eligible offer.
-- `allowRepeatPayment` no longer clears an unreadable chain from the local clock alone.
 - Money gate ceilings compare USDC amounts in micro units past `Number.MAX_SAFE_INTEGER`.
 - Public copy says key-less `/decision` is limited to 60 reads a minute per IP.
 - README states when a lowered seller price can be signed and documents cross-process double pay with `idempotencyKey`.

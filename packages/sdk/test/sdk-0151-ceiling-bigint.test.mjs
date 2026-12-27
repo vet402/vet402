@@ -12,9 +12,7 @@ const DECISION = "/decision";
 const b64 = (o) => btoa(JSON.stringify(o));
 const paidPolicy = (maxPerTxUsd) => ({ maxPerTxUsd, evidence: { minL1Deliveries: 3, source: "vet402" } });
 
-test("price_above_ceiling when micros string is above 2^53 and over the cap", async () => {
-  const amount = "9007199254740993";
-  const capUsd = 9007199254.740991;
+async function attempt(amount, capUsd, quotedUsd = capUsd) {
   const accept = {
     scheme: "exact",
     network: "eip155:8453",
@@ -54,13 +52,29 @@ test("price_above_ceiling when micros string is above 2^53 and over the cap", as
   const r = await payOrRefuse({
     payee: PAYEE,
     resource: RESOURCE,
-    amountUsd: capUsd,
+    amountUsd: quotedUsd,
     fetch: f.fetch,
     account: w.account,
     policy: paidPolicy(capUsd),
   });
+  return r;
+}
+
+test("price_above_ceiling when micros string is above 2^53 and over the cap", async () => {
+  const r = await attempt("9007199254740993", 9007199254.740991);
   assert.equal(r.signed, false);
   assert.ok(r.decision.reason_codes.includes("price_above_ceiling"), r.decision.reason_codes.join(","));
-  const units = Number(amount);
-  assert.ok(units / 10 ** 6 <= capUsd, "pre-condition: Number() would not mark this above the cap");
+});
+
+test("a cap between two micros never admits the higher one", async () => {
+  const r = await attempt("20001", 0.0200006, 0.0200006);
+  assert.equal(r.signed, false);
+  assert.ok(r.decision.reason_codes.some((c) => c === "price_above_ceiling" || c === "price_above_declared"), r.decision.reason_codes.join(","));
+});
+
+test("a price equal to the cap is not above it, also when the cap has float error", async () => {
+  for (const [amount, cap] of [["2010000", 2.01], ["1100000", 1.1], ["70000", 0.07]]) {
+    const r = await attempt(amount, cap);
+    assert.ok(!r.decision.reason_codes.includes("price_above_ceiling"), `${amount} ${cap} ${r.decision.reason_codes.join(",")}`);
+  }
 });

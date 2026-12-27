@@ -1868,7 +1868,8 @@ function evaluateMoneyGate(accept, maxPerTxUsd, rail = "evm", x402Version = 2, p
     }
     if (amountMicros <= 0n)
         return ["chain_or_asset_mismatch"];
-    const ceilingMicros = BigInt(Math.round(maxPerTxUsd * 10 ** USDC_DECIMALS));
+    // Round down: a cap between two micros never admits the higher one. The small term undoes float error (2.01 * 1e6).
+    const ceilingMicros = BigInt(Math.floor(maxPerTxUsd * 10 ** USDC_DECIMALS + 1e-6));
     if (amountMicros > ceilingMicros)
         return ["price_above_ceiling"];
     return null;
