@@ -1,3 +1,5 @@
+import { publicRulesVersion } from "@/lib/decision/rules-version-public";
+
 /** 名簿なしの golden 比較から除く欄（試験名に列挙する）。 */
 export const BLOCK_LIST_GOLDEN_STRIP_TOP = [
   "as_of",
@@ -63,8 +65,26 @@ export const BLOCK_LIST_GOLDEN_NETWORK_UNMATCHED_BATCH = {
   },
 } as const;
 
+/** The rules version the golden answers were recorded under. */
+const GOLDEN_RULES_VERSION = "2026-12-25.1";
+
+/**
+ * The golden answers were recorded before later rules versions took effect. The version turns over by the clock,
+ * so the recorded one is read as the one in effect now. Every other byte is still compared as recorded.
+ */
+function atCurrentRulesVersion(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(atCurrentRulesVersion);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [
+      k,
+      k === "rules_version" && v === GOLDEN_RULES_VERSION ? publicRulesVersion() : atCurrentRulesVersion(v),
+    ]),
+  );
+}
+
 export function goldenMouthExpected(scene: string, goldenMouth: unknown): unknown {
-  if (scene !== "network_unmatched") return goldenMouth;
+  if (scene !== "network_unmatched") return atCurrentRulesVersion(goldenMouth);
   if (typeof goldenMouth !== "object" || goldenMouth === null) return goldenMouth;
-  return { ...(goldenMouth as Record<string, unknown>), batch: BLOCK_LIST_GOLDEN_NETWORK_UNMATCHED_BATCH };
+  return atCurrentRulesVersion({ ...(goldenMouth as Record<string, unknown>), batch: BLOCK_LIST_GOLDEN_NETWORK_UNMATCHED_BATCH });
 }
