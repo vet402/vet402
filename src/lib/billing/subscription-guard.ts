@@ -2,6 +2,7 @@
 // Stripe の定期契約と Checkout を読み・絞る。checkout・USDC・webhook はここを通す。
 // ============================================================
 import type Stripe from "stripe";
+import { billingBaseUrl } from "./base-url";
 import { BILLING_PLANS, planFromStripePriceId, type PaidPlan } from "./plans";
 import { checkoutDisposition, resolveAccountPlanFromStripe, type StoredPlan } from "./subscription-status";
 import { dashboardErrorMessage } from "@/lib/dashboard/errors";
@@ -277,7 +278,7 @@ export function subscriptionCheckoutUrls(kind: "subscription" | "prepaid"): {
   success: string;
   cancel: string;
 } {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const appUrl = billingBaseUrl();
   return {
     success: `${appUrl}/dashboard/billing?checkout=success&kind=${kind}`,
     cancel: `${appUrl}/dashboard/billing?checkout=cancelled`,
