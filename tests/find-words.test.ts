@@ -197,8 +197,17 @@ test("jobs that act on something else, and jobs with a side topic", () => {
   for (const q of ["sending an email", "sent an email", "creating a wallet", "generated a wallet", "booking a flight", "buying bitcoin",
     "bought bitcoin", "transferring eth", "hiring for jobs", "posting a tweet", eighty]) {
     assert.equal(jobOf(q).uses.length, 0, q);
-    assert.deepEqual(termsOfJob(q).filter((t) => t !== "generate"), [], q);
+    assert.deepEqual(termsOfJob(q), q === "generated a wallet" ? ["generate"] : [], q);
   }
+  // The past forms count as the action in the words that come back, as before this change.
+  assert.deepEqual(termsOfJob("generated an image"), ["generate", "image"]);
+  assert.deepEqual(termsOfJob("converted this png to webp"), ["convert", "image"]);
+  assert.deepEqual(termsOfJob("scraped an image"), ["scrape", "image"]);
+  assert.deepEqual(termsOfJob("generating a wallet"), ["generate"]);
+  assert.match(FIND_RULE, /order, create or update something, also as sending or booking,/);
+  const coin = (path: string) => listing(`https://a.example${path}`, "Bitcoin and Ethereum price");
+  assert.equal(listingMatchesUse(coin("/v1/eth_price"), "bitcoin price"), false);
+  assert.equal(listingMatchesUse(coin("/v1/btc_price"), "ethereum price"), false);
   const kept: [string, string][] = [["creating a qr code", "qr code"], ["generated a qr code", "qr code"], ["converting currency", "exchange rate"],
     ["calling a phone number", "phone number"], ["scheduled flight status", "flight status"], ["paid news", "news"],
     ["updated exchange rate", "exchange rate"], ["companies hiring", "company"]];
