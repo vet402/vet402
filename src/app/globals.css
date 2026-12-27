@@ -1158,3 +1158,24 @@ a:hover {
     --verdict-block: #ff98ac;
   }
 }
+
+/* Verdict colours of the home page, read off the owner's mock (2026-12-27). */
+:root {
+  --lp-allow: #0a7d4b;
+  --lp-allow-bg: #e6f7ee;
+  --lp-warn: #94560a;
+  --lp-warn-bg: #fdf0dc;
+  --lp-block: #c0203c;
+  --lp-block-bg: #ffe6ea;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --lp-allow: #34d391;
+    --lp-allow-bg: #123727;
+    --lp-warn: #ffae42;
+    --lp-warn-bg: #3c2a12;
+    --lp-block: #ff6474;
+    --lp-block-bg: #3c1820;
+  }
+}

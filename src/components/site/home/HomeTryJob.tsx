@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { track } from "@/lib/analytics";
-import { verdictNextStep } from "@/lib/decision/verdict-next-step";
-import { formatPriceUsd, retestHrefFor, withHttpsScheme } from "@/components/site/home/PasteCheck";
-import { VerdictPill, type PillVerdict } from "@/components/site/home/VerdictPill";
+import { formatPriceUsd, withHttpsScheme } from "@/components/site/home/PasteCheck";
+import type { PillVerdict } from "@/components/site/home/VerdictPill";
+import { PaymentGate, StampSeal, toneClass, type GateTone } from "@/components/site/home/LpMark";
+import { LP_FLOW, LP_FLOW_SCOPE } from "@/lib/home/lp-copy";
+import { WORKBENCH_ASK, type WorkbenchAsk } from "@/lib/home/lp-events";
+import { HOME_TRY_LINE } from "@/lib/og/home-copy";
 
 /**
  * The working box of the first screen: a job in plain words, or one x402 URL.
@@ -20,9 +23,9 @@ const TIMEOUT_MS = 12_000;
 
 const TIMED_OUT = "This took too long and was stopped. Try again.";
 const OFFLINE = "Couldn't reach vet402. Check your connection, then try again.";
-const DAILY_LIMIT = "Today's free checks are used up. They return at 00:00 UTC, or get a free key.";
+const DAILY_LIMIT = "Free keyless limit reached. See pricing for more checks.";
 const BUSY = "Too many tries. Wait a minute, then try again.";
-const UNREADABLE = "vet402 couldn't read this right now. Try again shortly.";
+const UNREADABLE = "Could not load the public record. Try again.";
 
 type Alternative = {
   url: string;
@@ -35,7 +38,7 @@ type Alternative = {
 type Check = {
   recommendation?: string | null;
   reason_codes?: string[];
-  reasons?: Array<{ code: string; text: string }>;
+  reasons?: Array<{ code: string; text: string; max_recommendation?: string }>;
   delivery?: { paid_attempts?: number; delivered?: number; window_days?: number };
   not_in_catalog?: boolean;
   record_url?: string | null;
@@ -75,15 +78,6 @@ async function readJson<T>(path: string, signal: AbortSignal): Promise<{ status:
 function pillOf(check: Check): PillVerdict {
   const v = check.recommendation;
   return v === "ALLOW" || v === "WARN" || v === "BLOCK" ? v : "NONE";
-}
-
-function splitUrl(url: string): { host: string; path: string } {
-  try {
-    const u = new URL(url);
-    return { host: u.hostname, path: u.pathname === "/" ? "" : u.pathname };
-  } catch {
-    return { host: url, path: "" };
-  }
 }
 
 /** Only pages of vet402.com are linked as a record. The API answer is data, so its link is checked here. */
@@ -139,20 +133,37 @@ function urlOf(text: string): URL | null {
   }
 }
 
+export type LatestPurchase = { host: string; path: string; amount: string; asset: string; caption: string; txUrl: string | null };
+
+const FALLBACK: Partial<Record<GateTone, string>> = {
+  ALLOW: "Payment terms are checked before your agent signs.",
+  WARN: "Stop and review this seller before paying.",
+  BLOCK: "Your agent stops before paying this seller.",
+  NONE: "vet402 has no record of this seller.",
+};
+
+/** The one reason worth a headline: what delivery said for an ALLOW, the first limiting reason otherwise. */
+function headlineReason(check: Check, tone: GateTone): string | null {
+  const rows = check.reasons ?? [];
+  const row = tone === "ALLOW" ? rows.find((x) => x.code === "l1_delivered") : rows.find((x) => x.max_recommendation === tone);
+  return (row ?? rows[0])?.text ?? null;
+}
+
 export function HomeTryJob({
   s,
   latest,
   initialNeed = "",
 }: {
   s: Record<string, string>;
-  /** The newest delivered purchase, drawn by the server. Shown until the visitor asks for something. */
-  latest: ReactNode;
+  /** The newest delivered purchase, read by the server. Shown until the visitor asks for something. */
+  latest: LatestPurchase | null;
   initialNeed?: string;
 }) {
   const [text, setText] = useState(initialNeed);
   const [limit, setLimit] = useState<string>("0.05");
   const [state, setState] = useState<State>({ at: "idle" });
   const run = useRef<AbortController | null>(null);
+  const input = useRef<HTMLInputElement | null>(null);
 
   async function checkUrl(url: string, method: string | undefined, signal: AbortSignal): Promise<Check | null> {
     const checkTarget = httpsWithoutUserinfo(url);
@@ -176,7 +187,7 @@ export function HomeTryJob({
     }
     const list = found.body?.alternatives ?? [];
     if (list.length === 0) {
-      return { at: "message", text: `Nothing delivered for "${job}" at $${maxUsd} or less. Try a job below, or raise the limit.` };
+      return { at: "message", text: "No delivered APIs found for this task and limit." };
     }
     let first: Shown | null = null;
     for (const alt of list.slice(0, MAX_CHECKS)) {
@@ -219,7 +230,7 @@ export function HomeTryJob({
     const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
     const url = urlOf(value);
     track("home_paste_submit", { r: "internal" });
-    setState({ at: "loading", text: url ? "Reading its record" : "Looking for one that delivered" });
+    setState({ at: "loading", text: "Checking the public record…" });
     let next: State;
     try {
       next = url ? await byUrl(url, ac.signal) : await byJob(value.slice(0, 80), maxUsd, ac.signal);
@@ -230,7 +241,7 @@ export function HomeTryJob({
       }
     } catch (e) {
       const stop = e instanceof Stop ? e : new Stop(UNREADABLE, "other");
-      next = { at: "message", text: stop.message, ...(stop.message === DAILY_LIMIT ? { href: "/signup", link: "Get a free key" } : {}) };
+      next = { at: "message", text: stop.message, ...(stop.message === DAILY_LIMIT ? { href: "/pricing", link: "See pricing" } : {}) };
       if (run.current === ac) track("home_paste_error", { kind: stop.kind });
     } finally {
       clearTimeout(timer);
@@ -239,6 +250,30 @@ export function HomeTryJob({
     if (run.current === ac) setState(next);
   }
 
+  useEffect(() => {
+    async function onAsk(e: Event) {
+      const { path, subject } = (e as CustomEvent<WorkbenchAsk>).detail;
+      run.current?.abort();
+      const ac = new AbortController();
+      run.current = ac;
+      const timer = setTimeout(() => ac.abort(), TIMEOUT_MS);
+      setText(subject);
+      setState({ at: "loading", text: "Checking the public record…" });
+      let next: State;
+      try {
+        const check = (await readJson<Check>(path, ac.signal)).body;
+        next = check ? { at: "found", shown: { url: subject, priceUsd: null, check }, others: [] } : { at: "message", text: UNREADABLE };
+      } catch (err) {
+        next = { at: "message", text: err instanceof Stop ? err.message : UNREADABLE };
+      } finally {
+        clearTimeout(timer);
+      }
+      if (run.current === ac) setState(next);
+    }
+    window.addEventListener(WORKBENCH_ASK, onAsk);
+    return () => window.removeEventListener(WORKBENCH_ASK, onAsk);
+  }, []);
+
   function onSubmit(e: FormEvent) {
     e.preventDefault();
     void start(text);
@@ -246,26 +281,31 @@ export function HomeTryJob({
 
   const loading = state.at === "loading";
   return (
-    <div className={s.try} id="lp-check">
+    <div className={`${s.panel} ${s.try}`} id="lp-check">
       <form onSubmit={onSubmit} action="/" method="get" noValidate role="search">
-        <label htmlFor="lp-paste-url" className={s.tryLabel}>
-          What does your agent need?
-        </label>
-        <div className={s.tryRow}>
+        <div className={s.tryHead}>
+          <label htmlFor="lp-paste-url" className={s.tryLabel}>
+            <span className={s.live} aria-hidden="true" />
+            What does your agent need?
+          </label>
+          <span className={s.tryNote}>{HOME_TRY_LINE}</span>
+        </div>
+        <div className={s.askRow}>
           <input
             id="lp-paste-url"
+            ref={input}
             name="q"
             type="text"
-            className={s.tryInput}
+            className={s.input}
             value={text}
-            placeholder="A job or an API URL"
+            placeholder="web search"
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
             maxLength={2048}
             onChange={(e) => setText(e.target.value)}
           />
-          <button type="submit" className={s.tryGo}>
+          <button type="submit" className={s.btn}>
             Find
           </button>
         </div>
@@ -284,115 +324,155 @@ export function HomeTryJob({
               {job}
             </button>
           ))}
-          <label className={s.limit}>
+          <span className={s.limits} role="group" aria-label="Max">
             <span>Max</span>
-            <select value={limit} onChange={(e) => setLimit(e.target.value)}>
-              {LIMITS.map((l) => (
-                <option key={l} value={l}>
-                  ${l}
-                </option>
-              ))}
-            </select>
-          </label>
+            {LIMITS.map((l) => (
+              <button key={l} type="button" className={s.pillBtn} aria-pressed={limit === l} onClick={() => setLimit(l)}>
+                ${l}
+              </button>
+            ))}
+          </span>
         </div>
       </form>
-      <div className={s.tryOut} aria-live="polite" aria-busy={loading}>
-        {state.at === "idle" ? latest : null}
-        {state.at === "loading" ? (
-          <p className={s.tryWait}>
-            <span className={s.spin} aria-hidden="true" />
-            {state.text}
-          </p>
-        ) : null}
-        {state.at === "message" ? (
-          <p className={s.tryMsg}>
-            {state.text} {state.href ? <Link href={state.href}>{state.link}</Link> : null}
-          </p>
-        ) : null}
-        {state.at === "found" ? <Result shown={state.shown} others={state.others} s={s} /> : null}
+      <div aria-live="polite" aria-busy={loading}>
+        <Card
+          key={state.at === "found" ? state.shown.url : state.at}
+          state={state}
+          latest={latest}
+          s={s}
+          onRetry={() => void start(text)}
+          onAnother={() => {
+            input.current?.focus();
+            input.current?.select();
+          }}
+        />
       </div>
     </div>
   );
 }
 
-function Result({ shown, others, s }: { shown: Shown; others: Alternative[]; s: Record<string, string> }) {
-  const { check, url, priceUsd } = shown;
-  const verdict = pillOf(check);
-  const { host, path } = splitUrl(url);
-  const record = recordHref(check.record_url);
-  const delivery = check.delivery;
-  const hasDelivery =
-    typeof delivery?.paid_attempts === "number" && typeof delivery?.delivered === "number";
-  // An ALLOW needs no list of reasons here. The record page has them.
-  const reasons = verdict === "ALLOW" ? [] : (check.reasons ?? []).slice(0, 3);
+function tilt(e: PointerEvent<HTMLDivElement>) {
+  if (e.pointerType !== "mouse" || !window.matchMedia("(hover: hover) and (min-width: 769px) and (prefers-reduced-motion: no-preference)").matches) return;
+  const box = e.currentTarget.getBoundingClientRect();
+  const x = (e.clientX - box.left) / box.width;
+  const y = (e.clientY - box.top) / box.height;
+  const set = (name: string, value: string) => e.currentTarget.style.setProperty(name, value);
+  set("--rx", `${((0.5 - y) * 7).toFixed(2)}deg`);
+  set("--ry", `${((x - 0.5) * 8).toFixed(2)}deg`);
+  set("--mx", `${(x * 100).toFixed(1)}%`);
+  set("--my", `${(y * 100).toFixed(1)}%`);
+  e.currentTarget.dataset.tilt = "on";
+}
+
+function untilt(e: PointerEvent<HTMLDivElement>) {
+  e.currentTarget.style.removeProperty("--rx");
+  e.currentTarget.style.removeProperty("--ry");
+  delete e.currentTarget.dataset.tilt;
+}
+
+function Card({
+  state,
+  latest,
+  s,
+  onRetry,
+  onAnother,
+}: {
+  state: State;
+  latest: LatestPurchase | null;
+  s: Record<string, string>;
+  onRetry: () => void;
+  onAnother: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const shown = state.at === "found" ? state.shown : null;
+  const first = state.at === "idle" ? latest : null;
+  const tone: GateTone = shown ? pillOf(shown.check) : first ? "DELIVERED" : "WAIT";
+  const reason = shown && tone !== "NONE" ? headlineReason(shown.check, tone) : null;
+  const caption = first ? first.caption : state.at === "loading" || state.at === "message" ? state.text : (FALLBACK[tone] ?? "");
+  const price = first ? `${first.amount} ${first.asset}` : shown?.priceUsd != null ? formatPriceUsd(shown.priceUsd) : null;
+  const subject = first ? `${first.host}${first.path === "/" ? "" : first.path}` : shown ? shown.url.replace(/^https:\/\//, "") : null;
+  const record = shown ? recordHref(shown.check.record_url) : null;
+
   return (
-    <div className={s.card}>
-      <div className={s.cardTop}>
-        <VerdictPill verdict={verdict} s={s} />
-        {priceUsd !== null ? (
-          <span className={s.price}>
-            {formatPriceUsd(priceUsd)} <small>a call</small>
-          </span>
+    <div className={s.result} data-tone={tone} onPointerMove={tilt} onPointerLeave={untilt}>
+      <PaymentGate tone={tone} s={s} />
+      <p className={`${s.gateLine} ${toneClass(tone, s)}`}>{caption}</p>
+      {first || shown ? (
+        <div className={s.verdictRow}>
+          <div className={`${s.stamp} ${toneClass(tone, s)}`}>
+            <StampSeal tone={tone} s={s} />
+            <span>
+              <b>{tone === "NONE" ? "No record" : tone}</b>
+              {price ? <small>{price}</small> : null}
+            </span>
+          </div>
+          <div className={s.verdictText}>
+            {reason ? <p className={s.reason}>{reason}</p> : null}
+            <p className={s.subject}>{subject}</p>
+          </div>
+        </div>
+      ) : null}
+      <div className={s.cardActions}>
+        {tone === "ALLOW" ? (
+          <a href="#lp-connect" className={s.btn}>
+            Connect to buy
+          </a>
+        ) : null}
+        {tone === "WARN" ? (
+          <button type="button" className={s.btn} onClick={() => setOpen(true)}>
+            See why
+          </button>
+        ) : null}
+        {tone === "BLOCK" || tone === "NONE" ? (
+          <button type="button" className={s.btn} onClick={onAnother}>
+            Find another seller
+          </button>
+        ) : null}
+        {first?.txUrl ? (
+          <a href={first.txUrl} rel="noopener" target="_blank" className={s.btn}>
+            See the payment
+          </a>
+        ) : null}
+        {state.at === "message" ? (
+          state.href ? (
+            <Link href={state.href} className={s.btn}>
+              {state.link}
+            </Link>
+          ) : (
+            <button type="button" className={s.btn} onClick={onRetry}>
+              Try again
+            </button>
+          )
         ) : null}
       </div>
-      <p className={s.seller}>
-        {host}
-        <span>{path}</span>
-      </p>
-      <p className={s.fact}>
-        {verdict === "NONE"
-          ? check.recommendation != null && check.recommendation !== ""
-            ? "This answer did not include ALLOW, WARN, or BLOCK."
-            : check.not_in_catalog
-              ? "This URL is not in the vet402 catalog."
-              : "vet402 has not paid this one yet."
-          : hasDelivery
-            ? `Delivered ${delivery.delivered} of ${delivery.paid_attempts} paid tests${delivery.window_days ? ` in ${delivery.window_days} days` : ""}.`
-            : "The verdict is in. The paid-test count was not in the answer."}
-      </p>
-      {verdict === "WARN" || verdict === "BLOCK" ? <p className={s.fact}>{verdictNextStep(verdict, check.reason_codes)}</p> : null}
-      <p className={s.cardLinks}>
-        {verdict === "NONE" ? <Link href={retestHrefFor(url)}>Ask for a free test</Link> : null}
-        {record ? (
-          <Link href={record} prefetch={false}>
-            See the record
-          </Link>
-        ) : null}
-      </p>
-      {reasons.length > 0 || others.length > 0 || verdict === "ALLOW" ? (
-        <details className={s.more}>
-          <summary>{others.length > 0 ? `${others.length} more that delivered` : "Before you pay"}</summary>
-          {reasons.length > 0 ? (
-            <ul>
-              {reasons.map((r) => (
-                <li key={r.code}>{r.text}</li>
+      <details className={s.cardFold} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary>How your agent would buy this</summary>
+        <div className={s.cardFoldBody}>
+          {shown?.check.reasons?.length ? (
+            <ul className={s.reasons}>
+              {shown.check.reasons.map((x) => (
+                <li key={x.code}>{x.text}</li>
               ))}
             </ul>
           ) : null}
-          {others.length > 0 ? (
-            <ul className={s.others}>
-              {others.map((a) => {
-                const o = splitUrl(a.url);
-                const href = recordHref(a.record_url);
-                const name = `${o.host}${o.path}`;
-                return (
-                  <li key={a.url}>
-                    {href ? (
-                      <Link href={href} prefetch={false}>
-                        {name}
-                      </Link>
-                    ) : (
-                      <span>{name}</span>
-                    )}
-                    <span>{a.price_usd != null ? formatPriceUsd(a.price_usd) : ""}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : null}
-          {verdict === "ALLOW" ? <p>{verdictNextStep("ALLOW")}</p> : null}
-        </details>
-      ) : null}
+          <dl className={s.kv}>
+            {LP_FLOW.map((f) => (
+              <div key={f.label}>
+                <dt>{f.label}</dt>
+                <dd>{f.text}</dd>
+              </div>
+            ))}
+          </dl>
+          <p>
+            {LP_FLOW_SCOPE}{" "}
+            {record ? (
+              <Link href={record} prefetch={false}>
+                Public record
+              </Link>
+            ) : null}
+          </p>
+        </div>
+      </details>
     </div>
   );
 }

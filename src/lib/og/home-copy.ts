@@ -11,7 +11,8 @@ export const HOME_H1_UNDERLINE = "All-in-one";
 export const HOME_OG_TITLE = HOME_H1;
 
 /** One sentence. The long version lives below the fold and in /docs (owner 2026-12-27: say it short, details one click down). */
-export const HOME_LEDE = "Find an API that delivers, pay from your own wallet, keep the receipt.";
+export const HOME_LEDE = "Pass a task and a budget: find and check APIs, buy from your wallet, then verify the payment.";
+export const HOME_LEDE_LINES = ["Pass a task and a budget: find and check APIs,", "buy from your wallet, then verify the payment."] as const;
 
 export const HOME_TRY_LINE = "Live x402 sellers. No key, no wallet, no payment.";
 

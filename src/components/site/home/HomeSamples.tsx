@@ -1,0 +1,34 @@
+"use client";
+
+import type { HomeVerdictSampleRow } from "@/lib/observatory/home-verdict-samples";
+import { verdictWhy } from "@/lib/home/verdict-why";
+import { askWorkbench } from "@/lib/home/lp-events";
+
+const VERDICTS = ["ALLOW", "WARN", "BLOCK"] as const;
+
+/** One live record for each verdict. A row loads its seller into the workbench, which asks the API again. */
+export function HomeSamples({ rows, s }: { rows: HomeVerdictSampleRow[]; s: Record<string, string> }) {
+  return (
+    <div className={s.samples}>
+      {VERDICTS.map((v) => {
+        const row = rows.find((r) => r.recommendation === v);
+        const pill = <span className={`${s.pill} ${s[v === "ALLOW" ? "tAllow" : v === "WARN" ? "tWarn" : "tBlock"]}`}>{v}</span>;
+        if (!row) {
+          return (
+            <div key={v} className={s.sampleRow}>
+              {pill}
+              <span className={s.sampleNone}>No public example is available for this verdict right now.</span>
+            </div>
+          );
+        }
+        return (
+          <button key={v} type="button" className={s.sampleRow} onClick={() => askWorkbench({ path: row.href, subject: row.subjectLabel })}>
+            {pill}
+            <span className={s.sampleSubject}>{row.subjectLabel}</span>
+            <span className={s.sampleWhy}>{verdictWhy(row)}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}

@@ -1,0 +1,38 @@
+"use client";
+
+import { useState } from "react";
+import TrackedLink from "@/components/site/TrackedLink";
+import { ReceiptSeal } from "@/components/site/home/LpMark";
+import { LP_NAV } from "@/lib/home/lp-copy";
+import { HOME_CONNECT_BUTTON } from "@/lib/og/home-copy";
+
+export function LpHeader({ s }: { s: Record<string, string> }) {
+  const [open, setOpen] = useState(false);
+  const links = LP_NAV.map((n) => (
+    <a key={n.href} href={n.href} onClick={() => setOpen(false)}>
+      {n.label}
+    </a>
+  ));
+  return (
+    <header className={s.bar}>
+      <span className={s.brand}>
+        <ReceiptSeal tone="ALLOW" size={24} s={s} />
+        vet402
+      </span>
+      <nav aria-label="Main navigation" className={s.nav}>
+        {links}
+      </nav>
+      <TrackedLink href="/connect" event="home_cta" props={{ target: "connect_agent" }} className={`${s.btn} ${s.barCta}`}>
+        {HOME_CONNECT_BUTTON}
+      </TrackedLink>
+      <button type="button" className={s.menuBtn} aria-expanded={open} aria-controls="lp-menu" onClick={() => setOpen(!open)}>
+        {open ? "Close" : "Menu"}
+      </button>
+      {open ? (
+        <nav id="lp-menu" aria-label="Mobile navigation" className={s.menu}>
+          {links}
+        </nav>
+      ) : null}
+    </header>
+  );
+}

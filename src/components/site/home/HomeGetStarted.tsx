@@ -20,33 +20,34 @@ export function HomeGetStarted({ tabs, s }: { tabs: GetStartedTab[]; s: Record<s
   }
 
   return (
-    <div className={s.code}>
-      <div className={s.codeHead}>
-        <div className={s.tabs} role="tablist" aria-label="Ways to connect" onKeyDown={onKeyDown}>
-          {tabs.map((t, i) => (
-            <button
-              key={t.id}
-              ref={(el) => {
-                refs.current[i] = el;
-              }}
-              type="button"
-              role="tab"
-              id={`lp-tab-${t.id}`}
-              aria-selected={i === active}
-              aria-controls="lp-tab-panel"
-              tabIndex={i === active ? 0 : -1}
-              className={s.tab}
-              onClick={() => setActive(i)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-        <CopyPromptButton key={tab.id} text={tab.code} label="Copy" className={s.copy} fallbackClassName={s.manualCopy} />
+    <div className={s.codeCol}>
+      <div className={s.tabs} role="tablist" aria-label="Ways to connect" onKeyDown={onKeyDown}>
+        {tabs.map((t, i) => (
+          <button
+            key={t.id}
+            ref={(el) => {
+              refs.current[i] = el;
+            }}
+            type="button"
+            role="tab"
+            id={`lp-tab-${t.id}`}
+            aria-selected={i === active}
+            aria-controls="lp-tab-panel"
+            tabIndex={i === active ? 0 : -1}
+            className={s.tab}
+            onClick={() => setActive(i)}
+          >
+            {t.label}
+          </button>
+        ))}
       </div>
-      <div role="tabpanel" id="lp-tab-panel" aria-labelledby={`lp-tab-${tab.id}`} tabIndex={0} className={s.codeBody}>
-        <p className={s.codeHint}>{tab.hint}</p>
-        <pre>
+      <p className={s.codeHint}>{tab.hint}</p>
+      <div className={s.code}>
+        <div className={s.codeHead}>
+          <span>{tab.lang}</span>
+          <CopyPromptButton key={tab.id} text={tab.code} label="Copy" className={s.copy} fallbackClassName={s.manualCopy} />
+        </div>
+        <pre role="tabpanel" id="lp-tab-panel" aria-labelledby={`lp-tab-${tab.id}`} tabIndex={0} className={s.codeBody}>
           <code>{tab.code}</code>
         </pre>
       </div>

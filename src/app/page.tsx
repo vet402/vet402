@@ -1,8 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
-import { Inter } from "next/font/google";
-import { fragmentMono, martianMono } from "./fonts";
+import { Geist, JetBrains_Mono } from "next/font/google";
 import TrackView from "@/components/site/TrackView";
 import TrackedLink from "@/components/site/TrackedLink";
 import { HomeLivenessNote } from "@/components/site/StatusBanner";
@@ -13,9 +12,8 @@ import {
   HOME_COPY_PROMPT_BUTTON,
   HOME_H1_LINES,
   HOME_H1_UNDERLINE,
-  HOME_LEDE,
+  HOME_LEDE_LINES,
   HOME_OG_TITLE,
-  HOME_TRY_LINE,
 } from "@/lib/og/home-copy";
 import { homeDescription } from "@/lib/observatory/public-settled-count";
 import { ORG_ALTERNATE_NAME, organizationJsonLd, pageMetadata, publisherOrg } from "@/lib/seo";
@@ -30,9 +28,7 @@ import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/record
 import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import { l1PartitionSumsToSettled } from "@/lib/home/evidence-partition";
 import {
-  HOME_FAQ,
   HOME_PROTECT_BODY,
-  HOME_PROTECT_HEADING,
   HOME_PROTECT_LABEL,
   HOME_PROTECT_LIMITS,
   HOME_PROTECT_PROOF,
@@ -41,13 +37,26 @@ import {
   HOME_ROADMAP_LATER,
   HOME_ROADMAP_NEXT,
 } from "@/lib/home/lp-fold-copy";
-import { operatorRunByLine } from "@/lib/operator";
+import {
+  LP_BOUNDARIES,
+  LP_CODE_NOTES,
+  LP_FAQ,
+  LP_PACKAGES,
+  LP_PLUGINS,
+  LP_SCOPE,
+  LP_STAGES,
+  LP_STAGES_TITLE,
+  LP_STEPS,
+  LP_TRUST,
+} from "@/lib/home/lp-copy";
+import { LpHeader } from "@/components/site/home/LpHeader";
+import { HomeSamples } from "@/components/site/home/HomeSamples";
+import { HomeDeveloper } from "@/components/site/home/HomeDeveloper";
 import { AGENT_SETUP_PROMPT } from "@/lib/home/agent-prompt";
 import { GET_STARTED_TABS } from "@/lib/home/get-started-snippets";
 import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
-import { verdictWhy } from "@/lib/home/verdict-why";
+import { KEYLESS_DAILY_FREE_LIMIT, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { HomeTryJob } from "@/components/site/home/HomeTryJob";
-import { VerdictPill } from "@/components/site/home/VerdictPill";
 import s from "./home-lp.module.css";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -71,50 +80,23 @@ export const viewport: Viewport = {
   ],
 };
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
-  display: "swap",
-});
+const sans = Geist({ subsets: ["latin"], variable: "--font-lp-sans", display: "swap" });
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-lp-mono", display: "swap" });
 
-const FOOT_GROUPS = [
-  {
-    title: "Product",
-    links: [
-      { label: "Check a seller", href: "/check" },
-      { label: "Sellers", href: "/sellers" },
-      { label: "Records", href: "/observatory" },
-      { label: "Pricing", href: "/pricing" },
-    ],
-  },
-  {
-    title: "Build",
-    links: [
-      { label: "Docs", href: "/docs/api" },
-      { label: "Agent developers", href: "/for/agent-developers" },
-      { label: "Wallets", href: "/for/wallets" },
-      { label: "Operators", href: "/for/operators" },
-    ],
-  },
-  {
-    title: "Learn",
-    links: [
-      { label: "Seller reputation API", href: "/x402/seller-reputation-api" },
-      { label: "x402 trust score", href: "/x402/trust-score" },
-      { label: "ERC-8004", href: "/erc-8004" },
-      { label: "Do sellers deliver?", href: "/blog/do-x402-sellers-deliver-after-payment-2026-11" },
-    ],
-  },
-  {
-    title: "vet402",
-    links: [
-      { label: "Methodology", href: "/observatory/methodology" },
-      { label: "State", href: "/observatory/state" },
-      { label: "The memo", href: "/memo" },
-      { label: "GitHub", href: "https://github.com/vet402/vet402" },
-      { label: "Privacy", href: "/legal/privacy" },
-    ],
-  },
+const FOOT_LINKS = [
+  { label: "Connect", href: "/connect" },
+  { label: "How verdicts work", href: "/how-verdicts-work" },
+  { label: "Integrity", href: "/integrity" },
+  { label: "Trust", href: "/trust" },
+  { label: "Reliability", href: "/reliability" },
+  { label: "Paying wallets", href: "/wallets" },
+  { label: "Updates", href: "/updates" },
+  { label: "Privacy", href: "/legal/privacy" },
+] as const;
+const FOOT_SELLERS = [
+  { label: "Sell an API", href: "/sellers" },
+  { label: "Seller plans", href: "/sellers/plan" },
+  { label: "Seller disputes", href: "/x402/seller-disputes" },
 ] as const;
 
 type HomeProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -212,252 +194,342 @@ export default async function Home({ searchParams }: HomeProps) {
     ],
   };
 
-  const latest = receipt?.delivered ? (
-    <div className={s.card}>
-      <div className={s.cardTop}>
-        <VerdictPill verdict="DELIVERED" s={s} />
-        <span className={s.price}>
-          {receipt.amount} <small>{receipt.asset}</small>
-        </span>
-      </div>
-      <p className={s.seller}>
-        {receipt.host}
-        <span>{receipt.path === "/" ? "" : receipt.path}</span>
-      </p>
-      <p className={s.fact}>
-        Latest vet402 purchase, on {receipt.chain}, <time dateTime={receipt.attemptedAt}>{utc(receipt.attemptedAt, false)} UTC</time>
-      </p>
-      {isPublicExplorerTxUrl(receipt.txUrl) ? (
-        <p className={s.cardLinks}>
-          <a href={receipt.txUrl} rel="noopener" target="_blank">
-            See the payment
-          </a>
-        </p>
-      ) : null}
-    </div>
-  ) : null;
+  const latest = receipt?.delivered
+    ? {
+        host: receipt.host,
+        path: receipt.path,
+        amount: receipt.amount,
+        asset: receipt.asset,
+        caption: `Latest vet402 purchase, on ${receipt.chain}, ${utc(receipt.attemptedAt, false)} UTC`,
+        txUrl: isPublicExplorerTxUrl(receipt.txUrl) ? receipt.txUrl : null,
+      }
+    : null;
+  const read = readAt ? `${utc(readAt, false)} UTC` : null;
+  const numbers = outcomes && ledger && endpointsDelivered !== null ? { paid: fmt(ledger.settled), delivered: fmt(outcomes.delivered), apis: fmt(endpointsDelivered), chains: fmt(chainCount) } : null;
+  const rate = outcomes && ledger ? `${((outcomes.delivered / ledger.settled) * 100).toFixed(1)}%` : null;
+  const flow = numbers
+    ? [
+        { title: "vet402 pays", text: `${numbers.paid} purchases with vet402's own money` },
+        { title: "Content delivered", text: `${numbers.delivered} purchases returned content` },
+        { title: "APIs recorded", text: `${numbers.apis} APIs delivered; purchases recorded on ${numbers.chains} chains` },
+        { title: "Your agent finds", text: "Search returns APIs that delivered within your limit." },
+      ]
+    : [];
 
   return (
-    <div className={`${inter.variable} ${martianMono.variable} ${fragmentMono.variable} ${s.lp}`}>
+    <div className={`${sans.variable} ${mono.variable} ${s.lp}`}>
       <TrackView event="lp_view" withUtmSource />
       <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(organization) }} />
       <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(webSiteJsonLd) }} />
       <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(softwareApplicationJsonLd) }} />
-
-      <main>
-        <section aria-labelledby="lp-title" className={`${s.wrap} ${s.hero}`}>
-          <div className={s.heroText}>
-            <h1 id="lp-title" className={s.h1}>
-              <span className={s.h1Line}>
-                <span className={s.mark}>{HOME_H1_UNDERLINE}</span>
-                {HOME_H1_LINES[0].slice(HOME_H1_UNDERLINE.length)}{" "}
-              </span>
-              <span className={s.h1Line}>{HOME_H1_LINES[1]}</span>
-            </h1>
-            <p className={s.lede}>{HOME_LEDE}</p>
-            <div className={s.actions}>
-              <TrackedLink href="/connect" event="home_cta" props={{ target: "connect_agent" }} className={s.btn}>
-                {HOME_CONNECT_BUTTON}
-              </TrackedLink>
-              <CopyPromptButton
-                text={AGENT_SETUP_PROMPT}
-                label={HOME_COPY_PROMPT_BUTTON}
-                className={s.btnQuiet}
-                fallbackClassName={s.manualCopy}
-              />
-            </div>
-            {ledger && readAt ? (
-              <dl className={s.stats}>
-                <div>
-                  <dt>real purchases</dt>
-                  <dd>{fmt(ledger.settled)}</dd>
-                </div>
-                {endpointsDelivered !== null ? (
-                  <div>
-                    <dt>APIs delivered</dt>
-                    <dd>{fmt(endpointsDelivered)}</dd>
-                  </div>
-                ) : null}
-                <div>
-                  <dt>chains</dt>
-                  <dd>{fmt(chainCount)}</dd>
-                </div>
-              </dl>
-            ) : null}
-          </div>
-          <div className={s.heroTry}>
-            <HomeTryJob s={s} latest={latest} initialNeed={findQuery ?? ""} />
-            <p className={s.tryNote}>{HOME_TRY_LINE}</p>
-          </div>
-        </section>
-
-        <section id="lp-get-started" aria-labelledby="lp-get-started-title" className={s.band}>
-          <div className={s.wrap}>
-            <h2 id="lp-get-started-title" className={s.h2}>
-              Find. Pay. Prove.
-            </h2>
-            <ol className={s.steps}>
-              <li>
-                <strong>Name a job.</strong> Get sellers that delivered.
-              </li>
-              <li>
-                <strong>Set a limit.</strong> vet402 tools stop there.
-              </li>
-              <li>
-                <strong>Check the payment.</strong> See who got the money.
-              </li>
-            </ol>
-            <HomeGetStarted tabs={GET_STARTED_TABS} s={s} />
-          </div>
-        </section>
-
-        <section aria-labelledby="lp-evidence-title" className={`${s.wrap} ${s.section}`}>
-          <h2 id="lp-evidence-title" className={s.h2}>
-            vet402 buys first. <span className={s.h2Break}>Your agent buys next.</span>
-          </h2>
-          {outcomes && ledger && readAt ? (
-            <>
-              <p className={s.sub}>{fmt(ledger.settled)} purchases with its own money, misses included.</p>
-              <div className={s.bar} aria-hidden="true">
-                {OUTCOMES.filter((o) => outcomes[o.key] > 0).map((o) => (
-                  <span key={o.key} data-kind={o.key} style={{ flexGrow: outcomes[o.key] }} />
-                ))}
-              </div>
-              <dl className={s.outcomes}>
-                {OUTCOMES.map((o) => (
-                  <div key={o.key} data-kind={o.key}>
-                    <dt>{o.label}</dt>
-                    <dd>{fmt(outcomes[o.key])}</dd>
-                  </div>
-                ))}
-              </dl>
-            </>
-          ) : null}
-          {verdictSamples && verdictSamples.rows.length > 0 ? (
-            <ul className={s.verdicts} aria-label="One live record for each verdict">
-              {verdictSamples.rows.map((row) => (
-                <li key={row.recommendation}>
-                  <VerdictPill verdict={row.recommendation} s={s} />
-                  {/* API link: a plain anchor, so next/link never prefetches an /api/ path. */}
-                  <a href={row.href} className={s.verdictSubject}>
-                    {row.recommendation === "BLOCK" ? `Seller ${row.subjectLabel.slice(0, 10)}…` : row.subjectLabel.replace(/^https:\/\//, "")}
-                  </a>
-                  <span className={s.verdictCount}>
-                    {verdictWhy(row)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {ledger && readAt ? (
-            <details className={s.fold}>
-              <summary>How this is counted</summary>
-              <p>
-                Since Aug 14, 2026. Read <time dateTime={readAt}>{utc(readAt, false)} UTC</time>. Delivered means a non-empty 2xx other than
-                202 Accepted. A 4xx is inconclusive, because it can come from the shape of vet402&apos;s own request.
+      <div className={s.backdrop} aria-hidden="true">
+        <svg width="100%" height="560" viewBox="0 0 1280 560" preserveAspectRatio="none">
+          {[80, 145, 225, 325, 445].map((y) => (
+            <line key={y} x1="0" y1={y} x2="1280" y2={y} />
+          ))}
+          {[-420, -220, -60, 100, 260, 420, 640, 860, 1020, 1180, 1340, 1500, 1700].map((x) => (
+            <line key={x} x1="640" y1="-120" x2={x} y2="560" />
+          ))}
+        </svg>
+      </div>
+      <div className={s.wrap}>
+        <LpHeader s={s} />
+        <main>
+          <section aria-labelledby="lp-title" className={s.hero}>
+            <div className={s.heroText}>
+              <h1 id="lp-title" className={s.h1}>
+                <span className={s.h1Line}>
+                  <span className={s.mark}>{HOME_H1_UNDERLINE}</span>
+                  {HOME_H1_LINES[0].slice(HOME_H1_UNDERLINE.length)}{" "}
+                </span>
+                <span className={s.h1Line}>{HOME_H1_LINES[1]}</span>
+              </h1>
+              <p className={s.lede}>
+                {HOME_LEDE_LINES[0]} <span className={s.ledeLine}>{HOME_LEDE_LINES[1]}</span>
               </p>
+              {numbers ? (
+                <>
+                  <dl className={s.stats}>
+                    <div>
+                      <dt>real purchases</dt>
+                      <dd>{numbers.paid}</dd>
+                    </div>
+                    <div>
+                      <dt>APIs delivered</dt>
+                      <dd>{numbers.apis}</dd>
+                    </div>
+                    <div>
+                      <dt>chains recorded</dt>
+                      <dd>{numbers.chains}</dd>
+                    </div>
+                  </dl>
+                  <p className={s.meta}>
+                    Bought by vet402 since Aug 14, 2026. Read {read}. <a href={`${SITE_URL}/api/v1/observatory/state`}>Public record</a> · CC BY 4.0
+                  </p>
+                </>
+              ) : (
+                <p className={`${s.stats} ${s.meta}`}>Data unavailable</p>
+              )}
+              <div className={s.actions}>
+                <TrackedLink href="/connect" event="home_cta" props={{ target: "connect_agent" }} className={s.btn}>
+                  {HOME_CONNECT_BUTTON}
+                </TrackedLink>
+                <CopyPromptButton text={AGENT_SETUP_PROMPT} label={HOME_COPY_PROMPT_BUTTON} className={s.btnQuiet} fallbackClassName={s.manualCopy} />
+              </div>
+            </div>
+            <HomeTryJob s={s} latest={latest} initialNeed={findQuery ?? ""} />
+          </section>
+
+          <section id="lp-get-started" aria-labelledby="lp-get-started-title" className={`${s.panel} ${s.block}`}>
+            <h2 id="lp-get-started-title" className={s.h2}>
+              {LP_STAGES_TITLE}
+            </h2>
+            <div className={s.table} role="table" aria-labelledby="lp-get-started-title">
+              <div role="row" className={s.tableHead}>
+                <span role="columnheader">Stage</span>
+                <span role="columnheader">On your own</span>
+                <span role="columnheader">With vet402</span>
+              </div>
+              {LP_STAGES.map((row) => (
+                <div role="row" key={row.stage}>
+                  <span role="cell">{row.stage}</span>
+                  <span role="cell" data-label="On your own">
+                    {row.own}
+                  </span>
+                  <span role="cell" data-label="With vet402">
+                    {row.vet}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <div className={s.scope}>
+              {LP_SCOPE.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </div>
+            <div className={s.connect} id="lp-connect">
+              <div>
+                <h3 className={s.h3}>Connect your agent</h3>
+                <ol className={s.steps}>
+                  {LP_STEPS.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+                <div className={s.scope}>
+                  {LP_CODE_NOTES.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
+              </div>
+              <HomeGetStarted tabs={GET_STARTED_TABS} s={s} />
+            </div>
+          </section>
+
+          <section id="lp-evidence" aria-labelledby="lp-evidence-title" className={s.proof}>
+            <h2 id="lp-evidence-title" className={s.h2}>
+              vet402 buys first. <span className={s.h2Break}>Your agent buys next.</span>
+            </h2>
+            <p className={s.sub}>Every vet402 purchase is public, including those that did not deliver.</p>
+            {numbers && outcomes ? (
+              <>
+                <dl className={s.kpis}>
+                  {[
+                    [numbers.paid, "paid purchases"],
+                    [numbers.delivered, "delivered purchases"],
+                    [numbers.apis, "APIs delivered"],
+                    [numbers.chains, "chains recorded"],
+                  ].map(([value, label]) => (
+                    <div key={label} className={s.tile}>
+                      <dt>{label}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <ol className={`${s.tile} ${s.flow}`}>
+                  {flow.map((f) => (
+                    <li key={f.title}>
+                      <strong>{f.title}</strong>
+                      <span>{f.text}</span>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            ) : (
+              <p className={s.tile}>Data unavailable</p>
+            )}
+            <div className={s.pair}>
+              <div className={s.tile}>
+                <h3 className={s.h3}>From the public record</h3>
+                <p className={s.small}>Select a row to check it above.</p>
+                <HomeSamples rows={verdictSamples?.rows ?? []} s={s} />
+              </div>
+              <div className={s.tile}>
+                {outcomes ? (
+                  <>
+                    <h3 className={s.h3}>{rate} of paid purchases delivered content</h3>
+                    <div className={s.meter} aria-hidden="true">
+                      {OUTCOMES.map((o) => (
+                        <span key={o.key} data-kind={o.key} style={{ flexGrow: outcomes[o.key] }} />
+                      ))}
+                    </div>
+                    <dl className={s.legend}>
+                      {OUTCOMES.map((o) => (
+                        <div key={o.key} data-kind={o.key}>
+                          <dt>{o.label}</dt>
+                          <dd>{fmt(outcomes[o.key])}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </>
+                ) : (
+                  <p>Data unavailable</p>
+                )}
+                <div className={s.trust}>
+                  {LP_TRUST.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className={s.tile}>
+              <h3 className={s.h3}>What vet402 does not do</h3>
+              <ul className={s.bounds}>
+                {LP_BOUNDARIES.map((b) => (
+                  <li key={b.title}>
+                    <strong>{b.title}</strong>
+                    <span>{b.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <details className={`${s.tile} ${s.fold}`}>
+              <summary>How this is counted</summary>
+              <p>Since Aug 14, 2026. {read ? `Read ${read}. ` : ""}Counts cover purchases paid by vet402.</p>
+              <p>Delivered means content came back. vet402 also checks delivery for 202 Accepted responses and files such as images.</p>
+              <p>A 4xx after payment is inconclusive, because it can come from the shape of vet402&apos;s own request.</p>
               <p>
-                <Link href="/observatory/methodology">Methodology</Link>
-                <a href="/api/v1/observatory/export.csv?days=365">CSV</a>
-                <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener">
-                  CC BY 4.0
-                </a>
+                Delivery rate = delivered purchases / all paid purchases.
+                {numbers ? ` Records cover ${numbers.chains} chains; payment tools do not pay on every chain.` : ""}
+              </p>
+              <p className={s.links}>
+                <Link href="/how-verdicts-work">Methodology</Link>
+                <Link href="/integrity">Integrity</Link>
+                <Link href="/wallets">Paying wallets</Link>
+                <a href="/api/v1/observatory/export.csv?days=365">CSV (CC BY 4.0)</a>
               </p>
             </details>
-          ) : null}
-        </section>
+          </section>
 
-        <section id="home-pricing" aria-labelledby="home-pricing-title" className={s.band}>
-          <div className={s.wrap}>
+          <section id="home-pricing" aria-labelledby="home-pricing-title" className={s.proof}>
             <h2 id="home-pricing-title" className={s.h2}>
               Start free.
             </h2>
+            <p className={s.sub}>
+              Check URLs without a key, up to {KEYLESS_DAILY_FREE_LIMIT} times a day. Beyond that, pay {overagePriceUsdcLabel()} USDC per call on Base.
+            </p>
             <ul className={s.plans}>
               {PLAN_IDS.map((id) => (
-                <li key={id}>
-                  <h3>{BILLING_PLANS[id].name}</h3>
+                <li key={id} className={s.panel}>
+                  <h3 className={s.h3}>{BILLING_PLANS[id].name}</h3>
                   <p className={s.planPrice}>
                     ${BILLING_PLANS[id].monthlyUsd}
                     {id === "free" ? null : <small> a month</small>}
                   </p>
                   <p>{BILLING_PLANS[id].monthlyLimit.toLocaleString("en-US")} keyed calls a month</p>
                   <p>{sellerChangeAlertsLimitFor(id)} sellers watched</p>
+                  {id === "pro" ? <p>Pay by card, or with USDC for 30 days without auto-renewal.</p> : null}
                 </li>
               ))}
             </ul>
-            <p className={s.links}>
-              <Link href="/pricing">See pricing</Link>
-              <Link href="/sellers">Sell an API</Link>
+            <div className={s.scope}>
+              <p>Watched sellers: get an email when a payee or a verdict changes.</p>
+              <p>Move to Pro or Scale when you need more keyed calls or more watched sellers.</p>
+              <p>API purchases are paid separately, from your own wallet to the seller.</p>
+            </div>
+            <p className={s.actions}>
+              <Link href="/pricing" className={s.btnQuiet}>
+                See pricing
+              </Link>
+              <Link href="/sellers" className={s.btnQuiet}>
+                Sell an API
+              </Link>
             </p>
-          </div>
-        </section>
+          </section>
 
-        <section className={`${s.wrap} ${s.section}`} aria-labelledby="lp-more-title">
-          <h2 id="lp-more-title" className={s.h2}>
-            Good to know
-          </h2>
-          {HOME_FAQ.map((row) => (
-            <details key={row.q} className={s.fold}>
-              <summary>{row.q}</summary>
-              <p>{row.a}</p>
+          <HomeDeveloper s={s}>
+            <details className={s.fold}>
+              <summary>Good to know</summary>
+              {LP_FAQ.map((row) => (
+                <div key={row.q} className={s.qa}>
+                  <h3>{row.q}</h3>
+                  <p>{row.a}</p>
+                </div>
+              ))}
+              <details className={s.fold}>
+                <summary>vet402 Protect</summary>
+                <p>{HOME_PROTECT_LABEL}</p>
+                <p>{HOME_PROTECT_BODY}</p>
+                <p>{HOME_PROTECT_STEPS}</p>
+                <p>{HOME_PROTECT_PROOF}</p>
+                <p>{HOME_PROTECT_LIMITS}</p>
+              </details>
             </details>
-          ))}
-          <details className={s.fold}>
-            <summary>vet402 Protect</summary>
-            <p>{HOME_PROTECT_LABEL}</p>
-            <h3>{HOME_PROTECT_HEADING}</h3>
-            <p>{HOME_PROTECT_BODY}</p>
-            <p>{HOME_PROTECT_STEPS}</p>
-            <p>{HOME_PROTECT_PROOF}</p>
-            <p>{HOME_PROTECT_LIMITS}</p>
-          </details>
-          <details className={s.fold}>
-            <summary>Roadmap</summary>
-            <p>Next</p>
-            <ul>
-              {HOME_ROADMAP_NEXT.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-            <p>Later</p>
-            <ul>
-              {HOME_ROADMAP_LATER.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-            <p>{HOME_ROADMAP_FOOTER}</p>
-          </details>
-        </section>
-      </main>
+            <details className={s.fold}>
+              <summary>Roadmap</summary>
+              <h3>Next</h3>
+              <ul>
+                {HOME_ROADMAP_NEXT.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <h3>Later</h3>
+              <ul>
+                {HOME_ROADMAP_LATER.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <p>{HOME_ROADMAP_FOOTER}</p>
+            </details>
+            <details className={s.fold}>
+              <summary>Integrations</summary>
+              <p>{LP_PLUGINS}</p>
+              <p>{LP_PACKAGES}</p>
+              <p className={s.links}>
+                <Link href="/for/agent-developers">Agent developers</Link>
+                <Link href="/for/wallets">Wallets</Link>
+                <Link href="/for/operators">Operators</Link>
+                <Link href="/connect">Connect</Link>
+                <Link href="/updates">Updates</Link>
+              </p>
+            </details>
+          </HomeDeveloper>
+        </main>
 
-      <footer className={`${s.wrap} ${s.footer}`}>
-        <div>
-          <nav aria-label="Footer" className={s.footGroups}>
-            {FOOT_GROUPS.map((g) => (
-              <div key={g.title}>
-                <h2 className={s.footTitle}>{g.title}</h2>
-                <ul className={s.footLinks}>
-                  {g.links.map((f) => (
-                    <li key={f.href}>
-                      {f.href.startsWith("http") ? (
-                        <a href={f.href} rel="noopener">
-                          {f.label}
-                        </a>
-                      ) : (
-                        <Link href={f.href}>{f.label}</Link>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </nav>
-          <p className={s.footNote}>
-            {operatorRunByLine()}Figures on this page are measurements, shown with the time they were read.{" "}
+        <footer className={s.footer}>
+          <div>
+            <p>vet402 — All-in-one API buying for AI agents</p>
+            <p>© 2026 vet402</p>
             <HomeLivenessNote />
-          </p>
-        </div>
-      </footer>
+          </div>
+          <div>
+            <nav aria-label="Footer" className={s.links}>
+              {FOOT_LINKS.map((f) => (
+                <Link key={f.href} href={f.href}>
+                  {f.label}
+                </Link>
+              ))}
+            </nav>
+            <nav aria-label="Sellers" className={s.links}>
+              {FOOT_SELLERS.map((f) => (
+                <Link key={f.href} href={f.href}>
+                  {f.label}
+                </Link>
+              ))}
+            </nav>
+            <p>Paid seller plans do not change verdicts.</p>
+          </div>
+        </footer>
+      </div>
     </div>
   );
 }

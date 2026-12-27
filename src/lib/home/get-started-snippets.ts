@@ -1,7 +1,7 @@
 import { CONNECT_CHOICES } from "@/lib/connect/snippets";
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-connect-cursor-json";
 
-export type GetStartedTab = { id: "pay" | "search" | "sdk" | "rest"; label: string; hint: string; code: string };
+export type GetStartedTab = { id: "pay" | "search" | "sdk" | "rest"; label: string; hint: string; lang: string; code: string };
 
 /** Local MCP. viem is the library that signs, so it is installed next to the server. The two caps are the owner's. */
 export const LOCAL_MCP_JSON = `{
@@ -28,8 +28,8 @@ function sdkSnippet(): string {
 }
 
 export const GET_STARTED_TABS: GetStartedTab[] = [
-  { id: "pay", label: "MCP", hint: "Finds, checks and pays. Your key stays on your machine.", code: LOCAL_MCP_JSON },
-  { id: "search", label: "Hosted MCP", hint: "Finds and checks. No key.", code: MCP_DOCS_CONNECT_CURSOR },
-  { id: "sdk", label: "TypeScript", hint: "npm install vet402 viem", code: sdkSnippet() },
-  { id: "rest", label: "REST", hint: "No key.", code: REST_FIND },
+  { id: "pay", label: "Local MCP", hint: "Finds, checks, and pays. Your key stays on your machine.", lang: "json", code: LOCAL_MCP_JSON },
+  { id: "search", label: "Hosted MCP", hint: "No key needed. Finds and checks only; it does not pay.", lang: "json", code: MCP_DOCS_CONNECT_CURSOR },
+  { id: "sdk", label: "TypeScript", hint: "Use @vet402/sdk in your own code. For POST APIs, pay a specific URL with safePay.", lang: "typescript", code: sdkSnippet() },
+  { id: "rest", label: "REST", hint: "Find APIs that delivered, or check up to 100 URLs with an API key.", lang: "shell", code: REST_FIND },
 ];
