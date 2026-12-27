@@ -7,7 +7,10 @@ import { ensureOwnerUserId } from "./api-keys";
 import { getDb } from "./client";
 import { dispatchWebhookEvent } from "@/lib/webhooks";
 import { recordOperatorOverride } from "./operator-overrides";
+import { isUniqueViolationError } from "./pg-errors";
 import { apiKeys, customerLists } from "./schema";
+import { rowsOf } from "@/lib/settlements/upsert";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export type ListType = "whitelist" | "blacklist";
 
@@ -26,6 +29,8 @@ export type ManualListPolicy = {
   visible: "none" | "whitelist" | "blacklist";
   isGlobal: boolean;
 };
+
+type SavedRow = { id: string; api_key_id: string | null; wallet: string; list_type: ListType; created_at: string | null };
 
 const MAX_CSV_ENTRIES = 500;
 const NONE_POLICY: ManualListPolicy = {
@@ -254,32 +259,43 @@ export async function addCustomerListEntry(params: {
   const wallet = params.wallet.toLowerCase();
   const apiKeyId = params.global ? null : params.apiKeyId;
 
-  if (apiKeyId) {
-    const keyIds = await ownerKeyIds(apiKeyId);
-    await db
-      .delete(customerLists)
-      .where(
-        and(
-          sql`lower(${customerLists.wallet}) = ${wallet}`,
-          inArray(customerLists.apiKeyId, keyIds),
-        ),
-      );
-  } else {
-    await db
-      .delete(customerLists)
-      .where(
-        and(sql`lower(${customerLists.wallet}) = ${wallet}`, isNull(customerLists.apiKeyId)),
-      );
-  }
-
-  const [row] = await db
-    .insert(customerLists)
-    .values({
-      apiKeyId,
-      wallet,
-      listType: params.listType,
-    })
-    .returning();
+  const keyIds = apiKeyId ? await ownerKeyIds(apiKeyId) : [];
+  const inScope = apiKeyId
+    ? sql`api_key_id IN (${sql.join(keyIds.map((id) => sql`${id}::uuid`), sql`, `)})`
+    : sql`api_key_id IS NULL`;
+  // 1 文で置き換える: 同じ持ち主の同じ財布の行があれば 1 行を書き換え、残りの重なりを消し、無ければ足す。
+  // 途中で失敗すれば全部が元のまま残る（本番の neon-http は対話的な transaction を持たない）。
+  const save = async () => rowsOf<SavedRow>(
+    await db.execute(sql`
+      WITH keep AS (
+        SELECT id FROM customer_lists
+        WHERE lower(wallet) = ${wallet} AND ${inScope}
+        ORDER BY (api_key_id IS NOT DISTINCT FROM ${apiKeyId}::uuid AND wallet = ${wallet}) DESC, created_at DESC NULLS LAST, id
+        LIMIT 1
+      ), changed AS (
+        UPDATE customer_lists c
+        SET api_key_id = ${apiKeyId}::uuid, wallet = ${wallet}, list_type = ${params.listType}, created_at = now()
+        FROM keep WHERE c.id = keep.id
+        RETURNING c.id, c.api_key_id, c.wallet, c.list_type, c.created_at
+      ), extra AS (
+        DELETE FROM customer_lists
+        WHERE lower(wallet) = ${wallet} AND ${inScope} AND id NOT IN (SELECT id FROM keep)
+      ), added AS (
+        INSERT INTO customer_lists (api_key_id, wallet, list_type)
+        SELECT ${apiKeyId}::uuid, ${wallet}, ${params.listType}
+        WHERE NOT EXISTS (SELECT 1 FROM changed)
+        RETURNING id, api_key_id, wallet, list_type, created_at
+      )
+      SELECT id::text AS id, api_key_id::text AS api_key_id, wallet, list_type, created_at::text AS created_at FROM changed
+      UNION ALL
+      SELECT id::text, api_key_id::text, wallet, list_type, created_at::text FROM added`),
+  );
+  // 同時の登録が先に入って一意の索引に当たったら、1 回だけやり直す（次は入った行の書き換えになる）。
+  const [row] = await save().catch((error: unknown) => {
+    if (!isUniqueViolationError(error)) throw error;
+    return save();
+  });
+  if (!row) throw new Error("list_entry_not_saved");
 
   // C-9: the customer's own audit trail. Fire-and-forget; a webhook must
   // never slow down or fail the list write itself.
@@ -304,10 +320,10 @@ export async function addCustomerListEntry(params: {
 
   return {
     id: row.id,
-    apiKeyId: row.apiKeyId,
+    apiKeyId: row.api_key_id,
     wallet: row.wallet,
-    listType: row.listType as ListType,
-    createdAt: row.createdAt,
+    listType: row.list_type,
+    createdAt: row.created_at === null ? null : new Date(row.created_at),
   };
 }
 
@@ -385,12 +401,15 @@ export async function importCustomerListEntries(params: {
   entries: Array<{ wallet: string; listType: ListType; line?: number }>;
   /** 取り込み前に形が正しくなかった行（1 始まりの行番号）。 */
   skippedLines?: readonly number[];
-}): Promise<{ imported: number; skipped: number; skipped_lines: number[] }> {
+}): Promise<{ imported: number; skipped: number; skipped_lines: number[]; not_saved: number; not_saved_lines: number[] }> {
   if (params.entries.length > MAX_CSV_ENTRIES) {
     throw new Error("csv_too_large");
   }
 
   let imported = 0;
+  let notSaved = 0;
+  /** 形は正しいが保存できなかった行。skipped_lines にも入る。 */
+  const notSavedLines: number[] = [];
   const skippedLines = [...(params.skippedLines ?? [])];
 
   for (const entry of params.entries) {
@@ -401,13 +420,18 @@ export async function importCustomerListEntries(params: {
         listType: entry.listType,
       });
       imported++;
-    } catch {
-      if (entry.line !== undefined) skippedLines.push(entry.line);
+    } catch (error) {
+      logServerErrorSafe("customer_lists.import", error);
+      notSaved++;
+      if (entry.line !== undefined) {
+        skippedLines.push(entry.line);
+        notSavedLines.push(entry.line);
+      }
     }
   }
 
   const uniqueSkipped = [...new Set(skippedLines)].sort((a, b) => a - b);
-  return { imported, skipped: uniqueSkipped.length, skipped_lines: uniqueSkipped };
+  return { imported, skipped: uniqueSkipped.length, skipped_lines: uniqueSkipped, not_saved: notSaved, not_saved_lines: notSavedLines };
 }
 
 export { MAX_CSV_ENTRIES };

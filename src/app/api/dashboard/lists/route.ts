@@ -4,13 +4,17 @@ import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { isValidAddress } from "@/lib/chain/client";
 import {
   MAX_CSV_ENTRIES,
+  type CustomerListEntry,
   addCustomerListEntry,
   importCustomerListEntries,
   listCustomerEntries,
 } from "@/lib/db/customer-lists";
+import { isUniqueViolationError } from "@/lib/db/pg-errors";
 import { authorizeDashboardRequest } from "@/lib/dashboard/auth";
+import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { invalidateScoreCacheForListChange } from "@/lib/scoring/cache-invalidation";
 import { parseListCsvDetailed } from "@/lib/util/csv";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
 const LIST_MUTATION_LIMIT = 30;
@@ -63,20 +67,40 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   }
 
+  let entry: CustomerListEntry;
   try {
-    const entry = await addCustomerListEntry({
+    entry = await addCustomerListEntry({
       apiKeyId: auth.ctx.apiKeyId,
       wallet: parsed.data.wallet,
       listType: parsed.data.listType,
     });
-
-    await invalidateScoreCacheForListChange(parsed.data.wallet);
-    return NextResponse.json({ entry }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.message === "DATABASE_URL is not configured") {
       return NextResponse.json({ error: "database_unavailable" }, { status: 503 });
     }
-    return NextResponse.json({ error: "duplicate_list_entry" }, { status: 409 });
+    // 409 は一意の索引に当たった時だけ。他の失敗は保存できていない（元の登録は残る）。
+    if (isUniqueViolationError(error)) return NextResponse.json({ error: "duplicate_list_entry" }, { status: 409 });
+    logServerErrorSafe("dashboard.lists.add", error);
+    return notSavedResponse();
+  }
+  await invalidateAfterSave(parsed.data.wallet);
+  return NextResponse.json({ entry }, { status: 201 });
+}
+
+/** lines: CSV の取り込みでは、行番号つきの結果も返す。 */
+function notSavedResponse(lines: Partial<Awaited<ReturnType<typeof importCustomerListEntries>>> = {}): NextResponse {
+  return NextResponse.json(
+    { ...lines, error: "list_entry_not_saved", message: dashboardErrorMessage("list_entry_not_saved") },
+    { status: 503, headers: { "Retry-After": "30" } },
+  );
+}
+
+/** 保存は済んでいるので、キャッシュの掃除の失敗で「保存できなかった」と答えない。 */
+async function invalidateAfterSave(wallet: string): Promise<void> {
+  try {
+    await invalidateScoreCacheForListChange(wallet);
+  } catch (error) {
+    logServerErrorSafe("dashboard.lists.invalidate", error);
   }
 }
 
@@ -127,8 +151,9 @@ export async function PUT(request: NextRequest) {
     });
 
     for (const entry of entries) {
-      await invalidateScoreCacheForListChange(entry.wallet);
+      await invalidateAfterSave(entry.wallet);
     }
+    if (result.imported === 0 && result.not_saved > 0) return notSavedResponse(result);
 
     return NextResponse.json(result);
   } catch (error) {
