@@ -1036,7 +1036,7 @@ test("high4 unsafe maxUsd refuses without hanging", async () => {
   assert.deepEqual(r.reasonCodes, ["spend_rule_refused"]);
 });
 
-test("mid1 sign throw with quote_id then rebuy quote_stale", async () => {
+test("mid1 a wallet that throws signs nothing, and the same quote then buys once", async () => {
   const root = fresh();
   const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
   const ledger = makeLedger(root);
@@ -1055,18 +1055,19 @@ test("mid1 sign throw with quote_id then rebuy quote_stale", async () => {
     return inner(t);
   };
   const first = await buyFindAndBuy({ q: FIND_JOB }, { ...opts, quoteId: q.quoteId });
-  assert.equal(first.paymentState, "may_have_paid");
-  w.signs.length = 0;
+  assert.deepEqual([first.paymentState, first.reasonCodes, w.signs.length], ["not_paid", ["wallet_did_not_sign"], 0]);
   w.account.signTypedData = inner;
+  const paid = await buyFindAndBuy({ q: FIND_JOB }, { ...opts, quoteId: q.quoteId });
+  assert.deepEqual([paid.paymentState, w.signs.length], ["paid", 1], JSON.stringify(paid.reasonCodes));
   const again = await buyFindAndBuy({ q: FIND_JOB }, { ...opts, quoteId: q.quoteId });
-  assert.equal(w.signs.length, 0, JSON.stringify(again.reasonCodes));
+  assert.equal(w.signs.length, 1, JSON.stringify(again.reasonCodes));
   assert.ok(
     again.reasonCodes.some((c) => c === "quote_stale" || c.includes("previous_payment")),
     JSON.stringify(again.reasonCodes),
   );
 });
 
-test("sdk-c high1 signing started then throw => may_have_paid not ledger unreadable", async () => {
+test("sdk-c high1 a wallet that throws => not_paid with wallet_did_not_sign, not ledger unreadable", async () => {
   const root = fresh();
   const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
   const ledger = makeLedger(root);
@@ -1083,8 +1084,9 @@ test("sdk-c high1 signing started then throw => may_have_paid not ledger unreada
     maxUsd: 1,
     allowWarn: true,
   });
-  assert.equal(r.paymentState, "may_have_paid", JSON.stringify(r.reasonCodes));
-  assert.ok(!r.reasonCodes.includes("spend_ledger_unreadable"), JSON.stringify(r.reasonCodes));
+  assert.equal(r.paymentState, "not_paid", JSON.stringify(r.reasonCodes));
+  assert.deepEqual(r.reasonCodes, ["wallet_did_not_sign"]);
+  assert.equal(w.signs.length, 0);
 });
 
 test("sdk-c high2 shouldTryNextFindBuyCandidate blocks may_have_paid", () => {
@@ -1180,7 +1182,7 @@ test("mid1 buyFindAndBuy pay exception maps safe_pay seller ledger", async () =>
   assert.deepEqual(led.reasonCodes, ["spend_ledger_unreadable"]);
 });
 
-test("mid2 signing started blocks second seller after throw", async () => {
+test("mid2 a wallet that throws stops the call before the second seller", async () => {
   const root = fresh();
   const w = findBuyWorld({
     [SELLER_A]: basicSeller(0),
@@ -1200,8 +1202,9 @@ test("mid2 signing started blocks second seller after throw", async () => {
     maxUsd: 1,
     allowWarn: true,
   });
-  assert.equal(r.status, "paid_outcome_unknown", JSON.stringify(r));
-  assert.equal(r.paymentState, "may_have_paid", JSON.stringify(r.reasonCodes));
+  assert.equal(r.status, "refused", JSON.stringify(r));
+  assert.equal(r.paymentState, "not_paid", JSON.stringify(r.reasonCodes));
+  assert.equal(w.signs.length, 0);
   assert.equal(w.seen.seller.some((s) => s.url === SELLER_B), false, JSON.stringify(w.seen.seller));
 });
 

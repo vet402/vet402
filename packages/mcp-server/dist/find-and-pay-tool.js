@@ -138,16 +138,21 @@ function quoteSummary(result, maxUsd, notes) {
     return [lead, limitHint, ...notes].filter(Boolean).join(" ");
 }
 function buySummary(result, maxUsd, signedUsd, notes, spendExtra) {
+    // This call signed nothing and the money state is still not "not_paid": it describes the earlier payment.
+    const earlier = signedUsd === 0 && result.paymentState !== "not_paid" && result.previousPayment != null;
+    const paidUrl = result.previousPayment?.resource;
     const answer = result.status === "no_payment_required"
         ? "The seller answered without asking for a payment."
-        : moneySummary({
-            state: result.paymentState,
-            answer: result.response ? "arrived" : "none",
-            url: result.finalUrl ?? "",
-            earlier: false,
-            status: result.status,
-            reasonCodes: result.reasonCodes,
-        });
+        : result.reasonCodes.includes("wallet_did_not_sign") && result.paymentState === "not_paid"
+            ? "Not paid. The wallet returned an error and signed nothing. Calling again is safe."
+            : moneySummary({
+                state: result.paymentState,
+                answer: result.response ? "arrived" : "none",
+                url: result.finalUrl ?? (earlier && typeof paidUrl === "string" ? paidUrl : ""),
+                earlier,
+                status: result.status,
+                reasonCodes: result.reasonCodes,
+            });
     return [answer, `Signed ${signedUsd} USD of ${maxUsd} USD.`, ...notes, ...spendExtra].filter(Boolean).join(" ");
 }
 export async function runFindAndPayTool(input, deps) {
@@ -299,6 +304,7 @@ export async function runFindAndPayTool(input, deps) {
             ...(Array.isArray(payResult.attempts) ? { attempts: payResult.attempts } : {}),
             ...(payResult.evidence !== undefined ? { evidence: payResult.evidence } : {}),
             ...(Array.isArray(payResult.undelivered) ? { undelivered: payResult.undelivered } : {}),
+            ...(payResult.previousPayment != null ? { previous_payment: payResult.previousPayment } : {}),
             ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
             ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
             ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),

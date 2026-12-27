@@ -11,7 +11,8 @@
  * - With `paymentJournal` (for example {@link createFilePaymentJournal}): calls in other processes too, because the record is written before the wallet signs.
  *   Two processes that start at the same moment can both read an empty journal, so the journal needs one writer
  *   at a time per job.
- * - Solana payments are remembered in memory only.
+ * - With a spend ledger: a row whose result is unclear holds the request in every process that shares the ledger.
+ * - Solana payments are remembered in memory and on the spend ledger, not in the journal.
  *
  * A payment counts as answered only when the whole body arrived (`paid-answer.ts`). After an answer that was cut,
  * late, too large or empty the request stays held, and `allowRepeatPayment` is the way to buy it again.
@@ -38,6 +39,7 @@ import {
   type SpendLedger,
   type SpendLedgerEvmFacts,
   type SpendLedgerRow,
+  type SpendLedgerRowState,
   type SpendLedgerSvmFacts,
 } from "./spend-ledger.js";
 import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
@@ -85,6 +87,8 @@ type LiveRow = {
   svmAnswerPending: boolean;
   settled: boolean;
   ledgerRowId: string | null;
+  /** The ledger row of this payment as it was last written, so a later chain read can correct it. */
+  ledgerRow: { ledger: SpendLedger; id: string; state: SpendLedgerRowState; updatedAt: number } | null;
   ledgerNotices: string[];
 };
 
@@ -270,6 +274,32 @@ async function checkSvmPayment(row: SvmLive, fetchFn: typeof fetch): Promise<Pay
   }
 }
 
+/**
+ * Reads the chain for a signed Solana transaction that was written down, for example in a receipt. Unverified when the
+ * record does not say when the transaction stops being valid and the chain does not hold it.
+ */
+export async function checkSvmTransaction(args: {
+  memo: string;
+  transactionB64: string;
+  lastValidBlockHeight: number | null;
+  signedSlot: number | null;
+  payer: string;
+  rpcUrl: string;
+  /** The record's own time. An earlier one only makes the check read further back. */
+  signedAtMs: number;
+  fetch: typeof fetch;
+}): Promise<PaymentCheck> {
+  let messageB64: string | null;
+  try {
+    messageB64 = svmMessageB64(args.transactionB64);
+  } catch {
+    messageB64 = null;
+  }
+  if (messageB64 === null) return { kind: "unverified", reason: "journal_record_invalid" };
+  const { memo, lastValidBlockHeight, signedSlot, payer, rpcUrl, signedAtMs } = args;
+  return checkSvmPayment({ resource: "", memo, messageB64, lastValidBlockHeight, signedSlot, payer, rpcUrl, signedAtMs }, args.fetch);
+}
+
 export type EarlierPayment =
   | { ok: true; clearedExpired: boolean }
   | {
@@ -289,6 +319,8 @@ export type GuardContext = {
   key: string;
   profile: ChainProfile;
   rpcUrl: string | null;
+  /** The Solana RPC of this call. A Solana row on the ledger is read there and nowhere else. */
+  svmRpcUrl?: string | null;
   fetch: typeof fetch;
   journal: SafePayJournal | null;
   /** The journal a caller above this one keeps for the same key, when it writes the record itself (safePay). */
@@ -362,6 +394,8 @@ async function readRow(ctx: GuardContext, memory: string): Promise<EarlierPaymen
     }
     const seen = judge(check, row.record, ctx, row.svm !== null ? row.svm.signedAtMs + 180_000 : null);
     if (seen.ok) live.delete(memory);
+    const outcome = ledgerOutcomeOf(check);
+    if (outcome !== null) await correctLedgerRow(row, outcome);
     return seen;
   }
   if (ctx.journal === null) return { ok: true, clearedExpired: false };
@@ -432,6 +466,30 @@ export type PaymentClaim = {
   ledgerNotices(): readonly string[];
 };
 
+/** What a chain read says about a ledger row. Null when it settles nothing. */
+function ledgerOutcomeOf(check: PaymentCheck): FinishPaymentInput["outcome"] | null {
+  if (check.kind === "expired_unused") return "released";
+  if (check.kind === "used") return { kind: "settled", delivered: false };
+  return null;
+}
+
+/**
+ * Writes what the chain showed to the ledger row of a payment this process remembers. A row that changed since is left
+ * as it is, and a write that fails is left to the next reservation, which reads the chain itself.
+ */
+async function correctLedgerRow(liveRow: LiveRow, outcome: FinishPaymentInput["outcome"]): Promise<void> {
+  const kept = liveRow.ledgerRow;
+  if (kept === null || (kept.state !== "reserved" && kept.state !== "unknown")) return;
+  liveRow.ledgerRow = null;
+  try {
+    await kept.ledger.finishPaymentIfUnchanged({
+      nowMs: Date.now(), rowId: kept.id, expectedState: kept.state, expectedUpdatedAt: kept.updatedAt, outcome,
+    });
+  } catch {
+    // The row stays as it was.
+  }
+}
+
 async function finishLedgerRow(
   ctx: GuardContext,
   liveRow: LiveRow,
@@ -441,14 +499,30 @@ async function finishLedgerRow(
   if (rowId === null || ctx.spendLedger === null) return;
   const nowMs = Date.now();
   const result = await ctx.spendLedger.finishPayment({ nowMs, rowId, outcome });
-  if (!result.ok) liveRow.ledgerNotices.push(result.refusal.code);
-  else liveRow.ledgerRowId = null;
+  if (!result.ok) {
+    liveRow.ledgerNotices.push(result.refusal.code);
+    return;
+  }
+  liveRow.ledgerRowId = null;
+  if (liveRow.ledgerRow !== null) {
+    const state = typeof outcome === "string" ? outcome : outcome.kind === "settled" ? "settled" : "unknown";
+    liveRow.ledgerRow = { ...liveRow.ledgerRow, state, updatedAt: nowMs };
+  }
 }
 
+/** What reading one ledger row on its chain needs from a call. */
+type LedgerRowReader = Pick<GuardContext, "profile" | "rpcUrl" | "svmRpcUrl" | "fetch" | "spendLedger"> & {
+  ledgerFacts: Pick<SpendLedgerGuardFacts, "network"> | null;
+};
+
 function reconcileProfileAndRpc(
-  ctx: GuardContext,
+  ctx: LedgerRowReader,
   pending: SpendLedgerRow,
 ): { profile: ChainProfile; rpcUrl: string | null } | null {
+  // The row decides which chain is read, not the call. Only Solana mainnet is signed here, so svmRpcUrl is a mainnet RPC.
+  if (pending.svm !== null) {
+    return pending.network === SOLANA_MAINNET_NETWORK ? { profile: ctx.profile, rpcUrl: ctx.svmRpcUrl ?? null } : null;
+  }
   const callNetwork = ctx.ledgerFacts?.network ?? ctx.profile.network;
   if (pending.network === callNetwork) {
     return { profile: ctx.profile, rpcUrl: ctx.rpcUrl };
@@ -488,7 +562,7 @@ export function journalRecordFromSpendLedgerRow(
 }
 
 async function chainOutcomeForPendingRow(
-  ctx: GuardContext,
+  ctx: LedgerRowReader,
   pending: SpendLedgerRow,
 ): Promise<FinishPaymentInput["outcome"] | null> {
   const rail = reconcileProfileAndRpc(ctx, pending);
@@ -497,10 +571,7 @@ async function chainOutcomeForPendingRow(
     const base = journalRecordFromSpendLedgerRow(pending, rail.profile);
     if (base === null) return null;
     const record = { ...base, state: "signing" as const, txHash: null };
-    const check = await checkEvmPayment({ record, profile: rail.profile, rpcUrl: rail.rpcUrl, fetch: ctx.fetch });
-    if (check.kind === "expired_unused") return "released";
-    if (check.kind === "used") return { kind: "settled", delivered: false };
-    return null;
+    return ledgerOutcomeOf(await checkEvmPayment({ record, profile: rail.profile, rpcUrl: rail.rpcUrl, fetch: ctx.fetch }));
   }
   if (pending.svm !== null) {
     if (rail.rpcUrl === null) return null;
@@ -517,18 +588,16 @@ async function chainOutcomeForPendingRow(
       },
       ctx.fetch,
     );
-    if (check.kind === "expired_unused") return "released";
-    if (check.kind === "used") return { kind: "settled", delivered: false };
-    return null;
+    return ledgerOutcomeOf(check);
   }
   return null;
 }
 
-async function tryReconcileLedgerPending(ctx: GuardContext, pending: SpendLedgerRow): Promise<boolean> {
+async function tryReconcileLedgerPending(ctx: LedgerRowReader, pending: SpendLedgerRow): Promise<boolean> {
   if (ctx.spendLedger === null) return false;
-  const nowMs = Date.now();
   const outcome = await chainOutcomeForPendingRow(ctx, pending);
   if (outcome === null) return false;
+  const nowMs = Date.now();
   const result = await ctx.spendLedger.finishPaymentIfUnchanged({
     nowMs,
     rowId: pending.id,
@@ -537,6 +606,24 @@ async function tryReconcileLedgerPending(ctx: GuardContext, pending: SpendLedger
     outcome,
   });
   return result.ok;
+}
+
+/**
+ * Reads the chain once for a ledger row whose result is unclear, and writes what it shows to that row. For a caller that
+ * stops at the ledger before a payment starts. True when the row was corrected. Signs nothing.
+ */
+export async function reconcileSpendLedgerRow(args: {
+  ledger: SpendLedger;
+  row: SpendLedgerRow;
+  profile: ChainProfile;
+  rpcUrl: string | null;
+  fetch: typeof fetch;
+}): Promise<boolean> {
+  if (args.row.state !== "reserved" && args.row.state !== "unknown") return false;
+  return tryReconcileLedgerPending(
+    { profile: args.profile, rpcUrl: args.rpcUrl, fetch: args.fetch, spendLedger: args.ledger, ledgerFacts: null },
+    args.row,
+  );
 }
 
 const SPEND_LEDGER_INFRA_FAILURES = new Set<string>([
@@ -583,7 +670,10 @@ async function reserveOnSpendLedger(
   const reconcileExpired = (row: SpendLedgerRow) => chainOutcomeForPendingRow(ctx, row);
   for (let attempt = 0; attempt < 2; attempt++) {
     const reserved = await ledger.reservePayment(input, { reconcileExpiredPending: reconcileExpired });
-    if (reserved.ok) return reserved.rowId;
+    if (reserved.ok) {
+      liveRow.ledgerRow = { ledger, id: reserved.rowId, state: "reserved", updatedAt: facts.nowMs };
+      return reserved.rowId;
+    }
     if (
       reserved.refusal.code === "previous_payment_pending" &&
       reserved.refusal.pendingRow !== undefined &&
@@ -616,6 +706,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
     svmAnswerPending: false,
     settled: false,
     ledgerRowId: null,
+    ledgerRow: null,
     ledgerNotices: [],
   };
   live.set(memoryKey(ctx), row);

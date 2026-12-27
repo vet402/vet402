@@ -780,8 +780,16 @@ export type PayReceipt = {
      * **この取引には払い手の署名が入っている**（fee payer の署名欄は空）。載せられるのは 402 が指名した fee payer で、
      * blockhash が有効な間だけ（同じ取引がチェーンに載るのは 1 回だけ）。他人が読めるログへ書かない。
      * Solana 以外・未署名は null。
+     * `lastValidBlockHeight` は blockhash が使える最後のブロックの高さ、`signedSlot` はそれを読んだ時の slot。RPC が返さなければ null。
+     * チェーンの高さがこれを過ぎ、同じ中身の成功した取引が無ければ、この支払いはもう載らない。
      */
-    svm: { memo: string; recentBlockhash: string; transaction: string | null } | null;
+    svm: {
+      memo: string;
+      recentBlockhash: string;
+      transaction: string | null;
+      lastValidBlockHeight?: number | null;
+      signedSlot?: number | null;
+    } | null;
   };
 };
 
@@ -793,6 +801,8 @@ type ReceiptFacts = {
   authorization: Eip3009Authorization | null;
   svmBlockhash: string | null;
   svmMemo: string | null;
+  svmLastValidBlockHeight: number | null;
+  svmSignedSlot: number | null;
   settlement: X402Settlement | null;
   responseStatus: number | null;
   sellerError: string | null;
@@ -1063,7 +1073,7 @@ export async function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseR
   // 0x の経路の署名者欄は、内部では常に値を持つ（Solana の呼び手には触れたら throw する番兵を置く）。
   // 判定の中で `account` を「無いかもしれない値」として扱わないため——型の上でも EVM の経路は 1 行も変えない。
   const facts: ReceiptFacts = {
-    method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, settlement: null, responseStatus: null,
+    method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, svmLastValidBlockHeight: null, svmSignedSlot: null, settlement: null, responseStatus: null,
     sellerError: null, clockSkewSeconds: null, afterClaim: null,
   };
   const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT }, facts).catch(async (error: unknown) => {
@@ -1087,6 +1097,7 @@ export async function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseR
       }),
       profile,
       rpcUrl: input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : input.rpcUrl,
+      svmRpcUrl: svm?.rpcUrl ?? null,
       fetch: input.fetch,
       journal: first.rail === "evm" ? input.paymentJournal ?? null : null,
       scope: input.journalScope ?? null,
@@ -1168,7 +1179,13 @@ function receiptOf(endpoint: string, result: PayOrRefuseResult, facts: ReceiptFa
       authorization: facts.authorization,
       svm:
         result.nonce !== null && facts.svmBlockhash !== null
-          ? { memo: result.nonce, recentBlockhash: facts.svmBlockhash, transaction: result.svmTransaction }
+          ? {
+              memo: result.nonce,
+              recentBlockhash: facts.svmBlockhash,
+              transaction: result.svmTransaction,
+              lastValidBlockHeight: facts.svmLastValidBlockHeight,
+              signedSlot: facts.svmSignedSlot,
+            }
           : null,
     },
   };
@@ -1925,6 +1942,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     key: requestKey,
     profile,
     rpcUrl,
+    svmRpcUrl: svm?.rpcUrl ?? null,
     fetch: fetchFn,
     journal: rail === "evm" ? input.paymentJournal ?? null : null,
     scope: input.journalScope ?? null,
@@ -2040,6 +2058,8 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
         svmMemo = info.memo;
         facts.svmMemo = info.memo;
         facts.svmBlockhash = info.recentBlockhash;
+        facts.svmLastValidBlockHeight = info.lastValidBlockHeight;
+        facts.svmSignedSlot = info.signedSlot;
         facts.payer = info.payer;
         claim.signedSvm({
           resource: input.resource, memo: info.memo, messageB64: info.messageB64, lastValidBlockHeight: info.lastValidBlockHeight,

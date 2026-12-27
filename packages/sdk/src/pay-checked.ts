@@ -19,12 +19,21 @@
 import {
   appendDecision,
   DEFAULT_DECISION_STORE,
+  PAY_REFUSE_REASONS,
   payOrRefuse,
   SOLANA_MAINNET,
   type PayDecisionRecord,
+  type PayRefuseReason,
 } from "./pay-or-refuse.js";
 import type { PayerAccount, PayReceipt, SvmPayOptions } from "./pay-or-refuse.js";
-import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, type PaymentState } from "./payment-guard.js";
+import {
+  checkEvmPayment,
+  checkSvmTransaction,
+  DEFAULT_PAYMENT_RPC_URLS,
+  findEarlierPayment,
+  type PaymentCheck,
+  type PaymentState,
+} from "./payment-guard.js";
 import type { SafePayJournal } from "./safe-pay-journal.js";
 import type { SellerRequestBody } from "./seller-request.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
@@ -101,6 +110,7 @@ export type PayCheckedStop =
   | "already_paid"
   | "payee_unknown"
   | "decision_unavailable"
+  /** The payment step ended with an error before anything was signed. */
   | "payment_error";
 
 export type PayCheckedResult = {
@@ -122,8 +132,11 @@ export type PayCheckedResult = {
    * header) is 2xx other than 202 and its body is not empty.
    */
   delivered: boolean;
-  /** The spend rule or store stop that blocked the payment, or null when it proceeded. */
-  refusedBy: SpendRuleRefusal | PayCheckedStop | null;
+  /**
+   * What stopped the payment: a spend rule, a stop of this function, or the reason `payOrRefuse` gave. Null when it
+   * proceeded.
+   */
+  refusedBy: SpendRuleRefusal | PayCheckedStop | PayRefuseReason | null;
   /** `payOrRefuse`'s receipt, or null when the payment did not happen. */
   receipt: PayReceipt | null;
   /** First evidence URL on the payer decision, or null when the decision had none. */
@@ -296,7 +309,18 @@ const PAY_CHECKED_STOPS: readonly PayCheckedStop[] = [
   "already_paid",
   "payee_unknown",
   "decision_unavailable",
+  "payment_error",
 ];
+/** Read when it is called: the module that holds the list can still be loading when this one is. */
+const isPayRefuseReason = (word: string): word is PayRefuseReason => (PAY_REFUSE_REASONS as readonly string[]).includes(word);
+/** Words that say which way a decision went. They stand next to the reason for a stop. */
+const PAY_PATH_WORDS: ReadonlySet<string> = new Set(["resource_uncatalogued", "vet402_unreachable", "allowed_by_caller_policy"]);
+
+/** The word of a refusal by `payOrRefuse` that says why it did not pay. */
+function payReason(codes: readonly string[]): PayRefuseReason | null {
+  const known = codes.filter(isPayRefuseReason);
+  return known.find((c) => !PAY_PATH_WORDS.has(c)) ?? known[0] ?? null;
+}
 const LOCK_LIMIT_MS = 10_000;
 const LOCK_RETRY_MS = 20;
 
@@ -330,9 +354,9 @@ function errnoCode(error: unknown): string | undefined {
     : undefined;
 }
 
-function isPayCheckedRefusal(value: unknown): value is SpendRuleRefusal | PayCheckedStop {
+function isPayCheckedRefusal(value: unknown): value is Exclude<PayCheckedResult["refusedBy"], null> {
   if (typeof value !== "string") return false;
-  return (SPEND_RULE_REFUSALS as readonly string[]).includes(value) || (PAY_CHECKED_STOPS as readonly string[]).includes(value);
+  return (SPEND_RULE_REFUSALS as readonly string[]).includes(value) || (PAY_CHECKED_STOPS as readonly string[]).includes(value) || isPayRefuseReason(value);
 }
 
 function pidAlive(pid: number): boolean {
@@ -599,7 +623,11 @@ function historyOf(lines: SavedLine[]): SpendRecord[] {
   for (const line of lines) {
     const saved = line.payChecked;
     if (!saved || saved.state === "pending") continue;
-    if (typeof saved.pendingId === "string") closedIds.add(saved.pendingId);
+    if (typeof saved.pendingId === "string") {
+      closedIds.add(saved.pendingId);
+      continue;
+    }
+    // A row without a pendingId closes only what it can name. It says nothing about a payment that has one.
     if (typeof saved.idempotencyKey === "string" && saved.idempotencyKey.length > 0) closedKeys.add(saved.idempotencyKey);
   }
   const history: SpendRecord[] = [];
@@ -611,8 +639,9 @@ function historyOf(lines: SavedLine[]): SpendRecord[] {
     if (typeof spend.amountUsd !== "number" || !Number.isFinite(spend.amountUsd)) continue;
     if (typeof spend.at !== "number" || !Number.isFinite(spend.at)) continue;
     if (saved?.state === "pending") {
-      if (typeof saved.pendingId === "string" && closedIds.has(saved.pendingId)) continue;
-      if (typeof saved.idempotencyKey === "string" && saved.idempotencyKey.length > 0 && closedKeys.has(saved.idempotencyKey)) {
+      if (typeof saved.pendingId === "string") {
+        if (closedIds.has(saved.pendingId)) continue;
+      } else if (typeof saved.idempotencyKey === "string" && saved.idempotencyKey.length > 0 && closedKeys.has(saved.idempotencyKey)) {
         continue;
       }
     }
@@ -632,13 +661,19 @@ type IdempotencyHit =
   | { kind: "replay"; result: PayCheckedResult }
   | { kind: "pending" };
 
+/** A call that ended before anything was signed, and that no earlier payment stopped. It says nothing about the next call. */
+function endedUnsigned(saved: SavedChecked, result: PayCheckedResult): boolean {
+  return !saved.spend && !result.paid && result.paymentState === "not_paid" && result.receipt?.retry?.signed !== true;
+}
+
 /**
- * A settled or failed row for this key is returned as-is. A pending row with
- * no settled or failed row refuses. A different payment under the same key throws.
+ * The result of a signed payment for this key is returned as-is. A pending row that no later row closed refuses. A call
+ * that ended before a signature leaves the key free. A different payment under the same key throws.
  */
 function idempotencyHit(lines: SavedLine[], key: string, url: string, amountUsd: number, rulesJson: string): IdempotencyHit {
   let replay: PayCheckedResult | null = null;
-  let pending = false;
+  // Rows from before pendingId have none. They are closed by the next closing row for the key.
+  const pending = new Set<string>();
   for (const line of lines) {
     const saved = line.payChecked;
     if (!saved || saved.idempotencyKey !== key) continue;
@@ -648,14 +683,22 @@ function idempotencyHit(lines: SavedLine[], key: string, url: string, amountUsd:
       );
     }
     if (saved.state === "pending") {
-      pending = true;
+      pending.add(saved.pendingId ?? "");
       continue;
     }
     const result = resultOf(saved.result);
-    if (result) replay = result;
+    // A closing row that cannot be read may stand for a payment, so it closes nothing.
+    if (result === null) {
+      pending.add(saved.pendingId ?? "");
+      continue;
+    }
+    const unsigned = endedUnsigned(saved, result);
+    // A refusal carries no pendingId, so it must not close a pending row that has none either.
+    if (saved.pendingId !== undefined || !unsigned) pending.delete(saved.pendingId ?? "");
+    if (!unsigned) replay = result;
   }
   if (replay) return { kind: "replay", result: replay };
-  if (pending) return { kind: "pending" };
+  if (pending.size > 0) return { kind: "pending" };
   return { kind: "none" };
 }
 
@@ -684,11 +727,29 @@ function storeScope(store: string): object {
 
 /** Reads the chain again for a replayed result whose payment was unclear when it was written. */
 async function replayedState(input: PayCheckedInput, result: PayCheckedResult, fetchImpl: typeof fetch): Promise<PayCheckedResult> {
-  const a = result.receipt?.retry.authorization;
   const receipt = result.receipt;
-  if (result.paymentState !== "may_have_paid" || a == null || receipt === null) return result;
+  if (result.paymentState !== "may_have_paid" || receipt === null) return result;
+  const check = await checkReceipt(input, receipt, fetchImpl);
+  if (check?.kind === "used") return { ...result, paymentState: "paid" };
+  if (check?.kind === "expired_unused") return { ...result, paymentState: "not_paid" };
+  return result;
+}
+
+/** Reads the chain for the payment a receipt describes. Null when the receipt or the call does not say enough. */
+async function checkReceipt(input: PayCheckedInput, receipt: PayReceipt, fetchImpl: typeof fetch): Promise<PaymentCheck | null> {
+  const s = receipt.retry?.svm;
+  if (s != null) {
+    if (input.svm === undefined || s.transaction === null || receipt.payer === null) return null;
+    return checkSvmTransaction({
+      memo: s.memo, transactionB64: s.transaction, lastValidBlockHeight: s.lastValidBlockHeight ?? null, signedSlot: s.signedSlot ?? null,
+      // No time of its own. Zero makes the check insist that the history is complete.
+      payer: receipt.payer, rpcUrl: input.svm.rpcUrl, signedAtMs: 0, fetch: fetchImpl,
+    });
+  }
+  const a = receipt.retry?.authorization;
+  if (a == null) return null;
   const rpcUrl = input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS.base : input.rpcUrl;
-  const check = await checkEvmPayment({
+  return checkEvmPayment({
     record: {
       idempotencyKey: "", recordedAt: new Date(Number(a.validBefore) * 1000).toISOString(), state: "failed", txHash: null,
       resource: receipt.endpoint, network: CHAIN_PROFILES.base.network, chainId: CHAIN_PROFILES.base.chainId,
@@ -697,9 +758,6 @@ async function replayedState(input: PayCheckedInput, result: PayCheckedResult, f
     },
     profile: CHAIN_PROFILES.base, rpcUrl, fetch: fetchImpl,
   });
-  if (check.kind === "used") return { ...result, paymentState: "paid" };
-  if (check.kind === "expired_unused") return { ...result, paymentState: "not_paid" };
-  return result;
 }
 
 type DecisionRow = Parameters<typeof appendDecision>[0];
@@ -956,6 +1014,8 @@ async function executePayment(
     ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
     ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
     ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
+    // The caller's own cap for one payment is also the cap of the payment itself. Without one payOrRefuse keeps its default.
+    ...(typeof input.rules?.maxPerTxUsd === "number" && input.rules.maxPerTxUsd > 0 ? { policy: { maxPerTxUsd: input.rules.maxPerTxUsd } } : {}),
     apiUrl: apiRoot(input.baseUrl),
     ...(resourceId !== "" ? { resourceId } : {}),
   };
@@ -1114,7 +1174,7 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
       payment.status !== "refused" ? null
       : payment.decision.reason_codes.includes("previous_payment_pending") ? "payment_pending"
       : payment.decision.reason_codes.includes("previous_payment_settled") ? "already_paid"
-      : null,
+      : payReason(payment.decision.reason_codes),
     receipt: payment.receipt ?? null,
     evidenceUrl: evidenceUrl ?? evidenceUrlOf(payment.decision.decision),
   };

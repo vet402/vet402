@@ -485,7 +485,7 @@ export async function payOrRefuse(input) {
     // 0x の経路の署名者欄は、内部では常に値を持つ（Solana の呼び手には触れたら throw する番兵を置く）。
     // 判定の中で `account` を「無いかもしれない値」として扱わないため——型の上でも EVM の経路は 1 行も変えない。
     const facts = {
-        method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, settlement: null, responseStatus: null,
+        method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, svmLastValidBlockHeight: null, svmSignedSlot: null, settlement: null, responseStatus: null,
         sellerError: null, clockSkewSeconds: null, afterClaim: null,
     };
     const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT }, facts).catch(async (error) => {
@@ -510,6 +510,7 @@ export async function payOrRefuse(input) {
             }),
             profile,
             rpcUrl: input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : input.rpcUrl,
+            svmRpcUrl: svm?.rpcUrl ?? null,
             fetch: input.fetch,
             journal: first.rail === "evm" ? input.paymentJournal ?? null : null,
             scope: input.journalScope ?? null,
@@ -570,7 +571,13 @@ function receiptOf(endpoint, result, facts) {
             signed: result.signed,
             authorization: facts.authorization,
             svm: result.nonce !== null && facts.svmBlockhash !== null
-                ? { memo: result.nonce, recentBlockhash: facts.svmBlockhash, transaction: result.svmTransaction }
+                ? {
+                    memo: result.nonce,
+                    recentBlockhash: facts.svmBlockhash,
+                    transaction: result.svmTransaction,
+                    lastValidBlockHeight: facts.svmLastValidBlockHeight,
+                    signedSlot: facts.svmSignedSlot,
+                }
                 : null,
         },
     };
@@ -1257,6 +1264,7 @@ async function decideAndPay(input, facts) {
         key: requestKey,
         profile,
         rpcUrl,
+        svmRpcUrl: svm?.rpcUrl ?? null,
         fetch: fetchFn,
         journal: rail === "evm" ? input.paymentJournal ?? null : null,
         scope: input.journalScope ?? null,
@@ -1369,6 +1377,8 @@ async function decideAndPay(input, facts) {
                 svmMemo = info.memo;
                 facts.svmMemo = info.memo;
                 facts.svmBlockhash = info.recentBlockhash;
+                facts.svmLastValidBlockHeight = info.lastValidBlockHeight;
+                facts.svmSignedSlot = info.signedSlot;
                 facts.payer = info.payer;
                 claim.signedSvm({
                     resource: input.resource, memo: info.memo, messageB64: info.messageB64, lastValidBlockHeight: info.lastValidBlockHeight,

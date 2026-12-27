@@ -1,5 +1,5 @@
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
-import { findFindBuyJobBlock, parseSpendLedgerFile } from "./spend-ledger.js";
+import { findFindBuyJobBlock, parseSpendLedgerFile, type SpendLedgerRow } from "./spend-ledger.js";
 
 export type FindBuyQuoteLedgerGate =
   | "allowed"
@@ -13,6 +13,15 @@ export async function gateFindBuyQuoteByLedger(
   jobKey: string,
   quoteIssuedAtMs: number,
 ): Promise<FindBuyQuoteLedgerGate> {
+  return (await readFindBuyQuoteLedger(spendDir, jobKey, quoteIssuedAtMs)).gate;
+}
+
+/** {@link gateFindBuyQuoteByLedger} with the ledger row that stops the quote. */
+export async function readFindBuyQuoteLedger(
+  spendDir: string,
+  jobKey: string,
+  quoteIssuedAtMs: number,
+): Promise<{ gate: FindBuyQuoteLedgerGate; row: SpendLedgerRow | null }> {
   const fs = await import("node:fs/promises");
   const path = await import("node:path");
   const ledgerPath = path.join(spendDir, LEDGER_BASENAME);
@@ -21,19 +30,17 @@ export async function gateFindBuyQuoteByLedger(
     text = await fs.readFile(ledgerPath, "utf8");
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return "allowed";
-    return "unreadable";
+    return { gate: code === "ENOENT" ? "allowed" : "unreadable", row: null };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return "unreadable";
+    return { gate: "unreadable", row: null };
   }
   const file = parseSpendLedgerFile(parsed);
-  if (file === null) return "unreadable";
+  if (file === null) return { gate: "unreadable", row: null };
   const block = findFindBuyJobBlock(file.rows, jobKey, Date.now(), quoteIssuedAtMs);
-  if (block === null) return "allowed";
-  if (block.state === "reserved" || block.state === "unknown") return "blocked_pending";
-  return "blocked_stale";
+  if (block === null) return { gate: "allowed", row: null };
+  return { gate: block.state === "reserved" || block.state === "unknown" ? "blocked_pending" : "blocked_stale", row: block };
 }

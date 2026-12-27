@@ -77,6 +77,8 @@ export type FindAndPayToolOutput = {
   attempts?: unknown[];
   evidence?: unknown;
   undelivered?: unknown[];
+  /** The earlier payment that stopped this buy, when one did. */
+  previous_payment?: unknown;
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
@@ -129,6 +131,8 @@ type SdkBuyResult = {
   x402_accept?: Record<string, unknown>;
   approval_hold_facts?: Record<string, unknown>;
   protectRefund?: SdkProtectRefund;
+  /** The record of an earlier payment for this job. Set when it stopped the buy. */
+  previousPayment?: { resource?: unknown } | null;
   leftOut?: SdkQuoteResult["leftOut"];
 };
 
@@ -288,14 +292,19 @@ function buySummary(
   notes: string[],
   spendExtra: string[],
 ): string {
+  // This call signed nothing and the money state is still not "not_paid": it describes the earlier payment.
+  const earlier = signedUsd === 0 && result.paymentState !== "not_paid" && result.previousPayment != null;
+  const paidUrl = result.previousPayment?.resource;
   const answer =
     result.status === "no_payment_required"
       ? "The seller answered without asking for a payment."
+      : result.reasonCodes.includes("wallet_did_not_sign") && result.paymentState === "not_paid"
+        ? "Not paid. The wallet returned an error and signed nothing. Calling again is safe."
       : moneySummary({
           state: result.paymentState,
           answer: result.response ? "arrived" : "none",
-          url: result.finalUrl ?? "",
-          earlier: false,
+          url: result.finalUrl ?? (earlier && typeof paidUrl === "string" ? paidUrl : ""),
+          earlier,
           status: result.status,
           reasonCodes: result.reasonCodes,
         });
@@ -482,6 +491,7 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       ...(Array.isArray(payResult!.attempts) ? { attempts: payResult!.attempts } : {}),
       ...(payResult!.evidence !== undefined ? { evidence: payResult!.evidence } : {}),
       ...(Array.isArray(payResult!.undelivered) ? { undelivered: payResult!.undelivered } : {}),
+      ...(payResult!.previousPayment != null ? { previous_payment: payResult!.previousPayment } : {}),
       ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
       ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
       ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),

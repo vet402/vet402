@@ -110,7 +110,8 @@ const ROW_STRING_FIELDS = [
   "txHash",
 ] as const;
 
-const ROW_ALLOWED = new Set([
+/** Every field a ledger row may hold. {@link validateSpendLedgerRow} reads back each of them. */
+export const SPEND_LEDGER_ROW_FIELDS = [
   ...ROW_STRING_FIELDS,
   "at",
   "updatedAt",
@@ -125,7 +126,9 @@ const ROW_ALLOWED = new Set([
   "sent",
   "approvalUrl",
   "approvalExpiresAt",
-]);
+] as const;
+
+const ROW_ALLOWED: ReadonlySet<string> = new Set(SPEND_LEDGER_ROW_FIELDS);
 
 const FORBIDDEN_ROW_KEYS = new Set([
   "signature",
@@ -311,6 +314,10 @@ export function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null {
     tool: (raw.tool ?? null) as string | null,
     ...(raw.sent !== undefined ? { sent: raw.sent } : {}),
     ...(raw.approvalUrl !== undefined ? { approvalUrl: raw.approvalUrl } : {}),
+    // A time that is not a date says nothing. The hold then ends at the default limit.
+    ...(typeof raw.approvalExpiresAt === "string" && Number.isFinite(Date.parse(raw.approvalExpiresAt))
+      ? { approvalExpiresAt: raw.approvalExpiresAt }
+      : {}),
   };
 }
 
@@ -561,6 +568,8 @@ export function findFindBuyJobBlock(
   let urgent: SpendLedgerRow | null = null;
 
   for (const row of rows) {
+    // An approval hold is not a payment. findPendingCollision stops on it with its own reason while it is active.
+    if (row.kind === "approval_hold") continue;
     if (!rowMatchesFindBuyJob(row, jobKey, nowMs)) continue;
     if (row.state === "reserved" || row.state === "unknown") {
       urgent = urgent ?? row;

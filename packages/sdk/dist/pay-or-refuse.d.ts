@@ -604,11 +604,15 @@ export type PayReceipt = {
          * **この取引には払い手の署名が入っている**（fee payer の署名欄は空）。載せられるのは 402 が指名した fee payer で、
          * blockhash が有効な間だけ（同じ取引がチェーンに載るのは 1 回だけ）。他人が読めるログへ書かない。
          * Solana 以外・未署名は null。
+         * `lastValidBlockHeight` は blockhash が使える最後のブロックの高さ、`signedSlot` はそれを読んだ時の slot。RPC が返さなければ null。
+         * チェーンの高さがこれを過ぎ、同じ中身の成功した取引が無ければ、この支払いはもう載らない。
          */
         svm: {
             memo: string;
             recentBlockhash: string;
             transaction: string | null;
+            lastValidBlockHeight?: number | null;
+            signedSlot?: number | null;
         } | null;
     };
 };

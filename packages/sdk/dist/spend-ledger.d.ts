@@ -55,6 +55,8 @@ export type SpendLedgerFile = {
     rulesSeen: boolean;
     rows: SpendLedgerRow[];
 };
+/** Every field a ledger row may hold. {@link validateSpendLedgerRow} reads back each of them. */
+export declare const SPEND_LEDGER_ROW_FIELDS: readonly ["id", "state", "kind", "amountMicros", "network", "payer", "payTo", "asset", "host", "resourceId", "requestKey", "tool", "txHash", "at", "updatedAt", "testnet", "named", "jobKeys", "evm", "svm", "delivered", "answerPending", "answerSavedPath", "sent", "approvalUrl", "approvalExpiresAt"];
 export declare class SpendLedgerRefusal extends Error {
     readonly code: SpendLedgerFailureCode;
     readonly spendRule?: SpendRuleRefusal;

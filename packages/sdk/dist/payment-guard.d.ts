@@ -11,7 +11,8 @@
  * - With `paymentJournal` (for example {@link createFilePaymentJournal}): calls in other processes too, because the record is written before the wallet signs.
  *   Two processes that start at the same moment can both read an empty journal, so the journal needs one writer
  *   at a time per job.
- * - Solana payments are remembered in memory only.
+ * - With a spend ledger: a row whose result is unclear holds the request in every process that shares the ledger.
+ * - Solana payments are remembered in memory and on the spend ledger, not in the journal.
  *
  * A payment counts as answered only when the whole body arrived (`paid-answer.ts`). After an answer that was cut,
  * late, too large or empty the request stays held, and `allowRepeatPayment` is the way to buy it again.
@@ -93,6 +94,21 @@ export declare function checkEvmPayment(args: {
     /** Keep reading this long while the authorization is unused. Set when the answer was lost, so the settlement may be only seconds old. */
     waitMs?: number;
 }): Promise<PaymentCheck>;
+/**
+ * Reads the chain for a signed Solana transaction that was written down, for example in a receipt. Unverified when the
+ * record does not say when the transaction stops being valid and the chain does not hold it.
+ */
+export declare function checkSvmTransaction(args: {
+    memo: string;
+    transactionB64: string;
+    lastValidBlockHeight: number | null;
+    signedSlot: number | null;
+    payer: string;
+    rpcUrl: string;
+    /** The record's own time. An earlier one only makes the check read further back. */
+    signedAtMs: number;
+    fetch: typeof fetch;
+}): Promise<PaymentCheck>;
 export type EarlierPayment = {
     ok: true;
     clearedExpired: boolean;
@@ -107,6 +123,8 @@ export type GuardContext = {
     key: string;
     profile: ChainProfile;
     rpcUrl: string | null;
+    /** The Solana RPC of this call. A Solana row on the ledger is read there and nowhere else. */
+    svmRpcUrl?: string | null;
     fetch: typeof fetch;
     journal: SafePayJournal | null;
     /** The journal a caller above this one keeps for the same key, when it writes the record itself (safePay). */
@@ -151,6 +169,17 @@ export type PaymentClaim = {
 };
 /** EVM facts from a spend-ledger row, for `previousPayment` and chain checks. No signature fields. */
 export declare function journalRecordFromSpendLedgerRow(row: SpendLedgerRow, profile: ChainProfile): SafePayJournalRecord | null;
+/**
+ * Reads the chain once for a ledger row whose result is unclear, and writes what it shows to that row. For a caller that
+ * stops at the ledger before a payment starts. True when the row was corrected. Signs nothing.
+ */
+export declare function reconcileSpendLedgerRow(args: {
+    ledger: SpendLedger;
+    row: SpendLedgerRow;
+    profile: ChainProfile;
+    rpcUrl: string | null;
+    fetch: typeof fetch;
+}): Promise<boolean>;
 /** Checks the earlier payment and takes the request in one step, so two calls cannot both sign. */
 export declare function claimPayment(ctx: GuardContext): Promise<{
     earlier: EarlierPayment;

@@ -116,6 +116,20 @@ export function createFileSpendLedger(options) {
             return code !== "ENOENT" && code !== "ENOTDIR";
         }
     }
+    /** False only when there is no ledger yet, or a whole one says no rules were ever applied. */
+    async function ledgerMayHaveHadRules() {
+        const { lstatSync, readFileSync } = await import("node:fs");
+        try {
+            // A pipe or a link in its place is not read: it could wait forever or show another file.
+            if (!lstatSync(ledgerPath).isFile())
+                return true;
+            const file = parseSpendLedgerFile(JSON.parse(readFileSync(ledgerPath, "utf8")));
+            return file === null || file.rulesSeen;
+        }
+        catch (error) {
+            return errnoCode(error) !== "ENOENT";
+        }
+    }
     async function tagInfraRefusal(refusal) {
         if (refusal.code !== "spend_ledger_unreadable" &&
             refusal.code !== "spend_ledger_unwritable" &&
@@ -135,6 +149,10 @@ export function createFileSpendLedger(options) {
             catch {
                 rulesActive = ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, undefined);
             }
+        }
+        else if (!rulesActive) {
+            // Busy or unwritable: the ledger itself was not looked at yet, and it may say that spend rules were in use here.
+            rulesActive = await ledgerMayHaveHadRules();
         }
         return new SpendLedgerRefusal(refusal.code, {
             busyFiles: refusal.busyFiles,

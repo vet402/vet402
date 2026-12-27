@@ -44,6 +44,8 @@ export type FindAndPayToolOutput = {
     attempts?: unknown[];
     evidence?: unknown;
     undelivered?: unknown[];
+    /** The earlier payment that stopped this buy, when one did. */
+    previous_payment?: unknown;
     spend_rule?: string;
     spend_rule_cap_usd?: number;
     spend_ledger_busy_files?: string[];
