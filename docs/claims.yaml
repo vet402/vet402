@@ -2887,14 +2887,14 @@ claims:
     quote: "Records cover ${numbers.chains} chains; payment tools do not pay on every chain."
     means: "配達率の注釈。numbers.chains は観測所のチェーン数で、全チェーンで支払える意味ではない"
     check: null
-    why_unverifiable: "範囲の限定説明。tests/home-mock-1227.test.ts が pricing まわりと併せて固定する"
+    why_unverifiable: "範囲を狭める説明。支払える範囲は LP_SCOPE（Base USDC）と同じ頁に書く。tests/home-mock-1227.test.ts が文を固定する"
     verified_at: 2026-12-27
   - id: home_developer_find_plain_get_only
     surface: src/components/site/home/HomeDeveloper.tsx
     quote: "Plain GET only"
     means: "Developer details の find 試行 UI。plain_get のチェックボックスラベル"
     check: null
-    why_unverifiable: "UI ラベル。tests/home-mock-1227.test.ts の Developer まわりが固定する"
+    why_unverifiable: "検索の条件の名前（call=plain_get）で、vet402 の能力の主張ではない。tests/home-mock-1227.test.ts がラベルを固定する"
     verified_at: 2026-12-27
   - id: home_evidence_outcome_labels
     surface: src/app/page.tsx

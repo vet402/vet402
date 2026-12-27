@@ -92,7 +92,6 @@
   "src/lib/observatory/arc-gateway.ts": 1,
   "src/lib/observatory/arkiv-ruling-gate.ts": 1,
   "src/lib/observatory/hedera402-payer.ts": 1,
-  "src/lib/observatory/home-first-answer.ts": 1,
   "src/lib/observatory/priority-retest-intake.ts": 1,
   "src/lib/observatory/settlement-verify-hedera.ts": 3,
   "src/lib/observatory/settlement-verify-stellar.ts": 1,

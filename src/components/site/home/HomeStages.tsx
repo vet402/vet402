@@ -26,8 +26,8 @@ export function HomeStages({ s, labelledBy }: { s: Record<string, string>; label
           </div>
         ))}
       </div>
-      <button type="button" className={s.compareBtn} aria-pressed={compare} onClick={() => setCompare((v) => !v)}>
-        {compare ? "Hide the comparison" : "Compare with doing it on your own"}
+      <button type="button" className={s.compareBtn} aria-expanded={compare} onClick={() => setCompare((v) => !v)}>
+        Compare with doing it on your own
       </button>
     </>
   );

@@ -37,13 +37,13 @@ test("HOME sentences are the approved lines, and the title fits 60", () => {
   assert.equal(HOME_TRY_LINE, "Live x402 sellers. No key, no wallet, no payment.");
   assert.equal(
     HOME_BODY_WITH_COUNT,
-    "Pass a task and a budget: find and check APIs, buy from your wallet, then verify the payment. vet402 has bought from x402 sellers 17,000+ times with its own money.",
+    "Pass a task and a budget: find and check APIs, buy from your wallet, then verify the payment. vet402 has bought from x402 sellers 17,000+ times.",
   );
   assert.equal(
     homeBodyForSettledCount(18_160),
-    "Pass a task and a budget: find and check APIs, buy from your wallet, then verify the payment. vet402 has bought from x402 sellers 18,000+ times with its own money.",
+    "Pass a task and a budget: find and check APIs, buy from your wallet, then verify the payment. vet402 has bought from x402 sellers 18,000+ times.",
   );
-  assert.ok(HOME_BODY_WITH_COUNT.length <= 170, String(HOME_BODY_WITH_COUNT.length));
+  assert.ok(HOME_BODY_WITH_COUNT.length <= 155, String(HOME_BODY_WITH_COUNT.length));
   assert.ok(HOME_BODY_WITHOUT_COUNT.length <= 155, String(HOME_BODY_WITHOUT_COUNT.length));
   assert.equal(/\b(we|our|us)\b/i.test(`${HOME_H1} ${HOME_BODY_WITH_COUNT} ${HOME_BODY_WITHOUT_COUNT}`), false);
 });

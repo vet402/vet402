@@ -30,12 +30,12 @@ test("P1-5: playground loads catalog on open and labels probe as no payment", ()
   assert.match(page, /Candidates load when you open this page/);
 });
 
-test("P1-6: 16px verdict marks and code wrap", () => {
+test("P1-6: 16px verdict marks, and code scrolls instead of breaking a token", () => {
   assert.match(read("src/components/site/Figures.tsx"), /size = 16/);
   assert.match(read("src/components/site/VerdictBadge.tsx"), /VerdictShapeMark/);
   const css = read("src/app/home-lp.module.css");
   assert.match(read("src/components/site/home/LpMark.tsx"), /StampSeal[\s\S]*width="36"/);
-  assert.match(css, /\.codeBody\s*\{[^}]*white-space:\s*pre-wrap/);
+  assert.match(css, /\.codeBody\s*\{[^}]*overflow:\s*auto;[^}]*white-space:\s*pre;/);
 });
 
 test("P1-7: home funnel events in allowlist", () => {

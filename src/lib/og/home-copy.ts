@@ -37,7 +37,7 @@ export function settledPurchaseClaimLabel(settled: number): string {
 }
 
 function homeBodyWithCount(settled: number): string {
-  return `${HOME_LEDE} vet402 has bought from x402 sellers ${settledPurchaseClaimLabel(settled)} times with its own money.`;
+  return `${HOME_LEDE} vet402 has bought from x402 sellers ${settledPurchaseClaimLabel(settled)} times.`;
 }
 
 /** Body copy when the settled count qualifies for a thousands claim in metadata. */

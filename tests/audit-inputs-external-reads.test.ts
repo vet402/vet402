@@ -68,8 +68,6 @@ const EXEMPT_FETCH: Readonly<Record<string, string>> = {
   "src/lib/observatory/catalog-cursor.ts": "readExternalJson + safe-fetch（直した）。",
   "src/lib/observatory/catalog-source.ts": "readExternalJson + safe-fetch（直した）。",
   "src/lib/observatory/hedera402-payer.ts": "相手: Hedera mirror（支払い・最小変更）。",
-  "src/lib/observatory/home-first-answer.ts":
-    "相手: vet402 自サービス（handleFind 応答 JSON・サーバー側のみ、ブラウザ経路外）。",
   "src/lib/observatory/l1-runner.ts": "コメントのみ。",
   "src/lib/observatory/mpp-directory.ts": "readExternalJson + safe-fetch（直した）。",
   "src/lib/observatory/seller-well-known.ts": "readExternalJson + cancel（直した）。",

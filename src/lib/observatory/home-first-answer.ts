@@ -1,5 +1,6 @@
 // The search result the home page opens with: "web search" up to $0.05, answered by the same two readers
 // the public find and check routes use. Nothing is paid. No ALLOW, or an unreadable record, returns null.
+import { readBodyCapped } from "@/lib/net/read-capped";
 import { unstable_cache } from "next/cache";
 import { handleFind } from "@/lib/find/find-handler";
 import { getCheckSellerCached } from "@/lib/api/check-seller-cache";
@@ -11,6 +12,7 @@ import { PUBLIC_READ_REVALIDATE } from "@/lib/observatory/public-read-revalidate
 import { SITE_URL } from "@/lib/site-url";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
+const MAX_FIND_BYTES = 1_000_000;
 export const HOME_FIRST_JOB = "web search";
 export const HOME_FIRST_MAX_USD = "0.05";
 /** An ALLOW is a statement about now. A cached one older than this is not shown. */
@@ -41,9 +43,12 @@ export type HomeFirstAnswerDeps = {
 
 /** The first ALLOW among the sellers the search returns, in the order it returns them. */
 export async function readHomeFirstAnswer(deps: HomeFirstAnswerDeps): Promise<HomeFirstAnswer | null> {
-  for (const row of (await deps.find()).slice(0, 3)) {
+  const rows = (await deps.find()).filter((row) => {
+    if (!URL.canParse(row.url)) return false;
     const url = new URL(row.url);
-    if (url.protocol !== "https:" || url.username || url.password) continue;
+    return url.protocol === "https:" && !url.username && !url.password;
+  });
+  for (const row of rows.slice(0, 3)) {
     const out = await deps.check({ url: row.url, method: row.call_with?.method });
     if (out.recommendation !== "ALLOW") continue;
     return {
@@ -85,7 +90,7 @@ async function findRows(): Promise<FoundRow[]> {
       }),
   });
   if (res.status !== 200) throw new Error(`home_first_answer_find_${res.status}`);
-  return ((await res.json()) as { alternatives?: FoundRow[] }).alternatives ?? [];
+  return (JSON.parse(await readBodyCapped(res, MAX_FIND_BYTES)) as { alternatives?: FoundRow[] }).alternatives ?? [];
 }
 
 const readCached = unstable_cache(

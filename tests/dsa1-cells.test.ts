@@ -66,10 +66,16 @@ test("cell 3: the home lede does not promise a question find or a paid find", ()
   assert.equal((tryJob.match(/type="submit"/g) ?? []).length, 1);
   assert.match(tryJob, /if \(value\.length < 3\) \{/);
   assert.match(tryJob, /value\.slice\(0, 80\)/);
-  assert.match(tryJob, /call: "plain_get", max_usd: maxUsd, pay_network: "base", pay_asset: "USDC"/);
+  assert.match(
+    tryJob,
+    /new URLSearchParams\(\{ q: job, call: "plain_get", max_usd: maxUsd, pay_network: "base", pay_asset: "USDC" \}\)/,
+  );
   assert.match(tryJob, /u\.username = "";\s*u\.password = "";/);
   assert.match(tryJob, /res\.status === 402 \|\| \(res\.status === 429 && body\?\.error === "keyless_daily_limit"\)/);
-  assert.match(tryJob, /const safeUrl = httpsWithoutUserinfo\(alt\.url\)/);
+  assert.match(
+    tryJob,
+    /const safeUrl = httpsWithoutUserinfo\(alt\.url\);\s*const check = await checkUrl\(alt\.url, alt\.call_with\?\.method, signal\);\s*if \(!check \|\| !safeUrl\) continue;/,
+  );
   assert.match(tryJob, /looksLikeUserinfoUrl/);
   assert.equal((tryJob.match(/useEffect\(/g) ?? []).length, 1);
   assert.match(tryJob, /WORKBENCH_ASK/);

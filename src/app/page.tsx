@@ -506,7 +506,9 @@ export default async function Home({ searchParams }: HomeProps) {
           <div>
             <p>vet402: All-in-one API buying for AI agents</p>
             <p>© 2026 vet402</p>
-            <HomeLivenessNote />
+            <p>
+              <HomeLivenessNote linkClassName={s.statusLink} />
+            </p>
           </div>
           <div>
             <nav aria-label="Footer" className={s.links}>

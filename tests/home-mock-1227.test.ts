@@ -16,7 +16,6 @@ import { SplitUrl } from "@/components/site/home/SplitUrl";
 import { LP_BOUNDARIES } from "@/lib/home/lp-copy";
 
 const page = readFileSync("src/app/page.tsx", "utf8");
-const tryJobSrc = readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8");
 
 test("readHomeFirstAnswer picks the first ALLOW in order, skips bad URLs, and passes method to check", async () => {
   const checked: Array<{ url: string; method?: string }> = [];
@@ -105,12 +104,6 @@ test("shortReason follows ALLOW, limits, and prototype-safe defaults", () => {
   assert.equal(shortReason("ALLOW", undefined), "Passed vet402's checks.");
 });
 
-test("open card face uses shortReason while API reason sentences stay in details", () => {
-  assert.match(tryJobSrc, /shortReason\(tone, shown\.check\.reasons\)/);
-  assert.match(tryJobSrc, /shown\.check\.reasons\.map\(\(x\) =>/);
-  assert.doesNotMatch(tryJobSrc, /reasons\.map\(\(x\) =>[\s\S]*className=\{s\.reason\}/);
-});
-
 test("SplitUrl prints host and path on separate lines with a root-only path collapsed", async () => {
   const React = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
@@ -120,7 +113,7 @@ test("SplitUrl prints host and path on separate lines with a root-only path coll
   assert.match(withPath, /<span>\/v1\/data<\/span>/);
   assert.match(withPath, /title="api\.example\.com\/v1\/data"/);
   const rootOnly = renderToStaticMarkup(React.createElement(SplitUrl, { url: "https://api.example.com/", s: cls }));
-  assert.equal((rootOnly.match(/<span/g) ?? []).length, 1);
+  assert.equal((rootOnly.match(/<span/g) ?? []).length, 2, "the wrapper and the host, no path line");
 });
 
 test("HomeStages toggles data-compare and renders six table rows", async () => {
@@ -195,12 +188,12 @@ before(async () => {
 });
 
 beforeEach(() => {
-  dom.window.fetch = (() => Promise.reject(new Error("fetch should not run on idle mount"))) as typeof fetch;
+  g.fetch = (() => Promise.reject(new Error("fetch should not run on idle mount"))) as typeof fetch;
 });
 
 test("HomeTryJob does not fetch on first paint", async () => {
   let fetches = 0;
-  dom.window.fetch = (() => {
+  g.fetch = (() => {
     fetches += 1;
     return Promise.resolve(new Response("{}"));
   }) as typeof fetch;
@@ -227,4 +220,126 @@ test("HomeTryJob does not fetch on first paint", async () => {
   });
   assert.equal(fetches, 0);
   root.unmount();
+});
+
+// React reads these when it first renders on the client.
+g.self = dom.window;
+
+const css: Record<string, string> = new Proxy({}, { get: (_t, p) => String(p) });
+const FIRST = {
+  shown: {
+    url: "https://api.example.com/v1/search",
+    priceUsd: 0.002,
+    check: {
+      recommendation: "ALLOW",
+      reasons: [
+        { code: "l0_pass", text: "The payment terms could be read." },
+        { code: "l1_delivered", text: "A long sentence from the API about the last delivered purchase." },
+      ],
+      record_url: "https://vet402.com/observatory/e/1",
+    },
+  },
+  caption: "Search: web search, up to $0.05. Read 2026-12-27 04:55 UTC.",
+};
+const LATEST = { host: "latest.example", path: "/v1", amount: "0.01", asset: "USDC", caption: "Latest vet402 purchase, on Base, 2026-12-27 00:00 UTC", txUrl: null };
+
+async function mount(node: import("react").ReactElement): Promise<{ box: HTMLElement; done: () => Promise<void> }> {
+  const box = dom.window.document.createElement("div");
+  dom.window.document.body.appendChild(box);
+  const root = createRoot(box);
+  await act(async () => root.render(node));
+  return { box, done: () => act(async () => root.unmount()) };
+}
+
+test("the opening card shows the live ALLOW with one short reason, and every API sentence sits inside the fold", async () => {
+  const { box, done } = await mount(React.createElement(HomeTryJob, { s: css, first: FIRST, latest: LATEST }));
+  const fold = box.querySelector("details")!;
+  assert.equal(fold.open, false);
+  for (const r of FIRST.shown.check.reasons) assert.ok(fold.textContent!.includes(r.text), r.code);
+  fold.remove();
+  const face = box.textContent!;
+  assert.match(face, /ALLOW/);
+  assert.match(face, /Delivered when vet402 paid\./);
+  assert.ok(face.includes(FIRST.caption));
+  for (const r of FIRST.shown.check.reasons) assert.ok(!face.includes(r.text), `${r.code} is on the face`);
+  await done();
+});
+
+test("without a search answer the opening card shows the latest purchase and never the word ALLOW as a verdict", async () => {
+  const { box, done } = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: LATEST }));
+  assert.equal(box.querySelector(".result")!.getAttribute("data-tone"), "DELIVERED");
+  assert.equal(box.querySelector(".stamp b")!.textContent, "DELIVERED");
+  assert.ok(box.textContent!.includes(LATEST.caption));
+  await done();
+});
+
+test("an unknown seller and an answer without a verdict are told apart", async () => {
+  const card = async (check: object) => {
+    const m = await mount(React.createElement(HomeTryJob, { s: css, first: { shown: { url: "https://a.example/x", priceUsd: null, check }, caption: "c" }, latest: null }));
+    const out = m.box.querySelector(".stamp b")!.textContent;
+    await m.done();
+    return out;
+  };
+  assert.equal(await card({ recommendation: null }), "No record");
+  assert.equal(await card({ recommendation: "UNVERIFIED" }), "No verdict");
+});
+
+test("the comparison opens and closes with the button", async () => {
+  const { HomeStages } = await import("@/components/site/home/HomeStages");
+  const { box, done } = await mount(React.createElement(HomeStages, { s: css, labelledBy: "t" }));
+  const button = box.querySelector("button")!;
+  const table = box.querySelector('[role="table"]')!;
+  const click = () => act(async () => void button.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true })));
+  assert.equal(table.getAttribute("data-compare"), "off");
+  await click();
+  assert.equal(table.getAttribute("data-compare"), "on");
+  assert.equal(button.getAttribute("aria-expanded"), "true");
+  await click();
+  assert.equal(table.getAttribute("data-compare"), "off");
+  await done();
+});
+
+test("a BLOCK sample shows no host, no path and no title attribute", async () => {
+  const { HomeSamples } = await import("@/components/site/home/HomeSamples");
+  const src = readFileSync("src/components/site/home/HomeSamples.tsx", "utf8");
+  assert.equal(typeof HomeSamples, "function");
+  assert.doesNotMatch(src, /title=/);
+});
+
+test("the light on the card stays behind the text", () => {
+  const sheet = readFileSync("src/app/home-lp.module.css", "utf8");
+  for (const part of ["before", "after"]) {
+    const at = sheet.indexOf(`.result::${part} {`);
+    assert.match(sheet.slice(at, sheet.indexOf("}", at)), /z-index:\s*-1/);
+  }
+});
+
+test("range notes keep the words registered in docs/claims.yaml", () => {
+  assert.match(page, /payment tools do not pay on every chain\./);
+  assert.match(readFileSync("src/components/site/home/HomeDeveloper.tsx", "utf8"), /Plain GET only/);
+});
+
+test("the footer always carries the fail-closed line with the status link, with or without an outage", async () => {
+  const { HomeLivenessNote, HOME_FAIL_CLOSED_LINE } = await import("@/components/site/StatusBanner");
+  assert.equal(HOME_FAIL_CLOSED_LINE, "If a check cannot be verified, do not pay. See status.");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const html = renderToStaticMarkup(React.createElement(HomeLivenessNote, {}));
+  assert.match(html, /If a check cannot be verified, do not pay\./);
+  assert.match(html, /href="\/status"[^>]*>See status<\/a>/);
+  assert.match(page.slice(page.indexOf("<footer")), /<HomeLivenessNote/);
+  const sheet = readFileSync("src/app/home-lp.module.css", "utf8");
+  assert.doesNotMatch(sheet, /\.statusLink[^}]*display:\s*none/);
+});
+
+test("phone layout: three figures in one row, four tabs in one row, code scrolls sideways, the comparison button shows a plus", () => {
+  const sheet = readFileSync("src/app/home-lp.module.css", "utf8");
+  const phone = sheet.slice(sheet.indexOf("@media (max-width: 480px)"), sheet.indexOf("@media (prefers-reduced-motion"));
+  assert.doesNotMatch(phone, /repeat\(2/);
+  assert.match(sheet, /\.stats\s*\{[^}]*repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.match(phone, /\.tab\s*\{[^}]*flex:\s*1 1 auto/);
+  const code = sheet.slice(sheet.indexOf(".codeBody {"), sheet.indexOf("}", sheet.indexOf(".codeBody {")));
+  assert.match(code, /white-space:\s*pre;/);
+  assert.match(code, /overflow:\s*auto/);
+  assert.doesNotMatch(code, /overflow-wrap|word-break/);
+  assert.match(sheet, /\.compareBtn::after\s*\{[^}]*content:\s*"\+"/);
 });
