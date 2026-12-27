@@ -18,7 +18,7 @@ export function HomeSamples({ rows, s }: { rows: HomeVerdictSampleRow[]; s: Reco
           return (
             <div key={v} className={s.sampleRow}>
               {pill}
-              <span className={s.sampleNone}>No public example is available for this verdict right now.</span>
+              <span className={s.sampleNone}>No public example to show right now.</span>
             </div>
           );
         }

@@ -423,3 +423,34 @@ test("a link to the developer section opens it and aims at it again once it has 
   dom.window.location.hash = "";
   await done();
 });
+
+test("a database outage takes the numbers off the home page, not the page itself", async () => {
+  assert.match(page, /const stats = await readDecoration\(\(\) => getObservatoryStatsCached\(\), null\);/);
+  assert.doesNotMatch(page, /readRecord\(|PublicRecordsFailedPage/);
+  const { readDecoration } = await import("@/lib/public/records-read");
+  const before = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = "postgres://nobody@127.0.0.1:1/none";
+  try {
+    assert.equal(await readDecoration(() => Promise.reject(new Error("down")), null), null);
+  } finally {
+    if (before === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = before;
+  }
+});
+
+test("the versions on the home page are the versions of the packages", async () => {
+  const { LP_PACKAGES } = await import("@/lib/home/lp-copy");
+  const { LOCAL_MCP_JSON } = await import("@/lib/home/get-started-snippets");
+  const version = (dir: string) => (JSON.parse(readFileSync(`packages/${dir}/package.json`, "utf8")) as { version: string }).version;
+  assert.ok(LP_PACKAGES.includes(`@vet402/mcp-server ${version("mcp-server")}`));
+  assert.ok(LP_PACKAGES.includes(`@vet402/sdk ${version("sdk")}`));
+  assert.ok(LP_PACKAGES.includes(`CLI ${version("vet402")}`));
+  assert.ok(LOCAL_MCP_JSON.includes(`@vet402/mcp-server@${version("mcp-server")}`));
+});
+
+test("the spend rules file shown on the page is one the server accepts", async () => {
+  const { LP_CODE_NOTES } = await import("@/lib/home/lp-copy");
+  const { parseSpendRulesFileJson } = await import("../packages/sdk/src/spend-rules-file");
+  const json = /save (\{.*\}) as ~\/\.vet402\/spend-rules\.json/.exec(LP_CODE_NOTES[0])![1]!;
+  assert.equal(parseSpendRulesFileJson(JSON.parse(json))?.maxPerDayUsd, 1);
+});

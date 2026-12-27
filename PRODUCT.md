@@ -25,7 +25,7 @@ A score is never reported as an L0–L2 result. Observatory cells are never 0–
 
 ## Plans
 
-Free $0 / 1,000 lookups · Pro $49 / 50,000 · Scale $199 / 500,000. Upgrade is dashboard Billing after a key exists. Stripe when `STRIPE_SECRET_KEY` is set.
+Free $0 / 3,000 lookups · Pro $49 / 50,000 · Scale $199 / 500,000. Upgrade is dashboard Billing after a key exists. Stripe when `STRIPE_SECRET_KEY` is set.
 
 ## Lost key
 

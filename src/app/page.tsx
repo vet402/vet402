@@ -24,8 +24,7 @@ import { getHomeExampleCached, fmt, utc } from "@/lib/observatory/home-example";
 import { getHomeVerdictSamplesCached } from "@/lib/observatory/home-verdict-samples";
 import { HomeGetStarted } from "@/components/site/home/HomeGetStarted";
 import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
-import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
-import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
+import { readDecoration } from "@/lib/public/records-read";
 import { l1PartitionSumsToSettled } from "@/lib/home/evidence-partition";
 import {
   HOME_PROTECT_BODY,
@@ -55,7 +54,8 @@ import { HomeDeveloper } from "@/components/site/home/HomeDeveloper";
 import { AGENT_SETUP_PROMPT } from "@/lib/home/agent-prompt";
 import { GET_STARTED_TABS } from "@/lib/home/get-started-snippets";
 import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
-import { KEYLESS_DAILY_FREE_LIMIT, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { paidCheckRails } from "@/lib/paid-check/config";
 import { HomeTryJob } from "@/components/site/home/HomeTryJob";
 import { getHomeFirstAnswerCached, HOME_FIRST_JOB, HOME_FIRST_MAX_USD } from "@/lib/observatory/home-first-answer";
 import { formatPct1 } from "@/lib/util/pct";
@@ -142,11 +142,8 @@ const PLAN_IDS = ["free", "pro", "scale"] as const;
 export default async function Home({ searchParams }: HomeProps) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const findQuery = oneParam((await searchParams).q);
-  const statsRead = await readRecord(() => getObservatoryStatsCached());
-  if (isRecordsUnread(statsRead)) {
-    return <PublicRecordsFailedPage title={HOME_OG_TITLE} />;
-  }
-  const stats = statsRead;
+  // The page stays up when the record cannot be read. Every number on it then says so.
+  const stats = await readDecoration(() => getObservatoryStatsCached(), null);
   const [example, verdictSamples, firstAnswer] = await Promise.all([
     readDecoration(() => getHomeExampleCached(), null),
     readDecoration(() => getHomeVerdictSamplesCached(), null),
@@ -359,7 +356,9 @@ export default async function Home({ searchParams }: HomeProps) {
             <div className={s.pair}>
               <div className={s.tile}>
                 <h3 className={s.h3}>From the public record</h3>
-                <p className={s.small}>Select a row to check it above.</p>
+                <p className={s.small}>
+                  Select a row to check it above.{verdictSamples ? ` Read ${utc(verdictSamples.readAt, false)} UTC.` : ""}
+                </p>
                 <HomeSamples rows={verdictSamples?.rows ?? []} s={s} />
               </div>
               <div className={s.tile}>
@@ -426,7 +425,9 @@ export default async function Home({ searchParams }: HomeProps) {
               Start free.
             </h2>
             <p className={s.sub}>
-              Check URLs without a key, up to {KEYLESS_DAILY_FREE_LIMIT} times a day. Beyond that, pay {overagePriceUsdcLabel()} USDC per call on Base.
+              {keylessDailyEnabled()
+                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. ${paidCheckRails().base !== null ? `Beyond that, pay ${overagePriceUsdcLabel()} USDC per call on Base.` : "The count starts again at 00:00 UTC."}`
+                : "Check URLs without a key."}
             </p>
             <ul className={s.plans}>
               {PLAN_IDS.map((id) => (
@@ -553,7 +554,7 @@ export default async function Home({ searchParams }: HomeProps) {
               </a>
             </nav>
             <p>Paid seller plans do not change verdicts.</p>
-            <p>{operatorRunByLine()}Figures on this page are measurements, shown with the time they were read.</p>
+            <p>{operatorRunByLine()}Figures on this page are measurements by vet402.</p>
           </div>
         </footer>
       </div>

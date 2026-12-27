@@ -25,8 +25,8 @@ export const LP_STEPS = [
   "Add the hosted MCP too. Its check_after_payment shows who received the money.",
 ] as const;
 export const LP_CODE_NOTES = [
-  "Set a shared 24-hour cap for local MCP payments in one file. See /connect.",
-  "Over a limit, approve from your own wallet through a link. Base only, up to 5 USDC, valid for 15 minutes.",
+  'Shared 24-hour cap: save {"version":1,"rules":{"maxPerDayUsd":1}} as ~/.vet402/spend-rules.json.',
+  "With that file, a payment over the per-payment or 24-hour limit returns a link to approve from your own wallet. Base only, up to 5 USDC, valid for 15 minutes.",
 ] as const;
 
 export const LP_FLOW = [
