@@ -191,7 +191,7 @@ test("protect-eligibility route maps manual_list_unavailable to E_UNAVAILABLE 50
 const CHECK_SELLER_BUNDLE_ALLOW: ReadonlyArray<{ file: string; sites: number; reason: string }> = [
   { file: "src/lib/mcp/tools.ts", sites: 3, reason: "checkSeller and safe_pay_plan apply manual list after bundle" },
   { file: "src/lib/api/check-seller-cache.ts", sites: 1, reason: "shared check cache applies manual list after neutral bundle" },
-  { file: "src/lib/api/check-batch-handler.ts", sites: 1, reason: "batch re-runs bundle with operatorBlacklist for blocked items" },
+  { file: "src/lib/api/check-batch-handler.ts", sites: 2, reason: "both batch re-runs (listing wallets, item pay_to) pass operatorBlacklist for blocked items" },
   { file: "src/lib/protect/safe-pay-eligibility.ts", sites: 1, reason: "protect eligibility applies manual list after bundle" },
 ];
 
