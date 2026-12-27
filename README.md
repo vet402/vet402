@@ -72,7 +72,7 @@ ERC-8004: vet402 is agent 9907 on Celo ([registration file](https://vet402.com/.
 
 ## Chains vet402 buys on
 
-vet402 pays x402 sellers with its own funds and publishes every attempt. For current counts by chain, read `l1.byChain` at https://vet402.com/api/v1/observatory/state.
+vet402 pays x402 sellers with its own funds and publishes every attempt. By December 28, 2026 it had paid sellers and received content on Base, Solana, Celo, Arc, Arbitrum One, Stellar, XRPL, Tempo, BNB Chain, Avalanche C-Chain, Robinhood Chain and Hedera. For current counts by chain, read `l1.byChain` at https://vet402.com/api/v1/observatory/state.
 
 **BNB Chain.** vet402 pays sellers that accept USD1 (`0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d`) by EIP-3009 on eip155:56, and every settled BNB Chain row is bound to the nonce vet402 signed. To list them:
 
