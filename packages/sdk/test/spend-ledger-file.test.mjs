@@ -20,6 +20,7 @@ import { createRequire, syncBuiltinESMExports } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { createFileSpendLedger, LOCK_BASENAME, LOCK_RECLAIM_BASENAME, LEDGER_BASENAME, INITIALIZED_MARKER } from "../dist/file-spend-ledger.js";
+import { waitForLockFile } from "./_lock-held.mjs";
 
 const worker = fileURLToPath(new URL("./spend-ledger-multiprocess-worker.mjs", import.meta.url));
 const tmpDirs = [];
@@ -129,8 +130,8 @@ test("child holds lock live: busy and lock token unchanged (not stolen on timeou
     requestKey: SHARED_REQUEST_KEY,
   };
   const holder = spawn(process.execPath, [worker, JSON.stringify(settings)], { stdio: "ignore" });
-  await new Promise((r) => setTimeout(r, 400));
   const lockPath = join(dir, LOCK_BASENAME);
+  await waitForLockFile(lockPath);
   const before = readFileSync(lockPath, "utf8");
   const ledger = createFileSpendLedger({
     dir,
@@ -461,7 +462,7 @@ test("SIGKILL with lock: two reclaimers serialize; only one reserve with shared 
     requestKey: SHARED_REQUEST_KEY,
   };
   const holder = spawn(process.execPath, [worker, JSON.stringify(settings)], { stdio: "ignore" });
-  await new Promise((r) => setTimeout(r, 600));
+  await waitForLockFile(lockPath);
   holder.kill("SIGKILL");
   await new Promise((r) => {
     holder.on("exit", r);
@@ -480,6 +481,7 @@ test("SIGKILL with lock: two reclaimers serialize; only one reserve with shared 
     });
   const w1p = waitReclaim();
   const w2p = waitReclaim();
+  await waitForLockFile(reclaimPath);
   await new Promise((r) => setTimeout(r, 900));
   assert.ok(existsSync(reclaimPath));
   const pausedLock = JSON.parse(readFileSync(lockPath, "utf8"));

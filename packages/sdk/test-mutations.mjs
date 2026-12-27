@@ -695,6 +695,7 @@ if (leftover !== 0) {
 const after = await buildAndTest();
 if (after.code !== 0) {
   console.error(`RESTORE FAILED — the tree is not green after restoring (stage ${after.stage}, fail ${after.fail}).`);
+  for (const name of after.failed) console.error(`  ✖ ${name}`);
   process.exit(3);
 }
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
