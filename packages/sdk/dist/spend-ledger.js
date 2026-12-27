@@ -17,8 +17,6 @@ export const APPROVAL_HOLD_TTL_MS = 25 * 60 * 1000;
 const MICROS_PER_USD = 1000000n;
 const MAX_EXACT_MICROS = BigInt(Number.MAX_SAFE_INTEGER);
 const SHA256_HEX = /^[0-9a-f]{64}$/i;
-const EVM_FACT_KEYS = new Set(["nonce", "validAfter", "validBefore"]);
-const SVM_FACT_KEYS = new Set(["memo", "messageB64", "lastValidBlockHeight", "signedSlot"]);
 export const SPEND_LEDGER_FAILURES = [
     "spend_ledger_unreadable",
     "spend_ledger_unwritable",
@@ -63,7 +61,6 @@ export const SPEND_LEDGER_ROW_FIELDS = [
     "approvalUrl",
     "approvalExpiresAt",
 ];
-const ROW_ALLOWED = new Set(SPEND_LEDGER_ROW_FIELDS);
 const FORBIDDEN_ROW_KEYS = new Set([
     "signature",
     "privateKey",
@@ -136,15 +133,16 @@ function isLedgerApprovalUrl(url) {
 function isSha256Hex(value) {
     return SHA256_HEX.test(value);
 }
+function holdsSecret(raw) {
+    return Object.keys(raw).some((key) => FORBIDDEN_ROW_KEYS.has(key));
+}
 function parseEvm(raw) {
     if (raw === null)
         return null;
     if (!isPlainObject(raw))
         return null;
-    for (const key of Object.keys(raw)) {
-        if (!EVM_FACT_KEYS.has(key))
-            return null;
-    }
+    if (holdsSecret(raw))
+        return null;
     if (typeof raw.nonce !== "string" || typeof raw.validAfter !== "string" || typeof raw.validBefore !== "string")
         return null;
     return { nonce: raw.nonce, validAfter: raw.validAfter, validBefore: raw.validBefore };
@@ -154,10 +152,8 @@ function parseSvm(raw) {
         return null;
     if (!isPlainObject(raw))
         return null;
-    for (const key of Object.keys(raw)) {
-        if (!SVM_FACT_KEYS.has(key))
-            return null;
-    }
+    if (holdsSecret(raw))
+        return null;
     if (typeof raw.memo !== "string" || typeof raw.messageB64 !== "string")
         return null;
     const lvb = raw.lastValidBlockHeight;
@@ -173,16 +169,15 @@ function parseSvm(raw) {
         signedSlot: slot === null ? null : slot,
     };
 }
-/** Reject extra or secret-shaped fields on one ledger row. */
+/**
+ * One ledger row with every known field checked. A field this version does not know is left out. A field that would
+ * hold a secret, or a known field with a wrong value, makes the row unreadable.
+ */
 export function validateSpendLedgerRow(raw) {
     if (!isPlainObject(raw))
         return null;
-    for (const key of Object.keys(raw)) {
-        if (FORBIDDEN_ROW_KEYS.has(key))
-            return null;
-        if (!ROW_ALLOWED.has(key))
-            return null;
-    }
+    if (holdsSecret(raw))
+        return null;
     const state = raw.state;
     const kind = raw.kind;
     if (state !== "reserved" && state !== "settled" && state !== "unknown" && state !== "released")
@@ -573,7 +568,7 @@ export function findPendingCollision(rows, requestKey, jobKeys, nowMs, allowRepe
     for (const row of rows) {
         if (!isSpendRowPending(row, nowMs))
             continue;
-        if (allowRepeatPayment && row.state === "settled" && row.delivered === false)
+        if (allowRepeatPayment && row.state === "settled")
             continue;
         if (findBuy !== undefined
             && row.jobKeys.includes(findBuy.jobKey)
@@ -922,7 +917,7 @@ function findPendingPaymentCollision(rows, requestKey, jobKeys, nowMs, allowRepe
             continue;
         if (!isSpendRowPending(row, nowMs))
             continue;
-        if (allowRepeatPayment && row.state === "settled" && row.delivered === false)
+        if (allowRepeatPayment && row.state === "settled")
             continue;
         for (const key of keysForCollision(row)) {
             if (probe.has(key))

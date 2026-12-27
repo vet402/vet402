@@ -119,6 +119,12 @@ without calling your facilitator. `blockOnPayToMismatch: true` also refuses a
 on that network. Each result carries `recommendation`, `notInCatalog`,
 `payToVerified` and `wouldBlock`, in both modes.
 
+`network` can be a CAIP-2 id or one of these names: `base`, `base-sepolia`, `celo`, `polygon`, `polygon-amoy`,
+`kaia`, `arc`, `arc-testnet`, `ethereum`, `arbitrum`, `optimism`, `avalanche`, `avalanche-fuji`, `bnb`, `bsc`,
+`tempo`, `solana`, `solana-mainnet`, `solana-devnet`, `stellar`, `hedera`, `keeta`, `xrpl`. With any other name
+`payTo` cannot be checked. The result then has `payToVerified: null` and `payToReason: "network_unknown"`, and
+`blockOnPayToMismatch` does not refuse it.
+
 vet402 does not hold funds, sign or submit anything here.
 
 ## Configuration

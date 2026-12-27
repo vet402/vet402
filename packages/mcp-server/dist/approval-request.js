@@ -282,6 +282,52 @@ async function dropApprovalHoldOrHoldUnwritable(ledger, input) {
     }
     return null;
 }
+const OFFER_READ_TIMEOUT_MS = 10_000;
+/** The first exact Base USDC offer of a `payment-required` header that names this payee. */
+function offerOfPayee(header, payee) {
+    if (header === null)
+        return undefined;
+    try {
+        const accepts = JSON.parse(Buffer.from(header, "base64").toString("utf8")).accepts;
+        if (!Array.isArray(accepts))
+            return undefined;
+        for (const item of accepts) {
+            if (item?.scheme !== "exact" || item.network !== BASE_MAINNET)
+                continue;
+            const { amount, payTo, asset } = item;
+            if (typeof amount !== "string" || !/^\d+$/.test(amount) || typeof payTo !== "string" || typeof asset !== "string")
+                continue;
+            if (payTo.toLowerCase() !== payee.toLowerCase() || asset.toLowerCase() !== APPROVAL_BASE_USDC.toLowerCase())
+                continue;
+            return { network: BASE_MAINNET, amount, payTo, asset };
+        }
+    }
+    catch {
+        // Not a readable offer.
+    }
+    return undefined;
+}
+/**
+ * One unpaid request to the seller, for an approval link after a refusal above the ceiling. It signs nothing and sends
+ * no payment header. Undefined when the seller does not ask this payee's price, or asks no more than the ceiling.
+ */
+export async function readSellerOffer(input) {
+    try {
+        const method = input.method.toUpperCase();
+        const response = await input.fetch(input.url, {
+            method,
+            ...(method === "POST" ? { body: "{}", headers: { "content-type": "application/json" } } : {}),
+            redirect: "manual",
+            signal: AbortSignal.timeout(OFFER_READ_TIMEOUT_MS),
+        });
+        void response.body?.cancel().catch(() => undefined);
+        const offer = response.status === 402 ? offerOfPayee(response.headers.get("payment-required"), input.payee) : undefined;
+        return offer !== undefined && BigInt(offer.amount) > BigInt(Math.round(input.ceilingUsd * 1_000_000)) ? offer : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
 async function resolveApprovalHoldFacts(payload, options) {
     const existing = payload.approval_hold_facts;
     if (existing !== undefined)
@@ -289,16 +335,17 @@ async function resolveApprovalHoldFacts(payload, options) {
     const x402Accept = payload.x402_accept;
     if (x402Accept === undefined || !options.payer)
         return undefined;
-    const { hostFromUrl, ledgerTestnetForNetwork, paymentRequestKey } = await import("@vet402/sdk");
+    const { hostFromUrl, ledgerTestnetForNetwork, paymentRequestKey, spendLedgerRequestKey } = await import("@vet402/sdk");
     const host = hostFromUrl(options.url);
-    if (!host)
+    if (!host || typeof spendLedgerRequestKey !== "function")
         return undefined;
-    const requestKey = await paymentRequestKey({
+    const journalKey = await paymentRequestKey({
         network: x402Accept.network,
         payer: options.payer,
         resource: options.url,
         request: { method: options.method, body: null },
     });
+    const requestKey = await spendLedgerRequestKey(journalKey, false, x402Accept.network, options.payer);
     return {
         nowMs: options.nowMs,
         requestKey,

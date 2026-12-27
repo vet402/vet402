@@ -629,6 +629,17 @@ export declare function decodeChallenge(raw: string, rail?: PayRail, profile?: C
     rawAccept: Record<string, unknown> | null;
     eligible: boolean;
 } | null;
+/** The payer decision URL of one payment. `payChecked` reads the same URL, so one payment reads one decision. */
+export declare function payerDecisionUrl(q: {
+    apiUrl: string;
+    resourceId: string;
+    network: string;
+    amountUsd: number;
+    maxPerTxUsd: number;
+    requireVet402Allow: boolean;
+    minL1Deliveries?: number;
+    resource?: string;
+}): string;
 /**
  * 判定を引き、全部の条件を通ったときにだけ払う。結果は `decisionStore` を渡したときだけ
  * 1本の JSONL へ追記される（下の {@link appendDecision}）。

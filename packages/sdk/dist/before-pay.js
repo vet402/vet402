@@ -5,6 +5,7 @@
  * vet402 made itself. It never signs or pays.
  *
  * - The hook is not given the HTTP method, so it comes from `options.method` (default GET).
+ * - The hook reads the listing on `options.network`. Without it vet402 reads the Base listing first.
  * - `signal` stops both vet402 reads. When it fires, the hook throws the signal's reason.
  * - The thrown message is at most 200 characters, names vet402 and a vet402 reason code, and never quotes merchant text.
  * - A URL vet402 does not list, a local or non-HTTP URL, and vet402's own API pass through.
@@ -47,6 +48,7 @@ export function vet402BeforePay(options = {}) {
         throwIfAborted(signal);
         const r = await checkVet402Resource(String(resource ?? ""), {
             method,
+            ...(options.network === undefined ? {} : { network: options.network }),
             apiBase: options.apiBase,
             fetch: options.fetch,
             recordSpan: false,

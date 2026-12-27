@@ -11,8 +11,8 @@ import { assertMcpPayPolicy, payIfTrusted } from "./pay-if-trusted.js";
 import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_SVM_SIGNER, VIEM_INSTALL_HINT } from "./payer.js";
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
-import { enrichEarlyRefusalPayload, enrichToolPayloadWithApproval } from "./approval-request.js";
-import { SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
+import { approvalLinkFeatureEnabled, enrichEarlyRefusalPayload, enrichToolPayloadWithApproval, readSellerOffer } from "./approval-request.js";
+import { BASE_MAINNET_NETWORK, refusedOnlyByCeiling, SOLANA_MAINNET_NETWORK, SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
 import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, paymentNonceFromSdkResult, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
@@ -325,12 +325,13 @@ async function main() {
         method: z.enum(["GET", "POST"]).optional().describe("HTTP method of the 402. diagnose_at uses it. Default GET."),
         role: z.enum(["payer", "payee"]).optional().describe("payer (default): should my agent pay this resource? payee: should this seller serve this payer?"),
         payer: z.string().max(120).optional().describe("Required when role=payee: chain:address, or a bare 0x / base58 address"),
+        network: z.string().max(80).optional().describe("The network you will pay on, as CAIP-2 or a name such as base or solana. Without it vet402 reads the Base listing first. decision_network in the answer repeats it"),
         callerDialect: z.enum(["v1", "v2"]).optional().describe("Your x402 client dialect; a mismatch with the seller's wall is a WARN"),
         amountUsd: z.number().nonnegative().optional().describe("What the 402 asks, in USD; compared with maxPerTxUsd server-side (role=payer only)"),
         maxPerTxUsd: z.number().positive().optional().describe(`Your per-payment ceiling in USD (default 1). This server clamps it to its own ${MAX_PER_TX_USD_ENV}: tool input can lower the ceiling, never raise it (role=payer only).`),
         minL1Deliveries: z.number().int().nonnegative().optional().describe("Floor on vet402's delivered L1 purchases for this resource"),
         requireVet402Allow: z.boolean().optional().describe("Default true (a WARN refuses with payee_recommendation_not_allow). false waives a WARN and needs minL1Deliveries >= 1"),
-    }, async ({ resourceId, url, method, role, payer, callerDialect, amountUsd, maxPerTxUsd, minL1Deliveries, requireVet402Allow }) => {
+    }, async ({ resourceId, url, method, network, role, payer, callerDialect, amountUsd, maxPerTxUsd, minL1Deliveries, requireVet402Allow }) => {
         try {
             // 2026-09-12 監査 H-1: 天井は運用者のもの。ここは署名器を握らない**助言**のツールだが、
             // 助言が「$500 でも ALLOW_PAY」と言えば呼び手はそれで払う。同じ天井を当てて、
@@ -345,9 +346,9 @@ async function main() {
             const asksPolicy = amountUsd !== undefined || maxPerTxUsd !== undefined;
             const ceiling = role === "payee" || !asksPolicy ? null : resolveMaxPerTxUsd(maxPerTxUsd, process.env[MAX_PER_TX_USD_ENV]);
             // 2026-09-29: url でも受ける。カタログに無いものは request_failed ではなく「無い」と言う。
-            const outcome = await resourceDecision({ resourceId, url }, { role, payer, callerDialect, amountUsd, maxPerTxUsd: ceiling ? ceiling.effective : maxPerTxUsd, minL1Deliveries, requireVet402Allow }, method);
+            const outcome = await resourceDecision({ resourceId, url }, { role, payer, callerDialect, network, amountUsd, maxPerTxUsd: ceiling ? ceiling.effective : maxPerTxUsd, minL1Deliveries, requireVet402Allow }, method);
             if (outcome.kind === "uncatalogued") {
-                return { content: [{ type: "text", text: JSON.stringify(outcome.body, null, 2) }] };
+                return { content: [{ type: "text", text: JSON.stringify({ ...outcome.body, decision_network: network ?? null }, null, 2) }] };
             }
             const result = outcome.result;
             // 2026-09-07 (§16.3): the caller's own policy, applied by the server, can refuse too — and
@@ -361,6 +362,8 @@ async function main() {
             const refusal = allow ? [] : refusalReasonCodes([...result.reason_codes, ...policyWords]);
             if (!allow && result.degraded && !refusal.includes("degraded_measurement"))
                 refusal.push("degraded_measurement");
+            if (!allow && result.network_unmatched === true && !refusal.includes("network_unmatched"))
+                refusal.push("network_unmatched");
             if (!allow && refusal.length === 0)
                 refusal.push("recommendation_not_allow");
             const termsNote = verifiedTermsNote(result.verified_terms);
@@ -375,7 +378,7 @@ async function main() {
                 ].join(" "),
             };
             const resolved = outcome.resolvedFrom ? { resolved: { url: outcome.resolvedFrom, resourceId: outcome.resourceId } } : {};
-            return { content: [{ type: "text", text: JSON.stringify({ ...decision, ...resolved, measurement: result }, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify({ ...decision, ...resolved, decision_network: network ?? null, measurement: result }, null, 2) }] };
         }
         catch (error) {
             return scoreToolFailure(error);
@@ -456,7 +459,9 @@ async function main() {
         `${MAX_PER_TX_USD_ENV} in this server's env, default $${DEFAULT_MAX_PER_TX_USD}). A maxPerTxUsd above it is lowered to it and summary`,
         "says so; you can lower the ceiling for one call but you can never raise it. Like the payer key and",
         "the Graph key, it is set by the person who runs this server, not through tool input. A 402 asking",
-        "more than the effective ceiling refuses with price_above_ceiling, as before.",
+        "more than the effective ceiling refuses with price_above_ceiling, as before. When the owner's spend rules are on",
+        "and vet402 allows the seller, the tool then asks the seller for its price once, without a payment, so that",
+        "the result can carry a browser approval link.",
         "",
         "Omit resource/payee/amountUsd to get the pre-payment checks alone (Graph-key presence, degraded,",
         "the server's caller_policy, ALLOW): it refuses with payment_target_unknown, and the evidence floors",
@@ -629,6 +634,7 @@ async function main() {
                 additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
                 // payer が無いなら payee と amount を渡さないが、resource は前の支払いの照会に使う。
                 ...(typeof resource === "string" ? { resource, method } : {}),
+                ...(payee === undefined ? {} : { network: solanaPayee ? SOLANA_MAINNET_NETWORK : BASE_MAINNET_NETWORK }),
                 ...(payerReady ? { payee, amountUsd, maxPerTxUsd: ceiling.effective, solanaRpcUrl: svmPayer?.rpcUrl } : {}),
                 ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true } : {}),
             });
@@ -660,7 +666,16 @@ async function main() {
             const notes = ceilingNotes(ceiling);
             if (notes.length > 0)
                 result.summary = [result.summary, ...notes].filter(Boolean).join(" ");
-            const enriched = await enrichToolPayloadWithApproval(result, {
+            // Above the ceiling this tool stops before it reads the seller's price, and an approval link names that price.
+            // The refusal stands. Only a seller vet402 allows is asked, once and without a payment.
+            const offer = payerReady && !solanaPayee && typeof resource === "string" && payee !== undefined
+                && result.decision === "REFUSE" && result.payment_state === "not_paid"
+                && refusedOnlyByCeiling(result) && !effectivePolicy?.evidence?.minSubgraphReceipts
+                && body === undefined && headers === undefined && approvalLinkFeatureEnabled(process.env, spendSetup)
+                ? await readSellerOffer({ url: resource, method: method ?? "GET", payee, ceilingUsd: ceiling.effective, fetch })
+                : undefined;
+            const payload = { ...result, ...(offer === undefined ? {} : { x402_accept: offer }) };
+            const enriched = await enrichToolPayloadWithApproval(payload, {
                 env: process.env,
                 setup: spendSetup,
                 url: typeof resource === "string" ? resource : "",

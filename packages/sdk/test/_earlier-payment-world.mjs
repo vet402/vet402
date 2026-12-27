@@ -43,6 +43,12 @@ export function earlierPaymentWorld({ rail = "evm", amount = "10000", verdict = 
     /** "sign": signs. "decline": throws and signs nothing. */
     wallet: "sign",
     decisionDown: false,
+    /** `{ on: "resolve" | "decision", status, error }`: vet402 answers that read with this error. */
+    limit: null,
+    /** Verdict per network the read names. "" is a read that names none. */
+    verdicts: {},
+    /** Every read of vet402: `{ url, authorization }`. */
+    api: [],
     amount,
     signs: 0,
     rpc: [],
@@ -104,13 +110,17 @@ export function earlierPaymentWorld({ rail = "evm", amount = "10000", verdict = 
       return url === SOL_RPC ? solRpc(call) : call.method.startsWith("eth_") ? evmRpc(call) : json(200, { jsonrpc: "2.0", id: call.id, error: { code: -32601, message: "method not found" } });
     }
     if (url.startsWith(API)) {
+      w.api.push({ url, authorization: new Headers(init.headers).get("authorization") });
+      const limited = (on) => (w.limit?.on === on ? json(w.limit.status, { error: w.limit.error, limit: 100 }) : null);
+      if (url.includes("/resolve") && limited("resolve")) return limited("resolve");
+      if (url.includes("/resources/") && limited("decision")) return limited("decision");
       if (url.includes("/find?")) return json(200, { call: "plain_get", alternatives: [{ url: URL_A, host: "seller.test" }] });
       if (url.includes("/resolve")) return json(200, { resource: { resource_id: RESOURCE_ID, payee_id: `${accept.network}:${accept.payTo}`, canonical_url: URL_A } });
       if (url.includes("/resources/")) {
         if (w.decisionDown) return json(503, {});
         const now = new Date().toISOString();
         return json(200, {
-          subject: { type: "resource", id: RESOURCE_ID }, role: "payer", recommendation: verdict, reason_codes: ["l0_pass"],
+          subject: { type: "resource", id: RESOURCE_ID }, role: "payer", recommendation: w.verdicts[new URL(url).searchParams.get("network") ?? ""] ?? verdict, reason_codes: ["l0_pass"],
           facts: { l0: { status: "pass" }, l1: { n_delivered: 3, n_attempts: 3, n_inconclusive: 0 }, l2: { status: "undeclared" }, payees: [accept.payTo] },
           evidence: [], degraded: false, policy: "allow_only", rules_version: "test",
           scoredAt: now, cacheExpiresAt: new Date(Date.now() + 300_000).toISOString(),

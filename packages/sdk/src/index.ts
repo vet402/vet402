@@ -20,6 +20,7 @@ export {
 // テストは dist から読む（rootDir: src / outDir: dist）ので、ここから re-export する。
 export {
   payOrRefuse,
+  spendLedgerRequestKey,
   isDecisionStale,
   readDemoDecisions,
   readL1Decisions,
@@ -1141,6 +1142,7 @@ export {
   primaryReasonCode,
   type Vet402SpanRecord,
 } from "./vet402-otel.js";
+export { type Vet402LimitCode } from "./vet402-limit.js";
 export {
   checkVet402Resource,
   type Vet402ResourceCheckOptions,

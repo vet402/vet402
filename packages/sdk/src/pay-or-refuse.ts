@@ -93,6 +93,7 @@ import {
 } from "./payment-guard.js";
 import { REQUEST_KEY_PREFIX, type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
 import { ledgerTestnetForNetwork, type SpendLedger, type SpendLedgerRow } from "./spend-ledger.js";
+import { vet402LimitReasonCode } from "./vet402-limit.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer, type AnswerReading, type PaidAnswer } from "./paid-answer.js";
 // ENSIP-29 の拒否語（Tokyo B6）。`ens-reasons.ts` は何も import しない語彙だけのモジュールなので静的 import でよい。
 // **段 2.5 の本体（`ens-attestation.js`・`ens-read.js`・viem）は `payeeName` を渡した呼び手のときだけ動的 import する**
@@ -1065,6 +1066,37 @@ export function decodeChallenge(
   }
 }
 
+/** The payer decision URL of one payment. `payChecked` reads the same URL, so one payment reads one decision. */
+export function payerDecisionUrl(q: {
+  apiUrl: string;
+  resourceId: string;
+  network: string;
+  amountUsd: number;
+  maxPerTxUsd: number;
+  requireVet402Allow: boolean;
+  minL1Deliveries?: number;
+  resource?: string;
+}): string {
+  // 呼び手の policy をサーバにも当てさせる（§16.3）。402 の金額・上限・L1 の床を名乗ると、
+  // サーバは判定と同じ文書に `caller_policy` を SDK と同じ語で足す。subgraph の床は送らない
+  // （サーバは呼び手の Graph 鍵を持たないので、送っても `not_evaluated` に載るだけ）。
+  const query = new URLSearchParams({ role: "payer" });
+  query.set("network", q.network);
+  query.set("amount_usd", String(q.amountUsd));
+  query.set("max_per_tx_usd", String(q.maxPerTxUsd));
+  if (q.minL1Deliveries !== undefined) query.set("min_l1_deliveries", String(q.minL1Deliveries));
+  // `requireVet402Allow` も鏡写しにする（サーバ既定 true・2026-09-07 後段）。免除（false）は、
+  // サーバが当てられる床（L1 ≥1）を一緒に送るときだけ宣言する。subgraph の床だけを根拠にした
+  // 免除はサーバでは代わりにならず（読めない）、床なしの false は 400 `invalid_policy` になるので、
+  // そのときは宣言しない＝サーバは既定の true を当て、WARN なら `payee_recommendation_not_allow`
+  // を返す。ローカルは免除を保ったまま払い、その語は決定行に**併記**される（両方の語を並べる規則）。
+  if (q.requireVet402Allow || (q.minL1Deliveries !== undefined && q.minL1Deliveries >= 1)) {
+    query.set("require_vet402_allow", String(q.requireVet402Allow));
+  }
+  const url = q.resource === undefined ? "" : `&url=${encodeURIComponent(q.resource)}`;
+  return `${q.apiUrl}/resources/${q.resourceId}/decision?${query.toString()}${url}`;
+}
+
 /**
  * 判定を引き、全部の条件を通ったときにだけ払う。結果は `decisionStore` を渡したときだけ
  * 1本の JSONL へ追記される（下の {@link appendDecision}）。
@@ -1371,6 +1403,10 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     previousPayment: null,
   });
 
+  // vet402 が枠の語で断ったときは、その語も並べる。払わないことは変わらない。
+  const unreadable = (limit: string | null): (PayRefuseReason | ServerReasonCode)[] =>
+    limit === null ? ["evidence_unavailable"] : ["evidence_unavailable", ...serverReasonCodes([limit])];
+
   // --- 2. 呼び手が名乗った上限は、判定を引く前に当てる（C9）---
   if (input.amountUsd > maxPerTxUsd) {
     return refuse(["price_above_ceiling"], "local_policy");
@@ -1413,6 +1449,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
   if (typeof input.resource === "string") {
     let resolved: unknown = null;
     let resolvedOk = false;
+    let limit: string | null = null;
     try {
       const r = await fetchFn(
         `${apiUrl}/resolve?q=${encodeURIComponent(input.resource)}&method=${encodeURIComponent(method)}&network=${encodeURIComponent(payingNetwork)}`,
@@ -1423,12 +1460,13 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       } catch {
         resolved = null;
       }
+      limit = vet402LimitReasonCode(r.status, resolved);
       resolvedOk = r.ok === true && resolved !== null && typeof resolved === "object" && !Array.isArray(resolved);
     } catch {
       resolvedOk = false;
     }
     if (!resolvedOk) {
-      return refuse(["evidence_unavailable"], "decision");
+      return refuse(unreadable(limit), "decision");
     }
     const hit = (resolved as { resource?: { resource_id?: unknown } }).resource;
     if (hit && typeof hit.resource_id === "string" && RESOURCE_ID_RE.test(hit.resource_id)) {
@@ -1438,29 +1476,13 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     }
   }
   resourceId = resourceId ?? (await computeResourceId(method, input.resource));
-  // 呼び手の policy をサーバにも当てさせる（§16.3）。402 の金額・上限・L1 の床を名乗ると、
-  // サーバは判定と同じ文書に `caller_policy` を SDK と同じ語で足す。subgraph の床は送らない
-  // （サーバは呼び手の Graph 鍵を持たないので、送っても `not_evaluated` に載るだけ）。
-  const decisionQuery = new URLSearchParams({ role: "payer" });
-  decisionQuery.set("network", payingNetwork);
-  decisionQuery.set("amount_usd", String(input.amountUsd));
-  decisionQuery.set("max_per_tx_usd", String(maxPerTxUsd));
-  const l1Floor = input.policy?.evidence?.minL1Deliveries;
   const l1Source = input.policy?.evidence?.source ?? "vet402";
-  const l1FloorSent = l1Floor !== undefined && (l1Source === "vet402" || l1Source === "both");
-  if (l1FloorSent) {
-    decisionQuery.set("min_l1_deliveries", String(l1Floor));
-  }
-  // `requireVet402Allow` も鏡写しにする（サーバ既定 true・2026-09-07 後段）。免除（false）は、
-  // サーバが当てられる床（L1 ≥1）を一緒に送るときだけ宣言する。subgraph の床だけを根拠にした
-  // 免除はサーバでは代わりにならず（読めない）、床なしの false は 400 `invalid_policy` になるので、
-  // そのときは宣言しない＝サーバは既定の true を当て、WARN なら `payee_recommendation_not_allow`
-  // を返す。ローカルは免除を保ったまま払い、その語は決定行に**併記**される（両方の語を並べる規則）。
-  if (requireVet402Allow || (l1FloorSent && (l1Floor as number) >= 1)) {
-    decisionQuery.set("require_vet402_allow", String(requireVet402Allow));
-  }
-  const urlQuery = typeof input.resource === "string" ? `&url=${encodeURIComponent(input.resource)}` : "";
-  const decisionUrl = `${apiUrl}/resources/${resourceId}/decision?${decisionQuery.toString()}${urlQuery}`;
+  const l1Floor = l1Source === "vet402" || l1Source === "both" ? input.policy?.evidence?.minL1Deliveries : undefined;
+  const decisionUrl = payerDecisionUrl({
+    apiUrl, resourceId, network: payingNetwork, amountUsd: input.amountUsd, maxPerTxUsd, requireVet402Allow,
+    ...(l1Floor === undefined ? {} : { minL1Deliveries: l1Floor }),
+    ...(typeof input.resource === "string" ? { resource: input.resource } : {}),
+  });
   const decisionFetchStarted = performance.now();
   let decision: DecisionResult | null = null;
   let uncatalogued = false;
@@ -1503,7 +1525,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     } else if (!response.ok) {
       // G5/G6: 「届かない」は 500-599 だけ。3xx・4xx（404 を含む・例外なし）は届いて悪い答えが返ったので免除しない。
       if (!(mayWaiveUnreachable && response.status >= 500 && response.status <= 599)) {
-        return refuse(["evidence_unavailable"], "decision");
+        return refuse(unreadable(vet402LimitReasonCode(response.status, body)), "decision");
       }
       unreachable = true;
     } else if (!isPlainObject(body)) {

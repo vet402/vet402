@@ -16,10 +16,11 @@
  * `payOrRefuse` is called as it stands. This file does not sign anything itself
  * and does not touch `account` / `svm` until that call.
  */
-import { appendDecision, DEFAULT_DECISION_STORE, PAY_REFUSE_REASONS, payOrRefuse, SOLANA_MAINNET, } from "./pay-or-refuse.js";
+import { appendDecision, DEFAULT_DECISION_STORE, DEFAULT_MAX_PER_TX_USD, payerDecisionUrl, PAY_REFUSE_REASONS, payOrRefuse, SOLANA_MAINNET, } from "./pay-or-refuse.js";
 import { checkEvmPayment, checkSvmTransaction, DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, } from "./payment-guard.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
+import { vet402LimitReasonCode } from "./vet402-limit.js";
 import { deliveryRateOf } from "./delivery-rate.js";
 import { hostname as localHostname } from "node:os";
 import { evaluateSpendRules, SPEND_RULE_REFUSALS, } from "./spend-rules.js";
@@ -168,6 +169,7 @@ function payReason(codes) {
     const known = codes.filter(isPayRefuseReason);
     return known.find((c) => !PAY_PATH_WORDS.has(c)) ?? known[0] ?? null;
 }
+const VET402_LIMITS = ["keyless_daily_limit", "rate_limited"];
 const LOCK_LIMIT_MS = 10_000;
 const LOCK_RETRY_MS = 20;
 class StoreLockError extends Error {
@@ -653,16 +655,34 @@ function payerOf(input) {
         return { kind: "account", account: input.account };
     throw new Error("invalid_payer: pass account (Base, EIP-3009) or svm (Solana), and only one of them");
 }
+/** The caller's own cap for one payment is also the cap of the payment itself. Without one payOrRefuse keeps its default. */
+function ownCap(rules) {
+    return typeof rules?.maxPerTxUsd === "number" && rules.maxPerTxUsd > 0 ? rules.maxPerTxUsd : undefined;
+}
+/** Answers the first read of `url` with the decision already read, so the payment does not read it twice. */
+function withDecision(fetchImpl, url, decision) {
+    let kept = url !== null && decision !== null;
+    return async (target, init) => {
+        if (!kept || target !== url)
+            return fetchImpl(target, init);
+        kept = false;
+        return new Response(JSON.stringify(decision), { status: 200, headers: { "content-type": "application/json" } });
+    };
+}
 async function loadRemote(input, fetchImpl, key, payingNetwork) {
     const root = apiRoot(input.baseUrl);
     const apiHeaders = { accept: "application/json", ...clientIdentityHeaders() };
     if (key)
         apiHeaders["Idempotency-Key"] = key;
-    const network = encodeURIComponent(payingNetwork);
+    if (input.apiKey)
+        apiHeaders.Authorization = `Bearer ${input.apiKey}`;
+    const method = (input.method ?? "GET").toUpperCase();
+    let limit = null;
     let resolved = null;
     try {
-        const response = await fetchImpl(`${root}/resolve?q=${encodeURIComponent(input.url)}&network=${network}`, { headers: apiHeaders });
+        const response = await fetchImpl(`${root}/resolve?q=${encodeURIComponent(input.url)}&method=${encodeURIComponent(method)}&network=${encodeURIComponent(payingNetwork)}`, { headers: apiHeaders });
         const body = await readJson(response);
+        limit = vet402LimitReasonCode(response.status, body);
         if (response.ok)
             resolved = body;
     }
@@ -671,10 +691,16 @@ async function loadRemote(input, fetchImpl, key, payingNetwork) {
     }
     const resourceId = resourceIdOf(resolved);
     let decision = null;
+    let decisionUrl = null;
     if (resourceId) {
+        decisionUrl = payerDecisionUrl({
+            apiUrl: root, resourceId, network: payingNetwork, amountUsd: input.amountUsd,
+            maxPerTxUsd: ownCap(input.rules) ?? DEFAULT_MAX_PER_TX_USD, requireVet402Allow: true, resource: input.url,
+        });
         try {
-            const response = await fetchImpl(`${root}/resources/${resourceId}/decision?role=payer&network=${network}`, { headers: apiHeaders });
+            const response = await fetchImpl(decisionUrl, { headers: apiHeaders });
             const body = await readJson(response);
+            limit = vet402LimitReasonCode(response.status, body) ?? limit;
             if (response.ok && isPlain(body))
                 decision = body;
         }
@@ -682,7 +708,7 @@ async function loadRemote(input, fetchImpl, key, payingNetwork) {
             decision = null;
         }
     }
-    return { resolved, decision, resourceId };
+    return { resolved, decision, resourceId, decisionUrl, limit };
 }
 async function prepare(input) {
     const read = await readStore(input.store);
@@ -801,6 +827,7 @@ async function prepare(input) {
     return { kind: "pay", pendingId, spentAt, payTo: input.payTo, resourceId };
 }
 async function executePayment(input, fetchImpl, payer, payTo, resourceId, store) {
+    const cap = ownCap(input.rules);
     const common = {
         payee: payTo,
         resource: input.url,
@@ -817,8 +844,8 @@ async function executePayment(input, fetchImpl, payer, payTo, resourceId, store)
         ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
         ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
         ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
-        // The caller's own cap for one payment is also the cap of the payment itself. Without one payOrRefuse keeps its default.
-        ...(typeof input.rules?.maxPerTxUsd === "number" && input.rules.maxPerTxUsd > 0 ? { policy: { maxPerTxUsd: input.rules.maxPerTxUsd } } : {}),
+        ...(cap === undefined ? {} : { policy: { maxPerTxUsd: cap } }),
+        ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
         apiUrl: apiRoot(input.baseUrl),
         ...(resourceId !== "" ? { resourceId } : {}),
     };
@@ -926,13 +953,14 @@ async function checkAndPay(input) {
         throw error;
     }
     if (prepared.kind === "result") {
-        const result = await replayedState(input, prepared.result, fetchImpl);
+        const replayed = await replayedState(input, prepared.result, fetchImpl);
+        const result = remote.limit === null || replayed.paid || replayed.receipt !== null ? replayed : { ...replayed, vet402Limit: remote.limit };
         return { result, signed: result.receipt?.retry.authorization != null || result.receipt?.retry.svm != null };
     }
     let payment;
     let delivered;
     try {
-        ({ payment, delivered } = await executePayment(input, fetchImpl, payer, prepared.payTo, prepared.resourceId, store));
+        ({ payment, delivered } = await executePayment(input, withDecision(fetchImpl, remote.decisionUrl, remote.decision), payer, prepared.payTo, prepared.resourceId, store));
     }
     catch (error) {
         // payOrRefuse throws only before anything is signed.
@@ -965,6 +993,7 @@ async function checkAndPay(input) {
         return stopped({ ...paymentErrorResult, error: errorText(error) });
     }
     const signed = payment.signed === true || payment.status === "paid";
+    const limit = VET402_LIMITS.find((word) => payment.decision.reason_codes.includes(word));
     const result = {
         paid: payment.status === "paid",
         paymentState: payment.paymentState ?? (payment.status === "paid" ? "paid" : payment.signed ? "may_have_paid" : unpaid(null, null).paymentState),
@@ -976,6 +1005,7 @@ async function checkAndPay(input) {
                     : payReason(payment.decision.reason_codes),
         receipt: payment.receipt ?? null,
         evidenceUrl: evidenceUrl ?? evidenceUrlOf(payment.decision.decision),
+        ...(payment.status === "refused" && limit !== undefined ? { vet402Limit: limit } : {}),
     };
     const finalState = payment.status === "paid" ? "settled" : "failed";
     const row = decisionRow({

@@ -21,6 +21,7 @@ import type { PayerAccount, PayReceipt, SvmPayOptions } from "./pay-or-refuse.js
 import { type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal } from "./safe-pay-journal.js";
 import type { SellerRequestBody } from "./seller-request.js";
+import { type Vet402LimitCode } from "./vet402-limit.js";
 import { type SpendRuleRefusal, type SpendRules } from "./spend-rules.js";
 export type PayCheckedInput = {
     /** Resource URL. Also the `q` sent to `GET /api/v1/resolve`. */
@@ -41,9 +42,12 @@ export type PayCheckedInput = {
      * `/api/v1` is used as the API root.
      */
     baseUrl?: string;
+    /** vet402 API key, sent as `Authorization: Bearer` on the reads of vet402. The seller does not get it. */
+    apiKey?: string;
     /**
      * When set, a later call with the same key, URL, amount and rules returns the
-     * settled or failed result and does not pay again. A key that still has only
+     * result of the payment that was signed and does not pay again. A call that
+     * ended before a signature leaves the key free. A key that still has only
      * a pending line refuses with `payment_pending` and does not pay. A reused
      * key with a different payment throws `idempotency_mismatch` and does not pay.
      */
@@ -115,6 +119,11 @@ export type PayCheckedResult = {
      * could not be written. The pending line stays in the store and still counts.
      */
     recordError?: string;
+    /**
+     * Set when vet402 answered a read of this call with a limit, and the call did not pay. `keyless_daily_limit`: the
+     * free calls of the day are used up. Pass `apiKey`, or call again after 00:00 UTC. `rate_limited`: wait and call again.
+     */
+    vet402Limit?: Vet402LimitCode;
     /**
      * Set when `refusedBy` is `payment_error`: the message of the error the payment step threw
      * (for example a malformed payer). Returned to the caller only; not written to the store.

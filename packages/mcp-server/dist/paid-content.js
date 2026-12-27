@@ -8,6 +8,7 @@
  * The text is the seller's. vet402 did not write or check it, and the result says so, because a seller can put
  * instructions for the model in a body.
  */
+import { KEYLESS_DAILY_LIMIT_HINT } from "./pro-keyless-hint.js";
 import { createHash } from "node:crypto";
 import { PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
 import { lstat, mkdir, mkdtemp, open, readdir, rm } from "node:fs/promises";
@@ -279,5 +280,6 @@ export function moneySummary(input) {
         return (`${earlier ? "An earlier call signed" : "This call signed"} a payment for ${url} and it is not known yet whether it went through. ` +
             "Do not pay another seller for the same job. Calling again later with the same request is safe: it reads the chain first and signs nothing until this payment is resolved.");
     }
-    return `Not paid (${status}). No money moved.`;
+    const notPaid = `Not paid (${status}). No money moved.`;
+    return codes.includes("keyless_daily_limit") ? `${notPaid} ${KEYLESS_DAILY_LIMIT_HINT}` : notPaid;
 }

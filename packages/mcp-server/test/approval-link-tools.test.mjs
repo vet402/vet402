@@ -958,3 +958,75 @@ test("#41 untrusted approval_url host is treated as unreachable without returnin
     await mock.close();
   }
 });
+
+const OVER_CAP = { VOUCH_MAX_PER_TX_USD: "0.05" };
+const overCapTools = {
+  safe_pay: (env, opts) => callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 1 }, env, { payFlow: true, sellerUsd: 0.06, ...opts }),
+  pay_if_trusted: (env, opts) => callMcpTool("pay_if_trusted", PIT_ARGS, env, { payFlow: true, sellerUsd: 0.06, ...opts }),
+};
+for (const [tool, call] of Object.entries(overCapTools)) {
+  test(`${tool}: with spend rules, a price above the server's own ceiling gets an approval link`, async () => {
+    const { spendDir, rulesPath } = spendLayout();
+    const mock = await startMockPublicApprovalMcp(async (args) => {
+      assert.deepEqual([args.max_amount_usd, args.network], [0.06, "eip155:8453"]);
+      return okApprovalBody(mock, "over_cap", SECRET);
+    });
+    try {
+      const out = await call(baseEnv(spendDir, rulesPath, mock, OVER_CAP));
+      const reasons = out.payload.refuse_reasons ?? out.payload.reason_codes;
+      assert.ok(reasons.includes("price_above_ceiling"), JSON.stringify(reasons));
+      assert.equal(out.payload.approval?.url, mock.approveId("over_cap"), JSON.stringify(out.payload));
+      assert.deepEqual([out.payload.approval_error, out.payload.payment_state, out.signCount, mock.state.calls], [null, "not_paid", 0, 1]);
+      for (const k of ["x402_accept", "approval_hold_facts"]) assert.equal(k in out.payload, false);
+      const rows = parseSpendLedgerFile(JSON.parse(readFileSync(join(spendDir, "ledger-v1.json"), "utf8"))).rows;
+      assert.deepEqual(rows.map((r) => [r.kind, r.approvalUrl]), [["approval_hold", mock.approveId("over_cap")]]);
+    } finally {
+      await mock.close();
+    }
+  });
+}
+
+test("find_and_pay: with spend rules, a price above the server's own ceiling gets an approval link", async () => {
+  const { enrichToolPayloadWithApproval } = await import("../dist/approval-request.js");
+  const { createFileSpendLedger } = await import("../../sdk/dist/file-spend-ledger.js");
+  const { spendDir, rulesPath } = spendLayout();
+  const accept = { network: okAccept.network, amount: "60000", payTo: PAYEE, asset: okAccept.asset };
+  const out = await enrichToolPayloadWithApproval(
+    { status: "refused", payment_state: "not_paid", reason_codes: ["price_above_ceiling"], summary: "", x402_accept: accept },
+    {
+      env: {}, setup: { rulesActive: true, ledger: createFileSpendLedger({ dir: spendDir, rulesPath }) },
+      url: SHARED_URL, method: "GET", resourceId: RESOURCE_ID, payer: ANVIL_PAYER, solanaPayee: false,
+      callApprovalMcp: async () => ({
+        kind: "ok",
+        body: {
+          approval_url: "https://vet402.com/approve/over_cap", approval_id: "over_cap", retrieval_token: SECRET,
+          expires_at: new Date(Date.now() + 900_000).toISOString(),
+        },
+      }),
+    },
+  );
+  assert.match(out.approval?.url ?? JSON.stringify(out), /over_cap/);
+});
+
+test("pay_if_trusted: a seller vet402 does not allow gets no approval link above the ceiling", async () => {
+  const { spendDir, rulesPath } = spendLayout();
+  const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
+  try {
+    const out = await overCapTools.pay_if_trusted(baseEnv(spendDir, rulesPath, mock, OVER_CAP), { decisionProfile: "block" });
+    assert.deepEqual([out.payload.approval ?? null, out.signCount, mock.state.calls], [null, 0, 0]);
+  } finally {
+    await mock.close();
+  }
+});
+
+test("pay_if_trusted: without spend rules a price above the ceiling asks the seller nothing", async () => {
+  const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
+  try {
+    const env = { [SPEND_DIR_ENV]: mkdtempSync(join(tmpdir(), "appr-norules-")), VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY, VET402_APPROVAL_MCP_URL: mock.mcpUrl, ...OVER_CAP };
+    const out = await overCapTools.pay_if_trusted(env);
+    assert.ok(out.payload.refuse_reasons.includes("price_above_ceiling"));
+    assert.deepEqual([out.sellerStats.unpaidGets, out.signCount, mock.state.calls], [0, 0, 0]);
+  } finally {
+    await mock.close();
+  }
+});

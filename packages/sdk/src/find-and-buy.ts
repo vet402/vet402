@@ -291,6 +291,7 @@ async function quotePolicyRefusal(
     fetch: fetchFn,
     apiBase,
     method: "GET",
+    network: BASE_PROFILE.network,
     ...(apiKey === undefined ? {} : { apiKey }),
   });
   if (check.recommendation === "ALLOW") return null;

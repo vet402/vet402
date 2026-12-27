@@ -19,6 +19,8 @@
 import {
   appendDecision,
   DEFAULT_DECISION_STORE,
+  DEFAULT_MAX_PER_TX_USD,
+  payerDecisionUrl,
   PAY_REFUSE_REASONS,
   payOrRefuse,
   SOLANA_MAINNET,
@@ -38,6 +40,7 @@ import type { SafePayJournal } from "./safe-pay-journal.js";
 import type { SellerRequestBody } from "./seller-request.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
+import { vet402LimitReasonCode, type Vet402LimitCode } from "./vet402-limit.js";
 import { deliveryRateOf } from "./delivery-rate.js";
 import { hostname as localHostname } from "node:os";
 import {
@@ -72,9 +75,12 @@ export type PayCheckedInput = {
    * `/api/v1` is used as the API root.
    */
   baseUrl?: string;
+  /** vet402 API key, sent as `Authorization: Bearer` on the reads of vet402. The seller does not get it. */
+  apiKey?: string;
   /**
    * When set, a later call with the same key, URL, amount and rules returns the
-   * settled or failed result and does not pay again. A key that still has only
+   * result of the payment that was signed and does not pay again. A call that
+   * ended before a signature leaves the key free. A key that still has only
    * a pending line refuses with `payment_pending` and does not pay. A reused
    * key with a different payment throws `idempotency_mismatch` and does not pay.
    */
@@ -146,6 +152,11 @@ export type PayCheckedResult = {
    * could not be written. The pending line stays in the store and still counts.
    */
   recordError?: string;
+  /**
+   * Set when vet402 answered a read of this call with a limit, and the call did not pay. `keyless_daily_limit`: the
+   * free calls of the day are used up. Pass `apiKey`, or call again after 00:00 UTC. `rate_limited`: wait and call again.
+   */
+  vet402Limit?: Vet402LimitCode;
   /**
    * Set when `refusedBy` is `payment_error`: the message of the error the payment step threw
    * (for example a malformed payer). Returned to the caller only; not written to the store.
@@ -321,6 +332,7 @@ function payReason(codes: readonly string[]): PayRefuseReason | null {
   const known = codes.filter(isPayRefuseReason);
   return known.find((c) => !PAY_PATH_WORDS.has(c)) ?? known[0] ?? null;
 }
+const VET402_LIMITS: readonly Vet402LimitCode[] = ["keyless_daily_limit", "rate_limited"];
 const LOCK_LIMIT_MS = 10_000;
 const LOCK_RETRY_MS = 20;
 
@@ -802,7 +814,29 @@ function payerOf(input: PayCheckedInput): Payer {
   throw new Error("invalid_payer: pass account (Base, EIP-3009) or svm (Solana), and only one of them");
 }
 
-type RemoteRead = { resolved: unknown; decision: unknown; resourceId: string | null };
+type RemoteRead = {
+  resolved: unknown;
+  decision: unknown;
+  resourceId: string | null;
+  /** The URL the decision was read from. */
+  decisionUrl: string | null;
+  limit: Vet402LimitCode | null;
+};
+
+/** The caller's own cap for one payment is also the cap of the payment itself. Without one payOrRefuse keeps its default. */
+function ownCap(rules: PayCheckedInput["rules"]): number | undefined {
+  return typeof rules?.maxPerTxUsd === "number" && rules.maxPerTxUsd > 0 ? rules.maxPerTxUsd : undefined;
+}
+
+/** Answers the first read of `url` with the decision already read, so the payment does not read it twice. */
+function withDecision(fetchImpl: typeof fetch, url: string | null, decision: unknown): typeof fetch {
+  let kept = url !== null && decision !== null;
+  return async (target, init) => {
+    if (!kept || target !== url) return fetchImpl(target, init);
+    kept = false;
+    return new Response(JSON.stringify(decision), { status: 200, headers: { "content-type": "application/json" } });
+  };
+}
 
 async function loadRemote(
   input: PayCheckedInput,
@@ -813,12 +847,18 @@ async function loadRemote(
   const root = apiRoot(input.baseUrl);
   const apiHeaders: Record<string, string> = { accept: "application/json", ...clientIdentityHeaders() };
   if (key) apiHeaders["Idempotency-Key"] = key;
-  const network = encodeURIComponent(payingNetwork);
+  if (input.apiKey) apiHeaders.Authorization = `Bearer ${input.apiKey}`;
+  const method = (input.method ?? "GET").toUpperCase();
+  let limit: Vet402LimitCode | null = null;
 
   let resolved: unknown = null;
   try {
-    const response = await fetchImpl(`${root}/resolve?q=${encodeURIComponent(input.url)}&network=${network}`, { headers: apiHeaders });
+    const response = await fetchImpl(
+      `${root}/resolve?q=${encodeURIComponent(input.url)}&method=${encodeURIComponent(method)}&network=${encodeURIComponent(payingNetwork)}`,
+      { headers: apiHeaders },
+    );
     const body = await readJson(response);
+    limit = vet402LimitReasonCode(response.status, body);
     if (response.ok) resolved = body;
   } catch {
     resolved = null;
@@ -826,19 +866,22 @@ async function loadRemote(
   const resourceId = resourceIdOf(resolved);
 
   let decision: unknown = null;
+  let decisionUrl: string | null = null;
   if (resourceId) {
+    decisionUrl = payerDecisionUrl({
+      apiUrl: root, resourceId, network: payingNetwork, amountUsd: input.amountUsd,
+      maxPerTxUsd: ownCap(input.rules) ?? DEFAULT_MAX_PER_TX_USD, requireVet402Allow: true, resource: input.url,
+    });
     try {
-      const response = await fetchImpl(
-        `${root}/resources/${resourceId}/decision?role=payer&network=${network}`,
-        { headers: apiHeaders },
-      );
+      const response = await fetchImpl(decisionUrl, { headers: apiHeaders });
       const body = await readJson(response);
+      limit = vet402LimitReasonCode(response.status, body) ?? limit;
       if (response.ok && isPlain(body)) decision = body;
     } catch {
       decision = null;
     }
   }
-  return { resolved, decision, resourceId };
+  return { resolved, decision, resourceId, decisionUrl, limit };
 }
 
 type Prepared =
@@ -998,6 +1041,7 @@ async function executePayment(
   resourceId: string,
   store: string,
 ): Promise<{ payment: Awaited<ReturnType<typeof payOrRefuse>>; delivered: boolean }> {
+  const cap = ownCap(input.rules);
   const common = {
     payee: payTo,
     resource: input.url,
@@ -1014,8 +1058,8 @@ async function executePayment(
     ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
     ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
     ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
-    // The caller's own cap for one payment is also the cap of the payment itself. Without one payOrRefuse keeps its default.
-    ...(typeof input.rules?.maxPerTxUsd === "number" && input.rules.maxPerTxUsd > 0 ? { policy: { maxPerTxUsd: input.rules.maxPerTxUsd } } : {}),
+    ...(cap === undefined ? {} : { policy: { maxPerTxUsd: cap } }),
+    ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
     apiUrl: apiRoot(input.baseUrl),
     ...(resourceId !== "" ? { resourceId } : {}),
   };
@@ -1122,14 +1166,15 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
     throw error;
   }
   if (prepared.kind === "result") {
-    const result = await replayedState(input, prepared.result, fetchImpl);
+    const replayed = await replayedState(input, prepared.result, fetchImpl);
+    const result = remote.limit === null || replayed.paid || replayed.receipt !== null ? replayed : { ...replayed, vet402Limit: remote.limit };
     return { result, signed: result.receipt?.retry.authorization != null || result.receipt?.retry.svm != null };
   }
 
   let payment: Awaited<ReturnType<typeof payOrRefuse>>;
   let delivered: boolean;
   try {
-    ({ payment, delivered } = await executePayment(input, fetchImpl, payer, prepared.payTo, prepared.resourceId, store));
+    ({ payment, delivered } = await executePayment(input, withDecision(fetchImpl, remote.decisionUrl, remote.decision), payer, prepared.payTo, prepared.resourceId, store));
   } catch (error) {
     // payOrRefuse throws only before anything is signed.
     const paymentErrorResult = unpaid("payment_error", evidenceUrl);
@@ -1165,6 +1210,7 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
     return stopped({ ...paymentErrorResult, error: errorText(error) });
   }
   const signed = payment.signed === true || payment.status === "paid";
+  const limit = VET402_LIMITS.find((word) => (payment.decision.reason_codes as readonly string[]).includes(word));
   const result: PayCheckedResult = {
     paid: payment.status === "paid",
     paymentState: payment.paymentState ?? (payment.status === "paid" ? "paid" : payment.signed ? "may_have_paid" : unpaid(null, null).paymentState),
@@ -1177,6 +1223,7 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
       : payReason(payment.decision.reason_codes),
     receipt: payment.receipt ?? null,
     evidenceUrl: evidenceUrl ?? evidenceUrlOf(payment.decision.decision),
+    ...(payment.status === "refused" && limit !== undefined ? { vet402Limit: limit } : {}),
   };
   const finalState: CheckedState = payment.status === "paid" ? "settled" : "failed";
   const row = decisionRow({

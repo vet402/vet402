@@ -79,7 +79,10 @@ export declare class SpendLedgerRefusal extends Error {
         rulesActive?: boolean;
     });
 }
-/** Reject extra or secret-shaped fields on one ledger row. */
+/**
+ * One ledger row with every known field checked. A field this version does not know is left out. A field that would
+ * hold a secret, or a known field with a wrong value, makes the row unreadable.
+ */
 export declare function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null;
 export declare function parseSpendLedgerFile(parsed: unknown): SpendLedgerFile | null;
 export declare function emptySpendLedgerFile(): SpendLedgerFile;

@@ -153,6 +153,8 @@ export function decisionQueryString(query) {
         qs.set("payer", query.payer);
     if (query.callerDialect)
         qs.set("caller_dialect", query.callerDialect);
+    if (query.network)
+        qs.set("network", query.network);
     if (query.amountUsd !== undefined)
         qs.set("amount_usd", String(query.amountUsd));
     if (query.maxPerTxUsd !== undefined)
@@ -171,9 +173,10 @@ export async function fetchDecision(resourceId, query = {}) {
         throw new Error("payer_required");
     return vouchFetch(`/resources/${resourceId}/decision?${decisionQueryString(query)}`);
 }
-export async function resolveQuery(q, method) {
+export async function resolveQuery(q, method, network) {
     if (typeof q !== "string" || q.length === 0 || q.length > 2048)
         throw new Error("invalid_request");
     const methodQuery = method === "GET" || method === "POST" ? `&method=${method}` : "";
-    return vouchFetch(`/resolve?q=${encodeURIComponent(q)}${methodQuery}`);
+    const networkQuery = network ? `&network=${encodeURIComponent(network)}` : "";
+    return vouchFetch(`/resolve?q=${encodeURIComponent(q)}${methodQuery}${networkQuery}`);
 }

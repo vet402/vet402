@@ -127,7 +127,8 @@ export function createFileSpendLedger(options) {
             return file === null || file.rulesSeen;
         }
         catch (error) {
-            return errnoCode(error) !== "ENOENT";
+            // ENOTDIR: a file stands where a folder of this path would be, so no ledger is there either.
+            return !["ENOENT", "ENOTDIR"].includes(errnoCode(error) ?? "");
         }
     }
     async function tagInfraRefusal(refusal) {

@@ -22,6 +22,7 @@ import { mcpSessionSpendBridge } from "./session-spend-bridge.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { watchSignatures } from "./signature-watch.js";
 import type { SpendLedger } from "@vet402/sdk";
+import { KEYLESS_DAILY_LIMIT_HINT } from "./pro-keyless-hint.js";
 
 export type FindAndPayMode = "quote" | "buy";
 
@@ -262,9 +263,6 @@ function findEmptyDetail(left: SdkQuoteResult["leftOut"]): string | undefined {
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
-const KEYLESS_DAILY_QUOTE_HINT =
-  "The free keyless limit for today is used up. Set VET402_API_KEY (free at https://vet402.com/signup) and try again.";
-
 function quoteHasKeylessDailyLimit(result: SdkQuoteResult): boolean {
   if (result.alternatives.some((a) => a.quoteStatus === "keyless_daily_limit")) return true;
   return result.reasonCodes.includes("keyless_daily_limit");
@@ -281,7 +279,7 @@ function quoteSummary(result: SdkQuoteResult, maxUsd: number, notes: string[]): 
   const lead =
     emptyHint ??
     `No payable seller in this find list (${result.reasonCodes.join(", ") || "no match"}).`;
-  const limitHint = quoteHasKeylessDailyLimit(result) ? KEYLESS_DAILY_QUOTE_HINT : undefined;
+  const limitHint = quoteHasKeylessDailyLimit(result) ? KEYLESS_DAILY_LIMIT_HINT : undefined;
   return [lead, limitHint, ...notes].filter(Boolean).join(" ");
 }
 

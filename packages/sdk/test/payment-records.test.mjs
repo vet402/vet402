@@ -337,3 +337,13 @@ for (const [code, trouble] of Object.entries(TROUBLE)) {
     });
   }
 }
+
+test("a ledger folder whose parent is a file holds no ledger: 1 signature(s) while no rules file is there", async (t) => {
+  const folder = tempFolder(t);
+  const parent = join(folder.dir, "home");
+  writeFileSync(parent, "");
+  const w = Object.assign(earlierPaymentWorld(), { seller: "ok" });
+  const r = await pay(w, { spendLedger: ledgerIn({ ...folder, spend: join(parent, ".vet402", "spend") }) });
+  assert.deepEqual([r.status, w.signs], ["paid", 1], JSON.stringify(reasons(r)));
+  assert.ok(reasons(r).some((word) => word.startsWith("spend_ledger_")), JSON.stringify(reasons(r)));
+});
