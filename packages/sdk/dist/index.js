@@ -127,7 +127,7 @@ export class VouchClient {
                 `(e.g. "${DEFAULT_API_URL}") — omit it to use the hosted API`);
         }
         if (options.apiKey !== undefined && typeof options.apiKey !== "string") {
-            throw new Error(`invalid_api_key: apiKey must be a string when given — create one at https://vet402.com/dashboard/keys, or omit it to read /decision key-less (${KEYLESS_DECISION_PER_MINUTE}/min per IP)`);
+            throw new Error(`invalid_api_key: apiKey must be a string when given. Create one at https://vet402.com/dashboard/keys, or omit it to read /decision key-less (${KEYLESS_DECISION_PER_MINUTE}/min per IP)`);
         }
         const timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
         if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {

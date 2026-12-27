@@ -7,11 +7,18 @@ import { test } from "node:test";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-test("seller-lint Solana v1 slugs use payment genesis ids", () => {
+test("seller-lint Solana v1 slugs use the payment genesis constants", async () => {
+  const ids = await import("../packages/sdk/dist/solana-network-ids.js");
+  const terms = await import("../packages/sdk/dist/terms-match.js");
+  const ledger = await import("../packages/sdk/dist/spend-ledger.js");
+  assert.equal(ids.SOLANA_MAINNET_NETWORK, "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp");
+  assert.equal(ids.SOLANA_DEVNET_NETWORK, "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1");
+  assert.equal(terms.SOLANA_MAINNET_NETWORK, ids.SOLANA_MAINNET_NETWORK);
+  assert.equal(ledger.SOLANA_DEVNET_NETWORK, ids.SOLANA_DEVNET_NETWORK);
   const src = readFileSync(join(ROOT, "packages/sdk/src/seller-lint.ts"), "utf8");
   assert.match(src, /solana:\s*SOLANA_MAINNET_NETWORK/);
   assert.match(src, /"solana-devnet":\s*SOLANA_DEVNET_NETWORK/);
-  assert.doesNotMatch(src, /solana:mainnet/);
+  assert.doesNotMatch(src, /spend-ledger/);
 });
 
 test("sdk and mcp keyless decision rate matches server DECISION_KEYLESS_LIMIT", () => {
@@ -23,4 +30,7 @@ test("sdk and mcp keyless decision rate matches server DECISION_KEYLESS_LIMIT", 
   const mcp = readFileSync(join(ROOT, "packages/mcp-server/src/keyless-copy.ts"), "utf8");
   assert.match(sdk, new RegExp(`KEYLESS_DECISION_PER_MINUTE = ${server}`));
   assert.match(mcp, new RegExp(`KEYLESS_DECISION_PER_MINUTE = ${server}`));
+  for (const file of ["packages/sdk/src/index.ts", "packages/mcp-server/src/index.ts", "packages/mcp-server/src/api-client.ts"]) {
+    assert.doesNotMatch(readFileSync(join(ROOT, file), "utf8"), /\b10\/min per IP/, file);
+  }
 });

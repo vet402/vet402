@@ -210,7 +210,7 @@ function evidenceUrlOf(decision: unknown): string | null {
 }
 
 function journalRecommendation(decision: unknown): PayDecisionRecord["recommendation"] {
-  if (!isPlain(decision) || decision.degraded === true) return "unknown";
+  if (!isPlain(decision)) return "unknown";
   const raw = decision.recommendation;
   if (raw === "ALLOW" || raw === "WARN" || raw === "BLOCK" || raw === "REFUSE") return raw;
   return "unknown";

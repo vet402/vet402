@@ -67,7 +67,7 @@ function evidenceUrlOf(decision) {
     return null;
 }
 function journalRecommendation(decision) {
-    if (!isPlain(decision) || decision.degraded === true)
+    if (!isPlain(decision))
         return "unknown";
     const raw = decision.recommendation;
     if (raw === "ALLOW" || raw === "WARN" || raw === "BLOCK" || raw === "REFUSE")

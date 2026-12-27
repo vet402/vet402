@@ -67,9 +67,9 @@ test("price_above_ceiling when micros string is above 2^53 and over the cap", as
 });
 
 test("a cap between two micros never admits the higher one", async () => {
-  const r = await attempt("20001", 0.0200006, 0.0200006);
+  const r = await attempt("20001", 0.0200006, 0.02);
   assert.equal(r.signed, false);
-  assert.ok(r.decision.reason_codes.some((c) => c === "price_above_ceiling" || c === "price_above_declared"), r.decision.reason_codes.join(","));
+  assert.ok(r.decision.reason_codes.includes("price_above_ceiling"), r.decision.reason_codes.join(","));
 });
 
 test("a price equal to the cap is not above it, also when the cap has float error", async () => {
@@ -77,4 +77,15 @@ test("a price equal to the cap is not above it, also when the cap has float erro
     const r = await attempt(amount, cap);
     assert.ok(!r.decision.reason_codes.includes("price_above_ceiling"), `${amount} ${cap} ${r.decision.reason_codes.join(",")}`);
   }
+});
+
+test("one micro over a cap at the safe integer edge is price_above_ceiling", async () => {
+  const r = await attempt("9007199254740992", 9007199254.740991);
+  assert.equal(r.signed, false);
+  assert.ok(r.decision.reason_codes.includes("price_above_ceiling"), r.decision.reason_codes.join(","));
+});
+
+test("a very large cap still pays a small price", async () => {
+  const r = await attempt("20000", 1e12, 0.02);
+  assert.ok(!r.decision.reason_codes.includes("price_above_ceiling"), r.decision.reason_codes.join(","));
 });

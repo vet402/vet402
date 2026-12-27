@@ -1,6 +1,5 @@
 import { readPaidAnswer } from "./paid-answer.js";
-import { SOLANA_DEVNET_NETWORK } from "./spend-ledger.js";
-import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
+import { SOLANA_DEVNET_NETWORK, SOLANA_MAINNET_NETWORK } from "./solana-network-ids.js";
 
 /**
  * Seller-side L0 lint: one unpaid request to the seller URL. No payment, no call to vet402, no ledger write.

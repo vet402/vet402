@@ -127,9 +127,11 @@ test("seller-lint module imports nothing, so it cannot reach a database or the l
   const imports = src.match(/^\s*import\s.+$/gm) ?? [];
   assert.deepEqual(imports, [
     'import { readPaidAnswer } from "./paid-answer.js";',
-    'import { SOLANA_DEVNET_NETWORK } from "./spend-ledger.js";',
-    'import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";',
+    'import { SOLANA_DEVNET_NETWORK, SOLANA_MAINNET_NETWORK } from "./solana-network-ids.js";',
   ]);
+  // The network ids come from a file of constants. It imports nothing.
+  const ids = readFileSync(new URL("../src/solana-network-ids.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(ids, /\bimport\b|\brequire\b|\bfetch\(/);
   assert.doesNotMatch(src, /^\s*export\s[^;]*\sfrom\s/m);
   assert.doesNotMatch(src, /\brequire\(/);
   assert.doesNotMatch(src, /\bimport\(/);

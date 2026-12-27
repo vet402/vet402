@@ -450,6 +450,7 @@ export async function pay(url, init, options) {
         if (picked !== null &&
             picked.eligible &&
             firstMicros !== null &&
+            AMOUNT_RE.test(picked.accept.amount) &&
             BigInt(picked.accept.amount) > firstMicros) {
             return await refusedEarly("price_above_declared");
         }

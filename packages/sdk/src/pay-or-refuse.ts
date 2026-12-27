@@ -48,6 +48,7 @@
  * 冒頭に一次根拠）。2026-09-05 まで、ここは買い手から `x402.org/facilitator/settle` を
  * 叩いていた。その形のまま 09-08 に実支払いをすれば、金は動かず理由も残らなかった。
  */
+import { usdToMicrosFloor } from "./usd-micros.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
 import type { DecisionResult, SellerFacts, PayeeScoreResult } from "./index.js";
@@ -2578,8 +2579,9 @@ function evaluateMoneyGate(
     return ["chain_or_asset_mismatch"];
   }
   if (amountMicros <= 0n) return ["chain_or_asset_mismatch"];
-  // Round down: a cap between two micros never admits the higher one. The small term undoes float error (2.01 * 1e6).
-  const ceilingMicros = BigInt(Math.floor(maxPerTxUsd * 10 ** USDC_DECIMALS + 1e-6));
+  // The largest whole micro at or under the cap. A cap past the safe integer range (about $9 billion) counts as that range.
+  const ceilingMicros =
+    maxPerTxUsd * 10 ** USDC_DECIMALS > Number.MAX_SAFE_INTEGER ? BigInt(Number.MAX_SAFE_INTEGER) : (usdToMicrosFloor(maxPerTxUsd) ?? 0n);
   if (amountMicros > ceilingMicros) return ["price_above_ceiling"];
   return null;
 }
