@@ -71,6 +71,15 @@ test("clientUsageLabel: vet402-sdk/ と vet402-mcp/ も配布物（パッケー�
     "near-x402-pay-vet402-check",
     "game-vet402-check",
     "elizaos-plugin-vet402-check",
+    "vet402-codex",
+    "vet402-n8n",
+    "vet402-opencode",
+    "vet402-openclaw",
+    "vet402-solana-agent-kit",
+    "vet402-crewai",
+    "vet402-copilot",
+    "vet402-cline",
+    "vet402-goat",
   ]);
   for (const name of DISTRIBUTED_CLIENTS) assert.equal(clientUsageLabel(`${name}/0.1.1`), `${name}/0.1.1`);
   assert.equal(clientUsageLabel("roma-mcp-x402-check/0.1"), "roma-mcp-x402-check/other");
