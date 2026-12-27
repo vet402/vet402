@@ -23,6 +23,7 @@ import { mapWithConcurrency } from "@/lib/util/concurrency";
 import { decisionUsageChainOfFresh200, recordBatchDecisionUsage } from "@/lib/api/decision-usage";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 
 export const CHECK_BATCH_DOCS = "https://vet402.com/docs/api#endpoints";
 export const CHECK_BATCH_MAX_ITEMS = 100;
@@ -42,6 +43,8 @@ const CHECK_BATCH_ANSWER_KEYS = [
   "rules_version",
   "as_of",
   "record_url",
+  "network_unmatched",
+  "delivered_on_network",
 ] as const;
 
 export type CheckBatchAnswerFields = {
@@ -61,8 +64,13 @@ export async function checkBatchAnswerFieldsFromSeller(
   deps: CheckSellerDeps,
   url: string,
   method: string | null,
+  listingNetwork?: string,
 ): Promise<CheckBatchAnswerFields> {
-  const out = await getCheckSellerCached(deps, { url, method: method ?? undefined });
+  const out = await getCheckSellerCached(deps, {
+    url,
+    method: method ?? undefined,
+    ...(listingNetwork ? { network: listingNetwork } : {}),
+  });
   const verdict = receiptVerdictOf(out.recommendation);
   const body = await attachVerdictReceipt(
     out,
@@ -75,8 +83,17 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function dedupeKey(url: string, method: string | null): string {
-  return `${url}\0${method ?? ""}`;
+function dedupeKey(url: string, method: string | null, listingNetwork: string | undefined): string {
+  return `${url}\0${method ?? ""}\0${listingNetwork ?? ""}`;
+}
+
+/** 出品を選ぶ網。payment_requirements.network が要素の network より先（presign の照合と同じ）。 */
+export function listingNetworkRawFromBatchItem(item: Record<string, unknown>): unknown {
+  if ("payment_requirements" in item && isObj(item.payment_requirements) && Object.hasOwn(item.payment_requirements, "network")) {
+    return item.payment_requirements.network;
+  }
+  if (Object.hasOwn(item, "network")) return item.network;
+  return undefined;
 }
 
 const PAYMENT_FIELD_KEYS = ["pay_to", "amount", "asset", "network", "scheme"] as const;
@@ -114,6 +131,7 @@ export type ParsedBatchItem =
       index: number;
       url: string;
       method: string | null;
+      listingNetwork?: string;
       dedupeKey: string;
       wantsTerms: boolean;
       acceptRaw: unknown | null;
@@ -131,12 +149,21 @@ export function parseBatchItem(raw: unknown, index: number): ParsedBatchItem {
   if (!url) return { ok: false, index, error: "invalid_url" };
   const wantsTerms = itemHasPaymentTerms(raw);
   const acceptRaw = wantsTerms ? acceptRawFromItem(raw) : null;
+  const netRaw = listingNetworkRawFromBatchItem(raw);
+  let listingNetwork: string | undefined;
+  if (netRaw !== undefined) {
+    if (typeof netRaw !== "string") return { ok: false, index, error: "invalid_network" };
+    const parsed = parseListingNetworkQuery(netRaw);
+    if (!parsed.ok) return { ok: false, index, error: "invalid_network" };
+    if (parsed.pickOpts.network) listingNetwork = parsed.pickOpts.network;
+  }
   return {
     ok: true,
     index,
     url,
     method,
-    dedupeKey: dedupeKey(url, method),
+    listingNetwork,
+    dedupeKey: dedupeKey(url, method, listingNetwork),
     wantsTerms,
     acceptRaw,
   };
@@ -194,7 +221,7 @@ type LoadedCheck = {
   out: CheckSellerOutput;
   usageNetwork?: string;
   listWallets: readonly string[];
-  cacheInput: { url: string; method?: string };
+  cacheInput: { url: string; method?: string; network?: string };
   decision: Awaited<ReturnType<typeof termsDecisionForCheckOutput>>;
 } | { kind: "fail"; error: "temporarily_unavailable" };
 
@@ -202,6 +229,7 @@ async function loadCheckEntry(
   deps: CheckSellerDeps,
   url: string,
   method: string | null,
+  listingNetwork: string | undefined,
   needsTerms: boolean,
 ): Promise<LoadedCheck> {
   try {
@@ -215,7 +243,12 @@ async function loadCheckEntry(
         deps.captureUsageNetwork?.(network);
       },
     };
-    const out = await getCheckSellerCached(wrappedDeps, { url, method: method ?? undefined }, cacheTiming);
+    const cacheInput = {
+      url,
+      method: method ?? undefined,
+      ...(listingNetwork ? { network: listingNetwork } : {}),
+    };
+    const out = await getCheckSellerCached(wrappedDeps, cacheInput, cacheTiming);
     const verdict = receiptVerdictOf(out.recommendation);
     const body = await attachVerdictReceipt(
       out,
@@ -230,7 +263,7 @@ async function loadCheckEntry(
       out,
       usageNetwork,
       listWallets: cacheTiming.listWallets ?? [],
-      cacheInput: { url, method: method ?? undefined },
+      cacheInput,
       decision,
     };
   } catch (error) {
@@ -378,18 +411,27 @@ export async function handleCheckBatch(
     rateLimit = limited.rateLimit;
   }
 
-  const uniqueKeys = new Map<string, { url: string; method: string | null; needsTerms: boolean }>();
+  const uniqueKeys = new Map<
+    string,
+    { url: string; method: string | null; listingNetwork: string | undefined; needsTerms: boolean }
+  >();
   for (const p of parsed) {
     if (!p.ok) continue;
     const seen = uniqueKeys.get(p.dedupeKey);
-    if (!seen) uniqueKeys.set(p.dedupeKey, { url: p.url, method: p.method, needsTerms: p.wantsTerms });
-    else if (p.wantsTerms) seen.needsTerms = true;
+    if (!seen) {
+      uniqueKeys.set(p.dedupeKey, {
+        url: p.url,
+        method: p.method,
+        listingNetwork: p.listingNetwork,
+        needsTerms: p.wantsTerms,
+      });
+    } else if (p.wantsTerms) seen.needsTerms = true;
   }
 
   const loadedByKey = new Map<string, LoadedCheck>();
   const uniqueEntries = [...uniqueKeys.entries()];
-  await mapWithConcurrency(uniqueEntries, CHECK_BATCH_CONCURRENCY, async ([key, { url, method, needsTerms }]) => {
-    loadedByKey.set(key, await loadCheckEntry(deps, url, method, needsTerms));
+  await mapWithConcurrency(uniqueEntries, CHECK_BATCH_CONCURRENCY, async ([key, { url, method, listingNetwork, needsTerms }]) => {
+    loadedByKey.set(key, await loadCheckEntry(deps, url, method, listingNetwork, needsTerms));
   });
 
   await applyBatchManualList(deps, uniqueEntries, loadedByKey);
