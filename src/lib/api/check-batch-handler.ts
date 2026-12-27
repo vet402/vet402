@@ -22,6 +22,8 @@ import { signedJson } from "@/lib/signing/response-signature";
 import { mapWithConcurrency } from "@/lib/util/concurrency";
 import { decisionUsageChainOfFresh200, recordBatchDecisionUsage } from "@/lib/api/decision-usage";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 
 export const CHECK_BATCH_DOCS = "https://vet402.com/docs/api#endpoints";
 export const CHECK_BATCH_MAX_ITEMS = 100;
@@ -41,6 +43,8 @@ const CHECK_BATCH_ANSWER_KEYS = [
   "rules_version",
   "as_of",
   "record_url",
+  "network_unmatched",
+  "delivered_on_network",
 ] as const;
 
 export type CheckBatchAnswerFields = {
@@ -60,8 +64,13 @@ export async function checkBatchAnswerFieldsFromSeller(
   deps: CheckSellerDeps,
   url: string,
   method: string | null,
+  listingNetwork?: string,
 ): Promise<CheckBatchAnswerFields> {
-  const out = await getCheckSellerCached(deps, { url, method: method ?? undefined });
+  const out = await getCheckSellerCached(deps, {
+    url,
+    method: method ?? undefined,
+    ...(listingNetwork ? { network: listingNetwork } : {}),
+  });
   const verdict = receiptVerdictOf(out.recommendation);
   const body = await attachVerdictReceipt(
     out,
@@ -74,8 +83,17 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function dedupeKey(url: string, method: string | null): string {
-  return `${url}\0${method ?? ""}`;
+function dedupeKey(url: string, method: string | null, listingNetwork: string | undefined): string {
+  return `${url}\0${method ?? ""}\0${listingNetwork ?? ""}`;
+}
+
+/** 出品を選ぶ網。payment_requirements.network が要素の network より先（presign の照合と同じ）。 */
+export function listingNetworkRawFromBatchItem(item: Record<string, unknown>): unknown {
+  if ("payment_requirements" in item && isObj(item.payment_requirements) && Object.hasOwn(item.payment_requirements, "network")) {
+    return item.payment_requirements.network;
+  }
+  if (Object.hasOwn(item, "network")) return item.network;
+  return undefined;
 }
 
 const PAYMENT_FIELD_KEYS = ["pay_to", "amount", "asset", "network", "scheme"] as const;
@@ -113,6 +131,7 @@ export type ParsedBatchItem =
       index: number;
       url: string;
       method: string | null;
+      listingNetwork?: string;
       dedupeKey: string;
       wantsTerms: boolean;
       acceptRaw: unknown | null;
@@ -130,12 +149,21 @@ export function parseBatchItem(raw: unknown, index: number): ParsedBatchItem {
   if (!url) return { ok: false, index, error: "invalid_url" };
   const wantsTerms = itemHasPaymentTerms(raw);
   const acceptRaw = wantsTerms ? acceptRawFromItem(raw) : null;
+  const netRaw = listingNetworkRawFromBatchItem(raw);
+  let listingNetwork: string | undefined;
+  if (netRaw !== undefined) {
+    if (typeof netRaw !== "string") return { ok: false, index, error: "invalid_network" };
+    const parsed = parseListingNetworkQuery(netRaw);
+    if (!parsed.ok) return { ok: false, index, error: "invalid_network" };
+    if (parsed.pickOpts.network) listingNetwork = parsed.pickOpts.network;
+  }
   return {
     ok: true,
     index,
     url,
     method,
-    dedupeKey: dedupeKey(url, method),
+    listingNetwork,
+    dedupeKey: dedupeKey(url, method, listingNetwork),
     wantsTerms,
     acceptRaw,
   };
@@ -192,6 +220,8 @@ type LoadedCheck = {
   fields: CheckBatchAnswerFields;
   out: CheckSellerOutput;
   usageNetwork?: string;
+  listWallets: readonly string[];
+  cacheInput: { url: string; method?: string; network?: string };
   decision: Awaited<ReturnType<typeof termsDecisionForCheckOutput>>;
 } | { kind: "fail"; error: "temporarily_unavailable" };
 
@@ -199,6 +229,7 @@ async function loadCheckEntry(
   deps: CheckSellerDeps,
   url: string,
   method: string | null,
+  listingNetwork: string | undefined,
   needsTerms: boolean,
 ): Promise<LoadedCheck> {
   try {
@@ -206,12 +237,18 @@ async function loadCheckEntry(
     let usageNetwork: string | undefined;
     const wrappedDeps: CheckSellerDeps = {
       ...deps,
+      omitManualListOnCheck: true,
       captureUsageNetwork: (network) => {
         usageNetwork = network;
         deps.captureUsageNetwork?.(network);
       },
     };
-    const out = await getCheckSellerCached(wrappedDeps, { url, method: method ?? undefined }, cacheTiming);
+    const cacheInput = {
+      url,
+      method: method ?? undefined,
+      ...(listingNetwork ? { network: listingNetwork } : {}),
+    };
+    const out = await getCheckSellerCached(wrappedDeps, cacheInput, cacheTiming);
     const verdict = receiptVerdictOf(out.recommendation);
     const body = await attachVerdictReceipt(
       out,
@@ -220,7 +257,15 @@ async function loadCheckEntry(
     const fields = pickCheckBatchAnswerFields(body as Record<string, unknown>);
     // 支払い条件を渡した要素がある URL だけ照合の材料を読む（照合を求めない要素に余分な読みと失敗の筋を足さない）。
     const decision = needsTerms ? await termsDecisionForCheckOutput(deps, url, method, out, cacheTiming) : null;
-    return { kind: "ok", fields, out, usageNetwork, decision };
+    return {
+      kind: "ok",
+      fields,
+      out,
+      usageNetwork,
+      listWallets: cacheTiming.listWallets ?? [],
+      cacheInput,
+      decision,
+    };
   } catch (error) {
     logServerErrorSafe("check_batch", error);
     return { kind: "fail", error: "temporarily_unavailable" };
@@ -267,6 +312,66 @@ export function batchDecisionUsageCounts(
   return counts;
 }
 
+async function applyBatchManualList(
+  deps: CheckSellerDeps,
+  uniqueEntries: ReadonlyArray<[string, { url: string; method: string | null; needsTerms: boolean }]>,
+  loadedByKey: Map<string, LoadedCheck>,
+): Promise<void> {
+  const session = deps.manualListSession ?? new ManualListLookupSession();
+  const allWallets: string[] = [];
+  const perKey = new Map<string, readonly string[]>();
+  const keysWithWallets: string[] = [];
+
+  for (const [key] of uniqueEntries) {
+    const loaded = loadedByKey.get(key);
+    if (!loaded || loaded.kind === "fail") continue;
+    if (loaded.out.not_in_catalog) continue;
+    if (loaded.listWallets.length === 0) continue;
+    perKey.set(key, loaded.listWallets);
+    allWallets.push(...loaded.listWallets);
+    keysWithWallets.push(key);
+  }
+  if (allWallets.length === 0) return;
+
+  try {
+    await session.ensurePolicies(deps.apiKeyId, allWallets);
+  } catch (error) {
+    logServerErrorSafe("check_batch_manual_list", error);
+    for (const key of keysWithWallets) {
+      loadedByKey.set(key, { kind: "fail", error: "temporarily_unavailable" });
+    }
+    return;
+  }
+
+  const { checkSellerBundle } = await import("@/lib/mcp/tools");
+  const blockedKeys = uniqueEntries.filter(([key]) => perKey.has(key));
+
+  await mapWithConcurrency(blockedKeys, CHECK_BATCH_CONCURRENCY, async ([key, { url, method }]) => {
+    const loaded = loadedByKey.get(key);
+    if (!loaded || loaded.kind === "fail") return;
+    const listWallets = perKey.get(key);
+    if (!listWallets || listWallets.length === 0) return;
+    if (!(await session.isSellerBlacklisted(deps.apiKeyId, listWallets))) return;
+
+    try {
+      const blocked = await checkSellerBundle(
+        { ...deps, checkSellerOperatorBlacklist: true },
+        loaded.cacheInput,
+      );
+      loaded.out = blocked.seller;
+      const verdict = receiptVerdictOf(loaded.out.recommendation);
+      const body = await attachVerdictReceipt(
+        loaded.out,
+        verdict ? { canonicalInput: checkCanonicalInput(url, method), verdict, asOf: loaded.out.as_of } : null,
+      );
+      loaded.fields = pickCheckBatchAnswerFields(body as Record<string, unknown>);
+    } catch (error) {
+      logServerErrorSafe("check_batch_list_redecide", error);
+      loadedByKey.set(key, { kind: "fail", error: "temporarily_unavailable" });
+    }
+  });
+}
+
 export async function handleCheckBatch(
   request: Request,
   ctx: AuthenticatedContext,
@@ -306,19 +411,30 @@ export async function handleCheckBatch(
     rateLimit = limited.rateLimit;
   }
 
-  const uniqueKeys = new Map<string, { url: string; method: string | null; needsTerms: boolean }>();
+  const uniqueKeys = new Map<
+    string,
+    { url: string; method: string | null; listingNetwork: string | undefined; needsTerms: boolean }
+  >();
   for (const p of parsed) {
     if (!p.ok) continue;
     const seen = uniqueKeys.get(p.dedupeKey);
-    if (!seen) uniqueKeys.set(p.dedupeKey, { url: p.url, method: p.method, needsTerms: p.wantsTerms });
-    else if (p.wantsTerms) seen.needsTerms = true;
+    if (!seen) {
+      uniqueKeys.set(p.dedupeKey, {
+        url: p.url,
+        method: p.method,
+        listingNetwork: p.listingNetwork,
+        needsTerms: p.wantsTerms,
+      });
+    } else if (p.wantsTerms) seen.needsTerms = true;
   }
 
   const loadedByKey = new Map<string, LoadedCheck>();
   const uniqueEntries = [...uniqueKeys.entries()];
-  await mapWithConcurrency(uniqueEntries, CHECK_BATCH_CONCURRENCY, async ([key, { url, method, needsTerms }]) => {
-    loadedByKey.set(key, await loadCheckEntry(deps, url, method, needsTerms));
+  await mapWithConcurrency(uniqueEntries, CHECK_BATCH_CONCURRENCY, async ([key, { url, method, listingNetwork, needsTerms }]) => {
+    loadedByKey.set(key, await loadCheckEntry(deps, url, method, listingNetwork, needsTerms));
   });
+
+  await applyBatchManualList(deps, uniqueEntries, loadedByKey);
 
   let refundUnits = 0;
   const items: CheckBatchItemResult[] = parsed.map((p) => {

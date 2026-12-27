@@ -25,6 +25,8 @@ export type VerdictAlternativesIndexRow = VerdictAlternative & {
   recommendation: "ALLOW" | "WARN" | "BLOCK";
   schemaHash: string | null;
   categoryKey: string | null;
+  /** x402_endpoints.pay_to at index build time; not exposed on VerdictAlternative. */
+  payTo: string | null;
 };
 
 export type VerdictAlternativesIndex = {

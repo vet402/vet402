@@ -80,6 +80,7 @@ if (!TEST_DB) {
       recommendation: "ALLOW" as const,
       schemaHash: null,
       categoryKey: category,
+      payTo: null,
     });
     const index = { asOf: "2026-12-07T00:00:00.000Z", windowDays: 30, rows: [altRow("alt-one.example"), altRow("alt-two-x.example")] };
     setMcpDepsForTest({ ...productionMcpDeps(), verdictAlternativesIndex: async () => index, verdictAlternativesGate: undefined });

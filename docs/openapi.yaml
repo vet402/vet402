@@ -1564,6 +1564,9 @@ paths:
 
         Every row is a purchase vet402 made with its own wallets, so the
         rates describe vet402's own purchases, not every buyer of the seller.
+        Purchases copied from the public delivery ledger are left out of this file.
+        `last_delivered_tx_30d` on `GET /api/v1/delivery/sellers.json` can name one of
+        those, so a transaction shown there can be missing here.
         Response headers since 2026-11-16: `x-vet402-buyer` (always `vet402`),
         `x-vet402-as-of` (the latest `attempted_at` among the rows in the
         file, in UTC, blank when the file has no rows) and
@@ -1814,6 +1817,9 @@ paths:
         sellers cannot pay or ask to be added.
         Any other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.
         CDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.
+        `last_delivered_tx_30d` on a row can name a purchase copied from the public delivery
+        ledger. `GET /api/v1/observatory/delivery.csv` leaves those purchases out, so a
+        transaction shown here can be missing there.
       security: []
       parameters:
         - in: query
@@ -2886,7 +2892,8 @@ paths:
         /api/v1/receipts/verify checks that signature with no API key. When
         the variable is unset, receipt is omitted and the rest of the body
         stays as it is.
-        No API key is needed and a key does not change the answer. A request that
+        No API key is needed. A key changes the answer only for wallets on the block
+        list of its account, which return BLOCK. A request that
         sends an Authorization header gets `x-vet402-key` back: `valid`,
         `invalid` (a Bearer key vet402 checked and refused), `ignored` (not a
         Bearer key) or `unchecked` (the key store could not be read). An invalid
@@ -2930,7 +2937,7 @@ paths:
             x-vet402-key:
               description: >-
                 Only when the request sent an Authorization header. valid,
-                invalid, ignored or unchecked. The answer is the same in every case.
+                invalid, ignored or unchecked.
               schema: { type: string, enum: [valid, invalid, ignored, unchecked] }
           content:
             application/json:
@@ -3031,7 +3038,7 @@ paths:
       summary: Scan a 402 challenge before you sign — same verdict as GET /api/v1/check, plus per-accept terms
       description: |
         Send the 402 an x402 seller returned, before you sign a payment. An API key is optional.
-        The same verdict is returned with or without a key. A missing, invalid or revoked key does not answer 401.
+        The same verdict is returned with or without a key, except that a wallet on the block list of the key's account returns BLOCK. A missing, invalid or revoked key does not answer 401.
         A valid key is counted separately for usage (not in `api_usage` or the keyless daily cap).
         The body is the 402 JSON body itself (with `accepts`), or
         `{ "challenge": <402 body or the base64 PAYMENT-REQUIRED header value>, "url"?: string, "method"?: string }`.
@@ -3039,7 +3046,11 @@ paths:
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
         `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network` and `rules_version`
-        come from the same cached read as `GET /api/v1/check` and are not changed.
+        come from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide
+        block list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is
+        BLOCK and `reason_codes` includes `operator_blacklist`. A payee on another account's list leaves this read unchanged.
+        For a URL not in the catalog, a readable accept `payTo` on either of those block lists is BLOCK with `operator_blacklist`,
+        and `not_in_catalog` stays true.
         `accepts[]` compares each accept with the terms vet402 paid and saw delivered, using the
         same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).
         The words are the SDK words: `payee_mismatch`, `price_above_declared`, `chain_or_asset_mismatch`,
@@ -3175,15 +3186,25 @@ paths:
         Each answered element copies `canonical_url`, `method`, `not_in_catalog`,
         `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network`,
         `evidence_age`, `rules_version`, `as_of` and `record_url` from the same cached
-        read as `GET /api/v1/check`. Elements vet402 cannot read return `error` only and
+        read as `GET /api/v1/check`. Optional `network` on an item (or
+        `payment_requirements.network`) selects the listing the same way as
+        `GET /api/v1/check?network=`. When no listing is active on that chain,
+        `recommendation` is null and `network_unmatched` is true, with
+        `delivered_on_network` naming the newest delivered purchase vet402 made there, or
+        null when there is none.
+        An unrecognized `network` or `payment_requirements.network` on an item answers
+        `error: invalid_network` on that index, the same rule as `GET /api/v1/check?network=`
+        for an unknown chain. Those elements do not consume quota.
+        Elements vet402 cannot read return `error` only and
         do not consume quota.
         When payment fields or `payment_requirements` are present, `terms_match` is one of
         `match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,
         `evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from
         the same function the vet402 SDK `payOrRefuse` runs before it signs.
-        Duplicate `url` and `method` pairs are read once. Billing counts one monthly unit
-        per readable element, duplicates included. vet402 refunds one unit per element that returned
-        `temporarily_unavailable`. Body limit 256 KB. Response carries `Vet402-Signature`
+        Duplicate `url`, `method` and listing network tuples are read once. Billing counts
+        one monthly unit per readable element, duplicates included. vet402 refunds one unit
+        per element that returned `temporarily_unavailable` or no verdict (`not_in_catalog`
+        or `network_unmatched`). Body limit 256 KB. Response carries `Vet402-Signature`
         and `X-RateLimit-*` headers. `GET /api/v1/check` stays keyless and unchanged.
       security:
         - ApiKeyAuth: []
@@ -3236,7 +3257,9 @@ paths:
                           required: [index]
                           properties:
                             index: { type: integer }
-                            error: { type: string }
+                            error:
+                              type: string
+                              enum: [invalid_item, invalid_method, invalid_url, invalid_network, temporarily_unavailable]
                         - type: object
                           properties:
                             index: { type: integer }
@@ -3251,6 +3274,11 @@ paths:
                             rules_version: { type: string }
                             as_of: { type: string }
                             record_url: { type: string, nullable: true }
+                            network_unmatched: { type: boolean }
+                            delivered_on_network:
+                              nullable: true
+                              allOf:
+                                - $ref: "#/components/schemas/DeliveredOnNetwork"
                             terms_match:
                               type: string
                               enum: [match, payto_unverified, amount_above_verified, network_unverified, evidence_unavailable, resource_uncatalogued]
@@ -10827,7 +10855,10 @@ components:
             response_sha256: { type: string, nullable: true }
             response_bytes: { type: integer, nullable: true }
             response_basis: { type: string, enum: [full_body, truncated, partial, not_read] }
-            content_type_match: { type: boolean, nullable: true }
+            content_type_match:
+              type: boolean
+              nullable: true
+              description: Whether the Content-Type header of the paid response contained "json". It does not compare the header with the listing. null means vet402 did not compute it.
             http_status: { type: integer, nullable: true }
             outcome: { type: string, description: The status column of export.csv }
             delivery: { type: string, nullable: true, enum: [delivered, no_body_observed, not_established] }

@@ -13,7 +13,7 @@ export const RECEIPT_FIELDS: readonly { name: string; group: string; text: strin
   { name: "terms_hash", group: "promise", text: "x402-terms.v1: followed by sha256 of JCS of v, resource_key, method, network, asset, scheme, amount (amount_quoted) and pay_to. Anyone can recompute it from the receipt." },
   { name: "amount_paid", group: "payment", text: "Base units vet402 re-read on chain as transferred. 0 until the settlement is confirmed on chain (confirmed_units in export.csv)." },
   { name: "payer_ref, tx_ref", group: "payment", text: "The paying wallet and the settlement transaction, as kind and value. value is null when there is none." },
-  { name: "http_status, content_type_match", group: "response", text: "The HTTP status of the paid request, and whether the content type matched the listing." },
+  { name: "http_status, content_type_match", group: "response", text: "The HTTP status of the paid request, and whether its Content-Type header contained \"json\". The flag does not compare the header with the listing. null means vet402 did not compute it." },
   { name: "response_sha256, response_bytes", group: "response", text: "sha256 and length of the paid response body, when vet402 read it to the end. The body itself is not published." },
   { name: "response_basis", group: "response", text: "full_body when the hash covers the whole body. truncated or partial when the body was not read to the end. not_read when there was no paid body to read." },
   { name: "outcome, delivery", group: "outcome", text: "outcome is the status column of export.csv. delivery is the delivery value of delivery.csv for settled rows, null otherwise." },
