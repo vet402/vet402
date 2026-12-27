@@ -30,7 +30,7 @@ test("billingBaseUrl matrix matches deployment rules", () => {
     { env: "https://vet402.com", want: SITE_ORIGIN },
     { env: "https://vet402.com/\n", want: SITE_ORIGIN },
     { env: "https://www.vet402.com", want: SITE_ORIGIN },
-    { env: "https://agent-trust-tawny.vercel.app", want: SITE_ORIGIN },
+    { env: "https://old.example", want: SITE_ORIGIN },
     { env: "not-a-url", want: SITE_ORIGIN },
     { env: "http://localhost:3000", want: "http://localhost:3000" },
     { env: "http://localhost:3000/", want: "http://localhost:3000" },
@@ -71,10 +71,9 @@ test("subscription checkout and portal URLs follow billingBaseUrl", async () => 
       urls.success,
       `${SITE_ORIGIN}/dashboard/billing?checkout=success&kind=prepaid`,
     );
+    assert.equal(urls.cancel, `${SITE_ORIGIN}/dashboard/billing?checkout=cancelled`);
   });
 
-  const prev = process.env.NEXT_PUBLIC_APP_URL;
-  process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
   const { __setStripeForTests, __clearStripeForTests, createBillingPortalSession } = await import(
     "@/lib/billing/stripe"
   );
@@ -89,9 +88,19 @@ test("subscription checkout and portal URLs follow billingBaseUrl", async () => 
       },
     },
   } as unknown as Stripe);
+  const prev = process.env.NEXT_PUBLIC_APP_URL;
   try {
+    process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
     await createBillingPortalSession("cus_matrix");
     assert.equal(returnUrl, "http://localhost:3000/dashboard/billing");
+
+    process.env.NEXT_PUBLIC_APP_URL = "https://wrong.example";
+    await createBillingPortalSession("cus_matrix");
+    assert.equal(returnUrl, `${SITE_ORIGIN}/dashboard/billing`);
+
+    delete process.env.NEXT_PUBLIC_APP_URL;
+    await createBillingPortalSession("cus_matrix");
+    assert.equal(returnUrl, `${SITE_ORIGIN}/dashboard/billing`);
   } finally {
     __clearStripeForTests();
     if (prev === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
