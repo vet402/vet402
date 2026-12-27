@@ -1,5 +1,6 @@
 // Daily read-only Stripe settings check against plans.ts (prices.retrieve, webhookEndpoints.list).
 import type Stripe from "stripe";
+import { billingBaseUrl } from "@/lib/billing/base-url";
 import { BILLING_PLANS, PREPAID_PACKS, type PaidPlan } from "@/lib/billing/plans";
 import { getStripe } from "@/lib/billing/stripe";
 
@@ -76,10 +77,8 @@ function checkSecretKey(): BillingConfigCheckItem {
   return { item, status: "mismatch", reason: "unknown_key" };
 }
 
-function expectedWebhookUrl(): string | null {
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-  if (!appUrl) return null;
-  return `${appUrl.replace(/\/$/, "")}/api/billing/webhook`;
+function expectedWebhookUrl(): string {
+  return `${billingBaseUrl()}/api/billing/webhook`;
 }
 
 async function retrievePrice(stripe: Stripe, priceId: string): Promise<Stripe.Price> {
@@ -197,9 +196,6 @@ async function listAllWebhookEndpoints(stripe: Stripe): Promise<Stripe.WebhookEn
 async function checkWebhookEndpoint(): Promise<BillingConfigCheckItem> {
   const item = "stripe_webhook";
   const targetUrl = expectedWebhookUrl();
-  if (!targetUrl) {
-    return { item, status: "not_configured" };
-  }
   const stripe = await stripeClientOrNull();
   if (!stripe) {
     return { item, status: "unread" };
