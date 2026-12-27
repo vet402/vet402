@@ -19,6 +19,8 @@ import { type PayOrRefuseBaseInput, type PayReceipt, type PayerAccount } from ".
 import type { SpendLedger } from "./spend-ledger.js";
 import { type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
+/** Appended to `summary` on {@link PayResult} when vet402 answered `network_unmatched` (reason codes stay unchanged). */
+export declare const PAY_NETWORK_UNMATCHED_SUMMARY = "vet402 has a listing for this URL on another network, and none on the one you are paying on.";
 /** Default wall-clock limit for paid seller response headers after a payment is sent. */
 export declare const DEFAULT_PAID_RESPONSE_TIMEOUT_MS = 120000;
 export type PayOptions = {
@@ -73,6 +75,7 @@ export type PayOptions = {
      * for every purchase after the first.
      */
     allowRepeatPayment?: boolean;
+    holdUntilAcknowledged?: boolean;
     /** Used by safePay to name the journal it writes itself. */
     journalScope?: object;
     /** Optional shared spend ledger (see `createFileSpendLedger`). */
@@ -121,5 +124,7 @@ export type PayResult = {
         asset: string;
     };
     approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
+    /** Extra English context when vet402 had no listing on the paying network. */
+    summary?: string;
 };
 export declare function pay(url: string | URL, init: RequestInit | undefined, options: PayOptions): Promise<PayResult>;

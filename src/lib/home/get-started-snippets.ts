@@ -8,7 +8,7 @@ export const LOCAL_MCP_JSON = `{
   "mcpServers": {
     "vet402-pay": {
       "command": "npx",
-      "args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.4.0", "vet402-mcp"],
+      "args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.5.0", "vet402-mcp"],
       "env": {
         "VOUCH_PAYER_PRIVATE_KEY": "0x...",
         "VOUCH_MAX_PER_TX_USD": "0.10",
