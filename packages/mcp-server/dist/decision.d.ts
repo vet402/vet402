@@ -8,6 +8,8 @@ export type RefuseReason = "lookup_failed" | "degraded_measurement" | "partial_m
  * "bad request". Always accompanied by lookup_failed.
  */
  | "rate_limited"
+/** The free keyless calls of the day are used up. Always accompanied by lookup_failed. */
+ | "keyless_daily_limit"
 /**
  * 2026-09-29 監査 5 周目（SDK で組み込む開発者）: カタログに無い id（サーバの 404 `not_found`）。
  * 障害ではない——`lookup_failed` を付けない。check_resource_decision の uncatalogued と同じ語。

@@ -378,6 +378,12 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     };
   };
 
+  /**
+   * True once a signed request went to the seller. Until then an abort of the caller ends every read at once, and a
+   * chain read that was cut leaves an earlier payment at "may_have_paid". After it, the chain is read to the end.
+   */
+  let paymentLeft = false;
+
   const guardedFetch: typeof fetch = async (input, callInit) => {
     const target = input instanceof Request ? input.url : String(input);
     const signal = callInit?.signal ?? init?.signal ?? undefined;
@@ -386,6 +392,9 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     if (target.startsWith(`${apiBase}/payees/`) && options.allowUnknown !== true) {
       throw new Error("unknown_seller_not_allowed");
     }
+    // What ends a request that carries no payment.
+    const ends = [callInit?.signal, ...(paymentLeft ? [] : [init?.signal])].filter((s): s is AbortSignal => s != null);
+    const readSignal = ends.length === 0 ? signal : combineAbortSignals(ends);
     if (target !== resource) {
       if (isAttestPost) {
         const gate = headerCloseGate(undefined, requestTimeoutMs);
@@ -400,7 +409,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
           throw err;
         }
       }
-      const gate = headerCloseGate(signal, requestTimeoutMs);
+      const gate = headerCloseGate(readSignal, requestTimeoutMs);
       if (gate.waitSignal?.aborted) throw gate.waitSignal.reason ?? new DOMException("The operation was aborted", "AbortError");
       try {
         const res = await raceAbort(baseFetch(input, { ...callInit, signal: gate.fetchSignal }), gate.waitSignal);
@@ -424,8 +433,11 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     // An abort that lands before the paid request leaves stops it. Once the request has left, the
     // header wait's AbortController cuts it if that wait is interrupted. After headers arrive, the
     // listener is removed so the body is not cut.
-    if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted", "AbortError");
+    if (signal?.aborted || (!paymentLeft && init?.signal?.aborted)) {
+      throw (signal?.aborted ? signal : init?.signal)?.reason ?? new DOMException("The operation was aborted", "AbortError");
+    }
     if (isPaid) {
+      paymentLeft = true;
       const paidController = new AbortController();
       const paidFetchInit: RequestInit = {
         ...init,
@@ -460,7 +472,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
         throw err;
       }
     }
-    const gate = headerCloseGate(signal, requestTimeoutMs);
+    const gate = headerCloseGate(readSignal, requestTimeoutMs);
     if (gate.waitSignal?.aborted) throw gate.waitSignal.reason ?? new DOMException("The operation was aborted", "AbortError");
     const unpaidFetchInit: RequestInit = {
       ...init,
@@ -492,7 +504,11 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
 
   /** A result of this call without a signature. An earlier payment for the same request is still reported. */
   const unsigned = (result: PayResult): Promise<PayResult> =>
-    reportEarlierPayment(result, options.paymentJournal ?? null, async () => ({
+    reportEarlierPayment(result, {
+      journal: options.paymentJournal ?? null, spendLedger: options.spendLedger ?? null, jobKeys: options.jobKeys ?? [],
+    }, async () => ({
+      network: CHAIN_PROFILES[network].network,
+      payer: String(options.account.address),
       key: await paymentRequestKey({
         ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
         network: CHAIN_PROFILES[network].network,
@@ -502,14 +518,14 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       }),
       profile: CHAIN_PROFILES[network],
       rpcUrl: options.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[network] : options.rpcUrl,
-      fetch: baseFetch,
+      fetch: guardedFetch,
       journal: options.paymentJournal ?? null,
       scope: options.journalScope ?? null,
       named: options.idempotencyKey !== undefined,
       allowRepeatPayment: false,
-      spendLedger: null,
+      spendLedger: options.spendLedger ?? null,
       ledgerFacts: null,
-    }), (r) => ({ ...r, reasonCodes: [...r.reasonCodes, "journal_unreadable"] }));
+    }), (r, reasons) => ({ ...r, reasonCodes: [...new Set([...r.reasonCodes, ...reasons])] }));
   const refusedEarly = (reason: string): Promise<PayResult> => unsigned(refused(reason));
 
   let first: Response;
@@ -593,35 +609,46 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     ? { maxPerTxUsd: maxUsd, requireVet402Allow: false, evidence: { minL1Deliveries: 1 } }
     : { maxPerTxUsd: maxUsd };
 
-  const result: PayOrRefuseResult = await payOrRefuse({
-    payee: offer.payTo,
-    resource,
-    amountUsd: offer.amountUsd,
-    method,
-    network,
-    fetch: guardedFetch,
-    account: options.account,
-    policy,
-    source: "sdk-pay",
-    ...(init?.headers == null ? {} : { headers: init.headers }),
-    ...(init?.body == null ? {} : { body: init.body as SellerRequestBody }),
-    ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
-    ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
-    ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
-    ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
-    ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
-    ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
-    ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
-    ...(options.holdUntilAcknowledged === undefined ? {} : { holdUntilAcknowledged: options.holdUntilAcknowledged }),
-    ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
-    ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
-    ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
-    ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
-    ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
-    ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
-    ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
-    ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
-  });
+  const abortedUnsigned = new Error("aborted");
+  let result: PayOrRefuseResult;
+  try {
+    result = await payOrRefuse({
+      payee: offer.payTo,
+      resource,
+      amountUsd: offer.amountUsd,
+      method,
+      network,
+      fetch: guardedFetch,
+      account: options.account,
+      policy,
+      source: "sdk-pay",
+      ...(init?.headers == null ? {} : { headers: init.headers }),
+      ...(init?.body == null ? {} : { body: init.body as SellerRequestBody }),
+      ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+      ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
+      ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
+      ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
+      ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
+      ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
+      ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
+      ...(options.holdUntilAcknowledged === undefined ? {} : { holdUntilAcknowledged: options.holdUntilAcknowledged }),
+      ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
+      ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+      ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
+      ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
+      ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+      ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
+      ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
+      ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
+      // The last step before the wallet. An error here takes the reservation back, and the wallet is not asked.
+      onWalletAsked: () => {
+        if (init?.signal?.aborted) throw abortedUnsigned;
+      },
+    });
+  } catch (err) {
+    if (err !== abortedUnsigned) throw err;
+    return await refusedEarly("aborted");
+  }
 
   const decision = result.decision;
   const networkUnmatched =

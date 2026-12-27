@@ -78,3 +78,17 @@ test("signal stops the reads and the hook throws the signal's reason", async () 
   await assert.rejects(hook(n)({ resource: SELLER, signal: ac.signal }), (e) => e === reason);
   assert.ok(n.calls[0].signal, "signal passed to fetch");
 });
+
+test("a network vet402 does not know refuses whatever onLookupError says, and names invalid_network", async () => {
+  for (const network of ["base-mainnet", "eip155:08453"]) {
+    for (const options of [{}, { onLookupError: "refuse" }]) {
+      const n = net({ resolve: () => Response.json({ error: "invalid_network" }, { status: 400 }) });
+      await assert.rejects(hook(n, { network, ...options })({ resource: SELLER }), (e) => {
+        assert.ok(e instanceof Vet402BeforePayRefused);
+        assert.match(e.message, /invalid_network/);
+        return true;
+      });
+    }
+  }
+  await hook(net({ resolve: () => Response.json({ error: "invalid_network" }, { status: 400 }) }))({ resource: SELLER });
+});

@@ -2,6 +2,10 @@ import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import { findFindBuyJobBlock, parseSpendLedgerFile } from "./spend-ledger.js";
 /** Whether a quote may be opened for buy given ledger rows for its job. */
 export async function gateFindBuyQuoteByLedger(spendDir, jobKey, quoteIssuedAtMs) {
+    return (await readFindBuyQuoteLedger(spendDir, jobKey, quoteIssuedAtMs)).gate;
+}
+/** {@link gateFindBuyQuoteByLedger} with the ledger row that stops the quote. */
+export async function readFindBuyQuoteLedger(spendDir, jobKey, quoteIssuedAtMs) {
     const fs = await import("node:fs/promises");
     const path = await import("node:path");
     const ledgerPath = path.join(spendDir, LEDGER_BASENAME);
@@ -11,24 +15,20 @@ export async function gateFindBuyQuoteByLedger(spendDir, jobKey, quoteIssuedAtMs
     }
     catch (err) {
         const code = err.code;
-        if (code === "ENOENT")
-            return "allowed";
-        return "unreadable";
+        return { gate: code === "ENOENT" ? "allowed" : "unreadable", row: null };
     }
     let parsed;
     try {
         parsed = JSON.parse(text);
     }
     catch {
-        return "unreadable";
+        return { gate: "unreadable", row: null };
     }
     const file = parseSpendLedgerFile(parsed);
     if (file === null)
-        return "unreadable";
+        return { gate: "unreadable", row: null };
     const block = findFindBuyJobBlock(file.rows, jobKey, Date.now(), quoteIssuedAtMs);
     if (block === null)
-        return "allowed";
-    if (block.state === "reserved" || block.state === "unknown")
-        return "blocked_pending";
-    return "blocked_stale";
+        return { gate: "allowed", row: null };
+    return { gate: block.state === "reserved" || block.state === "unknown" ? "blocked_pending" : "blocked_stale", row: block };
 }
