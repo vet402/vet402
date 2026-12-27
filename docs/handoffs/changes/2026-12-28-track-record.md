@@ -16,5 +16,5 @@
 | no_eligible_accept・over_cap・price_mismatch・payto_mismatch・payto_operator_self・no_402・no_fee_payer・timeout_too_long・budget_denied・halted・request_error | 送る前に止めた（件数だけ） | purchase-stage.ts HTTP_402_STAGE_STATUSES ほか。本番の全行で spent_units = 0 |
 
 - **定義で選んだ所**: (1) settled でないが 2xx と本文が返った行は「中身が返った」に入れ、件数を別に出す（contentCameBackPaymentNotConfirmed）。「届かなかった」に入れると問いへの答えが事実と逆になる。state の l1.delivered は settled が条件なので、そちらより多くなる。(2) 自社の資金切れの行（notPayerUnfundedPredicate）は、直前の支払いにも使わない。(3) settled の内訳は delivery.ts と同じ関数。
-- **残る不確かさ**: eip155:4663 の公開記録から取り込んだ settle_failed が 2 件ある（evm-lane-ingest.ts。HTTP 402・送金なし・auth_nonce なし）。支払いを送った記録として扱ったが、署名の実物は台帳に無い。
+- **残る不確かさ**: eip155:4663 の公開記録から取り込んだ settle_failed が 2 件ある（evm-lane-ingest.ts。HTTP 402・送金なし・auth_nonce なし）。支払いを送った記録として扱ったが、署名の実物は台帳に無い。 auth_nonce の無い古い settle_failed が 1,458 件ある。全件に支払い付きの要求への HTTP 応答（400〜503）があるので「送った」に数えた。
 - **影響**: 読み取りだけ。ALLOW の成績とは呼ばない（当時の判定を計算し直していない）。頁と .md は 5 分の Data Cache、1 時間を超えた写しは使わない。DB が読めない時は数字を出さない。

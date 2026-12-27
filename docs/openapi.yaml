@@ -2587,7 +2587,7 @@ paths:
         payment chain, and counts the result of each payment in the last 60 days
         by the result of the one before it: `afterContentCameBack`,
         `afterNoContent`, or `noPreviousPayment` (no earlier payment counted in
-        that line). Payments that did not settle are counted.
+        that line). Payments with no settled payment found on chain are counted.
         `contentCameBackPct` is contentCameBack over paymentsSent.
         `contentCameBack` is a 2xx answer with content and includes
         `contentCameBackPaymentNotConfirmed`, where vet402 could not confirm the

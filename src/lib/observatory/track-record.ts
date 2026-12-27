@@ -73,7 +73,7 @@ export type TrackRecordGroup = {
   contentCameBack: number;
   /** contentCameBack のうち、vet402 が支払いをチェーンで確かめられていない件数。 */
   contentCameBackPaymentNotConfirmed: number;
-  paymentDidNotSettle: number;
+  noSettledPaymentFound: number;
   settledNotDelivered: number;
   settledNotJudged: { http4xx: number; resultNotSeen: number };
   /** contentCameBack / paymentsSent（%・小数 1 桁）。paymentsSent が TRACK_RECORD_MIN_COUNT 未満なら null。 */
@@ -259,7 +259,7 @@ function groupOf(g: RawGroup | undefined): TrackRecordGroup {
     paymentsSent,
     contentCameBack,
     contentCameBackPaymentNotConfirmed: n(g?.unconfirmed),
-    paymentDidNotSettle: n(g?.unsettled),
+    noSettledPaymentFound: n(g?.unsettled),
     settledNotDelivered: n(g?.not_delivered),
     settledNotJudged: { http4xx: n(g?.held), resultNotSeen: n(g?.result_unseen) },
     contentCameBackPct: share1(paymentsSent === 0 ? null : (contentCameBack / paymentsSent) * 100, paymentsSent),
@@ -356,7 +356,7 @@ export const TRACK_RECORD_TABLE_HEAD = [
   "Next payments sent",
   "Content came back",
   "Share where content came back",
-  "Payment did not settle",
+  "No settled payment found",
   "Settled and not delivered",
   "Settled and not judged",
   "Median days between",
@@ -378,7 +378,7 @@ export function trackRecordRows(r: TrackRecord): string[][] {
     fmt(g.paymentsSent),
     fmt(g.contentCameBack),
     pctText(g.contentCameBackPct),
-    fmt(g.paymentDidNotSettle),
+    fmt(g.noSettledPaymentFound),
     fmt(g.settledNotDelivered),
     fmt(g.settledNotJudged.http4xx + g.settledNotJudged.resultNotSeen),
     g.medianDaysSincePrevious === null ? "n/a" : g.medianDaysSincePrevious.toFixed(1),
@@ -400,7 +400,7 @@ export function trackRecordCountNotes(r: TrackRecord): string[] {
   const groups = namedGroups(r).map(([, g]) => g);
   const sum = (f: (g: TrackRecordGroup) => number) => fmt(groups.reduce((n, g) => n + f(g), 0));
   return [
-    `Content came back includes ${sum((g) => g.contentCameBackPaymentNotConfirmed)} answers with content where vet402 could not confirm the payment on chain.`,
+    `Content came back includes ${sum((g) => g.contentCameBackPaymentNotConfirmed)} answers with content where vet402 could not confirm the payment on chain. The seller may not have taken it.`,
     `Settled and not judged is ${sum((g) => g.settledNotJudged.http4xx)} HTTP 4xx answers after payment and ${sum((g) => g.settledNotJudged.resultNotSeen)} results vet402 did not see.`,
     `Left out of the table in this window: ${fmt(r.leftOut.stoppedBeforePayment)} attempts that ended before vet402 sent a payment, ${fmt(r.leftOut.waitingForResult)} waiting for a result, and ${fmt(r.leftOut.vet402WalletUnfunded)} sent while vet402's own wallet had run out of funds.`,
   ];
@@ -467,7 +467,7 @@ export function renderTrackRecordMarkdown(r: TrackRecord | null): string {
     "",
     ...trackRecordCountNotes(r).map((n) => `- ${n}`),
     "",
-    "## 2. One vote per URL and per seller",
+    "## 2. One vote per URL and per seller host",
     "",
     ...mdTable(TRACK_RECORD_VOTE_HEAD, trackRecordVoteRows(r)),
     "",

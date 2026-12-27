@@ -86,7 +86,7 @@ export function TrackRecordBody({ record }: { record: TrackRecord }) {
       <section className="space-y-3">
         <h2 className="sec-head">
           <span className="sec-no">2.</span>
-          <span>One vote per URL and per seller</span>
+          <span>One vote per URL and per seller host</span>
         </h2>
         <p className="doc-p">
           A few sellers that vet402 pays often could set the share above. Here each URL, and then each seller host, counts

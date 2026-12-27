@@ -66,7 +66,7 @@ if (!TEST_DB) {
 
   /** [送った, 返った, 確かめられない, 決済せず, 届かず, 4xx, 見ていない] */
   const row = (g: import("@/lib/observatory/track-record").TrackRecordGroup) => [
-    g.paymentsSent, g.contentCameBack, g.contentCameBackPaymentNotConfirmed, g.paymentDidNotSettle,
+    g.paymentsSent, g.contentCameBack, g.contentCameBackPaymentNotConfirmed, g.noSettledPaymentFound,
     g.settledNotDelivered, g.settledNotJudged.http4xx, g.settledNotJudged.resultNotSeen,
   ];
   const NONE = [0, 0, 0, 0, 0, 0, 0];
