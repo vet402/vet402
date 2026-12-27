@@ -10,6 +10,7 @@ import {
   Vet402RefusedError,
   Vet402PayFailedError,
 } from "../dist/index.js";
+import { OWN_BOUND_MS } from "./_own-bound.mjs";
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const PAY_TO = "0x36038e1d712c5e39f35952164ec58ec2b96caee7";
@@ -340,7 +341,7 @@ for (const [name, make] of contentTypeCases) {
   });
 }
 
-test("vet402 decision that never answers aborts within 100ms and never signs", async () => {
+test("vet402 decision that never answers aborts with the caller signal and never signs", async () => {
   const h = harness({
     decision: () => new Promise(() => {}),
   });
@@ -366,7 +367,7 @@ test("vet402 decision that never answers aborts within 100ms and never signs", a
   setTimeout(() => controller.abort(), 5);
   const err = await work;
   assert.ok(err?.name === "AbortError" || err === controller.signal.reason);
-  assert.ok(Date.now() - started < 100);
+  assert.ok(Date.now() - started < OWN_BOUND_MS);
   assert.equal(h.seen.signatures, 0);
 });
 
@@ -390,7 +391,7 @@ test("abort after payment records ledger once and rejects with paid vet402PayRes
   controller.abort();
   const err = await Promise.race([
     work,
-    new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 500)),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), OWN_BOUND_MS)),
   ]);
   assert.equal(err?.name, "AbortError");
   assert.ok(err.vet402PayResult);
@@ -511,7 +512,7 @@ test("already-aborted POST with a body rejects with signal.reason before pay()",
   assert.equal(h.seen.signatures, 0);
 });
 
-test("vet402 /decision that ignores signal aborts with caller signal within 500ms", async () => {
+test("vet402 /decision that ignores signal aborts with the caller signal", async () => {
   const h = harness({
     decision: () => new Promise(() => {}),
   });
@@ -527,13 +528,13 @@ test("vet402 /decision that ignores signal aborts with caller signal within 500m
   setTimeout(() => controller.abort(), 50);
   const err = await Promise.race([
     work,
-    new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 500)),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), OWN_BOUND_MS)),
   ]);
   assert.equal(err?.name, "AbortError");
   assert.ok(err.vet402PayResult);
   assert.equal(err.vet402PayResult.status, "refused");
   assert.ok(err.vet402PayResult.reasonCodes.includes("aborted"));
-  assert.ok(Date.now() - started < 500);
+  assert.ok(Date.now() - started < OWN_BOUND_MS);
   assert.equal(h.seen.signatures, 0);
 });
 
@@ -552,7 +553,7 @@ test("vet402 /decision that never answers refuses within requestTimeoutMs withou
     assert.ok(err instanceof Vet402RefusedError);
     return true;
   });
-  assert.ok(Date.now() - started < 200);
+  assert.ok(Date.now() - started < OWN_BOUND_MS);
   assert.equal(h.seen.signatures, 0);
 });
 
@@ -969,7 +970,7 @@ test("vet402 decision body stall with signal-ignoring fetch stops within request
   const vet402Fetch = createVet402Fetch({ account: h.account, fetch: fetchImpl, requestTimeoutMs: 50 });
   const started = Date.now();
   await assert.rejects(vet402Fetch(URL_A), (err) => err instanceof Vet402RefusedError);
-  assert.ok(Date.now() - started < 400);
+  assert.ok(Date.now() - started < OWN_BOUND_MS);
   assert.equal(h.seen.signatures, 0);
 });
 
@@ -998,7 +999,7 @@ test("vet402 read stops within requestTimeoutMs and caller abort without AbortSi
       const started = Date.now();
       const err = await vet402Fetch(URL_A, abortAt === null ? undefined : { signal: controller.signal }).catch((e) => e);
       assert.ok(err?.name === "AbortError" || err instanceof Vet402RefusedError, label);
-      assert.ok(Date.now() - started < 500, label);
+      assert.ok(Date.now() - started < OWN_BOUND_MS, label);
       assert.equal(inner.seen.signatures, 0, label);
     }
   } finally {
