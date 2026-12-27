@@ -11,6 +11,7 @@ import {
   sellerPlanClickSource,
   waitlistSubmitSource,
 } from "@/lib/site/event-sources";
+import { utmSourceLabel } from "@/lib/site/utm-sources";
 import {
   homeResultStateSource,
   pathGroup,
@@ -44,9 +45,9 @@ export async function POST(request: NextRequest) {
     return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
   }
 
-  let body: { e?: unknown; p?: unknown; r?: unknown };
+  let body: { e?: unknown; p?: unknown; r?: unknown; u?: unknown };
   try {
-    body = JSON.parse(raw) as { e?: unknown; p?: unknown; r?: unknown };
+    body = JSON.parse(raw) as { e?: unknown; p?: unknown; r?: unknown; u?: unknown };
   } catch {
     return new NextResponse(null, { status: 204, headers: { "cache-control": "no-store" } });
   }
@@ -119,7 +120,8 @@ export async function POST(request: NextRequest) {
   } else {
     let refHost: string | undefined;
     if (refRaw && /^[a-z0-9.-]+$/i.test(refRaw)) refHost = refRaw;
-    source = sourceLabel(refHost);
+    // Only the home page view takes the utm_source name. Every other event keeps the referring site.
+    source = (event === "lp_view" ? utmSourceLabel(body.u) : null) ?? sourceLabel(refHost);
   }
 
   recordSiteEvent({

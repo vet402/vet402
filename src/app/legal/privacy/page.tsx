@@ -307,7 +307,12 @@ export default async function PrivacyPage() {
               <code>WARN</code> or <code>BLOCK</code>) for <code>home_verdict</code>, the kind of button used
               (for example <code>full_record</code> or <code>copy_curl</code>) for <code>home_cta</code>, the
               kind of link for <code>nav_check_click</code>, the kind of error or result state for the home
-              check, or the id of the copied prompt. The URL typed into the check is not part of this count. The browser reports this to vet402.com itself. vet402 reads
+              check, or the id of the copied prompt. The URL typed into the check is not part of this count. When the home page is
+              opened from a link that has a <code>utm_source</code> tag, the source group of the home page view (
+              <code>lp_view</code>) is the name in that tag if it is one of <code>x</code>, <code>github</code>,{" "}
+              <code>npm</code>, <code>linkedin</code>, <code>discord</code>, <code>telegram</code>,{" "}
+              <code>newsletter</code>, <code>docs</code> or <code>youtube</code>. Another value in that tag is not sent or
+              stored with this count. The browser reports this to vet402.com itself. vet402 reads
               the User-Agent and origin headers only to skip bots and requests from other sites, and
               stores no IP address, User-Agent text, full URL, query, cookie or identifier with these
               counts, so a count cannot be tied to a person. When <code>/sellers/plan</code> is opened with a{" "}
