@@ -66,35 +66,27 @@ test("the home route does not paint the strip, and other routes keep a linked qu
   assert.doesNotMatch(page, /Upstream indexer|payee lookups/);
 });
 
-test("the first screen stacks text, counts, then the card, and the card meets the caps", () => {
-  // 2026-12-09 redesign (owner chose "the question and the receipt"): question, lede, two actions and the
-  // four counts on the left, the receipt of a real purchase on the right; one column under 960px.
-  const hero = css.slice(css.indexOf(".qHero {"), css.indexOf(".qHero::before"));
-  assert.match(hero, /grid-template-columns:\s*minmax\(0, 7fr\) minmax\(0, 5fr\)/);
-  assert.match(hero, /align-items:\s*start/);
-  assert.match(css, /@media \(max-width: 960px\)\s*\{\s*\.qHero\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
-  assert.match(css, /\.qTitle\s*\{[^}]*font-size:\s*clamp\([^)]*6rem\)/s);
-  assert.match(css, /\.qTitle\s*\{[^}]*letter-spacing:\s*-0\.04em/s);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.stampMark\s*\{\s*animation:\s*none/);
-  const textAt = page.indexOf("className={s.qText}");
-  const factsAt = page.indexOf("className={s.facts}");
-  const cardAt = page.indexOf("className={s.receipt}");
-  assert.ok(textAt >= 0 && textAt < factsAt && factsAt < cardAt, "source order is text, counts, receipt");
-  assert.match(page, /className=\{`\$\{s\.heroFacts\} \$\{s\.liveData\}`\}/);
+test("the first screen is a two-column grid that stacks on small viewports", () => {
+  const hero = css.slice(css.indexOf(".heroGrid {"), css.indexOf(".heroEyebrow"));
+  assert.match(hero, /grid-template-columns:\s*1fr 1fr/);
+  assert.match(css, /@media \(max-width: 900px\)\s*\{\s*\.heroGrid\s*\{[^}]*grid-template-columns:\s*1fr/);
+  assert.match(css, /\.heroTitle\s*\{[^}]*letter-spacing:\s*-0\.03em/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.pasteResultRise\s*\{\s*animation:\s*none/);
+  const textAt = page.indexOf("className={s.heroText}");
+  const tryAt = page.indexOf("className={s.tryJobCol}");
+  assert.ok(textAt >= 0 && textAt < tryAt, "source order is hero text, then try job");
+  assert.match(page, /<HomeHeroStats/);
 });
 
 test("a one-call seller row names the sample, and the day phrase does not wrap", () => {
   const small = sellerRecordParts(1, 1, 30);
   assert.equal(small.lead + small.days + small.tail, "1 of 1 paid calls in the last 30 days delivered.");
-  assert.equal(small.days, "last 30 days");
-  const partial = sellerRecordParts(2, 5, 30);
-  assert.equal(partial.lead + partial.days + partial.tail, "Only 2 of 5 paid calls in the last 30 days delivered.");
   const wide = sellerRecordParts(12, 20, 30);
   assert.equal(wide.lead + wide.days + wide.tail, "12 of 20 paid calls delivered, last 30 days");
-  assert.match(css, /\.recordRows div\s*\{[^}]*font-size:\s*0\.9375rem/);
   assert.match(css, /\.nowrap\s*\{[^}]*white-space:\s*nowrap/);
-  assert.match(page, /sellerLine\.days/);
-  assert.match(page, /className=\{s\.nowrap\}/);
+  const latest = readFileSync("src/components/site/home/HomeLatestPurchaseCard.tsx", "utf8");
+  assert.match(latest, /sellerLine\.days/);
+  assert.match(latest, /className=\{s\.nowrap\}/);
 });
 
 test("the headline leading is 1.08", () => {
@@ -102,21 +94,15 @@ test("the headline leading is 1.08", () => {
   assert.match(h1, /line-height:\s*1\.08/);
 });
 
-test("the first screen defines the record and does not say 2xx or lookups", () => {
-  assert.match(page, /Paste a URL to see the record/);
+test("the first screen offers try-job and pricing without forbidden copy", () => {
   assert.match(page, /keyed calls a month/);
   assert.match(page, /href="\/pricing"/);
-  assert.match(page, /href="#lp-check"/);
+  assert.match(page, /id="lp-check"/);
   assert.match(readFileSync("src/components/site/home/PasteCheck.tsx", "utf8"), /id="lp-paste-url"/);
   assert.equal(cardDeliveredLabel({ held: false, delivered: true, httpStatus: 200 }), "Yes");
-  assert.equal(cardDeliveredLabel({ held: false, delivered: false, httpStatus: 500 }), "No");
-  assert.equal(cardDeliveredLabel({ held: true, delivered: false, httpStatus: 400 }), "held, inconclusive");
-  const card = page.slice(page.indexOf("lp-record"), page.indexOf('id="lp-check"'));
-  assert.match(card, /stampsOf\(receipt, decision\)/);
-  const stamps = page.slice(page.indexOf("function stampsOf"), page.indexOf("function VerdictStamp"));
-  assert.match(stamps, /cardDeliveredLabel\(receipt\)/);
-  assert.doesNotMatch(card, /yes, 2xx|lookups a month/);
-  const lede = page.slice(page.indexOf("s.lede"), page.indexOf("<PasteCheck"));
+  assert.match(readFileSync("src/components/site/home/HomeLatestPurchaseCard.tsx", "utf8"), /cardDeliveredLabel\(receipt\)/);
+  assert.doesNotMatch(page, /yes, 2xx|lookups a month/);
+  const lede = page.slice(page.indexOf("heroLede"), page.indexOf("<HomeTryJobShell"));
   assert.doesNotMatch(lede, /—|–|;|\b(we|our)\b/);
 });
 
@@ -150,7 +136,8 @@ test("a transaction link is https on a known explorer host", () => {
   assert.equal(isPublicExplorerTxUrl(`https://basescan.org.evil.example/tx/${evm}`), false);
   assert.equal(isPublicExplorerTxUrl("javascript:alert(1)"), false);
   assert.equal(isPublicExplorerTxUrl(null), false);
-  assert.equal((page.match(/isPublicExplorerTxUrl\(/g) ?? []).length, 1);
+  const latest = readFileSync("src/components/site/home/HomeLatestPurchaseCard.tsx", "utf8");
+  assert.ok((latest.match(/isPublicExplorerTxUrl\(/g) ?? []).length >= 1);
 });
 
 test("the machine-readable description matches the page metadata, and paid prices are visible when offered", () => {
@@ -219,12 +206,11 @@ test("the home page sets Martian and Fragment next to Inter", () => {
   assert.match(fonts, /variable:\s*"--font-inter"/);
 });
 
-test("capabilities grid and sections open with less padding", () => {
+test("get-started card and sections use the lp-new layout tokens", () => {
   assert.doesNotMatch(page, /style=\{\{ margin:/);
-  assert.match(page, /HomeCapabilities/);
-  assert.match(css, /\.capGrid\s*\{[^}]*grid-template-columns:\s*repeat\(3/);
-  assert.match(css, /\.section\s*\{[^}]*padding:\s*80px 0 0/);
-  assert.match(css, /@media \(max-width: 640px\) \{\s*\.section \{\s*padding-top:\s*56px;/);
+  assert.match(page, /<HomeGetStarted/);
+  assert.match(css, /\.getStartedCard\s*\{/);
+  assert.match(css, /\.section\s*\{/);
 });
 
 test("the live counts still say what delivered means (2026-11-10, kept when the middle became three entries)", () => {

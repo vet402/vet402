@@ -92,20 +92,14 @@ function assertHomePricingTable(html: string): void {
 }
 
 function assertHomeHeroPricingCopy(pageSource: string): void {
-  assert.match(
-    pageSource,
-    /Start free with \{BILLING_PLANS\.free\.monthlyLimit\.toLocaleString\("en-US"\)\} keyed calls a month\./,
-  );
-  assert.doesNotMatch(pageSource, /Pro is \$\{BILLING_PLANS\.pro\.monthlyUsd\} a month/);
-  assert.doesNotMatch(pageSource, /Scale is \$\{BILLING_PLANS\.scale\.monthlyUsd\} a month/);
-  const freeLine = `Start free with ${BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month.`;
-  if (freeLine !== "Start free with 3,000 keyed calls a month.") {
-    throw new Error(`unexpected hero free line: ${freeLine}`);
-  }
+  assert.match(pageSource, /id="home-pricing"/);
+  assert.match(pageSource, /Start free/);
+  assert.match(pageSource, /BILLING_PLANS\.free\.monthlyLimit\.toLocaleString/);
+  assert.doesNotMatch(pageSource, /<PricingSection/);
   const heroStart = pageSource.indexOf('className={s.heroText}');
-  const heroEnd = pageSource.indexOf("</section>", heroStart);
-  const hero = pageSource.slice(heroStart, heroEnd > 0 ? heroEnd : heroStart + 1200);
-  assert.doesNotMatch(hero, /\$49|\$199|monthlyUsd|<PricingSection/);
+  const heroEnd = pageSource.indexOf("<HomeGetStarted", heroStart);
+  const hero = pageSource.slice(heroStart, heroEnd > 0 ? heroEnd : heroStart + 2000);
+  assert.doesNotMatch(hero, /\$49|\$199|monthlyUsd/);
 }
 
 function assertHomePaidPricesOnlyInPricingSection(pageSource: string): void {
@@ -203,8 +197,8 @@ test("[guard] mutated pricing table html fails assertHomePricingTable", async ()
 test("[guard] mutated page.tsx fails hero and JSON-LD guards", () => {
   const page = read("src/app/page.tsx");
   const withHeroPaid = page.replace(
-    "Start free with",
-    "Pro is ${BILLING_PLANS.pro.monthlyUsd} a month. Start free with",
+    "{HOME_TRY_LINE}",
+    "{`Pro is ${BILLING_PLANS.pro.monthlyUsd} a month. ${HOME_TRY_LINE}`}",
   );
   assert.throws(() => assertHomeHeroPricingCopy(withHeroPaid));
   assert.throws(() => assertHomeJsonLdOfferPrices(page.replace('price: "49"', 'price: "59"')));

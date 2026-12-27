@@ -2,7 +2,7 @@
 
 import type { MouseEvent, ReactNode } from "react";
 
-const FIELD_ID = "lp-find-q";
+const FIELD_ID = "lp-paste-url";
 
 export function FindFieldLink({ className, children }: { className: string; children: ReactNode }) {
   function onClick(event: MouseEvent<HTMLAnchorElement>) {

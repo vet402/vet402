@@ -11,13 +11,20 @@
  */
 
 .lp {
-  --lp-bg: #ffffff;
+  --lp-bg: #fcfcfc;
   --lp-surface: #f7f7f7;
-  --lp-ink: #000000;
-  --lp-ink-2: #333333;
-  --lp-ink-3: #5c5c5c;
-  --lp-ink-4: #6e6e6e;
-  --lp-rule: #dedede;
+  --lp-raised: #fcfcfc;
+  --lp-ink: #111111;
+  --lp-ink-2: #111111;
+  --lp-ink-3: #5f5f5f;
+  --lp-ink-4: #5f5f5f;
+  --lp-rule: #e2e2e2;
+  --lp-verdict-allow-bg: #e1fbf2;
+  --lp-verdict-allow-ink: #08794d;
+  --lp-verdict-warn-bg: #fdeddd;
+  --lp-verdict-warn-ink: #8a4b12;
+  --lp-verdict-block-bg: #ffd8df;
+  --lp-verdict-block-ink: #8a0f2e;
   --lp-rule-soft: #ededed;
   --lp-btn-bg: #000000;
   --lp-btn-ink: #ffffff;
@@ -42,13 +49,20 @@
 
 @media (prefers-color-scheme: dark) {
   .lp {
-    --lp-bg: #090909;
-    --lp-surface: rgba(255, 255, 255, 0.03);
-    --lp-ink: #f7f7f7;
-    --lp-ink-2: #d1d1d1;
-    --lp-ink-3: #a3a3a3;
-    --lp-ink-4: #8f8f8f;
-    --lp-rule: rgba(255, 255, 255, 0.1);
+    --lp-bg: #070707;
+    --lp-surface: #111111;
+    --lp-raised: #181818;
+    --lp-ink: #ffffff;
+    --lp-ink-2: #ffffff;
+    --lp-ink-3: #aaaaaa;
+    --lp-ink-4: #aaaaaa;
+    --lp-rule: #252525;
+    --lp-verdict-allow-bg: #143625;
+    --lp-verdict-allow-ink: #6bd0a8;
+    --lp-verdict-warn-bg: #3f2705;
+    --lp-verdict-warn-ink: #f0c078;
+    --lp-verdict-block-bg: #470914;
+    --lp-verdict-block-ink: #ff98ac;
     --lp-rule-soft: rgba(255, 255, 255, 0.06);
     --lp-btn-bg: #f7f7f7;
     --lp-btn-ink: #090909;
@@ -120,7 +134,7 @@
 }
 
 .wrap {
-  max-width: 1200px;
+  max-width: 1104px;
   margin: 0 auto;
   padding: 0 24px;
 }
@@ -2251,4 +2265,313 @@
 }
 .foot .footNote {
   margin-top: 24px;
+}
+
+/* --- 2026-12-28 new home layout (lp-new) --- */
+.gridDecor {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.45;
+  background-image:
+    linear-gradient(to right, var(--lp-rule) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--lp-rule) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: linear-gradient(to bottom, #000 0%, transparent 70%);
+}
+.heroGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  padding: 48px 0 64px;
+  align-items: start;
+}
+.heroEyebrow {
+  font-family: var(--font-martian), ui-monospace, monospace;
+  font-size: 0.8125rem;
+  color: var(--lp-ink-3);
+  margin: 0 0 12px;
+}
+.heroTitle {
+  font-size: clamp(2rem, 4.5vw, 3.25rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--lp-ink);
+  margin: 0 0 16px;
+  font-weight: 650;
+}
+.heroUnderline {
+  text-decoration: underline;
+  text-decoration-color: var(--lp-ink-3);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 0.12em;
+}
+.heroLede {
+  color: var(--lp-ink-3);
+  margin: 0 0 20px;
+  max-width: 36rem;
+}
+.heroRule {
+  border: 0;
+  border-top: 1px solid var(--lp-rule);
+  margin: 0 0 20px;
+}
+.heroMetrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin-bottom: 20px;
+}
+.heroMetricN {
+  font-family: var(--font-martian), ui-monospace, monospace;
+  font-weight: 600;
+  font-size: 1.25rem;
+  margin: 0;
+  color: var(--lp-ink);
+}
+.heroMetricL {
+  margin: 2px 0 0;
+  font-size: 0.8125rem;
+  color: var(--lp-ink-3);
+}
+.heroProvenance {
+  grid-column: 1 / -1;
+  font-size: 0.8125rem;
+  color: var(--lp-ink-3);
+  margin: 8px 0 0;
+}
+.heroActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.heroFoot {
+  font-size: 0.875rem;
+  color: var(--lp-ink-3);
+  margin: 0;
+}
+.tryJobCol {
+  min-width: 0;
+}
+.tryJobShell {
+  border: 1px solid var(--lp-rule);
+  border-radius: 14px;
+  background: var(--lp-raised);
+  overflow: hidden;
+}
+.tryJobHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--lp-rule);
+}
+.tryJobTitle {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--lp-ink);
+}
+.tryJobAside {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--lp-ink-3);
+}
+.tryJobInner {
+  padding: 16px;
+}
+.tryResultCard {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--lp-rule);
+  border-radius: 12px;
+  background: var(--lp-bg);
+  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.12);
+}
+.tryCardKicker {
+  font-size: 0.75rem;
+  color: var(--lp-ink-3);
+  margin: 0 0 12px;
+}
+.tryFlowFig {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+  margin-bottom: 8px;
+}
+.tryFlowArrow {
+  display: inline-block;
+  width: 24px;
+  height: 1px;
+  background: var(--lp-ink-3);
+}
+.tryMoneyNote {
+  font-size: 0.8125rem;
+  color: var(--lp-ink-3);
+  margin: 0 0 12px;
+}
+.tryVerdictRow {
+  margin-bottom: 8px;
+}
+.tryConclusion {
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.getStartedPhases {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.getStartedPhase {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  border-left: 2px solid var(--lp-ink);
+  padding-left: 12px;
+}
+.getStartedPhaseN {
+  font-family: var(--font-martian), ui-monospace, monospace;
+  font-weight: 600;
+}
+.getStartedPhaseTitle {
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+.getStartedCard {
+  border: 1px solid var(--lp-rule);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--lp-surface);
+}
+.getStartedTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.getStartedTab,
+.getStartedTabOn {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--lp-rule);
+  background: transparent;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.getStartedTabOn {
+  background: var(--lp-ink);
+  color: var(--lp-bg);
+  border-color: var(--lp-ink);
+}
+.getStartedHint {
+  font-size: 0.875rem;
+  color: var(--lp-ink-3);
+  margin: 0 0 12px;
+}
+.getStartedCodeWrap {
+  position: relative;
+}
+.getStartedCode {
+  font-family: var(--font-fragment), ui-monospace, monospace;
+  font-size: 0.8125rem;
+  overflow-x: auto;
+  padding: 12px;
+  border: 1px solid var(--lp-rule);
+  border-radius: 8px;
+  background: var(--lp-bg);
+  margin: 0;
+}
+.evidenceBoxes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0;
+}
+.evidenceBoxN {
+  font-family: var(--font-martian), ui-monospace, monospace;
+  font-size: 1.5rem;
+  font-weight: 600;
+  margin: 0;
+}
+.evidenceBoxL {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  color: var(--lp-ink-3);
+}
+.evidenceRates {
+  margin-top: 16px;
+}
+.pricingTiers {
+  margin: 0 0 12px;
+  padding-left: 1.2rem;
+}
+.detailsBlock {
+  border-top: 1px solid var(--lp-rule);
+  padding: 12px 0;
+}
+.detailsBlock summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+}
+.faqList {
+  margin: 0;
+}
+.faqRow {
+  margin-bottom: 12px;
+}
+.faqRow dt {
+  font-weight: 600;
+}
+.faqRow dd {
+  margin: 4px 0 0;
+  color: var(--lp-ink-3);
+}
+.h3 {
+  font-size: 1.0625rem;
+  margin: 12px 0 8px;
+}
+.footRule {
+  border: 0;
+  border-top: 1px solid var(--lp-rule);
+  margin: 32px 0 16px;
+}
+.pasteInput {
+  font-size: 1rem;
+  min-height: 44px;
+}
+.pasteVerdictMarkAllow {
+  background: var(--lp-verdict-allow-ink);
+}
+.pasteVerdictMarkWarn {
+  background: var(--lp-verdict-warn-ink);
+}
+.pasteVerdictMarkBlock {
+  color: var(--lp-verdict-block-ink);
+}
+@media (max-width: 900px) {
+  .heroGrid {
+    grid-template-columns: 1fr;
+  }
+  .heroMetrics,
+  .evidenceBoxes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 375px) {
+  .wrap {
+    padding: 0 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pasteResultRise {
+    animation: none;
+  }
 }

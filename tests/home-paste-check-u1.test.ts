@@ -469,14 +469,14 @@ test("rendered reason copy and REASON_TEXT have no semicolons", async () => {
   unmount();
 });
 
-test("home hero has at most one pill CTA class and PasteCheck has one submit", () => {
+test("home hero exposes connect and try-job without a third buyer CTA", () => {
   const page = readFileSync("src/app/page.tsx", "utf8");
-  const hero = page.slice(page.indexOf('className={s.hero}'), page.indexOf("<PasteCheck"));
+  const hero = page.slice(page.indexOf("className={s.heroActions}"), page.indexOf("<HomeTryJobShell"));
   const pillClasses = [...hero.matchAll(/className=\{s\.(btn|btnQuiet)\}/g)];
-  assert.ok(pillClasses.length <= 1, `hero pill classes: ${pillClasses.length}`);
+  assert.equal(pillClasses.length, 2);
   const paste = readFileSync("src/components/site/home/PasteCheck.tsx", "utf8");
   const submits = [...paste.matchAll(/type="submit"/g)];
-  assert.equal(submits.length, 1);
+  assert.equal(submits.length, 2, "default and tryJob forms each have one submit");
 });
 
 test("the live verdict line is screen-reader only, so the card's Verdict is the one visible verdict", async () => {
