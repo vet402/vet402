@@ -117,8 +117,12 @@ async function main() {
   for (const m of list) {
     console.log(`\n=== ${m.id}: ${m.what} ===`);
     await applyMutation(m);
-    const code = await runTests();
-    await revertMutation(m);
+    let code;
+    try {
+      code = await runTests();
+    } finally {
+      await revertMutation(m);
+    }
     if (code === 0) {
       console.error(`${m.id}: tests still passed (mutation ineffective)`);
       process.exit(1);

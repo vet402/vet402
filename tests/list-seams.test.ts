@@ -1,5 +1,4 @@
 // Protect の2つの口でも同じブロック名簿を使う（設計 2026-12-27 list-seams）。
-import { readFileSync } from "node:fs";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
