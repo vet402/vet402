@@ -81,7 +81,7 @@ test("cell 3: the home lede does not promise a question find or a paid find", ()
   // Two effects: the row picked from the public record, and a link that already carries a job (/?q=weather).
   // A page opened without a job asks nothing (tests/home-mock-1227.test.ts counts the requests).
   assert.equal((tryJob.match(/useEffect\(/g) ?? []).length, 2);
-  assert.match(tryJob, /if \(initialNeed\.trim\(\)\.length >= 3\) void begin\.current\(initialNeed\);/);
+  assert.match(tryJob, /if \(!acted\.current && initialNeed\.trim\(\)\.length >= 3\) void begin\.current\(initialNeed\);/);
   assert.match(tryJob, /WORKBENCH_ASK/);
   assert.match(tryJob, /addEventListener\(WORKBENCH_ASK/);
   assert.doesNotMatch(tryJob, /\/api\/v1\/paid\/|VOUCH_PAYER|requestPayment/i);
