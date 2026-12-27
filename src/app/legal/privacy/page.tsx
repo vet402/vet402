@@ -185,8 +185,7 @@ export default async function PrivacyPage() {
               seller plan payment, the host name the plan is for, the plan tier, the paying wallet address and the same
               kinds of payment details as above, and when the paid period ends. For vet402 Pro paid in USDC, the internal
               account id, a reference to the payment and when the paid period ends. When Pro is bought without an API key,
-              vet402 also keeps which account belongs to the paying wallet address. vet402 also keeps which host proved
-              control for a seller plan, and when (<code>seller_plan_proofs</code>). For a seller plan payment it refused, it
+              vet402 also keeps which account belongs to the paying wallet address. vet402 also keeps which host proved control for a seller plan, how, when and a one-way hash of the proof token (<code>seller_plan_proofs</code>). For a seller plan payment it refused, it
               keeps the paying wallet address and nonce (<code>seller_plan_browser_refused_nonces</code>). When a wallet that
               bought Pro signs a message to get a new key, it keeps a one-way hash of that message, the wallet address and
               the time (<code>pro_keyless_recovery_uses</code>). The rows hold no signature, no IP
