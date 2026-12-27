@@ -215,11 +215,11 @@ test("空撃ちは、取れなかった値を数字で埋めない", () => {
 });
 
 // 2026-09-07: 鍵なしは「欠けている」ではなく「鍵なし枠で読んだ」。VOUCH_API_KEY だけは
-// MISSING と言わず、本番の枠（IP ごと 10/分）を名指しする。他の鍵の MISSING は従来どおり。
-test("env 行: VOUCH_API_KEY 未設定は `unset (keyless: 10/min per IP)`、他の鍵は MISSING のまま", () => {
+// MISSING と言わず、本番の枠（IP ごと 60/分）を名指しする。他の鍵の MISSING は従来どおり。
+test("env 行: VOUCH_API_KEY 未設定は `unset (keyless: 60/min per IP)`、他の鍵は MISSING のまま", () => {
   const text = renderPayDryRun({ ...payView, envReady: { GRAPH_API_KEY: true, VOUCH_API_KEY: false, DEMO_PAYER_PRIVATE_KEY: false } }).join("\n");
   assert.match(text, /GRAPH_API_KEY=set/);
-  assert.match(text, /VOUCH_API_KEY=unset \(keyless: 10\/min per IP\)/, text);
+  assert.match(text, /VOUCH_API_KEY=unset \(keyless: 60\/min per IP\)/, text);
   assert.match(text, /DEMO_PAYER_PRIVATE_KEY=MISSING/);
   assert.doesNotMatch(text, /VOUCH_API_KEY=MISSING/);
   const withKey = renderPayDryRun(payView).join("\n");

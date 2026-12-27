@@ -332,6 +332,17 @@
   color: inherit;
 }
 
+/* Inline links in body copy: 44px hit area without changing type size (audit3-docs #11). */
+.bodyLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -16px;
+  padding-block: 16px;
+  vertical-align: baseline;
+  color: inherit;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -1252,6 +1263,12 @@ button.sampleRow:hover {
 }
 
 .statusLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-block: -16px;
+  padding-block: 16px;
+  vertical-align: baseline;
   color: var(--ink);
   text-decoration: underline;
   text-decoration-color: var(--mark);

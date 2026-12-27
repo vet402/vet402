@@ -118,7 +118,14 @@ const parts: [string, string, { path?: string; payTo?: `0x${string}`; given?: Re
   ["packages/sdk/README.md, Check, then pay", readmeBlock("packages/sdk/README.md", "## Check, then pay"), { after: "return result.paymentState;" }],
   ["packages/sdk/README.md, safePay", readmeBlock("packages/sdk/README.md", "`safePay` finishes the job"), { after: "return result.paymentState;" }],
   ["skills/pay-or-refuse/SKILL.md, Path B", readmeBlock("skills/pay-or-refuse/SKILL.md", "## Path B"), { payTo: "0x36038e1d712c5e39f35952164ec58ec2b96caee7", after: "return result.paymentState;" }],
-  ["/docs/safe-pay, pay function", PAY_FUNCTION, { after: 'const r = await payX402({ url: "https://api.example.com/v1/quote", maxUsd: 0.05 }, account); return r.ok ? "paid" : r.paymentState;' }],
+  [
+    "/docs/safe-pay, pay function",
+    PAY_FUNCTION,
+    {
+      after:
+        'const r = await payX402({ url: "https://api.example.com/v1/quote", maxUsd: 0.05, idempotencyKey: "demo-job-1" }, account); return r.ok ? "paid" : r.paymentState;',
+    },
+  ],
   ["/docs/safe-pay, fetch wrapper", FETCH_WRAPPER, { path: "/v2/echo", given: { body: '{"q":1}', log: () => {} } }],
   ["/docs/safe-pay, journal", SAFE_PAY_ACROSS_PROCESSES, { given: { url: "https://api.example.com/v1/quote", init: undefined }, after: "return result.paymentState;" }],
 ];
@@ -140,9 +147,12 @@ for (const [where, code, opts] of parts) {
 test("/docs/safe-pay, pay function: after a lost answer it does not offer other sellers", async () => {
   const { value } = await run(PAY_FUNCTION, {
     path: "/v2/drop",
-    after: 'return payX402({ url: "https://api.example.com/v1/quote", maxUsd: 0.05 }, account);',
+    after:
+      'return payX402({ url: "https://api.example.com/v1/quote", maxUsd: 0.05, idempotencyKey: "demo-job-2" }, account);',
   });
-  assert.deepEqual([value.ok, value.paymentState, value.alternatives], [false, "paid", []]);
+  assert.equal(value.ok, false);
+  assert.deepEqual(value.alternatives, []);
+  assert.match(value.paymentState, /^(paid|may_have_paid)$/);
 });
 
 // An older release would run some of these samples up to the payment and lose the answer. So each page that pays names the

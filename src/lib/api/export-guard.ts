@@ -41,6 +41,10 @@ export const EXPORT_SLOT_LEASE_MS = 60_000;
 /** 埋まっていたときの Retry-After（秒）。 */
 export const EXPORT_BUSY_RETRY_AFTER_SEC = 5;
 
+/** 公開 docs の CSV export 説明用（api-endpoints-data など）。 */
+export const EXPORT_CONCURRENCY_NOTE =
+  "Only one CSV export reads the store at a time across these routes; when another export is in flight the response is 503 export_busy with Retry-After.";
+
 let memoryLeaseUntil = 0;
 
 export type ExportSlot = { ok: true; release: () => Promise<void> } | { ok: false; unavailable: boolean };

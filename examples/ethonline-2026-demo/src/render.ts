@@ -256,7 +256,7 @@ function subgraphColumn(view: RefuseView): string[] {
  * は Authorization 無しでも IP ごと 10/分で答える）。だから `VOUCH_API_KEY` だけは MISSING と言わず、
  * 枠の名前を出す——審査員が「鍵が無いから落ちたのか」と読まないように。他の鍵の MISSING は従来どおり。
  */
-export const KEYLESS_LABEL = "unset (keyless: 10/min per IP)";
+export const KEYLESS_LABEL = "unset (keyless: 60/min per IP)";
 
 export function envLines(envReady: Record<string, boolean>): string[] {
   const env = Object.entries(envReady)

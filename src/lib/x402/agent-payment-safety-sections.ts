@@ -3,6 +3,7 @@
 // 入口: AGENT_PAYMENT_SAFETY_PUBLISHED、AGENT_PAYMENT_SAFETY_PAGE、AGENT_PAYMENT_SAFETY_CLI、AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE。
 // ============================================================
 import { KEYLESS_READ_STOP, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
+import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { VET402_PAY_VERSION } from "@/lib/connect/snippets";
 
 /** First published 2026-11-29 (AI citation check: the one question with no answer page). */
@@ -27,7 +28,12 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
     },
     record: {
       title: "Read the seller's delivery record",
-      body: `vet402 pays x402 sellers with its own funds and records whether each paid call delivered. GET /api/v1/check?url= returns that record with an ALLOW, WARN, or BLOCK recommendation. It needs no API key and allows ${keylessResolvePerMinute()} requests a minute per IP. ${KEYLESS_READ_STOP}`,
+      body:
+        `vet402 pays x402 sellers with its own funds and records whether each paid call delivered. GET /api/v1/check?url= returns that record with an ALLOW, WARN, or BLOCK recommendation. It needs no API key and allows ${keylessResolvePerMinute()} requests a minute per IP.` +
+        (keylessDailyEnabled()
+          ? ` Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} seller checks per IP each UTC day are free, counted with /api/v1/decision and most hosted MCP tools; past that, checking a URL with a verdict costs ${overagePriceUsdcLabel()} USDC on Base over HTTP when configured, and hosted MCP asks for an API key.`
+          : "") +
+        ` ${KEYLESS_READ_STOP}`,
     },
     cli: {
       title: "Stop a script from the terminal",
