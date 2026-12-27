@@ -661,7 +661,7 @@ test("numbers written in the copy are the numbers the code uses", async () => {
 
 test("every job the page names is one the search knows", async () => {
   const { termsOfJob } = await import("@/lib/find/terms");
-  for (const job of ["web search", "weather", "token price", "image"]) assert.ok(termsOfJob(job).length > 0, job);
+  for (const job of ["web search", "news", "exchange rate"]) assert.ok(termsOfJob(job).length > 0, job);
 });
 
 test("without script the box sends nothing into the address bar", () => {

@@ -14,14 +14,16 @@ import { searchText, urlOf } from "@/lib/home/typed-url";
 import { buyPrompt } from "@/lib/home/buy-prompt";
 import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
 import { SplitUrl } from "@/components/site/home/SplitUrl";
+import { HOME_LIMITS, jobsWithin, type HomeJob } from "@/lib/home/home-jobs";
 
 /**
  * The working box of the first screen: a job in plain words, or one x402 URL.
  * It reads the two public keyless routes and nothing else. It never pays, and it calls nothing until the visitor asks.
  */
 
-const JOBS = ["web search", "weather", "token price"] as const;
-const LIMITS = ["0.01", "0.05", "0.25", "1.00"] as const;
+const JOBS = ["web search", "news", "exchange rate"] as const;
+/** With no result, this many jobs that do find an API are offered in the card. The full list is under the box. */
+const MAX_OFFERED = 8;
 /** At most this many sellers are checked for one job, so a search cannot use up the free checks of the day. */
 const MAX_CHECKS = 3;
 const TIMEOUT_MS = 12_000;
@@ -52,7 +54,7 @@ type Shown = { url: string; priceUsd: number | null; check: Check; method: strin
 type State =
   | { at: "idle" }
   | { at: "loading"; text: string }
-  | { at: "message"; text: string; href?: string; link?: string }
+  | { at: "message"; text: string; href?: string; link?: string; empty?: true }
   | { at: "found"; shown: Shown; others: Alternative[] };
 
 /** Only the daily limit has somewhere to go. Every other stop can be tried again. */
@@ -152,6 +154,7 @@ export function HomeTryJob({
   s,
   first = null,
   latest,
+  jobs = [],
   initialNeed = "",
 }: {
   s: Record<string, string>;
@@ -159,11 +162,14 @@ export function HomeTryJob({
   first?: FirstAnswer | null;
   /** The newest delivered purchase. Shown first when the search has no ALLOW to show. */
   latest: LatestPurchase | null;
+  /** The jobs that find an API right now. Empty when the record cannot be read. */
+  jobs?: readonly HomeJob[];
   initialNeed?: string;
 }) {
   const [text, setText] = useState(initialNeed);
   const [limit, setLimit] = useState<string>("0.05");
   const [state, setState] = useState<State>({ at: "idle" });
+  const [listOpen, setListOpen] = useState(false);
   const run = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement | null>(null);
   /** The last row asked for from the public record, so Try again repeats that and does not start a search. */
@@ -191,7 +197,7 @@ export function HomeTryJob({
     }
     const list = found.body?.alternatives ?? [];
     if (list.length === 0) {
-      return { at: "message", text: "No delivered APIs found for this task and limit. Jobs that work today: web search, weather, token price, image." };
+      return { at: "message", text: "No delivered API found for this job and limit.", empty: true };
     }
     let first: Shown | null = null;
     for (const alt of list.slice(0, MAX_CHECKS)) {
@@ -302,10 +308,20 @@ export function HomeTryJob({
     // A second press on the same text would spend another free check for the same answer.
     if (state.at === "loading" && sent.current === text.trim()) return;
     sent.current = text.trim();
+    setListOpen(false);
     void start(text);
   }
 
+  function pick(job: string) {
+    track("home_cta", { target: "try_example" });
+    setText(job);
+    setListOpen(false);
+    void start(job);
+  }
+
   const loading = state.at === "loading";
+  const names = jobsWithin(jobs, limit);
+  const offered = state.at === "message" && state.empty ? names.filter((name) => name !== text.trim().toLowerCase()).slice(0, MAX_OFFERED) : [];
   return (
     <div className={`${s.panel} ${s.try}`} id="lp-check" tabIndex={-1}>
       <form onSubmit={onSubmit} noValidate role="search">
@@ -328,30 +344,34 @@ export function HomeTryJob({
             autoCapitalize="none"
             spellCheck={false}
             maxLength={2048}
+            list={names.length > 0 ? "lp-jobs" : undefined}
             onChange={(e) => setText(e.target.value)}
           />
           <button type="submit" className={s.btn}>
             Find
           </button>
         </div>
+        {names.length > 0 ? (
+          <datalist id="lp-jobs">
+            {names.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+        ) : null}
         <div className={s.tryChips}>
           {JOBS.map((job) => (
             <button
               key={job}
               type="button"
               className={s.chip}
-              onClick={() => {
-                track("home_cta", { target: "try_example" });
-                setText(job);
-                void start(job);
-              }}
+              onClick={() => pick(job)}
             >
               {job}
             </button>
           ))}
           <span className={s.limits} role="group" aria-label="Max">
             <span>Max</span>
-            {LIMITS.map((l) => (
+            {HOME_LIMITS.map((l) => (
               <button key={l} type="button" className={s.pillBtn} aria-pressed={limit === l} onClick={() => setLimit(l)}>
                 ${l}
               </button>
@@ -359,12 +379,22 @@ export function HomeTryJob({
           </span>
         </div>
       </form>
+      {names.length > 0 ? (
+        <details className={`${s.cardFold} ${s.jobs}`} open={listOpen} onToggle={(e) => setListOpen(e.currentTarget.open)}>
+          <summary>
+            Jobs that find an API now, up to ${limit} ({names.length})
+          </summary>
+          <JobChips names={names} onPick={pick} s={s} />
+        </details>
+      ) : null}
       <div aria-live="polite" aria-busy={loading}>
         <Card
           key={state.at === "found" ? state.shown.url : state.at}
           state={state}
           answer={first}
           latest={latest}
+          offered={offered}
+          onPick={pick}
           s={s}
           onRetry={() => (asked.current ? window.dispatchEvent(new CustomEvent(WORKBENCH_ASK, { detail: asked.current })) : void start(text))}
           onAnother={() => {
@@ -373,6 +403,26 @@ export function HomeTryJob({
           }}
         />
       </div>
+    </div>
+  );
+}
+
+function JobChips({
+  names,
+  onPick,
+  s,
+}: {
+  names: readonly string[];
+  onPick: (job: string) => void;
+  s: Record<string, string>;
+}) {
+  return (
+    <div className={s.jobChips}>
+      {names.map((name) => (
+        <button key={name} type="button" className={s.chip} onClick={() => onPick(name)}>
+          {name}
+        </button>
+      ))}
     </div>
   );
 }
@@ -400,6 +450,8 @@ function Card({
   state,
   answer,
   latest,
+  offered,
+  onPick,
   s,
   onRetry,
   onAnother,
@@ -407,6 +459,8 @@ function Card({
   state: State;
   answer: FirstAnswer | null;
   latest: LatestPurchase | null;
+  offered: readonly string[];
+  onPick: (job: string) => void;
   s: Record<string, string>;
   onRetry: () => void;
   onAnother: () => void;
@@ -427,6 +481,12 @@ function Card({
     <div className={s.result} data-tone={tone} onPointerMove={tilt} onPointerLeave={untilt}>
       <PaymentGate tone={tone} s={s} />
       <p className={`${s.gateLine} ${toneClass(tone, s)}`}>{caption}</p>
+      {offered.length > 0 ? (
+        <>
+          <p className={s.offer}>These find one now:</p>
+          <JobChips names={offered} onPick={onPick} s={s} />
+        </>
+      ) : null}
       {first || shown ? (
         <div className={s.verdictRow}>
           <div className={`${s.stamp} ${toneClass(tone, s)}`}>
@@ -473,6 +533,10 @@ function Card({
             <Link href={state.href} className={s.btn}>
               {state.link}
             </Link>
+          ) : state.empty ? (
+            <button type="button" className={s.btnQuiet} onClick={onAnother}>
+              Change the job
+            </button>
           ) : (
             <button type="button" className={s.btn} onClick={onRetry}>
               Try again

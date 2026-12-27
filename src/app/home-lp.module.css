@@ -441,6 +441,23 @@
   border-color: var(--line-strong);
 }
 
+.jobChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 6px;
+  padding: 4px 0 12px;
+}
+
+.jobs {
+  margin: 0 0 12px;
+}
+
+.offer {
+  margin: 8px 0 4px;
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+}
+
 .limits {
   display: inline-flex;
   align-items: center;

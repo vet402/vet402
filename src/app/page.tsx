@@ -57,6 +57,7 @@ import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
 import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { paidCheckRails } from "@/lib/paid-check/config";
 import { HomeTryJob } from "@/components/site/home/HomeTryJob";
+import { getHomeJobsCached } from "@/lib/observatory/home-jobs";
 import { getHomeFirstAnswerCached, HOME_FIRST_JOB, HOME_FIRST_MAX_USD } from "@/lib/observatory/home-first-answer";
 import { withoutCredentials } from "@/lib/home/typed-url";
 import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
@@ -150,10 +151,11 @@ export default async function Home({ searchParams }: HomeProps) {
   const findQuery = oneParam((await searchParams).q);
   // The page stays up when the record cannot be read. Every number on it then says so.
   const stats = await readDecoration(() => getObservatoryStatsCached(), null);
-  const [example, verdictSamples, firstAnswer] = await Promise.all([
+  const [example, verdictSamples, firstAnswer, jobs] = await Promise.all([
     readDecoration(() => getHomeExampleCached(), null),
     readDecoration(() => getHomeVerdictSamplesCached(), null),
     readDecoration(() => getHomeFirstAnswerCached(), null),
+    readDecoration(() => getHomeJobsCached(), []),
   ]);
   const ledger = homeLedgerOf(stats);
   const readAt = stats?.readAt ?? null;
@@ -320,7 +322,7 @@ export default async function Home({ searchParams }: HomeProps) {
                 Search, tabs, and copy buttons need JavaScript. <a href="/connect">Connect</a> and <a href="/docs">Docs</a> work without it.
               </p>
             </noscript>
-            <HomeTryJob s={s} first={first} latest={latest} initialNeed={withoutCredentials(findQuery ?? "")} />
+            <HomeTryJob s={s} first={first} latest={latest} jobs={jobs} initialNeed={withoutCredentials(findQuery ?? "")} />
           </section>
 
           <section id="lp-get-started" aria-labelledby="lp-get-started-title" className={`${s.panel} ${s.block}`}>
