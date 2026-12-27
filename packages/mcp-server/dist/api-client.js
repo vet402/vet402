@@ -47,7 +47,7 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 function getConfig() {
     const apiUrl = process.env.VOUCH_API_URL ?? DEFAULT_API_URL;
     // 2026-09-07 (ETHOnline): VOUCH_API_KEY is optional. The API answers
-    // `GET /resources/{id}/decision` without a key (10/min per IP, 429
+    // `GET /resources/{id}/decision` without a key (60/min per IP, 429
     // `rate_limited` beyond), so `check_resource_decision` and `pay_if_trusted`
     // work for a judge holding only a Graph key. The score / attest tools still
     // need a key — the SERVER says so (401 `missing_api_key`, on the allow-list

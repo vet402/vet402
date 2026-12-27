@@ -425,8 +425,36 @@ function selectAccept(raw, rail = "evm", x402Version = 2, profile = CHAIN_PROFIL
         return { accept: normalized[0], eligible: false };
     return { accept: eligible.find((a) => hasCanonicalUsdcDomain(a, profile)) ?? eligible[0], eligible: true };
 }
+/** 売り手の並びで最初のプロトコル適格 accept の micros。`pay()` が select より高い額で署名しないために使う。 */
+export function firstProtocolEligibleAmountMicros(raw, rail = "evm", profile = CHAIN_PROFILES.base) {
+    try {
+        const json = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
+        const accepts = json.accepts;
+        if (!Array.isArray(accepts))
+            return null;
+        const version = json.x402Version === 1 ? 1 : 2;
+        for (const item of accepts) {
+            const a = normalizeAccept(item);
+            if (a === null)
+                continue;
+            const ok = rail === "svm" ? isSvmProtocolEligible(a, version) : isProtocolEligible(a, profile);
+            if (!ok || !isDecimalUnits(a.amount))
+                continue;
+            try {
+                return BigInt(a.amount);
+            }
+            catch {
+                continue;
+            }
+        }
+        return null;
+    }
+    catch {
+        return null;
+    }
+}
 /** チャレンジは **transport のバージョンごと**読む——答える側のヘッダ名がそれで決まる。 */
-function decodeChallenge(raw, rail = "evm", profile = CHAIN_PROFILES.base, authCaptureOn = false) {
+export function decodeChallenge(raw, rail = "evm", profile = CHAIN_PROFILES.base, authCaptureOn = false) {
     try {
         const json = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
         const accepts = json.accepts;
@@ -1831,10 +1859,17 @@ function evaluateMoneyGate(accept, maxPerTxUsd, rail = "evm", x402Version = 2, p
     // 関門が見た額と署名した額が食い違う。読めない額は「いくら払うのか分からない」＝402 が読めないのと同じ語。
     if (!isDecimalUnits(accept.amount))
         return ["evidence_unavailable"];
-    const units = Number(accept.amount);
-    if (!Number.isFinite(units) || units <= 0)
+    let amountMicros;
+    try {
+        amountMicros = BigInt(accept.amount);
+    }
+    catch {
         return ["chain_or_asset_mismatch"];
-    if (units / 10 ** USDC_DECIMALS > maxPerTxUsd)
+    }
+    if (amountMicros <= 0n)
+        return ["chain_or_asset_mismatch"];
+    const ceilingMicros = BigInt(Math.round(maxPerTxUsd * 10 ** USDC_DECIMALS));
+    if (amountMicros > ceilingMicros)
         return ["price_above_ceiling"];
     return null;
 }

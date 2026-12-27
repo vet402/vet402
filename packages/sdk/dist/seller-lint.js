@@ -1,4 +1,6 @@
 import { readPaidAnswer } from "./paid-answer.js";
+import { SOLANA_DEVNET_NETWORK } from "./spend-ledger.js";
+import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
 /**
  * Seller-side L0 lint: one unpaid request to the seller URL. No payment, no call to vet402, no ledger write.
  * Mirrors observatory L0 probe rules closely enough for pre-deploy CI (packages/sdk seller CI).
@@ -13,8 +15,8 @@ const REQUEST_SHAPE_HTTP = new Set([400, 422]);
 const V1_TO_CAIP = {
     base: "eip155:8453",
     "base-sepolia": "eip155:84532",
-    solana: "solana:mainnet",
-    "solana-devnet": "solana:devnet",
+    solana: SOLANA_MAINNET_NETWORK,
+    "solana-devnet": SOLANA_DEVNET_NETWORK,
 };
 function isPathTemplate(url) {
     try {

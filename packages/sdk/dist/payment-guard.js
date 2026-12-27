@@ -283,7 +283,7 @@ async function readRow(ctx, memory) {
         : await checkEvmPayment({ record, profile: ctx.profile, rpcUrl: ctx.rpcUrl, fetch: ctx.fetch });
     return judge(check, record, ctx, null);
 }
-function judge(check, record, ctx, svmDeadMs) {
+function judge(check, record, ctx, _svmDeadMs) {
     if (check.kind === "expired_unused")
         return { ok: true, clearedExpired: true };
     if (check.kind === "used") {
@@ -294,11 +294,7 @@ function judge(check, record, ctx, svmDeadMs) {
     }
     if (check.kind === "unexpired_unused")
         return { ok: false, reason: "previous_payment_pending", detail: "journal_authorization_unexpired", record };
-    // The chain could not be read. Past validBefore the earlier payment cannot settle any more, so the only open
-    // question is whether it already did, and the caller may answer it with allowRepeatPayment.
-    const deadMs = svmDeadMs ?? (record === null ? null : Number(record.validBefore) * 1000 + 60_000);
-    if (ctx.allowRepeatPayment && deadMs !== null && Date.now() > deadMs)
-        return { ok: true, clearedExpired: false };
+    // Chain unreadable: do not clear a repeat from the local clock alone (allowRepeatPayment needs a chain read).
     return { ok: false, reason: "previous_payment_pending", detail: check.reason, record };
 }
 async function finishLedgerRow(ctx, liveRow, outcome) {

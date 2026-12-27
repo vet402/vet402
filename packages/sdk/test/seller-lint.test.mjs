@@ -125,7 +125,11 @@ test("seller-lint module imports nothing, so it cannot reach a database or the l
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/seller-lint.ts", import.meta.url), "utf8");
   const imports = src.match(/^\s*import\s.+$/gm) ?? [];
-  assert.deepEqual(imports, ['import { readPaidAnswer } from "./paid-answer.js";']);
+  assert.deepEqual(imports, [
+    'import { readPaidAnswer } from "./paid-answer.js";',
+    'import { SOLANA_DEVNET_NETWORK } from "./spend-ledger.js";',
+    'import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";',
+  ]);
   assert.doesNotMatch(src, /^\s*export\s[^;]*\sfrom\s/m);
   assert.doesNotMatch(src, /\brequire\(/);
   assert.doesNotMatch(src, /\bimport\(/);

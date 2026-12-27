@@ -16,7 +16,7 @@
  * `payOrRefuse` is called as it stands. This file does not sign anything itself
  * and does not touch `account` / `svm` until that call.
  */
-import { appendDecision, DEFAULT_DECISION_STORE, payOrRefuse, SOLANA_MAINNET } from "./pay-or-refuse.js";
+import { appendDecision, DEFAULT_DECISION_STORE, payOrRefuse, SOLANA_MAINNET, } from "./pay-or-refuse.js";
 import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment } from "./payment-guard.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
@@ -65,6 +65,14 @@ function evidenceUrlOf(decision) {
             return row.url;
     }
     return null;
+}
+function journalRecommendation(decision) {
+    if (!isPlain(decision) || decision.degraded === true)
+        return "unknown";
+    const raw = decision.recommendation;
+    if (raw === "ALLOW" || raw === "WARN" || raw === "BLOCK" || raw === "REFUSE")
+        return raw;
+    return "unknown";
 }
 function intentFromDecision(decision, payTo, host, resourceId, amountUsd) {
     const degraded = isPlain(decision) && decision.degraded === true;
@@ -721,7 +729,7 @@ async function prepare(input) {
     };
     try {
         await appendRow(input.store, decisionRow({
-            recommendation: "ALLOW",
+            recommendation: journalRecommendation(input.decision),
             reasonCodes: [],
             atMs: spentAt,
             status: "refused",
