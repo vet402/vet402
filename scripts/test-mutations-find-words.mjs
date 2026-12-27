@@ -66,7 +66,7 @@ const MUTATIONS = [
     id: "FW08",
     what: "送る・買う仕事でも用途を残す",
     file: "src/lib/find/terms.ts",
-    find: "return JOB_VERBS.has(token) && !consumed.has(i - 1);",
+    find: "return JOB_VERBS.has(verbOf(token)) && !consumed.has(i - 1);",
     replace: "return false; /* MUTANT */",
   },
   {
@@ -80,8 +80,8 @@ const MUTATIONS = [
     id: "FW10",
     what: "1語の読みを買う仕事にも当てる",
     file: "src/lib/find/terms.ts",
-    find: " || tokens.some((t) => JOB_VERBS.has(t))) return legacy;",
-    replace: ") return legacy;",
+    find: "tokens.some((t) => JOB_VERBS.has(verbOf(t)) || NEGATIONS.has(t))",
+    replace: "tokens.some((t) => NEGATIONS.has(t))",
   },
   {
     id: "FW11",
@@ -96,6 +96,13 @@ const MUTATIONS = [
     file: "src/lib/find/find-handler.ts",
     find: "        known_jobs: [...KNOWN_JOBS],\n",
     replace: "",
+  },
+  {
+    id: "FW17",
+    what: "動作の ing 形を動作と読まない",
+    file: "src/lib/find/terms.ts",
+    find: "ACTION_FORMS.get(token) ?? token",
+    replace: "token",
   },
   {
     id: "FW13",

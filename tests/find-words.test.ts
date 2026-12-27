@@ -192,12 +192,26 @@ test("jobs that act on something else, and jobs with a side topic", () => {
   assert.deepEqual(termsOfJob("news about stocks"), ["news"]);
   assert.deepEqual(termsOfJob("create a wallet"), []);
   assert.deepEqual(termsOfJob("register a domain"), []);
+  const eighty = "please buying bitcoin please please please please please please please please!!!";
+  assert.equal(eighty.length, 80);
+  for (const q of ["sending an email", "sent an email", "creating a wallet", "generated a wallet", "booking a flight", "buying bitcoin",
+    "bought bitcoin", "transferring eth", "hiring for jobs", "posting a tweet", eighty]) {
+    assert.equal(jobOf(q).uses.length, 0, q);
+    assert.deepEqual(termsOfJob(q).filter((t) => t !== "generate"), [], q);
+  }
+  const kept: [string, string][] = [["creating a qr code", "qr code"], ["generated a qr code", "qr code"], ["converting currency", "exchange rate"],
+    ["calling a phone number", "phone number"], ["scheduled flight status", "flight status"], ["paid news", "news"],
+    ["updated exchange rate", "exchange rate"], ["companies hiring", "company"]];
+  for (const [q, use] of kept) assert.equal(jobOf(q).uses.find((u) => u.required)?.key, use, q);
 });
 
 test("company use drops jobs stack and procurement paths", () => {
   const job = jobOf("company info");
   const good = fitRow("https://corp.example/v1/company", "Company profile lookup");
   const jobs = fitRow("https://corp.example/v1/company/jobs", "Company jobs board");
+  for (const side of ["stack", "procurement"]) {
+    assert.equal(listingFit(fitRow(`https://corp.example/v1/company/${side}`, "Company profile lookup"), job).kind, "none", side);
+  }
   assert.equal(listingFit(good, job).kind, "full");
   assert.equal(listingFit(jobs, job).kind, "none");
 });
