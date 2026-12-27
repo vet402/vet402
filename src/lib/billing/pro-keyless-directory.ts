@@ -147,6 +147,11 @@ export function createPgKeylessDirectory(db: Exec): KeylessDirectory {
             SELECT id, 'pro-keyless', ${keyHash}, 'pro' FROM lock
             WHERE NOT EXISTS (SELECT 1 FROM target)
             RETURNING id
+          ),
+          sess AS (
+            DELETE FROM dashboard_sessions
+            WHERE api_key_id IN (SELECT id FROM api_keys WHERE user_id = ${accountId}::uuid)
+            RETURNING 1
           )
           SELECT COALESCE((SELECT id::text FROM rot), (SELECT id::text FROM ins)) AS id
         `),

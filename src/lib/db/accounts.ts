@@ -1,6 +1,6 @@
 // ============================================================
-// AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan、applyAccountBilling を export する。
-// 入口: AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan、applyAccountBilling。
+// AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、isWalletVet402ReservedEmail、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan、applyAccountBilling を export する。
+// 入口: AccountRecord、readAccountPlanClock、getAccountById、getAccountByEmail、getAccountByStripeCustomerId、isWalletVet402ReservedEmail、createAccountWithApiKey、setAccountStripeIds、updateAccountPlan、applyAccountBilling。
 // ============================================================
 import { eq, sql } from "drizzle-orm";
 import { isProduction } from "@/lib/config/env";
@@ -138,6 +138,15 @@ export async function getAccountByStripeCustomerId(
   return readAccount(sql`stripe_customer_id = ${customerId}`);
 }
 
+/** wallet.vet402.invalid とその下のメールは通常の登録に使えない（鍵なし Pro 専用の領域）。 */
+export function isWalletVet402ReservedEmail(email: string): boolean {
+  const normalized = email.toLowerCase().trim();
+  const at = normalized.lastIndexOf("@");
+  if (at < 0) return false;
+  const domain = normalized.slice(at + 1);
+  return domain === "wallet.vet402.invalid" || domain.endsWith(".wallet.vet402.invalid");
+}
+
 /**
  * Create the account and its first API key in a single SQL statement.
  * neon-http has no interactive transactions; a CTE still commits atomically,
@@ -157,6 +166,9 @@ export async function createAccountWithApiKey(params: {
   }
 
   const normalized = params.email.toLowerCase().trim();
+  if (isWalletVet402ReservedEmail(normalized)) {
+    throw new Error("invalid_request");
+  }
   const key = generateApiKey();
   const keyHash = hashApiKey(key);
 
