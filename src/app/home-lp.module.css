@@ -332,6 +332,23 @@
   color: inherit;
 }
 
+/* Links inside a sentence: the tap area is 44px high and the line keeps its height. */
+.bodyLink,
+.statusLink {
+  position: relative;
+}
+
+.bodyLink::after,
+.statusLink::after {
+  content: "";
+  position: absolute;
+  inset: -15px 0;
+}
+
+.bodyLink {
+  color: inherit;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

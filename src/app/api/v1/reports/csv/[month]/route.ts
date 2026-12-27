@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { acquireExportSlot, exportBusyResponse } from "@/lib/api/export-guard";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { stampNoindex, withNoindex } from "@/lib/api/public-read-robots";
 import { getDb } from "@/lib/db/client";
@@ -33,6 +34,8 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ mo
       { status: 503, headers: withNoindex(gate.headers) },
     );
   }
+  const slot = await acquireExportSlot();
+  if (!slot.ok) return exportBusyResponse(slot, withNoindex(gate.headers));
   try {
     const publication = await readMonthlyFreezePublic(db, parsed.month);
     if (publication.status === MONTHLY_FREEZE_STATUS_NOT_CLOSED) {
@@ -82,6 +85,8 @@ export async function GET(_request: NextRequest, context: { params: Promise<{ mo
       { error: "unavailable", message: "The monthly freeze store could not be read." },
       { status: 503, headers: withNoindex(gate.headers) },
     );
+  } finally {
+    if (slot.ok) await slot.release();
   }
 }
 

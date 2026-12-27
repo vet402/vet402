@@ -348,7 +348,7 @@ test("VOUCH_API_KEY は任意（2026-09-07・鍵なし枠）。GRAPH_API_KEY は
   assert.equal("Authorization" in decisionCall.headers, false, JSON.stringify(decisionCall.headers));
   assert.equal(JSON.stringify(decisionCall.headers).includes("undefined"), false);
   assert.equal(k.view.envReady.VOUCH_API_KEY, false);
-  assert.match(k.text, /VOUCH_API_KEY=unset \(keyless: 10\/min per IP\)/, k.text);
+  assert.match(k.text, /VOUCH_API_KEY=unset \(keyless: 60\/min per IP\)/, k.text);
   // vet402 だけ・鍵なし: 何も要らない。
   const none = await judge(["--policy", "vet402"], {}, {});
   assert.equal(none.verdict.verdict, "REFUSE");

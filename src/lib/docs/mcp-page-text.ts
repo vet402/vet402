@@ -3,10 +3,11 @@
 // ============================================================
 import { DELIVERY_FEED_PAGE_SIZE } from "@/lib/delivery/sellers-feed";
 import { MCP_DOCS_TOOL_APPROVAL, MCP_DOCS_TRY_IN_CHAT_INTRO, MCP_TRY_IN_CHAT } from "@/lib/docs/mcp-try-in-chat";
+import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 
 export const MCP_DOCS_INTRO =
   "The hosted MCP server at https://vet402.com/mcp returns what vet402 recorded when it paid x402 listings: when each attempt happened, which chain it used, whether content came back, and the transaction hash where vet402 recorded one. " +
-  "The endpoint needs no key and costs nothing to call.";
+  `The hosted MCP does not sign payments. Without a key, each tool other than check_x402_seller counts toward the first ${KEYLESS_DAILY_FREE_LIMIT} free calls per IP each UTC day, shared with keyless REST seller checks and decision routes. Past that limit, those tools need an API key.`;
 
 export { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-connect-cursor-json";
 

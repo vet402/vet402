@@ -67,8 +67,8 @@ test("failureLines: MissingEnvError は1行、それ以外の Error はスタッ
   assert.deepEqual(failureLines("plain string"), ["error: plain string"]);
 });
 
-test("USAGE の env 行: GRAPH_API_KEY が要り、VOUCH_API_KEY は任意（鍵なしは IP ごと 10/分）と書く", () => {
+test("USAGE の env 行: GRAPH_API_KEY が要り、VOUCH_API_KEY は任意（鍵なしは IP ごと 60/分）と書く", () => {
   const usage = USAGE.join("\n");
   assert.match(usage, /VOUCH_API_KEY[^\n]*optional/i, usage);
-  assert.match(usage, /10\/min/, usage);
+  assert.match(usage, /60\/min/, usage);
 });
