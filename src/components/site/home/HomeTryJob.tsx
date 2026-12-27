@@ -506,7 +506,7 @@ function Card({
   const record = shown ? recordHref(shown.check.record_url) : null;
   const sameHost = (shown?.check.not_in_catalog ? (shown.check.same_host_listings ?? []) : []).flatMap((row) => {
     const href = recordHref(row.record_url);
-    return href ? [{ href, url: row.url, method: row.method ?? null }] : [];
+    return href && URL.canParse(row.url) ? [{ href, path: new URL(row.url).pathname, method: row.method ?? null }] : [];
   });
 
   return (
@@ -538,13 +538,13 @@ function Card({
       ) : null}
       {sameHost.length > 0 ? (
         <>
-          <p className={s.offer}>On record at the same host:</p>
+          <p className={s.offer}>Listed at the same host:</p>
           <ul className={s.reasons}>
             {sameHost.map((row) => (
               <li key={row.href}>
                 <Link href={row.href} prefetch={false}>
                   {row.method ? `${row.method} ` : ""}
-                  {row.url}
+                  {row.path}
                 </Link>
               </li>
             ))}

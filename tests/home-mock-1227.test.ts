@@ -830,7 +830,7 @@ test("an unknown URL names the listings of the same host, and links only vet402 
     async () => {
       const m = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: LATEST, initialNeed: "https://a.example/none?password=sekrit" }));
       await settle();
-      assert.match(m.box.textContent!, /On record at the same host:/);
+      assert.match(m.box.textContent!, /Listed at the same host:GET \/one/);
       assert.ok(m.box.querySelector('a[href="/observatory/e/1"]'));
       assert.doesNotMatch(m.box.innerHTML, /evil\.example|sekrit/);
       await m.done();
