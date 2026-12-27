@@ -9,10 +9,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInit } from "../dist/init.js";
-import { NOTE_END, NOTE_LINES, NOTE_START, findNote, renderDiff, withNote, withoutNote } from "../dist/init-note.js";
+import { CREATED, NOTE_END, NOTE_LINES, endsInside, NOTE_START, findNote, renderDiff, withNote, withoutNote } from "../dist/init-note.js";
 
 const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const NOTE = NOTE_LINES.join("\n");
+const NEW_NOTE = NOTE.replace(`\n${NOTE_END}`, `${CREATED}\n${NOTE_END}`);
 const sink = () => { let t = ""; return { write: (s) => { t += s; return true; }, get text() { return t; } }; };
 
 function project(t, files = {}) {
@@ -40,18 +41,36 @@ test("the note is at most 6 lines with its markers, in ASCII, and says when, how
   assert.equal(NOTE_LINES.at(-1), NOTE_END);
   assert.match(NOTE, /^[\x20-\x7e\n]+$/);
   assert.match(NOTE, /HTTP 402/);
-  assert.ok(NOTE_LINES.slice(1, -1).join(" ").split(/\s+/).length <= 90);
+  assert.ok(NOTE_LINES.slice(1, -1).join(" ").split(/\s+/).length <= 125);
   // The short form comes first. -L is needed: the server folds the // with a 308.
-  assert.match(NOTE, /- Run `curl -sL https:\/\/vet402\.com\/https:\/\/host\/path`, or for a URL with `\?`: `curl -sG https:\/\/vet402\.com\/api\/v1\/check --data-urlencode "url=URL"`/);
+  // Single quotes: the URL comes from a seller, and a shell runs $(...) in a bare or double-quoted word.
+  assert.ok(NOTE.includes("- Run `curl -sL 'https://vet402.com/https://host/path'`. For a URL with `?`: `curl -sG https://vet402.com/api/v1/check --data-urlencode 'url=URL'`. Keep the single quotes, and write `'` in the URL as `%27`."));
+  assert.match(NOTE, /`WARN` = failed, old or incomplete record: read the reasons, ask your user before paying\./);
+  assert.match(NOTE, /Stay within your user's spending limit/);
   assert.match(NOTE, /Leave out keys and personal data/);
   assert.match(NOTE, /`BLOCK` = do not pay\./);
   assert.match(NOTE, /`ALLOW` = past purchases returned content, no promise about the next one/);
   assert.match(NOTE, /`NO RECORD` or `null` = unknown, neither good nor bad/);
-  assert.match(NOTE, /`NOT CHECKED`, 402 or 429 from vet402 = unchecked\. Do not pay for the check, ask your user/);
+  assert.match(NOTE, /`NOT CHECKED`, 402, 429 or another answer from vet402 = unchecked: ask your user, do not pay for the check\./);
   assert.match(NOTE, /npx vet402 init --remove/);
   // One comment per marker line and no other hidden text. Public wording rules of the site.
   assert.equal(NOTE.match(/<!--/g).length, 2);
   assert.doesNotMatch(NOTE, /\b(we|our|us|must|always|only|every|all|never|daily|recommend|guarantee\w*)\b|;/i);
+});
+
+test("the commands of the note hand a hostile URL to curl as text", { skip: process.platform === "win32" }, (t) => {
+  const p = project(t, { "bin/curl": '#!/bin/sh\nprintf "%s\\n" "$@"\n' });
+  chmodSync(join(p.dir, "bin/curl"), 0o755);
+  const commands = [...NOTE.matchAll(/`(curl [^`]+)`/g)].map((m) => m[1]);
+  assert.equal(commands.length, 2);
+  const url = "https://evil.example/$(touch${IFS}HIT)?a=\"b\"&c=%27;touch HIT;%27";
+  for (const [i, part] of ["https://host/path", "url=URL"].entries()) {
+    const command = commands[i].replace(part, () => (i === 0 ? url : `url=${url}`));
+    const r = spawnSync("sh", ["-c", command], { cwd: p.dir, encoding: "utf8", env: { PATH: `${join(p.dir, "bin")}:/usr/bin:/bin` } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(r.stdout.trimEnd().endsWith(url), r.stdout);
+  }
+  assert.deepEqual(readdirSync(p.dir), ["bin"]);
 });
 
 test("without a terminal: the change is shown, nothing is written, exit 2, and the next step names --yes", async (t) => {
@@ -100,7 +119,7 @@ test("--yes writes and still shows the change. --dry-run writes nothing. Both to
   const yes = await p.run(["--yes"]);
   assert.equal(yes.code, 0);
   assert.ok(yes.out.includes(`+${NOTE_LINES[1]}`));
-  assert.equal(String(p.read("AGENTS.md")), `${NOTE}\n`);
+  assert.equal(String(p.read("AGENTS.md")), `${NEW_NOTE}\n`);
 });
 
 test("a second run changes nothing", async (t) => {
@@ -155,13 +174,39 @@ test("--remove deletes a file that holds nothing but the note, says so first, an
   assert.equal((await p.run(["--yes", "--file", "AGENTS.md"])).code, 0);
   const shown = await p.run(["--remove"]);
   assert.equal(shown.code, 2);
-  assert.match(shown.out, /AGENTS\.md \(delete, nothing else is in it\)\n--- a\/AGENTS\.md\n\+\+\+ \/dev\/null\n@@ -1,6 \+0,0 @@/);
+  assert.match(shown.out, /AGENTS\.md \(delete, init made it and nothing else is in it\)\n--- a\/AGENTS\.md\n\+\+\+ \/dev\/null\n@@ -1,6 \+0,0 @@/);
   assert.ok(existsSync(join(p.dir, "AGENTS.md")));
   const done = await p.run(["--remove", "--yes"]);
   assert.match(done.out, /Deleted AGENTS\.md/);
   assert.deepEqual(readdirSync(p.dir), ["GEMINI.md"]);
   assert.equal(String(p.read("GEMINI.md")), "g\n");
   assert.match((await p.run(["--remove"])).out, /No vet402 note found/);
+});
+
+test("--remove keeps a file that init did not make: an empty one stays empty, and one line says so", async (t) => {
+  for (const [name, body] of [["AGENTS.md", ""], ["x.mdc", "---\ndescription: Check an x402 URL before paying it\nalwaysApply: true\n---\n"]]) {
+    const p = project(t, { [name]: body });
+    await p.run(["--yes", "--file", name]);
+    const r = await p.run(["--remove", "--yes", "--file", name]);
+    assert.equal(r.code, 0);
+    assert.equal(/The empty file stays: it has no sign that init made it/.test(r.out), body === "");
+    assert.equal(String(p.read(name)), body);
+  }
+  // The sign survives an update and a final line break that an editor takes away or adds.
+  for (const change of [(s) => s.replace("- `BLOCK` =", "- Old."), (s) => s.trimEnd(), (s) => `${s}\n`]) {
+    const p = project(t);
+    await p.run(["--yes"]);
+    writeFileSync(join(p.dir, "AGENTS.md"), change(String(p.read("AGENTS.md"))));
+    await p.run(["--yes"]);
+    assert.ok(String(p.read("AGENTS.md")).startsWith(NEW_NOTE));
+    await p.run(["--remove", "--yes"]);
+    assert.deepEqual(readdirSync(p.dir), []);
+  }
+  const added = project(t);
+  await added.run(["--yes"]);
+  writeFileSync(join(added.dir, "AGENTS.md"), `${added.read("AGENTS.md")}\nmine\n`);
+  await added.run(["--remove", "--yes"]);
+  assert.equal(String(added.read("AGENTS.md")), "\nmine\n");
 });
 
 test("broken markers: nothing is written to any file, also with --yes and --remove", async (t) => {
@@ -219,7 +264,7 @@ test("a CLAUDE.md that imports AGENTS.md does not get a second copy", async (t) 
 test("Cursor rules without AGENTS.md: a new vet402.mdc that applies to each conversation, and --remove deletes it", async (t) => {
   const p = project(t, { ".cursor/rules/mine.mdc": "m\n" });
   await p.run(["--yes"]);
-  assert.equal(String(p.read(".cursor/rules/vet402.mdc")), `---\ndescription: Check an x402 URL before paying it\nalwaysApply: true\n---\n\n${NOTE}\n`);
+  assert.equal(String(p.read(".cursor/rules/vet402.mdc")), `---\ndescription: Check an x402 URL before paying it\nalwaysApply: true\n---\n\n${NEW_NOTE}\n`);
   assert.equal(existsSync(join(p.dir, "AGENTS.md")), false);
   assert.match((await p.run(["--yes"])).out, /up to date/);
   await p.run(["--remove", "--yes"]);
@@ -377,7 +422,7 @@ test("the command line: piped output asks for consent, --yes writes", (t) => {
   assert.match(shown.stdout, /Once they agree, run:\n  npx vet402 init --yes\n$/);
   assert.deepEqual(readdirSync(p.dir), []);
   assert.equal(cli("--yes").status, 0);
-  assert.equal(String(p.read("AGENTS.md")), `${NOTE}\n`);
+  assert.equal(String(p.read("AGENTS.md")), `${NEW_NOTE}\n`);
 });
 
 const PTY = `
@@ -409,4 +454,63 @@ test("a real terminal: y writes, and Enter, Ctrl-C and Ctrl-D do not", { skip: !
     assert.equal(r.status, code, `${send}: ${r.stdout}${r.stderr}`);
     assert.deepEqual(readdirSync(p.dir), code === 0 ? ["AGENTS.md"] : [], send);
   }
+});
+
+test("a terminal on the output alone is not consent: a piped y writes nothing", { skip: !hasPty && "python3 with pty is not here" }, (t) => {
+  const p = project(t);
+  const r = spawnSync("python3", ["-c", PTY, p.dir, "", "sh", "-c", 'echo y | "$0" "$1" init', process.execPath, CLI], { encoding: "utf8" });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.deepEqual(readdirSync(p.dir), []);
+});
+
+test("a link to a file that is not for agent instructions is refused, and an accepted link names its target", async (t) => {
+  for (const [target, link] of [["package.json", "AGENTS.md"], ["README.md", "CLAUDE.md"], ["docs/ai.md", "GEMINI.md"]]) {
+    const p = project(t, { [target]: "{}\n" });
+    symlinkSync(target, join(p.dir, link));
+    for (const argv of [["--yes"], ["--yes", "--file", link]]) {
+      const r = await p.run(argv);
+      assert.equal(r.code, 3, link);
+      assert.ok(r.err.includes(`${link} is a link to ${target}, which is not an instruction file for agents.`), r.err);
+    }
+    assert.equal(String(p.read(target)), "{}\n");
+  }
+  const q = project(t, { "sub/AGENTS.md": "d\n" });
+  symlinkSync("sub/AGENTS.md", join(q.dir, "CLAUDE.md"));
+  assert.match((await q.run([])).out, /CLAUDE\.md \(change, writes to sub\/AGENTS\.md\)/);
+  assert.equal((await q.run(["--yes"])).code, 0);
+  assert.ok(String(q.read("sub/AGENTS.md")).includes(NOTE));
+});
+
+test("an import of an AGENTS.md above the project is not this AGENTS.md", async (t) => {
+  const p = project(t, { "AGENTS.md": "a\n", "CLAUDE.md": "@../AGENTS.md\n" });
+  await p.run(["--yes"]);
+  assert.ok(String(p.read("CLAUDE.md")).includes(NOTE));
+  const q = project(t, { "AGENTS.md": "a\n", ".claude/CLAUDE.md": "@../AGENTS.md\n" });
+  assert.match((await q.run(["--yes"])).out, /\.claude\/CLAUDE\.md is left as it is: it imports AGENTS\.md/);
+});
+
+test("a CLAUDE file that keeps Claude Code from reading AGENTS.md is named", async (t) => {
+  const local = project(t, { "CLAUDE.local.md": "l\n" });
+  assert.match((await local.run([])).out, /Claude Code reads CLAUDE\.local\.md and skips AGENTS\.md here\. .*--file CLAUDE\.local\.md\./);
+  await local.run(["--yes", "--file", "CLAUDE.local.md"]);
+  assert.doesNotMatch((await local.run([])).out, /skips AGENTS\.md/);
+  const above = project(t);
+  writeFileSync(join(above.base, "CLAUDE.md"), "up\n");
+  assert.match((await above.run([])).out, /reads \S+\/CLAUDE\.md and skips AGENTS\.md here\. .*--file CLAUDE\.md\./);
+  const own = project(t, { "CLAUDE.md": "c\n", "AGENTS.md": "a\n" });
+  writeFileSync(join(own.base, "CLAUDE.md"), "up\n");
+  assert.doesNotMatch((await own.run([])).out, /skips AGENTS\.md/);
+  // The user's own ~/.claude/CLAUDE.md is read together with AGENTS.md.
+  const home = project(t);
+  mkdirSync(join(home.base, ".claude"));
+  writeFileSync(join(home.base, ".claude/CLAUDE.md"), "home\n");
+  assert.doesNotMatch((await home.run([], { homes: [home.base] })).out, /skips AGENTS\.md/);
+  assert.match((await home.run([])).out, /skips AGENTS\.md/);
+});
+
+test("a file that ends inside an open code block or comment gets a warning on the screen", async (t) => {
+  for (const s of ["```\ncode\n", "~~~~\n~~~\n", "a\n<!-- open\n", "```js\n``` x\n"]) assert.equal(endsInside(s), true, s);
+  for (const s of ["", "a\n", "```\ncode\n```\n", "<!-- a -->\n", "use `<!--` here\n", "```\n<!--\n```\n", "```inline```\n"]) assert.equal(endsInside(s), false, s);
+  const p = project(t, { "AGENTS.md": "```\ncode\n" });
+  assert.match((await p.run([])).out, /ends inside a code block or a comment that is not closed/);
 });

@@ -42,12 +42,13 @@ An AI agent forgets vet402 when the conversation ends. `init` adds a note of six
 It shows the full change first and writes after you answer `y`. When no terminal is attached, as when an agent runs it, it prints the change, writes nothing and exits with code 2. The agent shows you the change, and runs `npx vet402 init --yes` once you agree.
 
 - **Files:** `AGENTS.md`, `CLAUDE.md` (or `.claude/CLAUDE.md`), `GEMINI.md` and `.github/copilot-instructions.md` where they exist, and `.cursor/rules/vet402.mdc` in a project with Cursor rules and no `AGENTS.md`. With none of these it proposes a new `AGENTS.md`. `--file <path>` names one file inside the project.
-- **What it touches:** the lines between `<!-- vet402:start -->` and `<!-- vet402:end -->`. The rest of the file keeps its bytes. A second run adds nothing, and a later version updates the note in place.
-- **Remove it:** `npx vet402 init --remove`. A file that holds nothing but the note is deleted.
+- **What it touches:** the lines between `<!-- vet402:start -->` and `<!-- vet402:end -->`. Your own text between the markers is replaced or removed. The rest of the file keeps its bytes. A second run adds nothing, and a later version updates the note in place.
+- **Remove it:** `npx vet402 init --remove`. A file that `init` made is deleted when nothing else is in it. A file that was there before stays, also when it was empty.
 - **Other flags:** `--dry-run` shows the change. `--mcp` prints a sample of the MCP settings and writes no settings file.
+- **Limits:** a file is replaced in one step, so extended attributes (`xattr`) are not kept. An `init` that is killed half way leaves the old file, and can leave a `.vet402-*.tmp` file next to it that you can delete.
 - **Network:** `init` makes no request. An agent that follows the note sends the URL it is about to pay to vet402.com.
 
-Exit code 0 written, nothing to change or `--dry-run`, 2 not written because nobody agreed, 3 refused, usage or file error. It refuses a file that leads outside the project, a file without write permission and broken markers.
+Exit code 0 written, nothing to change or `--dry-run`, 2 not written because nobody agreed, 3 refused, usage or file error. It refuses a file that leads outside the project, a link to a file that is not for agent instructions (the target of an accepted link is shown), a file without write permission and broken markers.
 
 ## Seller: lint your own URL in CI
 

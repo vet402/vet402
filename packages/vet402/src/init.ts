@@ -27,7 +27,7 @@ import { randomBytes } from "node:crypto";
 import { homedir, userInfo } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative, sep } from "node:path";
 import { createInterface } from "node:readline";
-import { findNote, newFileWithNote, printable, renderDiff, withNote, withoutNote } from "./init-note.js";
+import { endsInside, findNote, newFileWithNote, printable, renderDiff, withNote, withoutNote } from "./init-note.js";
 
 export const INIT_USAGE = "usage: npx vet402 init [--yes | --dry-run] [--file <path>] [--remove]\n       npx vet402 init --mcp";
 
@@ -38,7 +38,11 @@ const CURSOR_DIR = ".cursor/rules";
 const CURSOR_RULE = `${CURSOR_DIR}/vet402.mdc`;
 const KNOWN_FILES = [AGENTS, ...CLAUDE_FILES, ...OTHER_FILES, CURSOR_RULE];
 const INSTRUCTION_FILE = /(?:\.(?:md|mdc)|^\.(?:cursorrules|windsurfrules|clinerules))$/i;
-const IMPORTS_AGENTS = /(?:^|\s)@(?:\.\/|\.\.\/)?AGENTS\.md(?![\w/-])/m;
+/** The names a link may lead to. Anything else, such as package.json, is not a file for agent instructions. */
+const GUIDE_NAME = /^(?:(?:AGENTS|CLAUDE|CLAUDE\.local|GEMINI|copilot-instructions)\.md|\.cursorrules|\.windsurfrules|\.clinerules)$/i;
+// The path in an import is relative to the file that holds it, so only .claude/CLAUDE.md reaches AGENTS.md with `../`.
+const IMPORTS_AGENTS = /(?:^|\s)@(?:\.\/)?AGENTS\.md(?![\w/-])/m;
+const IMPORTS_AGENTS_ABOVE = /(?:^|\s)@\.\.\/AGENTS\.md(?![\w/-])/m;
 
 const MCP_SAMPLE = `{
   "mcpServers": {
@@ -137,6 +141,9 @@ function readTarget(root: string, name: string): Target {
   if (!isInside(root, path)) throw new Error(`${name} leads outside this folder.`);
   const st = statSync(path);
   if (!st.isFile()) throw new Error(`${name} is not a regular file.`);
+  if (lstatSync(link).isSymbolicLink() && !GUIDE_NAME.test(basename(path))) {
+    throw new Error(`${name} is a link to ${relative(root, path)}, which is not an instruction file for agents.`);
+  }
   const before = readFileSync(path).toString("latin1");
   if (before.includes("\0")) throw new Error(`${name} is not UTF-8 text.`);
   return { name, path, before, mode: st.mode & 0o7777, uid: st.uid, gid: st.gid };
@@ -167,8 +174,22 @@ function checkFileFlag(file: string): string {
   return parts.filter((p) => p !== "" && p !== ".").join("/");
 }
 
+/** Claude Code reads AGENTS.md when there is no CLAUDE file here or above. Which one is in the way, if any? */
+function claudeFileInstead(root: string, homes: string[]): { shown: string; file: string } | null {
+  const local = "CLAUDE.local.md";
+  if (exists(join(root, local))) return hasNote(readTarget(root, local)) ? null : { shown: local, file: local };
+  const isHome = (dir: string) => homes.some((h) => exists(h) && realpathSync.native(h) === dir);
+  for (let dir = dirname(root); dir !== dirname(dir); dir = dirname(dir)) {
+    // ~/.claude/CLAUDE.md is read together with AGENTS.md.
+    const names = isHome(dir) ? ["CLAUDE.md", local] : [...CLAUDE_FILES, local];
+    const name = names.find((n) => exists(join(dir, n)));
+    if (name) return { shown: join(dir, name), file: "CLAUDE.md" };
+  }
+  return null;
+}
+
 /** The files to change, each real file once, and lines that explain a file left out. */
-function chooseTargets(root: string, flags: Flags): { targets: Target[]; notes: string[] } {
+function chooseTargets(root: string, flags: Flags, homes: string[]): { targets: Target[]; notes: string[] } {
   if (flags.file !== undefined) return { targets: [readTarget(root, checkFileFlag(flags.file))], notes: [] };
   const found = new Map<string, Target>();
   for (const name of KNOWN_FILES) {
@@ -186,7 +207,7 @@ function chooseTargets(root: string, flags: Flags): { targets: Target[]; notes: 
   };
   if (found.has(AGENTS)) {
     for (const name of [...CLAUDE_FILES, "GEMINI.md"]) {
-      if (IMPORTS_AGENTS.test(found.get(name)?.before ?? "")) skip(name, `it imports ${AGENTS}`);
+      if ((name.includes("/") ? IMPORTS_AGENTS_ABOVE : IMPORTS_AGENTS).test(found.get(name)?.before ?? "")) skip(name, `it imports ${AGENTS}`);
     }
   }
   if (found.has("CLAUDE.md")) skip(".claude/CLAUDE.md", "CLAUDE.md is read together with it");
@@ -196,6 +217,10 @@ function chooseTargets(root: string, flags: Flags): { targets: Target[]; notes: 
     found.set(CURSOR_RULE, readTarget(root, CURSOR_RULE));
   }
   if (found.size === 0) found.set(AGENTS, readTarget(root, AGENTS));
+  if (found.has(AGENTS) && !CLAUDE_FILES.some((name) => exists(join(root, name)))) {
+    const other = claudeFileInstead(root, homes);
+    if (other) notes.push(`Claude Code reads ${printable(other.shown)} and skips ${AGENTS} here. To reach it too, run init again with --file ${other.file}.`);
+  }
   return { targets: [...found.values()], notes };
 }
 
@@ -285,8 +310,9 @@ export async function runInit(argv: string[], out: NodeJS.WritableStream, err: N
   const say = (line: string) => out.write(`${line}\n`);
   const written: string[] = [];
   try {
-    const root = projectRoot(deps.cwd ?? process.cwd(), deps.homes ?? homeFolders());
-    const { targets, notes } = chooseTargets(root, flags);
+    const homes = deps.homes ?? homeFolders();
+    const root = projectRoot(deps.cwd ?? process.cwd(), homes);
+    const { targets, notes } = chooseTargets(root, flags, homes);
     const changes = targets.map((t) => planChange(t, flags.remove)).filter((c) => c !== null);
     const fileFlag = flags.file === undefined ? "" : ` --file ${printable(shellWord(flags.file))}`;
     say(`Folder: ${printable(root)}`);
@@ -302,8 +328,12 @@ export async function runInit(argv: string[], out: NodeJS.WritableStream, err: N
       say("An agent that follows it sends the URL to vet402.com. init itself sends nothing.");
     }
     for (const c of changes) {
-      const what = c.after === null ? "delete, nothing else is in it" : c.before === null ? "new file" : "change";
-      say(`\n${printable(c.name)} (${what})\n${renderDiff(c.name, c.before, c.after)}`);
+      const what = c.after === null ? "delete, init made it and nothing else is in it" : c.before === null ? "new file" : "change";
+      const real = relative(root, c.path);
+      const link = real === join(c.name) ? "" : `, writes to ${printable(real)}`;
+      say(`\n${printable(c.name)} (${what}${link})\n${renderDiff(c.name, c.before, c.after)}`);
+      if (c.after === "") say("The empty file stays: it has no sign that init made it. Delete it by hand if you do not need it.");
+      if (!flags.remove && endsInside(c.before ?? "")) say("This file ends inside a code block or a comment that is not closed, so an agent may not read the note. Close it first.");
     }
     say("");
     if (flags.dryRun) {
