@@ -129,12 +129,19 @@ test("seller-lint module imports nothing, so it cannot reach a database or the l
     'import { readPaidAnswer } from "./paid-answer.js";',
     'import { SOLANA_DEVNET_NETWORK, SOLANA_MAINNET_NETWORK } from "./solana-network-ids.js";',
   ]);
-  // The network ids lead to terms-match.ts only, and that file reads nothing else.
+  // solana-network-ids.ts loads terms-match.ts only. terms-match.ts loads nothing.
+  // import(), require, and fetch( stay forbidden in both files.
   const read = (name) => readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8");
-  const reached = (text) => [...text.matchAll(/\bfrom\s+"([^"]+)"/g)].map((m) => m[1]);
+  const reached = (text) => [
+    ...[...text.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]),
+    ...[...text.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]),
+    ...[...text.matchAll(/^\s*import\s+["']([^"']+)["']/gm)].map((m) => m[1]),
+  ];
   assert.deepEqual(reached(read("solana-network-ids.ts")), ["./terms-match.js"]);
   assert.deepEqual(reached(read("terms-match.ts")), []);
-  for (const name of ["solana-network-ids.ts", "terms-match.ts"]) assert.doesNotMatch(read(name), /^import |\brequire\(|\bfetch\(/m);
+  for (const name of ["solana-network-ids.ts", "terms-match.ts"]) {
+    assert.doesNotMatch(read(name), /\bimport\s*\(|\brequire\b|\bfetch\(/);
+  }
   assert.doesNotMatch(src, /^\s*export\s[^;]*\sfrom\s/m);
   assert.doesNotMatch(src, /\brequire\(/);
   assert.doesNotMatch(src, /\bimport\(/);
