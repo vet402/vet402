@@ -132,8 +132,8 @@ export type LatestPurchase = { host: string; path: string; amount: string; asset
 const FALLBACK: Partial<Record<GateTone, string>> = {
   WAIT: "Name a job, or paste an https URL.",
   ALLOW: "Payment terms are checked before your agent signs.",
-  WARN: "Stop and review this seller before paying.",
-  BLOCK: "Your agent stops before paying this seller.",
+  WARN: "Stop and review this URL before paying.",
+  BLOCK: "Your agent does not pay this URL.",
 };
 
 /** The search result the server read before the visitor asked for anything. */
