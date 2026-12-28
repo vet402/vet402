@@ -6,7 +6,7 @@
 // pay_to は verified_terms と verified_pay_to_by_network の中にだけある。
 // ============================================================
 import { z } from "zod";
-import { answerSummarySchema, NULL_REASONS } from "@/lib/answer-summary/summary";
+import { afterPaymentSummarySchema, answerSummarySchema, NULL_REASONS } from "@/lib/answer-summary/summary";
 import { ERC8004_NO_PROOF_REASONS, ERC8004_UNREADABLE_REASONS } from "@/lib/erc8004-check/types";
 import { SAFE_PAY_PROTECT_REASON_CODES } from "@/lib/protect/protect-reason-codes";
 import { LOST_SALES_WINDOW_DAYS, SELLER_LOST_KINDS } from "@/lib/sellers/lost-sales";
@@ -384,6 +384,7 @@ export const verifiedPayToSchema = z
     pay_to: z.string().describe("0x addresses lowercase; other chains as recorded."),
     purchase_id: z.string().nullable(),
     verified_at: z.string(),
+    network_name: z.string().optional(),
   })
   .strict();
 
@@ -1286,6 +1287,7 @@ export const findSellersOutput = z
     query: z.string(),
     note: z.string().nullable().optional(),
     known_jobs: z.array(z.string()).optional(),
+    searched_as: z.array(z.string()).optional().describe("The names vet402 searched for when query used other words."),
     words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from. They leave no seller out."),
     words_not_used_note: z.string().optional(),
     no_match: z
@@ -1298,6 +1300,7 @@ export const findSellersOutput = z
       .optional()
       .describe("Present when sellers is empty for a query."),
     excluded_block: z.number().int().optional().describe("Listings left out because check_x402_seller answers BLOCK for them."),
+    more_sellers: z.boolean().optional().describe("true when more sellers passed the same conditions. Raise limit to see them."),
     checked_not_shown: z
       .object({ allow: z.number().int(), warn: z.number().int(), no_verdict: z.number().int() })
       .strict()
@@ -1312,6 +1315,7 @@ export const findSellersOutput = z
           ...sellerTextFields,
           price_usd: z.number().nullable(),
           network: z.string().nullable(),
+          delivered_on_pay_network_30d: z.number().int().optional().describe("With pay_network: deliveries on that chain."),
           delivered_30d: z.number().int(),
           delivered_by_network: z.record(z.string(), z.number().int()).optional().describe("delivered_30d split by the chain vet402 paid on."),
           paid_attempts_30d: z.number().int(),
@@ -1449,7 +1453,7 @@ export const checkPaymentProofToolOutput = checkPaymentProofOutput.extend({ note
 
 export const checkAfterPaymentOutput = z
   .object({
-    summary: answerSummarySchema,
+    summary: afterPaymentSummarySchema,
     type: z.literal("after_pay.v1"),
     payment: checkPaymentProofOutput,
     payee: z

@@ -123,7 +123,7 @@ async function run(s: Scene) {
 
 // ---- 文 ----
 const UNSEEN = "vet402 did not see the response to your request.";
-const CLOSE = `Do not pay again. If no usable response reached you, send the seller refund_basis.summary. ${UNSEEN}`;
+const CLOSE = `Do not pay again. If no usable response reached you, send refund_basis.summary to the seller of the URL you called. ${UNSEEN}`;
 const NO_402 = " If you did not keep that 402, GET https://vet402.com/api/v1/diagnose with the url and method you paid reads the seller's current one, which can have changed since.";
 const TERMS = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
 const ASSET = `Do not pay again. Compare payment.asset with the asset in the 402 you accepted. ${UNSEEN}${NO_402}`;
@@ -255,7 +255,7 @@ const SCENES: Record<string, [Scene, Want]> = {
     { readers: evm([pay(7000n, STRANGER)]), last: USDC_LAST },
     [
       "0.007 USDC moved on Base to an address this listing does not name now, and the amount equals the 0.007 USDC of vet402's last delivered purchase here.",
-      `Do not pay again. ${TERMS} If they match, ask the seller for the response. If they differ, check that this hash is your payment, then send the seller refund_basis.summary.${NO_402}`,
+      `Do not pay again. ${TERMS} If they match, ask the seller of the URL you called for the response. If they differ, check that this hash is your payment, then send refund_basis.summary to the seller of the URL you called.${NO_402}`,
       ["0.007 USDC", STRANGER, "same"], { grounds: ["paid_to_not_declared_pay_to"] },
     ],
   ],

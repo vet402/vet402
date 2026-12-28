@@ -28,13 +28,13 @@ const URL_A = "https://seller.example/v1/x";
 const RECORD = "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001";
 const REST = "had no confirmed payment, or a result vet402 could not judge or caused itself";
 
-const before = (c: Counts) =>
+const before = (c: Counts, mouth: "rest" | "mcp" = "rest") =>
   beforePaySummary(
     {
       recommendation: "WARN", not_in_catalog: false, reason_codes: [], reasons: [], pay_to_flags: [], verified_pay_to_by_network: [], verified_terms: null,
       delivery: { paid_attempts: c.n, delivered: c.d, settled_not_delivered: c.u, window_days: 30 },
     } satisfies BeforePayInput,
-    { mouth: "rest" },
+    { mouth },
   );
 
 /** 払った網だけの数（network あり）と、網をまたぐ数（null）の両方。 */
@@ -75,7 +75,9 @@ const TESTS = { n: /: (\d+) paid attempts?,/, d: / (\d+) delivered/, u: / (\d+) 
 test("check・decision・MCP: summary.answer と record.tests の数は、足すと試行の数になる", () => {
   for (const c of GRID) {
     const s = before(c);
-    same(s.record.tests, c, TESTS, "tests");
+    // 数の文は MCP の答えだけにある。REST は answer と delivery が同じ数を言う。
+    assert.equal("tests" in s.record, false);
+    same(before(c, "mcp").record.tests!, c, TESTS, "tests");
     if (c.n === 0) assert.match(s.answer, / This record shows no paid attempt here in the last 30 days\.$/);
     else if (c.n === 1) assert.ok(s.answer.endsWith(` Its one paid attempt here in the last 30 days ${c.d ? "delivered" : c.u ? "settled without a usable response" : REST}.`), s.answer);
     else same(s.answer, c, { n: /made (\d+) paid attempts/, d: /and (\d+) delivered/, u: /(\d+) settled without a usable response\./, rest: new RegExp(`(\\d+) ${REST}\\.`) }, "answer");

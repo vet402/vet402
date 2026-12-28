@@ -28,6 +28,9 @@ export const MAX_CHOICES = 8;
 export const MAX_EXAMPLE_BYTES = 600;
 const MAX_VALUE_CHARS = 200;
 /** 見本を写さない理由（example_withheld）。どれに当たったかは言わない。 */
+/** 並べた入力のどれが必須かを書かない宣言。無料の口は namedUnmarked が名前まで言う。 */
+export const REQUIRED_NOT_MARKED = "required_not_marked. The seller lists inputs and does not mark which are required.";
+
 export const WITHHELD_WHY = "A withheld example looks like a key, personal data, a link or an instruction, or is too long.";
 const MAX_DEPTH = 4;
 const MAX_NAMES = 64;
@@ -485,7 +488,7 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
   else if (unclear) reason = UNCLEAR;
   else if (sendsBody && body === null && bodyUnmarked && bodyOpen.length === 0)
     reason = "body_not_declared. The seller's declaration does not describe the body of this request.";
-  else if (queryUnmarked || bodyUnmarked || headerUnmarked) reason = "required_not_marked. The seller lists inputs and does not mark which are required.";
+  else if (queryUnmarked || bodyUnmarked || headerUnmarked) reason = REQUIRED_NOT_MARKED;
   else if (queryWithheld) reason = `example_withheld. vet402 does not repeat the example the seller declares for this request. ${WITHHELD_WHY}`;
   else if (!querySaid) reason = UNCLEAR;
   else if (method === null) reason = "method_unknown. The catalog row has no HTTP method.";

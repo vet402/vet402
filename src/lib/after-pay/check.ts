@@ -6,7 +6,7 @@ import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { EndpointRef } from "@/lib/resolve/lookup";
 import type { BazaarDeliveryField } from "@/lib/delivery/bazaar-field";
 import { publicChainLabel, toCaip2 } from "@/lib/observatory/chains";
-import { unjudgedAttempts, type AnswerSummary, type NullReason } from "@/lib/answer-summary/summary";
+import { unjudgedAttempts, type AfterPaymentSummary, type NullReason } from "@/lib/answer-summary/summary";
 import { afterPaySummary, nullReasonsOf, type LastDelivered, type Looked, type SummaryContext } from "./summary";
 
 export const AFTER_PAY_TYPE = "after_pay.v1";
@@ -73,7 +73,7 @@ export type AfterPayGround =
 
 export type AfterPayResult = {
   /** 最初に読む所: お金は動いたか、次に何をするか（answer-summary と同じ形）。 */
-  summary: AnswerSummary;
+  summary: AfterPaymentSummary;
   type: typeof AFTER_PAY_TYPE;
   payment: PaymentProof;
   payee: {

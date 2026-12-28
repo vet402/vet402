@@ -173,5 +173,8 @@ export async function pickChecked(rankWithout: RankWithout, cap: number, check: 
 /** 順位づけから受け取る件数。 */
 export const checkedReadCap = (cap: number): number => cap + FIND_CHECK_SPARE;
 
+/** 載せた行のほかに、同じ条件を通った売り手がまだあるか。判定していない行は BLOCK かもしれないので、外した数だけ引く。 */
+export const moreSellers = (ranked: number, shown: number, blocked: number): boolean => ranked - blocked > shown;
+
 export const withoutBlocked = (pool: readonly FindListing[], blocked: ReadonlySet<string>): FindListing[] =>
   blocked.size === 0 ? [...pool] : pool.filter((r) => !blocked.has(r.observatoryId));

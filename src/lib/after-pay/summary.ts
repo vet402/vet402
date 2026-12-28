@@ -5,9 +5,9 @@
 //   お金が動いたと読めた           → do_not_pay_again
 //   失敗・未着・読めない・言えない → do_not_pay_again_yet（失敗した取引の署名も、期限までは別の取引で通りうる）
 //
-// 売り手の URL・呼び手の網の名前は文に写さない（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
+// 売り手の URL・呼び手の網の名前は文に写さない。ほかの掲載のホスト名だけは、形を確かめた payee.paid_to_listed_on の値を書く（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
 import { amountText } from "@/lib/answer-summary/amount";
-import { testCountsText, type AnswerSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
+import { testCountsText, type AfterPaymentSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayResult, PayToHosts } from "./check";
@@ -41,7 +41,7 @@ export type SummaryContext = {
 const COMPARE_402 = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
 /** 402 を残していない時の代わりの手。今の 402 は払った時の物とは限らないと、同じ文で言う。 */
 const NO_402 = "If you did not keep that 402, GET https://vet402.com/api/v1/diagnose with the url and method you paid reads the seller's current one, which can have changed since.";
-const SEND_BASIS = "send the seller refund_basis.summary";
+const SEND_BASIS = "send refund_basis.summary to the seller of the URL you called";
 const UNSEEN = "vet402 did not see the response to your request.";
 
 function testsText(c: SummaryContext, chain: string): string {
@@ -160,7 +160,7 @@ function movedText(f: AfterPayFacts, chain: string): Said {
     case "mismatch":
       return paid(
         join(namesRecipientOnNetwork ? ` to an address ${it} does not name now` : `, a network ${it} names no recipient on now`),
-        next(`${COMPARE_402} If they match, ask the seller for the response. If they differ, check that this hash is your payment, then ${SEND_BASIS}.`),
+        next(`${COMPARE_402} If they match, ask the seller of the URL you called for the response. If they differ, check that this hash is your payment, then ${SEND_BASIS}.`),
       );
     case "no_declaration":
       return paid(join(`, and ${it} names no recipient to compare with`), next(`${COMPARE_402} ${UNSEEN}`));
@@ -171,11 +171,12 @@ function movedText(f: AfterPayFacts, chain: string): Said {
 function elsewhereText(e: SummaryContext["elsewhere"], chain: string): string {
   if (e.state !== "read") return "";
   if (!e.value) return ` vet402 also searched the first recipient it has on file for each current listing on ${chain} and did not find that address.`;
-  const where = e.value.hosts.length > 0 ? ", and payee.paid_to_listed_on has their hosts" : ", but vet402 has no host name it can show for them";
+  const { hosts, more_hosts } = e.value;
+  const where = hosts.length > 0 ? `, on ${hosts.join(", ")}${more_hosts ? " and other hosts" : ""}` : ", but vet402 has no host name it can show for them";
   return ` Other current listings name that address${where}. Several sellers can share one address.`;
 }
 
-export function afterPaySummary(c: SummaryContext): AnswerSummary {
+export function afterPaySummary(c: SummaryContext): AfterPaymentSummary {
   const p = c.payment;
   const f = factsOf(c);
   const chain = publicChainLabel(p.network);
@@ -203,7 +204,7 @@ export function afterPaySummary(c: SummaryContext): AnswerSummary {
 }
 
 /** チェーンか記録を読めなかった時（503）の要約。支払いについては何も言えないので、必ず「まだ払い直さない」。 */
-export const AFTER_PAY_UNREAD_SUMMARY: AnswerSummary = {
+export const AFTER_PAY_UNREAD_SUMMARY: AfterPaymentSummary = {
   answer: "vet402 could not finish reading this payment, so it cannot say whether money moved.",
   do: "do_not_pay_again_yet",
   next: "Do not pay again yet. Send the same request again in 30 seconds. This answer says nothing about the payment.",

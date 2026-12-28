@@ -17,6 +17,7 @@ import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatc
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
 import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
+import { PRESIGN_CALL_HOW, presignCall } from "./presign-call";
 import { amountVsLastPrice, MONEY_BEFORE_PAYING, testCountsText, UNJUDGED_ATTEMPT, unjudgedAttempts, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
 
 /** 402 に書かれた条件。amount は 402 のままの綴り（資産の最小単位）。 */
@@ -44,17 +45,23 @@ export type BeforePayOptions = {
    * 受け取らないので「もう一度呼ぶ」と言わず、比べていない事と、払ってよい条件（402 が verified_terms と合う）を言う。
    */
   mouth?: "mcp" | "rest";
+  /** 呼び手が聞いた URL と、答えた掲載。REST の next の 1 本と、クエリの違う掲載だと言うために使う。 */
+  asked?: { url: string; method: string | null; listed: string | null };
 };
 
 const TERMS = ["network", "pay_to", "asset", "amount"] as const;
 const HOLD = "Hold the payment and ask the person.";
 /** 402 の額を台帳と比べられない網（offerAmountOf と同じ 2 つ）。入口の /index.md と同じく、払わずに人へ聞く。 */
 export const amountUnreadable = (network: string | null | undefined): boolean => !!network && /^(?:xrpl|hedera):/.test(canonicalNetworkId(network));
+/** 402 をまだ受け取っていない人の 1 手。 */
+const GET_402 = "If you hold none, call the URL once without paying to get it.";
 /** REST の ALLOW。402 をまだ比べていない時の次の 1 手。 */
-const REST_COMPARE =
-  "This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. " +
-  "POST that 402 to /api/v1/check/presign to have vet402 compare them. If they differ, do not pay.";
+const restCompare = (call: string): string =>
+  `This answer has not compared the 402 you hold. ${GET_402} Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. ` +
+  `To have vet402 compare them: ${call} ${PRESIGN_CALL_HOW} If they differ, do not pay.`;
 const LIVE = "GET /api/v1/diagnose reads the live 402. GET /api/v1/find looks for a seller with a record.";
+/** 判定は過去の記録の話、do は今する事。どちらに従うかを、判定のすぐ後で言う。 */
+const ALLOW_MEANS = "That is about the past record. do is your step now, before a new payment.";
 const AFTER = "After paying, check the transaction with check_after_payment or POST /api/v1/after-pay.";
 
 function lastText(input: BeforePayInput): string {
@@ -87,6 +94,13 @@ function strengthText(d: BeforePayInput["delivery"]): string {
     (unusable > 0 ? ` ${unusable} settled without a usable response.` : "") +
     (rest > 0 ? ` ${rest} ${UNJUDGED_ATTEMPT}.` : "")
   );
+}
+
+/** 掲載の URL に、聞かれたクエリが無い時。試した時の入力は、この問いと同じとは限らない。 */
+function otherInputText(asked: BeforePayOptions["asked"]): string {
+  if (!asked?.listed || !URL.canParse(asked.url) || !URL.canParse(asked.listed)) return "";
+  const { search } = new URL(asked.url);
+  return search !== "" && new URL(asked.listed).search !== search ? " Those purchases may have used other query values than yours." : "";
 }
 
 type Decided = { answer: string; do: SummaryDo; next: string };
@@ -165,7 +179,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       next: `Treat this as uncertain. reasons says why. ${HOLD} Another seller with a delivered record is the other way.`,
     };
   }
-  const allow = `vet402 says ALLOW. ${lastText(input)}${strength}`;
+  const allow = `vet402 says ALLOW. ${ALLOW_MEANS} ${lastText(input)}${strength}${otherInputText(opts.asked)}`;
   if (input.verified_terms === null) {
     return { answer: allow, do: "compare_first", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
   }
@@ -179,8 +193,8 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       do: "compare_first",
       next:
         opts.mouth === "rest"
-          ? REST_COMPARE
-          : `Compare the payTo, asset, amount and network of the 402 you hold with verified_terms, or call again with ${missing.join(", ")} from that 402.`,
+          ? restCompare(presignCall({ url: opts.asked?.url, method: opts.asked?.method, network: canonicalNetworkId(sent.network ?? input.verified_terms.network), asked: sent.network !== undefined }))
+          : `Compare the payTo, asset, amount and network of the 402 you hold with verified_terms, or call again with ${missing.join(", ")} from that 402. ${GET_402}`,
     };
   }
   const why = mismatchOf(input, sent);
@@ -215,22 +229,32 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
     answer: d.answer,
     do: d.do,
     next: d.next,
-    money: {
-      about: MONEY_BEFORE_PAYING,
-      moved: "not_checked",
-      amount: offer ? amountText(offer) : null,
-      network: known,
-      to: sent.pay_to ?? null,
-      at: null,
-      amount_vs_last_price: vs,
-    },
+    // 402 の条件を 1 つも渡されていない答えに、まだ無い支払いの欄は出さない。
+    ...(sent.pay_to || sent.asset || sent.amount
+      ? {
+          money: {
+            about: MONEY_BEFORE_PAYING,
+            moved: "not_checked" as const,
+            amount: offer ? amountText(offer) : null,
+            network: known,
+            to: sent.pay_to ?? null,
+            at: null,
+            amount_vs_last_price: vs,
+          },
+        }
+      : {}),
     record: {
       last_price: last ? amountText(last) : null,
       last_paid_to: vt?.pay_to ?? null,
       last_delivered_at: vt?.verified_at ?? null,
-      tests: c
-        ? `vet402's own past purchases of this listing in ${c.window_days} days: ${testCountsText(c.paid_attempts, c.delivered, c.settled_not_delivered)}`
-        : "no purchase by vet402 on record for this answer",
+      // REST の答えは、同じ数を answer と delivery が言う。
+      ...(opts.mouth === "rest"
+        ? {}
+        : {
+            tests: c
+              ? `vet402's own past purchases of this listing in ${c.window_days} days: ${testCountsText(c.paid_attempts, c.delivered, c.settled_not_delivered)}`
+              : "no purchase by vet402 on record for this answer",
+          }),
     },
   };
 }
