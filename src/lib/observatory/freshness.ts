@@ -40,7 +40,7 @@ const cc = (surface: string, sources: readonly string[], cacheControl: string): 
 
 export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
   {
-    surface: "HTML pages that print observatory or /sellers aggregates (/, /observatory, /observatory/state, /sellers, /track-record)",
+    surface: "HTML pages that print observatory or /sellers aggregates (/, /observatory, /observatory/state, /sellers, /track-record, and the pages under /errors/)",
     sources: ["src/lib/observatory/public-read-revalidate.ts"],
     cacheControl: null,
     maxStaleSec: 300,
