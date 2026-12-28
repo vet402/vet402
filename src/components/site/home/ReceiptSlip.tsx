@@ -50,7 +50,7 @@ export function ReceiptSlip({ receipt }: { receipt: HomeReceipt }) {
       ),
     },
   ];
-  const reproduce = `curl -sL "${SITE_URL}/api/v1/observatory/export.csv?days=1" | grep ${r.purchaseId.slice(0, 8)}`;
+  const reproduce = `curl -sL '${SITE_URL}/api/v1/observatory/export.csv?days=1' | grep ${r.purchaseId.slice(0, 8)}`;
   return (
     <figure aria-labelledby="receipt-title" className="slip relative mt-16 min-w-0 border-y border-dashed border-brand-deep px-4 py-6 sm:px-6">
       <Corner className="-left-1.5 -top-1.5" />

@@ -4,6 +4,13 @@ import { isPublicScorePagePath, publicScoreRateLimitResponse } from "@/lib/scori
 import { isRecordPagePath, recordPageRateLimitResponse } from "@/lib/observatory/record-page-limit";
 import { invalidPayeeAddressHtml, isMalformedPayeePath } from "@/lib/payee/invalid-address-page";
 import { wantsDocsJson } from "@/lib/docs/docs-index";
+import { urlPrefixResponse } from "@/lib/url-prefix/proxy";
+import { shortUrlResponse } from "@/lib/short-url/proxy";
+import { prefersMarkdown } from "@/lib/front-door/accept";
+import { NO_TEXT_VERSION_TEXT } from "@/lib/front-door/not-found-text";
+import { ENTRY_PATH, isMdOfPageWithoutMd, markdownPathFor, namedRecordMarkdownPath, NEGOTIATED_HEADER, TEXT_ONLY_PAGES } from "@/lib/front-door/paths";
+import { isToolRead } from "@/lib/front-door/tool-reader";
+import { SITE_URL } from "@/lib/site-url";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -25,6 +32,40 @@ function generateNonce(): string {
 }
 
 export async function proxy(request: NextRequest) {
+  // /https://host/path（2026-12-28）: 短い判定の文字か /check?url= の頁へ。それ以外の道は null で素通りする。
+  const urlPrefix = urlPrefixResponse(request);
+  if (urlPrefix) return urlPrefix;
+  // /find/<仕事の言葉> と /tx/<網>/<取引>（2026-12-28）: 文字の route へ。それ以外の道は null。
+  const shortUrl = shortUrlResponse(request);
+  if (shortUrl) return shortUrl;
+  // 2026-12-28: 文字だけの版がある頁を、text/markdown を名指しした相手と道具（src/lib/front-door/tool-reader.ts）には文字で返す。
+  // ブラウザ・検索の巡回・カードの取得の答えは、この先で今までどおり HTML を作る。
+  if (request.method === "GET" || request.method === "HEAD") {
+    const path = request.nextUrl.pathname;
+    const wantsText = prefersMarkdown(request.headers.get("accept")) || isToolRead(request.headers);
+    const markdownPath = namedRecordMarkdownPath(path) ?? (wantsText ? markdownPathFor(path) : null);
+    if (markdownPath) {
+      const limited = isRecordPagePath(path) ? await recordPageRateLimitResponse(request, true) : null;
+      if (limited) return limited;
+      const to = request.nextUrl.clone();
+      to.pathname = markdownPath;
+      to.search = "";
+      const forwarded = new Headers(request.headers);
+      forwarded.set(NEGOTIATED_HEADER, "1");
+      return NextResponse.rewrite(to, { request: { headers: forwarded } });
+    }
+    if (Object.hasOwn(TEXT_ONLY_PAGES, path)) {
+      const to = request.nextUrl.clone();
+      to.pathname = TEXT_ONLY_PAGES[path]!;
+      return NextResponse.redirect(to, 307);
+    }
+    if (isMdOfPageWithoutMd(path)) {
+      return new NextResponse(NO_TEXT_VERSION_TEXT, {
+        status: 404,
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },
+      });
+    }
+  }
   // /docs is HTML only when Accept includes text/html. Other clients keep the 308.
   // A 308 from this proxy drops the body (Next replaces it with the Location path).
   const docsPath = request.nextUrl.pathname;
@@ -84,11 +125,15 @@ export async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", contentSecurityPolicy);
+  // OPTIONS に頁は無い。無い道の答えを、Accept に関係なく文字の route（404）に決めさせる。
+  if (request.method === "OPTIONS") requestHeaders.set("accept", "*/*");
 
   const response = NextResponse.next({
     request: { headers: requestHeaders },
   });
   response.headers.set("Content-Security-Policy", contentSecurityPolicy);
+  // ホームの文字だけの版の場所（RFC 8288）。HTML を読まずにヘッダだけで着ける。
+  if (request.nextUrl.pathname === "/") response.headers.set("Link", `<${SITE_URL}${ENTRY_PATH}>; rel="alternate"; type="text/markdown"`);
 
   return response;
 }

@@ -282,6 +282,62 @@ async function dropApprovalHoldOrHoldUnwritable(ledger, input) {
     }
     return null;
 }
+const OFFER_READ_TIMEOUT_MS = 10_000;
+/** The first exact Base USDC offer of a `payment-required` header that names this payee. */
+function offerOfPayee(header, payee) {
+    if (header === null)
+        return undefined;
+    try {
+        const accepts = JSON.parse(Buffer.from(header, "base64").toString("utf8")).accepts;
+        if (!Array.isArray(accepts))
+            return undefined;
+        for (const item of accepts) {
+            if (item?.scheme !== "exact" || item.network !== BASE_MAINNET)
+                continue;
+            const { amount, payTo, asset } = item;
+            if (typeof amount !== "string" || !/^\d+$/.test(amount) || typeof payTo !== "string" || typeof asset !== "string")
+                continue;
+            if (payTo.toLowerCase() !== payee.toLowerCase() || asset.toLowerCase() !== APPROVAL_BASE_USDC.toLowerCase())
+                continue;
+            return { network: BASE_MAINNET, amount, payTo, asset };
+        }
+    }
+    catch {
+        // Not a readable offer.
+    }
+    return undefined;
+}
+/** The rule of the paying functions: public https, or a server on this machine. */
+async function isSellerUrl(raw) {
+    const { protocol, hostname } = new URL(raw);
+    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]")
+        return protocol === "https:" || protocol === "http:";
+    const { isLocalHost } = await import("@vet402/sdk");
+    return protocol === "https:" && !isLocalHost(hostname);
+}
+/**
+ * One unpaid request to the seller, for an approval link after a refusal above the ceiling. It signs nothing and sends
+ * no payment header. Undefined for a URL that cannot be paid, and when the seller does not ask this payee's price, or asks no more than the ceiling.
+ */
+export async function readSellerOffer(input) {
+    try {
+        if (!(await isSellerUrl(input.url)))
+            return undefined;
+        const method = input.method.toUpperCase();
+        const response = await input.fetch(input.url, {
+            method,
+            ...(method === "POST" ? { body: "{}", headers: { "content-type": "application/json" } } : {}),
+            redirect: "manual",
+            signal: AbortSignal.timeout(OFFER_READ_TIMEOUT_MS),
+        });
+        void response.body?.cancel().catch(() => undefined);
+        const offer = response.status === 402 ? offerOfPayee(response.headers.get("payment-required"), input.payee) : undefined;
+        return offer !== undefined && BigInt(offer.amount) > BigInt(Math.round(input.ceilingUsd * 1_000_000)) ? offer : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
 async function resolveApprovalHoldFacts(payload, options) {
     const existing = payload.approval_hold_facts;
     if (existing !== undefined)
@@ -289,16 +345,17 @@ async function resolveApprovalHoldFacts(payload, options) {
     const x402Accept = payload.x402_accept;
     if (x402Accept === undefined || !options.payer)
         return undefined;
-    const { hostFromUrl, ledgerTestnetForNetwork, paymentRequestKey } = await import("@vet402/sdk");
+    const { hostFromUrl, ledgerTestnetForNetwork, paymentRequestKey, spendLedgerRequestKey } = await import("@vet402/sdk");
     const host = hostFromUrl(options.url);
-    if (!host)
+    if (!host || typeof spendLedgerRequestKey !== "function")
         return undefined;
-    const requestKey = await paymentRequestKey({
+    const journalKey = await paymentRequestKey({
         network: x402Accept.network,
         payer: options.payer,
         resource: options.url,
         request: { method: options.method, body: null },
     });
+    const requestKey = await spendLedgerRequestKey(journalKey, false, x402Accept.network, options.payer);
     return {
         nowMs: options.nowMs,
         requestKey,
@@ -554,7 +611,9 @@ export function enrichEarlyRefusalPayload(payload, env, setup) {
 export async function enrichToolPayloadWithApproval(payload, options) {
     const signed = payload.signed === true;
     const state = payload.payment_state;
-    if (signed || (state !== "not_paid" && state !== undefined && payload.decision !== "REFUSE")) {
+    // With allowRepeatPayment, "paid" names an earlier payment, and this call asks for a new one.
+    const refusedRepeat = options.allowRepeatPayment === true && state === "paid" && options.setup.rulesActive;
+    if (signed || (state !== "not_paid" && state !== undefined && payload.decision !== "REFUSE" && !refusedRepeat)) {
         return stripInternalApprovalFields(payload);
     }
     if (!approvalLinkFeatureEnabled(options.env, options.setup)) {

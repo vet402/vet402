@@ -19,6 +19,7 @@ import {
   matchSignatureForm,
   payeeMessage,
 } from "@/lib/verify-message";
+import { errorBody, RATE_LIMITED_MESSAGE } from "@/lib/api/error-body";
 
 // N-16 — payee self-verification. Sign the canonical message (payeeMessage,
 // @/lib/verify-message) with the payee wallet; a valid signature IS the proof of
@@ -65,25 +66,25 @@ export async function GET(request: NextRequest) {
   const limited = await consumeIpRateLimit(`payee-verify-get:${ip}`, GET_LIMIT, RL_WINDOW_MS);
   const rlHeaders = ipRateLimitHeaders(limited);
   if (!limited.allowed) {
-    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: rlHeaders });
+    return NextResponse.json(errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }), { status: 429, headers: rlHeaders });
   }
 
   const wallet = request.nextUrl.searchParams.get("wallet") ?? "";
   const name = request.nextUrl.searchParams.get("name") ?? "";
   const urlParam = request.nextUrl.searchParams.get("url");
   if (!isValidAddress(wallet)) {
-    return NextResponse.json({ error: "invalid_wallet_address" }, { status: 400, headers: rlHeaders });
+    return NextResponse.json(errorBody({ error: "invalid_wallet_address", message: "wallet must be a 0x address with 40 hex characters. Example: ?wallet=0x1111111111111111111111111111111111111111&name=Example" }), { status: 400, headers: rlHeaders });
   }
   if (!isCanonicalName(name)) {
     // Same rule the signer enforces: reject newlines/tabs/control chars and
     // over-length here so a caller cannot preview a message the POST would
     // reject, and cannot smuggle extra "wallet:" lines into the preview.
-    return NextResponse.json({ error: "invalid_name" }, { status: 400, headers: rlHeaders });
+    return NextResponse.json(errorBody({ error: "invalid_name", message: "name must be one line without control characters or spaces at the ends. Example: name=Example" }), { status: 400, headers: rlHeaders });
   }
   let url: string | undefined;
   if (urlParam) {
     if (!isSafeBoundUrl(urlParam)) {
-      return NextResponse.json({ error: "url_must_be_https" }, { status: 400, headers: rlHeaders });
+      return NextResponse.json(errorBody({ error: "url_must_be_https", message: "url must be an https URL. Example: url=https://example.com" }), { status: 400, headers: rlHeaders });
     }
     url = urlParam;
   }
@@ -102,7 +103,7 @@ export async function POST(request: NextRequest) {
   const limited = await consumeIpRateLimit(`payee-verify:${ip}`, POST_IP_LIMIT, RL_WINDOW_MS);
   if (!limited.allowed) {
     return NextResponse.json(
-      { error: "rate_limited" },
+      errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }),
       { status: 429, headers: ipRateLimitHeaders(limited) },
     );
   }
@@ -111,24 +112,24 @@ export async function POST(request: NextRequest) {
   try {
     json = await request.json();
   } catch {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: rlHeaders });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: "The body must be a JSON object with wallet, name, issued and signature. GET /api/v1/payees/verify?wallet=<0x address>&name=<name> returns the message to sign." }), { status: 400, headers: rlHeaders });
   }
   const parsed = schema.safeParse(json);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "invalid_request", details: parsed.error.flatten() },
+      errorBody({ error: "invalid_request", message: "details names the fields that did not pass. The body needs wallet, name, issued and signature.", details: parsed.error.flatten() }),
       { status: 400, headers: rlHeaders },
     );
   }
   const { wallet, name, url, issued, signature } = parsed.data;
   if (!isValidAddress(wallet)) {
-    return NextResponse.json({ error: "invalid_wallet_address" }, { status: 400, headers: rlHeaders });
+    return NextResponse.json(errorBody({ error: "invalid_wallet_address", message: "wallet must be a 0x address with 40 hex characters. Example: ?wallet=0x1111111111111111111111111111111111111111&name=Example" }), { status: 400, headers: rlHeaders });
   }
   if (url && !isSafeBoundUrl(url)) {
-    return NextResponse.json({ error: "url_must_be_https" }, { status: 400, headers: rlHeaders });
+    return NextResponse.json(errorBody({ error: "url_must_be_https", message: "url must be an https URL. Example: url=https://example.com" }), { status: 400, headers: rlHeaders });
   }
   if (Math.abs(Date.now() - Date.parse(issued)) > ISSUED_WINDOW_MS) {
-    return NextResponse.json({ error: "signature_expired" }, { status: 400, headers: rlHeaders });
+    return NextResponse.json(errorBody({ error: "signature_expired", message: "issued must be within 10 minutes of now. Get a new message from GET /api/v1/payees/verify and sign that one." }), { status: 400, headers: rlHeaders });
   }
 
   // Per-wallet write throttle (item 1): a valid signature proves control, but
@@ -143,7 +144,7 @@ export async function POST(request: NextRequest) {
   );
   if (!walletLimited.allowed) {
     return NextResponse.json(
-      { error: "rate_limited", scope: "wallet" },
+      errorBody({ error: "rate_limited", message: "Too many registrations for this wallet. Wait for the seconds in the Retry-After header, then send the same request.", scope: "wallet" }),
       { status: 429, headers: ipRateLimitHeaders(walletLimited) },
     );
   }
@@ -162,12 +163,12 @@ export async function POST(request: NextRequest) {
   });
   if (matched === "legacy_expired") {
     return NextResponse.json(
-      { error: "signature_message_legacy_expired", expectedMessage },
+      errorBody({ error: "signature_message_legacy_expired", message: "That message form is no longer accepted. Sign expectedMessage with the wallet and send it again.", expectedMessage }),
       { status: 400, headers: rlHeaders },
     );
   }
   if (matched === "none") {
-    return NextResponse.json({ error: "signature_mismatch", expectedMessage }, { status: 400 });
+    return NextResponse.json(errorBody({ error: "signature_mismatch", message: "The signature does not match. Sign expectedMessage exactly, with the wallet named in wallet.", expectedMessage }), { status: 400 });
   }
   const legacyMessage = matched === "legacy";
   if (legacyMessage) {
@@ -176,7 +177,7 @@ export async function POST(request: NextRequest) {
   }
 
   const db = getDb();
-  if (!db) return NextResponse.json({ error: "store_unavailable" }, { status: 503 });
+  if (!db) return NextResponse.json(errorBody({ error: "store_unavailable", message: "vet402 could not store the registration. Send the same request again in 30 seconds." }), { status: 503 });
   try {
     // 2026-08-18 (audit residual): monotonic write in a single statement (the
     // update fires only when the stored issued_at is NULL or strictly older),
@@ -184,10 +185,10 @@ export async function POST(request: NextRequest) {
     // applied to production. See @/lib/db/verify-writers.
     const result = await writePayeeVerification(db, { wallet, name, url: url ?? null, signature, issued });
     if (result === "stale_signature") {
-      return NextResponse.json({ error: "stale_signature" }, { status: 409 });
+      return NextResponse.json(errorBody({ error: "stale_signature", message: "A newer signature for this wallet is already stored. Get a new message from GET /api/v1/payees/verify and sign that one." }), { status: 409 });
     }
     if (result === "store_unavailable") {
-      return NextResponse.json({ error: "store_unavailable" }, { status: 503 });
+      return NextResponse.json(errorBody({ error: "store_unavailable", message: "vet402 could not store the registration. Send the same request again in 30 seconds." }), { status: 503 });
     }
     return NextResponse.json({
       ok: true,
@@ -203,10 +204,10 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     if (isMissingSchemaError(error)) {
-      return NextResponse.json({ error: "store_unavailable" }, { status: 503 });
+      return NextResponse.json(errorBody({ error: "store_unavailable", message: "vet402 could not store the registration. Send the same request again in 30 seconds." }), { status: 503 });
     }
     logServerErrorSafe("payee_verify", error);
-    return NextResponse.json({ error: "store_unavailable" }, { status: 503 });
+    return NextResponse.json(errorBody({ error: "store_unavailable", message: "vet402 could not store the registration. Send the same request again in 30 seconds." }), { status: 503 });
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET", "POST"]);

@@ -55,6 +55,7 @@ test("keyless GET /check over the resolve IP cap returns rate_limited with paid/
       "paid_check_network",
       "paid_check_price_usdc",
       "paid_check_url",
+      "summary",
     ]);
   });
 });

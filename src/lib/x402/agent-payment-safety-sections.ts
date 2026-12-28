@@ -2,6 +2,7 @@
 // AGENT_PAYMENT_SAFETY_PUBLISHED、AGENT_PAYMENT_SAFETY_PAGE、AGENT_PAYMENT_SAFETY_CLI、AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE を export する。
 // 入口: AGENT_PAYMENT_SAFETY_PUBLISHED、AGENT_PAYMENT_SAFETY_PAGE、AGENT_PAYMENT_SAFETY_CLI、AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE。
 // ============================================================
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import { KEYLESS_READ_STOP, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { VET402_PAY_VERSION } from "@/lib/connect/snippets";
@@ -38,7 +39,7 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
     cli: {
       title: "Stop a script from the terminal",
       body:
-        "npx vet402 check followed by the URL prints vet402's decision for that URL. It exits 0 for ALLOW, 1 for BLOCK, 2 for WARN or UNKNOWN, and 3 for a usage or network error, so a script can stop on any code other than 0. It needs no key and no wallet, and nothing is paid.",
+        "npx vet402 check followed by the URL prints vet402's decision for that URL. It exits 0 for ALLOW, 1 for BLOCK, 2 for WARN or UNKNOWN, and 3 for a usage or network error, so a script can stop on any code other than 0. It needs no key and no wallet, and nothing is paid." + keylessDailyNote(),
     },
     presign: {
       title: "Scan the 402 before signing",
@@ -48,12 +49,12 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
     refuse: {
       title: "Refuse in code before the signer is reached",
       body:
-        `npm install vet402@${VET402_PAY_VERSION} viem. Put the private key of a wallet with a little USDC on Base in BUYER_PRIVATE_KEY. This pays real USDC, at most 0.05. payOrRefuse in the vet402 package reads the decision first. On BLOCK, and on WARN by default, it refuses before the 402 is fetched, and the signer is not called. When vet402 has no record of the URL, it refuses on Solana before the 402 is fetched. On Base it fetches the 402 and judges its payTo by the payee score instead. Before it signs, it compares the 402 with the verified pay_to and amount. A 0x payee pays on Base and a base58 payee pays on Solana.`,
+        `npm install vet402@${VET402_PAY_VERSION} viem. Put the private key of a wallet with a little USDC on Base in BUYER_PRIVATE_KEY. This pays real USDC, at most 0.05. payOrRefuse in the vet402 package reads the decision first. On BLOCK, and on WARN by default, it refuses before the 402 is fetched, and the signer is not called. When vet402 has no record of the URL, it refuses on Solana before the 402 is fetched, and it refuses on Base when vet402 knows another URL on that host. For a host vet402 does not know, on Base, it fetches the 402 and judges its payTo by the payee score instead. Before it signs, it compares the 402 with the pay_to, currency, network and amount of the last delivered purchase on record. A lower amount passes, and a different pay_to does not. safePay in @vet402/sdk makes the same comparison, and by default it may pay another seller with the same input shape after a stop. Set fallback to "off" to pay this URL or nobody. A 0x payee pays on Base and a base58 payee pays on Solana.`,
     },
     after: {
       title: "After the payment",
       body:
-        "Keep the transaction hash with the response. If the payment settled and nothing usable came back, the x402 refunds page explains when a refund is possible. vet402 records past purchases. It does not insure a payment, hold customer funds, or refund one.",
+        "Keep the transaction hash with the response. Use the response when status is paid. A paymentState of paid says that the money moved, and it can come with the status failed and a part of an answer. A paymentState of may_have_paid says that it moved or can still move. A new run of the code above does not remember that payment, so run the authorization check at https://vet402.com/errors/settle-unconfirmed first, and pay again after it says EXPIRED UNUSED. If the payment settled and nothing usable came back, the x402 refunds page explains when a refund is possible. vet402 records past purchases. It does not insure a payment, hold customer funds, or refund one.",
     },
   },
 } as const;

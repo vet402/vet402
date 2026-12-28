@@ -708,7 +708,7 @@ function ResultWord({ r }: { r: ShownRow }) {
 }
 
 /** 「どちらの側か」の語（delivered・照合待ちは側を持たない）。 */
-function sideWord(r: ShownRow): string {
+export function sideWord(r: ShownRow): string {
   if (r.bucket === "delivered") return "no failure (delivered)";
   if (r.bucket === "pending") {
     // 2026-10-21 A-16 再点検: 遅延回収の待ちは HTTP の値を言う（awaiting on-chain は照合待ちと tx を名指した 2xx だけ）。

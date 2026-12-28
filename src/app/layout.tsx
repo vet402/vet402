@@ -5,6 +5,7 @@ import "./globals.css";
 import { fragmentMono, inter, martianMono } from "./fonts";
 import { SiteChrome } from "@/components/site/SiteChrome";
 import PageViewBeacon from "@/components/site/PageViewBeacon";
+import { HTML_ENTRY_ATTRIBUTES } from "@/lib/front-door/html-entry";
 import { SITE_URL } from "@/lib/site-url";
 
 // 2026-11-09: オーナーが承認した共有画像に合わせ、既定の title / og:title / twitter:title は
@@ -113,6 +114,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
+      {...HTML_ENTRY_ATTRIBUTES}
       className={`${inter.variable} ${martianMono.variable} ${fragmentMono.variable} h-full antialiased`}
     >
       <head />

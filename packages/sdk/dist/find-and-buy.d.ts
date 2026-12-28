@@ -95,6 +95,8 @@ export type FindAndBuyResult = {
     approval_hold_facts?: SafePayResult["approval_hold_facts"];
     protectRefund?: FindAndBuyQuoteResult["protectRefund"];
     leftOut?: FindLeftOut;
+    /** The payment that stopped this call. Set when `reasonCodes` names an earlier payment and its record is known. */
+    previousPayment?: SafePayResult["previousPayment"];
 };
 export declare function signingStartedButPayUnconfirmed(paymentSigningStarted: boolean, result: SafePayResult, signedAfterPay: boolean): boolean;
 /** Maps one safePay result to a find-and-buy buy outcome and releases session budget when safe. */

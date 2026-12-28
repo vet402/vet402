@@ -85,6 +85,10 @@ import type { PayDecisionRecord, PayEvidencePolicy, PayPolicy, SpendLedger, SvmP
 import type { MaxPerTxUsdResolution } from "./ceiling.js";
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
 export declare const SOLANA_PAYEE_RE: RegExp;
+export declare const BASE_MAINNET_NETWORK = "eip155:8453";
+export declare const SOLANA_MAINNET_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+/** vet402 allows the seller, and the per-payment ceiling is the only thing that refused. */
+export declare function refusedOnlyByCeiling(result: PayIfTrustedResult): boolean;
 /**
  * この橋が**自分で足す**拒否語。型 {@link RefuseReason} はここから導く——`refuse(...)` の引数は
  * 裸の `string[]` ではないので、この配列に無い語をリテラルで書けばコンパイルで止まる
@@ -145,6 +149,8 @@ export type PayIfTrustedInput = {
     method?: string;
     /** 事前に知っている受取アドレス。402 が名乗る `payTo` との一致を要求する（§14.1 #2）。 */
     payee?: string;
+    /** The network the vet402 reads name. Default: Solana mainnet for a base58 `payee`, Base for a 0x one, none without a payee. */
+    network?: string;
     amountUsd?: number;
     maxPerTxUsd?: number;
     /**
@@ -244,6 +250,8 @@ export type PayIfTrustedResult = {
      */
     settlement: "settle_claimed" | null;
     measurement: PayIfTrustedMeasurement;
+    /** The network the decision was read for. Null when no network was named. vet402 then reads the Base listing first. */
+    decision_network?: string | null;
     /**
      * SDK の `payOrRefuse` が出した決定行（`PayDecisionRecord`）を**そのまま**通す。
      * `evidence[]` には `/decision` の行に加えて The Graph subgraph の行（`source: "subgraph"`・
@@ -255,6 +263,7 @@ export type PayIfTrustedResult = {
     /** EIP-3009 validBefore (unix seconds) when FAILED with a live authorization. */
     validBefore?: string | null;
 };
+/** 判定を引き、全部の関門を通ったときにだけ signer へ到達する。 */
 export declare function payIfTrusted(input: PayIfTrustedInput): Promise<PayIfTrustedResult>;
 /**
  * 呼び出し側の誤りを、通信の前に落とす。**正典は SDK の `assertEvidencePolicy` /

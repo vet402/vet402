@@ -5,7 +5,7 @@ import { resolveMcpBearerApiKey } from "./api-client.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
 import {
   DEFAULT_CONTENT_CHARS,
-  moneySummary,
+  moneySummary, WALLET_ERROR_SUMMARY,
   PAID_CONTENT_DIR_ENV,
   readPaidContent,
   READ_LIMIT_MS,
@@ -20,8 +20,10 @@ import { resolveSpendDirectory, type SpendLedgerSetup } from "./spend-ledger-env
 import { spendSummaryExtras } from "./spend-ledger-notes.js";
 import { mcpSessionSpendBridge } from "./session-spend-bridge.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
+import { applyEarlierPayment } from "./earlier-payment.js";
 import { watchSignatures } from "./signature-watch.js";
 import type { SpendLedger } from "@vet402/sdk";
+import { KEYLESS_DAILY_LIMIT_HINT } from "./pro-keyless-hint.js";
 
 export type FindAndPayMode = "quote" | "buy";
 
@@ -77,6 +79,8 @@ export type FindAndPayToolOutput = {
   attempts?: unknown[];
   evidence?: unknown;
   undelivered?: unknown[];
+  /** The earlier payment that stopped this buy, when one did. */
+  previous_payment?: unknown;
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
@@ -129,6 +133,8 @@ type SdkBuyResult = {
   x402_accept?: Record<string, unknown>;
   approval_hold_facts?: Record<string, unknown>;
   protectRefund?: SdkProtectRefund;
+  /** The record of an earlier payment for this job. Set when it stopped the buy. */
+  previousPayment?: { resource?: unknown } | null;
   leftOut?: SdkQuoteResult["leftOut"];
 };
 
@@ -197,6 +203,8 @@ function pickNextAction(mode: FindAndPayMode, result: {
   if (result.paymentState === "paid" && (result.status === "paid" || result.status === "no_payment_required")) {
     return "use_response";
   }
+  // An earlier payment, or one that may exist, comes before any new quote.
+  if (result.paymentState !== "not_paid") return "stop_or_ask_human";
   if (
     codes.some(
       (c) =>
@@ -258,9 +266,6 @@ function findEmptyDetail(left: SdkQuoteResult["leftOut"]): string | undefined {
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
-const KEYLESS_DAILY_QUOTE_HINT =
-  "The free keyless limit for today is used up. Set VET402_API_KEY (free at https://vet402.com/signup) and try again.";
-
 function quoteHasKeylessDailyLimit(result: SdkQuoteResult): boolean {
   if (result.alternatives.some((a) => a.quoteStatus === "keyless_daily_limit")) return true;
   return result.reasonCodes.includes("keyless_daily_limit");
@@ -277,7 +282,7 @@ function quoteSummary(result: SdkQuoteResult, maxUsd: number, notes: string[]): 
   const lead =
     emptyHint ??
     `No payable seller in this find list (${result.reasonCodes.join(", ") || "no match"}).`;
-  const limitHint = quoteHasKeylessDailyLimit(result) ? KEYLESS_DAILY_QUOTE_HINT : undefined;
+  const limitHint = quoteHasKeylessDailyLimit(result) ? KEYLESS_DAILY_LIMIT_HINT : undefined;
   return [lead, limitHint, ...notes].filter(Boolean).join(" ");
 }
 
@@ -288,21 +293,46 @@ function buySummary(
   notes: string[],
   spendExtra: string[],
 ): string {
+  // This call signed nothing and the money state is still not "not_paid": it describes the earlier payment.
+  const earlier =
+    signedUsd === 0 && result.paymentState !== "not_paid" &&
+    (result.previousPayment != null || result.reasonCodes.includes("spend_ledger_unreadable"));
+  const paidUrl = result.previousPayment?.resource;
   const answer =
     result.status === "no_payment_required"
       ? "The seller answered without asking for a payment."
+      : result.reasonCodes.includes("wallet_did_not_sign") && result.paymentState === "not_paid"
+        ? WALLET_ERROR_SUMMARY
       : moneySummary({
           state: result.paymentState,
           answer: result.response ? "arrived" : "none",
-          url: result.finalUrl ?? "",
-          earlier: false,
+          url: result.finalUrl ?? (earlier && typeof paidUrl === "string" && paidUrl !== "" ? paidUrl : "this job"),
+          earlier,
           status: result.status,
           reasonCodes: result.reasonCodes,
+          previousPayment: result.previousPayment,
         });
   return [answer, `Signed ${signedUsd} USD of ${maxUsd} USD.`, ...notes, ...spendExtra].filter(Boolean).join(" ");
 }
 
 export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAndPayToolDeps): Promise<FindAndPayToolOutput> {
+  const out = await runFindAndPayToolCore(input, deps);
+  if (out.mode_effective !== "buy" || out.payment_state !== "not_paid" || !hasQAndUrl(input).ok) return out;
+  // The buy itself was not reached or found nothing on its ledger. The URL can still have a payment of its own.
+  const told = await applyEarlierPayment(out, {
+    url: input.url,
+    label: input.url ?? "this job",
+    method: "GET",
+    payer: deps.signer?.address ?? null,
+    job: sourceFromInput(input),
+    ...(deps.spendSetup.ledger === undefined ? {} : { spendLedger: deps.spendSetup.ledger }),
+    ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
+    ...(deps.fetch ? { fetch: deps.fetch } : {}),
+  });
+  return told.payment_state === "not_paid" ? out : { ...told, next_action: "stop_or_ask_human" };
+}
+
+async function runFindAndPayToolCore(input: FindAndPayToolInput, deps: FindAndPayToolDeps): Promise<FindAndPayToolOutput> {
   const mode: FindAndPayMode = input.mode ?? DEFAULT_FIND_AND_PAY_MODE;
   const ceiling = resolveMaxPerTxUsd(input.maxUsd, deps.env[MAX_PER_TX_USD_ENV]);
   const maxUsd = ceiling.effective;
@@ -461,7 +491,7 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
         ? payResult.protectRefund
         : "unknown";
     const buySummaryText =
-      findEmptyLead !== undefined
+      findEmptyLead !== undefined && payResult.paymentState === "not_paid"
         ? [findEmptyLead, ...notes, ...spendExtra].filter(Boolean).join(" ")
         : buySummary(payResult!, maxUsd, signedUsdForReturn, notes, spendExtra);
     const leftOutField =
@@ -482,6 +512,7 @@ export async function runFindAndPayTool(input: FindAndPayToolInput, deps: FindAn
       ...(Array.isArray(payResult!.attempts) ? { attempts: payResult!.attempts } : {}),
       ...(payResult!.evidence !== undefined ? { evidence: payResult!.evidence } : {}),
       ...(Array.isArray(payResult!.undelivered) ? { undelivered: payResult!.undelivered } : {}),
+      ...(payResult!.previousPayment != null ? { previous_payment: payResult!.previousPayment } : {}),
       ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
       ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
       ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),

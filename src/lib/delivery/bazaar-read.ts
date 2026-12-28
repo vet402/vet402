@@ -12,6 +12,7 @@ import {
   bazaarCatalogProbeMethod,
   bazaarDeliveryFieldFromFeedRow,
   bazaarItemAcceptNetwork,
+  bazaarItemDeclaredMethod,
   bazaarItemMethod,
   bazaarItemResourceUrl,
   type BazaarDeliveryField,
@@ -118,7 +119,8 @@ export async function readBazaarDeliveryByResourceUrl(
   return { snapshot, canonicalUrl: c.url, delivery: null };
 }
 
-export type BazaarAnnotateKey = { index: number; canonical: string; method: string; network: string | null };
+/** method_undeclared: item に method が無い。by-resource と同じく GET、POST の順に探す。 */
+export type BazaarAnnotateKey = { index: number; canonical: string; method: string; network: string | null; method_undeclared?: true };
 
 export function bazaarAnnotateKeys(items: unknown[]): BazaarAnnotateKey[] {
   const out: BazaarAnnotateKey[] = [];
@@ -133,6 +135,7 @@ export function bazaarAnnotateKeys(items: unknown[]): BazaarAnnotateKey[] {
       canonical: c.url,
       method,
       network: bazaarItemAcceptNetwork(items[index]),
+      ...(bazaarItemDeclaredMethod(items[index]) === null ? { method_undeclared: true as const } : {}),
     });
   }
   return out;
@@ -141,13 +144,17 @@ export function bazaarAnnotateKeys(items: unknown[]): BazaarAnnotateKey[] {
 export async function readBazaarDeliveryAnnotateBatch(
   db: Db,
   keys: BazaarAnnotateKey[],
-): Promise<{ snapshot: DeliveryFeedSnapshot; byIndex: Map<number, BazaarDeliveryField | null> }> {
+): Promise<{ snapshot: DeliveryFeedSnapshot; byIndex: Map<number, BazaarDeliveryField | null>; reasonByIndex: Map<number, string> }> {
   const snapshot = await getDeliveryFeedSnapshotCached(db);
   const index = buildBazaarFeedRowIndex(snapshot.rows);
   const byIndex = new Map<number, BazaarDeliveryField | null>();
+  const reasonByIndex = new Map<number, string>();
   for (const k of keys) {
-    const row = lookupInIndex(index, k.canonical, k.method, k.network);
+    const methods = k.method_undeclared ? ["GET", "POST"] : [k.method];
+    let row: DeliveryFeedRow | null = null;
+    for (const method of methods) row ??= lookupInIndex(index, k.canonical, method, k.network);
     byIndex.set(k.index, row ? bazaarDeliveryFieldFromFeedRow(row) : null);
+    if (!row) reasonByIndex.set(k.index, `no_record_for_method_${methods.join("_or_")}`);
   }
-  return { snapshot, byIndex };
+  return { snapshot, byIndex, reasonByIndex };
 }

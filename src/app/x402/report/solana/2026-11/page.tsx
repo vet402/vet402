@@ -346,14 +346,14 @@ export default async function SolanaDeliveryReportPage() {
           .
         </p>
         <pre className="doc-p overflow-x-auto border border-hair p-3 text-sm">
-          <code>{`curl -sLO "https://raw.githubusercontent.com/vet402/vet402/main/scripts/reports/reproduce-solana-month.py"
+          <code>{`curl -sLO 'https://raw.githubusercontent.com/vet402/vet402/main/scripts/reports/reproduce-solana-month.py'
 ${recount}`}</code>
         </pre>
         {frozen ? (
           <>
             <p className="doc-p">To check the frozen file by hand, compare its SHA-256 with the value above.</p>
             <pre className="doc-p overflow-x-auto border border-hair p-3 text-sm">
-              <code>{`curl -sL -o month.csv "${d.source.csvUrl}"
+              <code>{`curl -sL -o month.csv '${d.source.csvUrl}'
 shasum -a 256 month.csv`}</code>
             </pre>
           </>

@@ -1,3 +1,4 @@
+import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 
 /** 名簿なしの golden 比較から除く欄（試験名に列挙する）。 */
@@ -83,7 +84,56 @@ function atCurrentRulesVersion(value: unknown): unknown {
   );
 }
 
+/** Sentences reworded on 2026-12-28, as recorded and as they read now. */
+const REWORDED_1228: readonly (readonly [recorded: string, now: string])[] = [
+  [
+    "Open diagnose_url from check_x402_seller to read the live 402.",
+    "diagnose_url from check_x402_seller checks the format of the live 402. A pass there is a format result, and it says nothing about what comes back after payment.",
+  ],
+  [
+    "Having no record says nothing about the URL itself.",
+    "Having no record says nothing about the URL itself. To look for a seller with a record, describe what you need: https://vet402.com/api/v1/find?q=<what you need>.",
+  ],
+];
+const NOT_PAID_YET_1228 = "vet402 has no paid test of this listing on record. Hold the payment until a person decides, or pick a seller with a record.";
+/** The next step of a WARN, reworded on 2026-12-28 to the instruction of /index.md: hold and ask. */
+const GENERAL_WARN_1228 = "Treat this as uncertain. The record is old or incomplete. Hold the payment until a person decides, or pick another URL.";
+const GENERAL_WARN = "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.";
+
+/**
+ * The golden answers were recorded before 2026-12-28. Since then an answer also carries related_listings (empty in every
+ * recorded scene), and the sentences above changed. next_action changes only where the recorded reason_codes say
+ * l1_not_attempted. Every other byte, verdicts included, is still compared as recorded.
+ */
+function atWording1228(value: unknown): unknown {
+  if (typeof value === "string") return REWORDED_1228.reduce((s, [from, to]) => (s.endsWith(from) ? s.slice(0, -from.length) + to : s), value);
+  if (Array.isArray(value)) return value.map(atWording1228);
+  if (typeof value !== "object" || value === null) return value;
+  const codes = (value as { reason_codes?: unknown }).reason_codes;
+  // An answer without a verdict recorded next_action null. Since 2026-12-28 it carries the one no-record sentence.
+  const row = value as { recommendation?: unknown; rules_version?: unknown };
+  const noVerdict = row.recommendation === null && row.rules_version !== undefined;
+  const notPaid = Array.isArray(codes) && codes.includes("l1_not_attempted");
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([k, v]): [string, unknown][] => {
+      if (k === "next_action" && v === null && noVerdict) return [[k, NO_RECORD_STEP]];
+      if (k === "next_action" && v === GENERAL_WARN) return [[k, notPaid ? NOT_PAID_YET_1228 : GENERAL_WARN_1228]];
+      if (k === "same_resource_listings") return [[k, atWording1228(v)], ["related_listings", []]];
+      return [[k, atWording1228(v)]];
+    }),
+  );
+}
+
 export function goldenMouthExpected(scene: string, goldenMouth: unknown): unknown {
+  return atWording1228(goldenMouthAsRecorded(scene, goldenMouth));
+}
+
+function goldenMouthAsRecorded(scene: string, goldenMouth: unknown): unknown {
+  // 2026-12-28: 記録の無い URL の safe_pay_plan は、そのまま写せる支払いの行を出さない。ほかの欄は見本のまま比べる。
+  if (scene === "not_in_catalog") {
+    const mouth = goldenMouth as { safe_pay_plan: Record<string, unknown> };
+    return atCurrentRulesVersion({ ...mouth, safe_pay_plan: { ...mouth.safe_pay_plan, sdk_call: null } });
+  }
   if (scene !== "network_unmatched") return atCurrentRulesVersion(goldenMouth);
   if (typeof goldenMouth !== "object" || goldenMouth === null) return goldenMouth;
   return atCurrentRulesVersion({ ...(goldenMouth as Record<string, unknown>), batch: BLOCK_LIST_GOLDEN_NETWORK_UNMATCHED_BATCH });

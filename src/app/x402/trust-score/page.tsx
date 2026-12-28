@@ -1,6 +1,6 @@
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import type { Metadata } from "next";
-import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
-import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
+import { readDecoration } from "@/lib/public/records-read";
 import Link from "next/link";
 import { headers } from "next/headers";
 import CodeBlock from "@/components/docs/CodeBlock";
@@ -33,11 +33,8 @@ function fmt(n: number): string {
 
 export default async function TrustScorePage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const statsRead = await readRecord(() => getObservatoryStatsCached());
-  if (isRecordsUnread(statsRead)) {
-    return <PublicRecordsFailedPage title={PAGE.title} />;
-  }
-  const stats = statsRead;
+  // 件数は飾り。読めなくても説明は出す（その時は数を書かない）。
+  const stats = await readDecoration(() => getObservatoryStatsCached(), null);
   const live = stats !== null && stats.l1.attempts > 0;
   const readAt = stats?.readAt;
   const article = articleJsonLd({
@@ -108,8 +105,14 @@ export default async function TrustScorePage() {
         </h2>
         <p className="doc-p">{PAGE.sections.counts.body}</p>
         <p className="doc-p">
-          This ledger read: {fmt(stats.l1.settled)} settled L1 purchases, {fmt(stats.l1.delivered)} delivered, as of{" "}
-          <time dateTime={readAt}>{readAt.slice(0, 10)}</time> (UTC).{" "}
+          {live && readAt ? (
+            <>
+              This ledger read: {fmt(stats.l1.settled)} settled L1 purchases, {fmt(stats.l1.delivered)} delivered, as of{" "}
+              <time dateTime={readAt}>{readAt.slice(0, 10)}</time> (UTC).{" "}
+            </>
+          ) : (
+            "The ledger could not be read for this rendering, so no counts are shown. "
+          )}
           <Link href="/observatory/state" className="doc-link">
             State of x402
           </Link>
@@ -134,7 +137,7 @@ export default async function TrustScorePage() {
         </h2>
         <p className="doc-p">
           GET /api/v1/check returns the delivery facts and recommendation vet402 publishes instead of a 0 to 100
-          score. The example URL is a delivered listing vet402 uses on the home paste form.
+          score. The example URL is a delivered listing vet402 uses on the home paste form.{keylessDailyNote()}
         </p>
         <CodeBlock label="GET /api/v1/check" code={AEO_CHECK_CURL_GEDX402} />
         <p className="doc-p mt-4">Illustrative JSON shape (not a live read):</p>

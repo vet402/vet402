@@ -129,7 +129,7 @@ function sampleListing(): FindListing {
     description: "hourly weather forecast",
     observatoryId: "00000000-0000-4000-8000-000000000001",
     network: "eip155:8453",
-    priceAmount: "10000",
+    priceAsset: null, priceAmount: "10000",
     delivered30d: 10,
     paidAttempts30d: 12,
     resultUnseen30d: 0,

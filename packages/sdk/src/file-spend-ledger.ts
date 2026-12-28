@@ -11,6 +11,7 @@ import {
   finishPaymentOnLedger,
   isMaxPerDaySpendRule,
   ledgerInfraShouldBlockWhenRulesOptional,
+  openPaymentsOnLedger,
   parseSpendLedgerFile,
   pickExpiredPendingForReconcile,
   beginApprovalHoldOnLedger,
@@ -181,6 +182,20 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
     }
   }
 
+  /** False only when there is no ledger yet, or a whole one says no rules were ever applied. */
+  async function ledgerMayHaveHadRules(): Promise<boolean> {
+    const { lstatSync, readFileSync } = await import("node:fs");
+    try {
+      // A pipe or a link in its place is not read: it could wait forever or show another file.
+      if (!lstatSync(ledgerPath).isFile()) return true;
+      const file = parseSpendLedgerFile(JSON.parse(readFileSync(ledgerPath, "utf8")));
+      return file === null || file.rulesSeen;
+    } catch (error) {
+      // ENOTDIR: a file stands where a folder of this path would be, so no ledger is there either.
+      return !["ENOENT", "ENOTDIR"].includes(errnoCode(error) ?? "");
+    }
+  }
+
   async function tagInfraRefusal(refusal: SpendLedgerRefusal): Promise<SpendLedgerRefusal> {
     if (
       refusal.code !== "spend_ledger_unreadable" &&
@@ -200,6 +215,9 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
       } catch {
         rulesActive = ledgerInfraShouldBlockWhenRulesOptional(rulesEnforced, rulesFilePresent, undefined);
       }
+    } else if (!rulesActive) {
+      // Busy or unwritable: the ledger itself was not looked at yet, and it may say that spend rules were in use here.
+      rulesActive = await ledgerMayHaveHadRules();
     }
     return new SpendLedgerRefusal(refusal.code, {
       busyFiles: refusal.busyFiles,
@@ -538,6 +556,18 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
         });
       } catch {
         return false;
+      }
+    },
+    listOpenPayments: async () => {
+      await waitBeforeReadingPaymentStores();
+      try {
+        // No lock: the file is replaced in one step, so a read sees one whole version of it.
+        return { ok: true as const, rows: openPaymentsOnLedger((await readLedgerOrThrow()).rows, clock()) };
+      } catch {
+        const { lstat } = await import("node:fs/promises");
+        // A file stands where a folder of this path would be, so there is no ledger.
+        const code = await lstat(ledgerPath).then(() => undefined, errnoCode);
+        return code === "ENOTDIR" ? { ok: true as const, rows: [] } : { ok: false as const };
       }
     },
     recordAnswerSavedPath: async (input) => {

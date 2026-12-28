@@ -15,6 +15,7 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { SITE_URL } from "@/lib/site-url";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { publicChainLabel } from "@/lib/observatory/chains";
+import { DeliveryShareNote } from "@/components/site/DeliveryShareNote";
 import { TableScroll } from "@/components/site/TableScroll";
 import { GUIDE_UPDATED } from "@/components/site/x402-answers";
 import { PINNED_ASSETS_WITH_ISSUER_TEXT } from "@/lib/observatory/settlement-assets";
@@ -221,6 +222,8 @@ export default async function X402StatisticsPage() {
             names the same figures and carries <code>retrievedAt</code> for when that response was assembled.
           </p>
         ) : null}
+
+        <DeliveryShareNote self="/x402/statistics" />
 
         <h2 className="sec-head">
           <span className="sec-no">2.</span>

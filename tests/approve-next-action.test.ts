@@ -167,6 +167,7 @@ for (const args of [{ url: "https://api.example.org/x" }, { query: "weather" }])
       ...productionMcpDeps(),
       findAlternatives: (async () => ({ fetchedAt: "2026-12-01T00:00:00.000Z", listings: [listing] })) as never,
       findUntested: (async () => []) as never,
+      checkFindRows: (async (rows: { observatoryId: string }[]) => new Map(rows.map((r) => [r.observatoryId, { recommendation: "ALLOW" as const, reason_codes: [], checked_at: null }]))) as never,
       requestApproval: (async (_db, _deps, input) => openApproval(input.url)) as typeof requestPaymentApproval,
     };
     const handler = createMcpHandler((server) => registerVet402Tools(server, deps, { unavailable: false }), {

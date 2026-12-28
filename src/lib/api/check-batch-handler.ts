@@ -13,6 +13,7 @@ import { getCheckSellerCached, type CheckSellerCacheTiming } from "@/lib/api/che
 import { batchItemTermsMatch } from "@/lib/api/check-batch-terms";
 import { termsDecisionForCheckOutput } from "@/lib/api/presign-handler";
 import { withNoindex } from "@/lib/api/public-read-robots";
+import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
@@ -123,14 +124,17 @@ function acceptRawFromItem(item: Record<string, unknown>): unknown {
 }
 
 function urlFromItem(item: Record<string, unknown>): string | null {
-  if (typeof item.url === "string" && isHttpsAbsoluteUrl(item.url)) return item.url;
+  const url = typeof item.url === "string" ? item.url : null;
+  if (url !== null && isHttpsAbsoluteUrl(url)) return url;
   const pr = item.payment_requirements;
   if (isObj(pr)) {
     if (typeof pr.resource === "string" && isHttpsAbsoluteUrl(pr.resource)) return pr.resource;
     const res = pr.resource;
     if (isObj(res) && typeof res.url === "string" && isHttpsAbsoluteUrl(res.url)) return res.url;
   }
-  return null;
+  // Only when neither names an https URL: the resource of the 402 is more exact than a completed url.
+  const completed = url === null ? null : completeHttpsUrl(url);
+  return completed !== null && isHttpsAbsoluteUrl(completed) ? completed : null;
 }
 
 export type ParsedBatchItem =

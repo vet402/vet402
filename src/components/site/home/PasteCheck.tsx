@@ -12,6 +12,7 @@ import { verdictCardDataFromCheck } from "@/lib/verdict/card-data";
 import { checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
 
 type CheckBody = {
+  verified_terms?: { network: string } | null;
   recommendation?: string | null;
   reason_codes?: string[];
   reasons?: Array<{ code: string; text: string }>;
@@ -151,8 +152,8 @@ function encodeDiagnoseQueryComponent(raw: string): string {
   return out;
 }
 
-function diagnoseCurlLine(raw: string): string {
-  return `curl -s "https://vet402.com/api/v1/diagnose?url=${encodeDiagnoseQueryComponent(raw)}"`;
+export function diagnoseCurlLine(raw: string): string {
+  return `curl -s 'https://vet402.com/api/v1/diagnose?url=${encodeDiagnoseQueryComponent(raw)}'`;
 }
 
 type PasteOutcome = "record" | "same_host" | "none";
@@ -620,7 +621,7 @@ export function PasteCheck({
                 recordHref={recordHref}
                 nextStep={
                   verdict === "ALLOW" || verdict === "WARN" || verdict === "BLOCK"
-                    ? verdictNextStep(verdict, check.reason_codes)
+                    ? verdictNextStep(verdict, check.reason_codes, check.verified_terms)
                     : null
                 }
                 onCopy={(tab) => {

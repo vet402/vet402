@@ -6,9 +6,10 @@
 // Listed only when GATEWAY_PAY_PLAN_ENABLED is exactly "true" (default off).
 // The body lives here so tools.ts carries one registration line.
 // ============================================================
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { ToolRegistrar } from "./register";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
+import { listRequired } from "./required-args";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { GatewayReadError, estimateGatewayFees, readGatewayBalances, type GatewayFetch } from "@/lib/gateway/api";
 import { NOT_GATEWAY_CHAINS, isEvmAddress } from "@/lib/gateway/chains";
@@ -171,7 +172,8 @@ export const gatewayPayPlanInput = z
   .object({
     address: z.string().max(64).optional().describe(INPUT_TEXT.gateway_address),
   })
-  .strict();
+  .strict()
+  .meta(listRequired("address"));
 
 const usdc = z.string().regex(/^-?[0-9]+(\.[0-9]{1,6})?$/);
 const route = z.enum(["gateway_batched", "mint_then_exact"]);
@@ -292,7 +294,7 @@ export async function runGatewayPayPlanTool(
 
 /** Registers gateway_pay_plan when GATEWAY_PAY_PLAN_ENABLED is "true". Calls Circle, so openWorldHint is true. */
 export function registerGatewayPayPlanTool(
-  server: McpServer,
+  server: ToolRegistrar,
   deps: GatewayPayPlanDeps | undefined,
   state: { unavailable: boolean },
 ): void {

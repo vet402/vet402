@@ -165,7 +165,9 @@ async function compareDaysPaths(search: string, ip: string) {
     // 未知の引数の誤りで返す allowed は、export が delivery の一覧に include を足した物であること。それ以外は同じ。
     if (Array.isArray(jL.allowed) && Array.isArray(jD.allowed)) {
       assert.deepEqual(jL.allowed, [...(jD.allowed as unknown[]), "include"], search);
-      assert.deepEqual({ ...jD, allowed: null }, { ...jL, allowed: null }, search);
+      // call は自分の口の URL なので、道だけ export.csv にそろえてから比べる（問い合わせの部分は同じはず）。
+      const callD = (jD.call as string | undefined)?.replace("/observatory/delivery.csv", "/observatory/export.csv");
+      assert.deepEqual({ ...jD, allowed: null, call: callD }, { ...jL, allowed: null, call: jL.call }, search);
     } else {
       assert.deepEqual(jD, jL);
     }

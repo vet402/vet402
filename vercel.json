@@ -171,6 +171,10 @@
       "schedule": "30 13 * * *"
     },
     {
+      "path": "/api/cron/l1-coverage",
+      "schedule": "50 3,9,15,21 * * *"
+    },
+    {
       "path": "/api/cron/l1-async-follow",
       "schedule": "45 */6 * * *"
     },

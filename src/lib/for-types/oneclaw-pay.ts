@@ -10,7 +10,7 @@ set -eu
 URL="$1"
 ENC=$(python3 -c 'import sys,urllib.parse as u
 print(u.quote(sys.argv[1],safe=""))' "$URL")
-CHECK=$(curl -sfL "${SITE_URL}/api/v1/check?url=$ENC")
+CHECK=$(curl -sfL '${SITE_URL}/api/v1/check?url='"$ENC")
 REC=$(printf '%s' "$CHECK" | jq -r '.recommendation // "none"')
 WHY=$(printf '%s' "$CHECK" | jq -r 'if .not_in_catalog then "not_in_catalog"
   else (.reason_codes // []) | join(",") end')

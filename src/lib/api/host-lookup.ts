@@ -38,6 +38,7 @@ import {
   isOwnPageRequest,
   mcpClientUsageLabel,
 } from "@/lib/api/client-usage";
+import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 
@@ -66,11 +67,11 @@ const URL_READ_CHARS = 4096;
 
 /**
  * 調べられた URL から host を切り出す（censusHostSql と同じ規則）。http(s) の URL として読めないもの・host が空のものは null。
- * パス・クエリ・userinfo は返さない。
+ * パス・クエリ・userinfo は返さない。https:// の無い入力は、答えと同じ host に数える。
  */
 export function hostLookupHostOf(rawUrl: string | null | undefined): string | null {
   if (typeof rawUrl !== "string") return null;
-  const trimmed = rawUrl.trim();
+  const trimmed = completeHttpsUrl(rawUrl).trim();
   if (trimmed === "" || trimmed.length > URL_READ_CHARS) return null;
   let url: URL;
   try {

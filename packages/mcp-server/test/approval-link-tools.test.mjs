@@ -1,12 +1,12 @@
 // S2 acceptance tests 32–41: approval links via tools/call (safe_pay + pay_if_trusted).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, chmodSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, chmodSync, existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resetSessionSpendForTests } from "../dist/policy-env.js";
-import { resetSpendLedgerEnvForTests, SPEND_DIR_ENV, SPEND_RULES_ENV } from "../dist/spend-ledger-env.js";
+import { resetSpendLedgerEnvForTests, SPEND_DIR_ENV, SPEND_RULES_ENV, SPEND_TEST_HOME_ENV } from "../dist/spend-ledger-env.js";
 import { createServer as createHttpsServer } from "node:https";
 import { execSync } from "node:child_process";
 import { callMcpTool, callMcpToolSequence } from "./helpers/call-mcp-tool.mjs";
@@ -51,6 +51,7 @@ function startPinnedSeller(amountAtomic = "60000", asset = okAccept.asset) {
     const paid = req.headers["payment-signature"] ?? req.headers["PAYMENT-SIGNATURE"];
     const accept = { ...okAccept, asset, amount: amountAtomic };
     if (!paid) {
+      unpaidRequests += 1;
       res.writeHead(402, {
         "payment-required": b64({ x402Version: 2, resource: { url: sellerBase }, accepts: [accept] }),
       });
@@ -61,11 +62,13 @@ function startPinnedSeller(amountAtomic = "60000", asset = okAccept.asset) {
     res.end("{}");
   });
   let sellerBase = "";
+  let unpaidRequests = 0;
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
       sellerBase = `https://127.0.0.1:${server.address().port}/seller`;
       resolve({
         sellerUrl: sellerBase,
+        unpaidRequests: () => unpaidRequests,
         close: () => new Promise((done) => server.close(() => done())),
       });
     });
@@ -318,6 +321,8 @@ function mutateLedgerPaymentRow(ledgerPath, mutate) {
   const raw = JSON.parse(readFileSync(ledgerPath, "utf8"));
   const row = raw.rows.find((r) => r.kind === "payment");
   assert.ok(row);
+  // The bootstrap call got its answer, so its server must have finished the row before a test rewrites it.
+  assert.deepEqual([row.state, row.delivered, row.answerPending], ["settled", true, false], "the bootstrap payment row is not finished");
   mutate(row);
   writeFileSync(ledgerPath, JSON.stringify(raw), { mode: 0o600 });
 }
@@ -720,6 +725,65 @@ test("allow_repeat_payment with settled undelivered prior can still offer approv
   }
 });
 
+// The two ways an earlier payment stays open on the ledger, as the SDK writes them: hold() after a payment whose seller
+// gave no answer, and complete() before the answer reached the caller. Each has its own next step for the caller.
+const OPEN_PAID_ROWS = [
+  {
+    name: "the seller gave no answer",
+    fields: { delivered: false },
+    summary: /An earlier call already paid \S+, but no complete answer arrived\. The money moved\. This call signed nothing\. Do not pay for this request again\. Ask the seller for the answer or a refund/,
+    not: /did not reach you/,
+  },
+  {
+    name: "the answer did not reach the caller",
+    fields: { delivered: true, answerPending: true },
+    summary: /An earlier call paid \S+, and its answer did not reach you\. This call signed nothing\. To buy it again, pass allow_repeat_payment: true\./,
+    not: /Do not pay for this request again/,
+  },
+];
+for (const [tool, args] of [["pay_if_trusted", () => PIT_ARGS], ["safe_pay", () => ({ url: SHARED_URL, maxUsd: 0.06 })]]) {
+  for (const open of OPEN_PAID_ROWS) {
+    test(`${tool}: allow_repeat_payment above the server's own ceiling offers an approval link and says the earlier payment is paid (${open.name})`, async () => {
+      const seller = await startPinnedSeller();
+      const { spendDir, rulesPath } = spendLayout();
+      const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock, "repeat_over_cap"));
+      try {
+        const env = { ...baseEnv(spendDir, rulesPath, mock), VOUCH_TEST_CANONICAL_SELLER_URL: seller.sellerUrl };
+        const ledgerPath = await bootstrapPaidPaymentRow(spendDir, env, tool, args());
+        mutateLedgerPaymentRow(ledgerPath, (row) => Object.assign(row, open.fields));
+        const out = await callMcpTool(tool, { ...args(), allow_repeat_payment: true }, { ...env, ...OVER_CAP }, { payFlow: true });
+        assert.deepEqual([out.signCount, out.payload.payment_state, mock.state.calls], [0, "paid", 1], JSON.stringify(out.payload));
+        assert.equal(out.payload.approval?.url, mock.approveId("repeat_over_cap"));
+        assert.match(out.payload.summary, open.summary);
+        assert.doesNotMatch(out.payload.summary, open.not);
+      } finally {
+        await seller.close();
+        await mock.close();
+      }
+    });
+  }
+}
+
+test("pay_if_trusted: above the server's own ceiling, a payment that went through asks the seller nothing unless the call asks to buy again", async () => {
+  const seller = await startPinnedSeller();
+  const { spendDir, rulesPath } = spendLayout();
+  const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
+  try {
+    const env = { ...baseEnv(spendDir, rulesPath, mock), VOUCH_TEST_CANONICAL_SELLER_URL: seller.sellerUrl };
+    const ledgerPath = await bootstrapPaidPaymentRow(spendDir, env, "pay_if_trusted", PIT_ARGS);
+    mutateLedgerPaymentRow(ledgerPath, (row) => {
+      row.delivered = false;
+    });
+    const before = seller.unpaidRequests();
+    const out = await callMcpTool("pay_if_trusted", PIT_ARGS, { ...env, ...OVER_CAP }, { payFlow: true });
+    assert.deepEqual([out.payload.payment_state, out.payload.approval ?? null, out.signCount, mock.state.calls], ["paid", null, 0, 0], JSON.stringify(out.payload));
+    assert.equal(seller.unpaidRequests() - before, 0);
+  } finally {
+    await seller.close();
+    await mock.close();
+  }
+});
+
 test("#37 allow_repeat_payment stays approval_pending; expired hold allows a new request", async () => {
   const { spendDir, rulesPath } = spendLayout();
   const seller = await startPinnedSeller();
@@ -956,5 +1020,108 @@ test("#41 untrusted approval_url host is treated as unreachable without returnin
     if (ledger) assert.ok(ledger.rows.some((r) => r.kind === "approval_hold" && r.state === "reserved"));
   } finally {
     await mock.close();
+  }
+});
+
+const OVER_CAP = { VOUCH_MAX_PER_TX_USD: "0.05" };
+const overCapTools = {
+  safe_pay: (env, opts) => callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: 1 }, env, { payFlow: true, sellerUsd: 0.06, ...opts }),
+  pay_if_trusted: (env, opts) => callMcpTool("pay_if_trusted", PIT_ARGS, env, { payFlow: true, sellerUsd: 0.06, ...opts }),
+};
+for (const [tool, call] of Object.entries(overCapTools)) {
+  test(`${tool}: with spend rules, a price above the server's own ceiling gets an approval link`, async () => {
+    const { spendDir, rulesPath } = spendLayout();
+    const mock = await startMockPublicApprovalMcp(async (args) => {
+      assert.deepEqual([args.max_amount_usd, args.network], [0.06, "eip155:8453"]);
+      return okApprovalBody(mock, "over_cap", SECRET);
+    });
+    try {
+      const out = await call(baseEnv(spendDir, rulesPath, mock, OVER_CAP));
+      const reasons = out.payload.refuse_reasons ?? out.payload.reason_codes;
+      assert.ok(reasons.includes("price_above_ceiling"), JSON.stringify(reasons));
+      assert.equal(out.payload.approval?.url, mock.approveId("over_cap"), JSON.stringify(out.payload));
+      assert.deepEqual([out.payload.approval_error, out.payload.payment_state, out.signCount, mock.state.calls], [null, "not_paid", 0, 1]);
+      for (const k of ["x402_accept", "approval_hold_facts"]) assert.equal(k in out.payload, false);
+      const rows = parseSpendLedgerFile(JSON.parse(readFileSync(join(spendDir, "ledger-v1.json"), "utf8"))).rows;
+      assert.deepEqual(rows.map((r) => [r.kind, r.approvalUrl]), [["approval_hold", mock.approveId("over_cap")]]);
+    } finally {
+      await mock.close();
+    }
+  });
+}
+
+test("find_and_pay: with spend rules, a price above the server's own ceiling gets an approval link", async () => {
+  const { enrichToolPayloadWithApproval } = await import("../dist/approval-request.js");
+  const { createFileSpendLedger } = await import("../../sdk/dist/file-spend-ledger.js");
+  const { spendDir, rulesPath } = spendLayout();
+  const accept = { network: okAccept.network, amount: "60000", payTo: PAYEE, asset: okAccept.asset };
+  const out = await enrichToolPayloadWithApproval(
+    { status: "refused", payment_state: "not_paid", reason_codes: ["price_above_ceiling"], summary: "", x402_accept: accept },
+    {
+      env: {}, setup: { rulesActive: true, ledger: createFileSpendLedger({ dir: spendDir, rulesPath }) },
+      url: SHARED_URL, method: "GET", resourceId: RESOURCE_ID, payer: ANVIL_PAYER, solanaPayee: false,
+      callApprovalMcp: async () => ({
+        kind: "ok",
+        body: {
+          approval_url: "https://vet402.com/approve/over_cap", approval_id: "over_cap", retrieval_token: SECRET,
+          expires_at: new Date(Date.now() + 900_000).toISOString(),
+        },
+      }),
+    },
+  );
+  assert.match(out.approval?.url ?? JSON.stringify(out), /over_cap/);
+});
+
+test("pay_if_trusted: a seller vet402 does not allow gets no approval link above the ceiling", async () => {
+  const { spendDir, rulesPath } = spendLayout();
+  const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
+  try {
+    const out = await overCapTools.pay_if_trusted(baseEnv(spendDir, rulesPath, mock, OVER_CAP), { decisionProfile: "block" });
+    assert.deepEqual([out.payload.approval ?? null, out.signCount, mock.state.calls], [null, 0, 0]);
+  } finally {
+    await mock.close();
+  }
+});
+
+test("pay_if_trusted: when the server waives the verdict, a WARN above the ceiling still asks the seller nothing", async () => {
+  const { spendDir, rulesPath } = spendLayout();
+  const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
+  try {
+    const env = baseEnv(spendDir, rulesPath, mock, { ...OVER_CAP, VOUCH_ALLOW_WAIVE_VET402: "true", VOUCH_MIN_L1_DELIVERIES: "1" });
+    const out = await overCapTools.pay_if_trusted(env, { decisionProfile: "block" });
+    assert.ok(out.payload.refuse_reasons.includes("price_above_ceiling"), JSON.stringify(out.payload.refuse_reasons));
+    assert.deepEqual([out.sellerStats.unpaidGets, out.signCount, mock.state.calls], [0, 0, 0]);
+  } finally {
+    await mock.close();
+  }
+});
+
+test("pay_if_trusted: without spend rules a price above the ceiling asks the seller nothing", async () => {
+  const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
+  try {
+    const env = { [SPEND_DIR_ENV]: mkdtempSync(join(tmpdir(), "appr-norules-")), VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY, VET402_APPROVAL_MCP_URL: mock.mcpUrl, ...OVER_CAP };
+    const out = await overCapTools.pay_if_trusted(env);
+    assert.ok(out.payload.refuse_reasons.includes("price_above_ceiling"));
+    assert.deepEqual([out.sellerStats.unpaidGets, out.signCount, mock.state.calls], [0, 0, 0]);
+  } finally {
+    await mock.close();
+  }
+});
+
+test("a server whose ledger setting stops every payment still reads the ledger it has before it says what happened", async () => {
+  const calls = {
+    pay_if_trusted: PIT_ARGS,
+    safe_pay: { url: SHARED_URL, maxUsd: 1 },
+    find_and_pay: { q: "weather", mode: "buy" },
+  };
+  for (const [ledger, state] of [[null, "not_paid"], ["{", "may_have_paid"]]) {
+    const home = mkdtempSync(join(tmpdir(), "appr-home-"));
+    mkdirSync(join(home, "spend"), { mode: 0o700 });
+    if (ledger !== null) writeFileSync(join(home, "spend", "ledger-v1.json"), ledger, { mode: 0o600 });
+    const env = { [SPEND_TEST_HOME_ENV]: home, [SPEND_DIR_ENV]: "0", VOUCH_PAYER_PRIVATE_KEY: `0x${"11".repeat(32)}` };
+    for (const [tool, args] of Object.entries(calls)) {
+      const out = await callMcpTool(tool, args, env, { payFlow: true, sellerUsd: 0.06 });
+      assert.deepEqual([out.payload.payment_state, out.signCount], [state, 0], `${tool}: ${JSON.stringify(out.payload)}`);
+    }
   }
 });

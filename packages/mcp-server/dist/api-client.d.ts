@@ -295,6 +295,8 @@ export type DecisionQuery = {
     role?: "payer" | "payee";
     payer?: string;
     callerDialect?: "v1" | "v2";
+    /** The network the payment is made on. Without it vet402 reads the Base listing first. */
+    network?: string;
     amountUsd?: number;
     maxPerTxUsd?: number;
     minL1Deliveries?: number;
@@ -318,5 +320,5 @@ export type ResolveResult = {
     resource?: ResolveEndpointRef;
     endpoints?: ResolveEndpointRef[];
 };
-export declare function resolveQuery(q: string, method?: "GET" | "POST"): Promise<ResolveResult>;
+export declare function resolveQuery(q: string, method?: "GET" | "POST", network?: string): Promise<ResolveResult>;
 export {};

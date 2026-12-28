@@ -75,15 +75,15 @@ export const STABLECOIN_PAYMENTS: AnswerPage = {
 export const CHECK_SELLER: AnswerPage = {
   question: "How do you check an x402 seller before paying?",
   path: "/x402/check-a-seller",
-  h1: "vet402 checks an x402 seller before your agent pays",
-  title: "vet402 checks an x402 seller before your agent pays",
+  h1: "How to check an x402 API before paying",
+  title: "How to check an x402 API before paying",
   description:
-    "Before an AI agent pays an x402 seller, read the vet402 decision and the purchases already made. Compare the 402 with the last delivered purchase.",
+    "Check an x402 API before your agent pays: one command, three steps, and the purchases vet402 already made from that URL.",
   lead: [
-    "Check an x402 seller before paying by reading the purchases vet402 has made from that seller and the decision those purchases support.",
+    "Check an x402 API before paying by reading the purchases vet402 has made from its URL, then comparing the 402 you hold with the last one that delivered. It takes three steps.",
     "The decision names the terms of the last purchase whose delivery vet402 confirmed.",
     "If the 402 in hand names a different recipient, asset, network, or scheme, or a higher amount, that offer is different from the one that was delivered.",
-    "The amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing.",
+    "The amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user.",
   ],
 };
 

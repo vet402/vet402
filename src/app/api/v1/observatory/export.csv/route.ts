@@ -98,7 +98,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: perCaller });
   }
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, EXPORT_CSV_QUERY_ALLOWED, perCaller);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, EXPORT_CSV_QUERY_ALLOWED, perCaller, {
+    path: "/api/v1/observatory/export.csv",
+    accepts: (q) =>
+      (!q.has("include") || (EXPORT_CSV_INCLUDE_ALLOWED as readonly string[]).includes(q.get("include")!)) &&
+      (!q.has("days") || /^[0-9]{1,9}$/.test(q.get("days")!)),
+  });
   if (badQuery) return badQuery;
   const includeParam = request.nextUrl.searchParams.get("include");
   if (includeParam !== null && !(EXPORT_CSV_INCLUDE_ALLOWED as readonly string[]).includes(includeParam)) {
