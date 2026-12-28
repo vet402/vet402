@@ -8,7 +8,7 @@ import { urlPrefixResponse } from "@/lib/url-prefix/proxy";
 import { shortUrlResponse } from "@/lib/short-url/proxy";
 import { prefersMarkdown } from "@/lib/front-door/accept";
 import { NO_TEXT_VERSION_TEXT } from "@/lib/front-door/not-found-text";
-import { ENTRY_PATH, isMdOfPageWithoutMd, markdownPathFor, namedRecordMarkdownPath, NEGOTIATED_HEADER } from "@/lib/front-door/paths";
+import { ENTRY_PATH, isMdOfPageWithoutMd, markdownPathFor, namedRecordMarkdownPath, NEGOTIATED_HEADER, TEXT_ONLY_PAGES } from "@/lib/front-door/paths";
 import { isToolRead } from "@/lib/front-door/tool-reader";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -53,6 +53,11 @@ export async function proxy(request: NextRequest) {
       const forwarded = new Headers(request.headers);
       forwarded.set(NEGOTIATED_HEADER, "1");
       return NextResponse.rewrite(to, { request: { headers: forwarded } });
+    }
+    if (Object.hasOwn(TEXT_ONLY_PAGES, path)) {
+      const to = request.nextUrl.clone();
+      to.pathname = TEXT_ONLY_PAGES[path]!;
+      return NextResponse.redirect(to, 307);
     }
     if (isMdOfPageWithoutMd(path)) {
       return new NextResponse(NO_TEXT_VERSION_TEXT, {

@@ -1,7 +1,7 @@
 // 道具で読む AI の入口（2026-12-28）: UA × Accept × 頁の表、HTML の先頭、.md の案内、/docs/sdk。
 import "./helpers/css-module-stub";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { NextRequest } from "next/server";
@@ -9,7 +9,7 @@ import { proxy } from "@/proxy";
 import * as mdRoute from "@/app/md/[...path]/route";
 import { HTML_ENTRY_ATTRIBUTES } from "@/lib/front-door/html-entry";
 import { NO_TEXT_VERSION_TEXT } from "@/lib/front-door/not-found-text";
-import { DOCS_MD_PAGES, isMdOfPageWithoutMd, MD_ROUTE_PREFIX, NEGOTIATED_HEADER, PAGE_FAMILIES_WITHOUT_MD, PAGES_WITH_MD, PAGES_WITHOUT_MD } from "@/lib/front-door/paths";
+import { DOCS_MD_PAGES, isMdOfPageWithoutMd, MD_ROUTE_PREFIX, NEGOTIATED_HEADER, PAGE_FAMILIES_WITHOUT_MD, PAGES_WITH_MD, PAGES_WITHOUT_MD, TEXT_ONLY_PAGES } from "@/lib/front-door/paths";
 import { renderRecordMarkdown } from "@/lib/markdown/record-page";
 import { isRecordPagePath } from "@/lib/observatory/record-page-limit";
 import { acceptsAnyText, isToolUserAgent } from "@/lib/front-door/tool-reader";
@@ -127,6 +127,23 @@ test("頁の URL で選ばれた文字は、どのキャッシュにも残さず
   const named = await (await import("@/app/x402/glossary.md/route")).GET().text();
   assert.equal(await (await at("/x402/glossary")).text(), named);
   for (const path of ["/errors/no-such-error", "/nothing"]) assert.equal((await at(path)).status, 404, path);
+});
+
+test("/docs/sdk: 道具には sdk.md と同じ文字、ほかの相手は支払いの頁へ", async () => {
+  for (const accept of ANY) assert.equal(target(await go("/docs/sdk", "curl/8.7.1", accept)), "/docs/md/sdk");
+  assert.equal(target(await go("/docs/sdk", CHROME, "text/markdown")), "/docs/md/sdk");
+  for (const ua of PAGE_READERS) {
+    const res = await go("/docs/sdk?ref=x", ua, "*/*");
+    assert.equal(res.status, 307, ua);
+    assert.equal(res.headers.get("location"), "https://vet402.com/docs/safe-pay?ref=x");
+  }
+});
+
+test(".md だけが在って頁の無い住所は、全部が行き先を持つ", () => {
+  const isPage = (p: string) => existsSync(join("src/app", p, "page.tsx"));
+  const texts = [...PAGES_WITH_MD, ...DOCS_MD_PAGES.filter((p) => p !== "index").map((p) => `/docs/${p}`)];
+  assert.deepEqual(texts.filter((p) => !isPage(p)), Object.keys(TEXT_ONLY_PAGES));
+  for (const to of Object.values(TEXT_ONLY_PAGES)) assert.ok(isPage(to), to);
 });
 
 /** 文字だけの版も案内も付けない頁と、その理由。 */

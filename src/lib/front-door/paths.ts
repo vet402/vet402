@@ -41,6 +41,9 @@ export function namedRecordMarkdownPath(pathname: string): string | null {
   return id === undefined ? null : `${MD_ROUTE_PREFIX}/observatory/e/${id}`;
 }
 
+/** .md だけが在り、同じ住所の頁が無い物と、人のブラウザを送る頁。道具には .md と同じ文字を返す。 */
+export const TEXT_ONLY_PAGES: Readonly<Record<string, string>> = { "/docs/sdk": "/docs/safe-pay" };
+
 /**
  * 文字だけの版が無い公開の頁。`<頁>.md` には、同じ住所から .md を取れば頁が開くと案内する（src/proxy.ts）。
  * tests/ai-entry-1228.test.ts が src/app の頁を全部数え、どの頁もこの表か、上の表か、理由つきの除外に入ると確かめる。
@@ -80,7 +83,7 @@ export function markdownPathFor(pathname: string): string | null {
   if (pathname === "/docs") return "/docs/md/index";
   if ((PAGES_WITH_MD as readonly string[]).includes(pathname) || ERROR_PAGE.test(pathname) || RECORD_PAGE.test(pathname)) return `${MD_ROUTE_PREFIX}${pathname}`;
   const page = /^\/docs\/([a-z-]+)$/.exec(pathname)?.[1];
-  return page && page !== "index" && page !== "sdk" && (DOCS_MD_PAGES as readonly string[]).includes(page) ? `/docs/md/${page}` : null;
+  return page && page !== "index" && (DOCS_MD_PAGES as readonly string[]).includes(page) ? `/docs/md/${page}` : null;
 }
 
 export const frontDoorRewrites = [
