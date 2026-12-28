@@ -1,6 +1,6 @@
 // ============================================================
-// KeylessDailySlot、KeylessDailyPool、keylessDailyPoolLimit、keylessDailyRowId、tryConsumeKeylessDailyFreeSlot、tryConsumeKeyedDailyFreeSlot、refundKeyedDailyFreeSlot、readKeylessDailyCount、isPaymentAuthorization、keylessDailyAppliesToRequest、resolveKeylessDailyIp を export する。
-// 入口: KeylessDailySlot、KeylessDailyPool、keylessDailyPoolLimit、keylessDailyRowId、tryConsumeKeylessDailyFreeSlot、tryConsumeKeyedDailyFreeSlot、refundKeyedDailyFreeSlot、readKeylessDailyCount、isPaymentAuthorization、keylessDailyAppliesToRequest、resolveKeylessDailyIp。
+// KeylessDailySlot、KeylessDailyPool、keylessDailyPoolLimit、keylessDailyRowId、tryConsumeKeylessDailyFreeSlot、AccountDailySlot、tryConsumeAccountDailyFreeSlot、refundAccountDailyFreeSlot、readKeylessDailyCount、isPaymentAuthorization、keylessDailyAppliesToRequest、resolveKeylessDailyIp を export する。
+// 入口: KeylessDailySlot、KeylessDailyPool、keylessDailyPoolLimit、keylessDailyRowId、tryConsumeKeylessDailyFreeSlot、AccountDailySlot、tryConsumeAccountDailyFreeSlot、refundAccountDailyFreeSlot、readKeylessDailyCount、isPaymentAuthorization、keylessDailyAppliesToRequest、resolveKeylessDailyIp。
 // ============================================================
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -15,6 +15,9 @@ import { logAndSwallowSafe } from "@/lib/util/log-safe";
 import { recordKeylessDailyLimitReachedClientUsage, type ClientUsageRoute } from "@/lib/api/client-usage";
 
 export type KeylessDailySlot = "allowed" | "exceeded" | "unavailable";
+
+/** 口座の無料の 1 回を使った先（口座と UTC の日）。戻す時に同じ行を引く。 */
+export type AccountDailySlot = { accountId: string; day: string };
 
 /** 鍵なしの日の枠。check = /api/v1/check と decision の 2 つの口、mcp = /check のページと MCP の道具。別々に数える。 */
 export type KeylessDailyPool = "check" | "mcp";
@@ -71,36 +74,37 @@ export async function tryConsumeKeylessDailyFreeSlot(
   }
 }
 
-/** 鍵の行。鍵の id はそのまま置かず hash にする（行は鍵なしの行と同じく前日より古いものから消える）。 */
-function keyedDailyRowId(apiKeyId: string): string {
-  return `key:${createHash("sha256").update(apiKeyId).digest("hex")}`;
+/** 口座の行。口座の id はそのまま置かず hash にする（行は鍵なしの行と同じく前日より古いものから消える）。 */
+function accountDailyRowId(accountId: string): string {
+  return `account:${createHash("sha256").update(accountId).digest("hex")}`;
 }
 
 /**
- * 有効な鍵の decision の、その UTC 日の無料の 1 回を数える（2026-12-28）。使えたら、戻す時に要る UTC の日を返す。
- * 使い切った・旗が閉じている・表が無い・読めない時は null（呼び手は今までどおり月の枠から引く）。
+ * Free の口座の鍵つき decision の、その UTC 日の無料の 1 回を数える（2026-12-28）。口座の鍵を全部合わせて数えるので、
+ * 鍵を増やしても作り直しても増えない。表が無い・読めない時は unavailable（呼び手は月の枠から引く）。旗とプランは
+ * 呼び手（rate-limit.ts の consumeDailyFreeRateLimit）が先に見る。
  */
-export async function tryConsumeKeyedDailyFreeSlot(apiKeyId: string, day: string = utcDay()): Promise<string | null> {
-  if (!keylessDailyEnabled()) return null;
+export async function tryConsumeAccountDailyFreeSlot(accountId: string, day: string): Promise<KeylessDailySlot> {
   try {
     const db = getDb();
-    if (!db) return null;
-    return (await consumeDailyRow(db, keyedDailyRowId(apiKeyId), day, KEYLESS_DAILY_CHECK_LIMIT)) === null ? null : day;
+    if (!db) return "unavailable";
+    const count = await consumeDailyRow(db, accountDailyRowId(accountId), day, KEYLESS_DAILY_CHECK_LIMIT);
+    return count === null ? "exceeded" : "allowed";
   } catch (error) {
-    if (!isMissingSchemaError(error)) logAndSwallowSafe("keyless_daily.keyed_usage")(error);
-    return null;
+    if (!isMissingSchemaError(error)) logAndSwallowSafe("keyless_daily.account_usage")(error);
+    return "unavailable";
   }
 }
 
-/** 答えを返せなかった回の無料の 1 回を、使った日の行へ戻す。投げない。 */
-export async function refundKeyedDailyFreeSlot(apiKeyId: string, day: string): Promise<void> {
+/** 答えを返せなかった回の無料の 1 回を、使った口座と日の行へ戻す。投げない。 */
+export async function refundAccountDailyFreeSlot(slot: AccountDailySlot): Promise<void> {
   try {
     await getDb()?.execute(sql`
       UPDATE keyless_daily_usage SET count = greatest(count - 1, 0)
-      WHERE ip_hash = ${keyedDailyRowId(apiKeyId)} AND day = ${day}::date
+      WHERE ip_hash = ${accountDailyRowId(slot.accountId)} AND day = ${slot.day}::date
     `);
   } catch (error) {
-    logAndSwallowSafe("keyless_daily.keyed_refund")(error);
+    logAndSwallowSafe("keyless_daily.account_refund")(error);
   }
 }
 

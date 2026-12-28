@@ -23,8 +23,8 @@ export function PricingPageDetails() {
         </p>
         {keylessDailyEnabled() ? (
           <p className="doc-p" id="pricing-keyed-daily">
-            On each plan, the first {KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls of a key each UTC day are free and spend no
-            unit. Decision calls after those spend one unit each.
+            On the Free plan, the first {KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per account each UTC day are free and
+            spend no unit. Decision calls after those spend one unit each. The keys of an account share this count.
           </p>
         ) : null}
         <p className="doc-p">These calls spend one unit when the request carries a valid API key:</p>

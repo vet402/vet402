@@ -219,8 +219,8 @@ function FirstCallGuide({ hasKey }: { hasKey: boolean }) {
         Make your first keyed call
       </p>
       <p className="mt-1 text-[0.8125rem] text-zinc-300">
-        No keyed call is recorded yet. A decision uses the free calls of the key for the UTC day first. After those, each one
-        draws one unit of the monthly quota. This panel is replaced by the monthly quota after the first keyed call.
+        No keyed call is recorded yet. A decision draws one unit of the monthly quota. On the Free plan, the
+        free decision calls of the account for the UTC day are used first and draw no unit. This panel is replaced by the monthly quota after the first keyed call.
       </p>
       <pre className="mt-4 overflow-x-auto rounded-[2px] bg-black/50 p-4 text-xs text-zinc-100">
         <code>{curl}</code>

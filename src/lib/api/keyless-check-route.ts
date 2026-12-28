@@ -226,7 +226,7 @@ export async function handleKeylessCheckRoute(
   const loadKeyId = async (): Promise<string | null> => (await loadKeyCtx())?.apiKeyId ?? null;
 
   // 2026-12-05 オーナー: 鍵つきの decision?url= は /signup と /docs の説明どおり、1 回 1 単位を月の枠から引く。
-  // 2026-12-28: その前に、鍵ごとの 1 日の無料枠（KEYLESS_DAILY_CHECK_LIMIT）を使う。
+  // 2026-12-28: その前に、Free の口座の 1 日の無料枠（KEYLESS_DAILY_CHECK_LIMIT）を使う。
   // 枠は handler の前に引き、200 でなければ戻す（resources の decision と同じ）。/check は鍵が要らない読みなので引かない。
   let quota: { ctx: AuthenticatedContext; rateLimit: RateLimitResult } | null = null;
   if (gateRoute === "rest:decision") {

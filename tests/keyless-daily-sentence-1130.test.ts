@@ -35,7 +35,7 @@ test("flag on: states the two free counts per UTC day and the default price", ()
     assert.ok(s);
     assert.match(s, /first 1,000 calls per IP each UTC day are free on \/api\/v1\/check, \/api\/v1\/decision and \/api\/v1\/resources\/\{id\}\/decision, counted together\./);
     assert.match(s, /The \/check page and every MCP tool except check_x402_seller have a separate count: the first 100 per IP each UTC day/);
-    assert.match(s, /With an API key, the first 1,000 decision calls per key each UTC day are free, and later ones draw on the monthly quota\./);
+    assert.match(s, /With an API key on the Free plan, the first 1,000 decision calls per account each UTC day are free, and later ones draw on the monthly quota\./);
     assert.match(s, /\/api\/v1\/resources\/\{id\}\/decision/);
     // 2026-12-14: /check とそのページは2026-12-28 から別の枠。presign・resolve・check_x402_seller は数えない。/check は x402 の Base だけ。
     assert.match(s, /\/api\/v1\/check takes x402 on Base,/);

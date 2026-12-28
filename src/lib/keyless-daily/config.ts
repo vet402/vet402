@@ -5,7 +5,7 @@
 /**
  * 2026-12-28: 鍵なしの日の無料枠を 2 つに分けた。数え方は usage.ts の KeylessDailyPool。
  * CHECK: GET /api/v1/check（https://vet402.com/https://… の形も同じ handler）と decision の 2 つの口。1 つの IP・UTC の日。
- *        有効な鍵の decision にも、鍵ごとに同じ回数を月の枠の前に付ける（guard.ts の applyDecisionRateLimit）。
+ *        Free の口座の鍵つき decision にも、口座ごとに同じ回数を月の枠の前に付ける（guard.ts の applyDecisionRateLimit）。
  * MCP:   /check のページと、check_x402_seller 以外の MCP の道具。
  */
 export const KEYLESS_DAILY_CHECK_LIMIT = 1000;

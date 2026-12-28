@@ -20,6 +20,7 @@ import {
   CONNECT_SIGNUP_HREF,
 } from "@/lib/connect/snippets";
 import { keylessUtcDayCapConnectSentence } from "@/lib/api/keyless-limits";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
 import {
   CONNECT_CELO_CODE,
   CONNECT_CELO_CODE_KEYED,
@@ -233,11 +234,11 @@ export default async function ConnectPage() {
           </p>
           <ul className={styles.callList}>
             <li>
-              Keyed <code>GET /api/v1/resources/{"{resourceId}"}/decision</code> spends one unit past the free
-              decision calls of the key for the UTC day.
+              Keyed <code>GET /api/v1/resources/{"{resourceId}"}/decision</code> spends one unit. On the Free plan, the first{" "}
+              {KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per account each UTC day are free.
             </li>
             <li>
-              Keyed <code>GET /api/v1/decision</code> shares those free calls, then spends one unit. A response that is
+              Keyed <code>GET /api/v1/decision</code> spends one unit and shares those free calls. A response that is
               not a verdict is credited back.
             </li>
             <li>

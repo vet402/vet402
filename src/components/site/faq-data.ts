@@ -9,7 +9,7 @@
  *
  * 中身は /faq が持っていたものと1文字も変えていない。
  */
-import { keylessDailyNote } from "@/lib/api/keyless-limits";
+import { freePlanDailyDecisionNote, keylessDailyNote } from "@/lib/api/keyless-limits";
 import {
   CDP_GET_DISCOVERED_URL,
   listingSource,
@@ -109,7 +109,7 @@ export const FAQS: FaqItem[] = [
   {
     question: "Do I need an account?",
     answer:
-      `No. The observatory (catalog measurements) and the payee lookup are public. Seller checks need no key and do not count against the monthly quota.${keylessDailyNote()} An API key is for keyed calls that draw the monthly quota: ${FREE_SCORE_LOOKUPS} a month on Free, then upgrade from Billing after you have a key.`,
+      `No. The observatory (catalog measurements) and the payee lookup are public. Seller checks need no key and do not count against the monthly quota.${keylessDailyNote()} An API key is for keyed calls that draw the monthly quota: ${FREE_SCORE_LOOKUPS} a month on Free, then upgrade from Billing after you have a key.${freePlanDailyDecisionNote()}`,
   },
   {
     question: "How much does it cost?",

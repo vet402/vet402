@@ -13,6 +13,7 @@ import { URL_PREFIX_EXAMPLE } from "@/lib/url-prefix/answer-refusal";
 import { SHORT_FIND_EXAMPLE, SHORT_TX_FORM } from "@/lib/short-url/refusal";
 import { SITE_URL } from "@/lib/site-url";
 import { KEYLESS_READ_STOP, keylessDailySentence, keylessRatesSentence, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
 import { DOCS_API_OG_DESCRIPTION, DOCS_API_OG_TITLE } from "@/lib/og/docs-copy";
 import { pageMetadata, breadcrumbJsonLd, publisherOrg, webApiJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -294,8 +295,8 @@ export default async function ApiDocsPage() {
               /signup
             </Link>
             , paste the secret into <code className="text-brand-deep">VET402_API_KEY</code>, and run
-            this line once. It uses one of the free decision calls of the key for the UTC day. Past those, a call
-            draws one unit from the monthly quota.
+            this line once. On the Free plan, the first {KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per account each UTC day are free.
+            Past those, a call draws one unit from the monthly quota.
           </p>
         </div>
       </section>

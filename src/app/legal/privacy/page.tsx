@@ -333,8 +333,9 @@ export default async function PrivacyPage() {
               <strong>Key-less daily free limit</strong> (<code>keyless_daily_usage</code>, since 2026-11-30): to apply
               the daily free limit to key-less calls, a count per UTC day for each{" "}
               <code>sha256(salt + IP address)</code>, using the weekly salt described below. The IP address itself is
-              not stored. Calls to the check and decision API routes have their own count. For decision calls sent with an API
-              key, a count per UTC day for each <code>sha256(key id)</code>, to apply the free daily calls of that key.
+              not stored. Calls to the check and decision API routes have their own count. For decision calls sent with an API key of a Free
+              account, a count per UTC day for each <code>sha256(account id)</code>, to apply the free daily decision calls of
+              that account.
               Starting 2026-12-09 (03:00 UTC), a daily scheduled job deletes the rows for UTC days before the previous day
             </li>
             <li>

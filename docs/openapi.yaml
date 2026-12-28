@@ -18,12 +18,15 @@ info:
 
     **Rate limits.** Authenticated calls: a per-account monthly quota (Free 3,000
     / Pro 50,000 / Scale 500,000), shared across keys, reset at the UTC month
-    boundary. Per-key webhook endpoints: Free 1 / Pro 5 / Scale 25. Per-key
+    boundary. On the Free plan, the first 1,000 decision calls per account each UTC day
+    are free and are used before the monthly quota. Per-key webhook endpoints: Free 1 / Pro 5 / Scale 25. Per-key
     watchlist targets: Free 10 / Pro 50 / Scale 500 (enforced on create only). Each `/score` is 1 unit; a `/scores/batch` of N agents is N units.
     Scored responses carry `X-RateLimit-Limit`, `X-RateLimit-Used`, and
     `X-RateLimit-Remaining`. There is no per-second burst throttle on
     authenticated calls — you may spend the quota as fast as you like; a `429`
-    with `Retry-After` means the monthly quota is exhausted. Separate IP-based
+    with `Retry-After` means the monthly quota is exhausted. For a decision on the Free plan
+    it means the free decision calls of the UTC day are exhausted too, and `Retry-After` is the
+    seconds to the next 00:00 UTC, when they start again. Separate IP-based
     abuse throttles (e.g. 60 auth-failures/min/IP) exist only to blunt
     key-guessing and scraping and are not hit by valid authenticated traffic.
 
@@ -3229,7 +3232,10 @@ paths:
         After that the call answers
         402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base) for a URL vet402 has a verdict for.
         A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the
-        daily cap per IP does not apply: the first 1,000 decision calls per key each UTC day are free, and after those each 200 that carries a verdict draws one unit from the monthly quota (X-RateLimit-* headers).
+        daily cap per IP does not apply: each 200 that carries a verdict draws one unit from the monthly quota (X-RateLimit-* headers).
+        On the Free plan, the first 1,000 decision calls per account each UTC day are free and draw no unit, counted together with
+        `GET /api/v1/resources/{resourceId}/decision`. When both are used the call answers 429 `rate_limit_exceeded` with the
+        seconds to the next 00:00 UTC in `Retry-After`.
         A keyed call that does not answer 200, and a 200 with not_in_catalog or network_unmatched, gives its unit back.
         Responses are not shared across callers (`Cache-Control: private, no-store`).
         Use either path. When `not_in_catalog` is true, the body includes `diagnose_url`.
@@ -7180,8 +7186,9 @@ paths:
         arguments and the allow and block lists still give the same
         result. Otherwise the decision is computed again. Answers to
         keyed calls carry `Cache-Control: private, no-store`.
-        With a key, the first 1,000 decision calls each UTC day are free, counted together with
-        `GET /api/v1/decision`. After those, 1 unit per call.
+        With a key, 1 unit per call. On the Free plan, the first 1,000 decision calls per account each UTC day
+        are free and spend no unit, counted together with `GET /api/v1/decision`. When both are used the call answers
+        429 `rate_limit_exceeded` with the seconds to the next 00:00 UTC in `Retry-After`.
         Key-less reads (since 2026-09-07): with no `Authorization` header
         the same body is returned under a per-IP window of 60/min
         (since 2026-11-15, 10/min before). Without a key the transitional
@@ -14965,7 +14972,9 @@ components:
     RateLimited:
       description: |
         Rate limit exceeded. On authenticated paths this means the monthly quota
-        is spent (`rate_limit_exceeded`). On key-less paths, and after repeated
+        is spent (`rate_limit_exceeded`). For a decision on the Free plan, the free
+        decision calls of the UTC day are spent too, and the call goes through again
+        after the next 00:00 UTC. On key-less paths, and after repeated
         calls with an API key vet402 does not accept, it is the per-IP window
         (`rate_limited`).
       headers:

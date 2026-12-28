@@ -807,8 +807,9 @@ export default async function TermsPage() {
               for cash, except where applicable law requires.
             </p>
             <p>
-              <strong>Order of use.</strong> Monthly quota is always spent first. Prepaid credits are
-              used only after the monthly quota for that account is exhausted. Expired packs are not
+              <strong>Order of use.</strong> On the Free plan, free daily decision calls are used first, then
+              the monthly quota. On the other plans, the monthly quota is used first. Prepaid credits are used only
+              after both are exhausted for that account. Expired packs are not
               used.
             </p>
           </section>

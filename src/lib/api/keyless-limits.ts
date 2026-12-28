@@ -89,14 +89,14 @@ export function keylessDailySentence(): string | null {
     " A URL with no verdict still gets the free answer, and no payment is asked." +
     " The /check page and every MCP tool except check_x402_seller have a separate count: the first " + KEYLESS_DAILY_MCP_LIMIT +
     " per IP each UTC day are free, and after that the MCP tools need an API key." +
-    keyedDailyNote() +
+    freePlanDailyDecisionNote() +
     " The presign scan, /api/v1/resolve and check_x402_seller are not counted.";
 }
 
-/** 鍵つきの decision の 1 日の無料枠（2026-12-28・guard.ts の applyDecisionRateLimit）。先頭の空白つき。旗が閉じていれば空。 */
-export function keyedDailyNote(): string {
+/** Free の口座の鍵つき decision の 1 日の無料枠（2026-12-28・guard.ts の applyDecisionRateLimit）。先頭の空白つき。旗が閉じていれば空。 */
+export function freePlanDailyDecisionNote(): string {
   return keylessDailyEnabled()
-    ? ` With an API key, the first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per key each UTC day are free, and later ones draw on the monthly quota.`
+    ? ` With an API key on the Free plan, the first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per account each UTC day are free, and later ones draw on the monthly quota.`
     : "";
 }
 
@@ -122,14 +122,14 @@ export function signupKeylessDailyLine(): string | null {
   return (
     "Without a key, decision calls and seller checks are free for the first " +
     KEYLESS_DAILY_CHECK_LIMIT_LABEL +
-    " per IP each UTC day." + keyedDailyNote()
+    " per IP each UTC day." + freePlanDailyDecisionNote()
   );
 }
 
 /** What a free key gets a caller that runs on a server: one sentence for the top of /signup. */
 export function signupKeylessDailyPreface(): string | null {
   if (!keylessDailyEnabled()) return null;
-  return "Keyed calls skip the keyless limits per IP, and each key gets " + KEYLESS_DAILY_CHECK_LIMIT_LABEL + " free decision calls each UTC day before the monthly quota.";
+  return "Keyed calls skip the keyless limits per IP, and a Free account gets " + KEYLESS_DAILY_CHECK_LIMIT_LABEL + " free decision calls each UTC day before the monthly quota.";
 }
 
 /** Fragment after the keyless per-minute sentence on the post-signup screen. */
@@ -138,7 +138,9 @@ export function signupKeylessDailySuccessFragment(): string | null {
   return (
     "The first " +
     KEYLESS_DAILY_CHECK_LIMIT_LABEL +
-    " decision calls and seller checks per IP each UTC day stay free without a key."
+    " decision calls and seller checks per IP each UTC day stay free without a key. With a key on the Free plan, the first " +
+    KEYLESS_DAILY_CHECK_LIMIT_LABEL +
+    " decision calls per account each UTC day are free."
   );
 }
 

@@ -1,5 +1,5 @@
-// 2026-12-28: 鍵なしの日の無料枠を 2 つに分け、check と decision の口だけ 1,000 回にした。有効な鍵の decision にも、鍵ごとに
-// 1 日 1,000 回を月の枠の前に付けた。境目・独立・同時・鍵と月の枠・UTC の日替わり・表が読めない時を、本物の口と DB で確かめる。
+// 2026-12-28: 鍵なしの日の無料枠を 2 つに分け、check と decision の口だけ 1,000 回にした。Free プランの口座の鍵つき decision にも、口座ごと
+// （鍵を何本作っても合わせて）に 1 日 1,000 回を月の枠の前に付けた。Pro・Scale は 1 回目から月の枠。境目・独立・同時・鍵と月の枠・UTC の日替わり・表が読めない時を、本物の口と DB で確かめる。
 // 上限の後に「鍵を作ったか・払ったか」の 2 つの計数も、402 の本文から記録までを通す。CDP の facilitator は差し替える（外へ出ない）。
 // Run: TEST_DATABASE_URL=postgresql://localhost/<使い捨て> npx tsx --test --test-force-exit --test-concurrency=1 tests/keyless-1000-1228.pg.test.ts
 import { test, mock, beforeEach, afterEach } from "node:test";
@@ -89,7 +89,7 @@ if (!TEST_DB) {
   const keyRows = async () => {
     const { db, sql } = await env();
     return rowsOf<{ day: string; n: number }>(
-      await db.execute(sql`SELECT day::text AS day, count::int AS n FROM keyless_daily_usage WHERE ip_hash LIKE 'key:%' ORDER BY day, count`),
+      await db.execute(sql`SELECT day::text AS day, count::int AS n FROM keyless_daily_usage WHERE ip_hash LIKE '%:%' AND ip_hash NOT LIKE 'check:%' ORDER BY day, count`),
     );
   };
   async function newKey(plan = "free") {
@@ -102,10 +102,28 @@ if (!TEST_DB) {
     }
     return { id: created.apiKey.id, auth: { authorization: `Bearer ${created.apiKey.key}` } };
   }
-  /** 鍵の行を n 回使った所にする（1 回呼んで行を作り、数を書き換える）。 */
+  /** 同じ口座にもう 1 本。 */
+  async function addKey(ofKeyId: string, plan = "free") {
+    const { createApiKey } = await import("@/lib/db/api-keys");
+    const owner = await one<{ u: string }>((sql) => sql`SELECT user_id::text AS u FROM api_keys WHERE id = ${ofKeyId}::uuid`);
+    const made = await createApiKey({ name: "keyless-1000", userId: owner!.u, plan });
+    return { id: made.id, auth: { authorization: `Bearer ${made.key}` } };
+  }
+  const setPlan = async (keyId: string, plan: string) => {
+    const { db, sql } = await env();
+    await db.execute(sql`UPDATE api_keys SET plan = ${plan} WHERE id = ${keyId}::uuid`);
+    await db.execute(sql`UPDATE accounts SET plan = ${plan} WHERE id = (SELECT user_id FROM api_keys WHERE id = ${keyId}::uuid)`);
+  };
+  const apply = async (keyId: string, plan = "free") => {
+    const ctx = { apiKeyId: keyId, plan };
+    const res = await (await import("@/lib/api/guard")).applyDecisionRateLimit(ctx);
+    assert.ok(res.ok, "answered");
+    return { ctx, rateLimit: (res as { rateLimit: { source?: string } }).rateLimit };
+  };
+  /** 今ある口座の行を全部 n 回使った所にする（1 回呼んで行を作り、数を書き換える）。 */
   async function burnKey(n: number) {
     const { db, sql } = await env();
-    await db.execute(sql`UPDATE keyless_daily_usage SET count = ${n} WHERE ip_hash LIKE 'key:%'`);
+    await db.execute(sql`UPDATE keyless_daily_usage SET count = ${n} WHERE ip_hash LIKE '%:%' AND ip_hash NOT LIKE 'check:%'`);
   }
   const quota = async (keyId: string) =>
     Number((await one<{ n: number }>((sql) => sql`SELECT coalesce(sum(o.count), 0)::int AS n FROM owner_usage o JOIN api_keys k ON o.user_id = coalesce(k.user_id, k.id) WHERE k.id = ${keyId}::uuid`))?.n);
@@ -164,52 +182,200 @@ if (!TEST_DB) {
     assert.deepEqual(await read(b), [2, 100]);
   });
 
-  test("同時の 30 回が境目をまたいでも、鍵なしも鍵も 1,000 回を超えない", async () => {
-    const { tryConsumeKeylessDailyFreeSlot, tryConsumeKeyedDailyFreeSlot } = await import("@/lib/keyless-daily/usage");
+  test("同時の 30 回が境目をまたいでも、鍵なしも口座（鍵 2 本）も 1,000 回を超えない", async () => {
+    const { tryConsumeKeylessDailyFreeSlot } = await import("@/lib/keyless-daily/usage");
     await setCount("check:concurrent", 990);
     const slots = await Promise.all(Array.from({ length: 30 }, () => tryConsumeKeylessDailyFreeSlot("concurrent", "check")));
     assert.equal(slots.filter((s) => s === "allowed").length, 10);
     assert.equal(slots.filter((s) => s === "exceeded").length, 20);
-    const id = randomUUID();
-    assert.ok(await tryConsumeKeyedDailyFreeSlot(id));
+    const a = await newKey();
+    const b = await addKey(a.id);
+    await apply(a.id);
     await burnKey(990);
-    const keyed = await Promise.all(Array.from({ length: 30 }, () => tryConsumeKeyedDailyFreeSlot(id)));
-    assert.equal(keyed.filter((s) => s !== null).length, 10);
+    const keyed = await Promise.all(Array.from({ length: 30 }, (_, i) => apply(i % 2 ? a.id : b.id)));
+    assert.equal(keyed.filter((k) => k.rateLimit.source === "daily_free").length, 10);
+    assert.deepEqual((await keyRows()).map((r) => r.n), [1000]);
+    assert.equal(await quota(a.id), 20);
+  });
+
+  test("Free の口座: 1,000 回目まで月の枠は動かず、1,001 回目から月の枠を 1 ずつ使う。回数の集計は全部数える", async () => {
+    const key = await newKey();
+    const ip = "203.0.113.14";
+    await setCount(await ipRow(ip, "check"), 1000);
+    const first = await decision(ip, key.auth);
+    assert.equal(first.status, 200, "a key is outside the IP count");
+    assert.equal(first.headers.get("X-RateLimit-Used"), "0");
+    await burnKey(999);
+    assert.equal((await decision(ip, key.auth)).status, 200, "1,000th");
+    assert.equal(await quota(key.id), 0);
+    for (const n of [1, 2]) {
+      const past = await decision(ip, key.auth);
+      assert.equal(past.status, 200, `${1000 + n}`);
+      assert.equal(past.headers.get("X-RateLimit-Used"), String(n));
+      assert.equal(await quota(key.id), n);
+    }
+    assert.equal(await calls(key.id), 4, "api_usage counts free and quota calls alike");
     assert.deepEqual((await keyRows()).map((r) => r.n), [1000]);
   });
 
-  for (const plan of ["free", "pro"]) {
-    test(`鍵（${plan}）: 1,000 回目まで月の枠は動かず、1,001 回目から月の枠を 1 ずつ使う。回数の集計は全部数える`, async () => {
+  for (const plan of ["pro", "scale"]) {
+    test(`${plan} の口座: 1 回目から月の枠を使い、1 日の枠の行を作らない`, async () => {
       const key = await newKey(plan);
-      const ip = "203.0.113.14";
-      await setCount(await ipRow(ip, "check"), 1000);
-      const first = await decision(ip, key.auth);
-      assert.equal(first.status, 200, "a key is outside the IP count");
-      assert.equal(first.headers.get("X-RateLimit-Used"), "0");
-      await burnKey(999);
-      assert.equal((await decision(ip, key.auth)).status, 200, "1,000th");
-      assert.equal(await quota(key.id), 0);
-      const past = await decision(ip, key.auth);
-      assert.equal(past.status, 200, "1,001st");
-      assert.equal(past.headers.get("X-RateLimit-Used"), "1");
-      assert.equal(await quota(key.id), 1);
-      assert.equal(await calls(key.id), 3, "api_usage counts free and quota calls alike");
-      assert.deepEqual((await keyRows()).map((r) => r.n), [1000]);
+      for (const n of [1, 2]) {
+        const res = await decision("203.0.113.24", key.auth);
+        assert.equal(res.status, 200);
+        assert.equal(res.headers.get("X-RateLimit-Used"), String(n));
+        assert.equal(await quota(key.id), n);
+      }
+      assert.deepEqual(await keyRows(), []);
     });
   }
 
-  test("鍵: 枠は鍵ごと。月の枠が空でも 1 日の枠があれば答え、両方空なら 429", async () => {
+  test("口座の枠は鍵を作り直しても増えない: 失効と作成を 15 回くり返しても合計 1,000 回", async () => {
+    const { revokeApiKey } = await import("@/lib/db/api-keys");
+    let key = await newKey();
+    const ids = [key.id];
+    assert.equal((await decision("203.0.113.25", key.auth)).status, 200);
+    await burnKey(990);
+    for (let i = 0; i < 15; i++) {
+      const next = await addKey(key.id);
+      await revokeApiKey(key.id);
+      key = next;
+      ids.push(key.id);
+      assert.equal((await decision("203.0.113.25", key.auth)).status, 200);
+    }
+    assert.deepEqual((await keyRows()).map((r) => r.n), [1000]);
+    assert.equal(await quota(key.id), 5, "10 free calls were left, the other 5 draw on the monthly quota");
+  });
+
+  test("同じ口座の鍵 2 本は合わせて 1,000 回。別の口座は別の枠", async () => {
     const a = await newKey();
-    const b = await newKey();
-    const ip = "203.0.113.15";
-    await setQuota(a.id, 3000);
+    const b = await addKey(a.id);
+    const other = await newKey();
+    const ip = "203.0.113.26";
     assert.equal((await decision(ip, a.auth)).status, 200);
-    await burnKey(1000);
-    const over = await decision(ip, a.auth);
-    assert.equal(over.status, 429);
-    assert.equal((await over.json()).error, "rate_limit_exceeded");
-    assert.equal((await decision(ip, b.auth)).status, 200, "another key has its own count");
+    await burnKey(998);
+    assert.equal((await decision(ip, a.auth)).status, 200, "999th");
+    assert.equal((await decision(ip, b.auth)).status, 200, "1,000th");
+    assert.equal(await quota(a.id), 0);
+    assert.equal((await decision(ip, b.auth)).status, 200, "1,001st, from the monthly quota");
+    assert.equal(await quota(a.id), 1);
+    assert.equal((await decision(ip, other.auth)).status, 200);
+    assert.equal(await quota(other.id), 0, "another account has its own free calls");
     assert.deepEqual((await keyRows()).map((r) => r.n), [1, 1000]);
+  });
+
+  test("両方空の Free: 429 は次の 00:00 UTC までの秒と、1 日の枠が戻る時刻を言う。月末も月の戻りより遅くならない", async () => {
+    const key = await newKey();
+    const ip = "203.0.113.15";
+    for (const [now, seconds] of [
+      ["2026-12-15T12:00:00.000Z", 43_200],
+      ["2026-12-31T23:59:30.000Z", 30],
+    ] as const) {
+      mock.timers.reset();
+      mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+      await setQuota(key.id, 3000);
+      assert.equal((await decision(ip, key.auth)).status, 200, "the daily count answers with the monthly quota empty");
+      await burnKey(1000);
+      const over = await decision(ip, key.auth);
+      assert.equal(over.status, 429);
+      const body = await over.json();
+      assert.equal(body.error, "rate_limit_exceeded");
+      assert.equal(body.retryAfter, seconds);
+      assert.equal(over.headers.get("Retry-After"), String(seconds));
+      assert.equal(
+        body.message,
+        "Monthly quota of 3,000 lookups used, and the free decision calls for this UTC day are used. Free decision calls start again at 00:00 UTC. Raise the plan on Billing for more.",
+      );
+      assert.ok(body.upgrade_url);
+    }
+  });
+
+  test("Pro の 429 は今のまま（翌月までの秒）。Free でも 1 日の枠を読めない時は、使い切ったと言わない", async () => {
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-15T12:00:00.000Z") });
+    const month = 16 * 86_400 + 43_200;
+    const pro = await newKey("pro");
+    await setQuota(pro.id, 50_000);
+    const over = await decision("203.0.113.27", pro.auth);
+    assert.equal(over.status, 429);
+    const proBody = await over.json();
+    assert.equal(proBody.retryAfter, month);
+    assert.match(proBody.message, /^Monthly quota of 50,000 lookups used\. Raise the plan on Billing, or wait for the reset in Retry-After\./);
+    const free = await newKey();
+    await setQuota(free.id, 3000);
+    const { db, sql } = await env();
+    await db.execute(sql`ALTER TABLE keyless_daily_usage RENAME TO keyless_daily_usage_hidden`);
+    try {
+      const res = await decision("203.0.113.27", free.auth);
+      assert.equal(res.status, 429);
+      const body = await res.json();
+      assert.equal(body.retryAfter, month);
+      assert.match(body.message, /^Monthly quota of 3,000 lookups used\. Raise the plan/);
+    } finally {
+      await db.execute(sql`ALTER TABLE keyless_daily_usage_hidden RENAME TO keyless_daily_usage`);
+    }
+  });
+
+  test("プランが日の途中で変わる: Pro になった回から月の枠。Free に戻ると、その日の残りから続く", async () => {
+    const key = await newKey();
+    const ip = "203.0.113.28";
+    const { db, sql } = await env();
+    assert.equal((await decision(ip, key.auth)).status, 200);
+    await setPlan(key.id, "pro");
+    assert.equal((await decision(ip, key.auth)).status, 200);
+    assert.equal(await quota(key.id), 1);
+    assert.deepEqual((await keyRows()).map((r) => r.n), [1]);
+    await setPlan(key.id, "free");
+    assert.equal((await apply(key.id, "pro")).rateLimit.source, "monthly", "a request let in as Pro keeps the monthly quota");
+    assert.deepEqual((await keyRows()).map((r) => r.n), [1]);
+    await setPlan(key.id, "pro");
+    // USDC の Pro の期限が切れた口座は、書かれた plan が pro のままでも Free（enforced-plan.ts と同じ判断）。
+    await db.execute(sql`UPDATE accounts SET pro_until = now() - interval '1 minute' WHERE id = (SELECT user_id FROM api_keys WHERE id = ${key.id}::uuid)`);
+    assert.equal((await decision(ip, key.auth)).status, 200);
+    assert.deepEqual((await keyRows()).map((r) => r.n), [2], "back on Free, the count of the day goes on");
+    assert.equal(await quota(key.id), 2);
+  });
+
+  test("有料の鍵を持つ口座は、Free の鍵で呼んでも 1 日の枠が無い", async () => {
+    const free = await newKey();
+    await addKey(free.id, "pro");
+    assert.equal((await decision("203.0.113.29", free.auth)).status, 200);
+    assert.equal(await quota(free.id), 1);
+    assert.deepEqual(await keyRows(), []);
+  });
+
+  test("口座かプランが読めない時は 1 日の枠を使わず、月の枠を使う", async () => {
+    const { createApiKey } = await import("@/lib/db/api-keys");
+    const { db, sql } = await env();
+    const orphan = await createApiKey({ name: "keyless-1000 no account" });
+    assert.equal((await decision("203.0.113.30", { authorization: `Bearer ${orphan.key}` })).status, 200);
+    assert.equal(await quota(orphan.id), 1, "a key with no account");
+    const odd = await newKey();
+    await db.execute(sql`UPDATE accounts SET plan = 'mystery' WHERE id = (SELECT user_id FROM api_keys WHERE id = ${odd.id}::uuid)`);
+    assert.equal((await decision("203.0.113.30", odd.auth)).status, 200);
+    assert.equal(await quota(odd.id), 1, "a plan word vet402 does not know");
+    const key = await newKey();
+    await db.execute(sql`ALTER TABLE accounts RENAME TO accounts_hidden`);
+    try {
+      assert.equal((await apply(key.id)).rateLimit.source, "monthly");
+    } finally {
+      await db.execute(sql`ALTER TABLE accounts_hidden RENAME TO accounts`);
+    }
+    assert.equal(await quota(key.id), 1, "the accounts table cannot be read");
+    assert.deepEqual(await keyRows(), []);
+  });
+
+  test("戻す先は使った時に決めた口座の行: 間に鍵の持ち主が読めなくなっても同じ行へ戻る", async () => {
+    const { refundRateLimitUnits } = await import("@/lib/api/guard");
+    const { db, sql } = await env();
+    const key = await newKey();
+    await apply(key.id);
+    const used = await apply(key.id);
+    assert.deepEqual((await keyRows()).map((r) => r.n), [2]);
+    await db.execute(sql`UPDATE api_keys SET user_id = NULL, revoked_at = now() WHERE id = ${key.id}::uuid`);
+    await refundRateLimitUnits(used.ctx, 1, used.rateLimit as never);
+    assert.deepEqual((await keyRows()).map((r) => r.n), [1]);
+    assert.equal(await calls(key.id), 1);
   });
 
   test("鍵: 判定の無い答えと 404 は 1 日の枠を戻し、月の枠には触らない。/check は鍵つきでも数えない", async () => {
@@ -226,7 +392,7 @@ if (!TEST_DB) {
   });
 
   test("UTC の日替わり: 使い切った IP も鍵も 00:00 UTC から新しい 1,000 回。前の日の 1 回は前の日へ戻る", async () => {
-    const { refundKeyedDailyFreeSlot } = await import("@/lib/keyless-daily/usage");
+    const { refundRateLimitUnits } = await import("@/lib/api/guard");
     const key = await newKey();
     const ip = "203.0.113.17";
     const day = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
@@ -235,13 +401,14 @@ if (!TEST_DB) {
     await setCount(await ipRow(ip, "check"), 1000, day);
     assert.equal((await check(ip)).status, 402);
     assert.equal((await decision(ip, key.auth)).status, 200);
+    const late = await apply(key.id);
     await burnKey(1000);
     mock.timers.setTime(Date.parse(`${next}T00:00:00.000Z`));
     assert.equal((await check(ip)).status, 200);
     assert.equal((await decision(ip, key.auth)).status, 200);
     assert.equal(await quota(key.id), 0, "the new day has its own free calls");
     assert.deepEqual(await keyRows(), [{ day, n: 1000 }, { day: next, n: 1 }]);
-    await refundKeyedDailyFreeSlot(key.id, day);
+    await refundRateLimitUnits(late.ctx, 1, late.rateLimit as never);
     assert.deepEqual(await keyRows(), [{ day, n: 999 }, { day: next, n: 1 }]);
   });
 

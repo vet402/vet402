@@ -55,7 +55,7 @@ Install notes: [llms-install.md](../llms-install.md). Field reference: [https://
 
 ## 4. A decision with an API key
 
-Seller check (`GET /api/v1/check`) does not spend the monthly cap. A decision sent with a valid API key does. Create a key at [https://vet402.com/signup](https://vet402.com/signup). The cap and the calls that spend it are on [https://vet402.com/pricing#pricing-quota](https://vet402.com/pricing#pricing-quota).
+Seller check (`GET /api/v1/check`) does not spend the monthly cap. A decision sent with a valid API key does. On the Free plan, the first 1,000 decision calls per account each UTC day are free and spend none of it. Create a key at [https://vet402.com/signup](https://vet402.com/signup). The cap and the calls that spend it are on [https://vet402.com/pricing#pricing-quota](https://vet402.com/pricing#pricing-quota).
 
 Resolve a URL, then read the payer decision:
 
@@ -64,7 +64,7 @@ curl -sL --get --data-urlencode 'q=https://llm.gedx402.com/v1/chat/code' \
   https://vet402.com/api/v1/resolve
 ```
 
-Pass the `resource_id` from that JSON to `GET /api/v1/resources/{resourceId}/decision?role=payer`. Without a key, that route is limited per IP. With a key, the first 1,000 decision calls each UTC day are free, and after those one call spends one unit of the monthly cap.
+Pass the `resource_id` from that JSON to `GET /api/v1/resources/{resourceId}/decision?role=payer`. Without a key, that route is limited per IP. With a key, one call spends one unit of the monthly cap, after the free decision calls of the UTC day on the Free plan.
 
 ## 5. After you paid
 
