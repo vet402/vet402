@@ -2,7 +2,7 @@
 // JPYC は 18 桁の円建て、Stellar の USDC は 7 桁、Hedera の 0.0.0 は HBAR。XRPL の 402 は小数の額なので読まない（RLUSD は下の表に入れない）。
 import { tokenAmountOf } from "@/lib/answer-summary/amount";
 
-const USD_SYMBOLS = new Set(["USDC", "USDC.e", "USD1"]);
+const USD_SYMBOLS = new Set(["USDC", "USDC.e", "USD1", "USDG", "OUSD", "USDT", "USDT0"]);
 
 export function listingPriceUsd(amount: string | null, asset: string | null | undefined, network: string | null): number | null {
   if (!asset || !network) return null;

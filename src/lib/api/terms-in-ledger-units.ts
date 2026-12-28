@@ -3,7 +3,7 @@
 // 規則と語は SDK の matchDeclaredPayTerms。その額の比べ方は桁をそろえないので、402 の額をここで台帳の 6 桁に直してから渡す
 // （BNB の USD1 と JPYC は 18 桁、Stellar の USDC は 7 桁）。端数は切り上げる（高い額が同額に見えないように）。
 // 桁の分からない資産・XRPL（402 が小数の額）・Hedera（台帳が USD に直した額）・額 0 は比べず price_unverified。
-// 桁を直した額が記録より安い時も price_unverified: 公開済みの SDK の客が新しく通るのは、同額の時だけにする。
+// 安い額はどの網でも合う（SDK の Base と同じ）。
 // ============================================================
 import { ledgerAmountOf, offerAmountOf, type TokenAmount } from "@/lib/answer-summary/amount";
 import { amountVsLastPrice } from "@/lib/answer-summary/summary";
@@ -20,16 +20,19 @@ function sdkMatch(decision: TermsDecision, accept: TermsAccept, amount: bigint):
   return matchDeclaredPayTerms(decision, { ...accept, amount: amount.toString() }, { network: accept.network }, true);
 }
 
-/** 台帳の額との比べ。記録の額が 6 桁と書かれていない時は比べない。 */
-function versusRecord(decision: TermsDecision, accept: TermsAccept, offer: TokenAmount): ReturnType<typeof amountVsLastPrice> {
+/** SDK が比べない Stellar の額を、方式と合わせて見る。受取先は確かめ済み。比べられなければ null でなく理由を返す。 */
+function stellarMatch(decision: TermsDecision, accept: TermsAccept, offer: TokenAmount): TermsMismatchReason[] | null {
   const vt = decision.verified_terms as Record<string, unknown> | null | undefined;
-  if (!vt || typeof vt.amount !== "string" || typeof vt.asset !== "string") return "not_compared";
-  if (typeof vt.decimals === "number" && vt.decimals !== LEDGER_DECIMALS) return "not_compared";
-  if (typeof vt.network === "string" && vt.network !== accept.network) return "not_compared";
-  return amountVsLastPrice(offer, ledgerAmountOf(accept.network, vt.asset, vt.amount));
+  const comparable =
+    vt && vt.network === accept.network && typeof vt.asset === "string" && typeof vt.amount === "string" &&
+    (typeof vt.decimals !== "number" || vt.decimals === LEDGER_DECIMALS);
+  const vs = comparable ? amountVsLastPrice(offer, ledgerAmountOf(accept.network, vt.asset as string, vt.amount as string)) : "not_compared";
+  if (vs === "not_compared") return ["price_unverified"];
+  if (typeof vt!.scheme === "string" && vt!.scheme !== accept.scheme) return ["chain_or_asset_mismatch"];
+  return vs === "higher" ? ["price_above_declared"] : null;
 }
 
-/** null は全部が合う。accept.network は CAIP-2 にそろえてから渡す。 */
+/** null は全部が合う（額は同じか安い）。accept.network は CAIP-2 にそろえてから渡す。 */
 export function matchTermsInLedgerUnits(decision: TermsDecision, accept: TermsAccept): TermsMismatchReason[] | null {
   const offer = offerAmountOf(accept.network, accept.asset, accept.amount);
   if (offer === null || offer.units === 0n) {
@@ -37,15 +40,6 @@ export function matchTermsInLedgerUnits(decision: TermsDecision, accept: TermsAc
     return sdkMatch(decision, accept, 0n) ?? ["price_unverified"];
   }
   const reasons = sdkMatch(decision, accept, toLedgerUnits(offer));
-  if (offer.decimals === LEDGER_DECIMALS) return reasons;
-  const vs = versusRecord(decision, accept, offer);
-  if (reasons === null) return vs === "same" ? null : ["price_unverified"];
-  // SDK は Stellar の額を比べない。受取先は確かめ済みなので、方式と額をここで見る。
-  if (accept.network.startsWith("stellar:") && reasons.length === 1 && reasons[0] === "price_unverified" && vs !== "not_compared") {
-    const scheme = (decision.verified_terms as { scheme?: unknown }).scheme;
-    if (typeof scheme === "string" && scheme !== accept.scheme) return ["chain_or_asset_mismatch"];
-    if (vs === "higher") return ["price_above_declared"];
-    return vs === "same" ? null : reasons;
-  }
-  return reasons;
+  const unread = reasons?.length === 1 && reasons[0] === "price_unverified";
+  return unread && accept.network.startsWith("stellar:") ? stellarMatch(decision, accept, offer) : reasons;
 }

@@ -3203,7 +3203,7 @@ paths:
         put in the 6-decimal unit of that record (USD1 on BNB Chain and JPYC have 18 decimals, Stellar USDC has 7).
         Then it uses the same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).
         `price_unverified` means vet402 could not compare the amount: an XRPL or Hedera accept, an asset whose decimals
-        vet402 does not know, an amount of 0, or a lower amount of an asset that does not have 6 decimals.
+        vet402 does not know, or an amount of 0. A lower amount than the record matches.
         The words are the SDK words: `payee_mismatch`, `price_above_declared`, `chain_or_asset_mismatch`,
         `payee_unverified_on_rail`, `price_unverified`, `evidence_unavailable`. `terms_match` is null with
         `resource_uncatalogued` when the URL is not in the catalog. An accept vet402 cannot read (amount not an

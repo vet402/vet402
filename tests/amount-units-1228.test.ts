@@ -15,7 +15,8 @@ const SAC = "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75";
 const STELLAR_USDC = `USDC:${G_OTHER}`;
 const JPYC = "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29";
 const RLUSD = "524C555344000000000000000000000000000000";
-const UNKNOWN = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
+const USDG = "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168";
+const UNKNOWN = "0x16e43840d8D79896A389a3De85aB0B0210C05685";
 
 /** scale: 台帳の 1 単位（10^-6）が、402 の額でいくつか。null は比べられない網。 */
 type Rail = { name: string; network: string; asset: string; payTo: string; other: string; scale: bigint | null };
@@ -28,7 +29,8 @@ const RAILS: Rail[] = [
   { name: "Stellar", network: "stellar:pubnet", asset: SAC, payTo: G, other: G_OTHER, scale: 10n },
   { name: "XRPL", network: "xrpl:0", asset: RLUSD, payTo: "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe", other: "rLNaPoKeeBjZe2qs6x52yVPZpZ8td4dc6w", scale: null },
   { name: "Hedera", network: "hedera:mainnet", asset: "0.0.456858", payTo: "0.0.12345", other: "0.0.999", scale: null },
-  { name: "unknown asset", network: "eip155:4663", asset: UNKNOWN, payTo: EVM, other: EVM_OTHER, scale: null },
+  { name: "Robinhood", network: "eip155:4663", asset: USDG, payTo: EVM, other: EVM_OTHER, scale: 1n },
+  { name: "unknown asset", network: "eip155:24101", asset: UNKNOWN, payTo: EVM, other: EVM_OTHER, scale: null },
 ];
 const decision = (r: Rail, amount: string, over: Record<string, unknown> = {}): TermsDecision => ({
   verified_terms: { scheme: "exact", network: r.network, asset: r.asset, amount, decimals: 6, pay_to: r.payTo, ...over },
@@ -53,8 +55,8 @@ for (const r of RAILS) {
     const at = (n: bigint) => ask(r, d, n.toString());
     assert.equal(at(10_000n * unit), r.scale ? "match" : "price_unverified");
     assert.equal(at(10_000n * unit + 1n), r.scale ? "price_above_declared" : "price_unverified");
-    assert.equal(at(10_000n * unit - 1n), r.scale === 1n ? "match" : "price_unverified");
-    assert.equal(at(1n), r.scale === 1n ? "match" : "price_unverified");
+    assert.equal(at(10_000n * unit - 1n), r.scale ? "match" : "price_unverified");
+    assert.equal(at(1n), r.scale ? "match" : "price_unverified");
     assert.equal(at(0n), "price_unverified");
     assert.match(ask(r, d, (10_000n * unit).toString(), { payTo: r.other }), /^payee_mismatch$/);
     assert.equal(ask(r, d, "0", { payTo: r.other }), "payee_mismatch", "比べられない額でも、受取先の違いは言う");
@@ -85,12 +87,12 @@ test("壊れた額・記録の無い額・別の網は match と言わない", (
   for (const paid of RAILS) for (const offered of RAILS) {
     if (paid.network === offered.network) continue;
     const d = { ...decision(paid, "10000"), verified_pay_to_by_network: [{ network: offered.network, pay_to: offered.payTo }] };
-    const got = ask(offered, d, "10001");
+    const got = ask(offered, d, (10_001n * (offered.scale ?? 1n)).toString());
     assert.notEqual(got, "match", `${paid.name} → ${offered.name}`);
   }
 });
 
-test("性質: 402 の額が記録より高いのに match は 0 件。同額は、比べられる網なら必ず match", () => {
+test("性質: 402 の額が記録より高いのに match は 0 件。同じか安い額は、比べられる網なら必ず match", () => {
   let seed = 20261228;
   const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
   const big = () => BigInt(Math.floor(rnd() * 10 ** (1 + Math.floor(rnd() * 12)))) + 1n;
@@ -107,7 +109,7 @@ test("性質: 402 の額が記録より高いのに match は 0 件。同額は�
     const above = r.name === "XRPL" ? amount * 10n ** 6n > last : amount > last * unit;
     if (above) higher++;
     if (got === "match" && (above || r.scale === null)) wrong++;
-    if (r.scale !== null && amount === last * unit) assert.equal(got, "match", `${r.name} ${amount}`);
+    if (r.scale !== null && amount <= last * unit) assert.equal(got, "match", `${r.name} ${amount}`);
   }
   assert.ok(higher > 5_000, `高い額の数 ${higher}`);
   assert.equal(wrong, 0);
@@ -124,5 +126,11 @@ test("price_usd: ドル建てで桁が分かる資産だけ", () => {
   assert.equal(listingPriceUsd("20000000", "0.0.0", "hedera:mainnet"), null, "HBAR");
   for (const asset of [RLUSD, "RLUSD:rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De", "XRP"]) assert.equal(listingPriceUsd("1", asset, "xrpl:0"), null, asset);
   assert.equal(usd("unknown asset", "1000"), null);
+  for (const [network, asset] of [
+    ["eip155:4663", USDG], ["eip155:4217", "0x20c0000000000000000000006a37da5c996874be"], ["eip155:1776", "0xa00C59fF5a080D2b954d0c75e46E22a0c371235a"],
+    ["eip155:143", "0x754704Bc059F8C67012fEd69BC8A327a5aafb603"], ["eip155:196", "0x779ded0c9e1022225f8e0630b35a9b54be713736"], ["eip155:42220", "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e"],
+  ] as const) assert.equal(listingPriceUsd("10000", asset, network), 0.01, network);
+  assert.equal(listingPriceUsd("10000", "0x036CbD53842c5426634e7929541eC2318f3dCF7e", "eip155:84532"), null, "試験網のお金");
+  assert.equal(listingPriceUsd("1230", "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42", "eip155:8453"), null, "ユーロ建て");
   assert.equal(listingPriceUsd("1000", null, "eip155:8453"), null);
 });
