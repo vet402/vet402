@@ -13,10 +13,10 @@ test("openapi wilson_lower_bound and protect_adjusted_lower_bound match D04 plai
   assert.ok(wilson, "openapi find alternative wilson_lower_bound description");
   assert.ok(adjusted, "openapi find alternative protect_adjusted_lower_bound description");
   assert.equal(/discovery filter is active/.test(wilson![1]!), false);
-  assert.match(wilson![1]!, /PROTECT_RANKING_BLEND_ENABLED is true/);
+  assert.match(wilson![1]!, /when the Protect ranking filters are on \(off by default\)/);
   assert.match(wilson![1]!, /no discovery filter|plain find|without a discovery filter/);
   assert.match(adjusted![1]!, /wilson_lower_bound/);
-  assert.match(adjusted![1]!, /PROTECT_RANKING_BLEND_ENABLED is true/);
+  assert.match(adjusted![1]!, /when the Protect ranking filters are on \(off by default\)/);
 
   const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
   process.env.PROTECT_RANKING_BLEND_ENABLED = "true";
@@ -27,7 +27,7 @@ test("openapi wilson_lower_bound and protect_adjusted_lower_bound match D04 plai
       description: "Search the web",
       observatoryId: "00000000-0000-4000-8000-000000000001",
       network: "eip155:8453",
-      priceAmount: "10000",
+      priceAsset: null, priceAmount: "10000",
       delivered30d: 10,
       paidAttempts30d: 12,
       resultUnseen30d: 0,

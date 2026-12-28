@@ -1,9 +1,9 @@
 import type { DecisionResult, PayeeScoreResult } from "./index.js";
 import type { Eip3009Authorization, PayerAccount, X402Accept, X402Settlement } from "./x402-pay.js";
-import { type ChainProfileName } from "./chain-profile.js";
+import { type ChainProfile, type ChainProfileName } from "./chain-profile.js";
 import { type SellerRequestBody } from "./seller-request.js";
-import { type PaymentState } from "./payment-guard.js";
-import { type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
+import { spendLedgerRequestKey, type AskedPayment, type PaymentState } from "./payment-guard.js";
+import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 import { type SpendLedger } from "./spend-ledger.js";
 import { type AuthCaptureOptions, type AuthCaptureReceipt } from "./auth-capture.js";
 import type { EnsAttestationPolicy, EnsOfferCheck } from "./ens-attestation.js";
@@ -389,6 +389,8 @@ export type PayOrRefuseBaseInput = {
     paymentJournal?: SafePayJournal;
     /** 前の支払いが済んでいる時に、もう一度買う。前の署名がまだ決済され得る間は、true でも新しく署名しない。 */
     allowRepeatPayment?: boolean;
+    /** When true, a complete answer keeps the request held until {@link acknowledgePayment} clears `answerPending`. */
+    holdUntilAcknowledged?: boolean;
     /**
      * 払った後の本文を持つ上限（0.13.0・既定 100 MiB）と、本文を待つ上限（既定 120000 ms）。支払いは、本文が最後まで
      * 届いてから「答えが来た」と数える。超えた時は届いた分を返し、`answer_incomplete` を付け、同じ要求を止めたままにする。
@@ -401,6 +403,11 @@ export type PayOrRefuseBaseInput = {
     spendLedger?: SpendLedger;
     /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
     jobKeys?: string[];
+    /**
+     * Called after every check and record, right before the wallet is asked to sign. If `payOrRefuse` throws and this was
+     * not called, the wallet was never asked. The facts are what a later chain read needs.
+     */
+    onWalletAsked?: (payment: AskedPayment) => void;
     /**
      * When set, the chosen accept must match these bound terms (find-and-buy quote). Checked after
      * the 402 accept is selected and before signing.
@@ -469,7 +476,7 @@ export declare const CHAIN_LOGS_SPAN = 1000n;
 export declare const MAX_CHAIN_SCAN_BLOCKS = 100000n;
 /** `payOrRefuse` が出した1件の決定。拒否でも通過でも同じ形で残る。 */
 export type PayDecisionRecord = {
-    recommendation: "ALLOW" | "REFUSE";
+    recommendation: "ALLOW" | "REFUSE" | "WARN" | "BLOCK" | "unknown";
     reason_codes: string[];
     /**
      * 判定を何から出したか。404 経路は "payee_score"。
@@ -602,11 +609,15 @@ export type PayReceipt = {
          * **この取引には払い手の署名が入っている**（fee payer の署名欄は空）。載せられるのは 402 が指名した fee payer で、
          * blockhash が有効な間だけ（同じ取引がチェーンに載るのは 1 回だけ）。他人が読めるログへ書かない。
          * Solana 以外・未署名は null。
+         * `lastValidBlockHeight` は blockhash が使える最後のブロックの高さ、`signedSlot` はそれを読んだ時の slot。RPC が返さなければ null。
+         * チェーンの高さがこれを過ぎ、同じ中身の成功した取引が無ければ、この支払いはもう載らない。
          */
         svm: {
             memo: string;
             recentBlockhash: string;
             transaction: string | null;
+            lastValidBlockHeight?: number | null;
+            signedSlot?: number | null;
         } | null;
     };
 };
@@ -614,6 +625,26 @@ export declare function isDecisionStale(body: {
     scoredAt?: unknown;
     cacheExpiresAt?: unknown;
 }, nowMs: number, maxAgeMs: number, skewMs?: number): boolean;
+/** 売り手の並びで最初のプロトコル適格 accept の micros。`pay()` が select より高い額で署名しないために使う。 */
+export declare function firstProtocolEligibleAmountMicros(raw: string, rail?: PayRail, profile?: ChainProfile): bigint | null;
+/** チャレンジは **transport のバージョンごと**読む——答える側のヘッダ名がそれで決まる。 */
+export declare function decodeChallenge(raw: string, rail?: PayRail, profile?: ChainProfile, authCaptureOn?: boolean): {
+    x402Version: 1 | 2;
+    accept: X402Accept;
+    rawAccept: Record<string, unknown> | null;
+    eligible: boolean;
+} | null;
+/** The payer decision URL of one payment. `payChecked` reads the same URL, so one payment reads one decision. */
+export declare function payerDecisionUrl(q: {
+    apiUrl: string;
+    resourceId: string;
+    network: string;
+    amountUsd: number;
+    maxPerTxUsd: number;
+    requireVet402Allow: boolean;
+    minL1Deliveries?: number;
+    resource?: string;
+}): string;
 /**
  * 判定を引き、全部の条件を通ったときにだけ払う。結果は `decisionStore` を渡したときだけ
  * 1本の JSONL へ追記される（下の {@link appendDecision}）。
@@ -621,7 +652,7 @@ export declare function isDecisionStale(body: {
 export declare function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseResult>;
 /** Stable sha256 hex for a find-and-pay job line or other cross-seller link. */
 export declare function spendJobKeySha256(text: string): Promise<string>;
-export declare function spendLedgerRequestKey(key: string, named: boolean, network: string, payer: string): Promise<string>;
+export { spendLedgerRequestKey };
 /** 既定の保存先。呼び出し側の cwd からの相対。 */
 export declare const DEFAULT_DECISION_STORE = ".vet402/decisions.jsonl";
 export type DecisionStoreOptions = {

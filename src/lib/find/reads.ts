@@ -26,6 +26,8 @@ export type FindListing = {
   url: string;
   description: string | null;
   priceAmount: string | null;
+  /** x402_endpoints.price_asset。額の桁と、ドル建てかを決める。 */
+  priceAsset: string | null;
   /** x402_endpoints.pay_to when present (registry match for protect_supported). */
   payTo?: string | null;
   /** Operator-assigned capability tags. Path segments and descriptions are not used. */
@@ -58,6 +60,8 @@ export type FindAlternativesReadContext = {
   discoveryFilterActive?: boolean;
   /** When true (pay_network and pay_asset sent), SQL reads PAY_WITH_POOL_SIZE rows per use word. */
   payWithActive?: boolean;
+  /** A listed use: match this expression on the path instead of the like word (topics.ts pathRegexOfUse). Reads PAY_WITH_POOL_SIZE rows. */
+  pathRegex?: string;
 };
 
 export class CapabilityTagsTableMissingError extends Error {
@@ -132,7 +136,10 @@ export function findAlternativesSql(
   opts: FindAlternativesOpts,
   includeCapabilityTags = true,
 ) {
-  const { limit, minDeliveredPct, windowDays } = opts;
+  const { limit, minDeliveredPct, windowDays, pathRegex } = opts;
+  const matches = pathRegex
+    ? sql`e.resource_key ~* ${pathRegex}::text`
+    : sql`(e.resource_key ILIKE ${like}::text OR e.description ILIKE ${like}::text)`;
   const tagsSelect = includeCapabilityTags ? sql`, ${CAPABILITY_TAGS_SELECT}` : sql``;
   return sql`
     WITH l1 AS (
@@ -157,6 +164,7 @@ export function findAlternativesSql(
              e.resource_url,
              left(e.description, 2000) AS description,
              e.price_amount,
+             e.price_asset,
              e.pay_to,
              e.network,
              e.method,
@@ -180,13 +188,14 @@ export function findAlternativesSql(
       FROM l1
       JOIN x402_endpoints e ON e.id = l1.endpoint_id
       WHERE e.status = 'active'::text
-        AND (e.resource_key ILIKE ${like}::text OR e.description ILIKE ${like}::text)
+        AND ${matches}
     )
     SELECT id::text AS id,
            resource_key,
            resource_url,
            description,
            price_amount,
+           price_asset,
            pay_to,
            network,
            method,
@@ -209,6 +218,7 @@ export function findListingFromRow(r: Record<string, unknown>): FindListing {
     url: String(r.resource_url),
     description: str(r.description),
     priceAmount: str(r.price_amount),
+    priceAsset: str(r.price_asset),
     payTo: str(r.pay_to),
     capabilityTags: Object.prototype.hasOwnProperty.call(r, "capability_tags")
       ? capabilityTagsFromSql(r.capability_tags)

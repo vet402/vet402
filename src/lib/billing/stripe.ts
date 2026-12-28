@@ -3,6 +3,7 @@
 // 入口: getStripe、SubscriptionNotChangeableError、changeSubscriptionPlan、createBillingPortalSession。
 // ============================================================
 import Stripe from "stripe";
+import { billingBaseUrl } from "./base-url";
 import { BILLING_PLANS, type PaidPlan } from "./plans";
 import { checkoutDisposition } from "./subscription-status";
 
@@ -87,11 +88,9 @@ export async function changeSubscriptionPlan(params: {
 
 export async function createBillingPortalSession(customerId: string): Promise<string> {
   const stripe = getStripe();
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-
   const session = await stripe.billingPortal.sessions.create({
     customer: customerId,
-    return_url: `${appUrl}/dashboard/billing`,
+    return_url: `${billingBaseUrl()}/dashboard/billing`,
   });
 
   return session.url;

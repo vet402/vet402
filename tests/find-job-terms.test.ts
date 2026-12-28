@@ -28,7 +28,10 @@ test("a job sentence keeps the use words in the order they appear", () => {
 test("a sentence with no use word is empty, so it cannot match an unrelated listing", () => {
   assert.deepEqual(termsOfJob("tell me a joke"), []);
   assert.deepEqual(termsOfJob("book a flight to Osaka"), []);
-  assert.deepEqual(termsOfJob("summarize this pdf into bullet points"), []);
+});
+
+test("summarize and pdf name listed uses (2026-12-27 find-words)", () => {
+  assert.deepEqual(termsOfJob("summarize this pdf into bullet points"), ["summarize", "pdf"]);
 });
 
 test("one word is read the same way as a sentence, and a spelling of a use word folds", () => {
@@ -48,7 +51,7 @@ const baseListing: FindListing = {
   resourceKey: "seller.example/search",
   url: "https://seller.example/search",
   description: "Search",
-  priceAmount: "1000",
+  priceAsset: null, priceAmount: "1000",
   network: "eip155:8453",
   method: "get",
   delivered30d: 8,
@@ -136,7 +139,7 @@ test("ten job sentences on the 2026-12-12 public pools: before was 0, after foll
     resourceKey: row.url,
     url: row.url,
     description: term,
-    priceAmount: null,
+    priceAsset: null, priceAmount: null,
     network: row.network,
     method: "GET",
     delivered30d: row.delivered_30d,

@@ -45,10 +45,12 @@ import { APPROVE_GET_PER_MIN, APPROVE_REQUEST_PER_MIN } from "@/lib/approve/rate
 import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
-import { keylessDailyMcpGate, requestHasValidApiKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
+import { withToolNameHint } from "@/lib/mcp/tool-name-hint";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { keylessDailyMcpGate, resolveCallerKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { scheduleFunnelEvent } from "@/lib/kpi/funnel-events";
 import { recordKeyedClientUsageAfterAuth } from "@/lib/api/client-usage-keyed";
-import { keyedRequestResult } from "@/lib/api/keyed-request";
+import { keyedRequestResult, markKeyedRequest } from "@/lib/api/keyed-request";
 import { keylessDailyEnabled } from "@/lib/keyless-daily/config";
 
 export { MCP_SERVER_INFO };
@@ -57,6 +59,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 export const MCP_MAX_BODY_BYTES = 64 * 1024;
 export const MCP_RATE_LIMIT_CODE = -32029;
+const METHOD_NOT_ALLOWED_TEXT =
+  "Method not allowed. Send POST with a JSON-RPC body to https://vet402.com/mcp. Docs: https://vet402.com/docs/mcp";
 const DEFAULT_FIND_RATE_PER_MIN = 30;
 const DEFAULT_SELLER_RATE_PER_MIN = 30;
 /** gateway_pay_plan reads Circle up to 4 times per call (balances + up to 3 estimates), so it has its own lower bucket. */
@@ -111,7 +115,7 @@ function withCors(res: Response): Response {
 
 function methodNotAllowed(): NextResponse {
   return NextResponse.json(
-    { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Method not allowed." } },
+    { jsonrpc: "2.0", id: null, error: { code: -32000, message: METHOD_NOT_ALLOWED_TEXT } },
     { status: 405, headers: { ...NO_STORE, Allow: "POST" } },
   );
 }
@@ -144,7 +148,7 @@ async function readBodyCapped(request: Request): Promise<string | null> {
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
-type Rpc = { id?: unknown; method?: unknown; params?: { name?: unknown; clientInfo?: { name?: unknown; version?: unknown } } };
+type Rpc = { id?: unknown; method?: unknown; params?: { name?: unknown; arguments?: unknown; clientInfo?: { name?: unknown; version?: unknown } } };
 
 function parseRpc(text: string): Rpc | Rpc[] | null {
   try {
@@ -266,8 +270,22 @@ async function handlePost(request: NextRequest): Promise<Response> {
     if (!more.ok) return rateLimitedOrUnavailable(more.response, id, tool, extra.bucket);
   }
 
+  const knownKey = keyedRequestResult(request);
+  let apiKeyId: string | undefined;
+  let keyStoreUnread = false;
+  if (typeof tool === "string") {
+    if (knownKey === undefined) {
+      const callerKey = await resolveCallerKey(request);
+      apiKeyId = callerKey.apiKeyId ?? undefined;
+      keyStoreUnread = callerKey.storeUnread;
+      markKeyedRequest(request, apiKeyId ?? null);
+    } else {
+      apiKeyId = knownKey ?? undefined;
+    }
+  }
+
   if (typeof tool === "string" && keylessDailyEnabled()) {
-    const dailyBlocked = await keylessDailyMcpGate(request, tool, { hasValidKey: await requestHasValidApiKey(request) });
+    const dailyBlocked = await keylessDailyMcpGate(request, tool, { hasValidKey: apiKeyId !== undefined });
     if (dailyBlocked) {
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(gate.headers)) headers[k] = v;
@@ -278,9 +296,14 @@ async function handlePost(request: NextRequest): Promise<Response> {
     }
   }
 
-  const state: McpRequestState = { unavailable: false };
+  const state: McpRequestState = { unavailable: false, sentArguments: rpc?.method === "tools/call" ? rpc.params?.arguments : undefined };
   const deps = {
     ...mcpDeps(),
+    apiKeyId: apiKeyId ?? undefined,
+    // 鍵の表が読めない時は、その鍵の名簿を見ていない。受取先が誰かの名簿に載っていれば答えない。
+    manualListSession: new ManualListLookupSession(
+      keyStoreUnread ? () => Promise.reject(new Error("manual_list_unavailable")) : undefined,
+    ),
     // 利用者が接続の URL で下げた承認の上限（J2 #8）。下げるだけで、5 USDC より上には上がらない。
     approvalUserCap: userApprovalCapFromUrl(request.url),
     captureUsageNetwork: (network: string) => {
@@ -309,6 +332,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
     return unavailable();
   }
   if (state.unavailable) return unavailable();
+  body = withToolNameHint(body, tool);
 
   const headers = new Headers(NO_STORE);
   const ct = res.headers.get("content-type");

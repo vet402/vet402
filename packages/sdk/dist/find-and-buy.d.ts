@@ -14,6 +14,7 @@ export type FindAndBuyQuoteOptions = {
     apiUrl?: string;
     fetch?: typeof fetch;
     checkTimeoutMs?: number;
+    apiKey?: string;
     allowWarn?: boolean;
     allowUnknown?: boolean;
 };
@@ -69,6 +70,8 @@ export type FindAndBuyOptions = {
     apiKey?: string;
     allowWarn?: boolean;
     rpcUrl?: string | null;
+    /** When true, delivery keeps the job held until {@link acknowledgePayment} (callers like MCP pass this explicitly). */
+    holdUntilAcknowledged?: boolean;
 };
 export type FindAndBuyResult = {
     status: string;
@@ -92,6 +95,8 @@ export type FindAndBuyResult = {
     approval_hold_facts?: SafePayResult["approval_hold_facts"];
     protectRefund?: FindAndBuyQuoteResult["protectRefund"];
     leftOut?: FindLeftOut;
+    /** The payment that stopped this call. Set when `reasonCodes` names an earlier payment and its record is known. */
+    previousPayment?: SafePayResult["previousPayment"];
 };
 export declare function signingStartedButPayUnconfirmed(paymentSigningStarted: boolean, result: SafePayResult, signedAfterPay: boolean): boolean;
 /** Maps one safePay result to a find-and-buy buy outcome and releases session budget when safe. */

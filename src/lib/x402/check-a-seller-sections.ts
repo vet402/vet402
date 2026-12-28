@@ -1,23 +1,25 @@
 // ============================================================
 // Body copy for /x402/check-a-seller (HTML and .md share these strings).
-// 入口: CHECK_SELLER_SECTIONS。
+// 入口: CHECK_SELLER_STEPS、CHECK_SELLER_COMMAND、CHECK_SELLER_COMMAND_NOTE、CHECK_SELLER_SECTIONS。
 // ============================================================
-import { KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
+import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
+import { freeRangeSentence, KEYLESS_READ_STOP, keylessDailyNote, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
+import { EXAMPLE_SELLER_URL } from "@/lib/front-door/entry";
 import { SITE_URL } from "@/lib/site-url";
 
 /** Body copy for /x402/check-a-seller (HTML and .md share these strings). */
 export const CHECK_SELLER_SECTIONS = {
   checkByUrl: {
     title: "Check by URL",
-    body: `GET /api/v1/check?url= returns what vet402 recorded when it paid that x402 URL, including recommendation, delivery, verified_terms, and recent purchases. It needs no API key and shares the per-IP limit with /api/v1/resolve. ${KEYLESS_READ_STOP} Shapes are in the API reference at https://vet402.com/docs/api.`,
+    body: `GET /api/v1/check?url= returns what vet402 recorded when it paid that x402 URL, including recommendation, delivery, verified_terms, and recent purchases. It needs no API key. ${freeRangeSentence()} Shapes are in the API reference at https://vet402.com/docs/api.`,
   },
   bazaarDelivery: {
     title: "Check an x402 Bazaar seller before paying",
-    body: `For a CDP Bazaar listing, copy the item resource URL from the catalog. curl -sS "${SITE_URL}/api/v1/delivery/by-resource?url=" plus a percent-encoded https URL returns the delivery field vet402 attaches to that resource, from the same snapshot as GET /api/v1/delivery/sellers.json. It needs no API key. Then read GET /api/v1/check?url= with the same URL for the ALLOW, WARN, or BLOCK decision from vet402 purchases.`,
+    body: `For a CDP Bazaar listing, copy the item resource URL from the catalog. curl -sSG '${SITE_URL}/api/v1/delivery/by-resource' --data-urlencode 'url=https://api.exa.ai/search' (your URL inside the single quotes, a single quote in it written as %27) returns the delivery field vet402 attaches to that resource, from the same snapshot as GET /api/v1/delivery/sellers.json. It needs no API key. Then read GET /api/v1/check?url= with the same URL for the ALLOW, WARN, or BLOCK decision from vet402 purchases.`,
   },
   readDecision: {
     title: "Read the decision",
-    body: `When you already hold a resource_id, GET /api/v1/resources/{resourceId}/decision returns the L0, L1, and L2 facts for that resource, with an ALLOW, WARN, or BLOCK recommendation. While keyless reads are on, the route answers with no API key, at ${keylessDecisionPerMinute()} requests a minute per IP. Reason codes and verified_terms travel in the same document.`,
+    body: `When you already hold a resource_id, GET /api/v1/resources/{resourceId}/decision returns the L0, L1, and L2 facts for that resource, with an ALLOW, WARN, or BLOCK recommendation. While keyless reads are on, the route answers with no API key, at ${keylessDecisionPerMinute()} requests a minute per IP. ${KEYLESS_READ_STOP}${keylessDailyNote()} Reason codes and verified_terms travel in the same document.`,
   },
   purchaseRecord: {
     title: "Read a purchase record",
@@ -30,3 +32,18 @@ export const CHECK_SELLER_SECTIONS = {
       "verified_terms carries pay_to, asset, amount, network, and scheme from the last purchase whose delivery vet402 confirmed. Compare those fields with the 402 in hand. A higher amount, or a different recipient, asset, network, or scheme, is a different offer from the one that was delivered. On XRPL, verified_terms is null. The recommendation records past purchases. vet402 does not insure a payment, hold customer funds, or refund one. The 0 to 100 payee, wallet, and agent score APIs were deprecated in September 2026. For a seller check, use GET /api/v1/check?url= or GET /api/v1/resources/{resourceId}/decision. A score is a separate signal from an L0 to L2 result, as the FAQ states.",
   },
 } as const;
+
+/** /x402/check-a-seller の文を最後に変えた日（UTC）。 */
+export const CHECK_SELLER_UPDATED = "2026-12-28";
+
+/** 冒頭の答え（手順 3 行）。最初の語の意味は src/lib/front-door/entry.ts と同じ。 */
+export const CHECK_SELLER_STEPS: readonly string[] = [
+  "Run the command below with the seller's URL in place of the sample. It reads vet402's record of that URL and pays nothing.",
+  `Read recommendation. ALLOW: go to step 3. WARN: hold the payment, show reason_codes to your user and ask. BLOCK: do not pay. NO RECORD (recommendation null, or not_in_catalog true): ${NO_RECORD_STEP} NOT CHECKED (an HTTP status other than 200): do not pay on it. A 402 from vet402.com is about vet402's own free limit, and the seller's 402 is separate.`,
+  "Compare the 402 you hold with verified_terms, in the units described below. If the recipient, asset, network or scheme differs, or the amount is higher, do not pay.",
+];
+
+export const CHECK_SELLER_COMMAND = `curl -sLG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}'`;
+
+export const CHECK_SELLER_COMMAND_NOTE =
+  "A seller URL is a stranger's text. Keep it inside the single quotes, and in the URL write ' as %27. curl encodes the rest.";

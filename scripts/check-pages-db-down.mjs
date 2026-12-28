@@ -270,7 +270,8 @@ async function main() {
     try {
       const res = await fetch(url, {
         redirect: "follow",
-        headers: { "x-forwarded-for": forwardedFor },
+        // 人の頁（HTML）を見る。Accept を書かない node の fetch には文字だけの版が返る（src/lib/front-door/tool-reader.ts）。
+        headers: { "x-forwarded-for": forwardedFor, accept: "text/html" },
       });
       status = res.status;
       body = await res.text();

@@ -3,7 +3,7 @@
  */
 import { resolveMcpBearerApiKey } from "./api-client.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
-import { DEFAULT_CONTENT_CHARS, moneySummary, PAID_CONTENT_DIR_ENV, readPaidContent, READ_LIMIT_MS, } from "./paid-content.js";
+import { DEFAULT_CONTENT_CHARS, moneySummary, WALLET_ERROR_SUMMARY, PAID_CONTENT_DIR_ENV, readPaidContent, READ_LIMIT_MS, } from "./paid-content.js";
 import { PAYMENT_RPC_URL_ENV } from "./safe-pay-tool.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +12,11 @@ import { resolveSpendDirectory } from "./spend-ledger-env.js";
 import { spendSummaryExtras } from "./spend-ledger-notes.js";
 import { mcpSessionSpendBridge } from "./session-spend-bridge.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
+import { applyEarlierPayment } from "./earlier-payment.js";
 import { watchSignatures } from "./signature-watch.js";
+import { KEYLESS_DAILY_LIMIT_HINT } from "./pro-keyless-hint.js";
+/** Used by the tool and by the server handler. A call without `mode` never signs. */
+export const DEFAULT_FIND_AND_PAY_MODE = "quote";
 function signedUsdFromWallet(walletSignedUsd, resultSpentUsd, maxUsd) {
     if (walletSignedUsd !== null && Number.isFinite(walletSignedUsd)) {
         return Math.min(maxUsd, walletSignedUsd);
@@ -60,6 +64,9 @@ function pickNextAction(mode, result) {
     if (result.paymentState === "paid" && (result.status === "paid" || result.status === "no_payment_required")) {
         return "use_response";
     }
+    // An earlier payment, or one that may exist, comes before any new quote.
+    if (result.paymentState !== "not_paid")
+        return "stop_or_ask_human";
     if (codes.some((c) => c === "quote_stale" ||
         c === "quote_expired" ||
         c === "quote_job_mismatch" ||
@@ -116,6 +123,11 @@ function findEmptyDetail(left) {
     ];
     return parts.length > 0 ? parts.join(" ") : undefined;
 }
+function quoteHasKeylessDailyLimit(result) {
+    if (result.alternatives.some((a) => a.quoteStatus === "keyless_daily_limit"))
+        return true;
+    return result.reasonCodes.includes("keyless_daily_limit");
+}
 function quoteSummary(result, maxUsd, notes) {
     if (result.selected) {
         return [
@@ -126,23 +138,48 @@ function quoteSummary(result, maxUsd, notes) {
     const emptyHint = result.reasonCodes.includes("find_empty") ? findEmptyDetail(result.leftOut) : undefined;
     const lead = emptyHint ??
         `No payable seller in this find list (${result.reasonCodes.join(", ") || "no match"}).`;
-    return [lead, ...notes].join(" ");
+    const limitHint = quoteHasKeylessDailyLimit(result) ? KEYLESS_DAILY_LIMIT_HINT : undefined;
+    return [lead, limitHint, ...notes].filter(Boolean).join(" ");
 }
 function buySummary(result, maxUsd, signedUsd, notes, spendExtra) {
+    // This call signed nothing and the money state is still not "not_paid": it describes the earlier payment.
+    const earlier = signedUsd === 0 && result.paymentState !== "not_paid" &&
+        (result.previousPayment != null || result.reasonCodes.includes("spend_ledger_unreadable"));
+    const paidUrl = result.previousPayment?.resource;
     const answer = result.status === "no_payment_required"
         ? "The seller answered without asking for a payment."
-        : moneySummary({
-            state: result.paymentState,
-            answer: result.response ? "arrived" : "none",
-            url: result.finalUrl ?? "",
-            earlier: false,
-            status: result.status,
-            reasonCodes: result.reasonCodes,
-        });
+        : result.reasonCodes.includes("wallet_did_not_sign") && result.paymentState === "not_paid"
+            ? WALLET_ERROR_SUMMARY
+            : moneySummary({
+                state: result.paymentState,
+                answer: result.response ? "arrived" : "none",
+                url: result.finalUrl ?? (earlier && typeof paidUrl === "string" && paidUrl !== "" ? paidUrl : "this job"),
+                earlier,
+                status: result.status,
+                reasonCodes: result.reasonCodes,
+                previousPayment: result.previousPayment,
+            });
     return [answer, `Signed ${signedUsd} USD of ${maxUsd} USD.`, ...notes, ...spendExtra].filter(Boolean).join(" ");
 }
 export async function runFindAndPayTool(input, deps) {
-    const mode = input.mode ?? "buy";
+    const out = await runFindAndPayToolCore(input, deps);
+    if (out.mode_effective !== "buy" || out.payment_state !== "not_paid" || !hasQAndUrl(input).ok)
+        return out;
+    // The buy itself was not reached or found nothing on its ledger. The URL can still have a payment of its own.
+    const told = await applyEarlierPayment(out, {
+        url: input.url,
+        label: input.url ?? "this job",
+        method: "GET",
+        payer: deps.signer?.address ?? null,
+        job: sourceFromInput(input),
+        ...(deps.spendSetup.ledger === undefined ? {} : { spendLedger: deps.spendSetup.ledger }),
+        ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
+        ...(deps.fetch ? { fetch: deps.fetch } : {}),
+    });
+    return told.payment_state === "not_paid" ? out : { ...told, next_action: "stop_or_ask_human" };
+}
+async function runFindAndPayToolCore(input, deps) {
+    const mode = input.mode ?? DEFAULT_FIND_AND_PAY_MODE;
     const ceiling = resolveMaxPerTxUsd(input.maxUsd, deps.env[MAX_PER_TX_USD_ENV]);
     const maxUsd = ceiling.effective;
     const notes = ceilingNotes(ceiling);
@@ -237,6 +274,7 @@ export async function runFindAndPayTool(input, deps) {
             spendLedger: ledger,
             sessionSpend,
             ...(input.quoteId !== undefined ? { quoteId: input.quoteId } : {}),
+            ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
         });
         const walletSigned = wallet.signedUsd();
         signedUsdForReturn =
@@ -269,7 +307,7 @@ export async function runFindAndPayTool(input, deps) {
         const protect_refund = payResult.protectRefund === "available" || payResult.protectRefund === "none"
             ? payResult.protectRefund
             : "unknown";
-        const buySummaryText = findEmptyLead !== undefined
+        const buySummaryText = findEmptyLead !== undefined && payResult.paymentState === "not_paid"
             ? [findEmptyLead, ...notes, ...spendExtra].filter(Boolean).join(" ")
             : buySummary(payResult, maxUsd, signedUsdForReturn, notes, spendExtra);
         const leftOutField = payResult.leftOut === undefined ? {} : { left_out: mapLeftOut(payResult.leftOut) };
@@ -289,6 +327,7 @@ export async function runFindAndPayTool(input, deps) {
             ...(Array.isArray(payResult.attempts) ? { attempts: payResult.attempts } : {}),
             ...(payResult.evidence !== undefined ? { evidence: payResult.evidence } : {}),
             ...(Array.isArray(payResult.undelivered) ? { undelivered: payResult.undelivered } : {}),
+            ...(payResult.previousPayment != null ? { previous_payment: payResult.previousPayment } : {}),
             ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
             ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
             ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),

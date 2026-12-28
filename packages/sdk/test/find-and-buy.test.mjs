@@ -32,7 +32,7 @@ import {
   SELLER_B,
   basicSeller,
 } from "./_find-and-buy-harness.mjs";
-import { USDC, b64, json } from "./_safe-pay-harness.mjs";
+import { USDC, b64, json, API } from "./_safe-pay-harness.mjs";
 
 const dirs = [];
 const here = dirname(fileURLToPath(import.meta.url));
@@ -1036,7 +1036,7 @@ test("high4 unsafe maxUsd refuses without hanging", async () => {
   assert.deepEqual(r.reasonCodes, ["spend_rule_refused"]);
 });
 
-test("mid1 sign throw with quote_id then rebuy quote_stale", async () => {
+test("mid1 a wallet that throws signs nothing, and the same quote then buys once", async () => {
   const root = fresh();
   const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
   const ledger = makeLedger(root);
@@ -1055,18 +1055,19 @@ test("mid1 sign throw with quote_id then rebuy quote_stale", async () => {
     return inner(t);
   };
   const first = await buyFindAndBuy({ q: FIND_JOB }, { ...opts, quoteId: q.quoteId });
-  assert.equal(first.paymentState, "may_have_paid");
-  w.signs.length = 0;
+  assert.deepEqual([first.paymentState, first.reasonCodes, w.signs.length], ["not_paid", ["wallet_did_not_sign"], 0]);
   w.account.signTypedData = inner;
+  const paid = await buyFindAndBuy({ q: FIND_JOB }, { ...opts, quoteId: q.quoteId });
+  assert.deepEqual([paid.paymentState, w.signs.length], ["paid", 1], JSON.stringify(paid.reasonCodes));
   const again = await buyFindAndBuy({ q: FIND_JOB }, { ...opts, quoteId: q.quoteId });
-  assert.equal(w.signs.length, 0, JSON.stringify(again.reasonCodes));
+  assert.equal(w.signs.length, 1, JSON.stringify(again.reasonCodes));
   assert.ok(
     again.reasonCodes.some((c) => c === "quote_stale" || c.includes("previous_payment")),
     JSON.stringify(again.reasonCodes),
   );
 });
 
-test("sdk-c high1 signing started then throw => may_have_paid not ledger unreadable", async () => {
+test("sdk-c high1 a wallet that throws => not_paid with wallet_did_not_sign, not ledger unreadable", async () => {
   const root = fresh();
   const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
   const ledger = makeLedger(root);
@@ -1083,8 +1084,9 @@ test("sdk-c high1 signing started then throw => may_have_paid not ledger unreada
     maxUsd: 1,
     allowWarn: true,
   });
-  assert.equal(r.paymentState, "may_have_paid", JSON.stringify(r.reasonCodes));
-  assert.ok(!r.reasonCodes.includes("spend_ledger_unreadable"), JSON.stringify(r.reasonCodes));
+  assert.equal(r.paymentState, "not_paid", JSON.stringify(r.reasonCodes));
+  assert.deepEqual(r.reasonCodes, ["wallet_did_not_sign"]);
+  assert.equal(w.signs.length, 0);
 });
 
 test("sdk-c high2 shouldTryNextFindBuyCandidate blocks may_have_paid", () => {
@@ -1128,6 +1130,7 @@ test("mid1 buyFindAndBuy pay exception maps safe_pay seller ledger", async () =>
     },
     finishPayment: (input) => innerLedger.finishPayment(input),
     finishPaymentIfUnchanged: (input) => innerLedger.finishPaymentIfUnchanged(input),
+    listOpenPayments: () => innerLedger.listOpenPayments(),
   };
   const typeErr = await buyFindAndBuy({ q: FIND_JOB }, {
     account: w.account,
@@ -1180,7 +1183,7 @@ test("mid1 buyFindAndBuy pay exception maps safe_pay seller ledger", async () =>
   assert.deepEqual(led.reasonCodes, ["spend_ledger_unreadable"]);
 });
 
-test("mid2 signing started blocks second seller after throw", async () => {
+test("mid2 a wallet that throws stops the call before the second seller", async () => {
   const root = fresh();
   const w = findBuyWorld({
     [SELLER_A]: basicSeller(0),
@@ -1200,8 +1203,9 @@ test("mid2 signing started blocks second seller after throw", async () => {
     maxUsd: 1,
     allowWarn: true,
   });
-  assert.equal(r.status, "paid_outcome_unknown", JSON.stringify(r));
-  assert.equal(r.paymentState, "may_have_paid", JSON.stringify(r.reasonCodes));
+  assert.equal(r.status, "refused", JSON.stringify(r));
+  assert.equal(r.paymentState, "not_paid", JSON.stringify(r.reasonCodes));
+  assert.equal(w.signs.length, 0);
   assert.equal(w.seen.seller.some((s) => s.url === SELLER_B), false, JSON.stringify(w.seen.seller));
 });
 
@@ -1671,4 +1675,73 @@ test("low5 quote file write failure returns spend_ledger_unreadable", async () =
   });
   assert.equal(q.selected, null);
   assert.ok(q.reasonCodes.includes("spend_ledger_unreadable"), JSON.stringify(q.reasonCodes));
+});
+
+test("quote-key quoteFindAndBuy surfaces keyless_daily_limit on decision", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const inner = w.fetch;
+  const fetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith(`${API}/resources/`)) {
+      return json(429, { error: "keyless_daily_limit", limit: 100 });
+    }
+    return inner(input, init);
+  };
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account, spendDir: ledgerDir(root), fetch, maxUsd: 1,
+  });
+  assert.equal(q.selected, null);
+  assert.equal(q.alternatives[0]?.quoteStatus, "keyless_daily_limit");
+});
+
+test("quote-key seller requests never get Authorization from quote", async () => {
+  const root = fresh();
+  const w = findBuyWorld({ [SELLER_A]: basicSeller(0) }, { findUrls: [SELLER_A] });
+  const vet402Auth = [];
+  const fetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes("/resolve?q=") || url.includes("/resources/")) {
+      vet402Auth.push(new Headers(init?.headers).get("authorization"));
+    } else if (!url.includes("/find")) {
+      const sellerAuth = new Headers(init?.headers).get("authorization");
+      assert.equal(sellerAuth, null, `seller must not get Bearer: ${url}`);
+    }
+    return w.fetch(input, init);
+  };
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account,
+    spendDir: ledgerDir(root),
+    fetch,
+    maxUsd: 1,
+    apiKey: "quote-test-key",
+  });
+  assert.ok(q.selected);
+  assert.equal(w.seen.seller.length, 1);
+  assert.ok(vet402Auth.length >= 2);
+  assert.ok(vet402Auth.every((a) => a === "Bearer quote-test-key"));
+});
+
+test("quote-key first seller daily limit, second ALLOW is selected", async () => {
+  const root = fresh();
+  const w = findBuyWorld(
+    { [SELLER_A]: basicSeller(0), [SELLER_B]: basicSeller(1) },
+    { findUrls: [SELLER_A, SELLER_B] },
+  );
+  const inner = w.fetch;
+  const fetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith(`${API}/resources/`)) {
+      const target = new URL(url).searchParams.get("url");
+      if (target === SELLER_A) {
+        return json(429, { error: "keyless_daily_limit", limit: 100 });
+      }
+    }
+    return inner(input, init);
+  };
+  const q = await quoteFindAndBuy({ q: FIND_JOB }, {
+    account: w.account, spendDir: ledgerDir(root), fetch, maxUsd: 1, maxCandidates: 2,
+  });
+  assert.equal(q.selected?.url, SELLER_B);
+  assert.equal(q.alternatives[0]?.quoteStatus, "keyless_daily_limit");
 });

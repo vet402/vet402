@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { DECISION_RULES_TEXT } from "./rules-text.generated.js";
+import { KEYLESS_DECISION_PER_MINUTE } from "./keyless-copy.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -10,12 +11,14 @@ import { assertMcpPayPolicy, payIfTrusted } from "./pay-if-trusted.js";
 import { payerConfiguredFor, resolveSvmPayer, SOLANA_INSTALL_HINT, UNCONFIGURED_SVM_SIGNER, VIEM_INSTALL_HINT } from "./payer.js";
 import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
-import { enrichEarlyRefusalPayload, enrichToolPayloadWithApproval } from "./approval-request.js";
-import { SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
-import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup } from "./spend-ledger-env.js";
+import { approvalLinkFeatureEnabled, enrichEarlyRefusalPayload, enrichToolPayloadWithApproval, readSellerOffer } from "./approval-request.js";
+import { BASE_MAINNET_NETWORK, refusedOnlyByCeiling, SOLANA_MAINNET_NETWORK, SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
+import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup, spendLedgerForLookup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
-import { PAYMENT_RPC_URL_ENV, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
-import { runFindAndPayTool } from "./find-and-pay-tool.js";
+import { PAYMENT_RPC_URL_ENV, paymentNonceFromSdkResult, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
+import { dropPaymentAck, installPaymentAckOnStdioTransport, paymentNonceFromPayIfTrusted, answerAckPersistFieldsFromResponse, planPaymentAckAfterTool, } from "./payment-answer-ack.js";
+import { mcpHoldUntilAcknowledged } from "./sdk-can-hold.js";
+import { runFindAndPayTool, DEFAULT_FIND_AND_PAY_MODE } from "./find-and-pay-tool.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV, DEFAULT_MAX_PER_TX_USD } from "./ceiling.js";
 import { mergePolicyFromEnv, policyFromEnv, releaseSessionSpend, sessionCapUsd, sessionSpentTotal, tryReserveSessionSpend, } from "./policy-env.js";
 import { decideFromScore, decideFromFailure, refusalReasonCodes } from "./decision.js";
@@ -27,7 +30,7 @@ async function resourceIdFromUrl(method, url) {
 }
 const server = new McpServer({
     name: "vouch-trust",
-    version: "0.4.0",
+    version: "0.5.0",
 });
 /**
  * 2026-08-23 監査: MCP は判定を**型で**返す。
@@ -260,10 +263,15 @@ async function resolvePayer() {
 }
 /** A refusal before signing still says what happened to an earlier payment for the same request. */
 async function earlierForEarlyRefusal(input) {
-    if (input.url === undefined)
+    if (input.url === undefined && input.job === undefined)
         return { payment_state: paymentStateWhenNoEarlierLookup(), summary: "" };
+    const spendLedger = await spendLedgerForLookup(process.env);
     return earlierPaymentState({
         url: input.url,
+        label: input.url ?? "this job",
+        ...(input.job === undefined ? {} : { job: input.job }),
+        ...(spendLedger === undefined ? {} : { spendLedger }),
+        ...(input.svmRpcUrl === undefined ? {} : { svmRpcUrl: input.svmRpcUrl }),
         method: input.method,
         body: input.body ?? null,
         payer: input.payer ?? null,
@@ -282,10 +290,11 @@ async function main() {
     server.tool("check_resource_decision", [
         "Pre-payment decision for an x402 resource (role=payer) or pre-service decision for a payer (role=payee).",
         "Name the resource with url (the URL that answers 402; this tool resolves it through /api/v1/resolve)",
-        "or with resourceId (sha256), not both. No API key is needed (key-less at 10/min per IP).",
+        `or with resourceId (sha256). Do not pass both. No API key is needed (key-less at ${KEYLESS_DECISION_PER_MINUTE}/min per IP).`,
         "A URL or id that is not in vet402's catalog returns decision REFUSE with not_in_catalog true and",
         "refuse_reasons [resource_uncatalogued], plus up to 5 catalogued endpoints on the same host.",
-        "Decide on decision (ALLOW_PAY | REFUSE) and safe_to_pay (boolean); pay only on ALLOW_PAY.",
+        "Decide on decision (ALLOW_PAY | REFUSE) and safe_to_pay (boolean). This tool does not pay: it never loads the payment module.",
+        "pay_if_trusted is the tool that pays, and it loads the signer only on ALLOW (unless VOUCH_ALLOW_WAIVE_VET402 changes the WARN rule).",
         "WARN and BLOCK are both REFUSE under the default allow-only policy. An error is REFUSE too.",
         "refuse_reasons lists only what refused (never l0_pass, l1_delivered or other passing codes); the",
         "full reason_codes stay in measurement. A bad input (url not https, malformed id) is REFUSE with",
@@ -321,12 +330,13 @@ async function main() {
         method: z.enum(["GET", "POST"]).optional().describe("HTTP method of the 402. diagnose_at uses it. Default GET."),
         role: z.enum(["payer", "payee"]).optional().describe("payer (default): should my agent pay this resource? payee: should this seller serve this payer?"),
         payer: z.string().max(120).optional().describe("Required when role=payee: chain:address, or a bare 0x / base58 address"),
+        network: z.string().max(80).optional().describe("The network you will pay on, as CAIP-2 or a name such as base or solana. Without it vet402 reads the Base listing first. decision_network in the answer repeats it"),
         callerDialect: z.enum(["v1", "v2"]).optional().describe("Your x402 client dialect; a mismatch with the seller's wall is a WARN"),
         amountUsd: z.number().nonnegative().optional().describe("What the 402 asks, in USD; compared with maxPerTxUsd server-side (role=payer only)"),
         maxPerTxUsd: z.number().positive().optional().describe(`Your per-payment ceiling in USD (default 1). This server clamps it to its own ${MAX_PER_TX_USD_ENV}: tool input can lower the ceiling, never raise it (role=payer only).`),
         minL1Deliveries: z.number().int().nonnegative().optional().describe("Floor on vet402's delivered L1 purchases for this resource"),
         requireVet402Allow: z.boolean().optional().describe("Default true (a WARN refuses with payee_recommendation_not_allow). false waives a WARN and needs minL1Deliveries >= 1"),
-    }, async ({ resourceId, url, method, role, payer, callerDialect, amountUsd, maxPerTxUsd, minL1Deliveries, requireVet402Allow }) => {
+    }, async ({ resourceId, url, method, network, role, payer, callerDialect, amountUsd, maxPerTxUsd, minL1Deliveries, requireVet402Allow }) => {
         try {
             // 2026-09-12 監査 H-1: 天井は運用者のもの。ここは署名器を握らない**助言**のツールだが、
             // 助言が「$500 でも ALLOW_PAY」と言えば呼び手はそれで払う。同じ天井を当てて、
@@ -341,9 +351,9 @@ async function main() {
             const asksPolicy = amountUsd !== undefined || maxPerTxUsd !== undefined;
             const ceiling = role === "payee" || !asksPolicy ? null : resolveMaxPerTxUsd(maxPerTxUsd, process.env[MAX_PER_TX_USD_ENV]);
             // 2026-09-29: url でも受ける。カタログに無いものは request_failed ではなく「無い」と言う。
-            const outcome = await resourceDecision({ resourceId, url }, { role, payer, callerDialect, amountUsd, maxPerTxUsd: ceiling ? ceiling.effective : maxPerTxUsd, minL1Deliveries, requireVet402Allow }, method);
+            const outcome = await resourceDecision({ resourceId, url }, { role, payer, callerDialect, network, amountUsd, maxPerTxUsd: ceiling ? ceiling.effective : maxPerTxUsd, minL1Deliveries, requireVet402Allow }, method);
             if (outcome.kind === "uncatalogued") {
-                return { content: [{ type: "text", text: JSON.stringify(outcome.body, null, 2) }] };
+                return { content: [{ type: "text", text: JSON.stringify({ ...outcome.body, decision_network: network ?? null }, null, 2) }] };
             }
             const result = outcome.result;
             // 2026-09-07 (§16.3): the caller's own policy, applied by the server, can refuse too — and
@@ -357,6 +367,8 @@ async function main() {
             const refusal = allow ? [] : refusalReasonCodes([...result.reason_codes, ...policyWords]);
             if (!allow && result.degraded && !refusal.includes("degraded_measurement"))
                 refusal.push("degraded_measurement");
+            if (!allow && result.network_unmatched === true && !refusal.includes("network_unmatched"))
+                refusal.push("network_unmatched");
             if (!allow && refusal.length === 0)
                 refusal.push("recommendation_not_allow");
             const termsNote = verifiedTermsNote(result.verified_terms);
@@ -371,7 +383,7 @@ async function main() {
                 ].join(" "),
             };
             const resolved = outcome.resolvedFrom ? { resolved: { url: outcome.resolvedFrom, resourceId: outcome.resourceId } } : {};
-            return { content: [{ type: "text", text: JSON.stringify({ ...decision, ...resolved, measurement: result }, null, 2) }] };
+            return { content: [{ type: "text", text: JSON.stringify({ ...decision, ...resolved, decision_network: network ?? null, measurement: result }, null, 2) }] };
         }
         catch (error) {
             return scoreToolFailure(error);
@@ -452,7 +464,9 @@ async function main() {
         `${MAX_PER_TX_USD_ENV} in this server's env, default $${DEFAULT_MAX_PER_TX_USD}). A maxPerTxUsd above it is lowered to it and summary`,
         "says so; you can lower the ceiling for one call but you can never raise it. Like the payer key and",
         "the Graph key, it is set by the person who runs this server, not through tool input. A 402 asking",
-        "more than the effective ceiling refuses with price_above_ceiling, as before.",
+        "more than the effective ceiling refuses with price_above_ceiling, as before. When the owner's spend rules are on",
+        "and vet402 allows the seller, the tool then asks the seller for its price once, without a payment, so that",
+        "the result can carry a browser approval link.",
         "",
         "Omit resource/payee/amountUsd to get the pre-payment checks alone (Graph-key presence, degraded,",
         "the server's caller_policy, ALLOW): it refuses with payment_target_unknown, and the evidence floors",
@@ -513,11 +527,11 @@ async function main() {
         })
             .optional()
             .describe("Caller's own rule, merged with the server env (floors take the larger value, waiver only if the env allows it, a source that differs from the env becomes both). The Graph key is NOT an input - set GRAPH_API_KEY in the server env."),
-    }, async ({ resourceId, resource, payee, amountUsd, method, body, headers, max_content_chars, allow_repeat_payment, maxPerTxUsd, policy, onUnresolved }) => {
+    }, async ({ resourceId, resource, payee, amountUsd, method, body, headers, max_content_chars, allow_repeat_payment, maxPerTxUsd, policy, onUnresolved }, extra) => {
         let reservedUsd = null;
         try {
             // 2026-09-07: VOUCH_API_KEY is optional — /decision answers key-less
-            // (10/min per IP). Unset or blank → no Authorization header; the server's
+            // (KEYLESS_DECISION_PER_MINUTE per IP). Unset or blank → no Authorization header; the server's
             // own 401/429 words come back through the usual failure shape.
             // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
             const apiKey = resolveMcpBearerApiKey(process.env);
@@ -547,6 +561,7 @@ async function main() {
                         method,
                         body,
                         payer: solanaPayee ? svmPayer?.signer.address : signer?.address,
+                        svmRpcUrl: svmPayer?.rpcUrl,
                     });
                     const refusal = enrichEarlyRefusalPayload({
                         decision: "REFUSE",
@@ -561,6 +576,7 @@ async function main() {
                     };
                 }
             }
+            const holdUntilAcknowledged = await mcpHoldUntilAcknowledged();
             const reserved = typeof amountUsd !== "number" || tryReserveSessionSpend(amountUsd, cap);
             if (!reserved) {
                 const journal = paymentJournalFromEnv(process.env);
@@ -572,6 +588,8 @@ async function main() {
                         body: body ?? null,
                         payer: (solanaPayee ? svmPayer?.signer.address : signer?.address) ?? null,
                         paymentJournal: journal,
+                        ...(spendSetup.ledger === undefined ? {} : { spendLedger: spendSetup.ledger }),
+                        ...(svmPayer?.rpcUrl ? { svmRpcUrl: svmPayer.rpcUrl } : {}),
                         ...(process.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: process.env[PAYMENT_RPC_URL_ENV] } : {}),
                         fetch,
                     })
@@ -624,7 +642,9 @@ async function main() {
                 additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
                 // payer が無いなら payee と amount を渡さないが、resource は前の支払いの照会に使う。
                 ...(typeof resource === "string" ? { resource, method } : {}),
+                ...(payee === undefined ? {} : { network: solanaPayee ? SOLANA_MAINNET_NETWORK : BASE_MAINNET_NETWORK }),
                 ...(payerReady ? { payee, amountUsd, maxPerTxUsd: ceiling.effective, solanaRpcUrl: svmPayer?.rpcUrl } : {}),
+                ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true } : {}),
             });
             reservedUsd = null;
             if (typeof amountUsd === "number") {
@@ -654,7 +674,17 @@ async function main() {
             const notes = ceilingNotes(ceiling);
             if (notes.length > 0)
                 result.summary = [result.summary, ...notes].filter(Boolean).join(" ");
-            const enriched = await enrichToolPayloadWithApproval(result, {
+            // Above the ceiling this tool stops before it reads the seller's price, and an approval link names that price.
+            // The refusal stands. Only a seller vet402 allows is asked, once and without a payment.
+            const offer = payerReady && !solanaPayee && typeof resource === "string" && payee !== undefined
+                && result.decision === "REFUSE"
+                && (result.payment_state === "not_paid" || (result.payment_state === "paid" && !result.signed && allow_repeat_payment === true))
+                && refusedOnlyByCeiling(result) && !effectivePolicy?.evidence?.minSubgraphReceipts
+                && body === undefined && headers === undefined && approvalLinkFeatureEnabled(process.env, spendSetup)
+                ? await readSellerOffer({ url: resource, method: method ?? "GET", payee, ceilingUsd: ceiling.effective, fetch })
+                : undefined;
+            const payload = { ...result, ...(offer === undefined ? {} : { x402_accept: offer }) };
+            const enriched = await enrichToolPayloadWithApproval(payload, {
                 env: process.env,
                 setup: spendSetup,
                 url: typeof resource === "string" ? resource : "",
@@ -666,6 +696,14 @@ async function main() {
                 solanaPayee,
                 ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
                 fetch,
+            });
+            const pitPaid = result.decision === "PAID" && result.signed === true;
+            await planPaymentAckAfterTool(extra, {
+                nonce: paymentNonceFromPayIfTrusted(result),
+                paid: pitPaid,
+                ...answerAckPersistFieldsFromResponse(enriched.response, process.env[PAID_CONTENT_DIR_ENV]),
+                paymentJournal,
+                spendLedger: spendSetup.ledger,
             });
             return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
         }
@@ -682,7 +720,7 @@ async function main() {
     ].join(" "), {
         q: z.string().min(3).max(80).optional().describe("Plain-word job for vet402 find (3 to 80 characters). Pass q or url, not both"),
         url: z.string().max(2048).optional().describe("Starting https URL for vet402 find. Pass q or url, not both"),
-        mode: z.enum(["quote", "buy"]).optional().describe("quote returns a quote with zero signatures. buy pays (default buy)"),
+        mode: z.enum(["quote", "buy"]).optional().describe("quote returns a quote with zero signatures (default quote). buy pays"),
         quote_id: z.string().uuid().optional().describe("Required for buy after mode=quote. UUID from the quote"),
         max_usd: z
             .number()
@@ -690,10 +728,10 @@ async function main() {
             .optional()
             .describe(`USD cap for this call. Capped by ${MAX_PER_TX_USD_ENV} and session total (default 1)`),
         max_content_chars: CONTENT_CHARS,
-    }, async ({ q, url, mode, quote_id, max_usd, max_content_chars }) => {
+    }, async ({ q, url, mode, quote_id, max_usd, max_content_chars }, extra) => {
         try {
             const spendSetup = await getSpendLedgerSetup(process.env);
-            const modeEffective = mode ?? "buy";
+            const modeEffective = mode ?? DEFAULT_FIND_AND_PAY_MODE;
             if (modeEffective === "buy") {
                 const early = spendLedgerEarlyRefusal(spendSetup);
                 if (early !== null) {
@@ -703,6 +741,7 @@ async function main() {
                         method: "GET",
                         body: undefined,
                         payer: signer?.address,
+                        ...(url !== undefined && q === undefined ? { job: { url } } : q !== undefined && url === undefined ? { job: { q } } : {}),
                     });
                     const refusal = enrichEarlyRefusalPayload({
                         mode_effective: "buy",
@@ -714,12 +753,14 @@ async function main() {
                 }
             }
             const signer = await resolvePayer();
+            const holdUntilAcknowledged = await mcpHoldUntilAcknowledged();
             const out = await runFindAndPayTool({ q, url, mode: modeEffective, quoteId: quote_id, maxUsd: max_usd, maxContentChars: max_content_chars }, {
                 env: process.env,
                 signer,
                 spendSetup,
                 fetch,
                 additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
+                ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true } : {}),
             });
             const payUrl = typeof out.final_url === "string"
                 ? out.final_url
@@ -739,9 +780,21 @@ async function main() {
                 solanaPayee: false,
                 fetch,
             });
+            const fapPaid = out.payment_state === "paid" && out.status === "paid";
+            await planPaymentAckAfterTool(extra, {
+                nonce: paymentNonceFromSdkResult({
+                    attempts: Array.isArray(out.attempts) ? out.attempts : [],
+                    previousPayment: null,
+                }),
+                paid: fapPaid,
+                ...answerAckPersistFieldsFromResponse(enriched.response, process.env[PAID_CONTENT_DIR_ENV]),
+                paymentJournal: paymentJournalFromEnv(process.env),
+                spendLedger: spendSetup.ledger,
+            });
             return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
         }
         catch (error) {
+            dropPaymentAck(extra.requestId);
             return {
                 content: [{ type: "text", text: sanitizeToolError(error) }],
                 isError: true,
@@ -761,8 +814,10 @@ async function main() {
         "paid: true means the money moved and the answer arrived. status is paid | no_payment_required | refused | failed |",
         "degraded | already_paid | authorization_pending. degraded means vet402 could not be read in time. already_paid and",
         "authorization_pending mean an earlier call for the same request signed a payment, so this call signed nothing.",
-        "Calling again with the same request is safe: the chain is read first and nothing is signed until the earlier",
-        "payment is resolved. That memory lasts 24 hours and is also kept on disk, so it holds after a restart. attempts lists every URL tried, its verdict, signed,",
+        "Calling again with the same request signs nothing while an earlier payment for it is unresolved, or while its answer has not reached you,",
+        "unless you set allow_repeat_payment: true, which signs a new payment.",
+        "After an answer reached you, the same request is a new purchase. That memory lasts 24 hours and is kept on disk unless it is turned off.",
+        "attempts lists every URL tried, its verdict, signed,",
         "txHash and amountUsd. spent_usd is the total signed in this call and never exceeds max_usd.",
         "",
         "After a payment, delivery says whether the answer arrived (2xx, a body, and the declared content type),",
@@ -790,7 +845,7 @@ async function main() {
         maxUsd: z.number().positive().optional().describe(`Total USD this call may sign across every attempt. Default and upper limit: ${MAX_PER_TX_USD_ENV} in the server env (default 1)`),
         fallback: z.enum(["same-use", "off"]).optional().describe("same-use (default) tries vet402's alternatives with the same input shape. off makes one attempt"),
         maxAttempts: z.number().int().min(1).max(5).optional().describe("URLs tried in this call, the original included. Default 3"),
-    }, async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }) => {
+    }, async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }, extra) => {
         try {
             const spendSetup = await getSpendLedgerSetup(process.env);
             const early = spendLedgerEarlyRefusal(spendSetup);
@@ -808,6 +863,7 @@ async function main() {
                 };
             }
             const signer = await resolvePayer();
+            const holdUntilAcknowledged = await mcpHoldUntilAcknowledged();
             const out = await runSafePayTool({ url, method, body, contentType, headers, maxContentChars: max_content_chars, allowRepeatPayment: allow_repeat_payment, maxUsd, fallback, maxAttempts }, {
                 env: process.env,
                 signer,
@@ -815,6 +871,7 @@ async function main() {
                 paymentJournal: paymentJournalFromEnv(process.env),
                 spendLedger: spendSetup.ledger,
                 additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
+                ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true } : {}),
             });
             const resourceIdForHold = await resourceIdFromUrl(method ?? "GET", url);
             const acceptPayTo = out.x402_accept?.payTo;
@@ -832,9 +889,20 @@ async function main() {
                 ...(allow_repeat_payment === true ? { allowRepeatPayment: true } : {}),
                 fetch,
             });
+            await planPaymentAckAfterTool(extra, {
+                nonce: paymentNonceFromSdkResult({
+                    attempts: Array.isArray(out.attempts) ? out.attempts : [],
+                    previousPayment: out.previous_payment,
+                }),
+                paid: out.paid === true,
+                ...answerAckPersistFieldsFromResponse(out.response, process.env[PAID_CONTENT_DIR_ENV]),
+                paymentJournal: paymentJournalFromEnv(process.env),
+                spendLedger: spendSetup.ledger,
+            });
             return { content: [{ type: "text", text: JSON.stringify(enriched, null, 2) }] };
         }
         catch (error) {
+            dropPaymentAck(extra.requestId);
             return {
                 content: [{ type: "text", text: sanitizeToolError(error) }],
                 isError: true,
@@ -842,6 +910,7 @@ async function main() {
         }
     });
     const transport = new StdioServerTransport();
+    installPaymentAckOnStdioTransport(transport);
     await server.connect(transport);
 }
 main().catch((error) => {

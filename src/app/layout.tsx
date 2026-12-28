@@ -1,14 +1,16 @@
+import { HOME_OG_TITLE } from "@/lib/og/home-copy";
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import "./globals.css";
 import { fragmentMono, inter, martianMono } from "./fonts";
 import { SiteChrome } from "@/components/site/SiteChrome";
 import PageViewBeacon from "@/components/site/PageViewBeacon";
+import { HTML_ENTRY_ATTRIBUTES } from "@/lib/front-door/html-entry";
 import { SITE_URL } from "@/lib/site-url";
 
 // 2026-11-09: オーナーが承認した共有画像に合わせ、既定の title / og:title / twitter:title は
 // LP の H1（src/app/page.tsx）。template は既定には付かない。em ダッシュは使わない。
-const SITE_TITLE = "Your agent's first x402 call should be one that delivers.";
+const SITE_TITLE = HOME_OG_TITLE;
 const SITE_DESCRIPTION =
   "vet402 pays x402 APIs itself and publishes which paid requests came back with a non-empty 2xx, so you can check a seller before your agent pays it.";
 
@@ -112,6 +114,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
+      {...HTML_ENTRY_ATTRIBUTES}
       className={`${inter.variable} ${martianMono.variable} ${fragmentMono.variable} h-full antialiased`}
     >
       <head />

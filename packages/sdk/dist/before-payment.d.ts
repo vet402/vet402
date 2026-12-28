@@ -11,12 +11,17 @@ export type Vet402BeforePaymentHookOptions = {
     /** Stops the presign read. When it fires, the hook throws the signal's reason. */
     signal?: AbortSignal;
 };
+export type Vet402BeforePaymentSelectedRequirements = {
+    payTo?: string | null;
+    network?: string | null;
+    scheme?: string | null;
+    asset?: string | null;
+    amount?: string | null;
+    maxAmountRequired?: string | null;
+};
 export type Vet402BeforePaymentContext = {
     paymentRequired?: unknown;
-    selectedRequirements?: {
-        payTo?: string | null;
-        network?: string | null;
-    } | null;
+    selectedRequirements?: Vet402BeforePaymentSelectedRequirements | null;
 };
 export type Vet402BeforePaymentDecision = {
     abort: true;

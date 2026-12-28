@@ -37,6 +37,8 @@ export type ConcordiumAgentOut = {
   network: typeof CONCORDIUM_NETWORK;
   badge_status: string;
   verdict: "go" | "no" | "unproven";
+  /** verdict の元と、badge_status がそれと別の物だという 1 文。 */
+  verdict_reason: string;
   reason: string | null;
   trust_summary: string | null;
   row_url: string | null;
@@ -86,6 +88,7 @@ export async function checkConcordiumAgent(
     network: CONCORDIUM_NETWORK,
     badge_status: d.check_badge.status.slice(0, 32),
     verdict: verdictOf(d.vet402.verdict),
+    verdict_reason: OUTPUT_TEXT[`concordium_${verdictOf(d.vet402.verdict)}`],
     reason: typeof d.vet402.reason === "string" ? d.vet402.reason.slice(0, 200) : null,
     trust_summary: d.trust_summary?.line ? d.trust_summary.line.slice(0, 200) : null,
     row_url: httpsOrNull(d.evidence_record_url),

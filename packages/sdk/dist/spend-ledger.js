@@ -5,7 +5,9 @@
  * Rolling windows match {@link evaluateSpendRules} in spend-rules.ts.
  */
 import { profileForCaip2 } from "./chain-profile.js";
+import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import { evaluateSpendRules, } from "./spend-rules.js";
+import { ledgerRowMatchesPaymentMark } from "./payment-mark.js";
 export const LEDGER_VERSION = 1;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const HOUR_MS = 60 * 60 * 1000;
@@ -15,8 +17,6 @@ export const APPROVAL_HOLD_TTL_MS = 25 * 60 * 1000;
 const MICROS_PER_USD = 1000000n;
 const MAX_EXACT_MICROS = BigInt(Number.MAX_SAFE_INTEGER);
 const SHA256_HEX = /^[0-9a-f]{64}$/i;
-const EVM_FACT_KEYS = new Set(["nonce", "validAfter", "validBefore"]);
-const SVM_FACT_KEYS = new Set(["memo", "messageB64", "lastValidBlockHeight", "signedSlot"]);
 export const SPEND_LEDGER_FAILURES = [
     "spend_ledger_unreadable",
     "spend_ledger_unwritable",
@@ -44,7 +44,8 @@ const ROW_STRING_FIELDS = [
     "tool",
     "txHash",
 ];
-const ROW_ALLOWED = new Set([
+/** Every field a ledger row may hold. {@link validateSpendLedgerRow} reads back each of them. */
+export const SPEND_LEDGER_ROW_FIELDS = [
     ...ROW_STRING_FIELDS,
     "at",
     "updatedAt",
@@ -54,10 +55,12 @@ const ROW_ALLOWED = new Set([
     "evm",
     "svm",
     "delivered",
+    "answerPending",
+    "answerSavedPath",
     "sent",
     "approvalUrl",
     "approvalExpiresAt",
-]);
+];
 const FORBIDDEN_ROW_KEYS = new Set([
     "signature",
     "privateKey",
@@ -130,15 +133,16 @@ function isLedgerApprovalUrl(url) {
 function isSha256Hex(value) {
     return SHA256_HEX.test(value);
 }
+function holdsSecret(raw) {
+    return Object.keys(raw).some((key) => FORBIDDEN_ROW_KEYS.has(key));
+}
 function parseEvm(raw) {
     if (raw === null)
         return null;
     if (!isPlainObject(raw))
         return null;
-    for (const key of Object.keys(raw)) {
-        if (!EVM_FACT_KEYS.has(key))
-            return null;
-    }
+    if (holdsSecret(raw))
+        return null;
     if (typeof raw.nonce !== "string" || typeof raw.validAfter !== "string" || typeof raw.validBefore !== "string")
         return null;
     return { nonce: raw.nonce, validAfter: raw.validAfter, validBefore: raw.validBefore };
@@ -148,10 +152,8 @@ function parseSvm(raw) {
         return null;
     if (!isPlainObject(raw))
         return null;
-    for (const key of Object.keys(raw)) {
-        if (!SVM_FACT_KEYS.has(key))
-            return null;
-    }
+    if (holdsSecret(raw))
+        return null;
     if (typeof raw.memo !== "string" || typeof raw.messageB64 !== "string")
         return null;
     const lvb = raw.lastValidBlockHeight;
@@ -167,16 +169,15 @@ function parseSvm(raw) {
         signedSlot: slot === null ? null : slot,
     };
 }
-/** Reject extra or secret-shaped fields on one ledger row. */
+/**
+ * One ledger row with every known field checked. A field this version does not know is left out. A field that would
+ * hold a secret, or a known field with a wrong value, makes the row unreadable.
+ */
 export function validateSpendLedgerRow(raw) {
     if (!isPlainObject(raw))
         return null;
-    for (const key of Object.keys(raw)) {
-        if (FORBIDDEN_ROW_KEYS.has(key))
-            return null;
-        if (!ROW_ALLOWED.has(key))
-            return null;
-    }
+    if (holdsSecret(raw))
+        return null;
     const state = raw.state;
     const kind = raw.kind;
     if (state !== "reserved" && state !== "settled" && state !== "unknown" && state !== "released")
@@ -220,6 +221,10 @@ export function validateSpendLedgerRow(raw) {
         return null;
     if (raw.delivered !== undefined && raw.delivered !== null && typeof raw.delivered !== "boolean")
         return null;
+    if (raw.answerPending !== undefined && typeof raw.answerPending !== "boolean")
+        return null;
+    if (raw.answerSavedPath !== undefined && typeof raw.answerSavedPath !== "string")
+        return null;
     if (raw.sent !== undefined && typeof raw.sent !== "boolean")
         return null;
     if (raw.approvalUrl !== undefined && typeof raw.approvalUrl !== "string")
@@ -260,9 +265,15 @@ export function validateSpendLedgerRow(raw) {
         svm: raw.svm === undefined ? null : svm,
         txHash: (raw.txHash ?? null),
         delivered: raw.delivered === undefined ? null : raw.delivered,
+        ...(raw.answerPending !== undefined ? { answerPending: raw.answerPending } : {}),
+        ...(raw.answerSavedPath !== undefined ? { answerSavedPath: raw.answerSavedPath } : {}),
         tool: (raw.tool ?? null),
         ...(raw.sent !== undefined ? { sent: raw.sent } : {}),
         ...(raw.approvalUrl !== undefined ? { approvalUrl: raw.approvalUrl } : {}),
+        // A time that is not a date says nothing. The hold then ends at the default limit.
+        ...(typeof raw.approvalExpiresAt === "string" && Number.isFinite(Date.parse(raw.approvalExpiresAt))
+            ? { approvalExpiresAt: raw.approvalExpiresAt }
+            : {}),
     };
 }
 export function parseSpendLedgerFile(parsed) {
@@ -328,7 +339,7 @@ export function classifyLedgerPeekWhenRulesOptional(rawText) {
         return "allow";
     return "allow_with_notice";
 }
-export const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+export { SOLANA_DEVNET_NETWORK };
 /** Whether a new ledger row for this CAIP-2 network should be marked testnet (§2.2). */
 const MAX_PER_DAY_SPEND_RULES = new Set([
     "max_per_day",
@@ -444,10 +455,23 @@ export function pruneSpendLedgerRows(rows, nowMs) {
         return false;
     });
 }
+/** When an approval hold ends. Unreadable expiry leans toward staying held. The hold is never longer than 25 minutes from `at`. */
+export function approvalHoldExpiresAtMs(row) {
+    const fallback = row.at + APPROVAL_HOLD_TTL_MS;
+    if (typeof row.approvalExpiresAt !== "string" || row.approvalExpiresAt.trim() === "")
+        return fallback;
+    const parsed = Date.parse(row.approvalExpiresAt);
+    if (!Number.isFinite(parsed))
+        return fallback;
+    return Math.min(parsed, fallback);
+}
+export function isApprovalHoldExpired(row, nowMs) {
+    return nowMs > approvalHoldExpiresAtMs(row);
+}
 export function isApprovalHoldActive(row, nowMs) {
     if (row.kind !== "approval_hold" || row.state !== "reserved")
         return false;
-    return nowMs - row.at <= APPROVAL_HOLD_TTL_MS;
+    return nowMs <= approvalHoldExpiresAtMs(row);
 }
 export function isSpendRowPending(row, nowMs) {
     if (row.kind === "approval_hold") {
@@ -460,7 +484,14 @@ export function isSpendRowPending(row, nowMs) {
     if (row.state === "settled" && row.delivered === false) {
         return inRollingDay(row.at, nowMs) || inRollingDay(row.updatedAt, nowMs);
     }
+    if (row.state === "settled" && row.delivered === true && row.answerPending === true) {
+        return inRollingDay(row.at, nowMs) || inRollingDay(row.updatedAt, nowMs);
+    }
     return false;
+}
+/** The rows of {@link SpendLedger.listOpenPayments}. */
+export function openPaymentsOnLedger(rows, nowMs) {
+    return rows.filter((row) => row.kind !== "approval_hold" && isSpendRowPending(row, nowMs)).sort((a, b) => b.at - a.at);
 }
 function keysForCollision(row) {
     const keys = [row.requestKey, ...row.jobKeys];
@@ -468,6 +499,9 @@ function keysForCollision(row) {
 }
 export function pendingCollisionRefusalCode(collision, allowRepeatPayment) {
     if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
+        return "previous_payment_settled";
+    }
+    if (collision.state === "settled" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {
         return "previous_payment_settled";
     }
     return "previous_payment_pending";
@@ -487,6 +521,9 @@ export function findFindBuyJobBlock(rows, jobKey, nowMs, quoteIssuedAtMs) {
     let firstSettled = null;
     let urgent = null;
     for (const row of rows) {
+        // An approval hold is not a payment. findPendingCollision stops on it with its own reason while it is active.
+        if (row.kind === "approval_hold")
+            continue;
         if (!rowMatchesFindBuyJob(row, jobKey, nowMs))
             continue;
         if (row.state === "reserved" || row.state === "unknown") {
@@ -535,7 +572,7 @@ export function findPendingCollision(rows, requestKey, jobKeys, nowMs, allowRepe
     for (const row of rows) {
         if (!isSpendRowPending(row, nowMs))
             continue;
-        if (allowRepeatPayment && row.state === "settled" && row.delivered === false)
+        if (allowRepeatPayment && row.state === "settled")
             continue;
         if (findBuy !== undefined
             && row.jobKeys.includes(findBuy.jobKey)
@@ -791,6 +828,26 @@ export function finishPaymentIfUnchangedOnLedger(ledger, input) {
     }
     return finishPaymentOnLedger(ledger, input);
 }
+export function acknowledgeAnswerOnLedger(ledger, nonce, nowMs) {
+    const index = ledger.rows.findIndex((row) => ledgerRowMatchesPaymentMark(row, nonce));
+    if (index < 0)
+        return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+    const row = ledger.rows[index];
+    const next = { ...row, answerPending: false, updatedAt: nowMs };
+    const rows = [...ledger.rows];
+    rows[index] = next;
+    return { ok: true, ledger: { ...ledger, rows } };
+}
+export function recordAnswerSavedPathOnLedger(ledger, nonce, path, nowMs) {
+    const index = ledger.rows.findIndex((row) => ledgerRowMatchesPaymentMark(row, nonce));
+    if (index < 0)
+        return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+    const row = ledger.rows[index];
+    const next = { ...row, answerSavedPath: path, updatedAt: nowMs };
+    const rows = [...ledger.rows];
+    rows[index] = next;
+    return { ok: true, ledger: { ...ledger, rows } };
+}
 export function finishPaymentOnLedger(ledger, input) {
     const index = ledger.rows.findIndex((r) => r.id === input.rowId);
     if (index < 0)
@@ -816,6 +873,11 @@ export function finishPaymentOnLedger(ledger, input) {
             ...row,
             state: "settled",
             delivered: input.outcome.delivered,
+            ...(input.outcome.answerPending === true
+                ? { answerPending: true }
+                : input.outcome.answerPending === false
+                    ? { answerPending: false }
+                    : {}),
             updatedAt: input.nowMs,
         };
     }
@@ -859,7 +921,7 @@ function findPendingPaymentCollision(rows, requestKey, jobKeys, nowMs, allowRepe
             continue;
         if (!isSpendRowPending(row, nowMs))
             continue;
-        if (allowRepeatPayment && row.state === "settled" && row.delivered === false)
+        if (allowRepeatPayment && row.state === "settled")
             continue;
         for (const key of keysForCollision(row)) {
             if (probe.has(key))

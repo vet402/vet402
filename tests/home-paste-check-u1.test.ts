@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { REASON_TEXT, reasonTextOf } from "@/lib/decision/reason-text";
-import { formatPriceUsd, withHttpsScheme } from "@/components/site/home/PasteCheck";
+import { formatPriceUsd } from "@/components/site/home/PasteCheck";
+import { withHttpsScheme } from "@/lib/ids/url-text";
 
 const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", {
   url: "https://vet402.com/",
@@ -454,7 +455,7 @@ test("rendered reason copy and REASON_TEXT have no semicolons", async () => {
   });
   await submit(CHECK_URL);
   const fixed = [
-    `Paste a full https URL, for example https://horizonpulse.dev/api/market/quote.`,
+    `Paste a full https URL, for example https://api.webintel-api.workers.dev/api/search/reuters-articles.`,
     "vet402 looks up https links. Paste one that starts with https://.",
     "Too many checks from this network. Try again in a minute.",
     "Try again shortly.",
@@ -469,14 +470,14 @@ test("rendered reason copy and REASON_TEXT have no semicolons", async () => {
   unmount();
 });
 
-test("home hero has at most one pill CTA class and PasteCheck has one submit", () => {
+test("home hero exposes connect and try-job without a third buyer CTA", () => {
   const page = readFileSync("src/app/page.tsx", "utf8");
-  const hero = page.slice(page.indexOf('className={s.hero}'), page.indexOf("<PasteCheck"));
+  const heroStart = page.indexOf("className={s.heroText}");
+  const heroEnd = page.indexOf("<HomeTryJob", heroStart);
+  const hero = page.slice(heroStart, heroEnd > 0 ? heroEnd : heroStart + 2500);
   const pillClasses = [...hero.matchAll(/className=\{s\.(btn|btnQuiet)\}/g)];
-  assert.ok(pillClasses.length <= 1, `hero pill classes: ${pillClasses.length}`);
-  const paste = readFileSync("src/components/site/home/PasteCheck.tsx", "utf8");
-  const submits = [...paste.matchAll(/type="submit"/g)];
-  assert.equal(submits.length, 1);
+  assert.equal(pillClasses.length, 2);
+  assert.match(readFileSync("src/components/site/home/HomeTryJob.tsx", "utf8"), /id="lp-paste-url"/);
 });
 
 test("the live verdict line is screen-reader only, so the card's Verdict is the one visible verdict", async () => {

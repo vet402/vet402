@@ -319,7 +319,7 @@ test("7: 目安の計算（窓・優先・成熟・冷却・L0・形）。計算
   const NOW = Date.parse("2026-09-21T00:00:00Z");
   const w = nextBuyOf(base, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 1, cooldown: false, latestL0Verdict: "pass" }, NOW);
   assert.deepEqual(w, { kind: "window", notBefore: "2026-09-26 12:00 UTC", windowDays: 6, basis: "default", l0: "pass", open: false });
-  assert.match(nextBuyLine(w) ?? "", /^Not before 2026-09-26 12:00 UTC \(a listing is bought at most once every 6 days\)\. .*earliest date, not a booking\.$/);
+  assert.match(nextBuyLine(w) ?? "", /^Not before 2026-09-26 12:00 UTC in the regular sweep \(the regular sweep buys a listing at most once every 6 days\)\. .*earliest date for that sweep, not a booking\. Another run can buy it earlier\.$/);
   // 窓が明けた後は過去の日付を「Not before」と書かない
   const past = nextBuyOf(base, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 1, cooldown: false, latestL0Verdict: "pass" }, Date.parse("2026-09-29T00:00:00Z"));
   assert.match(nextBuyLine(past) ?? "", /^The regular sweep can pick this listing again since 2026-09-26 12:00 UTC /);
@@ -329,12 +329,12 @@ test("7: 目安の計算（窓・優先・成熟・冷却・L0・形）。計算
   const prio = nextBuyOf({ resourceKey: "api.exa.ai/search", resourceUrl: "https://api.exa.ai/search" }, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 9, cooldown: false, latestL0Verdict: "pass" }, NOW);
   assert.equal(prio?.kind === "window" && prio.windowDays, 1);
   assert.equal(prio?.kind === "window" && prio.priorityKind, "host");
-  assert.match(nextBuyLine(prio) ?? "", /this host is on the priority list, bought at most once a day/);
+  assert.match(nextBuyLine(prio) ?? "", /this host is on the priority list, and the regular sweep buys it at most once a day/);
   // 動的な優先（2026-12-09）: 固定ホストでなくても、読み手が dynamicPriority を渡せば 1 日の窓。
   const dyn = nextBuyOf(base, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 9, cooldown: false, latestL0Verdict: "pass", dynamicPriority: true }, NOW);
   assert.equal(dyn?.kind === "window" && dyn.windowDays, 1);
   assert.equal(dyn?.kind === "window" && dyn.priorityKind, "demand");
-  assert.match(nextBuyLine(dyn) ?? "", /among the 10 most-paid listings on Bazaar from sellers vet402 has already been delivered by, bought at most once a day/);
+  assert.match(nextBuyLine(dyn) ?? "", /among the 10 most-paid listings on Bazaar from sellers vet402 has already been delivered by, and the regular sweep buys it at most once a day/);
   const notDyn = nextBuyOf(base, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 9, cooldown: false, latestL0Verdict: "pass", dynamicPriority: false }, NOW);
   assert.equal(notDyn?.kind === "window" && notDyn.windowDays, 30);
   assert.deepEqual(nextBuyOf(base, { lastAttemptAnyAt: "2026-09-20T12:00:00Z", settledCount: 0, cooldown: true, latestL0Verdict: "pass" }), { kind: "cooldown" });

@@ -1564,7 +1564,8 @@ export const researchIntakeAnswers = pgTable("research_intake_answers", {
 });
 
 /**
- * MCP 経由の支払い承認依頼（2026-12-18）。vet402 は署名を保持しない。人がブラウザ財布で EIP-3009 に署名し、
+ * MCP 経由の支払い承認依頼（2026-12-18）。vet402 は財布の鍵を持たない。人がブラウザ財布で EIP-3009 に署名し、
+ * 署名入りの payment header を header_clear_at まで行に置き（store.ts）、
  * エージェントが payment header を売り手に付けて呼ぶ。SQL: scripts/sql/2026-12-18-payment-approval.sql
  */
 export const paymentApprovalRequests = pgTable(

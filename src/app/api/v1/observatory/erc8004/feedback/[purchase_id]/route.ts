@@ -11,6 +11,7 @@ import {
 import { readPurchaseForErc8004Feedback } from "@/lib/observatory/erc8004-purchase-match";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { errorBody, RATE_LIMITED_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 const RL_LIMIT = 60;
 const RL_WINDOW_MS = 60_000;
@@ -24,28 +25,28 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pur
   const perCaller = withNoindex(ipRateLimitHeaders(limited));
   const shared = withNoindex(sharedCacheRateLimitHeaders(limited));
   if (!limited.allowed) {
-    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }), { status: 429, headers: perCaller });
   }
 
   const { purchase_id: purchaseId } = await context.params;
   if (!UUID_RE.test(purchaseId)) {
-    return NextResponse.json({ error: "invalid_purchase_id" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "invalid_purchase_id", message: "purchase_id must be the uuid from GET /api/v1/receipts?url=<https URL>. Example: 11111111-1111-4111-8111-111111111111" }), { status: 400, headers: perCaller });
   }
 
   const db = getDb();
   if (!db) {
-    return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   }
 
   try {
     const row = await readPurchaseForErc8004Feedback(db, purchaseId);
     if (!row) {
-      return NextResponse.json({ error: "not_found" }, { status: 404, headers: perCaller });
+      return NextResponse.json(errorBody({ error: "not_found", message: "vet402 has published no purchase with this id. purchase_id must be the uuid from GET /api/v1/receipts?url=<https URL>. Example: 11111111-1111-4111-8111-111111111111" }), { status: 404, headers: perCaller });
     }
     const issuedAt = new Date().toISOString();
     const doc = buildErc8004FeedbackDocument(row, issuedAt);
     if (!doc) {
-      return NextResponse.json({ error: "no_erc8004_match" }, { status: 404, headers: perCaller });
+      return NextResponse.json(errorBody({ error: "no_erc8004_match", message: "This purchase exists, but its recipient matches no ERC-8004 agent, so there is no feedback document. GET /api/v1/evidence/<purchase_id> returns the record of the purchase itself." }), { status: 404, headers: perCaller });
     }
 
     const { contentSha256, ...body } = doc;
@@ -66,7 +67,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pur
     });
   } catch (error) {
     logServerErrorSafe("erc8004_feedback", error);
-    return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

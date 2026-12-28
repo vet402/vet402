@@ -44,12 +44,30 @@ export const INCENTIV_DISCOVERY_URL = "https://x402.incentiv.io/discovery/resour
 export const CELO_DISCOVERY_SOURCE = "celo_discovery";
 export const CELO_DISCOVERY_URL = "https://api.x402.celo.org/discovery/resources";
 export const SELLER_WELL_KNOWN_SOURCE = "seller_well_known";
-/** /.well-known/x402 を読む売り手のホスト。売り手の申し出か、こちらで見つけたものを手で足す。 */
-export const SELLER_WELL_KNOWN_HOSTS: readonly string[] = ["agents.aigora.org", "apix402data.com"];
 
-/** 売り手ホストの /.well-known/x402。公開文はここから並べ、件数は書かない。 */
+/** ホストごとに1つの manifest 道（2026-12-27）。同じ中身の別名は試さない。 */
+export const SELLER_WELL_KNOWN_MANIFEST_PATH_BY_HOST: Readonly<Record<string, string>> = {
+  "agents.aigora.org": "/.well-known/x402",
+  "apix402data.com": "/.well-known/x402",
+  "aemb.pro": "/.well-known/x402.json",
+  "priorseal.xyz": "/.well-known/x402",
+};
+
+/** /.well-known を読む売り手のホスト。売り手の申し出か、こちらで見つけたものを手で足す。 */
+export const SELLER_WELL_KNOWN_HOSTS: readonly string[] = [
+  "agents.aigora.org",
+  "apix402data.com",
+  "aemb.pro",
+  "priorseal.xyz",
+];
+
+/** 売り手ホストの manifest URL。公開文はここから並べ、件数は書かない。 */
+export function sellerWellKnownManifestPath(host: string): string {
+  return SELLER_WELL_KNOWN_MANIFEST_PATH_BY_HOST[host] ?? "/.well-known/x402";
+}
+
 export function sellerWellKnownPublicUrl(host: string): string {
-  return `https://${host}/.well-known/x402`;
+  return `https://${host}${sellerWellKnownManifestPath(host)}`;
 }
 
 /** FAQ と listing_sources が同じホスト一覧を出す。件数は書かない。 */

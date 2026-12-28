@@ -49,6 +49,7 @@ function countingDeps(asOf: string, extra?: Partial<McpDeps>): McpDeps & { count
   const counts = { resolve: 0 };
   return {
     counts,
+    omitManualListOnCheck: true,
     now: () => new Date(asOf),
     resolve: (async () => {
       counts.resolve++;
@@ -66,6 +67,7 @@ function depsWithDecision(spendingHalted: boolean, asOf: string): McpDeps & { co
   const counts = { resolve: 0, decide: 0 };
   return {
     counts,
+    omitManualListOnCheck: true,
     now: () => new Date(asOf),
     resolve: (async () => {
       counts.resolve++;
@@ -139,6 +141,7 @@ function staleAfterFirstFill(staleReadAt: string) {
         l1_purchases: [],
         same_host_listings: [],
     same_resource_listings: [],
+    related_listings: [],
         listing_sources: [],
         note: null,
         record_url: null,
@@ -279,6 +282,7 @@ test("stale refresh failure returns 503 without stale body", async () => {
       l1_purchases: [],
       same_host_listings: [],
     same_resource_listings: [],
+    related_listings: [],
       listing_sources: [],
       note: null,
       record_url: null,
@@ -336,6 +340,7 @@ test("spending_halted change is visible after cacheReadAt ages out", async () =>
           l1_purchases: [],
           same_host_listings: [],
     same_resource_listings: [],
+    related_listings: [],
           listing_sources: [],
           note: null,
           record_url: null,
@@ -406,6 +411,16 @@ test("failed reads are not stored", async () => {
   const filled = deps.counts.resolve;
   assert.equal((await handleCheck(req(), deps)).status, 200);
   assert.equal(deps.counts.resolve, filled, "successful fill is reused after a failure");
+});
+
+test("a stored answer without related_listings is returned with an empty list", async () => {
+  __setCheckSellerCacheForTests(((fn: () => Promise<CheckSellerCachedPayload>) => async () => {
+    const { related_listings: stored, ...out } = (await fn()).out;
+    assert.deepEqual(stored, []);
+    return { ...(await fn()), out };
+  }) as unknown as Parameters<typeof makeGetCheckSellerCached>[0]);
+  const res = await handleCheck(new Request(`https://vet402.com/api/v1/check?url=${encodeURIComponent(URL_A)}`), countingDeps("2026-11-18T10:00:00.000Z"));
+  assert.deepEqual((await res.json()).related_listings, []);
 });
 
 test("as_of stays the cached read time when deps.now moves forward", async () => {
@@ -654,8 +669,8 @@ test("cached wrapper matches CHECK_SELLER_CACHE_SECONDS and has no catch inside 
   const inner = src.slice(src.indexOf("const read = cache("), src.indexOf("try {", src.indexOf("const read = cache(")));
   assert.match(src, new RegExp(`revalidate: CHECK_SELLER_CACHE_SECONDS`));
   assert.match(src, /\[keyRoot, urlKey, methodKey, networkKey, pinKey\]/);
-  // 2026-12-22: the API keeps v5. Only the record card passes another root (tests/record-page-check-1208.test.ts reads both keys).
-  assert.match(src, /keyRoot = "check-seller:v5"/);
+  // 2026-12-27: v6 adds embedded list wallets on the cache payload. Record card uses its own root (record-page-check-1208.test.ts).
+  assert.match(src, /keyRoot = "check-seller:v6"/);
   assert.doesNotMatch(src, /`\$\{c\.url\}\|\$\{m\}`/);
   assert.equal(CHECK_SELLER_CACHE_SECONDS, 60);
   assert.doesNotMatch(inner, /\bcatch\b/, "no catch inside unstable_cache");
@@ -681,6 +696,7 @@ test("checkSellerFreezeForCache round-trips output", () => {
     l1_purchases: [] as [],
     same_host_listings: [] as [],
     same_resource_listings: [] as [],
+    related_listings: [] as [],
     listing_sources: [] as [],
     note: null,
     record_url: null,
@@ -764,6 +780,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       l1_purchases: [],
       same_host_listings: [],
     same_resource_listings: [],
+    related_listings: [],
       listing_sources: [],
       note: null,
       record_url: null,
@@ -777,6 +794,9 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       inputShapeHash: null,
     }),
     cacheReadAt: prefetchedAt,
+    listWallets: [],
+    siblingWallets: [],
+    alternativeListWallets: [],
   });
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-18T10:00:55.000Z") });
   const staleOnly = (() => async () => ({
@@ -799,6 +819,7 @@ test("prefetched payload is used when unstable_cache cacheReadAt is stale", asyn
       l1_purchases: [],
       same_host_listings: [],
     same_resource_listings: [],
+    related_listings: [],
       listing_sources: [],
       note: null,
       record_url: null,
@@ -835,7 +856,13 @@ test("an expired prefetched read is not returned; the call reads again", async (
   const asOf = "2026-11-18T10:00:00.000Z";
   const storeK = checkSellerCacheKey(URL_A)!;
   const old = await makeGetCheckSellerCached(((fn: () => Promise<unknown>) => fn) as never)(countingDeps("2026-11-18T09:00:00.000Z"), { url: URL_A });
-  prefetchedByStoreKeyForTests(storeK, { out: old, cacheReadAt: "2026-11-18T09:59:00.000Z" });
+  prefetchedByStoreKeyForTests(storeK, {
+    out: old,
+    cacheReadAt: "2026-11-18T09:59:00.000Z",
+    listWallets: [],
+    siblingWallets: [],
+    alternativeListWallets: [],
+  });
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-18T10:00:30.000Z") });
   const cache = staleCacheFor("2026-11-18T09:00:00.000Z");
   __setCheckSellerCacheForTests(cache);
@@ -903,6 +930,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       l1_purchases: [],
       same_host_listings: [],
     same_resource_listings: [],
+    related_listings: [],
       listing_sources: [],
       note: null,
       record_url: null,
@@ -944,6 +972,7 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       l1_purchases: [],
       same_host_listings: [],
     same_resource_listings: [],
+    related_listings: [],
       listing_sources: [],
       note: null,
       record_url: null,
@@ -957,6 +986,9 @@ test("stale cache waits for an in-flight prefetch before reading again", async (
       inputShapeHash: null,
     }),
     cacheReadAt: asOf,
+    listWallets: [],
+    siblingWallets: [],
+    alternativeListWallets: [],
   });
   release();
   const body = await pending;

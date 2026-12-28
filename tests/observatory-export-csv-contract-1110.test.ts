@@ -110,7 +110,7 @@ test("凍結: `days` だけが許可されたクエリ名（知らない名前�
       }),
     );
     assert.equal(bad.status, 400);
-    assert.deepEqual(await bad.json(), { error: "invalid_query", allowed: ["days", "include"] });
+    assert.deepEqual(await bad.json(), { error: "invalid_query", message: "This route does not read cb. The names in allowed are the query parameters it reads.", allowed: ["days", "include"], not_read: [{ name: "cb", did_you_mean: null }], call: "https://vet402.com/api/v1/observatory/export.csv?days=365", documentation: "https://vet402.com/docs/api" });
   } finally {
     if (savedDb === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = savedDb;

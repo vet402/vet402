@@ -2,6 +2,8 @@ import { type PaidContent, type ToolPaymentState } from "./paid-content.js";
 import { type SafePaySigner } from "./safe-pay-tool.js";
 import { type SpendLedgerSetup } from "./spend-ledger-env.js";
 export type FindAndPayMode = "quote" | "buy";
+/** Used by the tool and by the server handler. A call without `mode` never signs. */
+export declare const DEFAULT_FIND_AND_PAY_MODE: FindAndPayMode;
 export type FindAndPayToolInput = {
     q?: string;
     url?: string;
@@ -17,6 +19,8 @@ export type FindAndPayToolDeps = {
     loadSdk?: () => Promise<Record<string, unknown>>;
     fetch?: typeof fetch;
     additionalSpendReasonCodes?: string[];
+    /** Set only by MCP stdio handlers in index.ts when the installed SDK supports ack. */
+    holdUntilAcknowledged?: boolean;
 };
 export type FindAndPayNextAction = "use_response" | "call_find_and_pay_buy_with_quote_id" | "rephrase_job_or_paste_url" | "get_a_new_quote" | "use_safe_pay" | "stop_or_ask_human";
 export type FindAndPayToolOutput = {
@@ -40,6 +44,8 @@ export type FindAndPayToolOutput = {
     attempts?: unknown[];
     evidence?: unknown;
     undelivered?: unknown[];
+    /** The earlier payment that stopped this buy, when one did. */
+    previous_payment?: unknown;
     spend_rule?: string;
     spend_rule_cap_usd?: number;
     spend_ledger_busy_files?: string[];

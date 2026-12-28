@@ -12,6 +12,7 @@ import {
 import { readPurchasesForErc8004AgentWeek } from "@/lib/observatory/erc8004-purchase-match";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { errorBody, RATE_LIMITED_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 const RL_LIMIT = 30;
 const RL_WINDOW_MS = 60_000;
@@ -24,27 +25,27 @@ export async function GET(request: NextRequest, context: { params: Promise<{ age
   const perCaller = withNoindex(ipRateLimitHeaders(limited));
   const shared = withNoindex(sharedCacheRateLimitHeaders(limited));
   if (!limited.allowed) {
-    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }), { status: 429, headers: perCaller });
   }
 
   const week = request.nextUrl.searchParams.get("week");
   if (!week) {
-    return NextResponse.json({ error: "week_required" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "week_required", message: "week is required, as an ISO week. Example: ?week=2026-W50" }), { status: 400, headers: perCaller });
   }
   const bounds = isoWeekUtcBounds(week);
   if (!bounds) {
-    return NextResponse.json({ error: "invalid_week" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "invalid_week", message: "week must be an ISO week as YYYY-Www. Example: ?week=2026-W50" }), { status: 400, headers: perCaller });
   }
 
   const { agentId: agentParam } = await context.params;
   const parsed = parseAgentIdParam(agentParam);
   if (!parsed) {
-    return NextResponse.json({ error: "invalid_agent_id" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "invalid_agent_id", message: "agentId must be a whole number, or <network>:<number>. Example: 42 or eip155:8453:42" }), { status: 400, headers: perCaller });
   }
 
   const db = getDb();
   if (!db) {
-    return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   }
 
   try {
@@ -72,7 +73,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ age
     });
   } catch (error) {
     logServerErrorSafe("erc8004_weekly", error);
-    return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

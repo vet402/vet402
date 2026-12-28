@@ -1,3 +1,7 @@
+/** 頁の最初の 1 文。auth-capture の refund と、EVM と Solana の exact に返金の操作が無いことは x402 の仕様（specs/schemes、commit ea17e75）で確かめた。 */
+export const REFUNDS_LEAD_ANSWER =
+  "An x402 payment can be refunded when the scheme or the seller provides for it: auth-capture defines a refund from the seller's side, while a settled exact payment on Base or Solana comes back only if the seller sends it.";
+
 /** Q12 of the AI citation check. The refunds page prints this sentence under the title, and the FAQ answer starts with it. */
 export const REFUNDS_Q12_LEAD =
   "Keep the transaction hash and the response, and read the scheme in the 402 you paid.";

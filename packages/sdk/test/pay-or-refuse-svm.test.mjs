@@ -10,9 +10,12 @@
 // ATA(payTo)・memo が nonce）を機械で見る。@solana/spl-token は正解の役（devDependency）。
 // ============================================================
 import "./_fresh-guard.mjs";
-import { resetPaymentGuardForTests } from "../dist/payment-guard.js";
+import { checkSvmPayment, resetPaymentGuardForTests } from "../dist/payment-guard.js";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Keypair, PublicKey, VersionedTransaction, TransactionMessage, ComputeBudgetProgram } from "@solana/web3.js";
 import { createSplTokenLite, TOKEN_PROGRAM_ADDRESS } from "../dist/spl-token-lite.js";
 import * as sdk from "../dist/index.js";
@@ -617,7 +620,9 @@ function lostAnswerHarness(state) {
         own !== undefined ? own(req)
         : req.method === "getLatestBlockhash" ? { context: { slot: 40 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: LAST_VALID } }
         : req.method === "getEpochInfo" ? { absoluteSlot: state.height + 10, blockHeight: state.height }
-        : req.method === "getSignaturesForAddress" ? state.history
+        : req.method === "getSignaturesForAddress" ? (state.onlyHistory ? state.history : [...state.history, rowOf("older", "x", { slot: 39 })])
+        : req.method === "getGenesisHash" ? "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+        : req.method === "getFirstAvailableBlock" ? 0
         : req.method === "getTransaction" ? (state.txs.has(req.params[0]) ? { slot: 41, transaction: [state.txs.get(req.params[0]), "base64"] } : null)
         : null;
       return new Response(JSON.stringify({ jsonrpc: "2.0", id: req.id, result }), { status: 200, headers: { "content-type": "application/json" } });
@@ -743,11 +748,95 @@ for (const [method, answer] of Object.entries(unreadable)) {
 test("S36 Solana: 履歴が署名の時まで遡れない時（1000 件で埋められた）は、払わない。遡れていれば払える", async () => {
   const { state, call, sent } = await lostSvmPayment();
   state.height = LAST_VALID + 1;
+  state.onlyHistory = true;
   state.history = Array.from({ length: 1000 }, (_, i) => rowOf(`spam${i}`, "x", { slot: 60 }));
   assert.equal((await call()).paymentState, "may_have_paid");
   assert.equal(sent(), 1);
   state.history[999] = rowOf("old", "x", { slot: 39 });
   await call();
+  assert.equal(sent(), 2);
+});
+
+/** `before` に従って履歴を頁に分けて返す。`rows` は新しい順。 */
+const paged = (rows) => (req) => {
+  const { before, limit } = req.params[1];
+  const from = before === undefined ? 0 : rows.findIndex((r) => r.signature === before) + 1;
+  return rows.slice(from, from + limit);
+};
+const busy = (n) => Array.from({ length: n }, (_, i) => rowOf(`spam${i}`, "x", { slot: 60 }));
+const historyReads = (state) => state.calls.filter((c) => c.method === "getSignaturesForAddress");
+
+test("S36b Solana: 署名の後に 1000 件を超える取引がある財布でも、続きを読んで前の支払いを見つける", async () => {
+  const { state, call, first, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.txs.set("mine", state.sentTxs[0]);
+  state.answer.getSignaturesForAddress = paged([...busy(2500), rowOf("mine", first.nonce), rowOf("older", "x", { slot: 39 })]);
+  const r = await call();
+  assert.equal(r.paymentState, "paid");
+  assert.equal(sent(), 1);
+  assert.deepEqual(historyReads(state).map((c) => c.params[1].before), [undefined, "spam999", "spam1999"]);
+  assert.ok(historyReads(state).every((c) => c.params[1].minContextSlot === LAST_VALID + 11), "続きの頁も、高さを読んだ所より遅れた節から読まない");
+});
+
+test("S36c Solana: 続きの頁が署名の前まで届けば、期限切れの支払いは払い直せる。署名の前に届いたらそこで止める", async () => {
+  const { state, call, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.answer.getSignaturesForAddress = paged([...busy(1500), ...Array.from({ length: 5000 }, (_, i) => rowOf(`old${i}`, "x", { slot: 39 }))]);
+  await call();
+  assert.equal(sent(), 2);
+  assert.equal(historyReads(state).length, 2);
+});
+
+test("S36d Solana: 10 頁で届かない時と、続きの頁が読めない時は、払わない", async () => {
+  const { state, call, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.answer.getSignaturesForAddress = paged([...busy(10_000), rowOf("older", "x", { slot: 39 })]);
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(historyReads(state).length, 10);
+  const pages = paged([...busy(1500), rowOf("older", "x", { slot: 39 })]);
+  for (const second of [null, []]) {
+    state.answer.getSignaturesForAddress = (req) => (req.params[1].before === undefined ? pages(req) : second);
+    assert.equal((await call()).paymentState, "may_have_paid");
+  }
+  state.answer.getSignaturesForAddress = () => busy(1000).map(({ signature: _s, ...row }) => row);
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(sent(), 1);
+});
+
+test("S36e Solana: 1つの支払いの確認は合計 20 秒で止まり、払わない", async (t) => {
+  const { state, call, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  const pages = paged([...busy(9_500), rowOf("older", "x", { slot: 39 })]);
+  const real = performance.now.bind(performance);
+  let ahead = 0;
+  t.mock.method(performance, "now", () => real() + ahead);
+  state.answer.getSignaturesForAddress = (req) => {
+    ahead += 4_500;
+    return pages(req);
+  };
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(sent(), 1);
+  assert.equal(historyReads(state).length, 5);
+  ahead = 0;
+  state.answer.getSignaturesForAddress = pages;
+  await call();
+  assert.equal(sent(), 2, "時間の内に読み切れれば払い直せる");
+});
+
+test("S36f Solana: 答えない RPC でも、確認は時間の上限で返る", async () => {
+  const row = { resource: "", network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", memo: "m", messageB64: "AA==", lastValidBlockHeight: 1, signedSlot: 1, payer: "p", rpcUrl: "https://rpc.solana.example/", signedAtMs: 0 };
+  const started = performance.now();
+  assert.equal((await checkSvmPayment(row, () => new Promise(() => {}), 50)).kind, "unverified");
+  assert.ok(performance.now() - started < 1_000);
+});
+
+test("S36g Solana: 最初の取引がこの支払いの財布は「払ったかもしれない」のまま。新しい idempotencyKey なら払える", async () => {
+  const { state, call, sent } = await lostSvmPayment();
+  state.height = LAST_VALID + 1;
+  state.onlyHistory = true;
+  assert.equal((await call()).paymentState, "may_have_paid");
+  assert.equal(sent(), 1);
+  await call({ idempotencyKey: "checked-by-hand-1" });
   assert.equal(sent(), 2);
 });
 
@@ -847,4 +936,54 @@ test("S39 Solana: 本文が切れた・空の答えは払った事を言い、�
     assert.equal((await payOrRefuse(svmInput(w, h))).status, "refused");
     assert.equal(state.sentTxs.length, 1);
   }
+});
+
+// ---------- S12: 答えを渡し終えるまで止め、渡したら次の購入ができる ----------
+for (const withLedger of [false, true]) {
+  test(`S12 holdUntilAcknowledged（台帳 ${withLedger ? "あり" : "なし"}）: 渡すまで 2 回目を止め、memo で確認したら払える`, async () => {
+    resetPaymentGuardForTests();
+    const dir = mkdtempSync(join(tmpdir(), "svm-ack-"));
+    try {
+      const w = watchedSvmAccount();
+      const h = harness({
+        rpc: async (_u, init) => {
+          const req = JSON.parse(init.body);
+          const result =
+            req.method === "getLatestBlockhash"
+              ? { context: { slot: 1 }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: 100 } }
+              : null;
+          return { ok: true, status: 200, json: async () => ({ jsonrpc: "2.0", id: req.id, result }), headers: new Map() };
+        },
+      });
+      const spendLedger = withLedger ? sdk.createFileSpendLedger({ dir }) : undefined;
+      const pay = () => payOrRefuse(svmInput(w, h, { holdUntilAcknowledged: true, ...(spendLedger ? { spendLedger } : {}) }));
+      const first = await pay();
+      assert.equal(first.status, "paid", first.decision.reason_codes.join(","));
+      const second = await pay();
+      assert.equal(second.status, "refused", "渡す前の 2 回目");
+      assert.equal(w.signedTxs.length, 1);
+      assert.equal(await sdk.acknowledgePayment({ nonce: "another-memo", spendLedger }), false);
+      assert.equal((await pay()).status, "refused", "別の印では外れない");
+      assert.equal(await sdk.acknowledgePayment({ nonce: first.nonce, spendLedger }), true);
+      const third = await pay();
+      assert.equal(third.status, "paid", third.decision.reason_codes.join(","));
+      assert.equal(w.signedTxs.length, 2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      resetPaymentGuardForTests();
+    }
+  });
+}
+
+test("S12b 名前を付けた仕事は、渡した後も同じ名前で 2 回払わない", async () => {
+  resetPaymentGuardForTests();
+  const w = watchedSvmAccount();
+  const h = harness();
+  const pay = () => payOrRefuse(svmInput(w, h, { holdUntilAcknowledged: true, idempotencyKey: "order-1" }));
+  const first = await pay();
+  assert.equal(first.status, "paid", first.decision.reason_codes.join(","));
+  await sdk.acknowledgePayment({ nonce: first.nonce });
+  assert.notEqual((await pay()).status, "paid");
+  assert.equal(w.signedTxs.length, 1);
+  resetPaymentGuardForTests();
 });

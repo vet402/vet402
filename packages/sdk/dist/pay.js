@@ -16,12 +16,14 @@
  */
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { DEFAULT_API_URL, DEFAULT_REQUEST_TIMEOUT_MS } from "./index.js";
-import { DEFAULT_MAX_PER_TX_USD, payOrRefuse, } from "./pay-or-refuse.js";
+import { decodeChallenge, DEFAULT_MAX_PER_TX_USD, firstProtocolEligibleAmountMicros, payOrRefuse, } from "./pay-or-refuse.js";
 import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment } from "./payment-guard.js";
 import { assertAnswerLimits } from "./paid-answer.js";
 import { assertSellerRequest, readChallengeHeader } from "./seller-request.js";
 import { sameAddress } from "./terms-match.js";
 const USDC_UNITS = 1_000_000;
+/** Appended to `summary` on {@link PayResult} when vet402 answered `network_unmatched` (reason codes stay unchanged). */
+export const PAY_NETWORK_UNMATCHED_SUMMARY = "vet402 has a listing for this URL on another network, and none on the one you are paying on.";
 const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
 const AMOUNT_RE = /^[1-9][0-9]*$/;
 const PAYMENT_HEADERS = ["payment-signature", "x-payment"];
@@ -73,36 +75,22 @@ function assertReplayableBody(body) {
     if (!ok)
         throw new Error("invalid_body: pass a string, URLSearchParams or bytes, because the request is sent more than once");
 }
-/** Micros string of the first payable USDC offer, or null when none can be read. */
+/** Micros of the accept `payOrRefuse` would choose, or null when none can be read. */
 function readOfferMicros(raw, network) {
     if (!raw)
         return null;
     const profile = CHAIN_PROFILES[network];
-    try {
-        const parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
-        if (!Array.isArray(parsed.accepts))
-            return null;
-        for (const item of parsed.accepts) {
-            if (typeof item !== "object" || item === null)
-                continue;
-            const accept = item;
-            const amount = accept.amount ?? accept.maxAmountRequired;
-            if (accept.scheme !== "exact")
-                continue;
-            if (accept.network !== profile.network && accept.network !== profile.v1Slug)
-                continue;
-            if (typeof accept.asset !== "string" || accept.asset.toLowerCase() !== profile.asset.toLowerCase())
-                continue;
-            const extra = accept.extra;
-            if (extra?.assetTransferMethod !== undefined && extra.assetTransferMethod !== "eip3009")
-                continue;
-            if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo))
-                continue;
-            if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
-                continue;
-            return BigInt(amount);
-        }
+    const selected = decodeChallenge(raw, "evm", profile, false);
+    if (!selected || !selected.eligible)
         return null;
+    const amount = selected.accept.amount;
+    if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
+        return null;
+    try {
+        const micros = BigInt(amount);
+        if (micros <= 0n)
+            return null;
+        return micros;
     }
     catch {
         return null;
@@ -157,47 +145,33 @@ function quotedAcceptEarlyRefusal(raw, bound) {
         return "quote_stale";
     return null;
 }
-/** The first payable USDC offer on this chain, in the seller's order. Null when none can be read. */
+/** The offer `payOrRefuse` would choose on this chain. Null when none can be read. */
 function readOffer(raw, network) {
     if (!raw)
         return null;
     const profile = CHAIN_PROFILES[network];
-    try {
-        const parsed = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
-        if (!Array.isArray(parsed.accepts))
-            return null;
-        for (const item of parsed.accepts) {
-            if (typeof item !== "object" || item === null)
-                continue;
-            const accept = item;
-            const amount = accept.amount ?? accept.maxAmountRequired;
-            if (accept.scheme !== "exact")
-                continue;
-            if (accept.network !== profile.network && accept.network !== profile.v1Slug)
-                continue;
-            if (typeof accept.asset !== "string" || accept.asset.toLowerCase() !== profile.asset.toLowerCase())
-                continue;
-            const extra = accept.extra;
-            if (extra?.assetTransferMethod !== undefined && extra.assetTransferMethod !== "eip3009")
-                continue;
-            if (typeof accept.payTo !== "string" || !WALLET_RE.test(accept.payTo))
-                continue;
-            if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
-                continue;
-            const net = typeof accept.network === "string" ? accept.network : profile.network;
-            return {
-                payTo: accept.payTo,
-                amountUsd: Number(amount) / USDC_UNITS,
-                amount,
-                network: net === profile.v1Slug ? profile.network : net,
-                asset: accept.asset,
-            };
-        }
+    const selected = decodeChallenge(raw, "evm", profile, false);
+    if (!selected || !selected.eligible)
         return null;
+    if (!WALLET_RE.test(selected.accept.payTo))
+        return null;
+    const amount = selected.accept.amount;
+    if (typeof amount !== "string" || !AMOUNT_RE.test(amount))
+        return null;
+    try {
+        if (BigInt(amount) <= 0n)
+            return null;
     }
     catch {
         return null;
     }
+    return {
+        payTo: selected.accept.payTo,
+        amountUsd: Number(amount) / USDC_UNITS,
+        amount,
+        network: selected.accept.network,
+        asset: selected.accept.asset,
+    };
 }
 export async function pay(url, init, options) {
     if (typeof url !== "string" && !(url instanceof URL)) {
@@ -288,6 +262,11 @@ export async function pay(url, init, options) {
             closeTransport,
         };
     };
+    /**
+     * True once a signed request went to the seller. Until then an abort of the caller ends every read at once, and a
+     * chain read that was cut leaves an earlier payment at "may_have_paid". After it, the chain is read to the end.
+     */
+    let paymentLeft = false;
     const guardedFetch = async (input, callInit) => {
         const target = input instanceof Request ? input.url : String(input);
         const signal = callInit?.signal ?? init?.signal ?? undefined;
@@ -296,6 +275,9 @@ export async function pay(url, init, options) {
         if (target.startsWith(`${apiBase}/payees/`) && options.allowUnknown !== true) {
             throw new Error("unknown_seller_not_allowed");
         }
+        // What ends a request that carries no payment.
+        const ends = [callInit?.signal, ...(paymentLeft ? [] : [init?.signal])].filter((s) => s != null);
+        const readSignal = ends.length === 0 ? signal : combineAbortSignals(ends);
         if (target !== resource) {
             if (isAttestPost) {
                 const gate = headerCloseGate(undefined, requestTimeoutMs);
@@ -311,7 +293,7 @@ export async function pay(url, init, options) {
                     throw err;
                 }
             }
-            const gate = headerCloseGate(signal, requestTimeoutMs);
+            const gate = headerCloseGate(readSignal, requestTimeoutMs);
             if (gate.waitSignal?.aborted)
                 throw gate.waitSignal.reason ?? new DOMException("The operation was aborted", "AbortError");
             try {
@@ -339,9 +321,11 @@ export async function pay(url, init, options) {
         // An abort that lands before the paid request leaves stops it. Once the request has left, the
         // header wait's AbortController cuts it if that wait is interrupted. After headers arrive, the
         // listener is removed so the body is not cut.
-        if (signal?.aborted)
-            throw signal.reason ?? new DOMException("The operation was aborted", "AbortError");
+        if (signal?.aborted || (!paymentLeft && init?.signal?.aborted)) {
+            throw (signal?.aborted ? signal : init?.signal)?.reason ?? new DOMException("The operation was aborted", "AbortError");
+        }
         if (isPaid) {
+            paymentLeft = true;
             const paidController = new AbortController();
             const paidFetchInit = {
                 ...init,
@@ -381,7 +365,7 @@ export async function pay(url, init, options) {
                 throw err;
             }
         }
-        const gate = headerCloseGate(signal, requestTimeoutMs);
+        const gate = headerCloseGate(readSignal, requestTimeoutMs);
         if (gate.waitSignal?.aborted)
             throw gate.waitSignal.reason ?? new DOMException("The operation was aborted", "AbortError");
         const unpaidFetchInit = {
@@ -414,7 +398,11 @@ export async function pay(url, init, options) {
         }
     };
     /** A result of this call without a signature. An earlier payment for the same request is still reported. */
-    const unsigned = (result) => reportEarlierPayment(result, options.paymentJournal ?? null, async () => ({
+    const unsigned = (result) => reportEarlierPayment(result, {
+        journal: options.paymentJournal ?? null, spendLedger: options.spendLedger ?? null, jobKeys: options.jobKeys ?? [],
+    }, async () => ({
+        network: CHAIN_PROFILES[network].network,
+        payer: String(options.account.address),
         key: await paymentRequestKey({
             ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
             network: CHAIN_PROFILES[network].network,
@@ -424,14 +412,14 @@ export async function pay(url, init, options) {
         }),
         profile: CHAIN_PROFILES[network],
         rpcUrl: options.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[network] : options.rpcUrl,
-        fetch: baseFetch,
+        fetch: guardedFetch,
         journal: options.paymentJournal ?? null,
         scope: options.journalScope ?? null,
         named: options.idempotencyKey !== undefined,
         allowRepeatPayment: false,
-        spendLedger: null,
+        spendLedger: options.spendLedger ?? null,
         ledgerFacts: null,
-    }), (r) => ({ ...r, reasonCodes: [...r.reasonCodes, "journal_unreadable"] }));
+    }), (r, reasons) => ({ ...r, reasonCodes: [...new Set([...r.reasonCodes, ...reasons])] }));
     const refusedEarly = (reason) => unsigned(refused(reason));
     let first;
     try {
@@ -469,6 +457,18 @@ export async function pay(url, init, options) {
         return await unsigned(refused(reason));
     }
     const paymentRequired = first.headers.get("payment-required");
+    const profile = CHAIN_PROFILES[network];
+    if (paymentRequired !== null) {
+        const picked = decodeChallenge(paymentRequired, "evm", profile, false);
+        const firstMicros = firstProtocolEligibleAmountMicros(paymentRequired, "evm", profile);
+        if (picked !== null &&
+            picked.eligible &&
+            firstMicros !== null &&
+            AMOUNT_RE.test(picked.accept.amount) &&
+            BigInt(picked.accept.amount) > firstMicros) {
+            return await refusedEarly("price_above_declared");
+        }
+    }
     const offer = readOffer(paymentRequired, network);
     const quoted = options.quotedAccept;
     if (offer === null) {
@@ -499,40 +499,58 @@ export async function pay(url, init, options) {
     const policy = options.allowWarn === true
         ? { maxPerTxUsd: maxUsd, requireVet402Allow: false, evidence: { minL1Deliveries: 1 } }
         : { maxPerTxUsd: maxUsd };
-    const result = await payOrRefuse({
-        payee: offer.payTo,
-        resource,
-        amountUsd: offer.amountUsd,
-        method,
-        network,
-        fetch: guardedFetch,
-        account: options.account,
-        policy,
-        source: "sdk-pay",
-        ...(init?.headers == null ? {} : { headers: init.headers }),
-        ...(init?.body == null ? {} : { body: init.body }),
-        ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
-        ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
-        ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
-        ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
-        ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
-        ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
-        ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
-        ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
-        ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
-        ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
-        ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
-        ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
-        ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
-        ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
-        ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
-    });
+    const abortedUnsigned = new Error("aborted");
+    let result;
+    try {
+        result = await payOrRefuse({
+            payee: offer.payTo,
+            resource,
+            amountUsd: offer.amountUsd,
+            method,
+            network,
+            fetch: guardedFetch,
+            account: options.account,
+            policy,
+            source: "sdk-pay",
+            ...(init?.headers == null ? {} : { headers: init.headers }),
+            ...(init?.body == null ? {} : { body: init.body }),
+            ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+            ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
+            ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
+            ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),
+            ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
+            ...(options.paymentJournal === undefined ? {} : { paymentJournal: options.paymentJournal }),
+            ...(options.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: options.allowRepeatPayment }),
+            ...(options.holdUntilAcknowledged === undefined ? {} : { holdUntilAcknowledged: options.holdUntilAcknowledged }),
+            ...(options.journalScope === undefined ? {} : { journalScope: options.journalScope }),
+            ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+            ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
+            ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
+            ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+            ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
+            ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
+            ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
+            // The last step before the wallet. An error here takes the reservation back, and the wallet is not asked.
+            onWalletAsked: () => {
+                if (init?.signal?.aborted)
+                    throw abortedUnsigned;
+            },
+        });
+    }
+    catch (err) {
+        if (err !== abortedUnsigned)
+            throw err;
+        return await refusedEarly("aborted");
+    }
     const decision = result.decision;
+    const networkUnmatched = decision.decision !== null &&
+        decision.decision.network_unmatched === true;
     return {
         status: result.status,
         response: result.response ?? null,
         recommendation: typeof decision.decision?.recommendation === "string" ? decision.decision.recommendation : null,
         reasonCodes: decision.reason_codes,
+        ...(networkUnmatched && result.status === "refused" ? { summary: PAY_NETWORK_UNMATCHED_SUMMARY } : {}),
         signed: result.signed,
         txHash: result.txHash,
         receipt: result.receipt ?? null,

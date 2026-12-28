@@ -8,6 +8,7 @@
  * The text is the seller's. vet402 did not write or check it, and the result says so, because a seller can put
  * instructions for the model in a body.
  */
+import { KEYLESS_DAILY_LIMIT_HINT } from "./pro-keyless-hint.js";
 import { createHash } from "node:crypto";
 import { PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
 import { lstat, mkdir, mkdtemp, open, readdir, rm, type FileHandle } from "node:fs/promises";
@@ -80,6 +81,27 @@ async function defaultDir(): Promise<string> {
     // Fall through to a fresh one.
   }
   return mkdtemp(join(tmpdir(), "vet402-paid-"));
+}
+
+/** Writes text for an answer that never left stdio. Does not run during a normal completed call. */
+export async function writeAnswerTextSnapshot(text: string, options: { dir?: string } = {}): Promise<string | null> {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const named = options.dir?.trim() ?? "";
+  try {
+    const dir = named !== "" ? named : await defaultDir();
+    if (named !== "") await mkdir(dir, { recursive: true, mode: 0o700 });
+    const path = join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}-${Math.random().toString(16).slice(2)}.bin`);
+    const fh = await open(path, "wx", 0o600);
+    try {
+      await fh.write(Buffer.from(trimmed, "utf8"));
+    } finally {
+      await fh.close();
+    }
+    return path;
+  } catch {
+    return null;
+  }
 }
 
 async function dropOldFiles(dir: string): Promise<void> {
@@ -229,6 +251,24 @@ export function answerKind(input: { status: number | null; bytes: number; reason
   return input.contentTypeMismatch === true ? "other_type" : "arrived";
 }
 
+/** When an earlier payment's answer never reached the MCP caller (stdio ack missing). */
+export function answerNotDeliveredSummary(url: string, savedPath?: string | null): string {
+  const saved =
+    typeof savedPath === "string" && savedPath.length > 0 ? ` The answer is saved at ${savedPath}.` : "";
+  return `An earlier call paid ${url}, and its answer did not reach you. This call signed nothing.${saved} To buy it again, pass allow_repeat_payment: true.`;
+}
+
+function reasonMentionsAnswerNotDelivered(codes: readonly string[]): boolean {
+  return codes.some((c) => String(c).includes("answer_not_delivered"));
+}
+
+/** The wallet was asked and gave an error, so this server holds no signature. */
+export const WALLET_ERROR_SUMMARY =
+  "Not paid by this server. The wallet returned an error, so no signature reached this SDK. If your signer can submit on its own, check the chain before calling again.";
+
+const STAYS_UNCLEAR_HINT =
+  'If the answer stays the same, ask the owner to follow the steps under "A payment that stays unclear" in the @vet402/mcp-server README, in that order.';
+
 /** One wording for what happened to the money, used by safe_pay and pay_if_trusted. */
 export function moneySummary(input: {
   state: ToolPaymentState;
@@ -238,13 +278,24 @@ export function moneySummary(input: {
   earlier: boolean;
   status: string;
   reasonCodes?: readonly string[];
+  /** The record of the earlier payment, when one was found. */
+  previousPayment?: unknown;
 }): string {
   const { state, answer, url, earlier, status } = input;
   const codes = input.reasonCodes ?? [];
+  if (earlier && state === "paid" && reasonMentionsAnswerNotDelivered(codes)) {
+    return answerNotDeliveredSummary(url);
+  }
   if (codes.includes("journal_unreadable")) {
     return (
       `This call signed nothing for ${url}. The record of earlier payments could not be read, so it is not known whether one was made. ` +
       `Check that this server can read and write the directory in ${PAYMENT_JOURNAL_ENV} (default ~/.vet402/payments).`
+    );
+  }
+  if (earlier && state === "may_have_paid" && input.previousPayment == null && codes.includes("spend_ledger_unreadable")) {
+    return (
+      `This call signed nothing for ${url}. The spend ledger could not be read, so it is not known whether an earlier payment was made. ` +
+      "The owner should check the files in the spend directory."
     );
   }
   const onChain = codes.includes("settlement_confirmed_on_chain") || codes.includes("paid_without_answer");
@@ -276,8 +327,10 @@ export function moneySummary(input: {
   if (state === "may_have_paid") {
     return (
       `${earlier ? "An earlier call signed" : "This call signed"} a payment for ${url} and it is not known yet whether it went through. ` +
-      "Do not pay another seller for the same job. Calling again later with the same request is safe: it reads the chain first and signs nothing until this payment is resolved."
+      "Do not pay another seller for the same job. Calling again later with the same request is safe: it reads the chain first and signs nothing until this payment is resolved." +
+      (earlier ? ` ${STAYS_UNCLEAR_HINT}` : "")
     );
   }
-  return `Not paid (${status}). No money moved.`;
+  const notPaid = `Not paid (${status}). No money moved.`;
+  return codes.includes("keyless_daily_limit") ? `${notPaid} ${KEYLESS_DAILY_LIMIT_HINT}` : notPaid;
 }

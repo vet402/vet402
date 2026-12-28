@@ -82,6 +82,18 @@ export const L2_BINARY_DECLARATION_RULES_ROW = { version: "2026-12-24.3", effect
  */
 export const CROSS_NETWORK_PURCHASE_RULES_ROW = { version: "2026-12-25.1", effectiveAtUtc: "2026-12-25T11:00:00.000Z" } as const;
 
+/**
+ * 2026-12-27.1  find の照合だけ。判定（ALLOW / WARN / BLOCK）の数え方は変えない。
+ * 閉じた用途の表でニュース・会社・為替など 42 の用途を読む。道と説明の両方に当てる。
+ */
+export const FIND_WORDS_RULES_ROW = { version: "2026-12-27.1", effectiveAtUtc: "2026-12-27T08:30:00.000Z" } as const;
+
+/**
+ * 2026-12-27.2  今の掲載の payTo が、同じ網で配達を確かめた購入のどの payTo とも違うとき、payto_changed_unverified（WARN）。
+ * その payTo への配達を確かめると消える。L0 の pass どうしの比較は今までどおり併せて読む。
+ */
+export const LISTED_PAYTO_RULES_ROW = { version: "2026-12-27.2", effectiveAtUtc: "2026-12-27T18:30:00.000Z" } as const;
+
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },
   ASYNC_RESULT_RULES_ROW,
@@ -93,6 +105,8 @@ export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: strin
   L0_SIBLING_PROBE_RULES_ROW,
   L2_BINARY_DECLARATION_RULES_ROW,
   CROSS_NETWORK_PURCHASE_RULES_ROW,
+  FIND_WORDS_RULES_ROW,
+  LISTED_PAYTO_RULES_ROW,
 ];
 
 /** 2026-12-08.2 の発効（ミリ秒）。取りに行って届いた 202 を数え始める時刻・cron が取りに行き始める時刻。 */

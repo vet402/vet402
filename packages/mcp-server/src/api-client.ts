@@ -213,6 +213,8 @@ export type DecisionResult = {
   }[];
   /** sha256 of the checked listing's input shape alone (since 2026-12-06, SAFE_PAY A2). null for role=payee and for listings with no readable input. Older servers omit the key. */
   inputShapeHash?: string | null;
+  /** Present and true only when network named a chain on which this URL has no listing. recommendation is null. Omitted on every other answer. */
+  network_unmatched?: boolean;
 };
 
 /** Mirrors docs/openapi.yaml CallerPolicy (tests/openapi-schema-parity.test.ts). */
@@ -279,7 +281,7 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 function getConfig(): VouchClientConfig {
   const apiUrl = process.env.VOUCH_API_URL ?? DEFAULT_API_URL;
   // 2026-09-07 (ETHOnline): VOUCH_API_KEY is optional. The API answers
-  // `GET /resources/{id}/decision` without a key (10/min per IP, 429
+  // `GET /resources/{id}/decision` without a key (KEYLESS_DECISION_PER_MINUTE in keyless-copy.ts per IP, 429
   // `rate_limited` beyond), so `check_resource_decision` and `pay_if_trusted`
   // work for a judge holding only a Graph key. The score / attest tools still
   // need a key — the SERVER says so (401 `missing_api_key`, on the allow-list
@@ -399,6 +401,8 @@ export type DecisionQuery = {
   role?: "payer" | "payee";
   payer?: string;
   callerDialect?: "v1" | "v2";
+  /** The network the payment is made on. Without it vet402 reads the Base listing first. */
+  network?: string;
   // --- caller policy (2026-09-07, §16.3): sent only when given, so the no-policy body stays identical ---
   amountUsd?: number;
   maxPerTxUsd?: number;
@@ -412,6 +416,7 @@ export function decisionQueryString(query: DecisionQuery): string {
   const qs = new URLSearchParams({ role });
   if (query.payer) qs.set("payer", query.payer);
   if (query.callerDialect) qs.set("caller_dialect", query.callerDialect);
+  if (query.network) qs.set("network", query.network);
   if (query.amountUsd !== undefined) qs.set("amount_usd", String(query.amountUsd));
   if (query.maxPerTxUsd !== undefined) qs.set("max_per_tx_usd", String(query.maxPerTxUsd));
   if (query.minL1Deliveries !== undefined) qs.set("min_l1_deliveries", String(query.minL1Deliveries));
@@ -441,8 +446,9 @@ export type ResolveResult = {
   endpoints?: ResolveEndpointRef[];
 };
 
-export async function resolveQuery(q: string, method?: "GET" | "POST"): Promise<ResolveResult> {
+export async function resolveQuery(q: string, method?: "GET" | "POST", network?: string): Promise<ResolveResult> {
   if (typeof q !== "string" || q.length === 0 || q.length > 2048) throw new Error("invalid_request");
   const methodQuery = method === "GET" || method === "POST" ? `&method=${method}` : "";
-  return vouchFetch<ResolveResult>(`/resolve?q=${encodeURIComponent(q)}${methodQuery}`);
+  const networkQuery = network ? `&network=${encodeURIComponent(network)}` : "";
+  return vouchFetch<ResolveResult>(`/resolve?q=${encodeURIComponent(q)}${methodQuery}${networkQuery}`);
 }

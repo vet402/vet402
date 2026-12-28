@@ -21,14 +21,14 @@ const MUTATIONS = [
     id: "O01",
     what: "専用回でも refresh を引く",
     file: RUNNER,
-    find: "if (refreshLimits && !onlyOwnChain) {",
+    find: "if (refreshLimits && !dedicatedLane) {",
     replace: "if (refreshLimits) { /* MUTANT removed onlyOwnChain */",
   },
   {
     id: "O02",
     what: "L1_OWN_CHAIN_REBUY=off を専用回で無視する",
     file: RUNNER,
-    find: "if (!onlyEndpointId && ownChainLaneEnabled()) {",
+    find: "if (!onlyEndpointId && !onlyCoverage && ownChainLaneEnabled()) {",
     replace: "if (!onlyEndpointId && (onlyOwnChain || ownChainLaneEnabled())) { /* MUTANT */",
   },
   {
@@ -55,7 +55,7 @@ const MUTATIONS = [
     id: "O05",
     what: "専用回でも主候補 SQL を打つ",
     file: RUNNER,
-    find: "  if (!onlyOwnChain) {\n    const primaryStartedAt = now();",
+    find: "  if (!dedicatedLane) {\n    const primaryStartedAt = now();",
     replace: "  if (true) { /* MUTANT always primary */\n    const primaryStartedAt = now();",
   },
   {

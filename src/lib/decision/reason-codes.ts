@@ -62,7 +62,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN",
     meaning: "The latest probe failed once; the published rule needs two failures in a row.",
-    forPayer: "Probably temporary. Retry later, or pay under your own ceiling.",
+    forPayer: "Probably temporary. Hold the payment and check again later.",
     sellerCanFix: "yes",
   },
   {
@@ -96,7 +96,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN",
     meaning: "vet402 has not signed a paid attempt against this URL.",
-    forPayer: "No purchase evidence. Pay under your own policy, or pass allow_without_l1=true.",
+    forPayer: "No purchase evidence. Hold the payment until a person decides, or pass allow_without_l1=true if your policy already accepts such sellers.",
     sellerCanFix: "no",
   },
   {
@@ -136,7 +136,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN",
     meaning: "Something was delivered, in the window or earlier, but the latest counted attempt failed.",
-    forPayer: "It worked before and failed last time; retry later or pay under your own ceiling.",
+    forPayer: "It worked before and failed last time. Do not pay until a newer delivery is on record.",
     sellerCanFix: "yes",
   },
   {
@@ -280,7 +280,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN",
     meaning: "The price, asset or payTo changed three or more times within 24 hours.",
-    forPayer: "Compare the 402 you get with verified_terms before paying.",
+    forPayer: "Hold the payment until a person decides. Compare the 402 you get with verified_terms.",
     sellerCanFix: "yes",
   },
   {
@@ -288,8 +288,8 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN",
     meaning:
-      "The payTo in the latest L0 pass probe differs from an earlier pass probe on this endpoint in the last 30 days, and vet402 has no delivered purchase to that payTo on that network yet.",
-    forPayer: "Compare the payTo in the 402 with verified_terms and verified_pay_to_by_network before paying.",
+      "The payTo of this listing differs from the one vet402 saw before, in an earlier delivered purchase on that network or an earlier L0 pass probe in the last 30 days, and vet402 has no delivered purchase to the payTo in use now on that network.",
+    forPayer: "Hold the payment until a person decides. Compare the payTo in the 402 with verified_terms and verified_pay_to_by_network.",
     sellerCanFix: "yes",
   },
   {
@@ -297,7 +297,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "none",
     meaning:
-      "The payTo in the latest L0 pass probe differs from an earlier pass, and the new payTo is a wallet with a signed payee registration in vet402. The registration is not tied to this seller, so payto_changed_unverified stays until a purchase delivers to the new payTo.",
+      "The payTo of this listing differs from the one vet402 saw before, and the new payTo is a wallet with a signed payee registration in vet402. The registration is not tied to this seller, so payto_changed_unverified stays until a purchase delivers to the new payTo.",
     forPayer: "This reason does not change the recommendation. payto_changed_unverified is still shown.",
     sellerCanFix: "yes",
   },

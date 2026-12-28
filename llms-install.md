@@ -1,6 +1,6 @@
 # Installing the vet402 MCP server
 
-vet402 runs a hosted, read-only MCP server at `https://vet402.com/mcp` (Streamable HTTP). There is nothing to clone, build or install, and no API key or wallet is needed. The tools never sign or send a payment.
+vet402 runs a hosted MCP server at `https://vet402.com/mcp` (Streamable HTTP). There is nothing to clone, build or install, and no API key or wallet is needed. Without a key, calls to tools other than `check_x402_seller` count toward the first 100 free calls per IP each UTC day. The server holds no wallet key and signs nothing. `request_payment_approval` opens a page where a person can sign one payment on Base from their own wallet.
 
 ## Cline
 
@@ -42,11 +42,11 @@ After the server shows as connected, `tools/list` returns these 14 tools, in thi
 | Tool | What it returns |
 |---|---|
 | `find_x402_sellers` | x402 listings matching `query`, with the same Wilson ranking as `GET /api/v1/find` |
-| `gateway_pay_plan` | The Circle Gateway USDC balance of a wallet address and the catalog sellers it could pay. It does not sign or move funds |
 | `check_x402_seller` | What happened each time vet402 paid one x402 URL: chain, whether content came back, and the transaction |
+| `check_after_payment` | After your wallet paid: the chain read, whether the recipient matches a catalog payTo, and vet402's own delivery counts. vet402 does not refund that payment |
+| `gateway_pay_plan` | The Circle Gateway USDC balance of a wallet address and the catalog sellers it could pay. It does not sign or move funds |
 | `check_my_x402_endpoint` | The record for the listings on one seller host |
 | `check_payment_proof` | Reads a `PAYMENT-RESPONSE` header on its chain and returns from, to, asset and amount |
-| `check_after_payment` | After your wallet paid: the chain read, whether the recipient matches a catalog payTo, and vet402's own delivery counts. vet402 does not refund that payment |
 | `check_8004_agent` | One ERC-8004 feedback proofOfPayment re-read on Base (same as `GET /api/v1/erc8004/check`) |
 | `check_nearai_attestation` | The latest NEAR AI TEE snapshot after vet402 re-runs the published verification steps |
 | `check_concordium_agent` | The CIS-8004 badge and the vet402 verdict for one Concordium testnet agent |

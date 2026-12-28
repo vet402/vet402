@@ -183,6 +183,11 @@ export function monthlyUsageErrorMessage(error: MonthlyUsageError): string {
   return USAGE_MONTHLY_MONTH_NOT_PUBLISHED_YET_MESSAGE;
 }
 
+/** chain_unlisted の文。渡された網と、公開している網の一覧を名指しする。chainRaw は parseMonthlyUsageQuery が字を確かめた値だけ。 */
+export function chainUnlistedMessage(chainRaw: string): string {
+  return `${usageChainOf(chainRaw)} is not published. Published: ${PUBLIC_USAGE_CHAINS.join(", ")}.`;
+}
+
 const FRESH_DECISION_RECOMMENDATIONS = new Set(["ALLOW", "WARN", "BLOCK"]);
 
 /**

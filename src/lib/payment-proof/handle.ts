@@ -9,9 +9,12 @@ import {
 import { publicRateLimit, type PublicGate } from "@/lib/api/public-route";
 import { explorerTxUrl } from "@/lib/observatory/chains";
 import {
+  assetsReadOn,
   classifyPaymentNetwork,
   isReadableTx,
   readPaymentOnChain,
+  settlementTxMessage,
+  type ChainMovement,
   type PaymentProofReaders,
 } from "@/lib/payment-proof/chain";
 
@@ -23,7 +26,7 @@ const HTTP_MESSAGE = {
   invalid_payment_response: "paymentResponse must be base64 JSON with transaction and network.",
   invalid_body: "The body must be a JSON object.",
   invalid_fields: "Pass paymentResponse, or pass network and transaction.",
-  invalid_transaction: "transaction must be a hash on that chain.",
+  invalid_transaction: settlementTxMessage(""),
   temporarily_unavailable: "The chain read did not finish. Retry in 30 seconds.",
 } as const;
 
@@ -41,6 +44,12 @@ export type PaymentProof = {
   status: PaymentProofStatus;
   explorer: string | null;
   as_of: string;
+  /** その網で送金を読む資産の名前。読まない資産の送金は答えに出ない。 */
+  assets_read?: string[];
+  /** 宛先の違う送金が 2 つ以上あり、どれが支払いか決まらない。to は一番大きい送金の宛先（Solana では null のこともある）。 */
+  ambiguous?: boolean;
+  /** payer から出た送金を読めたか。null = payer なし、または言えない。 */
+  payer_found?: boolean | null;
 };
 
 export type PaymentProofDeps = {
@@ -84,7 +93,9 @@ export async function handlePaymentProof(request: NextRequest, deps?: PaymentPro
     const proof = await withTimeout(buildProof(parsed.value, deps), deps?.timeoutMs ?? PAYMENT_PROOF_RPC_TIMEOUT_MS);
     return jsonResponse(200, proof, gate);
   } catch (error) {
-    if (error instanceof ProofInputError) return errorResponse(400, error.code, gate);
+    if (error instanceof ProofInputError) {
+      return errorResponse(400, error.code, gate, error.code === "invalid_transaction" ? settlementTxMessage(parsed.value.network) : undefined);
+    }
     return errorResponse(503, "temporarily_unavailable", gate);
   }
 }
@@ -103,13 +114,26 @@ export async function runCheckPaymentProof(
   }
 }
 
-/** 支払いの読み（payer を渡すとその財布から出た送金だけ）。after-pay が使う。誤りは runCheckPaymentProof と同じ語で投げる。 */
+/**
+ * 支払いの読み（payer を渡すとその財布から出た送金だけ）。after-pay が使う。誤りは runCheckPaymentProof と同じ語で投げる。
+ * several_transfers は同じ宛先への送金が 2 本以上ある印（amount はそのうちの 1 本）。
+ * transfer_unread は支払いの送金はあるが額を読めなかった印。どちらも公開の payment には載せない。
+ */
 export async function readPaymentProof(
   input: { network: string; transaction: string; payer: string | null },
   deps?: PaymentProofDeps,
-): Promise<PaymentProof> {
+): Promise<PaymentProof & { several_transfers?: true; transfer_unread?: true }> {
+  let several = false;
+  let unread = false;
   try {
-    return await withTimeout(buildProof(input, deps), deps?.timeoutMs ?? PAYMENT_PROOF_RPC_TIMEOUT_MS);
+    const read = await withTimeout(
+      buildProof(input, deps, (movement) => {
+        several = movement.severalTransfers === true || (movement.ambiguous === true && movement.recipientUndecided !== true);
+        unread = movement.transferUnread === true;
+      }),
+      deps?.timeoutMs ?? PAYMENT_PROOF_RPC_TIMEOUT_MS,
+    );
+    return { ...read, ...(several ? { several_transfers: true as const } : {}), ...(unread ? { transfer_unread: true as const } : {}) };
   } catch (error) {
     if (error instanceof ProofInputError) throw new Error(error.code);
     throw new Error("payment_proof_unavailable");
@@ -122,7 +146,11 @@ class ProofInputError extends Error {
   }
 }
 
-async function buildProof(input: ParsedPayment, deps: PaymentProofDeps | undefined): Promise<PaymentProof> {
+async function buildProof(
+  input: ParsedPayment,
+  deps: PaymentProofDeps | undefined,
+  onRead?: (movement: ChainMovement) => void,
+): Promise<PaymentProof> {
   const asOf = (deps?.now ?? (() => new Date()))().toISOString();
   const classified = classifyPaymentNetwork(input.network);
   if (classified.kind === "unsupported") {
@@ -138,11 +166,15 @@ async function buildProof(input: ParsedPayment, deps: PaymentProofDeps | undefin
       status: "unsupported_network",
       explorer: null,
       as_of: asOf,
+      assets_read: [],
     });
   }
   if (!isReadableTx(input.transaction, classified.network)) throw new ProofInputError("invalid_transaction");
-  const read = await readPaymentOnChain(classified.network, input.transaction.trim(), input.payer, deps?.readers);
+  const read = await readPaymentOnChain(classified.network, input.transaction.trim(), input.payer, deps?.readers, {
+    allAcceptedAssets: true,
+  });
   if (read.state === "unavailable") throw new Error("payment_proof_unavailable");
+  onRead?.(read);
   const status: PaymentProofStatus = read.state;
   return proof({
     found: status === "confirmed" || status === "failed",
@@ -156,6 +188,9 @@ async function buildProof(input: ParsedPayment, deps: PaymentProofDeps | undefin
     status,
     explorer: explorerTxUrl(classified.network.caip, input.transaction.trim()),
     as_of: asOf,
+    assets_read: assetsReadOn(classified.network),
+    ambiguous: read.recipientUndecided === true,
+    payer_found: read.payerFound ?? null,
   });
 }
 
@@ -172,6 +207,9 @@ function proof(value: PaymentProof): PaymentProof {
     status: value.status,
     explorer: value.explorer,
     as_of: value.as_of,
+    assets_read: value.assets_read ?? [],
+    ambiguous: value.ambiguous ?? false,
+    payer_found: value.payer_found ?? null,
   };
 }
 

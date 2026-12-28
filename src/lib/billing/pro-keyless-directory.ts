@@ -1,6 +1,6 @@
 // ============================================================
-// KeylessDirectory、keylessAccountEmail、recoveryMessageHash、createPgKeylessDirectory を export する。
-// 入口: KeylessDirectory、keylessAccountEmail、recoveryMessageHash、createPgKeylessDirectory。
+// KeylessDirectory、KeylessEnsureRefusedError、keylessAccountEmail、recoveryMessageHash、createPgKeylessDirectory を export する。
+// 入口: KeylessDirectory、KeylessEnsureRefusedError、keylessAccountEmail、recoveryMessageHash、createPgKeylessDirectory。
 // ============================================================
 import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
@@ -40,6 +40,14 @@ export function recoveryMessageHash(message: string): string {
   return createHash("sha256").update(message, "utf8").digest("hex");
 }
 
+/** ensure が、その財布に結べない既存口座（鍵あり）を見つけた。支払いは確定してはならない。 */
+export class KeylessEnsureRefusedError extends Error {
+  constructor() {
+    super("keyless_ensure_refused");
+    this.name = "KeylessEnsureRefusedError";
+  }
+}
+
 function requirePepper(): void {
   if (isProduction() && !process.env.API_KEY_PEPPER) {
     throw new Error("API_KEY_PEPPER is required in production");
@@ -52,6 +60,29 @@ export function createPgKeylessDirectory(db: Exec): KeylessDirectory {
       const existing = await this.accountIdForPayer(payer);
       if (existing) return { accountId: existing };
       const email = keylessAccountEmail(payer);
+      const orphan = rowsOf<{ id: string }>(
+        await db.execute(sql`SELECT id::text AS id FROM accounts WHERE email = ${email} LIMIT 1`),
+      )[0];
+      if (orphan?.id) {
+        const keyCount = rowsOf<{ n: number }>(
+          await db.execute(sql`
+            SELECT count(*)::int AS n FROM api_keys WHERE user_id = ${orphan.id}::uuid
+          `),
+        )[0];
+        if ((keyCount?.n ?? 0) > 0) {
+          const rebound = await this.accountIdForPayer(payer);
+          if (rebound) return { accountId: rebound };
+          throw new KeylessEnsureRefusedError();
+        }
+        await db.execute(sql`
+          INSERT INTO pro_keyless_wallets (payer, account_id)
+          VALUES (${payer}, ${orphan.id}::uuid)
+          ON CONFLICT DO NOTHING
+        `);
+        const bound = await this.accountIdForPayer(payer);
+        if (!bound) throw new Error("keyless_wallet_missing");
+        return { accountId: bound };
+      }
       await db.execute(sql`
         INSERT INTO accounts (email, plan)
         VALUES (${email}, 'free')
@@ -147,6 +178,11 @@ export function createPgKeylessDirectory(db: Exec): KeylessDirectory {
             SELECT id, 'pro-keyless', ${keyHash}, 'pro' FROM lock
             WHERE NOT EXISTS (SELECT 1 FROM target)
             RETURNING id
+          ),
+          sess AS (
+            DELETE FROM dashboard_sessions
+            WHERE api_key_id IN (SELECT id FROM api_keys WHERE user_id = ${accountId}::uuid)
+            RETURNING 1
           )
           SELECT COALESCE((SELECT id::text FROM rot), (SELECT id::text FROM ins)) AS id
         `),

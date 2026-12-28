@@ -13,6 +13,7 @@
 // Registry addresses are the ones already pinned in src/lib/chain/config.ts.
 // Public English rules: no "we", no dashes as punctuation, no semicolons.
 // ============================================================
+import { keylessMcpDailyNote } from "@/lib/api/keyless-limits";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -272,7 +273,7 @@ export default async function Erc8004PillarPage() {
         <p className="doc-p">
           <code>GET /api/v1/erc8004/check</code> reads one Reputation Registry feedback on Base, fetches its feedbackURI,
           and re-reads the payment evidence on-chain. It needs no key. The same check is the MCP tool{" "}
-          <code>check_8004_agent</code>.{" "}
+          <code>check_8004_agent</code>.{keylessMcpDailyNote()}{" "}
           <Link href="/docs/api" className="doc-link">
             API reference
           </Link>

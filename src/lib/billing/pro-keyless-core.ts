@@ -22,6 +22,7 @@ import {
   nonceWasUsed,
   signatureRefusal,
 } from "@/lib/x402/next-step";
+import { errorBody } from "@/lib/api/error-body";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
@@ -32,7 +33,7 @@ import { isUniqueViolationOf } from "@/lib/db/pg-errors";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { KeylessDirectory } from "./pro-keyless-directory";
-import { recoveryMessageHash } from "./pro-keyless-directory";
+import { KeylessEnsureRefusedError, recoveryMessageHash } from "./pro-keyless-directory";
 import { confirmAccountOpenRows, type AccountOpenDecision } from "./pro-open-confirm";
 import { proUsdcClientCapNote } from "./pro-usdc-copy";
 import {
@@ -611,7 +612,23 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
     return withUnchargedKeyless(c, intake, json({ error: "too_slow_retry", charged: "unknown" }, 503, { "Retry-After": "1" }));
   }
 
-  const { accountId } = await deps.directory.ensure(intake.key.payer);
+  let accountId: string;
+  try {
+    ({ accountId } = await deps.directory.ensure(intake.key.payer));
+  } catch (error) {
+    if (error instanceof KeylessEnsureRefusedError) {
+      if (usedNonce) return jsonUnknownKeyless();
+      return withUnchargedKeyless(c, intake, json(
+        errorBody({
+          error: "invalid_request",
+          message: "This wallet cannot be linked to a Pro account automatically. vet402 did not submit this payment. Do not send it again. Write to support@vet402.com.",
+        }),
+        400,
+        { "X-Payment-Status": "refused" },
+      ));
+    }
+    throw error;
+  }
   if (usedNonce) return answerUsedNonce(c, intake, accountId);
   if (!(await deps.store.insertReceived(freshRow(intake, accountId)))) {
     const row = await deps.store.get(intake.key);
@@ -708,7 +725,16 @@ export async function handleProKeylessRecovery(request: NextRequest, deps: ProKe
     );
   }
   const minted = await deps.directory.replaceKey(accountId);
-  if (!minted) return json({ error: "temporarily_unavailable" }, 503, { "Retry-After": "2" });
+  if (!minted) {
+    return json(
+      {
+        error: "temporarily_unavailable",
+        detail: "No new key was made. This signature is used up: sign key_recovery.message with a new nonce and try again.",
+      },
+      503,
+      { "Retry-After": "2" },
+    );
+  }
   return json(
     {
       ok: true,

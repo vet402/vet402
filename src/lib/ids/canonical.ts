@@ -21,26 +21,11 @@
 // ============================================================
 import { createHash } from "node:crypto";
 import { toCaip2 } from "@/lib/observatory/chains";
+import { VOLATILE_QUERY_KEYS } from "@/lib/ids/volatile-query";
+
+export { VOLATILE_QUERY_KEYS };
 
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
-
-/**
- * 署名・時刻など、宣言できず測定対象から外す可変クエリ名（小文字比較）。
- * 外した名前は undeclaredQuery として開示する（§5「undeclared とする」）。
- */
-export const VOLATILE_QUERY_KEYS: ReadonlySet<string> = new Set([
-  "sig",
-  "signature",
-  "ts",
-  "timestamp",
-  "nonce",
-  "token",
-  "apikey",
-  "api_key",
-  "key",
-  "expires",
-  "exp",
-]);
 
 export type CanonicalUrl = { url: string; undeclaredQuery: string[] };
 

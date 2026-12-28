@@ -16,13 +16,36 @@
  * `payOrRefuse` is called as it stands. This file does not sign anything itself
  * and does not touch `account` / `svm` until that call.
  */
-import { appendDecision, DEFAULT_DECISION_STORE, payOrRefuse, SOLANA_MAINNET } from "./pay-or-refuse.js";
+import {
+  appendDecision,
+  DEFAULT_DECISION_STORE,
+  DEFAULT_MAX_PER_TX_USD,
+  payerDecisionUrl,
+  PAY_REFUSE_REASONS,
+  payOrRefuse,
+  SOLANA_MAINNET,
+  type PayDecisionRecord,
+  type PayRefuseReason,
+} from "./pay-or-refuse.js";
 import type { PayerAccount, PayReceipt, SvmPayOptions } from "./pay-or-refuse.js";
-import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, type PaymentState } from "./payment-guard.js";
+import {
+  checkEvmPayment,
+  checkSvmPayment,
+  checkSvmTransaction,
+  DEFAULT_PAYMENT_RPC_URLS,
+  findEarlierPayment,
+  type AskedPayment,
+  type PaymentCheck,
+  type PaymentState,
+} from "./payment-guard.js";
 import type { SafePayJournal } from "./safe-pay-journal.js";
 import type { SellerRequestBody } from "./seller-request.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { clientIdentityHeaders } from "./user-agent.js";
+import { VET402_LIMIT_CODES, vet402LimitReasonCode, type Vet402LimitCode } from "./vet402-limit.js";
+import { deliveryRateOf } from "./delivery-rate.js";
+import { walletDeclined } from "./wallet-decline.js";
+import { hostname as localHostname } from "node:os";
 import {
   evaluateSpendRules,
   SPEND_RULE_REFUSALS,
@@ -55,9 +78,12 @@ export type PayCheckedInput = {
    * `/api/v1` is used as the API root.
    */
   baseUrl?: string;
+  /** vet402 API key, sent as `Authorization: Bearer` on the reads of vet402. The seller does not get it. */
+  apiKey?: string;
   /**
    * When set, a later call with the same key, URL, amount and rules returns the
-   * settled or failed result and does not pay again. A key that still has only
+   * result of the payment that was signed and does not pay again. A call that
+   * ended before a signature leaves the key free. A key that still has only
    * a pending line refuses with `payment_pending` and does not pay. A reused
    * key with a different payment throws `idempotency_mismatch` and does not pay.
    */
@@ -93,6 +119,7 @@ export type PayCheckedStop =
   | "already_paid"
   | "payee_unknown"
   | "decision_unavailable"
+  /** The payment step ended with an error, and no signature reached the SDK. */
   | "payment_error";
 
 export type PayCheckedResult = {
@@ -114,8 +141,11 @@ export type PayCheckedResult = {
    * header) is 2xx other than 202 and its body is not empty.
    */
   delivered: boolean;
-  /** The spend rule or store stop that blocked the payment, or null when it proceeded. */
-  refusedBy: SpendRuleRefusal | PayCheckedStop | null;
+  /**
+   * What stopped the payment: a spend rule, a stop of this function, or the reason `payOrRefuse` gave. Null when it
+   * proceeded.
+   */
+  refusedBy: SpendRuleRefusal | PayCheckedStop | PayRefuseReason | null;
   /** `payOrRefuse`'s receipt, or null when the payment did not happen. */
   receipt: PayReceipt | null;
   /** First evidence URL on the payer decision, or null when the decision had none. */
@@ -125,6 +155,11 @@ export type PayCheckedResult = {
    * could not be written. The pending line stays in the store and still counts.
    */
   recordError?: string;
+  /**
+   * Set when vet402 answered a read of this call with a limit, and the call did not pay. `keyless_daily_limit`: the
+   * free calls of the day are used up. Pass `apiKey`, or call again after 00:00 UTC. `rate_limited`: wait and call again.
+   */
+  vet402Limit?: Vet402LimitCode;
   /**
    * Set when `refusedBy` is `payment_error`: the message of the error the payment step threw
    * (for example a malformed payer). Returned to the caller only; not written to the store.
@@ -157,6 +192,13 @@ type SavedChecked = {
   /** Present when this row counts as a spend. A refusal leaves it null. */
   spend?: SavedSpend | null;
   result?: PayCheckedResult | null;
+  /**
+   * On a row for `payment_error`: what the wallet was asked. "nothing": it was not asked, or its owner declined. The
+   * payment itself: the wallet failed in another way, so it may have signed. Absent in rows of earlier versions.
+   */
+  wallet?: "nothing" | AskedPayment;
+  /** This call signed nothing, and the spend ledger could not say whether an earlier payment exists. */
+  ledgerUnread?: true;
 };
 
 type SavedLine = { payChecked?: SavedChecked };
@@ -201,26 +243,11 @@ function evidenceUrlOf(decision: unknown): string | null {
   return null;
 }
 
-/**
- * Delivery rate over conclusive attempts (`n_attempts − n_inconclusive`).
- * Inconclusive attempts are not the seller's misses. No usable counts → null,
- * which fails a written floor.
- */
-function deliveryRateOf(decision: unknown): number | null {
-  if (!isPlain(decision) || !isPlain(decision.facts) || !isPlain(decision.facts.l1)) return null;
-  const l1 = decision.facts.l1;
-  const delivered = l1.n_delivered;
-  const attempts = l1.n_attempts;
-  if (typeof delivered !== "number" || typeof attempts !== "number") return null;
-  if (!Number.isFinite(delivered) || !Number.isFinite(attempts) || delivered < 0 || attempts < 0) return null;
-  const rawInconclusive = l1.n_inconclusive;
-  const inconclusive =
-    typeof rawInconclusive === "number" && Number.isFinite(rawInconclusive) && rawInconclusive >= 0
-      ? rawInconclusive
-      : 0;
-  const conclusive = attempts - inconclusive;
-  if (!(conclusive > 0)) return null;
-  return delivered / conclusive;
+function journalRecommendation(decision: unknown): PayDecisionRecord["recommendation"] {
+  if (!isPlain(decision)) return "unknown";
+  const raw = decision.recommendation;
+  if (raw === "ALLOW" || raw === "WARN" || raw === "BLOCK" || raw === "REFUSE") return raw;
+  return "unknown";
 }
 
 function intentFromDecision(decision: unknown, payTo: string, host: string, resourceId: string, amountUsd: number): SpendIntent {
@@ -303,7 +330,18 @@ const PAY_CHECKED_STOPS: readonly PayCheckedStop[] = [
   "already_paid",
   "payee_unknown",
   "decision_unavailable",
+  "payment_error",
 ];
+/** Read when it is called: the module that holds the list can still be loading when this one is. */
+const isPayRefuseReason = (word: string): word is PayRefuseReason => (PAY_REFUSE_REASONS as readonly string[]).includes(word);
+/** Words that say which way a decision went. They stand next to the reason for a stop. */
+const PAY_PATH_WORDS: ReadonlySet<string> = new Set(["resource_uncatalogued", "vet402_unreachable", "allowed_by_caller_policy"]);
+
+/** The word of a refusal by `payOrRefuse` that says why it did not pay. */
+function payReason(codes: readonly string[]): PayRefuseReason | null {
+  const known = codes.filter(isPayRefuseReason);
+  return known.find((c) => !PAY_PATH_WORDS.has(c)) ?? known[0] ?? null;
+}
 const LOCK_LIMIT_MS = 10_000;
 const LOCK_RETRY_MS = 20;
 
@@ -337,9 +375,9 @@ function errnoCode(error: unknown): string | undefined {
     : undefined;
 }
 
-function isPayCheckedRefusal(value: unknown): value is SpendRuleRefusal | PayCheckedStop {
+function isPayCheckedRefusal(value: unknown): value is Exclude<PayCheckedResult["refusedBy"], null> {
   if (typeof value !== "string") return false;
-  return (SPEND_RULE_REFUSALS as readonly string[]).includes(value) || (PAY_CHECKED_STOPS as readonly string[]).includes(value);
+  return (SPEND_RULE_REFUSALS as readonly string[]).includes(value) || (PAY_CHECKED_STOPS as readonly string[]).includes(value) || isPayRefuseReason(value);
 }
 
 function pidAlive(pid: number): boolean {
@@ -352,10 +390,11 @@ function pidAlive(pid: number): boolean {
   }
 }
 
-type LockOwner = "alive" | "dead" | "absent" | "unknown";
+type LockOwner = "alive" | "dead" | "absent" | "foreign" | "unknown";
 
-/** Alive wins over the timestamp. Only a dead pid may be removed. */
-function lockOwner(lockPath: string, fs: NodeFs): LockOwner {
+type LockRow = { pid?: unknown; hostname?: unknown };
+
+function readLockRow(lockPath: string, fs: NodeFs): LockRow | "absent" | "unknown" {
   let raw: string;
   try {
     raw = fs.readFileSync(lockPath, "utf8");
@@ -363,12 +402,26 @@ function lockOwner(lockPath: string, fs: NodeFs): LockOwner {
     return errnoCode(error) === "ENOENT" ? "absent" : "unknown";
   }
   try {
-    const row = JSON.parse(raw) as { pid?: unknown };
-    if (typeof row.pid === "number" && Number.isInteger(row.pid) && row.pid > 0) {
-      return pidAlive(row.pid) ? "alive" : "dead";
-    }
+    return JSON.parse(raw) as LockRow;
   } catch {
     return "unknown";
+  }
+}
+
+function lockHostname(row: LockRow | "absent" | "unknown"): string | null {
+  if (row === "absent" || row === "unknown") return null;
+  return typeof row.hostname === "string" && row.hostname.length > 0 ? row.hostname : null;
+}
+
+/** Alive pid on this host may hold. Foreign host locks are never reclaimed. */
+function lockOwner(lockPath: string, fs: NodeFs): LockOwner {
+  const row = readLockRow(lockPath, fs);
+  if (row === "absent") return "absent";
+  if (row === "unknown") return "unknown";
+  const host = lockHostname(row);
+  if (host !== null && host !== localHostname()) return "foreign";
+  if (typeof row.pid === "number" && Number.isInteger(row.pid) && row.pid > 0) {
+    return pidAlive(row.pid) ? "alive" : "dead";
   }
   return "unknown";
 }
@@ -379,6 +432,12 @@ function lockOwner(lockPath: string, fs: NodeFs): LockOwner {
  * back; the caller stops with store_unreadable.
  */
 function reclaimDeadLock(lockPath: string, fs: NodeFs): void {
+  const before = readLockRow(lockPath, fs);
+  if (before !== "absent" && before !== "unknown") {
+    const host = lockHostname(before);
+    if (host !== null && host !== localHostname()) throw new StoreLockError("store_unreadable");
+    if (host === null) throw new StoreLockError("store_unreadable");
+  }
   const dest = `${lockPath}.stale.${process.pid}.${Math.random().toString(16).slice(2)}`;
   try {
     fs.renameSync(lockPath, dest);
@@ -393,10 +452,18 @@ function reclaimDeadLock(lockPath: string, fs: NodeFs): void {
     throw new StoreLockError("store_unreadable");
   }
   let pid = Number.NaN;
+  let host: string | null = null;
   try {
-    const row = JSON.parse(raw) as { pid?: unknown };
+    const row = JSON.parse(raw) as LockRow;
     if (typeof row.pid === "number") pid = row.pid;
+    host = lockHostname(row);
   } catch {
+    throw new StoreLockError("store_unreadable");
+  }
+  if (host !== null && host !== localHostname()) {
+    throw new StoreLockError("store_unreadable");
+  }
+  if (host === null) {
     throw new StoreLockError("store_unreadable");
   }
   if (!Number.isInteger(pid) || pid <= 0 || pidAlive(pid)) {
@@ -419,7 +486,7 @@ function createLock(fs: NodeFs, lockPath: string): { ok: true; held: LockHeld } 
   }
   try {
     const token = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token }));
+    fs.writeSync(fd, JSON.stringify({ pid: process.pid, hostname: localHostname(), at: Date.now(), token }));
     try {
       fs.fsyncSync(fd);
     } catch {
@@ -577,7 +644,11 @@ function historyOf(lines: SavedLine[]): SpendRecord[] {
   for (const line of lines) {
     const saved = line.payChecked;
     if (!saved || saved.state === "pending") continue;
-    if (typeof saved.pendingId === "string") closedIds.add(saved.pendingId);
+    if (typeof saved.pendingId === "string") {
+      closedIds.add(saved.pendingId);
+      continue;
+    }
+    // A row without a pendingId closes only what it can name. It says nothing about a payment that has one.
     if (typeof saved.idempotencyKey === "string" && saved.idempotencyKey.length > 0) closedKeys.add(saved.idempotencyKey);
   }
   const history: SpendRecord[] = [];
@@ -589,8 +660,9 @@ function historyOf(lines: SavedLine[]): SpendRecord[] {
     if (typeof spend.amountUsd !== "number" || !Number.isFinite(spend.amountUsd)) continue;
     if (typeof spend.at !== "number" || !Number.isFinite(spend.at)) continue;
     if (saved?.state === "pending") {
-      if (typeof saved.pendingId === "string" && closedIds.has(saved.pendingId)) continue;
-      if (typeof saved.idempotencyKey === "string" && saved.idempotencyKey.length > 0 && closedKeys.has(saved.idempotencyKey)) {
+      if (typeof saved.pendingId === "string") {
+        if (closedIds.has(saved.pendingId)) continue;
+      } else if (typeof saved.idempotencyKey === "string" && saved.idempotencyKey.length > 0 && closedKeys.has(saved.idempotencyKey)) {
         continue;
       }
     }
@@ -608,15 +680,29 @@ function historyOf(lines: SavedLine[]): SpendRecord[] {
 type IdempotencyHit =
   | { kind: "none" }
   | { kind: "replay"; result: PayCheckedResult }
-  | { kind: "pending" };
+  | { kind: "pending" }
+  /** The wallet was asked under this key and failed. The chain decides whether the key is free. */
+  | { kind: "asked"; pendingId: string; payment: AskedPayment };
+
+/** A call that ended before anything was signed, and that no earlier payment stopped. It says nothing about the next call. */
+function endedUnsigned(saved: SavedChecked, result: PayCheckedResult): boolean {
+  if (saved.spend || result.paid || result.receipt?.retry?.signed === true) return false;
+  if (saved.ledgerUnread === true) return true;
+  return result.paymentState === "not_paid" && (result.refusedBy !== "payment_error" || saved.wallet === "nothing");
+}
 
 /**
- * A settled or failed row for this key is returned as-is. A pending row with
- * no settled or failed row refuses. A different payment under the same key throws.
+ * The result of a signed payment for this key is returned as-is. A pending row that no later row closed refuses. A call
+ * that ended before a signature leaves the key free. A wallet that failed holds the key until the chain shows that what it
+ * was asked to sign expired unused (`expired` holds those). A different payment under the same key throws.
  */
-function idempotencyHit(lines: SavedLine[], key: string, url: string, amountUsd: number, rulesJson: string): IdempotencyHit {
+function idempotencyHit(
+  lines: SavedLine[], key: string, url: string, amountUsd: number, rulesJson: string, expired: ReadonlySet<string>,
+): IdempotencyHit {
   let replay: PayCheckedResult | null = null;
-  let pending = false;
+  let asked: Extract<IdempotencyHit, { kind: "asked" }> | null = null;
+  // Rows from before pendingId have none. They are closed by the next closing row for the key.
+  const pending = new Set<string>();
   for (const line of lines) {
     const saved = line.payChecked;
     if (!saved || saved.idempotencyKey !== key) continue;
@@ -626,15 +712,28 @@ function idempotencyHit(lines: SavedLine[], key: string, url: string, amountUsd:
       );
     }
     if (saved.state === "pending") {
-      pending = true;
+      pending.add(saved.pendingId ?? "");
       continue;
     }
     const result = resultOf(saved.result);
-    if (result) replay = result;
+    // A closing row that cannot be read may stand for a payment, so it closes nothing.
+    if (result === null) {
+      pending.add(saved.pendingId ?? "");
+      continue;
+    }
+    if (typeof saved.wallet === "object" && typeof saved.pendingId === "string" && !saved.spend) {
+      pending.delete(saved.pendingId);
+      if (!expired.has(saved.pendingId)) asked = { kind: "asked", pendingId: saved.pendingId, payment: saved.wallet };
+      continue;
+    }
+    const unsigned = endedUnsigned(saved, result);
+    // A refusal carries no pendingId, so it must not close a pending row that has none either.
+    if (saved.pendingId !== undefined || !unsigned) pending.delete(saved.pendingId ?? "");
+    if (!unsigned) replay = result;
   }
   if (replay) return { kind: "replay", result: replay };
-  if (pending) return { kind: "pending" };
-  return { kind: "none" };
+  if (pending.size > 0) return { kind: "pending" };
+  return asked ?? { kind: "none" };
 }
 
 /** Every result of a call that signed nothing. {@link payChecked} looks up the earlier payment before it returns a "not_paid" made here. */
@@ -662,11 +761,28 @@ function storeScope(store: string): object {
 
 /** Reads the chain again for a replayed result whose payment was unclear when it was written. */
 async function replayedState(input: PayCheckedInput, result: PayCheckedResult, fetchImpl: typeof fetch): Promise<PayCheckedResult> {
-  const a = result.receipt?.retry.authorization;
   const receipt = result.receipt;
-  if (result.paymentState !== "may_have_paid" || a == null || receipt === null) return result;
+  if (result.paymentState !== "may_have_paid" || receipt === null) return result;
+  const check = await checkReceipt(input, receipt, fetchImpl);
+  if (check?.kind === "used") return { ...result, paymentState: "paid" };
+  if (check?.kind === "expired_unused") return { ...result, paymentState: "not_paid" };
+  return result;
+}
+
+/** Reads the chain for the payment a receipt describes. Null when the receipt or the call does not say enough. */
+async function checkReceipt(input: PayCheckedInput, receipt: PayReceipt, fetchImpl: typeof fetch): Promise<PaymentCheck | null> {
+  const s = receipt.retry?.svm;
+  if (s != null) {
+    if (input.svm === undefined || s.transaction === null || receipt.payer === null) return null;
+    return checkSvmTransaction({
+      memo: s.memo, transactionB64: s.transaction, lastValidBlockHeight: s.lastValidBlockHeight ?? null, signedSlot: s.signedSlot ?? null,
+      payer: receipt.payer, rpcUrl: input.svm.rpcUrl, fetch: fetchImpl,
+    });
+  }
+  const a = receipt.retry?.authorization;
+  if (a == null) return null;
   const rpcUrl = input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS.base : input.rpcUrl;
-  const check = await checkEvmPayment({
+  return checkEvmPayment({
     record: {
       idempotencyKey: "", recordedAt: new Date(Number(a.validBefore) * 1000).toISOString(), state: "failed", txHash: null,
       resource: receipt.endpoint, network: CHAIN_PROFILES.base.network, chainId: CHAIN_PROFILES.base.chainId,
@@ -675,15 +791,27 @@ async function replayedState(input: PayCheckedInput, result: PayCheckedResult, f
     },
     profile: CHAIN_PROFILES.base, rpcUrl, fetch: fetchImpl,
   });
-  if (check.kind === "used") return { ...result, paymentState: "paid" };
-  if (check.kind === "expired_unused") return { ...result, paymentState: "not_paid" };
-  return result;
+}
+
+/** Reads the chain for a payment the wallet was asked to sign. The RPC is the one of this call. */
+async function checkAsked(input: PayCheckedInput, asked: AskedPayment, fetchImpl: typeof fetch): Promise<PaymentCheck> {
+  const unread = { kind: "unverified", reason: "journal_record_invalid" } as const;
+  try {
+    if (asked.evm !== null) {
+      const rpcUrl = input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS.base : input.rpcUrl;
+      return await checkEvmPayment({ record: asked.evm, profile: CHAIN_PROFILES.base, rpcUrl, fetch: fetchImpl });
+    }
+    return input.svm === undefined ? unread : await checkSvmPayment({ ...asked.svm, rpcUrl: input.svm.rpcUrl }, fetchImpl);
+  } catch {
+    // The saved facts are not whole.
+    return unread;
+  }
 }
 
 type DecisionRow = Parameters<typeof appendDecision>[0];
 
 function decisionRow(input: {
-  recommendation: "ALLOW" | "REFUSE";
+  recommendation: PayDecisionRecord["recommendation"];
   reasonCodes: string[];
   atMs: number;
   status: "paid" | "refused" | "failed";
@@ -722,7 +850,29 @@ function payerOf(input: PayCheckedInput): Payer {
   throw new Error("invalid_payer: pass account (Base, EIP-3009) or svm (Solana), and only one of them");
 }
 
-type RemoteRead = { resolved: unknown; decision: unknown; resourceId: string | null };
+type RemoteRead = {
+  resolved: unknown;
+  decision: unknown;
+  resourceId: string | null;
+  /** The URL the decision was read from. */
+  decisionUrl: string | null;
+  limit: Vet402LimitCode | null;
+};
+
+/** The caller's own cap for one payment is also the cap of the payment itself. Without one payOrRefuse keeps its default. */
+function ownCap(rules: PayCheckedInput["rules"]): number | undefined {
+  return typeof rules?.maxPerTxUsd === "number" && rules.maxPerTxUsd > 0 ? rules.maxPerTxUsd : undefined;
+}
+
+/** Answers the first read of `url` with the decision already read, so the payment does not read it twice. */
+function withDecision(fetchImpl: typeof fetch, url: string | null, decision: unknown): typeof fetch {
+  let kept = url !== null && decision !== null;
+  return async (target, init) => {
+    if (!kept || target !== url) return fetchImpl(target, init);
+    kept = false;
+    return new Response(JSON.stringify(decision), { status: 200, headers: { "content-type": "application/json" } });
+  };
+}
 
 async function loadRemote(
   input: PayCheckedInput,
@@ -733,12 +883,18 @@ async function loadRemote(
   const root = apiRoot(input.baseUrl);
   const apiHeaders: Record<string, string> = { accept: "application/json", ...clientIdentityHeaders() };
   if (key) apiHeaders["Idempotency-Key"] = key;
-  const network = encodeURIComponent(payingNetwork);
+  if (input.apiKey) apiHeaders.Authorization = `Bearer ${input.apiKey}`;
+  const method = (input.method ?? "GET").toUpperCase();
+  let limit: Vet402LimitCode | null = null;
 
   let resolved: unknown = null;
   try {
-    const response = await fetchImpl(`${root}/resolve?q=${encodeURIComponent(input.url)}&network=${network}`, { headers: apiHeaders });
+    const response = await fetchImpl(
+      `${root}/resolve?q=${encodeURIComponent(input.url)}&method=${encodeURIComponent(method)}&network=${encodeURIComponent(payingNetwork)}`,
+      { headers: apiHeaders },
+    );
     const body = await readJson(response);
+    limit = vet402LimitReasonCode(response.status, body);
     if (response.ok) resolved = body;
   } catch {
     resolved = null;
@@ -746,23 +902,27 @@ async function loadRemote(
   const resourceId = resourceIdOf(resolved);
 
   let decision: unknown = null;
+  let decisionUrl: string | null = null;
   if (resourceId) {
+    decisionUrl = payerDecisionUrl({
+      apiUrl: root, resourceId, network: payingNetwork, amountUsd: input.amountUsd,
+      maxPerTxUsd: ownCap(input.rules) ?? DEFAULT_MAX_PER_TX_USD, requireVet402Allow: true, resource: input.url,
+    });
     try {
-      const response = await fetchImpl(
-        `${root}/resources/${resourceId}/decision?role=payer&network=${network}`,
-        { headers: apiHeaders },
-      );
+      const response = await fetchImpl(decisionUrl, { headers: apiHeaders });
       const body = await readJson(response);
+      limit = vet402LimitReasonCode(response.status, body) ?? limit;
       if (response.ok && isPlain(body)) decision = body;
     } catch {
       decision = null;
     }
   }
-  return { resolved, decision, resourceId };
+  return { resolved, decision, resourceId, decisionUrl, limit };
 }
 
 type Prepared =
   | { kind: "result"; result: PayCheckedResult }
+  | Extract<IdempotencyHit, { kind: "asked" }>
   | { kind: "pay"; pendingId: string; spentAt: number; payTo: string; resourceId: string };
 
 async function prepare(input: {
@@ -777,12 +937,14 @@ async function prepare(input: {
   payTo: string | null;
   resourceId: string | null;
   decision: unknown;
+  expired: ReadonlySet<string>;
 }): Promise<Prepared> {
   const read = await readStore(input.store);
   if (!read.ok) return { kind: "result", result: await storeStopped(input.store, input.evidenceUrl) };
 
   if (input.key) {
-    const hit = idempotencyHit(read.lines, input.key, input.url, input.amountUsd, input.rulesJson);
+    const hit = idempotencyHit(read.lines, input.key, input.url, input.amountUsd, input.rulesJson, input.expired);
+    if (hit.kind === "asked") return hit;
     if (hit.kind === "replay") return { kind: "result", result: hit.result };
     if (hit.kind === "pending") return { kind: "result", result: unpaid("payment_pending", input.evidenceUrl) };
   }
@@ -883,7 +1045,7 @@ async function prepare(input: {
     await appendRow(
       input.store,
       decisionRow({
-        recommendation: "ALLOW",
+        recommendation: journalRecommendation(input.decision),
         reasonCodes: [],
         atMs: spentAt,
         status: "refused",
@@ -917,7 +1079,9 @@ async function executePayment(
   payTo: string,
   resourceId: string,
   store: string,
+  onWalletAsked: (payment: AskedPayment) => void,
 ): Promise<{ payment: Awaited<ReturnType<typeof payOrRefuse>>; delivered: boolean }> {
+  const cap = ownCap(input.rules);
   const common = {
     payee: payTo,
     resource: input.url,
@@ -934,7 +1098,10 @@ async function executePayment(
     ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
     ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
     ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
+    ...(cap === undefined ? {} : { policy: { maxPerTxUsd: cap } }),
+    ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
     apiUrl: apiRoot(input.baseUrl),
+    onWalletAsked,
     ...(resourceId !== "" ? { resourceId } : {}),
   };
   const payment =
@@ -963,7 +1130,9 @@ export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResu
     ...(input.method === undefined ? {} : { method: input.method }),
     ...(input.body === undefined ? {} : { body: input.body }),
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
+    ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
     ...(input.rpcUrl === undefined ? {} : { rpcUrl: input.rpcUrl }),
+    ...(input.svm === undefined ? {} : { svmRpcUrl: input.svm.rpcUrl }),
     ...(input.idempotencyKey === undefined || input.idempotencyKey === ""
       ? {}
       : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(input.store ?? DEFAULT_DECISION_STORE) }),
@@ -1018,10 +1187,13 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
   const evidenceUrl = evidenceUrlOf(remote.decision);
   const payTo = payeeOf(remote.decision, remote.resolved);
 
+  // Keyed by row: what the chain showed as expired unused in this call.
+  const expired = new Set<string>();
   let prepared: Prepared;
   try {
-    prepared = await withStoreLock(store, () =>
+    const next = () => withStoreLock(store, () =>
       prepare({
+        expired,
         store,
         rules: input.rules,
         rulesJson,
@@ -1035,21 +1207,35 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
         decision: remote.decision,
       }),
     );
+    prepared = await next();
+    while (prepared.kind === "asked") {
+      const check = await checkAsked(input, prepared.payment, fetchImpl);
+      if (check.kind === "expired_unused") {
+        expired.add(prepared.pendingId);
+        prepared = await next();
+      } else {
+        prepared = { kind: "result", result: unpaid(check.kind === "used" ? "already_paid" : "payment_pending", evidenceUrl) };
+      }
+    }
   } catch (error) {
     if (error instanceof StoreLockError) return stopped(await storeStopped(store, evidenceUrl));
     throw error;
   }
   if (prepared.kind === "result") {
-    const result = await replayedState(input, prepared.result, fetchImpl);
+    const replayed = await replayedState(input, prepared.result, fetchImpl);
+    const result = remote.limit === null || replayed.paid || replayed.receipt !== null ? replayed : { ...replayed, vet402Limit: remote.limit };
     return { result, signed: result.receipt?.retry.authorization != null || result.receipt?.retry.svm != null };
   }
 
   let payment: Awaited<ReturnType<typeof payOrRefuse>>;
   let delivered: boolean;
+  let asked: AskedPayment | null = null;
   try {
-    ({ payment, delivered } = await executePayment(input, fetchImpl, payer, prepared.payTo, prepared.resourceId, store));
+    ({ payment, delivered } = await executePayment(input, withDecision(fetchImpl, remote.decisionUrl, remote.decision), payer, prepared.payTo, prepared.resourceId, store, (p) => { asked = p; }));
   } catch (error) {
-    // payOrRefuse throws only before anything is signed.
+    // payOrRefuse throws only when no signature reached it. A wallet that failed for another reason than its owner's no may
+    // still have signed, so what it was asked is kept and holds the key.
+    const wallet = asked === null || walletDeclined(error) ? "nothing" : asked;
     const paymentErrorResult = unpaid("payment_error", evidenceUrl);
     try {
       await withStoreLock(store, () =>
@@ -1072,6 +1258,7 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
               url: input.url,
               spend: null,
               result: paymentErrorResult,
+              wallet,
             },
           }),
         ),
@@ -1083,6 +1270,7 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
     return stopped({ ...paymentErrorResult, error: errorText(error) });
   }
   const signed = payment.signed === true || payment.status === "paid";
+  const limit = VET402_LIMIT_CODES.find((word) => (payment.decision.reason_codes as readonly string[]).includes(word));
   const result: PayCheckedResult = {
     paid: payment.status === "paid",
     paymentState: payment.paymentState ?? (payment.status === "paid" ? "paid" : payment.signed ? "may_have_paid" : unpaid(null, null).paymentState),
@@ -1092,9 +1280,10 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
       payment.status !== "refused" ? null
       : payment.decision.reason_codes.includes("previous_payment_pending") ? "payment_pending"
       : payment.decision.reason_codes.includes("previous_payment_settled") ? "already_paid"
-      : null,
+      : payReason(payment.decision.reason_codes),
     receipt: payment.receipt ?? null,
     evidenceUrl: evidenceUrl ?? evidenceUrlOf(payment.decision.decision),
+    ...(payment.status === "refused" && limit !== undefined ? { vet402Limit: limit } : {}),
   };
   const finalState: CheckedState = payment.status === "paid" ? "settled" : "failed";
   const row = decisionRow({
@@ -1125,6 +1314,7 @@ async function checkAndPay(input: PayCheckedInput): Promise<{ result: PayChecked
         : null,
       // Only the facts. The body goes to the caller and is not written down.
       result: { ...result, response: null },
+      ...(!signed && (payment.decision.reason_codes as readonly string[]).includes("spend_ledger_unreadable") ? { ledgerUnread: true } : {}),
     },
   });
   try {

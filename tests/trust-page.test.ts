@@ -5,13 +5,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import sitemap from "@/app/sitemap";
 import { SITE_URL } from "@/lib/site-url";
-import { methodologyVersionLine } from "@/lib/observatory/methodology-document-version";
 import {
   TRUST_H1,
   TRUST_LEAD,
   TRUST_METADATA_DESCRIPTION,
   TRUST_METADATA_TITLE,
-  TRUST_NEUTRALITY_BULLETS,
+  TRUST_NEUTRALITY_BODY,
   TRUST_SECTION_LINKS,
 } from "@/lib/trust/trust-page-copy";
 
@@ -48,7 +47,7 @@ test("trust copy avoids forbidden English and MRR or revenue", () => {
     TRUST_METADATA_TITLE,
     TRUST_METADATA_DESCRIPTION,
     ...TRUST_SECTION_LINKS.flatMap((s) => [s.title, s.body, s.linkLabel]),
-    ...TRUST_NEUTRALITY_BULLETS,
+    TRUST_NEUTRALITY_BODY,
     "Contact and legal notice",
   ].join("\n");
   assert.doesNotMatch(english, FORBIDDEN);
@@ -56,13 +55,9 @@ test("trust copy avoids forbidden English and MRR or revenue", () => {
   assert.match(english, /measurements, not a guarantee/i);
 });
 
-test("methodology version line is shared with the methodology page", () => {
-  const meth = read("src/app/observatory/methodology/page.tsx");
-  const trustCopy = read("src/lib/trust/trust-page-copy.ts");
-  assert.ok(meth.includes("methodologyVersionLine()"));
-  assert.ok(trustCopy.includes("methodologyVersionLine()"), "trust neutrality bullet calls the shared helper");
-  const lastBullet = TRUST_NEUTRALITY_BULLETS[TRUST_NEUTRALITY_BULLETS.length - 1]!;
-  assert.ok(lastBullet.includes(methodologyVersionLine()));
+test("trust neutrality body is the approved legal paragraph", () => {
+  assert.match(TRUST_NEUTRALITY_BODY, /Sellers cannot pay to hide a result/);
+  assert.match(TRUST_NEUTRALITY_BODY, /about once a week/);
 });
 
 test("trust page uses monochrome sheet, not .rfc-doc", () => {

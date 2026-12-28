@@ -127,7 +127,7 @@ function cand(r: EndpointRef, accepts?: DeclaredAccept[]): AfterPayCandidate {
   return { ref: r, accepts: r.payee_id ? [accept(r.payee_id.slice(0, at), r.payee_id.slice(at + 1), USDC)] : [] };
 }
 
-function field(delivered: number, missed: number, observatoryId: string, lastAt: string | null, network = BASE): BazaarDeliveryField {
+function field(delivered: number, missed: number, observatoryId: string, lastAt: string | null, network: string | null = BASE): BazaarDeliveryField {
   return {
     paidAttempts30d: delivered + missed,
     delivered30d: delivered,
@@ -224,7 +224,7 @@ for (const c of REAL) {
       assert.equal(out.delivery.record_url, `https://vet402.com/observatory/e/${c.observatoryId}`);
       assert.deepEqual(out.refund_basis.grounds, []);
       assert.equal(out.delivery.network, BASE);
-      assert.match(out.refund_basis.summary, new RegExp(`is one of the 1 payTo entries the vet402 catalog lists for GET ${c.url.replace(/[.?/]/g, "\\$&")}`));
+      assert.match(out.refund_basis.summary, new RegExp(`is the one payTo the vet402 catalog lists for GET ${c.url.replace(/[.?/]/g, "\\$&")}`));
       assert.equal(/Request:/.test(out.refund_basis.summary), false, "no refund request without a ground");
     }
   });
@@ -257,7 +257,7 @@ test("払い先が掲載と違う支払いは mismatch で、返金の根拠に 
   assert.equal(out.payee.listing?.declared_pay_to, `eip155:8453:${declared}`);
   assert.deepEqual(out.payee.declared_pay_tos, [`eip155:8453:${declared}`]);
   assert.deepEqual(out.refund_basis.grounds, ["paid_to_not_declared_pay_to"]);
-  assert.match(out.refund_basis.summary, /lists 1 payTo entries for GET .*\(eip155:8453:0x2222.*\)\. None of them is eip155:8453:0x3333/);
+  assert.match(out.refund_basis.summary, /lists 1 payTo entry for GET .* across 1 listing row \(eip155:8453:0x2222.*\)\. It is not eip155:8453:0x3333/);
   assert.match(out.refund_basis.summary, /^Request: this payment went to an address the listing does not name/m);
 });
 
@@ -455,7 +455,7 @@ test("知らない tx は not_found で、掲載も delivery も読まない", a
   assert.equal(out.payee.status, "not_checked");
   assert.equal(out.delivery.status, "not_checked");
   assert.deepEqual(out.refund_basis.grounds, ["payment_not_found"]);
-  assert.match(out.refund_basis.summary, /was not found on eip155:8453\. There is no on-chain payment to refund\./);
+  assert.match(out.refund_basis.summary, /was not found on eip155:8453 yet\. It may not be indexed yet\. Check again later\./);
   assert.deepEqual(calls, []);
 });
 
@@ -566,6 +566,23 @@ test("HTTP: 入力の誤りは 400（壊れた JSON・tx 無し・http の URL�
     const res = await post(body, freshIp(), deps);
     assert.equal(res.status, 400, code);
     assert.equal((await res.json()).error, code);
+  }
+});
+
+test("HTTP: 取引の形が違う時は、その網の形と例を言う。例は検査を通る", async () => {
+  const { SETTLEMENT_TX_FORMS, isWellFormedSettlementTx } = await import("@/lib/validation/settlement-tx");
+  const deps = await depsOf(realWorld());
+  for (const [body, name, chain] of [
+    [{ network: "eip155:8453", transaction: "0x12" }, "Base", "evm"],
+    [{ network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", transaction: "0x12" }, "Solana", "solana"],
+    [{ paymentResponse: Buffer.from(JSON.stringify({ network: "eip155:8453", transaction: "0x12" })).toString("base64") }, "Base", "evm"],
+    [{ network: "eip155:8453", transaction: "a".repeat(200) }, "Base", "evm"],
+  ] as const) {
+    const out = await (await post(body, freshIp(), deps)).json();
+    assert.equal(out.error, "invalid_transaction");
+    const { form, example } = SETTLEMENT_TX_FORMS[chain];
+    assert.equal(out.message, `transaction must be a transaction id on that chain. On ${name} it is ${form}, for example ${example}.`);
+    assert.equal(isWellFormedSettlementTx(example, chain), true);
   }
 });
 
@@ -746,7 +763,7 @@ test("本番の Stellar の支払い（search-and-cite・tx e4d63cad…）: 記�
 test("Base で払った人に、他のチェーンを含む件数を on eip155:8453 と書かない", async () => {
   const w = realWorld();
   const c = REAL[0]!;
-  w.delivery.set(`${c.url}|${BASE}`, { field: field(5, 1, c.observatoryId, c.lastAt), purchase_networks: [BASE, XLM] });
+  w.delivery.set(`${c.url}|${BASE}`, { field: field(5, 1, c.observatoryId, c.lastAt, null), purchase_networks: [BASE, XLM] });
   const out = await check(w, { transaction: c.tx, url: c.url });
   assert.equal(out.delivery.counts_scope, "all_chains");
   assert.deepEqual(out.delivery.purchase_networks, [BASE, XLM]);
@@ -755,4 +772,58 @@ test("Base で払った人に、他のチェーンを含む件数を on eip155:8
   const only = await check(realWorld(), { transaction: c.tx, url: c.url });
   assert.equal(only.delivery.counts_scope, "paid_chain");
   assert.match(only.refund_basis.summary, /^Delivery record on eip155:8453: /m);
+});
+
+test("本物のフィード行（window に複数鎖）でも払った鎖の行の件数だけを paid_chain で返す", async () => {
+  const w = realWorld();
+  const c = REAL[0]!;
+  const { pickDeliveryRow } = await import("@/lib/after-pay/deps");
+  const { bazaarDeliveryFieldFromFeedRow } = await import("@/lib/delivery/bazaar-field");
+  const baseRow = {
+    endpoint_id: c.observatoryId,
+    url: c.url,
+    method: "GET",
+    network: BASE,
+    listing_network: BASE,
+    window_purchase_networks: [BASE, XLM],
+    paid_attempts_30d: 3,
+    delivered_30d: 2,
+    settled_not_delivered_30d: 1,
+    last_delivered_at_30d: c.lastAt,
+    last_attempt_at_30d: c.lastAt,
+    record_url: `https://vet402.com/observatory/e/${c.observatoryId}`,
+    delivery_rate_band_30d: null,
+    host: "example",
+    policy_allows: [],
+    listed_in: "bazaar",
+    price_usd: 0.01,
+    bazaar_payers_30d: 1,
+    last_delivered_pay_to_30d: null,
+    last_delivered_tx_30d: null,
+    last_delivered_network_30d: BASE,
+  } as never;
+  const stellarRow = { ...(baseRow as object), endpoint_id: "stellar-ep", network: XLM, paid_attempts_30d: 9 } as never;
+  const deps = await depsOf(w);
+  deps.delivery = async (q) => {
+    const r = pickDeliveryRow([baseRow, stellarRow], q);
+    return r ? { field: bazaarDeliveryFieldFromFeedRow(r), purchase_networks: r.window_purchase_networks } : null;
+  };
+  const { buildAfterPay } = await import("@/lib/after-pay/check");
+  const out = await buildAfterPay(
+    { network: BASE, transaction: c.tx, payer: null, url: c.url, method: null },
+    deps,
+  );
+  assert.equal(out.delivery.counts_scope, "paid_chain");
+  assert.deepEqual(out.delivery.purchase_networks, [BASE]);
+  assert.equal(out.delivery.paid_attempts_30d, 3);
+  assert.match(out.refund_basis.summary, /^Delivery record on eip155:8453: /m);
+});
+
+test("HTTP: 網の名前が constructor や __proto__ でも、長すぎる取引は 400", async () => {
+  const deps = await depsOf(realWorld());
+  for (const network of ["constructor", "__proto__"]) {
+    const res = await post({ network, transaction: "a".repeat(200) }, freshIp(), deps);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, "invalid_transaction");
+  }
 });

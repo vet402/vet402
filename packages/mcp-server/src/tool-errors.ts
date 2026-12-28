@@ -5,6 +5,7 @@
  * unchanged; only the file it lives in moved.
  */
 import { VouchApiError } from "./api-client.js";
+import { KEYLESS_DAILY_LIMIT_HINT } from "./pro-keyless-hint.js";
 
 // Every error code the vet402 API can return for the endpoints this MCP server calls
 // (agents/:id/score, wallets/:address/score, payees/:address/score, payments/x402).
@@ -22,6 +23,8 @@ export const KNOWN_ERROR_CODES = new Set([
   // Key-less per-IP window on /decision (src/lib/api/public-route.ts, 2026-09-07).
   // The model's right move differs from request_failed: wait, then retry.
   "rate_limited",
+  // The free keyless calls of one UTC day (402 or 429). The next step is a key, or the next day.
+  "keyless_daily_limit",
   "scoring_unavailable",
   "payment_ingest_unavailable",
   // /resolve が 503 のときの語（src/app/api/v1/resolve/route.ts）。
@@ -30,6 +33,8 @@ export const KNOWN_ERROR_CODES = new Set([
   // request_failed に潰すと障害に見える。下の KNOWN_ERROR_EXPLANATIONS の固定文を添えて返す。
   "not_found",
   "invalid_query",
+  // A network name /resolve and /decision do not know (400).
+  "invalid_network",
   // fetchDecision が通信の前に投げる呼び手の誤り（api-client.ts）。
   "invalid_resource_id",
   "payer_required",
@@ -49,6 +54,8 @@ export const KNOWN_ERROR_EXPLANATIONS: Readonly<Record<string, string>> = {
   invalid_query:
     "url must be an absolute https URL — vet402's /resolve did not accept the query (a domain, address, payee_id or tx hash also works)",
   invalid_resource_id: "resourceId must be 64 lowercase hex characters — or pass the URL that answers 402 as url",
+  invalid_network: "network must be a CAIP-2 id or a name such as base or solana",
+  keyless_daily_limit: KEYLESS_DAILY_LIMIT_HINT,
   payer_required: "role=payee needs payer (chain:address, or a bare 0x / base58 address)",
   invalid_url: "url must be an absolute https URL",
   invalid_method: "method must be GET or POST",

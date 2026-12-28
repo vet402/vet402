@@ -2,6 +2,7 @@
 // SELLER_REPUTATION_API_PUBLISHED、SELLER_REPUTATION_API、SELLER_REPUTATION_CHECK_FIELDS を export する。
 // 入口: SELLER_REPUTATION_API_PUBLISHED、SELLER_REPUTATION_API、SELLER_REPUTATION_CHECK_FIELDS。
 // ============================================================
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import { KEYLESS_READ_STOP, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { SITE_URL } from "@/lib/site-url";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";
@@ -23,7 +24,7 @@ export const SELLER_REPUTATION_API = {
   sections: {
     curl: {
       title: "Call the API (no key)",
-      body: `curl -sS "${SITE_URL}/api/v1/check?url=" + percent-encoded-https-url needs no API key. It shares the per-IP limit with POST /api/v1/resolve (${keylessResolvePerMinute()} requests a minute). ${KEYLESS_READ_STOP} Shapes and error codes are in the API reference at ${SITE_URL}/docs/api.`,
+      body: `curl -sSG '${SITE_URL}/api/v1/check' --data-urlencode 'url=https://api.exa.ai/search' (your URL inside the single quotes, a single quote in it written as %27) needs no API key. It shares the per-IP limit with GET /api/v1/resolve?q= (${keylessResolvePerMinute()} requests a minute).${keylessDailyNote()} ${KEYLESS_READ_STOP} Shapes and error codes are in the API reference at ${SITE_URL}/docs/api.`,
     },
     fields: {
       title: "Fields in the check response",

@@ -18,7 +18,7 @@ There is nothing to clone or build — your MCP client launches it with `npx`.
 | `safe_pay` | Pay an x402 URL through `safePay` from `@vet402/sdk` with the wallet in this server's env. A WARN, BLOCK or unknown seller is replaced by an alternative only when its input shape matches. At most one payment succeeds and the total stays under `maxUsd` (0.3.5, 2026-12-06). `payment_state` says what happened to the money and `response` carries what was bought (0.3.7) |
 | `find_and_pay` | List sellers with vet402 find from `q` or a starting https URL, then quote without signing or buy with at most one signature. Saved quotes live under `~/.vet402/spend/quotes/` when the spend directory is available; otherwise quote returns a probe only with no `quote_id`. Buy needs the spend ledger. Shares the session cap with `safe_pay` and `pay_if_trusted` |
 | `check_resource_decision` | Pre-payment decision for one x402 resource — `ALLOW_PAY` / `REFUSE` with the L0–L2 facts that produced it (0.2.0). Takes `amountUsd` / `maxPerTxUsd` / `minL1Deliveries` / `requireVet402Allow` and returns the server-applied `caller_policy` (2026-09-07). Pass `method` as GET or POST. `diagnose_at` uses that method when the URL is not in the catalog. The default is GET. |
-| `diagnose_x402_url` | Read one unpaid 402 for an https URL before anyone pays. No key and no wallet. Pass `method` as GET or POST (default GET). vet402 fetches once and returns ALLOW, WARN, or BLOCK with one fix line per check. This tool does not pay and does not sign. |
+| `diagnose_x402_url` | Read one unpaid 402 for an https URL before anyone pays. No key and no wallet. Pass `method` as GET or POST (default GET). vet402 fetches once and returns ALLOW, WARN, or BLOCK with one fix line per check. ALLOW means the format of the 402 passed. It is not a verdict that the URL is safe to pay. This tool does not pay and does not sign. |
 | `audit_seller_code` | Local stdio server only: static audit of seller x402 source on this machine (`path` root). Reads files under `path` only. Optional `live_url` adds the unpaid lint probe. The hosted stream at vet402.com/mcp does not expose this tool. No API key |
 
 The full description of each tool, including how to read a `check_payee_trust` result, is in the
@@ -26,7 +26,7 @@ The full description of each tool, including how to read a `check_payee_trust` r
 
 ## Prerequisites
 
-An API key: create one at [vet402.com/dashboard/keys](https://vet402.com/dashboard/keys).
+The verdict and payment tools work without a key. For `/decision` calls without a key, the first 100 calls per IP each UTC day are free. The score and attest tools need an API key: create one at [vet402.com/dashboard/keys](https://vet402.com/dashboard/keys).
 (Self-hosting the API? `npm run api-key:create -- --owner-relation self` mints a database-backed key. `--owner-relation` is required.)
 
 ## Claude Desktop
@@ -79,7 +79,7 @@ A `serverInfo` line on stdout means the server starts and speaks MCP.
 
 | Variable | Required | Default |
 |---|---|---|
-| `VOUCH_API_KEY` | No for `check_resource_decision`, `pay_if_trusted`, and `diagnose_x402_url` (key-less `/decision` at 10/min per IP, and the unpaid 402 read). Yes for the score and attest tools | — |
+| `VOUCH_API_KEY` | No for `check_resource_decision`, `pay_if_trusted`, and `diagnose_x402_url` (key-less `/decision` at 60/min per IP, and the unpaid 402 read). Yes for the score and attest tools | — |
 | `VOUCH_API_URL` | No | `https://vet402.com/api/v1` |
 | `VOUCH_SOLANA_PAYER_SECRET_KEY` + `SOLANA_RPC_URL` | Only for `pay_if_trusted` with a base58 (Solana) `payee`; also `npm install @solana/web3.js` | — (such a call refuses with `payer_not_configured`; the Base payer is never used for a Solana payee) |
 | `GRAPH_API_KEY` | Only for `pay_if_trusted` with `policy.evidence.source` `"subgraph"` / `"both"` | — (such a call refuses with `graph_key_not_configured`; the key is never a tool input) |

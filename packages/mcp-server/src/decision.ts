@@ -37,6 +37,8 @@ export type RefuseReason =
    * "bad request". Always accompanied by lookup_failed.
    */
   | "rate_limited"
+  /** The free keyless calls of the day are used up. Always accompanied by lookup_failed. */
+  | "keyless_daily_limit"
   /**
    * 2026-09-29 監査 5 周目（SDK で組み込む開発者）: カタログに無い id（サーバの 404 `not_found`）。
    * 障害ではない——`lookup_failed` を付けない。check_resource_decision の uncatalogued と同じ語。
@@ -111,6 +113,7 @@ export function decideFromScore(score: unknown, now: number = Date.now()): Trust
  */
 export const CALLER_INPUT_ERROR_CODES = new Set([
   "invalid_query",
+  "invalid_network",
   "invalid_target",
   "invalid_request",
   "invalid_agent_id",
@@ -148,7 +151,8 @@ export function decideFromFailure(detail: string): TrustDecision {
   // The sanitizer passes the server's `rate_limited` through verbatim; keep it
   // as a reason too. Everything else stays lookup_failed alone.
   if (detail === "rate_limited") reasons.push("rate_limited");
-  const limitHint = detail === "rate_limited" ? ` ${PRO_KEYLESS_LIMIT_HINT}` : "";
+  if (code === "keyless_daily_limit") reasons.push("keyless_daily_limit");
+  const limitHint = reasons.length > 1 ? ` ${PRO_KEYLESS_LIMIT_HINT}` : "";
   return refuse(
     reasons,
     `The trust check did not return an answer (${detail}). No answer is not an ALLOW — re-check before paying.${limitHint}`,

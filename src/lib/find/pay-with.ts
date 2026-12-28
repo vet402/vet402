@@ -109,8 +109,8 @@ export type PayWithParse =
   | { ok: false; error: "invalid_pay_with"; reason: PayWithReason };
 
 function resolveNetwork(n: string): { network: string; ids: string[] } | null {
-  const local = LOCAL_NETWORKS[n] ?? LOCAL_NETWORKS[n.toLowerCase()];
-  if (local) return local;
+  const local = [n, n.toLowerCase()].find((k) => Object.hasOwn(LOCAL_NETWORKS, k));
+  if (local !== undefined) return LOCAL_NETWORKS[local]!;
   if (n.length > 128 || !isKnownNetworkFilterInput(n)) return null;
   const network = canonicalNetworkId(n);
   if (!network.includes(":")) return null;
@@ -122,6 +122,14 @@ function symbolAssets(network: string, symbol: string): string[] | null {
   if (group) return group.ids;
   const one = symbol === "USDC" ? usdcAssetForNetwork(network) : symbol === "EURC" ? eurcAssetForNetwork(network) : null;
   return one ? [one] : null;
+}
+
+/** その網で受ける支払い資産（記号と綴り）。上の表と chains.ts から引くだけで、別の表は持たない。 */
+export function payableAssetsOnNetwork(network: string): { symbol: (typeof PAY_WITH_SYMBOLS)[number]; ids: string[] }[] {
+  return PAY_WITH_SYMBOLS.flatMap((symbol) => {
+    const ids = symbolAssets(network, symbol);
+    return ids ? [{ symbol, ids }] : [];
+  });
 }
 
 /** 記号・表の綴り・1 つの id を、同じ資産の綴り一覧に直す（ERC-8004 の token 照合で使う）。 */
@@ -378,8 +386,8 @@ export async function rankPayable(
   let leftOut = emptyLeftOut();
   if (plainGet) {
     const schemaFor = plainGet.schemaFor;
-    leftOut = countLeftOut(payablePool, payableKeysBefore, records, schemaFor, plainGet.callFilter.maxMicros);
-    rankInput = filterPayablePoolForCall(payablePool, records, schemaFor, plainGet.callFilter.maxMicros);
+    leftOut = countLeftOut(payablePool, payableKeysBefore, records, schemaFor, plainGet.callFilter.maxMicros, plainGet.callFilter.call !== null);
+    rankInput = filterPayablePoolForCall(payablePool, records, schemaFor, plainGet.callFilter.maxMicros, plainGet.callFilter.call !== null);
   }
   const payRanked =
     rankInput.length === 0

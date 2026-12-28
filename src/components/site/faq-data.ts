@@ -9,6 +9,7 @@
  *
  * 中身は /faq が持っていたものと1文字も変えていない。
  */
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import {
   CDP_GET_DISCOVERED_URL,
   listingSource,
@@ -53,7 +54,7 @@ export const FAQS: FaqItem[] = [
   {
     question: "What is ERC-8004?",
     answer:
-      "ERC-8004 is an Ethereum standard for on-chain agent identity and reputation. It gives an autonomous agent a registered identity (an agent ID) that can accumulate reputation signals over time, separate from any single wallet address. vet402 reads ERC-8004 identity and reputation data, alongside raw wallet activity, as one of the signal groups behind a trust score.",
+      "ERC-8004 is an Ethereum standard for on-chain agent identity and reputation. It gives an autonomous agent a registered identity (an agent ID) that can accumulate reputation signals over time, separate from any single wallet address. vet402 reads ERC-8004 identity and reputation data, alongside raw wallet activity, as one of the signal groups behind its older 0 to 100 trust score, which is deprecated.",
   },
   {
     question: "What does vet402 actually compute?",
@@ -78,7 +79,7 @@ export const FAQS: FaqItem[] = [
   {
     question: "Does vet402 take custody of funds?",
     answer:
-      "No. vet402 never holds, moves, or has signing authority over customer funds: there is no wallet you deposit into, no balance vet402 holds for you, and no key of yours vet402 can sign with. vet402 does spend its own funds. The observatory's L1 layer buys from x402 endpoints with an operator wallet, which is the whole point of a settle-through record, so \"vet402 touches no money at all\" would be false. The SDK's SpendGuard module (non-custodial) helps an agent apply spend policy locally before it pays; the scoring API itself only returns scores and records settlement attestations after a payment has already happened on-chain.",
+      "No. vet402 never holds, moves, or has signing authority over customer funds: there is no wallet you deposit into, no balance vet402 holds for you, and no key of yours vet402 can sign with. vet402 does spend its own funds. The observatory's L1 layer buys from x402 endpoints with an operator wallet, which is the whole point of a settle-through record, so \"vet402 touches no money at all\" would be false. The SDK's SpendGuard module (non-custodial) helps an agent apply spend policy locally before it pays; the scoring API itself only returns scores and records settlement attestations after a payment has already happened on-chain. This describes the checks, the records, and the paid calls. It does not describe vet402 Protect, a separate product in which a payment waits in a smart contract until it is released or returned.",
   },
   {
     question: "Which chain does vet402 support?",
@@ -108,7 +109,7 @@ export const FAQS: FaqItem[] = [
   {
     question: "Do I need an account?",
     answer:
-      `No. The observatory (catalog measurements) and the payee lookup are public. Seller checks need no key and do not count against the monthly quota. An API key is for keyed calls that draw the monthly quota: ${FREE_SCORE_LOOKUPS} a month on Free, then upgrade from Billing after you have a key.`,
+      `No. The observatory (catalog measurements) and the payee lookup are public. Seller checks need no key and do not count against the monthly quota.${keylessDailyNote()} An API key is for keyed calls that draw the monthly quota: ${FREE_SCORE_LOOKUPS} a month on Free, then upgrade from Billing after you have a key.`,
   },
   {
     question: "How much does it cost?",

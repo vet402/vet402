@@ -7,8 +7,12 @@ import { getTradeDisputeStore, publicJsonForTrade } from "@/lib/observatory/trad
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { errorBody, RATE_LIMITED_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 export const dynamic = "force-dynamic";
+
+const DISPUTE_REFUSED_MESSAGE =
+  "The dispute was not recorded. error names the reason. Send endpointId (the observatory_id uuid), subject, reason, issued (ISO 8601), address (the payTo wallet of the listing) and signature (EIP-191, by that wallet).";
 
 const RL_LIMIT = 5;
 const RL_WINDOW_MS = 60_000;
@@ -18,35 +22,35 @@ export async function GET(request: NextRequest) {
   const limited = await consumeIpRateLimit(`disputes-read:${ip}`, 60, RL_WINDOW_MS);
   const perCaller = ipRateLimitHeaders(limited);
   if (!limited.allowed) {
-    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }), { status: 429, headers: perCaller });
   }
 
   if (request.nextUrl.searchParams.has("purchaseId")) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: "purchaseId is not read here. Send tradeId, 0x followed by 64 lowercase hex characters." }), { status: 400, headers: perCaller });
   }
 
   const tradeId = request.nextUrl.searchParams.get("tradeId")?.trim().toLowerCase() ?? "";
   if (!TRADE_ID_RE.test(tradeId)) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: "tradeId must be 0x followed by 64 hex characters. Example: ?tradeId=0xabababababababababababababababababababababababababababababababab" }), { status: 400, headers: perCaller });
   }
 
   const store = getTradeDisputeStore();
   if (!store) {
-    return NextResponse.json({ error: "disputes_unavailable" }, { status: 503, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "disputes_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   }
 
   try {
     const body = await publicJsonForTrade(store, tradeId);
     if (!body) {
-      return NextResponse.json({ error: "not_found" }, { status: 404, headers: perCaller });
+      return NextResponse.json(errorBody({ error: "not_found", message: "vet402 has no dispute on record for this tradeId. This route covers Protect trades. For the record of a seller, call GET https://vet402.com/api/v1/kys?host=<host>." }), { status: 404, headers: perCaller });
     }
     return NextResponse.json(body, { status: 200, headers: perCaller });
   } catch (error) {
     if ((error as { code?: string }).code === "disputes_unavailable" || isMissingSchemaError(error)) {
-      return NextResponse.json({ error: "disputes_unavailable" }, { status: 503, headers: perCaller });
+      return NextResponse.json(errorBody({ error: "disputes_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
     }
     logServerErrorSafe("disputes-get", error);
-    return NextResponse.json({ error: "disputes_unavailable" }, { status: 503, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "disputes_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   }
 }
 
@@ -55,13 +59,13 @@ export async function POST(request: NextRequest) {
   const limited = await consumeIpRateLimit(`disputes:${ip}`, RL_LIMIT, RL_WINDOW_MS);
   const perCaller = ipRateLimitHeaders(limited);
   if (!limited.allowed) {
-    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }), { status: 429, headers: perCaller });
   }
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
   } catch {
-    return NextResponse.json({ error: "invalid_json" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "invalid_json", message: "The body must be a JSON object with endpointId, subject, reason, issued, address and signature." }), { status: 400, headers: perCaller });
   }
   try {
     const result = await submitDispute({
@@ -83,7 +87,10 @@ export async function POST(request: NextRequest) {
               : result.reason === "replayed"
                 ? 409
                 : 400;
-      return NextResponse.json({ error: result.reason }, { status, headers: perCaller });
+      return NextResponse.json(
+        errorBody({ error: result.reason, message: DISPUTE_REFUSED_MESSAGE }),
+        { status, headers: perCaller },
+      );
     }
     return NextResponse.json(
       {
@@ -96,7 +103,7 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     logServerErrorSafe("disputes", error);
-    return NextResponse.json({ error: "disputes_unavailable" }, { status: 503, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "disputes_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET", "POST"]);

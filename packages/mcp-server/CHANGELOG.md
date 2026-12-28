@@ -1,5 +1,17 @@
 # @vet402/mcp-server
 
+## Unreleased (0.5.1)
+
+- Tool and client copy match the hosted API key-less `/decision` cap (60 a minute per IP).
+- README lists every hosted read-only tool, including `check_after_payment`, and drops stale unreleased notes.
+
+## 0.5.0
+
+- `find_and_pay` quote summaries name when the keyless daily limit blocked policy checks, and point to `VET402_API_KEY`.
+- `safe_pay`, `pay_if_trusted`, and `find_and_pay` defer acknowledgement until the MCP client finished sending the tool result. The same request does not get a second signature until then. `allow_repeat_payment: true` still signs again on purpose once the earlier payment finished or can no longer settle.
+- Depends on `@vet402/sdk` ^0.15.0 for `acknowledgePayment`, `recordAnswerSavedPath`, and `holdUntilAcknowledged`.
+- Approval timeout text names when an approval hold ends, using the SDK hold duration.
+
 ## 0.4.0
 
 - When owner spend rules block `pay_if_trusted` or `safe_pay`, the server may request a browser approval link from the public vet402 MCP and return `approval` / `approval_error`. Env: `VET402_APPROVAL_LINK`, `VET402_APPROVAL_MCP_URL`.

@@ -4,6 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { assertHomeTryInputSizing } from "./helpers/assert-home-try-input-sizing";
+
 const read = (p: string) => readFileSync(p, "utf8");
 
 const SAFE_RE = /\bsafe(ly)?\b/i;
@@ -54,12 +56,11 @@ function assertPublicEnglishRules(text: string, label: string) {
 test("A-2/G-1: home H1, sub, connect lead, and no safe/safely on key surfaces", () => {
   const page = read("src/app/page.tsx");
   const copy = read("src/lib/og/home-copy.ts");
-  assert.match(page, /HOME_H1\b/);
-  assert.doesNotMatch(page, /HOME_H1_LINES/);
-  assert.match(copy, /Your agent's first x402 call should be one that delivers\./);
-  assert.match(copy, /Find an API that delivers/);
-  assert.match(copy, /Check a seller/);
-  assert.match(page, /Paste a URL to see the record/);
+  assert.match(page, /HOME_H1_LINES/);
+  assert.match(page, /HOME_LEDE/);
+  assert.match(copy, /All-in-one API buying for AI agents/);
+  assert.match(copy, /Pass a task and a budget/);
+  assert.match(page, /<HomeTryJob/);
   assert.match(read("src/lib/connect/snippets.ts"), /Both sides read the same purchase records\./);
   assert.doesNotMatch(read("src/app/signup/layout.tsx"), SAFE_RE);
   assert.doesNotMatch(read("src/lib/seo.ts"), SAFE_RE);
@@ -105,13 +106,12 @@ test("item 3: hero lede is the approved body and has no extra link in the hero c
   const page = read("src/app/page.tsx");
   // 2026-12-09 redesign: the hero column is s.qText and ends where the receipt starts.
   // 2026-12-12: the approved HOME body replaces the old "not a guarantee" lede.
-  const heroStart = page.indexOf("className={s.qText}");
-  const heroEnd = page.indexOf("lp-record", heroStart);
+  const heroStart = page.indexOf("className={s.heroText}");
+  const heroEnd = page.indexOf("<HomeTryJob", heroStart);
   assert.ok(heroStart >= 0 && heroEnd > heroStart);
   const hero = page.slice(heroStart, heroEnd);
-  assert.match(hero, /\{description\}/);
-  assert.match(hero, /HOME_H1\b/);
-  assert.doesNotMatch(hero, /HOME_H1_LINES/);
+  assert.match(hero, /HOME_LEDE/);
+  assert.match(hero, /HOME_H1_LINES/);
   assert.doesNotMatch(hero, /href="\/x402\/check-a-seller"/);
   assert.doesNotMatch(hero, /<Link /);
 });
@@ -119,11 +119,11 @@ test("item 3: hero lede is the approved body and has no extra link in the hero c
 test("C-1: hero text column has no marketing link before PasteCheck", () => {
   const page = read("src/app/page.tsx");
   const heroStart = page.indexOf('className={s.heroText}');
-  const pasteIdx = page.indexOf("<PasteCheck", heroStart);
-  const beforePaste = page.slice(heroStart, pasteIdx);
-  const h1 = beforePaste.indexOf("<h1");
-  assert.ok(pasteIdx > h1);
-  assert.doesNotMatch(beforePaste, /<Link href=/);
+  const tryIdx = page.indexOf("<HomeTryJob", heroStart);
+  const beforeTry = page.slice(heroStart, tryIdx);
+  const h1 = beforeTry.indexOf("<h1");
+  assert.ok(tryIdx > h1);
+  assert.doesNotMatch(beforeTry, /<Link href=/);
 });
 
 test("E-1: SiteHeader has six fixed entries, full-width mobile panel, and menu a11y hooks", () => {
@@ -146,18 +146,9 @@ test("E-1: SiteHeader has six fixed entries, full-width mobile panel, and menu a
 });
 
 test("E-1b: 375px width uses late hero rules so H1, primary button, and URL field stay reachable", () => {
-  const css = read("src/app/home.module.css");
-  assert.match(css, /@media \(max-width: 390px\)/);
-  assert.match(css, /\.h1\s*\{[^}]*font-size:\s*clamp\(1\.75rem/);
-  const midActions = css.indexOf("@media (max-width: 960px)");
-  const narrowActions16 = css.lastIndexOf(".actions {\n    margin-top: 16px;");
-  const midActions20 = css.indexOf(".actions {\n    margin-top: 20px;", midActions);
-  assert.ok(narrowActions16 > midActions20, "390px actions 16px must follow the 960px 20px rule");
-  const pasteBase = css.indexOf(".pasteForm {\n  margin: 0;\n}");
-  const pasteNarrow = css.lastIndexOf(".pasteForm {\n    margin-top: 12px;\n  }");
-  assert.ok(pasteNarrow > pasteBase, "390px pasteForm 12px must follow the base margin reset");
-  assert.match(css, /\.pasteInput\s*\{[^}]*min-height:\s*46px/);
-  assert.match(css, /\.btn,\s*\n\.btnQuiet\s*\{[^}]*min-height:\s*46px/);
+  const css = read("src/app/home-lp.module.css");
+  assert.match(css, /@media \(max-width: 768px\)/);
+  assertHomeTryInputSizing();
 });
 
 test("E-2: 404 h1 names 404, not Status report", () => {

@@ -48,6 +48,7 @@
  * 冒頭に一次根拠）。2026-09-05 まで、ここは買い手から `x402.org/facilitator/settle` を
  * 叩いていた。その形のまま 09-08 に実支払いをすれば、金は動かず理由も残らなかった。
  */
+import { usdToMicrosFloor } from "./usd-micros.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
 import type { DecisionResult, SellerFacts, PayeeScoreResult } from "./index.js";
@@ -61,6 +62,7 @@ import { DECISION_FRESHNESS_SKEW_MS, DEFAULT_MAX_SCORE_AGE_MS } from "./spend-gu
 import { keccak256Bytes } from "./keccak256.js";
 // 402 と判定の照合（2026-11-27 F7 に移した・中身は同じ）。import は verdict-shape と chain-profile だけ。
 import { matchDeclaredPayTerms, normalizeAccept as normalizeTermsAccept, sameAddress } from "./terms-match.js";
+import { deliveryRateOf } from "./delivery-rate.js";
 // 支払いチェーンの定数表（Tokyo B3）。import を持たない定数だけのモジュールなので静的 import でよい。
 import { CHAIN_PROFILES, profileFor, profileForCaip2, type ChainProfile, type ChainProfileName } from "./chain-profile.js";
 // vet402 の API へ名乗る User-Agent（0.7.1）。import を持たない定数だけのモジュールなので静的 import でよい。
@@ -84,13 +86,16 @@ import {
   journalRecordFromSpendLedgerRow,
   paymentRequestKey,
   reportEarlierPayment,
+  spendLedgerRequestKey,
+  type AskedPayment,
   type GuardContext,
   type PaymentClaim,
   type PaymentState,
   type SpendLedgerGuardFacts,
 } from "./payment-guard.js";
-import { REQUEST_KEY_PREFIX, type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
+import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 import { ledgerTestnetForNetwork, type SpendLedger, type SpendLedgerRow } from "./spend-ledger.js";
+import { vet402LimitReasonCode } from "./vet402-limit.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer, type AnswerReading, type PaidAnswer } from "./paid-answer.js";
 // ENSIP-29 の拒否語（Tokyo B6）。`ens-reasons.ts` は何も import しない語彙だけのモジュールなので静的 import でよい。
 // **段 2.5 の本体（`ens-attestation.js`・`ens-read.js`・viem）は `payeeName` を渡した呼び手のときだけ動的 import する**
@@ -565,6 +570,8 @@ export type PayOrRefuseBaseInput = {
   paymentJournal?: SafePayJournal;
   /** 前の支払いが済んでいる時に、もう一度買う。前の署名がまだ決済され得る間は、true でも新しく署名しない。 */
   allowRepeatPayment?: boolean;
+  /** When true, a complete answer keeps the request held until {@link acknowledgePayment} clears `answerPending`. */
+  holdUntilAcknowledged?: boolean;
   /**
    * 払った後の本文を持つ上限（0.13.0・既定 100 MiB）と、本文を待つ上限（既定 120000 ms）。支払いは、本文が最後まで
    * 届いてから「答えが来た」と数える。超えた時は届いた分を返し、`answer_incomplete` を付け、同じ要求を止めたままにする。
@@ -577,6 +584,11 @@ export type PayOrRefuseBaseInput = {
   spendLedger?: SpendLedger;
   /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
   jobKeys?: string[];
+  /**
+   * Called after every check and record, right before the wallet is asked to sign. If `payOrRefuse` throws and this was
+   * not called, the wallet was never asked. The facts are what a later chain read needs.
+   */
+  onWalletAsked?: (payment: AskedPayment) => void;
   /**
    * When set, the chosen accept must match these bound terms (find-and-buy quote). Checked after
    * the 402 accept is selected and before signing.
@@ -632,7 +644,7 @@ export const MAX_CHAIN_SCAN_BLOCKS = 100_000n;
 
 /** `payOrRefuse` が出した1件の決定。拒否でも通過でも同じ形で残る。 */
 export type PayDecisionRecord = {
-  recommendation: "ALLOW" | "REFUSE";
+  recommendation: "ALLOW" | "REFUSE" | "WARN" | "BLOCK" | "unknown";
   reason_codes: string[];
   /**
    * 判定を何から出したか。404 経路は "payee_score"。
@@ -776,8 +788,16 @@ export type PayReceipt = {
      * **この取引には払い手の署名が入っている**（fee payer の署名欄は空）。載せられるのは 402 が指名した fee payer で、
      * blockhash が有効な間だけ（同じ取引がチェーンに載るのは 1 回だけ）。他人が読めるログへ書かない。
      * Solana 以外・未署名は null。
+     * `lastValidBlockHeight` は blockhash が使える最後のブロックの高さ、`signedSlot` はそれを読んだ時の slot。RPC が返さなければ null。
+     * チェーンの高さがこれを過ぎ、同じ中身の成功した取引が無ければ、この支払いはもう載らない。
      */
-    svm: { memo: string; recentBlockhash: string; transaction: string | null } | null;
+    svm: {
+      memo: string;
+      recentBlockhash: string;
+      transaction: string | null;
+      lastValidBlockHeight?: number | null;
+      signedSlot?: number | null;
+    } | null;
   };
 };
 
@@ -789,6 +809,8 @@ type ReceiptFacts = {
   authorization: Eip3009Authorization | null;
   svmBlockhash: string | null;
   svmMemo: string | null;
+  svmLastValidBlockHeight: number | null;
+  svmSignedSlot: number | null;
   settlement: X402Settlement | null;
   responseStatus: number | null;
   sellerError: string | null;
@@ -997,8 +1019,36 @@ function selectAccept(
   return { accept: eligible.find((a) => hasCanonicalUsdcDomain(a, profile)) ?? eligible[0], eligible: true };
 }
 
+/** 売り手の並びで最初のプロトコル適格 accept の micros。`pay()` が select より高い額で署名しないために使う。 */
+export function firstProtocolEligibleAmountMicros(
+  raw: string,
+  rail: PayRail = "evm",
+  profile: ChainProfile = CHAIN_PROFILES.base,
+): bigint | null {
+  try {
+    const json = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))));
+    const accepts = (json as { accepts?: unknown[] }).accepts;
+    if (!Array.isArray(accepts)) return null;
+    const version: 1 | 2 = (json as { x402Version?: unknown }).x402Version === 1 ? 1 : 2;
+    for (const item of accepts) {
+      const a = normalizeAccept(item);
+      if (a === null) continue;
+      const ok = rail === "svm" ? isSvmProtocolEligible(a, version) : isProtocolEligible(a, profile);
+      if (!ok || !isDecimalUnits(a.amount)) continue;
+      try {
+        return BigInt(a.amount);
+      } catch {
+        continue;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** チャレンジは **transport のバージョンごと**読む——答える側のヘッダ名がそれで決まる。 */
-function decodeChallenge(
+export function decodeChallenge(
   raw: string,
   rail: PayRail = "evm",
   profile: ChainProfile = CHAIN_PROFILES.base,
@@ -1023,6 +1073,37 @@ function decodeChallenge(
   }
 }
 
+/** The payer decision URL of one payment. `payChecked` reads the same URL, so one payment reads one decision. */
+export function payerDecisionUrl(q: {
+  apiUrl: string;
+  resourceId: string;
+  network: string;
+  amountUsd: number;
+  maxPerTxUsd: number;
+  requireVet402Allow: boolean;
+  minL1Deliveries?: number;
+  resource?: string;
+}): string {
+  // 呼び手の policy をサーバにも当てさせる（§16.3）。402 の金額・上限・L1 の床を名乗ると、
+  // サーバは判定と同じ文書に `caller_policy` を SDK と同じ語で足す。subgraph の床は送らない
+  // （サーバは呼び手の Graph 鍵を持たないので、送っても `not_evaluated` に載るだけ）。
+  const query = new URLSearchParams({ role: "payer" });
+  query.set("network", q.network);
+  query.set("amount_usd", String(q.amountUsd));
+  query.set("max_per_tx_usd", String(q.maxPerTxUsd));
+  if (q.minL1Deliveries !== undefined) query.set("min_l1_deliveries", String(q.minL1Deliveries));
+  // `requireVet402Allow` も鏡写しにする（サーバ既定 true・2026-09-07 後段）。免除（false）は、
+  // サーバが当てられる床（L1 ≥1）を一緒に送るときだけ宣言する。subgraph の床だけを根拠にした
+  // 免除はサーバでは代わりにならず（読めない）、床なしの false は 400 `invalid_policy` になるので、
+  // そのときは宣言しない＝サーバは既定の true を当て、WARN なら `payee_recommendation_not_allow`
+  // を返す。ローカルは免除を保ったまま払い、その語は決定行に**併記**される（両方の語を並べる規則）。
+  if (q.requireVet402Allow || (q.minL1Deliveries !== undefined && q.minL1Deliveries >= 1)) {
+    query.set("require_vet402_allow", String(q.requireVet402Allow));
+  }
+  const url = q.resource === undefined ? "" : `&url=${encodeURIComponent(q.resource)}`;
+  return `${q.apiUrl}/resources/${q.resourceId}/decision?${query.toString()}${url}`;
+}
+
 /**
  * 判定を引き、全部の条件を通ったときにだけ払う。結果は `decisionStore` を渡したときだけ
  * 1本の JSONL へ追記される（下の {@link appendDecision}）。
@@ -1031,7 +1112,7 @@ export async function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseR
   // 0x の経路の署名者欄は、内部では常に値を持つ（Solana の呼び手には触れたら throw する番兵を置く）。
   // 判定の中で `account` を「無いかもしれない値」として扱わないため——型の上でも EVM の経路は 1 行も変えない。
   const facts: ReceiptFacts = {
-    method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, settlement: null, responseStatus: null,
+    method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, svmLastValidBlockHeight: null, svmSignedSlot: null, settlement: null, responseStatus: null,
     sellerError: null, clockSkewSeconds: null, afterClaim: null,
   };
   const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT }, facts).catch(async (error: unknown) => {
@@ -1042,28 +1123,38 @@ export async function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseR
     return facts.afterClaim.failed();
   });
   // 番人（段 4.9）より前で断った時も、同じ要求の前の支払いを隠さない。
-  const decided = await reportEarlierPayment(first, first.rail === "evm" ? input.paymentJournal ?? null : null, async () => {
+  const kept = {
+    journal: first.rail === "evm" ? input.paymentJournal ?? null : null,
+    spendLedger: input.spendLedger ?? null,
+    jobKeys: input.jobKeys ?? [],
+  };
+  const decided = await reportEarlierPayment(first, kept, async () => {
     const profile = CHAIN_PROFILES[input.network ?? "base"];
     const svm = first.rail === "evm" ? null : input.svm;
+    const network = svm ? SOLANA_MAINNET : profile.network;
+    const payer = String(svm ? svm.account.address : input.account?.address);
     return {
+      network,
+      payer,
       key: await paymentRequestKey({
         ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-        network: svm ? SOLANA_MAINNET : profile.network,
-        payer: String(svm ? svm.account.address : input.account?.address),
+        network,
+        payer,
         resource: input.resource,
         request: { method: (input.method ?? "GET").toUpperCase(), headers: input.headers, body: input.body ?? null },
       }),
       profile,
       rpcUrl: input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : input.rpcUrl,
+      svmRpcUrl: svm?.rpcUrl ?? null,
       fetch: input.fetch,
-      journal: first.rail === "evm" ? input.paymentJournal ?? null : null,
+      journal: kept.journal,
       scope: input.journalScope ?? null,
       named: input.idempotencyKey !== undefined,
       allowRepeatPayment: false,
-      spendLedger: null,
+      spendLedger: kept.spendLedger,
       ledgerFacts: null,
     };
-  }, (r) => ({ ...r, decision: { ...r.decision, reason_codes: [...r.decision.reason_codes, "journal_unreadable"] } }));
+  }, (r, reasons) => ({ ...r, decision: { ...r.decision, reason_codes: [...new Set([...r.decision.reason_codes, ...reasons])] } }));
   // 控えは結果そのものから組む（理由・402 の値・nonce・送った取引を写し間違えない）。決定行の JSONL には足さない。
   const result: PayOrRefuseResult = { ...decided, receipt: receiptOf(input.resource, decided, facts) };
   if (input.decisionStore === undefined) return result;
@@ -1136,7 +1227,13 @@ function receiptOf(endpoint: string, result: PayOrRefuseResult, facts: ReceiptFa
       authorization: facts.authorization,
       svm:
         result.nonce !== null && facts.svmBlockhash !== null
-          ? { memo: result.nonce, recentBlockhash: facts.svmBlockhash, transaction: result.svmTransaction }
+          ? {
+              memo: result.nonce,
+              recentBlockhash: facts.svmBlockhash,
+              transaction: result.svmTransaction,
+              lastValidBlockHeight: facts.svmLastValidBlockHeight,
+              signedSlot: facts.svmSignedSlot,
+            }
           : null,
     },
   };
@@ -1322,6 +1419,10 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     previousPayment: null,
   });
 
+  // vet402 が枠の語で断ったときは、その語も並べる。払わないことは変わらない。
+  const unreadable = (limit: string | null): (PayRefuseReason | ServerReasonCode)[] =>
+    limit === null ? ["evidence_unavailable"] : ["evidence_unavailable", ...serverReasonCodes([limit])];
+
   // --- 2. 呼び手が名乗った上限は、判定を引く前に当てる（C9）---
   if (input.amountUsd > maxPerTxUsd) {
     return refuse(["price_above_ceiling"], "local_policy");
@@ -1364,6 +1465,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
   if (typeof input.resource === "string") {
     let resolved: unknown = null;
     let resolvedOk = false;
+    let limit: string | null = null;
     try {
       const r = await fetchFn(
         `${apiUrl}/resolve?q=${encodeURIComponent(input.resource)}&method=${encodeURIComponent(method)}&network=${encodeURIComponent(payingNetwork)}`,
@@ -1374,12 +1476,13 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       } catch {
         resolved = null;
       }
+      limit = vet402LimitReasonCode(r.status, resolved);
       resolvedOk = r.ok === true && resolved !== null && typeof resolved === "object" && !Array.isArray(resolved);
     } catch {
       resolvedOk = false;
     }
     if (!resolvedOk) {
-      return refuse(["evidence_unavailable"], "decision");
+      return refuse(unreadable(limit), "decision");
     }
     const hit = (resolved as { resource?: { resource_id?: unknown } }).resource;
     if (hit && typeof hit.resource_id === "string" && RESOURCE_ID_RE.test(hit.resource_id)) {
@@ -1389,29 +1492,13 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     }
   }
   resourceId = resourceId ?? (await computeResourceId(method, input.resource));
-  // 呼び手の policy をサーバにも当てさせる（§16.3）。402 の金額・上限・L1 の床を名乗ると、
-  // サーバは判定と同じ文書に `caller_policy` を SDK と同じ語で足す。subgraph の床は送らない
-  // （サーバは呼び手の Graph 鍵を持たないので、送っても `not_evaluated` に載るだけ）。
-  const decisionQuery = new URLSearchParams({ role: "payer" });
-  decisionQuery.set("network", payingNetwork);
-  decisionQuery.set("amount_usd", String(input.amountUsd));
-  decisionQuery.set("max_per_tx_usd", String(maxPerTxUsd));
-  const l1Floor = input.policy?.evidence?.minL1Deliveries;
   const l1Source = input.policy?.evidence?.source ?? "vet402";
-  const l1FloorSent = l1Floor !== undefined && (l1Source === "vet402" || l1Source === "both");
-  if (l1FloorSent) {
-    decisionQuery.set("min_l1_deliveries", String(l1Floor));
-  }
-  // `requireVet402Allow` も鏡写しにする（サーバ既定 true・2026-09-07 後段）。免除（false）は、
-  // サーバが当てられる床（L1 ≥1）を一緒に送るときだけ宣言する。subgraph の床だけを根拠にした
-  // 免除はサーバでは代わりにならず（読めない）、床なしの false は 400 `invalid_policy` になるので、
-  // そのときは宣言しない＝サーバは既定の true を当て、WARN なら `payee_recommendation_not_allow`
-  // を返す。ローカルは免除を保ったまま払い、その語は決定行に**併記**される（両方の語を並べる規則）。
-  if (requireVet402Allow || (l1FloorSent && (l1Floor as number) >= 1)) {
-    decisionQuery.set("require_vet402_allow", String(requireVet402Allow));
-  }
-  const urlQuery = typeof input.resource === "string" ? `&url=${encodeURIComponent(input.resource)}` : "";
-  const decisionUrl = `${apiUrl}/resources/${resourceId}/decision?${decisionQuery.toString()}${urlQuery}`;
+  const l1Floor = l1Source === "vet402" || l1Source === "both" ? input.policy?.evidence?.minL1Deliveries : undefined;
+  const decisionUrl = payerDecisionUrl({
+    apiUrl, resourceId, network: payingNetwork, amountUsd: input.amountUsd, maxPerTxUsd, requireVet402Allow,
+    ...(l1Floor === undefined ? {} : { minL1Deliveries: l1Floor }),
+    ...(typeof input.resource === "string" ? { resource: input.resource } : {}),
+  });
   const decisionFetchStarted = performance.now();
   let decision: DecisionResult | null = null;
   let uncatalogued = false;
@@ -1454,7 +1541,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     } else if (!response.ok) {
       // G5/G6: 「届かない」は 500-599 だけ。3xx・4xx（404 を含む・例外なし）は届いて悪い答えが返ったので免除しない。
       if (!(mayWaiveUnreachable && response.status >= 500 && response.status <= 599)) {
-        return refuse(["evidence_unavailable"], "decision");
+        return refuse(unreadable(vet402LimitReasonCode(response.status, body)), "decision");
       }
       unreachable = true;
     } else if (!isPlainObject(body)) {
@@ -1885,7 +1972,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
             host: ledgerHostFromResource(input.resource),
             resourceId,
             recommendation: decision?.recommendation ?? "ALLOW",
-            deliveryRate: deliveryRateFromDecision(decision),
+            deliveryRate: deliveryRateOf(decision),
           },
           ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
         };
@@ -1893,11 +1980,13 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     key: requestKey,
     profile,
     rpcUrl,
+    svmRpcUrl: svm?.rpcUrl ?? null,
     fetch: fetchFn,
     journal: rail === "evm" ? input.paymentJournal ?? null : null,
     scope: input.journalScope ?? null,
     named: input.idempotencyKey !== undefined,
     allowRepeatPayment: input.allowRepeatPayment === true,
+    holdUntilAcknowledged: input.holdUntilAcknowledged === true,
     spendLedger,
     ledgerFacts,
   };
@@ -1979,6 +2068,18 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     return { paid: false, state: "may_have_paid", txHash: outcome.txHash, reasons };
   };
 
+  const svmFacts = (info: import("./svm-pay.js").SvmSignedInfo, svmRpc: string) => ({
+    resource: input.resource, network: accept.network, memo: info.memo, messageB64: info.messageB64,
+    lastValidBlockHeight: info.lastValidBlockHeight, signedSlot: info.signedSlot, payer: info.payer, rpcUrl: svmRpc,
+  });
+  const onSigning = async (authorization: Parameters<typeof journalRecordOf>[0]): Promise<void> => {
+    const record = journalRecordOf(authorization, accept, profile, input.resource);
+    await claim.signingEvm(record);
+    input.onWalletAsked?.({
+      evm: { ...record, idempotencyKey: "", recordedAt: new Date().toISOString(), state: "signing", txHash: null }, svm: null,
+    });
+  };
+
   if (svm !== null) {
     // Solana（SVM exact）。**支払い実装と @solana/web3.js はここで初めて評価される**（第3層・EVM と同じ形）。
     // 取引は SDK が組み、呼び手の署名者は署名するだけ。attest は POST しない（attest API は 0x の txHash しか受けない）。
@@ -1998,20 +2099,18 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       rawAccept,
       fetch: fetchFn,
       onSigning: async (info) => {
-        await claim.signingSvm({
-          resource: input.resource, memo: info.memo, messageB64: info.messageB64, lastValidBlockHeight: info.lastValidBlockHeight,
-          signedSlot: info.signedSlot, payer: info.payer, rpcUrl: svm.rpcUrl,
-        });
+        const signing = svmFacts(info, svm.rpcUrl);
+        await claim.signingSvm(signing);
+        input.onWalletAsked?.({ evm: null, svm: { ...signing, signedAtMs: Date.now() } });
       },
       onSigned: (info) => {
         svmMemo = info.memo;
         facts.svmMemo = info.memo;
         facts.svmBlockhash = info.recentBlockhash;
+        facts.svmLastValidBlockHeight = info.lastValidBlockHeight;
+        facts.svmSignedSlot = info.signedSlot;
         facts.payer = info.payer;
-        claim.signedSvm({
-          resource: input.resource, memo: info.memo, messageB64: info.messageB64, lastValidBlockHeight: info.lastValidBlockHeight,
-          signedSlot: info.signedSlot, payer: info.payer, rpcUrl: svm.rpcUrl,
-        });
+        claim.signedSvm(svmFacts(info, svm.rpcUrl));
       },
       onSending: ({ transactionB64 }) => {
         svmSentTransaction = transactionB64;
@@ -2092,7 +2191,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       body: input.body ?? null,
       rawAccept,
       fetch: fetchFn,
-      onSigning: (authorization) => claim.signingEvm(journalRecordOf(authorization, accept, profile, input.resource)),
+      onSigning,
       ...(input.maxResponseBytes !== undefined ? { maxResponseBytes: input.maxResponseBytes } : {}),
       ...(input.authCapture?.deliveryTimeoutMs !== undefined ? { deliveryTimeoutMs: input.authCapture.deliveryTimeoutMs } : {}),
       ...(input.authCapture?.stateReader !== undefined ? { stateReader: input.authCapture.stateReader } : {}),
@@ -2189,7 +2288,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     body: input.body ?? null,
     rawAccept,
     // 控えは署名の前に書く。書けなければ署名しない。
-    onSigning: (authorization) => claim.signingEvm(journalRecordOf(authorization, accept, profile, input.resource)),
+    onSigning,
     fetch: fetchFn,
     sellerWaitOwnedByFetch: input.source === "sdk-pay",
     onSigned: ({ nonce, authorization }) => {
@@ -2326,20 +2425,7 @@ export async function spendJobKeySha256(text: string): Promise<string> {
   return sha256HexUtf8(text);
 }
 
-export async function spendLedgerRequestKey(
-  key: string,
-  named: boolean,
-  network: string,
-  payer: string,
-): Promise<string> {
-  if (named) {
-    const normalized = payer.startsWith("0x") ? payer.toLowerCase() : payer;
-    return sha256HexUtf8(`named\n${network}\n${normalized}\n${key}`);
-  }
-  if (key.startsWith(REQUEST_KEY_PREFIX)) return key.slice(REQUEST_KEY_PREFIX.length).toLowerCase();
-  if (/^[0-9a-f]{64}$/i.test(key)) return key.toLowerCase();
-  return sha256HexUtf8(key);
-}
+export { spendLedgerRequestKey };
 
 function ledgerHostFromResource(resource: string): string {
   try {
@@ -2347,14 +2433,6 @@ function ledgerHostFromResource(resource: string): string {
   } catch {
     return "";
   }
-}
-
-function deliveryRateFromDecision(decision: DecisionResult | null): number {
-  const l1 = (decision?.facts as { l1?: { n_delivered?: number; n_attempts?: number } } | undefined)?.l1;
-  const delivered = typeof l1?.n_delivered === "number" ? l1.n_delivered : 0;
-  const attempts = typeof l1?.n_attempts === "number" ? l1.n_attempts : 0;
-  if (attempts <= 0) return 1;
-  return delivered / attempts;
 }
 
 function isLedgerRefusalBox(v: unknown): v is { ledgerRefusal: SpendLedgerRefusal } {
@@ -2547,9 +2625,17 @@ function evaluateMoneyGate(
   // "0x10" / "1e4" / "20000.5" / " 20000 " を上限内の数に読むが、署名に載るのは**生文字列**なので、
   // 関門が見た額と署名した額が食い違う。読めない額は「いくら払うのか分からない」＝402 が読めないのと同じ語。
   if (!isDecimalUnits(accept.amount)) return ["evidence_unavailable"];
-  const units = Number(accept.amount);
-  if (!Number.isFinite(units) || units <= 0) return ["chain_or_asset_mismatch"];
-  if (units / 10 ** USDC_DECIMALS > maxPerTxUsd) return ["price_above_ceiling"];
+  let amountMicros: bigint;
+  try {
+    amountMicros = BigInt(accept.amount);
+  } catch {
+    return ["chain_or_asset_mismatch"];
+  }
+  if (amountMicros <= 0n) return ["chain_or_asset_mismatch"];
+  // The largest whole micro at or under the cap. A cap past the safe integer range (about $9 billion) counts as that range.
+  const ceilingMicros =
+    maxPerTxUsd * 10 ** USDC_DECIMALS > Number.MAX_SAFE_INTEGER ? BigInt(Number.MAX_SAFE_INTEGER) : (usdToMicrosFloor(maxPerTxUsd) ?? 0n);
+  if (amountMicros > ceilingMicros) return ["price_above_ceiling"];
   return null;
 }
 

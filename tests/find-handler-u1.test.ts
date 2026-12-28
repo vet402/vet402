@@ -30,7 +30,7 @@ function row(partial: Partial<FindListing> & Pick<FindListing, "url" | "resource
   return {
     observatoryId: partial.observatoryId ?? partial.url,
     description: partial.description ?? "Search API",
-    priceAmount: partial.priceAmount ?? "10000",
+    priceAsset: null, priceAmount: partial.priceAmount ?? "10000",
     network: partial.network ?? "eip155:8453",
     delivered30d: partial.delivered30d ?? 20,
     paidAttempts30d: partial.paidAttempts30d ?? 20,

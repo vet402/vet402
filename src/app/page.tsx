@@ -1,41 +1,72 @@
-import { operatorRunByLine } from "@/lib/operator";
-import { RelyFacts } from "@/components/site/RelyFacts";
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
-import { Inter } from "next/font/google";
-import { fragmentMono, martianMono } from "./fonts";
+import { redirect } from "next/navigation";
+import { Geist, JetBrains_Mono } from "next/font/google";
 import TrackView from "@/components/site/TrackView";
 import TrackedLink from "@/components/site/TrackedLink";
-import OutboundAnchor from "@/components/site/OutboundAnchor";
 import { HomeLivenessNote } from "@/components/site/StatusBanner";
-import { BILLING_PLANS, isStripeConfigured } from "@/lib/billing/plans";
+import { BILLING_PLANS, isStripeConfigured, sellerChangeAlertsLimitFor } from "@/lib/billing/plans";
 import { SITE_URL } from "@/lib/site-url";
-import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
-import { FindDelivered } from "@/components/site/home/FindDelivered";
-import { HomeCapabilities } from "@/components/site/home/HomeCapabilities";
-import { HomeUpdatesTeaser } from "@/components/site/home/HomeUpdatesTeaser";
-import { FindFieldLink } from "@/components/site/home/FindFieldLink";
-import { HOME_CHECK_BUTTON, HOME_FIND_BUTTON, HOME_H1, HOME_OG_TITLE } from "@/lib/og/home-copy";
+import {
+  HOME_CONNECT_BUTTON,
+  HOME_COPY_PROMPT_BUTTON,
+  HOME_H1_LINES,
+  HOME_H1_UNDERLINE,
+  HOME_LEDE,
+  HOME_LEDE_LINES,
+  HOME_OG_TITLE,
+} from "@/lib/og/home-copy";
 import { homeDescription } from "@/lib/observatory/public-settled-count";
 import { ORG_ALTERNATE_NAME, organizationJsonLd, pageMetadata, publisherOrg } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
-import { deliveredRates } from "@/lib/observatory/delivered-rates";
-import { L1DeliveredRatesTable } from "@/components/observatory/L1DeliveredRatesTable";
 import { homeLedgerOf } from "@/components/site/HomeLedger";
-import { CatalogUsabilityLine } from "@/components/observatory/CatalogUsabilityLine";
-import { getHomeExampleCached, cardDeliveredLabel, fmt, sellerRecordParts, utc } from "@/lib/observatory/home-example";
+import { getHomeExampleCached, fmt, utc } from "@/lib/observatory/home-example";
 import { getHomeVerdictSamplesCached } from "@/lib/observatory/home-verdict-samples";
-import { PasteCheck } from "@/components/site/home/PasteCheck";
-import { HomeVerdictSamples } from "@/components/site/home/HomeVerdictSamples";
-import HomePurchaseSparkline from "@/components/site/home/HomePurchaseSparkline";
-import { HomeIndexedSellers } from "@/components/site/home/HomeIndexedSellers";
-import { MetricGlossaryLink } from "@/components/observatory/MetricGlossaryLink";
-import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
-import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
-import { FIRST_SETTLED_AT as GLOSSARY_FIRST_SETTLED } from "@/lib/observatory/metrics-glossary";
-import s from "./home.module.css";
+import { HomeGetStarted } from "@/components/site/home/HomeGetStarted";
+import { isPublicExplorerTxUrl } from "@/lib/observatory/chains";
+import { readDecoration } from "@/lib/public/records-read";
+import { l1PartitionSumsToSettled } from "@/lib/home/evidence-partition";
+import {
+  HOME_PROTECT_BODY,
+  HOME_PROTECT_LABEL,
+  HOME_PROTECT_LIMITS,
+  HOME_PROTECT_PROOF,
+  HOME_PROTECT_PROOF_TX,
+  HOME_PROTECT_STEPS,
+  HOME_ROADMAP_FOOTER,
+  HOME_ROADMAP_LATER,
+  HOME_ROADMAP_NEXT,
+} from "@/lib/home/lp-fold-copy";
+import {
+  LP_BOUNDARIES,
+  LP_CODE_NOTES,
+  LP_FAQ,
+  LP_PACKAGES,
+  LP_PLUGINS,
+  LP_SCOPE,
+  LP_STAGES_TITLE,
+  LP_STEPS,
+  LP_TRUST,
+} from "@/lib/home/lp-copy";
+import { LpHeader } from "@/components/site/home/LpHeader";
+import { HomeStages } from "@/components/site/home/HomeStages";
+import { HomeSamples } from "@/components/site/home/HomeSamples";
+import { HomeDeveloper } from "@/components/site/home/HomeDeveloper";
+import { AGENT_SETUP_PROMPT } from "@/lib/home/agent-prompt";
+import { GET_STARTED_TABS } from "@/lib/home/get-started-snippets";
+import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
+import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { paidCheckRails } from "@/lib/paid-check/config";
+import { HomeTryJob } from "@/components/site/home/HomeTryJob";
+import { getHomeJobsCached } from "@/lib/observatory/home-jobs";
+import { getHomeFirstAnswerCached, HOME_FIRST_JOB, HOME_FIRST_MAX_USD } from "@/lib/observatory/home-first-answer";
+import { cleanHomeAddress, typedNeed } from "@/lib/home/typed-url";
+import { paidChangeNotifyEnabled } from "@/lib/observatory/paid-change-notify";
+import { formatPct1 } from "@/lib/util/pct";
+import { operatorRunByLine } from "@/lib/operator";
+import s from "./home-lp.module.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   return pageMetadata({
@@ -53,146 +84,113 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#090909" },
+    { media: "(prefers-color-scheme: light)", color: "#fcfcfc" },
+    { media: "(prefers-color-scheme: dark)", color: "#070707" },
   ],
 };
 
-/* vet402 front page (2026-12-09 redesign): one question answered by one real receipt. World: DESIGN.md "Front page". */
+const sans = Geist({ subsets: ["latin"], variable: "--font-lp-sans", display: "swap" });
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-lp-mono", display: "swap" });
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
-  display: "swap",
-});
-
-/** The first settled purchase in the public export (export.csv?days=365, read 2026-11-08). A past fact, so it is fixed. */
-const FIRST_SETTLED_AT = GLOSSARY_FIRST_SETTLED;
-
-function daysBetween(fromIso: string, toIso: string): number | null {
-  const a = Date.parse(fromIso);
-  const b = Date.parse(toIso);
-  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return null;
-  return Math.floor((b - a) / 86_400_000);
-}
-
-
-
-const FOOT_MAIN = [
-  { label: "Methodology", href: "/observatory/methodology" },
-  { label: "State", href: "/observatory/state" },
+const FOOT_LINKS = [
+  { label: "Connect", href: "/connect" },
+  { label: "How verdicts work", href: "/how-verdicts-work" },
+  { label: "Integrity", href: "/integrity" },
+  { label: "Decisions", href: "/decisions" },
+  { label: "Trust", href: "/trust" },
+  { label: "Reliability", href: "/reliability" },
+  { label: "Paying wallets", href: "/wallets" },
+  { label: "Records", href: "/observatory" },
   { label: "Docs", href: "/docs/api" },
-  { label: "The memo", href: "/memo" },
-  { label: "GitHub", href: "https://github.com/vet402/vet402" },
-  // 2026-12-04: Privacy sits in the same row as GitHub.
+  { label: "Blog", href: "/blog" },
+  { label: "Updates", href: "/updates" },
+  { label: "Who uses vet402", href: "/integrations" },
+] as const;
+/** What a reader has to be able to find before paying: who runs this, on what terms, and how to reach them. */
+const FOOT_LEGAL = [
+  { label: "Sign in", href: "/dashboard/login" },
+  { label: "About", href: "/about" },
+  { label: "Terms", href: "/legal/terms" },
   { label: "Privacy", href: "/legal/privacy" },
+  { label: "Commercial disclosure", href: "/legal/notice#commercial-transactions" },
+  { label: "Relationships", href: "/legal/notice#relationships" },
+  { label: "Contact", href: "/legal/notice#contact" },
+  { label: "Corrections", href: "/corrections" },
+] as const;
+const FOOT_SELLERS = [
+  { label: "Sell an API", href: "/sellers" },
+  { label: "Seller plans", href: "/sellers/plan" },
+  { label: "Seller disputes", href: "/x402/seller-disputes" },
 ] as const;
 
-type StampKind = "pass" | "unverified" | "fail";
-
-/** The three checks on the receipt, from the real row (L1, L2) and the listing's latest decision (L0). */
-function stampsOf(
-  receipt: NonNullable<Awaited<ReturnType<typeof getHomeExampleCached>>>["receipt"],
-  decision: NonNullable<Awaited<ReturnType<typeof getHomeExampleCached>>>["decision"] | null,
-): { level: string; label: string; value: string; kind: StampKind }[] {
-  const l0 = decision?.l0.status ?? null;
-  const l2 = receipt.l2;
-  return [
-    {
-      level: "L0",
-      label: "402 answer is payable",
-      value: l0 ? `${l0} · latest check` : "not read",
-      kind: l0 === "pass" ? "pass" : l0 === "fail" ? "fail" : "unverified",
-    },
-    {
-      level: "L1",
-      label: "paid, settled, delivered",
-      value: `${cardDeliveredLabel(receipt)}${receipt.httpStatus !== null ? ` · HTTP ${receipt.httpStatus}` : ""}`,
-      kind: receipt.delivered ? "pass" : receipt.held ? "unverified" : "fail",
-    },
-    {
-      level: "L2",
-      label: "answer matches its declaration",
-      value: l2 ? l2.replace(/_/g, " ") : "not checked",
-      kind: l2 === "match" ? "pass" : l2 === "mismatch" ? "fail" : "unverified",
-    },
-  ];
-}
-
-function VerdictStamp({ kind }: { kind: StampKind }) {
-  return (
-    <svg className={s.stampMark} viewBox="0 0 24 24" width="28" height="28" aria-label={kind} role="img">
-      {kind === "pass" ? <rect x="2" y="2" width="20" height="20" fill="currentColor" /> : null}
-      {kind === "unverified" ? (
-        <rect x="3" y="3" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="4 3" />
-      ) : null}
-      {kind === "fail" ? (
-        <>
-          <rect x="3" y="3" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" />
-          <path d="M7 7l10 10M17 7L7 17" stroke="currentColor" strokeWidth="2" />
-        </>
-      ) : null}
-    </svg>
-  );
-}
+const LEARN_LINKS = [
+  { label: "What is x402?", href: "/x402" },
+  { label: "Check a seller", href: "/check" },
+  { label: "Methodology", href: "/observatory/methodology" },
+  { label: "Seller reputation API", href: "/x402/seller-reputation-api" },
+  { label: "x402 trust score", href: "/x402/trust-score" },
+  { label: "ERC-8004", href: "/erc-8004" },
+  { label: "Do sellers deliver?", href: "/blog/do-x402-sellers-deliver-after-payment-2026-11" },
+  { label: "The memo", href: "/memo" },
+] as const;
 
 type HomeProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 function oneParam(v: string | string[] | undefined): string | null {
   const x = Array.isArray(v) ? v[0] : v;
-  return typeof x === "string" && x.trim() ? x : null;
+  return typeof x === "string" && x.trim() ? x.slice(0, 2048) : null;
 }
+
+const OUTCOMES = [
+  { key: "delivered", label: "delivered" },
+  { key: "notDelivered", label: "not delivered" },
+  { key: "unseen", label: "result not seen" },
+  { key: "requestError", label: "inconclusive" },
+] as const;
+
+const PLAN_IDS = ["free", "pro", "scale"] as const;
 
 export default async function Home({ searchParams }: HomeProps) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const description = await homeDescription();
-  const findQuery = oneParam((await searchParams).q);
-  const statsRead = await readRecord(() => getObservatoryStatsCached());
-  if (isRecordsUnread(statsRead)) {
-    return <PublicRecordsFailedPage title={HOME_H1} />;
-  }
-  const stats = statsRead;
-  // Decorative: example receipt card and verdict samples below the fold.
-  const [example, verdictSamples] = await Promise.all([
+  const params = await searchParams;
+  // A key in the address must not travel on in links or in the referrer.
+  const cleaned = cleanHomeAddress(params);
+  if (cleaned) redirect(cleaned);
+  const findQuery = oneParam(params.q) ?? "";
+  // The page stays up when the record cannot be read. Every number on it then says so.
+  const stats = await readDecoration(() => getObservatoryStatsCached(), null);
+  const [example, verdictSamples, firstAnswer, jobs] = await Promise.all([
     readDecoration(() => getHomeExampleCached(), null),
     readDecoration(() => getHomeVerdictSamplesCached(), null),
+    readDecoration(() => getHomeFirstAnswerCached(), null),
+    readDecoration(() => getHomeJobsCached(), []),
   ]);
   const ledger = homeLedgerOf(stats);
   const readAt = stats?.readAt ?? null;
-  const days = readAt ? daysBetween(FIRST_SETTLED_AT, readAt) : null;
-  const inconclusiveSettled = stats?.l1.inconclusiveSettled ?? 0;
-  const endpointsPaid = stats && stats.l1.endpointsSettled > 0 ? stats.l1.endpointsSettled : null;
-  // 2026-12-08.1: 引き算ではなく l1.settledNotDelivered（202・HTTP なしの結果未確認を外した数・用語集の定義）をそのまま出す。
-  const notDelivered = ledger && stats ? stats.l1.settledNotDelivered : 0;
-  const receipt = example?.receipt ?? null;
-  const decision = example?.decision ?? null;
-  const sellerLine = decision
-    ? sellerRecordParts(decision.l1.delivered, decision.l1.attempts, decision.l1.windowDays)
-    : null;
-  const l1Rates =
-    stats && stats.l1.attempts > 0
-      ? deliveredRates({
-          attempts: stats.l1.attempts,
+  const endpointsDelivered = stats ? stats.l1.endpointsDelivered : null;
+  const chainCount = ledger?.chains.length ?? 0;
+  const partitionOk = stats ? l1PartitionSumsToSettled(stats.l1) : false;
+  const outcomes =
+    stats && partitionOk && stats.l1.settled > 0
+      ? {
           delivered: stats.l1.delivered,
-          inconclusive: stats.l1.inconclusive,
-          awaitingReread: stats.l1.awaitingReread ?? 0,
-          settledResultUnseen: stats.l1.settledResultUnseen ?? 0,
-        })
+          notDelivered: stats.l1.settledNotDelivered,
+          unseen: stats.l1.settledResultUnseen,
+          requestError: stats.l1.inconclusiveSettled,
+        }
       : null;
+  const receipt = example?.receipt ?? null;
+  const description = await homeDescription();
   const organization = organizationJsonLd(
-    "Independent verification of the x402 agent-payment economy. vet402 buys from x402 endpoints, re-reads each payment on-chain, records what came back, checks it against the seller's output declaration when there is one, and publishes the results. The records cover x402 payments for AI agents, including USDC where that is the pinned asset.",
+    "vet402 buys from x402 endpoints, re-reads each payment on-chain, records what came back, checks it against the seller's output declaration when there is one, and publishes the results.",
   );
-  // 2026-08-14 SEO/AEO: WebSite ノードが欠けていた（Organization と
-  // SoftwareApplication はあった）。検索の sitelinks／エンティティ束ねに効く
-  // 基本ノードで、publisher で Organization に結ぶ。site 内検索は無いので
-  // potentialAction(SearchAction) は書かない（存在しない導線を主張しない）。
   const webSiteJsonLd = {
     "@context": "https://schema.org",
     "@type": "WebSite",
     name: "vet402",
     alternateName: ORG_ALTERNATE_NAME,
     url: SITE_URL,
-    description: "Independent verification of x402 payments for AI agents.",
+    description: `${HOME_LEDE} Independent verification of x402 payments for AI agents.`,
     publisher: publisherOrg(),
     inLanguage: "en",
     sameAs: organization.sameAs,
@@ -205,19 +203,11 @@ export default async function Home({ searchParams }: HomeProps) {
     applicationCategory: "DeveloperApplication",
     operatingSystem: "Web",
     description,
-    // An Offer is a machine-readable assertion that a plan is purchasable at
-    // this price — read by search engines and by the buying agents this product
-    // exists to serve. The paid entries are therefore tied to whether checkout
-    // can actually complete, the same `isStripeConfigured()` that gates the
-    // billing API and the paid CTA. On 2026-09-01 production advertised Pro and
-    // Scale while its checkout handed customers a TEST-mode Stripe page; the
-    // plan table below stays (it describes the tiers, which exist) but the
-    // purchase claim does not outlive the ability to honour it.
     offers: [
       {
         "@type": "Offer",
         name: BILLING_PLANS.free.name,
-        price: "0",
+        price: String(BILLING_PLANS.free.monthlyUsd),
         priceCurrency: "USD",
         description: `${BILLING_PLANS.free.monthlyLimit.toLocaleString()} keyed calls / month`,
       },
@@ -226,14 +216,14 @@ export default async function Home({ searchParams }: HomeProps) {
             {
               "@type": "Offer",
               name: BILLING_PLANS.pro.name,
-              price: "49",
+              price: String(BILLING_PLANS.pro.monthlyUsd),
               priceCurrency: "USD",
               description: `${BILLING_PLANS.pro.monthlyLimit.toLocaleString()} keyed calls / month`,
             },
             {
               "@type": "Offer",
               name: BILLING_PLANS.scale.name,
-              price: "199",
+              price: String(BILLING_PLANS.scale.monthlyUsd),
               priceCurrency: "USD",
               description: `${BILLING_PLANS.scale.monthlyLimit.toLocaleString()} keyed calls / month`,
             },
@@ -242,327 +232,378 @@ export default async function Home({ searchParams }: HomeProps) {
     ],
   };
 
+  const first = firstAnswer
+    ? {
+        shown: { url: firstAnswer.url, priceUsd: firstAnswer.priceUsd, check: firstAnswer.check, method: "GET", maxUsd: HOME_FIRST_MAX_USD },
+        job: HOME_FIRST_JOB,
+        caption: `Search: ${HOME_FIRST_JOB}, up to $${HOME_FIRST_MAX_USD}. Read ${utc(firstAnswer.readAt, false)} UTC.`,
+      }
+    : null;
+  const latest = receipt?.delivered
+    ? {
+        host: receipt.host,
+        path: receipt.path,
+        amount: receipt.amount,
+        asset: receipt.asset,
+        caption: `Latest delivered vet402 purchase, on ${receipt.chain}, ${utc(receipt.attemptedAt, false)} UTC`,
+        txUrl: isPublicExplorerTxUrl(receipt.txUrl) ? receipt.txUrl : null,
+      }
+    : null;
+  const read = readAt ? `${utc(readAt, false)} UTC` : null;
+  const numbers = outcomes && ledger && endpointsDelivered !== null ? { paid: fmt(ledger.settled), delivered: fmt(outcomes.delivered), apis: fmt(endpointsDelivered), chains: fmt(chainCount) } : null;
+  const rate = outcomes && ledger ? formatPct1(outcomes.delivered, ledger.settled) : null;
+  const flow = numbers
+    ? [
+        { title: "vet402 pays", text: `${numbers.paid} purchases with vet402's own money` },
+        { title: "Content delivered", text: `${numbers.delivered} purchases returned content` },
+        { title: "APIs recorded", text: `${numbers.apis} APIs delivered. Purchases recorded on ${numbers.chains} chains` },
+        { title: "Your agent finds", text: "Search returns APIs that delivered within your limit." },
+      ]
+    : [];
+
   return (
-    <div className={`${inter.variable} ${martianMono.variable} ${fragmentMono.variable} ${s.lp}`}>
+    <div className={`${sans.variable} ${mono.variable} ${s.lp}`}>
       <TrackView event="lp_view" withUtmSource />
-      <script
-        type="application/ld+json"
-        nonce={nonce}
-        suppressHydrationWarning
-        dangerouslySetInnerHTML={{ __html: safeJsonLd(organization) }}
-      />
-      <script
-        type="application/ld+json"
-        nonce={nonce}
-        suppressHydrationWarning
-        dangerouslySetInnerHTML={{ __html: safeJsonLd(webSiteJsonLd) }}
-      />
-      <script
-        type="application/ld+json"
-        nonce={nonce}
-        suppressHydrationWarning
-        dangerouslySetInnerHTML={{
-          __html: safeJsonLd(softwareApplicationJsonLd),
-        }}
-      />
-
-      <main className={s.wrap}>
-        <section aria-labelledby="lp-title" className={s.qHero}>
-          <div className={s.qText}>
-            <h1 id="lp-title" className={s.qTitle}>
-              {HOME_H1}
-            </h1>
-            <p className={`${s.qLede} ${s.lede}`}>{description}</p>
-            <div className={s.qActions}>
-              <FindFieldLink className={s.btn}>{HOME_FIND_BUTTON}</FindFieldLink>
-              <a href="#lp-check" className={s.btnQuiet}>
-                {HOME_CHECK_BUTTON}
-              </a>
+      <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(organization) }} />
+      <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(webSiteJsonLd) }} />
+      <script type="application/ld+json" nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: safeJsonLd(softwareApplicationJsonLd) }} />
+      <div className={s.backdrop} aria-hidden="true">
+        <svg width="100%" height="560" viewBox="0 0 1280 560" preserveAspectRatio="none">
+          {[80, 145, 225, 325, 445].map((y) => (
+            <line key={y} x1="0" y1={y} x2="1280" y2={y} />
+          ))}
+          {[-420, -220, -60, 100, 260, 420, 640, 860, 1020, 1180, 1340, 1500, 1700].map((x) => (
+            <line key={x} x1="640" y1="-120" x2={x} y2="560" />
+          ))}
+        </svg>
+      </div>
+      <div className={s.wrap}>
+        <LpHeader s={s} />
+        <main>
+          <section aria-labelledby="lp-title" className={s.hero}>
+            <div className={s.heroText}>
+              <h1 id="lp-title" className={s.h1}>
+                <span className={s.h1Line}>
+                  <span className={s.mark}>{HOME_H1_UNDERLINE}</span>
+                  {HOME_H1_LINES[0].slice(HOME_H1_UNDERLINE.length)}{" "}
+                </span>
+                <span className={s.h1Line}>{HOME_H1_LINES[1]}</span>
+              </h1>
+              <p className={s.lede}>
+                {HOME_LEDE_LINES[0]} <span className={s.ledeLine}>{HOME_LEDE_LINES[1]}</span>
+              </p>
+              {numbers ? (
+                <>
+                  <dl className={s.stats}>
+                    <div>
+                      <dt>real purchases</dt>
+                      <dd>{numbers.paid}</dd>
+                    </div>
+                    <div>
+                      <dt>APIs delivered</dt>
+                      <dd>{numbers.apis}</dd>
+                    </div>
+                    <div>
+                      <dt>chains recorded</dt>
+                      <dd>{numbers.chains}</dd>
+                    </div>
+                  </dl>
+                  <p className={s.meta}>
+                    Bought by vet402 since Aug 14, 2026. Read {readAt ? <time dateTime={readAt}>{read}</time> : null}.{" "}
+                    <a href={`${SITE_URL}/api/v1/observatory/state`} className={s.bodyLink}>
+                      Public record
+                    </a>{" "}
+                    ·{" "}
+                    <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener" className={s.bodyLink}>
+                      CC BY 4.0
+                    </a>
+                  </p>
+                </>
+              ) : (
+                <p className={`${s.stats} ${s.meta}`}>Data unavailable</p>
+              )}
+              <div className={s.actions}>
+                <TrackedLink href="#lp-connect" event="home_cta" props={{ target: "connect_agent" }} className={s.btn}>
+                  {HOME_CONNECT_BUTTON}
+                </TrackedLink>
+                <CopyPromptButton text={AGENT_SETUP_PROMPT} label={HOME_COPY_PROMPT_BUTTON} className={s.btnQuiet} fallbackClassName={s.manualCopy} />
+              </div>
             </div>
-            {ledger && readAt ? (
-              <dl className={s.facts} aria-label="The public ledger in four counts">
-                <div>
-                  <dt>
-                    <MetricGlossaryLink id="l1-settled" className={s.inlineLink} />
-                  </dt>
-                  <dd>{fmt(ledger.settled)}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <MetricGlossaryLink id="l1-delivered" className={s.inlineLink} />
-                  </dt>
-                  <dd>{fmt(ledger.delivered)}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <MetricGlossaryLink id="l1-settledNotDelivered" className={s.inlineLink}>
-                      Settled, not delivered
-                    </MetricGlossaryLink>
-                  </dt>
-                  <dd>{fmt(notDelivered)}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <MetricGlossaryLink id="l1-settledResultUnseen" className={s.inlineLink}>
-                      Settled, result not seen
-                    </MetricGlossaryLink>
-                  </dt>
-                  <dd>{fmt(stats?.l1.settledResultUnseen ?? 0)}</dd>
-                </div>
-              </dl>
-            ) : null}
-          </div>
+            <noscript>
+              <p className={s.sub}>
+                Search, checks, sample rows, tabs, and copy buttons need JavaScript. <a href="/connect">Connect</a> and <a href="/docs">Docs</a> work without it.
+              </p>
+            </noscript>
+            <HomeTryJob s={s} first={first} latest={latest} jobs={jobs} initialNeed={typedNeed(findQuery)} />
+          </section>
 
-          {receipt ? (
-            <div className={s.receiptStage}>
-            <span className={s.receiptSheet} aria-hidden="true" />
-            <span className={`${s.receiptSheet} ${s.receiptSheet2}`} aria-hidden="true" />
-            <figure className={s.receipt} aria-labelledby="lp-record">
-              <figcaption id="lp-record" className={s.receiptHead}>
-                <span><span className={s.receiptBrand}>vet402 </span>receipt</span>
-                <time dateTime={receipt.attemptedAt}>{utc(receipt.attemptedAt, false)} UTC</time>
-              </figcaption>
-              <dl className={s.receiptRows}>
-                <div>
-                  <dt>Seller</dt>
-                  <dd className={s.mono}>
-                    <span className={s.sellerHost}>{receipt.host}</span>
-                    <span className={s.sellerUrl}>
-                    {receipt.url.split(/(?<=[./])/).map((part, i) => (
-                      <span key={i}>
-                        {part}
-                        <wbr />
-                      </span>
-                    ))}
-                    </span>
-                  </dd>
+          <section id="lp-get-started" aria-labelledby="lp-get-started-title" className={`${s.panel} ${s.block}`}>
+            <h2 id="lp-get-started-title" className={s.h2}>
+              {LP_STAGES_TITLE}
+            </h2>
+            <HomeStages s={s} labelledBy="lp-get-started-title" />
+            <p className={s.scope}>{LP_SCOPE}</p>
+            <div className={s.connect} id="lp-connect">
+              <div>
+                <h3 className={s.h3}>Connect your agent</h3>
+                <ol className={s.steps}>
+                  {LP_STEPS.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+                <div className={s.connectMore}>
+                  <CopyPromptButton text={AGENT_SETUP_PROMPT} label="Copy setup prompt" className={s.btnQuiet} fallbackClassName={s.manualCopy} />
+                  <Link href="/connect">Python, Express, and more ways</Link>
                 </div>
-                <div>
-                  <dt>Paid</dt>
-                  <dd className={s.mono}>
-                    {receipt.amount} {receipt.asset} · {receipt.chain}
-                  </dd>
+                <p className={s.small}>Plugins that check before your agent pays:</p>
+                <p className={s.links}>
+                  {LP_PLUGINS.map((p) => (
+                    <a key={p.repo} href={`https://github.com/vet402/${p.repo}`}>
+                      {p.name}
+                    </a>
+                  ))}
+                </p>
+                <div className={s.scope}>
+                  {LP_CODE_NOTES.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
                 </div>
-                <div>
-                  <dt>Transaction</dt>
-                  <dd className={s.mono}>
-                    {isPublicExplorerTxUrl(receipt.txUrl) ? (
-                      <a href={receipt.txUrl} className={s.inlineLink} rel="noopener" target="_blank">
-                        {receipt.txShort}
-                      </a>
-                    ) : (
-                      receipt.txShort
-                    )}
-                  </dd>
+              </div>
+              <HomeGetStarted tabs={GET_STARTED_TABS} s={s} />
+            </div>
+          </section>
+
+          <section id="lp-evidence" aria-labelledby="lp-evidence-title" className={s.proof}>
+            <h2 id="lp-evidence-title" className={s.h2}>
+              vet402 buys first. <span className={s.h2Break}>Your agent buys next.</span>
+            </h2>
+            <p className={s.sub}>Every vet402 purchase goes public, including those that did not deliver.</p>
+            {numbers && outcomes ? (
+                <ol className={`${s.tile} ${s.flow}`}>
+                  {flow.map((f) => (
+                    <li key={f.title}>
+                      <strong>{f.title}</strong>
+                      <span>{f.text}</span>
+                    </li>
+                  ))}
+                </ol>
+            ) : (
+              <p className={s.tile}>Data unavailable</p>
+            )}
+            <div className={s.pair}>
+              <div className={s.tile}>
+                <h3 className={s.h3}>From the public record</h3>
+                <p className={s.small}>
+                  {verdictSamples?.rows.length ? `Select a row to check it above. Read ${utc(verdictSamples.readAt, false)} UTC.` : "Data unavailable"}
+                </p>
+                <HomeSamples rows={verdictSamples?.rows ?? []} s={s} />
+              </div>
+              <div className={s.tile}>
+                {outcomes ? (
+                  <>
+                    <h3 className={s.h3}>{rate} of paid purchases returned content</h3>
+                    <div className={s.meter} aria-hidden="true">
+                      {OUTCOMES.map((o) => (
+                        <span key={o.key} data-kind={o.key} style={{ flexGrow: outcomes[o.key] }} />
+                      ))}
+                    </div>
+                    <dl className={s.legend}>
+                      {OUTCOMES.map((o) => (
+                        <div key={o.key} data-kind={o.key}>
+                          <dt>{o.label}</dt>
+                          <dd>{fmt(outcomes[o.key])}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </>
+                ) : (
+                  <p>Data unavailable</p>
+                )}
+                <div className={s.trust}>
+                  {LP_TRUST.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
                 </div>
-              </dl>
-              <ol className={s.stamps} aria-label="What vet402 checked">
-                {stampsOf(receipt, decision).map((st) => (
-                  <li key={st.level} className={s.stamp}>
-                    <VerdictStamp kind={st.kind} />
-                    <span className={s.stampName}>
-                      <b>{st.level}</b> {st.label}
-                    </span>
-                    <span className={s.stampValue}>{st.value}</span>
+              </div>
+            </div>
+            <div className={s.tile}>
+              <h3 className={s.h3}>What vet402 does not do</h3>
+              <ul className={s.bounds}>
+                {LP_BOUNDARIES.map((b) => (
+                  <li key={b.title}>
+                    <strong>{b.title}</strong>
+                    <span>{b.text}</span>
                   </li>
                 ))}
-              </ol>
-              <p className={s.receiptFoot}>
-                The latest delivered purchase from the{" "}
-                <a href="/api/v1/observatory/export.csv?days=1">public export</a>, not a sample.
-                {sellerLine ? (
-                  <>
-                    {" "}
-                    {sellerLine.lead}
-                    <span className={s.nowrap}>{sellerLine.days}</span>
-                    {sellerLine.tail}
-                  </>
-                ) : null}
-              </p>
-            </figure>
+              </ul>
             </div>
-          ) : null}
-        </section>
-
-        <section id="lp-check" aria-labelledby="lp-check-title" className={s.section}>
-          <h2 id="lp-check-title" className={s.h2}>
-            Check a seller
-          </h2>
-          <p className={s.body}>Paste a URL to see the record. No key needed.</p>
-          <PasteCheck cls={s} />
-        </section>
-
-        <FindDelivered q={findQuery} s={s} />
-
-        {verdictSamples ? <HomeVerdictSamples samples={verdictSamples} s={s} /> : null}
-
-        {/* 2026-12-09 オーナー「躊躇う必要がない理由もサイト上でユーザーが把握できるようにしておいて」 */}
-        <section aria-labelledby="lp-rely" className={s.section}>
-          <RelyFacts
-            headingId="lp-rely"
-            headingClassName={s.h2}
-            listClassName={s.relyList}
-            titleClassName={s.relyTitle}
-            bodyClassName={s.relyBody}
-            linkClassName={s.relyLink}
-          />
-        </section>
-
-        <section aria-labelledby="lp-entries" className={s.section}>
-          <h2 id="lp-entries" className={s.h2}>
-            Before, while, after paying
-          </h2>
-          <HomeCapabilities s={s} />
-          <HomeUpdatesTeaser s={s} />
-          {ledger && readAt ? (
-            <div className={`${s.heroFacts} ${s.liveData}`}>
-              <p className={s.readAt}>
-                <Link href="/observatory/methodology" className={s.inlineLink}>
-                  Methodology
-                </Link>
+            <details className={`${s.tile} ${s.fold}`}>
+              <summary>How this is counted</summary>
+              <p>Since Aug 14, 2026. {read ? `Read ${read}. ` : ""}Counts cover purchases paid by vet402.</p>
+              <p>
+                Delivered means a non-empty 2xx other than 202 Accepted, or a 202 Accepted whose result vet402 later fetched and found complete, with more than status words. A 4xx is inconclusive, because it can come from the shape of vet402&apos;s own
+                request.
               </p>
-              {l1Rates ? (
-                <details className={s.liveRates}>
-                  <summary>Delivery rates by denominator</summary>
-                  <L1DeliveredRatesTable delivered={stats!.l1.delivered} rates={l1Rates} className="mt-4" />
-                </details>
-              ) : null}
-              {stats?.catalogUsability ? (
-                <CatalogUsabilityLine u={stats.catalogUsability} readDate={ledger.readDate} className={s.readAt} />
-              ) : null}
-              <p className={s.readAt}>
-                Read from the{" "}
-                <Link href="/observatory/state" className={s.inlineLink}>
-                  public state page
-                </Link>{" "}
-                at{" "}
-                <time dateTime={readAt}>
-                  {ledger.readDate} {ledger.readTime} UTC
-                </time>
-. Delivered means a non-empty 2xx other than 202 Accepted. A 4xx is inconclusive, because it can come from the shape of
-                vet402&apos;s own request.{" "}
-                <MetricGlossaryLink id="l1-inconclusiveSettled" className={s.inlineLink}>
-                  Settled, inconclusive (4xx)
-                </MetricGlossaryLink>
-                : {fmt(inconclusiveSettled)}.
-                {days !== null ? (
-                  <>
-                    {" "}
-                    <MetricGlossaryLink id="days-running" className={s.inlineLink} />: {fmt(days)} since{" "}
-                    {FIRST_SETTLED_AT.slice(0, 10)}.
-                  </>
-                ) : null}
-                <HomeLivenessNote linkClassName={s.statusLink} />{" "}
-                <a href="https://creativecommons.org/licenses/by/4.0/" className={s.inlineLink} rel="noopener">
-                  CC BY 4.0
-                </a>
-                .
+              <p>
+                This share = delivered purchases / all paid purchases. Methodology explains three other shares. Each leaves out purchases whose result was not seen.
+                {numbers ? ` Records cover ${numbers.chains} chains. Payment tools do not pay on every chain.` : ""}
               </p>
-              {days !== null && days >= 2 ? (
-                <HomePurchaseSparkline historyDays={Math.min(days, 98)} readDate={ledger.readDate} readTime={ledger.readTime} />
+              <p className={s.links}>
+                <Link href="/how-verdicts-work">Methodology</Link>
+                <Link href="/integrity">Integrity</Link>
+                <Link href="/wallets">Paying wallets</Link>
+                <a href="/api/v1/observatory/export.csv?days=365">CSV (CC BY 4.0)</a>
+              </p>
+            </details>
+          </section>
+
+          <section id="home-pricing" aria-labelledby="home-pricing-title" className={s.proof}>
+            <h2 id="home-pricing-title" className={s.h2}>
+              Start free.
+            </h2>
+            <p className={s.sub}>
+              {keylessDailyEnabled()
+                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. One search on this page uses up to 3. Decision calls and most hosted MCP calls share the count. ${paidCheckRails().base !== null ? `Past ${KEYLESS_DAILY_FREE_LIMIT}, checking a URL that has a verdict costs ${overagePriceUsdcLabel()} USDC on Base over HTTP, and hosted MCP asks for an API key.` : "The count starts again at 00:00 UTC."}`
+                : "Check URLs without a key."}
+            </p>
+            <ul className={s.plans}>
+              {PLAN_IDS.map((id) => (
+                <li key={id} className={s.panel}>
+                  <h3 className={s.h3}>{BILLING_PLANS[id].name}</h3>
+                  <p className={s.planPrice}>
+                    ${BILLING_PLANS[id].monthlyUsd}
+                    {id === "free" ? null : <small> a month</small>}
+                  </p>
+                  <p>{BILLING_PLANS[id].monthlyLimit.toLocaleString("en-US")} keyed calls a month</p>
+                  {paidChangeNotifyEnabled() ? <p>{sellerChangeAlertsLimitFor(id)} seller hosts watched</p> : null}
+                </li>
+              ))}
+            </ul>
+            <div className={s.scope}>
+              {isStripeConfigured() ? <p>Pay for Pro or Scale by card. Pro also takes USDC, for 30 days without auto-renewal.</p> : null}
+              {paidChangeNotifyEnabled() ? (
+                <p>
+                  Watched seller hosts:{" "}
+                  <Link href="/watch" className={s.bodyLink}>
+                    get an email
+                  </Link>{" "}
+                  when a payee or a delivery verdict changes.
+                </p>
               ) : null}
+              <p>Move to Pro or Scale when you need more keyed calls{paidChangeNotifyEnabled() ? " or more watched seller hosts" : ""}.</p>
+              <p>API purchases are paid separately, from your own wallet to the seller.</p>
             </div>
-          ) : (
-            <p className={s.readAt}>
+            <p className={s.actions}>
+              <Link href="/signup" className={s.btnQuiet}>
+                Get a free API key
+              </Link>
+              <Link href="/pricing" className={s.btnQuiet}>
+                See pricing
+              </Link>
+              <Link href="/sellers" className={s.btnQuiet}>
+                Sell an API
+              </Link>
+            </p>
+          </section>
+
+          <HomeDeveloper s={s}>
+            <details className={s.fold}>
+              <summary>Good to know</summary>
+              {LP_FAQ.map((row) => (
+                <div key={row.q} className={s.qa}>
+                  <h3>{row.q}</h3>
+                  <p>{row.a}</p>
+                </div>
+              ))}
+              <details className={s.fold}>
+                <summary>vet402 Protect</summary>
+                <p>{HOME_PROTECT_LABEL}</p>
+                <p>{HOME_PROTECT_BODY}</p>
+                <p>{HOME_PROTECT_STEPS}</p>
+                <p>
+                  {HOME_PROTECT_PROOF} <a href={HOME_PROTECT_PROOF_TX}>See the refund on Base</a>.
+                </p>
+                <p>{HOME_PROTECT_LIMITS}</p>
+              </details>
+            </details>
+            <details className={s.fold}>
+              <summary>Roadmap</summary>
+              <h3>Next</h3>
+              <ul>
+                {HOME_ROADMAP_NEXT.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <h3>Later</h3>
+              <ul>
+                {HOME_ROADMAP_LATER.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              <p>{HOME_ROADMAP_FOOTER}</p>
+            </details>
+            <details className={s.fold}>
+              <summary>Integrations</summary>
+              <p>{LP_PACKAGES}</p>
+              <p className={s.links}>
+                <Link href="/for/agent-developers">Agent developers</Link>
+                <Link href="/for/wallets">Wallets</Link>
+                <Link href="/for/operators">Operators</Link>
+                <Link href="/connect">Connect</Link>
+                <Link href="/updates">Updates</Link>
+              </p>
+              <p className={s.links}>
+                {LEARN_LINKS.map((l) => (
+                  <Link key={l.href} href={l.href}>
+                    {l.label}
+                  </Link>
+                ))}
+              </p>
+            </details>
+          </HomeDeveloper>
+        </main>
+
+        <footer className={s.footer}>
+          <div>
+            <p>vet402: All-in-one API buying for AI agents</p>
+            <p>© {new Date().getFullYear()} vet402</p>
+            <p>
               <HomeLivenessNote linkClassName={s.statusLink} />
             </p>
-          )}
-        </section>
-
-        <section className={s.section} aria-label="Seller records">
-          <HomeIndexedSellers
-            headingClassName={s.h2}
-            bodyClassName={s.body}
-            actionWrapClassName={s.sectionAction}
-            btnClassName={s.btnQuiet}
-          />
-        </section>
-
-        <section className={`${s.section} ${s.sectionLast}`} aria-labelledby="home-pricing">
-          <h2 id="home-pricing" className={s.h2}>
-            Pricing
-          </h2>
-          <p className={s.body}>
-            Start free with {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month.{" "}
-            <Link id="lp-erc8004" href="/erc-8004" className={s.inlineLink}>
-              ERC-8004 reputation feedback from x402 payments
-            </Link>
-            .
-          </p>
-          <div className={s.sectionAction}>
-            <Link href="/pricing" className={s.btn}>
-              See pricing
-            </Link>
-            <TrackedLink href="/connect" event="home_cta" props={{ target: "connect_agent" }} className={s.btnQuiet}>
-              Add to your agent
-            </TrackedLink>
-            <TrackedLink href="/docs/api#packages" event="home_cta" props={{ target: "record_badge" }} className={s.btnQuiet}>
-              Add a record badge
-            </TrackedLink>
           </div>
-
-        </section>
-      </main>
-
-      <footer className={s.wrap}>
-        <div className={s.foot}>
-          <p className={s.forTypeRow}>
-            <Link href="/for/agent-developers" className={s.forTypeLink}>
-              For agent developers
-            </Link>
-            <span className={s.forTypeSep} aria-hidden="true">
-              ·
-            </span>
-            <Link href="/for/wallets" className={s.forTypeLink}>
-              For wallets
-            </Link>
-            <span className={s.forTypeSep} aria-hidden="true">
-              ·
-            </span>
-            <Link href="/for/operators" className={s.forTypeLink}>
-              For operators
-            </Link>
-          </p>
-
-          <p className={s.forTypeRow}>
-            <Link href="/x402/seller-reputation-api" className={s.forTypeLink}>
-              x402 seller reputation API
-            </Link>
-            <span className={s.forTypeSep} aria-hidden="true">
-              ·
-            </span>
-            <Link href="/x402/trust-score" className={s.forTypeLink}>
-              x402 trust score
-            </Link>
-            <span className={s.forTypeSep} aria-hidden="true">
-              ·
-            </span>
-            <Link href="/blog/do-x402-sellers-deliver-after-payment-2026-11" className={s.forTypeLink}>
-              do x402 sellers deliver after payment
-            </Link>
-          </p>
-          {[FOOT_MAIN].map((links, row) => (
-            <ul key={row} className={s.footLinks}>
-              {links.map((f) =>
-                f.href.startsWith("http") ? (
-                  <li key={f.href}>
-                    <OutboundAnchor href={f.href} rel="noopener">
-                      {f.label}
-                    </OutboundAnchor>
-                  </li>
-                ) : (
-                  <li key={f.href}>
-                    <Link href={f.href}>{f.label}</Link>
-                  </li>
-                ),
-              )}
-            </ul>
-          ))}
-          <p className={s.footNote}>
-            {operatorRunByLine()}Figures on this page are measurements, shown with the time they were read.
-          </p>
-        </div>
-      </footer>
+          <div>
+            <nav aria-label="Footer" className={s.links}>
+              {FOOT_LINKS.map((f) => (
+                <Link key={f.href} href={f.href}>
+                  {f.label}
+                </Link>
+              ))}
+            </nav>
+            <nav aria-label="Sellers" className={s.links}>
+              {FOOT_SELLERS.map((f) => (
+                <Link key={f.href} href={f.href}>
+                  {f.label}
+                </Link>
+              ))}
+            </nav>
+            <nav aria-label="Company" className={s.links}>
+              {FOOT_LEGAL.map((f) => (
+                <Link key={f.href} href={f.href}>
+                  {f.label}
+                </Link>
+              ))}
+              <a href="https://github.com/vet402/vet402" rel="noopener">
+                GitHub
+              </a>
+              <a href="https://x.com/vet402_com" rel="noopener">
+                X
+              </a>
+            </nav>
+            <p>Paid seller plans do not change verdicts.</p>
+            <p>{operatorRunByLine()}Figures on this page are measurements by vet402.</p>
+          </div>
+        </footer>
+      </div>
     </div>
   );
 }

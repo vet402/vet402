@@ -42,6 +42,8 @@ import { allowlistFetch, decisionFreshness, defaultVerifiedTerms, withAutoResolv
 import { world, payToOf, API } from "./_safe-pay-harness.mjs";
 import { createFindAndPaySignatureStore } from "../dist/index.js";
 import { keypairFromSeedFill } from "./_solana-keypair.mjs";
+import { waitForLockFile } from "./_lock-held.mjs";
+import { LOCK_BASENAME } from "../dist/file-spend-ledger.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const worker = join(here, "spend-ledger-pay-worker.mjs");
@@ -2096,7 +2098,7 @@ test("§2.6 ledger busy with enforced rules → sign 0", async () => {
     mpWorker,
     JSON.stringify({ dir, rulesPath, rulesEnforced: "1", mode: "hold_lock", holdLockMs: "4000" }),
   ], { stdio: "ignore" });
-  await delay(400);
+  await waitForLockFile(join(dir, LOCK_BASENAME));
   const ledger = createTestSpendLedger(dir, 5, { rulesEnforced: true, testing: { lockWaitMs: 300 } });
   const { r, signs } = await payOrRefuseLedgerFaultCase({ dir, ledger });
   holder.kill("SIGKILL");
@@ -2112,7 +2114,7 @@ test("§2.6 ledger busy without rules → sign 1, paid, notice", async () => {
     mpWorker,
     JSON.stringify({ dir, rulesEnforced: "0", mode: "hold_lock", holdLockMs: "4000" }),
   ], { stdio: "ignore" });
-  await delay(400);
+  await waitForLockFile(join(dir, LOCK_BASENAME));
   const ledger = createTestSpendLedger(dir, 5, {
     rulesPath: null,
     rulesEnforced: false,
@@ -2127,7 +2129,7 @@ test("§2.6 ledger busy without rules → sign 1, paid, notice", async () => {
   assert.ok(r.decision.reason_codes.includes("spend_ledger_busy"));
 });
 
-test("spend_ledger_unreadable keeps paymentState not_paid and previousPayment null", async () => {
+test("spend_ledger_unreadable: paymentState is may_have_paid and previousPayment is null", async () => {
   const dir = freshDir("slp-unreadable-");
   const ledger = createTestSpendLedger(dir, 5, { rulesEnforced: true });
   writeFileSync(join(dir, "ledger-v1.json"), "{not-valid-json", { mode: 0o600 });
@@ -2147,7 +2149,7 @@ test("spend_ledger_unreadable keeps paymentState not_paid and previousPayment nu
   });
   assert.equal(r.signed, false);
   assert.equal(signs.length, 0);
-  assert.equal(r.paymentState, "not_paid");
+  assert.equal(r.paymentState, "may_have_paid");
   assert.equal(r.previousPayment, null);
   assert.ok(r.decision.reason_codes.includes("spend_ledger_unreadable"));
 });

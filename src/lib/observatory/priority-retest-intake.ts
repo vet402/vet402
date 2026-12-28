@@ -17,7 +17,7 @@
 //
 // 状態を読む口（GET ?id=<申し込みの id>・2026-12-09 監査）: handlePriorityRetestStatus。止めている間も動く。
 // ============================================================
-import { facilitatorUnavailableDetail } from "@/lib/x402/next-step";
+import { facilitatorUnavailableDetail, signatureRefusal } from "@/lib/x402/next-step";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
@@ -60,6 +60,7 @@ import {
   type PriorityRetestRow,
 } from "./priority-retest";
 import type { PriorityRetestPurchaseGate } from "./l1-runner";
+import { errorBody, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 /** paid/check と同じ: これを過ぎたら settle を始めない（maxDuration 60 秒の内に答えを返す）。 */
 export const PRIORITY_RETEST_SETTLE_START_BY_MS = 38_000;
@@ -261,7 +262,10 @@ export async function handlePriorityRetest(request: NextRequest, deps: PriorityR
     if (err instanceof BadPayment) return payment402(resourceUrl, base.payTo, rate, err.reason);
     throw err;
   }
-  if (!(await checkSignature(payment))) return payment402(resourceUrl, base.payTo, rate, "signature_does_not_match_from");
+  if (!(await checkSignature(payment))) {
+    const pl = payment.payload as { signature?: unknown; authorization: { from: string } };
+    return payment402(resourceUrl, base.payTo, rate, await signatureRefusal(pl.authorization, pl.signature));
+  }
 
   // 2026-12-09 証明の監査: 残高の無い使い捨ての鍵で重い判定を走らせないよう、CDP の verify（残高と署名）を判定より先にする。
   if (!cdpConfigured()) return json({ error: "facilitator_unconfigured", charged: false }, 503, rate);
@@ -427,17 +431,17 @@ export async function handlePriorityRetestStatus(request: NextRequest, deps: { d
   const rate = gate.headers;
   const params = request.nextUrl.searchParams;
   const unknown = [...params.keys()].filter((k) => k !== "id");
-  if (unknown.length > 0) return json({ error: "invalid_request", unknown_params: unknown }, 400, rate);
+  if (unknown.length > 0) return json(errorBody({ error: "invalid_request", message: "id is the only query parameter here. Example: ?id=<the id from the 200 answer of the POST>", unknown_params: unknown }), 400, rate);
   const id = params.get("id") ?? "";
-  if (!isPriorityRetestId(id)) return json({ error: "invalid_id", expected: "?id=<the id from the 200 answer of the POST>" }, 400, rate);
+  if (!isPriorityRetestId(id)) return json(errorBody({ error: "invalid_id", message: "id must be the id from the 200 answer of the POST.", expected: "?id=<the id from the 200 answer of the POST>" }), 400, rate);
   const db = deps.db === undefined ? getDb() : deps.db;
-  if (!db) return json({ error: "temporarily_unavailable" }, 503, rate);
+  if (!db) return json(errorBody({ error: "temporarily_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), 503, rate);
   try {
     const body = await readPriorityRetestStatus(db, id);
-    if (!body) return json({ error: "not_found" }, 404, rate);
+    if (!body) return json(errorBody({ error: "not_found", message: "No priority re-test has this id. Use the id from the 200 answer of the POST. To verify a URL before paying, call GET https://vet402.com/api/v1/check?url=<https URL>." }), 404, rate);
     return json(body, 200, rate);
   } catch (err) {
     logServerErrorSafe("priority_retest_status_read", err);
-    return json({ error: "temporarily_unavailable" }, 503, rate);
+    return json(errorBody({ error: "temporarily_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), 503, rate);
   }
 }

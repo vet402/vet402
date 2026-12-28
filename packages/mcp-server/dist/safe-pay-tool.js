@@ -18,7 +18,7 @@
  */
 import { resolveMcpBearerApiKey } from "./api-client.js";
 import { releaseSessionSpend, sessionCapUsd, tryReserveSessionSpend } from "./policy-env.js";
-import { answerKind, DEFAULT_CONTENT_CHARS, MAX_CONTENT_BYTES, moneySummary, PAID_CONTENT_DIR_ENV, readPaidContent, READ_LIMIT_MS, } from "./paid-content.js";
+import { answerKind, answerNotDeliveredSummary, DEFAULT_CONTENT_CHARS, MAX_CONTENT_BYTES, moneySummary, WALLET_ERROR_SUMMARY, PAID_CONTENT_DIR_ENV, readPaidContent, READ_LIMIT_MS, } from "./paid-content.js";
 import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
@@ -54,6 +54,7 @@ function earlierLookup(input, deps) {
         body: input.body ?? null,
         payer: deps.signer?.address ?? null,
         paymentJournal: deps.paymentJournal,
+        ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
         ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
     };
@@ -62,6 +63,15 @@ async function finishSafePayRefusal(output, lookup) {
     if (output.paid || output.payment_state !== "not_paid")
         return output;
     return applyEarlierPayment({ ...output, signed: false }, lookup);
+}
+export function paymentNonceFromSdkResult(result) {
+    for (let i = result.attempts.length - 1; i >= 0; i -= 1) {
+        const nonce = result.attempts[i]?.nonce;
+        if (typeof nonce === "string" && nonce.length > 0)
+            return nonce;
+    }
+    const prev = result.previousPayment;
+    return typeof prev?.nonce === "string" && prev.nonce.length > 0 ? prev.nonce : null;
 }
 export async function runSafePayTool(input, deps) {
     const lookup = earlierLookup(input, deps);
@@ -116,6 +126,7 @@ async function runSafePayToolCore(input, deps) {
             ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
             ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
             ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
+            ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
         });
         spent = Math.min(maxUsd, Math.max(Number.isFinite(result.spentUsd) ? result.spentUsd : maxUsd, wallet.signedUsd() ?? maxUsd));
         const signed = result.attempts.some((a) => a?.signed === true);
@@ -146,10 +157,32 @@ async function runSafePayToolCore(input, deps) {
             busyFiles,
             toolCapFieldName: "maxUsd",
         });
+        const urlForSummary = result.finalUrl ?? input.url;
+        const prevRecord = result.previousPayment;
+        const prevSaved = typeof prevRecord?.answerSavedPath === "string" ? prevRecord.answerSavedPath : null;
+        const undelivered = result.reasonCodes.some((c) => String(c).includes("answer_not_delivered"));
+        const summaryLead = result.status === "no_payment_required"
+            ? "The seller answered without asking for a payment."
+            : undelivered && result.status === "already_paid"
+                ? answerNotDeliveredSummary(urlForSummary, prevSaved ?? content?.saved_to)
+                : moneySummary({
+                    state,
+                    answer,
+                    url: urlForSummary,
+                    earlier: !signed,
+                    status: result.status,
+                    reasonCodes: result.reasonCodes,
+                    previousPayment: result.previousPayment,
+                });
+        const responseOut = prevSaved !== null && content !== null && content.saved_to === null
+            ? { ...content, saved_to: prevSaved }
+            : content;
+        const shapeNote = result.delivery?.shapeMatches === false
+            ? "The answer arrived, but its shape differs from the one the seller declared. Read it before you use it."
+            : null;
         const lines = [
-            result.status === "no_payment_required"
-                ? "The seller answered without asking for a payment."
-                : moneySummary({ state, answer, url: result.finalUrl ?? input.url, earlier: !signed, status: result.status, reasonCodes: result.reasonCodes }),
+            summaryLead,
+            ...(shapeNote === null ? [] : [shapeNote]),
             `Signed ${spent} USD of ${maxUsd} USD in ${result.attempts.length} attempt(s).`,
             ...notes,
             ...spendExtra,
@@ -169,7 +202,7 @@ async function runSafePayToolCore(input, deps) {
             refund_request: result.refundRequest,
             reason_codes: [...result.reasonCodes, ...(deps.additionalSpendReasonCodes ?? [])],
             previous_payment: result.previousPayment ?? null,
-            response: content,
+            response: responseOut,
             summary: lines.join(" "),
             ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
             ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
@@ -193,7 +226,7 @@ async function runSafePayToolCore(input, deps) {
             return refused("payment_journal_unwritable", maxUsd, JOURNAL_UNWRITABLE);
         }
         if (wallet.asked())
-            return refused("wallet_did_not_sign", maxUsd, "Not paid. The wallet returned an error and signed nothing. Calling again is safe.");
+            return refused("wallet_did_not_sign", maxUsd, WALLET_ERROR_SUMMARY);
         // Bad input. Nothing was signed.
         throw error;
     }

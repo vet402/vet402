@@ -10,13 +10,15 @@ import {
   runBillingConfigCheck,
   type BillingConfigCheckItem,
 } from "@/lib/billing/config-check";
+import { SITE_URL } from "@/lib/site-url";
+
+const CANONICAL_BILLING_WEBHOOK = `${SITE_URL.replace(/\/$/, "")}/api/billing/webhook`;
 
 const LEAK_KEY = "sk_live_LEAK_BILLING_CFG_0123456789";
 const LEAK_PRICE_PRO = "price_LEAK_PRO_BILLING_CFG";
 const LEAK_PRICE_SCALE = "price_LEAK_SCALE_BILLING_CFG";
 const LEAK_PRICE_PACK5 = "price_LEAK_PACK5_BILLING_CFG";
 const LEAK_PRICE_PACK20 = "price_LEAK_PACK20_BILLING_CFG";
-const LEAK_WEBHOOK_PATH = "https://leak-host.example/LEAK_WEBHOOK_SECRET_PATH/api/billing/webhook";
 
 function itemOf(items: BillingConfigCheckItem[], name: string): BillingConfigCheckItem {
   const row = items.find((r) => r.item === name);
@@ -214,7 +216,7 @@ test("matrix: subscription prices ok and mismatches", async () => {
       {
         id: "we_leak",
         object: "webhook_endpoint",
-        url: LEAK_WEBHOOK_PATH,
+        url: CANONICAL_BILLING_WEBHOOK,
         enabled_events: [...BILLING_WEBHOOK_EVENTS],
         status: "enabled",
       } as Stripe.WebhookEndpoint,
@@ -345,7 +347,7 @@ test("matrix: prepaid prices and env missing", async () => {
           ...prepaidBasePrices(),
           [LEAK_PRICE_PACK5]: prepaidPrice("pack5", c.patch),
         },
-        webhookEndpoints: [prepaidGoodWebhook("https://example.test/api/billing/webhook")],
+        webhookEndpoints: [prepaidGoodWebhook(CANONICAL_BILLING_WEBHOOK)],
       }),
       prepaidBaseEnv,
       () => runBillingConfigCheck(),
@@ -361,7 +363,7 @@ test("matrix: prepaid prices and env missing", async () => {
     stripeMock({
       prices: prepaidBasePrices(),
       priceThrows: [LEAK_PRICE_PACK5],
-      webhookEndpoints: [prepaidGoodWebhook("https://example.test/api/billing/webhook")],
+      webhookEndpoints: [prepaidGoodWebhook(CANONICAL_BILLING_WEBHOOK)],
     }),
     prepaidBaseEnv,
     () => runBillingConfigCheck(),
@@ -400,7 +402,7 @@ test("matrix: webhook missing, disabled, duplicate, events_missing, unread, pagi
     ({
       id: "we_1",
       object: "webhook_endpoint",
-      url: "https://example.test/api/billing/webhook",
+      url: CANONICAL_BILLING_WEBHOOK,
       enabled_events: [...BILLING_WEBHOOK_EVENTS],
       status: "enabled",
       ...extra,
@@ -478,8 +480,8 @@ test("matrix: webhook missing, disabled, duplicate, events_missing, unread, pagi
     { ...baseEnv, NEXT_PUBLIC_APP_URL: undefined },
     () => runBillingConfigCheck(),
   );
-  assert.equal(itemOf(noUrl.items, "stripe_webhook").status, "not_configured");
-  assert.equal(noUrl.allOk, false);
+  assert.equal(itemOf(noUrl.items, "stripe_webhook").status, "ok");
+  assert.equal(noUrl.allOk, true);
 
   const noClient = await withStripeEnv(
     null,
@@ -533,7 +535,7 @@ test("matrix: webhook missing, disabled, duplicate, events_missing, unread, pagi
 });
 
 test("enabled webhook stays ok when a disabled twin remains", async () => {
-  const url = "https://example.test/api/billing/webhook";
+  const url = CANONICAL_BILLING_WEBHOOK;
   const prices = {
     [LEAK_PRICE_PRO]: subscriptionPrice("pro"),
     [LEAK_PRICE_SCALE]: subscriptionPrice("scale"),
@@ -653,7 +655,7 @@ test("cron route: 200 when all ok and 500 when mismatch", async () => {
       [LEAK_PRICE_PACK20]: prepaidPrice("pack20"),
     },
     webhookEndpoints: [
-      goodWebhookEndpoint("https://example.test/api/billing/webhook"),
+      goodWebhookEndpoint(CANONICAL_BILLING_WEBHOOK),
     ],
   });
 

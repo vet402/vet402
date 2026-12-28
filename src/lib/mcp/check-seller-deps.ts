@@ -8,16 +8,20 @@ import type {
   resolveForRoute as resolveForRouteFn,
   EndpointRef,
 } from "@/lib/resolve/lookup";
+import type { RelatedListingReaders } from "@/lib/resolve/related-listings";
 import type { AlternativeGate } from "@/lib/alternatives/confirm";
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
+import type { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import type { CheckSellerOutput, DeliveredOnNetwork, L1PurchaseOut } from "./schemas";
 
 /** ① check_x402_seller が読む読み手だけ（tests の最小 fake deps 用）。 */
-export type CheckSellerDeps = {
+export type CheckSellerDeps = RelatedListingReaders & {
   resolve: typeof resolveFn;
   resolveForRoute?: typeof resolveForRouteFn;
   captureUsageNetwork?: (network: string) => void;
   decide: typeof decideFn;
+  /** 売り手の宣言（call_with の材料）。無い・読めないときは call_with を付けずに答える。 */
+  listingDetails?: import("@/lib/find/declared-schema-read").ListingDetailReader;
   l1Purchases: (endpointId: string) => Promise<L1PurchaseOut[]>;
   verdictAlternativesIndex?: () => Promise<VerdictAlternativesIndex | null>;
   verdictAlternativesGate?: AlternativeGate;
@@ -37,6 +41,16 @@ export type CheckSellerDeps = {
   sellerProtectRegistrationForRequest?: import("@/lib/protect/seller-registration").SellerProtectRegistration;
   /** network_unmatched の delivered_on_network 読み（試験で差し替える。省略時は DB の readDeliveredOnNetwork）。 */
   deliveredOnNetwork?: (resourceId: string, chainCaip: string) => Promise<DeliveredOnNetwork | null>;
+  /** 鍵ありの呼び手の名簿（鍵なしは undefined で全体ブロックだけ効く）。 */
+  apiKeyId?: string;
+  /** 1 要求内での名簿照合の合流・batch 照合。 */
+  manualListSession?: ManualListLookupSession;
+  /** presign の challenge accept.pay_to など、キャッシュの外で足す財布。 */
+  extraManualListWallets?: readonly string[];
+  /** batch がまとめて名簿を当てるとき、check の戻りでは名簿を当てない。 */
+  omitManualListOnCheck?: boolean;
+  /** 名簿に当たったあとの通し直し（共有控えには入れない）。 */
+  checkSellerOperatorBlacklist?: boolean;
 };
 
 export type CheckSellerFn = (

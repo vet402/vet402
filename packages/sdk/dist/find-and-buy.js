@@ -5,7 +5,7 @@
 import { DEFAULT_API_URL } from "./index.js";
 import { findBuyJobKeySha256, jobFingerprintFromKey, normalizeFindBuySource, } from "./find-buy-job.js";
 import { amountUsdToMicrosExact, maxUsdForMicrosCap, resolveMaxPerTxUsd, usdToMicrosFloor, } from "./find-buy-ceiling.js";
-import { gateFindBuyQuoteByLedger } from "./find-buy-ledger-gate.js";
+import { readFindBuyQuoteLedger } from "./find-buy-ledger-gate.js";
 import { checkVet402Resource } from "./vet402-resource-check.js";
 import { probeSellerQuote402 } from "./find-buy-quote-probe.js";
 import { createFindBuyQuoteStore, QUOTE_TTL_MS, quoteMatchesJob, validateQuoteId, } from "./file-find-buy-quote-store.js";
@@ -13,6 +13,7 @@ import { isSpendRowPending, parseSpendLedgerFile, SpendLedgerRefusal, } from "./
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
+import { DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, reconcileSpendLedgerRow, reportLedgerJob } from "./payment-guard.js";
 import { findBuyCandidates, MAX_FIND_BUY_CANDIDATES, } from "./find-buy-candidates.js";
 const MAX_CANDIDATES = MAX_FIND_BUY_CANDIDATES;
 const BASE_PROFILE = CHAIN_PROFILES.base;
@@ -37,6 +38,50 @@ function hostOf(url) {
 }
 function microsToUsdDisplay(micros) {
     return Number(BigInt(micros)) / 1_000_000;
+}
+/** An earlier payment for the same job stopped this call. The reason decides what is said about the money. */
+function stoppedByEarlierPayment(reason, row, finalUrl) {
+    return {
+        status: "paid_outcome_unknown",
+        finalUrl,
+        spentUsd: 0,
+        reasonCodes: [reason],
+        paymentState: reason === "previous_payment_settled" ? "paid" : "may_have_paid",
+        quoteBound: true,
+        response: null,
+        attempts: [],
+        previousPayment: journalRecordFromSpendLedgerRow(row, CHAIN_PROFILES.base),
+    };
+}
+/** Pending rows of one job that one call reads on the chain. */
+const MAX_ROWS_READ = 5;
+/** What the ledger says about a quote, after the chain was read for each payment of the job whose result is unclear. */
+async function quoteLedgerStop(options, fetchFn, quote) {
+    const read = () => readFindBuyQuoteLedger(options.spendDir, quote.jobKey, quote.createdAtMs);
+    let seen = await read();
+    for (let i = 0; i < MAX_ROWS_READ && seen.gate === "blocked_pending" && seen.row !== null; i += 1) {
+        const corrected = await reconcileSpendLedgerRow({
+            ledger: options.spendLedger,
+            row: seen.row,
+            profile: CHAIN_PROFILES.base,
+            rpcUrl: options.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS.base : options.rpcUrl,
+            fetch: fetchFn,
+        });
+        if (!corrected)
+            break;
+        seen = await read();
+    }
+    if (seen.gate === "allowed")
+        return null;
+    if (seen.gate === "unreadable" || seen.row === null)
+        return refuseBuy(["spend_ledger_unreadable"], true);
+    if (seen.gate === "blocked_pending")
+        return stoppedByEarlierPayment("previous_payment_pending", seen.row, quote.url);
+    // Paid and answered: the job is done, so only the quote is old. Paid, and the answer is missing or waits for its
+    // acknowledgement: that payment is the news.
+    if (seen.row.delivered === false || seen.row.answerPending === true)
+        return stoppedByEarlierPayment("previous_payment_settled", seen.row, quote.url);
+    return refuseBuy(["quote_stale"], true);
 }
 function refuseBuy(codes, quoteBound = false, extra = {}) {
     return {
@@ -90,8 +135,14 @@ function safePayFieldsForFindBuy(url, result) {
         ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
 }
-async function quotePolicyRefusal(url, fetchFn, apiBase, allowWarn, allowUnknown) {
-    const check = await checkVet402Resource(url, { fetch: fetchFn, apiBase, method: "GET" });
+async function quotePolicyRefusal(url, fetchFn, apiBase, apiKey, allowWarn, allowUnknown) {
+    const check = await checkVet402Resource(url, {
+        fetch: fetchFn,
+        apiBase,
+        method: "GET",
+        network: BASE_PROFILE.network,
+        ...(apiKey === undefined ? {} : { apiKey }),
+    });
     if (check.recommendation === "ALLOW")
         return null;
     if (check.recommendation === "WARN") {
@@ -101,6 +152,9 @@ async function quotePolicyRefusal(url, fetchFn, apiBase, allowWarn, allowUnknown
         return "payee_recommendation_block";
     if (check.verdict === "unlisted") {
         return allowUnknown === true ? null : "resource_uncatalogued";
+    }
+    if (check.reasonCode === "keyless_daily_limit" || check.reasonCode === "rate_limited") {
+        return check.reasonCode;
     }
     if (check.blockedByPolicy || check.verdict === "unavailable")
         return "evidence_unavailable";
@@ -259,6 +313,7 @@ export function resolveFindBuyPayFinish(input) {
                 quoteBound,
                 response: result.response,
                 ...extras,
+                ...(result.previousPayment === null ? {} : { previousPayment: result.previousPayment }),
             };
         }
         return {
@@ -434,6 +489,9 @@ export async function quoteFindAndBuy(source, options) {
     const jobKey = await findBuyJobKeySha256(payer, source);
     const fetchFn = options.fetch ?? globalThis.fetch;
     const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
+    const quoteApiKey = options.apiKey !== undefined && typeof options.apiKey === "string" && options.apiKey.trim() !== ""
+        ? options.apiKey.trim()
+        : undefined;
     const checkTimeoutMs = options.checkTimeoutMs ?? DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS;
     const cap = resolveMaxPerTxUsd(options.maxUsd, options.maxPerTxCeilingUsd);
     if (cap.refusedInput) {
@@ -525,7 +583,7 @@ export async function quoteFindAndBuy(source, options) {
             alternatives.push({ url, host: hostOf(url), quoteStatus: "skipped_cap" });
             continue;
         }
-        const policyCode = await quotePolicyRefusal(url, fetchFn, apiBase, options.allowWarn, options.allowUnknown);
+        const policyCode = await quotePolicyRefusal(url, fetchFn, apiBase, quoteApiKey, options.allowWarn, options.allowUnknown);
         if (policyCode !== null) {
             alternatives.push({ url, host: hostOf(url), quoteStatus: policyCode });
             continue;
@@ -596,6 +654,35 @@ export async function buyFindAndBuy(source, options) {
     if (!options.spendLedger) {
         return refuseBuy(["spend_ledger_unreadable"]);
     }
+    const result = await buyOnce(source, options);
+    if (result.paymentState !== "not_paid" || result.reasonCodes.includes("wallet_did_not_sign"))
+        return result;
+    // Why this call stopped says nothing about an earlier payment for the job, so the ledger is asked.
+    let jobKey;
+    try {
+        jobKey = await findBuyJobKeySha256(String(options.account.address), source);
+    }
+    catch {
+        // Not a job, so nothing was ever paid for it.
+        return result;
+    }
+    const earlier = await reportLedgerJob({
+        ledger: options.spendLedger, jobKeys: [jobKey], rpcUrl: options.rpcUrl, fetch: options.fetch ?? globalThis.fetch,
+    });
+    if (earlier.paymentState === "not_paid")
+        return result;
+    const reasonCodes = [...new Set([...result.reasonCodes, ...(earlier.reasonCodes ?? [])])];
+    if (earlier.unreadable)
+        return { ...result, paymentState: earlier.paymentState, reasonCodes };
+    return {
+        ...result,
+        status: result.status === "refused" ? "paid_outcome_unknown" : result.status,
+        paymentState: earlier.paymentState,
+        previousPayment: earlier.previousPayment,
+        reasonCodes,
+    };
+}
+async function buyOnce(source, options) {
     let norm;
     try {
         norm = normalizeFindBuySource(source);
@@ -639,13 +726,9 @@ export async function buyFindAndBuy(source, options) {
             return refuseBuy(["quote_job_mismatch"], true);
         if (quote.selected === null)
             return refuseBuy(["quote_stale"], true);
-        const ledgerGate = await gateFindBuyQuoteByLedger(options.spendDir, quote.jobKey, quote.createdAtMs);
-        if (ledgerGate === "unreadable")
-            return refuseBuy(["spend_ledger_unreadable"], quoteBound);
-        if (ledgerGate === "blocked_pending")
-            return refuseBuy(["previous_payment_pending"], quoteBound);
-        if (ledgerGate === "blocked_stale")
-            return refuseBuy(["quote_stale"], true);
+        const stop = await quoteLedgerStop(options, fetchFn, { jobKey, createdAtMs: quote.createdAtMs, url: quote.selected.url });
+        if (stop !== null)
+            return stop;
         if (!acceptIsBaseUsdc(quote.selected))
             return refuseBuy(["safe_pay"], true);
         const quoteCap = BigInt(quote.selected.amountMicros);
@@ -664,6 +747,9 @@ export async function buyFindAndBuy(source, options) {
         };
         findBuy = { jobKey, quoteIssuedAtMs: quoteIssuedAt };
     }
+    // Asked, answered with an error, and signed are three things: a wallet that only ever answered with errors made no payment.
+    const walletCalls = { asked: 0, failed: 0 };
+    const walletSignedNothing = () => walletCalls.asked > 0 && walletCalls.failed === walletCalls.asked;
     let paymentSigningStarted = false;
     let paymentSigningUrl = null;
     let signingCandidateUrl = null;
@@ -674,7 +760,14 @@ export async function buyFindAndBuy(source, options) {
             if (paymentSigningUrl === null && signingCandidateUrl !== null) {
                 paymentSigningUrl = signingCandidateUrl;
             }
-            return options.account.signTypedData(typed);
+            walletCalls.asked += 1;
+            try {
+                return await options.account.signTypedData(typed);
+            }
+            catch (error) {
+                walletCalls.failed += 1;
+                throw error;
+            }
         },
     };
     const session = options.sessionSpend;
@@ -699,6 +792,7 @@ export async function buyFindAndBuy(source, options) {
         fetch: fetchFn,
         checkTimeoutMs,
         spendLedger: options.spendLedger,
+        ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
         jobKeys: [jobKey],
         network: "base",
         ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
@@ -806,6 +900,13 @@ export async function buyFindAndBuy(source, options) {
                 });
             }
             catch (error) {
+                if (walletSignedNothing()) {
+                    // The quote goes back too, so the same quote can be bought once the wallet agrees.
+                    if (claimedQuoteId !== undefined)
+                        await store.abortClaim(claimedQuoteId);
+                    releaseSession(0n);
+                    return { ...refuseBuy(["wallet_did_not_sign"], quoteBound), finalUrl: url, protectRefund: findProtectRefund };
+                }
                 if (claimedQuoteId !== undefined) {
                     if (paymentSigningStarted) {
                         try {

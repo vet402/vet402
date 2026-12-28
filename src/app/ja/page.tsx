@@ -11,9 +11,9 @@ import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 import { SITE_URL } from "@/lib/site-url";
 
 export const metadata: Metadata = pageMetadata({
-  title: "vet402：x402 決済の公開台帳",
+  title: "vet402：AI エージェントの API 購入をこれ1つで",
   description:
-    "vet402 は x402 出品者を自社資金で購入し、決済後に応答が届いたかを公開台帳として記録するサービスです。",
+    "用途と予算を渡すと、エージェントが API を探して確かめ、自分の財布から買い、支払いを確かめられます。判定の元は、vet402 が自社の資金で買った記録です。",
   path: "/ja",
   languages: {
     en: SITE_URL,
@@ -45,9 +45,18 @@ export default async function JaPage() {
           </p>
           <h1 className="page-title text-brand-deep">vet402 とは</h1>
           <p>
-            vet402 は、エージェント向け x402 決済について、出品者を自社資金で購入し、決済後の応答を計測して公開する台帳です。
+            AI エージェントの API 購入を、これ1つでまかなえます。用途と予算を渡すと、API を探して確かめ、自分の財布から買い、支払いを確かめられます。
           </p>
-          <p>エージェントが支払う前に、過去の購入記録と ALLOW・WARN・BLOCK の推奨を参照できます。</p>
+          <p>
+            先に買うのは vet402 です。x402 決済の API を自社の資金で買い、届いたかどうかを公開台帳に記録しています。支払う前に見る ALLOW・WARN・BLOCK は、この記録と支払い条件から出します。
+          </p>
+          <p>
+            買う手順は{" "}
+            <Link href="/#lp-connect" className="doc-link">
+              接続の手順（英語）
+            </Link>
+            にあります。
+          </p>
           <p>ここに載る数値は測定結果であり、支払いや配達を保証するものではありません。</p>
         </header>
 
@@ -105,7 +114,7 @@ export default async function JaPage() {
             <code>npm install vet402</code> の <code>check()</code> は recommendation、reasonCodes、verifiedTerms、resourceId、evidenceUrl、retrievedAt、scoredAt を返します。delivery と evidence_age は返しません。同じ記録を HTTP か MCP で読んでください。
           </p>
           <p className="mt-2">
-            MCP は <code>https://vet402.com/mcp</code> です。鍵は要りません。tools/list の順は find_x402_sellers、gateway_pay_plan、check_x402_seller、check_my_x402_endpoint、check_payment_proof、check_after_payment、check_8004_agent、check_nearai_attestation、check_concordium_agent、get_purchase_receipts、safe_pay_plan、request_payment_approval、get_payment_approval、check_github_repo です。request_payment_approval と get_payment_approval は、人に支払いの承認を頼む道具で、読むだけではありません。
+            MCP は <code>https://vet402.com/mcp</code> です。鍵は要りません。tools/list の順は find_x402_sellers、check_x402_seller、check_after_payment、gateway_pay_plan、check_my_x402_endpoint、check_payment_proof、check_8004_agent、check_nearai_attestation、check_concordium_agent、get_purchase_receipts、safe_pay_plan、request_payment_approval、get_payment_approval、check_github_repo です。request_payment_approval と get_payment_approval は、人に支払いの承認を頼む道具で、読むだけではありません。
           </p>
           <p className="mt-2">
             API キーが要るのは、キーを付けた decision や webhook の作成、watchlist への追加など、月次の keyed calls です。売り手の check 自体は鍵なしです。支払ったあとの照合は{" "}

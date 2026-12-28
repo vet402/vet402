@@ -5,6 +5,7 @@
  * Rolling windows match {@link evaluateSpendRules} in spend-rules.ts.
  */
 import { profileForCaip2 } from "./chain-profile.js";
+import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import {
   evaluateSpendRules,
   type SpendIntent,
@@ -12,6 +13,7 @@ import {
   type SpendRuleRefusal,
   type SpendRules,
 } from "./spend-rules.js";
+import { ledgerRowMatchesPaymentMark } from "./payment-mark.js";
 
 export const LEDGER_VERSION = 1 as const;
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -22,8 +24,6 @@ export const APPROVAL_HOLD_TTL_MS = 25 * 60 * 1000;
 const MICROS_PER_USD = 1_000_000n;
 const MAX_EXACT_MICROS = BigInt(Number.MAX_SAFE_INTEGER);
 const SHA256_HEX = /^[0-9a-f]{64}$/i;
-const EVM_FACT_KEYS = new Set(["nonce", "validAfter", "validBefore"]);
-const SVM_FACT_KEYS = new Set(["memo", "messageB64", "lastValidBlockHeight", "signedSlot"]);
 
 export const SPEND_LEDGER_FAILURES = [
   "spend_ledger_unreadable",
@@ -76,6 +76,10 @@ export type SpendLedgerRow = {
   svm: SpendLedgerSvmFacts | null;
   txHash: string | null;
   delivered: boolean | null;
+  /** True while the answer is not acknowledged by the caller (optional, forward-compatible). */
+  answerPending?: boolean;
+  /** Path on disk when the answer was saved but not delivered to the caller (optional). */
+  answerSavedPath?: string;
   tool: string | null;
   sent?: boolean;
   approvalUrl?: string;
@@ -104,7 +108,8 @@ const ROW_STRING_FIELDS = [
   "txHash",
 ] as const;
 
-const ROW_ALLOWED = new Set([
+/** Every field a ledger row may hold. {@link validateSpendLedgerRow} reads back each of them. */
+export const SPEND_LEDGER_ROW_FIELDS = [
   ...ROW_STRING_FIELDS,
   "at",
   "updatedAt",
@@ -114,10 +119,12 @@ const ROW_ALLOWED = new Set([
   "evm",
   "svm",
   "delivered",
+  "answerPending",
+  "answerSavedPath",
   "sent",
   "approvalUrl",
   "approvalExpiresAt",
-]);
+] as const;
 
 const FORBIDDEN_ROW_KEYS = new Set([
   "signature",
@@ -197,12 +204,14 @@ function isSha256Hex(value: string): boolean {
   return SHA256_HEX.test(value);
 }
 
+function holdsSecret(raw: Record<string, unknown>): boolean {
+  return Object.keys(raw).some((key) => FORBIDDEN_ROW_KEYS.has(key));
+}
+
 function parseEvm(raw: unknown): SpendLedgerEvmFacts | null {
   if (raw === null) return null;
   if (!isPlainObject(raw)) return null;
-  for (const key of Object.keys(raw)) {
-    if (!EVM_FACT_KEYS.has(key)) return null;
-  }
+  if (holdsSecret(raw)) return null;
   if (typeof raw.nonce !== "string" || typeof raw.validAfter !== "string" || typeof raw.validBefore !== "string") return null;
   return { nonce: raw.nonce, validAfter: raw.validAfter, validBefore: raw.validBefore };
 }
@@ -210,9 +219,7 @@ function parseEvm(raw: unknown): SpendLedgerEvmFacts | null {
 function parseSvm(raw: unknown): SpendLedgerSvmFacts | null {
   if (raw === null) return null;
   if (!isPlainObject(raw)) return null;
-  for (const key of Object.keys(raw)) {
-    if (!SVM_FACT_KEYS.has(key)) return null;
-  }
+  if (holdsSecret(raw)) return null;
   if (typeof raw.memo !== "string" || typeof raw.messageB64 !== "string") return null;
   const lvb = raw.lastValidBlockHeight;
   const slot = raw.signedSlot;
@@ -226,13 +233,13 @@ function parseSvm(raw: unknown): SpendLedgerSvmFacts | null {
   };
 }
 
-/** Reject extra or secret-shaped fields on one ledger row. */
+/**
+ * One ledger row with every known field checked. A field this version does not know is left out. A field that would
+ * hold a secret, or a known field with a wrong value, makes the row unreadable.
+ */
 export function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null {
   if (!isPlainObject(raw)) return null;
-  for (const key of Object.keys(raw)) {
-    if (FORBIDDEN_ROW_KEYS.has(key)) return null;
-    if (!ROW_ALLOWED.has(key)) return null;
-  }
+  if (holdsSecret(raw)) return null;
   const state = raw.state;
   const kind = raw.kind;
   if (state !== "reserved" && state !== "settled" && state !== "unknown" && state !== "released") return null;
@@ -259,6 +266,8 @@ export function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null {
   const svm = parseSvm(raw.svm);
   if (raw.svm !== undefined && raw.svm !== null && svm === null) return null;
   if (raw.delivered !== undefined && raw.delivered !== null && typeof raw.delivered !== "boolean") return null;
+  if (raw.answerPending !== undefined && typeof raw.answerPending !== "boolean") return null;
+  if (raw.answerSavedPath !== undefined && typeof raw.answerSavedPath !== "string") return null;
   if (raw.sent !== undefined && typeof raw.sent !== "boolean") return null;
   if (raw.approvalUrl !== undefined && typeof raw.approvalUrl !== "string") return null;
 
@@ -296,9 +305,15 @@ export function validateSpendLedgerRow(raw: unknown): SpendLedgerRow | null {
     svm: raw.svm === undefined ? null : svm,
     txHash: (raw.txHash ?? null) as string | null,
     delivered: raw.delivered === undefined ? null : (raw.delivered as boolean | null),
+    ...(raw.answerPending !== undefined ? { answerPending: raw.answerPending } : {}),
+    ...(raw.answerSavedPath !== undefined ? { answerSavedPath: raw.answerSavedPath } : {}),
     tool: (raw.tool ?? null) as string | null,
     ...(raw.sent !== undefined ? { sent: raw.sent } : {}),
     ...(raw.approvalUrl !== undefined ? { approvalUrl: raw.approvalUrl } : {}),
+    // A time that is not a date says nothing. The hold then ends at the default limit.
+    ...(typeof raw.approvalExpiresAt === "string" && Number.isFinite(Date.parse(raw.approvalExpiresAt))
+      ? { approvalExpiresAt: raw.approvalExpiresAt }
+      : {}),
   };
 }
 
@@ -372,7 +387,7 @@ export function classifyLedgerPeekWhenRulesOptional(rawText: string): LedgerPeek
   return "allow_with_notice";
 }
 
-export const SOLANA_DEVNET_NETWORK = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+export { SOLANA_DEVNET_NETWORK };
 
 /** Whether a new ledger row for this CAIP-2 network should be marked testnet (§2.2). */
 const MAX_PER_DAY_SPEND_RULES = new Set<SpendRuleRefusal>([
@@ -477,9 +492,22 @@ export function pruneSpendLedgerRows(rows: SpendLedgerRow[], nowMs: number): Spe
   });
 }
 
+/** When an approval hold ends. Unreadable expiry leans toward staying held. The hold is never longer than 25 minutes from `at`. */
+export function approvalHoldExpiresAtMs(row: SpendLedgerRow): number {
+  const fallback = row.at + APPROVAL_HOLD_TTL_MS;
+  if (typeof row.approvalExpiresAt !== "string" || row.approvalExpiresAt.trim() === "") return fallback;
+  const parsed = Date.parse(row.approvalExpiresAt);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(parsed, fallback);
+}
+
+export function isApprovalHoldExpired(row: SpendLedgerRow, nowMs: number): boolean {
+  return nowMs > approvalHoldExpiresAtMs(row);
+}
+
 export function isApprovalHoldActive(row: SpendLedgerRow, nowMs: number): boolean {
   if (row.kind !== "approval_hold" || row.state !== "reserved") return false;
-  return nowMs - row.at <= APPROVAL_HOLD_TTL_MS;
+  return nowMs <= approvalHoldExpiresAtMs(row);
 }
 
 export function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean {
@@ -491,7 +519,15 @@ export function isSpendRowPending(row: SpendLedgerRow, nowMs: number): boolean {
   if (row.state === "settled" && row.delivered === false) {
     return inRollingDay(row.at, nowMs) || inRollingDay(row.updatedAt, nowMs);
   }
+  if (row.state === "settled" && row.delivered === true && row.answerPending === true) {
+    return inRollingDay(row.at, nowMs) || inRollingDay(row.updatedAt, nowMs);
+  }
   return false;
+}
+
+/** The rows of {@link SpendLedger.listOpenPayments}. */
+export function openPaymentsOnLedger(rows: readonly SpendLedgerRow[], nowMs: number): SpendLedgerRow[] {
+  return rows.filter((row) => row.kind !== "approval_hold" && isSpendRowPending(row, nowMs)).sort((a, b) => b.at - a.at);
 }
 
 function keysForCollision(row: SpendLedgerRow): string[] {
@@ -504,6 +540,9 @@ export function pendingCollisionRefusalCode(
   allowRepeatPayment: boolean,
 ): "previous_payment_pending" | "previous_payment_settled" {
   if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
+    return "previous_payment_settled";
+  }
+  if (collision.state === "settled" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {
     return "previous_payment_settled";
   }
   return "previous_payment_pending";
@@ -530,6 +569,8 @@ export function findFindBuyJobBlock(
   let urgent: SpendLedgerRow | null = null;
 
   for (const row of rows) {
+    // An approval hold is not a payment. findPendingCollision stops on it with its own reason while it is active.
+    if (row.kind === "approval_hold") continue;
     if (!rowMatchesFindBuyJob(row, jobKey, nowMs)) continue;
     if (row.state === "reserved" || row.state === "unknown") {
       urgent = urgent ?? row;
@@ -584,7 +625,7 @@ export function findPendingCollision(
   const probe = new Set([requestKey, ...jobKeys]);
   for (const row of rows) {
     if (!isSpendRowPending(row, nowMs)) continue;
-    if (allowRepeatPayment && row.state === "settled" && row.delivered === false) continue;
+    if (allowRepeatPayment && row.state === "settled") continue;
     if (
       findBuy !== undefined
       && row.jobKeys.includes(findBuy.jobKey)
@@ -880,7 +921,7 @@ export type FinishPaymentInput = {
   outcome:
     | "released"
     | "unknown"
-    | { kind: "settled"; delivered: boolean }
+    | { kind: "settled"; delivered: boolean; answerPending?: boolean }
     | { kind: "hold_unknown"; sent?: boolean };
 };
 
@@ -906,6 +947,31 @@ export function finishPaymentIfUnchangedOnLedger(
   return finishPaymentOnLedger(ledger, input);
 }
 
+export function acknowledgeAnswerOnLedger(ledger: SpendLedgerFile, nonce: string, nowMs: number): FinishPaymentResult {
+  const index = ledger.rows.findIndex((row) => ledgerRowMatchesPaymentMark(row, nonce));
+  if (index < 0) return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+  const row = ledger.rows[index]!;
+  const next = { ...row, answerPending: false, updatedAt: nowMs };
+  const rows = [...ledger.rows];
+  rows[index] = next;
+  return { ok: true, ledger: { ...ledger, rows } };
+}
+
+export function recordAnswerSavedPathOnLedger(
+  ledger: SpendLedgerFile,
+  nonce: string,
+  path: string,
+  nowMs: number,
+): FinishPaymentResult {
+  const index = ledger.rows.findIndex((row) => ledgerRowMatchesPaymentMark(row, nonce));
+  if (index < 0) return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+  const row = ledger.rows[index]!;
+  const next = { ...row, answerSavedPath: path, updatedAt: nowMs };
+  const rows = [...ledger.rows];
+  rows[index] = next;
+  return { ok: true, ledger: { ...ledger, rows } };
+}
+
 export function finishPaymentOnLedger(ledger: SpendLedgerFile, input: FinishPaymentInput): FinishPaymentResult {
   const index = ledger.rows.findIndex((r) => r.id === input.rowId);
   if (index < 0) return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
@@ -927,6 +993,11 @@ export function finishPaymentOnLedger(ledger: SpendLedgerFile, input: FinishPaym
       ...row,
       state: "settled",
       delivered: input.outcome.delivered,
+      ...(input.outcome.answerPending === true
+        ? { answerPending: true }
+        : input.outcome.answerPending === false
+          ? { answerPending: false }
+          : {}),
       updatedAt: input.nowMs,
     };
   }
@@ -1003,7 +1074,7 @@ function findPendingPaymentCollision(
   for (const row of rows) {
     if (row.kind === "approval_hold") continue;
     if (!isSpendRowPending(row, nowMs)) continue;
-    if (allowRepeatPayment && row.state === "settled" && row.delivered === false) continue;
+    if (allowRepeatPayment && row.state === "settled") continue;
     for (const key of keysForCollision(row)) {
       if (probe.has(key)) return row;
     }
@@ -1121,4 +1192,12 @@ export type SpendLedger = {
     input: ApprovalHoldInput,
   ): Promise<{ ok: true; rowId: string } | { ok: false; refusal: SpendLedgerRefusal }>;
   finalizeApprovalHold(input: FinalizeApprovalHoldInput): Promise<{ ok: true } | { ok: false; refusal: SpendLedgerRefusal }>;
+  acknowledgeAnswer(input: { nonce: string; nowMs?: number }): Promise<boolean>;
+  recordAnswerSavedPath?(input: { nonce: string; path: string; nowMs?: number }): Promise<boolean>;
+  /**
+   * Every payment row that still holds its request: the result is unclear, or the answer did not arrive or was not
+   * acknowledged. Newest first. Reads only, and does not wait for a writer. `ok: false` when the ledger cannot be read.
+   * Without this method a call that stops before it signs says "may_have_paid", because it cannot look.
+   */
+  listOpenPayments?(): Promise<{ ok: true; rows: SpendLedgerRow[] } | { ok: false }>;
 };

@@ -228,13 +228,6 @@ async function verifyOnChain(
     if (transfers.length > 0 && !matched) {
         return { error: "transfer_checked_mismatch" };
     }
-    // A credential works for 24 hours after it expires, but only for a tx that landed while
-    // its challenge was open. Otherwise one kept challenge would fit every later payment.
-    // Checked after the amount and recipient: from here on the money did reach vet402.
-    if (tx.blockTime * 1000 > expiresMs + MPP_BLOCK_TIME_SLACK_MS) {
-      return { error: "payment_landed_late" };
-    }
-
     let payer: string | null = null;
     for (const row of post) {
       if (row.mint === SOLANA_USDC_MINT && row.owner && row.owner !== deps.expectedRecipient) {
@@ -247,13 +240,21 @@ async function verifyOnChain(
     }
     if (!payer) payer = "unknown";
 
-    return {
+    const landed: MppVerifyOk = {
       signature,
       payer,
       amount: deps.expectedAmount,
       recipient: deps.expectedRecipient,
       network: SOLANA_MAINNET_CAIP2,
     };
+    // A credential works for 24 hours after it expires, but only for a tx that landed while
+    // its challenge was open. Otherwise one kept challenge would fit every later payment.
+    // Checked after the amount and recipient: from here on the money did reach vet402.
+    if (tx.blockTime * 1000 > expiresMs + MPP_BLOCK_TIME_SLACK_MS) {
+      return { ...landed, error: "payment_landed_late" as const };
+    }
+
+    return landed;
   } catch {
     return { error: "solana_verify_failed" };
   }

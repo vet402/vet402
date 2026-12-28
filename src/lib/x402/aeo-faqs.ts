@@ -2,6 +2,7 @@
 // AeoFaqItem、chainsHubFaq、chainSlugFaq、statisticsFaq、trustScoreFaq、sellerReputationApiFaq、agentPaymentSafetyFaq、AeoLedgerCounts、ほか 7 個 を export する。
 // 入口: AeoFaqItem、chainsHubFaq、chainSlugFaq、statisticsFaq、trustScoreFaq、sellerReputationApiFaq、agentPaymentSafetyFaq、AeoLedgerCounts、statisticsHeadlineSentence、ledgerCountsSentence、checkASellerFaq、howToJsonLd、ほか 3 個。
 // ============================================================
+import { keylessDailyNote, keylessMcpDailyNote } from "@/lib/api/keyless-limits";
 import { CHAINS_HUB, measuredChainsSentence } from "@/components/site/x402-answers";
 import type { GuideChain } from "@/components/site/x402-guides";
 import type { L1ChainStats } from "@/lib/observatory/reader";
@@ -195,7 +196,7 @@ export function sellerReputationApiFaq(l1: AeoLedgerCounts | null = null, readAt
     },
     {
       question: "Do I need an API key to read x402 seller reputation?",
-      answer: `GET /api/v1/check needs no API key. It shares the per-IP limit with POST /api/v1/resolve (${keylessResolvePerMinute()} requests a minute). ${KEYLESS_READ_STOP}`,
+      answer: `GET /api/v1/check needs no API key.${keylessDailyNote()} It shares the per-IP limit with GET /api/v1/resolve?q= (${keylessResolvePerMinute()} requests a minute). ${KEYLESS_READ_STOP}`,
     },
     {
       question: "How do ALLOW, WARN, and BLOCK work on the seller reputation API?",
@@ -279,7 +280,7 @@ export function checkASellerFaq(l1: AeoLedgerCounts | null, readAt: string | nul
     {
       question: "How do I check if an x402 seller is trustworthy before paying?",
       answer:
-        "Read what happened when someone already paid that seller. GET https://vet402.com/api/v1/check?url= with the seller's x402 URL returns the purchases vet402 made from it with its own funds, whether each one delivered, and an ALLOW, WARN, or BLOCK recommendation. It needs no API key. Then compare the 402 in hand with verified_terms, the terms of the last purchase whose delivery vet402 confirmed.",
+        "Read what happened when someone already paid that seller. GET https://vet402.com/api/v1/check?url= with the seller's x402 URL returns the purchases vet402 made from it with its own funds, whether each one delivered, and an ALLOW, WARN, or BLOCK recommendation. It needs no API key." + keylessDailyNote() + " Then compare the 402 in hand with verified_terms, the terms of the last purchase whose delivery vet402 confirmed.",
     },
     {
       question: "How much purchase data is behind a vet402 seller check?",
@@ -326,7 +327,7 @@ export function mcpDocsFaq(l1: AeoLedgerCounts | null, readAt: string | null): A
     {
       question: "Is there an MCP server to verify x402 sellers for AI agents?",
       answer:
-        "Yes. vet402 runs a hosted MCP server at https://vet402.com/mcp (streamable HTTP, no key). Two tools are not read-only: request_payment_approval and get_payment_approval. The other tools read records. Its tool check_x402_seller returns what vet402 recorded when it paid that x402 URL, with an ALLOW, WARN, or BLOCK recommendation, before the agent signs a payment.",
+        "Yes. vet402 runs a hosted MCP server at https://vet402.com/mcp (streamable HTTP, no key). Two tools are not read-only: request_payment_approval and get_payment_approval. The other tools read records. Its tool check_x402_seller returns what vet402 recorded when it paid that x402 URL, with an ALLOW, WARN, or BLOCK recommendation, before the agent signs a payment." + keylessMcpDailyNote(),
     },
     {
       question: "Which tools does the vet402 MCP server expose?",
@@ -336,7 +337,7 @@ export function mcpDocsFaq(l1: AeoLedgerCounts | null, readAt: string | null): A
     {
       question: "How do I connect an agent to the vet402 MCP server?",
       answer:
-        "Point any MCP client that speaks streamable HTTP at https://vet402.com/mcp. The Connect section on this page has the lines for Claude Code, Claude Desktop, and Cursor. No key and no wallet are needed, and nothing is paid.",
+        "Point any MCP client that speaks streamable HTTP at https://vet402.com/mcp. The Connect section on this page has the lines for Claude Code, Claude Desktop, and Cursor. No key and no wallet are needed, and nothing is paid." + keylessMcpDailyNote(),
     },
     {
       question: "What data is behind the MCP answers?",

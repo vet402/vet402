@@ -68,7 +68,8 @@ export function SiteChrome({
         </a>
       ) : null}
       <StatusBanner variant={isHome ? "quiet" : "strip"} />
-      <SiteHeader />
+      {/* The home page draws its own bar inside its column (owner's mock, 2026-12-27). */}
+      {isHome ? null : <SiteHeader />}
       <div id="main-content" ref={mainRef} tabIndex={-1} className="min-w-0 flex-1">
         {children}
       </div>

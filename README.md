@@ -1,7 +1,7 @@
 # vet402
 
 [![ci](https://github.com/vet402/vet402/actions/workflows/ci.yml/badge.svg)](https://github.com/vet402/vet402/actions/workflows/ci.yml)
-[![kzmttkc/vet402 MCP server](https://glama.ai/mcp/servers/kzmttkc/vet402/badges/score.svg)](https://glama.ai/mcp/servers/kzmttkc/vet402)
+[![vet402/vet402 MCP server](https://glama.ai/mcp/servers/vet402/vet402/badges/score.svg)](https://glama.ai/mcp/servers/vet402/vet402)
 
 **Independent Verification of the x402 Agent-Payment Economy**
 
@@ -11,7 +11,7 @@ An x402 seller can take the payment and return nothing. vet402 pays sellers with
 
 ## Try in 30 seconds
 
-No API key. No wallet. Nothing is paid.
+No API key. No wallet. Nothing is paid. Without a key, the first 100 calls per IP each UTC day are free.
 
 ```bash
 npx vet402 check https://llm.gedx402.com/v1/chat/code
@@ -19,16 +19,10 @@ npx vet402 check https://llm.gedx402.com/v1/chat/code
 
 Any x402 URL works. The one above is a listed seller, used only as an example.
 
-Example output (measured 2026-11-29, abridged). The verdict changes as the record ages:
-
-```
-ALLOW  https://llm.gedx402.com/v1/chat/code
-  reasons: l0_pass, l1_delivered, l2_conform, l2_conform_no_required_keys
-  record: https://vet402.com/observatory/e/473bbe6b-a442-44d2-ae7c-64d6e28160f0
-```
+The output shows the verdict (`ALLOW`, `WARN`, `BLOCK`, or `UNKNOWN`). For `ALLOW`, `WARN` and `BLOCK` it also shows any reason codes and the record URL. For `UNKNOWN` it shows the reason. The verdict can change as the record ages, so read it when you are about to pay.
 
 ```bash
-curl -sL "https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code"
+curl -sL 'https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code'
 ```
 
 The JSON includes `recommendation` (`ALLOW`, `WARN`, or `BLOCK`), `reason_codes`, and `delivery` (paid attempts, delivered, and settled-but-not-delivered for the last 30 days) when vet402 has a record. `npx vet402 check` prints the same verdict in plain text. Exit code 0 is ALLOW, 1 is BLOCK, 2 is WARN or UNKNOWN.
@@ -37,7 +31,7 @@ A URL vet402 has never listed answers `UNKNOWN` with `not_in_catalog` from the C
 
 ```bash
 npx vet402 check https://seller.example/api/endpoint
-curl -sL "https://vet402.com/api/v1/check?url=https://seller.example/api/endpoint"
+curl -sL 'https://vet402.com/api/v1/check?url=https://seller.example/api/endpoint'
 ```
 
 **Add it to your agent as an MCP server** (Claude, Cursor, any MCP client. Hosted, no key, CORS open):
@@ -71,31 +65,19 @@ npm install vet402
 ```typescript
 import { check } from "vet402";
 const r = await check("https://seller.example/api/endpoint");
-if (r.recommendation === "BLOCK") throw new Error("vet402: seller did not deliver when paid");
+if (r.recommendation !== "ALLOW") throw new Error(`vet402: ${r.recommendation}`); // WARN, BLOCK or no record
 ```
 
 ERC-8004: vet402 is agent 9907 on Celo ([registration file](https://vet402.com/.well-known/agent-registration.json)). Data license: CC BY 4.0.
 
 ## Chains vet402 buys on
 
-vet402 pays x402 sellers on the chains below with its own funds and publishes every attempt. Counts were read from https://vet402.com/api/v1/observatory/state at 2026-10-23 09:10 UTC (whole ledger). At that read vet402 had purchase activity on ten chains. Avalanche C-Chain started on 2026-10-26, after that read, so it has no row here. Robinhood Chain and any chain added later may also be missing from the table. For counts not in the table, read live `l1.byChain` at the same URL.
-
-| Chain | Network id | Asset paid | Paid attempts | Settled | Settled and answered 2xx |
-|---|---|---|---:|---:|---:|
-| Base | eip155:8453 | USDC | 15,208 | 9,616 | 8,912 |
-| Solana | solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp | USDC | 983 | 724 | 683 |
-| Tempo | eip155:4217 | USDC.e | 312 | 282 | 79 |
-| XRPL | xrpl:0 | RLUSD | 195 | 81 | 61 |
-| Celo | eip155:42220 | USDC | 168 | 140 | 135 |
-| Arc | eip155:5042 | USDC | 138 | 68 | 68 |
-| Stellar | stellar:pubnet | USDC | 77 | 70 | 70 |
-| BNB Chain | eip155:56 | USD1 | 59 | 41 | 38 |
-| Arbitrum One | eip155:42161 | USDC | 30 | 14 | 14 |
+vet402 pays x402 sellers with its own funds and publishes every attempt. By December 28, 2026 it had paid sellers and received content in USDC on Base, Solana, Celo, Arc, Arbitrum One, Stellar and Avalanche C-Chain, in USDC.e on Tempo, in RLUSD on XRPL, in USD1 on BNB Chain, in USDG on Robinhood Chain and in HBAR on Hedera. For current counts and the network id of each chain, read `l1.byChain` at https://vet402.com/api/v1/observatory/state.
 
 **BNB Chain.** vet402 pays sellers that accept USD1 (`0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d`) by EIP-3009 on eip155:56, and every settled BNB Chain row is bound to the nonce vet402 signed. To list them:
 
 ```bash
-curl -sL "https://vet402.com/api/v1/observatory/export.csv?days=90" | grep "eip155:56"
+curl -sL 'https://vet402.com/api/v1/observatory/export.csv?days=90' | grep 'eip155:56'
 ```
 
 ## Arbitrum Open House Singapore (vet402 /rwa)
@@ -127,7 +109,7 @@ GRAPH_API_KEY=… node examples/ethonline-2026-demo/src/run.ts judge https://kro
 
 - Line 2 prints one table, one exit code per step, and `unset`s every key before it starts — a green run is proof that none is needed.
 - Line 3 reads the seller's real 402 challenge, vet402's `/decision` and The Graph's x402 Base subgraph (`_meta.block.number`, live) side by side, then prints `verdict: ALLOW|REFUSE`, `reason_codes[]`, `signed: false`. Dry run — the signing module is never loaded. About 4 s.
-- Keys: one free Graph key from <https://thegraph.com/studio> → *API Keys*. `/decision` answers key-less (10/min per IP); nothing else is required.
+- Keys: one free Graph key from <https://thegraph.com/studio> → *API Keys*. `/decision` answers key-less (60/min per IP). Nothing else is required.
 - Everything else a judge can run, in dependency order, with the recorded output: [`SKILL.md`](./SKILL.md).
 - **Continuity Track boundary** — what predates the hackathon window, what does not, and the git commands that separate them: [`docs/ethonline-2026/README_CONTINUITY_SECTION.md`](./docs/ethonline-2026/README_CONTINUITY_SECTION.md).
 - **Language.** Source comments are written in Japanese, my working language; commit subjects are Japanese, and **the rule from 20:00 JST on 2026-09-08 is to write new ones in English** (`docs/ethonline-2026/GIT_RULES.md`) — a rule going forward, not a property of the log behind it. It took effect mid-evening, not at the start of that day, and work already in flight kept landing in Japanese for a few commits after. Nothing is rewritten to tidy this up, so count it rather than take my word: `TZ=Asia/Tokyo git log origin/main --since='2026-09-08 20:00:00 +0900' --pretty=%s`. The English route through the work is [`SKILL.md`](./SKILL.md), [`AI_USAGE.md`](./AI_USAGE.md) and [`docs/ethonline-2026/CHANGED_FILES.md`](./docs/ethonline-2026/CHANGED_FILES.md). **Seven** source files carry an English header above the Japanese one — the SDK's decision and payment path, the MCP bridge, and the two example front-ends: `packages/sdk/src/pay-or-refuse.ts`, `packages/sdk/src/subgraph-evidence.ts`, `packages/sdk/src/x402-pay.ts`, `packages/mcp-server/src/pay-if-trusted.ts`, `examples/ethonline-2026-demo/src/run.ts`, `examples/ethonline-2026-demo/src/render.ts`, `examples/ethonline-2026-ab/src/mcp.mjs`. Count them yourself: `grep -rln "English header for judges" packages/ examples/ | grep -v dist`.
@@ -197,7 +179,7 @@ npm i @vet402/mcp-server   # MCP tools for Cursor / Claude Desktop
 
 > **Use the scoped names exactly as written above.** The unscoped npm package `vouch-sdk` is an unrelated project published by a different vendor and has nothing to do with vet402. Only `@vet402/*` packages are vet402's.
 
-> The stdio server `@vet402/mcp-server` exposes 9 tools. The hosted MCP server exposes 14 tools (`tools/list` at `https://vet402.com/mcp`, read on 2026-12-23). The 2026-09 submission counts are in [`docs/history/2026-09-submission.md`](./docs/history/2026-09-submission.md).
+> The stdio server `@vet402/mcp-server` exposes 11 tools. The hosted MCP server exposes 14 tools (`tools/list` at `https://vet402.com/mcp`, read on 2026-12-23). The 2026-09 submission counts are in [`docs/history/2026-09-submission.md`](./docs/history/2026-09-submission.md).
 
 - [@vet402/sdk](https://www.npmjs.com/package/@vet402/sdk)
 - [@vet402/middleware](https://www.npmjs.com/package/@vet402/middleware)
@@ -209,7 +191,7 @@ npm i @vet402/mcp-server   # MCP tools for Cursor / Claude Desktop
 import { createVouchClient } from "@vet402/sdk";
 ```
 
-Get a free API key at <https://vet402.com/signup> (1,000 lookups/month, no card required).
+Get a free API key at <https://vet402.com/signup> (3,000 lookups/month, no card required).
 
 ## Verification levels
 
@@ -222,7 +204,7 @@ A result never moves up a level: an L0 probe cannot report settlement, and an L3
 | L2 | Conformance — does the response match the seller's own declaration? | Purchase + machine diff | conform / mismatch / undeclared / not_checked |
 | L3 | Quality — is the content any good? | Not built | none |
 
-The 0–100 trust score this API returns today (banded `ALLOW` / `WARN` / `BLOCK`) predates these levels. It stays available to API and SDK callers during the transition, and is never reported as an L0–L2 result. Methodology: <https://vet402.com/#methodology>.
+The 0–100 trust score (banded `ALLOW` / `WARN` / `BLOCK`) predates these levels. vet402 deprecated it in September 2026. The API still returns it to API and SDK callers, and it is never reported as an L0–L2 result. Methodology: <https://vet402.com/#methodology>.
 
 Since 2026-09-02 (product spec v1.0), the canonical integration is `GET /api/v1/resources/{resource_id}/decision`: the L0–L2 facts and the `ALLOW` / `WARN` / `BLOCK` recommendation arrive in the same document, with `reason_codes`, `freshness`, `evidence` and the `rules_version` that produced it. `GET /api/v1/resolve?q=<url|domain|address|tx>` turns whatever you hold into the §5 object ids. The score endpoints remain as a thin compatibility layer.
 
@@ -296,15 +278,15 @@ curl -X POST -H "Authorization: Bearer $DEV_API_KEY" \
 
 ```bash
 # what is this URL? → resource_id, endpoint_id, payee_id (key-less)
-curl -L "http://localhost:3000/api/v1/resolve?q=https://api.example.com/v1/quote"
+curl -L 'http://localhost:3000/api/v1/resolve?q=https://api.example.com/v1/quote'
 
 # should my agent pay it? facts + recommendation in one document
 curl -L -H "Authorization: Bearer $DEV_API_KEY" \
-  "http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payer"
+  'http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payer'
 
 # should this seller serve this payer? (seller mode, post-settlement)
 curl -L -H "Authorization: Bearer $DEV_API_KEY" \
-  "http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payee&payer=0x..."
+  'http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payee&payer=0x...'
 
 # The rest of the §7.3 / §9.1 family — all key-less:
 #   GET /api/v1/resources/<resource_id>                    the Resource, payees, links
@@ -350,7 +332,7 @@ API keys are stored as SHA-256 hashes. Monthly quotas are enforced **per owner**
 
 | Plan | Monthly limit |
 |---|---|
-| free | 1,000 |
+| free | 3,000 |
 | pro | 50,000 |
 | scale | 500,000 |
 

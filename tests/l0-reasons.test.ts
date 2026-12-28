@@ -202,7 +202,7 @@ test("l0-probe が返しうる理由語は全部、方法論の表（L0_REASON_C
   const sig = src.match(/function classifyNetworkError\([^)]*\):\s*([^{]+)\{/);
   assert.ok(sig, "classifyNetworkError の戻り値の型が読めない");
   for (const m of sig[1].matchAll(/"([a-z_]+)"/g)) emitted.add(m[1]);
-  for (const c of ["path_template", "request_shape", "body_over_cap"]) emitted.add(c); // 定数で返す語
+  for (const c of ["path_template", "request_shape", "body_over_cap", "body_read_error"]) emitted.add(c); // 定数で返す語
   assert.ok(emitted.has("dns") && emitted.has("redirect_limit") && emitted.has("accepts_invalid"), [...emitted].join(","));
   const defined = new Set(L0_REASON_CODES.map((r) => r.code));
   for (const code of emitted) assert.ok(defined.has(code), `理由語 ${code} に定義が無い`);

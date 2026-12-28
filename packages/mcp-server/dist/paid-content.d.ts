@@ -24,6 +24,10 @@ export type PaidContent = {
     complete: boolean;
     note: string;
 };
+/** Writes text for an answer that never left stdio. Does not run during a normal completed call. */
+export declare function writeAnswerTextSnapshot(text: string, options?: {
+    dir?: string;
+}): Promise<string | null>;
 /** Reads the whole answer once. Never throws. `reasonCodes` are the SDK's, which say when the answer broke off. */
 export declare function readPaidContent(response: Response | null | undefined, options?: {
     maxChars?: number;
@@ -39,6 +43,10 @@ export declare function answerKind(input: {
     reasonCodes: readonly string[];
     contentTypeMismatch?: boolean;
 }): AnswerKind;
+/** When an earlier payment's answer never reached the MCP caller (stdio ack missing). */
+export declare function answerNotDeliveredSummary(url: string, savedPath?: string | null): string;
+/** The wallet was asked and gave an error, so this server holds no signature. */
+export declare const WALLET_ERROR_SUMMARY = "Not paid by this server. The wallet returned an error, so no signature reached this SDK. If your signer can submit on its own, check the chain before calling again.";
 /** One wording for what happened to the money, used by safe_pay and pay_if_trusted. */
 export declare function moneySummary(input: {
     state: ToolPaymentState;
@@ -48,4 +56,6 @@ export declare function moneySummary(input: {
     earlier: boolean;
     status: string;
     reasonCodes?: readonly string[];
+    /** The record of the earlier payment, when one was found. */
+    previousPayment?: unknown;
 }): string;

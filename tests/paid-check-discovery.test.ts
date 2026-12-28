@@ -174,7 +174,7 @@ test("paid/check 402 carries extensions.bazaar whose info validates against its 
   assert.equal(/each .* tx linked/i.test(body.resource.description), false, "no overclaim");
   assert.equal(
     body.resource.description,
-    "Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No per-IP cap, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.",
+    "Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.",
   );
   const openapi = readFileSync("docs/openapi.yaml", "utf8");
   const docs = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");

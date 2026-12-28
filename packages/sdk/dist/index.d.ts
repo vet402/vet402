@@ -1,14 +1,18 @@
 import { SpendGuard, type SpendGuardPolicy } from "./spend-guard.js";
 export { SpendGuard, DEFAULT_MAX_SCORE_AGE_MS, DECISION_FRESHNESS_SKEW_MS, type SpendGuardPolicy, type SpendGuardTrustPolicy, type SpendEvaluateInput, type SpendDenyReason, type SpendDecision, type SpendApprovalPrompt, type SpendApprovalHandler, } from "./spend-guard.js";
-export { payOrRefuse, isDecisionStale, readDemoDecisions, readL1Decisions, appendDecision, DEFAULT_DECISION_STORE, BASE_CHAIN, BASE_CHAIN_ID, BASE_USDC, DEFAULT_MAX_PER_TX_USD, PAY_REFUSE_REASONS, SOLANA_MAINNET, SOLANA_USDC, svmAccountFromKeypair, type PayRail, type SvmPayOptions, type SvmPayerAccount, type SvmTransactionLike, type SvmKeypairLike, type PayOrRefuseBaseInput, type PayOrRefuseInput, type PayOrRefusePayeeInput, type PayOrRefuseNamedPayeeInput, type EnsGateInput, type PayEnsEvidence, type PayOrRefuseResult, type PayReceipt, type PayDecisionRecord, type PayPolicy, type PayEvidencePolicy, type PayEvidenceRow, type PayEvidenceSource, type PayRefuseReason, type PayerAccount, type X402Accept, type X402Settlement, type StoredDecision, type DecisionStoreOptions, type Eip3009Authorization, } from "./pay-or-refuse.js";
+export { payOrRefuse, spendLedgerRequestKey, isDecisionStale, readDemoDecisions, readL1Decisions, appendDecision, DEFAULT_DECISION_STORE, BASE_CHAIN, BASE_CHAIN_ID, BASE_USDC, DEFAULT_MAX_PER_TX_USD, PAY_REFUSE_REASONS, SOLANA_MAINNET, SOLANA_USDC, svmAccountFromKeypair, type PayRail, type SvmPayOptions, type SvmPayerAccount, type SvmTransactionLike, type SvmKeypairLike, type PayOrRefuseBaseInput, type PayOrRefuseInput, type PayOrRefusePayeeInput, type PayOrRefuseNamedPayeeInput, type EnsGateInput, type PayEnsEvidence, type PayOrRefuseResult, type PayReceipt, type PayDecisionRecord, type PayPolicy, type PayEvidencePolicy, type PayEvidenceRow, type PayEvidenceSource, type PayRefuseReason, type PayerAccount, type X402Accept, type X402Settlement, type StoredDecision, type DecisionStoreOptions, type Eip3009Authorization, } from "./pay-or-refuse.js";
 export { pay, DEFAULT_PAID_RESPONSE_TIMEOUT_MS, type PayOptions, type PayResult, type PayStatus, } from "./pay.js";
 export { safePay, wrapFetchWithSafePay, SafePayError, DEFAULT_SAFE_PAY_MAX_ATTEMPTS, DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, DEFAULT_SAFE_PAY_CONFIRMATION_TIMEOUT_MS, type SafePayOptions, type SafePayResult, type SafePayStatus, type SafePayAttempt, type SafePayAttemptOutcome, type SafePayCandidate, type SafePayRefundRequest, } from "./safe-pay.js";
 export { findAndPay, createFindAndPaySignatureStore, DEFAULT_FIND_AND_PAY_MAX_CANDIDATES, type FindAndPaySource, type FindAndPayOptions, type FindAndPayResult, type FindAndPayStatus, type FindAndPayUndelivered, type FindAndPayEvidence, type FindAndPaySignatureStore, type FindAndPaySignedRecord, type FindAndPaySignatureOutcome, } from "./find-and-pay.js";
 export { quoteFindAndBuy, buyFindAndBuy, createFindBuyQuoteStore, createSessionSpendReserve, resolveMaxPerTxUsd, shouldTryNextFindBuyCandidate, type FindAndBuyOptions, type FindAndBuyQuoteOptions, type FindAndBuyQuoteResult, type FindAndBuyResult, type FindBuyQuoteStore, type FindBuySource, type SessionSpendReserve, type FindLeftOut, } from "./find-and-buy.js";
 export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file-spend-ledger.js";
-export { SpendLedgerRefusal, type SpendLedger, type SpendLedgerRow, type SpendLedgerFailureCode, type ApprovalHoldInput, APPROVAL_HOLD_TTL_MS, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, type LedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
+export { SpendLedgerRefusal, type SpendLedger, type SpendLedgerRow, type SpendLedgerFailureCode, type ApprovalHoldInput, APPROVAL_HOLD_TTL_MS, approvalHoldExpiresAtMs, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, type LedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
 export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, paymentRequestKey, type EarlierPaymentQuery, type EarlierPaymentReport, type PaymentState, } from "./payment-guard.js";
+export { acknowledgePayment, recordAnswerSavedPath, type AcknowledgePaymentInput, type RecordAnswerSavedPathInput, } from "./acknowledge-payment.js";
+export { isLocalHost } from "./local-host.js";
+export { findBuyJobKeySha256 } from "./find-buy-job.js";
+export { beginAnswerAckClearing, waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { type SellerRequestBody } from "./seller-request.js";
 export { createMemoryPaymentJournal, AUTHORIZATION_USED_TOPIC, AUTHORIZATION_STATE_SELECTOR, type SafePayJournal, type SafePayJournalRecord, type SafePayConfirmation, } from "./safe-pay-journal.js";
 export { signSafePayReceipt, verifySafePayReceipt, sha256Hex, SAFE_PAY_RECEIPT_DOMAIN, SAFE_PAY_RECEIPT_TYPES, SAFE_PAY_RECEIPT_PRIMARY_TYPE, ERC1271_MAGIC_VALUE, type SafePayReceipt, type SafePayReceiptMessage, type SafePayReceiptVerification, type VerifySafePayReceiptOptions, } from "./safe-pay-receipt.js";
@@ -519,6 +523,8 @@ export type DecisionResult = {
     }[];
     /** sha256 of the checked listing's input shape alone (since 2026-12-06, SAFE_PAY A2). null for role=payee and for listings with no readable input. Older servers omit the key. */
     inputShapeHash?: string | null;
+    /** True when the URL has listings on other networks but none on the network named in the query. */
+    network_unmatched?: boolean;
 };
 /**
  * `/decision` がサーバ側で当てた呼び手の policy。`applied` は何を当てたか、`verdict` と
@@ -766,6 +772,7 @@ export declare class VouchClient {
 export declare function createVouchClient(options?: VouchClientOptions): VouchClient;
 export { createVet402ReadHook, getVet402ReadSnapshot, getVet402LocalRecords, getVet402ReadResult, type Vet402ReadHookOptions, type Vet402ReadSnapshot, type Vet402LocalRecord, type Vet402ReadStatus, } from "./vet402-read-hook.js";
 export { recordVet402SpanAttributes, hostFromUrl, primaryReasonCode, type Vet402SpanRecord, } from "./vet402-otel.js";
+export { type Vet402LimitCode } from "./vet402-limit.js";
 export { checkVet402Resource, type Vet402ResourceCheckOptions, type Vet402ResourceCheckResult, } from "./vet402-resource-check.js";
 export { vet402AfterPay, Vet402AfterPayError, type Vet402AfterPayInput, type Vet402AfterPayOptions, type Vet402AfterPayResult, vet402AfterPayWallet, vet402RefundBasis, type Vet402AfterPayWalletInput, type Vet402AfterPayWalletResult, type Vet402PaymentVerdict, type Vet402RefundBasisResult, } from "./after-pay.js";
 export { vet402BeforePay, Vet402BeforePayRefused, BEFORE_PAY_MESSAGE_MAX, type Vet402BeforePayInput, type Vet402BeforePayOptions, } from "./before-pay.js";

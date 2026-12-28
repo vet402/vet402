@@ -90,7 +90,12 @@ export default function DashboardLookupPage() {
           <Link className="underline" href="/payee">
             public payee lookup
           </Link>{" "}
-          and <code>GET /api/v1/payees/…/score</code>. Agent ID scores a payer instead.
+          and <code>GET /api/v1/payees/…/score</code>. Agent ID scores a payer instead. This score is
+          deprecated and rates a wallet. To see whether a seller&rsquo;s URL delivers,{" "}
+          <Link className="underline" href="/x402/check-a-seller">
+            check the URL
+          </Link>
+          .
         </p>
       </div>
 

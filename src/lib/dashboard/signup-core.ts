@@ -4,7 +4,7 @@
 // ============================================================
 import { z } from "zod";
 import { consumeIpRateLimit } from "@/lib/api/ip-rate-limit";
-import { createAccountWithApiKey, getAccountByEmail } from "@/lib/db/accounts";
+import { createAccountWithApiKey, getAccountByEmail, isWalletVet402ReservedEmail } from "@/lib/db/accounts";
 import { createDashboardSession } from "@/lib/dashboard/session";
 import { secureCompare } from "@/lib/util/secure-compare";
 import { recordLimitRefKeyCreated } from "@/lib/keyless-daily/limit-ref";
@@ -73,7 +73,11 @@ export async function runSignup(
 ): Promise<SignupSuccess | SignupFailure> {
   const limited = await consumeIpRateLimit(`signup:${ip}`, SIGNUP_LIMIT, SIGNUP_WINDOW_MS);
   if (!limited.allowed) {
-    return { ok: false, error: "rate_limit_exceeded", status: 429, retryAfter: limited.retryAfter };
+    // A limit store that could not be read says nothing about how often this caller tried.
+    if (limited.unavailable) {
+      return { ok: false, error: "database_unavailable", status: 503, retryAfter: limited.retryAfter };
+    }
+    return { ok: false, error: "rate_limited", status: 429, retryAfter: limited.retryAfter };
   }
 
   const parsed = signupSchema.safeParse(input);
@@ -83,6 +87,10 @@ export async function runSignup(
 
   if (!inviteValid(parsed.data.inviteCode)) {
     return { ok: false, error: "invalid_invite_code", status: 403 };
+  }
+
+  if (isWalletVet402ReservedEmail(parsed.data.email)) {
+    return { ok: false, error: "invalid_request", status: 400 };
   }
 
   const existing = await getAccountByEmail(parsed.data.email);
@@ -119,6 +127,9 @@ export async function runSignup(
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "signup_failed";
+    if (message === "invalid_request") {
+      return { ok: false, error: "invalid_request", status: 400 };
+    }
     if (message === "email_already_registered") {
       return { ok: false, error: "email_already_registered", status: 409 };
     }

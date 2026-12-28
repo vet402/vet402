@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { pay, DEFAULT_PAID_RESPONSE_TIMEOUT_MS } from "../dist/index.js";
+import { OWN_BOUND_MS } from "./_own-bound.mjs";
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const PAY_TO = "0x36038e1d712c5e39f35952164ec58ec2b96caee7";
@@ -471,7 +472,7 @@ test("attest stall with signal-ignoring fetch returns paid within requestTimeout
   assert.equal(r.status, "paid");
   assert.equal(r.signed, true);
   assert.ok(r.txHash);
-  assert.ok(Date.now() - started < 2000);
+  assert.ok(Date.now() - started < OWN_BOUND_MS);
 });
 
 test("invalid requestTimeoutMs throws before the seller is called", async () => {
@@ -508,7 +509,7 @@ test("paid seller that never sends headers returns failed signed:true with nonce
   assert.equal(r.status, "failed");
   assert.equal(r.signed, true);
   assert.ok(r.receipt?.retry?.authorization?.nonce);
-  assert.ok(Date.now() - started < 500);
+  assert.ok(Date.now() - started < OWN_BOUND_MS);
   assert.equal(h.seen.signatures, 1);
 });
 
@@ -642,7 +643,7 @@ test("vet402 decision body stall stops at requestTimeoutMs without signing", asy
   const r = await pay(URL_A, undefined, { account: h.account, fetch: fetchImpl, requestTimeoutMs: 50 });
   assert.equal(r.status, "refused");
   assert.equal(h.seen.signatures, 0);
-  assert.ok(Date.now() - started < 400);
+  assert.ok(Date.now() - started < OWN_BOUND_MS);
 });
 
 test("vet402 decision body stall with signal-ignoring fetch stops at requestTimeoutMs", async () => {
@@ -664,7 +665,17 @@ test("vet402 decision body stall with signal-ignoring fetch stops at requestTime
   const r = await pay(URL_A, undefined, { account: h.account, fetch: fetchImpl, requestTimeoutMs: 50 });
   assert.equal(r.status, "refused");
   assert.equal(h.seen.signatures, 0);
-  assert.ok(Date.now() - started < 400);
+  assert.ok(Date.now() - started < OWN_BOUND_MS);
+});
+
+test("pay adds a summary when vet402 answers network_unmatched", async () => {
+  const h = harness({
+    decision: () => json(200, verdict(null, { network_unmatched: true, reason_codes: [] })),
+  });
+  const r = await pay(URL_A, undefined, { account: h.account, fetch: h.fetchImpl });
+  assert.equal(r.status, "refused");
+  assert.match(r.summary, /another network/);
+  assert.ok(r.reasonCodes.includes("payee_recommendation_not_allow"));
 });
 
 test("URLSearchParams form Content-Type is kept on the paid seller call", async () => {

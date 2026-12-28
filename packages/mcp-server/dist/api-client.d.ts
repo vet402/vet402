@@ -232,6 +232,8 @@ export type DecisionResult = {
     }[];
     /** sha256 of the checked listing's input shape alone (since 2026-12-06, SAFE_PAY A2). null for role=payee and for listings with no readable input. Older servers omit the key. */
     inputShapeHash?: string | null;
+    /** Present and true only when network named a chain on which this URL has no listing. recommendation is null. Omitted on every other answer. */
+    network_unmatched?: boolean;
 };
 /** Mirrors docs/openapi.yaml CallerPolicy (tests/openapi-schema-parity.test.ts). */
 export type CallerPolicy = {
@@ -293,6 +295,8 @@ export type DecisionQuery = {
     role?: "payer" | "payee";
     payer?: string;
     callerDialect?: "v1" | "v2";
+    /** The network the payment is made on. Without it vet402 reads the Base listing first. */
+    network?: string;
     amountUsd?: number;
     maxPerTxUsd?: number;
     minL1Deliveries?: number;
@@ -316,5 +320,5 @@ export type ResolveResult = {
     resource?: ResolveEndpointRef;
     endpoints?: ResolveEndpointRef[];
 };
-export declare function resolveQuery(q: string, method?: "GET" | "POST"): Promise<ResolveResult>;
+export declare function resolveQuery(q: string, method?: "GET" | "POST", network?: string): Promise<ResolveResult>;
 export {};

@@ -8,6 +8,10 @@ How x402 API providers use Vouch to verify agents **before** accepting payment.
 
 x402 tells you *who paid*, but not whether that wallet is trustworthy. ERC-8004 reputation alone is sybil-vulnerable. Vouch adds wallet history, sybil detection, and customer WL/BL on top.
 
+## Browser cross-origin payment
+
+These paid routes accept cross-origin browser requests: they answer the preflight and expose the payment headers: `GET /api/v1/paid/check`, `GET /api/v1/paid/find`, `GET /api/v1/rwa/paid/base/facts/{address}`, `POST /api/v1/billing/pro/keyless`, `POST /api/v1/sellers/priority-retest` (while open), and keyless `GET /api/v1/check` daily overage.
+
 ## Recommended flow
 
 ```
@@ -135,11 +139,10 @@ See [MCP setup](./mcp-setup.md).
 ## Next steps (Phase 2+)
 
 - On-chain safety gateway with the same agent ID space
-- Raise `SCORE_WEIGHTS.x402` toward 15–20% once settlement volume is meaningful
 
 ## Settlement write-back (Phase 1.5 — live)
 
-After x402 verifies payment, POST an attestation so settlement history weights into the score (10% today):
+After x402 verifies payment, POST an attestation so settlement history counts in the score (the weights are at https://vet402.com/docs/api):
 
 ```bash
 curl -X POST https://vet402.com/api/v1/payments/x402 \

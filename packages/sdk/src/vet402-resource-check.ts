@@ -4,6 +4,8 @@
  */
 import { clientIdentityHeaders } from "./user-agent.js";
 import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes, type Vet402SpanRecord } from "./vet402-otel.js";
+import { isLocalHost } from "./local-host.js";
+import { vet402LimitReasonCode } from "./vet402-limit.js";
 
 const DEFAULT_API = "https://vet402.com/api/v1";
 const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
@@ -11,7 +13,14 @@ const RESOURCE_ID_RE = /^[0-9a-f]{64}$/;
 export type Vet402ResourceCheckOptions = {
   fetch?: typeof fetch;
   apiBase?: string;
+  /** Sent as Authorization: Bearer on resolve and decision only (same trimming as safePay / beforePay). */
+  apiKey?: string;
   method?: string;
+  /**
+   * The network the payment is made on, as CAIP-2 or a name such as "base" or "solana". Without it vet402 reads the
+   * Base listing first, which can differ from the listing on another network. Pass it when you know it.
+   */
+  network?: string;
   recordSpan?: boolean;
   /** Stops the two vet402 reads (resolve, decision) when it fires. */
   signal?: AbortSignal | null;
@@ -21,6 +30,8 @@ export type Vet402ResourceCheckResult = Vet402SpanRecord & {
   recommendation: string | null;
   degraded: boolean;
   blockedByPolicy: boolean;
+  /** The network this answer was asked for. Null when `network` was not passed. */
+  network: string | null;
 };
 
 function apiRoot(base?: string): string {
@@ -39,6 +50,38 @@ async function readJson(response: Response): Promise<unknown> {
   } catch {
     return null;
   }
+}
+
+function vet402BearerApiKey(options: Vet402ResourceCheckOptions): string | undefined {
+  const raw = options.apiKey;
+  if (raw === undefined || typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return trimmed !== "" ? trimmed : undefined;
+}
+
+async function unavailableRecord(
+  started: number,
+  host: string,
+  reasonCode: string,
+  options: Vet402ResourceCheckOptions,
+): Promise<Vet402ResourceCheckResult> {
+  const record: Vet402ResourceCheckResult = {
+    verdict: "unavailable",
+    host,
+    reasonCode,
+    latencyMs: Math.round(performance.now() - started),
+    recommendation: null,
+    degraded: false,
+    blockedByPolicy: true,
+    network: networkOf(options),
+  };
+  if (options.recordSpan !== false) await recordVet402SpanAttributes(record);
+  return record;
+}
+
+function networkOf(options: Vet402ResourceCheckOptions): string | null {
+  const name = typeof options.network === "string" ? options.network.trim() : "";
+  return name === "" ? null : name;
 }
 
 function resourceIdOf(resolved: unknown): string | null {
@@ -116,16 +159,7 @@ export function urlForVet402Lookup(resourceUrl: string): string {
   }
 }
 
-/** Loopback, private-range and local names. Calls to them (for example an OTLP collector) are never sent to vet402. */
-function isLocalHost(hostname: string): boolean {
-  const h = hostname.replace(/^\[|\]$/g, "").toLowerCase();
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) return true;
-  if (h.includes(":")) return h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd");
-  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
-  if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
-  return a === 127 || a === 10 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-}
+export { isLocalHost };
 
 /** True when beforePay does not ask vet402 (local, non-HTTP, or vet402's own API). */
 export function vet402SkipsResourceLookup(resourceUrl: string, apiBase?: string): boolean {
@@ -168,6 +202,8 @@ export async function checkVet402Resource(
   const root = apiRoot(options.apiBase);
   const fetchImpl = options.fetch ?? globalThis.fetch;
   const method = options.method ?? "GET";
+  const network = networkOf(options);
+  const networkQuery = network === null ? "" : `&network=${encodeURIComponent(network)}`;
 
   if (shouldSkipUrl(resourceUrl, root)) {
     const record: Vet402ResourceCheckResult = {
@@ -178,6 +214,7 @@ export async function checkVet402Resource(
       recommendation: null,
       degraded: false,
       blockedByPolicy: false,
+      network,
     };
     if (options.recordSpan !== false) await recordVet402SpanAttributes(record);
     return record;
@@ -196,12 +233,18 @@ export async function checkVet402Resource(
       recommendation: null,
       degraded: false,
       blockedByPolicy: false,
+      network,
     };
     if (options.recordSpan !== false) await recordVet402SpanAttributes(record);
     return record;
   }
 
-  const headers: Record<string, string> = { accept: "application/json", ...clientIdentityHeaders() };
+  const apiKey = vet402BearerApiKey(options);
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    ...clientIdentityHeaders(),
+    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+  };
 
   let recommendation: string | null = null;
   let degraded = false;
@@ -209,9 +252,17 @@ export async function checkVet402Resource(
   let formulaVersion: string | undefined;
 
   try {
-    const resolveUrl = `${root}/resolve?q=${encodeURIComponent(lookupUrl)}&method=${encodeURIComponent(method)}`;
+    const resolveUrl = `${root}/resolve?q=${encodeURIComponent(lookupUrl)}&method=${encodeURIComponent(method)}${networkQuery}`;
     const resolveRes = await fetchImpl(resolveUrl, { headers, signal: options.signal ?? undefined });
     const resolved = await readJson(resolveRes);
+    const resolveLimit = vet402LimitReasonCode(resolveRes.status, resolved);
+    if (resolveLimit !== null) {
+      return unavailableRecord(started, host, resolveLimit, options);
+    }
+    // The network name was not understood, so this says nothing about the URL.
+    if (resolveRes.status === 400 && isPlainObject(resolved) && resolved.error === "invalid_network") {
+      return unavailableRecord(started, host, "invalid_network", options);
+    }
     const resourceId = resolveRes.ok ? resourceIdOf(resolved) : null;
 
     if (!resourceId) {
@@ -229,28 +280,22 @@ export async function checkVet402Resource(
         recommendation: null,
         degraded: false,
         blockedByPolicy: !unlisted,
+        network,
       };
       if (options.recordSpan !== false) await recordVet402SpanAttributes(record);
       return record;
     }
 
-    const decisionUrl = `${root}/resources/${resourceId}/decision?role=payer&url=${encodeURIComponent(lookupUrl)}`;
+    const decisionUrl = `${root}/resources/${resourceId}/decision?role=payer&url=${encodeURIComponent(lookupUrl)}${networkQuery}`;
     const decisionRes = await fetchImpl(decisionUrl, { headers, signal: options.signal ?? undefined });
     const body = await readJson(decisionRes);
+    const decisionLimit = vet402LimitReasonCode(decisionRes.status, body);
+    if (decisionLimit !== null) {
+      return unavailableRecord(started, host, decisionLimit, options);
+    }
 
     if (!decisionRes.ok || !isPlainObject(body)) {
-      const latencyMs = Math.round(performance.now() - started);
-      const record: Vet402ResourceCheckResult = {
-        verdict: "unavailable",
-        host,
-        reasonCode: "evidence_unavailable",
-        latencyMs,
-        recommendation: null,
-        degraded: false,
-        blockedByPolicy: true,
-      };
-      if (options.recordSpan !== false) await recordVet402SpanAttributes(record);
-      return record;
+      return unavailableRecord(started, host, "evidence_unavailable", options);
     }
 
     const rec = body.recommendation;
@@ -259,6 +304,7 @@ export async function checkVet402Resource(
     reasonCodes = Array.isArray(body.reason_codes)
       ? body.reason_codes.filter((r): r is string => typeof r === "string")
       : [];
+    if (recommendation === null && body.network_unmatched === true) reasonCodes = ["network_unmatched"];
     if (typeof body.rules_version === "string") formulaVersion = body.rules_version;
   } catch {
     const latencyMs = Math.round(performance.now() - started);
@@ -270,6 +316,7 @@ export async function checkVet402Resource(
       recommendation: null,
       degraded: false,
       blockedByPolicy: true,
+      network,
     };
     if (options.recordSpan !== false) await recordVet402SpanAttributes(record);
     return record;
@@ -287,6 +334,7 @@ export async function checkVet402Resource(
     recommendation,
     degraded,
     blockedByPolicy,
+    network,
   };
   if (options.recordSpan !== false) await recordVet402SpanAttributes(record);
   return record;

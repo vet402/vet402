@@ -382,7 +382,7 @@ test("the latest list is the same one day window, newest first, at most five", (
   assert.match(src, /ORDER BY pu\.attempted_at DESC, pu\.id ASC/);
   assert.match(src, /LIMIT 8/);
   assert.match(src, /formatted\.length === 5/);
-  assert.match(src, /\["home:example:v3"\]/);
+  assert.match(src, /\["home:example:v4"\]/);
   const reader = src.slice(src.indexOf("export async function readHomeExample"), src.indexOf("const readHomeExampleCached"));
   assert.equal(reader.includes("catch"), false);
   const slip = readFileSync("src/components/site/home/ReceiptSlip.tsx", "utf8");

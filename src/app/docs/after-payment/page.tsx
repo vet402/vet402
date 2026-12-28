@@ -5,6 +5,7 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import { keylessAfterPayPerMinute } from "@/lib/api/keyless-limits";
 import { AFTER_PAY_WINDOW_DAYS } from "@/lib/after-pay/check";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
+import { SHORT_TX_FORM } from "@/lib/short-url/refusal";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
 const PATH = "/docs/after-payment";
@@ -14,6 +15,7 @@ export const metadata: Metadata = pageMetadata({
   description:
     "How to call check_after_payment or POST /api/v1/after-pay after your wallet paid. vet402 does not refund that payment.",
   path: PATH,
+  markdown: true,
 });
 
 const CURL = `curl -sL -X POST https://vet402.com/api/v1/after-pay \\
@@ -60,7 +62,11 @@ export default async function AfterPaymentPage() {
             Read <code>payment.status</code>, <code>payee.status</code>, and <code>delivery</code>.{" "}
             <code>match</code> means the recipient fits a payTo the catalog lists for that URL and method.{" "}
             <code>mismatch</code> means no recipient fits. <code>payee_match_asset_unverified</code> means the recipient
-            fits and the asset was not confirmed. That status is not a ground for a refund from vet402.
+            fits and the asset was not confirmed. That status is not a ground for a refund from vet402.{" "}
+            <code>past_payee_match</code> means the current listing names another recipient and purchases
+            vet402 made of that listing settled to this one. When one transaction pays more than one recipient,{" "}
+            <code>payment.ambiguous</code> is true and <code>payee.status</code> is <code>not_checked</code>.{" "}
+            <code>not_found</code> means not found yet, so check again later.
           </li>
           <li>
             <code>refund_basis.summary</code> is an English statement you can send the seller.{" "}
@@ -80,6 +86,20 @@ export default async function AfterPaymentPage() {
           </li>
         </ol>
         <CodeBlock code={CURL} label="POST /api/v1/after-pay" />
+        <p className="doc-p">
+          For a tool that can open a page and nothing else, open{" "}
+          <code className="[overflow-wrap:anywhere]">{SHORT_TX_FORM}</code>, with a network name such as base or solana. It
+          answers in plain text from the same read, without the URL you paid, and shares the limit above. When you leave the
+          network out, vet402 answers if the form of the id or its own index settles it. Otherwise it names the networks to
+          try. The hash is part of the address, so it is in vet402&apos;s request logs. With POST it is in the body.
+        </p>
+        <p className="doc-p">
+          If a payment came back with an error and you have no transaction hash, look the error up in{" "}
+          <Link href="/errors" className="doc-link">
+            x402 payment errors
+          </Link>
+          .
+        </p>
         <p className="doc-p">
           Tool reference:{" "}
           <Link href="/docs/mcp#tools" className="doc-link">

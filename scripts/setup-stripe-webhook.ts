@@ -1,26 +1,19 @@
 /**
  * Register Stripe webhook for Vouch billing.
  * Usage:
- *   STRIPE_SECRET_KEY=sk_test_... NEXT_PUBLIC_APP_URL=https://your-app.vercel.app \
+ *   STRIPE_SECRET_KEY=sk_test_... [NEXT_PUBLIC_APP_URL=http://localhost:3000] \
  *     npx tsx scripts/setup-stripe-webhook.ts
  */
 import Stripe from "stripe";
-
-const EVENTS: Stripe.WebhookEndpointCreateParams.EnabledEvent[] = [
-  "checkout.session.completed",
-  "customer.subscription.updated",
-  "customer.subscription.deleted",
-  "invoice.payment_failed",
-];
+import { billingBaseUrl } from "../src/lib/billing/base-url";
+import { BILLING_WEBHOOK_EVENTS } from "../src/lib/billing/config-check";
 
 async function main() {
   const key = process.env.STRIPE_SECRET_KEY;
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
   if (!key) throw new Error("STRIPE_SECRET_KEY is required");
-  if (!appUrl) throw new Error("NEXT_PUBLIC_APP_URL is required");
 
   const stripe = new Stripe(key);
-  const url = `${appUrl.replace(/\/$/, "")}/api/billing/webhook`;
+  const url = `${billingBaseUrl()}/api/billing/webhook`;
 
   const existing = await stripe.webhookEndpoints.list({ limit: 100 });
   const match = existing.data.find((endpoint) => endpoint.url === url);
@@ -36,7 +29,7 @@ async function main() {
 
   const endpoint = await stripe.webhookEndpoints.create({
     url,
-    enabled_events: EVENTS,
+    enabled_events: [...BILLING_WEBHOOK_EVENTS],
     description: "Vouch billing (agent-trust)",
   });
 

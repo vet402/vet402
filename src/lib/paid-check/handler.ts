@@ -2,11 +2,16 @@
 // PAID_CHECK_SETTLE_START_BY_MS、PAID_CHECK_PULL_BROADCAST_BY_MS、PAID_CHECK_PULL_SETTLE_BY_MS、PaidCheckHandlerDeps、handlePaidCheck を export する。
 // 入口: PAID_CHECK_SETTLE_START_BY_MS、PAID_CHECK_PULL_BROADCAST_BY_MS、PAID_CHECK_PULL_SETTLE_BY_MS、PaidCheckHandlerDeps、handlePaidCheck。
 // ============================================================
+import { AsyncLocalStorage } from "node:async_hooks";
 import { NextRequest, NextResponse } from "next/server";
+import { errorBody } from "@/lib/api/error-body";
 import { handleCheck } from "@/lib/api/check-handler";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { publicRateLimit } from "@/lib/api/public-route";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { manualListKeyIdOf, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
 import { mcpDeps } from "@/lib/mcp/deps";
+import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import {
   BadPayment,
   MIN_VALIDITY_SECONDS,
@@ -17,7 +22,7 @@ import {
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
-import { facilitatorUnavailableDetail } from "@/lib/x402/next-step";
+import { facilitatorUnavailableDetail, signatureRefusal } from "@/lib/x402/next-step";
 import { buildMppSolanaChallenge } from "./mpp-challenge";
 import { paidCheckX402Body, paidCheckX402Headers } from "./x402-response";
 import { paidCheckDiscovery } from "./bazaar";
@@ -31,8 +36,14 @@ import {
 } from "./mpp-verify";
 import { parseMppCredentialHeader } from "./mpp-verify";
 import { claimOrResend, mppCheckRefusal, mppPaidCheckAnswerTarget, mppRefusal, takeMppAnswerSlot } from "./mpp-replay";
-import { recordOveragePayment } from "./ledger";
-import { paidCheckConfigured, paidCheckMppPullEnabled, paidCheckPriceAtomic, paidCheckRails } from "./config";
+import {
+  isMppLandedLate,
+  keepMppUnusedPrepaidForPayment,
+  landedLatePrepaidAnswer,
+  unusedPrepaidAnswer,
+} from "./mpp-unused-prepaid";
+import { keepMppUnusedPrepaid, recordOveragePayment } from "./ledger";
+import { PAID_CHECK_ROUTE, paidCheckConfigured, paidCheckMppPullEnabled, paidCheckPriceAtomic, paidCheckRails } from "./config";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -133,8 +144,99 @@ function isNoRecordAnswer(body: unknown): boolean {
   return isNoVerdictAnswer(body);
 }
 
+function isManualListUnavailableError(err: unknown): boolean {
+  return err instanceof Error && err.message === "manual_list_unavailable";
+}
+
+/** 払った後に答えを作れなかった。支払いの扱いは unusedPrepaidAnswer が prepaid に書く。 */
+const MPP_ANSWER_FAILED = errorBody({
+  error: "temporarily_unavailable",
+  message: "vet402 could not make its answer. The prepaid field says what happened to the payment. Do not sign a new payment.",
+});
+
+/** 有料チェック: 名簿か鍵の表が読めなかったときだけ true にする（handleCheck は 503 に潰すので見る）。 */
+/** 旧経路（芯の表なし）: 支払い行を読めないので払い済みか言えない。芯の recordUnreadable と同じ本文。 */
+function legacyListUnavailableNoStore(): NextResponse {
+  return NextResponse.json(
+    errorBody({
+      error: "temporarily_unavailable",
+      charged: "unknown",
+      message:
+        "The payment record could not be read, so vet402 cannot say whether this payment was used before. This request did not submit it. " +
+        "Send the same header again in a few seconds. Do not sign a new payment.",
+    }),
+    { status: 503, headers: exposeHeaders({ "Retry-After": "2" }) },
+  );
+}
+
+export class PaidCheckManualListSession extends ManualListLookupSession {
+  sawUnavailable = false;
+
+  constructor(loadCallerKeyId?: () => Promise<string | null>) {
+    super(
+      loadCallerKeyId
+        ? async () => {
+            try {
+              return await loadCallerKeyId();
+            } catch (err) {
+              if (isManualListUnavailableError(err)) this.sawUnavailable = true;
+              throw err;
+            }
+          }
+        : undefined,
+    );
+  }
+
+  override async ensurePolicies(apiKeyId: string | undefined, wallets: readonly string[]): Promise<void> {
+    try {
+      await super.ensurePolicies(apiKeyId, wallets);
+    } catch (err) {
+      if (isManualListUnavailableError(err)) this.sawUnavailable = true;
+      throw err;
+    }
+  }
+}
+
+const paidCheckKeyAttemptLocal = new AsyncLocalStorage<
+  ((request: Request) => Promise<ApiKeyAttempt>) | null
+>();
+
+/** 試験だけ。Bearer 鍵の照合を差し替える（keyless-check-route の override と別）。 */
+export function setResolveApiKeyAttemptOverrideForPaidCheckTest(
+  fn: ((request: Request) => Promise<ApiKeyAttempt>) | null,
+): void {
+  paidCheckKeyAttemptLocal.enterWith(fn);
+}
+
+export function runWithResolveApiKeyAttemptOverrideForPaidCheckTest<T>(
+  fn: ((request: Request) => Promise<ApiKeyAttempt>) | null,
+  body: () => Promise<T>,
+): Promise<T> {
+  return paidCheckKeyAttemptLocal.run(fn, body);
+}
+
+/** GET /check と同じ口（resolveApiKeyAttempt・ManualListLookupSession）。 */
+async function paidCheckCheckDeps(request: NextRequest, override?: CheckSellerDeps): Promise<CheckSellerDeps> {
+  if (override) return override;
+  let attemptPromise: Promise<ApiKeyAttempt> | null = null;
+  const loadKeyAttempt = () =>
+    (attemptPromise ??= paidCheckKeyAttemptLocal.getStore()?.(request) ?? resolveApiKeyAttempt(request));
+  const manualListSession = new PaidCheckManualListSession(async () => {
+    const attempt = await loadKeyAttempt();
+    if (attempt.kind === "none" || attempt.kind === "rejected") return null;
+    return manualListKeyIdOf(attempt);
+  });
+  return { ...mcpDeps(), manualListSession };
+}
+
+export async function paidCheckSellerDeps(request: NextRequest): Promise<CheckSellerDeps> {
+  return paidCheckCheckDeps(request);
+}
+
 export type PaidCheckHandlerDeps = {
   handleCheck?: typeof handleCheck;
+  /** 試験で check の deps を差し替える。無いときは paidCheckSellerDeps(request)。 */
+  checkSellerDeps?: CheckSellerDeps;
   mppVerifyDeps?: (rails: ReturnType<typeof paidCheckRails>) => MppVerifyDeps;
   verifyPayment?: typeof verifyPayment;
   settlePayment?: typeof settlePayment;
@@ -150,6 +252,7 @@ export type PaidCheckHandlerDeps = {
   sleep?: (ms: number) => Promise<void>;
   clockSec?: () => number;
   checkSignature?: typeof checkSignature;
+  keepUnusedPrepaid?: typeof keepMppUnusedPrepaid;
 };
 
 async function defaultPaymentStore(nowMs: number): Promise<PaymentStore | null> {
@@ -199,7 +302,9 @@ export async function handlePaidCheck(
   }
 
   const check = deps.handleCheck ?? handleCheck;
-  const checkDeps = mcpDeps();
+  const checkDeps: CheckSellerDeps = await paidCheckCheckDeps(request, deps.checkSellerDeps); // mcpDeps() spread in paidCheckCheckDeps
+  const listUnavailable = () =>
+    (checkDeps.manualListSession as PaidCheckManualListSession | undefined)?.sawUnavailable === true;
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`;
   const amount = paidCheckPriceAtomic();
 
@@ -227,6 +332,8 @@ export async function handlePaidCheck(
         deps: {
           store,
           handleCheck: deps.handleCheck,
+          sellerDeps: checkDeps,
+          manualListUnavailable: listUnavailable,
           verifyPayment: deps.verifyPayment,
           settlePayment: deps.settlePayment,
           checkSignature: deps.checkSignature,
@@ -253,7 +360,8 @@ export async function handlePaidCheck(
     if (!(await checkSignature(payment))) {
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       const rh = gate.ok ? gate.headers : {};
-      return await payment402(request, rh, "signature_does_not_match_from");
+      const pl = payment.payload as { signature?: unknown; authorization: { from: string } };
+      return await payment402(request, rh, await signatureRefusal(pl.authorization, pl.signature));
     }
 
     if (!cdpConfigured()) {
@@ -276,6 +384,7 @@ export async function handlePaidCheck(
     }
 
     const answer = await check(request, checkDeps);
+    if (answer.status === 503 && listUnavailable()) return legacyListUnavailableNoStore();
     if (answer.status !== 200) {
       return attachChargedFalse(answer, request) as Promise<NextResponse>;
     }
@@ -351,6 +460,12 @@ export async function handlePaidCheck(
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
       logServerErrorSafe("paid_check_mpp_rejected", new Error(`push_verify:${verified.error}`));
+      if (isMppLandedLate(verified)) {
+        const kept = await keepMppUnusedPrepaidForPayment(verified, PAID_CHECK_ROUTE, "payment_landed_late", mppDeps, {
+          keepUnusedPrepaid: deps.keepUnusedPrepaid,
+        });
+        return landedLatePrepaidAnswer(verified, kept, exposeHeaders({}));
+      }
       const refused = mppCheckRefusal(verified.error, exposeHeaders({}));
       if (refused) return refused;
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
@@ -358,14 +473,17 @@ export async function handlePaidCheck(
       return await payment402(request, rh, verified.error);
     }
 
+    const prepaidWrite = { keepUnusedPrepaid: deps.keepUnusedPrepaid };
     return answerPaidMpp(request, {
-      signature: verified.signature,
+      verified,
       resourceUrl: mppPaidCheckAnswerTarget(request),
       mppDeps,
       check: () => check(request, checkDeps),
       tooLate: () => now() - started > PAID_CHECK_SETTLE_START_BY_MS,
       pay: async () => verified,
       record: deps.recordOverage ?? recordOveragePayment,
+      keepUnusedOnFailure: true,
+      prepaidWrite,
     });
   }
 
@@ -382,7 +500,8 @@ export async function handlePaidCheck(
 async function answerPaidMpp(
   request: NextRequest,
   p: {
-    signature: string;
+    verified?: MppVerifyOk;
+    signature?: string;
     resourceUrl: string;
     mppDeps: MppVerifyDeps;
     check: () => Promise<Response>;
@@ -390,29 +509,77 @@ async function answerPaidMpp(
     /** push: the checked tx. pull: broadcast it now, or answer why it is not paid. */
     pay: () => Promise<MppVerifyOk | NextResponse>;
     record: typeof recordOveragePayment;
+    /** 先に着地した push だけ。pull はまだ送っていないので行を残さない。 */
+    keepUnusedOnFailure?: boolean;
+    prepaidWrite?: { keepUnusedPrepaid?: typeof keepMppUnusedPrepaid };
   },
 ): Promise<NextResponse> {
-  const slot = await takeMppAnswerSlot(request, p.signature, p.resourceUrl, exposeHeaders({}));
+  const prepaidTx = p.verified;
+  const signature = p.signature ?? prepaidTx?.signature;
+  if (!signature) throw new Error("mpp_answer_missing_signature");
+  const headers = exposeHeaders({});
+  const slot = await takeMppAnswerSlot(request, signature, p.resourceUrl, headers);
   if (!slot.ok) return slot.refusal;
   let answered = false;
   try {
-    const answer = await p.check();
-    if (answer.status !== 200 || isNoRecordAnswer(await answer.clone().json().catch(() => null))) {
+    let answer: Response;
+    try {
+      answer = await p.check();
+    } catch (err) {
+      logServerErrorSafe("paid_check_mpp_answer", err);
+      if (prepaidTx && p.keepUnusedOnFailure) {
+        const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "error", p.mppDeps, p.prepaidWrite);
+        return unusedPrepaidAnswer(
+          NextResponse.json(MPP_ANSWER_FAILED, { status: 503, headers: { ...headers, "Retry-After": "1" } }),
+          prepaidTx,
+          kept,
+          headers,
+        );
+      }
+      return mppRefusal("temporarily_unavailable", headers);
+    }
+    const noVerdict = answer.status === 200 && isNoRecordAnswer(await answer.clone().json().catch(() => null));
+    if (answer.status !== 200 || noVerdict) {
+      if (prepaidTx && p.keepUnusedOnFailure) {
+        const kept = await keepMppUnusedPrepaidForPayment(
+          prepaidTx,
+          PAID_CHECK_ROUTE,
+          noVerdict ? "no_verdict" : `http_${answer.status}`,
+          p.mppDeps,
+          p.prepaidWrite,
+        );
+        return unusedPrepaidAnswer(answer, prepaidTx, kept, headers);
+      }
       return (await attachChargedFalse(answer, request)) as NextResponse;
     }
-    if (p.tooLate()) return tooSlow();
+    if (p.tooLate()) {
+      if (prepaidTx && p.keepUnusedOnFailure) {
+        const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "too_slow", p.mppDeps, p.prepaidWrite);
+        return unusedPrepaidAnswer(tooSlow(), prepaidTx, kept, headers);
+      }
+      return tooSlow();
+    }
     let answerBody: string;
     try {
       answerBody = await answer.text();
     } catch (err) {
       logServerErrorSafe("paid_check_mpp_answer_body", err);
-      return mppRefusal("temporarily_unavailable", exposeHeaders({}));
+      if (prepaidTx && p.keepUnusedOnFailure) {
+        const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "error", p.mppDeps, p.prepaidWrite);
+        return unusedPrepaidAnswer(
+          NextResponse.json(MPP_ANSWER_FAILED, { status: 503, headers: { ...headers, "Retry-After": "1" } }),
+          prepaidTx,
+          kept,
+          headers,
+        );
+      }
+      return mppRefusal("temporarily_unavailable", headers);
     }
     const paid = await p.pay();
     if (paid instanceof NextResponse) return paid;
-    const claim = await claimOrResend(p.signature, p.mppDeps);
-    if (claim === "unused_prepaid") return mppRefusal("signature_reused", exposeHeaders({}));
-    if (claim === "unreadable") return mppRefusal("temporarily_unavailable", exposeHeaders({}));
+    const claim = await claimOrResend(signature, p.mppDeps);
+    if (claim === "unused_prepaid") return mppRefusal("signature_reused", headers);
+    if (claim === "unreadable") return mppRefusal("temporarily_unavailable", headers);
 
     const receipt = {
       method: "solana",
@@ -450,7 +617,7 @@ async function handleMppPull(
   authPayment: string,
   mppDeps: MppVerifyDeps,
   check: typeof handleCheck,
-  checkDeps: ReturnType<typeof mcpDeps>,
+  checkDeps: CheckSellerDeps,
   started: number,
   now: () => number,
   record: typeof recordOveragePayment,

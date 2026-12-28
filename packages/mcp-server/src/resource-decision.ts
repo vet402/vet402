@@ -151,7 +151,7 @@ export async function resourceDecision(
   let canonical: string | null = null;
 
   if ("url" in checked) {
-    const resolved = await resolveQuery(checked.url, method);
+    const resolved = await resolveQuery(checked.url, method, query.network);
     const hit = resolved.resource;
     if (!hit || !hit.resource_id) {
       return {

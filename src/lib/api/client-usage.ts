@@ -68,6 +68,8 @@ export const DISCOVERY_USAGE_ROUTES = [
   "discovery:llms-full-txt",
   "discovery:well-known-x402",
 ] as const;
+/** 2026-12-28: https://vet402.com/https://… の文字の答え（src/app/check/text/route.ts）。中身は rest:check と同じで、入口だけ分けて数える。 */
+export const URL_PREFIX_USAGE_ROUTE = "rest:url-prefix" as const;
 export type McpUsageRoute = (typeof MCP_USAGE_ROUTES)[number];
 export type ClientUsageRoute =
   | "resolve"
@@ -76,6 +78,7 @@ export type ClientUsageRoute =
   | "rest:decision"
   | "rest:presign"
   | "rest:find"
+  | typeof URL_PREFIX_USAGE_ROUTE
   | "rest:price_reference"
   | "paid:find"
   | typeof SAFEPAY_USAGE_ROUTE
@@ -144,6 +147,16 @@ export const DISTRIBUTED_CLIENTS = [
   "near-x402-pay-vet402-check",
   "game-vet402-check",
   "elizaos-plugin-vet402-check",
+  // 2026-12-27: vet402 が公開する AI 製品用のプラグイン。公開していない物の名前は足さない（プライバシーの頁に同じ一覧が出る）。
+  "vet402-codex",
+  "vet402-n8n",
+  "vet402-opencode",
+  "vet402-openclaw",
+  "vet402-solana-agent-kit",
+  "vet402-crewai",
+  "vet402-copilot",
+  "vet402-cline",
+  "vet402-goat",
 ] as const;
 /**
  * 自社の道具が名乗る UA の先頭の名前（`/`・空白・`(`・`;` の前まで）。完全一致だけ。

@@ -2,6 +2,7 @@
 // A2A agent card for the well-known path.
 // 入口: agentCardForSettled。
 // ============================================================
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import { trustLayerStructuredNextActionEnabled } from "@/lib/discovery/trust-layer-active";
 import { FIND_MAX_ALTERNATIVES } from "@/lib/find/rank";
 import { HOME_H1, homeBodyForSettledCount } from "@/lib/og/home-copy";
@@ -58,7 +59,7 @@ export function agentCardForSettled(settled: number | null) {
       name: "Check a seller",
       description:
         "Did this x402 seller deliver when vet402 paid it? " +
-        `Free GET ${site}/api/v1/check?url= returns ALLOW, WARN or BLOCK from purchases vet402 made with its own money, with the transaction linked where one exists. ` +
+        `Free GET ${site}/api/v1/check?url= returns ALLOW, WARN or BLOCK from purchases vet402 made with its own money, with the transaction linked where one exists.${keylessDailyNote()} ` +
         `Paid GET ${site}/api/v1/paid/check?url= is 0.002 USDC on Base, with no account. vet402 does not charge that call when it has no record of the URL. ` +
         `check_x402_seller at ${site}/mcp reads the free record.`,
       tags: ["x402", "check"],
@@ -81,7 +82,7 @@ export function agentCardForSettled(settled: number | null) {
 
   return {
     name: "vet402",
-    description: `${HOME_H1} ${homeBodyForSettledCount(settled)}`,
+    description: `${HOME_H1}. ${homeBodyForSettledCount(settled)}`,
     version,
     documentationUrl: `${site}/docs`,
     provider: {

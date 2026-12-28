@@ -16,10 +16,14 @@ import {
   usdAtomic,
   type PinnedAsset,
 } from "./assets";
+import { amountText, offerAmountOf } from "@/lib/answer-summary/amount";
+import { publicChainLabel } from "@/lib/observatory/chains";
 import { howToFix, retestFor } from "./fix-steps";
 import {
   CHECK_IDS,
   checkLabel,
+  DIAGNOSE_WHAT_THIS_CHECKED,
+  diagnosePaymentRecordText,
   fixFor,
   SKIP_CATALOG,
   SKIP_NOT_402,
@@ -67,10 +71,18 @@ export type NotChecked = { id: string; reason: string };
 export type DiagnoseCatalog = { listed: boolean; check_url: string | null };
 
 export type DiagnoseBody = {
+  /** この答えが調べた物（402 の書式だけ）。verdict より先に置く。 */
+  what_this_checked: string;
+  /** 購入の記録は読んでいないことと、その読み先。 */
+  payment_record: string;
   verdict: Verdict;
+  /** verdict と同じ結果を、check の判定と違う語で。why は通らなかった検査と、402 のどの提示か。 */
+  format: { result: "PASS" | "FIX"; why: string[] };
   recommended_accept: RecommendedAccept | null;
   /** 固定資産として読めた最安の accept（購入不可でも表示する）。 */
   quoted_accept: QuotedAccept | null;
+  /** recommended_accept と quoted_accept の違いの説明。どちらも無ければ null。 */
+  accept_note: string | null;
   /** 読めたが vet402 がまだ買わない資産・チェーンのときの公開英文。 */
   purchase_note: string | null;
   /** WARN when vet402 read a pinned accept it does not purchase yet (for example unsupported_asset). */
@@ -270,6 +282,28 @@ export const PURCHASE_NOTE_POLYGON = "vet402 does not purchase on Polygon yet.";
 /** Diagnose-only: pinned asset read pass but vet402 does not purchase on this rail yet. */
 export const UNSUPPORTED_ASSET_REASON = "unsupported_asset";
 
+function offerText(accept: RecommendedAccept | QuotedAccept): string {
+  const amount = offerAmountOf(accept.network, accept.asset, accept.amount);
+  return `${amount ? amountText(amount) : "an amount"} on ${publicChainLabel(accept.network)}`;
+}
+
+/** 2 つの欄は別の網の提示を指すことがある。quoted_accept をそのまま払うと、その網で払うことになる。 */
+function acceptNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccept | null): string | null {
+  if (!quoted) return recommended ? `recommended_accept is the cheapest offer here that passes these checks: ${offerText(recommended)}.` : null;
+  if (!recommended) {
+    return `quoted_accept shows an offer this 402 makes: ${offerText(quoted)}. recommended_accept is null, so vet402 does not recommend paying it on these checks.`;
+  }
+  const same = (["scheme", "network", "asset", "amount", "payTo"] as const).every((k) => quoted[k] === recommended[k]);
+  if (same) return `recommended_accept and quoted_accept are the same offer: ${offerText(recommended)}.`;
+  const why = pinnedAssetFor(quoted.network, quoted.asset)?.purchasable
+    ? "It did not pass the checks a recommendation needs."
+    : "vet402 reads that offer and does not purchase it.";
+  return (
+    `These are two different offers. recommended_accept is the cheapest one here that passes these checks: ${offerText(recommended)}. ` +
+    `quoted_accept shows a price vet402 can read: ${offerText(quoted)}. ${why} Paying quoted_accept pays on ${publicChainLabel(quoted.network)}.`
+  );
+}
+
 function purchaseNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccept | null): string | null {
   if (!quoted || recommended !== null) return null;
   if (quoted.asset_kind === "jpyc") return PURCHASE_NOTE_JPYC;
@@ -289,12 +323,33 @@ function catalogRow(catalog: DiagnoseCatalog | null): NotChecked[] {
   return catalog === null ? [{ id: "catalog", reason: SKIP_CATALOG }] : [];
 }
 
+/** 検査ごとの、通らなかった提示（402 の accepts の番号と網）。 */
+type Offers = Partial<Record<CheckId, string[]>>;
+
+function offersFailing(accepts: ParsedAccept[], status: (a: ParsedAccept) => CheckStatus): string[] {
+  return accepts.flatMap((a) => (status(a) === "pass" ? [] : [`offer ${a.index + 1}${isKnownMainnet(a.network) ? ` on ${publicChainLabel(canonicalNetwork(a.network))}` : ""}`]));
+}
+
+function formatWhy(checks: DiagnoseCheck[], notChecked: NotChecked[], offers: Offers, purchaseNote: string | null): string[] {
+  return [
+    ...checks
+      .filter((c) => c.status !== "pass")
+      .map((c) => {
+        const list = offers[c.id] ?? [];
+        return `${c.label}: ${c.id}${list.length > 0 ? `, ${list.slice(0, 5).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}` : ""}`;
+      }),
+    ...notChecked.filter((n) => n.id === "account_readiness" && n.reason === SKIP_READINESS_UNREAD).map((n) => n.reason),
+    ...(purchaseNote ? [purchaseNote] : []),
+  ];
+}
+
 function bodyOf(
   input: JudgeInput,
   checks: DiagnoseCheck[],
   notChecked: NotChecked[],
   recommended: RecommendedAccept | null,
   quoted: QuotedAccept | null,
+  offers: Offers = {},
 ): DiagnoseBody {
   const purchase_note = purchaseNoteOf(quoted, recommended);
   const dirty = checks.some((check) => check.status !== "pass") || notChecked.some((item) => item.id === "account_readiness" && item.reason === SKIP_READINESS_UNREAD);
@@ -305,7 +360,11 @@ function bodyOf(
   const retest =
     verdict === "ALLOW" ? null : retestFor(input.requestedUrl, input.method);
   return {
+    what_this_checked: DIAGNOSE_WHAT_THIS_CHECKED,
+    payment_record: diagnosePaymentRecordText(input.catalog),
     verdict,
+    format: { result: verdict === "ALLOW" ? "PASS" : "FIX", why: formatWhy(checks, notChecked, offers, purchase_note) },
+    accept_note: acceptNoteOf(quoted, recommended),
     recommended_accept: recommended,
     quoted_accept: quoted,
     purchase_note,
@@ -393,7 +452,17 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
   else checks.push(row("account_readiness", readinessKind));
   notChecked.push(...catalogRow(input.catalog));
 
-  return bodyOf(input, checks, notChecked, recommended, quoted);
+  const passed = (ok: boolean): CheckStatus => (ok ? "pass" : "fail");
+  return bodyOf(input, checks, notChecked, recommended, quoted, {
+    amount_atomic: offersFailing(accepts, (a) => passed(atomicAmountOk(a.amount))),
+    network_caip2: offersFailing(accepts, networkStatus),
+    asset_usdc: offersFailing(accepts, assetStatus),
+    payto: offersFailing(accepts, (a) => passed(payToOk(a.network, a.payTo))),
+    testnet_only: offersFailing(accepts, (a) => passed(!isKnownTestnet(a.network))),
+    scheme: offersFailing(accepts, schemeStatus),
+    solana_fee_payer: offersFailing(solana, solanaStatus),
+    account_readiness: offersFailing(readinessTargets, (a) => passed(!["inactive", "no_trustline"].includes(input.readiness?.[a.payTo] ?? ""))),
+  });
 }
 
 /** Payable accepts from the same 402 challenge judge uses (for approval Base pick, not cheapest rail). */

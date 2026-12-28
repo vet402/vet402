@@ -18,6 +18,7 @@ import {
   HOME_H1,
   HOME_H1_LINES,
   HOME_OG_TITLE,
+  HOME_TRY_LINE,
   homeBodyForSettledCount,
 } from "@/lib/og/home-copy";
 import { settledFromPublicState } from "@/lib/observatory/public-settled-count";
@@ -26,28 +27,30 @@ import { CHECK_SELLER } from "@/components/site/x402-answers";
 const read = (p: string) => readFileSync(p, "utf8");
 
 test("HOME sentences are the approved lines, and the title fits 60", () => {
-  assert.equal(HOME_H1, "Your agent's first x402 call should be one that delivers.");
+  assert.equal(HOME_H1, "All-in-one API buying for AI agents");
   assert.equal(`${HOME_H1_LINES[0]} ${HOME_H1_LINES[1]}`, HOME_H1);
   assert.equal(HOME_OG_TITLE, HOME_H1);
   assert.ok(HOME_OG_TITLE.length <= 60, String(HOME_OG_TITLE.length));
-  assert.equal(HOME_FIND_BUTTON, "Find an API that delivers");
+  assert.equal(HOME_FIND_BUTTON, "Find a seller");
   assert.equal(HOME_CHECK_BUTTON, "Check a seller");
+  assert.notEqual(HOME_BODY_WITH_COUNT, HOME_BODY_WITHOUT_COUNT);
+  assert.equal(HOME_TRY_LINE, "Live x402 sellers. No key, no wallet, no payment.");
   assert.equal(
     HOME_BODY_WITH_COUNT,
-    "vet402 has paid x402 sellers 17,000+ times with its own money. Before your agent pays, match a delivered API.",
+    "Pass a task and a budget: find and check APIs, buy from your wallet, then verify the payment. vet402 has bought from x402 sellers 17,000+ times.",
+  );
+  assert.equal(
+    homeBodyForSettledCount(18_160),
+    "Pass a task and a budget: find and check APIs, buy from your wallet, then verify the payment. vet402 has bought from x402 sellers 18,000+ times.",
   );
   assert.ok(HOME_BODY_WITH_COUNT.length <= 155, String(HOME_BODY_WITH_COUNT.length));
   assert.ok(HOME_BODY_WITHOUT_COUNT.length <= 155, String(HOME_BODY_WITHOUT_COUNT.length));
   assert.equal(/\b(we|our|us)\b/i.test(`${HOME_H1} ${HOME_BODY_WITH_COUNT} ${HOME_BODY_WITHOUT_COUNT}`), false);
 });
 
-test("17,000+ is omitted when the public settled count is under 17,000 or unread", () => {
+test("meta description uses the lede without a thousands claim", () => {
   assert.equal(homeBodyForSettledCount(17_000), HOME_BODY_WITH_COUNT);
   assert.equal(homeBodyForSettledCount(17_381), HOME_BODY_WITH_COUNT);
-  assert.equal(
-    homeBodyForSettledCount(18_160),
-    "vet402 has paid x402 sellers 18,000+ times with its own money. Before your agent pays, match a delivered API.",
-  );
   assert.equal(homeBodyForSettledCount(16_999), HOME_BODY_WITHOUT_COUNT);
   assert.equal(homeBodyForSettledCount(0), HOME_BODY_WITHOUT_COUNT);
   assert.equal(homeBodyForSettledCount(null), HOME_BODY_WITHOUT_COUNT);
@@ -57,23 +60,17 @@ test("17,000+ is omitted when the public settled count is under 17,000 or unread
   assert.equal(settledFromPublicState(null), null);
 });
 
-test("the home page sends the find button to the find field and the check button to the URL check", () => {
+test("the home page sends try-job to the paste field and keeps connect in the hero", () => {
   const page = read("src/app/page.tsx");
-  const link = read("src/components/site/home/FindFieldLink.tsx");
-  const css = read("src/app/home.module.css");
-  assert.match(page, /<FindFieldLink/);
-  assert.match(page, /\{HOME_H1\}/);
-  assert.doesNotMatch(page, /HOME_H1_LINES/);
-  assert.match(link, /href=\{`#\$\{FIELD_ID\}`\}/);
-  assert.match(link, /const FIELD_ID = "lp-find-q"/);
-  assert.match(link, /field\.focus\(\{ preventScroll: true \}\)/);
-  const title = css.slice(css.indexOf(".qTitle {"), css.indexOf(".qLede {"));
-  assert.match(title, /text-wrap: balance;/);
-  assert.doesNotMatch(css, /\.qTitle span/);
-  assert.match(page, /href="#lp-check"/);
-  assert.match(page, /HOME_FIND_BUTTON/);
-  assert.match(page, /HOME_CHECK_BUTTON/);
-  assert.match(page, /<FindDelivered/);
+  const tryJob = read("src/components/site/home/HomeTryJob.tsx");
+  assert.match(page, /HOME_H1_LINES/);
+  assert.match(page, /HOME_H1_UNDERLINE/);
+  assert.match(tryJob, /id="lp-paste-url"/);
+  assert.match(tryJob, /id="lp-check"/);
+  assert.match(tryJob, /HOME_TRY_LINE/);
+  assert.match(page, /<HomeTryJob/);
+  assert.match(page, /HOME_CONNECT_BUTTON/);
+  assert.doesNotMatch(page, /<FindDelivered/);
 });
 
 test("tools/list copy starts with the approved first sentences", () => {
@@ -121,7 +118,7 @@ test("agent card names find and check, both mouths, and no unpaid transport", ()
     }
     assert.match(high.description, /17,000\+/);
     assert.equal(low.description.includes("17,000"), false);
-    assert.match(high.description, /^Your agent's first x402 call should be one that delivers\./);
+    assert.match(high.description, /^All-in-one API buying for AI agents\./);
   } finally {
     if (saved.funnel === undefined) delete process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED;
     else process.env.VET402_PROTECT_PAY_FUNNEL_ENABLED = saved.funnel;
@@ -195,7 +192,7 @@ test("/docs HTML index keeps a title, and JSON callers still get the 308 body", 
 });
 
 test("check-a-seller title and h1 name the question, and the lead stays", () => {
-  assert.equal(CHECK_SELLER.h1, "vet402 checks an x402 seller before your agent pays");
+  assert.equal(CHECK_SELLER.h1, "How to check an x402 API before paying");
   assert.doesNotMatch(CHECK_SELLER.h1, /\bsafe\b/i);
   assert.equal(CHECK_SELLER.title, CHECK_SELLER.h1);
   assert.match(CHECK_SELLER.lead[0] ?? "", /reading the purchases vet402 has made/);

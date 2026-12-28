@@ -3,6 +3,7 @@ import {
   decisionRulesTextAt,
   L2_SIBLING_DELIVERY_RULE_TEXT,
 } from "@/lib/decision/rules-text";
+import { FIND_USES_RULE } from "@/lib/find/find-handler";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -946,7 +947,8 @@ export default async function ObservatoryMethodologyPage() {
           {" "}- a seller claim vet402 has not verified does not count), its window widens from{" "}
           {SWEEP_WINDOW_DAYS} days to {MATURE_SWEEP_WINDOW_DAYS}. A fourth confirmed row on the same
           endpoint does not change what this site says about it, and the budget it would have taken
-          goes to endpoints nobody has measured yet. The priority hosts and listings above are exempt and stay on
+          goes to endpoints nobody has measured yet. These windows are for the regular sweep, and another run
+          can buy a listing before its window ends. The priority hosts and listings above are exempt and stay on
           their{" "}
           {PRIORITY_SWEEP_WINDOW_DAYS === 1 ? "daily" : `${PRIORITY_SWEEP_WINDOW_DAYS}-day`} window,
           because there the series itself is the measurement. Separately, at most{" "}
@@ -1516,9 +1518,8 @@ export default async function ObservatoryMethodologyPage() {
           differs, and the list is named there rather than left implicit. Three more paths in section 6
           change when a listing is bought: a seller&apos;s free request for a one-time re-purchase, a paid
           priority re-measure ({priorityRetestPriceLabel()}), and the long-wait run described in section 2. They
-          use the same pipeline, gates and publication rules. No operator gets a
-          different measurement, a suppressed result, or a softer word for the same finding, and
-          that is what partners are told they cannot buy. These observatory pages publish facts with reason
+          use the same pipeline, gates and publication rules. No operator gets a different judgment, a
+          suppressed result, or a softer word for the same finding, and that is what partners are told they cannot buy. These observatory pages publish facts with reason
           codes and timestamps; they do not publish composite scores, rankings, or evaluative
           language about any operator.
           Corrections follow the site-wide{" "}
@@ -1807,7 +1808,7 @@ export default async function ObservatoryMethodologyPage() {
           searching counts as search. converting and converter count as convert. translating, translator
           and translated count as translate. scraping and scraper count as scrape. drawing counts as draw.
           generating and generator count as generate. articles count as article. texts count as text.
-          Other words are left out, so a job that names none of these matches nothing. A listing matches
+          Other words are left out unless they name a listed use. {FIND_USES_RULE} A listing matches
           an action when that word is a path segment, or when the description uses it as a verb or names
           that action. A past participle placed before a noun, such as scraped pages, does not count.
           Words inside double quotes do not count. A listing matches an object when that word is a path
@@ -1818,7 +1819,12 @@ export default async function ObservatoryMethodologyPage() {
           above a description-only match. Each needs at least one vet402 paid test in the last 30 days
           and a delivered rate of at least 80%. The delivered rate here is deliveries over paid tests
           minus those whose result vet402 did not see (a settled paid request that answered 202 Accepted
-          or gave no HTTP answer, returned as result_unseen_30d). The pasted URL is left out. At most
+          or gave no HTTP answer, returned as result_unseen_30d). The pasted URL is left out. A listing that GET
+          /api/v1/check answers BLOCK for is left out and counted in excluded_block. Listings with WARN come
+          after the ones with ALLOW. check holds that answer for each row. vet402 checks the first
+          candidates up to the limit, three more when one of them is not ALLOW, and reads up to two more times
+          when a BLOCK leaves the top. Candidates that
+          were checked and not shown are counted in checked_not_shown. At most
           three are returned. rank is that
           order, starting at 1. next is the rank to call when the one before it does not deliver, and is
           null on the last. call_with names the HTTP method and URL, and an example query or body when one
@@ -1826,7 +1832,7 @@ export default async function ObservatoryMethodologyPage() {
           not appear as alternatives. The term matches listings that already have a paid test in the
           window. The description is the
           seller&apos;s text. The price is the listing price. The catalog rows carry no tags, so tags are
-          not used. GET /api/v1/find returns the same rule. Responses name
+          not used. GET /api/v1/find returns one sentence of this rule, and the full text with explain=1. Responses name
           rate_formula (v1.1-wilson95 since rules 2026-12-08.1) and rules_version (rulesVersionAt at read time) so the ranking
           formula and verdict rules are traceable.
         </p>
