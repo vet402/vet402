@@ -17,6 +17,7 @@ import {
   type PinnedAsset,
 } from "./assets";
 import { amountText, offerAmountOf } from "@/lib/answer-summary/amount";
+import { shownSellerUrl } from "@/lib/short-url/seller-url";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { howToFix, retestFor } from "./fix-steps";
 import {
@@ -25,6 +26,8 @@ import {
   DIAGNOSE_WHAT_THIS_CHECKED,
   diagnosePaymentRecordText,
   fixFor,
+  RESOURCE_QUERY_FIX,
+  RESOURCE_QUERY_STEP,
   SKIP_CATALOG,
   SKIP_NOT_402,
   SKIP_READINESS,
@@ -35,7 +38,7 @@ import {
   type CheckStatus,
   type Verdict,
 } from "./copy";
-import { challengeFinger, decodeHeader, parseChallengeText, resourceUrls, sameResource, type ParsedAccept, type ParsedChallenge } from "./parse";
+import { challengeFinger, decodeHeader, parseChallengeText, resourceGap, resourceUrls, sameResource, type ParsedAccept, type ParsedChallenge, type ResourceGap } from "./parse";
 import type { Readiness } from "./readiness";
 
 export type RecommendedAccept = {
@@ -105,6 +108,8 @@ export type JudgeInput = {
   now: Date;
   catalog: DiagnoseCatalog | null;
   readiness?: Record<string, Readiness>;
+  /** 呼び手が払う網（CAIP-2）。2 つの提示の欄だけをその網に絞る。判定と検査は 402 の全部のまま。 */
+  network?: string;
 };
 
 const CAIP_RE = /^[a-z0-9]{3,8}:[^\s:]{1,128}$/;
@@ -186,7 +191,34 @@ function resourceStatus(challenge: ParsedChallenge, requestedUrl: string): Check
   return urls.every((url) => sameResource(url, requestedUrl)) ? "pass" : "fail";
 }
 
-function payable(accept: ParsedAccept, requestedUrl: string, readiness: Record<string, Readiness> | undefined): boolean {
+/** この答えの行だけの読み: クエリだけの違いは warn。支払いの道（challengeAcceptsForPay）は resourceStatus のまま、一致だけを通す。 */
+function resourceRow(challenge: ParsedChallenge, requestedUrl: string): DiagnoseCheck {
+  const urls = resourceUrls(challenge);
+  const gaps = urls.map((url) => ({ url, gap: resourceGap(url, requestedUrl) }));
+  const bad = gaps.find((g) => g.gap !== "none" && g.gap !== "query");
+  if (bad) {
+    const base = row("resource_url", "fail");
+    return { ...base, fix: base.fix.replace("points somewhere else.", `points somewhere else. ${gapText(bad.gap, bad.url)}`) };
+  }
+  if (gaps.some((g) => g.gap === "query")) return { ...row("resource_url", "warn"), fix: RESOURCE_QUERY_FIX, how_to_fix: RESOURCE_QUERY_STEP };
+  return row("resource_url", urls.length === 0 ? "warn" : "pass");
+}
+
+/** 違いの 1 文。ホストの名前は売り手の文字なので、住所の関門を通った物だけを書く。 */
+function gapText(gap: ResourceGap, url: string): string {
+  if (gap === "protocol") return `It names ${new URL(url).protocol === "http:" ? "http in place of https" : "another protocol"}.`;
+  if (gap === "path") return "It names another path on the same host.";
+  if (gap === "unreadable") return "It is not a full URL.";
+  const host = new URL(url).host;
+  return host && shownSellerUrl(`https://${host}/`) ? `It names the host ${host}.` : "It names another host.";
+}
+
+function payable(
+  accept: ParsedAccept,
+  requestedUrl: string,
+  readiness: Record<string, Readiness> | undefined,
+  sameUrl: (resource: string, requested: string) => boolean = sameResource,
+): boolean {
   if (!READABLE_SCHEMES.has(accept.scheme.toLowerCase())) return false;
   if (!atomicAmountOk(accept.amount)) return false;
   if (!isKnownMainnet(accept.network)) return false;
@@ -195,7 +227,7 @@ function payable(accept: ParsedAccept, requestedUrl: string, readiness: Record<s
   if (!pin?.purchasable) return false;
   if (!payToOk(accept.network, accept.payTo)) return false;
   if (isSolanaNetwork(accept.network) && !solanaFeePayerOk(accept.payTo, feePayerOf(accept))) return false;
-  if (accept.resource && !sameResource(accept.resource, requestedUrl)) return false;
+  if (accept.resource && !sameUrl(accept.resource, requestedUrl)) return false;
   if (needsAccountReadiness(accept.network)) {
     const value = readiness?.[accept.payTo];
     if (value === "inactive" || value === "no_trustline") return false;
@@ -288,10 +320,17 @@ function offerText(accept: RecommendedAccept | QuotedAccept): string {
 }
 
 /** 2 つの欄は別の網の提示を指すことがある。quoted_accept をそのまま払うと、その網で払うことになる。 */
-function acceptNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccept | null): string | null {
+function acceptNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccept | null, checks: readonly DiagnoseCheck[], where = ""): string | null {
+  const failed = (id: CheckId) => checks.some((c) => c.id === id && c.status === "fail");
+  if (!quoted && !recommended) {
+    if (failed("returns_402") || failed("x402_shape")) return null;
+    if (failed("resource_url")) return "recommended_accept is null because the resource URL in this 402 points somewhere else, so vet402 did not pick an offer.";
+    if (failed("header_body")) return "recommended_accept is null because the header and the body disagree, so vet402 cannot tell which offer counts.";
+    return `recommended_accept is null because no offer${where} passed the checks a recommendation needs.`;
+  }
   if (!quoted) return recommended ? `recommended_accept is the cheapest offer here that passes these checks: ${offerText(recommended)}.` : null;
   if (!recommended) {
-    return `quoted_accept shows an offer this 402 makes: ${offerText(quoted)}. recommended_accept is null, so vet402 does not recommend paying it on these checks.`;
+    return `quoted_accept shows an offer this 402 makes: ${offerText(quoted)}. Do not build a payment from it. recommended_accept is null because no offer${where} passed the checks a recommendation needs.`;
   }
   const same = (["scheme", "network", "asset", "amount", "payTo"] as const).every((k) => quoted[k] === recommended[k]);
   if (same) return `recommended_accept and quoted_accept are the same offer: ${offerText(recommended)}.`;
@@ -299,9 +338,17 @@ function acceptNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccep
     ? "It did not pass the checks a recommendation needs."
     : "vet402 reads that offer and does not purchase it.";
   return (
-    `These are two different offers. recommended_accept is the cheapest one here that passes these checks: ${offerText(recommended)}. ` +
+    `These are two different offers. Build a payment from recommended_accept alone. recommended_accept is the cheapest one here that passes these checks: ${offerText(recommended)}. ` +
     `quoted_accept shows a price vet402 can read: ${offerText(quoted)}. ${why} Paying quoted_accept pays on ${publicChainLabel(quoted.network)}.`
   );
+}
+
+/** network を送られた時の説明。その網の提示が無い時は無いと言う。 */
+function networkNoteOf(network: string, view: OffersShown, checks: readonly DiagnoseCheck[]): string {
+  const label = publicChainLabel(network);
+  const scope = `verdict and checks are about the whole 402, and format.why names the offer of each check that did not pass.${view.recommended ? "" : ` An ALLOW there is about an offer on another chain, so it says nothing for ${label}.`}`;
+  const note = view.recommended || view.quoted ? acceptNoteOf(view.quoted, view.recommended, checks, ` on ${label}`) : `vet402 found no offer on ${label} in this 402 that it can read a price from and that passes these checks.`;
+  return `You sent network, so the two offers here are the ones on ${label}. ${note} ${scope}`;
 }
 
 function purchaseNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccept | null): string | null {
@@ -343,6 +390,8 @@ function formatWhy(checks: DiagnoseCheck[], notChecked: NotChecked[], offers: Of
   ];
 }
 
+type OffersShown = { recommended: RecommendedAccept | null; quoted: QuotedAccept | null };
+
 function bodyOf(
   input: JudgeInput,
   checks: DiagnoseCheck[],
@@ -350,6 +399,7 @@ function bodyOf(
   recommended: RecommendedAccept | null,
   quoted: QuotedAccept | null,
   offers: Offers = {},
+  shown: OffersShown = { recommended, quoted },
 ): DiagnoseBody {
   const purchase_note = purchaseNoteOf(quoted, recommended);
   const dirty = checks.some((check) => check.status !== "pass") || notChecked.some((item) => item.id === "account_readiness" && item.reason === SKIP_READINESS_UNREAD);
@@ -364,9 +414,9 @@ function bodyOf(
     payment_record: diagnosePaymentRecordText(input.catalog),
     verdict,
     format: { result: verdict === "ALLOW" ? "PASS" : "FIX", why: formatWhy(checks, notChecked, offers, purchase_note) },
-    accept_note: acceptNoteOf(quoted, recommended),
-    recommended_accept: recommended,
-    quoted_accept: quoted,
+    accept_note: input.network ? networkNoteOf(input.network, shown, checks) : acceptNoteOf(quoted, recommended, checks),
+    recommended_accept: shown.recommended,
+    quoted_accept: shown.quoted,
     purchase_note,
     reason_codes: readOnlyPinned ? [UNSUPPORTED_ASSET_REASON] : [],
     checks,
@@ -425,18 +475,21 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
     readinessKind = fail ? "fail" : unread ? "unread" : "pass";
   }
 
-  const resource = resourceStatus(chosen, input.requestedUrl);
-  const conflict = headerStatus === "fail" || resource === "fail";
-  const candidates = conflict ? [] : accepts.filter((accept) => payable(accept, input.requestedUrl, input.readiness));
+  const resource = resourceRow(chosen, input.requestedUrl);
+  const conflict = headerStatus === "fail" || resource.status === "fail";
+  const sameButQuery = (a: string, b: string) => ["none", "query"].includes(resourceGap(a, b));
+  const candidates = conflict ? [] : accepts.filter((accept) => payable(accept, input.requestedUrl, input.readiness, sameButQuery));
   const recommended = recommend(candidates);
   const quotedAccepts = conflict ? [] : accepts.filter((accept) => assetStatus(accept) === "pass");
   const quoted = quote(quotedAccepts);
+  const onNetwork = (accept: ParsedAccept) => !input.network || canonicalNetwork(accept.network) === input.network;
+  const shown = { recommended: recommend(candidates.filter(onNetwork)), quoted: quote(quotedAccepts.filter(onNetwork)) };
 
   const checks: DiagnoseCheck[] = [
     row("returns_402", "pass"),
     row("x402_shape", "pass"),
     row("header_body", headerStatus),
-    row("resource_url", resource),
+    resource,
     row("amount_atomic", worst(accepts.map((accept) => (atomicAmountOk(accept.amount) ? "pass" : "fail")))),
     row("network_caip2", worst(accepts.map(networkStatus))),
     row("asset_usdc", worst(accepts.map(assetStatus))),
@@ -462,7 +515,7 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
     scheme: offersFailing(accepts, schemeStatus),
     solana_fee_payer: offersFailing(solana, solanaStatus),
     account_readiness: offersFailing(readinessTargets, (a) => passed(!["inactive", "no_trustline"].includes(input.readiness?.[a.payTo] ?? ""))),
-  });
+  }, shown);
 }
 
 /** Payable accepts from the same 402 challenge judge uses (for approval Base pick, not cheapest rail). */

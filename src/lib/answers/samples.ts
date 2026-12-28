@@ -1,0 +1,31 @@
+// ============================================================
+// 記事に載せる、日付つきの見本の答え。値はここだけに置き、記事の文は全部ここから組む。
+// 入口: SELLER_SAMPLE（/blog/how-to-check-an-x402-api-before-paying と /blog/which-x402-apis-actually-work）、
+//       AFTER_PAY_SAMPLE（/blog/x402-paid-but-no-response）。
+// 取り直し: scripts/answers-refresh.ts（手順は docs/handoffs/changes/2026-12-28-answer-pages.md）。checkedAt は実際に実行した時刻だけを書く。
+// ============================================================
+
+export const SELLER_SAMPLE = {
+  /** この時刻に check を呼び、台本も通した。 */
+  checkedAt: "2026-12-28T09:28Z",
+  url: "https://api.exa.ai/search",
+  method: "POST",
+  /** 台本に渡す上限（USD）。 */
+  capUsd: "0.01",
+  recommendation: "ALLOW",
+  /** evidence_age.last_delivered_at の日付。30 日を過ぎると答えは WARN（l1_stale）に変わる。 */
+  deliveredOn: "2026-11-28",
+  /** 台本が出した行の値。 */
+  payTo: "0x6d6E695b09861467c7d462f5AAF31cF3540B9192",
+  priceUsd: "0.007",
+} as const;
+
+export const AFTER_PAY_SAMPLE = {
+  checkedAt: "2026-12-28T17:02Z",
+  network: "eip155:8453",
+  /** vet402 自身の購入（公開の台帳にある）。 */
+  transaction: "0xfda76755eae1d9819e64b8c4e9a31d13dca39c297b965fea43b010257d780b1d",
+  do: "find_your_hash",
+  moved: "yes",
+  amountUsd: "0.01",
+} as const;

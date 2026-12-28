@@ -7,6 +7,8 @@
 //   /skill.md       Mintlify が文書サイトの根に置く名前
 // 入口: ENTRY_PATH、ENTRY_ALIASES、DOCS_MD_PAGES、PAGES_WITH_MD、markdownPathFor、frontDoorRewrites、frontDoorFallback。
 // ============================================================
+// next.config.ts もこのファイルを読む。そこでは @/ が使えないので、相対の道で書く。
+import { ANSWER_PATHS } from "../answers/posts";
 import { ACCEPTS_HTML_PATTERN } from "./accept";
 
 export const ENTRY_PATH = "/index.md";
@@ -74,6 +76,8 @@ export const PAGE_FAMILIES_WITHOUT_MD: readonly { page: string; pattern: RegExp 
 export function isMdOfPageWithoutMd(pathname: string): boolean {
   if (!pathname.endsWith(".md")) return false;
   const page = pathname.slice(0, -3);
+  // /blog/<slug> のうち、表とコードの載る記事には .md がある。
+  if (ANSWER_PATHS.includes(page)) return false;
   return PAGES_WITHOUT_MD.includes(page) || PAGE_FAMILIES_WITHOUT_MD.some((f) => f.pattern.test(page));
 }
 
@@ -81,7 +85,7 @@ export function isMdOfPageWithoutMd(pathname: string): boolean {
 export function markdownPathFor(pathname: string): string | null {
   if (pathname === "/") return ENTRY_PATH;
   if (pathname === "/docs") return "/docs/md/index";
-  if ((PAGES_WITH_MD as readonly string[]).includes(pathname) || ERROR_PAGE.test(pathname) || RECORD_PAGE.test(pathname)) return `${MD_ROUTE_PREFIX}${pathname}`;
+  if ((PAGES_WITH_MD as readonly string[]).includes(pathname) || ANSWER_PATHS.includes(pathname) || ERROR_PAGE.test(pathname) || RECORD_PAGE.test(pathname)) return `${MD_ROUTE_PREFIX}${pathname}`;
   const page = /^\/docs\/([a-z-]+)$/.exec(pathname)?.[1];
   return page && page !== "index" && (DOCS_MD_PAGES as readonly string[]).includes(page) ? `/docs/md/${page}` : null;
 }

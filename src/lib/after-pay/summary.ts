@@ -3,11 +3,12 @@
 //
 // 払い直しの決まり: この答えは取引の番号から始まるので、署名の未使用と期限切れを読めない。だから「もう一度払ってよい」とは一度も言わない。
 //   お金が動いたと読めた           → do_not_pay_again
+//   vet402 自身の公開の購入       → find_your_hash（呼び手の支払いの話ではない。自分の番号を確かめるまで払い直さない）
 //   失敗・未着・読めない・言えない → do_not_pay_again_yet（失敗した取引の署名も、期限までは別の取引で通りうる）
 //
 // 売り手の URL・呼び手の網の名前は文に写さない。ほかの掲載のホスト名だけは、形を確かめた payee.paid_to_listed_on の値を書く（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
 import { amountText, offerAmountOf } from "@/lib/answer-summary/amount";
-import { testCountsText, type AfterPaymentSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
+import { testCountsText, type AfterPayDo, type AfterPaymentSummary, type NullReason } from "@/lib/answer-summary/summary";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayResult, PayToHosts } from "./check";
@@ -39,6 +40,10 @@ export type SummaryContext = {
   /** 掲載の URL の 402 が今出している条件。払った時の 402 と同じとは限らない。 */
   asksNow: Looked<AsksNow>;
   paidAt: Looked<string>;
+  /** refund_basis.grounds に、支払いを争う理由が 1 つでもあるか。 */
+  hasGrounds: boolean;
+  /** この取引が vet402 自身の公開の購入なら、その事実。そうでない時と、言えない時は null。 */
+  own: { payer: string; on: string; delivered: boolean; url: "this" | "another" | "not_compared" } | null;
 };
 
 const COMPARE_402 = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
@@ -49,7 +54,12 @@ const NO_402_ASKS_NOW = "If you did not keep that 402, payee.asks_now has the cu
 /** 払った先が今の 402 とも違う時の、最初の 1 手。 */
 const CHECK_HASH = "First check that this transaction hash is the payment you made to this URL.";
 const SEND_BASIS = "send refund_basis.summary to the seller of the URL you called";
+const OWN_URL = { this: "this URL", another: "a different URL from the one you sent", not_compared: "a URL in its catalog" } as const;
+const FIND_YOUR_HASH =
+  "Find your own transaction hash. It is in the PAYMENT-RESPONSE header of the answer you paid for, or in your wallet history. Send it here with the url you paid. Do not pay again until you have checked it.";
 const UNSEEN = "vet402 did not see the response to your request.";
+/** 中身が空の結果（件数 0 など）でも、本文があれば vet402 の「届いた」に入る。中身の良し悪しは見ていない。 */
+const NO_RESULTS = "If it came back with no results in it, ask the seller whether it charges for that. vet402 counts a non-empty 2xx as delivered and does not judge the results.";
 
 function testsText(c: SummaryContext, chain: string): string {
   const d = c.delivery;
@@ -61,13 +71,19 @@ function testsText(c: SummaryContext, chain: string): string {
   return c.unfinished.payee || c.unfinished.delivery ? "not read, because the lookup did not finish" : "not looked up";
 }
 
-type Said = { answer: string; do: SummaryDo; moved: "yes" | "no" | "unknown"; next: string };
+type Said = { answer: string; do: AfterPayDo; moved: "yes" | "no" | "unknown"; next: string };
 
 const yet = (answer: string, moved: "no" | "unknown", next: string): Said => ({ answer, do: "do_not_pay_again_yet", moved, next: `Do not pay again yet. ${next}` });
 const paid = (answer: string, next: string): Said => ({ answer, do: "do_not_pay_again", moved: "yes", next: `Do not pay again. ${next}` });
 
+/** 争う理由が無い時は、refund_basis を根拠の文と呼ばず、呼び手の手元の記録を足して送らせる。 */
+const noResponse = (c: { hasGrounds: boolean }): string =>
+  c.hasGrounds
+    ? `If no usable response reached you, ${SEND_BASIS}.`
+    : "refund_basis lists no reason to dispute this payment. If no usable response reached you, send the seller your request and the response you got, with refund_basis.summary.";
+
 /** 事実（Fact）を文にする。場面を足す時は facts.ts に事実を足し、ここで読みの結果を推測しない。 */
-function said(f: AfterPayFacts, chain: string, solana: boolean): Said {
+function said(f: AfterPayFacts, chain: string, solana: boolean, ended: string): Said {
   switch (f.payment.is) {
     case "out_of_scope":
       return yet("vet402 does not read this network, so it cannot say whether money moved.", "unknown", "Look the transaction up in an explorer of that network.");
@@ -120,11 +136,11 @@ function said(f: AfterPayFacts, chain: string, solana: boolean): Said {
         "Check that the transaction hash and the payer address are yours.",
       );
     case "moved":
-      return movedText(f, chain);
+      return movedText(f, chain, ended);
   }
 }
 
-function movedText(f: AfterPayFacts, chain: string): Said {
+function movedText(f: AfterPayFacts, chain: string, ended: string): Said {
   const what =
     f.amount.is === "read" ? amountText(f.amount.value)
     : f.amount.is === "out_of_scope" ? "A payment (raw amount in payment.amount)"
@@ -152,7 +168,7 @@ function movedText(f: AfterPayFacts, chain: string): Said {
   const join = (fact: string) => `${moved}${fact}${vs ? `${fact.includes(", and ") ? ". Also" : ", and"} ${vs}` : ""}.`;
   const next = (text: string) => (fromUrl ? text : `Check that payee.listing.url is the URL you paid, or ask again with url. ${text}`);
   // 額が違う時は、受取先が合っていても 402 と見比べる。
-  const closing = f.vsLastPrice === "higher" || f.vsLastPrice === "lower" ? `${COMPARE_402} ${UNSEEN}` : `If no usable response reached you, ${SEND_BASIS}. ${UNSEEN}`;
+  const closing = f.vsLastPrice === "higher" || f.vsLastPrice === "lower" ? `${COMPARE_402} ${UNSEEN}` : `${ended} ${NO_RESULTS} ${UNSEEN}`;
 
   switch (status) {
     case "match":
@@ -194,17 +210,37 @@ function asksNowText(c: SummaryContext, moved: Said["moved"]): string {
   return `${asks}${sameTo ? "" : ` This transaction paid ${c.payment.to}, so it may be a payment to another seller.`} The terms can change over time and differ per request.`;
 }
 
+function ownText(own: NonNullable<SummaryContext["own"]>): Said {
+  const came = own.delivered ? "content came back" : "vet402 does not count it as delivered";
+  return {
+    answer:
+      `This transaction is vet402's own purchase of ${OWN_URL[own.url]} on ${own.on}, and ${came}. ` +
+      `Unless your wallet is ${own.payer}, it is not your payment and says nothing about yours. Find your own transaction hash and send that.`,
+    do: "find_your_hash",
+    moved: "yes",
+    next: FIND_YOUR_HASH,
+  };
+}
+
+/** payer を送られていない時は、読んだ送り主が呼び手の財布かを先に見させる。 */
+function senderFirst(c: SummaryContext, s: Said, checkHash: boolean): string {
+  const from = c.payment.from;
+  if (c.payerSent || s.moved !== "yes" || !from) return checkHash ? `${CHECK_HASH} ` : "";
+  return `${checkHash ? `${CHECK_HASH} See` : "First see"} whether ${from} is your wallet. If it is not, this may be another wallet's payment, so look for your own transaction hash. `;
+}
+
 export function afterPaySummary(c: SummaryContext): AfterPaymentSummary {
   const p = c.payment;
   const f = factsOf(c);
   const chain = publicChainLabel(p.network);
-  const s = said(f, chain, p.network.startsWith("solana:"));
+  const s = c.own ? ownText(c.own) : said(f, chain, p.network.startsWith("solana:"), noResponse(c));
   const last = c.last.state === "read" ? c.last.value : null;
-  const live = asksNowText(c, s.moved);
+  const live = c.own ? "" : asksNowText(c, s.moved);
   const no402 = live ? NO_402_ASKS_NOW : NO_402;
-  const first = live && !live.includes("the address you paid") ? s.next.replace(/^Do not pay again\. /, `Do not pay again. ${CHECK_HASH} `) : s.next;
+  const mine = c.own ? "" : senderFirst(c, s, live !== "" && !live.includes("the address you paid"));
+  const first = s.next.replace(/^Do not pay again\. /, (lead) => `${lead}${mine}`);
   return {
-    answer: `${s.answer}${live}${elsewhereText(c.elsewhere, chain)}`,
+    answer: `${s.answer}${live}${c.own ? "" : elsewhereText(c.elsewhere, chain)}`,
     do: s.do,
     next: s.next.includes("the 402 you accepted") ? `${first} ${no402}` : first,
     money: {
@@ -213,7 +249,8 @@ export function afterPaySummary(c: SummaryContext): AfterPaymentSummary {
       network: p.status === "unsupported_network" ? null : p.network,
       to: s.moved === "yes" && f.to.is === "read" ? f.to.value : null,
       at: c.paidAt.state === "read" ? c.paidAt.value : null,
-      amount_vs_last_price: f.vsLastPrice,
+      // vet402 の購入を vet402 の最後の値段と比べても、呼び手の支払いの事は何も言わない。
+      amount_vs_last_price: c.own ? "not_compared" : f.vsLastPrice,
     },
     record: {
       last_price: f.lastPrice.is === "read" ? amountText(f.lastPrice.value) : null,

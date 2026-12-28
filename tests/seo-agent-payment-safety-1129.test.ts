@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import sitemap from "@/app/sitemap";
+import { apiDocEndpoints } from "@/lib/docs/api-endpoints-data";
 import { SITE_URL } from "@/lib/site-url";
 import { agentPaymentSafetyFaq } from "@/lib/x402/aeo-faqs";
 import { renderAgentPaymentSafetyMarkdown } from "@/lib/markdown/public-pages";
@@ -43,7 +44,8 @@ test("the exit codes the page states match the CLI", () => {
 });
 
 test("the presign reason codes the page names are ones the presign route documents", () => {
-  const api = read("src/lib/docs/api-endpoints-data.tsx");
+  // 一覧は定数から組むので、書き出した後の docs の文で見る。
+  const api = String(apiDocEndpoints().find((e) => e.path === "/api/v1/check/presign")!.note);
   for (const code of ["payee_mismatch", "price_above_declared", "chain_or_asset_mismatch"]) {
     assert.ok(AGENT_PAYMENT_SAFETY_PAGE.sections.presign.body.includes(code));
     assert.ok(api.includes(code), code);

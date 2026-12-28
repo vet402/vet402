@@ -11,6 +11,7 @@
 //   - 規則の文（rules-text.ts）と disclaimer（セミコロンとダッシュを含む）は写さない。測り方は method_url で渡す
 // ============================================================
 
+import { AFTER_PAY_DO_RULE } from "@/lib/answer-summary/summary";
 import { SETTLEMENT_TX_FORMS } from "@/lib/validation/settlement-tx";
 import { MCP_TOOL_DAILY_NOTE } from "@/lib/keyless-daily/config";
 
@@ -289,13 +290,13 @@ export const TOOL_TEXT = {
   check_after_payment: {
     title: "Check a payment after you paid",
     description:
-      "Required: payment_response, or both network and transaction. Use it after your wallet paid an x402 seller, also when no content came back and before a second payment. Reads the transaction on its chain. summary says whether money moved, how much, to whom and what to do next. With url it compares the recipient with the listing. refund_basis has a message you can send the seller. Does not pay, sign or refund.",
+      `Required: payment_response, or both network and transaction. Use it after your wallet paid an x402 seller, also when no content came back and before a second payment. Reads the transaction on its chain. summary says whether money moved, how much, to whom and what to do next. ${AFTER_PAY_DO_RULE} With url it compares the recipient with the listing. refund_basis has a message you can send the seller. Does not pay, sign or refund.`,
     detail:
       "Required: payment_response (base64 JSON from PAYMENT-RESPONSE), or both network (for example eip155:8453) and transaction (hash on that chain). Optional: url you paid, method, payer. " +
       "Use it after your own wallet paid an x402 seller. It reads the transaction on its chain, compares the chain, asset and recipient with each payTo the vet402 catalog lists for that URL and method (each listing row, one per chain, and each entry of its accepts). " +
       "It is a match when one of them fits and a mismatch when no recipient fits. When the recipient fits but the asset differs from the listing, or is written differently, the status is payee_match_asset_unverified and it is not a refund ground. When the transaction pays more than one recipient, payment.ambiguous is true, payee.status is not_checked and no recipient is compared. When the recipient is not in the current listing but purchases vet402 made of that listing settled to it on that chain, the status is past_payee_match, payee.past_payments counts them, and it is not a refund ground. payment.status not_found means not found yet, so check again later. When you send url and its current listing does not name the address that was paid, vet402 also reads the 402 at the listing URL once, without paying, and payee.asks_now has what it asks for now. It adds the counts of vet402's own paid requests to that listing in the last 30 days, read like sellers.json filters by network. delivery.counts_scope says whether the counts are from the paid chain alone (paid_chain) or from any chain (all_chains). " +
       "refund_basis lists the grounds found (for example paid_to_not_declared_pay_to or seller_not_delivering_in_vet402_record) and an English summary you can send the seller. " +
-      "summary comes first and says whether money moved, how much, to whom and what to do next. delivery is about past purchases vet402 made. null_reasons says why a field is null. " +
+      `summary comes first and says whether money moved, how much, to whom and what to do next. ${AFTER_PAY_DO_RULE} delivery is about past purchases vet402 made. null_reasons says why a field is null. ` +
       "vet402 does not see the response you received. It does not pay and does not sign. " +
       `It changes no data, needs no API key and has no charge. Up to 20 calls per minute per IP. ${MCP_TOOL_DAILY_NOTE}`,
   },

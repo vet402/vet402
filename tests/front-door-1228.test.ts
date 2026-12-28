@@ -410,7 +410,7 @@ test("払ってよいのは ALLOW だけだと、入口と llms.txt の先頭の
     assert.ok(answers.includes(w), w);
     assert.ok(renderEntryMarkdown().includes(w), w);
   }
-  assert.match(renderEntryMarkdown(), /Do not pay again on `do_not_pay_again` or `do_not_pay_again_yet`\. A failed payment can still settle: sign a new one only after it expired and the chain shows it unused\./);
+  assert.match(renderEntryMarkdown(), /Do not pay again on any value of `summary\.do`\. A failed payment can still settle\. Sign a new one only after the old signature expired unused \(EVM: authorizationState false\)\./);
 });
 
 test("find を案内する所は、払う前の check も言う", async () => {
@@ -425,7 +425,7 @@ test("無料の枠の後の答えと、decision も同じ枠だと書く。旗�
   const before = process.env.KEYLESS_DAILY_X402;
   try {
     process.env.KEYLESS_DAILY_X402 = "1";
-    assert.match(freeRangeSentence(), /Calls to \/api\/v1\/decision count toward the same 1,000\. Past it, \/api\/v1\/check answers 402 or 429/);
+    assert.match(freeRangeSentence(), /free on \/api\/v1\/check and \/api\/v1\/decision together, up to 60 a minute\. Past it, \/api\/v1\/check answers 402 or 429/);
     assert.ok(read("public/llms.txt").includes(freeRangeSentence()));
     assert.ok(tokens(renderEntryMarkdown()) <= 1000, `${tokens(renderEntryMarkdown())}`);
     delete process.env.KEYLESS_DAILY_X402;
