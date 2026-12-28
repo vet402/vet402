@@ -5,14 +5,15 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import CodeBlock from "@/components/docs/CodeBlock";
 import { ErrorText } from "@/components/errors/ErrorText";
+import { MoneyCheck } from "@/components/errors/MoneyCheck";
 import { readDecoration } from "@/lib/public/records-read";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { X402_ERRORS_PATH, x402ErrorBySlug, x402ErrorPath } from "@/lib/x402-errors/catalog";
-import { AFTER_PAY_CHECK, AUTHORIZATION_CHECK } from "@/lib/x402-errors/commands";
 import { x402ErrorCountSentence } from "@/lib/x402-errors/count-sentence";
 import { getX402ErrorCountsCached } from "@/lib/x402-errors/counts";
-import { MONEY_CHECK, x402ErrorDescription, x402ErrorTitle } from "@/lib/x402-errors/shared-text";
+import { x402ErrorDescription, x402ErrorTitle } from "@/lib/x402-errors/shared-text";
+import { STILL_402, STILL_402_PATH } from "@/lib/x402-errors/still-402";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -100,43 +101,7 @@ export default async function X402ErrorPage({ params }: Props) {
           ) : null}
         </section>
 
-        <section aria-labelledby="money" className="space-y-3">
-          <h2 id="money" className="sec-head">
-            {MONEY_CHECK.heading}
-          </h2>
-          <p className="doc-p">
-            {error.moneyNote} {MONEY_CHECK.intro}
-          </p>
-          <p className="doc-p">{MONEY_CHECK.paste}</p>
-          <h3 className="font-semibold">{MONEY_CHECK.authorization.title}</h3>
-          <p className="doc-p">{MONEY_CHECK.authorization.before}</p>
-          <CodeBlock code={AUTHORIZATION_CHECK} label={MONEY_CHECK.authorization.title} />
-          <p className="doc-p">
-            {MONEY_CHECK.authorization.after}
-          </p>
-          <h3 className="font-semibold">{MONEY_CHECK.solana.title}</h3>
-          <ol className="list-decimal space-y-2 pl-5">
-            {MONEY_CHECK.solana.steps.map((s) => (
-              <li key={s}>{s}</li>
-            ))}
-          </ol>
-          <p>
-            <a href={MONEY_CHECK.solanaUrl} className="doc-link inline-flex min-h-11 items-center" rel="noopener">
-              Before retrying a failed payment (SDK README)
-            </a>
-          </p>
-          <h3 className="font-semibold">{MONEY_CHECK.transaction.title}</h3>
-          <p className="doc-p">{MONEY_CHECK.transaction.before}</p>
-          <CodeBlock code={AFTER_PAY_CHECK} label={MONEY_CHECK.transaction.title} />
-          <p className="doc-p">
-            {MONEY_CHECK.transaction.after}
-          </p>
-          <p>
-            <Link href="/docs/after-payment" className="doc-link inline-flex min-h-11 items-center">
-              What the fields mean
-            </Link>
-          </p>
-        </section>
+        <MoneyCheck note={error.moneyNote} />
 
         <section aria-labelledby="why" className="space-y-3">
           <h2 id="why" className="sec-head">
@@ -147,6 +112,11 @@ export default async function X402ErrorPage({ params }: Props) {
               <li key={s}>{s}</li>
             ))}
           </ul>
+          <p>
+            <Link href={STILL_402_PATH} className="doc-link inline-flex min-h-11 items-center">
+              {STILL_402.title}
+            </Link>
+          </p>
         </section>
 
         {error.sellerFix.length > 0 ? (

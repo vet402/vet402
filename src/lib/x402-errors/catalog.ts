@@ -50,10 +50,11 @@ export type X402Error = {
 
 /** 出典を読んだ版（2026-12-27 の main）。 */
 export const X402_SOURCE_COMMIT = "ea17e7561b269fe590ab5f2e0aa3c72274655219";
-const x402 = (path: string, label: string): X402ErrorSource => ({
+export const x402Source = (path: string, label: string): X402ErrorSource => ({
   label,
   url: `https://github.com/x402-foundation/x402/blob/${X402_SOURCE_COMMIT}/${path}`,
 });
+const x402 = x402Source;
 
 const SPEC_V2 = x402("specs/x402-specification-v2.md", "x402 specification v2, error codes");
 const EVM_ERRORS = x402("typescript/packages/mechanisms/evm/src/exact/facilitator/errors.ts", "x402 TypeScript, exact EVM error names");
@@ -67,9 +68,9 @@ export const X402_ERRORS_TITLE = "x402 payment errors: what happened and how to 
 export const X402_ERRORS_DESCRIPTION =
   "Look up an x402 error text. Each page says what happened, how to read on chain whether the money moved, and what to do before you sign again.";
 
-const WAIT_THEN_SIGN =
+export const WAIT_THEN_SIGN =
   "Sign a new payment after the check says EXPIRED UNUSED for the network and token you signed. Until then the earlier authorization can still take the money, and a second one could pay twice.";
-const ALREADY_SPENT =
+export const ALREADY_SPENT =
   "If the check says USED, treat the purchase as paid. Send the transaction hash and the response to the seller.";
 const READ_402_BEFORE = "Replace the sample seller URL and method with yours. This request carries no payment.";
 /** 売り手の書いた文を読む手順の横に置く。 */
@@ -281,7 +282,7 @@ export const X402_ERRORS: readonly X402Error[] = [
       "Read the current 402 with the command below, and compare scheme, network, amount, asset, payTo, maxTimeoutSeconds and extra with accepted in your payload.",
       "Run the authorization check for the payment you already signed.",
       WAIT_THEN_SIGN,
-      "Before you sign the new terms, check that you accept the new price and payTo.",
+      "After the check says EXPIRED UNUSED, read the new price and payTo again, and sign the new terms if you accept them.",
     ],
     avoid: ["Do not edit accepted to match and reuse the old signature. The signature covers the old amount and recipient."],
     causes: [
@@ -307,7 +308,7 @@ export const X402_ERRORS: readonly X402Error[] = [
     alsoSeenAs: ["invalid_exact_evm_signature"],
     raisedBy: "The facilitator, during verification or settlement",
     short: "The signature does not match the payment.",
-    lead: "The facilitator could not match your signature to the payment fields and the paying wallet. The facilitator can be wrong, and a signature made for another network or contract can be valid there, so the money may still move. Check the chain before you sign again. Then fix the signing domain or the signer.",
+    lead: "The facilitator could not match your signature to the payment fields and the paying wallet. The facilitator can be wrong, and a signature made for another network or contract can be valid there, so the money may still move. Check the chain before you sign again. After the check says EXPIRED UNUSED, fix the signing domain or the signer and sign a new payment.",
     money: "signed",
     moneyNote: "The two names are the same failure. The specification and the Python package use the first. The current TypeScript and Go facilitators use the second.",
     next: [
@@ -358,7 +359,7 @@ export const X402_ERRORS: readonly X402Error[] = [
     alsoSeenAs: ["invalid_exact_evm_insufficient_balance", "invalid_exact_evm_insufficient_funds"],
     raisedBy: "The facilitator, during verification or settlement",
     short: "The paying wallet holds less than the price.",
-    lead: "The facilitator says the paying wallet holds less of the token than this payment needs. An earlier payment may already have moved the money, so check that before you add funds. The payment you signed stays usable until it expires, and it can settle once the wallet is topped up.",
+    lead: "The facilitator says the paying wallet holds less of the token than this payment needs. An earlier payment may already have moved the money. The payment you signed stays usable until it expires, and it can settle once the wallet is topped up, so check the chain and add funds after the check says EXPIRED UNUSED.",
     money: "signed",
     moneyNote: "Adding funds makes the earlier authorization payable again. If you top up and sign a new one before the first expires, both can settle.",
     next: [
@@ -389,13 +390,13 @@ export const X402_ERRORS: readonly X402Error[] = [
     alsoSeenAs: ["Payment identifier is required for this endpoint"],
     raisedBy: "The seller's server, in its own wording",
     short: "The seller wants a unique id with the payment.",
-    lead: "The seller requires a payment id in the payload and did not find one in yours. The refusal suggests the seller did not settle, but your signed authorization still exists, so check the chain before you call the money unspent. Then add an id under extensions and sign once more.",
+    lead: "The seller requires a payment id in the payload and did not find one in yours. The refusal suggests the seller did not settle, but your signed authorization still exists, so check the chain before you call the money unspent. After the check says EXPIRED UNUSED, add an id under extensions and sign once more.",
     money: "signed",
     moneyNote: "The payment-identifier extension says a seller that requires an id answers 400 when it is missing.",
     next: [
       "Run the authorization check for the payment you already signed. If you paid on Solana, use the Solana check in its place.",
       WAIT_THEN_SIGN,
-      'Put an id of 16 to 128 letters, digits, hyphens or underscores at extensions["payment-identifier"].info.id, next to the fields the seller declared there.',
+      'After the check says EXPIRED UNUSED, put an id in the new payment: 16 to 128 letters, digits, hyphens or underscores at extensions["payment-identifier"].info.id, next to the fields the seller declared there.',
       "Use one id per purchase, and send the same id if you have to retry that purchase.",
     ],
     avoid: ["Do not make a new id for a retry. The id is how the seller recognizes a purchase it has already handled."],

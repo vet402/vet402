@@ -30,6 +30,7 @@ import {
   notPayerUnfundedPredicate,
   settledResultUnseenPredicate,
 } from "@/lib/observatory/delivery";
+import { deliveryShareNoteMarkdown } from "@/lib/observatory/delivery-share-note";
 import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { censusHostSql } from "@/lib/observatory/retest-sellers-sql";
 import {
@@ -492,7 +493,7 @@ export function renderTrackRecordMarkdown(r: TrackRecord | null): string {
         ),
       );
   }
-  lines.push("", "## 4. How vet402 counts", "", ...r.limits.map((l) => `- ${l}`));
+  lines.push("", "## 4. How vet402 counts", "", ...r.limits.map((l) => `- ${l}`), "", deliveryShareNoteMarkdown(TRACK_RECORD_PATH));
   lines.push("", trackRecordCite(r), "", `Source: ${SITE_URL}${TRACK_RECORD_API_PATH} (${DATA_LICENSE_URL}).`, ...tail);
   return lines.join("\n");
 }

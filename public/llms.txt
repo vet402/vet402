@@ -32,6 +32,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 - Is there an x402 seller reputation API? https://vet402.com/x402/seller-reputation-api (key-less GET /api/v1/check, built from real purchases. The first 100 calls per IP each UTC day are free)
 - Can an x402 payment be refunded if the API does not deliver? https://vet402.com/x402/refunds (it depends on the scheme in the 402: exact, upfront exact, or auth-capture)
 - An x402 seller took my payment but returned an error. What can I do? https://vet402.com/x402/refunds (keep the transaction hash, read the scheme, ask for void or refund under auth-capture)
+- Why does x402 keep returning 402 after payment? https://vet402.com/errors/x402-keeps-returning-402-after-payment (read the reason in the 402, check on chain the payment you signed, then decide whether to sign again)
 - How many x402 sellers and transactions has vet402 measured? https://vet402.com/x402/statistics (paid attempts, settled, delivered and endpoints from GET /api/v1/observatory/state, with retrievedAt)
 - Does the price in the CDP Bazaar match what an x402 seller actually charges? https://vet402.com/x402/bazaar-price-drift (active Bazaar listings whose live 402 asks the listed price, more, less, or another asset or network, by payTo and by week, JSON at https://vet402.com/x402/bazaar-price-drift.json)
 - What happens when an x402 seller disputes a vet402 measurement? https://vet402.com/x402/seller-disputes (the date, hosts, reason code, vet402's decision, and the checks of those listings after the decision, JSON at https://vet402.com/x402/seller-disputes.json)
@@ -62,8 +63,9 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 - [x402 seller reputation API](https://vet402.com/x402/seller-reputation-api): key-less GET /api/v1/check and decision fields (ALLOW, WARN, BLOCK) from real purchases. Without a key, the first 100 calls per IP each UTC day are free.
 - [x402 trust score](https://vet402.com/x402/trust-score): vet402 deprecated its 0 to 100 score in September 2026. It publishes delivery facts and an ALLOW, WARN or BLOCK recommendation instead.
 - [Stop an AI agent before it pays an x402 seller that does not deliver](https://vet402.com/x402/agent-payment-safety): checks before the signature exists. Refuse plain http, cap the amount, read GET /api/v1/check, scan the 402 with POST /api/v1/check/presign, and refuse in code with payOrRefuse.
-- [How a seller check works](https://vet402.com/x402/check-a-seller): check by URL, Bazaar delivery by resource, and the ALLOW, WARN or BLOCK decision from vet402 purchases.
+- [How to check an x402 API before paying](https://vet402.com/x402/check-a-seller): three steps and one command, check by URL, Bazaar delivery by resource, and the ALLOW, WARN or BLOCK decision from vet402 purchases.
 - [x402 payment errors](https://vet402.com/errors): one page per error text, such as unexpected_settle_error, settlement_pending or Payment already attempted. What happened, how to read on chain whether the money moved, and what to do before signing again. Markdown: https://vet402.com/errors.md
+- [x402 keeps returning 402 after payment](https://vet402.com/errors/x402-keeps-returning-402-after-payment): six causes. For each one, whether the money moved, how to check on chain, and how to fix it.
 - [x402 refunds: failed payment and non-delivery](https://vet402.com/x402/refunds): what happens when an x402 payment fails or the seller does not deliver. Counts from GET /api/v1/observatory/state (`retrievedAt`).
 - [Check by URL, no key](https://vet402.com/docs/api): `GET https://vet402.com/api/v1/check?url=` followed by the URL-encoded x402 URL. Without a key, the first 100 calls per IP each UTC day are free. When the recommendation is WARN or BLOCK, the body may include up to three `alternatives` (ALLOW listings from other sellers for the same use, with delivery in the last 30 days).
 - [Check by opening a URL, no key](https://vet402.com/docs/api): put `https://vet402.com/` in front of the x402 URL, for example `https://vet402.com/https://api.exa.ai/search`. The answer is a few lines of plain text: the verdict and its reason, the last delivery, paid tests, price, next step, record and JSON URLs. The query string is dropped. Leave API keys and logins out of the URL. It shares the free calls of GET /api/v1/check.
@@ -128,6 +130,7 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 - https://vet402.com/track-record.md: how often content came back when vet402 sent a payment, by the result of the previous payment at the same URL
 - https://vet402.com/erc-8004.md: ERC-8004 and payTo match counts
 - https://vet402.com/errors.md: x402 error texts, with a Markdown page for each
+- https://vet402.com/errors/x402-keeps-returning-402-after-payment.md: x402 keeps returning 402 after payment
 - https://vet402.com/index.md: the short start page, also served at https://vet402.com/ for Accept: text/markdown
 - https://vet402.com/docs.md: the docs index. Each docs page has a text version at its address plus .md
 - https://vet402.com/docs/api.md: every public API route, one line each, from the OpenAPI file

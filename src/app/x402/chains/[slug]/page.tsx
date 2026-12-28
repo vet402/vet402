@@ -14,8 +14,7 @@ import { chainSellersPath, getChainSellerRosterForSlug } from "@/lib/sellers/cha
 import { AeoFaqBlock } from "@/components/site/AeoFaqBlock";
 import { X402LedgerReadLabel } from "@/components/site/X402LedgerReadLabel";
 import { chainSlugFaq, faqPageJsonLd } from "@/lib/x402/aeo-faqs";
-import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
-import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
+import { readDecoration } from "@/lib/public/records-read";
 
 export function generateStaticParams() {
   return GUIDE_CHAINS.map((c) => ({ slug: c.slug }));
@@ -44,12 +43,9 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
   const chain = guideChainBySlug((await params).slug);
   if (!chain) notFound();
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const statsRead = await readRecord(() => getObservatoryStatsCached());
-  if (isRecordsUnread(statsRead)) {
-    return <PublicRecordsFailedPage title={chain.headline} />;
-  }
-  const stats = statsRead;
-  const rows = stats.l1.byChain ?? [];
+  // 件数は飾り。読めなくても説明は出す（その時は数を書かない）。
+  const stats = await readDecoration(() => getObservatoryStatsCached(), null);
+  const rows = stats?.l1.byChain ?? [];
   const readable = rows.length > 0;
   const row = readable
     ? rows.find(
@@ -62,11 +58,9 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
     : undefined;
   const path = `/x402/chains/${chain.slug}`;
   const guidePublished = chain.guidePublished ?? GUIDE_UPDATED;
-  const rosterRead = await readRecord(() => getChainSellerRosterForSlug(chain.slug));
-  if (isRecordsUnread(rosterRead)) {
-    return <PublicRecordsFailedPage title={chain.headline} />;
-  }
-  const rosterRows = rosterRead?.rows ?? [];
+  // 読めなかった時は「売り手がいない」と書かない。
+  const rosterRead = await readDecoration<Awaited<ReturnType<typeof getChainSellerRosterForSlug>> | "unread">(() => getChainSellerRosterForSlug(chain.slug), "unread");
+  const rosterRows = rosterRead === "unread" ? [] : (rosterRead?.rows ?? []);
   const article = articleJsonLd({
     headline: chain.headline,
     description: chain.description,
@@ -182,6 +176,8 @@ export default async function ChainGuidePage({ params }: { params: Promise<Param
             </Link>
             .
           </p>
+        ) : rosterRead === "unread" ? (
+          <p className="doc-p">The seller list could not be read for this rendering, so no sellers are shown.</p>
         ) : (
           <p className="doc-p">
             This read lists no sellers on {chain.publicName} that both delivered to vet402 in the last {SELLER_INDEX_DELIVERY_WINDOW_DAYS}{" "}

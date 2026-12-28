@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
-import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
+import { readDecoration } from "@/lib/public/records-read";
 import Link from "next/link";
 import { headers } from "next/headers";
 import CodeBlock from "@/components/docs/CodeBlock";
@@ -31,11 +30,8 @@ export const revalidate = 300;
 
 export default async function SellerReputationApiPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const statsRead = await readRecord(() => getObservatoryStatsCached());
-  if (isRecordsUnread(statsRead)) {
-    return <PublicRecordsFailedPage title={PAGE.h1} />;
-  }
-  const stats = statsRead;
+  // 件数は飾り。読めなくても説明は出す（その時は数を書かない）。
+  const stats = await readDecoration(() => getObservatoryStatsCached(), null);
   const readAt = stats?.readAt ?? null;
   const faq = sellerReputationApiFaq(stats?.l1 ?? null, readAt);
   const article = articleJsonLd({
