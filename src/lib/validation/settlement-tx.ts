@@ -46,6 +46,22 @@ const HEDERA_TX_RE = /^0\.0\.[0-9]{1,19}[@-][0-9]{1,19}[.-][0-9]{1,9}$/;
 export type SettlementChain = "evm" | "solana" | "xrpl" | "stellar" | "hedera";
 
 /**
+ * 網ごとの検査（re）と、人と AI に見せる形（form）と例（example）。検査を変えたら form と example もここで変える
+ * （example が re を通ることは tests/check-args.test.ts が見る）。example は作り物で、実在の取引ではない。
+ */
+export const SETTLEMENT_TX_FORMS: Record<SettlementChain, { re: RegExp; form: string; example: string }> = {
+  evm: { re: EVM_TX_RE, form: "0x and 64 hex characters", example: `0x${"0123456789abcdef".repeat(4)}` },
+  solana: {
+    re: SOLANA_SIG_RE,
+    form: "a base58 signature of 80 to 90 characters",
+    example: "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz123456789ABCDEFGHJKLMNPQRSTUVW",
+  },
+  xrpl: { re: XRPL_TX_RE, form: "64 hex characters without 0x", example: "0123456789ABCDEF".repeat(4) },
+  stellar: { re: STELLAR_TX_RE, form: "64 hex characters without 0x", example: "0123456789abcdef".repeat(4) },
+  hedera: { re: HEDERA_TX_RE, form: "a transaction id with the account and the start time", example: "0.0.1234@1700000000.000000001" },
+};
+
+/**
  * 申告された決済識別子が、そのチェーンのトランザクションIDとして**あり得る形**か。
  * true でも「決済された」ことは意味しない（オンチェーン照合が別途要る）。
  */
@@ -56,9 +72,5 @@ export function isWellFormedSettlementTx(
   if (typeof tx !== "string") return false;
   const trimmed = tx.trim();
   if (trimmed.length === 0) return false;
-  if (chain === "solana") return SOLANA_SIG_RE.test(trimmed);
-  if (chain === "xrpl") return XRPL_TX_RE.test(trimmed);
-  if (chain === "stellar") return STELLAR_TX_RE.test(trimmed);
-  if (chain === "hedera") return HEDERA_TX_RE.test(trimmed);
-  return EVM_TX_RE.test(trimmed);
+  return (SETTLEMENT_TX_FORMS[chain] ?? SETTLEMENT_TX_FORMS.evm).re.test(trimmed);
 }

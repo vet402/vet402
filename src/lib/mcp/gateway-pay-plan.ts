@@ -6,7 +6,7 @@
 // Listed only when GATEWAY_PAY_PLAN_ENABLED is exactly "true" (default off).
 // The body lives here so tools.ts carries one registration line.
 // ============================================================
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { ToolRegistrar } from "./register";
 import { z } from "zod";
 import { getDb } from "@/lib/db/client";
 import { listRequired } from "./required-args";
@@ -294,7 +294,7 @@ export async function runGatewayPayPlanTool(
 
 /** Registers gateway_pay_plan when GATEWAY_PAY_PLAN_ENABLED is "true". Calls Circle, so openWorldHint is true. */
 export function registerGatewayPayPlanTool(
-  server: McpServer,
+  server: ToolRegistrar,
   deps: GatewayPayPlanDeps | undefined,
   state: { unavailable: boolean },
 ): void {

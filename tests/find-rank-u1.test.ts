@@ -10,7 +10,7 @@ function listing(
   return {
     observatoryId: partial.observatoryId ?? "1",
     description: partial.description ?? null,
-    priceAmount: partial.priceAmount ?? null,
+    priceAsset: null, priceAmount: partial.priceAmount ?? null,
     network: partial.network ?? "eip155:8453",
     lastAttemptAt: partial.lastAttemptAt ?? "2026-11-01T12:00:00.000Z",
     ...partial,

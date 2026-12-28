@@ -1,9 +1,8 @@
 // POST /api/v1/check/batch — terms_match の短い語と SDK の TermsMismatchReason の対応（1 か所）。
 import { withCanonicalNetwork } from "@/lib/api/accept-network";
+import { matchTermsInLedgerUnits } from "@/lib/api/terms-in-ledger-units";
 import {
-  matchDeclaredPayTerms,
   normalizeAccept,
-  type TermsAccept,
   type TermsDecision,
   type TermsMismatchReason,
 } from "../../../packages/sdk/src/terms-match";
@@ -85,7 +84,7 @@ export function batchItemTermsMatch(
   if (decision === null) {
     return { terms_match: "resource_uncatalogued", terms_reason_codes: ["resource_uncatalogued"] };
   }
-  const mismatch = matchDeclaredPayTerms(decision, accept as TermsAccept, { network: accept.network }, true);
+  const mismatch = matchTermsInLedgerUnits(decision, accept);
   const terms_match = batchTermsMatchCategoryFromReasons(mismatch, {
     unreadableAccept: false,
     uncatalogued: false,

@@ -16,12 +16,14 @@ import {
   usdAtomic,
   type PinnedAsset,
 } from "./assets";
-import { amountText, tokenAmountOf } from "@/lib/answer-summary/amount";
+import { amountText, offerAmountOf } from "@/lib/answer-summary/amount";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { howToFix, retestFor } from "./fix-steps";
 import {
   CHECK_IDS,
   checkLabel,
+  DIAGNOSE_WHAT_THIS_CHECKED,
+  diagnosePaymentRecordText,
   fixFor,
   SKIP_CATALOG,
   SKIP_NOT_402,
@@ -69,6 +71,10 @@ export type NotChecked = { id: string; reason: string };
 export type DiagnoseCatalog = { listed: boolean; check_url: string | null };
 
 export type DiagnoseBody = {
+  /** この答えが調べた物（402 の書式だけ）。verdict より先に置く。 */
+  what_this_checked: string;
+  /** 購入の記録は読んでいないことと、その読み先。 */
+  payment_record: string;
   verdict: Verdict;
   recommended_accept: RecommendedAccept | null;
   /** 固定資産として読めた最安の accept（購入不可でも表示する）。 */
@@ -275,7 +281,7 @@ export const PURCHASE_NOTE_POLYGON = "vet402 does not purchase on Polygon yet.";
 export const UNSUPPORTED_ASSET_REASON = "unsupported_asset";
 
 function offerText(accept: RecommendedAccept | QuotedAccept): string {
-  const amount = tokenAmountOf(accept.network, accept.asset, accept.amount);
+  const amount = offerAmountOf(accept.network, accept.asset, accept.amount);
   return `${amount ? amountText(amount) : "an amount"} on ${publicChainLabel(accept.network)}`;
 }
 
@@ -331,6 +337,8 @@ function bodyOf(
   const retest =
     verdict === "ALLOW" ? null : retestFor(input.requestedUrl, input.method);
   return {
+    what_this_checked: DIAGNOSE_WHAT_THIS_CHECKED,
+    payment_record: diagnosePaymentRecordText(input.catalog),
     verdict,
     recommended_accept: recommended,
     quoted_accept: quoted,

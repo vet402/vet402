@@ -23,7 +23,7 @@ export type SummaryDo = (typeof SUMMARY_DO)[number];
 
 /** not_checked = 支払いを読む答えではない（払う前）。unknown = 読もうとしたが言えない。 */
 export const SUMMARY_MOVED = ["yes", "no", "unknown", "not_checked"] as const;
-/** この額が、record.last_price と比べて同じか。同じ網・同じ資産の時だけ比べる。 */
+/** この額が、record.last_price と比べて同じか。同じ網・同じ資産の時だけ比べる（払う前の答えは、網が違っても両方が 6 桁の USDC なら比べる）。 */
 export const SUMMARY_AMOUNT_VS = ["same", "higher", "lower", "not_compared"] as const;
 export type SummaryAmountVs = (typeof SUMMARY_AMOUNT_VS)[number];
 
