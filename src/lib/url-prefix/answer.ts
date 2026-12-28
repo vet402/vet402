@@ -84,8 +84,8 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
       `Find a seller with a record: ${SITE_URL}/api/v1/find?q=<what you need>`,
     );
   }
-  // 近い出品の行。文はここの決まった文、網の名前、日時だけで、住所は vet402.com の記録の頁だけ。
-  lines.splice(1, 0, ...(check.related_listings ?? []).map((r) => `${r.about} See ${r.record_url}`));
+  // 近い出品の行。この URL の記録の行と混ざらないように、後ろに置く。文はここの決まった文、網の名前、日時だけで、住所は vet402.com の記録の頁だけ。
+  lines.push(...(check.related_listings ?? []).map((r) => `${r.about} See ${r.record_url}`));
   if (check.pay_to_flags.length > 0) {
     lines.splice(1, 0, "Flag: a recipient on this record is listed on the public OFAC SDN list. See pay_to_flags in the JSON.");
   }

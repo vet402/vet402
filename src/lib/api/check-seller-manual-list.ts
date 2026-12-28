@@ -13,6 +13,7 @@ import {
 import { parsePartyId } from "@/lib/ids/canonical";
 import { alternativeListKey } from "@/lib/alternatives/pick";
 import { SITE } from "@/lib/mcp/text";
+import { otherMethodNextStep } from "@/lib/resolve/related-listings";
 
 const RECORD_PATH = `${SITE}/observatory/e/`;
 
@@ -98,16 +99,22 @@ export async function patchSameResourceListings(
   siblingWallets: readonly SiblingListWallet[],
   session?: ManualListLookupSession,
 ): Promise<CheckSellerOutput> {
-  if (siblingWallets.length === 0 || !out.same_resource_listings?.length) return out;
+  if (siblingWallets.length === 0) return out;
   const listSession = session ?? deps.manualListSession ?? new ManualListLookupSession();
   const blocked = new Set<string>();
   for (const row of siblingWallets) {
     if (await listSession.isSellerBlacklisted(deps.apiKeyId, [row.wallet])) blocked.add(row.record_url);
   }
   if (blocked.size === 0) return out;
+  // 名簿で止めた相手は、近い出品としても次の一手としても勧めない。
+  const related = (out.related_listings ?? []).filter((row) => !blocked.has(row.record_url));
+  const fromRelated =
+    out.not_in_catalog && typeof out.next_action === "string" && out.next_action === otherMethodNextStep(out.related_listings);
   return {
     ...out,
-    same_resource_listings: out.same_resource_listings.map((row) =>
+    related_listings: related,
+    ...(fromRelated ? { next_action: otherMethodNextStep(related) } : {}),
+    same_resource_listings: (out.same_resource_listings ?? []).map((row) =>
       blocked.has(row.record_url) ? { ...row, recommendation: "BLOCK" } : row,
     ),
   };

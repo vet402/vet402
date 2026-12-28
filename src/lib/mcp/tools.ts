@@ -12,7 +12,7 @@
 // 読み手は引数（McpDeps）で受け取る: route は cached の読み手を、pg テストは reader の関数を渡す。
 // ============================================================
 import type { McpServer } from "@modelcontextprotocol/server";
-import type { decide as decideFn } from "@/lib/decision/decide";
+import type { decide as decideFn, DecisionResult } from "@/lib/decision/decide";
 import type { resolve as resolveFn, resolveForRoute as resolveForRouteFn, ResolveOpts } from "@/lib/resolve/lookup";
 import type { EndpointRef } from "@/lib/resolve/lookup";
 import { alternateEndpointRowsForResourceId, getEndpointWithNetwork, takeResolveModuleCold } from "@/lib/resolve/lookup";
@@ -634,6 +634,46 @@ type SameResourcePack = {
   related: RelatedListing[];
 };
 
+type RelatedPack = Pick<SameResourcePack, "related" | "siblingWallets">;
+
+/**
+ * 近い出品を出す前に、その出品自身の判定を check と同じ decide に通す。BLOCK の物と、判定を読めない物は出さない。
+ * known はこの答えのために既に始めた判定。判定するのは rows の数（RELATED_LISTINGS_MAX）まで。外した分の補充はしない。
+ * 名簿は共有キャッシュの後に当てるので、ここでは受取先を全部集めて渡す。
+ */
+async function relatedAfterDecision(
+  deps: Pick<CheckSellerDeps, "decide">,
+  rows: readonly RelatedListing[],
+  known: ReadonlyMap<string, Promise<DecisionResult | null>> = new Map(),
+): Promise<RelatedPack> {
+  if (rows.length === 0) return { related: [], siblingWallets: [] };
+  const [{ observatoryIdFromRecordUrl }, { listWalletsForCatalogSeller }] = await Promise.all([
+    import("@/lib/api/check-seller-manual-list"),
+    import("@/lib/decision/manual-list-enforce"),
+  ]);
+  const settled = await Promise.allSettled(
+    rows.map(async (row) => {
+      const id = observatoryIdFromRecordUrl(row.record_url)!;
+      return known.get(id) ?? deps.decide(siblingDecideRequest(id));
+    }),
+  );
+  const pack: RelatedPack = { related: [], siblingWallets: [] };
+  rows.forEach((row, i) => {
+    const s = settled[i]!;
+    if (s.status === "rejected") logServerErrorSafe("check_related_decide", s.reason);
+    const decision = s.status === "fulfilled" ? s.value : null;
+    if (!decision || decision.recommendation === "BLOCK") return;
+    pack.related.push(row);
+    for (const wallet of listWalletsForCatalogSeller({ payee_id: null }, decision, decision)) {
+      pack.siblingWallets.push({ record_url: row.record_url, wallet });
+    }
+  });
+  return pack;
+}
+
+const siblingDecideRequest = (observatoryId: string) =>
+  ({ role: "payer" as const, observatoryId, operatorBlacklist: false, callerMaterial: null, skipScore: true }) satisfies DecideRequest;
+
 async function sameResourceListingsForCheck(
   deps: CheckSellerDeps,
   resource: { resource_id: string | null; observatory_id: string },
@@ -659,17 +699,8 @@ async function sameResourceListingsForCheck(
       .map((r) => ({ observatory_id: r.ref.observatory_id, url: r.ref.canonical_url, method: r.ref.method, network: r.network })),
     ownNetwork,
   );
-  const settled = await Promise.allSettled(
-    picked.map((row) =>
-      deps.decide({
-        role: "payer" as const,
-        observatoryId: row.ref.observatory_id,
-        operatorBlacklist: false,
-        callerMaterial: null,
-        skipScore: true,
-      } satisfies DecideRequest & { observatoryId: string }),
-    ),
-  );
+  const deciding = picked.map((row) => deps.decide(siblingDecideRequest(row.ref.observatory_id)));
+  const settled = await Promise.allSettled(deciding);
   const listings = picked.map((row, i) => {
     const sw = siblingWalletOf(row);
     if (sw) siblingWallets.push(sw);
@@ -682,7 +713,8 @@ async function sameResourceListingsForCheck(
       record_url: recordUrlOf(row.ref.observatory_id),
     };
   });
-  return { listings, siblingWallets, related: await relatedRead };
+  const near = await relatedAfterDecision(deps, await relatedRead, new Map(picked.map((row, i) => [row.ref.observatory_id, deciding[i]!])));
+  return { listings, siblingWallets: [...siblingWallets, ...near.siblingWallets], related: near.related };
 }
 
 export type CheckSellerBundle = {
@@ -873,15 +905,19 @@ export async function checkSellerBundle(
     const host = hostnameOf(input.url);
     const onHost = (endpoints ?? []).filter((e) => host !== null && hostnameOf(e.canonical_url) === host);
     const same = onHost.slice(0, 5);
-    const related = resource
-      ? []
-      : await relatedForNoRecord(
-          deps,
-          { url: input.url, method },
-          onHost
-            .filter((e) => e.catalog_status === "listed")
-            .map((e) => ({ observatory_id: e.observatory_id, url: e.canonical_url, method: e.method, network: null })),
-        );
+    const near = await relatedAfterDecision(
+      deps,
+      resource
+        ? []
+        : await relatedForNoRecord(
+            deps,
+            { url: input.url, method },
+            onHost
+              .filter((e) => e.catalog_status === "listed")
+              .map((e) => ({ observatory_id: e.observatory_id, url: e.canonical_url, method: e.method, network: null })),
+          ),
+    );
+    const related = near.related;
     const otherMethodNext = otherMethodNextStep(related);
     // 判定が無いときは掲載の主網だけ（以前どおり。鍵つきは not_in_catalog を数えない）。
     emitUsageNetwork(deps, listingNetwork);
@@ -936,6 +972,8 @@ export async function checkSellerBundle(
         ["same_host_listings"],
       ), related),
       }),
+      [],
+      near.siblingWallets,
     );
   }
   const sellerRegistration = trustLayerStructuredNextActionEnabled()

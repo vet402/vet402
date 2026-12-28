@@ -10,11 +10,12 @@ import { sql } from "drizzle-orm";
 import { usageChainOf } from "@/lib/api/decision-usage";
 import { getDb } from "@/lib/db/client";
 import { timedDbExecute } from "@/lib/db/miss-timing";
+import { canonicalUrl } from "@/lib/ids/canonical";
 import { recordUrlOf } from "@/lib/mcp/text";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
 import { publicChainLabel } from "@/lib/observatory/chains";
-import { deliveredPredicate } from "@/lib/observatory/delivery";
+import { deliveredPredicate, heldReasonSql } from "@/lib/observatory/delivery";
 import { isTemplateSegment } from "@/lib/observatory/path-template";
 import { canonicalParts, queryPairsContained } from "@/lib/resolve/lookup";
 import { SITE_URL } from "@/lib/site-url";
@@ -39,8 +40,8 @@ export type RelatedListing = {
 /** 添える候補の 1 出品。 */
 export type RelatedCandidate = { observatory_id: string; url: string; method: string; network: string | null };
 export type NearListingRow = RelatedCandidate & { resource_key: string };
-/** 出品と、購入した網ごとの、最後に届いた時刻。 */
-export type LastDelivery = { observatory_id: string; network: string | null; last_delivered_at: string };
+/** 出品と、購入した網ごとの、最後に届いた時刻。failed_after は、その後に同じ網で払って届かなかった公開の購入があること。 */
+export type LastDelivery = { observatory_id: string; network: string | null; last_delivered_at: string; failed_after?: boolean };
 
 export type RelatedListingReaders = {
   nearListings?: (url: string) => Promise<NearListingRow[]>;
@@ -48,7 +49,9 @@ export type RelatedListingReaders = {
 };
 
 const METHOD_RE = /^[A-Z]{1,10}$/;
-const NETWORK_ID_RE = /^[a-z0-9-]{3,8}:[A-Za-z0-9_-]{1,64}$/;
+const EVM_NETWORK_RE = /^eip155:[1-9][0-9]{0,19}$/;
+/** 問い合わせの部分にメールアドレスのある URL。近い出品としては写さない。 */
+const EMAIL_IN_QUERY = /\?.*(?:@|%40)/i;
 /** 残りの経路を全部受ける区切り: `*`、`:rest*`、`:rest+`、`[...rest]`。 */
 const REST_SEGMENT = /^(?:\*|:.*[*+]|\[+\.\.\..*)$/;
 /** 型つきの経路を索引で引く深さの上限（区切りの数）。 */
@@ -64,39 +67,46 @@ const TEMPLATE_STARTS: readonly (readonly [string, string])[] = [
   ["*", "+"],
 ];
 
-/** 決まった名前の網だけ名前で言う。知らない値は網の id の形の物だけ出す（目録の値は売り手の文でありうる）。 */
+/** 答えに出してよい網の id。vet402 が名前を知る網か、番号だけの eip155。ほかは null（目録の値は売り手の文でありうる）。 */
+function safeNetwork(network: string | null | undefined): string | null {
+  const chain = usageChainOf(network);
+  return chain !== "" && (publicChainLabel(chain) !== chain || EVM_NETWORK_RE.test(chain)) ? chain : null;
+}
+
 function networkText(network: string | null): string | null {
-  if (!network) return null;
-  const label = publicChainLabel(network);
-  return label !== network || NETWORK_ID_RE.test(network) ? label : null;
+  const chain = safeNetwork(network);
+  return chain ? publicChainLabel(chain) : null;
 }
 
 function relationText(relation: RelatedRelation, method: string, network: string | null): string {
   if (relation === "other_network") return `the same URL on ${networkText(network) ?? "another network"}`;
   if (relation === "other_method") return `the same URL called with ${method}`;
-  if (relation === "path_template") return "a path pattern that this URL fits";
+  if (relation === "path_template") return `a path pattern, called with ${method}, that this URL fits`;
   return "another URL on the same host";
 }
 
-function deliveryText(lastDeliveredAt: string | null, network: string | null, relation: RelatedRelation): string {
-  if (!lastDeliveredAt) return "vet402 has no delivery on record for it.";
+function deliveryText(lastDeliveredAt: string | null, network: string | null, relation: RelatedRelation, failedAfter: boolean): string {
+  if (!lastDeliveredAt) return "vet402 shows no delivery for it.";
   const at = `${lastDeliveredAt.slice(0, 10)} ${lastDeliveredAt.slice(11, 16)} UTC`;
   const on = relation === "other_network" ? null : networkText(network);
-  return `Its last delivery to vet402 was ${at}${on ? ` on ${on}` : ""}.`;
+  const after = failedAfter ? " vet402 paid it again after that, and no delivery is on record for that payment." : "";
+  return `Its last delivery to vet402 was ${at}${on ? ` on ${on}` : ""}.${after}`;
 }
 
 function toRelated(relation: RelatedRelation, row: RelatedCandidate, delivery: LastDelivery | null): RelatedListing | null {
   const method = row.method.toUpperCase();
   if (!METHOD_RE.test(method)) return null;
-  const network = usageChainOf(delivery?.network ?? row.network) || (row.network ?? null);
+  const url = canonicalUrl(row.url)?.url;
+  if (!url || EMAIL_IN_QUERY.test(url)) return null;
+  const network = safeNetwork(delivery?.network ?? row.network);
   const at = delivery?.last_delivered_at ?? null;
   // 出品の網（購入の網ではない）を付ける。付けないと、同じ URL の別の出品の答えが返ることがある。
-  const listed = usageChainOf(row.network);
-  const query = `url=${encodeURIComponent(row.url)}&method=${method}${listed ? `&network=${encodeURIComponent(listed)}` : ""}`;
+  const listed = safeNetwork(row.network);
+  const query = `url=${encodeURIComponent(url)}&method=${method}${listed ? `&network=${encodeURIComponent(listed)}` : ""}`;
   return {
-    about: `This is the record of a different listing: ${relationText(relation, method, network)}. ${deliveryText(at, network, relation)} It does not change the answer for the URL you asked about.`,
+    about: `This is the record of a different listing: ${relationText(relation, method, network)}. ${deliveryText(at, network, relation, delivery?.failed_after === true)} It does not change the answer for the URL you asked about.`,
     relation,
-    url: row.url,
+    url,
     method,
     network,
     last_delivered_at: at,
@@ -171,6 +181,17 @@ function templateRanges(requestKey: string): { from: string; to: string }[] {
   return out;
 }
 
+/** 文字の区切りが 1 つでも違う型を、件数の上限に入る前に落とす条件。1 行ごとの重さを抑えるため、違いやすい後ろの区切りから見る。最後は pathTemplateScore が決める。 */
+function templateShape(requestKey: string) {
+  const segs = requestKey.split("/");
+  const part = (n: number) => sql`split_part(e.resource_key, '/', ${n}::int)`;
+  const fits = segs
+    .slice(1, TEMPLATE_DEPTH_MAX + 1)
+    .map((seg, i) => sql`(${part(i + 2)} = ${seg} OR left(${part(i + 2)}, 1) IN (':', '{', '<', '*', '[', '%'))`)
+    .reverse();
+  return sql`((${sql.join(fits, sql` AND `)} AND ${part(segs.length + 1)} = '') OR right(e.resource_key, 1) IN ('*', '+', ']'))`;
+}
+
 export function nearListingsSql(url: string) {
   const parts = canonicalParts(url);
   if (!parts) return null;
@@ -178,9 +199,8 @@ export function nearListingsSql(url: string) {
   const ranges = templateRanges(key).map(
     ({ from, to }) => sql`(lower(e.resource_key) ~>=~ ${from} AND lower(e.resource_key) ~<~ ${to})`,
   );
-  const depth = key.split("/").length;
   const where = ranges.length
-    ? sql`(e.resource_key = ${key} OR ((${sql.join(ranges, sql` OR `)}) AND (array_length(string_to_array(e.resource_key, '/'), 1) = ${depth}::int OR e.resource_key ~ '[*+\\]]$')))`
+    ? sql`(e.resource_key = ${key} OR (${templateShape(key)} AND (${sql.join(ranges, sql` OR `)})))`
     : sql`e.resource_key = ${key}`;
   return sql`
     SELECT e.id::text AS observatory_id, e.resource_key, coalesce(e.canonical_url, e.resource_url) AS url,
@@ -206,13 +226,24 @@ export async function readLastDeliveries(observatoryIds: readonly string[]): Pro
   return rowsOf<LastDelivery>(
     await timedDbExecute(() =>
       db.execute(sql`
-        SELECT DISTINCT ON (pu.endpoint_id, pu.network) pu.endpoint_id::text AS observatory_id, pu.network,
-               to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_delivered_at
-        FROM x402_l1_purchases pu
-        WHERE pu.endpoint_id IN (${ids})
-          AND ${sql.raw(deliveredPredicate("pu"))}
-          AND ${sql.raw(publicPurchaseVisible("pu"))}
-        ORDER BY pu.endpoint_id, pu.network, pu.attempted_at DESC`),
+        WITH last AS (
+          SELECT DISTINCT ON (pu.endpoint_id, pu.network) pu.endpoint_id, pu.network, pu.attempted_at
+          FROM x402_l1_purchases pu
+          WHERE pu.endpoint_id IN (${ids})
+            AND ${sql.raw(deliveredPredicate("pu"))}
+            AND ${sql.raw(publicPurchaseVisible("pu"))}
+          ORDER BY pu.endpoint_id, pu.network, pu.attempted_at DESC
+        )
+        SELECT last.endpoint_id::text AS observatory_id, last.network,
+               to_char(last.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_delivered_at,
+               EXISTS (
+                 SELECT 1 FROM x402_l1_purchases af
+                 WHERE af.endpoint_id = last.endpoint_id AND af.network IS NOT DISTINCT FROM last.network
+                   AND af.attempted_at > last.attempted_at AND af.status = 'settled'
+                   AND (${sql.raw(heldReasonSql("af"))}) IS NULL
+                   AND ${sql.raw(publicPurchaseVisible("af"))}
+               ) AS failed_after
+        FROM last`),
     ),
   );
 }

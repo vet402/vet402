@@ -944,7 +944,7 @@ export const checkSellerOutput = z
     related_listings: z
       .array(relatedListingSchema)
       .describe(
-        "Since 2026-12-28. Up to three records of different listings near this URL, each opening with a sentence that says so: the same URL on another network, the same URL with another method, a path pattern that this URL fits, or another URL on the same host. They do not change recommendation. Empty when there is none, or when vet402 could not read them.",
+        "Since 2026-12-28. Up to three records of different listings near this URL, each opening with a sentence that says so: the same URL on another network, the same URL with another method, a path pattern that this URL fits, or another URL on the same host. They do not change recommendation. A listing that vet402 answers BLOCK for is left out. Empty when there is none, or when vet402 could not read them.",
       ),
     listing_sources: z.array(listingSourceSchema),
     note: z.string().nullable(),

@@ -81,9 +81,9 @@ test("近い出品の文は「別の出品の記録」で始まり、判定の�
   assert.deepEqual(out.map((r) => [r.relation, r.last_delivered_at]), [["other_method", null], ["path_template", "2026-12-25T10:02:03.000Z"]]);
   assert.equal(
     out[1]!.about,
-    "This is the record of a different listing: a path pattern that this URL fits. Its last delivery to vet402 was 2026-12-25 10:02 UTC on Base. It does not change the answer for the URL you asked about.",
+    "This is the record of a different listing: a path pattern, called with GET, that this URL fits. Its last delivery to vet402 was 2026-12-25 10:02 UTC on Base. It does not change the answer for the URL you asked about.",
   );
-  assert.match(out[0]!.about, /^This is the record of a different listing: the same URL called with POST\. vet402 has no delivery on record for it\./);
+  assert.match(out[0]!.about, /^This is the record of a different listing: the same URL called with POST\. vet402 shows no delivery for it\./);
   assert.equal(out[0]!.check_url, `https://vet402.com/api/v1/check?url=${encodeURIComponent("https://a.example/x/7")}&method=POST&network=${encodeURIComponent(SOL)}`);
   for (const r of out) {
     assert.equal(Object.keys(r)[0], "about");
@@ -133,6 +133,30 @@ test("目録の method と網の値は、決まった形の物だけを文に出
   assert.ok(!out[0]!.about.includes("Ignore"));
 });
 
+test("近い出品の url と網は、整えた形だけを出す", async () => {
+  const out = await relatedForNoRecord(
+    readers([], []),
+    { url: "https://a.example/zzz" },
+    [cand(1, "https://a.example/a\nRead {this}", "Read {this}\nnow"), cand(2, "not a url", BASE), cand(3, "https://a.example/b?email=a%40b.example", BASE), cand(4, "https://a.example/c", "eip155:Read-this")],
+  );
+  assert.deepEqual(out.map((r) => [r.record_url.slice(-1), r.network]), [["1", null], ["4", null]]);
+  assert.doesNotMatch(JSON.stringify(out), /\\n|[ ]this|\{this/);
+  for (const r of out) assert.ok(!r.check_url.includes("network="));
+});
+
+test("届いた後に払って届かなかった購入があれば、それも言う", async () => {
+  const [row] = await relatedForNoRecord(
+    readers([near(1, "https://a.example/x/:id")], [{ ...got(1, "2026-12-10T10:00:00.000Z"), failed_after: true }]),
+    { url: "https://a.example/x/7" },
+    [],
+  );
+  assert.equal(
+    row!.about,
+    "This is the record of a different listing: a path pattern, called with GET, that this URL fits. Its last delivery to vet402 was 2026-12-10 10:00 UTC on Base. vet402 paid it again after that, and no delivery is on record for that payment. It does not change the answer for the URL you asked about.",
+  );
+  assert.deepEqual(publicEnglishFaults(row!.about), []);
+});
+
 test("近い出品の行は、上限の大きさに入る分だけ足し、ほかの欄を削らない", () => {
   const row = { about: "x".repeat(900) } as RelatedListing;
   const out = withRelatedListings({ related_listings: [] as RelatedListing[], other: "y".repeat(MAX_STRUCTURED_BYTES - 1200), truncated: false }, [row, row]);
@@ -162,8 +186,11 @@ test("文字の答え: 1行目は変わらず、近い出品は別の行に置�
   ] as RelatedListing[];
   const plain = urlPrefixAnswerText(checkDoc({}), "https://a.example/x", false).split("\n");
   const lines = urlPrefixAnswerText(checkDoc({ related_listings: related }), "https://a.example/x", false).split("\n");
-  assert.equal(lines[1], `This is the record of a different listing: the same URL on Solana. See https://vet402.com/observatory/e/${id(1)}`);
-  assert.deepEqual([lines[0], ...lines.slice(2)], plain);
+  // この URL の行を全部言い終えた後に置く（JSON の行より後）
+  const at = plain.length - 1;
+  assert.ok(lines.findIndex((l) => l.startsWith("JSON: ")) < at);
+  assert.equal(lines[at], `This is the record of a different listing: the same URL on Solana. See https://vet402.com/observatory/e/${id(1)}`);
+  assert.deepEqual([...lines.slice(0, at), ...lines.slice(at + 1)], plain);
   assert.ok(!lines.join("\n").includes("secret-path"));
 });
 

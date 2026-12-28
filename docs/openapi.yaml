@@ -12254,8 +12254,9 @@ components:
           description: >-
             Since 2026-12-28. Up to three records of different listings near this
             URL. about opens each row and says that the record belongs to a
-            different listing. They do not change recommendation. Empty when
-            there is none, or when vet402 could not read them.
+            different listing. They do not change recommendation. A listing that
+            vet402 answers BLOCK for is left out. Empty when there is none, or
+            when vet402 could not read them.
           items:
             type: object
             required: [about, relation, url, method, network, last_delivered_at, record_url, check_url]
