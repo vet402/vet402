@@ -12,8 +12,7 @@
 //   どの場合も、上限・網・受取先のつもりの引数を使っていない答えは pay にしない。
 // 条件の照合は presign と承認の口と同じ matchDeclaredPayTerms（規則を 2 か所に書かない）。
 // ============================================================
-import { publicChainLabel } from "@/lib/observatory/chains";
-import { canonicalNetwork } from "@/lib/diagnose/assets";
+import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
@@ -50,7 +49,7 @@ export type BeforePayOptions = {
 const TERMS = ["network", "pay_to", "asset", "amount"] as const;
 const HOLD = "Hold the payment and ask the person.";
 /** 402 の額を台帳と比べられない網（offerAmountOf と同じ 2 つ）。入口の /index.md と同じく、払わずに人へ聞く。 */
-const amountUnreadable = (network: string | undefined): boolean => network !== undefined && /^(?:xrpl|hedera):/.test(canonicalNetwork(network));
+export const amountUnreadable = (network: string | null | undefined): boolean => !!network && /^(?:xrpl|hedera):/.test(canonicalNetworkId(network));
 /** REST の ALLOW。402 をまだ比べていない時の次の 1 手。 */
 const REST_COMPARE =
   "This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. " +
@@ -81,7 +80,7 @@ const RECIPIENT_REASONS: readonly TermsMismatchReason[] = ["payee_mismatch", "pa
 function mismatchOf(input: BeforePayInput, sent: SentTerms): TermsMismatchReason[] {
   const accept = normalizeAccept({
     scheme: input.verified_terms?.scheme ?? "exact",
-    network: canonicalNetwork(sent.network!),
+    network: canonicalNetworkId(sent.network!),
     amount: "0",
     asset: sent.asset!,
     payTo: sent.pay_to!,
@@ -95,7 +94,7 @@ function mismatchOf(input: BeforePayInput, sent: SentTerms): TermsMismatchReason
 function amountVs(input: BeforePayInput, sent: SentTerms): SummaryAmountVs {
   const vt = input.verified_terms;
   if (!vt || !sent.network || !sent.asset || !sent.amount) return "not_compared";
-  const [network, last] = [canonicalNetwork(sent.network), canonicalNetwork(vt.network)];
+  const [network, last] = [canonicalNetworkId(sent.network), canonicalNetworkId(vt.network)];
   if (network !== last && !(isKnownUsdc6(network, sent.asset) && isKnownUsdc6(last, vt.asset))) return "not_compared";
   const offer = offerAmountOf(network, sent.asset, sent.amount);
   return offer?.units === 0n ? "not_compared" : amountVsLastPrice(offer, ledgerAmountOf(last, vt.asset, vt.amount));
@@ -104,11 +103,11 @@ function amountVs(input: BeforePayInput, sent: SentTerms): SummaryAmountVs {
 /** 網と受取先だけが渡された時も、その網で確かめた受取先に無ければ止める。 */
 function recipientUnseen(input: BeforePayInput, sent: SentTerms): boolean {
   if (!sent.network || !sent.pay_to || input.verified_pay_to_by_network.length === 0) return false;
-  const net = canonicalNetwork(sent.network);
+  const net = canonicalNetworkId(sent.network);
   // XRPL の受取先は、届いていても verified_pay_to_by_network に載らない。
   if (net.startsWith("xrpl:")) return false;
   const same = (a: string, b: string) => (/^0x/i.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b);
-  return !input.verified_pay_to_by_network.some((v) => canonicalNetwork(v.network) === net && same(v.pay_to, sent.pay_to!));
+  return !input.verified_pay_to_by_network.some((v) => canonicalNetworkId(v.network) === net && same(v.pay_to, sent.pay_to!));
 }
 
 function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, vs: SummaryAmountVs): Decided {
@@ -149,7 +148,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   if (input.verified_terms === null) {
     return { answer: allow, do: "compare_first", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
   }
-  if (amountUnreadable(sent.network ?? input.verified_terms.network)) {
+  if (amountUnreadable(sent.network) || amountUnreadable(input.verified_terms.network)) {
     return { answer: allow, do: "compare_first", next: `The amount of a 402 on Hedera or XRPL cannot be compared with this record. ${HOLD}` };
   }
   const missing = TERMS.filter((k) => !sent[k]);
@@ -175,7 +174,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   }
   if (opts.unusedLimit === true) return { answer: allow, do: "compare_first", next: "Apply your own limit to the 402 you hold." };
   const match =
-    canonicalNetwork(sent.network!) === canonicalNetwork(input.verified_terms.network)
+    canonicalNetworkId(sent.network!) === canonicalNetworkId(input.verified_terms.network)
       ? "The network, pay_to and asset you sent match this record"
       : "vet402 has a delivered purchase to this pay_to on the network you sent";
   return { answer: `${allow} ${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}.`, do: "pay", next: `Pay this one offer, under your own limit. ${AFTER}` };
@@ -186,7 +185,7 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
   const vs = amountVs(input, sent);
   const d = decide(input, sent, opts, vs);
   const vt = input.verified_terms;
-  const network = sent.network ? canonicalNetwork(sent.network) : null;
+  const network = sent.network ? canonicalNetworkId(sent.network) : null;
   const known = network !== null && /^(?:eip155:\d{1,12}|solana:[1-9A-HJ-NP-Za-km-z]{32}|stellar:[a-z]{1,16}|xrpl:\d{1,6})$/.test(network) ? network : null;
   const offer = known ? offerAmountOf(known, sent.asset ?? null, sent.amount ?? null) : null;
   const last = vt ? ledgerAmountOf(vt.network, vt.asset, vt.amount) : null;

@@ -7,7 +7,7 @@ export function verdictNextStep(
   terms?: { network: string } | null,
 ): string {
   if (recommendation === "ALLOW") {
-    if (terms === null || (terms && /^(?:xrpl|hedera):/i.test(terms.network))) {
+    if (terms === null || (terms && /^(?:xrpl|hedera)(?::|$)/i.test(terms.network))) {
       return "The terms of a 402 cannot be compared with this record. Hold the payment until a person decides.";
     }
     return "Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment can still fail after you pay.";
@@ -30,6 +30,9 @@ export function verdictNextStep(
   }
   return "Do not pay this URL on the current record.";
 }
+
+/** 受取先が公開の制裁の一覧に載る時の次の 1 手。recommendation は変えないので、判定の文より先に見る。 */
+export const PAY_TO_FLAG_STEP = "Do not pay this URL. A recipient on this record is on the public OFAC SDN list." as const;
 
 /**
  * 記録が無い時に AI がする事。summary・next_action・先頭 URL の文字・/index.md・check-a-seller・短い openapi が、この 1 つを読む。

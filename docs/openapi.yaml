@@ -3044,6 +3044,7 @@ paths:
         latest purchases with explorer links, `verified_terms`,
         `verified_pay_to_by_network`, `listing_sources`). `summary` comes first: `answer`, `do` and `next`.
         This route does not read the payTo, asset or amount of a 402, so an ALLOW gives `do: compare_first`.
+        A WARN never clears a payment: `next` says to hold it and ask the person, or `do` is `do_not_pay`.
         No record gives `do: ask_user`. It is no sign for or against the seller, so your user decides.
         Pay only when the 402 you hold matches `verified_terms`. `do: pay` comes from the MCP tool, which reads them.
         A 400, a 503 and a 429 `rate_limited` carry a `summary` that says the URL was not checked. The 402

@@ -8,8 +8,11 @@ import { beforePaySummary } from "@/lib/answer-summary/before-pay";
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { answerSummarySchema, type AnswerSummary } from "@/lib/answer-summary/summary";
+import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { handleCheck } from "@/lib/api/check-handler";
+import { blockOutputWithoutDecide } from "@/lib/api/check-seller-manual-list";
 import { REASON_CODES } from "@/lib/decision/reason-codes";
+import { canonicalNetworkId, networkFilterIds } from "@/lib/observatory/chains";
 import { setMcpDepsForTest } from "@/lib/mcp/deps";
 import type { McpDeps } from "@/lib/mcp/tools";
 import { urlPrefixAnswerText } from "@/lib/url-prefix/answer";
@@ -24,7 +27,7 @@ const AT = "2026-12-20T00:00:00.000Z";
 const terms = (network: string) => ({ pay_to: PAYEE, asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "10000", decimals: 6, network, scheme: "exact", verified_at: AT });
 type Terms = ReturnType<typeof terms> | null;
 type Rec = "ALLOW" | "WARN" | "BLOCK";
-type Scene = { rec: Rec; codes: string[]; terms: Terms; listed?: boolean; fails?: boolean };
+type Scene = { rec: Rec; codes: string[]; terms: Terms; listed?: boolean; fails?: boolean; flagged?: boolean; halted?: boolean; refunds?: object | null; elsewhere?: boolean };
 type Body = Record<string, unknown> & { summary: AnswerSummary; next_action: string | null; recommendation: Rec | null };
 
 afterEach(() => setMcpDepsForTest(null));
@@ -33,8 +36,9 @@ function deps(s: Scene, url: string): McpDeps {
   return {
     omitManualListOnCheck: true,
     now: () => new Date("2026-12-28T00:00:00.000Z"),
-    resolve: (async () => {
+    resolve: (async (_url: string, opts?: { network?: string }) => {
       if (s.fails) throw new Error("store down");
+      if (s.elsewhere && !opts?.network) return { resource: { observatory_id: "00000000-0000-0000-0000-000000000001", resource_id: "ab".repeat(32), canonical_url: url, method: "GET" }, endpoints: [] };
       return { resource: s.listed === false ? null : { observatory_id: "00000000-0000-0000-0000-000000000001", canonical_url: url, method: "GET" }, endpoints: [] };
     }) as never,
     decide: (async () => ({
@@ -42,9 +46,12 @@ function deps(s: Scene, url: string): McpDeps {
       facts: { l0: { status: "pass", observed_at: null, dialect: null, fail_reason: null }, l1: { n_attempts: 2, n_delivered: 2, n_settled: 2, last_attempt_at: null }, l2: { status: "undeclared" }, payees: [PAYEE] },
       rules_version: "test", verified_terms: s.terms && { ...s.terms, purchase_id: "p1", protocol: "x402" },
       verified_pay_to_by_network: s.terms ? [{ network: s.terms.network, pay_to: PAYEE, verified_at: AT, purchase_id: "p1" }] : [],
-      scoredAt: "2026-12-28T00:00:00.000Z", freshness: { l0: null, l1: null, l2: null }, spending_halted: false, evidence_age: null,
+      pay_to_flags: s.flagged ? [{ pay_to: PAYEE, list: "ofac_sdn", entry_id: "1", entry_name: "x", currency: "USDC", source_url: "https://example.org", fetched_at: AT }] : [],
+      scoredAt: "2026-12-28T00:00:00.000Z", freshness: { l0: null, l1: null, l2: null }, spending_halted: s.halted === true, refunds: s.refunds ?? null, evidence_age: null,
     })) as never,
     l1Purchases: async () => [],
+    sameResourceListings: async () => [],
+    deliveredOnNetwork: async () => null,
     sellerPage: {} as never,
     hostExtras: async () => ({}) as never,
   } as unknown as McpDeps;
@@ -73,7 +80,9 @@ function contradictions(b: Body): string[] {
   const out: string[] = [];
   if (act === "ask_user" && b.recommendation) out.push("判定があるのに ask_user");
   if (act === "pay") out.push("REST は 402 を読まないので pay と言えない");
-  if (b.recommendation && !answer.includes(`vet402 says ${b.recommendation}.`)) out.push("answer の判定");
+  const flagged = (b.pay_to_flags as unknown[]).length > 0;
+  if (flagged && act !== "do_not_pay") out.push("受取先の印");
+  if (b.recommendation && !flagged && !answer.includes(`vet402 says ${b.recommendation}.`)) out.push("answer の判定");
   if (!b.recommendation && /\b(ALLOW|WARN|BLOCK)\b/.test(answer)) out.push("無い判定を言う");
   if (/call again with/.test(next)) out.push("この口が読まない引数を薦める");
   if (b.recommendation === null) {
@@ -111,6 +120,108 @@ test("性質: 判定 × 理由の全部 × 記録で、summary と recommendatio
     }
   }
   assert.deepEqual([...seen].sort(), ["ALLOW/compare_first", "BLOCK/do_not_pay", "WARN/compare_first", "WARN/do_not_pay"]);
+});
+
+/** 受け付ける網の綴りの全部（正準の名前ごと）。数え漏れを防ぐため、絞り込みの表から取る。 */
+const SPELLINGS = new Map(
+  [BASE, "eip155:56", "eip155:42161", "eip155:43114", "eip155:42220", "eip155:5042", "eip155:137", "eip155:4217", "solana", "stellar:pubnet", "hedera:mainnet", "xrpl:0"].map((n) => {
+    const id = canonicalNetworkId(n);
+    return [id, [...new Set([...networkFilterIds(id), id.toUpperCase(), ` ${id} `])].filter((x) => parseListingNetworkQuery(x).ok && canonicalNetworkId(x) === id)] as const;
+  }),
+);
+
+test("性質: 名指しの網（別名の全部・別の網）と受取先の印を足しても食い違わず、文字の答えも同じ 1 手を言う", async () => {
+  for (const [id, names] of SPELLINGS) assert.ok(names.length >= 2, id);
+  for (const n of ["hedera", "xrpl", "xrpl:mainnet", "base", "bsc", "bnb"]) assert.ok([...SPELLINGS.values()].flat().includes(n), n);
+  for (const rec of ["ALLOW", "WARN", "BLOCK"] as const) {
+    for (const codes of [[], ["l1_latest_failed"], ["payto_changed_unverified"], ["l1_not_attempted"]]) {
+      for (const record of [...RECORDS, terms("xrpl:0"), terms("stellar:pubnet")]) {
+        for (const flagged of [false, true]) {
+          for (const network of ["", ...[...SPELLINGS.values()].flat()]) {
+            const url = freshUrl();
+            const { status, body } = await rest({ rec, codes, terms: record, flagged }, url, network ? `&network=${encodeURIComponent(network)}` : "");
+            const at = `${rec} ${codes} ${record?.network} ${flagged} ${network}`;
+            assert.equal(status, 200, at);
+            assert.deepEqual(contradictions(body), [], at);
+            // 先頭 URL の口は網を受け取らない。
+            if (network === "") assert.ok(urlPrefixAnswerText(body as never, url, false).includes(`\nNext: ${body.next_action}\n`), at);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("性質: 網の綴りだけが違う問いは、同じ要約になる（4 つの条件を渡せる MCP の形）", () => {
+  const seen = new Set<string>();
+  for (const [id, names] of SPELLINGS) {
+    for (const record of [id, BASE]) {
+      for (const pay_to of [undefined, PAYEE, "0x2222222222222222222222222222222222222222"]) {
+        const vt = terms(record);
+        const ask = (network: string) =>
+          beforePaySummary(
+            { recommendation: "ALLOW", not_in_catalog: false, reason_codes: [], reasons: [], delivery: null, verified_terms: vt, verified_pay_to_by_network: [{ network: record, pay_to: PAYEE }], pay_to_flags: [] },
+            { sent: { network, ...(pay_to ? { pay_to, asset: vt.asset, amount: vt.amount } : {}) } },
+          );
+        const want = ask(id);
+        seen.add(want.do);
+        for (const n of names) assert.deepEqual(ask(n), want, `${n} / ${record} / ${pay_to}`);
+      }
+    }
+  }
+  assert.deepEqual([...seen].sort(), ["compare_first", "do_not_pay", "pay"]);
+});
+
+test("性質: 購入の停止・返金・受取先の印・名簿のどれが重なっても、理由の全部で食い違わない", async () => {
+  const REFUNDS = { window_days: 30, networks_read: [BASE], read_through: AT, failures_counted: 2, paid_units: "20000", refunded_units: "20000", refund_rate: 1 };
+  for (const rec of ["ALLOW", "WARN", "BLOCK"] as const) {
+    for (const code of ["", ...REASON_CODES.map((c) => c.code)]) {
+      for (const flagged of [false, true]) {
+        for (const halted of [false, true]) {
+          for (const refunds of [null, REFUNDS]) {
+            const url = freshUrl();
+            const { body } = await rest({ rec, codes: code ? [code] : [], terms: terms(BASE), flagged, halted, refunds }, url);
+            const at = `${rec} ${code} ${flagged} ${halted} ${refunds !== null}`;
+            assert.equal(body.spending_halted, halted, at);
+            assert.equal(body.refunds !== null, refunds !== null, at);
+            assert.deepEqual(contradictions(body), [], at);
+            assertListed(body, url, at);
+          }
+        }
+      }
+    }
+  }
+  // 記録なしと、名指しの網に掲載なし。
+  for (const scene of [{ listed: false }, { listed: false, elsewhere: true }]) {
+    const url = freshUrl();
+    const { body } = await rest({ rec: "ALLOW", codes: [], terms: null, ...scene }, url, "&network=hedera");
+    assert.equal(body.network_unmatched === true, "elsewhere" in scene);
+    assert.deepEqual(contradictions(body), []);
+    assertListed(body, url, JSON.stringify(scene));
+  }
+});
+
+/** 同じ答えに名簿が当たった形。JSON の要約・next_action・文字の答えの全部が止める。 */
+function assertListed(b: Body, url: string, at: string) {
+  const out = blockOutputWithoutDecide(b as never);
+  assert.equal(beforePaySummary(out as never, { mouth: "rest" }).do, "do_not_pay", at);
+  assert.equal((out.next_action as unknown as { action_kind: string }).action_kind, "abort", at);
+  assert.match(urlPrefixAnswerText(out as never, url, false), /^BLOCK\.[\s\S]*\nNext: Do not pay/, at);
+}
+
+test("受取先の印がある相手には、形のある next_action も支払いを案内しない", async () => {
+  const names = ["VET402_PROTECT_PAY_FUNNEL_ENABLED", "SAFE_PAY_PLAN_PROTECT_ENABLED"] as const;
+  const saved = names.map((n) => process.env[n]);
+  try {
+    for (const n of names) process.env[n] = "1";
+    for (const rec of ["ALLOW", "WARN", "BLOCK"] as const) {
+      const { body } = await rest({ rec, codes: [], terms: terms(BASE), flagged: true });
+      assert.equal(body.summary.do, "do_not_pay");
+      assert.equal((body.next_action as unknown as { action_kind: string }).action_kind, "abort", rec);
+    }
+  } finally {
+    names.forEach((n, i) => (saved[i] === undefined ? delete process.env[n] : (process.env[n] = saved[i])));
+  }
 });
 
 test("食い違いの検査は、要約だけが違う答えを見つける", async () => {

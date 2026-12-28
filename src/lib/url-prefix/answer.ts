@@ -7,7 +7,7 @@ import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
 import { reasonTextOf } from "@/lib/decision/reason-text";
-import { NO_RECORD_STEP, verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { NO_RECORD_STEP, PAY_TO_FLAG_STEP, verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep } from "@/lib/resolve/related-listings";
 import { SITE_URL } from "@/lib/site-url";
 import { URL_PREFIX_DROPPED_NOTE, URL_PREFIX_FULL_URL_NEXT, URL_PREFIX_NO_RECORD_DROPPED } from "@/lib/url-prefix/answer-refusal";
@@ -65,10 +65,10 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
   const d = verdictCardDataFromCheck(check, url, jsonUrl);
   const otherMethod = check.not_in_catalog ? otherMethodNextStep(check.related_listings) : null;
   // 判定と受取先の印を先に見る。名簿で止めた相手は、記録が無くても recommendation が BLOCK。
-  const next = check.recommendation
-    ? verdictNextStep(check.recommendation, check.reason_codes, check.verified_terms)
-    : check.pay_to_flags.length > 0
-      ? "Do not pay this URL. pay_to_flags in the JSON names the entry and its source."
+  const next = check.pay_to_flags.length > 0
+    ? PAY_TO_FLAG_STEP
+    : check.recommendation
+      ? verdictNextStep(check.recommendation, check.reason_codes, check.verified_terms)
       : check.not_in_catalog
         ? `${otherMethod ? `${otherMethod} ` : ""}${NO_RECORD_STEP} Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
         : NO_RECORD_STEP;

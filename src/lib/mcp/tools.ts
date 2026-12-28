@@ -107,7 +107,7 @@ import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AFTER_PAY_MESSAGE, AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
 import { productionAfterPayAnswerDeps } from "@/lib/after-pay/deps";
 import { AFTER_PAY_UNREAD_SUMMARY } from "@/lib/after-pay/summary";
-import { beforePaySummary } from "@/lib/answer-summary/before-pay";
+import { amountUnreadable, beforePaySummary } from "@/lib/answer-summary/before-pay";
 import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
 import { checkNearAiAttestation } from "./nearai";
@@ -171,7 +171,7 @@ import {
   TOOL_TEXT,
   withPaymentProofNote,
 } from "./text";
-import { NO_RECORD_STEP, verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { NO_RECORD_STEP, PAY_TO_FLAG_STEP, verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
 import { capabilityTagsPublicFields, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { funnelOnlySafePayPlanBody } from "@/lib/mcp/safe-pay-plan-next";
@@ -956,6 +956,9 @@ export async function checkSellerBundle(
     : false;
   const facts = decision.facts as SellerFacts;
   const vt = decision.verified_terms;
+  const flagged = (decision.pay_to_flags ?? []).length > 0;
+  // 名指しの網の額を比べられない時は、記録の網が何でも「合えば払う」と言わない（要約と同じ決まり）。
+  const nextTerms = vt && input.network && amountUnreadable(input.network) ? { network: input.network } : vt ?? null;
   let funnelProtectAmountUsd: number | null | undefined = undefined;
   if (trustLayerStructuredNextActionEnabled()) {
     try {
@@ -1068,12 +1071,12 @@ export async function checkSellerBundle(
     truncated: false,
     ...(listingRegistrationStatus ? { protect_registration: listingRegistrationStatus } : {}),
     ...checkNextFields({
-      recommendation: decision.recommendation,
+      recommendation: flagged ? "BLOCK" : decision.recommendation,
       notInCatalog: false,
       url: resource.canonical_url,
       protectSupported: protectSupportedSeller,
       listingRegistrationStatus,
-      legacyNext: verdictNextStep(decision.recommendation, decision.reason_codes, vt ?? null),
+      legacyNext: flagged ? PAY_TO_FLAG_STEP : verdictNextStep(decision.recommendation, decision.reason_codes, nextTerms),
       verifiedAmount: vt?.amount ?? null,
     }),
     rules_version: decision.rules_version,
@@ -1103,12 +1106,12 @@ export async function checkSellerBundle(
     Object.assign(
       out,
       checkNextFields({
-        recommendation: adjusted.recommendation,
+        recommendation: flagged ? "BLOCK" : adjusted.recommendation,
         notInCatalog: false,
         url: resource.canonical_url,
         protectSupported: protectSupportedSeller,
         listingRegistrationStatus,
-        legacyNext: verdictNextStep(adjusted.recommendation, adjusted.reason_codes, vt ?? null),
+        legacyNext: flagged ? PAY_TO_FLAG_STEP : verdictNextStep(adjusted.recommendation, adjusted.reason_codes, nextTerms),
         verifiedAmount: vt?.amount ?? null,
       }),
     );
