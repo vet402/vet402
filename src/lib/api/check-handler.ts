@@ -227,7 +227,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     const invalidKey = options.invalidKey ? await options.invalidKey.catch(() => false) : false;
     // 要約は MCP check_x402_seller と同じ関数。402 の受取先・資産・額はこの口に来ないので、渡せるのは網だけ。
     const lead = route
-      ? { summary: beforePaySummary(out, { sent: { network: networkRaw?.trim() || undefined }, mouth: "rest" }), already_paid: ALREADY_PAID_LINE }
+      ? { summary: beforePaySummary(out, { sent: { network: networkRaw?.trim() || undefined }, mouth: "rest", asked: { url: urlRaw, method: out.method ?? method, listed: out.canonical_url } }), already_paid: ALREADY_PAID_LINE }
       : {};
     const answer = route ? { ...lead, ...withShortNotes(withReadableTerms(withReceipt)) } : withReceipt;
     const body = invalidKey

@@ -21,9 +21,11 @@ import {
   MCP_TOOLS_NOTE,
   NETWORKS,
   NETWORKS_NOTE,
+  OPTIONS_NOTES,
   PACKAGES,
   REPEAT_MEMORY,
   REPEAT_NOTES,
+  SAFE_PAY_OPTIONS,
   SAFE_PAY_ORDER,
   STATUS_AND_MONEY,
   TERMS_COMPARED,
@@ -44,12 +46,13 @@ export const metadata: Metadata = pageMetadata({
 const TOC: TocItem[] = [
   { href: "#function", label: "In your pay function" },
   { href: "#fetch", label: "As a fetch wrapper" },
-  { href: "#why", label: "Why one place" },
+  { href: "#why", label: "What stays with you" },
   { href: "#rules", label: "What it does" },
   { href: "#compare", label: "Order and comparison" },
   { href: "#verdicts", label: "WARN and no record" },
   { href: "#repeat", label: "Across restarts" },
   { href: "#result", label: "Read the result" },
+  { href: "#options", label: "Options" },
   { href: "#networks", label: "Networks" },
   { href: "#packages", label: "Which package" },
   { href: "#plan", label: "Plan without the SDK" },
@@ -124,7 +127,8 @@ export default function SafePayDocsPage() {
           <h2 className="sec-head">In your pay function</h2>
           <p className="text-[0.8125rem] text-brand">
             <code className="text-brand-deep">npm install @vet402/sdk@0.15.0 viem</code>. Replace the call that pays with
-            safePay. Pass the payer&apos;s signer and the most the job may spend.
+            safePay. Pass the payer&apos;s signer and the most the job may spend. @x402/core and @solana/web3.js are optional, and safePay runs
+            without them.
           </p>
           <p className="text-[0.8125rem] text-brand">{FALLBACK_NOTE}</p>
           <CodeBlock label="safePay in a runtime's pay function" code={PAY_FUNCTION} />
@@ -140,21 +144,7 @@ export default function SafePayDocsPage() {
         </section>
 
         <section id="why" className="scroll-mt-32 space-y-3">
-          <h2 className="sec-head">Why one place</h2>
-          <p className="text-[0.8125rem] text-brand">
-            A runtime that pays x402 sellers for its users has one function where a 402 turns into a signed payment.
-            Put safePay there and each payment the runtime makes is checked against vet402&apos;s purchase record first.
-            When vet402 stops a payment, the job can still finish with another seller vet402 saw deliver the same use in
-            the last 30 days, instead of failing.
-          </p>
-          <p className="text-[0.8125rem] text-brand">
-            safePay is in{" "}
-            <a href="https://www.npmjs.com/package/@vet402/sdk" className="underline">
-              @vet402/sdk
-            </a>{" "}
-            from 0.10.9. The code on this page needs 0.13.0, which added paymentState and the repeat protection:{" "}
-            <code className="text-brand-deep">npm install @vet402/sdk@0.15.0 viem</code>. An earlier version pays without them. The query and no-402 fallbacks are in 0.10.10. The full option list is in the SDK README under Pay safely. For a payer that already calls a beforePay hook before it signs, 0.10.11 adds vet402BeforePay: it throws when vet402&apos;s answer for the URL is BLOCK. A WARN goes ahead unless you set <code className="text-brand-deep">refuseWarn: true</code>. Signing and paying stay with your payer.
-          </p>
+          <h2 className="sec-head">What stays with you</h2>
           <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             {SAFE_PAY_KEEPS.map((t) => (
               <li key={t}>{t}</li>
@@ -217,15 +207,6 @@ export default function SafePayDocsPage() {
           <DocTable data={STATUS_AND_MONEY} />
           <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             <li>
-              <code className="text-brand-deep">status</code>: paid, no_payment_required, refused, failed, degraded,
-              authorization_pending or already_paid. The last two mean that an earlier call for the same request signed a
-              payment, and this call signed nothing.
-            </li>
-            <li>
-              <code className="text-brand-deep">paymentState</code>: what happened to the money. paid means it moved,
-              may_have_paid means it moved or can still move, and not_paid means it did not move.
-            </li>
-            <li>
               <code className="text-brand-deep">attempts</code>: each URL tried, vet402&apos;s verdict, whether it was
               signed and paid, the transaction and the USD signed.
             </li>
@@ -241,6 +222,16 @@ export default function SafePayDocsPage() {
               <code className="text-brand-deep">refundRequest</code>: when a signed payment did not deliver, a ready text
               and the evidence for the seller. The runtime sends it, or passes it to its user.
             </li>
+          </ul>
+        </section>
+
+        <section id="options" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">Options</h2>
+          <DocTable data={SAFE_PAY_OPTIONS} />
+          <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
+            {OPTIONS_NOTES.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
           </ul>
         </section>
 

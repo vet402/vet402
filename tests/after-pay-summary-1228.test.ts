@@ -116,7 +116,7 @@ const LOWER = "and the amount is lower than the 0.007 USDC of vet402's last deli
 const NO_402 = " If you did not keep that 402, GET https://vet402.com/api/v1/diagnose with the url and method you paid reads the seller's current one, which can have changed since.";
 const COMPARE = "Do not pay again. Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
 const UNSEEN = "vet402 did not see the response to your request.";
-const CLOSE = `Do not pay again. If no usable response reached you, send the seller refund_basis.summary. ${UNSEEN}`;
+const CLOSE = `Do not pay again. If no usable response reached you, send refund_basis.summary to the seller of the URL you called. ${UNSEEN}`;
 
 type Want = { answer: string; next: string; do: "do_not_pay_again" | "do_not_pay_again_yet"; moved: "yes" | "no" | "unknown"; amount?: string | null; to?: string | null; vs?: string };
 
@@ -135,11 +135,11 @@ const SCENES: Record<string, [Scene, Want]> = {
   ],
   "受取先が違い、額も少ない": [
     { chain: pay(3000n, STRANGER) },
-    { answer: `0.003 USDC moved on Base to an address this listing does not name now, ${LOWER}`, next: `${COMPARE} If they match, ask the seller for the response. If they differ, check that this hash is your payment, then send the seller refund_basis.summary.${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.003 USDC", to: STRANGER, vs: "lower" },
+    { answer: `0.003 USDC moved on Base to an address this listing does not name now, ${LOWER}`, next: `${COMPARE} If they match, ask the seller of the URL you called for the response. If they differ, check that this hash is your payment, then send refund_basis.summary to the seller of the URL you called.${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.003 USDC", to: STRANGER, vs: "lower" },
   ],
   "掲載が払った網の受取先を持たない": [
     { chain: pay(3000n), accepts: [{ network: POLYGON, pay_to: SELLER, asset: null }], last: null, counts: null },
-    { answer: "0.003 USDC moved on Base, a network this listing names no recipient on now.", next: `${COMPARE} If they match, ask the seller for the response. If they differ, check that this hash is your payment, then send the seller refund_basis.summary.${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.003 USDC", to: SELLER, vs: "not_compared" },
+    { answer: "0.003 USDC moved on Base, a network this listing names no recipient on now.", next: `${COMPARE} If they match, ask the seller of the URL you called for the response. If they differ, check that this hash is your payment, then send refund_basis.summary to the seller of the URL you called.${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.003 USDC", to: SELLER, vs: "not_compared" },
   ],
   "vet402 も払った前の受取先": [
     { chain: pay(7000n, EARLIER) },
@@ -314,7 +314,7 @@ test("チェーンを読めない時は 503 で、HTTP も MCP も先頭でま�
     answerSummarySchema.parse(out.summary);
     assert.equal(out.error, "temporarily_unavailable");
     assert.equal(out.summary.do, "do_not_pay_again_yet");
-    assert.equal(out.summary.money.moved, "unknown");
+    assert.equal(out.summary.money!.moved, "unknown");
     assert.doesNotMatch(text, /SECRETKEY123/);
   }
   const bad = (await (await post({ network: BASE }, depsOf({ chain: "missing" }))).json()) as object;

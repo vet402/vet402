@@ -151,7 +151,7 @@ export function redactSellerInstructions(sanitized: string | null): string | nul
 
 /** 文ごとに見て、指示めいた文だけを [redacted] に替える。長さは切らない。 */
 function redactParts(text: string): string {
-  const parts = text.match(/[^。.!?！？]+[。.!?！？]?/g) ?? [];
+  const parts = text.match(/(?:[^。.!?！？]|[.!?](?=\S))+[。.!?！？]?/gu) ?? [];
   const kept = parts.map((part) => {
     const core = part.trim();
     if (!core) return "";

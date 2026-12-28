@@ -213,6 +213,13 @@
         { "kind": "column", "table": "decision_usage_monthly_published", "column": "batch_calls" }
       ],
       "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-29-waitlist-per-host-day.sql",
+      "needs": [
+        { "kind": "index", "name": "waitlist_email_interest_host_day_unique", "contains": "split_part" }
+      ],
+      "when": "always"
     }
   ]
 }

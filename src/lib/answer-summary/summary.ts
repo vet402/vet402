@@ -42,13 +42,14 @@ export const answerSummarySchema = z
         at: z.string().nullable(),
         amount_vs_last_price: z.enum(SUMMARY_AMOUNT_VS),
       })
-      .strict(),
+      .strict()
+      .optional(),
     record: z
       .object({
         last_price: z.string().nullable(),
         last_paid_to: z.string().nullable(),
         last_delivered_at: z.string().nullable(),
-        tests: z.string(),
+        tests: z.string().optional(),
       })
       .strict(),
   })
@@ -61,10 +62,13 @@ export const MONEY_BEFORE_PAYING = "The payment you have not made yet, so not_ch
  * 並びも決まりの一部: 先頭の 3 つ（answer・do・next）だけ読めば動けるようにする。
  * answer  1 文。払う前は「払ってよいか」、払った後は「お金は動いたか・いくら」。
  * next    次にする事。
- * money   払う前は 402 の額と受取先、払った後はチェーンで読んだ額と受取先。
- * record  vet402 自身の過去の購入。呼び手の要求の結果ではない。last_* は、同じ網で最後に届いた購入の値。
+ * money   払う前は、渡された 402 の額と受取先（1 つも渡されていなければ欄ごと無い）。払った後はチェーンで読んだ額と受取先（いつもある）。
+ * record  vet402 自身の過去の購入。呼び手の要求の結果ではない。last_* は、同じ網で最後に届いた購入の値。tests は、無料の REST の check には無い（answer が同じ数を言う）。
  */
 export type AnswerSummary = z.infer<typeof answerSummarySchema>;
+/** 払った後の答え。money と record.tests はいつもある。 */
+export const afterPaymentSummarySchema = answerSummarySchema.required({ money: true }).extend({ record: answerSummarySchema.shape.record.required({ tests: true }) });
+export type AfterPaymentSummary = z.infer<typeof afterPaymentSummarySchema>;
 
 /**
  * null の欄の理由。none_found = 読んで無かった / not_looked_up = 読んでいない / could_not_read = 読もうとして終わらなかった /

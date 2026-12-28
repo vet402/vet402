@@ -19,6 +19,14 @@ import { createMemoryPaymentStore, type MemoryPaymentStore } from "@/lib/payment
 import type { PaymentStore, PaymentRow } from "@/lib/payments/core/store";
 import { resolveOpenRows, type ChainResolution, type ChainResolver } from "@/lib/payments/core/resolve";
 import { PAID_CHECK_ROUTE } from "@/lib/paid-check/config";
+import { setPayerCodeReaderForTest } from "@/lib/x402/next-step";
+
+// 署名が合わない時だけ、契約の財布かどうかを1回読む。試験は本物の RPC を読まない。
+let payerCodeReads = 0;
+setPayerCodeReaderForTest(async () => {
+  payerCodeReads++;
+  return undefined;
+});
 
 const T0 = 1_796_000_000; // 固定の時刻（秒）。この試験は実時計を読まない（偽の時計だけ）。
 const VALID_AFTER = T0 - 60;
@@ -336,12 +344,16 @@ async function runCell(c: Cell, headers: { normal: string; upper: string; forged
     return out;
   };
 
-  // I10: 偽のヘッダ（署名者が from と違う）は facilitator にもチェーンにも触れない。
+  // I10: 偽のヘッダ（署名者が from と違う）は facilitator にも支払いの読み取りにも触れない。断り文を選ぶために、財布のコードを多くて1回読む。
+  payerCodeReads = 0;
   const before = { v: world.verifyCalls, s: world.settleCalls, r: world.resolverCalls };
   const forged = await sched.runAll([send(headers.forged, URL_A)]);
   assert.equal(forged[0].status, 402, "I10: a forged header gets 402");
-  assert.deepEqual({ v: world.verifyCalls, s: world.settleCalls, r: world.resolverCalls }, before, "I10: no facilitator call and no chain read");
+  assert.deepEqual({ v: world.verifyCalls, s: world.settleCalls, r: world.resolverCalls }, before, "I10: no facilitator call and no payment read");
+  assert.ok(payerCodeReads <= 1, `I10: at most one wallet code read, got ${payerCodeReads}`);
+  assert.match(JSON.stringify(forged[0].body), /signature_does_not_match_from/, "I10: an unread wallet keeps the plain reason");
   assert.equal(store.rows.size, 0, "I10: no row");
+  payerCodeReads = 0;
   responses.length = 0;
   world.chargedFalseAt = null; // 偽のヘッダへの 402 はこの認可の話ではない
 
@@ -403,6 +415,7 @@ function checkInvariants(c: Cell, out: Awaited<ReturnType<typeof runCell>>) {
   assert.deepEqual(store.violations, [], `I7 ${label}`);
   // I9: 写しでも行は 1 つ。
   assert.ok(rows.length <= 1, `I9 ${label}`);
+  assert.equal(payerCodeReads, 0, `I10: a matching signature never reads the wallet code ${label}`);
   // I5: settle は認可ごとに 4 回以下（Base は 1 回）、settling の行でしか呼ばない。
   assert.ok(world.settleCalls <= 1, `I5 settle calls ${world.settleCalls} ${label}`);
   assert.equal(world.settleOnNonSettling, 0, `I5 settle outside settling ${label}`);

@@ -95,7 +95,7 @@ function contradictions(b: Body): string[] {
   if ((want === "do_not_pay") !== (act === "do_not_pay")) out.push(`do=${act} next_action=${want}`);
   if ((want === "do_not_pay") !== /^Do not pay/.test(next)) out.push("next の先頭");
   if (want === "hold" && !/Hold the payment and ask the person/.test(next)) out.push("人へ聞くと言わない");
-  if (want === "compare" && !/has not compared the 402 you hold\. Pay only when its payTo, asset, amount and network match verified_terms .*If they differ, do not pay\.$/.test(next)) out.push("402 を比べる条件が無い");
+  if (want === "compare" && !/has not compared the 402 you hold\. If you hold none, call the URL once without paying to get it\. Pay only when its payTo, asset, amount and network match verified_terms .*curl -sL -X POST .*\/api\/v1\/check\/presign.* If they differ, do not pay\.$/.test(next)) out.push("402 を比べる条件が無い");
   if (want !== "compare" && /Pay only when/.test(next)) out.push("止める答えで払い方を言う");
   if (b.recommendation === "BLOCK" && act !== "do_not_pay") out.push("BLOCK");
   if ((b.reason_codes as string[]).includes("l1_latest_failed") && b.recommendation === "WARN" && act !== "do_not_pay") out.push("最新の失敗");
@@ -285,7 +285,7 @@ test("文字の答え: 記録が無くても判定か受取先の印があれば
   assert.ok(urlPrefixAnswerText(doc({ not_in_catalog: false }), url, false).includes(`\nNext: ${NO_RECORD_STEP}\n`));
 });
 
-test("足すのは先頭の 2 欄と、読み方の欄（how_to_read、verified_terms の 2 欄）だけ。ほかの欄は名前・値・順とも同じで、有料の check には足さない", async () => {
+test("足すのは先頭の 2 欄と、読み方の欄（how_to_read、verified_terms の 2 欄、受取先の行の network_name）だけ。ほかの欄は名前・値・順とも同じで、有料の check には足さない", async () => {
   const scenes: Scene[] = [
     ...(["ALLOW", "WARN", "BLOCK"] as const).map((rec) => ({ rec, codes: ["l1_delivered"], terms: terms(BASE) })),
     { rec: "ALLOW", codes: [], terms: null, listed: false },
@@ -305,6 +305,10 @@ test("足すのは先頭の 2 欄と、読み方の欄（how_to_read、verified_
       assert.deepEqual([asset_symbol, amount_decimal], free.summary.record.last_price!.split(" ").reverse());
       old.verified_terms = same;
     }
+    const recipients = old.verified_pay_to_by_network as unknown as { network_name?: string }[];
+    for (const row of recipients) assert.equal(row.network_name, "Base");
+    old.verified_pay_to_by_network = recipients.map(({ network_name: _name, ...row }) => row) as never;
+    assert.doesNotMatch(JSON.stringify(paid), /network_name/);
     assert.equal("how_to_read" in paid || "asset_symbol" in ((paid as { verified_terms?: object | null }).verified_terms ?? {}), false);
     assert.equal(JSON.stringify(old), JSON.stringify(paid));
   }
@@ -325,7 +329,7 @@ async function mcpSummary(d: McpDeps, args: Record<string, unknown>): Promise<An
   return JSON.parse(line ? line.slice(5) : raw).result.structuredContent.summary;
 }
 
-test("MCP と REST は、同じ相手に同じ要約を返す。違うのは、402 をまだ比べていない時の next だけ", async () => {
+test("MCP と REST は、同じ相手に同じ要約を返す。違うのは、402 をまだ比べていない時の next と、MCP だけが持つ試しの数の文", async () => {
   for (const rec of ["ALLOW", "WARN", "BLOCK"] as const) {
     for (const codes of [[], ["l1_latest_failed"]]) {
       for (const record of RECORDS) {
@@ -334,7 +338,10 @@ test("MCP と REST は、同じ相手に同じ要約を返す。違うのは、4
             const url = freshUrl();
             const scene = { rec, codes, terms: record, listed };
             const r = (await rest(scene, url, network ? `&network=${network}` : "")).body.summary;
-            const m = await mcpSummary(deps(scene, url), { url, ...(network ? { network } : {}) });
+            const mcp = await mcpSummary(deps(scene, url), { url, ...(network ? { network } : {}) });
+            assert.equal(typeof mcp.record.tests, "string");
+            const { tests: _tests, ...pastRecord } = mcp.record;
+            const m = { ...mcp, record: pastRecord };
             const at = `${rec} ${codes} ${record?.network} ${listed} ${network}`;
             if (/call again with/.test(m.next)) assert.deepEqual({ ...r, next: "" }, { ...m, next: "" }, at);
             else assert.deepEqual(r, m, at);

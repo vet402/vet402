@@ -209,6 +209,13 @@ function foldToken(lower: string): string {
   return foldUseToken(lower);
 }
 
+/** 送られた言い方に無い用途の名で探した時だけ、その名を言う（email verification → email check）。 */
+export function searchedAs(input: string, terms: readonly string[]): { searched_as?: string[] } {
+  const said = ` ${input.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const other = terms.filter((t) => !said.includes(` ${t} `));
+  return other.length > 0 ? { searched_as: other } : {};
+}
+
 export type JobUse = { key: string; required: boolean };
 
 export type ParsedJob = {

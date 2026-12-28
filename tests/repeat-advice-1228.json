@@ -14,9 +14,9 @@
   "Compare the networks in the error with the ones you registered, then register a match or pick another seller."
  ],
  "stop": [
-  "On the other two a repeat can pay twice: see Across restarts on this page.",
   "A repeat with another idempotencyKey, with one the first call did not have, or without the one it had does not find the earlier payment and can pay twice.",
   "Do not pay again.",
+  "On \"paid\" do not pay again.",
   "Do not sign a new payment because the answer was a 402.",
   "Without it, treat the payment as open and do not sign again.",
   "Do not sign a new payment while the first one is pending.",
@@ -86,27 +86,20 @@
   "\"may_have_paid\": not known yet.",
   "\"not_paid\": nothing moved.",
   "    alternatives: result.paymentState === \"not_paid\" ? result.alternatives : [],",
-  "// Same call shape as fetch.",
   "The default \"same-use\" may pay another seller.",
-  "When vet402 stops a payment, the job can still finish with another seller vet402 saw deliver the same use in the last 30 days, instead of failing.",
-  "The code on this page needs 0.13.0, which added paymentState and the repeat protection:",
   "After a payment is signed, no other seller is tried in that call, and the amount counts toward maxUsd.",
   "When the seller sends no usable receipt, safePay reads USDC on the payment chain and answers in paymentState: paid, may_have_paid or not_paid.",
   "While the earlier payment is remembered, a second call with the same wallet, chain, method, URL and body signs nothing as long as that payment can still settle (authorization_pending), and nothing after it settled without a whole answer (already_paid).",
-  "It signs again when the chain shows that the earlier payment expired unused.",
-  "Without an idempotencyKey it also signs again after 24 hours, once the earlier authorization has expired, and the chain is not read.",
-  "The same call after it is a new purchase, unless both calls carry the same idempotencyKey and the first is still remembered.",
   "When it breaks off, status is failed, response holds the part that came, and the same call pays nothing while that payment is remembered.",
   "An empty answer has the reason answer_empty, and the same call pays nothing while that payment is remembered.",
   "Read the 402 again and compare it with the decision (the table below).",
   "After a whole answer, the same call",
   "Buys again",
   "When the chain shows that it expired unused, the same call may sign a new one.",
-  "Inside one process, a second call for the same request stops while the first is in flight.",
+  "Inside one process, a second call for the same request stops while the first runs, if both use one paymentJournal object.",
   "may_have_paid",
   "Without the key, a call after 24 hours can pay twice.",
   "not_paid",
-  "`paymentState`: what happened to the money. paid means it moved, may_have_paid means it moved or can still move, and not_paid means it did not move.",
   "A lower amount passes, and a different pay_to does not. safePay in @vet402/sdk makes the same comparison, and by default it may pay another seller with the same input shape after a stop.",
   "A paymentState of may_have_paid says that it moved or can still move.",
   "Take bazaar_payers_30d from one row, because it repeats on each.",
@@ -147,6 +140,7 @@
   "Your own code calls again and signs again",
   "Return the transaction hash with settlement_pending, read the receipt later, and deliver when it confirms.",
   "[How to check an x402 API before you pay](https://vet402.com/blog/how-to-check-an-x402-api-before-paying): read the 402 without paying, apply your own cap, look the URL up with GET /api/v1/check, and a Python script that stops unless the answer is ALLOW and the terms match.",
-  "[x402 paid but no response](https://vet402.com/blog/x402-paid-but-no-response): what to check before you sign a second payment, with a transaction hash, without one, and on Solana."
+  "[x402 paid but no response](https://vet402.com/blog/x402-paid-but-no-response): what to check before you sign a second payment, with a transaction hash, without one, and on Solana.",
+  "Without an idempotencyKey it signs again after 24 hours, once the earlier authorization has expired, and the chain is not read."
  ]
 }

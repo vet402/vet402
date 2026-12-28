@@ -10,12 +10,14 @@ import { SITE_URL } from "@/lib/site-url";
 /** tests/sdk-docs-facts-1228.test.ts が、公開中の package の型で検査し、答えの届き方ごとに動かす。 */
 export const SDK_PAGE_EXAMPLE = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
 
+// Create this once, not in each call.
+const paymentJournal = createFilePaymentJournal("./payments");
 const result = await safePay("https://api.example.com/v1/quote", undefined, {
-  account,                      // your wallet: a viem account that signs typed data
-  maxUsd: 0.05,                 // cap per call in USD
-  fallback: "off",              // this URL or nobody
+  account, // your viem account
+  maxUsd: 0.05, // USD cap per call
+  fallback: "off", // this URL or nobody
   idempotencyKey: "quote-1234", // your name for this job
-  paymentJournal: createFilePaymentJournal("./payments"),
+  paymentJournal,
 });
 const finished = result.status === "paid" || result.status === "no_payment_required";
 if (finished && result.response) handle(result.response); // a fetch Response
@@ -40,9 +42,9 @@ ${SDK_PAGE_EXAMPLE}
 
 ## result
 
-- \`status\`: \`paid\`, \`refused\`, \`failed\`, \`degraded\`, \`already_paid\`, \`authorization_pending\` or \`no_payment_required\`. \`paid\` means the money moved and the answer arrived.
+- \`status\`: \`paid\`, \`refused\`, \`failed\`, \`degraded\`, \`already_paid\`, \`authorization_pending\` or \`no_payment_required\`. \`paid\` means the money moved and a 2xx answer came.
 - \`paymentState\`: \`paid\`, \`may_have_paid\` or \`not_paid\`. Try another seller on \`not_paid\`. On \`may_have_paid\`, repeat the same call later (Retries).
-- On \`failed\`, \`response\` can be a part of an answer.
+- \`response\` can be partial on \`failed\`, and empty on \`paid\` (\`answer_empty\`).
 
 ## Retries
 
