@@ -204,7 +204,7 @@ export const TOOL_TEXT = {
       "For an x402 URL whose 402 response an agent holds, this returns what happened when vet402 paid that URL. " +
       "Look up vet402's published purchase record for one x402 URL. Read-only. It does not pay. " +
       "check_x402_seller shows what happened when vet402 paid an x402 URL: whether the payment settled, whether content came back, and the transaction where vet402 recorded one. " +
-      "For WARN or BLOCK, read reason_codes. " +
+      "For WARN or BLOCK, read reason_codes. When the verdict on the record is ALLOW and the terms you sent do not match it, recommendation is WARN with offer_mismatch, and listing_recommendation is still ALLOW. " +
       "verified_terms holds the payTo, asset, amount and network of the last purchase where content came back, so they can be set against the terms of a 402 response. " +
       "Its amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user. " +
       "verified_pay_to_by_network lists each payTo vet402 paid and saw content come back from, per network. If the network and payTo of a 402 response are not in that list, vet402 has not checked that payTo on that network. " +

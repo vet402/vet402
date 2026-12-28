@@ -106,7 +106,8 @@ test("presign: 一致する offer が 0 なら、どの網・版・組み合わ�
               if (body.matching_accepts.length > 0) continue;
               none++;
               assert.match(body.next_action, STOPS, label);
-              assert.match(body.summary, /^(?:None of the \d+ offers|The offer) in this 402 (?:matches|does not match) the record\. Do not pay/, label);
+              assert.match(body.summary, /^Do not pay (?:this offer|any of the \d+ offers in this 402)(?: before your user decides)?\. (?:It does not match|None of them matches) the record/, label);
+              assert.notEqual(body.recommendation, "ALLOW", label);
               for (const text of strings(body)) assert.doesNotMatch(text, PAY, `${label}: ${text}`);
             }
           }
@@ -184,5 +185,5 @@ test("presignSummary: 番号の並べ方", () => {
   assert.match(presignSummary([row(0, true)], "ALLOW"), /^accepts\[0\] matches the record\. /);
   assert.match(presignSummary([row(0, true)], null), /ask your user before you pay\.$/);
   assert.match(presignSummary([row(0, true), row(1, true), row(2, false)], "ALLOW"), /^accepts\[0\], accepts\[1\] match the record, and accepts\[2\] does not\. /);
-  assert.match(presignSummary([row(0, false)], "ALLOW"), /^The offer in this 402 does not match the record\. Do not pay/);
+  assert.match(presignSummary([row(0, false)], "ALLOW"), /^Do not pay this offer before your user decides\. It does not match the record\./);
 });

@@ -111,7 +111,8 @@ import { AFTER_PAY_MESSAGE, AfterPayInputFailure, parseAfterPayMcpArgs, runAfter
 import { productionAfterPayAnswerDeps } from "@/lib/after-pay/deps";
 import { AFTER_PAY_UNREAD_SUMMARY } from "@/lib/after-pay/summary";
 import { withReadableTerms } from "@/lib/answer-summary/check-terms";
-import { amountUnreadable, beforePaySummary } from "@/lib/answer-summary/before-pay";
+import { amountUnreadable, beforePaySummary, sentOfferMismatch } from "@/lib/answer-summary/before-pay";
+import { withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
 import { checkNearAiAttestation } from "./nearai";
@@ -1917,7 +1918,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         const seller = withOtherMethods(read, otherMethods);
         const summary = beforePaySummary(seller, { otherMethods, sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
-        return ok({ summary, ...withReadableTerms(seller), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
+        return ok({ summary, ...withSentOfferVerdict(withReadableTerms(seller), sentOfferMismatch(seller, sent), summary.next), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
       }),
   );
   server.registerTool(

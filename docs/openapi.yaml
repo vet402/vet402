@@ -3287,7 +3287,7 @@ paths:
     post:
       operationId: presignCheckX402Challenge
       tags: [Observatory]
-      summary: Scan a 402 challenge before you sign — same verdict as GET /api/v1/check, plus per-accept terms
+      summary: Scan a 402 challenge before you sign — the verdict of GET /api/v1/check, set against each offer in the 402
       description: |
         Send the 402 an x402 seller returned, before you sign a payment. An API key is optional.
         The same verdict is returned with or without a key, except that a wallet on the block list of the key's account returns BLOCK. A missing, invalid or revoked key does not answer 401.
@@ -3300,7 +3300,8 @@ paths:
         x402 v1 accepts (`network: "base"`, `maxAmountRequired`, `resource`) and v2 accepts are read.
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
-        `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network` and `rules_version`
+        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN and reason_codes has offer_mismatch. WARN, BLOCK and null stay as they are.
+        The verdict, `verified_terms`, `verified_pay_to_by_network` and `rules_version`
         come from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide
         block list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is
         BLOCK and `reason_codes` includes `operator_blacklist`. A payee on another account's list leaves this read unchanged.
@@ -3393,6 +3394,7 @@ paths:
                 method: GET
                 not_in_catalog: false
                 recommendation: ALLOW
+                listing_recommendation: ALLOW
                 reason_codes:
                   - l0_pass
                   - l1_delivered
@@ -3433,7 +3435,8 @@ paths:
                   terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms,
                   verified_pay_to_by_network), or with the listed recipients when there is no such purchase. It puts the
                   amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified.
-                  It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. An
+                  When no accept matches, an ALLOW is given as WARN (offer_mismatch), and
+                  listing_recommendation keeps the verdict on the record. It does not apply your own limits such as a per-transaction ceiling. An
                   accept with no readable amount, payTo, scheme or asset is evidence_unavailable.
                 evidence_age:
                   last_delivered_at: '2026-12-27T06:30:00.000Z'
@@ -3470,6 +3473,7 @@ paths:
                       method, with method, recommendation (BLOCK included) and check_url for each. accepts is not compared with them.
                     items: { type: object }
                   recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
+                  listing_recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
                   reason_codes: { type: array, items: { type: string } }
                   truncated: { type: boolean, description: GET /api/v1/check left out rows to fit its size. accepts is complete here. }
                   next_action:
@@ -3510,7 +3514,7 @@ paths:
                     items: { $ref: "#/components/schemas/VerdictAlternative" }
                     description: >-
                       Since 2026-11-29. The same list as GET /api/v1/check. Up to three
-                      alternatives when recommendation is WARN or BLOCK, otherwise empty.
+                      alternatives when listing_recommendation is WARN or BLOCK, otherwise empty.
         "400":
           description: invalid_query, invalid_body, invalid_challenge, invalid_url or invalid_method, with message. example is a call you can paste, and how says what to put in it.
           content:
@@ -3551,6 +3555,10 @@ paths:
         `match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,
         `evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from
         the same comparison as `accepts[]` of `POST /api/v1/check/presign`.
+        An entry states a whole offer when it has `payment_requirements`, or the five fields `pay_to`, `amount`, `asset`,
+        `network` and `scheme`. For those entries,
+        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN and reason_codes has offer_mismatch. WARN, BLOCK and null stay as they are.
+        Other entries have no `listing_recommendation`, and their `recommendation` is the verdict on the record.
         When an API key is present, each element's declared pay_to or payment_requirements.payTo
         is checked against that key's manual list the same way as `POST /api/v1/check/presign`.
         Duplicate `url`, `method` and listing network tuples are read once. Billing counts
@@ -3651,6 +3659,7 @@ paths:
                     rules_version: 2026-12-24.2
                     as_of: '2026-12-28T00:00:00.000Z'
                     record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
+                    listing_recommendation: ALLOW
                     terms_match: match
                     terms_reason_codes: []
                 count: 1
@@ -3691,6 +3700,7 @@ paths:
                               nullable: true
                               allOf:
                                 - $ref: "#/components/schemas/DeliveredOnNetwork"
+                            listing_recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
                             terms_match:
                               type: string
                               enum: [match, payto_unverified, amount_above_verified, network_unverified, evidence_unavailable, resource_uncatalogued]

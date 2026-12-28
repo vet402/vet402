@@ -100,6 +100,8 @@ const TERMS_NOTE_1228: readonly (readonly [recorded: string, now: string])[] = [
   ["(verified_terms, verified_pay_to_by_network, facts.payees).", "(verified_terms, verified_pay_to_by_network), or with the listed recipients when there is no such purchase."],
   [", then uses the same function the vet402 SDK payOrRefuse runs before it signs.", "."],
   [" terms_match true on a network does not mean the SDK pays on that network.", ""],
+  // 2026-12-29
+  [" It does not change recommendation.", " When no accept matches, an ALLOW is given as WARN (offer_mismatch), and listing_recommendation keeps the verdict on the record."],
 ];
 const NOT_PAID_YET_1228 = "vet402 has no paid test of this listing on record. Hold the payment until a person decides, or pick a seller with a record.";
 /** The next step of a WARN, reworded on 2026-12-28 to the instruction of /index.md: hold and ask. */
@@ -146,12 +148,21 @@ const EVIDENCE_AGE_NONE_1228 = {
   "newest_awaiting_confirmation_at": null,
   "text": "No paid test by vet402 has returned content from this URL so far."
 };
-const PRESIGN_NO_MATCH_1228 = "The offer in this 402 does not match the record. Do not pay before your user decides. accepts[].reason_codes says what differs.";
+const PRESIGN_NO_MATCH_1229 = "Do not pay this offer before your user decides. It does not match the record. accepts[].reason_codes says what differs.";
 const PRESIGN_NO_LISTING_1228 = "vet402 has no listing for this URL, so it compared nothing. Ask your user before you pay a seller without a record.";
 
 /** The comparison reads the order of the fields too, so an added field goes to its place. */
 function withAfter(row: Record<string, unknown>, after: string, added: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(row).flatMap(([k, v]) => (k === after ? [[k, v] as const, ...Object.entries(added)] : [[k, v] as const])));
+}
+
+/**
+ * Since 2026-12-29 presign names the verdict on the record in listing_recommendation (check, batch, safe_pay_plan and
+ * the read behind check_x402_seller do not take the terms of a 402 and are compared as recorded). No recorded scene has ALLOW, so recommendation and reason_codes are compared as they were recorded.
+ */
+function withListingVerdict1229(row: Record<string, unknown>): Record<string, unknown> {
+  if (row.recommendation === "ALLOW") throw new Error("a recorded scene with ALLOW needs its own expectation");
+  return withAfter(row, "recommendation", { listing_recommendation: row.recommendation });
 }
 
 /**
@@ -169,8 +180,8 @@ function withFields1228(scene: string, mouth: unknown): unknown {
     presign: {
       ...m.presign,
       body: {
-        summary: listed ? PRESIGN_NO_MATCH_1228 : PRESIGN_NO_LISTING_1228,
-        ...withAfter(m.presign.body, "terms_note", { evidence_age: listed ? EVIDENCE_AGE_NONE_1228 : null }),
+        summary: listed ? `${PRESIGN_NO_MATCH_1229}${m.presign.body.recommendation === "WARN" ? " vet402 also answers WARN for this URL." : ""}` : PRESIGN_NO_LISTING_1228,
+        ...withListingVerdict1229(withAfter(m.presign.body, "terms_note", { evidence_age: listed ? EVIDENCE_AGE_NONE_1228 : null })),
         next_action: typeof next === "string" ? next.replace("or a higher price. Read accepts[]", "or a higher price. Tell your user. Read accepts[]") : next,
       },
     },

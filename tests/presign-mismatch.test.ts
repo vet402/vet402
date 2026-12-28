@@ -232,7 +232,7 @@ test("handlePresign: single wrong payee on verified rail → do-not-pay next_act
   const res = await handlePresign(post(challenge), deps());
   const body = (await res.json()) as Record<string, unknown>;
   assert.equal(body.next_action, PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING);
-  assert.equal(body.recommendation, "ALLOW");
+  assert.deepEqual([body.recommendation, body.listing_recommendation], ["WARN", "ALLOW"]);
   assert.deepEqual(body.matching_accepts, []);
 });
 
@@ -265,7 +265,7 @@ test("handlePresign: one matching accept keeps check next_action", async () => {
   assert.equal(body.next_action, ALLOW_LEGACY);
 });
 
-test("handlePresign: summary と next_action以外の欄は mismatch でも check と同じ", async () => {
+test("handlePresign: summary・next_action・recommendation・reason_codes 以外の欄は mismatch でも check と同じ", async () => {
   __setCheckSellerCacheForTests(passthrough);
   const challenge = {
     x402Version: 2,
@@ -295,7 +295,9 @@ test("handlePresign: summary と next_action以外の欄は mismatch でも chec
     const { summary: _s, next_action: _n, accepts: _a, matching_accepts: _m, ...rest } = o;
     return rest;
   };
-  assert.deepEqual(strip(a), strip(b));
+  assert.deepEqual([a.recommendation, b.recommendation], ["ALLOW", "WARN"]);
+  assert.deepEqual(b.reason_codes, [...(a.reason_codes as string[]), "offer_mismatch"]);
+  assert.deepEqual(strip(a), strip({ ...b, recommendation: a.recommendation, reason_codes: a.reason_codes }));
   assert.notEqual(b.next_action, a.next_action);
 });
 

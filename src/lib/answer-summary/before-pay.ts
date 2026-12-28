@@ -231,6 +231,18 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   return { answer: `${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}. ${allow}`, do: "pay", next: `Pay this one offer, under your own limit. ${AFTER}` };
 }
 
+/**
+ * 渡された条件が、記録のどれとも合わないか。4 つの条件がそろって照合を通らない時（比べられない額を含む。presign の terms_match: false と同じ）と、
+ * 網と受取先だけでも、その網で確かめた受取先でない時。条件が足りず比べていない時は合わないと言わない。
+ */
+export function sentOfferMismatch(input: BeforePayInput, sent: SentTerms): boolean {
+  if (recipientUnseen(input, sent)) return true;
+  if (TERMS.some((k) => !sent[k])) return false;
+  if (input.verified_terms === null || amountUnreadable(sent.network) || amountUnreadable(input.verified_terms.network)) return true;
+  const vs = amountVs(input, sent);
+  return vs === "higher" || vs === "not_compared" || mismatchOf(input, sent).length > 0;
+}
+
 export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions = {}): AnswerSummary {
   const sent = opts.sent ?? {};
   const vs = amountVs(input, sent);
