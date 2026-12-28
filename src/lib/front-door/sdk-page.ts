@@ -7,46 +7,51 @@
 import { freeRangeSentence } from "@/lib/api/keyless-limits";
 import { SITE_URL } from "@/lib/site-url";
 
-export function renderSdkMarkdown(): string {
-  return `# @vet402/sdk: pay an x402 URL after a check
-
-\`npm install @vet402/sdk\` (Node 20 or later, ESM). One function covers the usual job: \`safePay\`.
-
-\`\`\`
-import { safePay } from "@vet402/sdk";
+/** tests/sdk-docs-facts-1228.test.ts が、公開中の package の型で検査し、答えの届き方ごとに動かす。 */
+export const SDK_PAGE_EXAMPLE = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
 
 const result = await safePay("https://api.example.com/v1/quote", undefined, {
   account,                      // your wallet: a viem account that signs typed data
-  maxUsd: 0.05,                 // cap for this call, in USD
-  fallback: "off",              // pay this URL or nobody
+  maxUsd: 0.05,                 // cap per call in USD
+  fallback: "off",              // this URL or nobody
   idempotencyKey: "quote-1234", // your name for this job
+  paymentJournal: createFilePaymentJournal("./payments"),
 });
-if (result.response) handle(result.response); // a fetch Response
-else report(result.status, result.reasonCodes, result.paymentState);
+const finished = result.status === "paid" || result.status === "no_payment_required";
+if (finished && result.response) handle(result.response); // a fetch Response
+else report(result.status, result.reasonCodes, result.paymentState);`;
+
+export function renderSdkMarkdown(): string {
+  return `# @vet402/sdk: pay an x402 URL after a check
+
+\`npm install @vet402/sdk viem\` (Node 20 or later, ESM). Use \`safePay\`.
+
+\`\`\`
+${SDK_PAGE_EXAMPLE}
 \`\`\`
 
-The second argument is a fetch \`init\` (method, headers, body). \`safePay\` reads the seller's 402, reads vet402's record of the URL, and asks your wallet to sign when the answer is ALLOW. On WARN or BLOCK nothing is signed for that seller. The payment goes from your wallet to the seller.
+## Before the wallet signs
+
+\`safePay\` looks for an earlier payment of this job, reads the seller's 402, reads vet402's decision, then reads the 402 again. It signs on ALLOW when payTo, network, USDC contract and amount match the last delivered purchase on record. A lower amount passes. On WARN, BLOCK, NO RECORD or NOT CHECKED nothing is signed for that seller. It pays USDC on Base, or on \`network: "base-sepolia"\`.
 
 ## fallback
 
-\`"same-use"\` is the default. When vet402 stops the payment or the seller is down, it tries up to two other sellers with the same input shape, inside \`maxUsd\`. \`"off"\` makes one attempt and lists the others in \`result.alternatives\`.
-
-## idempotencyKey
-
-Use the same key each time you retry one job. A later call checks the chain before it signs again and answers \`already_paid\` or \`authorization_pending\` when an earlier signature was used or can still settle. The default journal is in memory. Pass \`paymentJournal\` with \`get(key)\` and \`put(key, record)\` to keep it across restarts.
+\`"same-use"\` is the default. After a WARN, a BLOCK, no record or no 402, it may pay one of up to two other sellers with the same input shape, inside \`maxUsd\`. \`"off"\` lists them in \`result.alternatives\`.
 
 ## result
 
-- \`status\`: \`paid\`, \`refused\`, \`failed\`, \`degraded\`, \`already_paid\`, \`authorization_pending\` or \`no_payment_required\`
-- \`paymentState\`: \`paid\`, \`may_have_paid\` or \`not_paid\`. Read it before you retry.
-- \`response\`, \`spentUsd\`, \`receipt\`, \`reasonCodes\`
+- \`status\`: \`paid\`, \`refused\`, \`failed\`, \`degraded\`, \`already_paid\`, \`authorization_pending\` or \`no_payment_required\`. \`paid\` means the money moved and the answer arrived.
+- \`paymentState\`: \`paid\`, \`may_have_paid\` or \`not_paid\`. Try another seller on \`not_paid\`. On \`may_have_paid\`, repeat the same call later (Retries).
+- On \`failed\`, \`response\` can be a part of an answer.
+
+## Retries
+
+Use one \`idempotencyKey\` per job and keep the \`createFilePaymentJournal\` folder. A repeat then reads the chain first. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can. One worker per job.
 
 ## When the free calls run out
 
-Each \`safePay\` call reads one decision for the URL, and that read uses the same per-day count as /api/v1/check. Past the limit the result is \`status: "degraded"\` with \`keyless_daily_limit\` in \`reasonCodes\`. Nothing is signed. Pass \`apiKey\` (free at ${SITE_URL}/signup) or call again after 00:00 UTC.
+\`status\` is \`degraded\` with \`keyless_daily_limit\` in \`reasonCodes\`, and nothing is signed. Pass \`apiKey\` (free at ${SITE_URL}/signup) or wait for 00:00 UTC. ${freeRangeSentence()}
 
-${freeRangeSentence()}
-
-Start page: ${SITE_URL}/index.md
+More: ${SITE_URL}/docs/safe-pay.md
 `;
 }

@@ -225,7 +225,8 @@ PAGE_MARKER="logs/page-speed.ALERTED"
 page_slow=""
 new_state=""
 for path in / /about /accuracy /impact /sellers /observatory /status /api/v1/observatory/state; do
-  t=$(curl -sL -o /dev/null --max-time 20 -w '%{time_starttransfer}' "${PROD_URL:-https://vet402.com}$path" 2>/dev/null || echo "")
+  # 人の頁（HTML）の速さを測る。Accept を書かない curl には文字だけの版が返る（src/lib/front-door/tool-reader.ts）。
+  t=$(curl -sL -H 'Accept: text/html' -o /dev/null --max-time 20 -w '%{time_starttransfer}' "${PROD_URL:-https://vet402.com}$path" 2>/dev/null || echo "")
   prev=$(grep -m1 "^$path " "$PAGE_STATE" 2>/dev/null | awk '{print $2}')
   [[ "$prev" =~ ^[0-9]+$ ]] || prev=0
   if [[ -z "$t" ]] || [[ "$t" == "0.000000" ]]; then
