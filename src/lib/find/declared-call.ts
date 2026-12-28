@@ -6,7 +6,7 @@
 //   declaredSchema  x402_endpoints.declared_schema（売り手の bazaar.schema）。必須の名前・型・説明・見本の値。
 //   declaredInput   x402_endpoints.declared_input の queryParams。購入の回が送る規則（declared-input-rules.ts）を
 //                   通った見本だけが、毎日の取り込みで入る。ここでも同じ規則をもう一度通す。
-// 購入の行の challenge_402（内部専用）は読まない。本文の見本の値はそこにしか無いので、POST は必須の一覧だけになることが多い。
+// 購入の行に残した 402 の原文（内部専用の列）は読まない。本文の見本の値はそこにしか無いので、POST は必須の一覧だけになることが多い。
 //
 // 守ること:
 //   - 値を作らない。const・example・examples・default と、保存済みの見本だけ。enum は選択肢として見せ、値には選ばない。
