@@ -19,7 +19,7 @@ export const PAID_NO_RESPONSE_BLOCKS: readonly AnswerBlock[] = [
   { kind: "code", lang: "bash", label: "Ask after-pay about a transaction", code: AFTER_PAY_CURL },
   {
     kind: "p",
-    text: `No key, 20 requests a minute per IP. The hash in that line is one of vet402's own purchases. On ${utcText(S.checkedAt)} it answered \`${S.do}\`, with \`money.moved\` \`${S.moved}\` and ${S.amountUsd} USDC on Base.`,
+    text: `No key, 20 requests a minute per IP. The hash in that line is one of vet402's own purchases, so on ${utcText(S.checkedAt)} it answered \`${S.do}\`: that payment is not yours. It also read \`money.moved\` \`${S.moved}\` and ${S.amountUsd} USDC on Base.`,
   },
   {
     kind: "p",
@@ -30,6 +30,7 @@ export const PAID_NO_RESPONSE_BLOCKS: readonly AnswerBlock[] = [
     label: "What to do for each after-pay answer",
     head: ["`do` and `moved`", "What to do"],
     rows: [
+      ["`find_your_hash`, `yes`", "The transaction is one of vet402's own purchases. Find your own transaction hash and send that"],
       ["`do_not_pay_again`, `yes`", "Follow `summary.next`, then ask the seller for the result"],
       ["`do_not_pay_again_yet`, `unknown`", "The transaction is not found or could not be read. Follow `summary.next`"],
       ["`do_not_pay_again_yet`, `no`", "The transaction failed. The signed payment may still be usable, so run the check without a hash"],

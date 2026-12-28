@@ -25,7 +25,7 @@ export const AFTER_PAY_SAMPLE = {
   network: "eip155:8453",
   /** vet402 自身の購入（公開の台帳にある）。 */
   transaction: "0xfda76755eae1d9819e64b8c4e9a31d13dca39c297b965fea43b010257d780b1d",
-  do: "do_not_pay_again",
+  do: "find_your_hash",
   moved: "yes",
   amountUsd: "0.01",
 } as const;
