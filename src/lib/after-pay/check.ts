@@ -2,6 +2,7 @@
 // 署名も送金もしない。チェーンは payment-proof の読み手、掲載は x402_endpoints（同じ URL・method の全部の行と、
 // 各行の raw_accepts の全部の payTo）、届いたかは delivery 欄（sellers.json と同じ行・掲載中の行だけ）。
 // 判定（src/lib/decision/）は呼ばない。ここで返すのは事実の突き合わせと、売り手へ送れる英語の要約だけ。
+import { amountText, tokenAmountOf } from "@/lib/answer-summary/amount";
 import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { EndpointRef } from "@/lib/resolve/lookup";
 import type { BazaarDeliveryField } from "@/lib/delivery/bazaar-field";
@@ -639,6 +640,7 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
     elsewhere: parts.elsewhere ?? { state: "not_looked_up" },
     asksNow: parts.asksNow ?? { state: "not_looked_up" },
     paidAt,
+    hasGrounds: parts.grounds.length > 0,
     own,
   };
   const summary = afterPaySummary(context);
@@ -656,6 +658,13 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
 }
 
 const SUMMARY_DECLARED_SHOWN = 5;
+
+/** 桁を知っている資産は小数で（0.007 USDC）、知らない資産は読んだ数のまま。資産の住所は両方に書く。 */
+function movedAmount(p: Parts["payment"]): string {
+  const known = tokenAmountOf(p.network, p.asset, p.amount);
+  if (known) return `${amountText(known)} (asset ${p.asset})`;
+  return `${p.amount ?? "an unknown amount"} atomic units of ${p.asset ?? "an unknown asset"}`;
+}
 
 /** 売り手に送れる英語。事実だけを並べ、vet402 の記録と呼び手の主張を混ぜない。 */
 export function refundSummary(parts: Parts): string {
@@ -687,7 +696,7 @@ export function refundSummary(parts: Parts): string {
     }
   } else {
     lines.push(
-      `Payment: transaction ${payment.tx} on ${payment.network}, confirmed in block ${payment.block ?? "unknown"}, moved ${payment.amount ?? "an unknown amount"} atomic units of ${payment.asset ?? "an unknown asset"} from ${payment.from ?? "an unknown sender"} to ${payment.to}.${payment.explorer ? ` Explorer: ${payment.explorer}` : ""}`,
+      `Payment: transaction ${payment.tx} on ${payment.network}, confirmed in block ${payment.block ?? "unknown"}, moved ${movedAmount(payment)} from ${payment.from ?? "an unknown sender"} to ${payment.to}.${payment.explorer ? ` Explorer: ${payment.explorer}` : ""}`,
     );
     if (parts.severalTransfers) lines.push("This transaction has several transfers to that address. The amount above is one of them.");
     const l = payee.listing;

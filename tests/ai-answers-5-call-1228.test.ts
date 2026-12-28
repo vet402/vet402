@@ -1,13 +1,19 @@
 // call_with の見本を「そのまま送れる」と読ませない。ほかの財布の数・合った語を行に出す（2026-12-28）。無料の答えだけ。
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { refundSummary } from "@/lib/after-pay/check";
+import { PRESIGN_CALL_HOW } from "@/lib/answer-summary/presign-call";
+import { parsePresignBody } from "@/lib/api/presign-handler";
+import { renderApiMarkdown } from "@/lib/front-door/api-page";
+import { AFTER_PAY_EXAMPLE_BODY, renderEntryMarkdown } from "@/lib/front-door/entry";
 import { othersOf, othersText } from "@/lib/answer-summary/others";
 import { CHECK_CALL_WITH_NOTE, withPaidShape, withShortNotes } from "@/lib/api/check-answer-notes";
 import { callWithFromDeclaration, namedUnmarked, PAST_DATE_BLANK, withoutChoiceTotals, type CallWith } from "@/lib/find/call-with";
 import { shownCheck, shownOthers } from "@/lib/find/find-checks";
 import { FIND_HOW_TO_USE } from "@/lib/find/find-help";
 import { matchWordsOf } from "@/lib/find/terms";
-import { callWithOut } from "@/lib/mcp/schemas";
+import { callWithOut, checkSellerOutput } from "@/lib/mcp/schemas";
 import { sendLine } from "@/lib/short-url/find-answer";
 
 const URL_A = "https://api.example.com/next";
@@ -113,6 +119,12 @@ test("ほかの財布の数: facts の値だけから作り、0 は買い手が�
   assert.deepEqual(shownOthers({ ...c, others: null }), {});
 });
 
+test("check の method の説明は、省いた時の実際の順（GET、次に POST）を言う", () => {
+  const yaml = readFileSync("docs/openapi.yaml", "utf8");
+  assert.ok(!yaml.includes("(default GET)"));
+  assert.equal(yaml.split("Left out, vet402 looks for a GET listing first, then POST.").length - 1, 2);
+});
+
 test("match: 頼んだ語のうち、その行の道か説明にある語だけ。意味の無い語は出さない", () => {
   const row = { url: "https://x.example/scrape", description: "Turns a web page into text." };
   assert.deepEqual(matchWordsOf("scrape a web page for me in osaka", row), ["scrape", "web", "page"]);
@@ -121,4 +133,37 @@ test("match: 頼んだ語のうち、その行の道か説明にある語だけ�
 
 test("/find の文字: 見本の値の行は、自分の値でと言う", () => {
   assert.match(sendLine(namedUnmarked(holiday, NOW)), /^Send: query country, after, with your own values\. The JSON has an example for each$/);
+});
+
+test("払った後の例は、どの面でも payer を渡す。入口は 1,000 トークンの中で、見出しが無い時の手と、払い直してよい条件を言う", () => {
+  const llms = readFileSync("public/llms.txt", "utf8");
+  for (const text of [renderEntryMarkdown(), AFTER_PAY_EXAMPLE_BODY, renderApiMarkdown(), llms]) assert.match(text, /"transaction":"0xTRANSACTION_HASH","payer":"0x\w*WALLET","url":/);
+  assert.match(renderEntryMarkdown(), /No header: base64 the 402 body\./);
+  assert.match(PRESIGN_CALL_HOW, /With no such header, send the 402 body as base64\./);
+});
+
+test("presign: 見出しの無い 402 の本文を base64 にした物は、見出しの値と同じに読める", () => {
+  const challenge = { x402Version: 1, accepts: [{ scheme: "exact", network: "base", maxAmountRequired: "7000", asset: "0x1", payTo: "0x2", description: "the seller's text" }] };
+  const value = Buffer.from(JSON.stringify(challenge)).toString("base64");
+  assert.ok(!value.includes("'"));
+  const parsed = parsePresignBody(JSON.stringify({ url: URL_A, challenge: value }));
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.challenge, challenge);
+});
+
+test("返金の根拠の文: 桁を知っている資産は小数と通貨の名、知らない資産は読んだ数のまま", () => {
+  const parts = (asset: string) => ({
+    payment: { tx: "0xabc", network: "eip155:8453", status: "confirmed", block: 1, amount: "7000", asset, from: "0x1", to: "0x2", explorer: null, ambiguous: false },
+    payee: { status: "not_checked", listing: null, listings_checked: 0, declared_pay_tos_total: 0 }, delivery: { status: "not_checked" }, grounds: [], input: {},
+  }) as unknown as Parameters<typeof refundSummary>[0];
+  const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+  assert.match(refundSummary(parts(USDC)), new RegExp(`moved 0\\.007 USDC \\(asset ${USDC}\\) from 0x1 to 0x2`));
+  assert.match(refundSummary(parts("0xdead")), /moved 7000 atomic units of 0xdead from/);
+});
+
+test("MCP の check は、ほかの財布の支払いを find の行と同じ形の数で返せる。余分な欄は通さない", () => {
+  const field = checkSellerOutput.shape.others_30d;
+  assert.equal(field.safeParse({ payments: 2, wallets: 1 }).success, true);
+  assert.equal(field.safeParse(undefined).success, true);
+  assert.equal(field.safeParse({ payments: 2, wallets: 1, x: 1 }).success, false);
 });

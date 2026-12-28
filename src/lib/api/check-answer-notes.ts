@@ -33,7 +33,7 @@ export function withPaidShape<T extends object>(out: T): T {
   return call_with ? { ...plain, call_with: withoutChoiceTotals(call_with) } : plain;
 }
 
-/** others_30d は summary.record.others_30d が文で言う。判定の答えの欄としては出さない。 */
+/** REST の check は summary.record.others_30d が文で言うので、数の欄を外す。MCP の check は数の欄も返す。 */
 export function withoutOthers<T extends object>(out: T): T {
   if (!("others_30d" in out)) return out;
   const { others_30d: _others, ...rest } = out as T & { others_30d?: unknown };

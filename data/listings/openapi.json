@@ -73,7 +73,7 @@
           "summary": {
             "answer": "vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.",
             "do": "compare_first",
-            "next": "This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{\"url\":\"https://api.example.com/v1/weather\",\"method\":\"GET\",\"challenge\":\"<PAYMENT-REQUIRED header value>\"}'` challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand. If they differ, do not pay.",
+            "next": "This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{\"url\":\"https://api.example.com/v1/weather\",\"method\":\"GET\",\"challenge\":\"<PAYMENT-REQUIRED header value>\"}'` challenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64. If they differ, do not pay.",
             "record": {
               "last_delivered_at": "2026-12-27T06:30:00.000Z",
               "last_paid_to": "0x2222222222222222222222222222222222222222",
@@ -181,7 +181,7 @@
           "summary": {
             "answer": "vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.",
             "do": "compare_first",
-            "next": "This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{\"url\":\"https://api.example.com/v1/weather\",\"method\":\"GET\",\"challenge\":\"<PAYMENT-REQUIRED header value>\"}'` challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand. If they differ, do not pay.",
+            "next": "This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{\"url\":\"https://api.example.com/v1/weather\",\"method\":\"GET\",\"challenge\":\"<PAYMENT-REQUIRED header value>\"}'` challenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64. If they differ, do not pay.",
             "record": {
               "last_delivered_at": "2026-12-27T06:30:00.000Z",
               "last_paid_to": "0x2222222222222222222222222222222222222222",
@@ -1941,7 +1941,7 @@
             "type": "string"
           },
           "network_unmatched": {
-            "description": "Present and true when network named a chain vet402 recognizes and this URL has no active listing on that chain. recommendation is null. Other listings for the same URL and method are in same_resource_listings.",
+            "description": "true when this URL has no active listing on the chain that network names. Left out otherwise. recommendation is null. Other listings for the same URL and method are in same_resource_listings.",
             "type": "boolean"
           },
           "next_action": {
@@ -3307,7 +3307,7 @@
         "type": "object"
       },
       "EndpointRef": {
-        "description": "Endpoint / Resource record as returned by the resolve family.",
+        "description": "A record from the resolve family.",
         "properties": {
           "canonical_url": {
             "format": "uri",
@@ -3734,7 +3734,7 @@
             "type": "integer"
           },
           "awaiting_confirmation_since_last_delivery": {
-            "description": "The part of awaiting_confirmation newer than last_delivered_at. All of it when that is null.",
+            "description": "The part of awaiting_confirmation newer than last_delivered_at, or all of it when that is null.",
             "type": "integer"
           },
           "days_since_last_delivery": {
@@ -5491,7 +5491,7 @@
         ]
       },
       "ReasonEvidenceRef": {
-        "description": "Typed link. It points to a purchase row, chain transaction, content hash, or observatory record.",
+        "description": "Link to a purchase row, transaction, content hash or record.",
         "properties": {
           "id": {
             "nullable": true,
@@ -5521,7 +5521,7 @@
         "type": "object"
       },
       "ReasonExplanation": {
-        "description": "One reason code. It has its English sentence, verdict effect, recommendation cap, and evidence links.",
+        "description": "One reason code with its sentence, effect, cap and evidence.",
         "properties": {
           "code": {
             "type": "string"
@@ -5615,7 +5615,7 @@
             "type": "object"
           },
           "not_found": {
-            "description": "Present only when `query.kind` is url, domain, address or payee_id and nothing was found; `endpoints` is then an empty array. `reason` is `not_in_catalog`: the catalog is read from public x402 discovery listings, so an endpoint missing from it has not been measured, which is not a finding about it. `next` links to the API reference. `listing_sources` names each source vet402 reads listings from, with the UTC times its syncs start (the field was added on 2026-10-21). A CDP Bazaar sync that stops early adds the pages it read and not the rest. The Circle x402 discovery is read on the same run as the MPP directory. There is no application or fee. `documentation` links to the FAQ section on why an endpoint is not listed and how a listing gets into the CDP Bazaar and the Circle x402 discovery.",
+            "description": "Present when a url, domain, address or payee_id was not found. `endpoints` is then an empty array. `reason` is `not_in_catalog`: the catalog is read from public x402 discovery listings, so an endpoint missing from it has not been measured, which is not a finding about it. `next` links to the API reference. `listing_sources` names each source vet402 reads listings from, with the UTC times its syncs start (the field was added on 2026-10-21). A CDP Bazaar sync that stops early adds the pages it read and not the rest. The Circle x402 discovery is read on the same run as the MPP directory. There is no application or fee. `documentation` links to the FAQ section on why an endpoint is not listed and how a listing gets into the CDP Bazaar and the Circle x402 discovery.",
             "properties": {
               "documentation": {
                 "example": "https://vet402.com/faq#not-listed",
@@ -6261,6 +6261,7 @@
                     "$ref": "#/components/schemas/Dialect"
                   }
                 ],
+                "description": "What the last probe read. v1 and v2 are x402 versions, both means both, and mpp is another payment protocol.",
                 "nullable": true
               },
               "fail_reason": {
@@ -8444,7 +8445,7 @@
                 }
               }
             },
-            "description": "The payment, the recipient check, the delivery record and the refund basis."
+            "description": "The payment, its recipient, the delivery record and the refund basis."
           },
           "400": {
             "content": {
@@ -9893,7 +9894,7 @@
             }
           },
           {
-            "description": "HTTP method of the URL (default GET).",
+            "description": "HTTP method of the URL. Left out, vet402 looks for a GET listing first, then POST. method in the answer says which one it read.",
             "example": "GET",
             "in": "query",
             "name": "method",
@@ -10383,7 +10384,7 @@
     },
     "/api/v1/check/presign": {
       "post": {
-        "description": "Send the 402 an x402 seller returned, before you sign a payment. An API key is optional.\nThe same verdict is returned with or without a key, except that a wallet on the block list of the key's account returns BLOCK. A missing, invalid or revoked key does not answer 401.\nA valid key is counted separately for usage (not in `api_usage` or the keyless daily cap).\nThe body is the 402 JSON body itself (with `accepts`), or\n`{ \"challenge\": <402 body or the base64 PAYMENT-REQUIRED header value>, \"url\"?: string, \"method\"?: string }`.\nIn a shell, use the header form:\n`curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{\"url\":\"<the URL you will pay>\",\"method\":\"GET\",\"challenge\":\"<PAYMENT-REQUIRED header value>\"}'`\nchallenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand.\nx402 v1 accepts (`network: \"base\"`, `maxAmountRequired`, `resource`) and v2 accepts are read.\nThe listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.\nThe 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.\n`recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network` and `rules_version`\ncome from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide\nblock list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is\nBLOCK and `reason_codes` includes `operator_blacklist`. A payee on another account's list leaves this read unchanged.\nFor a URL not in the catalog, a readable accept `payTo` on either of those block lists is BLOCK with `operator_blacklist`,\nand `not_in_catalog` stays true.\n`accepts[]` compares each accept with the terms vet402 paid and saw delivered. The amount of the 402 is first\nput in the 6-decimal unit of that record (USD1 on BNB Chain and JPYC have 18 decimals, Stellar USDC has 7).\nThen it uses the same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).\n`price_unverified` means vet402 could not compare the amount: an XRPL or Hedera accept, an asset whose decimals\nvet402 does not know, or an amount of 0. A lower amount than the record matches.\n`accepts[].reason_codes` holds these words. stop means do not pay that offer. ask means do not pay it until your user decides.\n- `payee_mismatch` (stop): payTo is not the recipient on record.\n- `price_above_declared` (stop): the amount is above the one vet402 paid.\n- `chain_or_asset_mismatch` (stop): the scheme or asset is not the one vet402 paid with.\n- `payee_unverified_on_rail` (ask): vet402 has no delivery to this payTo on this chain (rail means chain).\n- `price_unverified` (ask): vet402 could not compare the amount, or the asset is not the one on record.\n- `evidence_unavailable` (ask): the offer could not be read, or the record has no terms to compare it with.\n- `resource_uncatalogued` (ask): vet402 has no listing for this URL, so terms_match is null.\n\nAn accept vet402 cannot read has an amount that is not an integer string, or no payTo, scheme or asset. This route does not apply caller limits\nsuch as a per-transaction ceiling, and it does not pay.\nA call here does not count toward the free calls of `GET /api/v1/check`.\nCounts against the same per-IP limit as `GET /api/v1/check` and `GET /api/v1/resolve`, with the\nsame RateLimit-* headers. `Cache-Control: private, no-store`. The body is limited to 64 KB and 32 accepts.\n`Server-Timing: presign;dur=<ms>` is the time from the start of the route handler to the response\n(rate limit and lookup included, network and platform routing not included).\nvet402 publishes the cold-start time, and the p50, p90, p95 and p99 of the remaining probe calls on one seller, measured by its own probe with the run time, at https://vet402.com/data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, the p50, p90, p95, p99 and max of the first check of sellers that delivered, one URL each, with the decision step (Server-Timing db_decide) in decide_ms. https://vet402.com/for/wallets shows the same numbers.\nvet402 does not store the 402 body or the URL. It adds 1 to a daily count per client name (route `rest:presign`).\nWith a valid API key, a fresh `200` whose `recommendation` is ALLOW, WARN or BLOCK and `not_in_catalog` is not true\nalso adds 1 to hook usage for that key and chain when the chain is known from `selected_network` in the body or the `network` query.\n",
+        "description": "Send the 402 an x402 seller returned, before you sign a payment. An API key is optional.\nThe same verdict is returned with or without a key, except that a wallet on the block list of the key's account returns BLOCK. A missing, invalid or revoked key does not answer 401.\nA valid key is counted separately for usage (not in `api_usage` or the keyless daily cap).\nThe body is the 402 JSON body itself (with `accepts`), or\n`{ \"challenge\": <402 body or the base64 PAYMENT-REQUIRED header value>, \"url\"?: string, \"method\"?: string }`.\nIn a shell, use the header form:\n`curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{\"url\":\"<the URL you will pay>\",\"method\":\"GET\",\"challenge\":\"<PAYMENT-REQUIRED header value>\"}'`\nchallenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64.\nx402 v1 accepts (`network: \"base\"`, `maxAmountRequired`, `resource`) and v2 accepts are read.\nThe listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.\nThe 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.\n`recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network` and `rules_version`\ncome from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide\nblock list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is\nBLOCK and `reason_codes` includes `operator_blacklist`. A payee on another account's list leaves this read unchanged.\nFor a URL not in the catalog, a readable accept `payTo` on either of those block lists is BLOCK with `operator_blacklist`,\nand `not_in_catalog` stays true.\n`accepts[]` compares each accept with the terms vet402 paid and saw delivered. The amount of the 402 is first\nput in the 6-decimal unit of that record (USD1 on BNB Chain and JPYC have 18 decimals, Stellar USDC has 7).\nThen it uses the same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).\n`price_unverified` means vet402 could not compare the amount: an XRPL or Hedera accept, an asset whose decimals\nvet402 does not know, or an amount of 0. A lower amount than the record matches.\n`accepts[].reason_codes` holds these words. stop means do not pay that offer. ask means do not pay it until your user decides.\n- `payee_mismatch` (stop): payTo is not the recipient on record.\n- `price_above_declared` (stop): the amount is above the one vet402 paid.\n- `chain_or_asset_mismatch` (stop): the scheme or asset is not the one vet402 paid with.\n- `payee_unverified_on_rail` (ask): vet402 has no delivery to this payTo on this chain (rail means chain).\n- `price_unverified` (ask): vet402 could not compare the amount, or the asset is not the one on record.\n- `evidence_unavailable` (ask): the offer could not be read, or the record has no terms to compare it with.\n- `resource_uncatalogued` (ask): vet402 has no listing for this URL, so terms_match is null.\n\nAn accept vet402 cannot read has an amount that is not an integer string, or no payTo, scheme or asset. This route does not apply caller limits\nsuch as a per-transaction ceiling, and it does not pay.\nA call here does not count toward the free calls of `GET /api/v1/check`.\nCounts against the same per-IP limit as `GET /api/v1/check` and `GET /api/v1/resolve`, with the\nsame RateLimit-* headers. `Cache-Control: private, no-store`. The body is limited to 64 KB and 32 accepts.\n`Server-Timing: presign;dur=<ms>` is the time from the start of the route handler to the response\n(rate limit and lookup included, network and platform routing not included).\nvet402 publishes the cold-start time, and the p50, p90, p95 and p99 of the remaining probe calls on one seller, measured by its own probe with the run time, at https://vet402.com/data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, the p50, p90, p95, p99 and max of the first check of sellers that delivered, one URL each, with the decision step (Server-Timing db_decide) in decide_ms. https://vet402.com/for/wallets shows the same numbers.\nvet402 does not store the 402 body or the URL. It adds 1 to a daily count per client name (route `rest:presign`).\nWith a valid API key, a fresh `200` whose `recommendation` is ALLOW, WARN or BLOCK and `not_in_catalog` is not true\nalso adds 1 to hook usage for that key and chain when the chain is known from `selected_network` in the body or the `network` query.\n",
         "operationId": "presignCheckX402Challenge",
         "parameters": [
           {
@@ -10678,7 +10679,7 @@
                       "type": "string"
                     },
                     "truncated": {
-                      "description": "GET /api/v1/check left out rows to fit its size limit. accepts is complete here.",
+                      "description": "GET /api/v1/check left out rows to fit its size. accepts is complete here.",
                       "type": "boolean"
                     },
                     "verified_pay_to_by_network": {
@@ -10898,7 +10899,7 @@
             }
           },
           {
-            "description": "HTTP method of the URL (default GET).",
+            "description": "HTTP method of the URL. Left out, vet402 looks for a GET listing first, then POST. method in the answer says which one it read.",
             "example": "GET",
             "in": "query",
             "name": "method",
@@ -12759,7 +12760,7 @@
                       "type": "string"
                     },
                     "kept": {
-                      "description": "Listings that stayed after call and max_usd. Present with left_out. Not on GET /api/v1/paid/find.",
+                      "description": "Listings left after call and max_usd. Present with left_out. Not on GET /api/v1/paid/find.",
                       "type": "integer"
                     },
                     "known_jobs": {
@@ -22480,7 +22481,7 @@
                 }
               }
             },
-            "description": "The counts. By previous result, one vote shares, the changed pairs, scope and limits"
+            "description": "Counts by previous result, one vote shares, the changed pairs, scope and limits"
           },
           "429": {
             "description": "Rate limited"

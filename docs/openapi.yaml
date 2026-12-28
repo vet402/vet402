@@ -2709,7 +2709,7 @@ paths:
       security: []
       responses:
         "200":
-          description: The counts. By previous result, one vote shares, the changed pairs, scope and limits
+          description: Counts by previous result, one vote shares, the changed pairs, scope and limits
           content:
             application/json:
               schema:
@@ -3140,7 +3140,7 @@ paths:
           example: "GET"
           required: false
           schema: { type: string, pattern: "^[A-Za-z]{1,10}$" }
-          description: HTTP method of the URL (default GET).
+          description: HTTP method of the URL. Left out, vet402 looks for a GET listing first, then POST. method in the answer says which one it read.
         - in: query
           name: network
           example: "eip155:8453"
@@ -3246,7 +3246,7 @@ paths:
           example: "GET"
           required: false
           schema: { type: string, pattern: "^[A-Za-z]{1,10}$" }
-          description: HTTP method of the URL (default GET).
+          description: HTTP method of the URL. Left out, vet402 looks for a GET listing first, then POST. method in the answer says which one it read.
         - in: query
           name: network
           example: "eip155:8453"
@@ -3291,7 +3291,7 @@ paths:
         `{ "challenge": <402 body or the base64 PAYMENT-REQUIRED header value>, "url"?: string, "method"?: string }`.
         In a shell, use the header form:
         `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"<the URL you will pay>","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'`
-        challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand.
+        challenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64.
         x402 v1 accepts (`network: "base"`, `maxAmountRequired`, `resource`) and v2 accepts are read.
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
@@ -3460,7 +3460,7 @@ paths:
                   not_in_catalog: { type: boolean }
                   recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
                   reason_codes: { type: array, items: { type: string } }
-                  truncated: { type: boolean, description: GET /api/v1/check left out rows to fit its size limit. accepts is complete here. }
+                  truncated: { type: boolean, description: GET /api/v1/check left out rows to fit its size. accepts is complete here. }
                   next_action:
                     nullable: true
                     description: >-
@@ -4387,7 +4387,7 @@ paths:
                       unknown: { type: integer }
                       bad_amount: { type: integer }
                       over_max: { type: integer }
-                  kept: { type: integer, description: Listings that stayed after call and max_usd. Present with left_out. Not on GET /api/v1/paid/find. }
+                  kept: { type: integer, description: Listings left after call and max_usd. Present with left_out. Not on GET /api/v1/paid/find. }
         "400":
           description: invalid_query, invalid_url, invalid_pay_with or invalid_call_filter.
           content:
@@ -6267,7 +6267,7 @@ paths:
                 method: { type: string, description: HTTP method of that URL. Default GET then POST. }
       responses:
         "200":
-          description: The payment, the recipient check, the delivery record and the refund basis.
+          description: The payment, its recipient, the delivery record and the refund basis.
           content:
             application/json:
               example:
@@ -11102,7 +11102,7 @@ components:
           answer: vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
           do: compare_first
           next: >-
-            This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'` challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand. If they differ, do not pay.
+            This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'` challenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64. If they differ, do not pay.
           record:
             last_price: 0.01 USDC
             last_paid_to: '0x2222222222222222222222222222222222222222'
@@ -11194,7 +11194,7 @@ components:
           answer: vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
           do: compare_first
           next: >-
-            This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'` challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand. If they differ, do not pay.
+            This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'` challenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64. If they differ, do not pay.
           record:
             last_price: 0.01 USDC
             last_paid_to: '0x2222222222222222222222222222222222222222'
@@ -12575,7 +12575,7 @@ components:
 
     ReasonEvidenceRef:
       type: object
-      description: Typed link. It points to a purchase row, chain transaction, content hash, or observatory record.
+      description: Link to a purchase row, transaction, content hash or record.
       required: [kind, id, url]
       properties:
         kind:
@@ -12590,7 +12590,7 @@ components:
 
     ReasonExplanation:
       type: object
-      description: One reason code. It has its English sentence, verdict effect, recommendation cap, and evidence links.
+      description: One reason code with its sentence, effect, cap and evidence.
       required: [code, text, effect, max_recommendation, evidence_status, evidence]
       properties:
         code: { type: string }
@@ -12668,8 +12668,8 @@ components:
         network_unmatched:
           type: boolean
           description: >-
-            Present and true when network named a chain vet402 recognizes and this URL
-            has no active listing on that chain. recommendation is null. Other listings
+            true when this URL has no active listing on the chain that network names. Left out otherwise.
+            recommendation is null. Other listings
             for the same URL and method are in same_resource_listings.
         delivered_on_network:
           nullable: true
@@ -13013,7 +13013,7 @@ components:
           description: Window attempts with a 2xx non-empty answer that still await on-chain confirmation, with no effect on delivery counts or the verdict.
         awaiting_confirmation_since_last_delivery:
           type: integer
-          description: The part of awaiting_confirmation newer than last_delivered_at. All of it when that is null.
+          description: The part of awaiting_confirmation newer than last_delivered_at, or all of it when that is null.
         newest_awaiting_confirmation_at:
           type: string
           format: date-time
@@ -13918,6 +13918,7 @@ components:
             observed_at: { type: string, format: date-time, nullable: true }
             dialect:
               nullable: true
+              description: What the last probe read. v1 and v2 are x402 versions, both means both, and mpp is another payment protocol.
               allOf: [{ $ref: "#/components/schemas/Dialect" }]
             fail_reason: { type: string, nullable: true }
         l1:
@@ -14139,7 +14140,7 @@ components:
         retrievedAt: { type: string, format: date-time }
     EndpointRef:
       type: object
-      description: Endpoint / Resource record as returned by the resolve family.
+      description: A record from the resolve family.
       required: [endpoint_id, resource_id, observatory_id, canonical_url, method, payee_id, catalog_status, first_seen, last_seen]
       properties:
         endpoint_id: { type: string }
@@ -14244,9 +14245,8 @@ components:
         not_found:
           type: object
           description: >-
-            Present only when `query.kind` is url, domain, address or
-            payee_id and nothing was found; `endpoints` is then an empty
-            array. `reason` is `not_in_catalog`: the catalog is read from
+            Present when a url, domain, address or payee_id was not found.
+            `endpoints` is then an empty array. `reason` is `not_in_catalog`: the catalog is read from
             public x402 discovery listings, so an endpoint missing from it
             has not been measured, which is not a finding about it. `next`
             links to the API reference. `listing_sources` names each source

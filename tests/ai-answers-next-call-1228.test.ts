@@ -42,7 +42,7 @@ test("presign の 1 本: 決めた形のまま。見出しの値を入れると�
   assert.ok(parsed.ok);
   assert.deepEqual([parsed.url, parsed.method], [URL_A, "POST"]);
   // 402 の本文の JSON は、売り手の文で引用が切れるので、入れろと言わない。
-  assert.match(PRESIGN_CALL_HOW, /PAYMENT-REQUIRED header .* Stop if that value holds a '\. With no such header, compare it with verified_terms by hand\.$/);
+  assert.match(PRESIGN_CALL_HOW, /PAYMENT-REQUIRED header .* If that value holds a ', stop: it ends the shell quote\. With no such header, send the 402 body as base64\.$/);
   assert.doesNotMatch(PRESIGN_CALL_HOW, /JSON/);
   // 網を名指しした時は、presign も同じ網の掲載を見る。
   assert.equal(words(presignCall({ url: URL_A, network: BASE, asked: true }))[3], `${ENDPOINT}?network=eip155%3A8453`);
@@ -114,7 +114,7 @@ test("presign の 1 本: 案内する全部の面が、打つ前の同じ条件�
   assert.equal(words(presignCall({ url: URL_A, method: "GET" }).replace("<PAYMENT-REQUIRED header value>", CHALLENGE)).length, 8);
   const quoted = presignCall({ url: URL_A, method: "GET" }).replace("<PAYMENT-REQUIRED header value>", "abc' 'def");
   assert.notEqual(words(quoted).length, 8);
-  const stop = "Stop if that value holds a '.";
+  const stop = "If that value holds a ', stop: it ends the shell quote.";
   assert.ok(PRESIGN_CALL_HOW.includes(stop));
   const yaml = readFileSync("docs/openapi.yaml", "utf8");
   const pages = { openapi: yaml, listings: readFileSync("data/listings/openapi.json", "utf8"), api_md: renderApiMarkdown(), docs_api: String(apiDocEndpoints().find((e) => e.path === "/api/v1/check/presign")!.note) };

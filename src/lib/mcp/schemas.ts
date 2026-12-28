@@ -937,10 +937,14 @@ export const relatedListingSchema = z
   })
   .strict();
 
+/** ほかの財布の支払い。find の行と check の答えが同じ形で返す。 */
+const others30dOut = z.object({ payments: z.number().int(), wallets: z.number().int() }).strict().describe(OTHERS_NOTE);
+
 export const checkSellerOutput = z
   .object({
     summary: answerSummarySchema.optional(),
     how_to_read: z.string().optional(),
+    others_30d: others30dOut.optional(),
     evidence_age: evidenceAgeSchema.nullable(),
     canonical_url: z.string().nullable(),
     method: z.string().nullable(),
@@ -1340,7 +1344,7 @@ export const findSellersOutput = z
             .strict()
             .optional()
             .describe("The check_x402_seller verdict for this row. Rows with WARN come after rows with ALLOW."),
-          others_30d: z.object({ payments: z.number().int(), wallets: z.number().int() }).strict().optional().describe(OTHERS_NOTE),
+          others_30d: others30dOut.optional(),
           call_with: callWithOut
             .optional()
             .describe("How to call this seller. Example values show the shape, so put in your own. Left out on lower rows when the answer would be too long. check_x402_seller returns it for one URL."),

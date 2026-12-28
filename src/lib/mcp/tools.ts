@@ -63,7 +63,7 @@ import {
   FIND_LIMIT_MAX,
 } from "@/lib/find/rank";
 import { othersOf } from "@/lib/answer-summary/others";
-import { CHECK_CALL_WITH_NOTE, withoutOthers } from "@/lib/api/check-answer-notes";
+import { CHECK_CALL_WITH_NOTE } from "@/lib/api/check-answer-notes";
 import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaration, callWithoutSellerText, namedUnmarked, type CallWith } from "@/lib/find/call-with";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { deliveredOn, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
@@ -1913,7 +1913,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         });
         const summary = beforePaySummary(seller, { sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
-        return ok({ summary, ...withReadableTerms(withoutOthers(seller)), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
+        return ok({ summary, ...withReadableTerms(seller), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
       }),
   );
   server.registerTool(
