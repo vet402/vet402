@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 export { handleCheck } from "@/lib/api/check-handler";
 import { handleKeylessCheckRoute } from "@/lib/api/keyless-check-route";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { PAID_CORS_ALLOW_HEADERS } from "@/lib/api/paid-cors";
 import { PUBLIC_READ_CORS_HEADERS } from "@/lib/api/public-read-cors";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export async function OPTIONS() {
     status: 204,
     headers: {
       ...PUBLIC_READ_CORS_HEADERS,
-      "Access-Control-Allow-Headers": "payment-signature, authorization, content-type, accept",
+      "Access-Control-Allow-Headers": PAID_CORS_ALLOW_HEADERS,
     },
   });
 }

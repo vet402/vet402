@@ -3,7 +3,9 @@
 
 import { NextRequest } from "next/server";
 
-export const PAID_CORS_ALLOW_HEADERS = "payment-signature, authorization, content-type, accept";
+/** @x402/fetch and @x402/axios up to 2.33.0 put Access-Control-Expose-Headers on the paid request itself. */
+export const PAID_CORS_ALLOW_HEADERS =
+  "payment-signature, authorization, content-type, accept, access-control-expose-headers";
 
 /** Every paid route must expose these names for browser clients; routes keep their own extras. */
 const PAID_CORS_ALWAYS_EXPOSE =

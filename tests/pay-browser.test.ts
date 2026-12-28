@@ -184,6 +184,17 @@ test("OPTIONS /api/v1/check allows payment-signature without changing public-rea
   assert.match(res.headers.get("access-control-allow-headers") ?? "", new RegExp(PAID_CORS_ALLOW_HEADERS.split(",")[0].trim(), "i"));
 });
 
+test("事前確認は、公式の部品（古い版を含む）が支払いの再送に付ける見出しを全部許す", async () => {
+  // @x402/fetch 2.33.0 まで: PAYMENT-SIGNATURE と Access-Control-Expose-Headers を要求に付ける。
+  const sent = ["payment-signature", "access-control-expose-headers", "content-type", "accept", "authorization"];
+  const check = await import("@/app/api/v1/check/route");
+  const paid = await import("@/app/api/v1/paid/check/route");
+  for (const [name, res] of [["check", await check.OPTIONS()], ["paid/check", await paid.OPTIONS()]] as const) {
+    const allowed = (res.headers.get("access-control-allow-headers") ?? "").toLowerCase().split(",").map((h) => h.trim());
+    assert.deepEqual(sent.filter((h) => !allowed.includes(h)), [], name);
+  }
+});
+
 test("billing/pro/usdc does not send Access-Control-Allow-Origin", async () => {
   const route = await import("@/app/api/v1/billing/pro/usdc/route");
   const opt = route.OPTIONS!();
