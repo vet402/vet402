@@ -25,6 +25,9 @@ function schemaMissing(): Error {
   return error;
 }
 
+/** 決済済みで付与だけがまだの行。 */
+const paidNotGranted = (row: SellerAuthRow) => row.state === "settled" && row.tx !== null && !row.fulfilled;
+
 function idOf(k: SellerAuthKey): string {
   return `${k.network}:${k.payer}:${k.nonce}`;
 }
@@ -158,7 +161,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       for (const other of rows.values()) {
         if (
           other.host === row.host &&
-          (other.state === "verifying" || other.state === "received" || other.state === "settling" || other.state === "pending")
+          (other.state === "verifying" || other.state === "received" || other.state === "settling" || other.state === "pending" || paidNotGranted(other))
         ) {
           return false;
         }
@@ -204,7 +207,8 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
             (other.state === "verifying" ||
               other.state === "received" ||
               other.state === "settling" ||
-              other.state === "pending")
+              other.state === "pending" ||
+              paidNotGranted(other))
           ) {
             return false;
           }
@@ -336,8 +340,10 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
               row.state === "received" ||
               row.state === "settling" ||
               row.state === "pending" ||
+              paidNotGranted(row) ||
               (row.state === "released" && row.validBefore > nowSec && row.payer === who)),
         )
+        .sort((a, b) => Number(paidNotGranted(b)) - Number(paidNotGranted(a)))
         .slice(0, limit)
         .map(view);
     },
@@ -355,7 +361,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
     },
     async settledUnfulfilled(limit) {
       return ordered()
-        .filter((row) => row.state === "settled" && row.tx !== null && !row.fulfilled)
+        .filter(paidNotGranted)
         .slice(0, limit)
         .map(view);
     },

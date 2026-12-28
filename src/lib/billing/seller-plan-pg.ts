@@ -66,6 +66,12 @@ function toRow(r: Raw): SellerAuthRow {
 
 const keyWhere = (k: SellerAuthKey) => sql`network = ${k.network} AND payer = ${k.payer} AND nonce = ${k.nonce}`;
 
+/** その host に、決済済みで付与だけがまだの行がある。索引（開いた行は 1 つ）はこの行を数えないので、入れる文の中で見る。 */
+const paidNotGranted = (host: string) => sql`EXISTS (
+  SELECT 1 FROM seller_plan_authorizations paid
+  WHERE paid.host = ${host} AND paid.state = 'settled' AND paid.tx IS NOT NULL AND paid.fulfilled_at IS NULL
+)`;
+
 const CHECK_VIOLATION = "23514";
 
 function isCheckViolationError(error: unknown): boolean {
@@ -188,10 +194,11 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
         changed(sql`
           INSERT INTO seller_plan_authorizations (
             network, payer, nonce, auth_hash, host, state, pay_to, value_atomic, valid_after, valid_before, tier
-          ) VALUES (
-            ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, ${state},
-            ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}, ${row.validBefore}, ${row.tier}
           )
+          SELECT
+            ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, ${state},
+            ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}::bigint, ${row.validBefore}::bigint, ${row.tier}
+          WHERE NOT ${paidNotGranted(row.host)}
           ON CONFLICT DO NOTHING
           RETURNING 1
         `);
@@ -222,7 +229,7 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
               SELECT
                 ${row.network}, ${row.payer}, ${row.nonce}, ${row.authHash}, ${row.host}, ${state},
                 ${row.payTo}, ${row.valueAtomic}::numeric, ${row.validAfter}, ${row.validBefore}, ${row.tier}
-              WHERE NOT EXISTS (SELECT 1 FROM blocked)
+              WHERE NOT EXISTS (SELECT 1 FROM blocked) AND NOT ${paidNotGranted(row.host)}
               ON CONFLICT DO NOTHING
               RETURNING 1
             )
@@ -398,8 +405,9 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
             AND (
               state IN ('verifying', 'received', 'settling', 'pending')
               OR (state = 'released' AND valid_before > ${nowSec} AND payer = ${payer.toLowerCase()})
+              OR (state = 'settled' AND tx IS NOT NULL AND fulfilled_at IS NULL)
             )
-          ORDER BY created_at ASC
+          ORDER BY (state = 'settled') DESC, created_at ASC
           LIMIT ${limit}
         `),
       ).map(toRow),

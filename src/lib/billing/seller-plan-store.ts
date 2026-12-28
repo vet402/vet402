@@ -64,7 +64,8 @@ export interface SellerPlanStore {
   listed(host: string): Promise<boolean>;
   /**
    * 行を入れる。同じ鍵の行がある、または同じ host に開いた行（verifying・received・settling・pending）があれば false。
-   * 後者は部分一意索引 seller_plan_authorizations_one_open_per_host が締める（同時の 2 本目を settle させない関所）。
+   * 同じ host に、決済済みで付与だけがまだの行がある時も false（先の支払いで付与を終わらせる）。入れる文の中で見る。
+   * 開いた行は部分一意索引 seller_plan_authorizations_one_open_per_host が締める（同時の 2 本目を settle させない関所）。
    * 検証前の行は verifying。SQL 前の DB では received のまま入れる。
    */
   insertReceived(row: SellerInsert): Promise<boolean>;
@@ -106,6 +107,7 @@ export interface SellerPlanStore {
   /**
    * 新しい署名を settle する前に読む、その host の終わっていない行。
    * verifying・received・settling・pending は払い手を問わず全部（host ごとに 1 つ。開いた行の一意は崩さない）。
+   * 決済済みで付与だけがまだの行も、払い手を問わず先頭で返す。
    * released は、valid_before が nowSec より後で、payer（小文字）が新しい署名と同じ払い手の行だけ。
    * 別の払い手の released は新しい署名を止めない（他人の断られた署名で持ち主を止めさせない・2026-12-14 監査 中B）。
    * その行は cron（rowsToResolve）がチェーンで読んで決着させる。
