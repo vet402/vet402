@@ -73,7 +73,7 @@
             "description": "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
           },
           "503": {
-            "description": "facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged). temporarily_unavailable has charged unknown when the payment records could not be read."
+            "description": "facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (charged is false when no request has sent this payment, and unknown when vet402 cannot tell). temporarily_unavailable has charged unknown when the payment records could not be read."
           }
         },
         "security": [],

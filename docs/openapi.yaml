@@ -3063,7 +3063,7 @@ paths:
         "502":
           description: "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
         "503":
-          description: "paid_check_not_configured, facilitator_unconfigured, too_slow_retry, payment_pending (MPP: the transaction is not final yet) or temporarily_unavailable (the payment records cannot be read). For the last two, send the same header again and do not pay again."
+          description: "paid_check_not_configured, facilitator_unconfigured, too_slow_retry (charged is false when no request has sent this payment, and unknown when vet402 cannot tell. Send the same header again), payment_pending (MPP: the transaction is not final yet) or temporarily_unavailable (the payment records cannot be read). For the last two, send the same header again and do not pay again."
 
   /api/v1/check:
     get:
@@ -7127,7 +7127,7 @@ paths:
         "502":
           description: "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
         "503":
-          description: facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged). temporarily_unavailable has charged unknown when the payment records could not be read.
+          description: facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (charged is false when no request has sent this payment, and unknown when vet402 cannot tell). temporarily_unavailable has charged unknown when the payment records could not be read.
 
   /api/v1/observatory/endpoints/{id}/facts:
     get:
@@ -10483,7 +10483,8 @@ paths:
         After settle the row becomes `settled` with its transaction and Pro is
         applied. If that write fails, the next request finishes the grant
         without a second settle (until then 503 `pro_grant_pending`, `charged:
-        true`).         If settle's answer is not known (503 `settlement_unknown`,
+        true`, with the transaction and a `detail` that says to send the same
+        signature again). vet402 also finishes it on its own. If settle's answer is not known (503 `settlement_unknown`,
         `charged: "unknown"`) or the facilitator refuses before broadcast
         (402, `charged: false`, for example `insufficient_funds`), the row
         stays open. While a `received`, `pending`, or expired-lease `settling`
@@ -10569,7 +10570,8 @@ paths:
         chain cannot decide yet stays 202 (an open row), or 503
         `temporarily_unavailable` with `charged: "unknown"`. Every call ends
         inside the 60-second limit; a request that cannot start settle in time
-        is 503 `too_slow_retry` (`charged: false`): send the same authorization
+        is 503 `too_slow_retry` (`charged: "unknown"`, because another request
+        with the same signature may have sent it): send the same authorization
         again.
 
         One account has one unfinished payment at a time. While one is being
@@ -10638,7 +10640,8 @@ paths:
             open and later requests return 202 until the chain decides,
             without a second settle. `pro_grant_pending` (`charged: true`)
             means the transaction is known and Pro is not applied yet; send
-            the request again to finish.             `temporarily_unavailable` means the tables or the chain could not be
+            the same signature again to finish. It is not charged a second time.
+            `temporarily_unavailable` means the tables or the chain could not be
             read in time (`charged: "unknown"` once a signature was read).
             `pro_usdc_not_ready` means a table or column is not in this
             database yet.
@@ -10725,6 +10728,8 @@ paths:
             `api_key` null with `key_recovery`.
         "202":
           description: A previous authorization for this wallet is still open, or the grant is not decided yet, or `another_payment_in_progress`. Do not pay again. Send the same signature again after `Retry-After`.
+        "400":
+          description: "invalid_request with `charged: false` and `X-Payment-Status: refused`: this wallet cannot be linked to a Pro account automatically. The payment was not submitted. `message` says to write to support@vet402.com."
         "402":
           description: Payment required, or the signature was refused. No key is issued. A refused signature has charged false.
         "409":
@@ -10732,7 +10737,7 @@ paths:
         "502":
           description: "facilitator_unavailable. Send the same signature again to read the result (`charged: \"unknown\"`)."
         "503":
-          description: "pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, pro_grant_pending, or temporarily_unavailable. Also `stripe_unreadable` and `too_slow_retry`, both with `charged: \"unknown\"`: send the same signature again after `Retry-After`."
+          description: "pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, pro_grant_pending (`charged: true` with the transaction when the payment was received and Pro is not written yet. Send the same signature again. It is not charged a second time), or temporarily_unavailable. Also `stripe_unreadable` and `too_slow_retry`, both with `charged: \"unknown\"`: send the same signature again after `Retry-After`."
 
   /api/v1/billing/pro/keyless/recover:
     post:
@@ -10983,7 +10988,14 @@ paths:
         "503":
           description: >
             seller_plan_not_ready (tables absent, or the receipt cannot be
-            counted; not charged), facilitator_unconfigured,
+            counted; charged is `unknown` when a signed call came before vet402
+            could read its payment records, and false otherwise),
+            seller_plan_pending (charged true with the transaction: the payment
+            was received and the plan is not written yet. Send the same
+            signature again. It is not charged a second time. A new signature
+            for that host gets the same error with charged false and
+            `new_signature_charged` false, and is not settled),
+            facilitator_unconfigured,
             settlement_unknown, or temporarily_unavailable. When the rate
             limit cannot be read, charged is as on 429. When vet402 cannot
             read its payment records for a signed call, the body is
