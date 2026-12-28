@@ -16,9 +16,10 @@ import type { TokenAmount } from "./amount";
 
 /**
  * 払う前: pay / compare_first / ask_user / do_not_pay。
- * 払った後: do_not_pay_again（お金は動いた）/ do_not_pay_again_yet（動いていないか、動いたと言えない。まだ払い直さない）。
+ * 払った後: do_not_pay_again（お金は動いた）/ do_not_pay_again_yet（動いていないか、動いたと言えない。まだ払い直さない）/
+ *           find_your_hash（渡された取引が vet402 自身の購入。自分の番号を探して送り直す。払い直してよいとは言わない）。
  */
-export const SUMMARY_DO = ["pay", "compare_first", "ask_user", "do_not_pay", "do_not_pay_again", "do_not_pay_again_yet"] as const;
+export const SUMMARY_DO = ["pay", "compare_first", "ask_user", "do_not_pay", "do_not_pay_again", "do_not_pay_again_yet", "find_your_hash"] as const;
 export type SummaryDo = (typeof SUMMARY_DO)[number];
 
 /** not_checked = 支払いを読む答えではない（払う前）。unknown = 読もうとしたが言えない。 */

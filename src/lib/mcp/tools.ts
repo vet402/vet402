@@ -44,7 +44,7 @@ import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
 } from "@/lib/find/find-discovery-query";
-import { jobOf, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
+import { jobOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
 import {
   rankPayable,
   parsePayWith,
@@ -62,6 +62,7 @@ import {
   wilsonLower,
   FIND_LIMIT_MAX,
 } from "@/lib/find/rank";
+import { CHECK_CALL_WITH_NOTE } from "@/lib/api/check-answer-notes";
 import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaration, callWithoutSellerText, namedUnmarked, type CallWith } from "@/lib/find/call-with";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { deliveredOn, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
@@ -1711,7 +1712,7 @@ export async function findSellers(
       ...(phraseJob ? {} : wordsNotUsed),
       ...(!phraseJob && unread.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
       sellers,
-      ...(picked && sellers.length > 0 ? { more_sellers: picked.more } : {}),
+      ...(picked && sellers.length > 0 ? moreSellers(picked.more) : {}),
       ...excludedBlock,
       ...(sellers.length > 0
         ? {}
@@ -1910,7 +1911,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         });
         const summary = beforePaySummary(seller, { sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
-        return ok({ summary, ...withReadableTerms(seller), ...(callWith ? { call_with: namedUnmarked(callWith as Pick<CallWith, "reason" | "declared">) as typeof callWith } : {}) });
+        return ok({ summary, ...withReadableTerms(seller), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
       }),
   );
   server.registerTool(

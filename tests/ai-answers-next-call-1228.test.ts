@@ -83,7 +83,7 @@ const record = (over: Partial<BeforePayInput> = {}): BeforePayInput => ({
 test("REST の ALLOW: 判定は過去の話で、今する事は do だと先に言い、next に聞いた URL の 1 本が入る", () => {
   const asked = { url: URL_A, method: "GET", listed: "https://api.example.com/v1/weather" };
   const s = beforePaySummary(record(), { mouth: "rest", asked });
-  assert.match(s.answer, /^vet402 says ALLOW\. That is about the past record\. do is your step now, before a new payment\. /);
+  assert.match(s.answer, /^vet402 says ALLOW\. That word is about past purchases\. Before you pay, follow the do field\. /);
   assert.equal(s.do, "compare_first");
   assert.ok(s.next.includes(` \`${presignCall({ url: URL_A, method: "GET", network: BASE })}\` ${PRESIGN_CALL_HOW} If they differ`), s.next);
   assert.match(s.next, /If you hold none, call the URL once without paying to get it\./);
@@ -144,7 +144,7 @@ test("売り手の説明: 小数点で文を切らない。指示の文は今ま
 });
 
 test("検索: 送った言い方と違う用途の名で探した時だけ、その名を言う", () => {
-  assert.deepEqual(searchedAs("email verification", jobOf("email verification").terms), { searched_as: ["email check"] });
+  assert.deepEqual(searchedAs("email verification", jobOf("email verification").terms), { searched_as: ["email check"], searched_as_note: "vet402 searched for the names in searched_as in place of your words. A seller can do a related job, so read its own description before you choose it." });
   for (const q of ["weather forecast", "Web Search"]) assert.deepEqual(searchedAs(q, jobOf(q).terms), {}, q);
 });
 

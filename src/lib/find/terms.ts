@@ -209,11 +209,14 @@ function foldToken(lower: string): string {
   return foldUseToken(lower);
 }
 
+const SEARCHED_AS_NOTE =
+  "vet402 searched for the names in searched_as in place of your words. A seller can do a related job, so read its own description before you choose it.";
+
 /** 送られた言い方に無い用途の名で探した時だけ、その名を言う（email verification → email check）。 */
-export function searchedAs(input: string, terms: readonly string[]): { searched_as?: string[] } {
+export function searchedAs(input: string, terms: readonly string[]): { searched_as?: string[]; searched_as_note?: string } {
   const said = ` ${input.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
   const other = terms.filter((t) => !said.includes(` ${t} `));
-  return other.length > 0 ? { searched_as: other } : {};
+  return other.length > 0 ? { searched_as: other, searched_as_note: SEARCHED_AS_NOTE } : {};
 }
 
 export type JobUse = { key: string; required: boolean };
@@ -556,6 +559,11 @@ export function termsOfUrl(url: string): string[] {
 
   const fromHost = tokensFromHost(parsed.hostname);
   return fromHost.slice(0, 2);
+}
+
+/** 同じ条件を通った相手がまだいるか。いる時は、出し方も言う。 */
+export function moreSellers(more: boolean): { more_sellers: boolean; more_sellers_note?: string } {
+  return { more_sellers: more, ...(more ? { more_sellers_note: "Ask again with a higher limit, up to 10, to see them." } : {}) };
 }
 
 /** 使わなかった語がある時に、候補より前で言う。候補がその語まで満たすとは限らない。 */

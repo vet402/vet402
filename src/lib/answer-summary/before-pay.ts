@@ -61,7 +61,7 @@ const restCompare = (call: string): string =>
   `To have vet402 compare them: \`${call}\` ${PRESIGN_CALL_HOW} If they differ, do not pay.`;
 const LIVE = "GET /api/v1/diagnose reads the live 402. GET /api/v1/find looks for a seller with a record.";
 /** 判定は過去の記録の話、do は今する事。どちらに従うかを、判定のすぐ後で言う。 */
-const ALLOW_MEANS = "That is about the past record. do is your step now, before a new payment.";
+const ALLOW_MEANS = "That word is about past purchases. Before you pay, follow the do field.";
 const AFTER = "After paying, check the transaction with check_after_payment or POST /api/v1/after-pay.";
 
 function lastText(input: BeforePayInput): string {
@@ -74,6 +74,12 @@ function lastText(input: BeforePayInput): string {
   }
   const price = ledgerAmountOf(vt.network, vt.asset, vt.amount);
   return `Its last delivered purchase here was ${price ? `${amountText(price)} ` : ""}on ${publicChainLabel(vt.network)} on ${vt.verified_at.slice(0, 10)}.`;
+}
+
+/** 同じ URL の、ほかの網の記録がある時だけ、その網を 1 つ言う。 */
+function otherNetworkText(rows: BeforePayInput["related_listings"]): string {
+  const other = rows?.find((r) => r.relation === "other_network" && r.network);
+  return other ? ` A separate record on ${publicChainLabel(other.network!)} is in related_listings.` : "";
 }
 
 /**
@@ -179,7 +185,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       next: `Treat this as uncertain. reasons says why. ${HOLD} Another seller with a delivered record is the other way.`,
     };
   }
-  const allow = `vet402 says ALLOW. ${ALLOW_MEANS} ${lastText(input)}${strength}${otherInputText(opts.asked)}`;
+  const allow = `vet402 says ALLOW. ${ALLOW_MEANS} ${lastText(input)}${strength}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
   if (input.verified_terms === null) {
     return { answer: allow, do: "compare_first", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
   }

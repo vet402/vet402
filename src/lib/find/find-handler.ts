@@ -39,7 +39,7 @@ import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor, callWithUnreadable, namedUnmarked } from "./call-with";
 import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
-import { jobOf, jobOfPath, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
+import { jobOf, jobOfPath, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
 
 import {
   allowedFindQueryKeys,
@@ -538,7 +538,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
           ? { how_to_use: FIND_HOW_TO_USE }
           : { no_match: noMatchOf({ q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
         ...excludedBlock,
-        ...(options.shortRule && picked && rankedList.length > 0 ? { more_sellers: picked.more } : {}),
+        ...(options.shortRule && picked && rankedList.length > 0 ? moreSellers(picked.more) : {}),
         ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,

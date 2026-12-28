@@ -59,7 +59,7 @@ JSON: <url>
 
 A first word of ALLOW means the same as ALLOW above: match the 402 before you pay. WARN and BLOCK too. NO RECORD and NO VERDICT: unknown, as above. NOT CHECKED: do not pay.
 
-If the answer starts with CHECK THE FULL URL, it is about a shorter address. Check the full URL.
+CHECK THE FULL URL: the answer is about a shorter address.
 
 ## Find a seller
 

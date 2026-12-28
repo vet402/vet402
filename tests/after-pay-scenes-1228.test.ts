@@ -283,7 +283,10 @@ for (const [group, scenes] of [["場面", SCENES], ["時間切れ", LATE]] as co
       const out = await run(scene);
       const s = out.summary;
       assert.equal(s.answer, answer);
-      assert.equal(s.next, next);
+      // payer を渡していない場面では、読めた送り主が自分の財布かを先に見させる。
+      const from = scene.payer ? null : out.payment.from;
+      const sender = from ? `Do not pay again. First see whether ${from} is your wallet. If it is not, this may be another wallet's payment, so look for your own transaction hash. ` : "Do not pay again. ";
+      assert.equal(s.next, next.replace(/^Do not pay again\. /, sender));
       const again = next.startsWith("Do not pay again. ");
       assert.deepEqual([s.do, s.money.moved], again ? ["do_not_pay_again", "yes"] : ["do_not_pay_again_yet", answer.includes(" failed on ") ? "no" : "unknown"]);
       assert.deepEqual([s.money.amount, s.money.to, s.money.amount_vs_last_price], [amount, to, vs ?? "not_compared"]);
