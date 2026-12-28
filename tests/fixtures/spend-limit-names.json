@@ -91,7 +91,8 @@
   "max_cost_per_1k_tokens=1",
   "max_price_per_request=1",
   "budget_limit=1",
-  "max_usd_per_day=1"
+  "max_usd_per_day=1",
+  "max_total_units=5"
  ],
  "told_only": [
   "no_more_than=0.01",
@@ -259,6 +260,18 @@
   "max_paid_calls=2",
   "max_payments=5",
   "maxPayments=5",
-  "max_amount_required=1"
+  "max_amount_required=1",
+  "budget_currency=usd",
+  "max_amount_currency=usd",
+  "budget_name=ads",
+  "spend_category=ads",
+  "budget_period=day",
+  "payment_limit_period=day",
+  "spending_policy=x",
+  "max_fee_rate=0.001",
+  "max_price_impact=0.005",
+  "max_price_deviation=0.001",
+  "max_overpayment_ratio=0.001",
+  "max_total_weight=5"
  ]
 }

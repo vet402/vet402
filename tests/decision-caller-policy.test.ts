@@ -443,7 +443,7 @@ test("上限の表: 止まる 22 はどれも pay:false と did_you_mean max_per
 
 test("集めた 256 個の名前: 上限 92 は止まり、8 は止めずに知らせ、156 は止まらない", async () => {
   const { stop, told_only, not_a_limit } = LIMIT_NAMES;
-  assert.deepEqual([stop.length, told_only.length, not_a_limit.length], [92, 8, 156]);
+  assert.deepEqual([stop.length, told_only.length, not_a_limit.length], [93, 8, 168]);
   seed(seeded());
   let n = 0;
   const ask = async (q: string) => {

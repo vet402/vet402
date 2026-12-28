@@ -26,8 +26,8 @@ export function echoName(name: string): string | null {
 const NOT_A_LIMIT = /^maxamountrequired$|gas$|(?:fee|tip)cap$|marketcap|staleness$|^(?:has|within|over)|(?:type|reached|exceeded|remaining)$|^spendsofar$|^(?!max).*spent$/;
 /** 考える量・時間・再試行の予算。お金ではない。 */
 const OTHER_BUDGET = /(?:thinking|reasoning|token|retry|time|latency|error|step)s?budget/;
-/** 時間・桁・件数で終わる名前。ただし per の後（max_usd_per_order など）は、お金の上限の単位。 */
-const COUNT_WORD = /^(?:age|seconds|ms|order|decimals|results|items|count|size|bytes|tokens|calls|retries|requests|attempts|timeout|length|pages|payees|payments|id)$/;
+/** 時間・桁・件数・割合・種類で終わる名前。ただし per の後（max_usd_per_order など）は、お金の上限の単位。 */
+const COUNT_WORD = /^(?:age|seconds|ms|order|decimals|results|items|count|size|bytes|tokens|calls|retries|requests|attempts|timeout|length|pages|payees|payments|id|weight|rate|ratio|impact|deviation|percent|pct|bps|name|category|currency|period|policy)$/;
 /** 1 回あたり、の名前（max_per_call・tx_limit・perRequestLimit）。値が小数の時だけお金と読む。 */
 const PER_PAYMENT = /per(?:call|request|tx|transaction|payment|purchase)|^(?:tx|transaction)limit$/;
 const DECIMAL = /^\s*\d*\.\d+\s*$/;
