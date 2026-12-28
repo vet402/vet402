@@ -180,7 +180,7 @@
     },
     {
       "params": [
-        "044EDB35404EE789600F0D7D0BEE16DB4A6CD52556BD45E82219446FC7D4128F",
+        "576A6236806B398C4264A1B1DA5D11212BD1C4E8CA5D7D36DA9EF92AB9DE1258",
         "{\"decoded\":{\"accepted\":{\"amount\":\"0.01\",\"asset\":\"524C555344000000000000000000000000000000\",\"extra\":{\"invoiceId\":\"INV3\",\"issuer\":\"rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De\",\"sourceTag\":804681468},\"maxTimeoutSeconds\":300,\"network\":\"xrpl:0\",\"payTo\":\"rBGnfiJ9GmEWAo1SwnQjbPXYi7joUWuYbA\",\"scheme\":\"exact\"},\"payload\":{\"invoiceId\":\"INV3\",\"signedTxBlob\":\"«redacted»\"},\"resource\":{\"url\":\"https://xrpldual.example/api\"},\"x402Version\":2},\"encoding\":\"base64-json\",\"headerName\":\"PAYMENT-SIGNATURE\",\"v\":1}",
         "«uuid:2»"
       ],

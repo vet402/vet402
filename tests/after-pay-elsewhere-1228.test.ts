@@ -14,7 +14,7 @@ const [SELLER, OTHER, PAYER] = ["22", "33", "11"].map((h) => `0x${h.repeat(20)}`
 const TX = `0x${"ab".repeat(32)}`;
 const URL_A = "https://seller.example/v1/x";
 const NONE = " vet402 also searched the first recipient it has on file for each current listing on Base and did not find that address.";
-const FOUND = " Other current listings name that address, and payee.paid_to_listed_on has their hosts. Several sellers can share one address.";
+const FOUND = " Other current listings name that address, on a.example, b.example and other hosts. Several sellers can share one address.";
 
 type Opt = { to?: string; hosts?: AfterPayDeps["payToHosts"]; budgetMs?: number; past?: boolean };
 async function run(o: Opt) {
@@ -43,7 +43,7 @@ test("掲載と違う受取先: 見つかれば答えがそう言い、ホスト
   assert.equal("payee.paid_to_listed_on" in out.null_reasons, false);
   checkAfterPaymentOutput.parse(JSON.parse(JSON.stringify(out)));
   assert.deepEqual(JSON.parse(answerText("check_after_payment", out as never)).payee.paid_to_listed_on, hosts);
-  assert.match(shortTxText(out, { network: BASE, transaction: TX }, null, false), /^Hosts that name the paid address \(payee\.paid_to_listed_on\): a\.example, b\.example and more$/m);
+  assert.match(shortTxText(out, { network: BASE, transaction: TX }, null, false), /Other current listings name that address, on a\.example, b\.example and other hosts\./);
   // 売り手に送る文には、ほかの売り手の名前を入れない。次の手も変えない。
   assert.doesNotMatch(out.refund_basis.summary, /a\.example/);
   const none = await run({ hosts: async () => null });

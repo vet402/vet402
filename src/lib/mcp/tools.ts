@@ -44,7 +44,7 @@ import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
 } from "@/lib/find/find-discovery-query";
-import { jobOf, phraseJobOf, redactFindInput, unreadWordsOf, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
+import { jobOf, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
 import {
   rankPayable,
   parsePayWith,
@@ -62,9 +62,9 @@ import {
   wilsonLower,
   FIND_LIMIT_MAX,
 } from "@/lib/find/rank";
-import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaration, callWithoutSellerText } from "@/lib/find/call-with";
+import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaration, callWithoutSellerText, namedUnmarked, type CallWith } from "@/lib/find/call-with";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
-import { listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
+import { deliveredOn, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
 import { maxUsdToMicros, payWithSupportsMaxUsd } from "@/lib/find/call-filter";
 import { checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
 import { noMatchOf } from "@/lib/find/find-help";
@@ -1679,6 +1679,7 @@ export async function findSellers(
       text_source: "seller" as const,
       price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
       network: s.network,
+      ...(payWith && detail ? { delivered_on_pay_network_30d: deliveredOn(detail.deliveredByNetwork, payWith.network) } : {}),
       delivered_30d: s.delivered30d,
       ...(detail ? { delivered_by_network: detail.deliveredByNetwork } : {}),
       paid_attempts_30d: s.paidAttempts30d,
@@ -1689,7 +1690,7 @@ export async function findSellers(
       ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
       record_url: recordUrlOf(s.observatoryId),
       ...(picked ? { check: picked.checks.get(s.observatoryId)! } : {}),
-      call_with: includeSellerText ? (details === null ? callWithUnreadable(s) : callWithFor(s, detail?.declared)) : callWithoutSellerText(s),
+      call_with: includeSellerText ? (details === null ? callWithUnreadable(s) : namedUnmarked(callWithFor(s, detail?.declared))) : callWithoutSellerText(s),
       ...(payRecords ? payWithPublicFields(payRecords.get(s.observatoryId)!) : {}),
     };
     if (!blendOn) return base;
@@ -1706,9 +1707,11 @@ export async function findSellers(
   return fitBudget<FindSellersOutput>(
     shedCallWith({
       query: shown,
+      ...(phraseJob ? {} : searchedAs(shown, job.terms)),
       ...(phraseJob ? {} : wordsNotUsed),
       ...(!phraseJob && unread.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
       sellers,
+      ...(picked && sellers.length > 0 ? { more_sellers: picked.more } : {}),
       ...excludedBlock,
       ...(sellers.length > 0
         ? {}
@@ -1905,8 +1908,9 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
           method: args.method,
           ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),
         });
-        const summary = beforePaySummary(seller, { sent, unusedLimit: unusedLimit(unused) });
-        return ok({ summary, ...withReadableTerms(seller) });
+        const summary = beforePaySummary(seller, { sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
+        const { call_with: callWith } = seller;
+        return ok({ summary, ...withReadableTerms(seller), ...(callWith ? { call_with: namedUnmarked(callWith as Pick<CallWith, "reason" | "declared">) as typeof callWith } : {}) });
       }),
   );
   server.registerTool(

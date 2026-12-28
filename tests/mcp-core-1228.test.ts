@@ -109,7 +109,7 @@ test("払う前の要約: do は判定と、渡された条件の照合で決ま
   assert.match(beforePaySummary(record(), { sent: { network: BASE } }).next, /call again with pay_to, asset, amount from that 402/);
   assert.match(beforePaySummary(record(), { sent: { ...SENT, amount: "10001" } }).next, /price went up/);
   assert.match(beforePaySummary(record({ verified_terms: null }), {}).next, /no terms on record.*Hold the payment and ask the person/);
-  assert.equal(beforePaySummary(record(), { sent: { ...SENT, amount: "20000" } }).money.amount_vs_last_price, "higher");
+  assert.equal(beforePaySummary(record(), { sent: { ...SENT, amount: "20000" } }).money!.amount_vs_last_price, "higher");
 });
 
 test("使わなかった引数: 近い名前と、お金に関わる名前か", () => {
@@ -223,7 +223,7 @@ test("払う前の要約: 額は、網と資産の桁をそろえてから比べ
   const on = (network: string, asset: string, payee: string) => (amount: string, sentAsset = asset) => {
     const input = record({ verified_terms: { ...TERMS, network, asset, pay_to: payee }, verified_pay_to_by_network: [{ network, pay_to: payee }] });
     const s = beforePaySummary(input, { sent: { network, pay_to: payee, asset: sentAsset, amount } });
-    return [s.do, s.money.amount_vs_last_price, /higher|went up/.test(s.answer + s.next)];
+    return [s.do, s.money!.amount_vs_last_price, /higher|went up/.test(s.answer + s.next)];
   };
   const same = ["pay", "same", false], lower = ["pay", "lower", false], higher = ["compare_first", "higher", true], none = ["compare_first", "not_compared", false];
   for (const [network, asset, unit] of [["eip155:8453", USDC, 10n ** 4n], ["eip155:56", USD1, 10n ** 16n], ["eip155:137", JPYC, 10n ** 16n]] as const) {
@@ -249,9 +249,9 @@ test("払う前の要約: 別の網では、両方が 6 桁の USDC の時だけ
   assert.equal(cross.do, "pay");
   assert.match(cross.answer, /vet402 has a delivered purchase to this pay_to on the network you sent, and the amount is lower\.$/);
   const bnb = beforePaySummary(both, { sent: { network: "eip155:56", pay_to: PAYEE, asset: USD1, amount: String(10n ** 16n) } });
-  assert.deepEqual([bnb.do, bnb.money.amount_vs_last_price], ["compare_first", "not_compared"]);
+  assert.deepEqual([bnb.do, bnb.money!.amount_vs_last_price], ["compare_first", "not_compared"]);
   const onStellar = beforePaySummary(record({ verified_pay_to_by_network: [{ network: BASE, pay_to: PAYEE }, { network: "stellar:pubnet", pay_to: G }] }), { sent: { network: "stellar:pubnet", pay_to: G, asset: STELLAR_USDC, amount: "100000" } });
-  assert.deepEqual([onStellar.do, onStellar.money.amount_vs_last_price], ["compare_first", "not_compared"]);
+  assert.deepEqual([onStellar.do, onStellar.money!.amount_vs_last_price], ["compare_first", "not_compared"]);
   assert.match(beforePaySummary(record(), { sent: SENT }).answer, /The network, pay_to and asset you sent match this record, and the amount is the same\.$/);
 });
 
@@ -303,6 +303,7 @@ test("お金の断りと、鍵なしの回数が、説明に残っている", ()
   assert.match(TOOL_TEXT.check_after_payment.description, /Does not pay, sign or refund/);
   assert.match(TOOL_TEXT.check_payment_proof.description, /not_found means not found yet\. Read it again later and do not pay again on it\..*ambiguous true.*Does not pay or sign\./);
   assert.match(TOOL_TEXT.get_payment_approval.description, /once.*does not relay/);
+  assert.match(SERVER_INSTRUCTIONS, /check_x402_seller on its URL, then follow summary\. Pay with your own wallet only when the 402 you hold matches the record and is under your own limit\./);
   assert.match(SERVER_INSTRUCTIONS, /count toward the free calls/);
 });
 

@@ -288,6 +288,20 @@ async function find(query: string, pool: FindListing[], over: Partial<FindDeps> 
   return { status: res.status, body: (await res.json()) as Obj & { alternatives: (Obj & { call_with: Obj })[] } };
 }
 
+test("find: 払う網を名指しした行はその網の数が先に来て、言い換えた用途の名と、まだ候補があるかも言う", async () => {
+  const pool = ["a", "b"].map((h) => listing(`https://${h}.example/v1/weather`));
+  const { body } = await find("q=weather&pay_network=base&pay_asset=USDC", pool);
+  const keys = Object.keys(body.alternatives[0]!);
+  assert.equal(body.alternatives[0]!.delivered_on_pay_network_30d, 4);
+  assert.ok(keys.indexOf("delivered_on_pay_network_30d") < keys.indexOf("delivered_30d"));
+  assert.equal("searched_as" in body, false);
+  const plain = await find("q=weather", pool);
+  assert.equal("delivered_on_pay_network_30d" in plain.body.alternatives[0]!, false);
+  const allow: FindRowsChecker = async (rows) => new Map(rows.map((r) => [r.observatoryId, { recommendation: "ALLOW", reason_codes: [], checked_at: null }])) as never;
+  assert.equal((await find("q=weather&limit=1", pool, { checkRows: allow })).body.more_sellers, true);
+  assert.equal((await find("q=weather&limit=2", pool, { checkRows: allow })).body.more_sellers, false);
+});
+
 test("find: each row says how to call it and where it delivered", async () => {
   const { status, body } = await find("q=weather", [listing(URL_)]);
   assert.equal(status, 200);
@@ -488,6 +502,22 @@ test("pickChecked: BLOCK leaves, spares fill in, WARN goes behind ALLOW", async 
   assert.deepEqual(seen, [3, 3], "the spares are read when the top is not all ALLOW");
   const few = await pickFrom(pool.slice(0, 3), 3, verdictBy((u) => (u.includes("//a.") ? "WARN" : u.includes("//b.") ? null : "ALLOW")));
   assert.deepEqual(few.rows.map((r) => r.observatoryId), ["id-c", "id-a", "id-b"]);
+});
+
+test("more_sellers: BLOCK を外した後の順位で数える。REST と MCP が同じ数で言う", async () => {
+  const pool = ["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((h) => row(h));
+  const first = (blocked: string) => verdictBy((u) => (new RegExp(`//[${blocked}]\\.`).test(u) ? "BLOCK" : "ALLOW"));
+  const out = await pickFrom(pool, 3, first("abc"));
+  assert.deepEqual([out.rows.length, out.excludedBlock, out.more], [3, 3, true]);
+  assert.equal((await pickFrom(pool.slice(0, 6), 3, first("abc"))).more, false);
+  assert.equal((await pickFrom(pool.slice(0, 3), 3, first("z"))).more, false);
+  assert.equal((await pickFrom(pool.slice(0, 4), 3, first("z"))).more, true);
+  const rows = ["a", "b", "c", "d", "e", "f", "g", "h", "i"].map((h) => listing(`https://${h}.example/v1/weather`));
+  for (const [pooled, want] of [[rows, true], [rows.slice(0, 6), false]] as const) {
+    assert.equal((await find("q=weather&limit=3", pooled, { checkRows: first("abc") })).body.more_sellers, want);
+    const seen = (await findSellers({ ...mcp(pooled), checkFindRows: first("abc") }, { query: "weather", limit: 3 })) as FindSellersOutput;
+    assert.deepEqual([seen.sellers.length, seen.more_sellers], [3, want]);
+  }
 });
 
 test("pickChecked: reads on when the top is BLOCK, stops after the spares and two more reads, and returns no unread row", async () => {

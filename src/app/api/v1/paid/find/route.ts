@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { apiMethodNotAllowed, headFromGet } from "@/lib/api/method-not-allowed";
+import { applyPaidCors, paidCorsOptionsResponse, withPaidCors } from "@/lib/api/paid-cors";
 import { getDb } from "@/lib/db/client";
 import { handleFind } from "@/lib/find/find-handler";
 import { readFindAlternatives } from "@/lib/find/reads";
@@ -31,13 +32,27 @@ function findWithStore(request: NextRequest): Promise<Response> {
   });
 }
 
+const ALLOWED = ["GET", "HEAD", "OPTIONS"] as const;
+
 export async function GET(request: NextRequest) {
-  const res = await handlePaidFind(request, { handleFind: (req) => findWithStore(req) });
-  notePaidFindUsage(request.headers, res.status, res.headers.get("X-Payment-Status"));
-  return res;
+  return withPaidCors(request, async () => {
+    const res = await handlePaidFind(request, { handleFind: (req) => findWithStore(req) });
+    notePaidFindUsage(request.headers, res.status, res.headers.get("X-Payment-Status"));
+    return res;
+  });
 }
 
-const __disallowed = exportDisallowedMethodHandlers(["GET"]);
-export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
+export function OPTIONS() {
+  return paidCorsOptionsResponse("GET, HEAD, OPTIONS");
+}
+
+const methodNotAllowed = () => applyPaidCors(apiMethodNotAllowed(ALLOWED));
+export const POST = methodNotAllowed;
+export const PUT = methodNotAllowed;
+export const PATCH = methodNotAllowed;
+export const DELETE = methodNotAllowed;
+
 // HEAD never settles. A payment header on HEAD is ignored.
-export const HEAD = headFromGet((request: NextRequest) => handlePaidFind(request, {}, { ignorePayment: true }));
+export const HEAD = headFromGet((request: NextRequest) =>
+  withPaidCors(request, () => handlePaidFind(request, {}, { ignorePayment: true })),
+);

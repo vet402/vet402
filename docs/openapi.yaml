@@ -2965,6 +2965,7 @@ paths:
       summary: "Use /api/v1/check to decide before paying. Use this only when you want no cap per day and will pay 0.002 USDC on Base: did this x402 seller deliver when vet402 paid it"
       description: |
         Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.
+        Send your API key in the Authorization header to apply your own block list, the same way as GET /api/v1/check. This works when you pay with x402. A payment sent in the Authorization header (MPP) leaves no room for a key, so your own block list is not applied.
         The same fields as `GET /api/v1/check` for one seller URL, plus `history`
         (published verdict transitions and correction rows for that seller host,
         newest first).
@@ -2974,8 +2975,28 @@ paths:
         EIP-3009 `TransferWithAuthorization`, facilitator Coinbase CDP; the 402
         carries `extensions.bazaar`. When the Solana rail is on, the same 402
         also carries an MPP `WWW-Authenticate: Payment` challenge.
+        Pay from an externally owned account (EOA). Contract wallets such as Safe
+        are not accepted. An EOA with an EIP-7702 delegation can pay when its own
+        key signs and the delegate contract accepts that signature. A contract
+        wallet gets 402 `contract_wallet_not_supported`.
         A URL with no record (`not_in_catalog: true`) and any non-200 answer are
-        returned with `charged: false` and nothing is settled.
+        returned with `charged: false`. When paid/check has no payment table and the
+        block list cannot be read, that 503 is `temporarily_unavailable` with
+        `charged: "unknown"` and no `already_paid`. Send the same header again in a few
+        seconds. Do not sign a new payment. Over x402 nothing is settled then. When an
+        in-window MPP payment returns no check and the refund row is open, the body adds
+        `already_paid: true`, `detail` and `prepaid` with `refund: on_request`, and
+        `X-Payment-Status` is `unused_prepaid`. Do not pay again. Until the refund, that
+        same Authorization header can ask about another URL for 24 hours after the
+        challenge expires. A `payment_landed_late` signature cannot fetch a check.
+        When the refund row was not written and the signature is still free,
+        `X-Payment-Status` is `not_settled` and `prepaid.status` is
+        `not_used_retry_same_payment`: send the same Authorization header again. When
+        that write fails and vet402 cannot tell whether the signature was stored,
+        `X-Payment-Status` is `unused_prepaid` and the body has `already_paid: true`,
+        `detail` and `prepaid` with `refund: on_request`. Do not pay again. When the
+        signature is already used, `X-Payment-Status` is
+        `not_settled` and `prepaid.status` is `already_used`.
         `X-Payment-Status: settled` comes with `PAYMENT-RESPONSE` (x402) or
         `Payment-Receipt` (MPP); `X-Bazaar-Status` reflects CDP Bazaar indexing
         when the facilitator reports it. `unknown` means the facilitator gave no
@@ -2994,7 +3015,13 @@ paths:
         expires, for a transaction that landed no later than 60 seconds after the
         challenge expired. After that the answers are the same 410, 429 and 409, with no
         new payment terms. A correct payment that landed later is 409 `payment_landed_late`:
-        do not pay again, send the transaction signature to support@vet402.com.
+        do not pay again, send the transaction signature to support@vet402.com. Its
+        body names the transaction, with `prepaid` when a refund is open. The same
+        Authorization header cannot fetch a check on this URL or another URL. When the refund
+        row was not written and the signature is still free, `prepaid.status` is
+        `not_used_retry_same_payment`: send the same Authorization header again. When that
+        write fails and vet402 cannot tell whether it was stored, the body keeps
+        `already_paid: true` and `prepaid` is `status: unused` with `refund: on_request`.
         `payment_pending` means vet402 cannot see the transaction as final yet: send the
         same Authorization header again and do not pay again.
       security: []
@@ -3017,7 +3044,7 @@ paths:
           schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
       responses:
         "200":
-          description: "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, or `unknown`; a no-record answer carries `charged: false`."
+          description: "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, `unknown`, `unused_prepaid`, or `not_settled`. On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then. On `unused_prepaid`, the MPP refund row is open: send no new payment, and the body has `already_paid: true`, `detail` and `prepaid`. On `not_settled` for a landed MPP payment with no verdict, read `prepaid.status`. A no-record answer carries `charged: false`."
         "400":
           description: invalid_query, invalid_url or invalid_method (charged false)
         "402":
@@ -3262,6 +3289,9 @@ paths:
         A valid key is counted separately for usage (not in `api_usage` or the keyless daily cap).
         The body is the 402 JSON body itself (with `accepts`), or
         `{ "challenge": <402 body or the base64 PAYMENT-REQUIRED header value>, "url"?: string, "method"?: string }`.
+        In a shell, use the header form:
+        `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"<the URL you will pay>","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'`
+        challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand.
         x402 v1 accepts (`network: "base"`, `maxAmountRequired`, `resource`) and v2 accepts are read.
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
@@ -3306,19 +3336,9 @@ paths:
         content:
           application/json:
             example:
-              challenge:
-                x402Version: 2
-                resource:
-                  url: https://api.example.com/v1/weather
-                accepts:
-                  - scheme: exact
-                    network: eip155:8453
-                    amount: '10000'
-                    asset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913'
-                    payTo: '0x2222222222222222222222222222222222222222'
-                    maxTimeoutSeconds: 300
               url: https://api.example.com/v1/weather
               method: GET
+              challenge: eyJ4NDAyVmVyc2lvbiI6MiwicmVzb3VyY2UiOnsidXJsIjoiaHR0cHM6Ly9hcGkuZXhhbXBsZS5jb20vdjEvd2VhdGhlciJ9LCJhY2NlcHRzIjpbeyJzY2hlbWUiOiJleGFjdCIsIm5ldHdvcmsiOiJlaXAxNTU6ODQ1MyIsImFtb3VudCI6IjEwMDAwIiwiYXNzZXQiOiIweDgzMzU4OWZDRDZlRGI2RTA4ZjRjN0MzMkQ0ZjcxYjU0YmRBMDI5MTMiLCJwYXlUbyI6IjB4MjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMiIsIm1heFRpbWVvdXRTZWNvbmRzIjozMDB9XX0=
             schema:
               oneOf:
                 - type: object
@@ -3398,10 +3418,9 @@ paths:
                   - 0
                 terms_note: >-
                   terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms,
-                  verified_pay_to_by_network, facts.payees). It puts the amount of the 402 in the 6-decimal unit of that
-                  record, then uses the same function the vet402 SDK payOrRefuse runs before it signs. An amount it
-                  cannot compare is price_unverified. It does not change recommendation. It does not apply your own limits such as a
-                  per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An
+                  verified_pay_to_by_network), or with the listed recipients when there is no such purchase. It puts the
+                  amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified.
+                  It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. An
                   accept with no readable amount, payTo, scheme or asset is evidence_unavailable.
                 record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
                 diagnose_url: null
@@ -3460,7 +3479,7 @@ paths:
                       Since 2026-11-29. The same list as GET /api/v1/check. Up to three
                       alternatives when recommendation is WARN or BLOCK, otherwise empty.
         "400":
-          description: invalid_query, invalid_body, invalid_challenge, invalid_url or invalid_method (with message).
+          description: invalid_query, invalid_body, invalid_challenge, invalid_url or invalid_method, with message. example is a call you can paste, and how says what to put in it.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/QueryErrorResponse" }
@@ -4118,6 +4137,7 @@ paths:
                   allow: 0
                   warn: 0
                   no_verdict: 0
+                more_sellers: false
                 rule: >-
                   Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered
                   by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid
@@ -4150,6 +4170,11 @@ paths:
                   query_terms:
                     type: array
                     items: { type: string }
+                  searched_as:
+                    type: array
+                    items: { type: string }
+                    description: The uses vet402 searched for when q names them in other words, such as email check for email verification.
+                  more_sellers: { type: boolean, description: "true when more sellers passed the same conditions. Raise limit, up to 10, to see them." }
                   excluded_block:
                     type: integer
                     description: Listings left out because GET /api/v1/check answers BLOCK for them. Counts the candidates vet402 checked for this answer (the first ones up to the limit, 3 more when one of them is not ALLOW, and up to two more reads when a BLOCK row leaves the top). Another method or network of the same URL can still be in alternatives.
@@ -4215,6 +4240,7 @@ paths:
                           nullable: true
                           description: Catalog listed price in USD. null on a row for a paid chain other than the listing chain. Also null when the listed asset is not a USD stablecoin or vet402 does not know its decimals.
                         network: { type: string, nullable: true }
+                        delivered_on_pay_network_30d: { type: integer, description: "Delivered paid tests on the chain in pay_network. Present with pay_network." }
                         delivered_30d: { type: integer, description: "Delivered paid tests on every chain." }
                         delivered_by_network:
                           type: object
@@ -4369,6 +4395,10 @@ paths:
         asset USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`, amount `2000`,
         payTo `0x6777E11fB0A7917b8110B7dab9188AA3F6D23986`. EIP-3009 via the
         Coinbase CDP facilitator. The 402 carries `extensions.bazaar`.
+        Pay from an externally owned account (EOA). Contract wallets such as Safe
+        are not accepted. An EOA with an EIP-7702 delegation can pay when its own
+        key signs and the delegate contract accepts that signature. A contract
+        wallet gets 402 `contract_wallet_not_supported`.
         A call with no matching seller is returned with `charged: false` and
         nothing is settled. A settled call returns the find document with
         `X-Payment-Status: settled` and `PAYMENT-RESPONSE`.
@@ -4509,7 +4539,7 @@ paths:
         means its format passed. It is not a verdict that the URL is safe to
         pay. what_this_checked and payment_record open the answer
         and say so. For the purchase record, use GET /api/v1/check. method is GET or POST.
-        20 requests a minute per IP. The fetch stops at 10 seconds and 64 KB.
+        20 requests a minute per IP, and 6 a minute per seller host, counted across callers. The fetch stops at 10 seconds and 64 KB.
         Private addresses are refused with unsafe_target. A completed read may
         be cached for 60 seconds. A failed live read is not stored. A listed
         URL also points at GET /api/v1/check. This route does not pay.
@@ -4537,6 +4567,13 @@ paths:
                   what_this_checked: { type: string, description: What this answer read. The format of one unpaid 402 response. }
                   payment_record: { type: string, description: "Says that the purchase record was not read for this answer, and where to read it." }
                   verdict: { type: string, enum: [ALLOW, WARN, BLOCK], description: The result of the format checks. }
+                  format:
+                    type: object
+                    description: The same result in words that GET /api/v1/check does not use. PASS goes with verdict ALLOW, and FIX with WARN and BLOCK.
+                    required: [result, why]
+                    properties:
+                      result: { type: string, enum: [PASS, FIX] }
+                      why: { type: array, items: { type: string }, description: "Each check that did not pass, with the offers of the 402 it found (offer 1 is accepts[0])." }
                   recommended_accept: { type: object, nullable: true, description: The cheapest offer in this 402 that passes these checks. }
                   quoted_accept: { type: object, nullable: true, description: "An offer this 402 makes that vet402 can price. It can be on another network than recommended_accept, and vet402 may not purchase it." }
                   accept_note: { type: string, nullable: true, description: Says in words how recommended_accept and quoted_accept differ. }
@@ -6134,6 +6171,9 @@ paths:
         payee.past_payments counts them, and it is not a refund ground.
         payment.status not_found means not found yet, so check again
         later.
+        When you send url and its current listing does not name the address
+        that was paid, vet402 also reads the 402 at the listing URL once,
+        without paying, and payee.asks_now has what it asks for now.
         Without url it reads the listing its
         settlement index ties to the transaction, or the listings that name
         the recipient. It reads the delivery feed row of that listing the
@@ -6242,6 +6282,7 @@ paths:
                   listings_declaring_paid_to: null
                   past_payments: null
                   paid_to_listed_on: null
+                  asks_now: null
                 delivery:
                   about: "vet402's own past purchases of this listing on Base. It does not say whether the request behind this transaction was answered."
                   status: delivered
@@ -6278,6 +6319,7 @@ paths:
                   payee.listings_declaring_paid_to: not_looked_up
                   payee.past_payments: not_looked_up
                   payee.paid_to_listed_on: not_looked_up
+                  payee.asks_now: not_looked_up
                 as_of: '2026-12-28T00:00:00.000Z'
                 documentation: https://vet402.com/docs/api
               schema:
@@ -6301,6 +6343,7 @@ paths:
                       listings_declaring_paid_to: { type: integer, nullable: true }
                       past_payments: { type: object, nullable: true, description: "Set with past_payee_match. The settled purchases vet402 made of this listing to this recipient on this chain.", properties: { settled_payments: { type: integer }, last_settled_at: { type: string, nullable: true } } }
                       paid_to_listed_on: { type: object, nullable: true, description: "Looked up when status is mismatch. Up to three hosts whose current listing has paid_to as its first recipient on this chain. null with the reason none_found means no first recipient matched. A recipient further down a 402 is not searched.", properties: { hosts: { type: array, items: { type: string } }, more_hosts: { type: boolean } } }
+                      asks_now: { type: object, nullable: true, description: "What the 402 at the listing URL asks for now. Read once, without paying, when url is a current listing that does not name paid_to. It can differ from the 402 you accepted. amount is in the smallest unit of asset. null_reasons says why it is null.", properties: { read_at: { type: string, format: date-time }, network: { type: string }, pay_to: { type: string }, asset: { type: string }, amount: { type: string } } }
                   delivery:
                     type: object
                     properties:
@@ -9298,7 +9341,8 @@ paths:
                             Who named `txHash`: the seller's settlement receipt
                             (`seller_claim`), vet402's own settlements index after no
                             receipt came back (`vet402_index`), vet402's Keeta lane
-                            test-purchase record (`vet402_lane_record`), or a Circle Gateway
+                            test-purchase record or public delivery ledger
+                            (`vet402_lane_record`), or a Circle Gateway
                             batch transaction stored beside the row (`circle_gateway`).
                             This value is absent while the Arc Gateway lane flag is off.
                             `circle_gateway` can be set when `txHash` is empty, because
@@ -11011,24 +11055,16 @@ components:
       summary: A URL vet402 paid, with an ALLOW answer (example.com values)
       value:
         summary:
-          answer: vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
+          answer: vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
           do: compare_first
-          next: This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. POST that 402 to /api/v1/check/presign to have vet402 compare them. If they differ, do not pay.
-          money:
-            about: The payment you have not made yet, so not_checked is no failure.
-            moved: not_checked
-            amount: null
-            network: eip155:8453
-            to: null
-            at: null
-            amount_vs_last_price: not_compared
+          next: >-
+            This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'` challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand. If they differ, do not pay.
           record:
             last_price: 0.01 USDC
             last_paid_to: '0x2222222222222222222222222222222222222222'
             last_delivered_at: '2026-12-27T06:30:00.000Z'
-            tests: 'vet402''s own past purchases of this listing in 30 days: 3 paid attempts, 3 delivered, 0 settled without a usable response'
         already_paid: Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay
-        how_to_read: "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side and whose 30 days for a refund have passed, 0 when there are none."
+        how_to_read: "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. settled: the money moved. delivered: content also came back. A 202 counts in result_unseen. Empty pay_to_flags: no match on the sanctions lists vet402 reads. Empty same_host_listings: looked up when a URL has no record."
         evidence_age:
           last_delivered_at: '2026-12-27T06:30:00.000Z'
           days_since_last_delivery: 0
@@ -11076,6 +11112,7 @@ components:
             pay_to: '0x2222222222222222222222222222222222222222'
             purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
             verified_at: '2026-12-27T06:30:00.000Z'
+            network_name: Base
         pay_to_flags: []
         spending_halted: false
         refunds: null
@@ -11110,24 +11147,16 @@ components:
       summary: The same answer from GET /api/v1/check without a key, with api_key (example.com values)
       value:
         summary:
-          answer: vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
+          answer: vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
           do: compare_first
-          next: This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. POST that 402 to /api/v1/check/presign to have vet402 compare them. If they differ, do not pay.
-          money:
-            about: The payment you have not made yet, so not_checked is no failure.
-            moved: not_checked
-            amount: null
-            network: eip155:8453
-            to: null
-            at: null
-            amount_vs_last_price: not_compared
+          next: >-
+            This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'` challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand. If they differ, do not pay.
           record:
             last_price: 0.01 USDC
             last_paid_to: '0x2222222222222222222222222222222222222222'
             last_delivered_at: '2026-12-27T06:30:00.000Z'
-            tests: 'vet402''s own past purchases of this listing in 30 days: 3 paid attempts, 3 delivered, 0 settled without a usable response'
         already_paid: Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay
-        how_to_read: "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side and whose 30 days for a refund have passed, 0 when there are none."
+        how_to_read: "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. settled: the money moved. delivered: content also came back. A 202 counts in result_unseen. Empty pay_to_flags: no match on the sanctions lists vet402 reads. Empty same_host_listings: looked up when a URL has no record."
         evidence_age:
           last_delivered_at: '2026-12-27T06:30:00.000Z'
           days_since_last_delivery: 0
@@ -11175,6 +11204,7 @@ components:
             pay_to: '0x2222222222222222222222222222222222222222'
             purchase_id: eip155:8453:0xabababababababababababababababababababababababababababababababab
             verified_at: '2026-12-27T06:30:00.000Z'
+            network_name: Base
         pay_to_flags: []
         spending_halted: false
         refunds: null
@@ -12579,7 +12609,7 @@ components:
         already_paid:
           type: string
           description: What to do when you already paid this URL. On GET /api/v1/check and GET /api/v1/decision.
-        how_to_read: { type: string, description: "What l0, l1, l2 and refunds.paid_units mean. Present with a verdict." }
+        how_to_read: { type: string, description: "What l0, l1, l2, settled, delivered and the empty lists mean, and refunds.paid_units when it is above 0. Present with a verdict." }
         evidence_age:
           nullable: true
           allOf:
@@ -12665,6 +12695,7 @@ components:
         l1_purchases:
           type: array
           items: { type: object }
+          description: Newest first. MCP check_x402_seller has up to five. GET /api/v1/check has the newest one and the last one that delivered, which can be the same row. record_url has the rest.
         same_host_listings:
           type: array
           items:
@@ -12874,6 +12905,7 @@ components:
         pay_to: { type: string, description: "The recipient paid. EVM addresses lowercase; Solana base58 as written." }
         purchase_id: { type: string, nullable: true, description: "Same form as facts.l1.last_purchase_id (`<CAIP-2>:<tx>`); null when the row has no tx." }
         verified_at: { type: string, format: date-time, description: "When that purchase was made (ISO 8601 UTC)." }
+        network_name: { type: string, description: "The chain name of network, such as Base. On GET /api/v1/check, GET /api/v1/decision?url= without a key and MCP check_x402_seller." }
 
     PayToFlag:
       type: object
@@ -12916,10 +12948,12 @@ components:
         tier:
           type: string
           enum: [fresh, aging, stale, none]
+          description: fresh is up to fresh_within_days, aging is up to stale_after_days, stale is older and none means no delivery.
         max_recommendation:
           type: string
           enum: [ALLOW, WARN]
-        waived_by_caller: { type: boolean }
+          description: The highest recommendation this age allows, which is no verdict by itself.
+        waived_by_caller: { type: boolean, description: true when the caller asked vet402 to decide without a delivered purchase. }
         fresh_within_days: { type: integer, description: "Days a delivery reads as fresh (7)." }
         stale_after_days: { type: integer, description: "Days after which a delivery is stale and caps at WARN (30)." }
         awaiting_confirmation:
@@ -14648,7 +14682,7 @@ components:
     AnswerSummary:
       type: object
       description: The short answer. answer, do and next are enough to act on. The other fields hold the values behind them.
-      required: [answer, do, next, money, record]
+      required: [answer, do, next, record]
       properties:
         answer: { type: string }
         do:
@@ -14658,6 +14692,7 @@ components:
         next: { type: string }
         money:
           type: object
+          description: On an answer about a transaction, and on check_x402_seller when you sent pay_to, asset or amount.
           required: [moved, amount, network, to, at, amount_vs_last_price]
           properties:
             about: { type: string, description: On answers before a payment. }
@@ -14670,12 +14705,12 @@ components:
         record:
           type: object
           description: Past purchases vet402 made of this listing on the same network. The last_ fields come from the last one that was delivered.
-          required: [last_price, last_paid_to, last_delivered_at, tests]
+          required: [last_price, last_paid_to, last_delivered_at]
           properties:
             last_price: { type: string, nullable: true }
             last_paid_to: { type: string, nullable: true }
             last_delivered_at: { type: string, format: date-time, nullable: true }
-            tests: { type: string }
+            tests: { type: string, description: Left out of GET /api/v1/check and GET /api/v1/decision. answer has the same counts there. }
     ErrorResponse:
       type: object
       properties:

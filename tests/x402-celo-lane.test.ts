@@ -482,10 +482,10 @@ test("signX402Payment signs a Celo accept under the pinned Celo domain and under
     assert.equal(await under({ name: "USD Coin", version: "2", chainId: 8453, verifyingContract: BASE_USDC }), false, "not valid on Base");
     assert.equal(await under({ name: "USDC", version: "2", chainId: 5042, verifyingContract: ARC_USDC }), false, "not valid on Arc (same name and version)");
     assert.equal(await under({ name: "USDC", version: "2", chainId: 42220, verifyingContract: CELO_USDT }), false, "not valid for USDT");
-    // The authorization moves exactly what the accept asked, to exactly the accept's payee, for at most 120 seconds.
+    // The authorization moves exactly what the accept asked, to exactly the accept's payee, for at most 300 seconds.
     assert.equal(authorization.to, AGENT402_PAYTO);
     assert.equal(authorization.value, "1000");
-    assert.equal(Number(authorization.validBefore) - 1_760_000_000, 120);
+    assert.equal(Number(authorization.validBefore) - 1_760_000_000, 300);
   });
 });
 

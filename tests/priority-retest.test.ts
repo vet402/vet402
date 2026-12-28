@@ -23,6 +23,7 @@ import {
   type PriorityRetestRow,
 } from "@/lib/observatory/priority-retest";
 import { handlePriorityRetest, type PriorityRetestIntakeDeps } from "@/lib/observatory/priority-retest-intake";
+import { setPayerCodeReaderForTest } from "@/lib/x402/next-step";
 import { USDC, paymentRequirements, type BasePaymentPayload } from "@/lib/x402/base-usdc";
 import { priorityRetestApiNote } from "@/lib/docs/api-endpoints-data";
 
@@ -345,6 +346,14 @@ test("C3-8 refused payments: short amount, another network, another receiver, a 
   const res = await handlePriorityRetest(post({ url: LISTING }, forged), deps);
   assert.equal(res.status, 402);
   assert.equal((await res.json()).error, "signature_does_not_match_from");
+  setPayerCodeReaderForTest(async () => "0x6080604052");
+  const swap = JSON.parse(Buffer.from(await signedPayment(), "base64").toString("utf8"));
+  const otherSig = JSON.parse(Buffer.from(await signedPayment({ nonce: `0x${"44".repeat(32)}` }), "base64").toString("utf8"));
+  swap.payload.signature = otherSig.payload.signature;
+  const contract = await handlePriorityRetest(post({ url: LISTING }, Buffer.from(JSON.stringify(swap)).toString("base64")), deps);
+  assert.equal(contract.status, 402);
+  assert.equal((await contract.json()).error, "contract_wallet_not_supported");
+  setPayerCodeReaderForTest(null);
   // The facilitator says no.
   const f = fakeDb();
   const v = intakeDeps(f.db, { verifyPayment: async () => ({ isValid: false, invalidReason: "insufficient_funds" }) });
@@ -723,7 +732,8 @@ test("A3 GET ?id= reads one request: status, closed_at, refund_by, the evidence 
   assert.equal((await handlePriorityRetestStatus(get("?id=00000000-0000-4000-8000-0000000000d2"), { db })).status, 404);
   // The route serves GET (and HEAD), and the POST answer carries the id.
   const route = readFileSync("src/app/api/v1/sellers/priority-retest/route.ts", "utf8");
-  assert.match(route, /export async function GET\(request: NextRequest\) \{\n  return handlePriorityRetestStatus\(request\);/);
+  // Paused: the handler answers directly. Open: the same handler answers, wrapped for browsers.
+  assert.match(route, /export async function GET\(request: NextRequest\) \{\n  if \(PRIORITY_RETEST_PAUSED\) return handlePriorityRetestStatus\(request\);\n  return withPaidCors\(request, \(\) => handlePriorityRetestStatus\(request\)\);\n\}/);
   const { db: fdb } = fakeDb();
   const { deps } = intakeDeps(fdb);
   const paid = await (await handlePriorityRetest(post({ url: LISTING }, await signedPayment()), deps)).json();

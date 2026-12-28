@@ -61,11 +61,20 @@ test("buildAuthorization: 小数の nowSec でも整数", () => {
   assert.doesNotThrow(() => BigInt(a.validAfter));
 });
 
-test("P2: 認可の有効期間は最大 120 秒（従来は 600 秒）", () => {
+test("P2: 認可の有効期間は売り手の値に従い 300 秒を超えない（未指定は 120 秒）", () => {
   const now = 1_757_000_000;
-  for (const mts of [undefined, 60, 300, 600, 100_000]) {
+  const cases: Array<[number | undefined, number]> = [
+    [undefined, 120],
+    [60, 60],
+    [120, 120],
+    [300, 300],
+    [600, 300],
+    [100_000, 300],
+    [30, 60],
+  ];
+  for (const [mts, expectSec] of cases) {
     const a = buildAuthorization({ from: PAY_TO_LOWER, to: PAY_TO_LOWER, value: "1", nowSec: now, maxTimeoutSeconds: mts });
-    assert.ok(Number(a.validBefore) <= now + 120, `maxTimeoutSeconds=${mts} で ${Number(a.validBefore) - now}s`);
+    assert.equal(Number(a.validBefore) - now, expectSec, `maxTimeoutSeconds=${mts}`);
     assert.ok(Number(a.validBefore) > now);
   }
 });

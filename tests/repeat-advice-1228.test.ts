@@ -1,5 +1,5 @@
 // 支払いの後の「次にする事」の文を、公開中の @vet402/sdk で動かす表。
-// 組: 前の支払いの状態 × idempotencyKey × paymentJournal × 起動し直し × 経った時間 × 払った売り手。どの助言も、払うのは合わせて 1 回。
+// 組: 前の支払いの状態 × idempotencyKey × paymentJournal × 起動し直し × 経った時間 × 払った売り手 × 呼び方（safePay か、仕事ごとに包んだ fetch）。どの助言も、払うのは合わせて 1 回。
 // 文は頁を描いて拾い、tests/repeat-advice-1228.json に種類つきで全部載っている事を見る。新しい文は、種類を決めて載せるまで通らない。
 import "./helpers/css-module-stub";
 import assert from "node:assert/strict";
@@ -42,14 +42,15 @@ before(async () => {
 after(() => rmSync(root, { recursive: true, force: true }));
 
 /** settled: 金は動き、答えが届かない。open: 署名は売り手の手元に在り、まだ動いていない（期限の前なら後から動く）。 */
-type Case = { state: "settled" | "open"; key: boolean; journal: boolean; restart: boolean; hours: 0 | 1 | 25; seller: "same" | "alternative" };
+type Case = { state: "settled" | "open"; key: boolean; journal: boolean; restart: boolean; hours: 0 | 1 | 25; seller: "same" | "alternative"; via: "safePay" | "wrapper" };
 const CASES: Case[] = [];
 for (const state of ["settled", "open"] as const)
   for (const key of [true, false])
     for (const journal of [true, false])
       for (const restart of [false, true])
-        for (const hours of [0, 1, 25] as const) for (const seller of ["same", "alternative"] as const) CASES.push({ state, key, journal, restart, hours, seller });
-const name = (c: Case) => `${c.state} key=${c.key} journal=${c.journal} restart=${c.restart} +${c.hours}h ${c.seller}`;
+        for (const hours of [0, 1, 25] as const) for (const seller of ["same", "alternative"] as const)
+          for (const via of ["safePay", "wrapper"] as const) CASES.push({ state, key, journal, restart, hours, seller, via });
+const name = (c: Case) => `${c.state} key=${c.key} journal=${c.journal} restart=${c.restart} +${c.hours}h ${c.seller} ${c.via}`;
 /** 文が「確かめてから」と言う 2 つの組。REPEAT_SAFELY と REPEAT_MEMORY の読み方。 */
 const recordIsGone = (c: Case) => (!c.journal && c.restart) || (!c.key && c.hours >= DAY);
 
@@ -85,11 +86,17 @@ async function payments(c: Case, act: (x: Later) => Promise<unknown>): Promise<n
     const alternatives = [{ resourceUrl: `${SELLER}/v2/other`, network: "eip155:8453", method: "GET", inputShapeHash: SHAPE, payTo: null, amount: null }];
     return Response.json({ ...(await res.json()), recommendation: asked.endsWith("/v2/other") ? "ALLOW" : verdict, inputShapeHash: SHAPE, alternatives });
   };
-  const call = (sdk: typeof Sdk, over: Any = {}, url = `${SELLER}/v2/quote`): Promise<Any> =>
-    sdk.safePay(url, undefined, {
-      account: w.buyer, maxUsd: 0.05, fetch: doFetch as Any, chainCheckMs: 50, fallback: c.seller === "same" ? "off" : "same-use",
+  const call = async (sdk: typeof Sdk, over: Any = {}, url = `${SELLER}/v2/quote`): Promise<Any> => {
+    const options = {
+      maxUsd: 0.05, chainCheckMs: 50, fallback: c.seller === "same" ? ("off" as const) : ("same-use" as const),
       ...(c.key ? { idempotencyKey: id } : {}), ...(c.journal ? { paymentJournal: store } : {}), ...over,
-    });
+    };
+    if (c.via === "safePay") return sdk.safePay(url, undefined, { account: w.buyer, fetch: doFetch as Any, ...options });
+    // 頁の例と同じく、呼ぶたびに包み直す。
+    let seen: Any = null;
+    await sdk.wrapFetchWithSafePay(doFetch as Any, w.buyer, { ...options, onResult: (r) => (seen = r) })(url).catch((e: unknown) => assert.ok(e instanceof sdk.SafePayError, String(e)));
+    return seen;
+  };
   w.chain.down = true;
   const result = await call(first);
   assert.deepEqual([result.status, result.paymentState], ["failed", "may_have_paid"], name(c));
@@ -163,7 +170,7 @@ test("文が「確かめてから」と言う組は、測った組と同じ", as
 test("名前を変える・足す・落とす、allowRepeatPayment: 文のとおり、前の支払いを待たない", async () => {
   const note = D.REPEAT_NOTES.find((t) => t.startsWith("A repeat with another idempotencyKey"))!;
   assert.match(note, /one the first call did not have, or without the one it had .* can pay twice\. So can allowRepeatPayment: true\./);
-  const c = (key: boolean): Case => ({ state: "settled", key, journal: true, restart: false, hours: 0, seller: "same" });
+  const c = (key: boolean): Case => ({ state: "settled", key, journal: true, restart: false, hours: 0, seller: "same", via: "safePay" });
   for (const [key, over] of [[true, { idempotencyKey: "another" }], [false, { idempotencyKey: "added" }], [true, { idempotencyKey: undefined }], [true, { allowRepeatPayment: true }]] as const)
     assert.equal(await payments(c(key), (x) => x.repeat(over)), 2, JSON.stringify(over));
   const avoid = X402_ERRORS.find((e) => e.slug === "settle-unconfirmed")!.avoid.join("\n");
