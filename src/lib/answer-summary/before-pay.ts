@@ -1,0 +1,165 @@
+// ============================================================
+// 払う前の答えの先頭の要約（MCP check_x402_seller。REST の check・decision でも同じ関数を使える形）。
+// 入口: beforePaySummary。判定と規則は変えない。すでにある判定・記録・渡された 402 の条件だけから組み立てる。
+//
+// do の決まり（上から順）:
+//   BLOCK・名簿の印・記録なし・その網の掲載なし・最新の支払いが失敗 → do_not_pay
+//   WARN                                                              → compare_first（受取先が違えば do_not_pay）
+//   ALLOW で、条件が 4 つそろわない・額が高い・比べられない           → compare_first
+//   ALLOW で、受取先か網が記録に無い                                  → do_not_pay
+//   ALLOW で、網・受取先・資産・額の 4 つが記録と合う                 → pay
+//   どの場合も、上限・網・受取先のつもりの引数を使っていない答えは pay にしない。
+// 条件の照合は presign と承認の口と同じ matchDeclaredPayTerms（規則を 2 か所に書かない）。
+// ============================================================
+import { publicChainLabel } from "@/lib/observatory/chains";
+import { canonicalNetwork } from "@/lib/diagnose/assets";
+import { matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
+import { amountText, ledgerAmountOf, tokenAmountOf } from "./amount";
+import { amountVsLastPrice, paidAttemptsText, type AnswerSummary, type SummaryDo } from "./summary";
+
+/** 402 に書かれた条件。amount は 402 のままの綴り（資産の最小単位）。 */
+export type SentTerms = { network?: string; pay_to?: string; asset?: string; amount?: string };
+
+export type BeforePayInput = {
+  recommendation: "ALLOW" | "WARN" | "BLOCK" | null;
+  not_in_catalog: boolean;
+  network_unmatched?: boolean;
+  reason_codes: readonly string[];
+  reasons: readonly { text: string; effect: string }[];
+  delivery: { paid_attempts: number; delivered: number; settled_not_delivered: number; window_days: number } | null;
+  verified_terms: { pay_to: string; asset: string; amount: string; decimals: number; network: string; scheme: string; verified_at: string } | null;
+  verified_pay_to_by_network: readonly { network: string; pay_to: string }[];
+  pay_to_flags: readonly unknown[];
+};
+
+export type BeforePayOptions = {
+  sent?: SentTerms;
+  /** 上限・網・受取先のつもりで送られ、この答えが使わなかった引数があるか。 */
+  unusedLimit?: boolean;
+};
+
+const TERMS = ["network", "pay_to", "asset", "amount"] as const;
+const LIVE = "Read the live 402 with GET /api/v1/diagnose, or look for a seller with a delivered record.";
+const AFTER = "After paying, check the transaction with check_after_payment or POST /api/v1/after-pay.";
+
+function lastText(input: BeforePayInput): string {
+  const vt = input.verified_terms;
+  if (!vt) return "vet402 has no delivered purchase of this listing on record.";
+  const price = ledgerAmountOf(vt.network, vt.asset, vt.amount);
+  return `Its last delivered purchase here was ${price ? `${amountText(price)} ` : ""}on ${publicChainLabel(vt.network)} on ${vt.verified_at.slice(0, 10)}.`;
+}
+
+type Decided = { answer: string; do: SummaryDo; next: string };
+
+const RECIPIENT_REASONS: readonly TermsMismatchReason[] = ["payee_mismatch", "payee_unverified_on_rail"];
+
+function mismatchOf(input: BeforePayInput, sent: SentTerms): TermsMismatchReason[] {
+  const accept = normalizeAccept({
+    scheme: input.verified_terms?.scheme ?? "exact",
+    network: canonicalNetwork(sent.network!),
+    amount: sent.amount!,
+    asset: sent.asset!,
+    payTo: sent.pay_to!,
+  });
+  if (!accept) return ["evidence_unavailable"];
+  return matchDeclaredPayTerms(input, accept, { network: accept.network }, true) ?? [];
+}
+
+/** 網と受取先だけが渡された時も、その網で確かめた受取先に無ければ止める。 */
+function recipientUnseen(input: BeforePayInput, sent: SentTerms): boolean {
+  if (!sent.network || !sent.pay_to || input.verified_pay_to_by_network.length === 0) return false;
+  const net = canonicalNetwork(sent.network);
+  const same = (a: string, b: string) => (/^0x/i.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b);
+  return !input.verified_pay_to_by_network.some((v) => canonicalNetwork(v.network) === net && same(v.pay_to, sent.pay_to!));
+}
+
+function decide(input: BeforePayInput, sent: SentTerms, unusedLimit: boolean): Decided {
+  if (input.pay_to_flags.length > 0) {
+    return { answer: "A recipient on this answer matches an entry of a published sanctions list.", do: "do_not_pay", next: "Do not pay this URL. pay_to_flags names the entry and its source." };
+  }
+  if (input.not_in_catalog) {
+    return { answer: "vet402 has no record of this URL, so it cannot say whether it delivers.", do: "do_not_pay", next: `Do not pay on this answer. Having no record says nothing about the URL itself. ${LIVE}` };
+  }
+  if (input.recommendation === null) {
+    return input.network_unmatched
+      ? { answer: "vet402 has no active listing of this URL on the network you named.", do: "do_not_pay", next: "Do not pay on this answer. same_resource_listings shows the networks this URL is listed on." }
+      : { answer: "vet402 has no verdict for this URL now.", do: "do_not_pay", next: `Do not pay on this answer. ${LIVE}` };
+  }
+  if (input.recommendation === "BLOCK") {
+    return { answer: `vet402 says BLOCK. ${lastText(input)}`, do: "do_not_pay", next: "Do not pay this URL on the current record. reasons says why, and alternatives lists other sellers when vet402 has some." };
+  }
+  if (recipientUnseen(input, sent)) {
+    return {
+      answer: `vet402 says ${input.recommendation} for this listing, and it has no delivered purchase to the pay_to you sent on that network.`,
+      do: "do_not_pay",
+      next: "Do not pay this offer. verified_pay_to_by_network lists the recipients vet402 paid and saw content come back from.",
+    };
+  }
+  if (input.recommendation === "WARN") {
+    if (input.reason_codes.includes("l1_latest_failed")) {
+      return { answer: `vet402 says WARN. Its latest paid call to this seller failed. ${lastText(input)}`, do: "do_not_pay", next: "Do not pay until a newer delivery is on record, or pick another seller." };
+    }
+    return {
+      answer: `vet402 says WARN. ${lastText(input)}`,
+      do: "compare_first",
+      next: "Treat this as uncertain. reasons says why. Compare the 402 with verified_terms, and leave the decision to the person or to your own limit, or pick another seller.",
+    };
+  }
+  const allow = `vet402 says ALLOW. ${lastText(input)}`;
+  if (input.verified_terms === null) {
+    return { answer: allow, do: "compare_first", next: "There is no delivered purchase to compare the 402 with. Leave the decision to the person or to your own limit." };
+  }
+  const missing = TERMS.filter((k) => !sent[k]);
+  if (missing.length > 0) {
+    return {
+      answer: allow,
+      do: "compare_first",
+      next: `Compare the payTo, asset, amount and network of the 402 you hold with verified_terms, or call again with ${missing.join(", ")} from that 402.`,
+    };
+  }
+  const why = mismatchOf(input, sent);
+  if (why.some((r) => RECIPIENT_REASONS.includes(r))) {
+    return { answer: `${allow} The pay_to you sent is not the recipient vet402 paid.`, do: "do_not_pay", next: "Do not pay this offer. Its recipient is not in the record vet402 has for this listing." };
+  }
+  if (why.includes("price_above_declared")) {
+    return { answer: `${allow} The amount you sent is higher.`, do: "compare_first", next: "The recipient matches and the price went up. Leave the higher price to the person or to your own limit." };
+  }
+  if (why.length > 0) {
+    return { answer: `${allow} vet402 could not compare the asset or amount you sent with that purchase.`, do: "compare_first", next: "Compare the asset and amount of the 402 you hold with verified_terms." };
+  }
+  if (unusedLimit) return { answer: allow, do: "compare_first", next: "Apply your own limit to the 402 you hold." };
+  return { answer: `${allow} The network, pay_to, asset and amount you sent match this record.`, do: "pay", next: `Pay this one offer, under your own limit. ${AFTER}` };
+}
+
+export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions = {}): AnswerSummary {
+  const sent = opts.sent ?? {};
+  const d = decide(input, sent, opts.unusedLimit === true);
+  const vt = input.verified_terms;
+  const network = sent.network ? canonicalNetwork(sent.network) : null;
+  const known = network !== null && /^(?:eip155:\d{1,12}|solana:[1-9A-HJ-NP-Za-km-z]{32}|stellar:[a-z]{1,16}|xrpl:\d{1,6})$/.test(network) ? network : null;
+  const offer = known ? tokenAmountOf(known, sent.asset ?? null, sent.amount ?? null) : null;
+  const last = vt ? ledgerAmountOf(vt.network, vt.asset, vt.amount) : null;
+  const sameNetwork = vt !== null && known === canonicalNetwork(vt.network);
+  const c = input.delivery;
+  return {
+    answer: d.answer,
+    do: d.do,
+    next: d.next,
+    money: {
+      moved: "not_checked",
+      amount: offer ? amountText(offer) : null,
+      network: known,
+      to: sent.pay_to ?? null,
+      at: null,
+      amount_vs_last_price: sameNetwork ? amountVsLastPrice(offer, last) : "not_compared",
+    },
+    record: {
+      last_price: last ? amountText(last) : null,
+      last_paid_to: vt?.pay_to ?? null,
+      last_delivered_at: vt?.verified_at ?? null,
+      tests: c
+        ? `vet402's own past purchases of this listing in ${c.window_days} days: ${paidAttemptsText(c.paid_attempts)}, ${c.delivered} delivered, ${c.settled_not_delivered} settled without a usable response`
+        : "no purchase by vet402 on record for this answer",
+    },
+  };
+}

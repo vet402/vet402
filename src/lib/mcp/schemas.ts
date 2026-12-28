@@ -51,6 +51,12 @@ const urlInput = (describe: string) =>
     .refine((v) => isHttpsAbsoluteUrl(v), "invalid_url")
     .describe(describe);
 
+/** どの道具の答えにも付きうる欄: 使わなかった引数と、その 1 文（register.ts が足す）。 */
+export const ignoredFields = {
+  ignored_arguments: z.array(z.object({ name: z.string(), did_you_mean: z.string().nullable() }).strict()).optional(),
+  ignored_note: z.string().optional(),
+};
+
 export const checkSellerInput = z.object({
   url: z.string().optional().describe(INPUT_TEXT.url),
   method: z
@@ -59,6 +65,9 @@ export const checkSellerInput = z.object({
     .optional()
     .describe(INPUT_TEXT.method),
   network: z.string().max(128).optional().describe(INPUT_TEXT.listing_network),
+  pay_to: z.string().max(128).optional().describe(INPUT_TEXT.terms_pay_to),
+  asset: z.string().max(160).optional().describe(INPUT_TEXT.terms_asset),
+  amount: z.string().max(40).optional().describe(INPUT_TEXT.terms_amount),
 }).meta(listRequired("url"));
 
 export const checkEndpointInput = z.object({
@@ -108,13 +117,13 @@ export const findSellersInput = z.object({
     .boolean()
     .optional()
     .describe(
-      "When PROTECT_RANKING_BLEND_ENABLED is true, true returns only sellers registered for vet402 Protect escrow. When the flag is off, true is rejected with protect_ranking_blend_disabled.",
+      "true keeps sellers registered for vet402 Protect. Refused with protect_ranking_blend_disabled while that filter is off.",
     ),
   capability_tags: z
     .array(z.enum(CAPABILITY_TAGS_V1))
     .max(CAPABILITY_TAGS_MAX)
     .optional()
-    .describe(`Up to ${CAPABILITY_TAGS_MAX} controlled capability tags. Unknown tags are rejected.`),
+    .describe(`Up to ${CAPABILITY_TAGS_MAX} of these uses. Keeps the listings vet402 tagged with them.`),
   pay_network: z.string().max(128).optional().describe(INPUT_TEXT.pay_network),
   pay_asset: z.string().max(128).optional().describe(INPUT_TEXT.pay_asset),
 });
@@ -245,6 +254,7 @@ export const checkConcordiumAgentOutput = z
     network: z.literal("concordium-testnet"),
     badge_status: z.string(),
     verdict: z.enum(["go", "no", "unproven"]),
+    verdict_reason: z.string(),
     reason: z.string().nullable(),
     trust_summary: z.string().nullable(),
     row_url: z.string().nullable(),
@@ -491,6 +501,7 @@ export const safePayPlanAlternativeSchema = z
 /** Origin/main success JSON and tools/list outputSchema when SAFE_PAY_PLAN_PROTECT_ENABLED is off. */
 export const safePayPlanOutputLegacy = z
   .object({
+    ...ignoredFields,
     url: z.string(),
     canonical_url: z.string().nullable(),
     not_in_catalog: z.boolean(),
@@ -505,7 +516,7 @@ export const safePayPlanOutputLegacy = z
     alternatives: z.array(safePayPlanAlternativeSchema),
     steps: z.array(z.string()),
     signer: z.literal("caller"),
-    sdk_call: z.string(),
+    sdk_call: z.string().nullable(),
     record_url: z.string().nullable(),
     method_url: z.string(),
     as_of: z.string(),
@@ -864,6 +875,7 @@ export const decisionHostRefundsSchema = z
 
 export const checkSellerOutput = z
   .object({
+    summary: answerSummarySchema.optional(),
     evidence_age: evidenceAgeSchema.nullable(),
     canonical_url: z.string().nullable(),
     method: z.string().nullable(),

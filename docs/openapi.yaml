@@ -2720,7 +2720,22 @@ paths:
         `method_url` are in a result when that tool's `outputSchema` lists them. `check_x402_seller` and
         `check_my_x402_endpoint` also carry `record_url` at the top level, and
         `find_x402_sellers` carries it per row. Each result is
-        returned as `structuredContent` and as the same JSON in a text block.
+        returned in full as `structuredContent`, with a text block that holds one line of JSON.
+        For `find_x402_sellers`, `check_x402_seller`, `check_after_payment`, `check_my_x402_endpoint` and
+        `gateway_pay_plan` that line is a short form with the same field names. For the other tools it is the
+        same JSON. `outputSchema` in `tools/list` names the top-level fields. The fields inside them are on the
+        matching REST routes in this file.
+
+        `check_x402_seller` takes the optional `network`, `pay_to`, `asset` and `amount` of the 402 the caller
+        holds. Its `summary` comes first and has the shape of `summary` in `POST /api/v1/after-pay`: `do` is
+        `pay`, `compare_first` or `do_not_pay`, and `next` says how. `pay` needs an ALLOW decision and all four
+        terms matching the last delivered purchase. `summary` changes no verdict.
+
+        Arguments the tool does not have come back in `ignored_arguments` (`name`, `did_you_mean`) with one
+        sentence in `ignored_note`. When one of them names a price limit, a chain or a recipient,
+        `check_x402_seller` does not answer `pay` and `safe_pay_plan` returns `sdk_call` null.
+        `request_payment_approval` creates nothing in that case and answers isError with `invalid_arguments`,
+        `unknown`, `did_you_mean` and `allowed`.
 
         Limits: 120 requests per minute per IP (`MCP_RATE_PER_MIN`), 30 per
         minute per IP for `find_x402_sellers` (`MCP_FIND_RATE_PER_MIN`) and

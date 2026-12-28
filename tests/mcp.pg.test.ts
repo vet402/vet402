@@ -244,7 +244,14 @@ if (!TEST_DB) {
       const result = r.json.result as { isError?: boolean; structuredContent?: Record<string, unknown>; content: { type: string; text: string }[] };
       assert.ok(result, r.text.slice(0, 300));
       if (result.structuredContent) {
-        assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent, "TextContent は structuredContent と同じ JSON");
+        // 2026-12-28 F21: text は structuredContent と同じ名前の欄を持つ JSON 1 行（長い道具では短い）。
+        const { more: _more, ...line } = JSON.parse(result.content[0].text) as Record<string, unknown>;
+        void _more;
+        assert.ok(!result.content[0].text.includes("\n"));
+        for (const key of Object.keys(line)) assert.ok(key in result.structuredContent, `${name}: ${key}`);
+        for (const key of ["summary", "recommendation", "verified_terms", "record_url", "as_of", "next_action"]) {
+          if (key in line) assert.deepEqual(line[key], result.structuredContent[key], `${name}: ${key}`);
+        }
       }
       assert.ok(Buffer.byteLength(r.text) <= 16 * 1024, `${name} の応答が 16KB を超えた: ${Buffer.byteLength(r.text)}`);
       return { result, text: r.text };
@@ -278,9 +285,12 @@ if (!TEST_DB) {
         // 2026-11-22: 配達を確かめた受取先は網ごとの一覧にも載る（payTo は EVM なので小文字）
         for (const v of o.verified_pay_to_by_network) assert.equal(v.pay_to, v.pay_to.toLowerCase());
         if (o.verified_terms) assert.ok(o.verified_pay_to_by_network.some((v) => v.pay_to === o.verified_terms!.pay_to && v.network === o.verified_terms!.network));
-        // pay_to は verified_terms と verified_pay_to_by_network の中にだけある
-        const withoutTerms = JSON.stringify({ ...o, verified_terms: null, verified_pay_to_by_network: [] });
-        assert.ok(!withoutTerms.toLowerCase().includes(PAY_TO), "pay_to が verified_terms・verified_pay_to_by_network の外に出た");
+        // pay_to は verified_terms と verified_pay_to_by_network と、verified_terms を写した summary.record.last_paid_to にだけある
+        assert.ok(o.summary);
+        assert.equal(o.summary.record.last_paid_to, o.verified_terms?.pay_to ?? null);
+        const summary = { ...o.summary, record: { ...o.summary.record, last_paid_to: null } };
+        const withoutTerms = JSON.stringify({ ...o, summary, verified_terms: null, verified_pay_to_by_network: [] });
+        assert.ok(!withoutTerms.toLowerCase().includes(PAY_TO), "pay_to が決めた欄の外に出た");
       });
 
       await t.test("#4 ① にカタログに無い URL（同じホストに出品あり／なし）", async () => {

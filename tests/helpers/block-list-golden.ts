@@ -84,6 +84,11 @@ function atCurrentRulesVersion(value: unknown): unknown {
 }
 
 export function goldenMouthExpected(scene: string, goldenMouth: unknown): unknown {
+  // 2026-12-28: 記録の無い URL の safe_pay_plan は、そのまま写せる支払いの行を出さない。ほかの欄は見本のまま比べる。
+  if (scene === "not_in_catalog") {
+    const mouth = goldenMouth as { safe_pay_plan: Record<string, unknown> };
+    return atCurrentRulesVersion({ ...mouth, safe_pay_plan: { ...mouth.safe_pay_plan, sdk_call: null } });
+  }
   if (scene !== "network_unmatched") return atCurrentRulesVersion(goldenMouth);
   if (typeof goldenMouth !== "object" || goldenMouth === null) return goldenMouth;
   return atCurrentRulesVersion({ ...(goldenMouth as Record<string, unknown>), batch: BLOCK_LIST_GOLDEN_NETWORK_UNMATCHED_BATCH });

@@ -35,11 +35,11 @@ if (r.recommendation === "BLOCK") throw new Error("vet402: seller did not delive
 No API key. Without a key, calls to tools other than `check_x402_seller` count toward the first 100 free calls per IP each UTC day. `tools/list` returns these tools, in this order:
 
 1. `find_x402_sellers`
-2. `gateway_pay_plan`
-3. `check_x402_seller`
-4. `check_my_x402_endpoint`
-5. `check_payment_proof`
-6. `check_after_payment`
+2. `check_x402_seller`
+3. `check_after_payment`
+4. `gateway_pay_plan`
+5. `check_my_x402_endpoint`
+6. `check_payment_proof`
 7. `check_8004_agent`
 8. `check_nearai_attestation`
 9. `check_concordium_agent`

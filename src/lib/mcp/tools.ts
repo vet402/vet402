@@ -99,6 +99,8 @@ import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AFTER_PAY_MESSAGE, AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
 import { productionAfterPayAnswerDeps } from "@/lib/after-pay/deps";
 import { AFTER_PAY_UNREAD_SUMMARY } from "@/lib/after-pay/summary";
+import { beforePaySummary } from "@/lib/answer-summary/before-pay";
+import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
 import { checkNearAiAttestation } from "./nearai";
 import {
@@ -369,7 +371,12 @@ export class CheckEndpointMismatchError extends Error {
 export { pinnedListingMatches } from "@/lib/answer/identify";
 
 /** 1 回の要求の状態。DB を読めなかった tool があれば route が 503 にする。 */
-export type McpRequestState = { unavailable: boolean; usageNetwork?: string };
+export type McpRequestState = {
+  unavailable: boolean;
+  usageNetwork?: string;
+  /** 検査の前の引数（JSON-RPC の params.arguments）。使わなかった引数を答えに書くために使う（register.ts）。 */
+  sentArguments?: unknown;
+};
 
 /** structuredContent の上限（同じ JSON を TextContent にも載せるので、応答全体は約 2 倍になる。16KB 以内に収める）。 */
 export const MAX_STRUCTURED_BYTES = 7_000;
@@ -1170,7 +1177,7 @@ export function safePayPlanOf(url: string, seller: CheckSellerOutput): SafePayPl
     alternatives,
     steps,
     signer: "caller",
-    sdk_call: `safePay(${JSON.stringify(url)}, init, { account, maxUsd: ${price ?? 1} })`,
+    sdk_call: seller.not_in_catalog ? null : `safePay(${JSON.stringify(url)}, init, { account, maxUsd: ${price ?? 1} })`,
     record_url: seller.record_url,
     method_url: METHOD_URL,
     as_of: seller.as_of,
@@ -1707,6 +1714,15 @@ function approvalRequestAnswer<T extends { ok: true }>(out: T): Omit<T, "ok"> {
   return answer;
 }
 
+/** 402 から写した条件の綴り。答えの文に写すので、アドレスと数字に見えない物は受けない。 */
+function sentTermsReadable(t: { pay_to?: string; asset?: string; amount?: string }): boolean {
+  return (
+    (!t.pay_to || /^[A-Za-z0-9]{20,70}$/.test(t.pay_to)) &&
+    (!t.asset || /^[A-Za-z0-9:_.-]{2,130}$/.test(t.asset)) &&
+    (!t.amount || /^[0-9]{1,30}$/.test(t.amount))
+  );
+}
+
 function fail(code: keyof typeof ERROR_TEXT): ToolResult {
   return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: code, message: ERROR_TEXT[code] }) }] };
 }
@@ -1742,13 +1758,16 @@ async function guarded(state: McpRequestState, tool: string, run: () => Promise<
   }
 }
 
-export function registerVet402Tools(server: McpServer, deps: McpDeps, state: McpRequestState): void {
+export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: McpRequestState): void {
+  const server = withToolContract(rawServer, state);
   if (FIND_TOOL_ENABLED) {
     server.registerTool(
       TOOL_NAMES.findSellers,
       {
         title: TOOL_TEXT.find_x402_sellers.title,
         description: TOOL_TEXT.find_x402_sellers.description,
+        // 絞り込みが切ってある間、この 2 つは送ると断られる。
+        hiddenInputs: p14FindDiscoveryFiltersEnabled() ? [] : ["protect_supported", "capability_tags"],
         inputSchema: findSellersInput,
         outputSchema: findSellersOutput,
         annotations: { title: TOOL_TEXT.find_x402_sellers.title, ...ANNOTATIONS },
@@ -1766,7 +1785,6 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         }),
     );
   }
-  registerGatewayPayPlanTool(server, deps.gatewayPayPlan, state);
   server.registerTool(
     TOOL_NAMES.checkSeller,
     {
@@ -1776,7 +1794,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       outputSchema: trustLayerStructuredNextActionEnabled() ? checkSellerOutputTrustFunnel : checkSellerOutput,
       annotations: { title: TOOL_TEXT.check_x402_seller.title, ...ANNOTATIONS },
     },
-    async (args) =>
+    async (args, unused) =>
       guarded(state, TOOL_NAMES.checkSeller, async () => {
         if (!args.url?.trim()) return fail("missing_x402_url");
         const url = completeHttpsUrl(args.url);
@@ -1784,15 +1802,49 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         const { parseListingNetworkQuery } = await import("@/lib/answer/network-query");
         const parsedNet = parseListingNetworkQuery(args.network ?? null);
         if (!parsedNet.ok) return fail("invalid_network");
-        return ok(
-          await checkSeller(deps, {
-            url,
-            method: args.method,
-            ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),
-          }),
-        );
+        const sent = { network: args.network?.trim(), pay_to: args.pay_to?.trim(), asset: args.asset?.trim(), amount: args.amount?.trim() };
+        if (!sentTermsReadable(sent)) return fail("invalid_terms");
+        const seller = await checkSeller(deps, {
+          url,
+          method: args.method,
+          ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),
+        });
+        const summary = beforePaySummary(seller, { sent, unusedLimit: unusedLimit(unused) });
+        return ok({ summary, ...seller });
       }),
   );
+  server.registerTool(
+    TOOL_NAMES.checkAfterPayment,
+    {
+      title: TOOL_TEXT.check_after_payment.title,
+      description: TOOL_TEXT.check_after_payment.description,
+      inputSchema: checkAfterPaymentInput,
+      outputSchema: checkAfterPaymentOutput,
+      annotations: { title: TOOL_TEXT.check_after_payment.title, ...CHAIN_READ_ANNOTATIONS },
+    },
+    async (sent) =>
+      guarded(state, TOOL_NAMES.checkAfterPayment, async () => {
+        const args = sent.url === undefined ? sent : { ...sent, url: completeHttpsUrl(sent.url) };
+        const parsed = parseAfterPayMcpArgs(args);
+        if (!parsed.ok) return fail(parsed.error);
+        try {
+          const afterPayDeps = (deps.afterPay ?? productionAfterPayAnswerDeps)();
+          if (!afterPayDeps) throw new Error("after_pay_unavailable");
+          const out = await runCheckAfterPayment(args, afterPayDeps);
+          return ok({ ...out });
+        } catch (error) {
+          if (error instanceof Error && AFTER_PAY_INPUT_CODES.has(error.message)) {
+            return fail(error.message as keyof typeof ERROR_TEXT);
+          }
+          // 読めなかった時も、HTTP の 503 と同じ要約で「まだ払い直さない」と言う。
+          logServerErrorSafe(`mcp.${TOOL_NAMES.checkAfterPayment}`, error);
+          state.unavailable = true;
+          const body = { summary: AFTER_PAY_UNREAD_SUMMARY, error: "temporarily_unavailable", message: AFTER_PAY_MESSAGE.temporarily_unavailable };
+          return { isError: true, content: [{ type: "text", text: JSON.stringify(body) }] };
+        }
+      }),
+  );
+  registerGatewayPayPlanTool(server, deps.gatewayPayPlan, state);
   if (parentOrderRefEnabled()) {
     server.registerTool(
       TOOL_NAMES.verifyParentOrderRef,
@@ -1937,37 +1989,6 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
       }),
   );
   server.registerTool(
-    TOOL_NAMES.checkAfterPayment,
-    {
-      title: TOOL_TEXT.check_after_payment.title,
-      description: TOOL_TEXT.check_after_payment.description,
-      inputSchema: checkAfterPaymentInput,
-      outputSchema: checkAfterPaymentOutput,
-      annotations: { title: TOOL_TEXT.check_after_payment.title, ...CHAIN_READ_ANNOTATIONS },
-    },
-    async (sent) =>
-      guarded(state, TOOL_NAMES.checkAfterPayment, async () => {
-        const args = sent.url === undefined ? sent : { ...sent, url: completeHttpsUrl(sent.url) };
-        const parsed = parseAfterPayMcpArgs(args);
-        if (!parsed.ok) return fail(parsed.error);
-        try {
-          const afterPayDeps = (deps.afterPay ?? productionAfterPayAnswerDeps)();
-          if (!afterPayDeps) throw new Error("after_pay_unavailable");
-          const out = await runCheckAfterPayment(args, afterPayDeps);
-          return ok({ ...out });
-        } catch (error) {
-          if (error instanceof Error && AFTER_PAY_INPUT_CODES.has(error.message)) {
-            return fail(error.message as keyof typeof ERROR_TEXT);
-          }
-          // 読めなかった時も、HTTP の 503 と同じ要約で「まだ払い直さない」と言う。
-          logServerErrorSafe(`mcp.${TOOL_NAMES.checkAfterPayment}`, error);
-          state.unavailable = true;
-          const body = { summary: AFTER_PAY_UNREAD_SUMMARY, error: "temporarily_unavailable", message: AFTER_PAY_MESSAGE.temporarily_unavailable };
-          return { isError: true, content: [{ type: "text", text: JSON.stringify(body) }] };
-        }
-      }),
-  );
-  server.registerTool(
     TOOL_NAMES.check8004,
     {
       title: TOOL_TEXT.check_8004_agent.title,
@@ -2077,7 +2098,7 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           : safePayPlanOutputLegacy,
       annotations: { title: TOOL_TEXT.safe_pay_plan.title, ...ANNOTATIONS },
     },
-    async (args) =>
+    async (args, unused) =>
       guarded(state, TOOL_NAMES.safePayPlan, async () => {
         if (!args.url?.trim()) return fail("missing_x402_url");
         const url = completeHttpsUrl(args.url);
@@ -2106,7 +2127,9 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
           },
         );
         if (!safePayPlanProtectEnabled()) {
-          return ok(safePayPlanOf(url, seller));
+          const plan = safePayPlanOf(url, seller);
+          // 上限や網のつもりの引数が効いていない見本を、そのまま写させない。
+          return ok(unusedLimit(unused) ? { ...plan, sdk_call: null } : plan);
         }
         const amountCheck = validateSafePayPlanAmountUsd((args as { amount_usd?: unknown }).amount_usd);
         if (amountCheck !== "ok") return fail(amountCheck);
