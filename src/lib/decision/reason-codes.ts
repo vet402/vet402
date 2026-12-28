@@ -62,7 +62,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN",
     meaning: "The latest probe failed once; the published rule needs two failures in a row.",
-    forPayer: "Probably temporary. Retry later, or pay under your own ceiling.",
+    forPayer: "Probably temporary. Hold the payment and check again later.",
     sellerCanFix: "yes",
   },
   {
@@ -96,7 +96,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN",
     meaning: "vet402 has not signed a paid attempt against this URL.",
-    forPayer: "No purchase evidence. Pay under your own policy, or pass allow_without_l1=true.",
+    forPayer: "No purchase evidence. Hold the payment until a person decides, or pass allow_without_l1=true if your policy already accepts such sellers.",
     sellerCanFix: "no",
   },
   {
@@ -136,7 +136,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN",
     meaning: "Something was delivered, in the window or earlier, but the latest counted attempt failed.",
-    forPayer: "It worked before and failed last time; retry later or pay under your own ceiling.",
+    forPayer: "It worked before and failed last time. Do not pay until a newer delivery is on record.",
     sellerCanFix: "yes",
   },
   {

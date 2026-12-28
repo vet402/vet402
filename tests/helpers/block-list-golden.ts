@@ -94,7 +94,9 @@ const REWORDED_1228: readonly (readonly [recorded: string, now: string])[] = [
     "Having no record says nothing about the URL itself. To look for a seller with a record, describe what you need: https://vet402.com/api/v1/find?q=<what you need>.",
   ],
 ];
-const NOT_PAID_YET_1228 = "vet402 has no paid test of this listing on record. Pay only under your own ceiling, or pick a seller with a record.";
+const NOT_PAID_YET_1228 = "vet402 has no paid test of this listing on record. Hold the payment until a person decides, or pick a seller with a record.";
+/** The next step of a WARN, reworded on 2026-12-28 to the instruction of /index.md: hold and ask. */
+const GENERAL_WARN_1228 = "Treat this as uncertain. The record is old or incomplete. Hold the payment until a person decides, or pick another URL.";
 const GENERAL_WARN = "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.";
 
 /**
@@ -110,7 +112,7 @@ function atWording1228(value: unknown): unknown {
   const notPaid = Array.isArray(codes) && codes.includes("l1_not_attempted");
   return Object.fromEntries(
     Object.entries(value).flatMap(([k, v]): [string, unknown][] => {
-      if (k === "next_action" && v === GENERAL_WARN && notPaid) return [[k, NOT_PAID_YET_1228]];
+      if (k === "next_action" && v === GENERAL_WARN) return [[k, notPaid ? NOT_PAID_YET_1228 : GENERAL_WARN_1228]];
       if (k === "same_resource_listings") return [[k, atWording1228(v)], ["related_listings", []]];
       return [[k, atWording1228(v)]];
     }),
