@@ -2,14 +2,13 @@
 // PAID_CHECK_SETTLE_START_BY_MS、PAID_CHECK_PULL_BROADCAST_BY_MS、PAID_CHECK_PULL_SETTLE_BY_MS、PaidCheckHandlerDeps、handlePaidCheck を export する。
 // 入口: PAID_CHECK_SETTLE_START_BY_MS、PAID_CHECK_PULL_BROADCAST_BY_MS、PAID_CHECK_PULL_SETTLE_BY_MS、PaidCheckHandlerDeps、handlePaidCheck。
 // ============================================================
-import { AsyncLocalStorage } from "node:async_hooks";
 import { NextRequest, NextResponse } from "next/server";
 import { errorBody } from "@/lib/api/error-body";
 import { handleCheck } from "@/lib/api/check-handler";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
-import { manualListKeyIdOf, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
+import { manualListKeyIdOf } from "@/lib/keyless-daily/gate";
 import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import {
@@ -53,6 +52,7 @@ import type { PaymentStore } from "@/lib/payments/core/store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import { createPgPaymentStore } from "@/lib/payments/core/store-pg";
 import { handleBasePaidCore, type BaseCoreResponders } from "./base-core";
+import { paidKeyGate, withPaidKeyGate, type PaidKeyGate } from "./key-gate";
 import { paymentCoreBlocked, paymentCoreBlockedError, paymentCoreNotReadyResponse, paymentCoreStoreMode } from "./route-store";
 
 /**
@@ -197,32 +197,13 @@ export class PaidCheckManualListSession extends ManualListLookupSession {
   }
 }
 
-const paidCheckKeyAttemptLocal = new AsyncLocalStorage<
-  ((request: Request) => Promise<ApiKeyAttempt>) | null
->();
-
-/** 試験だけ。Bearer 鍵の照合を差し替える（keyless-check-route の override と別）。 */
-export function setResolveApiKeyAttemptOverrideForPaidCheckTest(
-  fn: ((request: Request) => Promise<ApiKeyAttempt>) | null,
-): void {
-  paidCheckKeyAttemptLocal.enterWith(fn);
-}
-
-export function runWithResolveApiKeyAttemptOverrideForPaidCheckTest<T>(
-  fn: ((request: Request) => Promise<ApiKeyAttempt>) | null,
-  body: () => Promise<T>,
-): Promise<T> {
-  return paidCheckKeyAttemptLocal.run(fn, body);
-}
+export { runWithResolveApiKeyAttemptOverrideForPaidCheckTest, setResolveApiKeyAttemptOverrideForPaidCheckTest } from "./key-gate";
 
 /** GET /check と同じ口（resolveApiKeyAttempt・ManualListLookupSession）。 */
-async function paidCheckCheckDeps(request: NextRequest, override?: CheckSellerDeps): Promise<CheckSellerDeps> {
+async function paidCheckCheckDeps(gate: PaidKeyGate, override?: CheckSellerDeps): Promise<CheckSellerDeps> {
   if (override) return override;
-  let attemptPromise: Promise<ApiKeyAttempt> | null = null;
-  const loadKeyAttempt = () =>
-    (attemptPromise ??= paidCheckKeyAttemptLocal.getStore()?.(request) ?? resolveApiKeyAttempt(request));
   const manualListSession = new PaidCheckManualListSession(async () => {
-    const attempt = await loadKeyAttempt();
+    const attempt = await gate.attempt();
     if (attempt.kind === "none" || attempt.kind === "rejected") return null;
     return manualListKeyIdOf(attempt);
   });
@@ -230,7 +211,7 @@ async function paidCheckCheckDeps(request: NextRequest, override?: CheckSellerDe
 }
 
 export async function paidCheckSellerDeps(request: NextRequest): Promise<CheckSellerDeps> {
-  return paidCheckCheckDeps(request);
+  return paidCheckCheckDeps(paidKeyGate(request));
 }
 
 export type PaidCheckHandlerDeps = {
@@ -279,6 +260,15 @@ export async function handlePaidCheck(
   deps: PaidCheckHandlerDeps = {},
   opts: { ignorePayment?: boolean; nowMs?: () => number } = {},
 ): Promise<NextResponse> {
+  return withPaidKeyGate(request, "body", (gate) => answerPaidCheck(request, deps, opts, gate));
+}
+
+async function answerPaidCheck(
+  request: NextRequest,
+  deps: PaidCheckHandlerDeps,
+  opts: { ignorePayment?: boolean; nowMs?: () => number },
+  keyGate: PaidKeyGate,
+): Promise<NextResponse> {
   const now = opts.nowMs ?? Date.now;
   const started = now();
   const rails = paidCheckRails();
@@ -302,7 +292,7 @@ export async function handlePaidCheck(
   }
 
   const check = deps.handleCheck ?? handleCheck;
-  const checkDeps: CheckSellerDeps = await paidCheckCheckDeps(request, deps.checkSellerDeps); // mcpDeps() spread in paidCheckCheckDeps
+  const checkDeps: CheckSellerDeps = await paidCheckCheckDeps(keyGate, deps.checkSellerDeps); // mcpDeps() spread in paidCheckCheckDeps
   const listUnavailable = () =>
     (checkDeps.manualListSession as PaidCheckManualListSession | undefined)?.sawUnavailable === true;
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`;
@@ -329,6 +319,7 @@ export async function handlePaidCheck(
         now,
         settleStartBy: PAID_CHECK_SETTLE_START_BY_MS,
         r: CORE_RESPONDERS,
+        refuseNewPayment: keyGate.refuseNewPayment,
         deps: {
           store,
           handleCheck: deps.handleCheck,
@@ -382,6 +373,9 @@ export async function handlePaidCheck(
         { status: 502, headers: exposeHeaders({}) },
       );
     }
+
+    const keyRefused = await keyGate.refuseNewPayment();
+    if (keyRefused) return keyRefused;
 
     const answer = await check(request, checkDeps);
     if (answer.status === 503 && listUnavailable()) return legacyListUnavailableNoStore();

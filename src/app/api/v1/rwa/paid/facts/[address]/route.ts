@@ -3,6 +3,7 @@ import { publicRateLimit } from "@/lib/api/public-route";
 import { isValidAddress } from "@/lib/chain/client";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { handleSchemePaidCore } from "@/lib/paid-check/base-core";
+import { withPaidKeyGate, type PaidKeyGate } from "@/lib/paid-check/key-gate";
 import { RWA_PAID_USDG_ROUTE, routeChainResolver, routePaymentStore } from "@/lib/paid-check/route-store";
 import { createUsdgChainResolver } from "@/lib/paid-check/usdg-chain-resolver";
 import { USDG_SCHEME } from "@/lib/paid-check/usdg-scheme";
@@ -41,6 +42,10 @@ export const maxDuration = 60;
 const EXPOSED = "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status, X-Facts-Hash";
 
 export async function GET(request: NextRequest, context: RouteContext) {
+  return withPaidKeyGate(request, "header", (keyGate) => getPaidUsdgFacts(request, context, keyGate));
+}
+
+async function getPaidUsdgFacts(request: NextRequest, context: RouteContext, keyGate: PaidKeyGate): Promise<Response> {
   const started = Date.now();
   const gate = await publicRateLimit(request, "rwa-paid-facts", 60, 60_000);
   if (!gate.ok) return gate.response;
@@ -83,6 +88,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
       withholdOnFailedSettle: true,
       ledgerRoute: RWA_PAID_USDG_ROUTE,
       r,
+      refuseNewPayment: keyGate.refuseNewPayment,
       deps: { store: await routePaymentStore(), resolver: routeChainResolver(createUsdgChainResolver), buildAnswer: () => rwaFactsAnswer(address, started, gate.headers) },
     },
     USDG_SCHEME,

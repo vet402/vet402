@@ -17266,6 +17266,9 @@
           "400": {
             "description": "invalid_query, invalid_url or invalid_method (charged false)"
           },
+          "401": {
+            "description": "invalid_api_key. The request carried a Bearer key that vet402 checked and refused. Nothing was charged and no payment terms are in the answer. Send the request without the Authorization header, or with a valid key. A payment made before is not stopped: its resend returns the answer with `x-vet402-key: invalid` and `api_key` in the body."
+          },
           "402": {
             "description": "Payment required, refused (the reason is in `error`), or settle answered success:false. Nothing was settled. Over MPP, a 402 means vet402 found no transaction that pays the right amount to the right recipient for this challenge. When it found one, the answer is 409, 410, 429 or 503 with no payment terms."
           },
@@ -17276,7 +17279,7 @@
             "description": "resend_window_over. The payment is made, and more than 24 hours have passed since the x402 signature or the MPP challenge expired. No new payment terms."
           },
           "429": {
-            "description": "rate_limited (only before a payment is offered), or resend_limit_reached (the payment is made, and this caller has received the check 10 times, or the MPP transaction has reached 200 answers)"
+            "description": "rate_limited (before a payment is offered, or before it is settled when too many keys that are not valid came from this IP address), or resend_limit_reached (the payment is made, and this caller has received the check 10 times, or the MPP transaction has reached 200 answers)"
           },
           "502": {
             "description": "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
@@ -17346,6 +17349,9 @@
           "400": {
             "description": "invalid_query or invalid_url. Nothing was settled."
           },
+          "401": {
+            "description": "invalid_api_key. The request carried a Bearer key that vet402 checked and refused. Nothing was charged and no payment terms are in the answer. Send the request without the Authorization header, or with a valid key. A payment made before is not stopped: its resend returns the answer with `x-vet402-key: invalid` and `api_key` in the body."
+          },
           "402": {
             "description": "Payment required or refused. Nothing was settled for this call."
           },
@@ -17356,7 +17362,7 @@
             "description": "resend_window_over. The payment is made, and more than 24 hours have passed since the signature expired. No new payment terms."
           },
           "429": {
-            "description": "resend_limit_reached. The payment is made, and this caller has received the find 10 times. Retry-After says when it opens again. No new payment terms."
+            "description": "rate_limited (before the payment is settled, when too many keys that are not valid came from this IP address), or resend_limit_reached. In the second case the payment is made, and this caller has received the find 10 times. Retry-After says when it opens again. No new payment terms."
           },
           "503": {
             "description": "paid_find_not_configured, payment_core_not_ready, facilitator_unconfigured, temporarily_unavailable, or answer_unavailable after a payment already settled."
@@ -20783,6 +20789,9 @@
           },
           "400": {
             "description": "invalid_address"
+          },
+          "401": {
+            "description": "invalid_api_key. The request carried a Bearer key that vet402 checked and refused. Nothing was charged and no payment terms are in the answer. Send the request without the Authorization header, or with a valid key. A payment made before is not stopped: its resend returns the answer with `x-vet402-key: invalid`."
           },
           "402": {
             "description": "Payment required, or refused by the facilitator before the payment was sent to the chain (charged false, with `detail` when there is a next step)."

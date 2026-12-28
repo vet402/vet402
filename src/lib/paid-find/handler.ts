@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { paidCheckRails } from "@/lib/paid-check/config";
 import { handleBasePaidCore, type BaseCoreResponders } from "@/lib/paid-check/base-core";
+import { withPaidKeyGate, type PaidKeyGate } from "@/lib/paid-check/key-gate";
 import { checkSignature, paymentRequirements } from "@/lib/x402/base-usdc";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import { createPgPaymentStore } from "@/lib/payments/core/store-pg";
@@ -115,6 +116,15 @@ export async function handlePaidFind(
   deps: PaidFindHandlerDeps = {},
   opts: { ignorePayment?: boolean; nowMs?: () => number } = {},
 ): Promise<NextResponse> {
+  return withPaidKeyGate(request, "body", (gate) => answerPaidFind(request, deps, opts, gate));
+}
+
+async function answerPaidFind(
+  request: NextRequest,
+  deps: PaidFindHandlerDeps,
+  opts: { ignorePayment?: boolean; nowMs?: () => number },
+  keyGate: PaidKeyGate,
+): Promise<NextResponse> {
   const now = opts.nowMs ?? Date.now;
   const started = now();
   const rails = paidCheckRails();
@@ -169,6 +179,7 @@ export async function handlePaidFind(
     // まだ使われていなければ、find には sweep が無いのでここで 1 回 settle する。
     resolveBeforeResettle: true,
     r: RESPONDERS,
+    refuseNewPayment: keyGate.refuseNewPayment,
     deps: {
       store,
       buildAnswer: handleFind,

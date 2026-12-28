@@ -198,6 +198,8 @@ type Ctx = {
   /** facilitator に送る直前に、署名の外の欄（resource）を差し替える。 */
   facilitatorPayment?: (payment: BasePaymentPayload) => BasePaymentPayload;
   mismatchReason?: (payment: BasePaymentPayload) => Promise<string>;
+  /** 新しく settle してはいけない時（付いてきた API の鍵が無効など）の断り。払い終えた支払いの再送は止めない。 */
+  refuseNewPayment?: () => Promise<NextResponse | null>;
   /** この要求の settle が済んだ時に 1 回だけ呼ぶ。 */
   onSettled?: () => void;
 };
@@ -521,6 +523,10 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
     return json({ error: "facilitator_unavailable", charged: false, ...detail }, 502, r.exposeHeaders({}));
   }
 
+  // verify の後に見る。行が無くても着地している署名は、ここへ来る前に答えを返し終えている。
+  const refused = await c.refuseNewPayment?.();
+  if (refused) return refused;
+
   const built = await buildAnswer(c);
   const listBlock = listUnavailableFromBuilt(c, null, built);
   if (listBlock) return listBlock;
@@ -719,6 +725,8 @@ async function tryResolve<P>(c: CoreCtx<P>, row: PaymentRow): Promise<PaymentRow
 /** リースを取り、取れた者だけが settle を 1 回送る。負けた者は行の結果で答える。 */
 async function claimAndSettle<P>(c: CoreCtx<P>, intake: Intake<P>, built: { answer: Response; chargeable: boolean }): Promise<NextResponse> {
   const { store } = c.deps;
+  const refused = await c.refuseNewPayment?.();
+  if (refused) return refused;
   const token = randomUUID();
   let claimed: PaymentRow | null;
   try {

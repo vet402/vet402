@@ -48,6 +48,9 @@
           "400": {
             "description": "invalid_address"
           },
+          "401": {
+            "description": "invalid_api_key. The request carried a Bearer key that vet402 checked and refused. Nothing was charged and no payment terms are in the answer. Send the request without the Authorization header, or with a valid key. A payment made before is not stopped: its resend returns the answer with `x-vet402-key: invalid`."
+          },
           "402": {
             "description": "Payment required, or refused by the facilitator before the payment was sent to the chain (charged false, with `detail` when there is a next step)."
           },
