@@ -452,7 +452,7 @@ test("OPTIONS は accept を */* にして渡す（頁の 400 でなく、文字
 
 test("入口の ALLOW の行は全文で固定する（倍率・asset・止まる網のどれかが変われば落ちる）", () => {
   const line = renderEntryMarkdown().split("\n").find((l) => l.startsWith("- ALLOW:"));
-  assert.equal(line, "- ALLOW: pay when recipient, asset, network and amount in the 402 you hold match `verified_terms`. Its `amount` has 6 decimals: multiply by 10^12 on BNB Chain and by 10 on Stellar. Use it as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. On any other network, Hedera and XRPL included, or when `verified_terms` is null, hold the payment and ask your user. If they differ, do not pay.");
+  assert.equal(line, "- ALLOW: pay when recipient, asset, network and amount in the 402 you hold match `verified_terms`. A lower amount passes. Its `amount` has 6 decimals: multiply by 10^12 on BNB Chain and by 10 on Stellar. Use it as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. On any other network, Hedera and XRPL included, or when `verified_terms` is null, hold the payment and ask your user. If they differ, do not pay.");
 });
 
 test("ホームの curl: 貼った URL の単一引用符は %27 になる", async () => {

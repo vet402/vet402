@@ -147,11 +147,11 @@ export function nextBuyLine(nb: NextBuy | null): string | null {
   const why =
     nb.basis === "priority"
       ? nb.priorityKind === "demand"
-        ? `this listing is among the ${DYNAMIC_PRIORITY_TOP_N} most-paid listings on Bazaar from sellers vet402 has already been delivered by, bought at most once a day`
-        : "this host is on the priority list, bought at most once a day"
+        ? `this listing is among the ${DYNAMIC_PRIORITY_TOP_N} most-paid listings on Bazaar from sellers vet402 has already been delivered by, and the regular sweep buys it at most once a day`
+        : "this host is on the priority list, and the regular sweep buys it at most once a day"
       : nb.basis === "mature"
-        ? `this listing has ${MATURE_SETTLED_MIN} or more settled purchases, so it is bought at most once every ${nb.windowDays} days`
-        : `a listing is bought at most once every ${nb.windowDays} days`;
+        ? `this listing has ${MATURE_SETTLED_MIN} or more settled purchases, so the regular sweep buys it at most once every ${nb.windowDays} days`
+        : `the regular sweep buys a listing at most once every ${nb.windowDays} days`;
   const l0 =
     nb.l0 === "pass"
       ? ""
@@ -159,5 +159,6 @@ export function nextBuyLine(nb: NextBuy | null): string | null {
   if (nb.open) {
     return `The regular sweep can pick this listing again since ${nb.notBefore} (${why}). When it does depends on the daily budget and the order of demand, so there is no booked date.${l0}`;
   }
-  return `Not before ${nb.notBefore} (${why}). After that it depends on the daily budget and the order of demand, so this is the earliest date, not a booking.${l0}`;
+  // 日付は普段の掃引の分だけ。ほかの回は、この日付より早く買うことがある。
+  return `Not before ${nb.notBefore} in the regular sweep (${why}). After that it depends on the daily budget and the order of demand, so this is the earliest date for that sweep, not a booking. Another run can buy it earlier.${l0}`;
 }
