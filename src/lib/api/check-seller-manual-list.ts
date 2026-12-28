@@ -1,6 +1,7 @@
 // ============================================================
 // 共有 check キャッシュの「後」に、呼び手ごとに名簿を1回だけ当てる。
 // ============================================================
+import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
 import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
 import type { CheckSellerCacheTiming } from "@/lib/api/check-seller-miss-timing";
@@ -113,7 +114,7 @@ export async function patchSameResourceListings(
   return {
     ...out,
     related_listings: related,
-    ...(fromRelated ? { next_action: otherMethodNextStep(related) } : {}),
+    ...(fromRelated ? { next_action: otherMethodNextStep(related) ?? NO_RECORD_STEP } : {}),
     same_resource_listings: (out.same_resource_listings ?? []).map((row) =>
       blocked.has(row.record_url) ? { ...row, recommendation: "BLOCK" } : row,
     ),

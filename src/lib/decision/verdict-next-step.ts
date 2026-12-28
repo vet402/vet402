@@ -7,7 +7,7 @@ export function verdictNextStep(
   terms?: { network: string } | null,
 ): string {
   if (recommendation === "ALLOW") {
-    if (terms === null || (terms && /^(?:xrpl|hedera):/i.test(terms.network))) {
+    if (terms === null || (terms && /^(?:xrpl|hedera)(?::|$)/i.test(terms.network))) {
       return "The terms of a 402 cannot be compared with this record. Hold the payment until a person decides.";
     }
     return "Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment can still fail after you pay.";
@@ -31,5 +31,17 @@ export function verdictNextStep(
   return "Do not pay this URL on the current record.";
 }
 
+/** 受取先が公開の制裁の一覧に載る時の次の 1 手。recommendation は変えないので、判定の文より先に見る。 */
+export const PAY_TO_FLAG_STEP = "Do not pay this URL. A recipient on this record is on the public OFAC SDN list." as const;
+
+/**
+ * 記録が無い時に AI がする事。summary・next_action・先頭 URL の文字・/index.md・check-a-seller・短い openapi が、この 1 つを読む。
+ * 静的な public/llms.txt は同じ文を写し、tests/front-door-1228.test.ts が照合する。
+ * 記録が無い事は良い印でも悪い印でもない。だから「払うな」とは言わず、記録の無い売り手に払ってよいかを利用者に決めてもらう。
+ */
+export const NO_RECORD_STEP =
+  "Unknown, neither good nor bad. Pay only if your user allows sellers without a record, and stay within the limit they set. Otherwise ask them, or pick a seller that has a record." as const;
+
+/** 人が読む画面（/check とホームの貼り付け欄）の文。 */
 export const NO_RECORD_NEXT =
   "This is not a BLOCK. It means vet402 has not paid it yet." as const;

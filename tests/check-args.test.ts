@@ -1,4 +1,5 @@
 // 引数を間違えた時の答え: どれが余分か（not_read）、文、直した呼び出し（call）。断る条件と番号と error の語は前と同じ。
+import { notCheckedSummary } from "@/lib/answer-summary/not-checked";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
@@ -33,6 +34,7 @@ async function check(query: string, options: Parameters<typeof handleCheck>[2] =
 test("上限の名前: 400 のまま、名指し・上限を読まない事・読む口への順番・正しい書き方を答え、上限を落とした call は渡さない", async () => {
   for (const name of ["max_usd", "budget_usd", "max_per_tx_usd"]) {
     assert.deepEqual(await check(`url=${U}&${name}=0.05`), {
+      summary: notCheckedSummary("bad_request"),
       error: "invalid_query",
       message: `This route does not read ${name}. ${CHECK_LIMIT_NOTE} ${NO_CALL} ${TAIL} ${FORM}`,
       allowed: ["url", "method", "network", "endpoint"],

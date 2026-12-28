@@ -3037,13 +3037,18 @@ paths:
     get:
       operationId: checkX402Seller
       tags: [Observatory]
-      summary: What vet402 recorded when it paid an x402 URL. MCP check_x402_seller returns the same record with a summary first
+      summary: What vet402 recorded when it paid an x402 URL, with a short summary first
       description: |
         Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the
         same record (`recommendation`, `delivery`, the five
         latest purchases with explorer links, `verified_terms`,
-        `verified_pay_to_by_network`, `listing_sources`). The tool also puts `summary`
-        first. This route does not return `summary`.
+        `verified_pay_to_by_network`, `listing_sources`). `summary` comes first: `answer`, `do` and `next`.
+        This route does not read the payTo, asset or amount of a 402, so an ALLOW gives `do: compare_first`.
+        A WARN never clears a payment: `next` says to hold it and ask the person, or `do` is `do_not_pay`.
+        No record gives `do: ask_user`. It is no sign for or against the seller, so your user decides.
+        Pay only when the 402 you hold matches `verified_terms`. `do: pay` comes from the MCP tool, which reads them.
+        A 400, a 503 and a 429 `rate_limited` carry a `summary` that says the URL was not checked. The 402
+        `keyless_daily_limit` has no `summary`. It is the price of one vet402 check, and the 402 of the seller is separate.
         Uses the same cached readers as `POST /mcp` tools/call. Counts against the
         same per-IP rate limit as `GET /api/v1/resolve`.
         Without an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.
@@ -3108,7 +3113,7 @@ paths:
           example: "GET"
           required: false
           schema: { type: string, pattern: "^[A-Za-z]{1,10}$" }
-          description: HTTP method to use when resolving the URL (default GET).
+          description: HTTP method of the URL (default GET).
         - in: query
           name: network
           example: "eip155:8453"
@@ -3153,6 +3158,7 @@ paths:
                       allowed:
                         type: array
                         items: { type: string }
+                      summary: { $ref: "#/components/schemas/AnswerSummary" }
                       not_read: { $ref: "#/components/schemas/NotReadQuery" }
                       call: { $ref: "#/components/schemas/CorrectedCall" }
                       expected: { type: string, enum: [method, network, url] }
@@ -3174,6 +3180,7 @@ paths:
                 type: object
                 required: [error]
                 properties:
+                  summary: { $ref: "#/components/schemas/AnswerSummary" }
                   error:
                     type: string
                     enum: [rate_limited]
@@ -3212,7 +3219,7 @@ paths:
           example: "GET"
           required: false
           schema: { type: string, pattern: "^[A-Za-z]{1,10}$" }
-          description: HTTP method to use when resolving the URL (default GET).
+          description: HTTP method of the URL (default GET).
         - in: query
           name: network
           example: "eip155:8453"
@@ -10994,6 +11001,23 @@ components:
     CheckSellerAllow:
       summary: A URL vet402 paid, with an ALLOW answer (example.com values)
       value:
+        summary:
+          answer: vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27.
+          do: compare_first
+          next: This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. POST that 402 to /api/v1/check/presign to have vet402 compare them. If they differ, do not pay.
+          money:
+            moved: not_checked
+            amount: null
+            network: eip155:8453
+            to: null
+            at: null
+            amount_vs_last_price: not_compared
+          record:
+            last_price: 0.01 USDC
+            last_paid_to: '0x2222222222222222222222222222222222222222'
+            last_delivered_at: '2026-12-27T06:30:00.000Z'
+            tests: 'vet402''s own past purchases of this listing in 30 days: 3 paid attempts, 3 delivered, 0 settled without a usable response'
+        already_paid: Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay
         evidence_age:
           last_delivered_at: '2026-12-27T06:30:00.000Z'
           days_since_last_delivery: 0
@@ -11072,6 +11096,23 @@ components:
     CheckSellerAllowNoKey:
       summary: The same answer from GET /api/v1/check without a key, with api_key (example.com values)
       value:
+        summary:
+          answer: vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27.
+          do: compare_first
+          next: This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. POST that 402 to /api/v1/check/presign to have vet402 compare them. If they differ, do not pay.
+          money:
+            moved: not_checked
+            amount: null
+            network: eip155:8453
+            to: null
+            at: null
+            amount_vs_last_price: not_compared
+          record:
+            last_price: 0.01 USDC
+            last_paid_to: '0x2222222222222222222222222222222222222222'
+            last_delivered_at: '2026-12-27T06:30:00.000Z'
+            tests: 'vet402''s own past purchases of this listing in 30 days: 3 paid attempts, 3 delivered, 0 settled without a usable response'
+        already_paid: Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay
         evidence_age:
           last_delivered_at: '2026-12-27T06:30:00.000Z'
           days_since_last_delivery: 0
@@ -12513,10 +12554,14 @@ components:
       type: object
       description: >-
         Structured content of MCP `check_x402_seller` and key-less GET
-        `/api/v1/check`. Matches src/lib/mcp/schemas.ts `checkSellerOutput`.
+        `/api/v1/check`, with summary first in both. Matches src/lib/mcp/schemas.ts `checkSellerOutput`.
       required:
         [not_in_catalog, recommendation, reason_codes, reasons, same_host_listings, listing_sources, method_url, as_of, truncated, next_action, rules_version]
       properties:
+        summary: { $ref: "#/components/schemas/AnswerSummary" }
+        already_paid:
+          type: string
+          description: What to do when you already paid this URL. On GET /api/v1/check and GET /api/v1/decision.
         evidence_age:
           nullable: true
           allOf:
@@ -12666,7 +12711,7 @@ components:
         next_action:
           type: string
           nullable: true
-          description: Plain-language next step after ALLOW, WARN, or BLOCK (verdictNextStep).
+          description: Plain-language next step for the verdict, or for an answer without one.
         rules_version:
           type: string
           description: Decision rules version for recommendation.
@@ -12830,7 +12875,7 @@ components:
 
     EvidenceAge:
       type: object
-      description: Last delivery timing from paid tests with a freshness tier, recommendation cap, and readable summary.
+      description: Age of the last delivery from paid tests, its tier and its recommendation cap.
       required:
         [
           last_delivered_at,
@@ -12857,22 +12902,22 @@ components:
           type: string
           enum: [ALLOW, WARN]
         waived_by_caller: { type: boolean }
-        fresh_within_days: { type: integer, description: "Day count through which delivery reads as fresh tier (7)." }
-        stale_after_days: { type: integer, description: "Day count after which delivery reads as stale and caps at WARN (30)." }
+        fresh_within_days: { type: integer, description: "Days a delivery reads as fresh (7)." }
+        stale_after_days: { type: integer, description: "Days after which a delivery is stale and caps at WARN (30)." }
         awaiting_confirmation:
           type: integer
-          description: Window attempts that are pending with a 2xx non-empty answer while on-chain confirmation is still outstanding, without changing delivery counts or the verdict.
+          description: Window attempts with a 2xx non-empty answer that still await on-chain confirmation, with no effect on delivery counts or the verdict.
         awaiting_confirmation_since_last_delivery:
           type: integer
-          description: The part of awaiting_confirmation newer than last_delivered_at in this answer, or all of awaiting_confirmation when last_delivered_at is null.
+          description: The part of awaiting_confirmation newer than last_delivered_at, or all of it when that is null.
         newest_awaiting_confirmation_at:
           type: string
           format: date-time
           nullable: true
-          description: Newest window attempt in that state as ISO 8601 UTC, or null when awaiting_confirmation is zero.
+          description: The newest of them, or null when there is none.
         text:
           type: string
-          description: One English sentence with the delivery date and days since.
+          description: One sentence with the delivery date and days since.
 
     DecisionReasonCode:
       type: string
@@ -14590,8 +14635,8 @@ components:
         answer: { type: string }
         do:
           type: string
-          enum: [pay, compare_first, do_not_pay, do_not_pay_again, do_not_pay_again_yet]
-          description: pay, compare_first and do_not_pay belong to answers about a URL. do_not_pay_again and do_not_pay_again_yet belong to answers about a transaction.
+          enum: [pay, compare_first, ask_user, do_not_pay, do_not_pay_again, do_not_pay_again_yet]
+          description: pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by. do_not_pay_again and do_not_pay_again_yet belong to answers about a transaction.
         next: { type: string }
         money:
           type: object

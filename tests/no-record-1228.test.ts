@@ -207,7 +207,7 @@ test("文字の答え: 別の method の出品がある時は、次の手の最�
   const none = { not_in_catalog: true, recommendation: null, reason_codes: [], related_listings: related };
   const text = urlPrefixAnswerText(checkDoc(none), "https://a.example/x", false);
   assert.match(text, /^NO RECORD\./);
-  assert.ok(text.includes("\nNext: vet402 lists this URL with DELETE. For that record, check it again with method=DELETE: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fx&method=DELETE&endpoint=1 Otherwise pay only under your own ceiling"));
+  assert.ok(text.includes("\nNext: vet402 lists this URL with DELETE. For that record, check it again with method=DELETE: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fx&method=DELETE&endpoint=1 Unknown, neither good nor bad. Pay only if your user allows sellers without a record"));
   assert.ok(!urlPrefixAnswerText(checkDoc({ ...none, related_listings: [] }), "https://a.example/x", false).includes("lists this URL"));
 });
 

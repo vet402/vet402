@@ -1,3 +1,4 @@
+import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 
 /** 名簿なしの golden 比較から除く欄（試験名に列挙する）。 */
@@ -109,9 +110,13 @@ function atWording1228(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(atWording1228);
   if (typeof value !== "object" || value === null) return value;
   const codes = (value as { reason_codes?: unknown }).reason_codes;
+  // An answer without a verdict recorded next_action null. Since 2026-12-28 it carries the one no-record sentence.
+  const row = value as { recommendation?: unknown; rules_version?: unknown };
+  const noVerdict = row.recommendation === null && row.rules_version !== undefined;
   const notPaid = Array.isArray(codes) && codes.includes("l1_not_attempted");
   return Object.fromEntries(
     Object.entries(value).flatMap(([k, v]): [string, unknown][] => {
+      if (k === "next_action" && v === null && noVerdict) return [[k, NO_RECORD_STEP]];
       if (k === "next_action" && v === GENERAL_WARN) return [[k, notPaid ? NOT_PAID_YET_1228 : GENERAL_WARN_1228]];
       if (k === "same_resource_listings") return [[k, atWording1228(v)], ["related_listings", []]];
       return [[k, atWording1228(v)]];

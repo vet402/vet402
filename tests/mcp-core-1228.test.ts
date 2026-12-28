@@ -95,8 +95,8 @@ test("払う前の要約: do は判定と、渡された条件の照合で決ま
     ["最新の支払いが失敗", record({ recommendation: "WARN", reason_codes: ["l1_latest_failed"] }), { sent: SENT }, "do_not_pay"],
     ["BLOCK", record({ recommendation: "BLOCK" }), { sent: SENT }, "do_not_pay"],
     ["名簿の印", record({ pay_to_flags: [{}] }), { sent: SENT }, "do_not_pay"],
-    ["記録なし", record({ recommendation: null, not_in_catalog: true, verified_terms: null, verified_pay_to_by_network: [] }), { sent: SENT }, "do_not_pay"],
-    ["その網の掲載なし", record({ recommendation: null, network_unmatched: true }), { sent: SENT }, "do_not_pay"],
+    ["記録なし", record({ recommendation: null, not_in_catalog: true, verified_terms: null, verified_pay_to_by_network: [] }), { sent: SENT }, "ask_user"],
+    ["その網の掲載なし", record({ recommendation: null, network_unmatched: true }), { sent: SENT }, "ask_user"],
   ];
   for (const [name, input, opts, want] of rows) {
     const s = beforePaySummary(input, opts);
@@ -105,7 +105,7 @@ test("払う前の要約: do は判定と、渡された条件の照合で決ま
     assert.doesNotMatch(`${s.answer} ${s.next}`, /\b(we|our|us)\b|—|;|, not | - /i, name);
   }
   assert.equal(beforePaySummary(record()).record.tests, "vet402's own past purchases of this listing in 30 days: 3 paid attempts, 1 delivered, 0 settled without a usable response");
-  assert.match(beforePaySummary(rows[16]![1], {}).next, /says nothing about the URL itself/);
+  assert.match(beforePaySummary(rows[16]![1], {}).next, /^Unknown, neither good nor bad\./);
   assert.match(beforePaySummary(record(), { sent: { network: BASE } }).next, /call again with pay_to, asset, amount from that 402/);
   assert.match(beforePaySummary(record(), { sent: { ...SENT, amount: "10001" } }).next, /price went up/);
   assert.match(beforePaySummary(record({ verified_terms: null }), {}).next, /no terms on record.*Hold the payment and ask the person/);
@@ -369,7 +369,7 @@ test("1 つの答えの中で、summary と next_action が逆を言わない。
   const related = [{ about: "This is the record of a different listing: x.", relation: "other_method", url: URL_A, method: "POST", network: BASE, last_delivered_at: null, record_url: "r", check_url }] as RelatedListing[];
   const none = record({ recommendation: null, not_in_catalog: true, verified_terms: null, verified_pay_to_by_network: [], delivery: null, related_listings: related });
   const summary = beforePaySummary(none);
-  assert.equal(summary.do, "do_not_pay");
+  assert.equal(summary.do, "ask_user");
   assert.ok(summary.next.endsWith(`check it again with method=POST: ${check_url}`));
   const text = JSON.parse(answerText("check_x402_seller", { ...none, summary } as never)) as { related_listings?: unknown };
   assert.deepEqual(text.related_listings, [{ about: related[0]!.about, url: URL_A, check_url }]);

@@ -7,6 +7,9 @@ import { DECISION_EXAMPLE_URL } from "@/lib/front-door/entry";
 import { checkParamHint } from "@/lib/front-door/param-hint";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { httpsUrlValidationError } from "@/lib/mcp/schemas";
+import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
+import { beforePaySummary } from "@/lib/answer-summary/before-pay";
+import { notCheckedSummary } from "@/lib/answer-summary/not-checked";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT } from "@/lib/mcp/text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { getCheckSellerCached } from "@/lib/api/check-seller-cache";
@@ -52,6 +55,7 @@ export type CheckHandlerOptions = {
    */
   allowEndpointPin?: boolean;
   /**
+   * 無料の check と decision?url= の印。答えの先頭に summary と already_paid を足すのも、この口だけ。
    * api.exa.ai/search を https://api.exa.ai/search として読む（無料の check と decision?url= だけ）。
    * 有料の check は渡さない。払う前に見える 400 と 402 の結び付きを変えないため。
    */
@@ -127,10 +131,12 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
           (!q.has(ENDPOINT_QUERY) || UUID_RE.test(q.get(ENDPOINT_QUERY)!)),
       }
     : undefined;
+  const refused = (status: number, body: Record<string, unknown>): Response =>
+    json(request, status, route ? { summary: notCheckedSummary(status === 503 ? "unavailable" : "bad_request"), ...body } : body, baseHeaders);
   const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders, route);
   if (badQuery) {
     const body = await badQuery.json();
-    return json(request, 400, { ...body, ...hint, documentation: CHECK_DOCS }, baseHeaders);
+    return refused(400, { ...body, ...hint, documentation: CHECK_DOCS });
   }
 
   const urlSent = url.searchParams.get("url");
@@ -150,8 +156,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
   const urlFault = urlRaw ? httpsUrlValidationError(urlRaw) : ABSOLUTE_URL_ERROR;
   const urlErr = urlFault === ABSOLUTE_URL_ERROR && options.completeUrl ? ERROR_TEXT.invalid_url : urlFault;
   if (!urlRaw || urlErr) {
-    return json(
-      request,
+    return refused(
       400,
       {
         error: "invalid_url",
@@ -160,14 +165,12 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
         ...hint,
         documentation: CHECK_DOCS,
       },
-      baseHeaders,
     );
   }
 
   const methodRaw = url.searchParams.get("method");
   if (methodRaw !== null && !METHOD_RE.test(methodRaw)) {
-    return json(
-      request,
+    return refused(
       400,
       {
         error: "invalid_method",
@@ -175,15 +178,13 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
         message: "method must be an HTTP method name such as GET or POST.",
         documentation: CHECK_DOCS,
       },
-      baseHeaders,
     );
   }
 
   const networkRaw = url.searchParams.get("network");
   const networkParsed = parseListingNetworkQuery(networkRaw);
   if (!networkParsed.ok) {
-    return json(
-      request,
+    return refused(
       400,
       {
         error: "invalid_network",
@@ -191,13 +192,11 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
         message: "network must be a CAIP-2 id or a published slug such as base or solana.",
         documentation: CHECK_DOCS,
       },
-      baseHeaders,
     );
   }
 
   if (endpointRaw !== null && !UUID_RE.test(endpointRaw)) {
-    return json(
-      request,
+    return refused(
       400,
       {
         error: "invalid_endpoint",
@@ -206,7 +205,6 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
         ...(endpointUrl !== null ? endpointFix() : {}),
         documentation: CHECK_DOCS,
       },
-      baseHeaders,
     );
   }
   const endpoint = endpointRaw === null ? null : endpointRaw.toLowerCase();
@@ -225,11 +223,16 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
       verdict ? { canonicalInput: checkCanonicalInput(urlRaw, method, endpoint), verdict, asOf: out.as_of } : null,
     );
     const invalidKey = options.invalidKey ? await options.invalidKey.catch(() => false) : false;
+    // 要約は MCP check_x402_seller と同じ関数。402 の受取先・資産・額はこの口に来ないので、渡せるのは網だけ。
+    const lead = route
+      ? { summary: beforePaySummary(out, { sent: { network: networkRaw?.trim() || undefined }, mouth: "rest" }), already_paid: ALREADY_PAID_LINE }
+      : {};
+    const answer = { ...lead, ...withReceipt };
     const body = invalidKey
-      ? { ...withReceipt, api_key: CHECK_INVALID_KEY_NOTICE }
+      ? { ...answer, api_key: CHECK_INVALID_KEY_NOTICE }
       : options.keyHint
-        ? { ...withReceipt, api_key: CHECK_API_KEY_HINT }
-        : withReceipt;
+        ? { ...answer, api_key: CHECK_API_KEY_HINT }
+        : answer;
     const retrievedAt = out.as_of;
     const res = signedJson(request, body, {
       headers: withNoindex(successHeaders(retrievedAt, baseHeaders)),
@@ -238,8 +241,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     return res;
   } catch (error) {
     if (error instanceof CheckEndpointMismatchError) {
-      return json(
-        request,
+      return refused(
         400,
         {
           error: "endpoint_mismatch",
@@ -248,11 +250,10 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
             "endpoint is not the id of a vet402 listing for this url and method. vet402 does not fall back to another listing of the url. Drop endpoint to check the url.",
           documentation: CHECK_DOCS,
         },
-        baseHeaders,
       );
     }
     logServerErrorSafe("check", error);
-    const res = json(request, 503, { error: "temporarily_unavailable" }, baseHeaders);
+    const res = refused(503, { error: "temporarily_unavailable" });
     res.headers.set("Server-Timing", `check;dur=${(performance.now() - t0).toFixed(1)}`);
     return res;
   }

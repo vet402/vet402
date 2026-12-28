@@ -196,7 +196,7 @@ export const TOOL_TEXT = {
   check_x402_seller: {
     title: "What vet402 saw when it paid this x402 URL",
     description:
-      "Did this x402 seller deliver when vet402 paid it? Use it on one x402 URL before a payment. Required: url. Add network, pay_to, asset and amount from the 402 you hold, and summary compares them with the last delivered purchase and says pay, compare_first or do_not_pay. Without them it returns the record. verified_terms.amount is in 6-decimal units on each chain. Does not pay. Its calls are not in the keyless count of the UTC day.",
+      "Did this x402 seller deliver when vet402 paid it? Use it on one x402 URL before a payment. Required: url. Add network, pay_to, asset and amount from the 402 you hold, and summary compares them with the last delivered purchase and says pay, compare_first, ask_user or do_not_pay. Without them it returns the record. verified_terms.amount is in 6-decimal units on each chain. Does not pay. Its calls are not in the keyless count of the UTC day.",
     detail:
       "Did this x402 seller deliver when vet402 paid it? " +
       "Required: url (absolute https, for example https://api.exa.ai/search). " +
