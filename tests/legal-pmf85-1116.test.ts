@@ -1,4 +1,5 @@
 // 2026-11-16 PMF85 legal copy: terms §0, signup line, privacy (no third-party analytics as of 2026-11-29 U2), survival §12, dates, weekly key-less counts.
+import { legalDay } from "./helpers/legal-day";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -103,8 +104,8 @@ test("terms and privacy: revision and last-updated dates match the November 2026
     LEGAL_PRIVACY_DISPLAY,
   } = await import("@/lib/legal/document-dates");
   for (const [f, display, dateConst, expected] of [
-    ["src/app/legal/terms/page.tsx", LEGAL_TERMS_PRIVACY_DISPLAY, "LEGAL_TERMS_PRIVACY_DISPLAY", "December 27, 2026"],
-    ["src/app/legal/privacy/page.tsx", LEGAL_PRIVACY_DISPLAY, "LEGAL_PRIVACY_DISPLAY", "December 27, 2026"],
+    ["src/app/legal/terms/page.tsx", LEGAL_TERMS_PRIVACY_DISPLAY, "LEGAL_TERMS_PRIVACY_DISPLAY", legalDay()],
+    ["src/app/legal/privacy/page.tsx", LEGAL_PRIVACY_DISPLAY, "LEGAL_PRIVACY_DISPLAY", legalDay()],
   ] as const) {
     const src = read(f);
     assert.match(src, new RegExp(`\\{${dateConst}\\}`));
@@ -126,11 +127,11 @@ test("privacy: weekly key-less caller counts (H-2)", () => {
   assert.match(privacy, /Weekly key-less caller counts/);
   assert.match(privacy, /secret salt/);
   assert.match(privacy, /replaced every week/);
-  assert.match(privacy, /sha256\(salt \+ IP address \+ User-Agent\)/);
+  assert.match(privacy, /sha256\(salt \+ IP address \+ line break \+ User-Agent\)/);
   assert.match(privacy, /IP address and User-Agent are not stored/);
   assert.match(privacy, /closes a UTC week/);
   assert.match(privacy, /deletes that week.*salt, digests, and carry bits/);
-  assert.match(privacy, /Only three counts remain/);
+  assert.match(privacy, /Only five counts remain/);
   assert.match(privacy, /how many distinct callers/);
   assert.match(privacy, /2 or more UTC days/);
   assert.match(privacy, /also calling the key-less API the previous week/);
@@ -146,7 +147,7 @@ test("privacy: weekly key-less erasure states no stored IP or UA (H-2)", () => {
     sliceBetween(privacySrc, "For weekly key-less caller counts, vet402 does not store", "To exercise any of these, email"),
   );
   assert.match(block, /does not store an IP address or User-Agent/);
-  assert.match(block, /only the three aggregate counts for that week remain/);
+  assert.match(block, /only the five aggregate counts for that week remain/);
   assert.match(block, /cannot be linked to a particular caller/);
   assert.doesNotMatch(block, /delete every row/);
 });

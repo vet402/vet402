@@ -370,6 +370,8 @@ export async function rankPayable(
   payable: number;
   notPayable: number;
   leftOut: LeftOutCounts;
+  /** call と max_usd の後に残った売り手の数（件数の上限と判定の前）。 */
+  kept: number;
 }> {
   const { excludeUrl, job, protectRanking, cap, payWith, reader, plainGet } = opts;
   const allFit = rankFindAlternatives([...pool], excludeUrl, RANK_ALL, job, protectRanking).alternatives;
@@ -399,6 +401,7 @@ export async function rankPayable(
     payable: payRankedBeforeCall.length,
     notPayable,
     leftOut,
+    kept: payRanked.length,
   };
 }
 

@@ -13,7 +13,7 @@ export const EXAMPLE_SELLER_URL = "https://api.exa.ai/search";
 export const CHECK_EXAMPLE_URL = `${SITE_URL}/api/v1/check?url=${encodeURIComponent(EXAMPLE_SELLER_URL)}`;
 export const DECISION_EXAMPLE_URL = `${SITE_URL}/api/v1/decision?url=${encodeURIComponent(EXAMPLE_SELLER_URL)}`;
 export const FIND_EXAMPLE_URL = `${SITE_URL}/api/v1/find?q=weather`;
-export const AFTER_PAY_EXAMPLE_BODY = `{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","url":"${EXAMPLE_SELLER_URL}"}`;
+export const AFTER_PAY_EXAMPLE_BODY = `{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xYOUR_WALLET","url":"${EXAMPLE_SELLER_URL}"}`;
 
 /** 402 は売り手の文。header の base64 には引用符が無く、貼っても手元の shell は何も実行しない（tests/ai-entry-2-1228.test.ts が sh で動かす）。 */
 export const PRESIGN_CURL = presignCall({ method: "GET" });
@@ -21,7 +21,7 @@ export const PRESIGN_CURL = presignCall({ method: "GET" });
 export function renderEntryMarkdown(): string {
   return `# vet402
 
-Check an x402 seller before you pay. vet402 buys from x402 URLs and records what came back.
+vet402 buys from x402 URLs and records the result.
 
 ## Check a URL before paying
 
@@ -29,23 +29,23 @@ Check an x402 seller before you pay. vet402 buys from x402 URLs and records what
 curl -sG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}'
 \`\`\`
 
-Keep the URL in single quotes, with ' as %27 and no API keys.
+No API key in the URL. Write ' as %27, or it ends the quote.
 
 - ALLOW: pay when recipient, asset, network and amount in the 402 you hold match \`verified_terms\`. A lower amount passes. Its \`amount\` has 6 decimals: multiply by 10^12 on BNB Chain and by 10 on Stellar. Use it as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. On any other network, Hedera and XRPL included, or when \`verified_terms\` is null, hold the payment and ask your user. If they differ, do not pay.
 - WARN: hold, show \`reason_codes\` and \`record_url\` to your user and ask. BLOCK: do not pay.
 - \`recommendation\` null or \`not_in_catalog\` true: ${NO_RECORD_STEP}
 
-Or let vet402 match the 402:
+Or, on ALLOW, run the line in \`summary.next\`, like:
 
 \`\`\`
 ${PRESIGN_CURL}
 \`\`\`
 
-Use your method, and %22 for " in the URL. Stop if the header holds a '. No such header: match by hand. Pay when it says ALLOW and your entry in \`accepts\` has \`terms_match\` true.
+Write " as %22. Send \`network\` to check too. Header with a ': stop. No header: base64 the 402 body. Pay when it says ALLOW and your entry has \`terms_match\` true.
 
-A status other than 200: not checked, do not pay on it. A 402 from vet402.com is about vet402's own free limit. A 429 for the minute limit clears after a minute.
+A status other than 200: not checked, do not pay. A 402 from vet402.com is about vet402's own free limit. A 429 for the minute limit clears after a minute.
 
-As text, open or run \`curl -sL '${SITE_URL}/${EXAMPLE_SELLER_URL}'\`
+As text, run \`curl -sL '${SITE_URL}/${EXAMPLE_SELLER_URL}'\`
 
 \`\`\`
 ALLOW. <reason>
@@ -59,7 +59,7 @@ JSON: <url>
 
 A first word of ALLOW means the same as ALLOW above: match the 402 before you pay. WARN and BLOCK too. NO RECORD and NO VERDICT: unknown, as above. NOT CHECKED: do not pay.
 
-If the answer starts with CHECK THE FULL URL, it is about a shorter address. Check the full URL.
+CHECK THE FULL URL: the answer is about a shorter address.
 
 ## Find a seller
 
@@ -72,12 +72,12 @@ curl -sG '${SITE_URL}/api/v1/find' --data-urlencode 'q=weather'
 ## After you paid
 
 \`\`\`
-curl -s ${SITE_URL}/api/v1/after-pay -d '{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","url":"<URL>"}'
+curl -s ${SITE_URL}/api/v1/after-pay -d '{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xWALLET","url":"<URL>"}'
 \`\`\`
 
-As text: ${SITE_URL}/tx/<network>/<hash>
+As text: ${SITE_URL}/tx/<network>/<hash>. No hash: /docs/after-payment.md
 
-Follow \`summary.next\`. Do not pay again on \`do_not_pay_again\` or \`do_not_pay_again_yet\`. A failed payment can still settle: sign a new one only after it expired and the chain shows it unused. vet402 does not refund.
+Follow \`summary.next\`. Do not pay again on any value of \`summary.do\`. A failed payment can still settle. Sign a new one only after the old signature expired unused (EVM: authorizationState false). vet402 does not refund.
 
 ## Links
 
@@ -86,6 +86,6 @@ ${freeRangeSentence()}
 - MCP: ${SITE_URL}/mcp, tool \`check_x402_seller\`
 - OpenAPI: ${SITE_URL}/openapi-core.json
 - API routes: ${SITE_URL}/docs/api.md
-- Pay from code: ${SITE_URL}/docs/sdk.md
+- SDK: ${SITE_URL}/docs/sdk.md
 `;
 }

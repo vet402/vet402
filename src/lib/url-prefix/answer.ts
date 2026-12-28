@@ -4,6 +4,9 @@
 // 売り手が書いた文は出さない。出すのはここと REASON_TEXT の決まった文、数、日時、住所、vet402.com の URL だけ。
 // ============================================================
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
+import { ledgerAmountOf, offerAmountOf } from "@/lib/answer-summary/amount";
+import { amountUnreadable } from "@/lib/answer-summary/before-pay";
+import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { UNJUDGED_ATTEMPT, unjudgedAttempts } from "@/lib/answer-summary/summary";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
@@ -63,6 +66,17 @@ function priceLine(d: VerdictCardData): string {
   return `Price: ${t.amount} on ${t.network}, paid to ${t.payTo} (the last delivered purchase)`;
 }
 
+/** 402 と並べる値を、402 と同じ綴りで 1 行に。読めない値がある時と、402 が整数の額でない網では出さない。 */
+export function matchLine(terms: { network: string; asset: string; amount: string } | null | undefined): string | null {
+  if (!terms || !ADDRESS_RE.test(terms.asset) || amountUnreadable(terms.network)) return null;
+  const own = offerAmountOf(terms.network, terms.asset, terms.amount);
+  const ledger = ledgerAmountOf(terms.network, terms.asset, terms.amount);
+  if (!own || !ledger) return null;
+  // 台帳は 6 桁。402 は資産そのものの桁で書く。
+  const raw = own.decimals >= ledger.decimals ? ledger.units * 10n ** BigInt(own.decimals - ledger.decimals) : null;
+  return raw === null ? null : `In the 402: ${canonicalNetworkId(terms.network)}, asset ${terms.asset}, amount ${raw}. Those purchases may have used other query values.`;
+}
+
 export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: boolean): string {
   const jsonUrl = checkApiUrl(url);
   const d = verdictCardDataFromCheck(check, url, jsonUrl);
@@ -75,11 +89,13 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
       : check.not_in_catalog
         ? `${otherMethod ? `${otherMethod} ` : ""}${NO_RECORD_STEP} Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
         : NO_RECORD_STEP;
+  const match = d.terms && ADDRESS_RE.test(d.terms.payTo) ? matchLine(check.verified_terms) : null;
   const lines = [
     verdictLine(check, dropped),
     `Last delivery: ${check.not_in_catalog ? "none on record" : lastDeliveredLabel(d)}`,
     paidTestsLine(d, check.delivery?.settled_not_delivered ?? 0),
     priceLine(d),
+    ...(match ? [match] : []),
     `Next: ${dropped ? `${URL_PREFIX_FULL_URL_NEXT} ` : ""}${next}`,
     `Record: ${check.record_url ?? "none yet"}`,
     `JSON: ${jsonUrl}`,

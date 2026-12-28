@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import CodeBlock from "@/components/docs/CodeBlock";
+import { AFTER_PAY_DO_RULE } from "@/lib/answer-summary/summary";
 import { keylessAfterPayPerMinute } from "@/lib/api/keyless-limits";
 import { AFTER_PAY_WINDOW_DAYS } from "@/lib/after-pay/check";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
@@ -20,7 +21,7 @@ export const metadata: Metadata = pageMetadata({
 
 const CURL = `curl -sL -X POST https://vet402.com/api/v1/after-pay \\
   -H 'content-type: application/json' \\
-  -d '{"network":"eip155:8453","transaction":"0xTRANSACTION","url":"https://seller.example/api"}'`;
+  -d '{"network":"eip155:8453","transaction":"0xTRANSACTION","payer":"0xYOUR_WALLET","url":"https://seller.example/api"}'`;
 
 export default async function AfterPaymentPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
@@ -59,6 +60,9 @@ export default async function AfterPaymentPage() {
             . No API key. Up to {perMinute} requests a minute per IP.
           </li>
           <li>
+            Follow <code>summary.next</code>. {AFTER_PAY_DO_RULE}
+          </li>
+          <li>
             Read <code>payment.status</code>, <code>payee.status</code>, and <code>delivery</code>.{" "}
             <code>match</code> means the recipient fits a payTo the catalog lists for that URL and method.{" "}
             <code>mismatch</code> means no recipient fits. <code>payee_match_asset_unverified</code> means the recipient
@@ -94,7 +98,13 @@ export default async function AfterPaymentPage() {
           try. The hash is part of the address, so it is in vet402&apos;s request logs. With POST it is in the body.
         </p>
         <p className="doc-p">
-          If a payment came back with an error and you have no transaction hash, look the error up in{" "}
+          If the call timed out and you hold no header and no transaction hash, look for the transfer in your wallet
+          history, and send its hash here. A signed payment that expired unused did not settle. On USDC and other EIP-3009
+          tokens, <code>authorizationState</code> with your address and the nonce is false while it is unused. Until it has
+          expired, it can still settle, so do not sign another one.
+        </p>
+        <p className="doc-p">
+          If a payment came back with an error, look the error up in{" "}
           <Link href="/errors" className="doc-link">
             x402 payment errors
           </Link>

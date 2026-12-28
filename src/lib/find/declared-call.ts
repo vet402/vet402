@@ -49,6 +49,8 @@ export type RequiredInput = {
   /** 売り手の説明（短く切り、指示とリンクを伏せた）。 */
   note?: string;
   one_of?: (string | number | boolean)[];
+  /** one_of を上限で切った時だけ、売り手が並べた値の数。無料の答えだけ（withoutChoiceTotals）。 */
+  one_of_total?: number;
   /** query / body を埋められなかったときだけ、この項目の宣言の見本。 */
   example?: unknown;
   /** 鍵や個人の情報に見える見本を出さなかった。 */
@@ -252,7 +254,11 @@ function describe(place: InputPlace, prefix: string, name: string, field: Rec | 
   const note = sellerNote(own(field, "description"));
   if (note) item.note = note;
   const choices = choicesOf(name, field);
-  if (choices) item.one_of = choices;
+  if (choices) {
+    item.one_of = choices;
+    const total = (own(field, "enum") as unknown[]).length;
+    if (total > choices.length) item.one_of_total = total;
+  }
   return item;
 }
 

@@ -16,7 +16,7 @@ const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}`;
 const URL_A = "https://seller.example/v1/x";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-async function afterPay(o: { listings: number; payTos: number; to: string; attempts: number; scope?: "all" }) {
+async function afterPay(o: { listings: number; payTos: number; to: string; attempts: number; missed?: number; scope?: "all" }) {
   const accepts = Array.from({ length: o.payTos }, (_, i) => ({ network: BASE, pay_to: addr(i + 1), asset: USDC }));
   const rows = Array.from({ length: o.listings }, (_, i) => ({
     ref: { endpoint_id: "e", resource_id: "r", observatory_id: id(i + 1), canonical_url: URL_A, method: "GET", payee_id: null, catalog_status: "listed" as const, first_seen: null, last_seen: null },
@@ -27,7 +27,7 @@ async function afterPay(o: { listings: number; payTos: number; to: string; attem
     now: () => new Date("2026-12-28T00:00:00.000Z"),
     proof: async () => ({ found: true, network: BASE, tx: `0x${"ab".repeat(32)}`, status: "confirmed", block: "1", from: addr(99), to: o.to, asset: USDC, amount: "7000", ambiguous: false, payer_found: null, assets_read: ["USDC"], explorer: null, as_of: "2026-12-28T00:00:00.000Z" }) as never as PaymentRead,
     listingsByUrl: async () => rows, listingsByTx: async () => [], listingsByPayee: async () => [], pastPayees: async () => [],
-    delivery: async () => ({ field: { paidAttempts30d: o.attempts, delivered30d: o.attempts, settledNotDelivered30d: 0, deliveryRateLowerBps30d: null, deliveryRateBand30d: "insufficient", lastAttemptAt30d: null, lastDeliveredAt30d: null, recordUrl: "https://vet402.com/observatory/e/x", network }, purchase_networks: [BASE] }),
+    delivery: async () => ({ field: { paidAttempts30d: o.attempts, delivered30d: o.attempts - (o.missed ?? 0), settledNotDelivered30d: o.missed ?? 0, deliveryRateLowerBps30d: null, deliveryRateBand30d: "insufficient", lastAttemptAt30d: null, lastDeliveredAt30d: null, recordUrl: "https://vet402.com/observatory/e/x", network }, purchase_networks: [BASE] }),
   } as never as AfterPayDeps;
   return buildAfterPay({ network: BASE, transaction: `0x${"ab".repeat(32)}`, payer: null, url: URL_A, method: "GET" }, deps);
 }
@@ -36,7 +36,7 @@ test("返金の根拠の文: 1 件は単数、ほかは複数", async () => {
   for (const attempts of [1, 2, 12]) {
     for (const [listings, payTos] of [[1, 1], [2, 1], [2, 3], [1, 2]] as const) {
       for (const to of [addr(1), addr(77)]) {
-        const text = (await afterPay({ listings, payTos, to, attempts })).refund_basis.summary;
+        const text = (await afterPay({ listings, payTos, to, attempts, missed: 1 })).refund_basis.summary;
         assert.doesNotMatch(text, /\b1 (?:paid requests|payTo entries|listing rows)\b|\b(?:[02-9]|\d\d+) (?:paid request|payTo entry|listing row)\b/, text);
         assert.match(text, new RegExp(`vet402 made ${attempts} paid request${attempts === 1 ? "" : "s"} to this listing itself`));
         assert.match(text, new RegExp(`across ${listings} listing row${listings === 1 ? "" : "s"}\\b`));

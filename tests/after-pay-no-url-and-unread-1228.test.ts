@@ -19,7 +19,7 @@ test("url なしは、どの照合の結果でも this listing と言わない",
     const o = await go(r);
     assert.equal(o.payee.status, want);
     assert.doesNotMatch(o.summary.answer, /this listing/);
-    assert.match(o.summary.next, /^Do not pay again\. Check that payee\.listing\.url is the URL you paid, or ask again with url\. /);
+    assert.match(o.summary.next, /^Do not pay again\. First see whether 0x[0-9a-f]{40} is your wallet\. If it is not, [^.]+\. Check that payee\.listing\.url is the URL you paid, or ask again with url\. /);
   }
 });
 test("XRPL: 通貨名の無い受取額も「読めなかった」", async () => {

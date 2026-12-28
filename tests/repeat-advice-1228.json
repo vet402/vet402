@@ -6,7 +6,7 @@
   "Repeat the same call later with the same idempotencyKey and the same paymentJournal."
  ],
  "other_seller": [
-  "Try another seller on `not_paid`.",
+  "Try another seller on `not_paid`, unless an earlier call returned `may_have_paid`.",
   "  // Choose another seller when it is \"not_paid\".",
   "  // Call again on \"not_paid\".",
   "Another seller is safe to try when no earlier call for the job ended in may_have_paid",
@@ -34,7 +34,8 @@
   "Do not make a new id for a retry.",
   "Do not sign a second payment to test a header fix while the first authorization is open.",
   "Do not sign a second payment to test the fix while the first one is open.",
-  "Keep one signed payment per purchase, and leave the retry to a person or to code that has read the chain."
+  "Keep one signed payment per purchase, and leave the retry to a person or to code that has read the chain.",
+  "Do not pay again on any value of summary.do."
  ],
  "chain_first": [
   "A new run of the code above does not remember that payment, so run the authorization check at https://vet402.com/errors/settle-unconfirmed first, and pay again after it says EXPIRED UNUSED.",
@@ -74,12 +75,10 @@
   "Then read the new price and payTo, and sign one new payment if you accept them."
  ],
  "no_payment": [
-  "`npm install @vet402/sdk viem` (Node 20 or later, ESM).",
   "`safePay` looks for an earlier payment of this job, reads the seller's 402, reads vet402's decision, then reads the 402 again.",
   "After a WARN, a BLOCK, no record or no 402, it may pay one of up to two other sellers with the same input shape, inside `maxUsd`.",
   "`paid`, `may_have_paid` or `not_paid`.",
   "Retries",
-  "A repeat then reads the chain first.",
   "Without the journal, a call after a restart can pay twice.",
   "The default is \"same-use\": when vet402 says WARN or BLOCK, or has no record, or the seller sends no 402, safePay may pay one of up to two other sellers with the same input shape, inside maxUsd.",
   "\"same-use\", // the default: may pay another seller with the same input shape.",
@@ -141,6 +140,7 @@
   "Return the transaction hash with settlement_pending, read the receipt later, and deliver when it confirms.",
   "[How to check an x402 API before you pay](https://vet402.com/blog/how-to-check-an-x402-api-before-paying): read the 402 without paying, apply your own cap, look the URL up with GET /api/v1/check, and a Python script that stops unless the answer is ALLOW and the terms match.",
   "[x402 paid but no response](https://vet402.com/blog/x402-paid-but-no-response): what to check before you sign a second payment, with a transaction hash, without one, and on Solana.",
-  "Without an idempotencyKey it signs again after 24 hours, once the earlier authorization has expired, and the chain is not read."
+  "Without an idempotencyKey it signs again after 24 hours, once the earlier authorization has expired, and the chain is not read.",
+  "The journal is not used there, so a call after a restart can pay twice."
  ]
 }

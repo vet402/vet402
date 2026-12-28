@@ -214,7 +214,7 @@ test("プライバシーの頁が、日ごとの塩付きハッシュを IP を�
   const start = src.indexOf("keyless_decision_caller_days");
   assert.ok(start > 0);
   const li = src.slice(src.lastIndexOf("<li>", start), src.indexOf("</li>", start));
-  assert.match(li, /sha256\(salt \+ IP address\)/);
+  assert.match(li, /sha256\(salt \+ IP address \+ line break\)/);
   assert.match(li, /salt is deleted when the UTC day/);
   assert.match(li, /IP address and User-Agent are not stored/);
   assert.doesNotMatch(li, /\b(we|our|us)\b/i);

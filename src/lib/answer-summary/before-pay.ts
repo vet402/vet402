@@ -17,6 +17,7 @@ import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatc
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
 import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
+import { othersText, type Others30d } from "./others";
 import { PRESIGN_CALL_HOW, presignCall } from "./presign-call";
 import { amountVsLastPrice, MONEY_BEFORE_PAYING, testCountsText, UNJUDGED_ATTEMPT, unjudgedAttempts, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
 
@@ -34,6 +35,7 @@ export type BeforePayInput = {
   verified_pay_to_by_network: readonly { network: string; pay_to: string }[];
   pay_to_flags: readonly unknown[];
   related_listings?: readonly RelatedListing[];
+  others_30d?: Others30d;
 };
 
 export type BeforePayOptions = {
@@ -61,7 +63,7 @@ const restCompare = (call: string): string =>
   `To have vet402 compare them: \`${call}\` ${PRESIGN_CALL_HOW} If they differ, do not pay.`;
 const LIVE = "GET /api/v1/diagnose reads the live 402. GET /api/v1/find looks for a seller with a record.";
 /** 判定は過去の記録の話、do は今する事。どちらに従うかを、判定のすぐ後で言う。 */
-const ALLOW_MEANS = "That is about the past record. do is your step now, before a new payment.";
+const ALLOW_MEANS = "That word is about past purchases. Before you pay, follow the do field.";
 const AFTER = "After paying, check the transaction with check_after_payment or POST /api/v1/after-pay.";
 
 function lastText(input: BeforePayInput): string {
@@ -74,6 +76,12 @@ function lastText(input: BeforePayInput): string {
   }
   const price = ledgerAmountOf(vt.network, vt.asset, vt.amount);
   return `Its last delivered purchase here was ${price ? `${amountText(price)} ` : ""}on ${publicChainLabel(vt.network)} on ${vt.verified_at.slice(0, 10)}.`;
+}
+
+/** 同じ URL の、ほかの網の記録がある時だけ、その網を 1 つ言う。 */
+function otherNetworkText(rows: BeforePayInput["related_listings"]): string {
+  const other = rows?.find((r) => r.relation === "other_network" && r.network);
+  return other ? ` A separate record on ${publicChainLabel(other.network!)} is in related_listings.` : "";
 }
 
 /**
@@ -97,7 +105,7 @@ function strengthText(d: BeforePayInput["delivery"]): string {
 }
 
 /** 掲載の URL に、聞かれたクエリが無い時。試した時の入力は、この問いと同じとは限らない。 */
-function otherInputText(asked: BeforePayOptions["asked"]): string {
+export function otherInputText(asked: BeforePayOptions["asked"]): string {
   if (!asked?.listed || !URL.canParse(asked.url) || !URL.canParse(asked.listed)) return "";
   const { search } = new URL(asked.url);
   return search !== "" && new URL(asked.listed).search !== search ? " Those purchases may have used other query values than yours." : "";
@@ -179,7 +187,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       next: `Treat this as uncertain. reasons says why. ${HOLD} Another seller with a delivered record is the other way.`,
     };
   }
-  const allow = `vet402 says ALLOW. ${ALLOW_MEANS} ${lastText(input)}${strength}${otherInputText(opts.asked)}`;
+  const allow = `vet402 says ALLOW. ${ALLOW_MEANS} ${lastText(input)}${strength}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
   if (input.verified_terms === null) {
     return { answer: allow, do: "compare_first", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
   }
@@ -255,6 +263,7 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
               ? `vet402's own past purchases of this listing in ${c.window_days} days: ${testCountsText(c.paid_attempts, c.delivered, c.settled_not_delivered)}`
               : "no purchase by vet402 on record for this answer",
           }),
+      ...(input.others_30d ? { others_30d: othersText(input.others_30d) } : {}),
     },
   };
 }

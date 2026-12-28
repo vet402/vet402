@@ -19,6 +19,7 @@ import {
   HOME_RESULT_STATES,
 } from "@/lib/site-events";
 import { waitlistFailureKind, waitlistSubmitSource } from "@/lib/site/event-sources";
+import { UTM_SOURCES, utmSourceLabel } from "@/lib/site/utm-sources";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -306,4 +307,87 @@ test("site-events route stores the waitlist source, drops a bad one, and never s
   assert.doesNotMatch(all, /198\.51\.100\.7/);
   assert.doesNotMatch(all, /api\.example\.com/);
   assert.equal(writes.length, 3);
+});
+
+test("utmSourceLabel: a listed name, or null", () => {
+  for (const name of UTM_SOURCES) assert.equal(utmSourceLabel(name), name);
+  assert.equal(utmSourceLabel(" GitHub "), "github");
+  for (const raw of ["", "direct", "someone@example.com", "x.com", "newsletter-42", "x".repeat(400), null, undefined, 1, {}]) {
+    assert.equal(utmSourceLabel(raw), null);
+  }
+});
+
+test("track sends u for a listed utm_source and leaves every other value in the browser", async () => {
+  const { track } = await import("../src/lib/analytics");
+  const sent: string[] = [];
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      sendBeacon: (_url: string, blob: Blob) => {
+        void blob.text().then((t) => sent.push(t));
+        return true;
+      },
+    },
+  });
+  try {
+    track("lp_view", { source: "GitHub" });
+    track("lp_view", { source: "someone@example.com" });
+    track("lp_view", { source: "direct" });
+    track("lp_view");
+    await new Promise((r) => setTimeout(r, 10));
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "navigator", saved);
+    else delete (globalThis as { navigator?: unknown }).navigator;
+  }
+  const plain = JSON.stringify({ e: "lp_view", p: "/", r: "internal" });
+  assert.deepEqual(sent, [JSON.stringify({ e: "lp_view", p: "/", r: "internal", u: "github" }), plain, plain, plain]);
+});
+
+test("site-events route stores a listed utm_source for the home page view and no other value", async () => {
+  const { POST } = await import("../src/app/api/v1/site-events/route");
+  const writes: string[][] = [];
+  __setDbForTests({
+    insert: () => ({ values: () => ({ onConflictDoUpdate: () => ({ returning: async () => [] }) }) }),
+    execute: async (q: unknown) => {
+      writes.push(((q as { queryChunks?: unknown[] }).queryChunks ?? []).filter((c): c is string => typeof c === "string"));
+      return { rows: [] };
+    },
+  } as never);
+  setAfterResponseSchedulerForTest((fn) => {
+    void fn();
+  });
+  const sourceOf = async (body: Record<string, unknown>) => {
+    writes.length = 0;
+    const res = await POST(
+      new Request("http://localhost/api/v1/site-events", {
+        method: "POST",
+        headers: { "user-agent": "Mozilla/5.0", "sec-fetch-site": "same-origin", "x-forwarded-for": "198.51.100.8" },
+        body: JSON.stringify(body),
+      }) as never,
+    );
+    assert.equal(res.status, 204);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(writes.length, 1);
+    assert.ok(!JSON.stringify(writes).includes("someone@example.com"));
+    return writes[0]![3];
+  };
+  assert.equal(await sourceOf({ e: "lp_view", p: "/", r: "internal", u: "discord" }), "discord");
+  assert.equal(await sourceOf({ e: "lp_view", p: "/", r: "internal", u: "someone@example.com" }), "internal");
+  assert.equal(await sourceOf({ e: "lp_view", p: "/", r: "internal" }), "internal");
+  assert.equal(await sourceOf({ e: "page_view", p: "/", r: "www.google.com", u: "x" }), "google");
+});
+
+test("privacy page: names each utm_source label that can be stored", () => {
+  const privacy = readFileSync(join(ROOT, "src/app/legal/privacy/page.tsx"), "utf8").replace(/\s+/g, " ");
+  const m = privacy.match(/has a <code>utm_source<\/code> tag[\s\S]*?is not sent or stored with this count/);
+  assert.ok(m, "utm_source sentence");
+  for (const name of UTM_SOURCES) assert.ok(m[0].includes(`<code>${name}</code>`), name);
+});
+
+test("the home page sends the utm_source tag with its lp_view", () => {
+  const home = readFileSync("src/app/page.tsx", "utf8");
+  assert.match(home, /<TrackView event="lp_view" withUtmSource \/>/);
+  const trackView = readFileSync("src/components/site/TrackView.tsx", "utf8");
+  assert.match(trackView, /if \(withUtmSource\) \{\s*extra\.source =\s*new URLSearchParams\(window\.location\.search\)\.get\("utm_source"\)/);
 });

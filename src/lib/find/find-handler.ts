@@ -22,7 +22,7 @@ import {
   type CallFilterActive,
 } from "./call-filter";
 import { deliveredOn, listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
-import { checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
+import { shownCheck, shownOthers, checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
 import { FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import {
   parsePayWith,
@@ -36,10 +36,10 @@ import {
 } from "./pay-with";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
-import { callWithFor, callWithUnreadable, namedUnmarked } from "./call-with";
+import { callWithFor, callWithUnreadable, namedUnmarked, withoutChoiceTotals } from "./call-with";
 import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
-import { jobOf, jobOfPath, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
+import { jobOf, jobOfPath, matchNote, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
 
 import {
   allowedFindQueryKeys,
@@ -297,7 +297,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
   const payWith = payParse.value;
   const callFilter: CallFilterActive | null = callParse.value;
   const emptyCallFilter: Record<string, unknown> = callFilter
-    ? { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: emptyLeftOut() }
+    ? { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: emptyLeftOut(), ...(options.shortRule ? { kept: 0 } : {}) }
     : {};
   const emptyPayWith = payWith ? { pay_with: payWithSummary(payWith, 0, 0) } : {};
 
@@ -478,7 +478,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
       payWithTop = { pay_with: payWithSummary(payWith, out.payable, out.notPayable) };
       if (callFilter) {
-        callFilterTop = { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: out.leftOut };
+        callFilterTop = { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: out.leftOut, ...(options.shortRule ? { kept: out.kept } : {}) };
       }
     }
     const picked = checker ? await readChecks(() => pickChecked(rankWithout, cap, checker), deps.checkDeadlineMs) : null;
@@ -518,10 +518,12 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             last_paid_test_at: s.lastAttemptAt,
             ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
             record_url: recordUrlOf(s.observatoryId),
-            ...(picked ? { check: picked.checks.get(s.observatoryId)! } : {}),
+            ...(picked ? { check: shownCheck(picked.checks.get(s.observatoryId)!) } : {}),
+            ...(options.shortRule ? shownOthers(picked?.checks.get(s.observatoryId)) : {}),
+            ...(options.shortRule && basis === "q" ? { match: matchWordsOf(input, s), ...matchNote(matchWordsOf(input, s), queryTerms) } : {}),
             rank: i + 1,
             next: i + 1 < rankedList.length ? i + 2 : null,
-            call_with: details === null ? callWithUnreadable(s) : options.shortRule ? namedUnmarked(callWithFor(s, detail?.declared)) : callWithFor(s, detail?.declared),
+            call_with: details === null ? callWithUnreadable(s) : options.shortRule ? namedUnmarked(callWithFor(s, detail?.declared)) : withoutChoiceTotals(callWithFor(s, detail?.declared)),
           };
           const payFields = payRecords ? payWithPublicFields(payRecords.get(s.observatoryId)!) : {};
           if (!discovery.options.extended) return { ...base, ...payFields };
@@ -538,7 +540,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
           ? { how_to_use: FIND_HOW_TO_USE }
           : { no_match: noMatchOf({ q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
         ...excludedBlock,
-        ...(options.shortRule && picked && rankedList.length > 0 ? { more_sellers: picked.more } : {}),
+        ...(options.shortRule && picked && rankedList.length > 0 ? moreSellers(picked.more, picked.next) : {}),
         ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,

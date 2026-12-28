@@ -22,7 +22,7 @@ import { resolve, type EndpointRef } from "@/lib/resolve/lookup";
 import { rowsOf } from "@/lib/settlements/upsert";
 import { shownSellerUrl } from "@/lib/short-url/seller-url";
 import { keepAliveUntilSettled } from "@/lib/util/after-response";
-import { AfterPayReadUnfinished, declaredFromAccept, sameNetwork, type AfterPayCandidate, type AfterPayDeliveryQuery, type AfterPayDeps, type PastPayee, type PayToHosts } from "./check";
+import { AfterPayReadUnfinished, declaredFromAccept, sameNetwork, type AfterPayCandidate, type AfterPayDeliveryQuery, type AfterPayDeps, type OwnPurchase, type PastPayee, type PayToHosts } from "./check";
 import { readAsksNow } from "./live-402";
 import type { LastDelivered, Looked } from "./summary";
 
@@ -220,6 +220,29 @@ export async function lastDelivered(q: { endpointIds: string[]; network: string 
   return rows[0] ?? null;
 }
 
+/** 網と取引で vet402 の公開の購入を 1 行引く（一意索引 x402_l1_purchases_tx_unique）。公開でない行も、行が無い時も null。 */
+export async function ownPurchase(q: { network: string; tx: string }): Promise<OwnPurchase | null> {
+  const db = getDb();
+  if (!db) return null;
+  const rows = rowsOf<OwnPurchase & { tx_hash: string }>(
+    await timedDbExecute(() =>
+      db.execute(sql`
+        SELECT p.endpoint_id::text AS endpoint_id, p.payer, p.tx_hash, (${sql.raw(deliveredPredicate("p"))}) IS TRUE AS delivered,
+               to_char(p.attempted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at
+        FROM x402_l1_purchases p
+        WHERE p.tx_hash IS NOT NULL
+          AND p.network = ${q.network}
+          AND lower(p.tx_hash) = lower(${q.tx})
+          AND ${sql.raw(publicPurchaseVisible("p"))}
+        LIMIT 1`),
+    ),
+  );
+  const row = rows[0];
+  // hex は大小どちらでも同じ取引。base58 は大小で別の取引なので、そのまま一致した時だけ。
+  if (!row || (!/^(?:0x)?[0-9a-fA-F]{64}$/.test(q.tx) && row.tx_hash !== q.tx)) return null;
+  return { endpoint_id: row.endpoint_id, payer: row.payer, attempted_at: row.attempted_at, delivered: row.delivered };
+}
+
 /** 取引が入ったブロックの時刻。EVM の網だけを読む（ほかの網は not_looked_up）。 */
 export async function paidAt(payment: PaymentProof, clientFor: typeof evmVerifyClientFor = evmVerifyClientFor): Promise<Looked<string>> {
   const net = classifyPaymentNetwork(payment.network);
@@ -256,6 +279,7 @@ export function productionAfterPayAnswerDeps(): AfterPayDeps | null {
       }
     },
     lastDelivered,
+    ownPurchase,
     payToHosts,
     asksNow: (q) => readAsksNow(q),
     paidAt: (payment) => paidAt(payment),

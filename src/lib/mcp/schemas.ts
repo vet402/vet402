@@ -7,6 +7,7 @@
 // ============================================================
 import { z } from "zod";
 import { afterPaymentSummarySchema, answerSummarySchema, NULL_REASONS } from "@/lib/answer-summary/summary";
+import { OTHERS_NOTE } from "@/lib/answer-summary/others";
 import { ERC8004_NO_PROOF_REASONS, ERC8004_UNREADABLE_REASONS } from "@/lib/erc8004-check/types";
 import { SAFE_PAY_PROTECT_REASON_CODES } from "@/lib/protect/protect-reason-codes";
 import { LOST_SALES_WINDOW_DAYS, SELLER_LOST_KINDS } from "@/lib/sellers/lost-sales";
@@ -138,6 +139,7 @@ const requiredInputOut = z
     type: z.string(),
     note: z.string().optional().describe("Seller text, cut to 80 characters."),
     one_of: z.array(scalarOut).optional(),
+    one_of_total: z.number().int().optional().describe("How many values the seller allows, when one_of shows only the first ones."),
     example: z.unknown().optional().describe("A value from the seller's declaration. Present when query or body could not be filled."),
     example_withheld: z.literal(true).optional().describe("The declared example looked like a key or personal data, or was too long, and is not repeated."),
   })
@@ -148,6 +150,7 @@ export const callWithOut = z
   .object({
     method: z.string().nullable(),
     url: z.string(),
+    about: z.string().optional().describe("How to read the values in query and body, and what ready means."),
     query: z.record(z.string(), scalarOut).nullable(),
     body: z.unknown(),
     source: z
@@ -155,7 +158,8 @@ export const callWithOut = z
       .nullable()
       .describe("seller_declared: built from the seller's catalog entry. It is not a request vet402 sent."),
     reason: z.string().nullable().describe("Why query and body hold no complete example, as a code and one sentence."),
-    ready: z.boolean().optional().describe("true when url, query and body hold every input the seller marks as required. false when vet402 cannot tell."),
+    ready: z.boolean().optional().describe("true when you can send this as it is. false when a value is missing or vet402 cannot tell."),
+    ready_with_your_values: z.literal(true).optional().describe("Every input the seller marks as required is here, with example values. Put in your own."),
     content_type: z.string().nullable().optional(),
     declared: z
       .object({
@@ -933,10 +937,14 @@ export const relatedListingSchema = z
   })
   .strict();
 
+/** ほかの財布の支払い。find の行と check の答えが同じ形で返す。 */
+const others30dOut = z.object({ payments: z.number().int(), wallets: z.number().int() }).strict().describe(OTHERS_NOTE);
+
 export const checkSellerOutput = z
   .object({
     summary: answerSummarySchema.optional(),
     how_to_read: z.string().optional(),
+    others_30d: others30dOut.optional(),
     evidence_age: evidenceAgeSchema.nullable(),
     canonical_url: z.string().nullable(),
     method: z.string().nullable(),
@@ -1288,6 +1296,7 @@ export const findSellersOutput = z
     note: z.string().nullable().optional(),
     known_jobs: z.array(z.string()).optional(),
     searched_as: z.array(z.string()).optional().describe("The names vet402 searched for when query used other words."),
+    searched_as_note: z.string().optional(),
     words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from. They leave no seller out."),
     words_not_used_note: z.string().optional(),
     no_match: z
@@ -1301,6 +1310,8 @@ export const findSellersOutput = z
       .describe("Present when sellers is empty for a query."),
     excluded_block: z.number().int().optional().describe("Listings left out because check_x402_seller answers BLOCK for them."),
     more_sellers: z.boolean().optional().describe("true when more sellers passed the same conditions. Raise limit, up to 10, to see them."),
+    more_sellers_note: z.string().optional(),
+    more_sellers_urls: z.array(z.string()).optional().describe("The next sellers, without a verdict. Check one before you pay it."),
     checked_not_shown: z
       .object({ allow: z.number().int(), warn: z.number().int(), no_verdict: z.number().int() })
       .strict()
@@ -1334,6 +1345,7 @@ export const findSellersOutput = z
             .strict()
             .optional()
             .describe("The check_x402_seller verdict for this row. Rows with WARN come after rows with ALLOW."),
+          others_30d: others30dOut.optional(),
           call_with: callWithOut
             .optional()
             .describe("How to call this seller. Example values show the shape, so put in your own. Left out on lower rows when the answer would be too long. check_x402_seller returns it for one URL."),
@@ -1501,7 +1513,7 @@ export const checkAfterPaymentOutput = z
         note: z.string().nullable(),
       })
       .strict(),
-    refund_basis: z.object({ grounds: z.array(z.string()), summary: z.string() }).strict(),
+    refund_basis: z.object({ about: z.string(), grounds: z.array(z.string()), summary: z.string() }).strict(),
     null_reasons: z.record(z.string(), z.enum(NULL_REASONS)),
     as_of: iso,
     documentation: z.string(),

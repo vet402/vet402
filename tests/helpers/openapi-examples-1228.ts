@@ -165,7 +165,7 @@ export const OPENAPI_EXAMPLE_RUNS: Record<string, ExampleRun> = {
             ],
           }),
           checkRows: async (rows) =>
-            new Map(rows.map((r) => [r.observatoryId, { recommendation: "ALLOW" as const, reason_codes: ["l0_pass", "l1_delivered"], checked_at: NOW }])),
+            new Map(rows.map((r) => [r.observatoryId, { recommendation: "ALLOW" as const, reason_codes: ["l0_pass", "l1_delivered"], checked_at: NOW, others: { payments: 41, wallets: 7 } }])),
           listingDetails: async (ids) =>
             new Map(
               ids.map((id) => [id, { declared: { declaredSchema: WEATHER_SCHEMA, declaredInput: { queryParams: { city: "Osaka" } } }, deliveredByNetwork: { [BASE]: 12 - Number(id.slice(-1)) } }]),

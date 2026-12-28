@@ -1,6 +1,6 @@
 // ============================================================
 // https://vet402.com/tx/<網>/<取引> の文字の答え（2026-12-28）。POST /api/v1/after-pay の本文を短い文字に直すだけの純関数。
-// 1 行目はいつも「払い直さない」。after-pay の決まりと同じで、「もう 1 度払ってよい」とは一度も言わない。
+// 1 行目はいつも「払い直さない」か「自分の取引の番号を探す」。after-pay の決まりと同じで、「もう 1 度払ってよい」とは一度も言わない。
 // 買った URL は聞いていないので、合った・違うは after-pay の文（掲載から引いたと書いてある）をそのまま使う。
 // ============================================================
 import type { AfterPayResult } from "@/lib/after-pay/check";
@@ -15,7 +15,8 @@ import { shownSellerUrl } from "./seller-url";
 const ADDRESS_RE = /^[A-Za-z0-9:._-]{1,128}$/;
 const AFTER_PAY_URL = `${SITE_URL}/api/v1/after-pay`;
 
-const lead = (d: string) => (d === "do_not_pay_again" ? "DO NOT PAY AGAIN." : "DO NOT PAY AGAIN YET.");
+const lead = (d: string) =>
+  d === "find_your_hash" ? "DO NOT PAY AGAIN YET. FIND YOUR OWN TRANSACTION HASH." : d === "do_not_pay_again" ? "DO NOT PAY AGAIN." : "DO NOT PAY AGAIN YET.";
 
 function paidLine(r: AfterPayResult): string | null {
   const m = r.summary.money;

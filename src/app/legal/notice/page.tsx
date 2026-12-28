@@ -86,7 +86,7 @@ export default async function LegalNoticePage() {
           <div className="doc-head-col">
             <span>vet402</span>
             <span>x402 Economy</span>
-            <span>November 2026</span>
+            <span>{LEGAL_NOTICE_DISPLAY}</span>
           </div>
         </div>
         <div>
@@ -330,8 +330,18 @@ export default async function LegalNoticePage() {
                   the one that applies.
                 </p>
                 <p>
-                  <strong>Payment:</strong> USDC on Base over x402. The seller check can also be paid in USDC on
-                  Solana over MPP.
+                  <strong>Payment:</strong> USDC on Base over x402.{" "}
+                  {rails.base === null
+                    ? "The paid seller check and the paid seller search take no payment on Base at the moment. "
+                    : ""}
+                  {solanaOverage
+                    ? rails.base === null
+                      ? "The paid seller check at /api/v1/paid/check can be paid in USDC on Solana over MPP. The RWA facts record takes USDC on Base."
+                      : "The paid seller check at /api/v1/paid/check can also be paid in USDC on Solana over MPP. The paid seller search and the RWA facts record take USDC on Base."
+                    : "Payment in USDC on Solana over MPP is closed at the moment."}{" "}
+                  {overageOffered
+                    ? "A key-less check past the free limit is a separate purchase, and its payment methods are in its own row below."
+                    : null}
                 </p>
                 <p>
                   <strong>When the service is provided:</strong> the answer to the call is the service, and it comes
