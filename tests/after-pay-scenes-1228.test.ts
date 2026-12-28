@@ -124,8 +124,8 @@ async function run(s: Scene) {
 // ---- 文 ----
 const UNSEEN = "vet402 did not see the response to your request.";
 /** 争う理由がある時（grounds が空でない）は、根拠の文をそのまま送らせる。 */
-const CLOSE_WITH_GROUNDS = `Do not pay again. If no usable response reached you, send refund_basis.summary to the seller of the URL you called. ${UNSEEN}`;
-const CLOSE = `Do not pay again. refund_basis lists no reason to dispute this payment. If no usable response reached you, send the seller your request and the response you got, with refund_basis.summary. ${UNSEEN}`;
+const CLOSE_WITH_GROUNDS = `Do not pay again. If no usable response reached you, send refund_basis.summary to the seller of the URL you called. If it came back with no results in it, ask the seller whether it charges for that. vet402 counts a non-empty 2xx as delivered and does not judge the results. ${UNSEEN}`;
+const CLOSE = `Do not pay again. refund_basis lists no reason to dispute this payment. If no usable response reached you, send the seller your request and the response you got, with refund_basis.summary. If it came back with no results in it, ask the seller whether it charges for that. vet402 counts a non-empty 2xx as delivered and does not judge the results. ${UNSEEN}`;
 const NO_402 = " If you did not keep that 402, GET https://vet402.com/api/v1/diagnose with the url and method you paid reads the seller's current one, which can have changed since.";
 const TERMS = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
 const ASSET = `Do not pay again. Compare payment.asset with the asset in the 402 you accepted. ${UNSEEN}${NO_402}`;

@@ -34,7 +34,8 @@
   "Do not make a new id for a retry.",
   "Do not sign a second payment to test a header fix while the first authorization is open.",
   "Do not sign a second payment to test the fix while the first one is open.",
-  "Keep one signed payment per purchase, and leave the retry to a person or to code that has read the chain."
+  "Keep one signed payment per purchase, and leave the retry to a person or to code that has read the chain.",
+  "Do not pay again on any value of summary.do."
  ],
  "chain_first": [
   "A new run of the code above does not remember that payment, so run the authorization check at https://vet402.com/errors/settle-unconfirmed first, and pay again after it says EXPIRED UNUSED.",
@@ -78,7 +79,6 @@
   "After a WARN, a BLOCK, no record or no 402, it may pay one of up to two other sellers with the same input shape, inside `maxUsd`.",
   "`paid`, `may_have_paid` or `not_paid`.",
   "Retries",
-  "A repeat then reads the chain first.",
   "Without the journal, a call after a restart can pay twice.",
   "The default is \"same-use\": when vet402 says WARN or BLOCK, or has no record, or the seller sends no 402, safePay may pay one of up to two other sellers with the same input shape, inside maxUsd.",
   "\"same-use\", // the default: may pay another seller with the same input shape.",
@@ -138,6 +138,7 @@
   "The same signed payment was sent twice",
   "Your own code calls again and signs again",
   "Return the transaction hash with settlement_pending, read the receipt later, and deliver when it confirms.",
-  "Without an idempotencyKey it signs again after 24 hours, once the earlier authorization has expired, and the chain is not read."
+  "Without an idempotencyKey it signs again after 24 hours, once the earlier authorization has expired, and the chain is not read.",
+  "The journal is not used there, so a call after a restart can pay twice."
  ]
 }

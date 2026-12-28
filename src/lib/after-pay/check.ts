@@ -621,7 +621,7 @@ function ownOf(parts: FinishParts, own: Looked<OwnPurchase>): SummaryContext["ow
 }
 
 const REFUND_ABOUT =
-  "An empty grounds list means vet402 found no reason here to dispute this payment. It does not say that a usable response reached you.";
+  "An empty grounds list means vet402 found no reason here to dispute this payment. It does not say that a usable response reached you. summary leaves out a record of deliveries alone, which is in delivery.";
 const REFUND_ABOUT_OWN = "This is vet402's own purchase, so do not send this text to a seller as yours.";
 
 async function finish(parts: FinishParts): Promise<AfterPayResult> {
@@ -728,7 +728,10 @@ export function refundSummary(parts: Parts): string {
     } else {
       lines.push(`Recipient: no listing in the vet402 catalog matches this payment, so the recipient was not compared.`);
     }
-    if (delivery.status === "delivered" || delivery.status === "not_delivered" || delivery.status === "mixed" || delivery.status === "no_settled_record") {
+    // 届いた記録だけの時は、呼び手が売り手に送る文に入れない（delivery の欄には出る。about がそう言う）。
+    if (delivery.status === "delivered") {
+      // 書かない
+    } else if (delivery.status === "not_delivered" || delivery.status === "mixed" || delivery.status === "no_settled_record") {
       const rest = unjudgedAttempts(delivery.paid_attempts_30d ?? 0, delivery.delivered_30d ?? 0, delivery.settled_not_delivered_30d ?? 0);
       const counts = `Delivered with a non-empty 2xx: ${delivery.delivered_30d}. Paid without that: ${delivery.settled_not_delivered_30d}.${rest > 0 ? ` In the other ${rest}, vet402 confirmed no payment, could not judge the result, or caused it itself.` : ""} Record: ${delivery.record_url}`;
       if (delivery.counts_scope === "paid_chain") {

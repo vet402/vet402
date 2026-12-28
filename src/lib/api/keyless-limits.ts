@@ -139,9 +139,9 @@ export function signupKeylessDailySuccessFragment(): string | null {
  */
 export function freeRangeSentence(): string {
   const check = keylessDailyEnabled()
-    ? `Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} calls per IP each UTC day are free on /api/v1/check, up to ${keylessResolvePerMinute()} a minute. Calls to /api/v1/decision count toward the same ${KEYLESS_DAILY_FREE_LIMIT}. Past it, /api/v1/check answers 402 or 429: get a free key, or on 402 pay ${overagePriceUsdcLabel()} USDC on Base per call.`
+    ? `Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} calls per IP each UTC day are free on /api/v1/check and /api/v1/decision together, up to ${keylessResolvePerMinute()} a minute. Past it, /api/v1/check answers 402 or 429: get a free key, or on 402 pay ${overagePriceUsdcLabel()} USDC on Base per call.`
     : `Without a key, /api/v1/check is free up to ${keylessResolvePerMinute()} calls a minute per IP.`;
-  return `${check} /api/v1/find is free up to ${keylessResolvePerMinute()} calls a minute per IP${keylessDailyEnabled() ? " and has no per-day count" : ""}.`;
+  return `${check} /api/v1/find is free up to ${keylessResolvePerMinute()} calls a minute per IP.${keylessDailyEnabled() ? " Find, presign and after-pay have no per-day count." : ""}`;
 }
 
 export const KEYLESS_READ_STOP = "Keyless reads of /decision can be paused by the operator.";

@@ -39,7 +39,7 @@ import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor, callWithUnreadable, namedUnmarked, withoutChoiceTotals } from "./call-with";
 import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
-import { jobOf, jobOfPath, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
+import { jobOf, jobOfPath, matchNote, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
 
 import {
   allowedFindQueryKeys,
@@ -520,7 +520,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             record_url: recordUrlOf(s.observatoryId),
             ...(picked ? { check: shownCheck(picked.checks.get(s.observatoryId)!) } : {}),
             ...(options.shortRule ? shownOthers(picked?.checks.get(s.observatoryId)) : {}),
-            ...(options.shortRule && basis === "q" ? { match: matchWordsOf(input, s) } : {}),
+            ...(options.shortRule && basis === "q" ? { match: matchWordsOf(input, s), ...matchNote(matchWordsOf(input, s), queryTerms) } : {}),
             rank: i + 1,
             next: i + 1 < rankedList.length ? i + 2 : null,
             call_with: details === null ? callWithUnreadable(s) : options.shortRule ? namedUnmarked(callWithFor(s, detail?.declared)) : withoutChoiceTotals(callWithFor(s, detail?.declared)),
@@ -540,7 +540,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
           ? { how_to_use: FIND_HOW_TO_USE }
           : { no_match: noMatchOf({ q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
         ...excludedBlock,
-        ...(options.shortRule && picked && rankedList.length > 0 ? moreSellers(picked.more) : {}),
+        ...(options.shortRule && picked && rankedList.length > 0 ? moreSellers(picked.more, picked.next) : {}),
         ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,

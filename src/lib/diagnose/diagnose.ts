@@ -23,6 +23,8 @@ type FetchImpl = NonNullable<SafeFetchOptions["fetchImpl"]>;
 export type DiagnoseLiveInput = {
   url: string;
   method?: string;
+  /** 払う網（CAIP-2）。 */
+  network?: string;
   fetchImpl?: FetchImpl;
   resolve?: AddressResolver;
   now?: () => Date;
@@ -71,6 +73,7 @@ export async function diagnoseLive(input: DiagnoseLiveInput): Promise<DiagnoseLi
     requestedUrl: input.url,
     method,
     now: now(),
+    ...(input.network ? { network: input.network } : {}),
   });
 
   try {

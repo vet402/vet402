@@ -21,6 +21,11 @@ import type { TokenAmount } from "./amount";
  */
 export const SUMMARY_DO = ["pay", "compare_first", "ask_user", "do_not_pay", "do_not_pay_again", "do_not_pay_again_yet", "find_your_hash"] as const;
 export type SummaryDo = (typeof SUMMARY_DO)[number];
+/** 払った後の答えが返す値の全部。afterPaySummary の型がこれなので、足し忘れは tsc が止める。 */
+export const AFTER_PAY_DO = ["do_not_pay_again", "do_not_pay_again_yet", "find_your_hash"] as const satisfies readonly SummaryDo[];
+export type AfterPayDo = (typeof AFTER_PAY_DO)[number];
+/** 払い直しの決まり。値を並べると、値を足した時に漏れるので、並べずに言う。入口・docs・openapi・llms.txt・MCP・after-payment 頁が同じ文を使う。 */
+export const AFTER_PAY_DO_RULE = "Do not pay again on any value of summary.do.";
 
 /** not_checked = 支払いを読む答えではない（払う前）。unknown = 読もうとしたが言えない。 */
 export const SUMMARY_MOVED = ["yes", "no", "unknown", "not_checked"] as const;

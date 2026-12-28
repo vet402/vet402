@@ -56,7 +56,7 @@ test("vet402 自身の公開の購入: 最初にそう言い、する事は自�
   checkAfterPaymentOutput.parse(JSON.parse(JSON.stringify(out)));
   assert.match(answerText("check_after_payment", out as never), /find_your_hash/);
   const tx = shortTxText(await afterPay({ own: async () => OWN, url: null }), { network: BASE, transaction: TX }, null, false);
-  assert.match(tx, /^FIND YOUR OWN TRANSACTION HASH\. This transaction is vet402's own purchase of a URL in its catalog on 2026-11-28/);
+  assert.match(tx, /^DO NOT PAY AGAIN YET\. FIND YOUR OWN TRANSACTION HASH\. This transaction is vet402's own purchase of a URL in its catalog on 2026-11-28/);
   assert.match((await afterPay({ own: async () => OWN, url: "https://other.example/y" })).summary.answer, /own purchase of a different URL from the one you sent on 2026-11-28/);
   assert.match((await afterPay({ own: async () => ({ ...OWN, delivered: false }) })).summary.answer, /and vet402 does not count it as delivered\./);
 });

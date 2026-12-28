@@ -1714,7 +1714,7 @@ export async function findSellers(
       ...(phraseJob ? {} : wordsNotUsed),
       ...(!phraseJob && unread.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
       sellers,
-      ...(picked && sellers.length > 0 ? moreSellers(picked.more) : {}),
+      ...(picked && sellers.length > 0 ? moreSellers(picked.more, picked.next) : {}),
       ...excludedBlock,
       ...(sellers.length > 0
         ? {}

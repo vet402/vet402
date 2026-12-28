@@ -13,14 +13,14 @@ export const SDK_PAGE_EXAMPLE = `import { createFilePaymentJournal, safePay } fr
 // Create once, not per call
 const paymentJournal = createFilePaymentJournal("./payments");
 const result = await safePay("https://api.example.com/v1/quote", undefined, {
-  account, // your viem account
+  account,
   maxUsd: 0.05,
   fallback: "off",
-  idempotencyKey: "quote-1234", // one per purchase
+  idempotencyKey: "quote-1234",
   paymentJournal,
 });
-const finished = result.status === "paid" || result.status === "no_payment_required";
-if (finished && result.response) handle(result.response);
+const done = result.status === "paid" || result.status === "no_payment_required";
+if (done && result.response) handle(result.response);
 else report(result.status, result.reasonCodes, result.paymentState);`;
 
 export function renderSdkMarkdown(): string {
@@ -32,9 +32,9 @@ export function renderSdkMarkdown(): string {
 ${SDK_PAGE_EXAMPLE}
 \`\`\`
 
-## Before it signs
+## Checks
 
-\`safePay\` looks for an earlier payment of this job, reads the seller's 402, reads vet402's decision, then reads the 402 again. It signs on ALLOW when payTo, network, USDC contract and amount match the last delivered purchase. A lower amount passes. On WARN, BLOCK, NO RECORD or NOT CHECKED nothing is signed for that seller. It pays USDC on Base or \`network: "base-sepolia"\`.
+\`safePay\` looks for an earlier payment of this job, reads the seller's 402, reads vet402's decision, then reads the 402 again. It signs on ALLOW when payTo, network, USDC contract and amount match the last delivered purchase. A lower amount passes. On WARN, BLOCK, NO RECORD or NOT CHECKED nothing is signed for that seller. It pays USDC on Base or \`base-sepolia\`. \`payOrRefuse\` also pays on Solana. The journal is not used there, so a call after a restart can pay twice.
 
 ## fallback
 
@@ -49,9 +49,9 @@ ${SDK_PAGE_EXAMPLE}
 
 ## Retries
 
-Use one \`idempotencyKey\` per purchase and keep the \`createFilePaymentJournal\` folder. A repeat then reads the chain first. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can. One worker per job.
+Use one \`idempotencyKey\` per purchase and keep the \`createFilePaymentJournal\` folder. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can. One worker per job.
 
-## Out of free calls
+## Free calls
 
 \`status\` is \`degraded\` with \`keyless_daily_limit\` in \`reasonCodes\`, and nothing is signed. Pass \`apiKey\` (${SITE_URL}/signup). One free call per seller it checks. ${freeRangeSentence()}
 

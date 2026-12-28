@@ -1311,6 +1311,7 @@ export const findSellersOutput = z
     excluded_block: z.number().int().optional().describe("Listings left out because check_x402_seller answers BLOCK for them."),
     more_sellers: z.boolean().optional().describe("true when more sellers passed the same conditions. Raise limit, up to 10, to see them."),
     more_sellers_note: z.string().optional(),
+    more_sellers_urls: z.array(z.string()).optional().describe("The next sellers, without a verdict. Check one before you pay it."),
     checked_not_shown: z
       .object({ allow: z.number().int(), warn: z.number().int(), no_verdict: z.number().int() })
       .strict()

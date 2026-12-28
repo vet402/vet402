@@ -3307,7 +3307,7 @@ paths:
         `price_unverified` means vet402 could not compare the amount: an XRPL or Hedera accept, an asset whose decimals
         vet402 does not know, or an amount of 0. A lower amount than the record matches.
         `accepts[].reason_codes` holds these words. stop means do not pay that offer. ask means do not pay it until your user decides.
-        - `payee_mismatch` (stop): payTo is not the recipient on record.
+        - `payee_mismatch` (stop): payTo is not the recipient on record. Letter case counts on Solana and not in a 0x address.
         - `price_above_declared` (stop): the amount is above the one vet402 paid.
         - `chain_or_asset_mismatch` (stop): the scheme or asset is not the one vet402 paid with.
         - `payee_unverified_on_rail` (ask): vet402 has no delivery to this payTo on this chain (rail means chain).
@@ -4166,7 +4166,8 @@ paths:
                   warn: 0
                   no_verdict: 0
                 more_sellers: true
-                more_sellers_note: Ask again with a higher limit, up to 10, to see them.
+                more_sellers_note: Ask again with a higher limit, up to 10, to see them. more_sellers_urls has the next ones without their verdict, so check one before you pay it.
+                more_sellers_urls: ["https://api.example.com/v1/forecast"]
                 rule: >-
                   Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered
                   by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid
@@ -4203,9 +4204,10 @@ paths:
                     type: array
                     items: { type: string }
                     description: The uses vet402 searched for when q names them in other words. Email verification is read as email check.
-                  searched_as_note: { type: string, description: Present with searched_as. }
-                  more_sellers_note: { type: string, description: Present when more_sellers is true. }
-                  more_sellers: { type: boolean, description: "true when more sellers passed the same conditions." }
+                  searched_as_note: { type: string }
+                  more_sellers_note: { type: string }
+                  more_sellers_urls: { type: array, items: { type: string }, description: The next sellers without a verdict. }
+                  more_sellers: { type: boolean, description: "More sellers passed." }
                   excluded_block:
                     type: integer
                     description: Listings left out because GET /api/v1/check answers BLOCK for them. Counts the candidates vet402 checked for this answer (the first ones up to the limit, 3 more when one of them is not ALLOW, and up to two more reads when a BLOCK row leaves the top). Another method or network of the same URL can still be in alternatives.
@@ -4301,6 +4303,7 @@ paths:
                             payments: { type: integer }
                             wallets: { type: integer }
                         match: { type: array, items: { type: string }, description: "Words of q in the URL path or description of this row. Not on GET /api/v1/paid/find." }
+                        match_note: { type: string }
                         rank: { type: integer, description: "Call order, starting at 1." }
                         next: { type: integer, nullable: true, description: "The rank to call when this seller does not deliver. Null on the last." }
                         call_with: { $ref: "#/components/schemas/CallWith" }
@@ -4595,6 +4598,11 @@ paths:
           required: false
           schema: { type: string, enum: [GET, POST] }
           description: HTTP method for the unpaid read. Default GET.
+        - in: query
+          name: network
+          required: false
+          schema: { type: string, maxLength: 128 }
+          description: The chain you pay on, as a CAIP-2 id or a slug such as base. recommended_accept and quoted_accept then show offers on it. verdict stays about the whole 402.
       responses:
         "200":
           description: Diagnosis. verdict is ALLOW, WARN, or BLOCK. x-robots-tag is noindex.
@@ -4614,8 +4622,8 @@ paths:
                     properties:
                       result: { type: string, enum: [PASS, FIX] }
                       why: { type: array, items: { type: string }, description: "Each check that did not pass, with the offers of the 402 it found (offer 1 is accepts[0])." }
-                  recommended_accept: { type: object, nullable: true, description: The cheapest offer in this 402 that passes these checks. }
-                  quoted_accept: { type: object, nullable: true, description: "An offer this 402 makes that vet402 can price. It can be on another network than recommended_accept, and vet402 may not purchase it." }
+                  recommended_accept: { type: object, nullable: true, description: The cheapest offer in this 402 that passes these checks. Build a payment from this one alone. }
+                  quoted_accept: { type: object, nullable: true, description: "Shows a price, and is no offer to build a payment from unless recommended_accept is the same one. It can be on another network than recommended_accept, and vet402 may not purchase it." }
                   accept_note: { type: string, nullable: true, description: Says in words how recommended_accept and quoted_accept differ. }
                   checks: { type: array, items: { type: object } }
                   checked: { type: array, items: { type: string } }
@@ -4624,7 +4632,7 @@ paths:
                   catalog: { type: object, nullable: true }
                   http_status: { type: integer, nullable: true }
         "400":
-          description: invalid_query, invalid_url, invalid_method, or unsafe_target.
+          description: invalid_query, invalid_url, invalid_method, invalid_network, or unsafe_target.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/QueryErrorResponse" }
@@ -6235,8 +6243,9 @@ paths:
         do_not_pay_again when money moved, and do_not_pay_again_yet when
         it did not or when vet402 cannot tell. It is find_your_hash when
         the transaction is a purchase in vet402's public record, unless
-        payer is the wallet that paid it. This answer does not say
-        that paying again is fine. A signed payment can settle until it
+        payer is the wallet that paid it.
+        Do not pay again on any value of summary.do.
+        This answer does not say that paying again is fine. A signed payment can settle until it
         expires, and this route does not read whether it is unused and
         expired. delivery is about past purchases vet402 made, and
         delivery.about says so. null_reasons gives a reason for each null
@@ -12753,7 +12762,7 @@ components:
         same_resource_listings:
           type: array
           description: >-
-            Other catalog listings that share this resource (same URL and method).
+            Other listings for the same URL and method.
             Each row carries its own recommendation. The response field name stays
             same_resource_listings.
           items:
@@ -12971,7 +12980,7 @@ components:
         list: { type: string, enum: [ofac_sdn] }
         entry_id: { type: string, description: "SDN entry number (ent_num)." }
         entry_name: { type: string, description: "SDN name of that entry." }
-        currency: { type: string, description: "Currency code OFAC published next to the address (ETH, USDC, SOL, ...)." }
+        currency: { type: string, description: "Currency code OFAC published next to the address." }
         source_url: { type: string }
         fetched_at: { type: string, format: date-time, description: "When vet402 read the list (ISO 8601 UTC)." }
 

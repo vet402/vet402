@@ -88,7 +88,9 @@ test("after-pay・返金の根拠の文・/tx: どの網の数え方でも同じ
   for (const c of GRID.filter((x) => x.n <= 5)) for (const network of [BASE, null]) {
     const out = await after(c, network);
     same(out.summary.record.tests, c, TESTS, "after-pay");
-    same(out.refund_basis.summary, c, { n: /vet402 made (\d+) paid requests? to this listing itself/, d: /Delivered with a non-empty 2xx: (\d+)\./, u: /Paid without that: (\d+)\./, rest: /In the other (\d+), vet402 confirmed no payment, could not judge the result, or caused it itself\./ }, "refund_basis");
+    // 届いた記録だけの時は、売り手に送る文に数を書かない（delivery の欄には出る）。
+    if (out.delivery.status === "delivered") assert.doesNotMatch(out.refund_basis.summary, /Delivery record/);
+    else same(out.refund_basis.summary, c, { n: /vet402 made (\d+) paid requests? to this listing itself/, d: /Delivered with a non-empty 2xx: (\d+)\./, u: /Paid without that: (\d+)\./, rest: /In the other (\d+), vet402 confirmed no payment, could not judge the result, or caused it itself\./ }, "refund_basis");
     const line = shortTxText(out, { network: BASE, transaction: TX }, null, false).split("\n").find((l) => l.startsWith("Tests: "))!;
     assert.equal(line, `Tests: ${out.summary.record.tests}`);
   }

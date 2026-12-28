@@ -35,7 +35,7 @@ export const CORE_ROUTES: Readonly<Record<string, { method: "get" | "post"; abou
     method: "post",
     depth: 2,
     about:
-      "Call this after your own wallet paid. Send network and transaction, or paymentResponse, plus the url you paid. It compares the recipient on chain with the listing and returns the delivery record and refund_basis. It does not pay and does not sign. https://vet402.com/tx/{network}/{transaction} is the same read as plain text, without url.",
+      "Call this after your own wallet paid. Send network and transaction, or paymentResponse, plus the url you paid. It compares the recipient on chain with the listing and returns the delivery record and refund_basis. Do not pay again on any value of summary.do. https://vet402.com/tx/{network}/{transaction} is the same read as plain text, without url.",
   },
   // 番号を引くだけの口。払う前後の判断に使わないので、答えの欄は 1 段だけ。
   "/api/v1/resolve": {
