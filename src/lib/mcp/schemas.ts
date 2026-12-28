@@ -861,6 +861,19 @@ export const decisionHostRefundsSchema = z
   })
   .strict();
 
+export const relatedListingSchema = z
+  .object({
+    about: z.string(),
+    relation: z.enum(["other_network", "other_method", "path_template", "same_host"]),
+    url: z.string(),
+    method: z.string(),
+    network: z.string().nullable(),
+    last_delivered_at: z.string().nullable(),
+    record_url: z.string(),
+    check_url: z.string(),
+  })
+  .strict();
+
 export const checkSellerOutput = z
   .object({
     evidence_age: evidenceAgeSchema.nullable(),
@@ -927,6 +940,11 @@ export const checkSellerOutput = z
       )
       .describe(
         "Since 2026-12. Other catalog listings that share this resource_id (same URL and method, different network or source). Empty when only one row exists.",
+      ),
+    related_listings: z
+      .array(relatedListingSchema)
+      .describe(
+        "Since 2026-12-28. Up to three records of different listings near this URL, each opening with a sentence that says so: the same URL on another network, the same URL with another method, a path pattern that this URL fits, or another URL on the same host. They do not change recommendation. Empty when there is none, or when vet402 could not read them.",
       ),
     listing_sources: z.array(listingSourceSchema),
     note: z.string().nullable(),

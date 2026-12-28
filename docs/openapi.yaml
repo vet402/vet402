@@ -4274,8 +4274,11 @@ paths:
       description: |
         Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once
         through its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest
-        payable accept, and one fix line per check. ALLOW reads the 402 only.
-        For the purchase record, use GET /api/v1/check. method is GET or POST.
+        payable accept, and one fix line per check. verdict is about the format
+        of the 402. ALLOW reads the 402 only and
+        means its format passed. It is not a verdict that the URL is safe to
+        pay. what_this_checked and payment_record open the answer
+        and say so. For the purchase record, use GET /api/v1/check. method is GET or POST.
         20 requests a minute per IP. The fetch stops at 10 seconds and 64 KB.
         Private addresses are refused with unsafe_target. A completed read may
         be cached for 60 seconds. A failed live read is not stored. A listed
@@ -4299,9 +4302,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [verdict, recommended_accept, checks, checked, not_checked, as_of, catalog, http_status]
+                required: [what_this_checked, payment_record, verdict, recommended_accept, checks, checked, not_checked, as_of, catalog, http_status]
                 properties:
-                  verdict: { type: string, enum: [ALLOW, WARN, BLOCK] }
+                  what_this_checked: { type: string, description: What this answer read. The format of one unpaid 402 response. }
+                  payment_record: { type: string, description: Says that the purchase record was not read for this answer, and where to read it. }
+                  verdict: { type: string, enum: [ALLOW, WARN, BLOCK], description: The result of the format checks. }
                   recommended_accept: { type: object, nullable: true }
                   checks: { type: array, items: { type: object } }
                   checked: { type: array, items: { type: string } }
@@ -10678,6 +10683,7 @@ components:
             explorer_url: https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab
         same_host_listings: []
         same_resource_listings: []
+        related_listings: []
         listing_sources: []
         note: null
         record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
@@ -10755,6 +10761,7 @@ components:
             explorer_url: https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab
         same_host_listings: []
         same_resource_listings: []
+        related_listings: []
         listing_sources: []
         note: null
         record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
@@ -12241,6 +12248,33 @@ components:
               method: { type: string }
               recommendation: { type: string, nullable: true, enum: [ALLOW, WARN, BLOCK, null] }
               record_url: { type: string }
+        related_listings:
+          type: array
+          maxItems: 3
+          description: >-
+            Since 2026-12-28. Up to three records of different listings near this
+            URL. about opens each row and says that the record belongs to a
+            different listing. They do not change recommendation. Empty when
+            there is none, or when vet402 could not read them.
+          items:
+            type: object
+            required: [about, relation, url, method, network, last_delivered_at, record_url, check_url]
+            properties:
+              about: { type: string }
+              relation:
+                type: string
+                enum: [other_network, other_method, path_template, same_host]
+                description: >-
+                  other_network is the same URL and method on another network.
+                  other_method is the same URL with another method. path_template
+                  is a path pattern, such as /v1/tokens/:id, that this URL fits. same_host is
+                  another URL on the same host.
+              url: { type: string }
+              method: { type: string }
+              network: { type: string, nullable: true }
+              last_delivered_at: { type: string, format: date-time, nullable: true }
+              record_url: { type: string }
+              check_url: { type: string }
         listing_sources:
           type: array
           items: { type: object }

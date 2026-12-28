@@ -10,6 +10,16 @@ export function verdictNextStep(
     if (reasonCodes?.includes("l1_latest_failed")) {
       return "The latest paid call to this seller failed. Do not pay until a newer delivery is on record.";
     }
+    if (reasonCodes?.includes("l1_paid_not_delivered")) {
+      return "vet402 made a payment here that moved on chain, and no delivery came back after it. Pay only under your own ceiling, or pick another URL.";
+    }
+    if (reasonCodes?.includes("payto_changed_unverified")) {
+      return "The recipient changed, and vet402 has no delivery to the new one. Compare the payTo in the 402 with this record, or pick another URL.";
+    }
+    if (reasonCodes?.includes("l1_not_attempted")) {
+      const probe = reasonCodes.includes("l0_pass") ? " An unpaid probe returned a valid 402." : "";
+      return `vet402 has no paid test of this listing on record.${probe} Pay only under your own ceiling, or pick a seller with a record.`;
+    }
     return "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.";
   }
   return "Do not pay this URL on the current record.";

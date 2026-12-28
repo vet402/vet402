@@ -322,7 +322,7 @@ export function pickEndpointRowForUrlMethods<R extends EndpointPickKey & { resou
 
 type QueryPairs = [string, string][];
 
-function canonicalParts(rawUrl: string): { base: string; pairs: QueryPairs } | null {
+export function canonicalParts(rawUrl: string): { base: string; pairs: QueryPairs } | null {
   const c = canonicalUrl(rawUrl);
   if (!c) return null;
   const u = new URL(c.url);
@@ -330,7 +330,7 @@ function canonicalParts(rawUrl: string): { base: string; pairs: QueryPairs } | n
 }
 
 /** 出品のクエリ（name=value の組）が全部、問いのクエリに含まれるか。同じ名前が複数あれば数も見る。 */
-function queryPairsContained(listing: QueryPairs, request: QueryPairs): boolean {
+export function queryPairsContained(listing: QueryPairs, request: QueryPairs): boolean {
   const left = new Map<string, number>();
   for (const [k, v] of request) left.set(`${k}\u0000${v}`, (left.get(`${k}\u0000${v}`) ?? 0) + 1);
   for (const [k, v] of listing) {

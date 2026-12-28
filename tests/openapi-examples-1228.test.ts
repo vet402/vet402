@@ -148,7 +148,8 @@ test("the find example carries the whole rule text of the answer to its request"
 test("api_key is documented, in the keyless check example and not in the decision example", () => {
   const example = exampleOf(responseMedia("get /api/v1/check")) as Obj;
   assert.deepEqual(example.api_key, CHECK_API_KEY_HINT);
-  const { api_key: _, ...rest } = example;
+  const rest = { ...example };
+  delete rest.api_key;
   assert.deepEqual(exampleOf(responseMedia("get /api/v1/decision")), rest);
   const schema = (atRef("#/components/schemas/CheckSellerDocument") as { properties: Obj }).properties.api_key as Obj;
   assert.equal(schema?.type, "object");

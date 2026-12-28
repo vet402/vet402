@@ -63,6 +63,7 @@
           "recommendation": "ALLOW",
           "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
           "refunds": null,
+          "related_listings": [],
           "rules_version": "2026-12-24.2",
           "same_host_listings": [],
           "same_resource_listings": [],
@@ -155,6 +156,7 @@
           "recommendation": "ALLOW",
           "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
           "refunds": null,
+          "related_listings": [],
           "rules_version": "2026-12-24.2",
           "same_host_listings": [],
           "same_resource_listings": [],
@@ -1724,6 +1726,60 @@
           "refunds": {
             "nullable": true,
             "type": "object"
+          },
+          "related_listings": {
+            "description": "Since 2026-12-28. Up to three records of different listings near this URL. about opens each row and says that the record belongs to a different listing. They do not change recommendation. Empty when there is none, or when vet402 could not read them.",
+            "items": {
+              "properties": {
+                "about": {
+                  "type": "string"
+                },
+                "check_url": {
+                  "type": "string"
+                },
+                "last_delivered_at": {
+                  "format": "date-time",
+                  "nullable": true,
+                  "type": "string"
+                },
+                "method": {
+                  "type": "string"
+                },
+                "network": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "record_url": {
+                  "type": "string"
+                },
+                "relation": {
+                  "description": "other_network is the same URL and method on another network. other_method is the same URL with another method. path_template is a path pattern, such as /v1/tokens/:id, that this URL fits. same_host is another URL on the same host.",
+                  "enum": [
+                    "other_network",
+                    "other_method",
+                    "path_template",
+                    "same_host"
+                  ],
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "about",
+                "relation",
+                "url",
+                "method",
+                "network",
+                "last_delivered_at",
+                "record_url",
+                "check_url"
+              ],
+              "type": "object"
+            },
+            "maxItems": 3,
+            "type": "array"
           },
           "rules_version": {
             "description": "Decision rules version (DECISION_RULES_VERSION) for recommendation.",
@@ -10835,7 +10891,7 @@
     },
     "/api/v1/diagnose": {
       "get": {
-        "description": "Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once\nthrough its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest\npayable accept, and one fix line per check. ALLOW reads the 402 only.\nFor the purchase record, use GET /api/v1/check. method is GET or POST.\n20 requests a minute per IP. The fetch stops at 10 seconds and 64 KB.\nPrivate addresses are refused with unsafe_target. A completed read may\nbe cached for 60 seconds. A failed live read is not stored. A listed\nURL also points at GET /api/v1/check. This route does not pay.\n",
+        "description": "Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once\nthrough its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest\npayable accept, and one fix line per check. verdict is about the format\nof the 402. ALLOW reads the 402 only and\nmeans its format passed. It is not a verdict that the URL is safe to\npay. what_this_checked and payment_record open the answer\nand say so. For the purchase record, use GET /api/v1/check. method is GET or POST.\n20 requests a minute per IP. The fetch stops at 10 seconds and 64 KB.\nPrivate addresses are refused with unsafe_target. A completed read may\nbe cached for 60 seconds. A failed live read is not stored. A listed\nURL also points at GET /api/v1/check. This route does not pay.\n",
         "operationId": "diagnoseX402Url",
         "parameters": [
           {
@@ -10898,20 +10954,32 @@
                       },
                       "type": "array"
                     },
+                    "payment_record": {
+                      "and where to read it.": null,
+                      "description": "Says that the purchase record was not read for this answer",
+                      "type": "string"
+                    },
                     "recommended_accept": {
                       "nullable": true,
                       "type": "object"
                     },
                     "verdict": {
+                      "description": "The result of the format checks.",
                       "enum": [
                         "ALLOW",
                         "WARN",
                         "BLOCK"
                       ],
                       "type": "string"
+                    },
+                    "what_this_checked": {
+                      "description": "What this answer read. The format of one unpaid 402 response.",
+                      "type": "string"
                     }
                   },
                   "required": [
+                    "what_this_checked",
+                    "payment_record",
                     "verdict",
                     "recommended_accept",
                     "checks",

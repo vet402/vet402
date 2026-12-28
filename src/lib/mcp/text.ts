@@ -180,8 +180,9 @@ export const TOOL_TEXT = {
       "verified_pay_to_by_network lists each payTo vet402 paid and saw content come back from, per network. If the network and payTo of a 402 response are not in that list, vet402 has not checked that payTo on that network. " +
       "When method is left out, GET is looked up first and then POST. " +
       "When network names a chain vet402 recognizes and this URL has no active listing on that chain, recommendation is null, network_unmatched is true, and delivered_on_network can name the newest delivered purchase vet402 made on that network at this URL. " +
-      "A URL that vet402 has no record of comes back with not_in_catalog set to true, up to five other listings on the same host, the catalogs vet402 reads, and diagnose_url for a live 402 read. " +
-      "Use it to look up the vet402 purchase record of one URL. For the 402 response as it is now, open diagnose_url. To search for sellers, use find_x402_sellers. For a host you run, use check_my_x402_endpoint. " +
+      "A URL that vet402 has no record of comes back with not_in_catalog set to true, up to five other listings on the same host, the catalogs vet402 reads, and diagnose_url, which checks the format of the live 402 response. " +
+      "Use it to look up the vet402 purchase record of one URL. related_listings holds up to three records of different listings near this URL (another network, another method, a path pattern, or the same host), and they do not change recommendation. " +
+      "For the format of the 402 response as it is now, open diagnose_url. A pass there is a format result and says nothing about delivery. To search for sellers, use find_x402_sellers. For a host you run, use check_my_x402_endpoint. " +
       "evidence_age comes first and states the date and age of the last delivery from a paid test, and an answer can be no better than WARN when that delivery is older than 30 days or there is none, unless the caller passed allow_without_l1. " +
       "reasons holds one English sentence per reason code, its effect on the answer, and references to purchases, transactions or response hashes when the record names them, with evidence_status none when nothing in the record can be pointed to. " +
       "It changes no data, needs no API key and has no charge. Up to 120 calls per minute per IP. Its calls are not in the keyless count of the UTC day. " +
@@ -348,7 +349,8 @@ export const OUTPUT_TEXT = {
     "These results come from Concordium testnet. badge_status is the CIS-8004 badge read from the agent registry. verdict is what vet402 recorded for payments to this agent: go when what vet402 paid for arrived, no when payments did not arrive, unproven when vet402 has no counted payment.",
   notInCatalog:
     "vet402 has no record of this URL in the catalogs it reads. listing_sources names those catalogs and when vet402 syncs them. " +
-    "same_host_listings shows up to five other listings on the same host. Having no record says nothing about the URL itself.",
+    "same_host_listings shows up to five other listings on the same host. Having no record says nothing about the URL itself. " +
+    `To look for a seller with a record, describe what you need: ${SITE}/api/v1/find?q=<what you need>.`,
   fixFirstNote:
     "The fix-first page groups the failure modes vet402 records for Base listings. Search engines do not index it, and the rules that decide whose side a failure is on are under review.",
   hostNotOnRecord:
