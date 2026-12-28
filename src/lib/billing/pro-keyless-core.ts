@@ -37,6 +37,7 @@ import { KeylessEnsureRefusedError, recoveryMessageHash } from "./pro-keyless-di
 import { confirmAccountOpenRows, type AccountOpenDecision } from "./pro-open-confirm";
 import { proUsdcClientCapNote } from "./pro-usdc-copy";
 import {
+  PAID_NOT_GRANTED_DETAIL,
   NEW_SIGNATURE_NOT_USED,
   ONE_OPEN_PRO_INDEX,
   anotherPaymentInProgress,
@@ -206,7 +207,7 @@ type Granted = { periodEnd: string | null; extended: boolean; plan: string };
 /** 払いは記録したが、30 日の付与がまだ書けていない。 */
 function grantPending(tx: string): NextResponse {
   return json(
-    { error: "pro_grant_pending", charged: true, tx, detail: SAME_SIGNATURE_DETAIL, key_recovery: KEY_RECOVERY },
+    { error: "pro_grant_pending", charged: true, tx, detail: PAID_NOT_GRANTED_DETAIL, key_recovery: KEY_RECOVERY },
     503,
     { "Retry-After": "2" },
   );
@@ -233,7 +234,13 @@ async function respondGranted(
   paymentResponse: string | null,
   opts: { ownSettle?: boolean; extra?: Record<string, unknown> } = {},
 ): Promise<NextResponse> {
-  const issued = opts.ownSettle ? await c.deps.directory.issueFirstKey(accountId) : null;
+  // 払いと付与は済んでいる。鍵が作れなかった時も、その結果と鍵の取り戻し方を返す。
+  const issued = opts.ownSettle
+    ? await c.deps.directory.issueFirstKey(accountId).catch((error) => {
+        logServerErrorSafe("pro_keyless_first_key_failed", error);
+        return null;
+      })
+    : null;
   const body: Record<string, unknown> = {
     ok: true,
     plan: granted.plan === "scale" ? "scale" : "pro",
@@ -264,7 +271,10 @@ async function grantSettled(
   paymentResponse: string | null,
   ownSettle = false,
 ): Promise<NextResponse> {
-  const granted = await c.deps.store.fulfillProGrant(key, new Date(c.now()).toISOString(), PRO_USDC_PERIOD_DAYS);
+  const granted = await c.deps.store.fulfillProGrant(key, new Date(c.now()).toISOString(), PRO_USDC_PERIOD_DAYS).catch((error) => {
+    logServerErrorSafe("pro_keyless_grant_failed", error);
+    return null;
+  });
   if (!granted) return grantPending(tx);
   return respondGranted(c, accountId, granted, tx, paymentResponse, { ownSettle });
 }
@@ -618,15 +628,14 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
   } catch (error) {
     if (error instanceof KeylessEnsureRefusedError) {
       if (usedNonce) return jsonUnknownKeyless();
-      return withUnchargedKeyless(c, intake, json(
+      return withUnchargedKeyless(c, intake, await attachChargedFalse(json(
         errorBody({
           error: "invalid_request",
-          charged: false,
           message: "This wallet cannot be linked to a Pro account automatically. vet402 did not submit this payment. Do not send it again. Write to support@vet402.com.",
         }),
         400,
         { "X-Payment-Status": "refused" },
-      ));
+      )));
     }
     throw error;
   }

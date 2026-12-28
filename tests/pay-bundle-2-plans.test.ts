@@ -93,7 +93,9 @@ for (const [name, when] of [["the write fails", "before"], ["the answer of the w
     const first = await w.pay(header);
     saysPaidButNotGranted(first.status, await read(first));
     const again = await w.pay(header);
-    saysPaidButNotGranted(again.status, await read(again));
+    // 書き込みが実は済んでいた時は、再送がその結果を返す。
+    if (when === "before") saysPaidButNotGranted(again.status, await read(again));
+    else assert.equal(again.status, 200);
     broken = false;
     const done = await w.pay(header);
     assert.equal(done.status, 200, JSON.stringify(await read(done)));
