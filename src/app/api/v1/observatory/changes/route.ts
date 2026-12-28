@@ -8,6 +8,7 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 import { errorBody, RATE_LIMITED_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 import { hostOfText } from "@/lib/api/host-of-text";
 import { ignoredQuery } from "@/lib/api/ignored-query";
+import { changesNothing } from "@/lib/api/query-fault";
 import { getDb } from "@/lib/db/client";
 import { parseSellerHostParam } from "@/lib/sellers/host";
 
@@ -58,9 +59,14 @@ function changesLead(params: URLSearchParams, host: string | null, since: string
   if (ignored.length > 0) lead.ignored_query = ignored;
   const meantHost = ignored.find((q) => q.did_you_mean === "host");
   if (meantHost && !host) {
-    const wanted = hostOfText(params.get(meantHost.name));
     lead.note = "This answer is not about one seller. host was not sent, so the list is not filtered by seller.";
-    lead.next = `https://vet402.com/api/v1/observatory/changes?host=${wanted ?? "<host name>"}`;
+    // since と limit は残す。ほかに読まない引数があれば（売り手が 2 つある時も）、落とした URL は渡さない。
+    const others = [...new Set(params.keys())].filter((k) => k !== meantHost.name && !(ALLOWED_QUERY as readonly string[]).includes(k) && !changesNothing(k));
+    if (others.length === 0 && params.getAll(meantHost.name).length === 1) {
+      const kept = new URLSearchParams();
+      for (const k of ["since", "limit"]) if (params.has(k)) kept.set(k, params.get(k)!);
+      lead.next = `https://vet402.com/api/v1/observatory/changes?host=${hostOfText(params.get(meantHost.name)) ?? "<host name>"}${kept.size > 0 ? `&${kept}` : ""}`;
+    }
   } else if (host && !parseSellerHostParam(host)) {
     lead.note = "host could not be read as a host name, so no change was looked up. Example: host=api.exa.ai";
   } else if (host && count === 0 && getDb()) {

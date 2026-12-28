@@ -36,7 +36,7 @@ import {
   MCP_SELLER_PER_MIN,
   mcpBucketCapPhrase,
 } from "@/lib/mcp/public-limits";
-import { mcpToolList } from "@/lib/mcp/tool-list";
+import { mcpToolList, toolDetail } from "@/lib/mcp/tool-list";
 import { DEFAULT_GATEWAY_RATE_PER_MIN } from "@/app/api/mcp/route";
 import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
 import { APPROVE_GET_PER_MIN, APPROVE_REQUEST_PER_MIN } from "@/lib/approve/rate-limit";
@@ -44,6 +44,7 @@ import { USER_APPROVAL_CAP_PARAM } from "@/lib/approve/user-cap";
 import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 import { CAPABILITY_TAGS_V1 } from "@/lib/discovery/capability-tags";
 import { MCP_DOCS_TOOL_APPROVAL } from "@/lib/docs/mcp-try-in-chat";
+import { MCP_TOOLS_NOTE } from "@/lib/docs/safe-pay-details";
 import { MCP_CONNECT_STEPS, MCP_READ_ONLY_LINE, MCP_REFUSED_SECTION } from "@/lib/docs/mcp-first-prompts";
 import { TryInChat } from "@/components/docs/TryInChat";
 import { DOCS_MCP_OG_DESCRIPTION, DOCS_MCP_OG_TITLE } from "@/lib/og/docs-copy";
@@ -158,13 +159,14 @@ export default async function McpDocsPage() {
           <h2 className="sec-head">Connect</h2>
           <p className="text-[0.8125rem] text-brand">
             Endpoint: <code className="text-brand-deep">https://vet402.com/mcp</code>. Primary tool:{" "}
-            <code className="text-brand-deep">check_x402_seller</code> (same JSON as GET /api/v1/check).
+            <code className="text-brand-deep">check_x402_seller</code> (the GET /api/v1/check answer with a summary first).
           </p>
           <InstallTabs tabs={MCP_INSTALL_TABS} />
           <p className="text-[0.8125rem] text-brand">
             Any MCP client that speaks Streamable HTTP can use the same URL.
           </p>
           <p className="text-[0.8125rem] text-brand">{MCP_READ_ONLY_LINE}</p>
+          <p className="text-[0.8125rem] text-brand">{MCP_TOOLS_NOTE}</p>
           <ol className="list-decimal space-y-1 pl-5 text-[0.8125rem] text-brand">
             {MCP_CONNECT_STEPS.map((step) => (
               <li key={step}>{step}</li>
@@ -205,8 +207,8 @@ export default async function McpDocsPage() {
             <a href="/docs/api" className="doc-link">
               /docs/api
             </a>
-            ). <code className="text-brand-deep">GET /api/v1/diagnose</code> fetches the URL now and reads the 402
-            response.
+            ). <code className="text-brand-deep">GET /api/v1/diagnose</code> fetches the URL now and checks the format
+            of the 402 response. A pass there says nothing about what comes back after payment.
           </p>
           <p className="m-0 text-[0.8125rem] text-brand">{MCP_DOCS_PAYMENT_APPROVAL}</p>
           {tools.map((tool) => (
@@ -218,6 +220,9 @@ export default async function McpDocsPage() {
                 </span>
               </summary>
               <p className="border-t border-hair px-3 py-2 text-[0.8125rem] text-brand">{tool.description}</p>
+              {toolDetail(tool.name, tool.description) && (
+                <p className="border-t border-hair px-3 py-2 text-[0.8125rem] text-brand">{toolDetail(tool.name, tool.description)}</p>
+              )}
             </details>
           ))}
           <details className="border border-hair bg-paper">

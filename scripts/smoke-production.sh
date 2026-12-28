@@ -62,7 +62,8 @@ echo "ok ($health_code)"
 
 echo "==> docs/api"
 assert_no_domain_drift "/docs/api"
-code=$(curl -sSL -o /dev/null -w "%{http_code}" "$PROD_URL/docs/api")
+# 人の頁（HTML）を見る。Accept を書かない curl には文字だけの版が返る。
+code=$(curl -sSL -H 'Accept: text/html' -o /dev/null -w "%{http_code}" "$PROD_URL/docs/api")
 if [[ "$code" != "200" ]]; then
   smoke_fail "docs" "docs/api http $code"
 fi

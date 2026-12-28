@@ -15,6 +15,7 @@ import {
 import { readBazaarDeliveryByResourceUrl } from "@/lib/delivery/bazaar-read";
 import { getDb } from "@/lib/db/client";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { errorBody, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 const ALLOWED_QUERY = ["url", "method"] as const;
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
   const gate = await publicRateLimit(request, "delivery-bazaar", BAZAAR_DELIVERY_RATE_PER_MIN, 60_000);
   if (!gate.ok) return gate.response;
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], gate.headers);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], gate.headers, { path: "/api/v1/delivery/by-resource", accepts: (q) => isHttpsAbsoluteUrl(q.get("url") ?? "") });
   if (badQuery) return badQuery;
 
   const urlRaw = request.nextUrl.searchParams.get("url");

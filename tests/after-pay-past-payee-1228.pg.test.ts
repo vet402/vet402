@@ -80,4 +80,20 @@ if (!TEST_DB) {
     assert.deepEqual({ ...(await lastDelivered(q)) }, { pay_to: addr("a"), asset: "usdc", amount_units: "2000", delivered_at: "2026-12-02T00:00:00Z" });
     assert.equal(await lastDelivered({ endpointIds: [], network: "eip155:8453" }), null);
   });
+
+  test("受取先を掲げる今の掲載のホスト: 同じ網・同じ住所の、掲載中の行だけ", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { payToHosts } = await import("@/lib/after-pay/deps");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_l1_purchases, x402_endpoints RESTART IDENTITY CASCADE`);
+    const id = `eip155:8453:${addr("a")}`;
+    assert.equal(await payToHosts(id), null);
+    const rows = [["one.example/1", id, "active"], ["one.example/2", id, "active"], ["two.example/1", id, "active"], ["gone.example/1", id, "delisted"], ["celo.example/1", `eip155:42220:${addr("a")}`, "active"], ["other.example/1", `eip155:8453:${addr("b")}`, "active"]];
+    for (const [path, payee, status] of rows) {
+      await db.execute(sql`INSERT INTO x402_endpoints (resource_key, resource_url, canonical_url, method, status, payee_id)
+        VALUES (${path}, ${`https://${path}`}, ${`https://${path}`}, 'GET', ${status}, ${payee})`);
+    }
+    assert.deepEqual(await payToHosts(id), { hosts: ["one.example", "two.example"], more_hosts: false });
+  });
 }

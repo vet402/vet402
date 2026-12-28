@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PAY_TO_FLAG_STEP } from "@/lib/decision/verdict-next-step";
 import { VerdictShapeMark } from "@/components/site/VerdictShapeMark";
 import { deliveredCallsLabel, evidenceLine, lastDeliveredLabel, type VerdictCardData } from "@/lib/verdict/card-data";
 import { purchaseEvidenceLine } from "@/lib/verdict/purchase-evidence";
@@ -49,6 +50,8 @@ export function VerdictCardView({
   showListing?: boolean;
 }) {
   const rec = data.recommendation;
+  // 受取先の印は判定の語を変えないので、「払ってよい」の一手より先に出す（ホームと /check と記録の頁が同じここを通る）。
+  const step = data.payToFlagged ? PAY_TO_FLAG_STEP : nextStep;
   const deliveredLine = deliveredCallsLabel(data);
 
   return (
@@ -85,7 +88,11 @@ export function VerdictCardView({
               {evidenceLine(data)}
             </dd>
           ) : null}
-          {nextStep ? <dd className="basis-full text-[0.8125rem] text-brand">{nextStep}</dd> : null}
+          {step ? (
+            <dd className="basis-full text-[0.8125rem] text-brand" data-testid="verdict-next-step">
+              {step}
+            </dd>
+          ) : null}
         </div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0">
           <dt className="text-brand-lift">Delivered</dt>

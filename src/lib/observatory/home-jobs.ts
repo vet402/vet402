@@ -3,6 +3,7 @@
 // The rows and the filters are the ones GET /api/v1/find uses. Nothing is paid.
 import { unstable_cache } from "next/cache";
 import { getDb } from "@/lib/db/client";
+import { checkFindRows, type FindRowsChecker } from "@/lib/find/find-checks";
 import { readDeclaredSchemas } from "@/lib/find/declared-schema-read";
 import { maxUsdToMicros, rowPassesCallFilter } from "@/lib/find/call-filter";
 import { parsePayWith, readPayWithRecords, type PayWithRecord } from "@/lib/find/pay-with";
@@ -33,8 +34,14 @@ export type HomeJobsRows = {
   schemas: ReadonlyMap<string, unknown | null>;
 };
 
+type JobWithTop = HomeJob & { top: FindListing };
+
 /** Each job with the smallest limit of the page that still finds a seller. Jobs no limit covers are left out. */
 export function homeJobsFrom(rows: HomeJobsRows): HomeJob[] {
+  return jobsWithTop(rows).map(({ name, from }) => ({ name, from }));
+}
+
+function jobsWithTop(rows: HomeJobsRows): JobWithTop[] {
   const payable = rows.listings.filter((row) => rows.records.has(row.observatoryId));
   const byLimit = HOME_LIMITS.map((limit) => ({
     limit,
@@ -44,9 +51,36 @@ export function homeJobsFrom(rows: HomeJobsRows): HomeJob[] {
   }));
   return NAMES.flatMap((name) => {
     const job = jobOf(name);
-    const found = byLimit.find(({ pool }) => rankFindAlternatives(pool, null, 1, job, null).alternatives.length > 0);
-    return found ? [{ name, from: found.limit }] : [];
+    for (const { limit, pool } of byLimit) {
+      const top = rankFindAlternatives(pool, null, 1, job, null).alternatives[0];
+      if (top) return [{ name, from: limit, top }];
+    }
+    return [];
   }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** How many first results are checked at once, and how many times a BLOCK may be replaced by the next seller. */
+const CHECKS_AT_ONCE = 8;
+const MAX_CHECK_ROUNDS = 4;
+
+/**
+ * The same list, with the first result of each job put through the verdict of GET /api/v1/check. A BLOCK makes room for
+ * the next seller. A job whose first result is still BLOCK, or was not checked, after the last round is left out.
+ */
+export async function homeJobsChecked(rows: HomeJobsRows, check: FindRowsChecker): Promise<HomeJob[]> {
+  const seen = new Map<string, boolean>();
+  let jobs = jobsWithTop(rows);
+  for (let round = 0; round < MAX_CHECK_ROUNDS; round++) {
+    const unread = [...new Map(jobs.filter((j) => !seen.has(j.top.observatoryId)).map((j) => [j.top.observatoryId, j.top])).values()];
+    if (unread.length === 0) break;
+    for (let i = 0; i < unread.length; i += CHECKS_AT_ONCE) {
+      const batch = unread.slice(i, i + CHECKS_AT_ONCE);
+      const answers = await check(batch);
+      for (const row of batch) seen.set(row.observatoryId, answers.get(row.observatoryId)?.recommendation !== "BLOCK");
+    }
+    jobs = jobsWithTop({ ...rows, listings: rows.listings.filter((row) => seen.get(row.observatoryId) !== false) });
+  }
+  return jobs.filter((j) => seen.get(j.top.observatoryId) === true).map(({ name, from }) => ({ name, from }));
 }
 
 async function readRows(): Promise<HomeJobsRows> {
@@ -67,7 +101,7 @@ async function readRows(): Promise<HomeJobsRows> {
   return { listings, records, schemas };
 }
 
-const readCached = unstable_cache(async () => ({ jobs: homeJobsFrom(await readRows()), readAt: new Date().toISOString() }), ["home:jobs:v2"], {
+const readCached = unstable_cache(async () => ({ jobs: await homeJobsChecked(await readRows(), checkFindRows), readAt: new Date().toISOString() }), ["home:jobs:v3"], {
   revalidate: PUBLIC_READ_REVALIDATE,
   tags: ["observatory"],
 });

@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: limited.unavailable ? "temporarily_unavailable" : "rate_limited" }, { status, headers: perCaller });
   }
   // 2026-09-29 監査 6 周目: クエリは受け取らない（`?cb=<乱数>` で CDN を迂回させない）。DB を読むのは export 全体で 1 本。
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], perCaller);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], perCaller, { path: "/api/v1/observatory/l0/export.csv" });
   if (badQuery) return badQuery;
   const slot = await acquireExportSlot();
   if (!slot.ok) return exportBusyResponse(slot, perCaller);

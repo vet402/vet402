@@ -12,6 +12,7 @@ import {
 import { signedJson } from "@/lib/signing/response-signature";
 import { SITE_URL } from "@/lib/site-url";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { queryFault } from "@/lib/api/query-fault";
 import { errorBody, PURCHASE_ID_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 import { parsePurchaseRef, purchaseUuidOf } from "@/lib/observatory/purchase-ref";
 
@@ -25,7 +26,7 @@ function rejectUnknownQuery(searchParams: URLSearchParams, headers: Record<strin
   for (const key of searchParams.keys()) {
     if (!(ALLOWED_QUERY as readonly string[]).includes(key)) {
       return NextResponse.json(
-        errorBody({ error: "invalid_query", message: "This route reads one query parameter, format. Example: ?format=kleros", allowed: [...ALLOWED_QUERY] }),
+        errorBody({ error: "invalid_query", message: "This route reads one query parameter, format. Example: ?format=kleros", allowed: [...ALLOWED_QUERY], not_read: queryFault(searchParams, ALLOWED_QUERY, { path: null }).not_read }),
         { status: 400, headers },
       );
     }

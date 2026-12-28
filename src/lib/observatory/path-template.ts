@@ -39,6 +39,11 @@ export function notPathTemplateSql(): SQL {
 const TEMPLATE_SEGMENT =
   /^(?::[A-Za-z_][\w-]*[*+]?|\{[^/]*\}|%7B[^/]*%7D|<[^/]*>|%3C[^/]*%3E|\[[^/]*\]|\*)$/i;
 
+/** パスの区切り 1 つが未置換のテンプレートか。 */
+export function isTemplateSegment(segment: string): boolean {
+  return TEMPLATE_SEGMENT.test(segment);
+}
+
 /** 純関数。resourceUrl のパスに未置換のテンプレートセグメントがあれば true。 */
 export function isPathTemplate(url: string): boolean {
   let parsed: URL;
@@ -50,7 +55,7 @@ export function isPathTemplate(url: string): boolean {
   // WHATWG URL はパスを正規化しない（`%7B` はそのまま残る）ので raw で見る。
   return parsed.pathname
     .split("/")
-    .some((segment) => segment !== "" && TEMPLATE_SEGMENT.test(segment));
+    .some((segment) => segment !== "" && isTemplateSegment(segment));
 }
 
 /** 理由語彙（fail_reason に入る文字列）。テンプレートでなければ null。 */

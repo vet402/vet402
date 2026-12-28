@@ -3,10 +3,13 @@
 // 判定・件数・値段は /api/v1/check の本文から読むだけで、ここでは計算しない。
 // 売り手が書いた文は出さない。出すのはここと REASON_TEXT の決まった文、数、日時、住所、vet402.com の URL だけ。
 // ============================================================
+import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
+import { UNJUDGED_ATTEMPT, unjudgedAttempts } from "@/lib/answer-summary/summary";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
 import { reasonTextOf } from "@/lib/decision/reason-text";
-import { verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { NO_RECORD_STEP, PAY_TO_FLAG_STEP, verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { otherMethodNextStep } from "@/lib/resolve/related-listings";
 import { SITE_URL } from "@/lib/site-url";
 import { URL_PREFIX_DROPPED_NOTE, URL_PREFIX_FULL_URL_NEXT, URL_PREFIX_NO_RECORD_DROPPED } from "@/lib/url-prefix/answer-refusal";
 import { lastDeliveredLabel, verdictCardDataFromCheck, type VerdictCardData } from "@/lib/verdict/card-data";
@@ -24,7 +27,7 @@ const DROPPED_LEAD = "CHECK THE FULL URL.";
 const DROPPED_SCOPE = "vet402 did not look up the full URL. For the address without the part that was dropped, the answer is";
 
 function verdictLine(check: CheckJson, dropped: boolean): string {
-  if (check.not_in_catalog) return dropped ? `${DROPPED_LEAD} ${URL_PREFIX_NO_RECORD_DROPPED}` : `NO RECORD. ${NO_RECORD_LINE}`;
+  if (check.not_in_catalog && !check.recommendation) return dropped ? `${DROPPED_LEAD} ${URL_PREFIX_NO_RECORD_DROPPED}` : `NO RECORD. ${NO_RECORD_LINE}`;
   const word = check.recommendation ?? "NO VERDICT";
   return dropped ? `${DROPPED_LEAD} ${DROPPED_SCOPE} ${word}: ${verdictReason(check)}` : `${word}. ${verdictReason(check)}`;
 }
@@ -43,12 +46,14 @@ function verdictReason(check: CheckJson): string {
   return text ? withAsyncResultNote(code!, text) : "The reason codes are in the JSON.";
 }
 
-function paidTestsLine(d: VerdictCardData): string {
+function paidTestsLine(d: VerdictCardData, unusable: number): string {
   if (d.paidAttempts === null || d.delivered === null) return "Paid tests: none on record";
   const span = d.windowDays === null ? "" : ` in the last ${d.windowDays} days`;
   const waiting = d.awaitingConfirmation > 0 ? `, ${d.awaitingConfirmation} awaiting confirmation on chain` : "";
   if (d.paidAttempts === 0) return `Paid tests: 0${span}${waiting}`;
-  return `Paid tests: ${d.delivered} of ${d.paidAttempts} delivered${span}${waiting}`;
+  const rest = unjudgedAttempts(d.paidAttempts, d.delivered, unusable);
+  const missed = [...(unusable > 0 ? [`${unusable} settled without a usable response`] : []), ...(rest > 0 ? [`${rest} ${UNJUDGED_ATTEMPT}`] : [])];
+  return [`Paid tests: ${d.delivered} of ${d.paidAttempts} delivered${span}${waiting}`, ...missed].join(". ");
 }
 
 function priceLine(d: VerdictCardData): string {
@@ -61,20 +66,34 @@ function priceLine(d: VerdictCardData): string {
 export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: boolean): string {
   const jsonUrl = checkApiUrl(url);
   const d = verdictCardDataFromCheck(check, url, jsonUrl);
-  const next = check.not_in_catalog
-    ? `Pay only under your own ceiling, or pick a seller with a record. Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
+  const otherMethod = check.not_in_catalog ? otherMethodNextStep(check.related_listings) : null;
+  // 判定と受取先の印を先に見る。名簿で止めた相手は、記録が無くても recommendation が BLOCK。
+  const next = check.pay_to_flags.length > 0
+    ? PAY_TO_FLAG_STEP
     : check.recommendation
-      ? verdictNextStep(check.recommendation, check.reason_codes)
-      : "Read the record before you pay.";
+      ? verdictNextStep(check.recommendation, check.reason_codes, check.verified_terms)
+      : check.not_in_catalog
+        ? `${otherMethod ? `${otherMethod} ` : ""}${NO_RECORD_STEP} Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
+        : NO_RECORD_STEP;
   const lines = [
     verdictLine(check, dropped),
     `Last delivery: ${check.not_in_catalog ? "none on record" : lastDeliveredLabel(d)}`,
-    paidTestsLine(d),
+    paidTestsLine(d, check.delivery?.settled_not_delivered ?? 0),
     priceLine(d),
     `Next: ${dropped ? `${URL_PREFIX_FULL_URL_NEXT} ` : ""}${next}`,
     `Record: ${check.record_url ?? "none yet"}`,
     `JSON: ${jsonUrl}`,
+    ALREADY_PAID_LINE,
   ];
+  if (check.not_in_catalog) {
+    // 道具によっては、住所の ? から後ろを落として見せる。言葉でも使い方を言う。URL の語から用途は当てない（find に聞き手の言葉で渡す）。
+    lines.push(
+      "The JSON address takes the seller URL, URL-encoded, in its url parameter.",
+      `Find a seller with a record: ${SITE_URL}/api/v1/find?q=<what you need>`,
+    );
+  }
+  // 近い出品の行。この URL の記録の行と混ざらないように、後ろに置く。文はここの決まった文、網の名前、日時だけで、住所は vet402.com の記録の頁だけ。
+  lines.push(...(check.related_listings ?? []).map((r) => `${r.about} See ${r.record_url}`));
   if (check.pay_to_flags.length > 0) {
     lines.splice(1, 0, "Flag: a recipient on this record is listed on the public OFAC SDN list. See pay_to_flags in the JSON.");
   }

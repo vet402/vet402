@@ -3,6 +3,7 @@
 // 入口: KEY_STATUS_HEADER、keyStatusHeaderValue、handleKeylessCheckRoute。
 // ============================================================
 import { NextRequest } from "next/server";
+import { notCheckedSummary, type NotCheckedReason } from "@/lib/answer-summary/not-checked";
 import { handleCheck } from "@/lib/api/check-handler";
 import {
   isKeylessRequest,
@@ -16,6 +17,7 @@ import { rateLimitPolicyHeader } from "@/lib/api/ip-rate-limit";
 import { checkIpRateLimitedNextStep } from "@/lib/api/next-step";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { readBodyCapped } from "@/lib/net/read-capped";
 import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
@@ -107,6 +109,18 @@ function jsonBody(raw: string): unknown {
   }
 }
 
+/** 自分の 429 の本文の上限。 */
+const LIMIT_BODY_MAX_BYTES = 64 * 1024;
+
+/** 枠の答えの種類。429 は枠を使い切った、503 は枠を数えられなかった。 */
+const limitReason = (status: number, spent: NotCheckedReason): NotCheckedReason | null => (status === 429 ? spent : status === 503 ? "unavailable" : null);
+
+/** 記録を読む前に、毎分か毎月の枠で止めた答えの本文の先頭に要約を足す。ヘッダと、もとの欄は変えない。JSON でない本文はそのまま。 */
+function withLimitSummary(raw: string, reason: NotCheckedReason | null): string {
+  const body = jsonBody(raw);
+  return reason && typeof body === "object" && body !== null && !Array.isArray(body) ? JSON.stringify({ summary: notCheckedSummary(reason), ...body }) : raw;
+}
+
 function isBearerAuthorization(headers: Headers): boolean {
   return (headers.get("authorization") ?? "").trim().startsWith("Bearer ");
 }
@@ -182,10 +196,14 @@ export async function handleKeylessCheckRoute(
     const h = new Headers(gate.response.headers);
     h.set("RateLimit-Policy", KEYLESS_POLICY);
     h.set("Cache-Control", "private, no-store");
-    const checkRateBody =
+    const limited =
       gate.response.status === 429 && gateRoute === "rest:check"
         ? JSON.stringify({ error: "rate_limited", ...checkIpRateLimitedNextStep() })
-        : gate.response.body;
+        : await readBodyCapped(gate.response, LIMIT_BODY_MAX_BYTES);
+    const checkRateBody =
+      gateRoute === "rest:check" || gateRoute === "rest:decision"
+        ? withLimitSummary(limited, limitReason(gate.response.status, "minute_limit"))
+        : limited;
     const blocked = new Response(checkRateBody, { status: gate.response.status, headers: h });
     return gateRoute === "rest:check" ? applyPublicReadCors(blocked) : blocked;
   }
@@ -225,7 +243,8 @@ export async function handleKeylessCheckRoute(
       if (!limited.ok) {
         const h = new Headers(limited.error.headers);
         h.set("Cache-Control", "private, no-store");
-        return new Response(limited.error.body, { status: limited.error.status, headers: h });
+        const raw = await readBodyCapped(limited.error, LIMIT_BODY_MAX_BYTES);
+        return new Response(withLimitSummary(raw, limitReason(limited.error.status, "monthly_limit")), { status: limited.error.status, headers: h });
       }
       quota = { ctx, rateLimit: limited.rateLimit };
     }

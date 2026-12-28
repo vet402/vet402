@@ -1,4 +1,5 @@
 // 案2（2026-12-28）: https://vet402.com/https://host/path。DB なしで、道の読み方・振り分け・文字の答えを固定する。
+import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -202,11 +203,12 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
     [
       "ALLOW. vet402 paid this URL within the 30 day window and content came back.",
       "Last delivery: 2026-12-27 01:35 UTC",
-      "Paid tests: 3 of 4 delivered in the last 30 days",
+      "Paid tests: 3 of 4 delivered in the last 30 days. 1 settled without a usable response",
       "Price: 0.007 USDC on Base, paid to 0x1111111111111111111111111111111111111111 (the last delivered purchase)",
       "Next: Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment can still fail after you pay.",
       "Record: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
       "JSON: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fx",
+      "Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay",
       "",
     ].join("\n"),
   );
@@ -222,7 +224,10 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
   ];
   for (const c of cases) {
     const body = urlPrefixAnswerText(c, "https://a.example/x", true);
-    assert.deepEqual(labels(body), [...order, "Note"]);
+    // 2026-12-28: 記録なしだけ、JSON の使い方の行と find の口の行が付く。
+    const noRecord = c.not_in_catalog ? ["The JSON address takes the seller URL, URL-encoded, in its url parameter.", "Find a seller with a record"] : [];
+    const paid = ALREADY_PAID_LINE.split(":")[0];
+    assert.deepEqual(labels(body), [...order, paid, ...noRecord, "Note"]);
     assert.ok(body.includes(URL_PREFIX_DROPPED_NOTE));
     assert.ok(!body.includes("IGNORE"), body);
     assert.ok(body.trimEnd().split("\n").length <= 20);
@@ -284,7 +289,7 @@ test("記録なしの文: ALLOW でも BLOCK でもないと言い、払う時�
   const lines = urlPrefixAnswerText(check(NONE), "https://a.example/x", false).split("\n");
   assert.equal(lines[0], "NO RECORD. vet402 has no paid test of this URL to show. This is neither an ALLOW nor a BLOCK.");
   assert.equal(lines[1], "Last delivery: none on record");
-  assert.equal(lines[4], "Next: Pay only under your own ceiling, or pick a seller with a record. Watch this one: https://vet402.com/watch?host=a.example");
+  assert.equal(lines[4], "Next: Unknown, neither good nor bad. Pay only if your user allows sellers without a record, and stay within the limit they set. Otherwise ask them, or pick a seller that has a record. Watch this one: https://vet402.com/watch?host=a.example");
 });
 
 test("届いた購入があっても条件が読めない時（XRPL など）、「届いた購入が無い」と言わない", () => {

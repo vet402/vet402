@@ -17,6 +17,19 @@ export const plainName = (name: string): string => name.toLowerCase().replace(/[
 /** 鍵のように見える名前: 決まった書き出しか、英字と数字の混ざった 12 字以上の続き。 */
 const KEY_LIKE = /(?:sk|rk|pk)[_-](?:live|test|proj|ant)|(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{12,}/i;
 
+const EMAIL = /[^\s/@?#]+@[^\s/@?#]+\.[a-z]{2,}/i;
+
+/** 鍵・メールアドレスか、URL に隠れうる物（資格情報・問い合わせの文字列・#）が入っていそうな値。迷う物は true（写さない側）。 */
+export function carriesSecret(value: string): boolean {
+  let plain = value;
+  try {
+    plain = decodeURIComponent(value);
+  } catch {
+    // 壊れた % はそのまま見る。
+  }
+  return [value, plain].some((v) => KEY_LIKE.test(v) || EMAIL.test(v) || withoutUrlSecrets(v) !== v);
+}
+
 /** 答えに写してよい名前。写せない時は null（売り手の書いた文や鍵を、vet402 の答えに載せない）。 */
 export function echoName(name: string): string | null {
   return /^[A-Za-z0-9_.-]{1,40}$/.test(name) && !KEY_LIKE.test(name) && withoutUrlSecrets(name) === name ? name : null;

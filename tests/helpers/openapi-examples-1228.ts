@@ -81,13 +81,28 @@ function checkDeps(): McpDeps {
   } as unknown as McpDeps;
 }
 
+/** 売り手の宣言（x402_endpoints.declared_schema の形）。 */
+const WEATHER_SCHEMA = {
+  properties: {
+    input: {
+      properties: {
+        queryParams: {
+          type: "object",
+          required: ["city"],
+          properties: { city: { type: "string", description: "City name" }, units: { type: "string", enum: ["metric", "imperial"] } },
+        },
+      },
+    },
+  },
+};
+
 function listing(n: number, url: string): FindListing {
   return {
     observatoryId: `00000000-0000-4000-8000-00000000000${n}`,
     resourceKey: url,
     url,
     description: "Current weather for a city.",
-    priceAmount: "10000",
+    priceAmount: "10000", priceAsset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     network: BASE,
     method: "GET",
     delivered30d: 12 - n,
@@ -149,8 +164,14 @@ export const OPENAPI_EXAMPLE_RUNS: Record<string, ExampleRun> = {
               listing(3, "https://sky.example.net/weather"),
             ],
           }),
+          checkRows: async (rows) =>
+            new Map(rows.map((r) => [r.observatoryId, { recommendation: "ALLOW" as const, reason_codes: ["l0_pass", "l1_delivered"], checked_at: NOW }])),
+          listingDetails: async (ids) =>
+            new Map(
+              ids.map((id) => [id, { declared: { declaredSchema: WEATHER_SCHEMA, declaredInput: { queryParams: { city: "Osaka" } } }, deliveredByNetwork: { [BASE]: 12 - Number(id.slice(-1)) } }]),
+            ),
         },
-        { allowLimit: true, completeUrl: true },
+        { allowLimit: true, completeUrl: true, shortRule: true },
       ),
     ),
   "get /api/v1/delivery/sellers.json": async (r) => {

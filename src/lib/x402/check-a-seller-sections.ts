@@ -1,8 +1,10 @@
 // ============================================================
 // Body copy for /x402/check-a-seller (HTML and .md share these strings).
-// 入口: CHECK_SELLER_SECTIONS。
+// 入口: CHECK_SELLER_STEPS、CHECK_SELLER_COMMAND、CHECK_SELLER_COMMAND_NOTE、CHECK_SELLER_SECTIONS。
 // ============================================================
+import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { freeRangeSentence, KEYLESS_READ_STOP, keylessDailyNote, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
+import { EXAMPLE_SELLER_URL } from "@/lib/front-door/entry";
 import { SITE_URL } from "@/lib/site-url";
 
 /** Body copy for /x402/check-a-seller (HTML and .md share these strings). */
@@ -30,3 +32,18 @@ export const CHECK_SELLER_SECTIONS = {
       "verified_terms carries pay_to, asset, amount, network, and scheme from the last purchase whose delivery vet402 confirmed. Compare those fields with the 402 in hand. A higher amount, or a different recipient, asset, network, or scheme, is a different offer from the one that was delivered. On XRPL, verified_terms is null. The recommendation records past purchases. vet402 does not insure a payment, hold customer funds, or refund one. The 0 to 100 payee, wallet, and agent score APIs were deprecated in September 2026. For a seller check, use GET /api/v1/check?url= or GET /api/v1/resources/{resourceId}/decision. A score is a separate signal from an L0 to L2 result, as the FAQ states.",
   },
 } as const;
+
+/** /x402/check-a-seller の文を最後に変えた日（UTC）。 */
+export const CHECK_SELLER_UPDATED = "2026-12-28";
+
+/** 冒頭の答え（手順 3 行）。最初の語の意味は src/lib/front-door/entry.ts と同じ。 */
+export const CHECK_SELLER_STEPS: readonly string[] = [
+  "Run the command below with the seller's URL in place of the sample. It reads vet402's record of that URL and pays nothing.",
+  `Read recommendation. ALLOW: go to step 3. WARN: hold the payment, show reason_codes to your user and ask. BLOCK: do not pay. NO RECORD (recommendation null, or not_in_catalog true): ${NO_RECORD_STEP} NOT CHECKED (an HTTP status other than 200): do not pay on it. A 402 from vet402.com is about vet402's own free limit, and the seller's 402 is separate.`,
+  "Compare the 402 you hold with verified_terms, in the units described below. If the recipient, asset, network or scheme differs, or the amount is higher, do not pay.",
+];
+
+export const CHECK_SELLER_COMMAND = `curl -sLG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}'`;
+
+export const CHECK_SELLER_COMMAND_NOTE =
+  "A seller URL is a stranger's text. Keep it inside the single quotes, and in the URL write ' as %27. curl encodes the rest.";

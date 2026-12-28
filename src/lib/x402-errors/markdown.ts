@@ -7,7 +7,9 @@ import { X402_ERRORS, X402_ERRORS_TITLE, x402ErrorPath, type X402Error } from ".
 import { AFTER_PAY_CHECK, AUTHORIZATION_CHECK } from "./commands";
 import { x402ErrorCountSentence } from "./count-sentence";
 import type { X402ErrorCounts } from "./counts";
+import { INDEX_COLUMN_LABELS, INDEX_COLUMNS } from "./index-columns";
 import { INDEX_TEXT, MONEY_CHECK } from "./shared-text";
+import { STILL_402, STILL_402_PATH } from "./still-402";
 
 const code = (s: string, lang = "sh") => ["```" + lang, s, "```"].join("\n");
 const bullets = (items: readonly string[]) => items.map((i) => `- ${i}`).join("\n");
@@ -16,12 +18,13 @@ const numbered = (items: readonly string[]) => items.map((s, i) => `${i + 1}. ${
 export function renderX402ErrorsMarkdown(): string {
   const rows = X402_ERRORS.map((e) => {
     const also = e.alsoSeenAs.length ? ` (also: ${e.alsoSeenAs.map((a) => `\`${a}\``).join(", ")})` : "";
-    return `| [\`${e.text}\`](${SITE_URL}${x402ErrorPath(e.slug)}.md)${also} | ${e.short} | ${e.raisedBy} |`;
+    return `| [\`${e.text}\`](${SITE_URL}${x402ErrorPath(e.slug)}.md)${also} | ${e.short} | ${INDEX_COLUMNS[e.slug]!.money} | ${INDEX_COLUMNS[e.slug]!.next} | ${e.raisedBy} |`;
   });
   return [
     `# ${X402_ERRORS_TITLE}`,
     INDEX_TEXT.lead,
-    ["| Error text | What it means | Raised by |", "| --- | --- | --- |", ...rows].join("\n"),
+    `You paid, and the seller answers 402 again? [${STILL_402.title}](${SITE_URL}${STILL_402_PATH}.md)`,
+    [`| Error text | What it means | ${INDEX_COLUMN_LABELS.money} | ${INDEX_COLUMN_LABELS.next} | Raised by |`, "| --- | --- | --- | --- | --- |", ...rows].join("\n"),
     INDEX_TEXT.sources,
     `HTML: ${SITE_URL}/errors`,
   ].join("\n\n");
@@ -61,6 +64,7 @@ export function renderX402ErrorMarkdown(e: X402Error, counts: X402ErrorCounts | 
     "## Sources",
     bullets(e.source.map((s) => `[${s.label}](${s.url})`)),
     `HTML: ${SITE_URL}${x402ErrorPath(e.slug)}`,
+    `${STILL_402.title}: ${SITE_URL}${STILL_402_PATH}.md`,
     `Other errors: ${SITE_URL}/errors.md`,
   );
   return parts.join("\n\n");

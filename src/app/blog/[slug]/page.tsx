@@ -4,12 +4,16 @@ import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { AnswerBody } from "@/components/blog/AnswerBody";
 import { readAnswerArticle } from "@/lib/answers/body";
+import { DeliveryShareNote } from "@/components/site/DeliveryShareNote";
 import { getAllPosts, getPostBySlug } from "@/lib/blog";
 import { SITE_URL } from "@/lib/site-url";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { faqPageJsonLd } from "@/lib/x402/aeo-faqs";
 import { buildMonth } from "@/lib/build-month";
 import { pageMetadata, breadcrumbJsonLd, publisherOrg } from "@/lib/seo";
+
+/** 届いた率を書いた記事。分母の説明の 1 文を本文の後に置く。 */
+const SHARE_NOTE_PATH = "/blog/do-x402-sellers-deliver-after-payment-2026-11";
 
 export function generateStaticParams() {
   return getAllPosts().map((post) => ({ slug: post.slug }));
@@ -172,6 +176,8 @@ export default async function BlogPostPage({
             ))}
           </section>
         ) : null}
+
+        {SHARE_NOTE_PATH.endsWith(`/${post.slug}`) ? <DeliveryShareNote self={SHARE_NOTE_PATH} /> : null}
 
         {post.dataset ? (
           <p className="doc-p mt-8">

@@ -107,6 +107,7 @@ test("free GET /api/v1/check top-level key set is stable (no history)", async ()
     "recommendation",
     "record_url",
     "refunds",
+    "related_listings",
     "rules_version",
     "same_host_listings",
   // D2 §2.5（S2）: 兄弟の出品欄。paid /check のキー集合に足す（実装は payment ではなく checkSeller 本体）。

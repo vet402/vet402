@@ -4,8 +4,15 @@
 // ============================================================
 import type { McpServer } from "@modelcontextprotocol/server";
 import { registerVet402Tools, type McpDeps } from "./tools";
+import { TOOL_TEXT } from "./text";
 
 export type McpToolSummary = { name: string; title: string; description: string; readOnly: boolean };
+
+/** /docs/mcp にだけ載る細かい決まり（tools/list には載せない）。 */
+export function toolDetail(name: string, description: string): string | null {
+  const text = (TOOL_TEXT as Record<string, { detail?: string; descriptionProtect?: string; detailProtect?: string }>)[name];
+  return (description === text?.descriptionProtect ? text.detailProtect : text?.detail) ?? null;
+}
 
 export function mcpToolList(): McpToolSummary[] {
   const tools: McpToolSummary[] = [];
