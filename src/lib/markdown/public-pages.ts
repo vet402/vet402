@@ -10,7 +10,7 @@ import { DOES_NOT_TEXT, L1_USER_AGENT } from "@/app/integrity/page";
 import { integrity13Active } from "@/lib/integrity/integrity-copy";
 import { integrityTermsAt } from "@/lib/integrity/integrity-page-terms";
 import { publishedDecisionRulesVersion } from "@/lib/decision/rules-text";
-import { CHECK_SELLER_SECTIONS } from "@/lib/x402/check-a-seller-sections";
+import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_SECTIONS, CHECK_SELLER_STEPS } from "@/lib/x402/check-a-seller-sections";
 import { SELLER_REPUTATION_API, SELLER_REPUTATION_CHECK_FIELDS, SELLER_REPUTATION_API_PUBLISHED } from "@/lib/x402/seller-reputation-sections";
 import { TRUST_SCORE_PAGE, TRUST_SCORE_PUBLISHED } from "@/lib/x402/trust-score-sections";
 import {
@@ -40,6 +40,7 @@ import {
 } from "@/lib/observatory/erc8004-page";
 import { ERC8004_INDEXED_CHAIN } from "@/lib/observatory/erc8004-match";
 import { publicChainLabel } from "@/lib/observatory/chains";
+import { deliveryShareNoteMarkdown } from "@/lib/observatory/delivery-share-note";
 import { SITE_URL } from "@/lib/site-url";
 import { citeAs, DATA_LICENSE_URL } from "@/lib/seo";
 import { BUCKET_DOCS, SELLER_CONFIRM_DAYS, ATTRIBUTION_REVIEW_NOTE, type Bucket } from "@/lib/sellers/fix-modes";
@@ -97,7 +98,17 @@ export function renderCheckASellerMarkdown(): string {
   const lines = [
     `# ${s.h1}`,
     "",
-    ...s.lead.map((p) => p),
+    s.lead[0]!,
+    "",
+    ...CHECK_SELLER_STEPS.map((step, i) => `${i + 1}. ${step}`),
+    "",
+    "```sh",
+    CHECK_SELLER_COMMAND,
+    "```",
+    "",
+    CHECK_SELLER_COMMAND_NOTE,
+    "",
+    ...s.lead.slice(1),
     "",
     `## 1. ${CHECK_SELLER_SECTIONS.checkByUrl.title}`,
     CHECK_SELLER_SECTIONS.checkByUrl.body,
@@ -338,7 +349,7 @@ export async function renderStatisticsMarkdown(): Promise<string> {
   } else {
     lines.push("No counts in this read.");
   }
-  lines.push("", "## 2. By chain", "", STAT_DEFINITIONS.byChain, "");
+  lines.push("", deliveryShareNoteMarkdown("/x402/statistics"), "", "## 2. By chain", "", STAT_DEFINITIONS.byChain, "");
   const rows = stats?.l1.byChain ?? [];
   if (live && rows.length > 0) {
     lines.push("| Chain | attempts | settled | delivered |", "| --- | ---: | ---: | ---: |");

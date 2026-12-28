@@ -15,7 +15,7 @@ import { headers } from "next/headers";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
-import { REFUNDS_Q12_ANSWER, REFUNDS_Q12_LEAD } from "@/lib/x402/refunds-answers";
+import { REFUNDS_LEAD_ANSWER, REFUNDS_Q12_ANSWER, REFUNDS_Q12_LEAD } from "@/lib/x402/refunds-answers";
 
 const REFUNDS_PATH = "/x402/refunds";
 const REFUNDS_UPDATED = "2026-11-12";
@@ -136,6 +136,7 @@ export default async function RefundsPage() {
         </div>
 
         <h1 className="page-title mt-8">{REFUNDS_TITLE}</h1>
+        <p className="doc-p">{REFUNDS_LEAD_ANSWER}</p>
         <p className="doc-p">{REFUNDS_Q12_LEAD}</p>
         <p className="doc-p">
           When an x402 payment fails or the seller does not deliver after settlement, recovery depends on the payment

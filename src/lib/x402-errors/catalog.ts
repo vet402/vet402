@@ -50,10 +50,11 @@ export type X402Error = {
 
 /** 出典を読んだ版（2026-12-27 の main）。 */
 export const X402_SOURCE_COMMIT = "ea17e7561b269fe590ab5f2e0aa3c72274655219";
-const x402 = (path: string, label: string): X402ErrorSource => ({
+export const x402Source = (path: string, label: string): X402ErrorSource => ({
   label,
   url: `https://github.com/x402-foundation/x402/blob/${X402_SOURCE_COMMIT}/${path}`,
 });
+const x402 = x402Source;
 
 const SPEC_V2 = x402("specs/x402-specification-v2.md", "x402 specification v2, error codes");
 const EVM_ERRORS = x402("typescript/packages/mechanisms/evm/src/exact/facilitator/errors.ts", "x402 TypeScript, exact EVM error names");
@@ -67,9 +68,9 @@ export const X402_ERRORS_TITLE = "x402 payment errors: what happened and how to 
 export const X402_ERRORS_DESCRIPTION =
   "Look up an x402 error text. Each page says what happened, how to read on chain whether the money moved, and what to do before you sign again.";
 
-const WAIT_THEN_SIGN =
+export const WAIT_THEN_SIGN =
   "Sign a new payment after the check says EXPIRED UNUSED for the network and token you signed. Until then the earlier authorization can still take the money, and a second one could pay twice.";
-const ALREADY_SPENT =
+export const ALREADY_SPENT =
   "If the check says USED, treat the purchase as paid. Send the transaction hash and the response to the seller.";
 const READ_402_BEFORE = "Replace the sample seller URL and method with yours. This request carries no payment.";
 /** 売り手の書いた文を読む手順の横に置く。 */

@@ -6,6 +6,9 @@ import { headers } from "next/headers";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
+import { TableScroll } from "@/components/site/TableScroll";
+import { freeRangeSentence } from "@/lib/api/keyless-limits";
+import { WAYS_LEAD, WAYS_TABLE_HEAD, WAYS_TABLE_NOTE, WAYS_TABLE_ROWS } from "@/lib/x402/ways-to-check-table";
 import { CHECK_SELLER } from "@/components/site/x402-answers";
 
 const PATH = "/x402/ways-to-check-a-seller";
@@ -62,6 +65,35 @@ export default async function WaysToCheckSellerPage() {
         </div>
 
         <h1 className="page-title mt-8">{H1}</h1>
+        <p className="doc-p">{WAYS_LEAD}</p>
+        <TableScroll label="Kinds of x402 seller checks compared">
+          <table className="fact-table">
+            <caption className="sr-only">Kinds of x402 seller checks compared</caption>
+            <thead>
+              <tr>
+                {WAYS_TABLE_HEAD.map((h) => (
+                  <th key={h} scope="col">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {WAYS_TABLE_ROWS.map((row) => (
+                <tr key={row[0]}>
+                  {row.map((cell, i) => (
+                    <td key={WAYS_TABLE_HEAD[i]} className={i === 0 ? "min-w-28" : i === 2 || i === 3 ? "min-w-56" : "min-w-32"}>
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
+        <p className="doc-p">
+          {WAYS_TABLE_NOTE} {freeRangeSentence()}
+        </p>
         <p className="doc-p">
           Each option below states what to look at, when to look at it, and where the description comes from.
         </p>

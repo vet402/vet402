@@ -5,7 +5,8 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { freeRangeSentence, KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { CHECK_SELLER, GUIDE_UPDATED } from "@/components/site/x402-answers";
-import { CHECK_SELLER_SECTIONS } from "@/lib/x402/check-a-seller-sections";
+import CodeBlock from "@/components/docs/CodeBlock";
+import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_SECTIONS, CHECK_SELLER_STEPS } from "@/lib/x402/check-a-seller-sections";
 import { PasteCheckEmbed } from "@/components/site/home/PasteCheckEmbed";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -80,7 +81,19 @@ export default async function CheckSellerPage() {
         </div>
 
         <h1 className="page-title mt-8">{PAGE.h1}</h1>
-        {PAGE.lead.map((sentence) => (
+        <p className="doc-p">{PAGE.lead[0]}</p>
+        <ol className="mt-4 list-decimal space-y-2 pl-5 text-brand">
+          {CHECK_SELLER_STEPS.map((step) => (
+            <li key={step} className="doc-p">
+              {step}
+            </li>
+          ))}
+        </ol>
+        <div className="mt-4">
+          <CodeBlock code={CHECK_SELLER_COMMAND} label="Check an x402 URL" />
+        </div>
+        <p className="doc-p">{CHECK_SELLER_COMMAND_NOTE}</p>
+        {PAGE.lead.slice(1).map((sentence) => (
           <p key={sentence} className="doc-p">
             {sentence}
           </p>

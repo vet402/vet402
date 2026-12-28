@@ -1,0 +1,162 @@
+// 困りごとの文を題にした頁・確かめ方の頁・届いた率の分母の 1 文（2026-12-28）。
+import "./helpers/css-module-stub";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import nextConfig from "../next.config";
+import { GET as getStill402Md } from "@/app/errors/md/x402-keeps-returning-402-after-payment/route";
+import sitemap from "@/app/sitemap";
+import { DeliveryShareNote } from "@/components/site/DeliveryShareNote";
+import { ErrorTable } from "@/components/errors/ErrorTable";
+import { CHECK_SELLER } from "@/components/site/x402-answers";
+import { ASSERTIVE_TERMS } from "@/lib/claims/extract";
+import { L1_FRESH_DAYS } from "@/lib/decision/rules";
+import { renderCheckASellerMarkdown } from "@/lib/markdown/public-pages";
+import { DELIVERY_SHARE_NOTE, DELIVERY_SHARE_PAGES, deliveryShareNoteMarkdown } from "@/lib/observatory/delivery-share-note";
+import { SITE_URL } from "@/lib/site-url";
+import { X402_ERRORS, x402ErrorBySlug, x402ErrorPath } from "@/lib/x402-errors/catalog";
+import { AFTER_PAY_CHECK, AUTHORIZATION_CHECK } from "@/lib/x402-errors/commands";
+import type { X402ErrorCounts } from "@/lib/x402-errors/counts";
+import { INDEX_COLUMN_LABELS, INDEX_COLUMNS } from "@/lib/x402-errors/index-columns";
+import { renderX402ErrorsMarkdown } from "@/lib/x402-errors/markdown";
+import { renderStill402Markdown, STILL_402, STILL_402_PATH, STILL_402_SEEN } from "@/lib/x402-errors/still-402";
+import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_STEPS } from "@/lib/x402/check-a-seller-sections";
+import { REFUNDS_LEAD_ANSWER } from "@/lib/x402/refunds-answers";
+import { WAYS_LEAD, WAYS_TABLE_HEAD, WAYS_TABLE_ROWS } from "@/lib/x402/ways-to-check-table";
+
+const read = (p: string) => readFileSync(p, "utf8");
+const SEEN = { payments: 4, listings: 3, payees: 2, settled: 1 };
+const COUNTS: X402ErrorCounts = { from: "2026-10-29T00:00:00Z", readAt: "2026-12-28T00:00:00Z", bySlug: Object.fromEntries(STILL_402_SEEN.map((s) => [s, SEEN])) };
+const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
+
+test("困りごとの頁: 題は困りごとの文、冒頭で金の状態を断定せず、確かめる前に署名を勧めない", () => {
+  assert.equal(STILL_402.title, "x402 keeps returning 402 after payment");
+  assert.ok(`${STILL_402.title} | vet402`.length <= 60 && STILL_402.description.length <= 160);
+  assert.match(STILL_402.lead, /does not tell you whether the money moved/);
+  assert.match(STILL_402.lead, /check on chain .* before you sign another one/);
+  const text = strings(STILL_402).join("\n");
+  assert.doesNotMatch(text, /\b(retry the payment|pay again|try the payment again)\b/i);
+  for (const s of strings(STILL_402).filter((x) => /\bsign (a|one) new\b/i.test(x))) assert.match(s, /EXPIRED UNUSED/, s);
+  assert.ok(STILL_402.next.some((s) => /EXPIRED UNUSED/.test(s)) && STILL_402.next.some((s) => /STILL OPEN, wait/.test(s)));
+});
+
+test("困りごとの頁: 原因ごとに 4 つの欄と、実在するエラー文の頁へのリンク", () => {
+  assert.equal(STILL_402.causes.length, 6);
+  for (const c of STILL_402.causes) {
+    for (const v of [c.sign, c.money, c.check, c.fix]) assert.ok(v.length > 20, c.title);
+    assert.match(c.money, /\b(may have|can settle|still exists|stays usable)\b/, `${c.title} は金を断定しない`);
+    assert.ok(c.slugs.length > 0);
+    for (const s of c.slugs) assert.ok(x402ErrorBySlug(s), s);
+  }
+});
+
+test("困りごとの .md: 2 つの確かめと原因を全部出し、件数は読めた時だけ期間つきで出す", async () => {
+  const md = renderStill402Markdown(COUNTS);
+  assert.equal(md.split("\n\n")[1], STILL_402.lead);
+  assert.ok(md.includes(AUTHORIZATION_CHECK) && md.includes(AFTER_PAY_CHECK));
+  for (const c of STILL_402.causes) {
+    assert.ok([c.title, c.sign, c.money, c.check, c.fix].every((s) => md.includes(s)), c.title);
+    for (const s of c.slugs) assert.ok(md.includes(`${SITE_URL}${x402ErrorPath(s)}.md`));
+  }
+  assert.equal(md.match(/From 2026-10-29 to 2026-12-28 \(UTC\)/g)?.length, STILL_402_SEEN.length);
+  const unread = renderStill402Markdown(null);
+  assert.ok(unread.includes(STILL_402.seenUnread));
+  assert.doesNotMatch(unread, /\(UTC\)/);
+  const res = await getStill402Md();
+  assert.equal(res.headers.get("link"), `<${SITE_URL}${STILL_402_PATH}>; rel="canonical"`);
+  const rewrites = (await nextConfig.rewrites!()) as { beforeFiles?: { source: string }[] } | { source: string }[];
+  assert.ok(JSON.stringify(rewrites).includes('"/errors/:slug.md"'));
+});
+
+test("索引の表と .md: 全部のエラー文に「金は動いたか」と「次」があり、頁より強く言わない", () => {
+  assert.deepEqual(Object.keys(INDEX_COLUMNS).sort(), X402_ERRORS.map((e) => e.slug).sort());
+  const md = renderX402ErrorsMarkdown();
+  const html = renderToStaticMarkup(
+    createElement(ErrorTable, { rows: X402_ERRORS.map((e) => ({ ...e, href: x402ErrorPath(e.slug), ...INDEX_COLUMNS[e.slug]! })), label: "", note: "", none: "", noneHref: "/errors" }),
+  ).replace(/&#x27;/g, "'");
+  assert.ok(md.includes(`| ${INDEX_COLUMN_LABELS.money} | ${INDEX_COLUMN_LABELS.next} |`));
+  for (const e of X402_ERRORS) {
+    const c = INDEX_COLUMNS[e.slug]!;
+    if (e.money === "signed") assert.match(c.money, /may have|does not say|if you had not signed yet/, e.slug);
+    else assert.match(c.money, /signed nothing/, e.slug);
+    if (/\bsign again\b/i.test(c.next)) assert.match(c.next, /before you sign again|EXPIRED UNUSED/, e.slug);
+    assert.ok(md.includes(`| ${c.money} | ${c.next} |`), e.slug);
+    assert.ok(html.includes(c.money) && html.includes(c.next), e.slug);
+  }
+});
+
+test("索引と、エラー文の頁と、困りごとの頁がつながり、sitemap と llms.txt に載る", async () => {
+  assert.match(read("src/app/errors/page.tsx"), /href=\{STILL_402_PATH\}/);
+  assert.match(read("src/app/errors/[slug]/page.tsx"), /href=\{STILL_402_PATH\}/);
+  assert.match(read("src/app/errors/x402-keeps-returning-402-after-payment/page.tsx"), /href=\{X402_ERRORS_PATH\}/);
+  assert.ok(renderX402ErrorsMarkdown().includes(`${SITE_URL}${STILL_402_PATH}.md`));
+  assert.ok((await sitemap()).some((e) => e.url === `${SITE_URL}${STILL_402_PATH}`));
+  const llms = read("public/llms.txt");
+  assert.ok(llms.includes(`https://vet402.com${STILL_402_PATH})`) && llms.includes(`https://vet402.com${STILL_402_PATH}.md`));
+});
+
+test("check-a-seller: 手順 3 行と 1 行のコマンドが .md の先頭にあり、最初の語 5 つの意味を全部言う", () => {
+  assert.equal(CHECK_SELLER_STEPS.length, 3);
+  assert.match(CHECK_SELLER_COMMAND, /^curl -sL 'https:\/\/vet402\.com\/api\/v1\/check\?url=https:\/\/[^'\s]+'$/);
+  assert.match(CHECK_SELLER_COMMAND_NOTE, /' as %27/);
+  assert.match(CHECK_SELLER_STEPS[1]!, /ALLOW: go to step 3\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* unknown.* NOT CHECKED .* do not pay on it\./);
+  const md = renderCheckASellerMarkdown();
+  const head = md.slice(0, md.indexOf("## 1."));
+  for (const s of [CHECK_SELLER.lead[0]!, ...CHECK_SELLER_STEPS, CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE]) assert.ok(head.includes(s), s);
+  const page = read("src/app/x402/check-a-seller/page.tsx");
+  assert.ok(page.indexOf("CHECK_SELLER_STEPS.map") < page.indexOf("<PasteCheckEmbed />"));
+});
+
+test("比較の表: 種類で比べ、vet402 の足りない所も書き、製品名を書かない", () => {
+  for (const row of WAYS_TABLE_ROWS) {
+    assert.equal(row.length, WAYS_TABLE_HEAD.length);
+    assert.match(row.at(-1)!, /^\d{4}-\d{2}-\d{2}$/);
+  }
+  assert.doesNotMatch(strings(WAYS_TABLE_ROWS).join("\n"), /x402scan|watch402|coinbase|stripe/i);
+  const own = WAYS_TABLE_ROWS.find((r) => /vet402/.test(r[0]!))!;
+  assert.match(own[3]!, /have no record.*no promise.*30 days/);
+  assert.equal(L1_FRESH_DAYS, 30);
+  assert.match(read("src/app/x402/ways-to-check-a-seller/page.tsx"), /WAYS_TABLE_ROWS\.map/);
+});
+
+test("届いた率の分母: 4 つの頁が同じ 1 文を出し、互いにリンクする。数は書かない", () => {
+  assert.doesNotMatch(DELIVERY_SHARE_NOTE.replace(/vet402|4xx/g, ""), /\d/);
+  const FILES: Record<string, string> = {
+    "/x402/report/2026-11": "src/app/x402/report/2026-11/page.tsx",
+    "/blog/do-x402-sellers-deliver-after-payment-2026-11": "src/app/blog/[slug]/page.tsx",
+    "/track-record": "src/components/site/TrackRecordBody.tsx",
+    "/x402/statistics": "src/app/x402/statistics/page.tsx",
+  };
+  assert.deepEqual(DELIVERY_SHARE_PAGES.map((p) => p.href).sort(), Object.keys(FILES).sort());
+  for (const { href } of DELIVERY_SHARE_PAGES) {
+    const src = read(FILES[href]!);
+    assert.match(src, /<DeliveryShareNote self=/, href);
+    assert.ok(src.includes(`"${href}"`), href);
+    const html = renderToStaticMarkup(createElement(DeliveryShareNote, { self: href }));
+    const text = html.replace(/&#x27;/g, "'");
+    assert.ok(text.includes(DELIVERY_SHARE_NOTE));
+    for (const other of DELIVERY_SHARE_PAGES) assert.equal(html.includes(`href="${other.href}"`), other.href !== href);
+    assert.ok(deliveryShareNoteMarkdown(href).startsWith(DELIVERY_SHARE_NOTE));
+  }
+  assert.match(read("src/lib/observatory/track-record.ts"), /deliveryShareNoteMarkdown\(TRACK_RECORD_PATH\)/);
+  assert.match(read("src/lib/markdown/public-pages.ts"), /deliveryShareNoteMarkdown\("\/x402\/statistics"\)/);
+});
+
+test("返金の頁: 見出しのすぐ下が答えで、返金の道が無いとは言わない", () => {
+  const src = read("src/app/x402/refunds/page.tsx");
+  const h1 = src.indexOf("<h1");
+  assert.ok(src.indexOf("{REFUNDS_LEAD_ANSWER}") > h1 && src.indexOf("{REFUNDS_LEAD_ANSWER}") < src.indexOf("{REFUNDS_Q12_LEAD}"));
+  assert.match(REFUNDS_LEAD_ANSWER, /can be refunded .*auth-capture.*only if the seller/);
+  assert.doesNotMatch(REFUNDS_LEAD_ANSWER, /no refund|cannot be refunded|irreversible/i);
+});
+
+test("新しい文は公開の文の決まりに合う", () => {
+  const texts = [STILL_402, INDEX_COLUMNS, CHECK_SELLER_STEPS, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER, WAYS_LEAD, WAYS_TABLE_HEAD, WAYS_TABLE_ROWS, DELIVERY_SHARE_NOTE, REFUNDS_LEAD_ANSWER].flatMap(strings);
+  for (const t of texts) {
+    assert.doesNotMatch(t, /\b(we|our|us)\b/i, t);
+    assert.doesNotMatch(t, /[—–;]|, not |\b(guarantee|insurance|audited)/i, t);
+    for (const term of ASSERTIVE_TERMS) assert.doesNotMatch(t.replace(/ only (if|after|when|for|once) /g, " "), term.pattern, `${term.name}: ${t}`);
+  }
+});

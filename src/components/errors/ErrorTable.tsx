@@ -4,9 +4,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ErrorText } from "@/components/errors/ErrorText";
+import { INDEX_COLUMN_LABELS } from "@/lib/x402-errors/index-columns";
 import { matchesX402Error } from "@/lib/x402-errors/match";
 
-export type ErrorRow = { href: string; text: string; alsoSeenAs: readonly string[]; short: string; raisedBy: string };
+export type ErrorRow = { href: string; text: string; alsoSeenAs: readonly string[]; short: string; raisedBy: string; money: string; next: string };
 
 export function ErrorTable({
   rows,
@@ -78,7 +79,13 @@ export function ErrorTable({
                 </td>
                 <td>
                   {r.short}
-                  <span className="doc-caption block">{r.raisedBy}</span>
+                  <span className="mt-2 block">
+                    <strong>{INDEX_COLUMN_LABELS.money}</strong> {r.money}
+                  </span>
+                  <span className="mt-2 block">
+                    <strong>{INDEX_COLUMN_LABELS.next}:</strong> {r.next}
+                  </span>
+                  <span className="doc-caption mt-2 block">{r.raisedBy}</span>
                 </td>
               </tr>
             ))}

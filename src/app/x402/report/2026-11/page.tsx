@@ -5,6 +5,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { ReportMarkdownBody } from "@/components/site/reports/ReportMarkdownBody";
 import { parseReportMarkdown } from "@/lib/reports/markdown";
+import { DeliveryShareNote } from "@/components/site/DeliveryShareNote";
 import { articleJsonLd, breadcrumbJsonLd, datasetJsonLd, pageMetadata } from "@/lib/seo";
 import { SITE_URL } from "@/lib/site-url";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -122,6 +123,7 @@ export default async function StateOfX402ReportPage() {
         </p>
 
         <ReportMarkdownBody doc={doc} />
+        <DeliveryShareNote self="/x402/report/2026-11" />
 
         <p className="doc-p mt-8">
           Delivery after payment from 2026-11-01 to 2026-11-28 (UTC), counted from the same ledger:{" "}
