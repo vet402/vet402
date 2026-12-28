@@ -1,7 +1,8 @@
 // ============================================================
-// KeylessDailySlot、tryConsumeKeylessDailyFreeSlot、readKeylessDailyCount、isPaymentAuthorization、keylessDailyAppliesToRequest、resolveKeylessDailyIp を export する。
-// 入口: KeylessDailySlot、tryConsumeKeylessDailyFreeSlot、readKeylessDailyCount、isPaymentAuthorization、keylessDailyAppliesToRequest、resolveKeylessDailyIp。
+// KeylessDailySlot、KeylessDailyPool、keylessDailyPoolLimit、keylessDailyRowId、tryConsumeKeylessDailyFreeSlot、tryConsumeKeyedDailyFreeSlot、refundKeyedDailyFreeSlot、readKeylessDailyCount、isPaymentAuthorization、keylessDailyAppliesToRequest、resolveKeylessDailyIp を export する。
+// 入口: KeylessDailySlot、KeylessDailyPool、keylessDailyPoolLimit、keylessDailyRowId、tryConsumeKeylessDailyFreeSlot、tryConsumeKeyedDailyFreeSlot、refundKeyedDailyFreeSlot、readKeylessDailyCount、isPaymentAuthorization、keylessDailyAppliesToRequest、resolveKeylessDailyIp。
 // ============================================================
+import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
@@ -9,11 +10,41 @@ import { rowsOf } from "@/lib/settlements/upsert";
 import { utcDay } from "@/lib/api/keyless-week";
 import { getClientIp } from "@/lib/api/client-ip";
 import { keylessDailyIpHash } from "@/lib/api/keyless-callers";
-import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled } from "./config";
+import { KEYLESS_DAILY_CHECK_LIMIT, KEYLESS_DAILY_MCP_LIMIT, keylessDailyEnabled } from "./config";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 import { recordKeylessDailyLimitReachedClientUsage, type ClientUsageRoute } from "@/lib/api/client-usage";
 
 export type KeylessDailySlot = "allowed" | "exceeded" | "unavailable";
+
+/** 鍵なしの日の枠。check = /api/v1/check と decision の 2 つの口、mcp = /check のページと MCP の道具。別々に数える。 */
+export type KeylessDailyPool = "check" | "mcp";
+
+export function keylessDailyPoolLimit(pool: KeylessDailyPool): number {
+  return pool === "check" ? KEYLESS_DAILY_CHECK_LIMIT : KEYLESS_DAILY_MCP_LIMIT;
+}
+
+/**
+ * keyless_daily_usage の ip_hash の列に入れる値。表の形（主キー ip_hash, day）は変えず、check の枠だけ前置きを付けて別の行にする。
+ * mcp の枠は今までの行のまま。
+ */
+export function keylessDailyRowId(ipHash: string, pool: KeylessDailyPool): string {
+  return pool === "check" ? `check:${ipHash}` : ipHash;
+}
+
+/** 上限の手前なら 1 足して新しい数を返す。上限なら null。1 文なので、同時に来ても上限を超えない。 */
+async function consumeDailyRow(db: NonNullable<ReturnType<typeof getDb>>, rowId: string, day: string, limit: number): Promise<number | null> {
+  const rows = rowsOf<{ count: number }>(
+    await db.execute(sql`
+      INSERT INTO keyless_daily_usage (ip_hash, day, count)
+      VALUES (${rowId}, ${day}::date, 1)
+      ON CONFLICT (ip_hash, day) DO UPDATE
+        SET count = keyless_daily_usage.count + 1
+        WHERE keyless_daily_usage.count < ${limit}
+      RETURNING count
+    `),
+  );
+  return rows.length === 0 ? null : Number(rows[0]?.count);
+}
 
 /**
  * 無料の 1 回を数える。reachedRoute を渡すと、この 1 回で count が上限ちょうどになったとき（その呼び手のその日の
@@ -21,24 +52,17 @@ export type KeylessDailySlot = "allowed" | "exceeded" | "unavailable";
  */
 export async function tryConsumeKeylessDailyFreeSlot(
   ipHash: string,
+  pool: KeylessDailyPool,
   day: string = utcDay(),
   reachedRoute?: ClientUsageRoute,
 ): Promise<KeylessDailySlot> {
   const db = getDb();
   if (!db) return "unavailable";
   try {
-    const rows = rowsOf<{ count: number }>(
-      await db.execute(sql`
-        INSERT INTO keyless_daily_usage (ip_hash, day, count)
-        VALUES (${ipHash}, ${day}::date, 1)
-        ON CONFLICT (ip_hash, day) DO UPDATE
-          SET count = keyless_daily_usage.count + 1
-          WHERE keyless_daily_usage.count < ${KEYLESS_DAILY_FREE_LIMIT}
-        RETURNING count
-      `),
-    );
-    if (rows.length === 0) return "exceeded";
-    if (reachedRoute && Number(rows[0]?.count) === KEYLESS_DAILY_FREE_LIMIT) recordKeylessDailyLimitReachedClientUsage(reachedRoute);
+    const limit = keylessDailyPoolLimit(pool);
+    const count = await consumeDailyRow(db, keylessDailyRowId(ipHash, pool), day, limit);
+    if (count === null) return "exceeded";
+    if (reachedRoute && count === limit) recordKeylessDailyLimitReachedClientUsage(reachedRoute);
     return "allowed";
   } catch (error) {
     if (isMissingSchemaError(error)) return "unavailable";
@@ -47,12 +71,45 @@ export async function tryConsumeKeylessDailyFreeSlot(
   }
 }
 
-export async function readKeylessDailyCount(ipHash: string, day: string = utcDay()): Promise<number | null> {
+/** 鍵の行。鍵の id はそのまま置かず hash にする（行は鍵なしの行と同じく前日より古いものから消える）。 */
+function keyedDailyRowId(apiKeyId: string): string {
+  return `key:${createHash("sha256").update(apiKeyId).digest("hex")}`;
+}
+
+/**
+ * 有効な鍵の decision の、その UTC 日の無料の 1 回を数える（2026-12-28）。使えたら、戻す時に要る UTC の日を返す。
+ * 使い切った・旗が閉じている・表が無い・読めない時は null（呼び手は今までどおり月の枠から引く）。
+ */
+export async function tryConsumeKeyedDailyFreeSlot(apiKeyId: string, day: string = utcDay()): Promise<string | null> {
+  if (!keylessDailyEnabled()) return null;
+  try {
+    const db = getDb();
+    if (!db) return null;
+    return (await consumeDailyRow(db, keyedDailyRowId(apiKeyId), day, KEYLESS_DAILY_CHECK_LIMIT)) === null ? null : day;
+  } catch (error) {
+    if (!isMissingSchemaError(error)) logAndSwallowSafe("keyless_daily.keyed_usage")(error);
+    return null;
+  }
+}
+
+/** 答えを返せなかった回の無料の 1 回を、使った日の行へ戻す。投げない。 */
+export async function refundKeyedDailyFreeSlot(apiKeyId: string, day: string): Promise<void> {
+  try {
+    await getDb()?.execute(sql`
+      UPDATE keyless_daily_usage SET count = greatest(count - 1, 0)
+      WHERE ip_hash = ${keyedDailyRowId(apiKeyId)} AND day = ${day}::date
+    `);
+  } catch (error) {
+    logAndSwallowSafe("keyless_daily.keyed_refund")(error);
+  }
+}
+
+export async function readKeylessDailyCount(ipHash: string, pool: KeylessDailyPool, day: string = utcDay()): Promise<number | null> {
   const db = getDb();
   if (!db) return null;
   try {
     const rows = rowsOf<{ count: number }>(
-      await db.execute(sql`SELECT count FROM keyless_daily_usage WHERE ip_hash = ${ipHash} AND day = ${day}::date`),
+      await db.execute(sql`SELECT count FROM keyless_daily_usage WHERE ip_hash = ${keylessDailyRowId(ipHash, pool)} AND day = ${day}::date`),
     );
     return rows[0]?.count ?? 0;
   } catch {

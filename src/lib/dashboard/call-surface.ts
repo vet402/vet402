@@ -12,6 +12,8 @@ function drawn(count: number): boolean {
 export function dashboardCallSurface(input: {
   monthlyQuotaUsed: number;
   recordedQuota: number;
+  /** Calls of the account's keys in api_usage, free daily decisions included. */
+  keyedCalls?: number;
 }): DashboardCallSurface {
-  return drawn(input.monthlyQuotaUsed) || drawn(input.recordedQuota) ? "live-usage" : "first-call";
+  return drawn(input.monthlyQuotaUsed) || drawn(input.recordedQuota) || drawn(input.keyedCalls ?? 0) ? "live-usage" : "first-call";
 }

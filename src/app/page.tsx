@@ -57,7 +57,7 @@ import { HomeDeveloper } from "@/components/site/home/HomeDeveloper";
 import { AGENT_SETUP_PROMPT } from "@/lib/home/agent-prompt";
 import { GET_STARTED_TABS } from "@/lib/home/get-started-snippets";
 import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
-import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, KEYLESS_DAILY_MCP_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { paidCheckRails } from "@/lib/paid-check/config";
 import { HomeTryJob } from "@/components/site/home/HomeTryJob";
 import { getHomeJobsCached } from "@/lib/observatory/home-jobs";
@@ -463,7 +463,7 @@ export default async function Home({ searchParams }: HomeProps) {
             </h2>
             <p className={s.sub}>
               {keylessDailyEnabled()
-                ? `Check URLs without a key, up to ${KEYLESS_DAILY_FREE_LIMIT} times a day. One search on this page uses up to 3. Decision calls and most hosted MCP calls share the count. ${paidCheckRails().base !== null ? `Past ${KEYLESS_DAILY_FREE_LIMIT}, checking a URL that has a verdict costs ${overagePriceUsdcLabel()} USDC on Base over HTTP, and hosted MCP asks for an API key.` : "The count starts again at 00:00 UTC."}`
+                ? `Check URLs without a key, up to ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} times a day. One search on this page uses up to 3. Decision calls share the count. The /check page and most hosted MCP calls have a separate count of ${KEYLESS_DAILY_MCP_LIMIT} a day. ${paidCheckRails().base !== null ? `Past ${KEYLESS_DAILY_CHECK_LIMIT_LABEL}, checking a URL that has a verdict costs ${overagePriceUsdcLabel()} USDC on Base over HTTP. Past ${KEYLESS_DAILY_MCP_LIMIT}, hosted MCP asks for an API key.` : "The counts start again at 00:00 UTC."}`
                 : "Check URLs without a key."}
             </p>
             <ul className={s.plans}>

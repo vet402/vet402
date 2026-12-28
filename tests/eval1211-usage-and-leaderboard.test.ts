@@ -40,7 +40,7 @@ test("dashboard overview switches on the quota count, not trust_events", () => {
   assert.match(page, /A keyed decision is not in this count/);
   assert.doesNotMatch(page, /All-time API queries/);
   const decision = read("src/app/api/v1/resources/[resourceId]/decision/route.ts");
-  assert.match(decision, /authorizeApiRequest\(request, 1\)/);
+  assert.match(decision, /authorizeDecisionRequest\(request\)/);
   const data = read("src/lib/dashboard/data.ts");
   assert.match(data, /from\(ownerUsage\)/);
   assert.match(data, /count: usage/);

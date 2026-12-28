@@ -26,7 +26,7 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { CREDENTIALS } from "@/lib/about/credentials";
 import { LEGAL_NOTICE_DISPLAY } from "@/lib/legal/document-dates";
 import { PRIORITY_RETEST_PAUSED, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
-import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { paidCheckRails } from "@/lib/paid-check/config";
 
 export const metadata: Metadata = pageMetadata({
@@ -401,8 +401,10 @@ export default async function LegalNoticePage() {
                 <dd className="mt-1 space-y-2">
                   <p>
                     <strong>Price:</strong> {overagePriceUsdcLabel()} USDC per check, the full amount, for each key-less call
-                    after the first {KEYLESS_DAILY_FREE_LIMIT} free calls from one IP in a UTC day, asked for only when vet402
-                    has a verdict for the URL. A URL with no verdict gets the free answer. vet402 adds no other charge.
+                    to /api/v1/check, /api/v1/decision or /api/v1/resources/{"{id}"}/decision after the first{" "}
+                    {KEYLESS_DAILY_CHECK_LIMIT_LABEL} free calls to them from one IP in a UTC day, asked for only when vet402
+                    has a verdict for the URL. A URL with no verdict gets the free answer. The /check page and the MCP tools
+                    have no paid step. vet402 adds no other charge.
                   </p>
                   <p>
                     <strong>Payment method.</strong> No card.{" "}

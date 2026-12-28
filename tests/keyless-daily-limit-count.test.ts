@@ -102,7 +102,7 @@ test("decision の日の枠の 402 は keyless_daily_limit を 1 件足し、本
   const built = await buildKeylessDailyLimitResponse(req, {});
   assert.deepEqual(body, await built.json());
   assert.equal(body.error, "keyless_daily_limit");
-  assert.equal(body.limit, 100);
+  assert.equal(body.limit, 1000);
   assert.equal(body.accepts[0].amount, "3000");
   assert.equal(body.accepts[0].payTo, PAY_TO);
   assert.equal(res.headers.get("PAYMENT-REQUIRED"), built.headers.get("PAYMENT-REQUIRED"));
@@ -156,7 +156,7 @@ test("数える予約そのものが落ちても日の枠の 402 は返す", asy
   assert.equal(res.status, 402);
   const body = await res.json();
   assert.equal(body.error, "keyless_daily_limit");
-  assert.equal(body.limit, 100);
+  assert.equal(body.limit, 1000);
 });
 
 test("レールが無い日の枠の 429 は keyless_daily_limit を 1 件だけ数え、本文は 429 のまま", async () => {

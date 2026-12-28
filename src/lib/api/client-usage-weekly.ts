@@ -48,7 +48,7 @@ import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { PRO_KEYLESS_ROUTE } from "@/lib/billing/pro-keyless-plan";
 import { PRO_USDC_ROUTE } from "@/lib/billing/pro-usdc-plan";
 import { SELLER_PLAN_ROUTE } from "@/lib/billing/seller-plan-terms";
-import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT, KEYLESS_DAILY_MCP_LIMIT, keylessDailyEnabled } from "@/lib/keyless-daily/config";
 import {
   loadKeylessCallerDaily,
   loadWeeklyPro,
@@ -197,8 +197,11 @@ export type KeylessDailyLimitCheck = {
   note: string;
 };
 
+/** 呼び手の分布は 2 つの枠を分けずに数える。2 つの上限の合計を超えた呼び手は、必ずどちらかの枠を使い切っている。 */
+const BOTH_DAILY_LIMITS = KEYLESS_DAILY_CHECK_LIMIT + KEYLESS_DAILY_MCP_LIMIT;
+
 export const KEYLESS_DAILY_LIMIT_CHECK_NOTE =
-  "caller_days_over_limit_incl_uncapped counts caller-days in keyless_caller_daily with more than limit answers of 200. caller_days_used_up counts caller-days that used the last free call of the daily cap. The cap counts every key-less call on its routes and the distribution counts 200 answers, but the distribution also counts the MCP tool check_x402_seller, which is outside the cap, so caller_days_over_limit_incl_uncapped, caller_max_by_day and days_with_caller_over_limit_incl_uncapped include calls the cap does not count. possible_gap is true when caller_days_over_limit_incl_uncapped goes above caller_days_used_up: a reason to look, not proof of a gap in the cap. caller_max_by_day gives, for each UTC day of the week in the distribution, the highest count of 200 answers from one caller, without the caller hash or the IP address. days_with_caller_over_limit_incl_uncapped counts the UTC days on which one caller went above limit. null means the figure could not be read, which is different from 0. cap_off means the daily cap is not enforced. not_comparable means one of the two figures is null.";
+  "caller_days_over_limit_incl_uncapped counts caller-days in keyless_caller_daily with more than limit answers of 200. limit is the sum of the two daily caps: 1,000 on /api/v1/check and the decision routes, and 100 on the /check page and the MCP tools. caller_days_used_up counts caller-days that used the last free call of a cap, once for each cap. The caps count every key-less call on their routes and the distribution counts 200 answers, but the distribution also counts the MCP tool check_x402_seller, which is outside both caps, so caller_days_over_limit_incl_uncapped, caller_max_by_day and days_with_caller_over_limit_incl_uncapped include calls the caps do not count. possible_gap is true when caller_days_over_limit_incl_uncapped goes above caller_days_used_up: a reason to look, not proof of a gap in a cap. caller_max_by_day gives, for each UTC day of the week in the distribution, the highest count of 200 answers from one caller, without the caller hash or the IP address. days_with_caller_over_limit_incl_uncapped counts the UTC days on which one caller went above limit. null means the figure could not be read, which is different from 0. cap_off means the daily cap is not enforced. not_comparable means one of the two figures is null.";
 
 /** 2 つの数から食い違いの欄を作る。純粋関数。 */
 export function buildKeylessDailyLimitCheck(input: {
@@ -213,13 +216,13 @@ export function buildKeylessDailyLimitCheck(input: {
   const comparable = input.overLimit !== null && usedUp !== null;
   return {
     status: !input.capOn ? "cap_off" : comparable ? "ok" : "not_comparable",
-    limit: KEYLESS_DAILY_FREE_LIMIT,
+    limit: BOTH_DAILY_LIMITS,
     caller_days_over_limit_incl_uncapped: input.overLimit,
     caller_days_used_up: usedUp,
     used_up_observed_from: input.usedUpFrom,
     possible_gap: comparable ? input.overLimit! > usedUp! : null,
     caller_max_by_day: maxByDay,
-    days_with_caller_over_limit_incl_uncapped: maxByDay === null ? null : maxByDay.filter((d) => d.max_calls > KEYLESS_DAILY_FREE_LIMIT).length,
+    days_with_caller_over_limit_incl_uncapped: maxByDay === null ? null : maxByDay.filter((d) => d.max_calls > BOTH_DAILY_LIMITS).length,
     note: KEYLESS_DAILY_LIMIT_CHECK_NOTE,
   };
 }
@@ -672,7 +675,7 @@ async function loadKeylessDailyLimitCheck(
           SELECT count(*)::bigint AS n FROM keyless_decision_caller_days
           WHERE day >= ${start}::date AND day < ${end}::date
             AND day >= ${callerDaily.observed_from}::date
-            AND calls > ${KEYLESS_DAILY_FREE_LIMIT}
+            AND calls > ${BOTH_DAILY_LIMITS}
         `),
       )[0];
       overLimit = intOf(row?.n);

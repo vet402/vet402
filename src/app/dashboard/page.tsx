@@ -21,6 +21,7 @@ type Overview = {
     pro: { pay_url: string; price_usdc: string; period_days: number; monthly_limit: number };
   } | null;
   usageHistory: { period: string; count: number }[];
+  keyedCalls?: number;
   totalQueries: number;
   settlementAttestations: number;
 };
@@ -64,13 +65,14 @@ export default function DashboardOverviewPage() {
   }
 
   const usagePct = Math.min(100, Math.round((data.usage.count / data.usage.limit) * 100));
-  // The first-call panel stays up until a keyed call draws monthly quota.
-  // That count is owner_usage, written by consumeRateLimit. trust_events is
+  // The first-call panel stays up until a keyed call is recorded. Quota draws are owner_usage.
+  // keyedCalls is api_usage, which also counts the free daily decisions (2026-12-28). trust_events is
   // the retired score ledger and does not move when a decision succeeds.
   const recordedQuota = data.usageHistory.reduce((sum, row) => sum + row.count, 0);
   const surface = dashboardCallSurface({
     monthlyQuotaUsed: data.usage.count,
     recordedQuota,
+    keyedCalls: data.keyedCalls,
   });
 
   return (
@@ -217,8 +219,8 @@ function FirstCallGuide({ hasKey }: { hasKey: boolean }) {
         Make your first keyed call
       </p>
       <p className="mt-1 text-[0.8125rem] text-zinc-300">
-        No keyed call has drawn this month&apos;s quota yet. One successful decision with an API key draws one unit.
-        This panel is replaced by the monthly quota once that count is at least 1.
+        No keyed call is recorded yet. A decision uses the free calls of the key for the UTC day first. After those, each one
+        draws one unit of the monthly quota. This panel is replaced by the monthly quota after the first keyed call.
       </p>
       <pre className="mt-4 overflow-x-auto rounded-[2px] bg-black/50 p-4 text-xs text-zinc-100">
         <code>{curl}</code>

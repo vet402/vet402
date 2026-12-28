@@ -14,7 +14,7 @@ import {
 } from "@/lib/decision/warn-payment-guards";
 import { VERDICT_DOCS } from "@/lib/decision/rules-text";
 import { keylessDailyCheckPageSharedPoolNote } from "@/lib/keyless-daily/limit-body";
-import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, KEYLESS_DAILY_MCP_LIMIT } from "@/lib/keyless-daily/config";
 import { vet402BeforePay } from "../packages/sdk/dist/before-pay.js";
 import { vet402BeforePaymentHook, vet402OnPaymentRequested } from "../packages/sdk/dist/before-payment.js";
 import { pay } from "../packages/sdk/dist/pay.js";
@@ -242,7 +242,8 @@ test("VERDICT_DOCS.WARN ends with the guards sentence", () => {
 test("/check shared pool note is one sentence", () => {
   const note = keylessDailyCheckPageSharedPoolNote();
   assert.equal(note.split(".").filter((s) => s.trim()).length, 1);
-  assert.match(note, new RegExp(String(KEYLESS_DAILY_FREE_LIMIT)));
+  assert.match(note, new RegExp(`these ${KEYLESS_DAILY_MCP_LIMIT} per UTC day`));
+  assert.match(note, new RegExp(`its own ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} per UTC day`));
   assert.match(note, /decision/i);
   assert.match(note, /check_x402_seller/);
   assert.match(read("src/app/check/page.tsx"), /keylessDailyCheckPageSharedPoolNote\(\)/);

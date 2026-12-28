@@ -233,11 +233,12 @@ export default async function ConnectPage() {
           </p>
           <ul className={styles.callList}>
             <li>
-              Keyed <code>GET /api/v1/resources/{"{resourceId}"}/decision</code> spends one unit.
+              Keyed <code>GET /api/v1/resources/{"{resourceId}"}/decision</code> spends one unit past the free
+              decision calls of the key for the UTC day.
             </li>
             <li>
-              Keyed <code>GET /api/v1/decision</code> spends one unit. A response that is not a verdict is credited
-              back.
+              Keyed <code>GET /api/v1/decision</code> shares those free calls, then spends one unit. A response that is
+              not a verdict is credited back.
             </li>
             <li>
               <code>POST /api/v1/webhooks</code> spends one unit when creating an endpoint. Listing webhooks does not

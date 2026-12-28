@@ -99,7 +99,7 @@ test("別名は同じ中身へ着く。公開ファイルや頁に隠されな�
 
 test("無料の範囲の 1 文は llms.txt・check-a-seller・入口・SDK の頁で同じ", () => {
   const s = freeRangeSentence();
-  assert.match(s, /first 100 calls per IP each UTC day .*\/api\/v1\/check.* 60 a minute\. .*\/api\/v1\/find is free/);
+  assert.match(s, /first 1,000 calls per IP each UTC day .*\/api\/v1\/check.* 60 a minute\. .*\/api\/v1\/find is free/);
   assert.ok(read("public/llms.txt").includes(s));
   assert.ok(renderEntryMarkdown().includes(s));
   assert.ok(renderSdkMarkdown().includes(s));
@@ -425,7 +425,7 @@ test("無料の枠の後の答えと、decision も同じ枠だと書く。旗�
   const before = process.env.KEYLESS_DAILY_X402;
   try {
     process.env.KEYLESS_DAILY_X402 = "1";
-    assert.match(freeRangeSentence(), /Calls to \/api\/v1\/decision count toward the same 100\. Past it, \/api\/v1\/check answers 402 or 429/);
+    assert.match(freeRangeSentence(), /Calls to \/api\/v1\/decision count toward the same 1,000\. Past it, \/api\/v1\/check answers 402 or 429/);
     assert.ok(read("public/llms.txt").includes(freeRangeSentence()));
     assert.ok(tokens(renderEntryMarkdown()) <= 1000, `${tokens(renderEntryMarkdown())}`);
     delete process.env.KEYLESS_DAILY_X402;

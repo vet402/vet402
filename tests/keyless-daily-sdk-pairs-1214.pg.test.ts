@@ -69,6 +69,9 @@ if (!TEST_DB) {
     }) as typeof fetch;
     const vouch = createVouchClient({ apiUrl: "https://vet402.com/api/v1", fetch: routeFetch });
 
+    // 2026-12-28: check と decision の枠は 1,000 回。先の 900 回は行に直に入れ、901〜1,000 組目を本物の口で通す。
+    const hash = (await keylessDailyIpHash(ip))!;
+    await db.execute(sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${`check:${hash}`}, (now() AT TIME ZONE 'UTC')::date, 900)`);
     for (let i = 1; i <= 100; i++) {
       // 分あたりの枠（IP ごと）は日の枠と別。日の枠だけを見るために分の桶を消す。
       if (i % 20 === 1) await db.execute(sql`TRUNCATE ip_rate_limits`);
@@ -79,8 +82,7 @@ if (!TEST_DB) {
       assert.equal(d.recommendation, "ALLOW", `pair ${i}: decision answers`);
     }
     assert.ok(seen.every((s) => s.status === 200), "pairs 1-100: every call 200");
-    const hash = (await keylessDailyIpHash(ip))!;
-    assert.equal(await readKeylessDailyCount(hash), 100, "only the 100 decisions are counted");
+    assert.equal(await readKeylessDailyCount(hash, "check"), 1000, "only the 100 decisions are counted");
 
     await db.execute(sql`TRUNCATE ip_rate_limits`);
     const found = await vouch.resolve(sellerUrl);

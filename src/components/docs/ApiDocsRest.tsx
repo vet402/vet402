@@ -41,7 +41,7 @@ import {
   LocalToolNames,
 } from "@/components/docs/local-mcp-tools";
 import { SELLER_GATE_DEFAULT_SENTENCE } from "@/lib/connect/snippets";
-import { KEYLESS_DAILY_FREE_LIMIT, MCP_TOOL_DAILY_NOTE } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, MCP_TOOL_DAILY_NOTE } from "@/lib/keyless-daily/config";
 
 const SELLER_FIX_LABEL: Record<SellerCanFix, string> = { yes: "Yes", partly: "Partly", no: "No", "n/a": "n/a" };
 
@@ -208,7 +208,7 @@ curl '${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             This 0 to 100 payee score was deprecated in September 2026 and remains for callers still migrating. New work uses{" "}
             <code>GET /api/v1/check</code> and the resource decision. The free tier is{" "}
             {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month. A keyed decision draws one unit
-            from that quota.
+            from that quota once the key has used its free decision calls of the UTC day.
           </p>
           {/* 2026-08-12 FIX-4: 発行されるキーの形が docs のどこにも書いておらず、
               LP の MCP 例だけが `vk_...` という実在しない接頭辞を載せていた
@@ -340,7 +340,8 @@ console.log(payee.score, payee.recommendation, payee.dataDepth);`}
           <code>apiKey</code> unset and the client sends no <code>Authorization</code> header:{" "}
           <code>getDecision</code> is then key-less at {keylessDecisionPerMinute()} requests per minute per IP (429{" "}
           <code>rate_limited</code> beyond), and <code>resolve</code> at 60. With a key,{" "}
-          <code>getDecision</code> spends 1 unit of your monthly quota per call. The score calls
+          <code>getDecision</code> uses the free decision calls of your key for the UTC day first, then 1 unit of your
+          monthly quota per call. The score calls
           above (<code>getWalletScore</code>, <code>getPayeeScore</code>) do need a key; without one
           the server answers 401 <code>missing_api_key</code>.
         </p>
@@ -497,7 +498,7 @@ app.use("/api/paid", createExpressGate({
           <LocalToolNames names={LOCAL_MCP_READING_TOOLS} />. These need an API key from <code>/dashboard/keys</code> and
           answer <code>missing_api_key</code> without one: <LocalToolNames names={LOCAL_MCP_KEYED_TOOLS} />.{" "}
           <code>VOUCH_API_KEY</code> is optional for the rest: verdicts are free without a key at{" "}
-          {keylessDecisionPerMinute()}/min and {KEYLESS_DAILY_FREE_LIMIT}/day per IP. <code>VOUCH_API_URL</code> is optional
+          {keylessDecisionPerMinute()}/min and {KEYLESS_DAILY_CHECK_LIMIT_LABEL}/day per IP. <code>VOUCH_API_URL</code> is optional
           and defaults to the hosted API. Since 0.3.1 on npm, <code>check_resource_decision</code> accepts the sha256{" "}
           <code>resourceId</code> from <code>/api/v1/resolve</code> or the URL itself. Treat anything but <code>ALLOW</code> as &ldquo;do not pay yet&rdquo;.
         </p>

@@ -1,6 +1,6 @@
 // ============================================================
-// RateLimitSource、RateLimitResult、currentUsagePeriod、secondsUntilNextMonth、consumeRateLimit、refundRateLimit、rateLimitHeaders を export する。
-// 入口: RateLimitSource、RateLimitResult、currentUsagePeriod、secondsUntilNextMonth、consumeRateLimit、refundRateLimit、rateLimitHeaders。
+// RateLimitSource、RateLimitResult、currentUsagePeriod、secondsUntilNextMonth、consumeRateLimit、consumeDailyFreeRateLimit、refundRateLimit、rateLimitHeaders を export する。
+// 入口: RateLimitSource、RateLimitResult、currentUsagePeriod、secondsUntilNextMonth、consumeRateLimit、consumeDailyFreeRateLimit、refundRateLimit、rateLimitHeaders。
 // ============================================================
 import { and, eq, sql } from "drizzle-orm";
 import { prepaidConfigured } from "@/lib/billing/plans";
@@ -10,8 +10,11 @@ import { getApiKeyById } from "@/lib/db/api-keys";
 import { getDb } from "@/lib/db/client";
 import { consumePrepaidCredits, refundPrepaidCredit } from "@/lib/db/prepaid";
 import { apiUsage, ownerUsage } from "@/lib/db/schema";
+import { refundKeyedDailyFreeSlot, tryConsumeKeyedDailyFreeSlot } from "@/lib/keyless-daily/usage";
+import { logAndSwallowSafe } from "@/lib/util/log-safe";
 
-export type RateLimitSource = "monthly" | "prepaid";
+/** daily_free: 鍵ごとの 1 日の無料枠（decision の 2 つの口だけ・2026-12-28）。月の枠（owner_usage）は動かない。 */
+export type RateLimitSource = "monthly" | "prepaid" | "daily_free";
 
 export type RateLimitResult = {
   allowed: boolean;
@@ -21,6 +24,8 @@ export type RateLimitResult = {
   source?: RateLimitSource;
   prepaidRemaining?: number;
   prepaidCreditId?: string;
+  /** source が daily_free の時、使った UTC の日（戻す時に使う）。 */
+  freeDay?: string;
 };
 
 const memoryOwnerUsage = new Map<string, { period: string; count: number }>();
@@ -114,6 +119,44 @@ export async function consumeRateLimit(
   return { ...ownerResult, source: "monthly" };
 }
 
+/**
+ * 鍵ごとの 1 日の無料枠で答える 1 回（2026-12-28）。使えなければ null（呼び手は consumeRateLimit で月の枠から引く）。
+ * 鍵ごとの呼び出しの回数（api_usage。gate2 の集計が読む）は今までどおり 1 足し、月の枠（owner_usage）は読むだけ。
+ * 枠を使った後の読み書きが落ちたら枠を戻して null。月の枠の側が今までどおり 503 を決める。
+ */
+export async function consumeDailyFreeRateLimit(apiKeyId: string, plan: string): Promise<RateLimitResult | null> {
+  const freeDay = await tryConsumeKeyedDailyFreeSlot(apiKeyId);
+  if (freeDay === null) return null;
+  const limit = getPlanLimit(plan);
+  const period = currentUsagePeriod();
+  const db = getDb();
+  if (!db) return null;
+  try {
+    if (apiKeyId === "dev") {
+      const memory = memoryOwnerUsage.get(`${apiKeyId}:${period}`);
+      return { allowed: true, usage: memory?.count ?? 0, limit, source: "daily_free", freeDay };
+    }
+    const userId = (await getApiKeyById(apiKeyId))?.userId ?? apiKeyId;
+    const current = await db
+      .select({ count: ownerUsage.count })
+      .from(ownerUsage)
+      .where(and(eq(ownerUsage.userId, userId), eq(ownerUsage.period, period)))
+      .limit(1);
+    await db
+      .insert(apiUsage)
+      .values({ apiKeyId, period, count: 1 })
+      .onConflictDoUpdate({
+        target: [apiUsage.apiKeyId, apiUsage.period],
+        set: { count: sql`${apiUsage.count} + 1` },
+      });
+    return { allowed: true, usage: current[0]?.count ?? 0, limit, source: "daily_free", freeDay };
+  } catch (error) {
+    logAndSwallowSafe("rate_limit.daily_free")(error);
+    await refundKeyedDailyFreeSlot(apiKeyId, freeDay);
+    return null;
+  }
+}
+
 async function consumeOwnerRateLimitDb(
   userId: string,
   period: string,
@@ -198,9 +241,24 @@ export async function refundRateLimit(
   units = 1,
   source?: RateLimitSource,
   prepaidCreditId?: string,
+  freeDay?: string,
 ): Promise<void> {
   const period = currentUsagePeriod();
   const db = getDb();
+  // 1 日の無料枠で答えた回は、その枠と回数だけを戻す（月の枠は引いていないので戻さない）。
+  if (source === "daily_free") {
+    if (freeDay) await refundKeyedDailyFreeSlot(apiKeyId, freeDay);
+    if (apiKeyId === "dev" || !db) return;
+    try {
+      await db
+        .update(apiUsage)
+        .set({ count: sql`greatest(${apiUsage.count} - ${units}, 0)` })
+        .where(and(eq(apiUsage.apiKeyId, apiKeyId), eq(apiUsage.period, period)));
+    } catch {
+      // Best-effort, same as below.
+    }
+    return;
+  }
   // dev 鍵と DB 無しは consume がメモリなので、ここで戻さないと 404 も network_unmatched も枠が残る。
   // 減算は最初の await より前（呼び手は refund を待たない）。
   if (apiKeyId === "dev" || !db) {

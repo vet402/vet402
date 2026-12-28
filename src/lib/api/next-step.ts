@@ -44,7 +44,7 @@ export function quotaExceededNextStep(
 /** 鍵なしの resource decision が IP の毎分の枠に当たった 429 に足す欄。鍵ありはこの枠に掛からない。 */
 export function keylessDecisionNextStep(perMinute: number): { message: string; get_key_url: string } {
   return {
-    message: `Keyless decisions are limited to ${perMinute} a minute per IP. Retry after Retry-After, or send a free API key: keyed calls draw on a monthly quota instead of this limit.`,
+    message: `Keyless decisions are limited to ${perMinute} a minute per IP. Retry after Retry-After, or send a free API key: keyed calls draw on a monthly quota instead of this limit, after the free decision calls of the key for the UTC day.`,
     get_key_url: SIGNUP_URL,
   };
 }

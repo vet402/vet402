@@ -1,6 +1,6 @@
 # Quickstart
 
-Check an x402 seller before paying. No API key and no wallet are required for the check. Without a key, the first 100 calls per IP each UTC day are free. Nothing on this page is paid. A result is a measurement of purchases vet402 made. It is not a guarantee that the next call will deliver.
+Check an x402 seller before paying. No API key and no wallet are required for the check. Without a key, the first 1,000 calls per IP each UTC day are free. Nothing on this page is paid. A result is a measurement of purchases vet402 made. It is not a guarantee that the next call will deliver.
 
 ## 1. Check with curl
 
@@ -64,7 +64,7 @@ curl -sL --get --data-urlencode 'q=https://llm.gedx402.com/v1/chat/code' \
   https://vet402.com/api/v1/resolve
 ```
 
-Pass the `resource_id` from that JSON to `GET /api/v1/resources/{resourceId}/decision?role=payer`. Without a key, that route is limited per IP. With a key, one call spends one unit of the monthly cap.
+Pass the `resource_id` from that JSON to `GET /api/v1/resources/{resourceId}/decision?role=payer`. Without a key, that route is limited per IP. With a key, the first 1,000 decision calls each UTC day are free, and after those one call spends one unit of the monthly cap.
 
 ## 5. After you paid
 

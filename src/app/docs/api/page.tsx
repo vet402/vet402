@@ -294,7 +294,8 @@ export default async function ApiDocsPage() {
               /signup
             </Link>
             , paste the secret into <code className="text-brand-deep">VET402_API_KEY</code>, and run
-            this line once. It draws one unit from the monthly quota of keyed calls on the Free plan.
+            this line once. It uses one of the free decision calls of the key for the UTC day. Past those, a call
+            draws one unit from the monthly quota.
           </p>
         </div>
       </section>

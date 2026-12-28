@@ -98,7 +98,7 @@ function usageWrites(): string[] {
 
 /**
  * 偽の DB。ip_rate_limits の桶は bucket_key ごとに数える（1 回限りの判定に使う）。
- * keyless_daily_usage の count は state.dailyCount（上限 = 100）。UPDATE は count が上限ちょうどのときだけ 101 にする。
+ * keyless_daily_usage の count は state.dailyCount（上限 = 1,000）。UPDATE は count が上限ちょうどのときだけ 1,001 にする。
  */
 function fakeDb(state: { dailyCount: number | null } = { dailyCount: null }) {
   const buckets = new Map<string, number>();
@@ -109,9 +109,9 @@ function fakeDb(state: { dailyCount: number | null } = { dailyCount: null }) {
       seen.push(text);
       if (text.includes("keyless_week_salts") && text.includes("SELECT")) return { rows: [{ salt: "ab".repeat(32) }] };
       if (text.includes("UPDATE keyless_daily_usage")) {
-        if (state.dailyCount === 100) {
-          state.dailyCount = 101;
-          return { rows: [{ count: 101 }] };
+        if (state.dailyCount === 1000) {
+          state.dailyCount = 1001;
+          return { rows: [{ count: 1001 }] };
         }
         return { rows: [] };
       }
@@ -394,7 +394,7 @@ async function snapshot(res: Response) {
 }
 
 test("4: 上限に当たった呼び手が同じ日に払うと keyless_limit_paid_same_day が 1 増え、同じ日の 2 回目は増えない", async () => {
-  const state = { dailyCount: 100 as number | null };
+  const state = { dailyCount: 1000 as number | null };
   __setDbForTests(fakeDb(state) as never);
   const first = await payOnce();
   assert.equal(first.status, 200);
@@ -429,7 +429,7 @@ test("4: 上限に当たっていない呼び手（無料枠が残る・その�
 });
 
 test("4: resources/{id}/decision の支払いは route decision で数える", async () => {
-  __setDbForTests(fakeDb({ dailyCount: 100 }) as never);
+  __setDbForTests(fakeDb({ dailyCount: 1000 }) as never);
   await payOnce("overage:resource-decision");
   await drain();
   const writes = usageWrites();
@@ -439,7 +439,7 @@ test("4: resources/{id}/decision の支払いは route decision で数える", a
 });
 
 test("5: 決済の応答（status・本文・ヘッダ）は、上限に当たった呼び手でも当たっていない呼び手でも同じ", async () => {
-  __setDbForTests(fakeDb({ dailyCount: 100 }) as never);
+  __setDbForTests(fakeDb({ dailyCount: 1000 }) as never);
   const limited = await snapshot(await payOnce());
   await drain();
   __setDbForTests(fakeDb({ dailyCount: 3 }) as never);
@@ -450,7 +450,7 @@ test("5: 決済の応答（status・本文・ヘッダ）は、上限に当た�
 });
 
 test("5: 数える処理の予定入れが投げても、DB が落ちても決済の応答は 200 のまま", async () => {
-  __setDbForTests(fakeDb({ dailyCount: 100 }) as never);
+  __setDbForTests(fakeDb({ dailyCount: 1000 }) as never);
   setAfterResponseSchedulerForTest(() => {
     throw new Error("schedule failed");
   });
@@ -459,7 +459,7 @@ test("5: 数える処理の予定入れが投げても、DB が落ちても決�
   assert.equal(a.headers.get("X-Payment-Status"), "settled");
 
   setAfterResponseSchedulerForTest((task) => tasks.push(task));
-  const broken = fakeDb({ dailyCount: 100 });
+  const broken = fakeDb({ dailyCount: 1000 });
   const execute = broken.execute;
   broken.execute = async (q: unknown) => {
     if (JSON.stringify(q).includes("UPDATE keyless_daily_usage")) throw new Error("db down");
@@ -473,7 +473,7 @@ test("5: 数える処理の予定入れが投げても、DB が落ちても決�
 });
 
 test("5: settle が失敗・unknown のときは数えない", async () => {
-  __setDbForTests(fakeDb({ dailyCount: 100 }) as never);
+  __setDbForTests(fakeDb({ dailyCount: 1000 }) as never);
   const header = await x402Header();
   for (const outcome of [
     { kind: "failed", result: { success: false, errorReason: "insufficient_funds" } },

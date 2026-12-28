@@ -2,7 +2,7 @@
 // getDashboardOverview、getUsageHistory、getTrustEventLogs を export する。
 // 入口: getDashboardOverview、getUsageHistory、getTrustEventLogs。
 // ============================================================
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, sql, sum } from "drizzle-orm";
 import { dashboardQuotaNotice } from "@/lib/api/quota-notice";
 import { prepaidConfigured } from "@/lib/billing/plans";
 import { sumActivePrepaidRemaining } from "@/lib/db/prepaid";
@@ -11,7 +11,7 @@ import { planEnforcedForKey } from "@/lib/billing/enforced-plan";
 import { currentUsagePeriod } from "@/lib/api/rate-limit";
 import { ensureOwnerUserId } from "@/lib/db/api-keys";
 import { getDb } from "@/lib/db/client";
-import { apiKeys, ownerUsage, trustEvents } from "@/lib/db/schema";
+import { apiKeys, apiUsage, ownerUsage, trustEvents } from "@/lib/db/schema";
 import { countX402PaymentsForApiKey } from "@/lib/db/x402-payments";
 
 export async function getDashboardOverview(apiKeyId: string) {
@@ -21,7 +21,7 @@ export async function getDashboardOverview(apiKeyId: string) {
   const period = currentUsagePeriod();
   const userId = await ensureOwnerUserId(apiKeyId);
 
-  const [key, ownerUsageRows, recentEvents, settlementAttestations] = await Promise.all([
+  const [key, ownerUsageRows, recentEvents, settlementAttestations, keyedCallRows] = await Promise.all([
     db
       .select({
         id: apiKeys.id,
@@ -44,6 +44,11 @@ export async function getDashboardOverview(apiKeyId: string) {
       .from(trustEvents)
       .where(eq(trustEvents.apiKeyId, apiKeyId)),
     countX402PaymentsForApiKey(apiKeyId),
+    db
+      .select({ value: sum(apiUsage.count) })
+      .from(apiUsage)
+      .innerJoin(apiKeys, eq(apiKeys.id, apiUsage.apiKeyId))
+      .where(eq(apiKeys.userId, userId)),
   ]);
 
   const plan = await planEnforcedForKey(key[0]?.plan ?? "free", userId);
@@ -71,6 +76,8 @@ export async function getDashboardOverview(apiKeyId: string) {
     // 2026-12-16: 無料の鍵（self を除く）が今月 80% 以上なら、Pro（USDC）の案内（quota-notice.ts）。
     quotaNotice: dashboardQuotaNotice({ plan, used: usage, limit, ownerRelation, prepaidRemaining }),
     usageHistory,
+    // 2026-12-28: 1 日の無料枠で答えた decision は owner_usage に出ないので、呼び出しの有無は api_usage で見る。
+    keyedCalls: Number(keyedCallRows[0]?.value ?? 0),
     totalQueries: recentEvents[0]?.value ?? 0,
     settlementAttestations,
   };

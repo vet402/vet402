@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { signupKeylessDailyPreface } from "@/lib/api/keyless-limits";
 import { CHECK_BATCH_MAX_ITEMS } from "@/lib/api/check-batch-handler";
-import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
 
 const page = readFileSync("src/app/signup/SignupPageClient.tsx", "utf8");
 
@@ -21,7 +21,7 @@ test("the daily limit in the lead is the configured one, and is left out when th
     delete process.env.KEYLESS_DAILY_X402;
     assert.equal(signupKeylessDailyPreface(), null);
     process.env.KEYLESS_DAILY_X402 = "true";
-    assert.ok(signupKeylessDailyPreface()?.includes(` ${KEYLESS_DAILY_FREE_LIMIT} free calls per IP each UTC day.`));
+    assert.ok(signupKeylessDailyPreface()?.includes(` ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} free decision calls each UTC day before the monthly quota.`));
   } finally {
     if (before === undefined) delete process.env.KEYLESS_DAILY_X402;
     else process.env.KEYLESS_DAILY_X402 = before;

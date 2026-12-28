@@ -8,7 +8,7 @@ The check has a plain shape, so any provider fits:
 type CounterpartyCheck = (ctx: PaymentCreationContext) => Promise<{ allow: true } | { allow: false; reason: string }>;
 ```
 
-`vet402Check` is one implementation. It looks up the URL of the 402 with `check()` from the `vet402` package (no API key, and the first 100 calls per IP each UTC day are free) and aborts when:
+`vet402Check` is one implementation. It looks up the URL of the 402 with `check()` from the `vet402` package (no API key, and the first 1,000 calls per IP each UTC day are free) and aborts when:
 
 - vet402 answers `BLOCK`, or
 - vet402 has a delivered purchase on the same network and its `payTo` differs from the `payTo` in the 402.

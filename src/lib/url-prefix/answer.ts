@@ -115,7 +115,7 @@ export function urlPrefixDailyLimitText(limit: number, getKeyUrl: string, now: D
   const left = secondsToUtcMidnight(now);
   const day = new Date(now.getTime() + left * 1000).toISOString().slice(0, 10);
   return [
-    `NOT CHECKED. This network has used its ${limit} free checks without a key for this UTC day.`,
+    `NOT CHECKED. This network has used its ${limit.toLocaleString("en-US")} free checks without a key for this UTC day.`,
     `The count starts again at 00:00 UTC on ${day}, in ${waitText(left)}.`,
     `To go on now, get a free API key at ${getKeyUrl}`,
     "Then send it with the same request as the header Authorization: Bearer <your key>",

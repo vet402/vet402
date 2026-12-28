@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authorizeApiRequest, refundRateLimitUnits, withRateLimitHeaders, type AuthorizedContext } from "@/lib/api/guard";
+import { authorizeDecisionRequest, refundRateLimitUnits, withRateLimitHeaders, type AuthorizedContext } from "@/lib/api/guard";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { refundIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { DECISION_KEYLESS_LIMIT, DECISION_KEYLESS_WINDOW_MS, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
@@ -154,7 +154,7 @@ async function admit(request: NextRequest): Promise<{ ok: true; caller: Caller }
     }
     return { ok: true, caller: { kind: "keyless", headers: gate.headers, bucketKey: gate.bucketKey } };
   }
-  const auth = await authorizeApiRequest(request, 1);
+  const auth = await authorizeDecisionRequest(request);
   if (!auth.ok) {
     auth.error.headers.set("Cache-Control", "private, no-store");
     return { ok: false, error: auth.error };

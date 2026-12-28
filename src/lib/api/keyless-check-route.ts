@@ -26,7 +26,7 @@ import { hookUsageChainOf, hookUsageNetworkForCount, persistHookUsage } from "@/
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
 import { keylessDailyHttpGate, manualListKeyIdOf, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
-import { applyRateLimit, refundRateLimitUnits, type AuthenticatedContext } from "@/lib/api/guard";
+import { applyDecisionRateLimit, refundRateLimitUnits, type AuthenticatedContext } from "@/lib/api/guard";
 import { rateLimitHeaders, type RateLimitResult } from "@/lib/api/rate-limit";
 import { quotaNoticeForResult, quotaNoticeHeaders } from "@/lib/api/quota-notice";
 import {
@@ -44,8 +44,8 @@ import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 
 /**
- * 2026-12-14: 鍵なしの日の無料枠（100/IP/UTC 日）を掛ける口と、その台帳の route。/check と decision は同じ IP の
- * 同じ 1 日の枠 1 つ（resources/{id}/decision・MCP の道具とも共有）。presign・resolve・check_x402_seller は数えない（特命A 12/14）。
+ * 2026-12-14: 鍵なしの日の無料枠（KEYLESS_DAILY_CHECK_LIMIT/IP/UTC 日）を掛ける口と、その台帳の route。/check と decision は
+ * 同じ IP の同じ 1 日の枠 1 つ（resources/{id}/decision とも共有。/check のページと MCP の道具は 2026-12-28 から別の枠）。presign・resolve・check_x402_seller は数えない（特命A 12/14）。
  * 台帳の既存の overage:decision は変えない。
  */
 const DAILY_LEDGER_ROUTE: Partial<Record<ClientUsageRoute, KeylessDailyLedgerRoute>> = {
@@ -226,6 +226,7 @@ export async function handleKeylessCheckRoute(
   const loadKeyId = async (): Promise<string | null> => (await loadKeyCtx())?.apiKeyId ?? null;
 
   // 2026-12-05 オーナー: 鍵つきの decision?url= は /signup と /docs の説明どおり、1 回 1 単位を月の枠から引く。
+  // 2026-12-28: その前に、鍵ごとの 1 日の無料枠（KEYLESS_DAILY_CHECK_LIMIT）を使う。
   // 枠は handler の前に引き、200 でなければ戻す（resources の decision と同じ）。/check は鍵が要らない読みなので引かない。
   let quota: { ctx: AuthenticatedContext; rateLimit: RateLimitResult } | null = null;
   if (gateRoute === "rest:decision") {
@@ -239,7 +240,7 @@ export async function handleKeylessCheckRoute(
     }
     const ctx = attempt.kind === "valid" ? attempt.ctx : null;
     if (ctx) {
-      const limited = await applyRateLimit(ctx, 1);
+      const limited = await applyDecisionRateLimit(ctx);
       if (!limited.ok) {
         const h = new Headers(limited.error.headers);
         h.set("Cache-Control", "private, no-store");

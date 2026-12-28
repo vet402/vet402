@@ -104,7 +104,7 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit): Pr
     if (isDecision) lastDecisionAt = lastAt;
     const headers = new Headers(init?.headers);
     headers.set("user-agent", UA);
-    // 2026-12-14: 鍵なしの日の無料枠（100/IP/UTC 日）に止められないよう、鍵があれば vet402 の /api/v1/ にだけ付ける（UA では外れない）。
+    // 2026-12-14: 鍵なしの日の無料枠（src/lib/keyless-daily/config.ts）に止められないよう、鍵があれば vet402 の /api/v1/ にだけ付ける（UA では外れない）。
     for (const [k, v] of Object.entries(canaryApiHeaders(url, BASE, monitorApiKey()))) if (!headers.has(k)) headers.set(k, v);
     let res: Response;
     try {
