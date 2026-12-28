@@ -10,12 +10,14 @@
 
 公開の日にすること:
 
-1. 見本の値を取り直す。日付つきの見本は `src/lib/answers/samples.ts` の 1 ファイルだけにある。
-   1. その日に `ALLOW` の売り手の URL を 1 つ選ぶ。`GET https://vet402.com/api/v1/check?url=<URL>&method=<METHOD>` の答えで、`recommendation` が `ALLOW`、`evidence_age` の最後の配達から日が浅い物。Base の USDC で、値段が小さい物。今の見本（最後の配達が 2026-11-28）は 2026-12-28 18:01 UTC に 30 日を過ぎ、`WARN`（`l1_stale`）に変わる。
-   2. 頁の台本を保存して動かす（払わない・署名しない）: `curl -sL <手元か確認用の頁>/blog/how-to-check-an-x402-api-before-paying.md` の python の囲みを `before_pay.py` に写し、`python3 before_pay.py <URL> <METHOD> 0.01`。出た `PASS <payTo> <価格> USDC` を写す。
-   3. `SELLER_SAMPLE` の `checkedAt`（実際に動かした UTC の時刻）・`url`・`method`・`capUsd`・`deliveredOn`・`payTo`・`priceUsd` を書き換える。`AFTER_PAY_SAMPLE` は、頁の after-pay の 1 行をもう一度動かし、`do`・`moved`・額が同じなら `checkedAt` だけを直す。
-   4. `npx tsx --test tests/answer-pages.test.ts tests/claims-registry.test.ts`。
-2. `posts.ts` の `PUBLISHED` を公開の日にする。`npx tsx scripts/sitemap-lastmod.ts` を commit の後に回す。
+1. `VET402_API_KEY=<鍵> npx tsx scripts/answers-refresh.ts`。払わない・署名しない。
+   - 頁の台本（`before_pay.py`）をそのまま動かし、`PASS` が出た最初の売り手で `src/lib/answers/samples.ts` の `SELLER_SAMPLE` を書き換える。候補は api.exa.ai/search、次に台本の中の控え。別の売り手にする時は後ろに `<URL> <METHOD> <上限USD>` を付ける（例: `https://api.exa.ai/search POST 0.01`）。
+   - `deliveredOn` は答えの `evidence_age.last_delivered_at` の日付。30 日に達するまで 24 時間を切った売り手は、指定した時だけ使う。
+   - 頁の after-pay の 1 行も動かし、`do`・`moved`・額が見本と同じかを確かめる。`AFTER_PAY_SAMPLE` は書き換えない。違えば何も書かずに止まる。
+   - `posts.ts` の `PUBLISHED` を今日の UTC の日付にする。別の日なら `--published YYYY-MM-DD`。UTC の日付は日本時間の 9 時に変わる。JST の日付を入れると RSS の pubDate が先の時刻になる。
+   - `--dry` は書かずに前後だけを出す。鍵を付けないと、鍵なしの回数に数えられる。
+2. `npx tsx --test tests/answer-pages.test.ts tests/claims-registry.test.ts`、commit。
+3. commit の後に `npx tsx scripts/sitemap-lastmod.ts`。差分が出たら、もう 1 つ commit する。
 
 なぜ:
 

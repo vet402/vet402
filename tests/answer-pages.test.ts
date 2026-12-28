@@ -24,6 +24,7 @@ import { buildTrackRecord, type TrackRecordRaw } from "@/lib/observatory/track-r
 import { TRACK_RECORD_UNREAD } from "@/lib/observatory/track-record-copy";
 import { AUTHORIZATION_CHECK } from "@/lib/x402-errors/commands";
 import nextConfig from "../next.config";
+import { rewritePublished, rewriteSamples } from "../scripts/answers-refresh";
 
 const RAW: TrackRecordRaw = {
   groups: [
@@ -93,6 +94,30 @@ test("台帳が読めない時は、数字を 1 つも出さず、読めない�
   const few = buildTrackRecord({ ...RAW, groups: RAW.groups.map((g) => ({ ...g, payments: 9, came_back: 8 })) }, record.since, record.retrievedAt);
   assert.doesNotMatch(first(whichWorkBlocks(few)), /%|too few/);
   assert.equal(whichWorkDescription(few), null);
+});
+
+test("件数が 0 の組は、その句を出さない（0 of 0 と書かない）", () => {
+  const without = (...empty: string[]) =>
+    first(whichWorkBlocks(buildTrackRecord({ ...RAW, groups: RAW.groups.filter((g) => !empty.includes(g.grp)) }, record.since, record.retrievedAt)));
+  assert.match(without("after_no_content"), /the next one did 2,111 of 2,345 times \(90\.0%\)\. To see/);
+  assert.match(without("after_content"), /to 2027-03-03\. To see/);
+  assert.equal(without("none", "after_content", "after_no_content"), first(whichWorkBlocks(null)));
+  for (const g of ["after_no_content", "after_content", "none"]) {
+    const md = answerBlocksMarkdown(whichWorkBlocks(buildTrackRecord({ ...RAW, groups: RAW.groups.filter((x) => x.grp !== g) }, record.since, record.retrievedAt)));
+    assert.doesNotMatch(md, /\b0 of (the )?0\b|The 0 payments/, g);
+  }
+});
+
+test("見本の取り直し: 値だけが変わり、書き直した見本から同じ値が読める", () => {
+  const src = readFileSync("src/lib/answers/samples.ts", "utf8");
+  const next = { checkedAt: "2027-01-02T03:04Z", url: "https://seller.example/a", method: "GET", capUsd: "0.02", deliveredOn: "2027-01-01", payTo: `0x${"1".repeat(40)}`, priceUsd: "0.001" };
+  const out = rewriteSamples(src, next);
+  for (const [k, v] of Object.entries(next)) assert.ok(out.includes(`  ${k}: "${v}",`), k);
+  const afterPay = (s: string) => s.slice(s.indexOf("export const AFTER_PAY_SAMPLE"));
+  assert.equal(afterPay(out), afterPay(src));
+  assert.equal(rewriteSamples(out, SELLER_SAMPLE), src);
+  assert.match(rewritePublished(readFileSync("src/lib/answers/posts.ts", "utf8"), "2027-01-02"), /^const PUBLISHED = "2027-01-02";$/m);
+  assert.throws(() => rewriteSamples(src, { ...next, url: 'https://seller.example/"' }));
 });
 
 test("測った率と件数は、どの記事のソースにも書いていない", () => {

@@ -1,7 +1,7 @@
 // ============================================================
 // 表とコードの載る記事の、一覧・検索・構造化データに使う欄。本文は before-paying.ts・paid-no-response.ts・which-work.ts。
 // 入口: ANSWER_POSTS、BEFORE_PAYING_SLUG、PAID_NO_RESPONSE_SLUG、WHICH_WORK_SLUG。
-// 測った数字はここに書かない（一覧と RSS は DB を読まない）。公開の日に publishedAt と updatedAt を合わせる。
+// 測った数字はここに書かない（一覧と RSS は DB を読まない）。公開の日は PUBLISHED の 1 か所。
 // ============================================================
 import type { BlogPost } from "@/lib/blog";
 
@@ -9,6 +9,7 @@ export const BEFORE_PAYING_SLUG = "how-to-check-an-x402-api-before-paying";
 export const PAID_NO_RESPONSE_SLUG = "x402-paid-but-no-response";
 export const WHICH_WORK_SLUG = "which-x402-apis-actually-work";
 
+/** 公開の日（UTC の日付）。変える所はここだけ。 */
 const PUBLISHED = "2026-12-28";
 const link = {
   before: { href: `/blog/${BEFORE_PAYING_SLUG}`, label: "how to check an x402 API before you pay" },

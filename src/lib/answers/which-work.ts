@@ -12,6 +12,12 @@ import { utcText, type AnswerBlock } from "./types";
 const fmt = (n: number) => n.toLocaleString("en-US");
 const inBrackets = (n: number | null) => (n === null ? "" : ` (${pct(n)})`);
 const times = (g: TrackRecordGroup) => `${fmt(g.contentCameBack)} of ${fmt(g.paymentsSent)} times${inBrackets(g.contentCameBackPct)}`;
+/** 前回の結果ごとの文。件数が 0 の組の句は出さない（「0 of 0 times」と書かない）。 */
+const repeatText = (r: TrackRecord) => {
+  if (r.afterContentCameBack.paymentsSent === 0) return "";
+  const miss = r.afterNoContent.paymentsSent === 0 ? "" : `, and after a miss ${times(r.afterNoContent)}`;
+  return `Where its previous payment to the same URL had brought content back, the next one did ${times(r.afterContentCameBack)}${miss}. `;
+};
 const groupsOf = (r: TrackRecord) => [r.afterContentCameBack, r.afterNoContent, r.noPreviousPayment];
 
 const LOOKUP = "To see the record of one URL before you pay, call `GET https://vet402.com/api/v1/check?url=<the x402 URL>` with no key.";
@@ -59,7 +65,7 @@ function measured(r: TrackRecord): AnswerBlock[] {
     },
     {
       kind: "p",
-      text: `The last column gives each host one vote, which limits the weight of a host with many URLs. The ${fmt(miss.paymentsSent)} payments in the middle row went to ${fmt(miss.onePerSellerHost.count)} hosts.`,
+      text: `The last column gives each host one vote, which limits the weight of a host with many URLs.${miss.paymentsSent === 0 ? "" : ` The ${fmt(miss.paymentsSent)} payments in the middle row went to ${fmt(miss.onePerSellerHost.count)} hosts.`}`,
     },
     ...gap,
     { kind: "h2", text: "What happened to the rest?" },
@@ -109,8 +115,8 @@ export function whichWorkBlocks(r: TrackRecord | null): AnswerBlock[] {
     {
       kind: "p",
       text:
-        r && first
-          ? `${URL_FIRST} Across x402 URLs, content came back for ${fmt(first.contentCameBack)} of the ${fmt(first.paymentsSent)} first payments${inBrackets(first.contentCameBackPct)} that vet402 sent in the ${r.windowDays} days to ${r.retrievedAt.slice(0, 10)}. Where its previous payment to the same URL had brought content back, the next one did ${times(r.afterContentCameBack)}, and after a miss ${times(r.afterNoContent)}. ${LOOKUP}`
+        r && first && first.paymentsSent > 0
+          ? `${URL_FIRST} Across x402 URLs, content came back for ${fmt(first.contentCameBack)} of the ${fmt(first.paymentsSent)} first payments${inBrackets(first.contentCameBackPct)} that vet402 sent in the ${r.windowDays} days to ${r.retrievedAt.slice(0, 10)}. ${repeatText(r)}${LOOKUP}`
           : `${URL_FIRST} ${LOOKUP}`,
     },
     {
