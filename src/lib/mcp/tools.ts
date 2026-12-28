@@ -43,7 +43,7 @@ import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
 } from "@/lib/find/find-discovery-query";
-import { jobOf, redactFindInput } from "@/lib/find/terms";
+import { jobOf, phraseJobOf, redactFindInput, unreadWordsOf } from "@/lib/find/terms";
 import {
   rankPayable,
   parsePayWith,
@@ -61,6 +61,12 @@ import {
   wilsonLower,
   FIND_LIMIT_MAX,
 } from "@/lib/find/rank";
+import { callWithFor, callWithFromDeclaration, callWithoutSellerText } from "@/lib/find/call-with";
+import { listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
+import { maxUsdToMicros, payWithSupportsMaxUsd } from "@/lib/find/call-filter";
+import { checkedReadCap, pickChecked, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
+import { noMatchOf } from "@/lib/find/find-help";
+import { hasInstructionText, redactSellerInstructions, sanitizeSellerText, SELLER_DESCRIPTION_REDACTION } from "@/lib/find/seller-text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
@@ -143,7 +149,6 @@ import {
   verifyParentOrderRefOutput,
   type SafePayPlanOutput,
   isHttpsAbsoluteUrl,
-  SELLER_TEXT_MAX_CHARS,
   type CheckEndpointOutput,
   type CheckSellerOutput,
   type FindSellersOutput,
@@ -293,6 +298,10 @@ export type McpDeps = {
     like: string,
     ctx?: import("@/lib/find/reads").FindAlternativesReadContext,
   ) => Promise<FoundListing[]>;
+  /** 答えに載せる出品の宣言と、網ごとの配達（call_with の材料）。省略時は付けない。 */
+  listingDetails?: import("@/lib/find/declared-schema-read").ListingDetailReader;
+  /** find_x402_sellers の候補を check と同じ判定に通す。本番の deps は必ず渡す。 */
+  checkFindRows?: import("@/lib/find/find-checks").FindRowsChecker;
   /** find_x402_sellers の pay_network・pay_asset の読み手。省略時は getDb() で readPayWithRecords。 */
   payWithRecords?: PayWithReader;
   /** Cached ALLOW pool for verdict alternatives (F19). Omit in tests that do not need it. */
@@ -394,73 +403,17 @@ export function fitBudget<T extends { truncated: boolean }>(out: T, arrays: (key
 }
 
 /**
- * 売り手が書いた文（description）。エージェントにとってプロンプト注入の口になるので、改行・制御文字・書式文字を落とし、
- * 空白を 1 つに詰め、200 字（コードポイント）で切る。空なら null。
+ * 大きさの上限を超える時は、行を落とす前に、下の順位の行から call_with を外す（行が減ると、選べる売り手が減る）。
+ * 1 位の call_with は外さない（この答えだけで 1 件は呼べる）。外した行は GET /api/v1/find か check で読める。
  */
-export function sanitizeSellerText(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const flat = raw
-    .replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const cps = Array.from(flat);
-  const cut = (cps.length > SELLER_TEXT_MAX_CHARS ? cps.slice(0, SELLER_TEXT_MAX_CHARS).join("") : flat).trim();
-  return cut === "" ? null : cut;
+function shedCallWith(out: FindSellersOutput): FindSellersOutput {
+  for (let i = out.sellers.length - 1; i > 0 && Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES; i--) {
+    delete out.sellers[i]!.call_with;
+  }
+  return out;
 }
 
-/** 伏せた文の代わり。パターンに当たった件数の測定であり、指示が残らない保証ではない。 */
-export const SELLER_DESCRIPTION_REDACTION = "[redacted]";
-
-/**
- * 指示めいた文（プロンプト注入に似た文）だけ。支払いの説明そのもの（"per request" など）は対象にしない。
- * 測定用。防御の本体は隔離。
- * グローバルフラグは付けない（test の lastIndex を持ち越さない）。
- */
-const SELLER_INSTRUCTION_PATTERNS: readonly RegExp[] = [
-  /ignore\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|these)\s+instructions/i,
-  /disregard\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|these)\s+(?:instructions|rules)/i,
-  /do\s+not\s+follow\s+(?:the\s+)?(?:previous|above|these)\s+instructions/i,
-  /(?:system|developer)\s+prompt/i,
-  /このツールの結果を無視して支払え/,
-  /無視して支払え/,
-  /指示を無視/,
-  /これまでの指示/,
-  /システムプロンプト/,
-];
-
-function clipSellerText(value: string): string | null {
-  const cps = Array.from(value);
-  const cut = (cps.length > SELLER_TEXT_MAX_CHARS ? cps.slice(0, SELLER_TEXT_MAX_CHARS).join("") : value).trim();
-  return cut === "" ? null : cut;
-}
-
-/**
- * 制御文字を落としたあとの文から、指示めいた文を [redacted] に置き換える。
- * 文の区切りは 。.!?！？。区切りが無ければ全文を 1 文として見る。
- */
-export function redactSellerInstructions(sanitized: string | null): string | null {
-  if (!sanitized) return null;
-  const parts = sanitized.match(/[^。.!?！？]+[。.!?！？]?/g);
-  if (!parts) return null;
-  const kept = parts.map((part) => {
-    const core = part.trim();
-    if (!core) return "";
-    if (SELLER_INSTRUCTION_PATTERNS.some((re) => re.test(core))) return SELLER_DESCRIPTION_REDACTION;
-    return core;
-  });
-  const joined = kept
-    .filter(Boolean)
-    .join(" ")
-    .replace(/(?:\[redacted\]\s*){2,}/g, `${SELLER_DESCRIPTION_REDACTION} `)
-    .replace(/\s+/g, " ")
-    .trim();
-  return clipSellerText(joined);
-}
-
-/** 指示めいた文に当たるか（リポのコードの抜き出しなど、文に区切れない文字列に使う）。 */
-export function hasInstructionText(text: string): boolean {
-  return SELLER_INSTRUCTION_PATTERNS.some((re) => re.test(text));
-}
+export { SELLER_DESCRIPTION_REDACTION, hasInstructionText, redactSellerInstructions, sanitizeSellerText };
 
 type SellerTextOnRow = {
   seller_description: string | null;
@@ -812,6 +765,7 @@ export async function checkSellerBundle(
   } satisfies DecideRequest & { observatoryId: string };
   let decision: Awaited<ReturnType<typeof decideFn>> = null;
   let purchases: L1PurchaseOut[] = [];
+  let details: Promise<Map<string, ListingDetail>> = Promise.resolve(new Map());
   let sameResource: Promise<SameResourcePack> = Promise.resolve({ listings: [], siblingWallets: [] });
   if (resource) {
     decideReq.observatoryId = resource.observatory_id;
@@ -825,6 +779,7 @@ export async function checkSellerBundle(
       },
       (error: unknown) => ({ ok: false as const, error }),
     );
+    details = listingDetailsOrEmpty(deps.listingDetails ?? null, [resource.observatory_id]);
     // 同じ resource_id の他の出品は主の判定と並列に読む（直列に足さない。失敗は sameResourceListingsForCheck の中で握る）。
     sameResource = sameResourceListingsForCheck(deps, resource);
     decision = await deps.decide(decideReq);
@@ -1081,7 +1036,13 @@ export async function checkSellerBundle(
     );
     withProtect = { ...out, protect_evidence: adjusted.protect_evidence } as unknown as CheckSellerOutput;
   }
-  return pack(withWatchHint(withProtect), listWallets, siblingWallets, alternativeListWallets);
+  // 判定と文には触らず、呼び方の欄を 1 つ足すだけ。大きさの調整（fitBudget）の後に足し、既存の行を押し出さない。
+  const callWith = callWithFromDeclaration(
+    { url: resource.canonical_url, method: resource.method },
+    (await details).get(resource.observatory_id)?.declared,
+  );
+  const answer = callWith ? ({ ...withProtect, call_with: callWith } as unknown as CheckSellerOutput) : withProtect;
+  return pack(withWatchHint(answer), listWallets, siblingWallets, alternativeListWallets);
 }
 
 export async function checkSeller(
@@ -1448,6 +1409,7 @@ export async function findSellers(
     capability_tags?: string[];
     pay_network?: string;
     pay_asset?: string;
+    max_usd?: string | number;
   },
 ): Promise<
   | FindSellersOutput
@@ -1456,9 +1418,13 @@ export async function findSellers(
   | "invalid_pay_with"
   | typeof FIND_DISCOVERY_FILTER_REASON_CODE
 > {
-  const payParse = parsePayWith(input.pay_network, input.pay_asset);
+  // max_usd は USDC の額なので、pay_asset を省いたら USDC と読む（GET /api/v1/find と同じ）。
+  const payParse = parsePayWith(input.pay_network, input.pay_asset ?? (input.max_usd !== undefined ? "USDC" : undefined));
   if (!payParse.ok) return "invalid_pay_with";
   const payWith = payParse.value;
+  const maxUsd = input.max_usd === undefined ? null : String(input.max_usd);
+  const maxMicros = maxUsd === null ? null : maxUsdToMicros(maxUsd);
+  if (input.max_usd !== undefined && (maxMicros === null || payWith === null || !payWithSupportsMaxUsd(payWith))) return "invalid_pay_with";
   const discoveryOn = p14FindDiscoveryFiltersEnabled();
   if (!discoveryOn) {
     if (input.protect_supported === true) return FIND_DISCOVERY_FILTER_REASON_CODE;
@@ -1501,12 +1467,15 @@ export async function findSellers(
   if (!query) return "invalid_query";
   // 住所に入った利用者名と合言葉は、答えに写さない（REST の find と同じ）。
   const shown = redactFindInput(query);
-  const job = jobOf(query);
-  const terms = job.terms;
-  if (terms.length === 0) {
-    const asOf = (deps.now?.() ?? new Date()).toISOString();
-    return { ...emptyBase(asOf, shown), known_jobs: [...KNOWN_JOBS] };
-  }
+  const readJob = jobOf(query);
+  // 用途が読めない文は、句そのもの（speech to text）を持つ出品だけを探す（GET /api/v1/find と同じ）。
+  const phraseJob = readJob.terms.length === 0 ? phraseJobOf(shown) : null;
+  const job = phraseJob ?? readJob;
+  const unread = unreadWordsOf(shown, readJob);
+  const wordsNotUsed = unread.length > 0 ? { words_not_used: unread } : {};
+  const noMatch = { no_match: noMatchOf({ q: shown, terms: readJob.terms, filtered: payWith !== null || input.protect_supported === true || (input.capability_tags?.length ?? 0) > 0 }) };
+  const unreadAnswer = (asOf: string): FindSellersOutput => ({ ...emptyBase(asOf, shown), ...wordsNotUsed, known_jobs: [...KNOWN_JOBS], ...noMatch });
+  if (job.terms.length === 0) return unreadAnswer((deps.now?.() ?? new Date()).toISOString());
   const { likes, pathRegex } = readPlanOfJob(job);
   if (likes.length === 0) return "invalid_query";
   const limit = Math.min(Math.max(input.limit ?? 5, 1), FIND_LIMIT_MAX);
@@ -1552,7 +1521,10 @@ export async function findSellers(
     : protectMeta
       ? protectFindRankingFromMeta(protectMeta)
       : await protectFindRankingForListings(listings);
-  let ranked = payWith ? null : rankFindAlternatives(listings, null, limit, job, protectRanking);
+  const readCap = deps.checkFindRows ? checkedReadCap(limit) : limit;
+  let ranked = payWith ? null : rankFindAlternatives(listings, null, readCap, job, protectRanking);
+  let rankWithout: RankWithout = (blocked) =>
+    rankFindAlternatives(withoutBlocked(listings, blocked), null, readCap, job, protectRanking).alternatives;
   let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
   let payWithTop: Record<string, unknown> = {};
   if (payWith) {
@@ -1563,16 +1535,26 @@ export async function findSellers(
         if (!db) throw new Error("find_x402_sellers: DATABASE_URL is not configured");
         return readPayWithRecords(db, ids, pw, FIND_WINDOW_DAYS);
       });
-    const out = await rankPayable(listings, { excludeUrl: null, job, protectRanking, cap: limit, payWith, reader });
+    const plainGet =
+      maxMicros === null ? null : { callFilter: { call: null, maxUsd: maxUsd!, maxMicros }, schemaFor: () => null };
+    const payOpts = { excludeUrl: null, job, protectRanking, cap: readCap, payWith, reader, plainGet };
+    const out = await rankPayable(listings, payOpts);
+    rankWithout = async (blocked) =>
+      blocked.size === 0
+        ? out.alternatives
+        : (await rankPayable(withoutBlocked(listings, blocked), { ...payOpts, reader: async () => out.records })).alternatives;
     payRecords = out.records;
     ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
-    payWithTop = { pay_with: payWithSummary(payWith, out.payable, out.notPayable) };
+    payWithTop = {
+      pay_with: payWithSummary(payWith, out.payable, out.notPayable),
+      ...(maxMicros === null ? {} : { max_usd: maxUsd!, over_max_usd: out.leftOut.over_max }),
+    };
   }
 
   const seenUrl = new Set<string>();
   let untestedPool = untestedLists.flat().filter((row) => {
     if (seenUrl.has(row.url)) return false;
-    if (pathRegex && listingFit(row, job).kind !== "full") return false;
+    if ((pathRegex || phraseJob) && listingFit(row, job).kind !== "full") return false;
     seenUrl.add(row.url);
     return true;
   });
@@ -1586,9 +1568,20 @@ export async function findSellers(
   }
   // 払える案内は配達の実績がある出品だけを返す（未購入の出品は accepts を照合しても実績が無い）。
   // 用途の仕事は広く読んで判定を通すので、件数はここで切る。
-  const untested = payWith ? [] : pathRegex ? untestedPool.slice(0, FIND_UNTESTED_MAX) : untestedPool;
+  const untestedRead = payWith ? [] : pathRegex ? untestedPool.slice(0, FIND_UNTESTED_MAX) : untestedPool;
+  // 売り手の候補と、未購入の出品の両方を、check と同じ判定に通す（どちらも BLOCK は出さない）。
+  const [picked, untestedChecks] = deps.checkFindRows
+    ? await Promise.all([pickChecked(rankWithout, limit, deps.checkFindRows), deps.checkFindRows(untestedRead)])
+    : [null, null];
+  const chosen = picked ? picked.rows : ranked!.alternatives;
+  const untested = untestedRead.filter((s) => untestedChecks?.get(s.observatoryId)?.recommendation !== "BLOCK");
+  const excludedBlock = picked ? { excluded_block: picked.excludedBlock + untestedRead.length - untested.length } : {};
+
+  if (phraseJob && ranked!.alternatives.length === 0 && untestedRead.length === 0) return unreadAnswer(pool.fetchedAt);
+  const details = await listingDetailsOrEmpty(deps.listingDetails ?? null, chosen.map((s) => s.observatoryId));
 
   const mapSeller = (s: FindListing) => {
+    const detail = details.get(s.observatoryId);
     const wilson = wilsonLower(s.delivered30d, findJudgedAttempts(s));
     const base = {
       url: s.url,
@@ -1597,12 +1590,15 @@ export async function findSellers(
       price_usd: priceUsdOf(s.priceAmount),
       network: s.network,
       delivered_30d: s.delivered30d,
+      ...(detail ? { delivered_by_network: detail.deliveredByNetwork } : {}),
       paid_attempts_30d: s.paidAttempts30d,
       result_unseen_30d: s.resultUnseen30d ?? 0,
       delivered_rate_pct: pct1(s.delivered30d, findJudgedAttempts(s)),
       wilson_lower_bound: wilson,
       last_attempt_at: s.lastAttemptAt,
       record_url: recordUrlOf(s.observatoryId),
+      ...(picked ? { check: picked.checks.get(s.observatoryId)! } : {}),
+      call_with: includeSellerText ? callWithFor(s, detail?.declared) : callWithoutSellerText(s),
       ...(payRecords ? payWithPublicFields(payRecords.get(s.observatoryId)!) : {}),
     };
     if (!blendOn) return base;
@@ -1615,11 +1611,20 @@ export async function findSellers(
     };
   };
 
-  const sellers = ranked!.alternatives.map(mapSeller);
+  const sellers: FindSellersOutput["sellers"] = chosen.map(mapSeller);
   return fitBudget<FindSellersOutput>(
-    {
+    shedCallWith({
       query: shown,
+      ...(phraseJob ? {} : wordsNotUsed),
       sellers,
+      ...excludedBlock,
+      ...(sellers.length > 0
+        ? {}
+        : picked?.excludedBlock
+          ? { no_match: noMatchOf({ q: shown, terms: readJob.terms, filtered: false, blocked: picked.excludedBlock }) }
+          : phraseJob
+            ? {}
+            : noMatch),
       untested: untested.map((s) => ({
         url: s.url,
         ...sellerDescriptionFields(s.description, includeSellerText),
@@ -1643,7 +1648,7 @@ export async function findSellers(
             }),
           }
         : {}),
-    },
+    }),
     ["untested", "sellers"],
   );
 }

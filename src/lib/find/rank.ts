@@ -127,12 +127,13 @@ export function rankFindAlternatives(
 
   if (job) {
     // 仕事が渡されたら、両方またはその片方に合う掲載だけを返す。片方だけは無料にも有料にも残さない。
-    if (job.actions.length === 0 && job.objects.length === 0 && !job.uses?.length) return { alternatives: [], dropped };
+    if (job.actions.length === 0 && job.objects.length === 0 && !job.uses?.length && !job.phrase) return { alternatives: [], dropped };
     const kept = eligible
       .map((s) => ({ s, fit: listingFit(s, job) }))
       .filter((row) => row.fit.kind === "full")
       .sort((a, b) => {
         if (b.fit.score !== a.fit.score) return b.fit.score - a.fit.score;
+        if (a.fit.exact !== b.fit.exact) return a.fit.exact ? -1 : 1;
         return cmpListing(a.s, b.s, protect);
       });
     return { alternatives: kept.slice(0, Math.min(maxAlternatives, kept.length)).map((row) => row.s), dropped };

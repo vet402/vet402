@@ -386,8 +386,8 @@ export async function rankPayable(
   let leftOut = emptyLeftOut();
   if (plainGet) {
     const schemaFor = plainGet.schemaFor;
-    leftOut = countLeftOut(payablePool, payableKeysBefore, records, schemaFor, plainGet.callFilter.maxMicros);
-    rankInput = filterPayablePoolForCall(payablePool, records, schemaFor, plainGet.callFilter.maxMicros);
+    leftOut = countLeftOut(payablePool, payableKeysBefore, records, schemaFor, plainGet.callFilter.maxMicros, plainGet.callFilter.call !== null);
+    rankInput = filterPayablePoolForCall(payablePool, records, schemaFor, plainGet.callFilter.maxMicros, plainGet.callFilter.call !== null);
   }
   const payRanked =
     rankInput.length === 0
