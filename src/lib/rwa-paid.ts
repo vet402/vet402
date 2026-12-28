@@ -89,7 +89,7 @@ export function rwaResponders(
         },
       });
     },
-    tooSlow: () => NextResponse.json({ error: "too_slow_retry", charged: false }, { status: 503, headers: { ...gateHeaders, "Retry-After": "5" } }),
+    tooSlow: (charged) => NextResponse.json({ error: "too_slow_retry", charged }, { status: 503, headers: { ...gateHeaders, "Retry-After": "5" } }),
     async attachChargedFalse(res) {
       const headers = new Headers(res.headers);
       headers.delete("content-length");

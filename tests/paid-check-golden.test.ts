@@ -241,7 +241,10 @@ if (RECORD) {
   for (const [i, c] of CASES.entries()) {
     test(`unchanged without a store (legacy path): ${c.name}`, async () => {
       currentIp = `10.0.${i}.2`;
-      assert.deepEqual(await snapshot(await c.run({ paymentStore: null } as Partial<PaidCheckHandlerDeps>)), fixture[c.name]);
+      const got = await snapshot(await c.run({ paymentStore: null } as Partial<PaidCheckHandlerDeps>));
+      // 2026-12-28 まとめ 2: 行を持たない旧経路は、同じ署名の別の要求が送っていないと言い切れない。ほかの欄は同じ。
+      const want = c.name === "too_slow_retry" ? { ...fixture[c.name]!, body: { error: "too_slow_retry", charged: "unknown" } } : fixture[c.name];
+      assert.deepEqual(got, want);
     });
     test(`unchanged with the payment core: ${c.name}`, async () => {
       currentIp = `10.0.${i}.3`;

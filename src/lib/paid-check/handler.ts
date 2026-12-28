@@ -38,6 +38,8 @@ import { claimOrResend, mppCheckRefusal, mppPaidCheckAnswerTarget, mppRefusal, t
 import {
   isMppLandedUnanswered,
   keepMppUnusedPrepaidForPayment,
+  mppAnswerFailed,
+  mppTooSlow,
   refuseLandedUnanswered,
   unusedPrepaidAnswer,
 } from "./mpp-unused-prepaid";
@@ -73,9 +75,9 @@ export const PAID_CHECK_PULL_BROADCAST_BY_MS = 15_000;
  */
 export const PAID_CHECK_PULL_SETTLE_BY_MS = 42_000;
 
-function tooSlow(): NextResponse {
+function tooSlow(charged: false | "unknown"): NextResponse {
   return NextResponse.json(
-    { error: "too_slow_retry", charged: false },
+    { error: "too_slow_retry", charged },
     { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "1" } },
   );
 }
@@ -118,9 +120,14 @@ async function payment402(
   return NextResponse.json(error ? { error, charged: false } : { error: "payment_required" }, { status: 402, headers });
 }
 
-async function attachChargedFalse(res: Response, request: Request): Promise<Response> {
+/** 着いている MPP の取引に、答えを渡せなかった。この呼び出しでは引いていないが、払い済み。 */
+function landedNoAnswer(res: Response, request: Request): Promise<NextResponse> {
+  return attachChargedFalse(res, request, { already_paid: true }) as Promise<NextResponse>;
+}
+
+async function attachChargedFalse(res: Response, request: Request, extra: { already_paid?: true } = {}): Promise<Response> {
   const body = await res.clone().json().catch(() => ({}));
-  const merged = { ...(typeof body === "object" && body !== null ? body : {}), charged: false };
+  const merged = { ...(typeof body === "object" && body !== null ? body : {}), charged: false, ...extra };
   const headers = new Headers(res.headers);
   headers.set("Cache-Control", "no-store");
   headers.delete("content-length");
@@ -149,12 +156,6 @@ function isNoRecordAnswer(body: unknown): boolean {
 function isManualListUnavailableError(err: unknown): boolean {
   return err instanceof Error && err.message === "manual_list_unavailable";
 }
-
-/** 払った後に答えを作れなかった。支払いの扱いは unusedPrepaidAnswer が prepaid に書く。 */
-const MPP_ANSWER_FAILED = errorBody({
-  error: "temporarily_unavailable",
-  message: "vet402 could not make its answer. The prepaid field says what happened to the payment. Do not sign a new payment.",
-});
 
 /** 有料チェック: 名簿か鍵の表が読めなかったときだけ true にする（handleCheck は 503 に潰すので見る）。 */
 /** 旧経路（芯の表なし）: 支払い行を読めないので払い済みか言えない。芯の recordUnreadable と同じ本文。 */
@@ -389,7 +390,8 @@ async function answerPaidCheck(
       return attachChargedFalse(answer, request) as Promise<NextResponse>;
     }
 
-    if (now() - started > PAID_CHECK_SETTLE_START_BY_MS) return tooSlow();
+    // 旧経路は支払いの行を持たないので、同じ署名の別の要求が送っていないとは言い切れない。
+    if (now() - started > PAID_CHECK_SETTLE_START_BY_MS) return tooSlow("unknown");
     const outcome = await (deps.settlePayment ?? settlePayment)(payment, resourceUrl, fetch, req, merge);
     if (outcome.kind === "failed" && classifyCdpSettle(outcome).kind !== "rejected_pre_record") {
       // 放送の後の失敗かもしれない。「課金していない」と言わず、新しい支払い条件も出さない。
@@ -506,6 +508,8 @@ async function answerPaidMpp(
     /** 先に着地した push だけ。pull はまだ送っていないので行を残さない。 */
     keepUnusedOnFailure?: boolean;
     prepaidWrite?: { keepUnusedPrepaid?: typeof keepMppUnusedPrepaid };
+    /** pull: 前に放送した取引が着いているのを確かめた。この呼び出しで引かなくても、払い済みだと言う。 */
+    landed?: boolean;
   },
 ): Promise<NextResponse> {
   const prepaidTx = p.verified;
@@ -524,7 +528,7 @@ async function answerPaidMpp(
       if (prepaidTx && p.keepUnusedOnFailure) {
         const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "error", p.mppDeps, p.prepaidWrite);
         return unusedPrepaidAnswer(
-          NextResponse.json(MPP_ANSWER_FAILED, { status: 503, headers: { ...headers, "Retry-After": "1" } }),
+          mppAnswerFailed(headers),
           prepaidTx,
           kept,
           headers,
@@ -544,14 +548,14 @@ async function answerPaidMpp(
         );
         return unusedPrepaidAnswer(answer, prepaidTx, kept, headers);
       }
-      return (await attachChargedFalse(answer, request)) as NextResponse;
+      return p.landed ? landedNoAnswer(answer, request) : ((await attachChargedFalse(answer, request)) as NextResponse);
     }
     if (p.tooLate()) {
       if (prepaidTx && p.keepUnusedOnFailure) {
         const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "too_slow", p.mppDeps, p.prepaidWrite);
-        return unusedPrepaidAnswer(tooSlow(), prepaidTx, kept, headers);
+        return unusedPrepaidAnswer(mppTooSlow(headers), prepaidTx, kept, headers);
       }
-      return tooSlow();
+      return p.landed ? landedNoAnswer(tooSlow(false), request) : tooSlow(false);
     }
     let answerBody: string;
     try {
@@ -561,7 +565,7 @@ async function answerPaidMpp(
       if (prepaidTx && p.keepUnusedOnFailure) {
         const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "error", p.mppDeps, p.prepaidWrite);
         return unusedPrepaidAnswer(
-          NextResponse.json(MPP_ANSWER_FAILED, { status: 503, headers: { ...headers, "Retry-After": "1" } }),
+          mppAnswerFailed(headers),
           prepaidTx,
           kept,
           headers,
@@ -626,7 +630,7 @@ async function handleMppPull(
     return await payment402(request, gate.ok ? gate.headers : {}, prepared.error);
   }
 
-  const answerWith = (pay: () => Promise<MppVerifyOk | NextResponse>, tooLateMs: number) =>
+  const answerWith = (pay: () => Promise<MppVerifyOk | NextResponse>, tooLateMs: number, landed = false) =>
     answerPaidMpp(request, {
       signature: prepared.signature,
       resourceUrl: mppPaidCheckAnswerTarget(request),
@@ -635,6 +639,7 @@ async function handleMppPull(
       tooLate: () => now() - started > tooLateMs,
       pay,
       record,
+      landed,
     });
 
   if (prepared.landedOnly) {
@@ -650,7 +655,7 @@ async function handleMppPull(
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       return await payment402(request, gate.ok ? gate.headers : {}, verified.error);
     }
-    return answerWith(async () => verified, PAID_CHECK_SETTLE_START_BY_MS);
+    return answerWith(async () => verified, PAID_CHECK_SETTLE_START_BY_MS, true);
   }
 
   if (prepared.sponsored) {

@@ -77,9 +77,9 @@ async function gated402(request: NextRequest, error?: string): Promise<NextRespo
   return payment402(request, gate.ok ? gate.headers : {}, error);
 }
 
-function tooSlow(): NextResponse {
+function tooSlow(charged: false | "unknown"): NextResponse {
   return NextResponse.json(
-    { error: "too_slow_retry", charged: false },
+    { error: "too_slow_retry", charged },
     { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "1" } },
   );
 }

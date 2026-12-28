@@ -10,6 +10,7 @@
 // - mppx は 402 に条件があると自分で払い直す（既定で 3 回まで）。お金が動いた後の断りに条件を付けない。
 // ============================================================
 import { NextResponse, type NextRequest } from "next/server";
+import { errorBody } from "@/lib/api/error-body";
 import { checkSellerCacheKeyParts } from "@/lib/api/check-seller-cache";
 import { httpsUrlValidationError } from "@/lib/mcp/schemas";
 import { createHash } from "node:crypto";
@@ -39,37 +40,43 @@ type RefusalCode =
   | "temporarily_unavailable";
 
 const SUPPORT = "send the transaction signature to support@vet402.com";
-const REFUSALS: Record<RefusalCode, { status: number; charged: false | "unknown"; detail: string; retryAfter?: number }> = {
-  signature_reused: { status: 409, charged: false, detail: nextStepFor("signature_reused")! },
+const REFUSALS: Record<RefusalCode, { status: number; charged: false | "unknown"; message: string; detail: string; retryAfter?: number }> = {
+  signature_reused: { status: 409, charged: false, message: "This transaction was already used, so it returns no answer.", detail: nextStepFor("signature_reused")! },
   payment_bound_to_another_request: {
     status: 409,
     charged: false,
+    message: "This transaction already returned an answer to this caller for another request.",
     detail: `This transaction already returned an answer to this caller for another request. This request took no payment. Send the first request again to read that answer. If you paid and no answer reached you, do not pay again and ${SUPPORT}.`,
   },
   resend_limit_reached: {
     status: 429,
     charged: false,
+    message: "This transaction has returned its answer as many times as vet402 allows.",
     detail: `This transaction has returned its answer as many times as vet402 allows. This request took no payment. If you paid and no answer reached you, do not pay again and ${SUPPORT}.`,
   },
   resend_window_over: {
     status: 410,
     charged: false,
+    message: "The time in which this transaction returns its answer is over.",
     detail: `A transaction returns its answer until 24 hours after its challenge expires, and that time is over. This request took no payment. If no answer reached you, do not pay again and ${SUPPORT}.`,
   },
   payment_landed_late: {
     status: 409,
     charged: false,
+    message: "This transaction landed after its challenge expired, so it returns no answer.",
     detail: `This transaction landed after its challenge expired, so it returns no answer. This request took no payment. Do not pay again and ${SUPPORT}.`,
   },
   payment_pending: {
     status: 503,
     charged: "unknown",
+    message: "vet402 cannot see this transaction as final yet.",
     detail: "vet402 cannot see this transaction as final yet. Do not pay again. Send the same Authorization header again after Retry-After.",
     retryAfter: 5,
   },
   temporarily_unavailable: {
     status: 503,
     charged: "unknown",
+    message: "vet402 cannot read its payment records right now.",
     detail: "vet402 cannot read its payment records right now. Do not pay again. Send the same Authorization header again after Retry-After.",
     retryAfter: 5,
   },
@@ -81,10 +88,10 @@ export function mppRefusal(
   headers: Record<string, string>,
   extra: { reason?: string; signature?: string; retryAfter?: number } = {},
 ): NextResponse {
-  const { status, charged, detail, retryAfter: usual } = REFUSALS[code];
+  const { status, charged, message, detail, retryAfter: usual } = REFUSALS[code];
   const { retryAfter = usual, ...body } = extra;
   return NextResponse.json(
-    { error: code, charged, ...(charged === false ? { already_paid: true } : {}), ...body, detail },
+    errorBody({ error: code, message, charged, ...(charged === false ? { already_paid: true } : {}), ...body, detail }),
     { status, headers: { ...headers, ...(retryAfter ? { "Retry-After": String(retryAfter) } : {}) } },
   );
 }

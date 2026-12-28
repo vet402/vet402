@@ -62,7 +62,7 @@ test("画面と route が同じ確認文を使い、route は入れ直した鍵�
 
 test("route は確定していない USDC の支払いを 409 で断り、画面に文がある", async () => {
   const route = readFileSync("src/app/api/dashboard/account/route.ts", "utf8");
-  assert.match(route, /result\.status === "usdc_payment_in_progress"[\s\S]{0,120}status: 409/);
+  assert.match(route, /result\.status === "usdc_payment_in_progress"[\s\S]{0,260}status: 409/);
   const { dashboardErrorMessage } = await import("@/lib/dashboard/errors");
   assert.match(dashboardErrorMessage("usdc_payment_in_progress"), /USDC payment for this account is being confirmed/);
 });

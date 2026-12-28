@@ -235,19 +235,19 @@ test("paid/check pull: what vet402 broadcast landed in another shape; it is kept
   assert.deepEqual([w.kept.length, w.kept[0]?.amountAtomic], [1, "2001"]);
 });
 
-test("paid/check pull: out of time on a transaction that already landed does not say that nothing was charged", async () => {
+test("paid/check pull: out of time on a transaction that already landed says that it was paid before", async () => {
   const w = world("paid/check");
   const { transaction, signature } = await signedTransfer();
   const header = await w.credential({ type: "transaction", transaction });
   // まだ放送していなければ、引いていないと言い切れる。
   w.slowMs = 60_000;
   const unsent = (await (await w.send(header)).json()) as Record<string, unknown>;
-  assert.deepEqual([unsent.error, unsent.charged, w.landed.size], ["too_slow_retry", false, 0]);
+  assert.deepEqual([unsent.error, unsent.charged, unsent.already_paid, w.landed.size], ["too_slow_retry", false, undefined, 0]);
   w.landed.add(signature);
   w.used.add(signature);
   const late = (await (await w.send(header)).json()) as Record<string, unknown>;
   assert.equal(late.error, "too_slow_retry", JSON.stringify(late));
-  assert.equal(late.charged, "unknown");
+  assert.deepEqual([late.charged, late.already_paid], [false, true]);
   // 答えを作れない時も、着地した支払いには「払い済み」と言う。
   w.slowMs = 0;
   w.answer = async () => new Response(JSON.stringify({ error: "temporarily_unavailable" }), { status: 503 });

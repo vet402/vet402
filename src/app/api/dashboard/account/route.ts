@@ -6,6 +6,8 @@ import { getApiKeyById } from "@/lib/db/api-keys";
 import { deleteAccountForOwner } from "@/lib/db/account-deletion";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { errorBody } from "@/lib/api/error-body";
+import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { ACCOUNT_DELETE_CONFIRM_PHRASE } from "@/lib/dashboard/account-deletion-phrase";
 
@@ -69,7 +71,10 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: "billing_attached" }, { status: 409 });
     }
     if (result.status === "usdc_payment_in_progress") {
-      return NextResponse.json({ error: "usdc_payment_in_progress" }, { status: 409 });
+      return NextResponse.json(
+        errorBody({ error: "usdc_payment_in_progress", message: dashboardErrorMessage("usdc_payment_in_progress") }),
+        { status: 409 },
+      );
     }
     if (result.status === "not_found") {
       return NextResponse.json({ error: "account_not_found" }, { status: 404 });

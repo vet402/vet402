@@ -87,7 +87,8 @@ const POLL_MS = 500;
 export type BaseCoreResponders = {
   /** failed: 放送の前に断られた settle の返事。PAYMENT-RESPONSE に載せる入口だけが使う。 */
   payment402(request: NextRequest, error?: string, failed?: SettleResult): Promise<NextResponse>;
-  tooSlow(): NextResponse;
+  /** false: この認可の行が無い（まだ誰も送っていない）。"unknown": 行がある・読めない（同じ署名の別の要求が送ったかもしれない）。 */
+  tooSlow(charged: false | "unknown"): NextResponse;
   attachChargedFalse(res: Response, request: Request): Promise<Response>;
   answerHeaders(answer: Response, extra: Record<string, string>): Headers;
   exposeHeaders(extra: Record<string, string>): Record<string, string>;
@@ -531,7 +532,7 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
   const listBlock = listUnavailableFromBuilt(c, null, built);
   if (listBlock) return listBlock;
   if (!built.chargeable) return r.attachChargedFalse(built.answer, request) as Promise<NextResponse>;
-  if (c.now() - c.started > c.settleStartBy) return r.tooSlow();
+  if (c.now() - c.started > c.settleStartBy) return tooSlow(c, intake);
 
   const fresh: NewAuthorization = {
     ...intake.key,
@@ -558,6 +559,16 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
     return recordUnavailable(c);
   }
   return claimAndSettle(c, intake, built);
+}
+
+/** 締め切りを過ぎたので、この要求では送らない。取られていないと言うのは、今読んで行が無い時だけ。 */
+async function tooSlow<P>(c: CoreCtx<P>, intake: Intake<P>): Promise<NextResponse> {
+  try {
+    return c.r.tooSlow((await c.deps.store.get(intake.key)) ? "unknown" : false);
+  } catch (err) {
+    logServerErrorSafe("payment_core_read", err);
+    return c.r.tooSlow("unknown");
+  }
 }
 
 /** verify が無効と言った認可: チェーンの読み手があるときだけ、すでに payTo へ払われていないかを見る（初見）。 */
@@ -664,7 +675,7 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
           await c.deps.store.releaseReceived(intake.key, intake.hash, "answer_not_chargeable").catch((err) => logServerErrorSafe("payment_core_release", err));
           return c.r.attachChargedFalse(b.answer, c.request) as Promise<NextResponse>;
         }
-        if (c.now() - c.started > c.settleStartBy) return c.r.tooSlow();
+        if (c.now() - c.started > c.settleStartBy) return tooSlow(c, intake);
         return claimAndSettle(c, intake, b);
       }
       case "settling": {
@@ -678,7 +689,7 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
             const listBlock = listUnavailableFromBuilt(c, row, b);
             if (listBlock) return listBlock;
             if (!b.chargeable) return c.r.attachChargedFalse(b.answer, c.request) as Promise<NextResponse>;
-            if (c.now() - c.started > c.settleStartBy) return c.r.tooSlow();
+            if (c.now() - c.started > c.settleStartBy) return tooSlow(c, intake);
             return claimAndSettle(c, intake, b);
           }
           // 送った後に持ち主が消えた: 結果が分からないので pending にし、二度目は送らない。

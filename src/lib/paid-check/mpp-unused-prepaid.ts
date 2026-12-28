@@ -3,6 +3,7 @@
 // 入口: keepMppUnusedPrepaidForPayment・unusedPrepaidAnswer・landedLatePrepaidAnswer・isMppLandedUnanswered・refuseLandedUnanswered・MPP_UNUSED_PREPAID_DETAIL。
 // ============================================================
 import { NextResponse } from "next/server";
+import { errorBody } from "@/lib/api/error-body";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { isMppSignatureUsed, keepMppUnusedPrepaid } from "./ledger";
 import type { MppVerifyDeps, MppVerifyOk } from "./mpp-verify";
@@ -64,6 +65,28 @@ function prepaidField(verified: MppVerifyOk, kept: KeptPrepaid) {
       : { status: "already_used" as const, transaction: verified.signature };
 }
 
+/** 払った後に答えを作れなかった。支払いの扱いは unusedPrepaidAnswer が prepaid に書く。 */
+export function mppAnswerFailed(headers: Record<string, string>): NextResponse {
+  return NextResponse.json(
+    errorBody({
+      error: "temporarily_unavailable",
+      message: "vet402 could not make its answer. The prepaid field says what happened to the payment. Do not sign a new payment.",
+    }),
+    { status: 503, headers: { ...headers, "Retry-After": "1" } },
+  );
+}
+
+/** 払った後に、答えが時間に間に合わなかった。 */
+export function mppTooSlow(headers: Record<string, string>): NextResponse {
+  return NextResponse.json(
+    errorBody({
+      error: "too_slow_retry",
+      message: "vet402 ran out of time before it could answer. The prepaid field says what happened to the payment. Do not sign a new payment.",
+    }),
+    { status: 503, headers: { ...headers, "Retry-After": "1" } },
+  );
+}
+
 /** 判定を返せなかった MPP の答え。本文に先払いの扱いを足す（決済の額・宛先は変えない）。 */
 export async function unusedPrepaidAnswer(
   res: Response,
@@ -110,15 +133,16 @@ export async function landedLatePrepaidAnswer(
   const lead = `${LANDED_LEADS[error]} This request took no payment. Do not pay again`;
   // The refund row could not be written, and the transaction is still free: the same header writes it.
   const next = kept === "not_recorded" ? "Send the same Authorization header again so that the refund is recorded" : null;
-  const body = {
+  const body = errorBody({
     error,
+    message: LANDED_LEADS[error],
     charged: false as const,
     already_paid: true,
     detail: next
       ? `${lead}. ${next}. If it keeps failing, ${SUPPORT}. Transaction: ${verified.signature}.`
       : `${lead} and ${SUPPORT}. Transaction: ${verified.signature}.`,
     ...(kept === "already_used" ? {} : { prepaid: prepaidField(verified, kept) }),
-  };
+  });
   return NextResponse.json(body, {
     status: 409,
     headers: { "Cache-Control": "no-store", ...extraHeaders },

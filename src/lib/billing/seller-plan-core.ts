@@ -27,6 +27,7 @@ import { isOwnOveragePayer } from "@/lib/paid-check/ledger";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { parseSellerHostParam } from "@/lib/sellers/host";
+import { errorBody } from "@/lib/api/error-body";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, type IpRateLimitResult } from "@/lib/api/ip-rate-limit";
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
@@ -724,9 +725,17 @@ async function answerEarlierPayment(c: Ctx, row: SellerAuthRow, tx: string): Pro
   const granted = await grantResponse(c, row, tx, null, false);
   if (granted.status !== 200) {
     // 前の支払いは受け取り済みで、付与だけがまだ書けない。この署名では引かない（前の払い手の取引は載せない）。
-    return json({ error: "seller_plan_pending", charged: false, new_signature_charged: false, detail: EARLIER_PAID_NOT_GRANTED_DETAIL }, 503, {
-      "Retry-After": "2",
-    });
+    return json(
+      errorBody({
+        error: "seller_plan_pending",
+        message: "vet402 received an earlier payment for this host and its plan is not written yet.",
+        charged: false,
+        new_signature_charged: false,
+        detail: EARLIER_PAID_NOT_GRANTED_DETAIL,
+      }),
+      503,
+      { "Retry-After": "2" },
+    );
   }
   const body = (await granted.clone().json()) as Record<string, unknown>;
   const headers = new Headers(granted.headers);
@@ -738,7 +747,7 @@ async function answerEarlierPayment(c: Ctx, row: SellerAuthRow, tx: string): Pro
 }
 
 const EARLIER_PAID_NOT_GRANTED_DETAIL =
-  "vet402 received an earlier payment for this host and its plan is not written yet. This signature was not used and will not be charged. Do not sign a new payment. vet402 also tries again on its own. If the plan is still missing after 15 minutes, write to support@vet402.com with the transaction of the earlier payment.";
+  "This signature was not used and will not be charged. Do not sign a new payment. vet402 also tries again on its own. If the plan is still missing after 15 minutes, write to support@vet402.com with the transaction of the earlier payment.";
 
 /**
  * 新しい署名を settle する前に、その host の終わっていない行をチェーンで確かめる（Pro の proRowBlocksNewPayment と
