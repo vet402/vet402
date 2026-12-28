@@ -69,6 +69,15 @@ function lastText(input: BeforePayInput): string {
   return `Its last delivered purchase here was ${price ? `${amountText(price)} ` : ""}on ${publicChainLabel(vt.network)} on ${vt.verified_at.slice(0, 10)}.`;
 }
 
+/** 判定の下にある、vet402 自身の試しの数。1 回だけの時は 1 回と言い、届いていない時は届いたと読める語を置かない。 */
+function strengthText(d: BeforePayInput["delivery"]): string {
+  if (!d) return "";
+  const { paid_attempts: n, delivered, window_days: days } = d;
+  if (n === 0) return ` vet402 has made no paid attempt here in the last ${days} days.`;
+  if (n === 1) return ` vet402 made one paid attempt here in the last ${days} days, and ${delivered === 1 ? "that single test delivered" : "it is not counted as delivered"}.`;
+  return ` vet402 made ${n} paid attempts here in the last ${days} days, and ${delivered} delivered.`;
+}
+
 type Decided = { answer: string; do: SummaryDo; next: string };
 
 const RECIPIENT_REASONS: readonly TermsMismatchReason[] = ["payee_mismatch", "payee_unverified_on_rail"];
@@ -111,11 +120,12 @@ function recipientUnseen(input: BeforePayInput, sent: SentTerms): boolean {
 }
 
 function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, vs: SummaryAmountVs): Decided {
+  const strength = strengthText(input.delivery);
   if (input.pay_to_flags.length > 0) {
     return { answer: "A recipient on this answer matches an entry of a published sanctions list.", do: "do_not_pay", next: "Do not pay this URL. pay_to_flags names the entry and its source." };
   }
   if (input.recommendation === "BLOCK") {
-    return { answer: `vet402 says BLOCK. ${lastText(input)}`, do: "do_not_pay", next: "Do not pay this URL on the current record. reasons says why, and alternatives lists other sellers when vet402 has some." };
+    return { answer: `vet402 says BLOCK. ${lastText(input)}${strength}`, do: "do_not_pay", next: "Do not pay this URL on the current record. reasons says why, and alternatives lists other sellers when vet402 has some." };
   }
   // BLOCK より後に見る。名簿で止めた相手は、記録が無くても recommendation が BLOCK で、not_in_catalog は true のまま。
   if (input.not_in_catalog) {
@@ -136,15 +146,15 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   }
   if (input.recommendation === "WARN") {
     if (input.reason_codes.includes("l1_latest_failed")) {
-      return { answer: `vet402 says WARN. Its latest paid call to this seller failed. ${lastText(input)}`, do: "do_not_pay", next: "Do not pay until a newer delivery is on record, or pick another seller." };
+      return { answer: `vet402 says WARN. Its latest paid call to this seller failed. ${lastText(input)}${strength}`, do: "do_not_pay", next: "Do not pay until a newer delivery is on record, or pick another seller." };
     }
     return {
-      answer: `vet402 says WARN. ${lastText(input)}`,
+      answer: `vet402 says WARN. ${lastText(input)}${strength}`,
       do: "compare_first",
       next: `Treat this as uncertain. reasons says why. ${HOLD} Another seller with a delivered record is the other way.`,
     };
   }
-  const allow = `vet402 says ALLOW. ${lastText(input)}`;
+  const allow = `vet402 says ALLOW. ${lastText(input)}${strength}`;
   if (input.verified_terms === null) {
     return { answer: allow, do: "compare_first", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
   }

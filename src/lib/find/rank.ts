@@ -50,6 +50,9 @@ export function wilsonLower(delivered: number, attempts: number): number {
   return num / den;
 }
 
+/** 下限が何を言うかの 1 文。数は上の関数で出す。 */
+export const WILSON_MEANING = `The bound is low when tests are few: 1 of 1 delivered gives ${wilsonLower(1, 1).toFixed(2)}, and 10 of 10 gives ${wilsonLower(10, 10).toFixed(2)}.`;
+
 export type ProtectFindRanking = {
   enabled: boolean;
   lowerBoundFor: (listing: FindListing) => number;
