@@ -106,7 +106,7 @@ test("払う前の要約: do は判定と、渡された条件の照合で決ま
   assert.match(beforePaySummary(rows[16]![1], {}).next, /says nothing about the URL itself/);
   assert.match(beforePaySummary(record(), { sent: { network: BASE } }).next, /call again with pay_to, asset, amount from that 402/);
   assert.match(beforePaySummary(record(), { sent: { ...SENT, amount: "10001" } }).next, /price went up/);
-  assert.match(beforePaySummary(record({ verified_terms: null }), {}).next, /no delivered purchase to compare/);
+  assert.match(beforePaySummary(record({ verified_terms: null }), {}).next, /no terms on record.*Hold the payment and ask the person/);
   assert.equal(beforePaySummary(record(), { sent: { ...SENT, amount: "20000" } }).money.amount_vs_last_price, "higher");
 });
 
@@ -332,4 +332,24 @@ test("find の text: 選ぶのに要る欄がそろい、more は鍵を落とし
   assert.deepEqual(t.untested, [{ url: "v", price_usd: 0.02, network: BASE }]);
   assert.doesNotMatch(String(t.more), /SECRET/);
   assert.match(String(t.more), /&limit=5$/);
+});
+
+test("Hedera と XRPL: 比べろと言わず、人に聞かせる。届いた記録があるのに「無い」と言わない", () => {
+  const hedera = { ...TERMS, network: "hedera:mainnet", asset: "0.0.0", pay_to: "0.0.12345" };
+  const onHedera = record({ verified_terms: hedera, verified_pay_to_by_network: [{ network: hedera.network, pay_to: hedera.pay_to }] });
+  const sent = { network: hedera.network, pay_to: hedera.pay_to, asset: hedera.asset, amount: "10000000" };
+  for (const s of [beforePaySummary(onHedera, { sent }), beforePaySummary(onHedera)]) {
+    assert.equal(s.do, "compare_first");
+    assert.match(s.next, /cannot be compared.*Hold the payment and ask the person/);
+  }
+  assert.equal(beforePaySummary(onHedera, { sent: { ...sent, pay_to: "0.0.99999" } }).do, "do_not_pay");
+  // XRPL: verified_terms は常に null。Base の受取先だけが載っていても、XRPL で届いていないとは言わない。
+  const xrpl = record({ verified_terms: null, verified_pay_to_by_network: [{ network: BASE, pay_to: PAYEE }] });
+  const x = beforePaySummary(xrpl, { sent: { network: "xrpl:0", pay_to: "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe", asset: "RLUSD", amount: "0.01" } });
+  assert.equal(x.do, "compare_first");
+  assert.match(x.answer, /has delivered purchases of this listing/);
+  assert.doesNotMatch(x.answer, /no delivered purchase/);
+  assert.match(x.next, /Hold the payment and ask the person/);
+  assert.match(beforePaySummary({ ...xrpl, recommendation: "WARN" }).next, /Hold the payment and ask the person/);
+  assert.match(beforePaySummary({ ...xrpl, delivery: null }).answer, /no delivered purchase of this listing on record/);
 });

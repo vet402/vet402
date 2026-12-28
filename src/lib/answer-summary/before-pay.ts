@@ -39,12 +39,20 @@ export type BeforePayOptions = {
 };
 
 const TERMS = ["network", "pay_to", "asset", "amount"] as const;
+const HOLD = "Hold the payment and ask the person.";
+/** 402 の額を台帳と比べられない網（offerAmountOf と同じ 2 つ）。入口の /index.md と同じく、払わずに人へ聞く。 */
+const amountUnreadable = (network: string | undefined): boolean => network !== undefined && /^(?:xrpl|hedera):/.test(canonicalNetwork(network));
 const LIVE = "Read the live 402 with GET /api/v1/diagnose, or look for a seller with a delivered record.";
 const AFTER = "After paying, check the transaction with check_after_payment or POST /api/v1/after-pay.";
 
 function lastText(input: BeforePayInput): string {
   const vt = input.verified_terms;
-  if (!vt) return "vet402 has no delivered purchase of this listing on record.";
+  if (!vt) {
+    // XRPL は、届いた購入があっても verified_terms が null（資産の発行者が台帳に無い）。「届いた記録が無い」とは言わない。
+    return (input.delivery?.delivered ?? 0) > 0
+      ? "vet402 has delivered purchases of this listing, and no terms of them to compare a 402 with."
+      : "vet402 has no delivered purchase of this listing on record.";
+  }
   const price = ledgerAmountOf(vt.network, vt.asset, vt.amount);
   return `Its last delivered purchase here was ${price ? `${amountText(price)} ` : ""}on ${publicChainLabel(vt.network)} on ${vt.verified_at.slice(0, 10)}.`;
 }
@@ -84,6 +92,8 @@ function amountVs(input: BeforePayInput, sent: SentTerms): SummaryAmountVs {
 function recipientUnseen(input: BeforePayInput, sent: SentTerms): boolean {
   if (!sent.network || !sent.pay_to || input.verified_pay_to_by_network.length === 0) return false;
   const net = canonicalNetwork(sent.network);
+  // XRPL の受取先は、届いていても verified_pay_to_by_network に載らない。
+  if (net.startsWith("xrpl:")) return false;
   const same = (a: string, b: string) => (/^0x/i.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b);
   return !input.verified_pay_to_by_network.some((v) => canonicalNetwork(v.network) === net && same(v.pay_to, sent.pay_to!));
 }
@@ -117,12 +127,15 @@ function decide(input: BeforePayInput, sent: SentTerms, unusedLimit: boolean, vs
     return {
       answer: `vet402 says WARN. ${lastText(input)}`,
       do: "compare_first",
-      next: "Treat this as uncertain. reasons says why. Compare the 402 with verified_terms, and leave the decision to the person or to your own limit, or pick another seller.",
+      next: `Treat this as uncertain. reasons says why. ${HOLD} Another seller with a delivered record is the other way.`,
     };
   }
   const allow = `vet402 says ALLOW. ${lastText(input)}`;
   if (input.verified_terms === null) {
-    return { answer: allow, do: "compare_first", next: "There is no delivered purchase to compare the 402 with. Leave the decision to the person or to your own limit." };
+    return { answer: allow, do: "compare_first", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
+  }
+  if (amountUnreadable(sent.network ?? input.verified_terms.network)) {
+    return { answer: allow, do: "compare_first", next: `The amount of a 402 on Hedera or XRPL cannot be compared with this record. ${HOLD}` };
   }
   const missing = TERMS.filter((k) => !sent[k]);
   if (missing.length > 0) {
