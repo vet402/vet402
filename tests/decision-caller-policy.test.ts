@@ -379,3 +379,25 @@ test("上限の名前に決まった字以外が入っていたら、文に写�
   assert.equal(body.pay, false);
   assert.match(body.answer, /one of your parameters/);
 });
+
+test("件数にも使う名前（limit・max・n・count）は ignored_query に出すだけで、支払いを止めない", async () => {
+  seed(seeded());
+  for (const name of ["limit", "max", "n", "count"]) {
+    const body = await (await call(`amount_usd=0.01&max_per_tx_usd=1&${name}=10`)).json();
+    assert.deepEqual(body.ignored_query, [{ name, did_you_mean: null }], name);
+    assert.equal("pay" in body, false, name);
+    assert.equal(body.caller_policy.verdict, "ALLOW", name);
+  }
+  const money = await (await call("max=0.01")).json();
+  assert.equal(money.pay, false, "値に小数のある max はお金");
+  assert.deepEqual(money.ignored_query, [{ name: "max", did_you_mean: "max_per_tx_usd" }]);
+});
+
+test("余分な引数が多くて一覧に載らなくても、お金の上限は見落とさない", async () => {
+  seed(seeded());
+  const junk = Array.from({ length: 12 }, (_, i) => `x${i}=1`).join("&");
+  const body = await (await call(`${junk}&max_usd=0.01`)).json();
+  assert.equal(body.ignored_query.some((q: { name: string }) => q.name === "max_usd"), false);
+  assert.equal(body.pay, false);
+  assert.match(body.answer, /max_usd/);
+});

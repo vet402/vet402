@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { hostOfText } from "@/lib/api/host-of-text";
-import { ignoredQuery, IGNORED_QUERY_SHOWN, isSpendLimitName } from "@/lib/api/ignored-query";
+import { ignoredQuery, IGNORED_QUERY_SHOWN, isSpendLimit } from "@/lib/api/ignored-query";
 import { withScoreDeprecationBody } from "@/lib/api/score-deprecation";
 import { parsePurchaseRef, purchaseUuidOf } from "@/lib/observatory/purchase-ref";
 
@@ -134,9 +134,13 @@ test("ignoredQuery: 重複は 1 つ、数に上限、名前は 64 字まで", ()
   assert.equal(listed[0]!.name.length, 64);
 });
 
-test("isSpendLimitName: 上限のつもりの名前だけを拾う", () => {
-  for (const n of ["max_usd", "maxPrice", "budget", "limit_usd", "spend_cap", "max", "price_ceiling", "max-amount", "limit"]) assert.equal(isSpendLimitName(n), true, n);
-  for (const n of ["foo", "url", "price", "amount", "client", "utm_source", "max_age", "min_l1_deliveries"]) assert.equal(isSpendLimitName(n), false, n);
+test("isSpendLimit: お金と分かる上限だけを拾い、件数にも使う名前は拾わない", () => {
+  for (const n of ["max_usd", "maxPrice", "budget", "limit_usd", "spend_cap", "cap", "maxCost", "price_ceiling", "max-amount", "daily_spend"]) assert.equal(isSpendLimit(n, ["10"]), true, n);
+  for (const n of ["limit", "max", "n", "count", "max_results", "max_age", "price", "amount", "cost", "captcha", "include_suspended", "foo", "utm_source"]) assert.equal(isSpendLimit(n, ["10"]), false, n);
+  for (const v of ["0.01", "$1", "$0.5", ".5"]) assert.equal(isSpendLimit("max", [v]), true, v);
+  for (const v of ["1", "100", "", "abc", "1.2.3"]) assert.equal(isSpendLimit("max", [v]), false, v);
+  assert.equal(isSpendLimit("limit", ["0.5"]), false);
+  assert.equal(isSpendLimit("max", ["10", "0.5"]), true, "同じ名前が2つある時は、どれかで決める");
 });
 
 test("parsePurchaseRef: uuid と <network>:<transaction> の 2 つの形だけを読む", () => {

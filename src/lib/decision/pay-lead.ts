@@ -6,7 +6,7 @@
 //   - 払ってよい時は何も足さない。pay: true とは言わない（呼び手の規則が通っただけで、払う前の確かめは他にもある）。
 //   - do・answer・next は、答えの先頭の要約（answer_summary.v1）と同じ名前と同じ語。
 // ============================================================
-import { echoName, isSpendLimitName, type IgnoredQuery } from "@/lib/api/ignored-query";
+import { echoName, isSpendLimit } from "@/lib/api/ignored-query";
 import { CALLER_POLICY_QUERY_KEYS, type CallerPolicy, type CallerPolicyReason } from "./caller-policy";
 
 /** /api/v1/resources/{id}/decision が読む引数。 */
@@ -38,10 +38,11 @@ const ALIASES: Record<string, (typeof DECISION_QUERY)[number]> = {
   mindeliveries: "min_l1_deliveries",
   requireallow: "require_vet402_allow",
   score: "include_score",
+  maxpertx: "max_per_tx_usd",
 };
 
-export function suggestDecisionQuery(plainName: string, name: string): string | null {
-  return Object.hasOwn(ALIASES, plainName) ? ALIASES[plainName]! : isSpendLimitName(name) ? "max_per_tx_usd" : null;
+export function suggestDecisionQuery(plainName: string, name: string, values: readonly string[]): string | null {
+  return Object.hasOwn(ALIASES, plainName) ? ALIASES[plainName]! : isSpendLimit(name, values) ? "max_per_tx_usd" : null;
 }
 
 export type PayLead = { pay: false; do: "do_not_pay"; answer: string; next: string };
@@ -59,15 +60,17 @@ const LIMIT_NEXT =
 
 const lead = (answer: string, next: string): PayLead => ({ pay: false, do: "do_not_pay", answer, next });
 
-export function payLead(input: { policy: CallerPolicy | null; ignored: readonly IgnoredQuery[]; limitSent: boolean }): PayLead | null {
+export function payLead(input: { policy: CallerPolicy | null; params: URLSearchParams }): PayLead | null {
   const reason = input.policy?.verdict === "REFUSE" ? input.policy.reason_codes[0] : undefined;
   if (reason) return lead(`Do not pay. Your own rule refuses this payment: ${reason}.`, REFUSED_NEXT[reason]);
-  const dropped = input.ignored.find((q) => isSpendLimitName(q.name));
-  if (dropped) {
-    const name = echoName(dropped.name);
+  // 答えに並べる一覧（件数に上限がある）でなく、送られた引数の全部から探す。
+  const known: readonly string[] = DECISION_QUERY;
+  const dropped = [...input.params.keys()].find((k) => !known.includes(k) && isSpendLimit(k, input.params.getAll(k)));
+  if (dropped !== undefined) {
+    const name = echoName(dropped);
     return lead(`Do not pay on this answer. ${name ? `vet402 does not read ${name}` : "vet402 does not read one of your parameters"}, so your limit was not applied.`, LIMIT_NEXT);
   }
-  if (input.limitSent && input.policy?.applied.amount_usd === null) {
+  if (input.params.has("max_per_tx_usd") && input.policy?.applied.amount_usd === null) {
     return lead("Do not pay on this answer. amount_usd is missing, so your limit was not compared with the price.", LIMIT_NEXT);
   }
   return null;
