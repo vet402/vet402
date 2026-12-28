@@ -337,3 +337,12 @@ test("presign mismatch docs: openapi and api-endpoints note mention the next_act
     assert.ok(readFileSync(path, "utf8").replace(/\s+/g, " ").includes(rule), path);
   }
 });
+
+test("check_url は、送られた network を落とさない", async () => {
+  __setCheckSellerCacheForTests(passthrough);
+  const body = { x402Version: 2, resource: { url: URL_A }, accepts: [{ scheme: "exact", network: "eip155:42161", asset: ARB_USDC, amount: "7000", payTo: PAY_TO }] };
+  const sent = (query: string) => handlePresign(new Request(`https://vet402.com/api/v1/check/presign${query}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), deps());
+  const url = async (query: string) => new URL((await (await sent(query)).json()).check_url).searchParams;
+  assert.equal((await url("?network=eip155:42161")).get("network"), "eip155:42161");
+  assert.equal((await url("")).has("network"), false);
+});

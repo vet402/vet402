@@ -209,7 +209,7 @@ function fail(caller: Caller, status: number, error: string): NextResponse {
  * 受取人が 1 人のホストの未掲載の URL は、その売り手の掲載の別の書き方かもしれない（MCP は払わない）。
  * 共有ホスト（受取人 2 人以上）の未掲載の売り手は、判定なし（MCP の resource_unresolved）。
  */
-async function notFoundBody(rawUrl: string | null): Promise<Record<string, unknown>> {
+async function notFoundBody(rawUrl: string | null, network: string | null): Promise<Record<string, unknown>> {
   let summary: { known: boolean; sellers: number } | null = null;
   if (rawUrl && rawUrl.length <= 2048) {
     try {
@@ -220,7 +220,7 @@ async function notFoundBody(rawUrl: string | null): Promise<Record<string, unkno
     }
   }
   const hostKnown = summary ? summary.known : null;
-  const resolveUrl = `https://vet402.com/api/v1/resolve?q=${encodeURIComponent(rawUrl && summary ? rawUrl : "<url>")}`;
+  const resolveUrl = `https://vet402.com/api/v1/resolve?q=${encodeURIComponent(rawUrl && summary ? rawUrl : "<url>")}${network ? `&network=${encodeURIComponent(network)}` : ""}`;
   const message =
     summary?.known === true
       ? summary.sellers > 1
@@ -448,7 +448,7 @@ async function executeResourceDecisionGet(
         res.headers.set("Server-Timing", `decision;dur=${(performance.now() - t0).toFixed(1)}`);
         return res;
       }
-      const errorDoc = await notFoundBody(params.get("url"));
+      const errorDoc = await notFoundBody(params.get("url"), params.get("network"));
       refund(caller);
       return finish(caller, NextResponse.json(errorDoc, { status: 404 }));
     }

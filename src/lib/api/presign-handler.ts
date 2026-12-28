@@ -373,7 +373,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       terms_note: PRESIGN_TERMS_NOTE,
       record_url: out.record_url,
       diagnose_url: out.diagnose_url,
-      check_url: `https://vet402.com/api/v1/check?url=${encodeURIComponent(url)}${parsed.method ? `&method=${parsed.method}` : ""}`,
+      check_url: `https://vet402.com/api/v1/check?url=${encodeURIComponent(url)}${parsed.method ? `&method=${parsed.method}` : ""}${networkParsed.pickOpts.network ? `&network=${encodeURIComponent(networkParsed.pickOpts.network)}` : ""}`,
       rules_version: out.rules_version,
       as_of: out.as_of,
       alternatives: out.alternatives,

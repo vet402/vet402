@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { changesNothing } from "@/lib/api/query-fault";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
@@ -22,6 +23,8 @@ function keylessPrivateHeaders(headers: Record<string, string>): Record<string, 
 // §7.3 / §9.1: GET /api/v1/resolve?q={url|domain|address|tx|payee_id}[&method=GET|POST|…]
 // キー不要。ID を持たない呼び手が「この URL / この受取先 / この tx は何か」を
 // 1 回で引く入口。判定は返さない（それは /resources/{id}/decision）。
+const RESOLVE_QUERY: readonly string[] = ["q", "method", "network"];
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
@@ -42,7 +45,12 @@ export async function GET(request: NextRequest) {
     };
     if (invalid?.suggestion) {
       body.suggestion = invalid.suggestion;
-      body.next = `https://vet402.com/api/v1/resolve?q=${encodeURIComponent(invalid.suggestion)}`;
+      // q だけ直し、method と network は送られたまま残す。読まない引数があれば、落とした URL は渡さない。
+      const next = new URLSearchParams(request.nextUrl.searchParams);
+      next.set("q", invalid.suggestion);
+      const unread = [...new Set(next.keys())].filter((k) => !RESOLVE_QUERY.includes(k));
+      for (const k of unread) if (changesNothing(k)) next.delete(k);
+      if (unread.every(changesNothing)) body.next = `https://vet402.com/api/v1/resolve?${next.toString()}`;
     }
     if (q && q.trim().length > 0 && q.length <= 2048) body.query = classifyQuery(q);
     return NextResponse.json(body, { status: 400, headers: keylessPrivateHeaders(gate.headers) });

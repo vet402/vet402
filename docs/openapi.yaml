@@ -257,7 +257,10 @@ paths:
                   notes: { type: array, items: { type: string } }
                   license: { type: string }
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -1250,6 +1253,9 @@ paths:
           description: Evidence JSON (signed when signing key is configured)
         "400":
           description: invalid_purchase_id or invalid_query
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "404":
           description: not_found
         "429":
@@ -1531,7 +1537,10 @@ paths:
         "308":
           description: Redirect to the canonical `?days=` (out of 1..366 or leading zeros)
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query, invalid_include or invalid_days.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -1599,7 +1608,10 @@ paths:
         "308":
           description: Redirect to the canonical `?days=` (out of 1..366 or leading zeros)
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query or invalid_days.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -1655,7 +1667,10 @@ paths:
           content:
             application/json: {}
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query, invalid_after, invalid_limit or invalid_delivery.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -1704,7 +1719,10 @@ paths:
             text/csv:
               schema: { type: string }
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -1748,6 +1766,9 @@ paths:
                 type: object
                 properties:
                   error: { type: string, enum: [invalid_host, invalid_query] }
+                  allowed: { type: array, items: { type: string } }
+                  not_read: { $ref: "#/components/schemas/NotReadQuery" }
+                  call: { $ref: "#/components/schemas/CorrectedCall" }
         "404":
           description: not_in_catalog.
           content:
@@ -1807,7 +1828,10 @@ paths:
             text/csv:
               schema: { type: string }
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -1969,7 +1993,10 @@ paths:
                         - delivery_rate_band_30d
                         - record_url
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query or invalid_network.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -2011,7 +2038,10 @@ paths:
               schema:
                 type: string
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query or invalid_network.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -2081,7 +2111,10 @@ paths:
                         asset: { type: string, nullable: true }
                         record_url: { type: string, format: uri }
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query or invalid_network.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -2134,6 +2167,9 @@ paths:
                   disclaimer: { type: string }
         "400":
           description: invalid_url, invalid_method, or invalid_query
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -2236,6 +2272,9 @@ paths:
           description: Judgment index, shard listing, or one judgment document
         "400":
           description: Unknown query parameter (`invalid_query`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "404":
           description: Unknown file name or resource not on today's shard (`not_found`)
         "503":
@@ -2975,8 +3014,8 @@ paths:
         regardless of `network`.
         No query parameters other than `url`, `method`, `network`, and (keyless check
         only) `endpoint`; duplicates or unknown names are 400 `invalid_query` with
-        `allowed`, `not_read` (the names it did not read) and `call` (the same
-        request with the names it reads). A spending limit such as `max_usd` is not
+        `allowed`, `not_read` (the names it did not read) and, when it asks for the
+        same thing, `call` (the request with the names it reads). A spending limit such as `max_usd` is not
         read here. `GET /api/v1/resources/{resourceId}/decision` reads
         `max_per_tx_usd` with `amount_usd`. Bad `url` is 400 `invalid_url`; bad `method` is 400
         `invalid_method`; bad `network` is 400 `invalid_network`. Store read errors
@@ -3134,6 +3173,9 @@ paths:
                 $ref: "#/components/schemas/CheckSellerDocument"
         "400":
           description: invalid_query, invalid_url, invalid_method or invalid_network. invalid_query has the same not_read and call as GET /api/v1/check.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "401":
           description: invalid_api_key. A Bearer key was sent and is not a valid vet402 key. Send no Authorization header to use the keyless daily allowance.
         "402":
@@ -3346,6 +3388,9 @@ paths:
                       alternatives when recommendation is WARN or BLOCK, otherwise empty.
         "400":
           description: invalid_query, invalid_body, invalid_challenge, invalid_url or invalid_method (with message).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "413": { description: body_too_large (over 64 KB). }
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
@@ -3672,7 +3717,10 @@ paths:
                   notes: { type: array, items: { type: string } }
                   license: { type: string }
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -4343,7 +4391,7 @@ paths:
           description: invalid_query, invalid_url, invalid_method, or unsafe_target.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429": { description: Rate limited }
         "503": { description: Rate limit store unavailable }
 
@@ -4822,7 +4870,11 @@ paths:
                   count: { type: integer }
                   retrieved_at: { type: string, format: date-time }
                   license: { type: string, example: CC-BY-4.0 }
-        "400": { description: invalid_url, invalid_limit or invalid_query }
+        "400":
+          description: invalid_url, invalid_limit or invalid_query
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429": { description: Rate limited }
         "503": { description: observatory_unavailable }
 
@@ -4858,7 +4910,11 @@ paths:
                   current: { $ref: "#/components/schemas/PurchaseReceipt" }
                   history: { type: array, items: { $ref: "#/components/schemas/PurchaseReceipt" } }
                   retrieved_at: { type: string, format: date-time }
-        "400": { description: invalid_purchase_id }
+        "400":
+          description: invalid_purchase_id or invalid_query.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "404": { description: not_found (no receipt for this purchase, or receipts_enabled false) }
         "429": { description: Rate limited }
 
@@ -4934,7 +4990,11 @@ paths:
                   rule: { type: object }
                   day_payload_url: { type: string, format: uri }
                   retrieved_at: { type: string, format: date-time }
-        "400": { description: "invalid_purchase_id (purchaseId is neither a uuid nor <network>:<transaction>, or receipt_sha256 is not 64 lowercase hex)" }
+        "400":
+          description: "invalid_query, or invalid_purchase_id (purchaseId is neither a uuid nor <network>:<transaction>, or receipt_sha256 is not 64 lowercase hex)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "404": { description: "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)" }
         "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
         "429": { description: Rate limited }
@@ -5214,7 +5274,10 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AgentTrustProfileV1" }
         "400":
-          description: missing_query or invalid_agent_id.
+          description: missing_query, invalid_query or invalid_agent_id.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "403":
           description: agent_trust_profile_disabled when AGENT_TRUST_PROFILE_ENABLED is off.
         "429":
@@ -5764,9 +5827,10 @@ paths:
                     type: string
                     format: date-time
         "400":
-          description: |
-            Invalid query, or `ambiguous_feedback_index` when feedbackIndex alone matches
-            more than one client (pass client too).
+          description: Invalid query, or ambiguous_feedback_index when feedbackIndex alone matches more than one client (pass client too).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "404":
           description: Feedback not found
         "429":
@@ -6188,7 +6252,7 @@ paths:
           description: invalid_query, invalid_wallet, invalid_network, network_required, invalid_month, future_month or invalid_limit.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429": { description: Rate limited }
         "503": { description: The read did not finish, or the rate limit store is unavailable }
 
@@ -8030,6 +8094,11 @@ paths:
                   license: { type: string }
                   licenseUrl: { type: string, format: uri }
                   cite: { type: string }
+        "400":
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -8805,6 +8874,11 @@ paths:
                       statuses: { type: array, items: { type: string } }
                       readAt: { type: string, format: date-time }
                   disclaimer: { type: string }
+        "400":
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -12538,6 +12612,15 @@ components:
           name: { type: string, description: 'The name as you sent it, or "(not shown)" when it holds other characters than letters, digits, "_", "." and "-", is longer than 40 characters or looks like a key.' }
           did_you_mean: { type: string, nullable: true, description: The parameter this route reads for that purpose, or null. }
 
+    QueryErrorResponse:
+      allOf:
+        - $ref: "#/components/schemas/ErrorResponse"
+        - type: object
+          properties:
+            allowed: { type: array, items: { type: string }, description: With invalid_query. The query parameters this route reads. }
+            not_read: { $ref: "#/components/schemas/NotReadQuery" }
+            call: { $ref: "#/components/schemas/CorrectedCall" }
+
     NotReadQuery:
       type: array
       description: Since 2026-12-28, with invalid_query. The query parameters this route does not read, at most 10, those with a did_you_mean first.
@@ -12553,8 +12636,11 @@ components:
       format: uri
       description: >-
         Since 2026-12-28. The same request with the parameters this route reads, as a URL you can
-        send. Absent when a value is missing, broken or sent twice with two values, and when a
-        value could hold a key, such as a url with a query string.
+        send. A value sent under another name for the same thing moves to the name this route
+        reads. Absent when leaving a parameter out could change what you asked for (a limit, a
+        network, a method, a seller, a transaction, a payer or a name vet402 does not know), when
+        two values disagree, when a value is missing or invalid, when a value could hold a key or
+        an email address, and on routes that need a body or an id in the path.
 
     DecisionLead:
       type: object

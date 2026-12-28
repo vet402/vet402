@@ -193,10 +193,9 @@ test("changes と decision 以外の口も、読まない引数の 400 は読む
   assert.equal(status, 400);
   assert.deepEqual(body, {
     error: "invalid_query",
-    message: "This route does not read foo. The names in allowed are the query parameters it reads.",
+    message: "This route does not read foo. Leaving out a parameter could change what you asked for, so this answer has no corrected URL. The names in allowed are the query parameters it reads.",
     allowed: ["url", "limit"],
     not_read: [{ name: "foo", did_you_mean: null }],
-    call: "https://vet402.com/api/v1/receipts?url=https%3A%2F%2Fapi.exa.ai%2Fsearch",
     documentation: "https://vet402.com/docs/api",
   });
 });

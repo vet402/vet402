@@ -322,6 +322,9 @@ test("P10 カタログ外は policy があっても 404 not_found のまま（�
   assert.equal(body.error, "not_found");
   assert.equal(body.host_known, null);
   assert.equal("caller_policy" in body, false);
+  assert.equal(body.next, "https://vet402.com/api/v1/resolve?q=%3Curl%3E");
+  const onSolana = await (await call("network=solana", { rid: UNKNOWN_RID })).json();
+  assert.equal(onSolana.next, "https://vet402.com/api/v1/resolve?q=%3Curl%3E&network=solana", "送られた網は案内の URL にも残す");
 });
 
 test("P11 鍵の有無で caller_policy を含む本文が変わらない", async () => {

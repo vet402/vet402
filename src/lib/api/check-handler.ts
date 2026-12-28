@@ -71,8 +71,9 @@ const CACHE_ERR = "no-store";
  */
 export const CHECK_LIMIT_NOTE =
   "It does not apply a spending limit, so compare the price in the 402 with your limit before you pay. " +
-  "To have vet402 compare them, take resource_id from GET /api/v1/resolve?q=<url>&method=<method>, then call " +
-  "GET /api/v1/resources/<resource_id>/decision?role=payer&amount_usd=<price in the 402>&max_per_tx_usd=<your limit>.";
+  "To have vet402 compare them, take resource_id from GET /api/v1/resolve?q=<percent-encoded url>&method=<method>, then call " +
+  "GET /api/v1/resources/<resource_id>/decision?role=payer&amount_usd=<price in the 402>&max_per_tx_usd=<your limit>. " +
+  "If resolve returns no resource_id, vet402 has no listing for that URL and cannot compare them.";
 
 const ENDPOINT_IS_AN_ID =
   "endpoint is the id of one vet402 listing, the uuid in its record_url (https://vet402.com/observatory/e/<id>). Put the seller URL in url.";
@@ -114,6 +115,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     ? {
         path: options.allowEndpointPin ? "/api/v1/check" : "/api/v1/decision",
         limitNote: CHECK_LIMIT_NOTE,
+        form: `Send ${options.allowEndpointPin ? "/api/v1/check" : "/api/v1/decision"}?url=<percent-encoded url>, plus method and network when you know them.`,
         accepts: (q) =>
           httpsUrlValidationError(q.get("url") ?? "") === null &&
           (!q.has("method") || METHOD_RE.test(q.get("method")!)) &&
@@ -135,7 +137,9 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     const fixed = new URLSearchParams(url.searchParams);
     fixed.delete(ENDPOINT_QUERY);
     if (!urlSent) fixed.set("url", endpointUrl!);
-    const call = route ? correctCall(fixed, allowedQuery, route) : null;
+    // url と endpoint が別の URL なら、どちらの売り手か決められないので call を出さない。
+    const agree = !urlSent || completeHttpsUrl(urlSent) === completeHttpsUrl(endpointUrl!.trim());
+    const call = route && agree ? correctCall(fixed, allowedQuery, route) : null;
     return { message: ENDPOINT_IS_AN_ID, ...(call ? { call } : {}) };
   };
   const urlRaw = urlSent && options.completeUrl ? completeHttpsUrl(urlSent) : urlSent;

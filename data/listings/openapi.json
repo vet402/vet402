@@ -1938,7 +1938,7 @@
         "type": "object"
       },
       "CorrectedCall": {
-        "description": "Since 2026-12-28. The same request with the parameters this route reads, as a URL you can send. Absent when a value is missing, broken or sent twice with two values, and when a value could hold a key, such as a url with a query string.",
+        "description": "Since 2026-12-28. The same request with the parameters this route reads, as a URL you can send. A value sent under another name for the same thing moves to the name this route reads. Absent when leaving a parameter out could change what you asked for (a limit, a network, a method, a seller, a transaction, a payer or a name vet402 does not know), when two values disagree, when a value is missing or invalid, when a value could hold a key or an email address, and on routes that need a body or an id in the path.",
         "format": "uri",
         "type": "string"
       },
@@ -5197,6 +5197,31 @@
           }
         },
         "type": "object"
+      },
+      "QueryErrorResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ErrorResponse"
+          },
+          {
+            "properties": {
+              "allowed": {
+                "description": "With invalid_query. The query parameters this route reads.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "call": {
+                "$ref": "#/components/schemas/CorrectedCall"
+              },
+              "not_read": {
+                "$ref": "#/components/schemas/NotReadQuery"
+              }
+            },
+            "type": "object"
+          }
+        ]
       },
       "ReasonEvidenceRef": {
         "description": "Typed link to a purchase row, chain transaction, content hash, or observatory record.",
@@ -8681,7 +8706,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/QueryErrorResponse"
                 }
               }
             },
@@ -8756,7 +8781,14 @@
             "description": "Signed agent trust profile."
           },
           "400": {
-            "description": "missing_query or invalid_agent_id."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "missing_query, invalid_query or invalid_agent_id."
           },
           "403": {
             "description": "agent_trust_profile_disabled when AGENT_TRUST_PROFILE_ENABLED is off."
@@ -9533,7 +9565,7 @@
     },
     "/api/v1/check": {
       "get": {
-        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\nEach 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in\n`host_lookup_daily`, with no IP address, URL path, query or API key.\n`url` is an https URL (up to 2048 characters), like MCP `check_x402_seller`. Without\n`https://`, a domain name and path such as `api.exa.ai/search` is read as https, and the\nanswer names the https URL. `http://`, localhost, an IP address, a port without `https://`,\nan internationalized domain name (non-ASCII or `xn--`) without `https://`, `user:pass@host` and `//host`\nare 400 `invalid_url`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`, `not_read` (the names it did not read) and `call` (the same\nrequest with the names it reads). A spending limit such as `max_usd` is not\nread here. `GET /api/v1/resources/{resourceId}/decision` reads\n`max_per_tx_usd` with `amount_usd`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed. An invalid Bearer key is treated as keyless: the\naccount block list does not apply and the response carries\n`x-vet402-key: invalid`. Only a valid key applies the account block\nlist, which can return BLOCK. A request that sends an Authorization\nheader gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402\nchecked and refused), `ignored` (not a Bearer key) or `unchecked` (the\nkey store could not be read). An invalid key is not a 401 here: the\nanswer is still returned, and the 200 body carries `api_key` with\n`status: \"invalid\"`, `used: false`, a `message` and links to manage or\nget a key. Keyed routes such as `GET /api/v1/decision` answer 401\n`invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
+        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame JSON document the tool returns (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`).\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\nEach 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in\n`host_lookup_daily`, with no IP address, URL path, query or API key.\n`url` is an https URL (up to 2048 characters), like MCP `check_x402_seller`. Without\n`https://`, a domain name and path such as `api.exa.ai/search` is read as https, and the\nanswer names the https URL. `http://`, localhost, an IP address, a port without `https://`,\nan internationalized domain name (non-ASCII or `xn--`) without `https://`, `user:pass@host` and `//host`\nare 400 `invalid_url`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`, `not_read` (the names it did not read) and, when it asks for the\nsame thing, `call` (the request with the names it reads). A spending limit such as `max_usd` is not\nread here. `GET /api/v1/resources/{resourceId}/decision` reads\n`max_per_tx_usd` with `amount_usd`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nthe variable is unset, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed. An invalid Bearer key is treated as keyless: the\naccount block list does not apply and the response carries\n`x-vet402-key: invalid`. Only a valid key applies the account block\nlist, which can return BLOCK. A request that sends an Authorization\nheader gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402\nchecked and refused), `ignored` (not a Bearer key) or `unchecked` (the\nkey store could not be read). An invalid key is not a 401 here: the\nanswer is still returned, and the 200 body carries `api_key` with\n`status: \"invalid\"`, `used: false`, a `message` and links to manage or\nget a key. Keyed routes such as `GET /api/v1/decision` answer 401\n`invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
         "operationId": "checkX402Seller",
         "parameters": [
           {
@@ -10339,6 +10371,13 @@
             }
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
             "description": "invalid_query, invalid_body, invalid_challenge, invalid_url or invalid_method (with message)."
           },
           "413": {
@@ -10562,6 +10601,13 @@
             }
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
             "description": "invalid_query, invalid_url, invalid_method or invalid_network. invalid_query has the same not_read and call as GET /api/v1/check."
           },
           "401": {
@@ -10775,6 +10821,13 @@
             "description": "Delivery field or null"
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
             "description": "invalid_url, invalid_method, or invalid_query"
           },
           "429": {
@@ -11042,7 +11095,14 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query or invalid_network."
           },
           "429": {
             "description": "Rate limited"
@@ -11298,7 +11358,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                  "$ref": "#/components/schemas/QueryErrorResponse"
                 }
               }
             },
@@ -11592,7 +11652,14 @@
             "description": "Check result"
           },
           "400": {
-            "description": "Invalid query, or `ambiguous_feedback_index` when feedbackIndex alone matches\nmore than one client (pass client too).\n"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid query, or ambiguous_feedback_index when feedbackIndex alone matches more than one client (pass client too)."
           },
           "404": {
             "description": "Feedback not found"
@@ -11731,6 +11798,13 @@
             "description": "Evidence JSON (signed when signing key is configured)"
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
             "description": "invalid_purchase_id or invalid_query"
           },
           "404": {
@@ -12541,6 +12615,13 @@
             "description": "Judgment index, shard listing, or one judgment document"
           },
           "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
             "description": "Unknown query parameter (`invalid_query`)"
           },
           "404": {
@@ -12597,12 +12678,24 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "allowed": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "call": {
+                      "$ref": "#/components/schemas/CorrectedCall"
+                    },
                     "error": {
                       "enum": [
                         "invalid_host",
                         "invalid_query"
                       ],
                       "type": "string"
+                    },
+                    "not_read": {
+                      "$ref": "#/components/schemas/NotReadQuery"
                     }
                   },
                   "type": "object"
@@ -13901,7 +13994,14 @@
             "description": "JSON page, oldest row in the window first within the page order"
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query, invalid_after, invalid_limit or invalid_delivery."
           },
           "429": {
             "description": "Rate limited"
@@ -13945,7 +14045,14 @@
             "description": "Redirect to the canonical `?days=` (out of 1..366 or leading zeros)"
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query or invalid_days."
           },
           "429": {
             "description": "Rate limited"
@@ -14684,7 +14791,14 @@
             "description": "Redirect to the canonical `?days=` (out of 1..366 or leading zeros)"
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query, invalid_include or invalid_days."
           },
           "429": {
             "description": "Rate limited"
@@ -14850,7 +14964,14 @@
             "description": "CSV, one row per endpoint on record"
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query. The route takes no query parameters."
           },
           "429": {
             "description": "Rate limited"
@@ -16211,6 +16332,16 @@
                 "$ref": "#/components/headers/Vet402Signature"
               }
             }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query. The route takes no query parameters."
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -17597,7 +17728,14 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query or invalid_network."
           },
           "429": {
             "description": "Rate limited"
@@ -17657,7 +17795,14 @@
             "description": "YAML document"
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query or invalid_network."
           },
           "429": {
             "description": "Rate limited"
@@ -18360,8 +18505,14 @@
             "description": "Receipts (the response also carries Vet402-Signature when the signing key is set)"
           },
           "400": {
-            "description": "invalid_url",
-            "invalid_limit or invalid_query": null
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_url, invalid_limit or invalid_query"
           },
           "429": {
             "description": "Rate limited"
@@ -18585,7 +18736,14 @@
             "description": "The receipts of the purchase"
           },
           "400": {
-            "description": "invalid_purchase_id"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_purchase_id or invalid_query."
           },
           "404": {
             "description": "not_found (no receipt for this purchase",
@@ -18706,7 +18864,14 @@
             "description": "The proof"
           },
           "400": {
-            "description": "invalid_purchase_id (purchaseId is neither a uuid nor <network>:<transaction>, or receipt_sha256 is not 64 lowercase hex)"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query, or invalid_purchase_id (purchaseId is neither a uuid nor <network>:<transaction>, or receipt_sha256 is not 64 lowercase hex)"
           },
           "404": {
             "description": "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)"
@@ -18892,6 +19057,16 @@
                 "$ref": "#/components/headers/Vet402Signature"
               }
             }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query. The route takes no query parameters."
           },
           "429": {
             "description": "Rate limited"
@@ -20559,7 +20734,14 @@
             "description": "CSV, one row per active Base listing"
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query. The route takes no query parameters."
           },
           "429": {
             "description": "Rate limited"
@@ -21520,7 +21702,14 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query. The route takes no query parameters."
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -22654,7 +22843,14 @@
             }
           },
           "400": {
-            "$ref": "#/components/responses/BadRequest"
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueryErrorResponse"
+                }
+              }
+            },
+            "description": "invalid_query. The route takes no query parameters."
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"

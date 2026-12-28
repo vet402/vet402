@@ -818,3 +818,12 @@ test("本物のフィード行（window に複数鎖）でも払った鎖の行�
   assert.equal(out.delivery.paid_attempts_30d, 3);
   assert.match(out.refund_basis.summary, /^Delivery record on eip155:8453: /m);
 });
+
+test("HTTP: 網の名前が constructor や __proto__ でも、長すぎる取引は 400", async () => {
+  const deps = await depsOf(realWorld());
+  for (const network of ["constructor", "__proto__"]) {
+    const res = await post({ network, transaction: "a".repeat(200) }, freshIp(), deps);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, "invalid_transaction");
+  }
+});
