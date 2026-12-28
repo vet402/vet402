@@ -4,6 +4,7 @@
       "CheckSellerAllow": {
         "summary": "A URL vet402 paid, with an ALLOW answer (example.com values)",
         "value": {
+          "already_paid": "Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay",
           "alternatives": [],
           "as_of": "2026-12-28T00:00:00.000Z",
           "canonical_url": "https://api.example.com/v1/weather",
@@ -68,6 +69,25 @@
           "same_host_listings": [],
           "same_resource_listings": [],
           "spending_halted": false,
+          "summary": {
+            "answer": "vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27.",
+            "do": "compare_first",
+            "money": {
+              "amount": null,
+              "amount_vs_last_price": "not_compared",
+              "at": null,
+              "moved": "not_checked",
+              "network": "eip155:8453",
+              "to": null
+            },
+            "next": "This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. POST that 402 to /api/v1/check/presign to have vet402 compare them. If they differ, do not pay.",
+            "record": {
+              "last_delivered_at": "2026-12-27T06:30:00.000Z",
+              "last_paid_to": "0x2222222222222222222222222222222222222222",
+              "last_price": "0.01 USDC",
+              "tests": "vet402's own past purchases of this listing in 30 days: 3 paid attempts, 3 delivered, 0 settled without a usable response"
+            }
+          },
           "truncated": false,
           "verified_pay_to_by_network": [
             {
@@ -93,6 +113,7 @@
       "CheckSellerAllowNoKey": {
         "summary": "The same answer from GET /api/v1/check without a key, with api_key (example.com values)",
         "value": {
+          "already_paid": "Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay",
           "alternatives": [],
           "api_key": {
             "adds": "This seller check needs no key. A free key adds payee and wallet scores (3,000 lookups a month), a watchlist and webhooks.",
@@ -161,6 +182,25 @@
           "same_host_listings": [],
           "same_resource_listings": [],
           "spending_halted": false,
+          "summary": {
+            "answer": "vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27.",
+            "do": "compare_first",
+            "money": {
+              "amount": null,
+              "amount_vs_last_price": "not_compared",
+              "at": null,
+              "moved": "not_checked",
+              "network": "eip155:8453",
+              "to": null
+            },
+            "next": "This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. POST that 402 to /api/v1/check/presign to have vet402 compare them. If they differ, do not pay.",
+            "record": {
+              "last_delivered_at": "2026-12-27T06:30:00.000Z",
+              "last_paid_to": "0x2222222222222222222222222222222222222222",
+              "last_price": "0.01 USDC",
+              "tests": "vet402's own past purchases of this listing in 30 days: 3 paid attempts, 3 delivered, 0 settled without a usable response"
+            }
+          },
           "truncated": false,
           "verified_pay_to_by_network": [
             {
@@ -1784,8 +1824,12 @@
         "type": "object"
       },
       "CheckSellerDocument": {
-        "description": "Structured content of MCP `check_x402_seller` and key-less GET `/api/v1/check`. Matches src/lib/mcp/schemas.ts `checkSellerOutput`.",
+        "description": "Structured content of MCP `check_x402_seller` and key-less GET `/api/v1/check`, with summary first in both. Matches src/lib/mcp/schemas.ts `checkSellerOutput`.",
         "properties": {
+          "already_paid": {
+            "description": "What to do when you already paid this URL. On GET /api/v1/check and GET /api/v1/decision.",
+            "type": "string"
+          },
           "alternatives": {
             "description": "Since 2026-11-29. Up to three alternatives when recommendation is WARN or BLOCK. Empty for ALLOW, outside the catalog, or when no confirmed match exists yet (a new server instance fills the list within a few minutes).",
             "items": {
@@ -2066,6 +2110,9 @@
           "spending_halted": {
             "nullable": true,
             "type": "boolean"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/AnswerSummary"
           },
           "truncated": {
             "type": "boolean"
@@ -3663,14 +3710,14 @@
         "type": "object"
       },
       "EvidenceAge": {
-        "description": "Last delivery timing from paid tests with a freshness tier, recommendation cap, and readable summary.",
+        "description": "Age of the last delivery from paid tests, its tier and its recommendation cap.",
         "properties": {
           "awaiting_confirmation": {
-            "description": "Window attempts that are pending with a 2xx non-empty answer while on-chain confirmation is still outstanding, without changing delivery counts or the verdict.",
+            "description": "Window attempts with a 2xx non-empty answer that still await on-chain confirmation, with no effect on delivery counts or the verdict.",
             "type": "integer"
           },
           "awaiting_confirmation_since_last_delivery": {
-            "description": "The part of awaiting_confirmation newer than last_delivered_at in this answer, or all of awaiting_confirmation when last_delivered_at is null.",
+            "description": "The part of awaiting_confirmation newer than last_delivered_at, or all of it when that is null.",
             "type": "integer"
           },
           "days_since_last_delivery": {
@@ -3678,7 +3725,7 @@
             "type": "number"
           },
           "fresh_within_days": {
-            "description": "Day count through which delivery reads as fresh tier (7).",
+            "description": "Days a delivery reads as fresh (7).",
             "type": "integer"
           },
           "last_delivered_at": {
@@ -3699,17 +3746,17 @@
             "type": "string"
           },
           "newest_awaiting_confirmation_at": {
-            "description": "Newest window attempt in that state as ISO 8601 UTC, or null when awaiting_confirmation is zero.",
+            "description": "The newest of them, or null when there is none.",
             "format": "date-time",
             "nullable": true,
             "type": "string"
           },
           "stale_after_days": {
-            "description": "Day count after which delivery reads as stale and caps at WARN (30).",
+            "description": "Days after which a delivery is stale and caps at WARN (30).",
             "type": "integer"
           },
           "text": {
-            "description": "One English sentence with the delivery date and days since.",
+            "description": "One sentence with the delivery date and days since.",
             "type": "string"
           },
           "tier": {
@@ -9754,7 +9801,7 @@
     },
     "/api/v1/check": {
       "get": {
-        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame record (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`). The tool also puts `summary`\nfirst. This route does not return `summary`.\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\nEach 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in\n`host_lookup_daily`, with no IP address, URL path, query or API key.\n`url` is an https URL (up to 2048 characters), like MCP `check_x402_seller`. Without\n`https://`, a domain name and path such as `api.exa.ai/search` is read as https, and the\nanswer names the https URL. `http://`, localhost, an IP address, a port without `https://`,\nan internationalized domain name (non-ASCII or `xn--`) without `https://`, `user:pass@host` and `//host`\nare 400 `invalid_url`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`, `not_read` (the names it did not read) and, when it asks for the\nsame thing, `call` (the request with the names it reads). A spending limit such as `max_usd` is not\nread here. `GET /api/v1/resources/{resourceId}/decision` reads\n`max_per_tx_usd` with `amount_usd`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen receipt signing is on, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nit is off, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed. An invalid Bearer key is treated as keyless: the\naccount block list does not apply and the response carries\n`x-vet402-key: invalid`. Only a valid key applies the account block\nlist, which can return BLOCK. A request that sends an Authorization\nheader gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402\nchecked and refused), `ignored` (not a Bearer key) or `unchecked` (the\nkey store could not be read). An invalid key is not a 401 here: the\nanswer is still returned, and the 200 body carries `api_key` with\n`status: \"invalid\"`, `used: false`, a `message` and links to manage or\nget a key. Keyed routes such as `GET /api/v1/decision` answer 401\n`invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
+        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame record (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`). `summary` comes first: `answer`, `do` and `next`.\nThis route does not read the payTo, asset or amount of a 402, so an ALLOW gives `do: compare_first`.\nPay only when the 402 you hold matches `verified_terms`. `do: pay` comes from the MCP tool, which reads them.\nA 400, a 503 and a 429 `rate_limited` carry a `summary` that says the URL was not checked. The 402\n`keyless_daily_limit` has no `summary`. It is the price of one vet402 check, and the 402 of the seller is separate.\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\nEach 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in\n`host_lookup_daily`, with no IP address, URL path, query or API key.\n`url` is an https URL (up to 2048 characters), like MCP `check_x402_seller`. Without\n`https://`, a domain name and path such as `api.exa.ai/search` is read as https, and the\nanswer names the https URL. `http://`, localhost, an IP address, a port without `https://`,\nan internationalized domain name (non-ASCII or `xn--`) without `https://`, `user:pass@host` and `//host`\nare 400 `invalid_url`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`, `not_read` (the names it did not read) and, when it asks for the\nsame thing, `call` (the request with the names it reads). A spending limit such as `max_usd` is not\nread here. `GET /api/v1/resources/{resourceId}/decision` reads\n`max_per_tx_usd` with `amount_usd`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen receipt signing is on, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nit is off, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed. An invalid Bearer key is treated as keyless: the\naccount block list does not apply and the response carries\n`x-vet402-key: invalid`. Only a valid key applies the account block\nlist, which can return BLOCK. A request that sends an Authorization\nheader gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402\nchecked and refused), `ignored` (not a Bearer key) or `unchecked` (the\nkey store could not be read). An invalid key is not a 401 here: the\nanswer is still returned, and the 200 body carries `api_key` with\n`status: \"invalid\"`, `used: false`, a `message` and links to manage or\nget a key. Keyed routes such as `GET /api/v1/decision` answer 401\n`invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
         "operationId": "checkX402Seller",
         "parameters": [
           {
@@ -9769,7 +9816,7 @@
             }
           },
           {
-            "description": "HTTP method to use when resolving the URL (default GET).",
+            "description": "HTTP method of the URL (default GET).",
             "example": "GET",
             "in": "query",
             "name": "method",
@@ -9869,6 +9916,9 @@
                         },
                         "not_read": {
                           "$ref": "#/components/schemas/NotReadQuery"
+                        },
+                        "summary": {
+                          "$ref": "#/components/schemas/AnswerSummary"
                         }
                       },
                       "type": "object"
@@ -9907,6 +9957,9 @@
                     "paid_check_url": {
                       "format": "uri",
                       "type": "string"
+                    },
+                    "summary": {
+                      "$ref": "#/components/schemas/AnswerSummary"
                     }
                   },
                   "required": [
@@ -9923,7 +9976,7 @@
           }
         },
         "security": [],
-        "summary": "What vet402 recorded when it paid an x402 URL. MCP check_x402_seller returns the same record with a summary first",
+        "summary": "What vet402 recorded when it paid an x402 URL, with a short summary first",
         "tags": [
           "Observatory"
         ]
@@ -10759,7 +10812,7 @@
             }
           },
           {
-            "description": "HTTP method to use when resolving the URL (default GET).",
+            "description": "HTTP method of the URL (default GET).",
             "example": "GET",
             "in": "query",
             "name": "method",

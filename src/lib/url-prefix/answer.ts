@@ -3,6 +3,7 @@
 // 判定・件数・値段は /api/v1/check の本文から読むだけで、ここでは計算しない。
 // 売り手が書いた文は出さない。出すのはここと REASON_TEXT の決まった文、数、日時、住所、vet402.com の URL だけ。
 // ============================================================
+import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
 import { reasonTextOf } from "@/lib/decision/reason-text";
@@ -76,6 +77,7 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
     `Next: ${dropped ? `${URL_PREFIX_FULL_URL_NEXT} ` : ""}${next}`,
     `Record: ${check.record_url ?? "none yet"}`,
     `JSON: ${jsonUrl}`,
+    ALREADY_PAID_LINE,
   ];
   if (check.not_in_catalog) {
     // 道具によっては、住所の ? から後ろを落として見せる。言葉でも使い方を言う。URL の語から用途は当てない（find に聞き手の言葉で渡す）。

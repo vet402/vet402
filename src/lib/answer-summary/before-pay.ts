@@ -1,5 +1,5 @@
 // ============================================================
-// 払う前の答えの先頭の要約（MCP check_x402_seller。REST の check・decision でも同じ関数を使える形）。
+// 払う前の答えの先頭の要約（MCP check_x402_seller と、REST の check・decision?url=）。
 // 入口: beforePaySummary。判定と規則は変えない。すでにある判定・記録・渡された 402 の条件だけから組み立てる。
 //
 // do の決まり（上から順）:
@@ -38,12 +38,21 @@ export type BeforePayOptions = {
   sent?: SentTerms;
   /** 上限・網・受取先のつもりで送られ、この答えが使わなかった引数があるか。 */
   unusedLimit?: boolean;
+  /**
+   * どの口の答えか。変わるのは next の文だけで、do は同じ。rest（GET /api/v1/check・decision?url=）は 402 の受取先・資産・額を
+   * 受け取らないので「もう一度呼ぶ」と言わず、比べていない事と、払ってよい条件（402 が verified_terms と合う）を言う。
+   */
+  mouth?: "mcp" | "rest";
 };
 
 const TERMS = ["network", "pay_to", "asset", "amount"] as const;
 const HOLD = "Hold the payment and ask the person.";
 /** 402 の額を台帳と比べられない網（offerAmountOf と同じ 2 つ）。入口の /index.md と同じく、払わずに人へ聞く。 */
 const amountUnreadable = (network: string | undefined): boolean => network !== undefined && /^(?:xrpl|hedera):/.test(canonicalNetwork(network));
+/** REST の ALLOW。402 をまだ比べていない時の次の 1 手。 */
+const REST_COMPARE =
+  "This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. " +
+  "POST that 402 to /api/v1/check/presign to have vet402 compare them. If they differ, do not pay.";
 const LIVE = "Read the live 402 with GET /api/v1/diagnose, or look for a seller with a delivered record.";
 const AFTER = "After paying, check the transaction with check_after_payment or POST /api/v1/after-pay.";
 
@@ -100,7 +109,7 @@ function recipientUnseen(input: BeforePayInput, sent: SentTerms): boolean {
   return !input.verified_pay_to_by_network.some((v) => canonicalNetwork(v.network) === net && same(v.pay_to, sent.pay_to!));
 }
 
-function decide(input: BeforePayInput, sent: SentTerms, unusedLimit: boolean, vs: SummaryAmountVs): Decided {
+function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, vs: SummaryAmountVs): Decided {
   if (input.pay_to_flags.length > 0) {
     return { answer: "A recipient on this answer matches an entry of a published sanctions list.", do: "do_not_pay", next: "Do not pay this URL. pay_to_flags names the entry and its source." };
   }
@@ -145,7 +154,10 @@ function decide(input: BeforePayInput, sent: SentTerms, unusedLimit: boolean, vs
     return {
       answer: allow,
       do: "compare_first",
-      next: `Compare the payTo, asset, amount and network of the 402 you hold with verified_terms, or call again with ${missing.join(", ")} from that 402.`,
+      next:
+        opts.mouth === "rest"
+          ? REST_COMPARE
+          : `Compare the payTo, asset, amount and network of the 402 you hold with verified_terms, or call again with ${missing.join(", ")} from that 402.`,
     };
   }
   const why = mismatchOf(input, sent);
@@ -158,7 +170,7 @@ function decide(input: BeforePayInput, sent: SentTerms, unusedLimit: boolean, vs
   if (why.length > 0 || vs === "not_compared") {
     return { answer: `${allow} vet402 could not compare the asset or amount you sent with that purchase.`, do: "compare_first", next: "Compare the asset and amount of the 402 you hold with verified_terms. If they differ, do not pay. If you cannot compare them, hold the payment and ask the person." };
   }
-  if (unusedLimit) return { answer: allow, do: "compare_first", next: "Apply your own limit to the 402 you hold." };
+  if (opts.unusedLimit === true) return { answer: allow, do: "compare_first", next: "Apply your own limit to the 402 you hold." };
   const match =
     canonicalNetwork(sent.network!) === canonicalNetwork(input.verified_terms.network)
       ? "The network, pay_to and asset you sent match this record"
@@ -169,7 +181,7 @@ function decide(input: BeforePayInput, sent: SentTerms, unusedLimit: boolean, vs
 export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions = {}): AnswerSummary {
   const sent = opts.sent ?? {};
   const vs = amountVs(input, sent);
-  const d = decide(input, sent, opts.unusedLimit === true, vs);
+  const d = decide(input, sent, opts, vs);
   const vt = input.verified_terms;
   const network = sent.network ? canonicalNetwork(sent.network) : null;
   const known = network !== null && /^(?:eip155:\d{1,12}|solana:[1-9A-HJ-NP-Za-km-z]{32}|stellar:[a-z]{1,16}|xrpl:\d{1,6})$/.test(network) ? network : null;

@@ -1,0 +1,7 @@
+## 2026-12-28 check と decision の答えの先頭に、払うか・止めるか・次の1手の要約を置く
+
+- **何を**: `GET /api/v1/check` と `GET /api/v1/decision?url=` の 200 の先頭に `summary`（MCP `check_x402_seller` と同じ関数 `src/lib/answer-summary/before-pay.ts`）と `already_paid` を足した。ほかの欄は名前・値・順とも同じ。400・503・毎分の 429・鍵の月の枠の 429 には「調べていない」と言う `summary`（`not-checked.ts`）を足した。`https://vet402.com/https://…` の文字の答えにも同じ「もう払った人」の1行（`already-paid.ts`）が出る。
+- **なぜ**: 初めて読む AI が、答えの先頭だけで正しく動けるようにするため。
+- **影響**: この口は 402 の受取先・資産・額を読まない。だから ALLOW でも `do` は `compare_first` で、`next` が「402 が verified_terms と合う時だけ払う」と言う。`pay` は条件を渡せる MCP だけ。
+- **足していない所**: 1日の無料枠の 402 / 429（`keyless_daily_limit`）は、本文が PAYMENT-REQUIRED と同じ支払いの条件で、`tests/keyless-daily-limit-count.test.ts` が 1 字も変えない事を見ている。有料の check（`/api/v1/paid/check`）、presign、batch も変えていない。
+- **見張り**: `tests/check-answer-first-1228.test.ts` が、判定 × 理由の全部 × 記録で `summary` と `recommendation`・`next_action`・`reason_codes` の食い違いを見る。`next_action` に新しい文を足すと、この試験の `actionOf` が「知らない文」で落ちるので、要約との一致を確かめてから足す。

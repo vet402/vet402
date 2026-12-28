@@ -15,7 +15,7 @@ export const CORE_ROUTES: Readonly<Record<string, { method: "get" | "post"; abou
     method: "get",
     depth: 2,
     about:
-      "Call this before paying an x402 URL. recommendation ALLOW: pay when recipient, asset, network and amount in the 402 you hold match verified_terms. WARN: hold the payment and read reason_codes. BLOCK: do not pay. A null recommendation or not_in_catalog true means unknown, neither good nor bad. If you pay, stay within the limit your user set, or pick a seller with a record.",
+      "Call this before paying an x402 URL. Act on summary.do and summary.next. recommendation ALLOW: pay when recipient, asset, network and amount in the 402 you hold match verified_terms. WARN: hold the payment and read reason_codes. BLOCK: do not pay. A null recommendation or not_in_catalog true means unknown, neither good nor bad. If you pay, stay within the limit your user set, or pick a seller with a record.",
   },
   "/api/v1/find": {
     method: "get",
@@ -72,8 +72,12 @@ function deref(spec: Json, node: Json): Json {
 /** 既定で止まっている機能の答えの欄。短い版には載せない。 */
 const OFF_FIELD = /off by default|trust-layer|Protect registry|capability[_ ]tags/i;
 
+/** check と after-pay の答えで同じ欄。2 回書かず、components に 1 つ置いて参照する。 */
+const SHARED_SCHEMA = "#/components/schemas/AnswerSummary";
+
 /** 欄の名前と型を depth 段まで残す。nullable は OpenAPI 3.1 の書き方（type に "null"）に直す。 */
 export function shallowSchema(spec: Json, node: unknown, depth: number): Json {
+  if (isObj(node) && node.$ref === SHARED_SCHEMA) return { $ref: SHARED_SCHEMA };
   const s = isObj(node) ? deref(spec, node) : {};
   const type = typeof s.type === "string" ? s.type : undefined;
   const out: Json = {};
@@ -158,6 +162,7 @@ export function coreOpenApi(spec: Json): Json {
       securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } },
       schemas: {
         Check: shallowSchema(spec, (check["application/json"] as Json).schema, CORE_ROUTES["/api/v1/check"]!.depth),
+        AnswerSummary: shallowSchema(spec, deref(spec, { $ref: SHARED_SCHEMA }), 1),
         Error: {
           type: "object",
           properties: {

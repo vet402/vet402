@@ -1,5 +1,6 @@
 // docs/openapi.yaml の例（10 操作）が、(1) 書いてあるスキーマに合い、(2) 本物の処理の答えと同じ形であること（2026-12-28）。
 // 値（日付・判定の版）は比べない。欄の名前と型だけを比べるので、規則の版が上がっても落ちず、欄が増減すれば落ちる。
+import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -160,7 +161,10 @@ test("api_key is documented, in the keyless check example and not in the decisio
 
 test("the check, payment and ERC-8004 examples pass the MCP output schemas", () => {
   // The MCP document has no api_key, so this is the decision example. The test above ties it to the check example.
-  checkSellerOutput.parse(exampleOf(responseMedia("get /api/v1/decision")));
+  // already_paid is on the two REST routes only (2026-12-28), so it is read here and taken out before the MCP schema.
+  const { already_paid, ...mcp } = exampleOf(responseMedia("get /api/v1/decision")) as Obj;
+  assert.equal(already_paid, ALREADY_PAID_LINE);
+  checkSellerOutput.parse(mcp);
   checkPaymentProofOutput.parse(exampleOf(responseMedia("post /api/v1/payment-proof")));
   checkAfterPaymentOutput.parse(exampleOf(responseMedia("post /api/v1/after-pay")));
   check8004AgentOutput.parse(exampleOf(responseMedia("get /api/v1/erc8004/check")));
