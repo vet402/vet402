@@ -1,0 +1,78 @@
+// ============================================================
+// 答えの先頭に置く短い要約（answer_summary.v1）。払う前の答え（check・decision・find）と払った後の答え（after-pay）で同じ形。
+// 入口: AnswerSummary、answerSummarySchema、SUMMARY_DO、amountVsLastPrice。
+// 決まり:
+//   - 判定はここで作らない。呼び手がすでに持っている値から組み立てるだけ。
+//   - 確かめていない事は unknown / not_checked / not_compared / null。「届いた」「安全」と読める語を、証拠なしに置かない。
+//   - 売り手・呼び手から来た文字（URL・説明・網の名前）を文に写さない。
+// 「もう一度払ってよい」の語は SUMMARY_DO に無い。言ってよいのは、次の 3 つを同じブロックで読めた時だけ:
+//   1. その署名（EIP-3009 の nonce、Solana の blockhash と memo など）がチェーンで未使用
+//   2. ブロックの時刻が、その署名の期限（validBefore など）を過ぎている
+//   3. その署名を使った取引が、確定した範囲に無い
+// 取引の番号だけでは 1 と 2 を読めない。失敗した取引の署名は、期限までは別の取引で通りうる（src/lib/approve/authorization-use.ts と同じ考え）。
+// ============================================================
+import { z } from "zod";
+import type { TokenAmount } from "./amount";
+
+/**
+ * 払う前: pay / compare_first / do_not_pay。
+ * 払った後: do_not_pay_again（お金は動いた）/ do_not_pay_again_yet（動いていないか、動いたと言えない。まだ払い直さない）。
+ */
+export const SUMMARY_DO = ["pay", "compare_first", "do_not_pay", "do_not_pay_again", "do_not_pay_again_yet"] as const;
+export type SummaryDo = (typeof SUMMARY_DO)[number];
+
+/** not_checked = 支払いを読む答えではない（払う前）。unknown = 読もうとしたが言えない。 */
+export const SUMMARY_MOVED = ["yes", "no", "unknown", "not_checked"] as const;
+/** この額が、record.last_price と比べて同じか。同じ網・同じ資産の時だけ比べる。 */
+export const SUMMARY_AMOUNT_VS = ["same", "higher", "lower", "not_compared"] as const;
+export type SummaryAmountVs = (typeof SUMMARY_AMOUNT_VS)[number];
+
+export const answerSummarySchema = z
+  .object({
+    answer: z.string(),
+    do: z.enum(SUMMARY_DO),
+    next: z.string(),
+    money: z
+      .object({
+        moved: z.enum(SUMMARY_MOVED),
+        amount: z.string().nullable(),
+        network: z.string().nullable(),
+        to: z.string().nullable(),
+        at: z.string().nullable(),
+        amount_vs_last_price: z.enum(SUMMARY_AMOUNT_VS),
+      })
+      .strict(),
+    record: z
+      .object({
+        last_price: z.string().nullable(),
+        last_paid_to: z.string().nullable(),
+        last_delivered_at: z.string().nullable(),
+        tests: z.string(),
+      })
+      .strict(),
+  })
+  .strict();
+
+/**
+ * 並びも決まりの一部: 先頭の 3 つ（answer・do・next）だけ読めば動けるようにする。
+ * answer  1 文。払う前は「払ってよいか」、払った後は「お金は動いたか・いくら」。
+ * next    次にする事。
+ * money   払う前は 402 の額と受取先、払った後はチェーンで読んだ額と受取先。
+ * record  vet402 自身の過去の購入。呼び手の要求の結果ではない。last_* は、同じ網で最後に届いた購入の値。
+ */
+export type AnswerSummary = z.infer<typeof answerSummarySchema>;
+
+/**
+ * null の欄の理由。none_found = 読んで無かった / not_looked_up = 読んでいない / could_not_read = 読もうとして終わらなかった /
+ * could_not_tell = 読んだが、1 つに決められない。
+ */
+export const NULL_REASONS = ["none_found", "not_looked_up", "could_not_read", "could_not_tell"] as const;
+export type NullReason = (typeof NULL_REASONS)[number];
+
+/** 桁の違う綴り（台帳は 6 桁、Stellar は 7 桁、BNB は 18 桁）を、桁をそろえてから比べる。 */
+export function amountVsLastPrice(amount: TokenAmount | null, last: TokenAmount | null): SummaryAmountVs {
+  if (!amount || !last || amount.symbol !== last.symbol) return "not_compared";
+  const a = amount.units * 10n ** BigInt(last.decimals);
+  const b = last.units * 10n ** BigInt(amount.decimals);
+  return a === b ? "same" : a > b ? "higher" : "lower";
+}
