@@ -634,6 +634,10 @@ function publicSurfaces(): string[] {
   // 2026-12-25: トップの機能の一覧と /updates のお知らせ。文は lib の配列に在り、頁がそのまま出す。
   out.push(relative(ROOT, join(ROOT, "src/lib/site/capabilities.ts")));
   out.push(relative(ROOT, join(ROOT, "src/lib/site/updates.ts")));
+  // 2026-12-28: 失敗の辞典（/errors と .md）。文は lib の配列に在り、頁がそのまま出す。
+  out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/catalog.ts")));
+  out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/shared-text.ts")));
+  out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/count-sentence.ts")));
   return out.sort();
 }
 

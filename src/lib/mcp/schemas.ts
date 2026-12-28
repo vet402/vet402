@@ -6,6 +6,7 @@
 // pay_to は verified_terms と verified_pay_to_by_network の中にだけある。
 // ============================================================
 import { z } from "zod";
+import { answerSummarySchema, NULL_REASONS } from "@/lib/answer-summary/summary";
 import { ERC8004_NO_PROOF_REASONS, ERC8004_UNREADABLE_REASONS } from "@/lib/erc8004-check/types";
 import { SAFE_PAY_PROTECT_REASON_CODES } from "@/lib/protect/protect-reason-codes";
 import { LOST_SALES_WINDOW_DAYS, SELLER_LOST_KINDS } from "@/lib/sellers/lost-sales";
@@ -1336,6 +1337,7 @@ export const checkPaymentProofOutput = z
 
 export const checkAfterPaymentOutput = z
   .object({
+    summary: answerSummarySchema,
     type: z.literal("after_pay.v1"),
     payment: checkPaymentProofOutput,
     payee: z
@@ -1355,6 +1357,7 @@ export const checkAfterPaymentOutput = z
         listings_checked: z.number().int(),
         declared_pay_tos: z.array(z.string()),
         declared_pay_tos_total: z.number().int(),
+        declared_pay_tos_on_paid_network: z.array(z.string()),
         listings_declaring_paid_to: z.number().int().nullable(),
         past_payments: z
           .object({ settled_payments: z.number().int(), last_settled_at: z.string().nullable() })
@@ -1364,6 +1367,7 @@ export const checkAfterPaymentOutput = z
       .strict(),
     delivery: z
       .object({
+        about: z.string(),
         status: z.enum(["delivered", "not_delivered", "mixed", "no_settled_record", "no_record_in_active_listings", "not_checked"]),
         window_days: z.number().int(),
         network: z.string().nullable(),
@@ -1379,6 +1383,7 @@ export const checkAfterPaymentOutput = z
       })
       .strict(),
     refund_basis: z.object({ grounds: z.array(z.string()), summary: z.string() }).strict(),
+    null_reasons: z.record(z.string(), z.enum(NULL_REASONS)),
     as_of: iso,
     documentation: z.string(),
   })

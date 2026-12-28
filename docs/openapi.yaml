@@ -4321,7 +4321,9 @@ paths:
                 required: [verdict, recommended_accept, checks, checked, not_checked, as_of, catalog, http_status]
                 properties:
                   verdict: { type: string, enum: [ALLOW, WARN, BLOCK] }
-                  recommended_accept: { type: object, nullable: true }
+                  recommended_accept: { type: object, nullable: true, description: The cheapest offer in this 402 that passes these checks. }
+                  quoted_accept: { type: object, nullable: true, description: "An offer this 402 makes that vet402 can price. It can be on another network than recommended_accept, and vet402 may not purchase it." }
+                  accept_note: { type: string, nullable: true, description: Says in words how recommended_accept and quoted_accept differ. }
                   checks: { type: array, items: { type: object } }
                   checked: { type: array, items: { type: string } }
                   not_checked: { type: array, items: { type: object } }
@@ -5901,6 +5903,17 @@ paths:
         refund_basis
         carries grounds and an English summary the payer can send the
         seller. vet402 does not see the response the payer received.
+        summary comes first. It says whether money moved in this
+        transaction, how much and to which address, and what to do next,
+        beside the price and recipient of the last delivered purchase
+        vet402 made of this listing on that chain. summary.do is
+        do_not_pay_again when money moved, and do_not_pay_again_yet when
+        it did not or when vet402 cannot tell. This answer does not say
+        that paying again is fine. A signed payment can settle until it
+        expires, and this route does not read whether it is unused and
+        expired. delivery is about past purchases vet402 made, and
+        delivery.about says so. null_reasons gives a reason for each null
+        field.
         20 requests a minute per IP, shared with the MCP tool
         check_after_payment. This route does not pay and does not sign.
       security: []
@@ -5929,6 +5942,22 @@ paths:
           content:
             application/json:
               example:
+                summary:
+                  answer: "0.01 USDC moved on Base to a recipient this listing names, and the amount equals the 0.01 USDC of vet402's last delivered purchase here."
+                  do: "do_not_pay_again"
+                  next: "Do not pay again. If no usable response reached you, send the seller refund_basis.summary. vet402 did not see the response to your request."
+                  money:
+                    moved: "yes"
+                    amount: "0.01 USDC"
+                    network: "eip155:8453"
+                    to: "0x2222222222222222222222222222222222222222"
+                    at: "2026-12-27T23:59:00.000Z"
+                    amount_vs_last_price: "same"
+                  record:
+                    last_price: "0.01 USDC"
+                    last_paid_to: "0x2222222222222222222222222222222222222222"
+                    last_delivered_at: "2026-12-27T06:30:00.000Z"
+                    tests: "vet402's own past purchases on Base in 30 days: 12 paid attempts, 12 delivered, 0 settled without a usable response"
                 type: after_pay.v1
                 payment:
                   found: true
@@ -5960,9 +5989,12 @@ paths:
                   declared_pay_tos:
                     - eip155:8453:0x2222222222222222222222222222222222222222
                   declared_pay_tos_total: 1
+                  declared_pay_tos_on_paid_network:
+                    - eip155:8453:0x2222222222222222222222222222222222222222
                   listings_declaring_paid_to: null
                   past_payments: null
                 delivery:
+                  about: "vet402's own past purchases of this listing on Base. It does not say whether the request behind this transaction was answered."
                   status: delivered
                   window_days: 30
                   network: eip155:8453
@@ -5993,12 +6025,16 @@ paths:
 
                     Checked by vet402 at 2026-12-28T00:00:00.000Z. vet402 read the chain and its own purchase records; it
                     did not see the response this payer received.
+                null_reasons:
+                  payee.listings_declaring_paid_to: not_looked_up
+                  payee.past_payments: not_looked_up
                 as_of: '2026-12-28T00:00:00.000Z'
                 documentation: https://vet402.com/docs/api
               schema:
                 type: object
-                required: [type, payment, payee, delivery, refund_basis, as_of, documentation]
+                required: [summary, type, payment, payee, delivery, refund_basis, null_reasons, as_of, documentation]
                 properties:
+                  summary: { $ref: "#/components/schemas/AnswerSummary" }
                   type: { type: string, enum: [after_pay.v1] }
                   payment: { type: object, description: Same fields as the /api/v1/payment-proof answer. }
                   payee:
@@ -6010,11 +6046,13 @@ paths:
                       listings_checked: { type: integer }
                       declared_pay_tos: { type: array, items: { type: string } }
                       declared_pay_tos_total: { type: integer }
+                      declared_pay_tos_on_paid_network: { type: array, items: { type: string }, description: The entries of declared_pay_tos on the chain that was paid. }
                       listings_declaring_paid_to: { type: integer, nullable: true }
                       past_payments: { type: object, nullable: true, description: "Set with past_payee_match. The settled purchases vet402 made of this listing to this recipient on this chain.", properties: { settled_payments: { type: integer }, last_settled_at: { type: string, nullable: true } } }
                   delivery:
                     type: object
                     properties:
+                      about: { type: string, description: Says whose purchases this section counts. They are past purchases vet402 made. }
                       status: { type: string, enum: [delivered, not_delivered, mixed, no_settled_record, no_record_in_active_listings, not_checked] }
                       window_days: { type: integer }
                       network: { type: string, nullable: true }
@@ -6029,6 +6067,10 @@ paths:
                     properties:
                       grounds: { type: array, items: { type: string } }
                       summary: { type: string }
+                  null_reasons:
+                    type: object
+                    description: For each null field, its path and the reason. none_found means vet402 looked and found nothing. not_looked_up means it did not look. could_not_read means the read did not finish. could_not_tell means it read the data and could not pick one value.
+                    additionalProperties: { type: string, enum: [none_found, not_looked_up, could_not_read, could_not_tell] }
                   as_of: { type: string, format: date-time }
                   documentation: { type: string }
         "400":
@@ -6037,7 +6079,16 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
         "429": { description: Rate limited }
-        "503": { description: Chain or catalog read did not finish, or the rate limit store is unavailable }
+        "503":
+          description: Chain or catalog read did not finish, or the rate limit store is unavailable. When the read did not finish, summary opens the body with do_not_pay_again_yet. A 503 or a 504 says nothing about the payment.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - type: object
+                    properties:
+                      summary: { $ref: "#/components/schemas/AnswerSummary" }
 
   /api/v1/after-pay/wallet:
     get:
@@ -14135,6 +14186,36 @@ components:
         stripe:
           type: string
           enum: [not_applied]
+    AnswerSummary:
+      type: object
+      description: The short answer. answer, do and next are enough to act on. The other fields hold the values behind them.
+      required: [answer, do, next, money, record]
+      properties:
+        answer: { type: string }
+        do:
+          type: string
+          enum: [pay, compare_first, do_not_pay, do_not_pay_again, do_not_pay_again_yet]
+          description: pay, compare_first and do_not_pay belong to answers about a URL. do_not_pay_again and do_not_pay_again_yet belong to answers about a transaction.
+        next: { type: string }
+        money:
+          type: object
+          required: [moved, amount, network, to, at, amount_vs_last_price]
+          properties:
+            moved: { type: string, enum: ["yes", "no", unknown, not_checked], description: not_checked means the answer is not about a transaction. }
+            amount: { type: string, nullable: true, description: For example 0.003 USDC. }
+            network: { type: string, nullable: true }
+            to: { type: string, nullable: true }
+            at: { type: string, format: date-time, nullable: true, description: The block time. }
+            amount_vs_last_price: { type: string, enum: [same, higher, lower, not_compared] }
+        record:
+          type: object
+          description: Past purchases vet402 made of this listing on the same network. The last_ fields come from the last one that was delivered.
+          required: [last_price, last_paid_to, last_delivered_at, tests]
+          properties:
+            last_price: { type: string, nullable: true }
+            last_paid_to: { type: string, nullable: true }
+            last_delivered_at: { type: string, format: date-time, nullable: true }
+            tests: { type: string }
     ErrorResponse:
       type: object
       properties:

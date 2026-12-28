@@ -7,6 +7,7 @@ import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { decodePaymentResponse } from "@/lib/payment-proof/handle";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { AFTER_PAY_DOCS, buildAfterPay, type AfterPayDeps, type AfterPayInput, type AfterPayResult } from "./check";
+import { AFTER_PAY_UNREAD_SUMMARY } from "./summary";
 
 const BODY_MAX_BYTES = 8_192;
 const UNAVAILABLE_RETRY_AFTER_S = 30;
@@ -169,5 +170,7 @@ function errorResponse(
 ): Response {
   const headers = headersOf(gate);
   if (status === 503) headers.set("retry-after", String(UNAVAILABLE_RETRY_AFTER_S));
-  return NextResponse.json({ error: code, message: AFTER_PAY_MESSAGE[code], documentation: AFTER_PAY_DOCS }, { status, headers });
+  // 読めなかった時も、先頭で「まだ払い直さない」と言う。
+  const lead = status === 503 ? { summary: AFTER_PAY_UNREAD_SUMMARY } : {};
+  return NextResponse.json({ ...lead, error: code, message: AFTER_PAY_MESSAGE[code], documentation: AFTER_PAY_DOCS }, { status, headers });
 }

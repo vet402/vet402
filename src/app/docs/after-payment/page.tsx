@@ -85,6 +85,13 @@ export default async function AfterPaymentPage() {
         </ol>
         <CodeBlock code={CURL} label="POST /api/v1/after-pay" />
         <p className="doc-p">
+          If a payment came back with an error and you have no transaction hash, look the error up in{" "}
+          <Link href="/errors" className="doc-link">
+            x402 payment errors
+          </Link>
+          .
+        </p>
+        <p className="doc-p">
           Tool reference:{" "}
           <Link href="/docs/mcp#tools" className="doc-link">
             hosted MCP
