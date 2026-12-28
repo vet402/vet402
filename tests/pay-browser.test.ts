@@ -185,13 +185,15 @@ test("OPTIONS /api/v1/check allows payment-signature without changing public-rea
 });
 
 test("事前確認は、公式の部品（古い版を含む）が支払いの再送に付ける見出しを全部許す", async () => {
-  // @x402/fetch 2.33.0 まで: PAYMENT-SIGNATURE と Access-Control-Expose-Headers を要求に付ける。
+  // @x402/fetch 2.33.0・@x402/axios 2.32.0 まで: PAYMENT-SIGNATURE と Access-Control-Expose-Headers を要求に付ける。
   const sent = ["payment-signature", "access-control-expose-headers", "content-type", "accept", "authorization"];
   const check = await import("@/app/api/v1/check/route");
   const paid = await import("@/app/api/v1/paid/check/route");
   for (const [name, res] of [["check", await check.OPTIONS()], ["paid/check", await paid.OPTIONS()]] as const) {
     const allowed = (res.headers.get("access-control-allow-headers") ?? "").toLowerCase().split(",").map((h) => h.trim());
     assert.deepEqual(sent.filter((h) => !allowed.includes(h)), [], name);
+    // check の route は値を直接書く（無料の口は有料の部品を読まない）。ずれたらここで落ちる。
+    assert.equal(res.headers.get("access-control-allow-headers"), PAID_CORS_ALLOW_HEADERS, name);
   }
 });
 

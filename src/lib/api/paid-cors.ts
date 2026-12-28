@@ -3,7 +3,7 @@
 
 import { NextRequest } from "next/server";
 
-/** @x402/fetch and @x402/axios up to 2.33.0 put Access-Control-Expose-Headers on the paid request itself. */
+/** @x402/fetch up to 2.33.0 and @x402/axios up to 2.32.0 put Access-Control-Expose-Headers on the paid request itself. */
 export const PAID_CORS_ALLOW_HEADERS =
   "payment-signature, authorization, content-type, accept, access-control-expose-headers";
 
