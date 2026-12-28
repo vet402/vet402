@@ -49,6 +49,10 @@ export type ChainMovement = {
   ambiguous?: boolean;
   /** 読んだ送金の宛先が 2 つ以上あり、どれが支払いの相手か決まらない。同じ宛先への 2 本は決まる。 */
   recipientUndecided?: boolean;
+  /** Stellar: 同じ宛先への送金が 2 本以上。ambiguous は他の読み手の判定を変えるので使わない。 */
+  severalTransfers?: boolean;
+  /** XRPL: 成功した Payment だが、受け取られた額が答えに無い。 */
+  transferUnread?: boolean;
   /**
    * payer を渡したとき: その財布から出た送金を読めたか。true = 読めた / false = 読める送金はあるが、その財布からの物が無い /
    * null = 言えない（payer なし、読める送金が無い、その財布が読まない資産を動かしている）。
@@ -125,6 +129,8 @@ export async function readPaymentOnChain(
   const read = await readMovement(network, tx, payer, readers, options);
   if (options?.allAcceptedAssets) return read;
   delete read.recipientUndecided;
+  delete read.severalTransfers;
+  delete read.transferUnread;
   delete read.payerFound;
   return read;
 }
@@ -420,10 +426,10 @@ async function readXrpl(tx: string, payer: string | null, reader: PaymentProofRe
     return { state: "confirmed", block, from: account, to: destination, asset: "XRP", amount: delivered, payerFound };
   }
   const iou = asRec(delivered);
-  if (!iou || !account || !destination) return { ...empty("confirmed", block), payerFound };
+  if (!iou || !account || !destination) return { ...empty("confirmed", block), payerFound, transferUnread: true };
   const currency = typeof iou.currency === "string" ? iou.currency : null;
   const issuer = typeof iou.issuer === "string" ? iou.issuer : null;
-  if (!currency) return { ...empty("confirmed", block), payerFound };
+  if (!currency) return { ...empty("confirmed", block), payerFound, transferUnread: true };
   // 発行者が読めない IOU に正規の発行者を補わない（どの資産か決まらないので null）。
   const asset = !issuer ? null : isRlusdAsset(currency) ? `RLUSD:${issuer}` : `${currency}:${issuer}`;
   let amount: string | null = null;
@@ -451,6 +457,7 @@ async function readStellar(
       asset: read.asset,
       amount: read.amount,
       recipientUndecided: read.recipientUndecided,
+      severalTransfers: read.severalTransfers,
       payerFound: read.payerFound,
     };
   }

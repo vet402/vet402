@@ -39,6 +39,9 @@ import { isPaymentAuthorization } from "@/lib/keyless-daily/usage";
 import { mcpDeps } from "@/lib/mcp/deps";
 import { filterListedAlternatives } from "@/lib/api/check-seller-manual-list";
 import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
+import { errorBody } from "@/lib/api/error-body";
+import { ignoredQuery } from "@/lib/api/ignored-query";
+import { DECISION_QUERY, payLead, spendingLimitLead, suggestDecisionQuery } from "@/lib/decision/pay-lead";
 
 export { DECISION_KEYLESS_LIMIT };
 
@@ -180,12 +183,23 @@ function finish(caller: Caller, res: NextResponse): NextResponse {
 const FAIL_MESSAGES: Record<string, string> = {
   invalid_resource_id:
     "resource_id must be 64 lowercase hex characters (sha256). Get it from a URL with GET /api/v1/resolve?q=<the URL that answers 402>, then call this path again.",
+  invalid_role: "role must be payer (before you pay) or payee (before you serve a buyer). Example: ?role=payer",
+  invalid_caller_dialect: "caller_dialect must be v1 or v2. Example: ?caller_dialect=v2",
+  payer_required: "role=payee needs payer, the address of the buyer. Example: ?role=payee&payer=0x1111111111111111111111111111111111111111",
+  invalid_include_score: "include_score must be 0 or 1. Leave it out to get the decision without the old score.",
+  invalid_network: "network must be a CAIP-2 id or a published slug. Example: ?network=eip155:8453 or ?network=base",
+  invalid_amount_usd: "amount_usd must be the price in the 402 in USD, 0 or more. Example: amount_usd=0.007",
+  invalid_policy:
+    "max_per_tx_usd must be a number above 0, and require_vet402_allow must be true or false. false also needs min_l1_deliveries of 1 or more. These work with role=payer. Example: ?role=payer&amount_usd=0.007&max_per_tx_usd=0.01",
+  invalid_evidence_policy: "min_l1_deliveries must be a whole number, 0 or more. Example: min_l1_deliveries=1",
+  not_found: "No listing has this resource_id. Get it from GET /api/v1/resolve?q=<https URL>.",
+  decision_unavailable: "vet402 could not read its records, so there is no decision. Do not read this as ALLOW. Ask again in 30 seconds.",
 };
 
 function fail(caller: Caller, status: number, error: string): NextResponse {
   refund(caller);
-  const message = FAIL_MESSAGES[error];
-  return finish(caller, NextResponse.json(message ? { error, message } : { error }, { status }));
+  const message = FAIL_MESSAGES[error] ?? "The request could not be read. The documentation lists the query parameters.";
+  return finish(caller, NextResponse.json(errorBody({ error, message }), { status }));
 }
 
 /**
@@ -218,7 +232,7 @@ async function notFoundBody(rawUrl: string | null): Promise<Record<string, unkno
         ? "No listing has this resource_id and vet402 has no live listing on this URL's host: the seller is not in vet402's catalog."
         : 'No listing has this resource_id. resource_id is sha256("<METHOD> <canonical url>"): resolve the URL with /api/v1/resolve before you pay. ' +
           "Pass url=<the URL> here to learn whether vet402 has live listings on its host (host_known).";
-  return { error: "not_found", host_known: hostKnown, host_sellers: summary ? summary.sellers : null, message, next: resolveUrl };
+  return errorBody({ error: "not_found", host_known: hostKnown, host_sellers: summary ? summary.sellers : null, message, next: resolveUrl });
 }
 
 function normalizePayer(raw: string): string | null {
@@ -305,6 +319,16 @@ async function executeResourceDecisionGet(
   /** policy を頼まれたときだけ足す。頼まれていなければ判定本体をそのまま返す（キーも足さない）。 */
   const withCallerPolicy = (result: DecisionResult): DecisionResult =>
     presentDecision(callerPolicy ? { ...result, caller_policy: evaluateCallerPolicy(result, callerPolicy) } : result, { includeScore });
+  const ignored = ignoredQuery(params, DECISION_QUERY, suggestDecisionQuery);
+  /** 答えの先頭: 呼び手の規則が断った・上限が効いていない（role=payer だけ）と、使わなかった引数。どちらも無ければ何も足さない。 */
+  const withLead = <T extends DecisionResult>(body: T) => ({
+    ...(roleRaw === "payer"
+      ? (payLead({ policy: body.caller_policy ?? null, params }) ??
+        spendingLimitLead({ policy: body.caller_policy ?? null, params, ignored: ignored.length }))
+      : null),
+    ...(ignored.length > 0 ? { ignored_query: ignored } : {}),
+    ...body,
+  });
   // レシートは配る直前に付ける。保存するのは判定本体だけ（鍵が無いときは本文が増えない）。
   // NextResponse.json の引数に withCallerPolicy を置く（presentDecision を通してから配る、という既存の検査）。
   const jsonDecision = async (result: DecisionResult): Promise<NextResponse> => {
@@ -343,13 +367,13 @@ async function executeResourceDecisionGet(
     // inputShapeHash: a decision stored before 2026-12-06 has no key. null, never missing.
     const body: DecisionResult = { ...result, alternatives, inputShapeHash: result.inputShapeHash ?? null };
     return NextResponse.json(
-      await attachVerdictReceipt(withCallerPolicy(body), decisionReceiptSignInput(body, {
+      withLead(await attachVerdictReceipt(withCallerPolicy(body), decisionReceiptSignInput(body, {
         resourceId,
         role: roleRaw,
         payer: payerId,
         callerDialect: dialectRaw,
         allowWithoutL1,
-      })),
+      }))),
     );
   };
 
@@ -420,13 +444,13 @@ async function executeResourceDecisionGet(
           reason_codes: [],
           role: roleRaw,
         } as unknown as DecisionResult;
-        const res = finish(caller, NextResponse.json(withCallerPolicy(unmatched)));
+        const res = finish(caller, NextResponse.json(withLead(withCallerPolicy(unmatched))));
         res.headers.set("Server-Timing", `decision;dur=${(performance.now() - t0).toFixed(1)}`);
         return res;
       }
-      const errorBody = await notFoundBody(params.get("url"));
+      const errorDoc = await notFoundBody(params.get("url"));
       refund(caller);
-      return finish(caller, NextResponse.json(errorBody, { status: 404 }));
+      return finish(caller, NextResponse.json(errorDoc, { status: 404 }));
     }
     // 顧客の WL/BL は私的ポリシー（§13）。判定に効かせるが facts には混ぜない。
     const ref = loaded.ref;

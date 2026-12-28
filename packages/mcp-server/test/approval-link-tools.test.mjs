@@ -321,6 +321,8 @@ function mutateLedgerPaymentRow(ledgerPath, mutate) {
   const raw = JSON.parse(readFileSync(ledgerPath, "utf8"));
   const row = raw.rows.find((r) => r.kind === "payment");
   assert.ok(row);
+  // The bootstrap call got its answer, so its server must have finished the row before a test rewrites it.
+  assert.deepEqual([row.state, row.delivered, row.answerPending], ["settled", true, false], "the bootstrap payment row is not finished");
   mutate(row);
   writeFileSync(ledgerPath, JSON.stringify(raw), { mode: 0o600 });
 }
@@ -723,26 +725,43 @@ test("allow_repeat_payment with settled undelivered prior can still offer approv
   }
 });
 
+// The two ways an earlier payment stays open on the ledger, as the SDK writes them: hold() after a payment whose seller
+// gave no answer, and complete() before the answer reached the caller. Each has its own next step for the caller.
+const OPEN_PAID_ROWS = [
+  {
+    name: "the seller gave no answer",
+    fields: { delivered: false },
+    summary: /An earlier call already paid \S+, but no complete answer arrived\. The money moved\. This call signed nothing\. Do not pay for this request again\. Ask the seller for the answer or a refund/,
+    not: /did not reach you/,
+  },
+  {
+    name: "the answer did not reach the caller",
+    fields: { delivered: true, answerPending: true },
+    summary: /An earlier call paid \S+, and its answer did not reach you\. This call signed nothing\. To buy it again, pass allow_repeat_payment: true\./,
+    not: /Do not pay for this request again/,
+  },
+];
 for (const [tool, args] of [["pay_if_trusted", () => PIT_ARGS], ["safe_pay", () => ({ url: SHARED_URL, maxUsd: 0.06 })]]) {
-  test(`${tool}: allow_repeat_payment above the server's own ceiling offers an approval link and says the earlier payment is paid`, async () => {
-    const seller = await startPinnedSeller();
-    const { spendDir, rulesPath } = spendLayout();
-    const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock, "repeat_over_cap"));
-    try {
-      const env = { ...baseEnv(spendDir, rulesPath, mock), VOUCH_TEST_CANONICAL_SELLER_URL: seller.sellerUrl };
-      const ledgerPath = await bootstrapPaidPaymentRow(spendDir, env, tool, args());
-      mutateLedgerPaymentRow(ledgerPath, (row) => {
-        row.delivered = false;
-      });
-      const out = await callMcpTool(tool, { ...args(), allow_repeat_payment: true }, { ...env, ...OVER_CAP }, { payFlow: true });
-      assert.deepEqual([out.signCount, out.payload.payment_state, mock.state.calls], [0, "paid", 1], JSON.stringify(out.payload));
-      assert.equal(out.payload.approval?.url, mock.approveId("repeat_over_cap"));
-      assert.match(out.payload.summary, /An earlier call paid \S+, and its answer did not reach you\. This call signed nothing\./);
-    } finally {
-      await seller.close();
-      await mock.close();
-    }
-  });
+  for (const open of OPEN_PAID_ROWS) {
+    test(`${tool}: allow_repeat_payment above the server's own ceiling offers an approval link and says the earlier payment is paid (${open.name})`, async () => {
+      const seller = await startPinnedSeller();
+      const { spendDir, rulesPath } = spendLayout();
+      const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock, "repeat_over_cap"));
+      try {
+        const env = { ...baseEnv(spendDir, rulesPath, mock), VOUCH_TEST_CANONICAL_SELLER_URL: seller.sellerUrl };
+        const ledgerPath = await bootstrapPaidPaymentRow(spendDir, env, tool, args());
+        mutateLedgerPaymentRow(ledgerPath, (row) => Object.assign(row, open.fields));
+        const out = await callMcpTool(tool, { ...args(), allow_repeat_payment: true }, { ...env, ...OVER_CAP }, { payFlow: true });
+        assert.deepEqual([out.signCount, out.payload.payment_state, mock.state.calls], [0, "paid", 1], JSON.stringify(out.payload));
+        assert.equal(out.payload.approval?.url, mock.approveId("repeat_over_cap"));
+        assert.match(out.payload.summary, open.summary);
+        assert.doesNotMatch(out.payload.summary, open.not);
+      } finally {
+        await seller.close();
+        await mock.close();
+      }
+    });
+  }
 }
 
 test("pay_if_trusted: above the server's own ceiling, a payment that went through asks the seller nothing unless the call asks to buy again", async () => {

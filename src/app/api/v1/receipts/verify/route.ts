@@ -5,6 +5,7 @@ import { verifySellerRecordReceipt, verifyVerdictReceipt } from "@/lib/receipts/
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { verifyPurchaseReceipt } from "@/lib/receipts/purchase-receipt";
 import { getResponseSigningJwks } from "@/lib/signing/response-signature";
+import { errorBody, RATE_LIMITED_MESSAGE } from "@/lib/api/error-body";
 
 /**
  * POST /api/v1/receipts/verify
@@ -23,23 +24,23 @@ export async function POST(request: NextRequest) {
   const limited = await consumeIpRateLimit(`receipts-verify:${ip}`, RL_LIMIT, RL_WINDOW_MS);
   const perCaller = ipRateLimitHeaders(limited);
   if (!limited.allowed) {
-    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }), { status: 429, headers: perCaller });
   }
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "invalid_json" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "invalid_json", message: "The body must be JSON. Send the receipt object as it was returned." }), { status: 400, headers: perCaller });
   }
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "invalid_input", message: "The body must be one receipt object: the receipt from GET /api/v1/check (input_sha256, verdict, as_of, signer, signature), or one element of receipts from GET /api/v1/receipts?url=<https URL>." }), { status: 400, headers: perCaller });
   }
   const record = body as Record<string, unknown>;
   // 購入受領証（purchase_receipt.v1・Ed25519）は vet402-keys.json の鍵で確かめる。判定の受領証（EIP-191）とは別の形。
   if (record.kind === "purchase_receipt" || record.type === "purchase_receipt.v1") {
     const purchase = verifyPurchaseReceipt(record, getResponseSigningJwks());
     if (!purchase.ok && purchase.error === "invalid_input") {
-      return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: perCaller });
+      return NextResponse.json(errorBody({ error: "invalid_input", message: "The body must be one receipt object: the receipt from GET /api/v1/check (input_sha256, verdict, as_of, signer, signature), or one element of receipts from GET /api/v1/receipts?url=<https URL>." }), { status: 400, headers: perCaller });
     }
     return NextResponse.json(purchase, { status: 200, headers: perCaller });
   }
@@ -60,7 +61,7 @@ export async function POST(request: NextRequest) {
           signature: record.signature,
         });
   if (!result.ok && result.error === "invalid_input") {
-    return NextResponse.json({ error: "invalid_input" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "invalid_input", message: "The body must be one receipt object: the receipt from GET /api/v1/check (input_sha256, verdict, as_of, signer, signature), or one element of receipts from GET /api/v1/receipts?url=<https URL>." }), { status: 400, headers: perCaller });
   }
   return NextResponse.json(result, { status: 200, headers: perCaller });
 }

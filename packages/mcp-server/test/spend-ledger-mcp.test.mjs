@@ -1332,14 +1332,15 @@ test("index: live ledger lock busy without rules still pays once and names spend
       [SPEND_RULES_ENV]: "off",
       VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
     };
-    const pit = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, busyEnv, { payFlow: true, timeoutMs: 15_000 });
+    // The ledger stays locked, so clearing `answerPending` after the answer would wait for the lock once more.
+    const pit = await callMcpTool("pay_if_trusted", PIT_INDEX_ARGS, busyEnv, { payFlow: true, timeoutMs: 15_000, stopAtAnswer: true });
     assert.equal(pit.signCount, 1);
     assert.ok(JSON.stringify(pit.payload).includes("spend_ledger_busy"));
     const sp = await callMcpTool(
       "safe_pay",
       { url: URL_A, maxUsd: 0.06 },
       busyEnv,
-      { payFlow: true, timeoutMs: 15_000 },
+      { payFlow: true, timeoutMs: 15_000, stopAtAnswer: true },
     );
     assert.equal(sp.signCount, 1);
     assert.ok(JSON.stringify(sp.payload).includes("spend_ledger_busy"));

@@ -250,6 +250,8 @@ export const OPENAPI_EXAMPLE_RUNS: Record<string, ExampleRun> = {
             },
             purchase_networks: [BASE],
           }),
+          lastDelivered: async () => ({ pay_to: PAY_TO, asset: USDC, amount_units: "10000", delivered_at: PAID_AT }),
+          paidAt: async () => ({ state: "read" as const, value: "2026-12-27T23:59:00.000Z" }),
         };
       }),
     ),

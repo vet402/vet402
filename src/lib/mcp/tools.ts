@@ -103,8 +103,9 @@ import { runVerifyAgreedTerms } from "@/lib/mcp/verify-agreed-terms";
 import { parentOrderRefEnabled } from "@/lib/parent-order-ref/config";
 import { runCheckPaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
-import { AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
-import { productionAfterPayDeps } from "@/lib/after-pay/deps";
+import { AFTER_PAY_MESSAGE, AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
+import { productionAfterPayAnswerDeps } from "@/lib/after-pay/deps";
+import { AFTER_PAY_UNREAD_SUMMARY } from "@/lib/after-pay/summary";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
 import { checkNearAiAttestation } from "./nearai";
 import {
@@ -1955,16 +1956,20 @@ export function registerVet402Tools(server: McpServer, deps: McpDeps, state: Mcp
         const args = sent.url === undefined ? sent : { ...sent, url: completeHttpsUrl(sent.url) };
         const parsed = parseAfterPayMcpArgs(args);
         if (!parsed.ok) return fail(parsed.error);
-        const afterPayDeps = (deps.afterPay ?? productionAfterPayDeps)();
-        if (!afterPayDeps) throw new Error("after_pay_unavailable");
         try {
+          const afterPayDeps = (deps.afterPay ?? productionAfterPayAnswerDeps)();
+          if (!afterPayDeps) throw new Error("after_pay_unavailable");
           const out = await runCheckAfterPayment(args, afterPayDeps);
           return ok({ ...out });
         } catch (error) {
           if (error instanceof Error && AFTER_PAY_INPUT_CODES.has(error.message)) {
             return fail(error.message as keyof typeof ERROR_TEXT);
           }
-          throw error;
+          // 読めなかった時も、HTTP の 503 と同じ要約で「まだ払い直さない」と言う。
+          logServerErrorSafe(`mcp.${TOOL_NAMES.checkAfterPayment}`, error);
+          state.unavailable = true;
+          const body = { summary: AFTER_PAY_UNREAD_SUMMARY, error: "temporarily_unavailable", message: AFTER_PAY_MESSAGE.temporarily_unavailable };
+          return { isError: true, content: [{ type: "text", text: JSON.stringify(body) }] };
         }
       }),
   );
