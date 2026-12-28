@@ -40,6 +40,8 @@ export type SummaryContext = {
   /** 掲載の URL の 402 が今出している条件。払った時の 402 と同じとは限らない。 */
   asksNow: Looked<AsksNow>;
   paidAt: Looked<string>;
+  /** refund_basis.grounds に、支払いを争う理由が 1 つでもあるか。 */
+  hasGrounds: boolean;
   /** この取引が vet402 自身の公開の購入なら、その事実。そうでない時と、言えない時は null。 */
   own: { payer: string; on: string; delivered: boolean; url: "this" | "another" | "not_compared" } | null;
 };
@@ -72,8 +74,14 @@ type Said = { answer: string; do: SummaryDo; moved: "yes" | "no" | "unknown"; ne
 const yet = (answer: string, moved: "no" | "unknown", next: string): Said => ({ answer, do: "do_not_pay_again_yet", moved, next: `Do not pay again yet. ${next}` });
 const paid = (answer: string, next: string): Said => ({ answer, do: "do_not_pay_again", moved: "yes", next: `Do not pay again. ${next}` });
 
+/** 争う理由が無い時は、refund_basis を根拠の文と呼ばず、呼び手の手元の記録を足して送らせる。 */
+const noResponse = (c: { hasGrounds: boolean }): string =>
+  c.hasGrounds
+    ? `If no usable response reached you, ${SEND_BASIS}.`
+    : "refund_basis lists no reason to dispute this payment. If no usable response reached you, send the seller your request and the response you got, with refund_basis.summary.";
+
 /** 事実（Fact）を文にする。場面を足す時は facts.ts に事実を足し、ここで読みの結果を推測しない。 */
-function said(f: AfterPayFacts, chain: string, solana: boolean): Said {
+function said(f: AfterPayFacts, chain: string, solana: boolean, ended: string): Said {
   switch (f.payment.is) {
     case "out_of_scope":
       return yet("vet402 does not read this network, so it cannot say whether money moved.", "unknown", "Look the transaction up in an explorer of that network.");
@@ -126,11 +134,11 @@ function said(f: AfterPayFacts, chain: string, solana: boolean): Said {
         "Check that the transaction hash and the payer address are yours.",
       );
     case "moved":
-      return movedText(f, chain);
+      return movedText(f, chain, ended);
   }
 }
 
-function movedText(f: AfterPayFacts, chain: string): Said {
+function movedText(f: AfterPayFacts, chain: string, ended: string): Said {
   const what =
     f.amount.is === "read" ? amountText(f.amount.value)
     : f.amount.is === "out_of_scope" ? "A payment (raw amount in payment.amount)"
@@ -158,7 +166,7 @@ function movedText(f: AfterPayFacts, chain: string): Said {
   const join = (fact: string) => `${moved}${fact}${vs ? `${fact.includes(", and ") ? ". Also" : ", and"} ${vs}` : ""}.`;
   const next = (text: string) => (fromUrl ? text : `Check that payee.listing.url is the URL you paid, or ask again with url. ${text}`);
   // 額が違う時は、受取先が合っていても 402 と見比べる。
-  const closing = f.vsLastPrice === "higher" || f.vsLastPrice === "lower" ? `${COMPARE_402} ${UNSEEN}` : `If no usable response reached you, ${SEND_BASIS}. ${UNSEEN}`;
+  const closing = f.vsLastPrice === "higher" || f.vsLastPrice === "lower" ? `${COMPARE_402} ${UNSEEN}` : `${ended} ${UNSEEN}`;
 
   switch (status) {
     case "match":
@@ -223,7 +231,7 @@ export function afterPaySummary(c: SummaryContext): AfterPaymentSummary {
   const p = c.payment;
   const f = factsOf(c);
   const chain = publicChainLabel(p.network);
-  const s = c.own ? ownText(c.own) : said(f, chain, p.network.startsWith("solana:"));
+  const s = c.own ? ownText(c.own) : said(f, chain, p.network.startsWith("solana:"), noResponse(c));
   const last = c.last.state === "read" ? c.last.value : null;
   const live = c.own ? "" : asksNowText(c, s.moved);
   const no402 = live ? NO_402_ASKS_NOW : NO_402;

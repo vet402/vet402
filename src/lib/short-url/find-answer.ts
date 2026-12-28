@@ -50,6 +50,7 @@ export function sendLine(c: CallWith): string {
     const place = [...new Set(required.map((r) => r.in))].join(" and ");
     const needs = `${place} ${nameList(required.map((r) => r.name), c.declared?.required_total ?? required.length)}`;
     if (c.ready) return `Send: ${needs}. ready is true, and the JSON has an example value for each`;
+    if (c.ready_with_your_values) return `Send: ${needs}, with your own values. The JSON has an example for each`;
     const missing = required.filter((r) => r.example === undefined).map((r) => r.name);
     return `Send: ${needs}. ready is false${missing.length > 0 ? `. No example value for ${nameList(missing)}` : ""}`;
   }

@@ -29,7 +29,7 @@ export const CORE_ROUTES: Readonly<Record<string, { method: "get" | "post"; abou
     method: "get",
     depth: 3,
     about:
-      "Sellers that delivered to vet402 in the last 30 days for a job, best first. Send exactly one of q (the job in words) or url (a seller to replace). call_with says how to call each one. https://vet402.com/find/weather is the same as plain text.",
+      "Sellers that delivered to vet402 in the last 30 days for a job, best first. Send exactly one of q (the job in words) or url (a seller to replace). call_with says how to call each one. https://vet402.com/find/weather is the same as text.",
   },
   "/api/v1/after-pay": {
     method: "post",
