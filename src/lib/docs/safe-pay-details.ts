@@ -41,7 +41,7 @@ export const VERDICT_BY_FUNCTION: DocTableData = {
     ["safePay and pay", "Pays when the terms match", "Stops. allowWarn: true pays", "Stops", "Stops. With allowUnknown: true the rule of payOrRefuse applies", "Stops"],
     ["payOrRefuse", "Pays when the terms match", "Stops", "Stops", "Stops when vet402 knows another URL on that host, and on Solana. On Base, for a host it does not know, the payee score has to be ALLOW", "Stops"],
     [
-      "vet402BeforePay (a hook, your payer signs)",
+      "vet402BeforePay (for the beforePay hook of a payer that signs itself)",
       "Goes ahead",
       "Goes ahead. refuseWarn: true stops",
       "Stops",
@@ -82,7 +82,7 @@ export const REPEAT_MEMORY: DocTableData = {
 };
 
 export const REPEAT_NOTES: readonly string[] = [
-  "For a job that must be paid once, pass both. Use a new idempotencyKey for each job, and the same one when you repeat it.",
+  "For a job that must be paid once, pass both. Use a new idempotencyKey for each job, and the same one when you repeat it. The key names the job: after a payment, another URL or body under the same key answers already_paid or authorization_pending and signs nothing.",
   "A repeat with another idempotencyKey, with one the first call did not have, or without the one it had does not find the earlier payment and can pay twice. So can allowRepeatPayment: true.",
   "While a payment is held, the call reads the chain. When the chain shows that it expired unused, the same call may sign a new one.",
   "Inside one process, a second call for the same request stops while the first is in flight. Two processes that start the same request at the same moment can both find an empty journal and both pay. Give each job to one worker.",
@@ -98,6 +98,32 @@ export const JOURNAL_FAILURES: DocTableData = {
     ["The object has no get or put", "Signs nothing. The call throws invalid_payment_journal"],
   ],
 };
+
+/** 0.15.0 の型にある欄（tests/ai-entry-2-1228.test.ts が型と照合する）。 */
+export const SAFE_PAY_OPTIONS: DocTableData = {
+  label: "Options of safePay",
+  head: ["Option (default)", "What it does"],
+  rows: [
+    ["account", "Required. Your signer, with address and signTypedData"],
+    ["maxUsd (1), maxAttempts (3)", "The most USD signed, and the most sellers tried, in one call"],
+    ['fallback ("same-use"), onDegraded ("stop")', 'Above. onDegraded: "next" skips an alternative that vet402 could not answer for'],
+    ['network ("base"), rpcUrl (public RPC), chainCheckMs (4000)', "The chain to pay on, where it is read, and for how long when an answer was lost"],
+    ["allowWarn (false)", "Pays a WARN seller with at least one delivery on record"],
+    ["allowUnknown (false)", "Pays a URL with no record by the rule of payOrRefuse above"],
+    ["idempotencyKey, paymentJournal, allowRepeatPayment (false)", "See Across restarts"],
+    ["spendLedger", "A payment record shared by your calls, with the limits below"],
+    ["apiKey, apiUrl, fetch", "Your vet402 key, the API address and the fetch to use"],
+    ["requestTimeoutMs (10000), checkTimeoutMs (5000)", "Limits on an unpaid read and on each vet402 read"],
+    ["paidResponseTimeoutMs, responseBodyTimeoutMs (120000 each), maxResponseBytes (104857600)", "Limits on the paid answer: its headers, its body, its size"],
+    ["confirmations (0), confirmationTimeoutMs (120000)", "Blocks to wait for after settlement. Needs rpcUrl"],
+    ["receiptStore, decisionStore", "JSONL files for receipts and decisions"],
+    ["onUndelivered", "Called with refundRequest"],
+  ],
+};
+export const OPTIONS_NOTES: readonly string[] = [
+  'For a limit over 24 hours, pass spendLedger: createFileSpendLedger({ dir: "./spend", rulesPath: "./spend-rules.json", rulesEnforced: true }) in each call. The file holds {"version":1,"rules":{"maxPerDayUsd":5}}, writable by you alone. Past the limit the call is refused with spend_rule_refused, and nothing is signed.',
+  "No option sets the oldest record you accept. To set one, read verified_terms.verified_at from GET /api/v1/check first.",
+];
 
 export const NETWORKS: DocTableData = {
   label: "Networks and currency",
