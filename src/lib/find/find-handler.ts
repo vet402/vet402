@@ -141,7 +141,7 @@ function acceptsFindQuery(query: URLSearchParams): boolean {
   const q = query.get("q");
   if ((url === null) === (q === null)) return false;
   if (url !== null ? !isHttpsAbsoluteUrl(url) : q!.trim().length < 3 || q!.trim().length > 80) return false;
-  const pay = parsePayWith(query.get("pay_network"), query.get("pay_asset"));
+  const pay = parsePayWith(query.get("pay_network"), payAssetForMaxUsd(query));
   return pay.ok && parseCallFilter(query, pay).ok && parseFindDiscoveryOptions(query).ok && parseFindLimit(query) !== "invalid" && (query.get("explain") ?? "1") === "1";
 }
 

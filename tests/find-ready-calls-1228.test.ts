@@ -11,6 +11,8 @@ import { deliveredByNetworkOf, listingDetailsOrEmpty, type ListingDetail } from 
 import type { FindListing } from "@/lib/find/reads";
 import { cutAtWord, redactSellerInstructions, sanitizeSellerText, sellerNote, SELLER_TEXT_MAX_CHARS } from "@/lib/find/seller-text";
 import { closestJobsOf, jobOf, phraseJobOf, unreadWordsOf } from "@/lib/find/terms";
+import { nextAfterFind } from "@/lib/discovery/next-action";
+import { CALL_WITH_NOTE } from "@/lib/find/call-with";
 import { findQueryForm } from "@/lib/find/find-help";
 import { answerText } from "@/lib/mcp/answer-text";
 import { findSellersOutput } from "@/lib/mcp/schemas";
@@ -593,4 +595,20 @@ test("MCP find: the short text keeps the verdict and the request of each row", a
   assert.deepEqual(row.check, full.check);
   for (const k of ["method", "url", "query", "body", "ready", "source", "reason"] as const) assert.deepEqual(row.call_with[k], full.call_with![k], k);
   assert.equal("declared" in row.call_with, false);
+});
+
+test("the note does not tell an agent to pay on ALLOW alone", () => {
+  assert.match(CALL_WITH_NOTE, /On ALLOW, pay when the recipient, asset, network and amount in the 402 you hold match verified_terms/);
+  assert.match(CALL_WITH_NOTE, /On WARN, hold the payment and ask a person\. On BLOCK or without a verdict, do not pay on it\./);
+});
+test("the next check names the listing that find showed", () => {
+  const next = nextAfterFind({ hasSellers: true, query: "weather", topSellerUrl: "https://a.example/x", topSellerMethod: "POST", topSellerNetwork: "eip155:8453" });
+  assert.deepEqual(next.mcp_args, { url: "https://a.example/x", method: "POST", network: "eip155:8453" });
+});
+
+test("find: a corrected call keeps max_usd without pay_asset, as the route reads it", async () => {
+  const { status, body } = await find("q=weather&max_usd=0.01&pay_network=base&utm_source=x", [listing(URL_)]);
+  assert.equal(status, 400);
+  const call = new URL(String(body.call)).searchParams;
+  assert.deepEqual([call.get("q"), call.get("max_usd"), call.get("pay_network"), call.has("utm_source")], ["weather", "0.01", "base", false]);
 });

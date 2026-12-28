@@ -1723,6 +1723,8 @@ export async function findSellers(
               hasSellers: sellers.length > 0,
               query: shown,
               topSellerUrl: sellers[0]?.url ?? null,
+              topSellerMethod: chosen[0]?.method?.toUpperCase() ?? null,
+              topSellerNetwork: chosen[0]?.network ?? null,
             }),
           }
         : {}),
