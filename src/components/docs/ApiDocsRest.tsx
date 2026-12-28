@@ -92,10 +92,10 @@ export default function ApiDocsRest({ inviteRequired }: { inviteRequired: boolea
           <CodeBlock
             label="curl: resolve a URL to its resource_id, then read the decision"
             code={`# 1. the URL that answers 402 -> its resource_id
-curl "${SITE_URL}/api/v1/resolve?q=https://api.exa.ai/search"
+curl '${SITE_URL}/api/v1/resolve?q=https://api.exa.ai/search'
 
 # 2. resource_id -> facts + ALLOW / WARN / BLOCK in one document
-curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb/decision?role=payer"`}
+curl '${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb/decision?role=payer'`}
           />
           <TryItPanel path="/api/v1/resolve?q=https://api.exa.ai/search" label="GET /api/v1/resolve" />
           <TryItPanel
@@ -138,7 +138,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           </p>
           <CodeBlock
             label="curl: read an endpoint's real purchase receipts"
-            code={`curl "${SITE_URL}/api/v1/observatory/endpoints/521e929e-5f89-4603-a964-d1812caf118f/purchases"`}
+            code={`curl '${SITE_URL}/api/v1/observatory/endpoints/521e929e-5f89-4603-a964-d1812caf118f/purchases'`}
           />
           <TryItPanel
             path="/api/v1/observatory/endpoints/521e929e-5f89-4603-a964-d1812caf118f/purchases"
@@ -163,7 +163,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           </p>
           <CodeBlock
             label="curl: read the public accuracy ledger"
-            code={`curl "${SITE_URL}/api/v1/accuracy"`}
+            code={`curl '${SITE_URL}/api/v1/accuracy'`}
           />
           <TryItPanel path="/api/v1/accuracy" label="GET /api/v1/accuracy" />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
@@ -181,7 +181,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           </p>
           <CodeBlock
             label="curl: preview the canonical payee-verify message"
-            code={`curl "${SITE_URL}/api/v1/payees/verify?wallet=0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045&name=Acme%20API"`}
+            code={`curl '${SITE_URL}/api/v1/payees/verify?wallet=0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045&name=Acme%20API'`}
           />
           <TryItPanel
             path="/api/v1/payees/verify?wallet=0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045&name=Acme%20API"
@@ -202,7 +202,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           <CodeBlock
             label="curl: deprecated payee score"
             code={`curl -H "Authorization: Bearer vouch_live_…" \\
-  "${SITE_URL}/api/v1/payees/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045/score"`}
+  '${SITE_URL}/api/v1/payees/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045/score'`}
           />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
             This 0 to 100 payee score was deprecated in September 2026 and remains for callers still migrating. New work uses{" "}

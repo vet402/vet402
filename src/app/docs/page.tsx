@@ -9,6 +9,7 @@ export const metadata: Metadata = pageMetadata({
   title: DOCS_INDEX_TITLE,
   description: DOCS_INDEX_DESCRIPTION,
   path: "/docs",
+  markdown: true,
 });
 
 const LINKS = [

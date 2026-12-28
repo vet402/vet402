@@ -151,8 +151,8 @@ function encodeDiagnoseQueryComponent(raw: string): string {
   return out;
 }
 
-function diagnoseCurlLine(raw: string): string {
-  return `curl -s "https://vet402.com/api/v1/diagnose?url=${encodeDiagnoseQueryComponent(raw)}"`;
+export function diagnoseCurlLine(raw: string): string {
+  return `curl -s 'https://vet402.com/api/v1/diagnose?url=${encodeDiagnoseQueryComponent(raw)}'`;
 }
 
 type PasteOutcome = "record" | "same_host" | "none";

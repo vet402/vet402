@@ -357,7 +357,7 @@ export const verifiedTermsSchema = z
     purchase_id: z.string().nullable(),
     pay_to: z.string(),
     asset: z.string(),
-    amount: z.string().describe("6-decimal ledger units, not always the asset's own base units: multiply by 10^12 on BNB Chain and by 10 on Stellar before comparing with a 402."),
+    amount: z.string().describe("6-decimal ledger units, not always the asset's own base units: multiply by 10^12 on BNB Chain and by 10 on Stellar before comparing with a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user."),
     decimals: z.literal(6).describe("The decimals of amount in the ledger, not of the asset."),
     network: z.string(),
     scheme: z.enum(["exact", "charge"]),

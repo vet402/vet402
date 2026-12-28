@@ -14,6 +14,7 @@ export const metadata: Metadata = pageMetadata({
   description:
     "A catalog of x402 sellers can show, next to each listing, what happened when vet402 paid it. One image URL per listing URL, on Base, Celo or Arc.",
   path: PATH,
+  markdown: true,
 });
 
 const LISTING = "https://seller.example/api/search";

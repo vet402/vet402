@@ -14,6 +14,7 @@ export const metadata: Metadata = pageMetadata({
   description:
     "How to call check_after_payment or POST /api/v1/after-pay after your wallet paid. vet402 does not refund that payment.",
   path: PATH,
+  markdown: true,
 });
 
 const CURL = `curl -sL -X POST https://vet402.com/api/v1/after-pay \\
