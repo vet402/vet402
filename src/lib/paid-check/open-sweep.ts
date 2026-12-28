@@ -11,7 +11,7 @@ import { ledgerRouteOf } from "./route-store";
 import { createUsdgChainResolver } from "./usdg-chain-resolver";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
-/** 1 回の cron が読む paid_check の行の上限。Pro の sweep には混ぜない。 */
+/** 1 回の cron が読む paid_check と paid_find の行の上限。Pro の sweep には混ぜない。 */
 export const PAID_CHECK_OPEN_SWEEP_MAX_ROWS = 8;
 
 /**
@@ -43,7 +43,7 @@ export async function ledgerForOpenRow(row: PaymentRow): Promise<LedgerEntry> {
 }
 
 /**
- * paid_check の開いた行（received・pending・released・期限の切れた settling）を 1 回ずつ読む。
+ * paid_check と paid_find の開いた行（received・pending・released・期限の切れた settling）を 1 回ずつ読む。
  * settled なら台帳に残して終わり。Pro の付与はしない。
  */
 export async function sweepPaidCheckOpenRows(deps: {
@@ -58,12 +58,14 @@ export async function sweepPaidCheckOpenRows(deps: {
   const rows = await deps.store.listPaidCheckRowsToResolve(deps.maxRows ?? PAID_CHECK_OPEN_SWEEP_MAX_ROWS);
   const result: PaidCheckOpenSweepResult = { examined: 0, left: 0, settled: 0, failed: 0, rowErrors: 0 };
   for (const row of rows) {
-    if (row.product !== "paid_check") continue;
+    if (row.product !== "paid_check" && row.product !== "paid_find") continue;
     if (now() - started > PAID_CHECK_OPEN_SWEEP_START_BY_MS) {
       result.left++;
       continue;
     }
     result.examined++;
+    // 読む前に印を付ける。読めなかった行も後ろへ回り、ほかの行の番を止めない。
+    await deps.store.markChainChecked(row).catch((error) => logServerErrorSafe("cron.paid_check_open_rows.mark", error));
     try {
       const resolution = await deps.resolver.resolve(row);
       const wrote = await applyResolution(deps.store, row, resolution, await deps.ledgerFor(row));

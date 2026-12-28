@@ -52,15 +52,35 @@ const pick = (from: unknown, keys: readonly string[]): Json => {
 };
 const rows = (from: unknown, keys: readonly string[], max: number): Json[] => (Array.isArray(from) ? from : []).slice(0, max).map((r) => pick(r, keys));
 
-/** 送り方は、要求を組むのに要る欄だけ（宣言の一覧は structuredContent）。足りない名前は reason が言う。 */
-const shortCall = (row: Json): Json =>
-  row.call_with ? { ...row, call_with: pick(row.call_with, ["method", "url", "about", "query", "body", "content_type", "source", "ready", "reason", "note"]) } : row;
+/** 宣言は名前・置く所・型だけ。reason か about の文が declared の中の欄を指す時だけ、text でも同じ場所に置く。 */
+const shortDeclared = (d: unknown): Json => {
+  const src = d as Json;
+  return {
+    ...pick(src, ["by"]),
+    required: rows(src.required, ["in", "name", "type"], Infinity),
+    ...pick(src, ["required_total", "optional"]),
+    ...(src.unmarked ? { unmarked: rows(src.unmarked, ["in", "name", "type"], Infinity) } : {}),
+  };
+};
+
+/** 送り方は、要求を組むのに要る欄だけ（売り手の説明・選択肢・見本は structuredContent）。 */
+const shortCall = (row: Json): Json => {
+  if (!row.call_with) return row;
+  const call = row.call_with as Json;
+  return {
+    ...row,
+    call_with: {
+      ...pick(call, ["method", "url", "about", "query", "body", "content_type", "source", "ready", "reason", "note"]),
+      ...(call.declared && /\bdeclared\.[a-z]/.test(`${str(call.reason)} ${str(call.about)}`) ? { declared: shortDeclared(call.declared) } : {}),
+    },
+  };
+};
 
 const SHORT: Record<string, (out: Json) => Json> = {
   check_x402_seller: (o) => ({
-    ...pick(o, ["summary", "canonical_url", "recommendation", "reason_codes", "verified_terms", "record_url", "as_of"]),
+    ...pick(o, ["summary", "canonical_url", "recommendation", "listing_recommendation", "reason_codes", "verified_terms", "record_url", "as_of"]),
     ...shortCall(pick(o, ["call_with"])),
-    ...(o.recommendation !== "ALLOW" ? pick(o, ["not_in_catalog", "network_unmatched", "reasons", "alternatives"]) : {}),
+    ...(o.recommendation !== "ALLOW" ? pick(o, ["not_in_catalog", "network_unmatched", "other_methods", "reasons", "alternatives"]) : {}),
     ...((o.summary as Json | undefined)?.do !== "pay" ? pick(o, ["verified_pay_to_by_network"]) : {}),
     ...((o.pay_to_flags as unknown[] | undefined)?.length ? pick(o, ["pay_to_flags"]) : {}),
     ...(typeof o.next_action === "object" && o.next_action !== null ? pick(o, ["next_action"]) : {}),

@@ -48,6 +48,9 @@
           "400": {
             "description": "invalid_address"
           },
+          "401": {
+            "description": "invalid_api_key. The request carried a Bearer key that vet402 checked and refused. No payment terms are in the answer. `charged` is false, or `unknown` when another request with the same payment may have sent it: then send the same payment again without the Authorization header and do not sign a new one. Send the request without the Authorization header, or with a valid key. A payment made before is not stopped: its resend returns the answer with `x-vet402-key: invalid`."
+          },
           "402": {
             "description": "Payment required, or refused by the facilitator before the payment was sent to the chain (charged false, with `detail` when there is a next step)."
           },
@@ -70,7 +73,7 @@
             "description": "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
           },
           "503": {
-            "description": "facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged). temporarily_unavailable has charged unknown when the payment records could not be read."
+            "description": "facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (charged is false when no request has sent this payment, and unknown when vet402 cannot tell). temporarily_unavailable has charged unknown when the payment records could not be read."
           }
         },
         "security": [],

@@ -521,7 +521,8 @@
           }
         }
       },
-      "charged": false
+      "charged": false,
+      "detail": "Nothing was charged. The signature was not made by the key of the from address over these payment terms. Sign the terms in this response with the wallet named in from."
     },
     "headers": {
       "access-control-expose-headers": "WWW-Authenticate, PAYMENT-REQUIRED, PAYMENT-RESPONSE, Payment-Receipt, X-Payment-Status, X-Bazaar-Status",

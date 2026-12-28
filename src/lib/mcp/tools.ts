@@ -19,6 +19,8 @@ import { alternateEndpointRowsForResourceId, getEndpointWithNetwork, takeResolve
 import { runDbMissTimingPhase, sliceWithApp } from "@/lib/db/miss-timing";
 import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/answer/delivered-on-network";
 import { usageChainOf } from "@/lib/api/decision-usage";
+import { withNetworkUnmatchedNext } from "@/lib/answer-summary/network-unmatched";
+import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/other-methods";
 import { otherMethodNextStep, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
 import { canonicalUrl } from "@/lib/ids/canonical";
 import { pinnedListingMatches } from "@/lib/answer/identify";
@@ -44,7 +46,7 @@ import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
 } from "@/lib/find/find-discovery-query";
-import { jobOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
+import { jobOf, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
 import {
   rankPayable,
   parsePayWith,
@@ -110,7 +112,10 @@ import { AFTER_PAY_MESSAGE, AfterPayInputFailure, parseAfterPayMcpArgs, runAfter
 import { productionAfterPayAnswerDeps } from "@/lib/after-pay/deps";
 import { AFTER_PAY_UNREAD_SUMMARY } from "@/lib/after-pay/summary";
 import { withReadableTerms } from "@/lib/answer-summary/check-terms";
-import { amountUnreadable, beforePaySummary } from "@/lib/answer-summary/before-pay";
+import { amountUnreadable } from "@/lib/answer-summary/amount";
+import { beforePaySummary, sentOfferFit, type BeforePayInput } from "@/lib/answer-summary/before-pay";
+import { termsDecisionForCheckOutput } from "@/lib/api/terms-decision";
+import { withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
 import { checkNearAiAttestation } from "./nearai";
@@ -1707,12 +1712,13 @@ export async function findSellers(
   };
 
   const sellers: FindSellersOutput["sellers"] = chosen.map(mapSeller);
+  const unused = wordsInNoRow(unread, chosen.map((s) => matchWordsOf(shown, s)));
   return fitBudget<FindSellersOutput>(
     shedCallWith({
       query: shown,
       ...(phraseJob ? {} : searchedAs(shown, job.terms)),
-      ...(phraseJob ? {} : wordsNotUsed),
-      ...(!phraseJob && unread.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
+      ...(phraseJob || unused.length === 0 ? {} : { words_not_used: unused }),
+      ...(!phraseJob && unused.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
       sellers,
       ...(picked && sellers.length > 0 ? moreSellers(picked.more, picked.next) : {}),
       ...excludedBlock,
@@ -1906,14 +1912,19 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         if (!parsedNet.ok) return fail("invalid_network");
         const sent = { network: args.network?.trim(), pay_to: args.pay_to?.trim(), asset: args.asset?.trim(), amount: args.amount?.trim() };
         if (!sentTermsReadable(sent)) return fail("invalid_terms");
-        const seller = await checkSeller(deps, {
+        const read = await checkSeller(deps, {
           url,
           method: args.method,
           ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),
         });
-        const summary = beforePaySummary(seller, { sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
+        const otherMethods = await otherMethodVerdicts(read, deps, { url, method: args.method?.toUpperCase() ?? null, network: parsedNet.pickOpts.network }, (input) => checkSeller({ ...deps, captureUsageNetwork: undefined }, input));
+        const seller = withNetworkUnmatchedNext(withOtherMethods(read, otherMethods), sent.network);
+        // 条件の記録が無い ALLOW だけ、掲載の受取先も読む（presign・batch と同じ比べ方。答えには出さない）。読めない時は比べていない扱いにして、主の答えを返す。
+        const listed = sent.network && sent.pay_to && read.recommendation === "ALLOW" && read.verified_terms === null ? await termsDecisionForCheckOutput(deps, url, args.method?.toUpperCase() ?? null, read, {}, parsedNet.pickOpts.network).catch(() => null) : null;
+        const compared: BeforePayInput = { ...seller, facts: listed ? { ...(listed.facts as object) } : undefined };
+        const summary = beforePaySummary(compared, { otherMethods, sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
-        return ok({ summary, ...withReadableTerms(seller), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
+        return ok({ summary, ...withSentOfferVerdict(withReadableTerms(seller), sentOfferFit(compared, sent), summary.next), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
       }),
   );
   server.registerTool(

@@ -346,7 +346,8 @@ test("低8: a receipt that is not a whole number, not a number, or a bad cast is
     for (const headers of variants) {
       const res = await handleSellerPlanHttp(payReq(HOST, headers), w.deps);
       assert.equal(res.status, 503);
-      assert.deepEqual(await res.json(), { error: "seller_plan_not_ready" });
+      // 行は読めて、何も送っていない（2026-12-28 まとめ 2 で charged を足した）。
+      assert.deepEqual(await res.json(), { error: "seller_plan_not_ready", charged: false });
     }
     assert.equal(w.settles.length, 0);
   }

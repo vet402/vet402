@@ -1,6 +1,7 @@
 // presign: 一致する offer が 0 なら、払えと読める文がどの欄にも出ない（2026-12-28）。
 // 網の指定・全チェーン・v1/v2・offer の組み合わせ・判定・next_action の形を全部掛け合わせて見る。
 import { afterEach, test } from "node:test";
+import { OFFER_NOT_CHECKED_NEXT } from "@/lib/answer-summary/offer-verdict";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
@@ -78,6 +79,8 @@ async function presign(d: McpDeps, offers: Offer[], v: 1 | 2, network?: string, 
 }
 
 /** 払えと読める文。否定（Do not pay / before you pay）は除く。 */
+/** 「利用者に聞いてから」と言う決まった 2 つの文。ほかの「払ってよい」の言い方は、これまで通り 1 つも許さない。 */
+const ASKS = ["Ask your user before you pay this offer.", OFFER_NOT_CHECKED_NEXT];
 const PAY = /(?<!not )\bpay (?:only|when|if|it|this|now)\b|\b(?:you can|may|safe to|go ahead and) pay\b/i;
 const strings = (v: unknown): string[] =>
   typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : [];
@@ -85,10 +88,12 @@ const passthrough = ((fn: () => Promise<unknown>) => async () => fn()) as unknow
 afterEach(() => __setCheckSellerCacheForTests(null));
 
 const STOPS = /Do not pay|Hold the payment until a person decides/;
+/** 違うと言える語。1 つでもあれば「払わない」、無ければ「比べていないので利用者に聞く」もありうる。 */
+const CLEAR = ["payee_mismatch", "price_above_declared", "chain_or_asset_mismatch"];
 
 test("presign: 一致する offer が 0 なら、どの網・版・組み合わせ・判定でも、払えと読める文がどの欄にも無い", async () => {
   __setCheckSellerCacheForTests(passthrough);
-  let none = 0;
+  let [none, asked0] = [0, 0];
   const seen = new Set<string>();
   for (const recorded of [BASE, SOLANA_MAINNET_NETWORK, null]) {
     for (const rec of ["ALLOW", "WARN", "BLOCK"] as const) {
@@ -105,9 +110,17 @@ test("presign: 一致する offer が 0 なら、どの網・版・組み合わ�
               for (const a of body.accepts) for (const c of a.reason_codes) seen.add(c);
               if (body.matching_accepts.length > 0) continue;
               none++;
-              assert.match(body.next_action, STOPS, label);
-              assert.match(body.summary, /^(?:None of the \d+ offers|The offer) in this 402 (?:matches|does not match) the record\. Do not pay/, label);
-              for (const text of strings(body)) assert.doesNotMatch(text, PAY, `${label}: ${text}`);
+              const asks = /^Ask your user before you pay (?:this offer|any of the \d+ offers in this 402)\. vet402 has not checked (?:it|them): /.test(body.summary);
+              if (asks) {
+                asked0++;
+                assert.ok(!body.accepts.some((a: { reason_codes: string[] }) => a.reason_codes.some((c) => CLEAR.includes(c))), label);
+                assert.ok(body.next_action === OFFER_NOT_CHECKED_NEXT || STOPS.test(body.next_action), label);
+                assert.doesNotMatch(body.summary, /not match|differ/, label);
+              } else assert.match(body.next_action, STOPS, label);
+              if (rec === "ALLOW") assert.equal((body.reason_codes as string[]).at(-1), asks ? "offer_not_checked" : "offer_mismatch", label);
+              if (!asks) assert.match(body.summary, rec === "BLOCK" ? /^Do not pay (?:this offer|any of the \d+ offers in this 402)\. / : /^Do not pay (?:this offer|any of the \d+ offers in this 402)(?: before your user decides)?\. (?:It does not match|None of them matches) the record/, label);
+              assert.notEqual(body.recommendation, "ALLOW", label);
+              for (const text of strings(body)) assert.doesNotMatch(ASKS.reduce((t, ask) => t.replace(ask, ""), text), PAY, `${label}: ${text}`);
             }
           }
         }
@@ -115,6 +128,7 @@ test("presign: 一致する offer が 0 なら、どの網・版・組み合わ�
     }
   }
   assert.ok(none > 2000, String(none));
+  assert.ok(asked0 > 100 && none - asked0 > 1000, `${asked0} ${none}`);
   for (const code of seen) assert.ok(code in PRESIGN_CODES, code);
   assert.deepEqual([...seen].filter((c) => c !== "chain_or_asset_mismatch").sort(), ["evidence_unavailable", "payee_mismatch", "payee_unverified_on_rail", "price_above_declared", "price_unverified"]);
 });
@@ -128,7 +142,7 @@ test("presign: check の答えが構造の時も、一致が 0 なら abort", ()
       for (const rec of ["ALLOW", "WARN", null] as const) {
         const rows = [row([a]), { ...row([b]), index: 1 }];
         assert.equal((presignNextActionAfterTermsCheck(rows, pay, rec) as NextActionV1Out).action_kind, "abort", `${a} ${b} ${rec}`);
-        for (const said of [verdictNextStep("ALLOW", []), null]) assert.match(presignNextActionAfterTermsCheck(rows, said, rec) as string, /^Do not pay/, `${a} ${b} ${rec}`);
+        for (const said of [verdictNextStep("ALLOW", []), null]) assert.match(presignNextActionAfterTermsCheck(rows, said, rec) as string, CLEAR.includes(a) || CLEAR.includes(b) ? /^Do not pay/ : /^Show your user the network, pay_to and amount, and pay only if they agree\./, `${a} ${b} ${rec}`);
       }
     }
   }
@@ -184,5 +198,5 @@ test("presignSummary: 番号の並べ方", () => {
   assert.match(presignSummary([row(0, true)], "ALLOW"), /^accepts\[0\] matches the record\. /);
   assert.match(presignSummary([row(0, true)], null), /ask your user before you pay\.$/);
   assert.match(presignSummary([row(0, true), row(1, true), row(2, false)], "ALLOW"), /^accepts\[0\], accepts\[1\] match the record, and accepts\[2\] does not\. /);
-  assert.match(presignSummary([row(0, false)], "ALLOW"), /^The offer in this 402 does not match the record\. Do not pay/);
+  assert.match(presignSummary([row(0, false)], "ALLOW"), /^Do not pay this offer before your user decides\. It does not match the record\./);
 });

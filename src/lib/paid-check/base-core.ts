@@ -87,7 +87,8 @@ const POLL_MS = 500;
 export type BaseCoreResponders = {
   /** failed: 放送の前に断られた settle の返事。PAYMENT-RESPONSE に載せる入口だけが使う。 */
   payment402(request: NextRequest, error?: string, failed?: SettleResult): Promise<NextResponse>;
-  tooSlow(): NextResponse;
+  /** false: この認可の行が無い（まだ誰も送っていない）。"unknown": 行がある・読めない（同じ署名の別の要求が送ったかもしれない）。 */
+  tooSlow(charged: false | "unknown"): NextResponse;
   attachChargedFalse(res: Response, request: Request): Promise<Response>;
   answerHeaders(answer: Response, extra: Record<string, string>): Headers;
   exposeHeaders(extra: Record<string, string>): Record<string, string>;
@@ -198,6 +199,8 @@ type Ctx = {
   /** facilitator に送る直前に、署名の外の欄（resource）を差し替える。 */
   facilitatorPayment?: (payment: BasePaymentPayload) => BasePaymentPayload;
   mismatchReason?: (payment: BasePaymentPayload) => Promise<string>;
+  /** 新しく settle してはいけない時（付いてきた API の鍵が無効など）の断り。払い終えた支払いの再送は止めない。 */
+  refuseNewPayment?: (charged?: false | "unknown") => Promise<NextResponse | null>;
   /** この要求の settle が済んだ時に 1 回だけ呼ぶ。 */
   onSettled?: () => void;
 };
@@ -521,11 +524,15 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
     return json({ error: "facilitator_unavailable", charged: false, ...detail }, 502, r.exposeHeaders({}));
   }
 
+  // verify の後に見る。行が無くても着地している署名は、ここへ来る前に答えを返し終えている。
+  const refused = await refuseUnsent(c, intake);
+  if (refused) return refused;
+
   const built = await buildAnswer(c);
   const listBlock = listUnavailableFromBuilt(c, null, built);
   if (listBlock) return listBlock;
   if (!built.chargeable) return r.attachChargedFalse(built.answer, request) as Promise<NextResponse>;
-  if (c.now() - c.started > c.settleStartBy) return r.tooSlow();
+  if (c.now() - c.started > c.settleStartBy) return tooSlow(c, intake);
 
   const fresh: NewAuthorization = {
     ...intake.key,
@@ -552,6 +559,34 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
     return recordUnavailable(c);
   }
   return claimAndSettle(c, intake, built);
+}
+
+/**
+ * 新しく settle しない断り。鍵を読む間に、同じ署名の別の要求が進んでいることがあるので、断る前に行を読み直す。
+ * 行が無い時だけ charged:false。送った後の行ならその答え。まだ送っていない行と、読めない時は "unknown"。
+ */
+async function refuseUnsent<P>(c: CoreCtx<P>, intake: Intake<P>, built?: BuiltAnswer): Promise<NextResponse | null> {
+  const refused = await c.refuseNewPayment?.();
+  if (!refused) return null;
+  try {
+    const row = await c.deps.store.get(intake.key);
+    if (!row) return refused;
+    const unsent = row.state === "received" || (row.state === "settling" && !row.leaseActive && row.settleCalls === 0);
+    if (!unsent) return await continueRow(c, intake, row, built);
+  } catch (err) {
+    logServerErrorSafe("payment_core_read", err);
+  }
+  return (await c.refuseNewPayment?.("unknown")) ?? refused;
+}
+
+/** 締め切りを過ぎたので、この要求では送らない。取られていないと言うのは、今読んで行が無い時だけ。 */
+async function tooSlow<P>(c: CoreCtx<P>, intake: Intake<P>): Promise<NextResponse> {
+  try {
+    return c.r.tooSlow((await c.deps.store.get(intake.key)) ? "unknown" : false);
+  } catch (err) {
+    logServerErrorSafe("payment_core_read", err);
+    return c.r.tooSlow("unknown");
+  }
 }
 
 /** verify が無効と言った認可: チェーンの読み手があるときだけ、すでに payTo へ払われていないかを見る（初見）。 */
@@ -658,7 +693,7 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
           await c.deps.store.releaseReceived(intake.key, intake.hash, "answer_not_chargeable").catch((err) => logServerErrorSafe("payment_core_release", err));
           return c.r.attachChargedFalse(b.answer, c.request) as Promise<NextResponse>;
         }
-        if (c.now() - c.started > c.settleStartBy) return c.r.tooSlow();
+        if (c.now() - c.started > c.settleStartBy) return tooSlow(c, intake);
         return claimAndSettle(c, intake, b);
       }
       case "settling": {
@@ -672,7 +707,7 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
             const listBlock = listUnavailableFromBuilt(c, row, b);
             if (listBlock) return listBlock;
             if (!b.chargeable) return c.r.attachChargedFalse(b.answer, c.request) as Promise<NextResponse>;
-            if (c.now() - c.started > c.settleStartBy) return c.r.tooSlow();
+            if (c.now() - c.started > c.settleStartBy) return tooSlow(c, intake);
             return claimAndSettle(c, intake, b);
           }
           // 送った後に持ち主が消えた: 結果が分からないので pending にし、二度目は送らない。
@@ -719,6 +754,8 @@ async function tryResolve<P>(c: CoreCtx<P>, row: PaymentRow): Promise<PaymentRow
 /** リースを取り、取れた者だけが settle を 1 回送る。負けた者は行の結果で答える。 */
 async function claimAndSettle<P>(c: CoreCtx<P>, intake: Intake<P>, built: { answer: Response; chargeable: boolean }): Promise<NextResponse> {
   const { store } = c.deps;
+  const refused = await refuseUnsent(c, intake, built);
+  if (refused) return refused;
   const token = randomUUID();
   let claimed: PaymentRow | null;
   try {

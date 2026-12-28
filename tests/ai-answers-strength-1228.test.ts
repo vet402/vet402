@@ -14,7 +14,7 @@ const input = (n: number, delivered: number, over: Partial<BeforePayInput> = {})
 const said = (i: BeforePayInput) => beforePaySummary(i, { mouth: "rest" }).answer;
 
 test("先頭の文は、何回払って何回届いたか・期間・最後に届いた日を言う", () => {
-  assert.equal(said(input(1, 1)), "vet402 says ALLOW. That word is about past purchases. Before you pay, follow the do field. Its last delivered purchase here was 0.007 USDC on Base on 2026-11-28. Its one paid attempt here in the last 30 days delivered.");
+  assert.equal(said(input(1, 1)), "Compare the 402 first. Past purchases: ALLOW. Its last delivered purchase here was 0.007 USDC on Base on 2026-11-28. Its one paid attempt here in the last 30 days delivered.");
   assert.match(said(input(45, 44)), /vet402 made 45 paid attempts here in the last 30 days, and 44 delivered\. 1 settled without a usable response\.$/);
 });
 

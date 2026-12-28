@@ -6,6 +6,8 @@ import { getApiKeyById } from "@/lib/db/api-keys";
 import { deleteAccountForOwner } from "@/lib/db/account-deletion";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { errorBody } from "@/lib/api/error-body";
+import { dashboardErrorMessage } from "@/lib/dashboard/errors";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { ACCOUNT_DELETE_CONFIRM_PHRASE } from "@/lib/dashboard/account-deletion-phrase";
 
@@ -21,6 +23,7 @@ import { ACCOUNT_DELETE_CONFIRM_PHRASE } from "@/lib/dashboard/account-deletion-
  *
  * 何を消し、何を残すかは src/lib/db/account-deletion.ts。金が結び付いたアカウントは 409 billing_attached で
  * 何も消さずに返し、サポートへ回す（決済・返金の経路はここから触らない）。
+ * Pro の USDC の支払いが確定していない間は 409 usdc_payment_in_progress で、同じく何も消さない。
  */
 const bodySchema = z.object({
   apiKey: z.string().min(1).max(512),
@@ -66,6 +69,12 @@ export async function DELETE(request: NextRequest) {
     const result = await deleteAccountForOwner(ownerId);
     if (result.status === "billing_attached") {
       return NextResponse.json({ error: "billing_attached" }, { status: 409 });
+    }
+    if (result.status === "usdc_payment_in_progress") {
+      return NextResponse.json(
+        errorBody({ error: "usdc_payment_in_progress", message: dashboardErrorMessage("usdc_payment_in_progress") }),
+        { status: 409 },
+      );
     }
     if (result.status === "not_found") {
       return NextResponse.json({ error: "account_not_found" }, { status: 404 });

@@ -7,7 +7,7 @@ import { ledgerForOpenRow, resolverByNetwork, sweepPaidCheckOpenRows } from "@/l
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
-// paid_check の開いた行（有料チェック・鍵なしの超過分・有料の RWA の 2 本）をチェーンで読み直す。Pro の sweep には混ぜない（付与しない）。
+// paid_check と paid_find の開いた行（有料チェック・有料の検索・鍵なしの超過分・有料の RWA の 2 本）をチェーンで読み直す。Pro の sweep には混ぜない（付与しない）。
 // 再送が来なくても pending と released が settled か failed まで進む。
 export const maxDuration = 60;
 const LEASE_TTL_SECONDS = 90;

@@ -2,7 +2,7 @@
 // 払う前の答え（無料の check・decision?url= と MCP check_x402_seller）に足す、読み方の欄（2026-12-28）。
 // 入口: withReadableTerms、CHECK_HOW_TO_READ。既にある欄の値は変えない。有料の check には足さない。
 // ============================================================
-import { publicChainLabel } from "@/lib/observatory/chains";
+import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { amountText, ledgerAmountOf } from "./amount";
 
 /** 理由と欄の名前に出る l0・l1・l2 と、settled・delivered、空の一覧の読み方。 */
@@ -33,13 +33,26 @@ function named<T extends { network: string }>(row: T): T & { network_name?: stri
   return name === row.network ? row : { ...row, network_name: name };
 }
 
+type Refunds = { networks_read: readonly string[]; failures_counted: number; paid_units: string };
+
+/**
+ * 返金の数は networks_read の網だけを数える。売り手の網を読んでいない時の 0 は「失敗が無い」ではないので、数を出さず理由を 1 語で言う。
+ * 同じホストの、読んでいる網での失敗が 1 つでもあれば、その数は残す。網が分からない答えはそのまま。
+ */
+function refundsRead(refunds: Refunds | null | undefined, network: string | null | undefined): { refunds?: null; refunds_not_read?: "network" } {
+  if (!refunds || !network || refunds.failures_counted > 0) return {};
+  const read = refunds.networks_read.map(canonicalNetworkId);
+  return read.includes(canonicalNetworkId(network)) ? {} : { refunds: null, refunds_not_read: "network" };
+}
+
 /** 元の答えは共有の控えに載るので、書き換えずに写しを返す。記録の無い答えには、読み方の説明を足さない。 */
-export function withReadableTerms<T extends { recommendation: string | null; verified_terms: Terms | null; refunds?: { paid_units: string } | null; verified_pay_to_by_network?: { network: string }[] }>(
+export function withReadableTerms<T extends { recommendation: string | null; verified_terms: Terms | null; refunds?: Refunds | null; l1_purchases?: { network: string | null }[]; verified_pay_to_by_network?: { network: string }[] }>(
   out: T,
-): T & { how_to_read?: string } {
+): T & { how_to_read?: string; refunds_not_read?: "network" } {
   return {
     ...(out.recommendation === null ? {} : { how_to_read: CHECK_HOW_TO_READ + (/[1-9]/.test(out.refunds?.paid_units ?? "") ? PAID_UNITS_TEXT : "") + ("receipt" in out ? RECEIPT_TEXT : "") }),
     ...out,
+    ...refundsRead(out.refunds, out.verified_terms?.network ?? out.l1_purchases?.[0]?.network),
     ...(out.verified_terms ? { verified_terms: readable(out.verified_terms) } : {}),
     ...(out.verified_pay_to_by_network ? { verified_pay_to_by_network: out.verified_pay_to_by_network.map(named) } : {}),
   };

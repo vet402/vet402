@@ -3,6 +3,7 @@
 // 入口: handleSellerPlanHttp。呼び手: src/app/api/v1/billing/seller-plan。
 // 注意: 表が無いときは 503。settle しない。
 // ============================================================
+import { errorBody } from "@/lib/api/error-body";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 
@@ -17,6 +18,7 @@ import {
   handleSellerPlanGrantStatus,
   handleSellerPlanProof,
   handleSellerPlanProofConfirm,
+  SAME_SIGNATURE_DETAIL,
   SELLER_PLAN_BROWSER_PAY_HEADER,
   sellerPlanPaymentRequired,
   type SellerPlanDeps,
@@ -203,6 +205,24 @@ function proofTokenHashNotReady(headers: Record<string, string> = noStore): Next
   );
 }
 
+/** 払いの口の charged。署名つきなら、settle の後に落ちたのかもしれないので "unknown"。署名が無ければ false。 */
+function chargedOf(request: NextRequest): false | "unknown" {
+  return request.headers.get("PAYMENT-SIGNATURE") ? "unknown" : false;
+}
+
+function payUnavailable(request: NextRequest, error: "seller_plan_not_ready" | "temporarily_unavailable"): NextResponse {
+  const charged = chargedOf(request);
+  return NextResponse.json(
+    errorBody({
+      error,
+      message: "vet402 could not finish this request just now. Send the same request again in a few seconds.",
+      charged,
+      ...(charged === "unknown" ? { detail: SAME_SIGNATURE_DETAIL } : {}),
+    }),
+    { status: 503, headers: { ...noStore, "Retry-After": "2" } },
+  );
+}
+
 function unavailable(error: unknown): NextResponse {
   if (isMissingSchemaError(error)) return notReady();
   return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...noStore, "Retry-After": "2" } });
@@ -219,14 +239,14 @@ export async function handleSellerPlanHttp(request: NextRequest, override?: Sell
   try {
     if (!override && browserPaySignedRequest(request)) {
       const nowMs = Date.now();
-      if (!(await schemaReady(nowMs))) return notReady();
-      if (!(await browserRefusedNoncesReady(nowMs))) return notReady();
+      if (!(await schemaReady(nowMs))) return payUnavailable(request, "seller_plan_not_ready");
+      if (!(await browserRefusedNoncesReady(nowMs))) return payUnavailable(request, "seller_plan_not_ready");
     }
     const deps = override ?? (await defaultDeps(Date.now()));
-    if (!deps) return notReady();
+    if (!deps) return payUnavailable(request, "seller_plan_not_ready");
     return await handleSellerPlan(request, deps);
   } catch (error) {
-    return unavailable(error);
+    return payUnavailable(request, isMissingSchemaError(error) ? "seller_plan_not_ready" : "temporarily_unavailable");
   }
 }
 

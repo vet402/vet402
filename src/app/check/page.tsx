@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { pageMetadata } from "@/lib/seo";
 import { SellerVerdictCard } from "@/components/site/verdict/SellerVerdictCard";
-import { readRecordPageCheck } from "@/lib/verdict/record-page-check";
+import { readCheckPageOtherMethods, readRecordPageCheck } from "@/lib/verdict/record-page-check";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { RelatedListings } from "@/components/site/verdict/RelatedListings";
@@ -13,6 +13,7 @@ import { isPathTemplate } from "@/lib/observatory/path-template";
 import { consumeIpRateLimit, getClientIp } from "@/lib/api/ip-rate-limit";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
 import { checkApiUrl } from "@/lib/verdict/fetch-check";
+import { otherMethodAnswer } from "@/lib/answer-summary/other-methods";
 import { NO_RECORD_NEXT } from "@/lib/decision/verdict-next-step";
 import { checkPageHeading, checkPageSubject } from "@/lib/verdict/check-page";
 import { keylessDailyCheckPageGate } from "@/lib/keyless-daily/gate";
@@ -94,6 +95,8 @@ export default async function CheckPage({ searchParams }: Props) {
   const reads = limited.allowed && !isPathTemplate(url);
   const daily = reads ? await keylessDailyCheckPageGate(new Request("http://internal", { headers: reqHeaders })) : { kind: "off" as const };
   const initial = reads && daily.kind !== "exceeded" ? await readRecordPageCheck(url, { method }) : null;
+  // 記録が無いだけに見せない: 同じ URL の別の method の判定（BLOCK も）を言う。
+  const others = await readCheckPageOtherMethods(initial, url, method ?? null);
   // 2026-12-14: サーバーで判定を読めたときだけ、調べられた host を数える（読めずにブラウザが /api/v1/check を呼んだ分はそちらで数える）。
   if (initial) recordRestHostLookup(reqHeaders, url, false);
   const host = (() => {
@@ -143,7 +146,8 @@ export default async function CheckPage({ searchParams }: Props) {
         ) : initial?.not_in_catalog ? (
           <div className="mt-6 w-full max-w-[34rem]" data-testid="check-page-no-record">
             <p className="doc-p">
-              <strong>No record.</strong> {dropped ? URL_PREFIX_NO_RECORD_DROPPED : NO_RECORD_NEXT}
+              <strong>No record.</strong> {dropped ? URL_PREFIX_NO_RECORD_DROPPED : others.length > 0 ? null : NO_RECORD_NEXT}
+              {others.length > 0 ? ` ${otherMethodAnswer(others, "", method ?? null).trim()}` : null}
             </p>
             <p className="doc-p">
               <Link href={`/watch?host=${encodeURIComponent(host)}`} className="underline">

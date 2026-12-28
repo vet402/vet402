@@ -25,9 +25,11 @@ import { verifyMppPushPayment, type MppVerifyDeps } from "@/lib/paid-check/mpp-v
 import { claimOrResend, mppCheckRefusal, mppRefusal, takeMppAnswerSlot } from "@/lib/paid-check/mpp-replay";
 import { recordOveragePayment } from "@/lib/paid-check/ledger";
 import {
-  isMppLandedLate,
+  isMppLandedUnanswered,
   keepMppUnusedPrepaidForPayment,
-  landedLatePrepaidAnswer,
+  mppAnswerFailed,
+  mppTooSlow,
+  refuseLandedUnanswered,
   unusedPrepaidAnswer,
   type MppUnusedPrepaidWriteDeps,
 } from "@/lib/paid-check/mpp-unused-prepaid";
@@ -118,9 +120,9 @@ async function isNoRecordAnswer(res: Response): Promise<boolean> {
   return isNoVerdictAnswer(body);
 }
 
-function tooSlow(): NextResponse {
+function tooSlow(charged: false | "unknown"): NextResponse {
   return NextResponse.json(
-    { error: "too_slow_retry", charged: false },
+    { error: "too_slow_retry", charged },
     { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } },
   );
 }
@@ -229,10 +231,7 @@ export async function handleKeylessDailyOveragePayment(
 
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
-      if (isMppLandedLate(verified)) {
-        const kept = await keepMppUnusedPrepaidForPayment(verified, ledgerRoute, "payment_landed_late", mppDeps, deps);
-        return landedLatePrepaidAnswer(verified, kept, overageExposeHeaders());
-      }
+      if (isMppLandedUnanswered(verified)) return refuseLandedUnanswered(verified, ledgerRoute, mppDeps, deps, overageExposeHeaders());
       return mppCheckRefusal(verified.error, overageExposeHeaders()) ?? (await payment402(request, rateHeaders, verified.error, ledgerRoute));
     }
     const slot = await takeMppAnswerSlot(request, verified.signature, bindingUrlOf(request, resourceUrl), overageExposeHeaders());
@@ -248,7 +247,7 @@ export async function handleKeylessDailyOveragePayment(
         logServerErrorSafe("keyless_daily_mpp_answer", err);
         const kept = await keepMppUnusedPrepaidForPayment(verified, ledgerRoute, "error", mppDeps, deps);
         return unusedPrepaidAnswer(
-          NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } }),
+          mppAnswerFailed(overageExposeHeaders()),
           verified,
           kept,
           overageExposeHeaders(),
@@ -262,7 +261,7 @@ export async function handleKeylessDailyOveragePayment(
       // The signature is used up only now, with the answer ready (same as the paid check).
       if (now() - started > OVERAGE_SETTLE_START_BY_MS) {
         const kept = await keepMppUnusedPrepaidForPayment(verified, ledgerRoute, "too_slow", mppDeps, deps);
-        return unusedPrepaidAnswer(tooSlow(), verified, kept, overageExposeHeaders());
+        return unusedPrepaidAnswer(mppTooSlow(overageExposeHeaders()), verified, kept, overageExposeHeaders());
       }
       let body: string;
       try {
@@ -271,7 +270,7 @@ export async function handleKeylessDailyOveragePayment(
         logServerErrorSafe("keyless_daily_mpp_answer_body", err);
         const kept = await keepMppUnusedPrepaidForPayment(verified, ledgerRoute, "error", mppDeps, deps);
         return unusedPrepaidAnswer(
-          NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } }),
+          mppAnswerFailed(overageExposeHeaders()),
           verified,
           kept,
           overageExposeHeaders(),

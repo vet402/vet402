@@ -85,11 +85,8 @@
   "\"may_have_paid\": not known yet.",
   "\"not_paid\": nothing moved.",
   "    alternatives: result.paymentState === \"not_paid\" ? result.alternatives : [],",
-  "The default \"same-use\" may pay another seller.",
   "After a payment is signed, no other seller is tried in that call, and the amount counts toward maxUsd.",
   "When the seller sends no usable receipt, safePay reads USDC on the payment chain and answers in paymentState: paid, may_have_paid or not_paid.",
-  "While the earlier payment is remembered, a second call with the same wallet, chain, method, URL and body signs nothing as long as that payment can still settle (authorization_pending), and nothing after it settled without a whole answer (already_paid).",
-  "When it breaks off, status is failed, response holds the part that came, and the same call pays nothing while that payment is remembered.",
   "An empty answer has the reason answer_empty, and the same call pays nothing while that payment is remembered.",
   "Read the 402 again and compare it with the decision (the table below).",
   "After a whole answer, the same call",
@@ -140,7 +137,7 @@
   "Return the transaction hash with settlement_pending, read the receipt later, and deliver when it confirms.",
   "[How to check an x402 API before you pay](https://vet402.com/blog/how-to-check-an-x402-api-before-paying): read the 402 without paying, apply your own cap, look the URL up with GET /api/v1/check, and a Python script that stops unless the answer is ALLOW and the terms match.",
   "[x402 paid but no response](https://vet402.com/blog/x402-paid-but-no-response): what to check before you sign a second payment, with a transaction hash, without one, and on Solana.",
-  "Without an idempotencyKey it signs again after 24 hours, once the earlier authorization has expired, and the chain is not read.",
-  "The journal is not used there, so a call after a restart can pay twice."
+  "The journal is not used there, so a call after a restart can pay twice.",
+  "A second call with the same wallet, chain, method, URL and body signs nothing while the earlier payment is remembered and can still settle (authorization_pending) or settled without a whole answer (already_paid)."
  ]
 }

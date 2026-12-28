@@ -7,7 +7,7 @@ import { X402_ERRORS, X402_ERRORS_TITLE, x402ErrorPath, type X402Error } from ".
 import { AFTER_PAY_CHECK, AUTHORIZATION_CHECK } from "./commands";
 import { x402ErrorCountSentence } from "./count-sentence";
 import type { X402ErrorCounts } from "./counts";
-import { INDEX_COLUMN_LABELS, INDEX_COLUMNS } from "./index-columns";
+import { INDEX_COLUMN_LABELS, INDEX_COLUMNS, TIMED_OUT } from "./index-columns";
 import { INDEX_TEXT, MONEY_CHECK } from "./shared-text";
 import { STILL_402, STILL_402_PATH } from "./still-402";
 
@@ -16,6 +16,7 @@ const bullets = (items: readonly string[]) => items.map((i) => `- ${i}`).join("\
 const numbered = (items: readonly string[]) => items.map((s, i) => `${i + 1}. ${s}`).join("\n");
 
 export function renderX402ErrorsMarkdown(): string {
+  const timedOut = `| [${TIMED_OUT.text}](${SITE_URL}${TIMED_OUT.path}.md) (also: ${TIMED_OUT.alsoSeenAs.map((a) => `\`${a}\``).join(", ")}) | ${TIMED_OUT.short} | ${TIMED_OUT.money} | ${TIMED_OUT.next} | ${TIMED_OUT.raisedBy} |`;
   const rows = X402_ERRORS.map((e) => {
     const also = e.alsoSeenAs.length ? ` (also: ${e.alsoSeenAs.map((a) => `\`${a}\``).join(", ")})` : "";
     return `| [\`${e.text}\`](${SITE_URL}${x402ErrorPath(e.slug)}.md)${also} | ${e.short} | ${INDEX_COLUMNS[e.slug]!.money} | ${INDEX_COLUMNS[e.slug]!.next} | ${e.raisedBy} |`;
@@ -24,7 +25,7 @@ export function renderX402ErrorsMarkdown(): string {
     `# ${X402_ERRORS_TITLE}`,
     INDEX_TEXT.lead,
     `You paid, and the seller answers 402 again? [${STILL_402.title}](${SITE_URL}${STILL_402_PATH}.md)`,
-    [`| Error text | What it means | ${INDEX_COLUMN_LABELS.money} | ${INDEX_COLUMN_LABELS.next} | Raised by |`, "| --- | --- | --- | --- | --- |", ...rows].join("\n"),
+    [`| Error text | What it means | ${INDEX_COLUMN_LABELS.money} | ${INDEX_COLUMN_LABELS.next} | Raised by |`, "| --- | --- | --- | --- | --- |", timedOut, ...rows].join("\n"),
     INDEX_TEXT.sources,
     `HTML: ${SITE_URL}/errors`,
   ].join("\n\n");

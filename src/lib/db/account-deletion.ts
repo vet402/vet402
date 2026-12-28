@@ -18,6 +18,8 @@
 //
 // 金が結び付いたアカウントは、この経路では消さない（決済・返金の経路に触れないため）:
 //   Stripe の顧客 / 購読がある・有料プラン・前払いを買ったことがある → billing_attached を返し、サポートへ。
+// Pro の USDC の支払いが確定していない間（payment_authorizations が開いている・払い済みでまだ付与していない）も消さない
+//   → usdc_payment_in_progress。支払いが成立か失敗に決まれば（再送か 5 分ごとの見回り）、消せるようになる。
 // 判定と書き込みは同じ 1 文の中なので、判定の後に状態が変わる隙は無い。
 // ============================================================
 import { sql, type SQL } from "drizzle-orm";
@@ -32,6 +34,7 @@ export type AccountDeletionResult =
       queryLogsUnlinked: number;
     }
   | { status: "billing_attached" }
+  | { status: "usdc_payment_in_progress" }
   | { status: "not_found" };
 
 function rowsOf(raw: unknown): Record<string, unknown>[] {
@@ -56,7 +59,19 @@ async function hookUsageDailyPresent(db: NonNullable<ReturnType<typeof getDb>>):
   return row?.ok === true;
 }
 
-function accountDeletionSql(ownerId: string, withHook: boolean): SQL {
+async function paymentAuthorizationsPresent(db: NonNullable<ReturnType<typeof getDb>>): Promise<boolean> {
+  const row = rowsOf(await db.execute(sql`SELECT to_regclass('payment_authorizations') IS NOT NULL AS ok`))[0];
+  return row?.ok === true;
+}
+
+function accountDeletionSql(ownerId: string, withHook: boolean, withPayments: boolean): SQL {
+  // released も数える。断った署名でも、期限までは払い手がチェーンに出せる。failed になれば外れる。
+  const paymentOpen = withPayments
+    ? sql`
+      SELECT 1 FROM payment_authorizations
+       WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${ownerId}
+         AND (state IN ('received', 'settling', 'pending', 'released') OR (state = 'settled' AND fulfilled_at IS NULL))`
+    : sql`SELECT 1 WHERE false`;
   const hookRekeyed = withHook
     ? sql`
     hook_rekeyed AS (
@@ -96,9 +111,11 @@ function accountDeletionSql(ownerId: string, withHook: boolean): SQL {
       UNION ALL
       SELECT 1 FROM prepaid_purchases WHERE user_id = ${ownerId}::uuid
     ),
+    payment_open AS (${paymentOpen}),
     go AS MATERIALIZED (
       SELECT gen_random_uuid() AS new_owner
-       WHERE NOT EXISTS (SELECT 1 FROM blocked) AND EXISTS (SELECT 1 FROM doomed_keys)
+       WHERE NOT EXISTS (SELECT 1 FROM blocked)
+         AND NOT EXISTS (SELECT 1 FROM payment_open) AND EXISTS (SELECT 1 FROM doomed_keys)
     ),
     assigned AS MATERIALIZED (
       SELECT k.id AS old_id, k.owner_relation, gen_random_uuid() AS new_id
@@ -143,6 +160,7 @@ function accountDeletionSql(ownerId: string, withHook: boolean): SQL {
     SELECT
       (SELECT count(*) FROM doomed_keys)::int AS found_keys,
       (SELECT count(*) FROM blocked)::int AS blocked,
+      (SELECT count(*) FROM payment_open)::int AS payment_open,
       (SELECT count(*) FROM keys_gone)::int AS keys,
       (SELECT count(*) FROM account_gone)::int AS accounts,
       ${usageRowsCount} AS usage_rows,
@@ -161,10 +179,11 @@ export async function deleteAccountForOwner(ownerId: string): Promise<AccountDel
   const db = getDb();
   if (!db) throw new Error("DATABASE_URL is not configured");
   const withHook = await hookUsageDailyPresent(db);
-  const raw = await db.execute(accountDeletionSql(ownerId, withHook));
+  const raw = await db.execute(accountDeletionSql(ownerId, withHook, await paymentAuthorizationsPresent(db)));
 
   const row = rowsOf(raw)[0] ?? {};
   if (num(row.blocked) > 0) return { status: "billing_attached" };
+  if (num(row.payment_open) > 0) return { status: "usdc_payment_in_progress" };
   if (num(row.found_keys) === 0) return { status: "not_found" };
   return {
     status: "deleted",
