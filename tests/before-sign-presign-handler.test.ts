@@ -3,7 +3,9 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
 import { handlePresign } from "@/lib/api/presign-handler";
+import { REASON_CODES } from "@/lib/decision/reason-codes";
 import type { McpDeps } from "@/lib/mcp/tools";
+import { withVet402 } from "../packages/middleware/src/facilitator";
 import { vet402BeforePaymentHook, vet402OnPaymentRequested } from "../packages/sdk/src/before-payment";
 import { vet402BeforeSign } from "../packages/sdk/src/before-sign";
 
@@ -93,4 +95,48 @@ test("the presign handler answers for a URL alone, without payment terms", async
   );
   assert.equal(res.status, 200);
   assert.equal(((await res.json()) as { recommendation: string }).recommendation, "BLOCK");
+});
+
+test("a URL that vet402 lists on Base only stops a payment on Polygon with evidence_unavailable, for either value of onUnknown", async () => {
+  __setCheckSellerCacheForTests(passthrough);
+  const POLYGON = "eip155:137";
+  const listed = { resource_id: "a".repeat(64), observatory_id: "00000000-0000-0000-0000-0000000000f7", canonical_url: CALLED, method: "GET" };
+  const baseOnly = {
+    ...deps("ALLOW"),
+    resolve: async (_url: string, opts?: { network?: string }) => ({ resource: opts?.network === undefined || opts.network === BASE ? listed : null, endpoints: [] }),
+    deliveredOnNetwork: async () => null,
+    sameResourceListings: async () => [],
+  } as unknown as McpDeps;
+  const answers: Row[] = [];
+  const polygon = { ...accept, network: POLYGON };
+  for (const onUnknown of ["allow", "refuse"] as const) {
+    const out = await vet402BeforePaymentHook({
+      onUnknown,
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        const res = await handlePresign(new Request(String(input), init), baseOnly);
+        answers.push((await res.clone().json()) as Row);
+        return res;
+      }) as typeof fetch,
+    })({ paymentRequired: { x402Version: 2, resource: { url: CALLED }, accepts: [polygon] }, selectedRequirements: polygon as never });
+    assert.equal(answers[0]!.network_unmatched, true, JSON.stringify(answers[0]));
+    assert.match(out?.abort === true ? out.reason : "", /evidence_unavailable/, onUnknown);
+  }
+});
+
+test("next to l0_fail, the SDK hook and the facilitator count exactly the BLOCK reasons of vet402's table for another chain", async () => {
+  const seller = REASON_CODES.filter((c) => c.pattern === undefined && !c.code.startsWith("l0_"));
+  assert.ok(seller.length > 25);
+  for (const { code, effect, role } of seller) {
+    const counts = effect === "BLOCK" || effect === "WARN_OR_BLOCK" || role === "payee";
+    const answer = async (input: string | URL | Request) =>
+      new URL(String(input)).searchParams.get("network") === null
+        ? Response.json({ recommendation: "BLOCK", reason_codes: ["l0_fail", code], accepts: [] })
+        : Response.json({ error: "invalid_network" }, { status: 400 });
+    const hook = await vet402BeforePaymentHook({ fetch: answer as typeof fetch })({ paymentRequired: { x402Version: 2, resource: { url: CALLED }, accepts: [accept] }, selectedRequirements: accept as never });
+    assert.equal(hook?.abort === true, counts, `SDK ${code}`);
+    const facilitator = { verify: async () => ({ isValid: true }), settle: async () => ({ success: true }) };
+    const verified = await withVet402(facilitator, { apiUrl: "https://vet402.test/api/v1", apiKey: "test", mode: "enforce", fetch: answer, timeoutMs: 5000 })
+      .verify({}, { resource: CALLED, payTo: PAY_TO, network: BASE });
+    assert.equal(verified.isValid, !counts, `facilitator ${code}`);
+  }
 });

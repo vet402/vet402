@@ -56,6 +56,8 @@ const stop = (reason) => ({ abort: true, reason });
 /**
  * Asks vet402 about the called URL before each signature of `client`. Returns `http`: pass that one to
  * `wrapFetchWithPayment` or `wrapAxiosWithPayment`. A 402 whose called URL was not handed over is not signed.
+ * Pass a fetch with `redirect: "error"` to the wrapper (axios: `maxRedirects: 0`). Only the last URL of a redirect is
+ * handed over.
  */
 export function vet402BeforeSign(client, http, options = {}) {
     if (typeof client?.onBeforePaymentCreation !== "function" || typeof http?.onPaymentRequired !== "function") {

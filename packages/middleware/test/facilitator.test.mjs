@@ -288,6 +288,25 @@ test("no verdict for the chain of the payment: BLOCK of the same URL on another 
   }
 });
 
+test("a BLOCK of another chain counts, unless l0_fail is its only BLOCK reason", async () => {
+  const table = [
+    [["l0_fail"], false], [["l0_fail", "l1_delivered"], false], [["l0_fail", "l1_paid_not_delivered"], true], [["l0_fail", "l2_mismatch"], true],
+    [["wash_dominated"], true], [["l0_fail", "operator_blacklist"], true], [["a_new_code"], true], [["l0_fail", "a_new_code"], true], [[], true], [undefined, true],
+  ];
+  for (const [here, status] of [[{ recommendation: null, network_unmatched: true }, 200], [{ error: "invalid_network" }, 400]]) {
+    for (const [codes, blocked] of table) {
+      const fetch = async (url) => (new URL(url).searchParams.get("network") === null
+        ? { ok: true, status: 200, json: async () => ({ recommendation: "BLOCK", reason_codes: codes }) }
+        : { ok: status === 200, status, json: async () => here });
+      const w = withVet402(fakeFacilitator(), { ...CFG, mode: "enforce", fetch });
+      assert.equal((await w.verify({}, REQ)).isValid, !blocked, `${status} ${JSON.stringify(codes)}`);
+    }
+  }
+  // On the chain of the payment itself, l0_fail is a BLOCK.
+  const own = async () => ({ ok: true, status: 200, json: async () => ({ recommendation: "BLOCK", reason_codes: ["l0_fail"] }) });
+  assert.equal((await withVet402(fakeFacilitator(), { ...CFG, mode: "enforce", fetch: own }).verify({}, REQ)).isValid, false);
+});
+
 test("both reads end within timeoutMs, and a second read that fails leaves the first answer", async () => {
   const slow = async (url, init) => {
     if (new URL(url).searchParams.get("network") !== null) return { ok: true, status: 200, json: async () => ({ recommendation: null, network_unmatched: true }) };
