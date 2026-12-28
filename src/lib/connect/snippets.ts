@@ -58,7 +58,7 @@ const keylessCheck = beforePaySnippets(SAMPLE_URL);
 /** REST check on /connect (same one-liner as /memo before-pay snippets). */
 export const CONNECT_KEYLESS_CHECK_CURL =
   keylessCheck.find((s) => s.id === "curl")?.code ??
-  `curl -s "https://vet402.com/api/v1/check?url=${encodeURIComponent(SAMPLE_URL)}"`;
+  `curl -s 'https://vet402.com/api/v1/check?url=${encodeURIComponent(SAMPLE_URL)}'`;
 
 /** SDK check on /connect (same call pattern as /memo). */
 export const CONNECT_KEYLESS_SDK =
@@ -83,8 +83,8 @@ const BUY: ConnectStack[] = [
     intro:
       `Look up the URL, then read the decision for its resource_id. Needs jq. Works without a key at ${KEYLESS_LIMITS}. When RESOURCE_ID is null, vet402 has no record of the URL.`,
     code: [
-      `RESOURCE_ID=$(curl -s --get --data-urlencode "q=${SAMPLE_URL}" https://vet402.com/api/v1/resolve | jq -r .resource.resource_id)`,
-      `curl -s "https://vet402.com/api/v1/resources/$RESOURCE_ID/decision?role=payer"`,
+      `RESOURCE_ID=$(curl -s --get --data-urlencode 'q=${SAMPLE_URL}' 'https://vet402.com/api/v1/resolve' | jq -r .resource.resource_id)`,
+      `curl -s 'https://vet402.com/api/v1/resources/'"$RESOURCE_ID"'/decision?role=payer'`,
     ].join("\n"),
     packages: [],
   },

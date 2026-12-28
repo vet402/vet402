@@ -6,6 +6,9 @@ import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyl
 import { recordClientUsage } from "@/lib/api/client-usage";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { getDb } from "@/lib/db/client";
+import { allowedFindQueryKeys } from "@/lib/find/find-discovery-query";
+import { findParamHint } from "@/lib/front-door/param-hint";
+import { signedJson } from "@/lib/signing/response-signature";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { NextResponse } from "next/server";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
@@ -21,6 +24,20 @@ export async function GET(request: NextRequest) {
     const headers = new Headers(gate.response.headers);
     headers.set("Cache-Control", "no-store");
     return new Response(gate.response.body, { status: gate.response.status, headers });
+  }
+  // 引数の名前の間違い（query= や category= だけを送った）は、読む前に正しい名前を返す。値は見ない。
+  const hint = findParamHint(request.nextUrl.searchParams);
+  if (hint) {
+    return signedJson(
+      request,
+      {
+        error: "invalid_query",
+        allowed: [...allowedFindQueryKeys(request.nextUrl.searchParams), "limit"],
+        ...hint,
+        documentation: "https://vet402.com/docs/api#endpoints",
+      },
+      { status: 400, headers: withNoindex({ ...gate.headers, "Cache-Control": "no-store" }) },
+    );
   }
   const db = getDb();
   if (!db) {

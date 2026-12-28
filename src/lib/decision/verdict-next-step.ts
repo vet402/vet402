@@ -4,7 +4,7 @@ export function verdictNextStep(
   reasonCodes?: readonly string[],
 ): string {
   if (recommendation === "ALLOW") {
-    return "Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment can still fail after you pay.";
+    return "Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment can still fail after you pay.";
   }
   if (recommendation === "WARN") {
     if (reasonCodes?.includes("l1_latest_failed")) {
