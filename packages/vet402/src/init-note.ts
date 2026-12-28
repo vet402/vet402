@@ -7,8 +7,8 @@ export const NOTE_END = "<!-- vet402:end -->";
 
 /**
  * Six lines with the markers, kept short because an agent loads them in each conversation. ASCII, so the bytes
- * are the same in every encoding init accepts. -L follows the 308 that folds `//`. Single quotes: the URL comes
- * from a seller, and a shell runs `$(...)` in a bare or double-quoted word.
+ * are the same in every encoding init accepts. -L follows the 308 that folds `//`. The single quotes keep the
+ * URL as plain text for the shell.
  */
 export const NOTE_LINES: readonly string[] = [
   NOTE_START,
@@ -102,15 +102,21 @@ export function withoutNote(text: string): string | null {
 /** true when the file ends inside a code block or a comment that is not closed: what is appended lands in it. */
 export function endsInside(text: string): boolean {
   let fence = "";
-  let prose = "";
+  let comment = false;
   for (const line of text.split(/\r?\n/)) {
-    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    // A block may start behind a list marker and end on an indented line.
+    const m = /^\s*((?:(?:[-*+]|\d{1,9}[.)])\s+)*)(`{3,}|~{3,})(.*)$/.exec(line);
     if (fence) {
-      if (m && m[1][0] === fence[0] && m[1].length >= fence.length && m[2].trim() === "") fence = "";
-    } else if (m && !(m[1][0] === "`" && m[2].includes("`"))) fence = m[1];
-    else prose += `${line.replace(/`[^`]*`/g, "")}\n`;
+      if (m && !m[1] && m[2][0] === fence[0] && m[2].length >= fence.length && m[3].trim() === "") fence = "";
+    } else if (!comment && m && !(m[2][0] === "`" && m[3].includes("`"))) fence = m[2];
+    else {
+      const prose: string = comment ? line : line.replace(/`[^`]*`/g, "");
+      const open = prose.lastIndexOf("<!--");
+      const close = prose.lastIndexOf("-->");
+      if (open !== close) comment = open > close;
+    }
   }
-  return fence !== "" || prose.lastIndexOf("<!--") > prose.lastIndexOf("-->");
+  return fence !== "" || comment;
 }
 
 const utf8 = (latin1: string) => Buffer.from(latin1, "latin1").toString("utf8");

@@ -174,16 +174,28 @@ function checkFileFlag(file: string): string {
   return parts.filter((p) => p !== "" && p !== ".").join("/");
 }
 
+/** Does this CLAUDE file hold the note or import AGENTS.md? It is read for a hint, so it never stops init. */
+function reachesNote(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    const text = readFileSync(path).toString("latin1");
+    return IMPORTS_AGENTS.test(text) || findNote(text).state === "ok";
+  } catch {
+    return false;
+  }
+}
+
 /** Claude Code reads AGENTS.md when there is no CLAUDE file here or above. Which one is in the way, if any? */
-function claudeFileInstead(root: string, homes: string[]): { shown: string; file: string } | null {
+function claudeFileInstead(root: string, homes: string[]): { shown: string; fix: string } | null {
   const local = "CLAUDE.local.md";
-  if (exists(join(root, local))) return hasNote(readTarget(root, local)) ? null : { shown: local, file: local };
+  if (exists(join(root, local))) return reachesNote(join(root, local)) ? null : { shown: local, fix: `run init again with --file ${local}` };
   const isHome = (dir: string) => homes.some((h) => exists(h) && realpathSync.native(h) === dir);
   for (let dir = dirname(root); dir !== dirname(dir); dir = dirname(dir)) {
     // ~/.claude/CLAUDE.md is read together with AGENTS.md.
     const names = isHome(dir) ? ["CLAUDE.md", local] : [...CLAUDE_FILES, local];
     const name = names.find((n) => exists(join(dir, n)));
-    if (name) return { shown: join(dir, name), file: "CLAUDE.md" };
+    // A new CLAUDE.md with the note alone would hide AGENTS.md from everybody who works on the project.
+    if (name) return { shown: join(dir, name), fix: `add a CLAUDE.md here with the line @${AGENTS}` };
   }
   return null;
 }
@@ -219,7 +231,7 @@ function chooseTargets(root: string, flags: Flags, homes: string[]): { targets: 
   if (found.size === 0) found.set(AGENTS, readTarget(root, AGENTS));
   if (found.has(AGENTS) && !CLAUDE_FILES.some((name) => exists(join(root, name)))) {
     const other = claudeFileInstead(root, homes);
-    if (other) notes.push(`Claude Code reads ${printable(other.shown)} and skips ${AGENTS} here. To reach it too, run init again with --file ${other.file}.`);
+    if (other) notes.push(`Claude Code reads ${printable(other.shown)} and skips ${AGENTS} here. To reach it too, ${other.fix}.`);
   }
   return { targets: [...found.values()], notes };
 }
@@ -328,12 +340,12 @@ export async function runInit(argv: string[], out: NodeJS.WritableStream, err: N
       say("An agent that follows it sends the URL to vet402.com. init itself sends nothing.");
     }
     for (const c of changes) {
-      const what = c.after === null ? "delete, init made it and nothing else is in it" : c.before === null ? "new file" : "change";
+      const what = c.after === null ? "delete, init made it and nothing is outside the note" : c.before === null ? "new file" : "change";
       const real = relative(root, c.path);
       const link = real === join(c.name) ? "" : `, writes to ${printable(real)}`;
       say(`\n${printable(c.name)} (${what}${link})\n${renderDiff(c.name, c.before, c.after)}`);
       if (c.after === "") say("The empty file stays: it has no sign that init made it. Delete it by hand if you do not need it.");
-      if (!flags.remove && endsInside(c.before ?? "")) say("This file ends inside a code block or a comment that is not closed, so an agent may not read the note. Close it first.");
+      if (!flags.remove && !hasNote(c) && endsInside(c.before ?? "")) say("This file ends inside a code block or a comment that is not closed, so an agent may not read the note. Close it first.");
     }
     say("");
     if (flags.dryRun) {

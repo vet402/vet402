@@ -2,8 +2,8 @@ export declare const NOTE_START = "<!-- vet402:start -->";
 export declare const NOTE_END = "<!-- vet402:end -->";
 /**
  * Six lines with the markers, kept short because an agent loads them in each conversation. ASCII, so the bytes
- * are the same in every encoding init accepts. -L follows the 308 that folds `//`. Single quotes: the URL comes
- * from a seller, and a shell runs `$(...)` in a bare or double-quoted word.
+ * are the same in every encoding init accepts. -L follows the 308 that folds `//`. The single quotes keep the
+ * URL as plain text for the shell.
  */
 export declare const NOTE_LINES: readonly string[];
 /** Ends the last text line in a file that init made. --remove deletes a file only when it finds this. */

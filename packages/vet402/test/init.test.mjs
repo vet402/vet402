@@ -43,7 +43,7 @@ test("the note is at most 6 lines with its markers, in ASCII, and says when, how
   assert.match(NOTE, /HTTP 402/);
   assert.ok(NOTE_LINES.slice(1, -1).join(" ").split(/\s+/).length <= 125);
   // The short form comes first. -L is needed: the server folds the // with a 308.
-  // Single quotes: the URL comes from a seller, and a shell runs $(...) in a bare or double-quoted word.
+  // The single quotes keep the URL as plain text for the shell.
   assert.ok(NOTE.includes("- Run `curl -sL 'https://vet402.com/https://host/path'`. For a URL with `?`: `curl -sG https://vet402.com/api/v1/check --data-urlencode 'url=URL'`. Keep the single quotes, and write `'` in the URL as `%27`."));
   assert.match(NOTE, /`WARN` = failed, old or incomplete record: read the reasons, ask your user before paying\./);
   assert.match(NOTE, /Stay within your user's spending limit/);
@@ -174,7 +174,7 @@ test("--remove deletes a file that holds nothing but the note, says so first, an
   assert.equal((await p.run(["--yes", "--file", "AGENTS.md"])).code, 0);
   const shown = await p.run(["--remove"]);
   assert.equal(shown.code, 2);
-  assert.match(shown.out, /AGENTS\.md \(delete, init made it and nothing else is in it\)\n--- a\/AGENTS\.md\n\+\+\+ \/dev\/null\n@@ -1,6 \+0,0 @@/);
+  assert.match(shown.out, /AGENTS\.md \(delete, init made it and nothing is outside the note\)\n--- a\/AGENTS\.md\n\+\+\+ \/dev\/null\n@@ -1,6 \+0,0 @@/);
   assert.ok(existsSync(join(p.dir, "AGENTS.md")));
   const done = await p.run(["--remove", "--yes"]);
   assert.match(done.out, /Deleted AGENTS\.md/);
@@ -496,7 +496,17 @@ test("a CLAUDE file that keeps Claude Code from reading AGENTS.md is named", asy
   assert.doesNotMatch((await local.run([])).out, /skips AGENTS\.md/);
   const above = project(t);
   writeFileSync(join(above.base, "CLAUDE.md"), "up\n");
-  assert.match((await above.run([])).out, /reads \S+\/CLAUDE\.md and skips AGENTS\.md here\. .*--file CLAUDE\.md\./);
+  assert.match((await above.run([])).out, /reads \S+\/CLAUDE\.md and skips AGENTS\.md here\. To reach it too, add a CLAUDE\.md here with the line @AGENTS\.md\./);
+  // A CLAUDE.local.md that imports AGENTS.md reaches the note. One that init cannot use does not stop init.
+  const imports = project(t, { "CLAUDE.local.md": "@AGENTS.md\n", "AGENTS.md": "a\n" });
+  assert.doesNotMatch((await imports.run([])).out, /skips AGENTS\.md/);
+  const broken = project(t, { "CLAUDE.local.md": `${NOTE_START}\n`, "AGENTS.md": "a\n" });
+  assert.equal((await broken.run(["--yes"])).code, 0);
+  const shared = project(t, { "AGENTS.md": "a\n" });
+  writeFileSync(join(shared.base, "mine.md"), "m\n");
+  symlinkSync(join(shared.base, "mine.md"), join(shared.dir, "CLAUDE.local.md"));
+  assert.equal((await shared.run(["--yes"])).code, 0);
+  assert.equal(readFileSync(join(shared.base, "mine.md"), "utf8"), "m\n");
   const own = project(t, { "CLAUDE.md": "c\n", "AGENTS.md": "a\n" });
   writeFileSync(join(own.base, "CLAUDE.md"), "up\n");
   assert.doesNotMatch((await own.run([])).out, /skips AGENTS\.md/);
@@ -510,7 +520,10 @@ test("a CLAUDE file that keeps Claude Code from reading AGENTS.md is named", asy
 
 test("a file that ends inside an open code block or comment gets a warning on the screen", async (t) => {
   for (const s of ["```\ncode\n", "~~~~\n~~~\n", "a\n<!-- open\n", "```js\n``` x\n"]) assert.equal(endsInside(s), true, s);
-  for (const s of ["", "a\n", "```\ncode\n```\n", "<!-- a -->\n", "use `<!--` here\n", "```\n<!--\n```\n", "```inline```\n"]) assert.equal(endsInside(s), false, s);
+  for (const s of ["", "a\n", "```\ncode\n```\n", "<!-- a -->\n", "use `<!--` here\n", "```\n<!--\n```\n", "```inline```\n", "- ```js\n  x\n  ```\n", "1. a\n    ```\n    x\n    ```\n", "<!--\n```\n-->\n"]) assert.equal(endsInside(s), false, s);
   const p = project(t, { "AGENTS.md": "```\ncode\n" });
   assert.match((await p.run([])).out, /ends inside a code block or a comment that is not closed/);
+  // The note above the open block is read, so an update has no warning.
+  const q = project(t, { "AGENTS.md": `${withNote("a\n").replace("- `BLOCK`", "- Old")}\n\`\`\`\nopen\n` });
+  assert.doesNotMatch((await q.run([])).out, /not closed/);
 });
