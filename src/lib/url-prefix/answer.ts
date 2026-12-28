@@ -5,6 +5,7 @@
 // ============================================================
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { ledgerAmountOf, offerAmountOf } from "@/lib/answer-summary/amount";
+import { otherMethodAnswer, otherMethodCheckNext } from "@/lib/answer-summary/other-methods";
 import { amountUnreadable } from "@/lib/answer-summary/before-pay";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { UNJUDGED_ATTEMPT, unjudgedAttempts } from "@/lib/answer-summary/summary";
@@ -30,6 +31,9 @@ const DROPPED_LEAD = "CHECK THE FULL URL.";
 const DROPPED_SCOPE = "vet402 did not look up the full URL. For the address without the part that was dropped, the answer is";
 
 function verdictLine(check: CheckJson, dropped: boolean): string {
+  // 前置きの形は method を受けない。別の method の記録がある時は、その判定まで 1 行目で言う。
+  const others = check.not_in_catalog && !check.recommendation ? (check.other_methods ?? []) : [];
+  if (others.length > 0) return otherMethodAnswer(others, dropped ? `${DROPPED_LEAD} ${DROPPED_SCOPE} NO RECORD.` : "NO RECORD.", null);
   if (check.not_in_catalog && !check.recommendation) return dropped ? `${DROPPED_LEAD} ${URL_PREFIX_NO_RECORD_DROPPED}` : `NO RECORD. ${NO_RECORD_LINE}`;
   const word = check.recommendation ?? "NO VERDICT";
   return dropped ? `${DROPPED_LEAD} ${DROPPED_SCOPE} ${word}: ${verdictReason(check)}` : `${word}. ${verdictReason(check)}`;
@@ -87,7 +91,7 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
     : check.recommendation
       ? verdictNextStep(check.recommendation, check.reason_codes, check.verified_terms)
       : check.not_in_catalog
-        ? `${otherMethod ? `${otherMethod} ` : ""}${NO_RECORD_STEP} Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
+        ? check.other_methods?.length ? otherMethodCheckNext(check.other_methods, NO_RECORD_STEP) : `${otherMethod ? `${otherMethod} ` : ""}${NO_RECORD_STEP} Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
         : NO_RECORD_STEP;
   const match = d.terms && ADDRESS_RE.test(d.terms.payTo) ? matchLine(check.verified_terms) : null;
   const lines = [

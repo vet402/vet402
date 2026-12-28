@@ -1945,7 +1945,7 @@
             "type": "boolean"
           },
           "next_action": {
-            "description": "Plain-language next step for the verdict, or for an answer without one.",
+            "description": "Plain-language next step.",
             "nullable": true,
             "type": "string"
           },
@@ -1955,6 +1955,13 @@
           "note": {
             "nullable": true,
             "type": "string"
+          },
+          "other_methods": {
+            "description": "Present on GET /api/v1/check, GET /api/v1/decision?url= and MCP check_x402_seller when vet402 has no listing of this URL for the method you asked about and has one with another method. Each row has that method, its recommendation (BLOCK included) and the check_url that reads it. recommendation of this answer stays null.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
           },
           "pay_to_flags": {
             "description": "Since 2026-12-07, shown only. Same as DecisionResult.pay_to_flags. Empty when nothing matched or the URL is not in the catalog.",

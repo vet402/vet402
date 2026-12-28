@@ -12697,6 +12697,13 @@ components:
         canonical_url: { type: string, nullable: true }
         method: { type: string, nullable: true }
         not_in_catalog: { type: boolean }
+        other_methods:
+          type: array
+          description: >-
+            Present on GET /api/v1/check, GET /api/v1/decision?url= and MCP check_x402_seller when vet402 has no listing of this URL
+            for the method you asked about and has one with another method. Each row has that method, its recommendation (BLOCK
+            included) and the check_url that reads it. recommendation of this answer stays null.
+          items: { type: object }
         recommendation:
           type: string
           nullable: true
@@ -12846,7 +12853,7 @@ components:
         next_action:
           type: string
           nullable: true
-          description: Plain-language next step for the verdict, or for an answer without one.
+          description: Plain-language next step.
         rules_version:
           type: string
           description: Decision rules version for recommendation.

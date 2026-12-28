@@ -23,9 +23,9 @@ import { ABSOLUTE_URL_ERROR } from "@/lib/mcp/text";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { Recommendation } from "@/lib/decision/rules";
 import type { CheckSellerOutput, NextActionV1Out } from "@/lib/mcp/schemas";
-import { rankNearListings, readNearListings } from "@/lib/resolve/related-listings";
 import { otherInputText } from "@/lib/answer-summary/before-pay";
 import { PRESIGN_CALL_HOW, presignCall } from "@/lib/answer-summary/presign-call";
+import { checkUrlOf, otherMethodBlockNext, otherMethodSummary, otherMethodVerdicts, type OtherMethodVerdict } from "@/lib/answer-summary/other-methods";
 import { signedJson } from "@/lib/signing/response-signature";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -63,57 +63,11 @@ const PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION: NextActionV1Out = {
 };
 
 /** 同じ URL の、別の method の掲載とその判定。答えた method の掲載が無い時だけ答えに入る。 */
-export type OtherMethodVerdict = { method: string; recommendation: Recommendation | null; check_url: string };
-const OTHER_METHODS_MAX = 3;
-
-/**
- * 記録が別の method だけにある時の、その判定。check と同じ読み手で読むので、呼び手の名簿も同じに当たる。
- * related_listings は BLOCK の掲載を出さないので、それだけを見ると BLOCK の売り手が「記録が無い」と読める。
- * 読めなければ空にして、主の答えは落とさない。
- */
-async function otherMethodVerdicts(deps: CheckSellerDeps, url: string, method: string | null, network: string | undefined): Promise<OtherMethodVerdict[]> {
-  try {
-    const near = rankNearListings(url, method ?? undefined, await (deps.nearListings ?? readNearListings)(url));
-    const methods = [...new Set(near.filter((n) => n.relation === "other_method").map((n) => n.row.method.toUpperCase()))].slice(0, OTHER_METHODS_MAX);
-    const rows = await Promise.all(
-      methods.map(async (m) => {
-        const out = await getCheckSellerCached(deps, { url, method: m, ...(network ? { network } : {}) });
-        return out.not_in_catalog && out.recommendation === null ? [] : [{ method: m, recommendation: out.recommendation, check_url: checkUrlOf(url, m, network) }];
-      }),
-    );
-    return rows.flat();
-  } catch (error) {
-    logServerErrorSafe("presign_other_methods", error);
-    return [];
-  }
-}
-
-const checkUrlOf = (url: string, method: string | null, network: string | undefined): string =>
-  `https://vet402.com/api/v1/check?url=${encodeURIComponent(url)}${method ? `&method=${method}` : ""}${network ? `&network=${encodeURIComponent(network)}` : ""}`;
-
-const verdictWord = (r: Recommendation | null): string => r ?? "no verdict";
-
-/** 別の method の記録がある時の最初の 1 文。BLOCK があれば、払わないと言う。 */
-function otherMethodSummary(others: readonly OtherMethodVerdict[]): string {
-  const list = others.map((o) => `${o.method} (${verdictWord(o.recommendation)})`).join(", ");
-  const blocked = others.some((o) => o.recommendation === "BLOCK");
-  return (
-    (blocked ? "Do not pay before your user decides. " : "") +
-    `vet402 has a record of this URL with another method: ${list}. It has none for the method you asked about, so it compared nothing. ` +
-    (blocked ? "Tell your user about the BLOCK." : "Check the method you will call, and ask your user before you pay without a record.")
-  );
-}
-
-/** 別の method の判定が BLOCK の時の次の一手。記録が無い時の文（利用者が許せば払ってよい）だけを返さない。 */
-function otherMethodBlockNext(others: readonly OtherMethodVerdict[], next: string | NextActionV1Out | null): string | null {
-  const row = others.find((o) => o.recommendation === "BLOCK");
-  if (!row || checkNextActionIsStructured(next)) return null;
-  return `Do not pay before your user decides. vet402 answers BLOCK for this URL with ${row.method}: ${row.check_url}`;
-}
+export type { OtherMethodVerdict };
 
 /** 答えの最初の 1 文。どの offer が記録と一致したか。一致が無ければ、払わないと言う。 */
-export function presignSummary(accepts: readonly PresignAcceptResult[], recommendation: Recommendation | null, otherInput = "", others: readonly OtherMethodVerdict[] = []): string {
-  if (accepts.some((a) => a.terms_match === null)) return others.length > 0 ? otherMethodSummary(others) : "vet402 has no listing for this URL, so it compared nothing. Ask your user before you pay a seller without a record.";
+export function presignSummary(accepts: readonly PresignAcceptResult[], recommendation: Recommendation | null, otherInput = "", others: readonly OtherMethodVerdict[] = [], method: string | null = null): string {
+  if (accepts.some((a) => a.terms_match === null)) return others.length > 0 ? otherMethodSummary(others, method) : "vet402 has no listing for this URL, so it compared nothing. Ask your user before you pay a seller without a record.";
   const hit = accepts.filter((a) => a.terms_match === true);
   const miss = accepts.filter((a) => a.terms_match !== true);
   const list = (rows: readonly PresignAcceptResult[]) => rows.map((a) => `accepts[${a.index}]`).join(", ");
@@ -453,11 +407,11 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const decision = await termsDecisionForCheckOutput(deps, url, parsed.method, out, cacheTiming, networkParsed.pickOpts.network);
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision);
     const termsMs = performance.now() - tTerms;
-    const others = out.not_in_catalog && out.recommendation === null ? await otherMethodVerdicts(listDeps, url, parsed.method, networkParsed.pickOpts.network) : [];
+    const others = await otherMethodVerdicts(out, deps, { url, method: parsed.method, network: networkParsed.pickOpts.network }, (input) => getCheckSellerCached({ ...listDeps, captureUsageNetwork: undefined }, input));
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);
     const version = parsed.challenge.x402Version;
     const body: Record<string, unknown> = {
-      summary: presignSummary(accepts, out.recommendation, otherInputText({ url, method: out.method ?? null, listed: out.canonical_url }), others),
+      summary: presignSummary(accepts, out.recommendation, otherInputText({ url, method: out.method ?? null, listed: out.canonical_url }), others, parsed.method),
       resource_url: url,
       resource_url_source: source,
       canonical_url: out.canonical_url,
@@ -469,7 +423,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       reason_codes: out.reason_codes,
       ...(out.recommendation === "BLOCK" ? { reasons: out.reasons } : {}),
       truncated: out.truncated,
-      next_action: otherMethodBlockNext(others, out.next_action) ?? presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation),
+      next_action: (checkNextActionIsStructured(out.next_action) ? null : otherMethodBlockNext(others)) ?? presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation),
       spending_halted: out.spending_halted,
       verified_terms: out.verified_terms,
       verified_pay_to_by_network: out.verified_pay_to_by_network,

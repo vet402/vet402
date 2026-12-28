@@ -17,6 +17,7 @@ import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatc
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
 import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
+import { otherMethodAnswer, otherMethodCheckNext, type OtherMethodVerdict } from "./other-methods";
 import { othersText, type Others30d } from "./others";
 import { PRESIGN_CALL_HOW, presignCall } from "./presign-call";
 import { amountVsLastPrice, MONEY_BEFORE_PAYING, testCountsText, UNJUDGED_ATTEMPT, unjudgedAttempts, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
@@ -49,6 +50,8 @@ export type BeforePayOptions = {
   mouth?: "mcp" | "rest";
   /** 呼び手が聞いた URL と、答えた掲載。REST の next の 1 本と、クエリの違う掲載だと言うために使う。 */
   asked?: { url: string; method: string | null; listed: string | null };
+  /** 聞かれた method の掲載が無い時の、同じ URL の別の method の判定。 */
+  otherMethods?: readonly OtherMethodVerdict[];
 };
 
 const TERMS = ["network", "pay_to", "asset", "amount"] as const;
@@ -166,6 +169,8 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   // BLOCK より後に見る。名簿で止めた相手は、記録が無くても recommendation が BLOCK で、not_in_catalog は true のまま。
   if (input.not_in_catalog) {
     const otherMethod = otherMethodNextStep(input.related_listings);
+    const others = opts.otherMethods ?? [];
+    if (others.length > 0) return { answer: otherMethodAnswer(others, ASK_LEAD, opts.asked?.method ?? null), do: "ask_user", next: otherMethodCheckNext(others, NO_RECORD_STEP) };
     return { answer: `${ASK_LEAD} vet402 has no record of this URL, so it cannot say whether it delivers.`, do: "ask_user", next: `${NO_RECORD_STEP} ${otherMethod ?? LIVE}` };
   }
   if (input.recommendation === null) {

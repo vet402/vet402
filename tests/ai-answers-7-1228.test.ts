@@ -12,12 +12,14 @@ import { renderDocsMarkdown } from "@/app/docs/md/pages";
 import { beforePaySummary, type BeforePayInput, type SentTerms } from "@/lib/answer-summary/before-pay";
 import { withReadableTerms } from "@/lib/answer-summary/check-terms";
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
+import { handleCheck, type CheckHandlerOptions } from "@/lib/api/check-handler";
 import { handlePresign } from "@/lib/api/presign-handler";
 import { X402_FETCH_HOOKS } from "@/lib/docs/safe-pay-page-text";
 import { wordsInNoRow } from "@/lib/find/terms";
 import { answerText } from "@/lib/mcp/answer-text";
 import { checkSellerOutput } from "@/lib/mcp/schemas";
-import type { McpDeps } from "@/lib/mcp/tools";
+import { registerVet402Tools, type McpDeps } from "@/lib/mcp/tools";
+import { urlPrefixAnswerText } from "@/lib/url-prefix/answer";
 import { AUTHORIZATION_CHECK } from "@/lib/x402-errors/commands";
 import { X402_ERRORS } from "@/lib/x402-errors/catalog";
 import { TIMED_OUT } from "@/lib/x402-errors/index-columns";
@@ -129,6 +131,89 @@ test("presign: 記録が別の method だけにある時、その判定を先に
   assert.equal("other_methods" in listed, false, "聞かれた method の記録がある時は足さない");
   const down = await presign(otherMethodDeps({ POST: "BLOCK" }, { nearListings: async () => { throw new Error("down"); } } as Any));
   assert.deepEqual([down.recommendation, "other_methods" in down], [null, false]);
+});
+
+async function check(deps: McpDeps, query = "&method=GET", options: CheckHandlerOptions = { completeUrl: true, allowEndpointPin: true }): Promise<Any> {
+  __setCheckSellerCacheForTests(passthrough);
+  const res = await handleCheck(new Request(`https://vet402.com/api/v1/check?url=${encodeURIComponent(URL_A)}${query}`), deps, options);
+  assert.equal(res.status, 200);
+  return res.json();
+}
+async function mcpCheck(deps: McpDeps, args: object = { method: "GET" }): Promise<{ full: Any; text: Any }> {
+  const handlers = new Map<string, (args: object) => Promise<Any>>();
+  registerVet402Tools({ registerTool: (name: string, _config: unknown, handler: never) => void handlers.set(name, handler) } as never, deps, { unavailable: false });
+  const r = await handlers.get("check_x402_seller")!({ url: URL_A, ...args });
+  return { full: r.structuredContent, text: JSON.parse(r.content[0].text) };
+}
+
+test("check と MCP check: 記録が別の method だけにある時、その判定を言う。recommendation は null のまま", async () => {
+  for (const verdict of ["BLOCK", "WARN", "ALLOW", null] as const) {
+    const world = () => otherMethodDeps({ POST: verdict });
+    const mcp = await mcpCheck(world());
+    assert.equal(checkSellerOutput.safeParse(mcp.full).success, true);
+    for (const [mouth, b] of [["rest", await check(world())], ["mcp", mcp.full], ["mcp text", mcp.text]] as const) {
+      const where = `${mouth} ${verdict}`;
+      assert.deepEqual([b.not_in_catalog, b.recommendation, b.summary.do], [true, null, "ask_user"], where);
+      assert.deepEqual(b.other_methods.map((o: Any) => [o.method, o.recommendation]), [["POST", verdict]], where);
+      assert.match(b.other_methods[0].check_url, /&method=POST$/);
+      const word = verdict ?? "no verdict";
+      const stop = verdict === "BLOCK" ? "Do not pay before your user decides. " : "";
+      assert.equal(b.summary.answer, `Ask the person first. ${stop}vet402 has a record of this URL with another method: POST (${word}). It has none for the method you asked about.`, where);
+      if (verdict === "BLOCK") {
+        assert.match(b.summary.next, /^Do not pay before your user decides\. vet402 answers BLOCK for this URL with POST: https:/, where);
+        if (mouth !== "mcp text") assert.equal(b.next_action, b.summary.next, where);
+        assert.doesNotMatch(JSON.stringify([b.summary, b.next_action]), /Pay only if your user allows/, where);
+      } else {
+        assert.match(b.summary.next, /^Unknown, neither good nor bad\..*check it with method=POST: https:\S+&method=POST$/, where);
+        assert.doesNotMatch(String(b.next_action), /Do not pay before/, where);
+      }
+    }
+  }
+  const two = await check(otherMethodDeps({ POST: "ALLOW", PUT: "BLOCK" }));
+  assert.match(two.summary.answer, /^Ask the person first\. Do not pay before your user decides\. .*POST \(ALLOW\), PUT \(BLOCK\)/);
+  assert.match(two.next_action, /BLOCK for this URL with PUT/);
+});
+
+test("check: method を言わない問いは GET と POST を見たと言い、前置きの文字の答えも別の method の BLOCK を言う", async () => {
+  const b = await check(otherMethodDeps({ PUT: "BLOCK" }), "");
+  assert.match(b.summary.answer, /PUT \(BLOCK\)\. It has none for GET or POST\.$/);
+  const first = (dropped: boolean) => urlPrefixAnswerText(b, URL_A, dropped).split("\n");
+  assert.equal(first(false)[0], "NO RECORD. Do not pay before your user decides. vet402 has a record of this URL with another method: PUT (BLOCK). It has none for GET or POST.");
+  assert.match(first(true)[0]!, /^CHECK THE FULL URL\. .* NO RECORD\. Do not pay before your user decides\. .*PUT \(BLOCK\)/);
+  for (const dropped of [false, true]) {
+    const next = first(dropped).find((l) => l.startsWith("Next: "))!;
+    assert.match(next, /vet402 answers BLOCK for this URL with PUT: https:/);
+    assert.doesNotMatch(next, /Pay only if your user allows/);
+  }
+  const allow = urlPrefixAnswerText(await check(otherMethodDeps({ PUT: "ALLOW" }), ""), URL_A, false);
+  assert.match(allow, /^NO RECORD\. vet402 has a record of this URL with another method: PUT \(ALLOW\)\./);
+  assert.match(allow, /\nNext: Unknown, neither good nor bad\..*method=PUT: https:/);
+  assert.equal("other_methods" in (await check(otherMethodDeps({ POST: "BLOCK" }), "")), false, "GET と POST は、method を言わない問いが自分で読む");
+});
+
+test("check: 足すのは、無料の口で掲載が無い時だけ。読めない時は前と同じ答え。数えも足さない", async () => {
+  const plain = await check(otherMethodDeps({}));
+  assert.equal("other_methods" in plain, false);
+  assert.match(plain.summary.answer, /^Ask the person first\. vet402 has no record of this URL, so it cannot say whether it delivers\.$/);
+  const broken = { nearListings: async () => { throw new Error("down"); } } as Any;
+  assert.deepEqual(await check(otherMethodDeps({ POST: "BLOCK" }, broken)), plain);
+  let near = 0;
+  const counted = { nearListings: async () => (near++, []) } as Any;
+  const listed = await check(otherMethodDeps({ GET: "ALLOW", POST: "BLOCK" }, counted));
+  assert.deepEqual([listed.recommendation, "other_methods" in listed, near], ["ALLOW", false, 0], "聞かれた method の掲載がある時は読みもしない");
+  await check(otherMethodDeps({}, counted), "&method=GET", {});
+  assert.equal(near, 1, "有料の check は、前からの近い出品の読みだけ");
+  const paid = await check(otherMethodDeps({ POST: "BLOCK" }), "&method=GET", {});
+  assert.deepEqual(["other_methods" in paid, "summary" in paid], [false, false], "有料の check は変わらない");
+  const usage = async (listed: Record<string, string>) => {
+    const chains: string[] = [];
+    const base = otherMethodDeps(listed) as Any;
+    const decide = async (req: Any) => ({ ...(await base.decide(req)), verified_terms: TERMS });
+    const b = await check({ ...base, decide, captureUsageNetwork: (c: string) => void chains.push(c) });
+    return [b.not_in_catalog, chains];
+  };
+  assert.deepEqual(await usage({ GET: "ALLOW" }), [false, [BASE]]);
+  assert.deepEqual(await usage({ POST: "ALLOW" }), [true, []], "別の method の読みは、使用量の網に数えない");
 });
 
 const refunds = (over = {}) => ({ window_days: 30, networks_read: [BASE], read_through: null, failures_counted: 0, paid_units: "0", refunded_units: "0", refund_rate: null, ...over });

@@ -9,6 +9,7 @@ import { withNoindex } from "@/lib/api/public-read-robots";
 import { httpsUrlValidationError } from "@/lib/mcp/schemas";
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { beforePaySummary } from "@/lib/answer-summary/before-pay";
+import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/other-methods";
 import { withReadableTerms } from "@/lib/answer-summary/check-terms";
 import { notCheckedSummary } from "@/lib/answer-summary/not-checked";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT } from "@/lib/mcp/text";
@@ -226,10 +227,14 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     );
     const invalidKey = options.invalidKey ? await options.invalidKey.catch(() => false) : false;
     // 要約は MCP check_x402_seller と同じ関数。402 の受取先・資産・額はこの口に来ないので、渡せるのは網だけ。
+    // 有料の check は通らない（route は無料の check と decision?url= だけ）。
+    const otherMethods = route
+      ? await otherMethodVerdicts(out, deps, { url: urlRaw, method, network: networkParsed.pickOpts.network }, (input) => getCheckSellerCached({ ...deps, captureUsageNetwork: undefined }, input))
+      : [];
     const lead = route
-      ? { summary: beforePaySummary(out, { sent: { network: networkRaw?.trim() || undefined }, mouth: "rest", asked: { url: urlRaw, method: out.method ?? method, listed: out.canonical_url } }), already_paid: ALREADY_PAID_LINE }
+      ? { summary: beforePaySummary(out, { otherMethods, sent: { network: networkRaw?.trim() || undefined }, mouth: "rest", asked: { url: urlRaw, method: out.method ?? method, listed: out.canonical_url } }), already_paid: ALREADY_PAID_LINE }
       : {};
-    const answer = route ? { ...lead, ...withShortNotes(withReadableTerms(withoutOthers(withReceipt))) } : withPaidShape(withReceipt);
+    const answer = route ? { ...lead, ...withOtherMethods(withShortNotes(withReadableTerms(withoutOthers(withReceipt))), otherMethods) } : withPaidShape(withReceipt);
     const body = invalidKey
       ? { ...answer, api_key: CHECK_INVALID_KEY_NOTICE }
       : options.keyHint
