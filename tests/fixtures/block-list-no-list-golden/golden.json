@@ -319,7 +319,7 @@
             "l2_undeclared"
           ],
           "truncated": false,
-          "next_action": "Do not pay on this answer alone. vet402 could not compare the price in this 402 with its record. Check the amount against your own limit first. Read accepts[].reason_codes.",
+          "next_action": "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.",
           "spending_halted": false,
           "verified_terms": null,
           "verified_pay_to_by_network": [],
@@ -739,7 +739,7 @@
             "l2_undeclared"
           ],
           "truncated": false,
-          "next_action": "Do not pay on this answer alone. vet402 could not compare the price in this 402 with its record. Check the amount against your own limit first. Read accepts[].reason_codes.",
+          "next_action": "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.",
           "spending_halted": false,
           "verified_terms": null,
           "verified_pay_to_by_network": [],
@@ -1123,7 +1123,7 @@
             "l2_undeclared"
           ],
           "truncated": false,
-          "next_action": "Do not pay on this answer alone. vet402 could not compare the price in this 402 with its record. Check the amount against your own limit first. Read accepts[].reason_codes.",
+          "next_action": "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.",
           "spending_halted": false,
           "verified_terms": null,
           "verified_pay_to_by_network": [],
