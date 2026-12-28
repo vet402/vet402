@@ -22,7 +22,7 @@ Any x402 URL works. The one above is a listed seller, used only as an example.
 The output shows the verdict (`ALLOW`, `WARN`, `BLOCK`, or `UNKNOWN`). For `ALLOW`, `WARN` and `BLOCK` it also shows any reason codes and the record URL. For `UNKNOWN` it shows the reason. The verdict can change as the record ages, so read it when you are about to pay.
 
 ```bash
-curl -sL "https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code"
+curl -sL 'https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code'
 ```
 
 The JSON includes `recommendation` (`ALLOW`, `WARN`, or `BLOCK`), `reason_codes`, and `delivery` (paid attempts, delivered, and settled-but-not-delivered for the last 30 days) when vet402 has a record. `npx vet402 check` prints the same verdict in plain text. Exit code 0 is ALLOW, 1 is BLOCK, 2 is WARN or UNKNOWN.
@@ -31,7 +31,7 @@ A URL vet402 has never listed answers `UNKNOWN` with `not_in_catalog` from the C
 
 ```bash
 npx vet402 check https://seller.example/api/endpoint
-curl -sL "https://vet402.com/api/v1/check?url=https://seller.example/api/endpoint"
+curl -sL 'https://vet402.com/api/v1/check?url=https://seller.example/api/endpoint'
 ```
 
 **Add it to your agent as an MCP server** (Claude, Cursor, any MCP client. Hosted, no key, CORS open):
@@ -65,7 +65,7 @@ npm install vet402
 ```typescript
 import { check } from "vet402";
 const r = await check("https://seller.example/api/endpoint");
-if (r.recommendation === "BLOCK") throw new Error("vet402: seller did not deliver when paid");
+if (r.recommendation !== "ALLOW") throw new Error(`vet402: ${r.recommendation}`); // WARN, BLOCK or no record
 ```
 
 ERC-8004: vet402 is agent 9907 on Celo ([registration file](https://vet402.com/.well-known/agent-registration.json)). Data license: CC BY 4.0.
@@ -77,7 +77,7 @@ vet402 pays x402 sellers with its own funds and publishes every attempt. By Dece
 **BNB Chain.** vet402 pays sellers that accept USD1 (`0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d`) by EIP-3009 on eip155:56, and every settled BNB Chain row is bound to the nonce vet402 signed. To list them:
 
 ```bash
-curl -sL "https://vet402.com/api/v1/observatory/export.csv?days=90" | grep "eip155:56"
+curl -sL 'https://vet402.com/api/v1/observatory/export.csv?days=90' | grep 'eip155:56'
 ```
 
 ## Arbitrum Open House Singapore (vet402 /rwa)
@@ -278,15 +278,15 @@ curl -X POST -H "Authorization: Bearer $DEV_API_KEY" \
 
 ```bash
 # what is this URL? → resource_id, endpoint_id, payee_id (key-less)
-curl -L "http://localhost:3000/api/v1/resolve?q=https://api.example.com/v1/quote"
+curl -L 'http://localhost:3000/api/v1/resolve?q=https://api.example.com/v1/quote'
 
 # should my agent pay it? facts + recommendation in one document
 curl -L -H "Authorization: Bearer $DEV_API_KEY" \
-  "http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payer"
+  'http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payer'
 
 # should this seller serve this payer? (seller mode, post-settlement)
 curl -L -H "Authorization: Bearer $DEV_API_KEY" \
-  "http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payee&payer=0x..."
+  'http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payee&payer=0x...'
 
 # The rest of the §7.3 / §9.1 family — all key-less:
 #   GET /api/v1/resources/<resource_id>                    the Resource, payees, links

@@ -21,6 +21,7 @@ export const metadata: Metadata = pageMetadata({
   title: DOCS_SAFE_PAY_TITLE,
   description: DOCS_SAFE_PAY_DESCRIPTION,
   path: "/docs/safe-pay",
+  markdown: true,
   perRouteOgImage: true,
 });
 

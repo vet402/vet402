@@ -577,7 +577,7 @@ test(".md: 正典の頁を canonical に指し、無い slug は 404。/errors/<
   assert.equal(one.headers.get("link"), `<${SITE_URL}/errors/${slug}>; rel="canonical"`);
   assert.equal((await call("nope")).status, 404);
   assert.equal(x402ErrorBySlug("nope"), null);
-  const rewrites = (await nextConfig.rewrites!()) as { source: string; destination: string }[];
+  const rewrites = ((await nextConfig.rewrites!()) as { afterFiles: { source: string; destination: string }[] }).afterFiles;
   assert.ok(rewrites.some((r) => r.source === "/errors/:slug.md" && r.destination === "/errors/md/:slug"));
 });
 
