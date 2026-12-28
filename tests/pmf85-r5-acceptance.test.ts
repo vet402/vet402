@@ -1,4 +1,5 @@
 // PMF85 r5: /connect keyless paths, /status 7-day roll-up and Cause column, /legal/notice dates.
+import { legalDay } from "./helpers/legal-day";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -117,5 +118,5 @@ test("G: /legal/notice revision and last updated use LEGAL_NOTICE_DISPLAY", asyn
   assert.match(notice, /LEGAL_NOTICE_DISPLAY/);
   assert.match(notice, new RegExp(`Last updated: \\{LEGAL_NOTICE_DISPLAY\\}`));
   assert.doesNotMatch(notice, /Last updated: November 8, 2026/);
-  assert.equal(LEGAL_NOTICE_DISPLAY, "December 29, 2026"); // 2026-12-27: 売り手プランと Pro（USDC）の払い方・提供の時期・返金を足した
+  assert.equal(LEGAL_NOTICE_DISPLAY, legalDay()); // 2026-12-27: 売り手プランと Pro（USDC）の払い方・提供の時期・返金を足した
 });

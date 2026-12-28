@@ -114,9 +114,11 @@ export default async function PrivacyPage() {
             </li>
             <li>
               <strong>Payments you report with an API key</strong> (<code>x402_payments</code>): the paying wallet
-              address, the transaction hash, the network, the amount, the token, the receiving address, the resource text
-              you sent, the internal id of your key, whether a signature proved control of the wallet, and the times. The
-              signature is not stored
+              address, the transaction hash, the network, the amount you reported, the amount read from the chain and
+              whether the two match, the token, the receiving address, the resource text you sent, the internal id of your
+              key, whether a signature proved control of the wallet, the time of the transaction and the time the report
+              arrived. The signature is not stored. These rows have no scheduled deletion, and they stay with the internal
+              key id after the account is deleted
             </li>
             <li>
               <strong>Webhooks, watchlist entries and payee watchers you set up</strong> (<code>webhooks</code>,{" "}
@@ -264,7 +266,9 @@ export default async function PrivacyPage() {
               <code>GET /api/v1/find</code> as <code>rest:find</code>, <code>/api/v1/paid/find</code> as{" "}
               <code>paid:find</code>). It also counts requests for <code>/.well-known/agent-card.json</code>,{" "}
               <code>/.well-known/agent.json</code>, <code>/llms.txt</code>, <code>/llms-full.txt</code> and{" "}
-              <code>/.well-known/x402</code>, under routes that start with <code>discovery:</code>. Since 2026-10-28 the same table also counts calls to
+              <code>/.well-known/x402</code>, under routes that start with <code>discovery:</code>. Since 2026-12-27 it also
+              counts seller checks opened as https://vet402.com/ followed by a seller URL, under the route{" "}
+              <code>rest:url-prefix</code>. Since 2026-10-28 the same table also counts calls to
               the MCP server at https://vet402.com/mcp that are answered with HTTP 200, under the
               routes <code>mcp:initialize</code>, <code>mcp:check_x402_seller</code>,{" "}
               <code>mcp:check_my_x402_endpoint</code>, <code>mcp:find_x402_sellers</code> and{" "}
@@ -295,7 +299,8 @@ export default async function PrivacyPage() {
               <code>keyless_daily_limit</code> when a key-less call (a seller check on /api/v1/check or the /check
               page, a decision, or an MCP tool other than check_x402_seller) is past the free limit for that
               UTC day (HTTP 402 when a payment rail is configured, HTTP 429 when it is not, and an MCP tool
-              error under the route <code>mcp:</code> and the tool name, or <code>mcp:other_tool</code>), or{" "}
+              error under the route <code>mcp:</code> and the tool name, or <code>mcp:other_tool</code>, and since 2026-12-27 a seller
+              URL put after https://vet402.com/ (HTTP 429), counted under the route <code>rest:check</code>), or{" "}
               {/* 2026-12-14: src/lib/keyless-daily/usage.ts の使い切りの数 */}
               <code>keyless_daily_limit_reached</code> when a key-less caller uses the last free call of that
               UTC day (once per caller and day, with no IP address), or{" "}
@@ -327,7 +332,8 @@ export default async function PrivacyPage() {
             {/* 2026-12-14 特命A の発注（オーナー 14:21 承認の方針）。src/lib/api/host-lookup.ts・scripts/sql/2026-12-14-host-lookup-daily.sql */}
             <li>
               <strong>Checked host counts</strong> (<code>host_lookup_daily</code>, since 2026-12-18): when a
-              seller check (<code>/api/v1/check</code>, the <code>/check</code> page, <code>/api/v1/decision</code>,{" "}
+              seller check (<code>/api/v1/check</code>, the <code>/check</code> page, a seller URL put after
+              https://vet402.com/, <code>/api/v1/decision</code>,{" "}
               <code>/api/v1/resources/{"{id}"}/decision</code> or an MCP tool that takes a seller URL) returns an answer,
               vet402 adds one to a count per UTC day, host name of the checked URL and caller kind (
               <code>self-monitor</code>, <code>keyed</code>, <code>mcp</code>, <code>crawler</code>,{" "}

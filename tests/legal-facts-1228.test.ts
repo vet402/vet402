@@ -8,8 +8,10 @@ import "next/dist/server/node-environment-baseline";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { URL_PREFIX_USAGE_ROUTE } from "@/lib/api/client-usage";
 import { callerHashHex } from "@/lib/api/keyless-callers";
 import { APPROVAL_HEADER_TTL_MS, APPROVAL_TTL_MS } from "@/lib/approve/constants";
+import { x402Payments } from "@/lib/db/schema";
 import { lookupCallerHash, lookupCallerMaterial } from "@/lib/decision/lookup-caller";
 import { KEY_ISSUANCE_MAIL_SUBJECT, buildKeyIssuanceMail } from "@/lib/onboarding/key-issuance-mail";
 
@@ -173,4 +175,20 @@ test("terms: section 16 names the keyed calls that use the quota", () => {
   assert.doesNotMatch(terms, /quota on the score API/);
   assert.match(terms, /uses one lookup for each URL it accepts/);
   assert.match(readFileSync("src/app/connect/page.tsx", "utf8"), /When you need a key/);
+});
+
+test("privacy: checks opened with a seller URL after vet402.com are in the three counts", () => {
+  assert.match(privacy, /Since 2026-12-27 it also counts seller checks opened as https:\/\/vet402\.com\/ followed by a seller URL, under the route rest:url-prefix\./);
+  assert.match(privacy, /the \/check page, a seller URL put after https:\/\/vet402\.com\/, \/api\/v1\/decision/);
+  assert.match(privacy, /and since 2026-12-27 a seller URL put after https:\/\/vet402\.com\/ \(HTTP 429\), counted under the route rest:check\)/);
+  assert.equal(URL_PREFIX_USAGE_ROUTE, "rest:url-prefix");
+  const route = readFileSync("src/app/check/text/route.ts", "utf8");
+  assert.match(route, /handleKeylessCheckRoute\(checkRequest\(request, target\.url\), URL_PREFIX_USAGE_ROUTE, undefined, "rest:check"\)/);
+});
+
+test("privacy: a reported payment lists the columns of x402_payments", () => {
+  assert.match(privacy, /the amount you reported, the amount read from the chain and whether the two match/);
+  assert.match(privacy, /the time of the transaction and the time the report arrived\. The signature is not stored\./);
+  assert.ok(x402Payments.onchainAmount && x402Payments.amountVerified && x402Payments.blockTimestamp && x402Payments.createdAt);
+  assert.ok(!Object.keys(x402Payments).some((k) => /signature/i.test(k)));
 });
