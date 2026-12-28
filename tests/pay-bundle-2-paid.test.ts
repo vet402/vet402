@@ -140,11 +140,12 @@ const as = <T,>(kind: "rejected" | "limited", run: () => Promise<T>): Promise<T>
   );
 const bodyOf = async (res: Response) => (await res.clone().json()) as Record<string, unknown>;
 
-async function refusedForKey(res: Response, status = 401, error = "invalid_api_key") {
+async function refusedForKey(res: Response, status = 401, error = "invalid_api_key", charged: false | "unknown" = false) {
   const body = await bodyOf(res);
   assert.equal(res.status, status, JSON.stringify(body));
   assert.equal(body.error, error);
-  assert.equal(body.charged, false);
+  assert.equal(body.charged, charged);
+  if (charged) assert.doesNotMatch(String(body.message), /Nothing was charged/);
   assert.ok(typeof body.message === "string" && body.message.length > 20);
   assert.match(String(body.documentation), /^https:\/\/vet402\.com\//);
   assert.equal(body.accepts, undefined);
@@ -217,12 +218,38 @@ for (const lane of LANES) {
     assert.equal((await lane.call(sig)).status, 503);
     w.store.claim = claim;
     assert.equal(w.settles, 0);
-    await as("rejected", async () => refusedForKey(await lane.call(sig, { bearer: true })));
+    // 行はもうある。この要求は送らないが、同じ署名の別の要求が送ったかは言い切れない。
+    await as("rejected", async () => refusedForKey(await lane.call(sig, { bearer: true }), 401, "invalid_api_key", "unknown"));
     assert.equal(w.settles, 0);
     assert.equal((await lane.call(sig)).status, 200);
     assert.equal(w.settles, 1);
   });
 }
+
+for (const lane of LANES) {
+  test(`${lane.name}: the same payment is settled by another request while the key is read; the answer is the result, not "nothing was charged"`, async () => {
+    const sig = await lane.sign(freshAccount());
+    const res = await runWithResolveApiKeyAttemptOverrideForPaidCheckTest(
+      async (): Promise<ApiKeyAttempt> => {
+        const other = await runWithResolveApiKeyAttemptOverrideForPaidCheckTest(null, () => lane.call(sig));
+        assert.equal(other.headers.get("X-Payment-Status"), "settled");
+        return { kind: "rejected", error: reply({ error: "invalid_api_key" }, 401) };
+      },
+      () => lane.call(sig, { bearer: true }),
+    );
+    assert.equal(res.status, 200, JSON.stringify(await bodyOf(res)));
+    assert.deepEqual([res.headers.get("X-Payment-Status"), res.headers.get("x-vet402-key"), w.settles], ["already_settled", "invalid", 1]);
+  });
+}
+
+test("an answer without a payment does not call itself the result of a payment", async () => {
+  await as("rejected", async () => {
+    let res = await LANES[0]!.call(null, { bearer: true });
+    for (let i = 0; i < 70 && res.status !== 429; i++) res = await LANES[0]!.call(null, { bearer: true });
+    assert.equal(res.status, 429);
+    assert.doesNotMatch(JSON.stringify(await bodyOf(res)), /result of the payment/);
+  });
+});
 
 test("GET /api/v1/check past the free calls: the paid answer says that the key was not valid, as the free answer does", async () => {
   const pay = async (bearer: boolean) =>

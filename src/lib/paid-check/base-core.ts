@@ -200,7 +200,7 @@ type Ctx = {
   facilitatorPayment?: (payment: BasePaymentPayload) => BasePaymentPayload;
   mismatchReason?: (payment: BasePaymentPayload) => Promise<string>;
   /** 新しく settle してはいけない時（付いてきた API の鍵が無効など）の断り。払い終えた支払いの再送は止めない。 */
-  refuseNewPayment?: () => Promise<NextResponse | null>;
+  refuseNewPayment?: (charged?: false | "unknown") => Promise<NextResponse | null>;
   /** この要求の settle が済んだ時に 1 回だけ呼ぶ。 */
   onSettled?: () => void;
 };
@@ -525,7 +525,7 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
   }
 
   // verify の後に見る。行が無くても着地している署名は、ここへ来る前に答えを返し終えている。
-  const refused = await c.refuseNewPayment?.();
+  const refused = await refuseUnsent(c, intake);
   if (refused) return refused;
 
   const built = await buildAnswer(c);
@@ -559,6 +559,24 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
     return recordUnavailable(c);
   }
   return claimAndSettle(c, intake, built);
+}
+
+/**
+ * 新しく settle しない断り。鍵を読む間に、同じ署名の別の要求が進んでいることがあるので、断る前に行を読み直す。
+ * 行が無い時だけ charged:false。送った後の行ならその答え。まだ送っていない行と、読めない時は "unknown"。
+ */
+async function refuseUnsent<P>(c: CoreCtx<P>, intake: Intake<P>, built?: BuiltAnswer): Promise<NextResponse | null> {
+  const refused = await c.refuseNewPayment?.();
+  if (!refused) return null;
+  try {
+    const row = await c.deps.store.get(intake.key);
+    if (!row) return refused;
+    const unsent = row.state === "received" || (row.state === "settling" && !row.leaseActive && row.settleCalls === 0);
+    if (!unsent) return await continueRow(c, intake, row, built);
+  } catch (err) {
+    logServerErrorSafe("payment_core_read", err);
+  }
+  return (await c.refuseNewPayment?.("unknown")) ?? refused;
 }
 
 /** 締め切りを過ぎたので、この要求では送らない。取られていないと言うのは、今読んで行が無い時だけ。 */
@@ -736,7 +754,7 @@ async function tryResolve<P>(c: CoreCtx<P>, row: PaymentRow): Promise<PaymentRow
 /** リースを取り、取れた者だけが settle を 1 回送る。負けた者は行の結果で答える。 */
 async function claimAndSettle<P>(c: CoreCtx<P>, intake: Intake<P>, built: { answer: Response; chargeable: boolean }): Promise<NextResponse> {
   const { store } = c.deps;
-  const refused = await c.refuseNewPayment?.();
+  const refused = await refuseUnsent(c, intake, built);
   if (refused) return refused;
   const token = randomUUID();
   let claimed: PaymentRow | null;

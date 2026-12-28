@@ -249,6 +249,18 @@ async function gated402(request: NextRequest, error?: string): Promise<NextRespo
   return await payment402(request, gate.ok ? gate.headers : {}, error);
 }
 
+/** MPP pull の締め切り。放送の前でも、同じ取引を別の要求が放送したかは、ここでは読んでいない。 */
+function pullTooSlow(charged: false | "unknown"): NextResponse {
+  return NextResponse.json(
+    errorBody({
+      error: "too_slow_retry",
+      charged,
+      message: "vet402 ran out of time before it could answer. This request did not send the transaction. Send the same Authorization header again. Do not sign a new payment.",
+    }),
+    { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "1" } },
+  );
+}
+
 const CORE_RESPONDERS: BaseCoreResponders = {
   payment402: gated402,
   tooSlow,
@@ -555,7 +567,7 @@ async function answerPaidMpp(
         const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "too_slow", p.mppDeps, p.prepaidWrite);
         return unusedPrepaidAnswer(mppTooSlow(headers), prepaidTx, kept, headers);
       }
-      return p.landed ? landedNoAnswer(tooSlow(false), request) : tooSlow(false);
+      return p.landed ? landedNoAnswer(pullTooSlow(false), request) : pullTooSlow("unknown");
     }
     let answerBody: string;
     try {

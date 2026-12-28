@@ -12,6 +12,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { NextResponse, type NextRequest } from "next/server";
 import { errorBody } from "@/lib/api/error-body";
 import { resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
+import { readBodyCapped } from "@/lib/net/read-capped";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
 
@@ -31,32 +32,41 @@ const PAID_INVALID_KEY_NOTICE = {
   status: "invalid",
   used: false,
   message:
-    "The Bearer key sent with this request is not a valid vet402 key, so it was ignored. This is the result of the payment in this request, and it needs no key. A new payment sent with this key is refused before it is settled.",
+    "The Bearer key sent with this request is not a valid vet402 key, so it was ignored. This answer does not depend on the key. A new payment sent with this key is refused before it is settled.",
   manage: "https://vet402.com/dashboard/keys",
   get: "https://vet402.com/signup",
 } as const;
 
+/** vet402 が作った答えの本文。配信の側の上限（4.5 MB）より大きいので、払った答えを切ることは無い。 */
+const OWN_ANSWER_MAX_BYTES = 8 * 1024 * 1024;
 const TOO_MANY_KEYS_RETRY_SEC = 60;
 
-function invalidKey(): NextResponse {
+/** "unknown": 同じ署名の行がもうある。この要求は送っていないが、別の要求が送ったかもしれない。 */
+type RefusedCharge = false | "unknown";
+const SAME_PAYMENT_ELSEWHERE =
+  "This request did not send the payment, but another request with the same payment may have sent it. Send the same payment again without the Authorization header to read the result. Do not sign a new payment.";
+
+function invalidKey(charged: RefusedCharge): NextResponse {
   return NextResponse.json(
     errorBody({
       error: "invalid_api_key",
-      charged: false,
-      message:
-        "The Bearer key sent with this request is not a valid vet402 key. Nothing was charged. Send the request without the Authorization header, or with a valid key from https://vet402.com/dashboard/keys.",
+      charged,
+      message: charged
+        ? `The Bearer key sent with this request is not a valid vet402 key. ${SAME_PAYMENT_ELSEWHERE}`
+        : "The Bearer key sent with this request is not a valid vet402 key. Nothing was charged. Send the request without the Authorization header, or with a valid key from https://vet402.com/dashboard/keys.",
     }),
     { status: 401, headers: { "Cache-Control": "no-store" } },
   );
 }
 
-function tooManyKeys(): NextResponse {
+function tooManyKeys(charged: RefusedCharge): NextResponse {
   return NextResponse.json(
     errorBody({
       error: "rate_limited",
-      charged: false,
-      message:
-        "Too many requests with a key that is not valid came from this IP address, so this key was not checked. Nothing was charged. Send the request without the Authorization header, or wait for the seconds in the Retry-After header.",
+      charged,
+      message: charged
+        ? `Too many requests with a key that is not valid came from this IP address, so this key was not checked. ${SAME_PAYMENT_ELSEWHERE}`
+        : "Too many requests with a key that is not valid came from this IP address, so this key was not checked. Nothing was charged. Send the request without the Authorization header, or wait for the seconds in the Retry-After header.",
     }),
     { status: 429, headers: { "Cache-Control": "no-store", "Retry-After": String(TOO_MANY_KEYS_RETRY_SEC) } },
   );
@@ -66,7 +76,7 @@ export type PaidKeyGate = {
   /** 鍵の照合。1 つの要求で 1 回だけ読む。 */
   attempt(): Promise<ApiKeyAttempt>;
   /** 新しく settle してよければ null。だめならその断り。 */
-  refuseNewPayment(): Promise<NextResponse | null>;
+  refuseNewPayment(charged?: RefusedCharge): Promise<NextResponse | null>;
 };
 
 export function paidKeyGate(request: Request): PaidKeyGate {
@@ -74,7 +84,7 @@ export function paidKeyGate(request: Request): PaidKeyGate {
   const attempt = () => (once ??= loaderForTest.getStore()?.(request) ?? resolveApiKeyAttempt(request));
   return {
     attempt,
-    async refuseNewPayment() {
+    async refuseNewPayment(charged = false) {
       if (!(request.headers.get("authorization") ?? "").trim().startsWith("Bearer ")) return null;
       // 照合が落ちた時は、鍵が違うと言えない（鍵の表が読めない時と同じ）。払い終えた答えも、ここで失わせない。
       const seen = await attempt().catch((error) => {
@@ -82,8 +92,8 @@ export function paidKeyGate(request: Request): PaidKeyGate {
         return null;
       });
       if (!seen) return null;
-      if (seen.kind === "rejected") return invalidKey();
-      return seen.kind === "unavailable" && !seen.storeUnread ? tooManyKeys() : null;
+      if (seen.kind === "rejected") return invalidKey(charged);
+      return seen.kind === "unavailable" && !seen.storeUnread ? tooManyKeys(charged) : null;
     },
   };
 }
@@ -114,7 +124,7 @@ function withHeadersOf(res: Response, refusal: NextResponse): NextResponse {
 async function markInvalidKey(request: NextRequest, res: NextResponse, mark: "body" | "header"): Promise<NextResponse> {
   const headers = new Headers(res.headers);
   headers.set("x-vet402-key", "invalid");
-  const text = await res.text();
+  const text = await readBodyCapped(res, OWN_ANSWER_MAX_BYTES);
   let body: unknown = null;
   try {
     body = mark === "body" ? JSON.parse(text) : null;

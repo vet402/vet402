@@ -239,10 +239,11 @@ test("paid/check pull: out of time on a transaction that already landed says tha
   const w = world("paid/check");
   const { transaction, signature } = await signedTransfer();
   const header = await w.credential({ type: "transaction", transaction });
-  // まだ放送していなければ、引いていないと言い切れる。
+  // この要求は放送していない。同じ取引を別の要求が放送したかは読んでいないので、言い切らない。
   w.slowMs = 60_000;
   const unsent = (await (await w.send(header)).json()) as Record<string, unknown>;
-  assert.deepEqual([unsent.error, unsent.charged, unsent.already_paid, w.landed.size], ["too_slow_retry", false, undefined, 0]);
+  assert.deepEqual([unsent.error, unsent.charged, unsent.already_paid, w.landed.size], ["too_slow_retry", "unknown", undefined, 0]);
+  assert.ok(typeof unsent.message === "string" && typeof unsent.documentation === "string");
   w.landed.add(signature);
   w.used.add(signature);
   const late = (await (await w.send(header)).json()) as Record<string, unknown>;
