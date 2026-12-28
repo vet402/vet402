@@ -87,7 +87,7 @@ function listing(n: number, url: string): FindListing {
     resourceKey: url,
     url,
     description: "Current weather for a city.",
-    priceAmount: "10000",
+    priceAmount: "10000", priceAsset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     network: BASE,
     method: "GET",
     delivered30d: 12 - n,

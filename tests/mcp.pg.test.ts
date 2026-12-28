@@ -93,6 +93,7 @@ if (!TEST_DB) {
           network: o.network,
           payTo: PAY_TO,
           priceAmount: "10000",
+          priceAsset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           description: o.description ?? null,
           status: o.status ?? "active",
           canonicalUrl: c.url,

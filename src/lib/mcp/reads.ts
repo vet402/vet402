@@ -118,6 +118,7 @@ export type FoundListing = {
   url: string;
   description: string | null;
   priceAmount: string | null;
+  priceAsset?: string | null;
   payTo?: string | null;
   capabilityTags?: readonly string[] | null;
   network: string | null;
@@ -134,7 +135,7 @@ function findHitsSql(like: string, pathRegex?: string) {
     ? sql`e.resource_key ~* ${pathRegex}::text`
     : sql`(e.resource_key ILIKE ${like} OR e.description ILIKE ${like})`;
   return sql`
-    SELECT e.id, e.resource_url, e.description, e.price_amount, e.pay_to, e.network
+    SELECT e.id, e.resource_url, e.description, e.price_amount, e.price_asset, e.pay_to, e.network
     FROM x402_endpoints e
     WHERE e.status = 'active' AND ${matches}`;
 }
@@ -145,6 +146,7 @@ export function foundListingFromRow(r: Record<string, unknown>): FoundListing {
     url: String(r.resource_url),
     description: str(r.description),
     priceAmount: str(r.price_amount),
+    priceAsset: str(r.price_asset),
     payTo: str(r.pay_to),
     capabilityTags: capabilityTagsFromSql(r.capability_tags),
     network: str(r.network),
@@ -158,7 +160,7 @@ export function findUntestedSql(like: string, pathRegex?: string) {
   const hits = findHitsSql(like, pathRegex);
   return sql`
     WITH hits AS (${hits})
-    SELECT h.id::text AS id, h.resource_url, left(h.description, 2000) AS description, h.price_amount, h.pay_to, h.network,
+    SELECT h.id::text AS id, h.resource_url, left(h.description, 2000) AS description, h.price_amount, h.price_asset, h.pay_to, h.network,
            COALESCE((
              SELECT array_agg(t.use_bucket ORDER BY t.use_bucket)
              FROM x402_endpoint_capability_tags t
@@ -174,7 +176,7 @@ function findUntestedSqlWithoutTags(like: string, pathRegex?: string) {
   const hits = findHitsSql(like, pathRegex);
   return sql`
     WITH hits AS (${hits})
-    SELECT h.id::text AS id, h.resource_url, left(h.description, 2000) AS description, h.price_amount, h.pay_to, h.network
+    SELECT h.id::text AS id, h.resource_url, left(h.description, 2000) AS description, h.price_amount, h.price_asset, h.pay_to, h.network
     FROM hits h
     WHERE NOT EXISTS (SELECT 1 FROM x402_l1_purchases pu WHERE pu.endpoint_id = h.id AND pu.status IN (${PAID_LIST}) AND ${sql.raw(publicPurchaseVisible("pu"))})
     ORDER BY h.id
