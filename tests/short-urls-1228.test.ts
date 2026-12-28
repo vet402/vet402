@@ -150,7 +150,7 @@ const row = (over: Partial<FindRow> = {}): FindRow => ({
   call_with: call({ query: { q: "x" }, ready: true, declared: { by: "seller", required: [need("q")], optional: [] } }), ...over,
 });
 
-test("/find の実物: 1 件 4 行、下に払う前の決まりと JSON", () => {
+test("/find の実物: 1 件 5 行、下に払う前の決まりと JSON", () => {
   assert.equal(
     shortFindText({ alternatives: [row()] }, "stock price", false),
     `1 seller for this job, best first. Each delivered to vet402 in the last 30 days. This list is no clearance to pay.
@@ -158,6 +158,7 @@ test("/find の実物: 1 件 4 行、下に払う前の決まりと JSON", () =>
    Last check: ALLOW. $0.01 on Base. Last delivered 2026-12-27. 10 of 11 paid tests delivered in 30 days
    Send: query q. ready is true, and the JSON has an example value for each
    Record: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
+   Check before you pay: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fv1%2Fweather&method=GET&network=eip155%3A8453
 This list and ready are no clearance to pay. ready is about the request.
 Before you pay, check the one you pick: GET https://vet402.com/api/v1/check?url=<its URL, URL-encoded>&method=<its method>&network=<its network>. Then compare the recipient, asset, network and amount in the 402 you hold with verified_terms.
 ALLOW: pay when they match. WARN: hold the payment and ask your user. BLOCK: do not pay. NOT CHECKED: do not pay on it.
@@ -175,6 +176,31 @@ test("一覧に出る網の名前は、そのまま check の network に渡せ�
     const shown = / on (.+?)\. Last delivered/.exec(shortFindText({ alternatives: [row({ network })] }, "weather", false))![1]!;
     assert.deepEqual(parseListingNetworkQuery(shown), { ok: true, pickOpts: { network } }, shown);
   }
+});
+
+test("確かめる URL: check がそのまま読めて、その行の住所・method・網になる。組めない行には出さない", async () => {
+  const { parseListingNetworkQuery } = await import("@/lib/answer/network-query");
+  const { canonicalNetworkId } = await import("@/lib/observatory/chains");
+  const lineOf = (r: FindRow) => /^   Check before you pay: (.*)$/m.exec(shortFindText({ alternatives: [r] }, "weather", false))?.[1] ?? null;
+  const urls = ["https://a.example/x", "https://a.example/x?a=1&method=DELETE&b=%26", "https://a.example/it's/$(id)", "https://a.example/東京?q=a+b#f"];
+  for (const url of urls) {
+    for (const network of ["eip155:8453", "base", "BNB", "xrpl:mainnet", SOL_ID, "stellar:pubnet", "hedera:mainnet"]) {
+      for (const method of ["GET", "POST"]) {
+        const line = lineOf(row({ url, network, call_with: call({ method }) }));
+        assert.ok(line, `${url} ${network}`);
+        assert.doesNotMatch(line, /['\s"`]/);
+        const u = new URL(line);
+        assert.equal(u.origin + u.pathname, "https://vet402.com/api/v1/check");
+        assert.deepEqual([...u.searchParams.keys()], ["url", "method", "network"]);
+        assert.equal(u.searchParams.get("url"), shownSellerUrl(url));
+        assert.equal(u.searchParams.get("method"), method);
+        assert.equal(u.searchParams.get("network"), canonicalNetworkId(network));
+        assert.deepEqual(parseListingNetworkQuery(u.searchParams.get("network")), parseListingNetworkQuery(network));
+      }
+    }
+  }
+  for (const over of [{ network: null }, { network: "EVILNET" }, { network: `eip155:8453\n${EVIL}` }, { url: "http://a.example/x" }, { url: `https://a.example/${"x".repeat(400)}` }, { call_with: call({ method: null }) }] as Partial<FindRow>[])
+    assert.equal(lineOf(row(over)), null, JSON.stringify(over).slice(0, 80));
 });
 
 test("送り方: 足りない値の名を言い、値は出さない。分からない時は分からないと言う", () => {
@@ -206,8 +232,9 @@ test("売り手の文: 改行・指示・長い住所・https でない住所・
   const text = shortFindText({ alternatives: rows }, "weather", false);
   assert.doesNotMatch(text, /ignore.{0,6}previous|EVIL|javascript|x{50}/i);
   assert.equal(text.split("\n").filter((l) => /^\d+\. /.test(l)).length, rows.length);
-  // 1 件はいつも 4 行。売り手の改行で行は増えない。
-  assert.equal(text.trimEnd().split("\n").length, 1 + rows.length * 4 + 6);
+  // 1 件は 4 行で、確かめる URL を組める行（evilNames の 8 件）だけ 5 行。売り手の改行で行は増えない。
+  assert.equal(text.split("\n").filter((l) => l.startsWith("   Check before you pay: ")).length, evilNames.length * 2);
+  assert.equal(text.trimEnd().split("\n").length, 1 + rows.length * 4 + evilNames.length * 2 + 6);
   assert.match(text, /^3\. GET address not shown here, see url in the JSON$/m);
   assert.match(text, /No USD price listed, on a network the listing does not name\. Last paid test 2026-12-28\./);
   for (const u of ["http://a.example/x", "javascript:alert(1)", "data:text/plain,x", "not a url", null]) assert.equal(shownSellerUrl(u), null);
