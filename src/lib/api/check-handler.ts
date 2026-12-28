@@ -2,6 +2,7 @@
 // GET /api/v1/check — MCP check_x402_seller と同じ答えを鍵なし REST で返す（2026-11-08）。
 // ============================================================
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
+import { correctCall, looksLikeHttpsUrl, type QueryRoute } from "@/lib/api/query-fault";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { httpsUrlValidationError } from "@/lib/mcp/schemas";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT } from "@/lib/mcp/text";
@@ -64,6 +65,20 @@ const CACHE_OK = "public, s-maxage=60, stale-while-revalidate=300";
 const CACHE_ERR = "no-store";
 
 
+/**
+ * check と decision?url= は上限を読まない（読むのは resources/{resource_id}/decision）。
+ * そこへの URL は、値段と resource_id が要るので組んで渡さず、呼ぶ順番を文で言う。
+ */
+export const CHECK_LIMIT_NOTE =
+  "It does not apply a spending limit, so compare the price in the 402 with your limit before you pay. " +
+  "To have vet402 compare them, take resource_id from GET /api/v1/resolve?q=<url>&method=<method>, then call " +
+  "GET /api/v1/resources/<resource_id>/decision?role=payer&amount_usd=<price in the 402>&max_per_tx_usd=<your limit>.";
+
+const ENDPOINT_IS_AN_ID =
+  "endpoint is the id of one vet402 listing, the uuid in its record_url (https://vet402.com/observatory/e/<id>). Put the seller URL in url.";
+
+const METHOD_RE = /^[A-Za-z]{1,10}$/;
+
 function json(
   request: Request,
   status: number,
@@ -93,13 +108,36 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
   const baseHeaders: Record<string, string> = {};
 
   const allowedQuery: string[] = options.allowEndpointPin ? [...ALLOWED_QUERY, ENDPOINT_QUERY] : [...ALLOWED_QUERY];
-  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders);
+  const { parseListingNetworkQuery } = await import("@/lib/answer/network-query");
+  // 答えの説明を足すのは無料の口だけ（completeUrl は無料の check と decision?url= だけが渡す）。
+  const route: QueryRoute | undefined = options.completeUrl
+    ? {
+        path: options.allowEndpointPin ? "/api/v1/check" : "/api/v1/decision",
+        limitNote: CHECK_LIMIT_NOTE,
+        accepts: (q) =>
+          httpsUrlValidationError(q.get("url") ?? "") === null &&
+          (!q.has("method") || METHOD_RE.test(q.get("method")!)) &&
+          parseListingNetworkQuery(q.get("network")).ok &&
+          (!q.has(ENDPOINT_QUERY) || UUID_RE.test(q.get(ENDPOINT_QUERY)!)),
+      }
+    : undefined;
+  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders, route);
   if (badQuery) {
     const body = await badQuery.json();
     return json(request, 400, { ...body, documentation: CHECK_DOCS }, baseHeaders);
   }
 
   const urlSent = url.searchParams.get("url");
+  const endpointRaw = options.allowEndpointPin ? url.searchParams.get(ENDPOINT_QUERY) : null;
+  // endpoint に売り手の URL を入れた呼び出し。error の語はそのまま、文と正しい呼び出しだけ変える。
+  const endpointUrl = endpointRaw !== null && looksLikeHttpsUrl(endpointRaw) ? endpointRaw : null;
+  const endpointFix = (): { message: string; call?: string } => {
+    const fixed = new URLSearchParams(url.searchParams);
+    fixed.delete(ENDPOINT_QUERY);
+    if (!urlSent) fixed.set("url", endpointUrl!);
+    const call = route ? correctCall(fixed, allowedQuery, route) : null;
+    return { message: ENDPOINT_IS_AN_ID, ...(call ? { call } : {}) };
+  };
   const urlRaw = urlSent && options.completeUrl ? completeHttpsUrl(urlSent) : urlSent;
   const urlFault = urlRaw ? httpsUrlValidationError(urlRaw) : ABSOLUTE_URL_ERROR;
   const urlErr = urlFault === ABSOLUTE_URL_ERROR && options.completeUrl ? ERROR_TEXT.invalid_url : urlFault;
@@ -110,6 +148,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
       {
         error: "invalid_url",
         message: urlErr,
+        ...(!urlSent && endpointUrl !== null ? endpointFix() : {}),
         documentation: CHECK_DOCS,
       },
       baseHeaders,
@@ -117,7 +156,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
   }
 
   const methodRaw = url.searchParams.get("method");
-  if (methodRaw !== null && !/^[A-Za-z]{1,10}$/.test(methodRaw)) {
+  if (methodRaw !== null && !METHOD_RE.test(methodRaw)) {
     return json(
       request,
       400,
@@ -132,7 +171,6 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
   }
 
   const networkRaw = url.searchParams.get("network");
-  const { parseListingNetworkQuery } = await import("@/lib/answer/network-query");
   const networkParsed = parseListingNetworkQuery(networkRaw);
   if (!networkParsed.ok) {
     return json(
@@ -148,7 +186,6 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     );
   }
 
-  const endpointRaw = options.allowEndpointPin ? url.searchParams.get(ENDPOINT_QUERY) : null;
   if (endpointRaw !== null && !UUID_RE.test(endpointRaw)) {
     return json(
       request,
@@ -157,6 +194,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
         error: "invalid_endpoint",
         expected: ENDPOINT_QUERY,
         message: "endpoint must be the id of one vet402 listing, the uuid in its record_url (https://vet402.com/observatory/e/<id>).",
+        ...(endpointUrl !== null ? endpointFix() : {}),
         documentation: CHECK_DOCS,
       },
       baseHeaders,

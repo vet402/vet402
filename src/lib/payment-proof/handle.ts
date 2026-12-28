@@ -13,6 +13,7 @@ import {
   classifyPaymentNetwork,
   isReadableTx,
   readPaymentOnChain,
+  settlementTxMessage,
   type PaymentProofReaders,
 } from "@/lib/payment-proof/chain";
 
@@ -24,7 +25,7 @@ const HTTP_MESSAGE = {
   invalid_payment_response: "paymentResponse must be base64 JSON with transaction and network.",
   invalid_body: "The body must be a JSON object.",
   invalid_fields: "Pass paymentResponse, or pass network and transaction.",
-  invalid_transaction: "transaction must be a hash on that chain.",
+  invalid_transaction: settlementTxMessage(""),
   temporarily_unavailable: "The chain read did not finish. Retry in 30 seconds.",
 } as const;
 
@@ -91,7 +92,9 @@ export async function handlePaymentProof(request: NextRequest, deps?: PaymentPro
     const proof = await withTimeout(buildProof(parsed.value, deps), deps?.timeoutMs ?? PAYMENT_PROOF_RPC_TIMEOUT_MS);
     return jsonResponse(200, proof, gate);
   } catch (error) {
-    if (error instanceof ProofInputError) return errorResponse(400, error.code, gate);
+    if (error instanceof ProofInputError) {
+      return errorResponse(400, error.code, gate, error.code === "invalid_transaction" ? settlementTxMessage(parsed.value.network) : undefined);
+    }
     return errorResponse(503, "temporarily_unavailable", gate);
   }
 }

@@ -270,7 +270,7 @@ function respond(
 
 export async function handlePresign(request: Request, deps: CheckSellerDeps): Promise<Response> {
   const query = new URL(request.url).searchParams;
-  const badQuery = rejectUnknownQuery(query, ["network"], {});
+  const badQuery = rejectUnknownQuery(query, ["network"], {}, { path: null });
   if (badQuery) {
     const signStart = performance.now();
     return respond(request, 400, { ...(await badQuery.json()), documentation: PRESIGN_DOCS }, signStart, "");

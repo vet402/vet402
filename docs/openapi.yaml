@@ -2975,7 +2975,10 @@ paths:
         regardless of `network`.
         No query parameters other than `url`, `method`, `network`, and (keyless check
         only) `endpoint`; duplicates or unknown names are 400 `invalid_query` with
-        `allowed`. Bad `url` is 400 `invalid_url`; bad `method` is 400
+        `allowed`, `not_read` (the names it did not read) and `call` (the same
+        request with the names it reads). A spending limit such as `max_usd` is not
+        read here. `GET /api/v1/resources/{resourceId}/decision` reads
+        `max_per_tx_usd` with `amount_usd`. Bad `url` is 400 `invalid_url`; bad `method` is 400
         `invalid_method`; bad `network` is 400 `invalid_network`. Store read errors
         are 503 `temporarily_unavailable` (`Cache-Control: no-store`).
         When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt
@@ -3054,6 +3057,8 @@ paths:
                       allowed:
                         type: array
                         items: { type: string }
+                      not_read: { $ref: "#/components/schemas/NotReadQuery" }
+                      call: { $ref: "#/components/schemas/CorrectedCall" }
                       expected: { type: string, enum: [method, network] }
                       message: { type: string }
                       documentation: { type: string, format: uri }
@@ -3128,7 +3133,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CheckSellerDocument"
         "400":
-          description: invalid_query, invalid_url, invalid_method or invalid_network.
+          description: invalid_query, invalid_url, invalid_method or invalid_network. invalid_query has the same not_read and call as GET /api/v1/check.
         "401":
           description: invalid_api_key. A Bearer key was sent and is not a valid vet402 key. Send no Authorization header to use the keyless daily allowance.
         "402":
@@ -4133,6 +4138,8 @@ paths:
                       allowed:
                         type: array
                         items: { type: string }
+                      not_read: { $ref: "#/components/schemas/NotReadQuery" }
+                      call: { $ref: "#/components/schemas/CorrectedCall" }
                       expected: { type: string, enum: [limit], description: Present when limit is the value to fix. }
                       message: { type: string }
                       reason:
@@ -4282,6 +4289,8 @@ paths:
                       allowed:
                         type: array
                         items: { type: string }
+                      not_read: { $ref: "#/components/schemas/NotReadQuery" }
+                      call: { $ref: "#/components/schemas/CorrectedCall" }
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
 
@@ -12477,6 +12486,24 @@ components:
         properties:
           name: { type: string, description: 'The name as you sent it, or "(not shown)" when it holds other characters than letters, digits, "_", "." and "-", is longer than 40 characters or looks like a key.' }
           did_you_mean: { type: string, nullable: true, description: The parameter this route reads for that purpose, or null. }
+
+    NotReadQuery:
+      type: array
+      description: Since 2026-12-28, with invalid_query. The query parameters this route does not read, at most 10, those with a did_you_mean first.
+      items:
+        type: object
+        required: [name, did_you_mean]
+        properties:
+          name: { type: string, description: 'The name as you sent it, or "(not shown)" when it holds other characters than letters, digits, "_", "." and "-", is longer than 40 characters or looks like a key.' }
+          did_you_mean: { type: string, nullable: true, description: The parameter this route reads for that purpose, or null. }
+
+    CorrectedCall:
+      type: string
+      format: uri
+      description: >-
+        Since 2026-12-28. The same request with the parameters this route reads, as a URL you can
+        send. Absent when a value is missing, broken or sent twice with two values, and when a
+        value could hold a key, such as a url with a query string.
 
     DecisionLead:
       type: object

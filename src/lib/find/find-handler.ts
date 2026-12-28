@@ -115,6 +115,16 @@ function parseFindLimit(searchParams: URLSearchParams): number | null | "invalid
   return n <= FIND_LIMIT_MAX ? n : "invalid";
 }
 
+/** 組み直した呼び出しが、この口の検査を通るか（400 の call に使う）。 */
+function acceptsFindQuery(query: URLSearchParams): boolean {
+  const url = query.get("url");
+  const q = query.get("q");
+  if ((url === null) === (q === null)) return false;
+  if (url !== null ? !isHttpsAbsoluteUrl(url) : q!.trim().length < 3 || q!.trim().length > 80) return false;
+  const pay = parsePayWith(query.get("pay_network"), query.get("pay_asset"));
+  return pay.ok && parseCallFilter(query, pay).ok && parseFindDiscoveryOptions(query).ok && parseFindLimit(query) !== "invalid";
+}
+
 function json(
   request: Request,
   status: number,
@@ -188,7 +198,8 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
   const cap = limit ?? FIND_MAX_ALTERNATIVES;
 
   const allowedQuery = [...allowedFindQueryKeys(url.searchParams), ...(options.allowLimit ? ["limit"] : [])];
-  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders);
+  // completeUrl は無料の find だけが渡す。有料の find の 400 は変えない。
+  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders, options.completeUrl ? { path: "/api/v1/find", accepts: acceptsFindQuery } : undefined);
   if (badQuery) {
     const body = await badQuery.json();
     return json(request, 400, { ...body, documentation: FIND_DOCS }, baseHeaders);

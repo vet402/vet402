@@ -26,6 +26,7 @@ import { __setDbForTests } from "@/lib/db/client";
 import { ipRateLimits } from "@/lib/db/schema";
 import LIMIT_NAMES from "./fixtures/spend-limit-names.json";
 import { echoName } from "@/lib/api/ignored-query";
+import { CHECK_LIMIT_NOTE } from "@/lib/api/check-handler";
 import { DECISION_QUERY } from "@/lib/decision/pay-lead";
 import { decisionCache } from "@/lib/decision/cache";
 import { GET } from "@/app/api/v1/resources/[resourceId]/decision/route";
@@ -563,4 +564,20 @@ test("性質: どんな名前でも、効いている上限が無ければ pay:f
     }
   }
   assert.ok(stopped > 50 && told > 50 && hidden > 50, `両側と隠す側を通っている: ${stopped}/${told}/${hidden}`);
+});
+
+test("check が上限の比べ方として案内する呼び出しは、この口が本当に読んで比べる", async () => {
+  seed(seeded());
+  const shown = /resources\/<resource_id>\/decision\?(\S+=<[^>]+>(?:&\S+=<[^>]+>)*)/.exec(CHECK_LIMIT_NOTE)?.[1] ?? "";
+  const names = shown.split("&").map((p) => p.split("=")[0]!);
+  assert.deepEqual(names, ["role", "amount_usd", "max_per_tx_usd"]);
+  for (const n of names) assert.ok((DECISION_QUERY as readonly string[]).includes(n), n);
+  const send = async (price: string, limit: string) =>
+    (await call(shown.replace("<price in the 402>", price).replace("<your limit>", limit))).json();
+  const over = await send("0.5", "0.05");
+  assert.equal(over.pay, false);
+  assert.deepEqual(over.caller_policy.reason_codes, ["price_above_ceiling"]);
+  const under = await send("0.01", "0.05");
+  assert.equal(under.caller_policy.verdict, "ALLOW");
+  assert.equal("ignored_query" in under, false);
 });

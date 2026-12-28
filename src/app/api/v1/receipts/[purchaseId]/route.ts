@@ -25,7 +25,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pur
   if (!gate.ok) return gate.response;
   const headers = withNoindex(gate.headers);
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], headers);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], headers, { path: null });
   if (badQuery) return badQuery;
 
   const ref = parsePurchaseRef((await context.params).purchaseId);

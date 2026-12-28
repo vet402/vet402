@@ -3,7 +3,7 @@
 // 確定数（32 / 64）は待たない。成功したレシートがあれば confirmed。
 import { BNB_CAIP2 } from "@/lib/chain/bnb";
 import { payableAssetsOnNetwork } from "@/lib/find/pay-with";
-import { canonicalNetworkId } from "@/lib/observatory/chains";
+import { canonicalNetworkId, chainLabel } from "@/lib/observatory/chains";
 import { TEMPO_CHAIN_ID, TEMPO_USDC_E } from "@/lib/observatory/mpp-payer";
 import { evmVerifyClientFor, receiptMissing, type EvmVerifyClient } from "@/lib/observatory/settlement-verify";
 import { usdcOwnerDelta, createSolanaVerifyRpc, type SolanaTokenBalance, type SolanaVerifyRpc } from "@/lib/observatory/settlement-verify-solana";
@@ -13,7 +13,7 @@ import {
 } from "@/lib/observatory/settlement-verify-stellar";
 import { defaultTempoVerifyClient, TEMPO_TRANSFER_TOPIC, TEMPO_TRANSFER_WITH_MEMO_TOPIC } from "@/lib/observatory/settlement-verify-tempo";
 import { SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
-import { evmChainFor, type EvmPayChain } from "@/lib/observatory/x402-payer";
+import { EVM_PAY_CHAINS, evmChainFor, type EvmPayChain } from "@/lib/observatory/x402-payer";
 import {
   RLUSD_ISSUER,
   XRPL_MAINNET_CAIP2,
@@ -24,7 +24,7 @@ import {
 } from "@/lib/observatory/xrpl402-payer";
 import { readXrplTxResponse } from "@/lib/observatory/settlement-verify-xrpl";
 import { STELLAR_PUBNET_CAIP2 } from "@/lib/observatory/stellar402-payer";
-import { isWellFormedSettlementTx, type SettlementChain } from "@/lib/validation/settlement-tx";
+import { SETTLEMENT_TX_FORMS, isWellFormedSettlementTx, type SettlementChain } from "@/lib/validation/settlement-tx";
 
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const TEMPO_CAIP2 = `eip155:${TEMPO_CHAIN_ID}`;
@@ -99,6 +99,28 @@ export function settlementChainOf(network: Supported): SettlementChain {
 
 export function isReadableTx(tx: string, network: Supported): boolean {
   return isWellFormedSettlementTx(tx, settlementChainOf(network));
+}
+
+const CHAIN_NAME = { solana: "Solana", xrpl: "XRP Ledger", stellar: "Stellar" } as const;
+
+/**
+ * invalid_transaction の文。形と例は、検査と同じ表（SETTLEMENT_TX_FORMS）から出す。
+ * 読む網ならその網の形だけ、読めない網の名前なら読む網の全部。呼び手の書いた網の文字は写さない。
+ */
+export function settlementTxMessage(networkRaw: string): string {
+  const say = (names: string, chain: SettlementChain) => `On ${names} it is ${SETTLEMENT_TX_FORMS[chain].form}, for example ${SETTLEMENT_TX_FORMS[chain].example}.`;
+  const head = "transaction must be a transaction id on that chain.";
+  const hit = networkRaw.trim() === "" ? null : classifyPaymentNetwork(networkRaw);
+  if (hit?.kind === "supported") {
+    const n = hit.network;
+    return `${head} ${say(n.kind === "evm" ? n.chain.label : n.kind === "tempo" ? chainLabel(n.caip) : CHAIN_NAME[n.kind], settlementChainOf(n))}`;
+  }
+  const evm = [...EVM_PAY_CHAINS.map((c) => c.label), chainLabel(TEMPO_CAIP2)];
+  return [
+    head,
+    say(`${evm.slice(0, -1).join(", ")} and ${evm.at(-1)}`, "evm"),
+    ...(["solana", "xrpl", "stellar"] as const).map((k) => say(CHAIN_NAME[k], k)),
+  ].join(" ");
 }
 
 /** その網で読む資産の名前。readPaymentOnChain を allAcceptedAssets で呼んだときの範囲。 */
