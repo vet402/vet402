@@ -319,7 +319,7 @@
             "l2_undeclared"
           ],
           "truncated": false,
-          "next_action": "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.",
+          "next_action": "Do not pay on this answer alone. vet402 could not compare the price in this 402 with its record. Check the amount against your own limit first. Read accepts[].reason_codes.",
           "spending_halted": false,
           "verified_terms": null,
           "verified_pay_to_by_network": [],
@@ -340,7 +340,7 @@
             }
           ],
           "matching_accepts": [],
-          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It uses the same function the vet402 SDK payOrRefuse runs before it signs. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
+          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It puts the amount of the 402 in the 6-decimal unit of that record, then uses the same function the vet402 SDK payOrRefuse runs before it signs. An amount it cannot compare is price_unverified. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
           "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
           "diagnose_url": null,
           "check_url": "https://vet402.com/api/v1/check?url=https%3A%2F%2Fblock-list-check.example%2Fweather&method=GET",
@@ -739,7 +739,7 @@
             "l2_undeclared"
           ],
           "truncated": false,
-          "next_action": "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.",
+          "next_action": "Do not pay on this answer alone. vet402 could not compare the price in this 402 with its record. Check the amount against your own limit first. Read accepts[].reason_codes.",
           "spending_halted": false,
           "verified_terms": null,
           "verified_pay_to_by_network": [],
@@ -760,7 +760,7 @@
             }
           ],
           "matching_accepts": [],
-          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It uses the same function the vet402 SDK payOrRefuse runs before it signs. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
+          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It puts the amount of the 402 in the 6-decimal unit of that record, then uses the same function the vet402 SDK payOrRefuse runs before it signs. An amount it cannot compare is price_unverified. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
           "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
           "diagnose_url": null,
           "check_url": "https://vet402.com/api/v1/check?url=https%3A%2F%2Fblock-list-check.example%2Fweather&method=GET",
@@ -1123,7 +1123,7 @@
             "l2_undeclared"
           ],
           "truncated": false,
-          "next_action": "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.",
+          "next_action": "Do not pay on this answer alone. vet402 could not compare the price in this 402 with its record. Check the amount against your own limit first. Read accepts[].reason_codes.",
           "spending_halted": false,
           "verified_terms": null,
           "verified_pay_to_by_network": [],
@@ -1144,7 +1144,7 @@
             }
           ],
           "matching_accepts": [],
-          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It uses the same function the vet402 SDK payOrRefuse runs before it signs. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
+          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It puts the amount of the 402 in the 6-decimal unit of that record, then uses the same function the vet402 SDK payOrRefuse runs before it signs. An amount it cannot compare is price_unverified. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
           "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000002",
           "diagnose_url": null,
           "check_url": "https://vet402.com/api/v1/check?url=https%3A%2F%2Fblock-list-pair.example%2Fx&method=GET",
@@ -1576,7 +1576,7 @@
             }
           ],
           "matching_accepts": [],
-          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It uses the same function the vet402 SDK payOrRefuse runs before it signs. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
+          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It puts the amount of the 402 in the 6-decimal unit of that record, then uses the same function the vet402 SDK payOrRefuse runs before it signs. An amount it cannot compare is price_unverified. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
           "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000002",
           "diagnose_url": null,
           "check_url": "https://vet402.com/api/v1/check?url=https%3A%2F%2Fblock-list-pair.example%2Fx&method=GET",
@@ -1924,7 +1924,7 @@
             }
           ],
           "matching_accepts": [],
-          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It uses the same function the vet402 SDK payOrRefuse runs before it signs. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
+          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It puts the amount of the 402 in the 6-decimal unit of that record, then uses the same function the vet402 SDK payOrRefuse runs before it signs. An amount it cannot compare is price_unverified. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
           "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000004",
           "diagnose_url": null,
           "check_url": "https://vet402.com/api/v1/check?url=https%3A%2F%2Fblock-list-nopay.example%2Fx&method=GET",
@@ -2298,7 +2298,7 @@
             }
           ],
           "matching_accepts": [],
-          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It uses the same function the vet402 SDK payOrRefuse runs before it signs. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
+          "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). It puts the amount of the 402 in the 6-decimal unit of that record, then uses the same function the vet402 SDK payOrRefuse runs before it signs. An amount it cannot compare is price_unverified. It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.",
           "record_url": null,
           "diagnose_url": "https://vet402.com/api/v1/diagnose?url=https%3A%2F%2Fblock-list-missing.example%2Fx",
           "check_url": "https://vet402.com/api/v1/check?url=https%3A%2F%2Fblock-list-missing.example%2Fx&method=GET",

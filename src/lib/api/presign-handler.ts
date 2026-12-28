@@ -5,12 +5,13 @@
 // 判定は GET /api/v1/check と同じ読み手（getCheckSellerCached・60 秒）から取る。新しい判定の規則は無い:
 //   - recommendation / reason_codes / rules_version は check の値をそのまま返す（書き換えない）
 //   - accept ごとの照合は SDK の payOrRefuse が署名の前に使う matchDeclaredPayTerms（packages/sdk/src/terms-match.ts）
-//     をそのまま import して当てる。網の名前は照合の前に CAIP-2 へ揃える。語も SDK の語（payee_mismatch・price_above_declared など）
+//     を当てる。網の名前は CAIP-2 へ、額は台帳の 6 桁へ、照合の前に揃える（terms-in-ledger-units.ts）。語も SDK の語（payee_mismatch・price_above_declared など）
 // verified_terms が無い掲載だけ、SDK と同じく facts.payees で照合する（check と同じ 1 回の読みから取る。取れなければ resolve と decide を読む）。
 // 鍵なし。回数制限は GET /api/v1/check と同じ IP の枠（"resolve" の桶）を分け合う。応答は signedJson で署名する。
 // 保存するのは client_usage_daily の件数だけ（route = rest:presign）。402 の本文・URL は保存しない（IP は GET /api/v1/check と同じく回数制限の桶のキーにだけ使う）。
 // ============================================================
-import { matchDeclaredPayTerms, normalizeAccept, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
+import { normalizeAccept, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
+import { matchTermsInLedgerUnits } from "@/lib/api/terms-in-ledger-units";
 import { withCanonicalNetwork } from "@/lib/api/accept-network";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getCheckSellerCached, type CheckSellerCacheTiming } from "@/lib/api/check-seller-cache";
@@ -42,6 +43,9 @@ const PRESIGN_CLEAR_TERMS_MISMATCH_CODES = new Set<string>([
 export const PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING =
   "Do not pay on the terms in this 402. None of its accepts match the terms vet402 recorded for this URL, and at least one names a different recipient, asset or scheme, or a higher price. Read accepts[].reason_codes.";
 
+export const PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING =
+  "Do not pay on this answer alone. vet402 could not compare the price in this 402 with its record. Check the amount against your own limit first. Read accepts[].reason_codes.";
+
 const PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION: NextActionV1Out = {
   action_kind: "abort",
   mcp_tool: null,
@@ -64,7 +68,7 @@ function checkNextActionIsStructured(next: string | NextActionV1Out | null): nex
 
 /**
  * accepts の照合だけを読んで、GET /api/v1/check の next_action を上書きするか決める（規則は 1 か所）。
- * recommendation・BLOCK・合う accept・「確かめられない」だけの食い違いは check の値のまま。
+ * recommendation・BLOCK・合う accept は check の値のまま。額を比べられない時は、この答えだけで払わないと言う。
  */
 export function presignNextActionAfterTermsCheck(
   accepts: readonly PresignAcceptResult[],
@@ -73,14 +77,21 @@ export function presignNextActionAfterTermsCheck(
 ): string | NextActionV1Out | null {
   if (recommendation === "BLOCK") return checkNextAction;
   if (accepts.some((a) => a.terms_match === true)) return checkNextAction;
-  if (!accepts.some(acceptHasClearTermsMismatch)) return checkNextAction;
-  if (checkNextActionIsStructured(checkNextAction)) return { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION };
-  return PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING;
+  const structured = checkNextActionIsStructured(checkNextAction);
+  if (accepts.some(acceptHasClearTermsMismatch)) {
+    return structured ? { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION } : PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING;
+  }
+  if (accepts.some((a) => a.terms_match === false && a.reason_codes.includes("price_unverified"))) {
+    return structured
+      ? { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, reason_code: "price_unverified" }
+      : PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING;
+  }
+  return checkNextAction;
 }
 
 export const PRESIGN_TERMS_NOTE =
   "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). " +
-  "It uses the same function the vet402 SDK payOrRefuse runs before it signs. It does not change recommendation. " +
+  "It puts the amount of the 402 in the 6-decimal unit of that record, then uses the same function the vet402 SDK payOrRefuse runs before it signs. An amount it cannot compare is price_unverified. It does not change recommendation. " +
   "It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. " +
   "An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.";
 
@@ -199,7 +210,7 @@ export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDe
       return { ...row, readable: false, terms_match: false, reason_codes: ["evidence_unavailable"] };
     }
     if (decision === null) return { ...row, terms_match: null, reason_codes: ["resource_uncatalogued"] };
-    const mismatch: TermsMismatchReason[] | null = matchDeclaredPayTerms(decision, accept, { network: accept.network }, true);
+    const mismatch: TermsMismatchReason[] | null = matchTermsInLedgerUnits(decision, accept);
     return { ...row, terms_match: mismatch === null, reason_codes: mismatch ?? [] };
   });
 }

@@ -23,7 +23,7 @@ function row(id: string, path: string, description: string, over: Partial<FindLi
     resourceKey: `${id}.example${path}`,
     url: `https://${id}.example${path}`,
     description,
-    priceAmount: "1000",
+    priceAsset: null, priceAmount: "1000",
     network: "eip155:8453",
     method: "GET",
     delivered30d: 9,

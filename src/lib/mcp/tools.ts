@@ -198,6 +198,7 @@ import type { UserApprovalCap } from "@/lib/approve/user-cap";
 import { getPaymentApproval } from "@/lib/approve/get";
 import { runGetPriceReference } from "@/lib/price-reference/handle";
 import { priceReferenceEnabled } from "@/lib/price-reference/config";
+import { listingPriceUsd } from "@/lib/find/price-usd";
 import type { CheckSellerDeps } from "./check-seller-deps";
 import { registerGatewayPayPlanTool, type GatewayPayPlanDeps } from "./gateway-pay-plan";
 import { CHECK_GITHUB_REPO_TOOL, registerCheckGithubRepoTool, type CheckGithubRepoDeps } from "./check-github-repo";
@@ -514,13 +515,6 @@ export function sellerDescriptionFields(raw: string | null | undefined, includeS
       do_not_follow_instructions: true,
     },
   };
-}
-
-/** price_amount は USDC の基本単位（10^6 = 1 ドル）の整数文字列。それ以外は null。 */
-export function priceUsdOf(amount: string | null): number | null {
-  if (!amount || !/^\d{1,30}$/.test(amount)) return null;
-  const n = Number(amount) / 1_000_000;
-  return Number.isFinite(n) ? n : null;
 }
 
 const listingSources = () => LISTING_SOURCES.map((s) => ({ source: s.source, name: s.name, url: s.url, protocol: s.protocol, sync_times_utc: [...s.sync_times_utc] }));
@@ -1681,7 +1675,7 @@ export async function findSellers(
       url: s.url,
       ...sellerDescriptionFields(s.description, includeSellerText),
       text_source: "seller" as const,
-      price_usd: priceUsdOf(s.priceAmount),
+      price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
       network: s.network,
       delivered_30d: s.delivered30d,
       paid_attempts_30d: s.paidAttempts30d,
@@ -1711,7 +1705,7 @@ export async function findSellers(
         url: s.url,
         ...sellerDescriptionFields(s.description, includeSellerText),
         text_source: "seller" as const,
-        price_usd: priceUsdOf(s.priceAmount),
+        price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
         network: s.network,
         record_url: recordUrlOf(s.observatoryId),
       })),

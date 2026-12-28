@@ -119,6 +119,7 @@ if (!TEST_DB) {
           network: o.network,
           payTo: PAY_TO,
           priceAmount: "10000",
+          priceAsset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           description: o.description ?? null,
           status: o.status ?? "active",
           canonicalUrl: c.url,
@@ -461,6 +462,7 @@ if (!TEST_DB) {
           assert.equal(best.delivered_30d, 2, "30 日の外の配達は数えない");
           assert.ok(!o.sellers.some((s: { url: string }) => s.url.includes("weather.old.example")), "30 日の内に配達の無い出品は出さない");
           assert.deepEqual(o.untested.map((s: { url: string }) => s.url), ["https://weather.untested.example/a"]);
+          assert.equal(o.untested[0].price_usd, 0.01);
           assert.equal(o.untested[0].record_url, `https://vet402.com/observatory/e/${untested}`);
           const shop = o.sellers.find((s: { url: string }) => s.url === "https://weather.shop.example/v1/forecast");
           assert.ok(shop);

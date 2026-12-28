@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
 import {
+  PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING,
   PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING,
   handlePresign,
   presignNextActionAfterTermsCheck,
@@ -141,13 +142,21 @@ for (const code of ["payee_mismatch", "price_above_declared", "chain_or_asset_mi
   });
 }
 
-for (const code of ["payee_unverified_on_rail", "price_unverified", "evidence_unavailable"] as const) {
+for (const code of ["payee_unverified_on_rail", "evidence_unavailable"] as const) {
   test(`presignNextActionAfterTermsCheck: non-clear ${code} alone keeps check next_action`, () => {
     const accepts = [acceptRow(false, [code])];
     assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), ALLOW_LEGACY);
     assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, null), STRUCTURED_ALLOW);
   });
 }
+
+test("presignNextActionAfterTermsCheck: an amount that cannot be compared does not carry the ALLOW step", () => {
+  const accepts = [acceptRow(false, ["price_unverified"])];
+  assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING);
+  assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, "ALLOW"), { ...STRUCTURED_MISMATCH, reason_code: "price_unverified" });
+  assert.equal(presignNextActionAfterTermsCheck(accepts, BLOCK_LEGACY, "BLOCK"), BLOCK_LEGACY);
+  assert.equal(presignNextActionAfterTermsCheck([...accepts, acceptRow(true, [], 1)], ALLOW_LEGACY, "ALLOW"), ALLOW_LEGACY);
+});
 
 test("presignNextActionAfterTermsCheck: one clear mismatch is enough, wherever it sits among up to 32 accepts", () => {
   const unclear = (i: number) => acceptRow(false, ["evidence_unavailable"], i);
@@ -332,7 +341,7 @@ test("handlePresign: BLOCK seller keeps BLOCK next_action despite payee_mismatch
 
 test("presign mismatch docs: openapi and api-endpoints note mention the next_action rule", () => {
   const rule =
-    "next_action is the GET /api/v1/check value, except when no accept matches and at least one is payee_mismatch, price_above_declared or chain_or_asset_mismatch: then it says not to pay on these terms, unless recommendation is BLOCK.";
+    "next_action is the GET /api/v1/check value, except when no accept matches. When at least one is payee_mismatch, price_above_declared or chain_or_asset_mismatch it says not to pay on these terms. When none of those is present and at least one is price_unverified it says not to pay on this answer alone. A BLOCK recommendation keeps its own next_action.";
   for (const path of ["docs/openapi.yaml", "src/lib/docs/api-endpoints-data.tsx"]) {
     assert.ok(readFileSync(path, "utf8").replace(/\s+/g, " ").includes(rule), path);
   }

@@ -5,7 +5,8 @@
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
-import { priceUsdOf, redactSellerInstructions, sanitizeSellerText } from "@/lib/mcp/tools";
+import { listingPriceUsd } from "@/lib/find/price-usd";
+import { redactSellerInstructions, sanitizeSellerText } from "@/lib/mcp/tools";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type FindListing } from "@/lib/find/reads";
@@ -464,7 +465,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             url: s.url,
             seller_description: redactSellerInstructions(sanitizeSellerText(s.description)),
             text_source: "seller" as const,
-            price_usd: priceUsdOf(s.priceAmount),
+            price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
             network: s.network,
             delivered_30d: s.delivered30d,
             paid_attempts_30d: s.paidAttempts30d,
