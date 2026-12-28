@@ -100,9 +100,8 @@ function toRelated(relation: RelatedRelation, row: RelatedCandidate, delivery: L
   if (!url || EMAIL_IN_QUERY.test(url)) return null;
   const network = safeNetwork(delivery?.network ?? row.network);
   const at = delivery?.last_delivered_at ?? null;
-  // 出品の網（購入の網ではない）を付ける。付けないと、同じ URL の別の出品の答えが返ることがある。
-  const listed = safeNetwork(row.network);
-  const query = `url=${encodeURIComponent(url)}&method=${method}${listed ? `&network=${encodeURIComponent(listed)}` : ""}`;
+  // 出品の id で 1 つに決める。URL・method・網だけだと、同じ URL の別の出品（BLOCK や名簿の相手）の答えが返ることがある。
+  const query = `url=${encodeURIComponent(url)}&method=${method}&endpoint=${row.observatory_id}`;
   return {
     about: `This is the record of a different listing: ${relationText(relation, method, network)}. ${deliveryText(at, network, relation, delivery?.failed_after === true)} It does not change the answer for the URL you asked about.`,
     relation,
@@ -119,7 +118,7 @@ function toRelated(relation: RelatedRelation, row: RelatedCandidate, delivery: L
 export function otherMethodNextStep(rows: readonly RelatedListing[] | undefined): string | null {
   const row = rows?.find((r) => r.relation === "other_method");
   if (!row) return null;
-  return `vet402 lists this URL with ${row.method}. For that record, check it again with method=${row.method}: ${SITE_URL}/api/v1/check?url=${encodeURIComponent(row.url)}&method=${row.method}`;
+  return `vet402 lists this URL with ${row.method}. For that record, check it again with method=${row.method}: ${row.check_url}`;
 }
 
 const newestFirst = (a: { last_delivered_at: string }, b: { last_delivered_at: string }) =>

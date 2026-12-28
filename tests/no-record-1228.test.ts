@@ -84,7 +84,7 @@ test("近い出品の文は「別の出品の記録」で始まり、判定の�
     "This is the record of a different listing: a path pattern, called with GET, that this URL fits. Its last delivery to vet402 was 2026-12-25 10:02 UTC on Base. It does not change the answer for the URL you asked about.",
   );
   assert.match(out[0]!.about, /^This is the record of a different listing: the same URL called with POST\. vet402 shows no delivery for it\./);
-  assert.equal(out[0]!.check_url, `https://vet402.com/api/v1/check?url=${encodeURIComponent("https://a.example/x/7")}&method=POST&network=${encodeURIComponent(SOL)}`);
+  assert.equal(out[0]!.check_url, `https://vet402.com/api/v1/check?url=${encodeURIComponent("https://a.example/x/7")}&method=POST&endpoint=${id(2)}`);
   for (const r of out) {
     assert.equal(Object.keys(r)[0], "about");
     assert.ok(!("recommendation" in r));
@@ -203,11 +203,11 @@ test("文字の答え: 記録なしは、JSON の使い方と find の口を添�
 });
 
 test("文字の答え: 別の method の出品がある時は、次の手の最初に引き直し方を言う", () => {
-  const related = [{ about: "x", relation: "other_method", method: "DELETE", url: "https://a.example/x", record_url: "https://vet402.com/observatory/e/1" }] as RelatedListing[];
+  const related = [{ about: "x", relation: "other_method", method: "DELETE", url: "https://a.example/x", record_url: "https://vet402.com/observatory/e/1", check_url: "https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fx&method=DELETE&endpoint=1" }] as RelatedListing[];
   const none = { not_in_catalog: true, recommendation: null, reason_codes: [], related_listings: related };
   const text = urlPrefixAnswerText(checkDoc(none), "https://a.example/x", false);
   assert.match(text, /^NO RECORD\./);
-  assert.ok(text.includes("\nNext: vet402 lists this URL with DELETE. For that record, check it again with method=DELETE: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fx&method=DELETE Otherwise pay only under your own ceiling"));
+  assert.ok(text.includes("\nNext: vet402 lists this URL with DELETE. For that record, check it again with method=DELETE: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fx&method=DELETE&endpoint=1 Otherwise pay only under your own ceiling"));
   assert.ok(!urlPrefixAnswerText(checkDoc({ ...none, related_listings: [] }), "https://a.example/x", false).includes("lists this URL"));
 });
 

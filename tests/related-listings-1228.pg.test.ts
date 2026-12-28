@@ -9,6 +9,7 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import { checkSellerOutput } from "@/lib/mcp/schemas";
 import { checkSeller, checkSellerBundle } from "@/lib/mcp/tools";
 import { applyManualListToCheckSellerOutput } from "@/lib/api/check-seller-manual-list";
+import { handleCheck } from "@/lib/api/check-handler";
 import { decisionCache } from "@/lib/decision/cache";
 import { pathTemplateScore, readNearListings } from "@/lib/resolve/related-listings";
 
@@ -95,7 +96,7 @@ test("別の method と、同じホストの届いた出品", { skip }, async ()
   assert.deepEqual(out.reason_codes, []);
   assert.equal(
     out.next_action,
-    `vet402 lists this URL with POST. For that record, check it again with method=POST: https://vet402.com/api/v1/check?url=${encodeURIComponent(`https://${HOST}/search`)}&method=POST`,
+    `vet402 lists this URL with POST. For that record, check it again with method=POST: https://vet402.com/api/v1/check?url=${encodeURIComponent(`https://${HOST}/search`)}&method=POST&endpoint=${id(1)}`,
   );
   const raw = await checkSeller(mcpDeps(), { url: `https://${HOST}/search`, method: "GET" });
   assert.equal(Object.keys(raw)[0], "next_action");
@@ -258,4 +259,29 @@ test("DB で先に絞る条件は、当てはまる型を 1 つも落とさな�
     assert.ok(!read.has(`${host}/v1/tokens/:mint/price`));
   }
   assert.ok(fits > 12, String(fits));
+});
+
+test("近い出品と次の一手の URL は、その出品自身の判定に着く（同じ URL・method に BLOCK や名簿の相手がいても）", { skip }, async () => {
+  const host = "pinned-1228.example";
+  await listing(110, "/a", { host, method: "POST" });
+  await listing(111, "/a", { host, method: "POST", network: SOL, source: "pay_skills" });
+  await bought(110, 110, BASE, "2026-12-20", { mismatch: true });
+  await bought(111, 111, SOL, "2026-12-19");
+  const follow = async (link: string) => {
+    decisionCache.clear();
+    const res = await handleCheck(new Request(link), mcpDeps(), { allowEndpointPin: true });
+    assert.equal(res.status, 200, link);
+    return (await res.json()) as { record_url: string; recommendation: string };
+  };
+  for (const [path, relation] of [["/a", "other_method"], ["/none", "same_host"]] as const) {
+    const out = await ask(path, { host, method: "GET" });
+    assert.deepEqual(out.related_listings.map((r) => [r.relation, r.record_url.slice(-3)]), [[relation, "111"]]);
+    const links = [out.related_listings[0]!.check_url];
+    if (relation === "other_method") links.push(/https:\/\/\S+$/.exec(out.next_action as string)![0]);
+    for (const link of links) {
+      const answer = await follow(link);
+      assert.equal(answer.record_url, out.related_listings[0]!.record_url);
+      assert.notEqual(answer.recommendation, "BLOCK");
+    }
+  }
 });
