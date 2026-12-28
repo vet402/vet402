@@ -86,7 +86,7 @@ test("売り手に送る文に、届いた記録だけを書かない。届か�
 
 test("match が空の行は、何で当たったかを言う。語が合った行には付けない", () => {
   assert.deepEqual(matchNote(["news"], ["news"]), {});
-  assert.match(matchNote([], ["chat model"]).match_note!, /^None of your words is in this row\. It is here for chat model, so read seller_description first\.$/);
+  assert.match(matchNote([], ["chat model"]).match_note!, /^None of your words is in the URL path or description of this row\. It is here for chat model, so read seller_description first\.$/);
   assert.match(matchNote([], []).match_note!, /a related use/);
 });
 
@@ -129,6 +129,9 @@ test("diagnose: network を送ると 2 つの提示はその網の物だけ。�
   const polygon = judge([POLYGON, BASE], "eip155:137");
   assert.equal(polygon.recommended_accept, null);
   assert.match(polygon.accept_note!, /Do not build a payment from it\./);
+  assert.match(polygon.accept_note!, /no offer on Polygon passed/);
+  assert.match(polygon.accept_note!, /An ALLOW there is about an offer on another chain/);
+  assert.doesNotMatch(base.accept_note!, /An ALLOW there/);
   const none = judge([POLYGON, BASE], "eip155:42161");
   assert.deepEqual([none.recommended_accept, none.quoted_accept], [null, null]);
   assert.match(none.accept_note!, /found no offer on Arbitrum/);
@@ -186,5 +189,5 @@ test("入口: presign の 1 本は check の答えの物を使わせ、番号の
   const md = renderEntryMarkdown();
   assert.match(md, /on ALLOW, run the line in `summary\.next`/);
   assert.match(md, /No hash: \/docs\/after-payment\.md/);
-  assert.match(renderSdkMarkdown(), /`payOrRefuse` also pays on Solana\./);
+  assert.match(renderSdkMarkdown(), /`payOrRefuse` also pays on Solana\. The journal is not used there, so a call after a restart can pay twice\./);
 });

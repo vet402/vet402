@@ -320,17 +320,17 @@ function offerText(accept: RecommendedAccept | QuotedAccept): string {
 }
 
 /** 2 つの欄は別の網の提示を指すことがある。quoted_accept をそのまま払うと、その網で払うことになる。 */
-function acceptNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccept | null, checks: readonly DiagnoseCheck[]): string | null {
+function acceptNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccept | null, checks: readonly DiagnoseCheck[], where = ""): string | null {
   const failed = (id: CheckId) => checks.some((c) => c.id === id && c.status === "fail");
   if (!quoted && !recommended) {
     if (failed("returns_402") || failed("x402_shape")) return null;
     if (failed("resource_url")) return "recommended_accept is null because the resource URL in this 402 points somewhere else, so vet402 did not pick an offer.";
     if (failed("header_body")) return "recommended_accept is null because the header and the body disagree, so vet402 cannot tell which offer counts.";
-    return "recommended_accept is null because no offer passed the checks a recommendation needs.";
+    return `recommended_accept is null because no offer${where} passed the checks a recommendation needs.`;
   }
   if (!quoted) return recommended ? `recommended_accept is the cheapest offer here that passes these checks: ${offerText(recommended)}.` : null;
   if (!recommended) {
-    return `quoted_accept shows an offer this 402 makes: ${offerText(quoted)}. Do not build a payment from it. recommended_accept is null because no offer passed the checks a recommendation needs.`;
+    return `quoted_accept shows an offer this 402 makes: ${offerText(quoted)}. Do not build a payment from it. recommended_accept is null because no offer${where} passed the checks a recommendation needs.`;
   }
   const same = (["scheme", "network", "asset", "amount", "payTo"] as const).every((k) => quoted[k] === recommended[k]);
   if (same) return `recommended_accept and quoted_accept are the same offer: ${offerText(recommended)}.`;
@@ -346,8 +346,8 @@ function acceptNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccep
 /** network を送られた時の説明。その網の提示が無い時は無いと言う。 */
 function networkNoteOf(network: string, view: OffersShown, checks: readonly DiagnoseCheck[]): string {
   const label = publicChainLabel(network);
-  const scope = `verdict and checks are about the whole 402, and format.why names the offer of each check that did not pass.`;
-  const note = view.recommended || view.quoted ? acceptNoteOf(view.quoted, view.recommended, checks) : `vet402 found no offer on ${label} in this 402 that it can read a price from and that passes these checks.`;
+  const scope = `verdict and checks are about the whole 402, and format.why names the offer of each check that did not pass.${view.recommended ? "" : ` An ALLOW there is about an offer on another chain, so it says nothing for ${label}.`}`;
+  const note = view.recommended || view.quoted ? acceptNoteOf(view.quoted, view.recommended, checks, ` on ${label}`) : `vet402 found no offer on ${label} in this 402 that it can read a price from and that passes these checks.`;
   return `You sent network, so the two offers here are the ones on ${label}. ${note} ${scope}`;
 }
 
