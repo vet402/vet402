@@ -8137,6 +8137,7 @@
                     "payee.past_payments": "not_looked_up"
                   },
                   "payee": {
+                    "about": "Compares who you paid with the vet402 catalog. listings_checked counts catalog rows, declared_pay_tos_total counts the recipients those rows name, and past_payments are purchases vet402 made with its own money.",
                     "declared_pay_tos": [
                       "eip155:8453:0x2222222222222222222222222222222222222222"
                     ],
@@ -8283,6 +8284,10 @@
                     },
                     "payee": {
                       "properties": {
+                        "about": {
+                          "description": "What the counts below count.",
+                          "type": "string"
+                        },
                         "declared_pay_tos": {
                           "items": {
                             "type": "string"

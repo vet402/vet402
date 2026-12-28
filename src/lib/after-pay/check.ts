@@ -77,6 +77,8 @@ export type AfterPayResult = {
   type: typeof AFTER_PAY_TYPE;
   payment: PaymentProof;
   payee: {
+    /** 件数の欄が何を数えた物か。件数より先に置く。 */
+    about: string;
     status: AfterPayPayeeStatus;
     paid_to: string | null;
     listing: AfterPayListing | null;
@@ -131,6 +133,12 @@ export type AfterPayDeliveryQuery = { url: string; method: string; network: stri
 
 /** vet402 自身の購入で着金を確かめた受取先（掲載の行 × 受取先）。 */
 export type PastPayee = { endpoint_id: string; pay_to: string; settled_payments: number; last_settled_at: string | null };
+
+const PAYEE_ABOUT =
+  "Compares who you paid with the vet402 catalog. listings_checked counts catalog rows, declared_pay_tos_total counts the recipients those rows name, and past_payments are purchases vet402 made with its own money.";
+
+/** 1 件だけ単数。 */
+const counted = (n: number | null, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** 同じ受取先を掲げる今の掲載のホスト。1 つの住所を複数の売り手が使う事はあるので、名前だけを言い、良し悪しは言わない。 */
 export type PayToHosts = { hosts: string[]; more_hosts: boolean };
@@ -363,6 +371,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
   const { several_transfers: several, transfer_unread: unread, ...payment } = await deps.proof({ network: input.network, transaction: input.transaction, payer: input.payer });
   const grounds: AfterPayGround[] = [];
   const notChecked = {
+    about: PAYEE_ABOUT,
     status: "not_checked" as const,
     paid_to: null,
     listing: null,
@@ -451,6 +460,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
       : { state: "not_looked_up" };
   const shownCandidate = compared?.matched?.candidate ?? compared?.matchedCandidates[0] ?? candidates[0] ?? null;
   const payee: AfterPayResult["payee"] = {
+    about: PAYEE_ABOUT,
     status: payeeStatus,
     paid_to: payment.to,
     listing: shownCandidate ? listingOf(shownCandidate, matchedBy, compared?.matched?.accept ?? null) : null,
@@ -632,7 +642,7 @@ export function refundSummary(parts: Parts): string {
     const declaredCount = payee.declared_pay_tos_total;
     if (payee.status === "match" && l) {
       lines.push(
-        `Recipient: ${payment.network}:${payment.to} is one of the ${declaredCount} payTo entries the vet402 catalog lists for ${l.method} ${l.url} across ${payee.listings_checked} listing rows.`,
+        `Recipient: ${payment.network}:${payment.to} is ${declaredCount === 1 ? "the one payTo" : `one of the ${declaredCount} payTo entries`} the vet402 catalog lists for ${l.method} ${l.url} across ${counted(payee.listings_checked, "listing row", "listing rows")}.`,
       );
     } else if (payee.status === "payee_match_asset_unverified" && l) {
       lines.push(
@@ -648,7 +658,7 @@ export function refundSummary(parts: Parts): string {
       const shown = payee.declared_pay_tos.slice(0, SUMMARY_DECLARED_SHOWN).join(", ");
       const more = declaredCount > SUMMARY_DECLARED_SHOWN ? ` and ${declaredCount - SUMMARY_DECLARED_SHOWN} more` : "";
       lines.push(
-        `Recipient: the vet402 catalog lists ${declaredCount} payTo entries for ${l.method} ${l.url} across ${payee.listings_checked} listing rows (${shown}${more}). None of them is ${payment.network}:${payment.to} with this asset.`,
+        `Recipient: the vet402 catalog lists ${counted(declaredCount, "payTo entry", "payTo entries")} for ${l.method} ${l.url} across ${counted(payee.listings_checked, "listing row", "listing rows")} (${shown}${more}). ${declaredCount === 1 ? "It is not" : "None of them is"} ${payment.network}:${payment.to} with this asset.`,
       );
     } else if (payee.status === "no_declaration" && l) {
       lines.push(`Recipient: the vet402 catalog lists ${l.method} ${l.url} without a payTo, so the recipient was not compared.`);
@@ -661,12 +671,12 @@ export function refundSummary(parts: Parts): string {
       const counts = `Delivered with a non-empty 2xx: ${delivery.delivered_30d}. Paid without that: ${delivery.settled_not_delivered_30d}. Record: ${delivery.record_url}`;
       if (delivery.counts_scope === "paid_chain") {
         lines.push(
-          `Delivery record on ${delivery.network}: in the last ${delivery.window_days} days vet402 made ${delivery.paid_attempts_30d} paid requests to this listing itself. ${counts}`,
+          `Delivery record on ${delivery.network}: in the last ${delivery.window_days} days vet402 made ${counted(delivery.paid_attempts_30d, "paid request", "paid requests")} to this listing itself. ${counts}`,
         );
       } else {
         const nets = delivery.purchase_networks.length > 0 ? ` (chains in this window: ${delivery.purchase_networks.join(", ")})` : "";
         lines.push(
-          `Delivery record: in the last ${delivery.window_days} days vet402 made ${delivery.paid_attempts_30d} paid requests to this listing itself, counted on any chain${nets}. ${counts}`,
+          `Delivery record: in the last ${delivery.window_days} days vet402 made ${counted(delivery.paid_attempts_30d, "paid request", "paid requests")} to this listing itself, counted on any chain${nets}. ${counts}`,
         );
       }
     } else if (delivery.note) {

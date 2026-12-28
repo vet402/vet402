@@ -6224,6 +6224,7 @@ paths:
                   ambiguous: false
                   payer_found: true
                 payee:
+                  about: Compares who you paid with the vet402 catalog. listings_checked counts catalog rows, declared_pay_tos_total counts the recipients those rows name, and past_payments are purchases vet402 made with its own money.
                   status: match
                   paid_to: '0x2222222222222222222222222222222222222222'
                   listing:
@@ -6289,6 +6290,7 @@ paths:
                   payee:
                     type: object
                     properties:
+                      about: { type: string, description: What the counts below count. }
                       status: { type: string, enum: [match, payee_match_asset_unverified, past_payee_match, mismatch, no_listing, no_declaration, not_checked] }
                       paid_to: { type: string, nullable: true }
                       listing: { type: object, nullable: true }

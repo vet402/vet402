@@ -7,7 +7,9 @@ import { sellerRecordSha256, type SellerRecordCanonicalBody } from "@/lib/kys/ca
 import type { KysSellerRecord } from "@/lib/kys/reader";
 
 export const KYS_DISCLAIMER =
-  "This document is a read of public records vet402 already publishes. It is not identity verification or a seller approval.";
+  "This document is a read of public records vet402 already publishes. It is not identity verification or a seller approval. " +
+  "outcomes counts this host's active Base listings by their latest vet402 purchase: unsorted is a result vet402 cannot place on the seller's side or its own, and not_tried has no purchase on Base. " +
+  "corrections counts entries where vet402 corrected its own records, and is no mark against the seller.";
 
 /** receipt を除いた本文から record_sha256 を付け、鍵があれば receipt を足す。 */
 export type KysApiResponse = KysSellerRecord & {

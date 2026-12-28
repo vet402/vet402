@@ -385,7 +385,7 @@ test("diagnose: quoted_accept が別の網の提示の時、accept_note が 2 �
   const both = judge([offer(POLYGON, POLYGON_USDC, "5000"), offer(BASE, BASE_USDC, "7000")]);
   assert.equal(both.recommended_accept?.network, BASE);
   assert.equal(both.quoted_accept?.network, POLYGON);
-  assert.equal(both.accept_note, "These are two different offers. recommended_accept is the cheapest one here that passes these checks: 0.007 USDC on Base. quoted_accept is 0.005 USDC on Polygon. vet402 reads that offer and does not purchase it. Paying quoted_accept pays on Polygon.");
+  assert.equal(both.accept_note, "These are two different offers. recommended_accept is the cheapest one here that passes these checks: 0.007 USDC on Base. quoted_accept shows a price vet402 can read: 0.005 USDC on Polygon. vet402 reads that offer and does not purchase it. Paying quoted_accept pays on Polygon.");
   assert.equal(judge([offer(BASE, BASE_USDC, "7000")]).accept_note, "recommended_accept and quoted_accept are the same offer: 0.007 USDC on Base.");
   assert.equal(judge([offer(POLYGON, POLYGON_USDC, "5000")]).accept_note, "quoted_accept shows an offer this 402 makes: 0.005 USDC on Polygon. recommended_accept is null, so vet402 does not recommend paying it on these checks.");
   assert.equal(judge([]).accept_note, null);

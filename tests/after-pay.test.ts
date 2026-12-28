@@ -224,7 +224,7 @@ for (const c of REAL) {
       assert.equal(out.delivery.record_url, `https://vet402.com/observatory/e/${c.observatoryId}`);
       assert.deepEqual(out.refund_basis.grounds, []);
       assert.equal(out.delivery.network, BASE);
-      assert.match(out.refund_basis.summary, new RegExp(`is one of the 1 payTo entries the vet402 catalog lists for GET ${c.url.replace(/[.?/]/g, "\\$&")}`));
+      assert.match(out.refund_basis.summary, new RegExp(`is the one payTo the vet402 catalog lists for GET ${c.url.replace(/[.?/]/g, "\\$&")}`));
       assert.equal(/Request:/.test(out.refund_basis.summary), false, "no refund request without a ground");
     }
   });
@@ -257,7 +257,7 @@ test("払い先が掲載と違う支払いは mismatch で、返金の根拠に 
   assert.equal(out.payee.listing?.declared_pay_to, `eip155:8453:${declared}`);
   assert.deepEqual(out.payee.declared_pay_tos, [`eip155:8453:${declared}`]);
   assert.deepEqual(out.refund_basis.grounds, ["paid_to_not_declared_pay_to"]);
-  assert.match(out.refund_basis.summary, /lists 1 payTo entries for GET .*\(eip155:8453:0x2222.*\)\. None of them is eip155:8453:0x3333/);
+  assert.match(out.refund_basis.summary, /lists 1 payTo entry for GET .* across 1 listing row \(eip155:8453:0x2222.*\)\. It is not eip155:8453:0x3333/);
   assert.match(out.refund_basis.summary, /^Request: this payment went to an address the listing does not name/m);
 });
 
