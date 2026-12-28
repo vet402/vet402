@@ -158,6 +158,14 @@ test("presignNextActionAfterTermsCheck: an amount that cannot be compared does n
   assert.equal(presignNextActionAfterTermsCheck([...accepts, acceptRow(true, [], 1)], ALLOW_LEGACY, "ALLOW"), ALLOW_LEGACY);
 });
 
+test("presignNextActionAfterTermsCheck: a check answer that already says not to pay is kept when the amount cannot be compared", () => {
+  const accepts = [acceptRow(false, ["price_unverified"])];
+  const failed = verdictNextStep("WARN", ["l1_latest_failed"]);
+  assert.equal(presignNextActionAfterTermsCheck(accepts, failed, "WARN"), failed);
+  const abort: NextActionV1Out = { ...STRUCTURED_MISMATCH, reason_code: "l1_latest_failed" };
+  assert.deepEqual(presignNextActionAfterTermsCheck(accepts, abort, "WARN"), abort);
+});
+
 test("presignNextActionAfterTermsCheck: one clear mismatch is enough, wherever it sits among up to 32 accepts", () => {
   const unclear = (i: number) => acceptRow(false, ["evidence_unavailable"], i);
   const lists = [
@@ -341,7 +349,7 @@ test("handlePresign: BLOCK seller keeps BLOCK next_action despite payee_mismatch
 
 test("presign mismatch docs: openapi and api-endpoints note mention the next_action rule", () => {
   const rule =
-    "next_action is the GET /api/v1/check value, except when no accept matches. When at least one is payee_mismatch, price_above_declared or chain_or_asset_mismatch it says not to pay on these terms. When none of those is present and at least one is price_unverified it says not to pay on this answer alone. A BLOCK recommendation keeps its own next_action.";
+    "next_action is the GET /api/v1/check value, except when no accept matches. When at least one is payee_mismatch, price_above_declared or chain_or_asset_mismatch it says not to pay on these terms. When none of those is present and at least one is price_unverified it says not to pay on this answer alone. A BLOCK recommendation keeps its own next_action, and so does a price_unverified answer whose GET /api/v1/check value already says not to pay.";
   for (const path of ["docs/openapi.yaml", "src/lib/docs/api-endpoints-data.tsx"]) {
     assert.ok(readFileSync(path, "utf8").replace(/\s+/g, " ").includes(rule), path);
   }

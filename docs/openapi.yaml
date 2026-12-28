@@ -3355,7 +3355,7 @@ paths:
                       matches. When at least one is payee_mismatch, price_above_declared
                       or chain_or_asset_mismatch it says not to pay on these terms. When
                       none of those is present and at least one is price_unverified it says
-                      not to pay on this answer alone. A BLOCK recommendation keeps its own next_action.
+                      not to pay on this answer alone. A BLOCK recommendation keeps its own next_action, and so does a price_unverified answer whose GET /api/v1/check value already says not to pay.
                   spending_halted: { type: boolean, nullable: true }
                   verified_terms: { type: object, nullable: true }
                   verified_pay_to_by_network: { type: array, items: { type: object } }

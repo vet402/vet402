@@ -10,6 +10,7 @@
 // 鍵なし。回数制限は GET /api/v1/check と同じ IP の枠（"resolve" の桶）を分け合う。応答は signedJson で署名する。
 // 保存するのは client_usage_daily の件数だけ（route = rest:presign）。402 の本文・URL は保存しない（IP は GET /api/v1/check と同じく回数制限の桶のキーにだけ使う）。
 // ============================================================
+import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { normalizeAccept, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
 import { matchTermsInLedgerUnits } from "@/lib/api/terms-in-ledger-units";
 import { withCanonicalNetwork } from "@/lib/api/accept-network";
@@ -66,6 +67,8 @@ function checkNextActionIsStructured(next: string | NextActionV1Out | null): nex
   return typeof next === "object" && next !== null && "action_kind" in next;
 }
 
+const LATEST_FAILED_NEXT_ACTION_STRING = verdictNextStep("WARN", ["l1_latest_failed"]);
+
 /**
  * accepts の照合だけを読んで、GET /api/v1/check の next_action を上書きするか決める（規則は 1 か所）。
  * recommendation・BLOCK・合う accept は check の値のまま。額を比べられない時は、この答えだけで払わないと言う。
@@ -81,7 +84,9 @@ export function presignNextActionAfterTermsCheck(
   if (accepts.some(acceptHasClearTermsMismatch)) {
     return structured ? { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION } : PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING;
   }
-  if (accepts.some((a) => a.terms_match === false && a.reason_codes.includes("price_unverified"))) {
+  // check がもう「払わない」と言っている時は、その文のまま（弱い文に置き換えない）。
+  const alreadyStops = structured ? checkNextAction.action_kind === "abort" : checkNextAction === LATEST_FAILED_NEXT_ACTION_STRING;
+  if (!alreadyStops && accepts.some((a) => a.terms_match === false && a.reason_codes.includes("price_unverified"))) {
     return structured
       ? { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, reason_code: "price_unverified" }
       : PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING;
