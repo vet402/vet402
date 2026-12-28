@@ -1,4 +1,5 @@
 // 表とコードの載る記事 3 本（/blog/<slug> と .md。2026-12-28）。
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
 import "./helpers/css-module-stub";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -91,7 +92,10 @@ test("測った数字は record から出る。別の record なら別の数字�
 
 test("台帳が読めない時は、数字を 1 つも出さず、読めないと言う", () => {
   assert.ok(unreadMd.includes(TRACK_RECORD_UNREAD));
-  assert.doesNotMatch(prose(unreadMd), /%|\d,\d{3}|payments sent since|shares above|Numbers read on/);
+  // 無料の回数は台帳から読んだ数ではない。その 1 文だけを、丸ごと一致で 1 回あることを確かめてから外す。
+  const freeRange = `The first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} calls per IP each UTC day are free.`;
+  assert.equal(prose(unreadMd).split(freeRange).length, 2);
+  assert.doesNotMatch(prose(unreadMd).replace(freeRange, ""), /%|\d,\d{3}|payments sent since|shares above|Numbers read on/);
   assert.equal(whichWorkDescription(null), null);
   // 数が足りない行は、率を出さず件数だけにする。
   const few = buildTrackRecord({ ...RAW, groups: RAW.groups.map((g) => ({ ...g, payments: 9, came_back: 8 })) }, record.since, record.retrievedAt);
