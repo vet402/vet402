@@ -5,6 +5,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";
+import { errorBody } from "@/lib/api/error-body";
 import { handleCheck } from "@/lib/api/check-handler";
 import { consumeIpRateLimit, getClientIp, refundIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { publicRateLimit } from "@/lib/api/public-route";
@@ -282,11 +283,12 @@ function manualListUnavailablePaid(c: Ctx, row: PaymentRow | null): NextResponse
   const paid =
     row && (row.state === "settled" || row.state === "pending" || row.state === "settling");
   return json(
-    {
+    errorBody({
       error: "temporarily_unavailable",
       charged: false,
-      ...(paid ? { already_paid: true, message: "Send the same header again in a few seconds. Do not sign a new payment." } : {}),
-    },
+      ...(paid ? { already_paid: true } : {}),
+      message: "Send the same header again in a few seconds. Do not sign a new payment.",
+    }),
     503,
     c.r.exposeHeaders({ "Retry-After": "2" }),
   );

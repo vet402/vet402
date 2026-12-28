@@ -22,6 +22,7 @@ import {
   nonceWasUsed,
   signatureRefusal,
 } from "@/lib/x402/next-step";
+import { errorBody } from "@/lib/api/error-body";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import { applyResolution, type ChainResolver } from "@/lib/payments/core/resolve";
@@ -617,7 +618,14 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
   } catch (error) {
     if (error instanceof KeylessEnsureRefusedError) {
       if (usedNonce) return jsonUnknownKeyless();
-      return withUnchargedKeyless(c, intake, json({ error: "invalid_request" }, 400, { "X-Payment-Status": "refused" }));
+      return withUnchargedKeyless(c, intake, json(
+        errorBody({
+          error: "invalid_request",
+          message: "This wallet cannot be linked to a Pro account automatically. vet402 did not submit this payment. Do not send it again. Write to support@vet402.com.",
+        }),
+        400,
+        { "X-Payment-Status": "refused" },
+      ));
     }
     throw error;
   }

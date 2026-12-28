@@ -4,6 +4,7 @@
 // ============================================================
 import { AsyncLocalStorage } from "node:async_hooks";
 import { NextRequest, NextResponse } from "next/server";
+import { errorBody } from "@/lib/api/error-body";
 import { handleCheck } from "@/lib/api/check-handler";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { publicRateLimit } from "@/lib/api/public-route";
@@ -147,17 +148,23 @@ function isManualListUnavailableError(err: unknown): boolean {
   return err instanceof Error && err.message === "manual_list_unavailable";
 }
 
+/** 払った後に答えを作れなかった。支払いの扱いは unusedPrepaidAnswer が prepaid に書く。 */
+const MPP_ANSWER_FAILED = errorBody({
+  error: "temporarily_unavailable",
+  message: "vet402 could not make its answer. The prepaid field says what happened to the payment. Do not sign a new payment.",
+});
+
 /** 有料チェック: 名簿か鍵の表が読めなかったときだけ true にする（handleCheck は 503 に潰すので見る）。 */
 /** 旧経路（芯の表なし）: 支払い行を読めないので払い済みか言えない。芯の recordUnreadable と同じ本文。 */
 function legacyListUnavailableNoStore(): NextResponse {
   return NextResponse.json(
-    {
+    errorBody({
       error: "temporarily_unavailable",
       charged: "unknown",
       message:
         "The payment record could not be read, so vet402 cannot say whether this payment was used before. This request did not submit it. " +
         "Send the same header again in a few seconds. Do not sign a new payment.",
-    },
+    }),
     { status: 503, headers: exposeHeaders({ "Retry-After": "2" }) },
   );
 }
@@ -522,7 +529,7 @@ async function answerPaidMpp(
       if (prepaidTx && p.keepUnusedOnFailure) {
         const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "error", p.mppDeps, p.prepaidWrite);
         return unusedPrepaidAnswer(
-          NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...headers, "Retry-After": "1" } }),
+          NextResponse.json(MPP_ANSWER_FAILED, { status: 503, headers: { ...headers, "Retry-After": "1" } }),
           prepaidTx,
           kept,
           headers,
@@ -559,7 +566,7 @@ async function answerPaidMpp(
       if (prepaidTx && p.keepUnusedOnFailure) {
         const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "error", p.mppDeps, p.prepaidWrite);
         return unusedPrepaidAnswer(
-          NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...headers, "Retry-After": "1" } }),
+          NextResponse.json(MPP_ANSWER_FAILED, { status: 503, headers: { ...headers, "Retry-After": "1" } }),
           prepaidTx,
           kept,
           headers,
