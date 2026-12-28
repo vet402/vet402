@@ -14,7 +14,7 @@ const input = (n: number, delivered: number, over: Partial<BeforePayInput> = {})
 const said = (i: BeforePayInput) => beforePaySummary(i, { mouth: "rest" }).answer;
 
 test("先頭の文は、何回払って何回届いたか・期間・最後に届いた日を言う", () => {
-  assert.equal(said(input(1, 1)), "vet402 says ALLOW. Its last delivered purchase here was 0.007 USDC on Base on 2026-11-28. vet402 made one paid attempt here in the last 30 days, and that single test delivered.");
+  assert.equal(said(input(1, 1)), "vet402 says ALLOW. Its last delivered purchase here was 0.007 USDC on Base on 2026-11-28. Its one paid attempt here in the last 30 days delivered.");
   assert.match(said(input(45, 44)), /vet402 made 45 paid attempts here in the last 30 days, and 44 delivered\.$/);
 });
 
@@ -26,7 +26,7 @@ test("どの判定でも、文の数は delivery の数と同じ。届いてい�
           const text = said(input(n, d, { recommendation, reason_codes }));
           const label = `${recommendation} ${n}/${d}`;
           if (n === 0) assert.match(text, /vet402 has made no paid attempt here in the last 30 days\.$/, label);
-          else if (n === 1) assert.match(text, d === 1 ? /made one paid attempt .* and that single test delivered\.$/ : /made one paid attempt .* and it is not counted as delivered\.$/, label);
+          else if (n === 1) assert.match(text, d === 1 ? / Its one paid attempt here in the last 30 days delivered\.$/ : / Its one paid attempt here in the last 30 days is not counted as delivered\.$/, label);
           else assert.ok(text.endsWith(`vet402 made ${n} paid attempts here in the last 30 days, and ${d} delivered.`), label);
           assert.ok(text.length <= 300, label);
         }

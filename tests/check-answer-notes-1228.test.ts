@@ -45,8 +45,8 @@ test("無料の答えは案内の 2 つの文だけが短く、欄の名前・�
   process.env.PAID_CHANGE_NOTIFY = "1";
   try {
     const paid = await answer(false);
-    const { summary, already_paid, ...free } = await answer(true);
-    assert.ok(summary && already_paid);
+    const { summary, already_paid, how_to_read, ...free } = await answer(true);
+    assert.ok(summary && already_paid && how_to_read);
     assert.deepEqual(shape(free), shape(paid));
     const [f, p] = [free, paid] as { call_with: Json; watch: Json }[];
     assert.equal(p!.call_with.note, CALL_WITH_NOTE);

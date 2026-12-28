@@ -34,6 +34,7 @@ export const answerSummarySchema = z
     next: z.string(),
     money: z
       .object({
+        about: z.string().optional(),
         moved: z.enum(SUMMARY_MOVED),
         amount: z.string().nullable(),
         network: z.string().nullable(),
@@ -52,6 +53,9 @@ export const answerSummarySchema = z
       .strict(),
   })
   .strict();
+
+/** 払う前の答えの money.about。moved の not_checked を、自分の支払いの失敗と読ませない。 */
+export const MONEY_BEFORE_PAYING = "The payment you have not made yet, so not_checked is no failure.";
 
 /**
  * 並びも決まりの一部: 先頭の 3 つ（answer・do・next）だけ読めば動けるようにする。

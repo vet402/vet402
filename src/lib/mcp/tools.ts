@@ -107,6 +107,7 @@ import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AFTER_PAY_MESSAGE, AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
 import { productionAfterPayAnswerDeps } from "@/lib/after-pay/deps";
 import { AFTER_PAY_UNREAD_SUMMARY } from "@/lib/after-pay/summary";
+import { withReadableTerms } from "@/lib/answer-summary/check-terms";
 import { amountUnreadable, beforePaySummary } from "@/lib/answer-summary/before-pay";
 import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
@@ -1905,7 +1906,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
           ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),
         });
         const summary = beforePaySummary(seller, { sent, unusedLimit: unusedLimit(unused) });
-        return ok({ summary, ...seller });
+        return ok({ summary, ...withReadableTerms(seller) });
       }),
   );
   server.registerTool(

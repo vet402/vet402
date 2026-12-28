@@ -17,7 +17,7 @@ import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatc
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
 import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
-import { amountVsLastPrice, paidAttemptsText, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
+import { amountVsLastPrice, MONEY_BEFORE_PAYING, paidAttemptsText, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
 
 /** 402 に書かれた条件。amount は 402 のままの綴り（資産の最小単位）。 */
 export type SentTerms = { network?: string; pay_to?: string; asset?: string; amount?: string };
@@ -74,7 +74,7 @@ function strengthText(d: BeforePayInput["delivery"]): string {
   if (!d) return "";
   const { paid_attempts: n, delivered, window_days: days } = d;
   if (n === 0) return ` vet402 has made no paid attempt here in the last ${days} days.`;
-  if (n === 1) return ` vet402 made one paid attempt here in the last ${days} days, and ${delivered === 1 ? "that single test delivered" : "it is not counted as delivered"}.`;
+  if (n === 1) return ` Its one paid attempt here in the last ${days} days ${delivered === 1 ? "delivered" : "is not counted as delivered"}.`;
   return ` vet402 made ${n} paid attempts here in the last ${days} days, and ${delivered} delivered.`;
 }
 
@@ -205,6 +205,7 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
     do: d.do,
     next: d.next,
     money: {
+      about: MONEY_BEFORE_PAYING,
       moved: "not_checked",
       amount: offer ? amountText(offer) : null,
       network: known,

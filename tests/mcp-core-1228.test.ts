@@ -131,7 +131,9 @@ test("使わなかった引数: 近い名前と、お金に関わる名前か", 
 test("check_x402_seller: 要約が先頭にあり、使わなかった引数を言い、その時は pay にしない", async () => {
   setMcpDepsForTest(deps(true));
   const plain = await call("check_x402_seller", { url: URL_A, ...SENT });
-  assert.equal(Object.keys(plain.structuredContent!)[0], "summary");
+  assert.deepEqual(Object.keys(plain.structuredContent!).slice(0, 2), ["summary", "how_to_read"]);
+  const vt = plain.structuredContent!.verified_terms as { asset_symbol?: string; amount_decimal?: string };
+  assert.match(`${vt.amount_decimal} ${vt.asset_symbol}`, /^[0-9.]+ USDC$/);
   assert.equal((plain.structuredContent!.summary as { do: string }).do, "pay");
   assert.equal((plain.text.summary as { do: string }).do, "pay");
 

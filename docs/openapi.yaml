@@ -11009,10 +11009,11 @@ components:
       summary: A URL vet402 paid, with an ALLOW answer (example.com values)
       value:
         summary:
-          answer: vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27.
+          answer: vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
           do: compare_first
           next: This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. POST that 402 to /api/v1/check/presign to have vet402 compare them. If they differ, do not pay.
           money:
+            about: The payment you have not made yet, so not_checked is no failure.
             moved: not_checked
             amount: null
             network: eip155:8453
@@ -11025,6 +11026,7 @@ components:
             last_delivered_at: '2026-12-27T06:30:00.000Z'
             tests: 'vet402''s own past purchases of this listing in 30 days: 3 paid attempts, 3 delivered, 0 settled without a usable response'
         already_paid: Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay
+        how_to_read: "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side, 0 when none did."
         evidence_age:
           last_delivered_at: '2026-12-27T06:30:00.000Z'
           days_since_last_delivery: 0
@@ -11065,6 +11067,8 @@ components:
           scheme: exact
           protocol: x402
           verified_at: '2026-12-27T06:30:00.000Z'
+          asset_symbol: USDC
+          amount_decimal: '0.01'
         verified_pay_to_by_network:
           - network: eip155:8453
             pay_to: '0x2222222222222222222222222222222222222222'
@@ -11104,10 +11108,11 @@ components:
       summary: The same answer from GET /api/v1/check without a key, with api_key (example.com values)
       value:
         summary:
-          answer: vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27.
+          answer: vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
           do: compare_first
           next: This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. POST that 402 to /api/v1/check/presign to have vet402 compare them. If they differ, do not pay.
           money:
+            about: The payment you have not made yet, so not_checked is no failure.
             moved: not_checked
             amount: null
             network: eip155:8453
@@ -11120,6 +11125,7 @@ components:
             last_delivered_at: '2026-12-27T06:30:00.000Z'
             tests: 'vet402''s own past purchases of this listing in 30 days: 3 paid attempts, 3 delivered, 0 settled without a usable response'
         already_paid: Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay
+        how_to_read: "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side, 0 when none did."
         evidence_age:
           last_delivered_at: '2026-12-27T06:30:00.000Z'
           days_since_last_delivery: 0
@@ -11160,6 +11166,8 @@ components:
           scheme: exact
           protocol: x402
           verified_at: '2026-12-27T06:30:00.000Z'
+          asset_symbol: USDC
+          amount_decimal: '0.01'
         verified_pay_to_by_network:
           - network: eip155:8453
             pay_to: '0x2222222222222222222222222222222222222222'
@@ -12569,6 +12577,7 @@ components:
         already_paid:
           type: string
           description: What to do when you already paid this URL. On GET /api/v1/check and GET /api/v1/decision.
+        how_to_read: { type: string, description: "What l0, l1, l2 and refunds.paid_units mean. Present with a verdict." }
         evidence_age:
           nullable: true
           allOf:
@@ -12625,7 +12634,7 @@ components:
         verified_terms:
           type: object
           nullable: true
-          description: "pay_to, amount, decimals, asset, network and scheme of the last delivered purchase. amount is in vet402's 6-decimal unit. Multiply amount by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the amount in a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user."
+          description: "pay_to, amount, decimals, asset, network and scheme of the last delivered purchase. amount is in vet402's 6-decimal unit. Multiply amount by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the amount in a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user. asset_symbol and amount_decimal give the same amount as a name and a decimal number, for assets vet402 can name."
         verified_pay_to_by_network:
           type: array
           items: { $ref: "#/components/schemas/VerifiedPayTo" }
@@ -14649,6 +14658,7 @@ components:
           type: object
           required: [moved, amount, network, to, at, amount_vs_last_price]
           properties:
+            about: { type: string, description: On answers before a payment. }
             moved: { type: string, enum: ["yes", "no", unknown, not_checked], description: not_checked means the answer is not about a transaction. }
             amount: { type: string, nullable: true, description: For example 0.003 USDC. }
             network: { type: string, nullable: true }

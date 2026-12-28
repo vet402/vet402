@@ -373,6 +373,8 @@ export const verifiedTermsSchema = z
     scheme: z.enum(["exact", "charge"]),
     protocol: z.enum(["x402", "mpp"]),
     verified_at: z.string(),
+    asset_symbol: z.string().optional(),
+    amount_decimal: z.string().optional(),
   })
   .strict();
 
@@ -933,6 +935,7 @@ export const relatedListingSchema = z
 export const checkSellerOutput = z
   .object({
     summary: answerSummarySchema.optional(),
+    how_to_read: z.string().optional(),
     evidence_age: evidenceAgeSchema.nullable(),
     canonical_url: z.string().nullable(),
     method: z.string().nullable(),

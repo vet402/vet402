@@ -4,7 +4,7 @@
 // 1 日の無料枠の 402（keyless_daily_limit）には足さない: 本文は PAYMENT-REQUIRED と同じ支払いの条件で、1 字も変えない決まり
 // （tests/keyless-daily-limit-count.test.ts）。vet402 自身の枠だとは、その message が言う。
 // ============================================================
-import type { AnswerSummary } from "./summary";
+import { MONEY_BEFORE_PAYING, type AnswerSummary } from "./summary";
 
 export type NotCheckedReason = "bad_request" | "unavailable" | "minute_limit" | "monthly_limit";
 
@@ -32,7 +32,7 @@ export function notCheckedSummary(reason: NotCheckedReason): AnswerSummary {
     answer: SAID[reason].answer,
     do: "do_not_pay",
     next: SAID[reason].next,
-    money: { moved: "not_checked", amount: null, network: null, to: null, at: null, amount_vs_last_price: "not_compared" },
+    money: { about: MONEY_BEFORE_PAYING, moved: "not_checked", amount: null, network: null, to: null, at: null, amount_vs_last_price: "not_compared" },
     record: { last_price: null, last_paid_to: null, last_delivered_at: null, tests: "vet402 did not read its purchases for this answer" },
   };
 }
