@@ -18,6 +18,7 @@ import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
 import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
 import { otherMethodAnswer, otherMethodCheckNext, type OtherMethodVerdict } from "./other-methods";
+import { networkUnmatchedText, type NetworkUnmatchedInput } from "./network-unmatched";
 import { othersText, type Others30d } from "./others";
 import { PRESIGN_CALL_HOW, presignCall } from "./presign-call";
 import { amountVsLastPrice, MONEY_BEFORE_PAYING, testCountsText, UNJUDGED_ATTEMPT, unjudgedAttempts, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
@@ -37,7 +38,7 @@ export type BeforePayInput = {
   pay_to_flags: readonly unknown[];
   related_listings?: readonly RelatedListing[];
   others_30d?: Others30d;
-};
+} & NetworkUnmatchedInput;
 
 export type BeforePayOptions = {
   sent?: SentTerms;
@@ -174,6 +175,9 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     return { answer: `${ASK_LEAD} vet402 has no record of this URL, so it cannot say whether it delivers.`, do: "ask_user", next: `${NO_RECORD_STEP} ${otherMethod ?? LIVE}` };
   }
   if (input.recommendation === null) {
+    // 届いた購入か、別の網の BLOCK が同じ答えの中にある時は、それを言う。
+    const known = networkUnmatchedText(input, sent.network);
+    if (known) return { answer: `${ASK_LEAD} ${known.answer}`, do: "ask_user", next: known.next };
     return input.network_unmatched
       ? { answer: `${ASK_LEAD} vet402 has no active listing of this URL on the network you named.`, do: "ask_user", next: `${NO_RECORD_STEP} same_resource_listings shows the networks this URL is listed on.` }
       : { answer: `${ASK_LEAD} vet402 has no verdict for this URL now.`, do: "ask_user", next: `${NO_RECORD_STEP} ${LIVE}` };

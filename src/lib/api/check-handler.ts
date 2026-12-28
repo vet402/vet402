@@ -9,6 +9,7 @@ import { withNoindex } from "@/lib/api/public-read-robots";
 import { httpsUrlValidationError } from "@/lib/mcp/schemas";
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { beforePaySummary } from "@/lib/answer-summary/before-pay";
+import { withNetworkUnmatchedNext } from "@/lib/answer-summary/network-unmatched";
 import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/other-methods";
 import { withReadableTerms } from "@/lib/answer-summary/check-terms";
 import { notCheckedSummary } from "@/lib/answer-summary/not-checked";
@@ -234,7 +235,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     const lead = route
       ? { summary: beforePaySummary(out, { otherMethods, sent: { network: networkRaw?.trim() || undefined }, mouth: "rest", asked: { url: urlRaw, method: out.method ?? method, listed: out.canonical_url } }), already_paid: ALREADY_PAID_LINE }
       : {};
-    const answer = route ? { ...lead, ...withOtherMethods(withShortNotes(withReadableTerms(withoutOthers(withReceipt))), otherMethods) } : withPaidShape(withReceipt);
+    const answer = route ? { ...lead, ...withNetworkUnmatchedNext(withOtherMethods(withShortNotes(withReadableTerms(withoutOthers(withReceipt))), otherMethods), networkRaw?.trim()) } : withPaidShape(withReceipt);
     const body = invalidKey
       ? { ...answer, api_key: CHECK_INVALID_KEY_NOTICE }
       : options.keyHint

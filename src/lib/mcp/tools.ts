@@ -19,6 +19,7 @@ import { alternateEndpointRowsForResourceId, getEndpointWithNetwork, takeResolve
 import { runDbMissTimingPhase, sliceWithApp } from "@/lib/db/miss-timing";
 import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/answer/delivered-on-network";
 import { usageChainOf } from "@/lib/api/decision-usage";
+import { withNetworkUnmatchedNext } from "@/lib/answer-summary/network-unmatched";
 import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/other-methods";
 import { otherMethodNextStep, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
 import { canonicalUrl } from "@/lib/ids/canonical";
@@ -1915,7 +1916,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
           ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),
         });
         const otherMethods = await otherMethodVerdicts(read, deps, { url, method: args.method?.toUpperCase() ?? null, network: parsedNet.pickOpts.network }, (input) => checkSeller({ ...deps, captureUsageNetwork: undefined }, input));
-        const seller = withOtherMethods(read, otherMethods);
+        const seller = withNetworkUnmatchedNext(withOtherMethods(read, otherMethods), sent.network);
         const summary = beforePaySummary(seller, { otherMethods, sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
         return ok({ summary, ...withSentOfferVerdict(withReadableTerms(seller), sentOfferMismatch(seller, sent), summary.next), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
