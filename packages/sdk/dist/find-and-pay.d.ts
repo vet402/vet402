@@ -1,6 +1,7 @@
 import type { SpendLedger } from "./spend-ledger.js";
 import { type SafePayOptions } from "./safe-pay.js";
-import type { PaymentState } from "./payment-guard.js";
+import { type PaymentState } from "./payment-guard.js";
+import type { SafePayJournalRecord } from "./safe-pay-journal.js";
 import type { SafePayReceipt } from "./safe-pay-receipt.js";
 /** How many find rows one call may try. The server returns at most three. Two leaves one retry. */
 export declare const DEFAULT_FIND_AND_PAY_MAX_CANDIDATES = 2;
@@ -51,9 +52,10 @@ export type FindAndPayOptions = {
 /**
  * Why a remembered signature must not be signed again.
  * `paid` is not kept in the store: the answer arrived in full, so the same job later is a new purchase.
+ * `expired_unused`: the chain showed that the payment can never settle, so this record no longer holds the call.
  * `declined` is no longer written. An older record with that outcome holds the call, same as `unknown`.
  */
-export type FindAndPaySignatureOutcome = "declined" | "unknown" | "unexpected" | "paid";
+export type FindAndPaySignatureOutcome = "declined" | "unknown" | "unexpected" | "paid" | "expired_unused";
 /** One signature `findAndPay` has already made for a URL and request. */
 export type FindAndPaySignedRecord = {
     url: string;
@@ -64,6 +66,8 @@ export type FindAndPaySignedRecord = {
     contentType: string | null;
     deliveryReason: string | null;
     paymentState?: PaymentState;
+    /** What was signed, without the signature. The next call reads the chain with it. A record without it holds the job. */
+    authorization?: SafePayJournalRecord;
 };
 /**
  * A record the caller can keep. `get` returns undefined when this URL and request have not been signed. A payment that

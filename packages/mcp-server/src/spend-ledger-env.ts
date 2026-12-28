@@ -137,6 +137,16 @@ function emptySetup(extra: Partial<SpendLedgerSetup> = {}): SpendLedgerSetup {
   };
 }
 
+/**
+ * The ledger to read for a refusal that happens because no ledger is in use: the configured folder, else the default one.
+ * It is only read. A folder without a ledger holds no payments.
+ */
+export async function spendLedgerForLookup(env: Record<string, string | undefined>): Promise<SpendLedger | undefined> {
+  const { createFileSpendLedger } = await import("@vet402/sdk");
+  if (typeof createFileSpendLedger !== "function") return undefined;
+  return createFileSpendLedger({ dir: resolveSpendDirectory(env) ?? join(vet402Root(env), "spend"), rulesPath: null });
+}
+
 type SpendDirOffPeek =
   | "absent"
   | "allow"

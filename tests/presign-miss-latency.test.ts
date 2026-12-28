@@ -65,6 +65,7 @@ function baseOutput(verified: boolean): CheckSellerOutput {
     l1_purchases: [],
     same_host_listings: [],
     same_resource_listings: [],
+    related_listings: [],
     listing_sources: [],
     note: null,
     record_url: null,

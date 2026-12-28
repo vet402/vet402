@@ -1,3 +1,4 @@
+import { MCP_TOOL_DAILY_NOTE } from "@/lib/keyless-daily/config";
 import type { Metadata } from "next";
 import Link from "next/link";
 import CodeBlock from "@/components/docs/CodeBlock";
@@ -14,27 +15,82 @@ import {
   SAFE_PAY_PROTECT_REASON_CODES_DOC,
   SAFE_PAY_RULES,
 } from "@/lib/docs/safe-pay-page-text";
+import {
+  FALLBACK_NOTE,
+  JOURNAL_FAILURES,
+  MCP_TOOLS_NOTE,
+  NETWORKS,
+  NETWORKS_NOTE,
+  OPTIONS_NOTES,
+  PACKAGES,
+  REPEAT_MEMORY,
+  REPEAT_NOTES,
+  SAFE_PAY_OPTIONS,
+  SAFE_PAY_ORDER,
+  STATUS_AND_MONEY,
+  TERMS_COMPARED,
+  VERDICT_BY_FUNCTION,
+  type DocTableData,
+} from "@/lib/docs/safe-pay-details";
+import { TableScroll } from "@/components/site/TableScroll";
 import { pageMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = pageMetadata({
   title: DOCS_SAFE_PAY_TITLE,
   description: DOCS_SAFE_PAY_DESCRIPTION,
   path: "/docs/safe-pay",
+  markdown: true,
   perRouteOgImage: true,
 });
 
 const TOC: TocItem[] = [
-  { href: "#why", label: "Why one place" },
   { href: "#function", label: "In your pay function" },
   { href: "#fetch", label: "As a fetch wrapper" },
+  { href: "#why", label: "What stays with you" },
   { href: "#rules", label: "What it does" },
+  { href: "#compare", label: "Order and comparison" },
+  { href: "#verdicts", label: "WARN and no record" },
   { href: "#repeat", label: "Across restarts" },
   { href: "#result", label: "Read the result" },
+  { href: "#options", label: "Options" },
+  { href: "#networks", label: "Networks" },
+  { href: "#packages", label: "Which package" },
   { href: "#plan", label: "Plan without the SDK" },
   { href: "#report", label: "Report a result" },
 ];
 
+function DocTable({ data }: { data: DocTableData }) {
+  return (
+    <TableScroll label={data.label}>
+      <table className="fact-table">
+        <caption className="sr-only">{data.label}</caption>
+        <thead>
+          <tr>
+            {data.head.map((h) => (
+              <th key={h} scope="col">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.rows.map((row) => (
+            <tr key={row.join("|")}>
+              {row.map((cell, i) => (
+                <td key={i} className={i === 0 ? "text-brand-deep" : "text-brand"}>
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
+  );
+}
+
 const PLAN_CALL = `# Hosted MCP, no key: the plan safePay would follow, for your own signer
+# ${MCP_TOOL_DAILY_NOTE}
 curl -s https://vet402.com/mcp -H 'content-type: application/json' \\
   -H 'accept: application/json, text/event-stream' \\
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"safe_pay_plan","arguments":{"url":"https://api.example.com/v1/quote"}}}'`;
@@ -67,34 +123,14 @@ export default function SafePayDocsPage() {
           <p className="mt-3 max-w-[62ch] text-brand">{DOCS_SAFE_PAY_DESCRIPTION}</p>
         </div>
 
-        <section id="why" className="scroll-mt-32 space-y-3">
-          <h2 className="sec-head">Why one place</h2>
-          <p className="text-[0.8125rem] text-brand">
-            A runtime that pays x402 sellers for its users has one function where a 402 turns into a signed payment.
-            Put safePay there and each payment the runtime makes is checked against vet402&apos;s purchase record first.
-            When vet402 stops a payment, the job can still finish with another seller vet402 saw deliver the same use in
-            the last 30 days, instead of failing.
-          </p>
-          <p className="text-[0.8125rem] text-brand">
-            safePay is in{" "}
-            <a href="https://www.npmjs.com/package/@vet402/sdk" className="underline">
-              @vet402/sdk
-            </a>{" "}
-            from 0.10.9. The code on this page needs 0.13.0, which added paymentState and the repeat protection:{" "}
-            <code className="text-brand-deep">npm install @vet402/sdk@0.15.0 viem</code>. An earlier version pays without them. The query and no-402 fallbacks are in 0.10.10. The full option list is in the SDK README under Pay safely. For a payer that already calls a beforePay hook before it signs, 0.10.11 adds vet402BeforePay: it throws when vet402&apos;s answer for the URL is BLOCK. A WARN goes ahead unless you set <code className="text-brand-deep">refuseWarn: true</code>. Signing and paying stay with your payer.
-          </p>
-          <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
-            {SAFE_PAY_KEEPS.map((t) => (
-              <li key={t}>{t}</li>
-            ))}
-          </ul>
-        </section>
-
         <section id="function" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">In your pay function</h2>
           <p className="text-[0.8125rem] text-brand">
-            Replace the call that pays with safePay. Pass the payer&apos;s signer and the most the job may spend.
+            <code className="text-brand-deep">npm install @vet402/sdk@0.15.0 viem</code>. Replace the call that pays with
+            safePay. Pass the payer&apos;s signer and the most the job may spend. @x402/core and @solana/web3.js are optional, and safePay runs
+            without them.
           </p>
+          <p className="text-[0.8125rem] text-brand">{FALLBACK_NOTE}</p>
           <CodeBlock label="safePay in a runtime's pay function" code={PAY_FUNCTION} />
         </section>
 
@@ -107,6 +143,15 @@ export default function SafePayDocsPage() {
           <CodeBlock label="wrapFetchWithSafePay" code={FETCH_WRAPPER} />
         </section>
 
+        <section id="why" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">What stays with you</h2>
+          <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
+            {SAFE_PAY_KEEPS.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </section>
+
         <section id="rules" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">What it does</h2>
           <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
@@ -114,6 +159,24 @@ export default function SafePayDocsPage() {
               <li key={t}>{t}</li>
             ))}
           </ul>
+        </section>
+
+        <section id="compare" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">What is read, in order, and what is compared</h2>
+          <ol className="list-decimal space-y-1 pl-5 text-[0.8125rem] text-brand">
+            {SAFE_PAY_ORDER.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ol>
+          <p className="text-[0.8125rem] text-brand">
+            pay and payOrRefuse make the same comparison. payOrRefuse reads the decision first and the 402 after it.
+          </p>
+          <DocTable data={TERMS_COMPARED} />
+        </section>
+
+        <section id="verdicts" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">WARN, no record and no answer, by function</h2>
+          <DocTable data={VERDICT_BY_FUNCTION} />
         </section>
 
         <section id="repeat" className="scroll-mt-32 space-y-3">
@@ -125,20 +188,24 @@ export default function SafePayDocsPage() {
             URL, without the method and body, also need list.
           </p>
           <CodeBlock label="paymentJournal" code={SAFE_PAY_ACROSS_PROCESSES} />
+          <DocTable data={REPEAT_MEMORY} />
+          <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
+            {REPEAT_NOTES.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+          <DocTable data={JOURNAL_FAILURES} />
         </section>
 
         <section id="result" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Read the result</h2>
+          <p className="text-[0.8125rem] text-brand">
+            Two fields use the word paid. status is about the whole job: the money moved and the answer arrived.
+            paymentState is about the money. Decide what to do with response from status, because response can hold a part
+            of an answer or an error page.
+          </p>
+          <DocTable data={STATUS_AND_MONEY} />
           <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
-            <li>
-              <code className="text-brand-deep">status</code>: paid, no_payment_required, refused, failed, degraded,
-              authorization_pending or already_paid. The last two mean that an earlier call for the same request signed a
-              payment, and this call signed nothing.
-            </li>
-            <li>
-              <code className="text-brand-deep">paymentState</code>: what happened to the money. paid means it moved,
-              may_have_paid means it moved or can still move, and not_paid means it did not move.
-            </li>
             <li>
               <code className="text-brand-deep">attempts</code>: each URL tried, vet402&apos;s verdict, whether it was
               signed and paid, the transaction and the USD signed.
@@ -156,6 +223,28 @@ export default function SafePayDocsPage() {
               and the evidence for the seller. The runtime sends it, or passes it to its user.
             </li>
           </ul>
+        </section>
+
+        <section id="options" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">Options</h2>
+          <DocTable data={SAFE_PAY_OPTIONS} />
+          <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
+            {OPTIONS_NOTES.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section id="networks" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">Networks and currency</h2>
+          <DocTable data={NETWORKS} />
+          <p className="text-[0.8125rem] text-brand">{NETWORKS_NOTE}</p>
+        </section>
+
+        <section id="packages" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">Which package</h2>
+          <DocTable data={PACKAGES} />
+          <p className="text-[0.8125rem] text-brand">{MCP_TOOLS_NOTE}</p>
         </section>
 
         <section id="plan" className="scroll-mt-32 space-y-3">

@@ -47,6 +47,11 @@ export type FacilitatorCheckResult = {
    * null: vet402 has no verified recipient for this network, or the network is unknown.
    */
   payToVerified: boolean | null;
+  /**
+   * "network_unknown": the requirement names a network this wrapper cannot turn into CAIP-2, so payTo was not checked
+   * and `payToVerified` is null. Null in every other case.
+   */
+  payToReason: "network_unknown" | null;
   /** Would this result be refused under mode "enforce"? Computed in both modes. */
   wouldBlock: boolean;
   reason: string;
@@ -113,24 +118,46 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
 }
 
-/** x402 v1 network names → CAIP-2. v2 already sends CAIP-2. */
-const V1_NETWORKS: Record<string, string> = {
-  base: "eip155:8453",
-  "base-sepolia": "eip155:84532",
-  ethereum: "eip155:1",
-  polygon: "eip155:137",
-  "polygon-amoy": "eip155:80002",
-  avalanche: "eip155:43114",
-  "avalanche-fuji": "eip155:43113",
-  arbitrum: "eip155:42161",
-  optimism: "eip155:10",
-};
+/**
+ * Network names → CAIP-2, in lower case. x402 v1 sends names, and v2 sends CAIP-2. The names are the ones vet402's
+ * server reads, plus the v1 test networks.
+ */
+const NETWORK_NAMES: ReadonlyMap<string, string> = new Map([
+  ["base", "eip155:8453"],
+  ["base-sepolia", "eip155:84532"],
+  ["celo", "eip155:42220"],
+  ["polygon", "eip155:137"],
+  ["polygon-amoy", "eip155:80002"],
+  ["kaia", "eip155:8217"],
+  ["arc", "eip155:5042"],
+  ["arc-testnet", "eip155:5042002"],
+  ["ethereum", "eip155:1"],
+  ["arbitrum", "eip155:42161"],
+  ["optimism", "eip155:10"],
+  ["avalanche", "eip155:43114"],
+  ["avalanche-fuji", "eip155:43113"],
+  ["bnb", "eip155:56"],
+  ["bsc", "eip155:56"],
+  ["tempo", "eip155:4217"],
+  ["solana", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"],
+  ["solana-mainnet", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"],
+  ["solana-devnet", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"],
+  ["stellar", "stellar:pubnet"],
+  ["hedera", "hedera:mainnet"],
+  ["keeta", "keeta:21378"],
+  ["xrpl", "xrpl:0"],
+  ["xrpl:mainnet", "xrpl:0"],
+]);
 
+/** CAIP-2 of a network name or id. Null when the name is not known. */
 export function toCaip2(network: unknown): string | null {
   if (typeof network !== "string") return null;
   const n = network.trim();
-  if (/^[a-z0-9-]{3,8}:[A-Za-z0-9-]{1,64}$/.test(n)) return n;
-  return V1_NETWORKS[n.toLowerCase()] ?? null;
+  const named = NETWORK_NAMES.get(n.toLowerCase());
+  if (named !== undefined) return named;
+  const id = /^([A-Za-z0-9-]{3,8}):([A-Za-z0-9-]{1,64})$/.exec(n);
+  // The namespace is lower case. The reference keeps its case, because a Solana one is base58.
+  return id === null ? null : `${id[1].toLowerCase()}:${id[2]}`;
 }
 
 function normalizePayTo(payTo: string): string {
@@ -192,7 +219,7 @@ export function createFacilitatorGate(config: FacilitatorGateConfig): Facilitato
 
   async function compute(requirements: PaymentRequirementsLike, resource: string, network: string | null, key: string): Promise<Partial> {
     const t0 = now();
-    const base = { resource, recommendation: null, notInCatalog: false, payToVerified: null } as const;
+    const base = { resource, recommendation: null, notInCatalog: false, payToVerified: null, payToReason: network === null ? "network_unknown" : null } as const;
     const params = new URLSearchParams({ url: resource });
     if (network) params.set("network", network);
     let body: CheckBody;
@@ -226,7 +253,7 @@ export function createFacilitatorGate(config: FacilitatorGateConfig): Facilitato
     if (network && typeof requirements.payTo === "string" && Array.isArray(body.verified_pay_to_by_network)) {
       const onNetwork = body.verified_pay_to_by_network.filter(
         (r): r is { network: string; pay_to: string } =>
-          !!r && typeof r === "object" && (r as { network?: unknown }).network === network &&
+          !!r && typeof r === "object" && toCaip2((r as { network?: unknown }).network) === network &&
           typeof (r as { pay_to?: unknown }).pay_to === "string",
       );
       if (onNetwork.length > 0) {
@@ -247,6 +274,7 @@ export function createFacilitatorGate(config: FacilitatorGateConfig): Facilitato
       recommendation,
       notInCatalog,
       payToVerified,
+      payToReason: base.payToReason,
       reason,
       resource,
       latencyMs: now() - t0,
@@ -262,7 +290,7 @@ export function createFacilitatorGate(config: FacilitatorGateConfig): Facilitato
     const resource = resourceUrlOf(requirements, payload);
     if (!resource) {
       return finish(
-        { resource: null, recommendation: null, notInCatalog: false, payToVerified: null, outcome: "skipped", reason: "no_https_resource", latencyMs: 0 },
+        { resource: null, recommendation: null, notInCatalog: false, payToVerified: null, payToReason: null, outcome: "skipped", reason: "no_https_resource", latencyMs: 0 },
         requirements,
       );
     }

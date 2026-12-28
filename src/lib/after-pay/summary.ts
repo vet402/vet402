@@ -1,0 +1,249 @@
+// after-pay の答えの先頭の要約（answer_summary の払った後の形）と、null の欄の理由。
+// 材料は facts.ts の事実（読めた・読めなかった・対象外・決められない）だけで、判定も読み取りも足さない。
+//
+// 払い直しの決まり: この答えは取引の番号から始まるので、署名の未使用と期限切れを読めない。だから「もう一度払ってよい」とは一度も言わない。
+//   お金が動いたと読めた           → do_not_pay_again
+//   失敗・未着・読めない・言えない → do_not_pay_again_yet（失敗した取引の署名も、期限までは別の取引で通りうる）
+//
+// 売り手の URL・呼び手の網の名前は文に写さない（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
+import { amountText } from "@/lib/answer-summary/amount";
+import { testCountsText, type AnswerSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
+import { publicChainLabel } from "@/lib/observatory/chains";
+import type { PaymentProof } from "@/lib/payment-proof/handle";
+import type { AfterPayResult, PayToHosts } from "./check";
+import { factsOf, paymentNullReason, type AfterPayFacts } from "./facts";
+
+/** vet402 自身がこの出品へ同じ網で払い、届いた購入のうち最後の 1 件。 */
+export type LastDelivered = { pay_to: string; asset: string | null; amount_units: string | null; delivered_at: string };
+
+/** 読みの結果: 値、読んで無かった（null）、読んでいない、読み終わらなかった。 */
+export type Looked<T> = { state: "read"; value: T | null } | { state: "not_looked_up" } | { state: "could_not_read" };
+
+export type SummaryContext = {
+  payment: PaymentProof;
+  payee: AfterPayResult["payee"];
+  delivery: AfterPayResult["delivery"];
+  payerSent: boolean;
+  /** 同じ宛先への送金が 2 本以上あり、payment.amount はそのうちの 1 本。 */
+  severalTransfers: boolean;
+  /** url が無く、同じ受取先を複数の出品が名乗る（どれに払ったか決められない）。 */
+  severalListings: boolean;
+  /** 支払いの送金はあるが、額を読めなかった（XRPL）。 */
+  transferUnread: boolean;
+  /** 受取先の照合か、届いた記録の読みが時間内に終わらなかった。 */
+  unfinished: { payee: boolean; delivery: boolean };
+  last: Looked<LastDelivered>;
+  /** 払った先が掲載と違う時だけ: その住所を掲げる、ほかの今の掲載のホスト。 */
+  elsewhere: Looked<PayToHosts>;
+  paidAt: Looked<string>;
+};
+
+const COMPARE_402 = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
+/** 402 を残していない時の代わりの手。今の 402 は払った時の物とは限らないと、同じ文で言う。 */
+const NO_402 = "If you did not keep that 402, GET https://vet402.com/api/v1/diagnose with the url and method you paid reads the seller's current one, which can have changed since.";
+const SEND_BASIS = "send the seller refund_basis.summary";
+const UNSEEN = "vet402 did not see the response to your request.";
+
+function testsText(c: SummaryContext, chain: string): string {
+  const d = c.delivery;
+  if (d.paid_attempts_30d !== null) {
+    const where = d.counts_scope === "paid_chain" ? `on ${chain}` : "on any chain";
+    return `vet402's own past purchases ${where} in ${d.window_days} days: ${testCountsText(d.paid_attempts_30d, d.delivered_30d ?? 0, d.settled_not_delivered_30d ?? 0)}`;
+  }
+  if (d.status === "no_record_in_active_listings") return `no purchase by vet402 on ${chain} in ${d.window_days} days in its feed of active listings`;
+  return c.unfinished.payee || c.unfinished.delivery ? "not read, because the lookup did not finish" : "not looked up";
+}
+
+type Said = { answer: string; do: SummaryDo; moved: "yes" | "no" | "unknown"; next: string };
+
+const yet = (answer: string, moved: "no" | "unknown", next: string): Said => ({ answer, do: "do_not_pay_again_yet", moved, next: `Do not pay again yet. ${next}` });
+const paid = (answer: string, next: string): Said => ({ answer, do: "do_not_pay_again", moved: "yes", next: `Do not pay again. ${next}` });
+
+/** 事実（Fact）を文にする。場面を足す時は facts.ts に事実を足し、ここで読みの結果を推測しない。 */
+function said(f: AfterPayFacts, chain: string, solana: boolean): Said {
+  switch (f.payment.is) {
+    case "out_of_scope":
+      return yet("vet402 does not read this network, so it cannot say whether money moved.", "unknown", "Look the transaction up in an explorer of that network.");
+    case "undecided":
+      return paid(
+        `Money moved on ${chain} to more than one recipient, so vet402 cannot tell which transfer is this payment.`,
+        f.payerSent || solana
+          ? "Compare the transfers at payment.explorer with the 402 you accepted."
+          : "Ask again with payer, the wallet that paid, to read the transfers from it.",
+      );
+    case "unread":
+      if (f.paymentWithoutAmount) {
+        return yet(
+          `This transaction succeeded on ${chain}, and vet402 could not read the amount of the payment in it.`,
+          "unknown",
+          "Compare the payment at payment.explorer with the 402 you accepted.",
+        );
+      }
+      return f.payerSent
+        ? yet(
+            `This transaction succeeded on ${chain}, and vet402 could not read a transfer of ${f.assets} from the payer you sent.`,
+            "unknown",
+            "Open payment.explorer. Transfers from other wallets can be in it, and asking again without payer reads them.",
+          )
+        : yet(
+            `This transaction succeeded on ${chain}, and vet402 could not read a transfer of ${f.assets} in it.`,
+            "unknown",
+            "Open payment.explorer. vet402 does not read transfers of other assets here.",
+          );
+    case "read":
+      break;
+  }
+  switch (f.payment.value) {
+    case "not_found":
+      return yet(
+        `This transaction is not found on ${chain} yet, so vet402 cannot say whether money moved.`,
+        "unknown",
+        "Ask again in 30 seconds with the same transaction. Not found yet does not mean the payment failed.",
+      );
+    case "failed":
+      return yet(
+        `This transaction failed on ${chain} and moved no payment.`,
+        "no",
+        "The signed payment may still be usable until it expires. Sign a new one after it has expired and the chain shows it was not used.",
+      );
+    case "not_from_payer":
+      return yet(
+        "The transfers vet402 can read in this transaction do not come from the payer you sent.",
+        "unknown",
+        "Check that the transaction hash and the payer address are yours.",
+      );
+    case "moved":
+      return movedText(f, chain);
+  }
+}
+
+function movedText(f: AfterPayFacts, chain: string): Said {
+  const what =
+    f.amount.is === "read" ? amountText(f.amount.value)
+    : f.amount.is === "out_of_scope" ? "A payment (raw amount in payment.amount)"
+    : "A payment of an amount vet402 could not read";
+  if (f.to.is !== "read") {
+    return paid(
+      `${what} left the ${f.payerSent ? "payer" : "sending wallet"} on ${chain}, and vet402 could not read who received it.`,
+      "Compare the transfer at payment.explorer with the 402 you accepted.",
+    );
+  }
+  const moved = f.oneOfSeveral ? `${what}, one of several transfers to one address, moved on ${chain}` : `${what} moved on ${chain}`;
+  if (f.listing.is === "out_of_scope") return paid(`${moved}, and vet402 has no listing to compare it with.`, `${COMPARE_402} ${UNSEEN}`);
+  if (f.listing.is === "undecided") {
+    return paid(`${moved} to a recipient that several listings name.`, "Ask again with url, the address you paid, to compare it with one listing.");
+  }
+  if (f.listing.is === "unread") {
+    return paid(`${moved}, and vet402 did not finish comparing the recipient.`, `${COMPARE_402} Ask again in 30 seconds for the comparison.`);
+  }
+
+  const { status, fromUrl, namesRecipientOnNetwork } = f.listing.value;
+  // 掲載を url で引いていない時は、受取先か取引から引いた掲載。「この出品」とも「合った」とも言わない。
+  const it = fromUrl ? "this listing" : "a listing vet402 looked up";
+  const price = f.lastPrice.is === "read" ? `the ${amountText(f.lastPrice.value)} of vet402's last delivered purchase ${fromUrl ? "here" : "of that listing"}` : "";
+  const vs = { same: `the amount equals ${price}`, higher: `the amount is higher than ${price}`, lower: `the amount is lower than ${price}`, not_compared: "" }[f.vsLastPrice];
+  const join = (fact: string) => `${moved}${fact}${vs ? `${fact.includes(", and ") ? ". Also" : ", and"} ${vs}` : ""}.`;
+  const next = (text: string) => (fromUrl ? text : `Check that payee.listing.url is the URL you paid, or ask again with url. ${text}`);
+  // 額が違う時は、受取先が合っていても 402 と見比べる。
+  const closing = f.vsLastPrice === "higher" || f.vsLastPrice === "lower" ? `${COMPARE_402} ${UNSEEN}` : `If no usable response reached you, ${SEND_BASIS}. ${UNSEEN}`;
+
+  switch (status) {
+    case "match":
+      return paid(join(fromUrl ? " to a recipient this listing names" : " to a recipient that a listing vet402 looked up names"), next(closing));
+    case "payee_match_asset_unverified":
+      return paid(
+        join(fromUrl ? " to a recipient this listing names, in an asset the listing does not name or writes differently" : " to a recipient that a listing vet402 looked up names, in an asset the listing does not name or writes differently"),
+        next(`Compare payment.asset with the asset in the 402 you accepted. ${UNSEEN}`),
+      );
+    case "past_payee_match":
+      return paid(join(` to an earlier recipient of ${it} that vet402 also paid`), next(closing));
+    case "mismatch":
+      return paid(
+        join(namesRecipientOnNetwork ? ` to an address ${it} does not name now` : `, a network ${it} names no recipient on now`),
+        next(`${COMPARE_402} If they match, ask the seller for the response. If they differ, check that this hash is your payment, then ${SEND_BASIS}.`),
+      );
+    case "no_declaration":
+      return paid(join(`, and ${it} names no recipient to compare with`), next(`${COMPARE_402} ${UNSEEN}`));
+  }
+}
+
+/** 払った先をほかの掲載で見たか。探した範囲を同じ文で言い、見つからない事も見つかった事も、誰かの落ち度とは言わない。 */
+function elsewhereText(e: SummaryContext["elsewhere"], chain: string): string {
+  if (e.state !== "read") return "";
+  if (!e.value) return ` vet402 also searched the first recipient it has on file for each current listing on ${chain} and did not find that address.`;
+  const where = e.value.hosts.length > 0 ? ", and payee.paid_to_listed_on has their hosts" : ", but vet402 has no host name it can show for them";
+  return ` Other current listings name that address${where}. Several sellers can share one address.`;
+}
+
+export function afterPaySummary(c: SummaryContext): AnswerSummary {
+  const p = c.payment;
+  const f = factsOf(c);
+  const chain = publicChainLabel(p.network);
+  const s = said(f, chain, p.network.startsWith("solana:"));
+  const last = c.last.state === "read" ? c.last.value : null;
+  return {
+    answer: `${s.answer}${elsewhereText(c.elsewhere, chain)}`,
+    do: s.do,
+    next: s.next.includes("the 402 you accepted") ? `${s.next} ${NO_402}` : s.next,
+    money: {
+      moved: s.moved,
+      amount: s.moved === "yes" && f.amount.is === "read" ? amountText(f.amount.value) : null,
+      network: p.status === "unsupported_network" ? null : p.network,
+      to: s.moved === "yes" && f.to.is === "read" ? f.to.value : null,
+      at: c.paidAt.state === "read" ? c.paidAt.value : null,
+      amount_vs_last_price: f.vsLastPrice,
+    },
+    record: {
+      last_price: f.lastPrice.is === "read" ? amountText(f.lastPrice.value) : null,
+      last_paid_to: last?.pay_to ?? null,
+      last_delivered_at: last?.delivered_at ?? null,
+      tests: testsText(c, chain),
+    },
+  };
+}
+
+/** チェーンか記録を読めなかった時（503）の要約。支払いについては何も言えないので、必ず「まだ払い直さない」。 */
+export const AFTER_PAY_UNREAD_SUMMARY: AnswerSummary = {
+  answer: "vet402 could not finish reading this payment, so it cannot say whether money moved.",
+  do: "do_not_pay_again_yet",
+  next: "Do not pay again yet. Send the same request again in 30 seconds. This answer says nothing about the payment.",
+  money: { moved: "unknown", amount: null, network: null, to: null, at: null, amount_vs_last_price: "not_compared" },
+  record: { last_price: null, last_paid_to: null, last_delivered_at: null, tests: "not read, because the lookup did not finish" },
+};
+
+const lookedReason = (l: Looked<unknown>): NullReason => (l.state === "read" ? "none_found" : l.state);
+
+function reasonOf(path: string, c: SummaryContext): NullReason {
+  const p = c.payment;
+  if (path === "payment.payer_found") return c.payerSent && p.status === "confirmed" ? "could_not_tell" : "not_looked_up";
+  if (path.startsWith("payment.") || path === "summary.money.amount" || path === "summary.money.to" || path === "summary.money.network") {
+    return paymentNullReason(factsOf(c));
+  }
+  if (path === "summary.money.at") return lookedReason(c.paidAt);
+  if (path === "summary.record.last_price" && c.last.state === "read" && c.last.value) return "could_not_tell";
+  if (path.startsWith("summary.record.")) return lookedReason(c.last);
+  if (path === "payee.listings_declaring_paid_to") return "not_looked_up";
+  if (path === "payee.past_payments") return c.unfinished.payee ? "could_not_read" : c.payee.status === "mismatch" ? "none_found" : "not_looked_up";
+  if (path === "payee.paid_to_listed_on") return lookedReason(c.elsewhere);
+  if (path === "payee.listing" && c.payee.status === "not_checked") return c.unfinished.payee ? "could_not_read" : "not_looked_up";
+  if (path.startsWith("payee.") && c.payee.status !== "not_checked") return "none_found";
+  if (path.startsWith("delivery.")) {
+    if (c.delivery.status === "not_checked") return c.unfinished.payee || c.unfinished.delivery ? "could_not_read" : "not_looked_up";
+    return "none_found";
+  }
+  return "not_looked_up";
+}
+
+/** 答えの中の null の欄を全部たどり、理由を付ける。delivery.note は「添え書きが無い」だけなので入れない。 */
+export function nullReasonsOf(parts: Record<"summary" | "payment" | "payee" | "delivery", unknown>, c: SummaryContext): Record<string, NullReason> {
+  const out: Record<string, NullReason> = {};
+  const walk = (value: unknown, path: string): void => {
+    if (value === null) {
+      if (path !== "delivery.note") out[path] = reasonOf(path, c);
+    } else if (typeof value === "object" && !Array.isArray(value)) {
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) walk(v, `${path}.${k}`);
+    }
+  };
+  for (const [k, v] of Object.entries(parts)) walk(v, k);
+  return out;
+}

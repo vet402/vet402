@@ -68,6 +68,8 @@ export const DISCOVERY_USAGE_ROUTES = [
   "discovery:llms-full-txt",
   "discovery:well-known-x402",
 ] as const;
+/** 2026-12-28: https://vet402.com/https://… の文字の答え（src/app/check/text/route.ts）。中身は rest:check と同じで、入口だけ分けて数える。 */
+export const URL_PREFIX_USAGE_ROUTE = "rest:url-prefix" as const;
 export type McpUsageRoute = (typeof MCP_USAGE_ROUTES)[number];
 export type ClientUsageRoute =
   | "resolve"
@@ -76,6 +78,7 @@ export type ClientUsageRoute =
   | "rest:decision"
   | "rest:presign"
   | "rest:find"
+  | typeof URL_PREFIX_USAGE_ROUTE
   | "rest:price_reference"
   | "paid:find"
   | typeof SAFEPAY_USAGE_ROUTE

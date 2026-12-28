@@ -211,3 +211,55 @@ test("payToVerified is null (unknown), not false, when vet402's 10-recipient lis
   const r = await createFacilitatorGate({ ...CFG, fetch: stub({ recommendation: "ALLOW", verified_pay_to_by_network: full }) }).check(REQ);
   assert.equal(r.payToVerified, null);
 });
+
+const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+const SPELLINGS = {
+  "eip155:8453": ["base", "Base", " base ", "eip155:8453", "EIP155:8453"],
+  "eip155:84532": ["base-sepolia"],
+  "eip155:42220": ["celo", "CELO"],
+  "eip155:137": ["polygon"],
+  "eip155:8217": ["kaia"],
+  "eip155:5042": ["arc"],
+  "eip155:5042002": ["arc-testnet"],
+  "eip155:1": ["ethereum"],
+  "eip155:80002": ["polygon-amoy"],
+  "eip155:43114": ["avalanche"],
+  "eip155:43113": ["avalanche-fuji"],
+  "eip155:42161": ["arbitrum"],
+  "eip155:10": ["optimism"],
+  "eip155:4217": ["tempo"],
+  "eip155:56": ["bnb", "bsc"],
+  [SOLANA]: ["solana", "solana-mainnet", "Solana", SOLANA],
+  "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1": ["solana-devnet"],
+  "xrpl:0": ["xrpl", "xrpl:mainnet"],
+};
+const PAY_TO_ON = (network) => (network.startsWith("eip155:") ? PAYTO : `${"A".repeat(20)}b${"C".repeat(20)}`);
+for (const [network, names] of Object.entries(SPELLINGS)) {
+  for (const name of names) {
+    test(`enforce + blockOnPayToMismatch on network ${JSON.stringify(name)}: another payTo is refused and the verified one passes`, async () => {
+      const f = stub({
+        recommendation: "ALLOW", not_in_catalog: false,
+        verified_pay_to_by_network: [{ network, pay_to: PAY_TO_ON(network) }],
+      });
+      const run = async (payTo) => {
+        const seen = [];
+        const w = withVet402(fakeFacilitator(), { ...CFG, mode: "enforce", blockOnPayToMismatch: true, fetch: f, onResult: (r) => seen.push(r) });
+        const v = await w.verify({}, { ...REQ, network: name, payTo });
+        return [v.isValid, seen[0].payToVerified, seen[0].payToReason];
+      };
+      assert.deepEqual(await run(PAY_TO_ON(network).replace(/^(0x)?A/, "$1B")), [false, false, null]);
+      assert.deepEqual(await run(PAY_TO_ON(network)), [true, true, null]);
+      assert.equal(new URL(f.calls[0].url).searchParams.get("network"), network);
+    });
+  }
+}
+
+test("a network name that maps to no CAIP-2 is named as the reason payTo was not checked", async () => {
+  const f = stub({ recommendation: "ALLOW", not_in_catalog: false, verified_pay_to_by_network: [{ network: "eip155:8453", pay_to: PAYTO }] });
+  for (const network of ["foochain", "", undefined, 8453, "constructor"]) {
+    const r = await createFacilitatorGate({ ...CFG, mode: "enforce", blockOnPayToMismatch: true, fetch: f }).check({ ...REQ, network });
+    assert.deepEqual([r.outcome, r.payToVerified, r.payToReason, r.wouldBlock], ["checked", null, "network_unknown", false], String(network));
+  }
+  const known = await createFacilitatorGate({ ...CFG, fetch: f }).check({ ...REQ, network: "celo" });
+  assert.deepEqual([known.payToVerified, known.payToReason], [null, null]);
+});

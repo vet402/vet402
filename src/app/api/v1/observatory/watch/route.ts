@@ -15,6 +15,7 @@ import { logServerErrorSafe, logServerWarnSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY } from "@/lib/billing/key-feature-limits";
 import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
+import { errorBody } from "@/lib/api/error-body";
 
 /**
  * Observatory watch registration (design §6.1) — the claim join.
@@ -48,7 +49,7 @@ async function handleGET(request: NextRequest) {
   const wallet = request.nextUrl.searchParams.get("wallet") ?? "";
   if (!isValidAddress(wallet)) {
     return withRateLimitHeaders(
-      NextResponse.json({ error: "invalid_wallet_address" }, { status: 400 }),
+      NextResponse.json(errorBody({ error: "invalid_wallet_address", message: "wallet must be a 0x address with 40 hex characters. Example: 0x1111111111111111111111111111111111111111" }), { status: 400 }),
       auth.ctx.rateLimit,
     );
   }
@@ -72,11 +73,11 @@ async function handleGET(request: NextRequest) {
       void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
       return withRateLimitHeaders(
         NextResponse.json(
-          {
+          errorBody({
             message: observatoryWatchMessage(normalized, auth.ctx.apiKeyId),
             endpointsPayingThisWallet: [],
             error: "service_unavailable",
-          },
+          }),
           { status: 503 },
         ),
         auth.ctx.rateLimit,
@@ -102,21 +103,21 @@ async function handlePOST(request: NextRequest) {
     json = await request.json();
   } catch {
     return withRateLimitHeaders(
-      NextResponse.json({ error: "invalid_request" }, { status: 400 }),
+      NextResponse.json(errorBody({ error: "invalid_request", message: "The body must be a JSON object with wallet and signature. GET /api/v1/observatory/watch?wallet=<0x address> returns the message to sign." }), { status: 400 }),
       auth.ctx.rateLimit,
     );
   }
   const parsed = postSchema.safeParse(json);
   if (!parsed.success) {
     return withRateLimitHeaders(
-      NextResponse.json({ error: "invalid_request", details: parsed.error.flatten() }, { status: 400 }),
+      NextResponse.json(errorBody({ error: "invalid_request", message: "details names the fields that did not pass. The body needs wallet and signature.", details: parsed.error.flatten() }), { status: 400 }),
       auth.ctx.rateLimit,
     );
   }
   const { wallet, signature } = parsed.data;
   if (!isValidAddress(wallet)) {
     return withRateLimitHeaders(
-      NextResponse.json({ error: "invalid_wallet_address" }, { status: 400 }),
+      NextResponse.json(errorBody({ error: "invalid_wallet_address", message: "wallet must be a 0x address with 40 hex characters. Example: 0x1111111111111111111111111111111111111111" }), { status: 400 }),
       auth.ctx.rateLimit,
     );
   }
@@ -136,13 +137,13 @@ async function handlePOST(request: NextRequest) {
   });
   if (matched === "legacy_expired") {
     return withRateLimitHeaders(
-      NextResponse.json({ error: "signature_message_legacy_expired" }, { status: 401 }),
+      NextResponse.json(errorBody({ error: "signature_message_legacy_expired", message: "That message form is no longer accepted. Get the message again from GET /api/v1/observatory/watch?wallet=<0x address> and sign it." }), { status: 401 }),
       auth.ctx.rateLimit,
     );
   }
   if (matched === "none") {
     return withRateLimitHeaders(
-      NextResponse.json({ error: "invalid_signature" }, { status: 401 }),
+      NextResponse.json(errorBody({ error: "invalid_signature", message: "The signature does not match. Sign the message from GET /api/v1/observatory/watch?wallet=<0x address>, read with this same API key." }), { status: 401 }),
       auth.ctx.rateLimit,
     );
   }
@@ -155,7 +156,7 @@ async function handlePOST(request: NextRequest) {
   if (!db) {
     void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
     return withRateLimitHeaders(
-      NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
+      NextResponse.json(errorBody({ error: "service_unavailable", message: "vet402 could not reach its store. Send the same request again in 30 seconds." }), { status: 503 }),
       auth.ctx.rateLimit,
     );
   }
@@ -170,21 +171,21 @@ async function handlePOST(request: NextRequest) {
     if (isMissingSchemaError(error)) {
       void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
       return withRateLimitHeaders(
-        NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
+        NextResponse.json(errorBody({ error: "service_unavailable", message: "vet402 could not reach its store. Send the same request again in 30 seconds." }), { status: 503 }),
         auth.ctx.rateLimit,
       );
     }
     logServerErrorSafe("observatory_watch_register_select", error);
     void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
     return withRateLimitHeaders(
-      NextResponse.json({ error: "internal_error" }, { status: 500 }),
+      NextResponse.json(errorBody({ error: "internal_error", message: "vet402 failed to complete this. Send the same request again in 30 seconds." }), { status: 500 }),
       auth.ctx.rateLimit,
     );
   }
 
   if (existing.length >= MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY) {
     return withRateLimitHeaders(
-      NextResponse.json({ error: "watcher_limit_reached", limit: MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY }, { status: 409 }),
+      NextResponse.json(errorBody({ error: "watcher_limit_reached", message: "This key already watches the maximum number of wallets. Remove one with DELETE /api/v1/observatory/watch first.", limit: MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY }), { status: 409 }),
       auth.ctx.rateLimit,
     );
   }
@@ -209,14 +210,14 @@ async function handlePOST(request: NextRequest) {
     if (isMissingSchemaError(error)) {
       // D-1=A（2026-12-12 オーナー決定）: insert 後の失敗は返金しない
       return withRateLimitHeaders(
-        NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
+        NextResponse.json(errorBody({ error: "service_unavailable", message: "vet402 could not reach its store. Send the same request again in 30 seconds." }), { status: 503 }),
         auth.ctx.rateLimit,
       );
     }
     logServerErrorSafe("observatory_watch_register", error);
     // D-1=A（2026-12-12 オーナー決定）: insert 後の失敗は返金しない
     return withRateLimitHeaders(
-      NextResponse.json({ error: "internal_error" }, { status: 500 }),
+      NextResponse.json(errorBody({ error: "internal_error", message: "vet402 failed to complete this. Send the same request again in 30 seconds." }), { status: 500 }),
       auth.ctx.rateLimit,
     );
   }
@@ -231,14 +232,14 @@ async function handleDELETE(request: NextRequest) {
     json = await request.json();
   } catch {
     return withRateLimitHeaders(
-      NextResponse.json({ error: "invalid_request" }, { status: 400 }),
+      NextResponse.json(errorBody({ error: "invalid_request", message: 'The body must be a JSON object with wallet. Example: {"wallet":"0x1111111111111111111111111111111111111111"}' }), { status: 400 }),
       auth.ctx.rateLimit,
     );
   }
   const parsed = deleteSchema.safeParse(json);
   if (!parsed.success || !isValidAddress(parsed.data.wallet)) {
     return withRateLimitHeaders(
-      NextResponse.json({ error: "invalid_request" }, { status: 400 }),
+      NextResponse.json(errorBody({ error: "invalid_request", message: 'The body must be a JSON object with wallet. Example: {"wallet":"0x1111111111111111111111111111111111111111"}' }), { status: 400 }),
       auth.ctx.rateLimit,
     );
   }
@@ -247,7 +248,7 @@ async function handleDELETE(request: NextRequest) {
   if (!db) {
     void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
     return withRateLimitHeaders(
-      NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
+      NextResponse.json(errorBody({ error: "service_unavailable", message: "vet402 could not reach its store. Send the same request again in 30 seconds." }), { status: 503 }),
       auth.ctx.rateLimit,
     );
   }
@@ -267,14 +268,14 @@ async function handleDELETE(request: NextRequest) {
     if (isMissingSchemaError(error)) {
       // D-1=A: 書き込み後の失敗は返金しない（二重処理を避ける）
       return withRateLimitHeaders(
-        NextResponse.json({ error: "service_unavailable" }, { status: 503 }),
+        NextResponse.json(errorBody({ error: "service_unavailable", message: "vet402 could not reach its store. Send the same request again in 30 seconds." }), { status: 503 }),
         auth.ctx.rateLimit,
       );
     }
     logServerErrorSafe("observatory_watch_delete", error);
     // D-1=A: 書き込み後の失敗は返金しない（二重処理を避ける）
     return withRateLimitHeaders(
-      NextResponse.json({ error: "internal_error" }, { status: 500 }),
+      NextResponse.json(errorBody({ error: "internal_error", message: "vet402 failed to complete this. Send the same request again in 30 seconds." }), { status: 500 }),
       auth.ctx.rateLimit,
     );
   }

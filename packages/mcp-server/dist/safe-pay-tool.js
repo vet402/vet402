@@ -18,7 +18,7 @@
  */
 import { resolveMcpBearerApiKey } from "./api-client.js";
 import { releaseSessionSpend, sessionCapUsd, tryReserveSessionSpend } from "./policy-env.js";
-import { answerKind, answerNotDeliveredSummary, DEFAULT_CONTENT_CHARS, MAX_CONTENT_BYTES, moneySummary, PAID_CONTENT_DIR_ENV, readPaidContent, READ_LIMIT_MS, } from "./paid-content.js";
+import { answerKind, answerNotDeliveredSummary, DEFAULT_CONTENT_CHARS, MAX_CONTENT_BYTES, moneySummary, WALLET_ERROR_SUMMARY, PAID_CONTENT_DIR_ENV, readPaidContent, READ_LIMIT_MS, } from "./paid-content.js";
 import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
@@ -54,6 +54,7 @@ function earlierLookup(input, deps) {
         body: input.body ?? null,
         payer: deps.signer?.address ?? null,
         paymentJournal: deps.paymentJournal,
+        ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
         ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
     };
@@ -171,6 +172,7 @@ async function runSafePayToolCore(input, deps) {
                     earlier: !signed,
                     status: result.status,
                     reasonCodes: result.reasonCodes,
+                    previousPayment: result.previousPayment,
                 });
         const responseOut = prevSaved !== null && content !== null && content.saved_to === null
             ? { ...content, saved_to: prevSaved }
@@ -224,7 +226,7 @@ async function runSafePayToolCore(input, deps) {
             return refused("payment_journal_unwritable", maxUsd, JOURNAL_UNWRITABLE);
         }
         if (wallet.asked())
-            return refused("wallet_did_not_sign", maxUsd, "Not paid. The wallet returned an error and signed nothing. Calling again is safe.");
+            return refused("wallet_did_not_sign", maxUsd, WALLET_ERROR_SUMMARY);
         // Bad input. Nothing was signed.
         throw error;
     }

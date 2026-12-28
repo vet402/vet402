@@ -35,7 +35,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: perCaller });
   }
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, ["days"], perCaller);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, ["days"], perCaller, {
+    path: "/api/v1/observatory/delivery.csv",
+    accepts: (q) => resolveObservatoryExportDays(q.get("days")).kind !== "invalid_days",
+  });
   if (badQuery) return badQuery;
   const daysParam = request.nextUrl.searchParams.get("days");
   const resolved = resolveObservatoryExportDays(daysParam);

@@ -4,6 +4,9 @@
 // ============================================================
 export const KEYLESS_DAILY_FREE_LIMIT = 100;
 
+/** 「鍵は要らない」と書く MCP の道具の説明の横に置く上限（check_x402_seller 以外。gate.ts の isKeylessDailyCountableMcpTool）。 */
+export const MCP_TOOL_DAILY_NOTE = `Without a key, each call counts toward the first ${KEYLESS_DAILY_FREE_LIMIT} free calls per IP each UTC day.`;
+
 export const OVERAGE_DEFAULT_PRICE_ATOMIC = "2000";
 
 export const OVERAGE_ROUTE_DECISION = "overage:decision";

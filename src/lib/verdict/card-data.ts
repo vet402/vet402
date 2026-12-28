@@ -14,6 +14,8 @@ import { isPublicExplorerTxUrl, publicChainLabel, usdcAssetForNetwork } from "@/
 
 export type VerdictCardData = {
   recommendation: "ALLOW" | "WARN" | "BLOCK" | null;
+  /** pay_to_flags is not empty: a recipient on this record is on the public OFAC SDN list. The verdict word does not change. */
+  payToFlagged: boolean;
   checkedUrl: string;
   asOf: string | null;
   lastDeliveredAt: string | null;
@@ -180,6 +182,7 @@ export function verdictCardDataFromCheck(check: CheckJson, checkedUrl: string, c
   const tx = deliveredTx(check);
   return {
     recommendation: rec,
+    payToFlagged: (check.pay_to_flags?.length ?? 0) > 0,
     checkedUrl: check.canonical_url ?? checkedUrl,
     asOf: check.as_of ?? null,
     lastDeliveredAt: check.evidence_age?.last_delivered_at ?? null,

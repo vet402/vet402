@@ -7,6 +7,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { withScoreDeprecationBody, withScoreDeprecationHeaders } from "@/lib/api/score-deprecation";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
+import { errorBody } from "@/lib/api/error-body";
 
 type RouteContext = { params: Promise<{ address: string }> };
 
@@ -32,7 +33,7 @@ async function handleGET(request: NextRequest, context: RouteContext) {
 
   const { address } = await context.params;
   if (!isValidAddress(address)) {
-    return NextResponse.json({ error: "invalid_wallet_address" }, { status: 400 });
+    return NextResponse.json(errorBody({ error: "invalid_wallet_address", message: "address must be a 0x address with 40 hex characters. Example: 0x1111111111111111111111111111111111111111" }), { status: 400 });
   }
 
   try {
@@ -51,7 +52,7 @@ async function handleGET(request: NextRequest, context: RouteContext) {
     logServerErrorSafe("score_payee", error);
     // 2026-08-15 (audit): see agents/[agentId]/score for rationale.
     void refundRateLimitUnits(auth.ctx, 1, auth.ctx.rateLimit);
-    return NextResponse.json({ error: "scoring_unavailable" }, { status: 503 });
+    return NextResponse.json(errorBody({ error: "scoring_unavailable", message: "vet402 could not read the chain data for this score. No unit was charged. Send the same request again in 30 seconds." }), { status: 503 });
   }
 }
 // 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。

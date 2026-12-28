@@ -16,6 +16,7 @@ import { readLookalikeCandidates } from "@/lib/lookalike/reader";
 import { signedJson } from "@/lib/signing/response-signature";
 import { getDb } from "@/lib/db/client";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { errorBody, RATE_LIMITED_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 const RL_LIMIT = 30;
 const RL_WINDOW_MS = 60_000;
@@ -30,19 +31,19 @@ export async function GET(request: NextRequest) {
   const perCaller = withNoindex(ipRateLimitHeaders(limited));
   const shared = withNoindex(sharedCacheRateLimitHeaders(limited));
   if (!limited.allowed) {
-    return signedJson(request, { error: "rate_limited" }, { status: 429, headers: perCaller });
+    return signedJson(request, errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }), { status: 429, headers: perCaller });
   }
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], perCaller);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], perCaller, { path: "/api/v1/lookalike", accepts: (q) => isHttpsAbsoluteUrl(q.get("url") ?? "") });
   if (badQuery) return badQuery;
 
   const urlRaw = request.nextUrl.searchParams.get("url");
   if (!urlRaw || !isHttpsAbsoluteUrl(urlRaw)) {
-    return signedJson(request, { error: "invalid_url" }, { status: 400, headers: perCaller });
+    return signedJson(request, errorBody({ error: "invalid_url", message: "url must be an absolute https URL. Example: ?url=https%3A%2F%2Fapi.exa.ai%2Fsearch" }), { status: 400, headers: perCaller });
   }
 
   if (!getDb()) {
-    return signedJson(request, { error: "observatory_unavailable" }, { status: 503, headers: perCaller });
+    return signedJson(request, errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   }
 
   try {
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     logServerErrorSafe("lookalike", error);
-    return signedJson(request, { error: "observatory_unavailable" }, { status: 503, headers: perCaller });
+    return signedJson(request, errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   }
 }
 

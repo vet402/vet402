@@ -69,7 +69,7 @@ export function checkIpRateLimitedNextStep(
   const network = paidCheckNetworkLabel();
   const paidUrl = paidCheckApiBaseUrl();
   return {
-    message: `Seller checks are limited to ${perMinute} a minute per IP on GET /api/v1/check, and an API key does not raise this cap. Retry after Retry-After, or call GET ${PAID_CHECK_API_PATH} with the same url query for the same verdict without this cap (${price} USDC on ${network}).`,
+    message: `Seller checks are limited to ${perMinute} a minute per IP on GET /api/v1/check, and an API key does not raise this cap. Retry after Retry-After, or call GET ${PAID_CHECK_API_PATH} with the same url query for the same verdict without this cap (${price} USDC on ${network}). To apply your own block list there, pay with x402 and send your API key in the Authorization header.`,
     paid_check_url: paidUrl,
     paid_check_price_usdc: price,
     paid_check_network: network,
@@ -88,6 +88,6 @@ export function mcpCheckRateLimitedNextStep(): ReturnType<typeof checkIpRateLimi
     paid_check_url: shared.paid_check_url,
     paid_check_price_usdc: shared.paid_check_price_usdc,
     paid_check_network: shared.paid_check_network,
-    message: `Seller checks on MCP check_x402_seller are limited to ${mcpBucketCapPhrase()} per IP, and an API key does not raise this cap. Retry after Retry-After, or call GET ${PAID_CHECK_API_PATH} with the same url query for the same verdict without this cap (${shared.paid_check_price_usdc} USDC on ${shared.paid_check_network}).`,
+    message: `Seller checks on MCP check_x402_seller are limited to ${mcpBucketCapPhrase()} per IP, and an API key does not raise this cap. Retry after Retry-After, or call GET ${PAID_CHECK_API_PATH} with the same url query for the same verdict without this cap (${shared.paid_check_price_usdc} USDC on ${shared.paid_check_network}). To apply your own block list there, pay with x402 and send your API key in the Authorization header.`,
   };
 }

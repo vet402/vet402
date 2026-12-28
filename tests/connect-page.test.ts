@@ -117,7 +117,9 @@ function routeExists(path: string): boolean {
 test("every vet402.com URL in a snippet is a route or page in this repo", () => {
   let seen = 0;
   for (const s of allSnippets) {
-    for (const m of s.code.matchAll(/https:\/\/vet402\.com(\/[A-Za-z0-9_\-/.{}$]*)/g)) {
+    // 変数だけを二重引用符に出した形（'…/'"$ID"'/…'）は、つないで 1 本の URL として見る。
+    const code = s.code.replace(/'"(\$[A-Z_]+)"'/g, "$1");
+    for (const m of code.matchAll(/https:\/\/vet402\.com(\/[A-Za-z0-9_\-/.{}$]*)/g)) {
       const path = m[1].replace(/\/$/, "").replace(/\{\{[^}]*\}\}|\$\{?[A-Za-z_]+\}?|\{[A-Za-z_]+\}|\$[A-Z_]+/g, "x");
       assert.ok(routeExists(path), `${s.stack}: ${m[0]} has no route`);
       seen++;

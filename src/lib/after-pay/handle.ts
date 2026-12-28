@@ -4,9 +4,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { AFTER_PAY_KEYLESS_LIMIT, AFTER_PAY_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
 import { publicRateLimit, type PublicGate } from "@/lib/api/public-route";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
+import { settlementTxMessage } from "@/lib/payment-proof/chain";
 import { decodePaymentResponse } from "@/lib/payment-proof/handle";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { AFTER_PAY_DOCS, buildAfterPay, type AfterPayDeps, type AfterPayInput, type AfterPayResult } from "./check";
+import { AFTER_PAY_UNREAD_SUMMARY } from "./summary";
 
 const BODY_MAX_BYTES = 8_192;
 const UNAVAILABLE_RETRY_AFTER_S = 30;
@@ -19,7 +21,7 @@ const URL_MAX = 2_048;
 export const AFTER_PAY_MESSAGE = {
   invalid_body: "The body must be a JSON object with paymentResponse, or with network and transaction.",
   invalid_payment_response: "paymentResponse must be base64 JSON with transaction and network.",
-  invalid_transaction: "transaction must be a hash on that chain.",
+  invalid_transaction: settlementTxMessage(""),
   invalid_payer: "payer must be the wallet address that paid.",
   invalid_url: "url must be the absolute https URL you paid.",
   invalid_method: "method must be an HTTP method such as GET or POST.",
@@ -84,6 +86,12 @@ export function parseAfterPayFields(rec: Fields): { ok: true; value: AfterPayInp
   return { ok: true, value: { network, transaction, payer, url, method } };
 }
 
+/** 送られた網。取引の形の例を、その網の物にするため（読めない時は空で、読む網の全部の例になる）。 */
+export function afterPayNetworkOf(rec: Fields): string {
+  if (typeof rec.paymentResponse === "string") return decodePaymentResponse(rec.paymentResponse)?.network ?? "";
+  return typeof rec.network === "string" ? rec.network : "";
+}
+
 /** MCP の引数（snake_case）を同じ形へ。 */
 export function parseAfterPayMcpArgs(args: {
   payment_response?: string;
@@ -114,11 +122,16 @@ export async function runAfterPay(input: AfterPayInput, deps: AfterPayDeps): Pro
   }
 }
 
+/** 鍵なしの毎分の枠。POST /api/v1/after-pay・MCP check_after_payment・GET /tx が同じ桶を使う。 */
+export function afterPayGate(request: NextRequest): Promise<PublicGate> {
+  return publicRateLimit(request, "after-pay", AFTER_PAY_KEYLESS_LIMIT, AFTER_PAY_KEYLESS_WINDOW_MS);
+}
+
 export async function handleAfterPay(
   request: NextRequest,
   depsFactory: () => AfterPayDeps | null,
 ): Promise<Response> {
-  const gate = await publicRateLimit(request, "after-pay", AFTER_PAY_KEYLESS_LIMIT, AFTER_PAY_KEYLESS_WINDOW_MS);
+  const gate = await afterPayGate(request);
   if (!gate.ok) return gate.response;
 
   let raw: string;
@@ -137,8 +150,18 @@ export async function handleAfterPay(
     return errorResponse(400, "invalid_body", gate);
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return errorResponse(400, "invalid_body", gate);
-  const parsed = parseAfterPayFields(value as Fields);
-  if (!parsed.ok) return errorResponse(400, parsed.error, gate);
+  return answerAfterPay(value as Fields, gate, depsFactory);
+}
+
+/** 枠を 1 回使った後の、読みと答え。POST の本文と、GET /tx/<網>/<取引>（src/app/short/tx/route.ts）が同じここを通る。 */
+export async function answerAfterPay(
+  value: Fields,
+  gate: Extract<PublicGate, { ok: true }>,
+  depsFactory: () => AfterPayDeps | null,
+): Promise<Response> {
+  const parsed = parseAfterPayFields(value);
+  const network = afterPayNetworkOf(value);
+  if (!parsed.ok) return errorResponse(400, parsed.error, gate, network);
 
   const deps = depsFactory();
   if (!deps) return errorResponse(503, "temporarily_unavailable", gate);
@@ -146,7 +169,7 @@ export async function handleAfterPay(
     const result = await runAfterPay(parsed.value, deps);
     return jsonResponse(200, result, gate);
   } catch (error) {
-    if (error instanceof AfterPayInputFailure) return errorResponse(400, error.code, gate);
+    if (error instanceof AfterPayInputFailure) return errorResponse(400, error.code, gate, network);
     logServerErrorSafe("after_pay", error);
     return errorResponse(503, "temporarily_unavailable", gate);
   }
@@ -166,8 +189,11 @@ function errorResponse(
   status: number,
   code: keyof typeof AFTER_PAY_MESSAGE,
   gate: Extract<PublicGate, { ok: true }>,
+  network = "",
 ): Response {
   const headers = headersOf(gate);
   if (status === 503) headers.set("retry-after", String(UNAVAILABLE_RETRY_AFTER_S));
-  return NextResponse.json({ error: code, message: AFTER_PAY_MESSAGE[code], documentation: AFTER_PAY_DOCS }, { status, headers });
+  // 読めなかった時も、先頭で「まだ払い直さない」と言う。
+  const lead = status === 503 ? { summary: AFTER_PAY_UNREAD_SUMMARY } : {};
+  return NextResponse.json({ ...lead, error: code, message: code === "invalid_transaction" ? settlementTxMessage(network) : AFTER_PAY_MESSAGE[code], documentation: AFTER_PAY_DOCS }, { status, headers });
 }

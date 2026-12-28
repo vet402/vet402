@@ -158,6 +158,44 @@ import {
   type OwnChainUsage,
 } from "./l1-own-chain";
 import {
+  COVERAGE_ASKED_CALLER_KINDS,
+  COVERAGE_ASKED_HOST_MIN_AGE_DAYS,
+  COVERAGE_ASKED_LOOKBACK_DAYS,
+  COVERAGE_ASKED_MIN_DAYS,
+  COVERAGE_ASKED_DAY_MAX_UNITS,
+  COVERAGE_CANDIDATES_PER_RUN,
+  COVERAGE_FIRST_CANDIDATE_FACTOR,
+  COVERAGE_FIRST_DAY_MAX_COUNT,
+  COVERAGE_LISTING_POOL_DAY,
+  COVERAGE_POOL_ASKED,
+  COVERAGE_POOL_COUNT,
+  COVERAGE_POOL_FIRST,
+  COVERAGE_POOL_UNITS,
+  COVERAGE_MAX_PER_RUN,
+  COVERAGE_MAX_PRICE_UNITS,
+  COVERAGE_NEW_EMPTY_NETWORK_DAYS,
+  COVERAGE_NEW_MAX_PER_HOST,
+  COVERAGE_POPULAR_MIN_PAYERS,
+  COVERAGE_REBUY_EMPTY_NETWORK_DAYS,
+  COVERAGE_REBUY_MIN_AGE_DAYS,
+  COVERAGE_SELECTION,
+  COVERAGE_SELLER_MAX_COUNT,
+  COVERAGE_SELLER_MAX_UNITS,
+  COVERAGE_SELLER_WINDOW_DAYS,
+  COVERAGE_WINDOW_DAYS,
+  coverageGate,
+  coverageGroupOf,
+  coverageLimits,
+  coverageListingPool,
+  coverageMaxUnits,
+  coverageRemaining,
+  type CoverageDayCaps,
+  type CoverageGroup,
+  type CoverageRemaining,
+  type L1CoverageSummary,
+} from "./l1-coverage";
+import { declaredInputBodySql } from "./declared-input-summary";
+import {
   REFRESH_MIN_AGE_DAYS,
   REFRESH_SELECTION,
   refreshGate,
@@ -334,7 +372,7 @@ export type L1BatchSummary = {
   halted: boolean;
   haltReason: string | null;
   /** spend_pool_table_missing: 共有の日次枠の表（scripts/sql/2026-11-02-l1-spend-pool-daily.sql）がまだ本番に無い。1 リクエストも出さない。 */
-  disabledReason: "l1_disabled" | "wallet_key_missing" | "spending_halted" | "spend_pool_table_missing" | null;
+  disabledReason: "l1_disabled" | "wallet_key_missing" | "spending_halted" | "spend_pool_table_missing" | "coverage_off" | null;
   /**
    * 購入元の USDC 残高が足りない（または読めない）ために署名しなかった候補の数
    * （2026-09-17 Issue #29・payer-funds.ts）。台帳には行を書かないので、ここと
@@ -487,6 +525,8 @@ export type L1BatchSummary = {
    * 普段の回では載せない。
    */
   ownChainCandidatesReadFailed?: boolean;
+  /** 記録を切らさない枠（l1-coverage.ts・2026-12-28）の内訳。専用の回（onlyCoverage）だけに載せる。公開口には出さない。 */
+  coverage?: L1CoverageSummary;
   /** tier_agg 枠（l1-tier-agg.ts）の内訳。枠が無効の回は載せない。 */
   tierAgg?: L1TierAggSummary;
   /** 402 Index 未購入 host の優先枠（2026-12-16）。 */
@@ -549,6 +589,7 @@ export type PublicL1BatchSummary = Omit<
   | "arkivRulingThrew"
   | "refresh"
   | "ownChain"
+  | "coverage"
   | "tierAgg"
 >;
 
@@ -612,6 +653,12 @@ type Candidate = {
   refreshMaxUnits?: bigint;
   /** own_chain 枠の候補だけ: 通算の残り（この回の batch 内分を除く）で署名前に掛ける上限。 */
   ownChainMaxUnits?: bigint;
+  /** 記録を切らさない枠（selection = "coverage"）の候補だけ: どの組から来たかと、署名してよい額の上限（1 件の上限と枠の残りの小さい方）。 */
+  coverageGroup?: CoverageGroup;
+  coverageMaxUnits?: bigint;
+  /** この枠の候補だけ: まだ買ったことの無い出品か・予約の文に渡す 1 日の上限。 */
+  coverageFirst?: boolean;
+  coverageCaps?: CoverageDayCaps;
   /** tier_agg の枠候補だけ: この回に tier_agg で払ってよい残りの額（USDC 基本単位）。 */
   tierAggMaxUnits?: bigint;
   /** 売り手依頼の 1 回きり買い直し（2026-10-30）: 402 照合と sellerRequestId。 */
@@ -1589,6 +1636,7 @@ export type CensusSelection =
   | "pinned_purchase"
   | typeof REFRESH_SELECTION
   | typeof OWN_CHAIN_SELECTION
+  | typeof COVERAGE_SELECTION
   | typeof TIER_AGG_SELECTION
   | typeof INDEX402_DISCOVERY_SELECTION;
 
@@ -1632,10 +1680,13 @@ type Reservation =
         /** $0.10 を超える購入全体の日次枠（budget.ts OVER_DIME_*）に届かなかった。 */
         | "over_dime_cap"
         /** own_chain の通算または掲載ごとの pool 行を取れなかった。 */
-        | "own_chain_cap";
+        | "own_chain_cap"
+        /** coverage の 1 日の行・出品の行（l1-coverage.ts COVERAGE_POOL_*）を取れなかった。 */
+        | "coverage_cap";
       scope?: "payto" | "host" | "domain";
       unprovenScope?: "amount" | "pool";
       ownChainScope?: "lifetime" | "listing";
+      coverageScope?: "listing" | "first" | "asked" | "day";
     };
 
 /**
@@ -1662,6 +1713,17 @@ function ownChainRollbackScope(error: unknown): "listing" | "lifetime" | "shared
     const { code, message, cause } = e as { code?: unknown; message?: unknown; cause?: unknown };
     const hit = code === "22P02" && typeof message === "string" ? /own_chain_rollback:(listing|lifetime|shared)/.exec(message) : null;
     if (hit) return hit[1] as "listing" | "lifetime" | "shared";
+    e = cause;
+  }
+  return null;
+}
+
+/** coverage の予約の文が自分で失敗した印（ownChainRollbackScope と同じ読み方）。 */
+function coverageRollbackScope(error: unknown): "listing" | "first" | "asked" | "day" | "shared" | null {
+  for (let e = error, depth = 0; typeof e === "object" && e !== null && depth < 5; depth++) {
+    const { code, message, cause } = e as { code?: unknown; message?: unknown; cause?: unknown };
+    const hit = code === "22P02" && typeof message === "string" ? /coverage_rollback:(listing|first|asked|day|shared)/.exec(message) : null;
+    if (hit) return hit[1] as "listing" | "first" | "asked" | "day" | "shared";
     e = cause;
   }
   return null;
@@ -1715,6 +1777,8 @@ async function reserveSpend(input: {
   dupEmptyNetworkDays?: number;
   /** own_chain の通算上限（USDC 基本単位）。渡したときだけ reserveGates に lifetime の条件を足す。 */
   ownChainLifetimeCapUnits?: bigint;
+  /** coverage（2026-12-28）: 渡したときだけ、1 日の件数・額と出品ごとの行を同じ 1 文の中で取る。省略した文は 1 文字も変わらない。 */
+  coverageCaps?: CoverageDayCaps;
 }): Promise<Reservation> {
   const { db, endpointId, payer, network, asset, payTo, amountUnits, windowDays } = input;
   const dupCredentialWhere = input.dupCredentialOnly === true ? sql`AND pu.auth_nonce IS NOT NULL` : sql``;
@@ -1860,6 +1924,61 @@ async function reserveSpend(input: {
                   WHEN (SELECT proven FROM seller_proven) OR EXISTS (SELECT 1 FROM unproven_claim) THEN 'listing'
                   ELSE 'shared' END)::int
            END AS own_chain_rollback`;
+  // coverage: 出品の 1 行と、その UTC 日の行（額・件数・聞かれた分・初回）を own_chain と同じ形で取る。行の更新はロックの後で
+  // 最新の値を読み直すので、lease 無しで同時に走っても上限を越えない。1 つでも取れなければ予約の行を書かず、文ごと失敗させて全部戻す。
+  const cov = input.coverageCaps;
+  const covDayPools: { pool: string; add: string; cap: string }[] = cov
+    ? [
+        { pool: COVERAGE_POOL_UNITS, add: amountUnits, cap: String(cov.maxUnitsPerDay) },
+        { pool: COVERAGE_POOL_COUNT, add: "1", cap: String(cov.maxPerDay) },
+        { pool: COVERAGE_POOL_FIRST, add: "1", cap: String(COVERAGE_FIRST_DAY_MAX_COUNT) },
+        ...(cov.asked ? [{ pool: COVERAGE_POOL_ASKED, add: amountUnits, cap: String(COVERAGE_ASKED_DAY_MAX_UNITS) }] : []),
+      ]
+    : [];
+  const covPoolNeeded = (pool: SQL): SQL => sql`(${pool} <> ${COVERAGE_POOL_FIRST} OR (SELECT is_first FROM first_day))`;
+  const covValues = sql.join(covDayPools.map((p) => sql`(${p.pool}::text, ${p.add}::numeric, ${p.cap}::numeric)`), sql`, `);
+  const covMissing = (pool: string): SQL =>
+    sql`(${covPoolNeeded(sql`${pool}::text`)} AND NOT EXISTS (SELECT 1 FROM coverage_day_claim WHERE pool = ${pool}))`;
+  const covClaimCtes = !cov
+    ? sql``
+    : sql`), coverage_listing_claim AS (
+      INSERT INTO x402_l1_spend_pool_daily AS cl (day, pool, spent_units)
+      SELECT ${COVERAGE_LISTING_POOL_DAY}::date, ${coverageListingPool(endpointId)}, ${amountUnits}::numeric
+      FROM ${reserveFromTables}
+      WHERE ${ownChainSpendGates}
+      ON CONFLICT (day, pool) DO UPDATE
+        SET spent_units = cl.spent_units + EXCLUDED.spent_units, updated_at = now()
+        WHERE cl.updated_at <= now() - make_interval(days => ${COVERAGE_REBUY_EMPTY_NETWORK_DAYS})
+      RETURNING 1 AS claimed
+    ), coverage_day_claim AS (
+      INSERT INTO x402_l1_spend_pool_daily AS cd (day, pool, spent_units)
+      SELECT (now() AT TIME ZONE 'utc')::date, v.pool, v.add
+      FROM (VALUES ${covValues}) AS v(pool, add, cap)
+      WHERE EXISTS (SELECT 1 FROM coverage_listing_claim) AND v.add <= v.cap AND ${covPoolNeeded(sql`v.pool`)}
+      ORDER BY v.pool
+      ON CONFLICT (day, pool) DO UPDATE
+        SET spent_units = cd.spent_units + EXCLUDED.spent_units, updated_at = now()
+        WHERE cd.spent_units + EXCLUDED.spent_units <= (SELECT c.cap FROM (VALUES ${covValues}) AS c(pool, add, cap) WHERE c.pool = cd.pool)
+      RETURNING cd.pool
+    `;
+  const covInsGates = !cov
+    ? sql``
+    : sql`
+        AND EXISTS (SELECT 1 FROM coverage_listing_claim)
+        AND NOT (${sql.join(covDayPools.map((p) => covMissing(p.pool)), sql` OR `)})`;
+  const covVerdictSelect = !cov
+    ? sql``
+    : sql`, EXISTS (SELECT 1 FROM coverage_listing_claim) AS coverage_listing_claimed,
+           CASE WHEN NOT EXISTS (SELECT 1 FROM ins)
+                 AND (EXISTS (SELECT 1 FROM over_dime_claim) OR EXISTS (SELECT 1 FROM unproven_claim)
+                      OR EXISTS (SELECT 1 FROM coverage_listing_claim))
+                THEN ('coverage_rollback:' || CASE
+                  WHEN NOT EXISTS (SELECT 1 FROM coverage_listing_claim) THEN
+                    CASE WHEN (SELECT proven FROM seller_proven) OR EXISTS (SELECT 1 FROM unproven_claim) THEN 'listing' ELSE 'shared' END
+                  WHEN ${covMissing(COVERAGE_POOL_UNITS)} OR ${covMissing(COVERAGE_POOL_COUNT)} THEN 'day'
+                  WHEN ${covMissing(COVERAGE_POOL_FIRST)} THEN 'first'
+                  ELSE 'asked' END)::int
+           END AS coverage_rollback`;
   const reserving = db.execute(sql`
     WITH day AS (
       SELECT coalesce(sum(spent_units::numeric), 0) AS spent
@@ -1936,7 +2055,7 @@ async function reserveSpend(input: {
         SET spent_units = u.spent_units + EXCLUDED.spent_units, updated_at = now()
         WHERE u.spent_units + EXCLUDED.spent_units <= ${unprovenDailyCap}::numeric
       RETURNING 1 AS claimed
-    ${ownChainClaimCtes}), ins AS (
+    ${ownChainClaimCtes}${covClaimCtes}), ins AS (
       INSERT INTO x402_l1_purchases
         (endpoint_id, status, payer, network, asset, pay_to, amount_units, spent_units${metaJson === null ? sql`` : sql`, raw_response_meta`}${challengeJson === null ? sql`` : sql`, challenge_402`})
       SELECT ${endpointId}::uuid, 'in_flight', ${payer}, ${network}, ${asset},
@@ -1944,7 +2063,7 @@ async function reserveSpend(input: {
       FROM ${reserveFromTables}
       WHERE ${reserveGates}
         AND (${amountUnits}::numeric <= ${overDimeLine}::numeric OR EXISTS (SELECT 1 FROM over_dime_claim))
-        AND (seller_proven.proven OR EXISTS (SELECT 1 FROM unproven_claim))${ownChainInsGates}
+        AND (seller_proven.proven OR EXISTS (SELECT 1 FROM unproven_claim))${ownChainInsGates}${covInsGates}
       RETURNING id
     )
     SELECT (SELECT id FROM ins)::text AS row_id, (SELECT taken FROM dup) AS taken,
@@ -1956,12 +2075,15 @@ async function reserveSpend(input: {
            (SELECT domain_spent FROM seller_day)::text AS domain_spent,
            (SELECT spent FROM day)::text AS day_spent,
            (SELECT proven FROM seller_proven) AS seller_proven,
-           EXISTS (SELECT 1 FROM over_dime_claim) AS over_dime_claimed${ownChainVerdictSelect}
+           EXISTS (SELECT 1 FROM over_dime_claim) AS over_dime_claimed${ownChainVerdictSelect}${covVerdictSelect}
   `);
   let raw: unknown;
   try {
     raw = await reserving;
   } catch (e) {
+    const covScope = cov ? coverageRollbackScope(e) : null;
+    if (covScope === "shared") return { ok: false, reason: "unproven_cap", unprovenScope: "pool" };
+    if (covScope !== null) return { ok: false, reason: "coverage_cap", coverageScope: covScope };
     const scope = ownChainCapUnits === null ? null : ownChainRollbackScope(e);
     if (scope === null) throw e;
     // 文ごと巻き戻っている＝予約の行も数の行も無い。
@@ -2020,6 +2142,10 @@ async function reserveSpend(input: {
   if (ownChainCapUnits !== null) {
     if (row.own_chain_listing_claimed !== true) return { ok: false, reason: "own_chain_cap", ownChainScope: "listing" };
     if (row.own_chain_total_claimed !== true) return { ok: false, reason: "own_chain_cap", ownChainScope: "lifetime" };
+  }
+  if (cov && row.coverage_listing_claimed !== true) {
+    const daySpent = typeof row.day_spent === "string" ? BigInt(row.day_spent.split(".")[0]) : null;
+    if (daySpent !== null && daySpent + BigInt(amountUnits) <= DAILY_BUDGET_UNITS) return { ok: false, reason: "coverage_cap", coverageScope: "listing" };
   }
   return { ok: false, reason: "daily_budget_exceeded" };
 }
@@ -2717,39 +2843,8 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       ${sellerCapExclusionSql(sellerCapAddUnits)}
       -- 実績のない売り手の上限（budget.ts UNPROVEN_*）。締めるのは reserveSpend の同じ 1 文。
       ${unprovenExclusionSql(ctx.unprovenGate)}`;
-  /** 購入表を 1 行ずつ引く条件（初回購入の枠・スイープ窓・冷却）。主候補・402 Index 枠などで共用。 */
-  const purchaseWhereSql = (
-    census: CensusSelection | undefined,
-    lane: { chain: CappedChain; networkLike: string; limit: number } | undefined,
-  ): SQL => sql`
-      ${
-        // 初回購入の枠を使い切った日は、購入行がまだ無いエンドポイントを外す
-        // （買い直しは続く）。行を書かないので、翌 UTC 日にまた候補へ戻る。
-        // レーン枠（lane 付き）の問い合わせには掛けない（2026-09-17）: 別枠を持つチェーンの
-        // 掃引は初回購入しか無く、この枠で除外すると新しいチェーンが永久に始まらない。
-        // 支出はそのチェーンの別枠で縛られる（reserveSpend の firstQuotaApplies と同じ判断）。
-        // census の候補（census === "census"）は census の枠（censusFirstSelectable・2026-09-29）で判定する。
-        (census === "census" ? censusFirstSelectable : firstPurchasesSelectable) || lane
-          ? sql``
-          : sql`AND EXISTS (SELECT 1 FROM x402_l1_purchases fp WHERE fp.endpoint_id = e.id)`
-      }
-      ${
-        // 有料の優先測り直し（2026-12-09）: 払われた申し込みは、直近に買った掲載（通常 6 日・成熟 30 日）でも買う。
-        // 二重に買わないのは、この申し込み id で資格を出した行が無いことで締める（予約の dupPriorityRetestId と同じ条件）。
-        priorityRetestRequestId
-          ? sql`AND NOT EXISTS (
-        SELECT 1 FROM x402_l1_purchases pu
-        WHERE pu.endpoint_id = e.id
-          AND pu.auth_nonce IS NOT NULL
-          AND pu.raw_response_meta->>'priorityRetestId' = ${priorityRetestRequestId}
-      )`
-          : sql`AND NOT EXISTS (
-        SELECT 1 FROM x402_l1_purchases pu
-        WHERE pu.endpoint_id = e.id
-          AND pu.attempted_at > now() - make_interval(days => ${sweepWindowDaysSql(sql`e.id`, sql`e.resource_key`)})
-      )`
-      }
-      -- 2026-08-24 監査: 署名後失敗による予算 Griefing への耐性。
+  /** 冷却（3 回続けて決済に至らない出品を外す）。purchaseWhereSql と coverageTargetsSql が同じ文を使う。 */
+  const cooldownWhereSql = sql`      -- 2026-08-24 監査: 署名後失敗による予算 Griefing への耐性。
       -- reserveSpend は署名の前に計上する（正しい。署名済み EIP-3009 は
       -- validBefore まで生きた金）。だが売り手が決済しなければ、我々は金を
       -- 一円も渡していないのに日次$25の観測予算だけが減る。敵対的な売り手が
@@ -2787,6 +2882,39 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
                  WHERE recent.status IN ('settled', 'settle_claimed')
                ) = 0
       )`;
+  /** 購入表を 1 行ずつ引く条件（初回購入の枠・スイープ窓・冷却）。主候補・402 Index 枠などで共用。 */
+  const purchaseWhereSql = (
+    census: CensusSelection | undefined,
+    lane: { chain: CappedChain; networkLike: string; limit: number } | undefined,
+  ): SQL => sql`
+      ${
+        // 初回購入の枠を使い切った日は、購入行がまだ無いエンドポイントを外す
+        // （買い直しは続く）。行を書かないので、翌 UTC 日にまた候補へ戻る。
+        // レーン枠（lane 付き）の問い合わせには掛けない（2026-09-17）: 別枠を持つチェーンの
+        // 掃引は初回購入しか無く、この枠で除外すると新しいチェーンが永久に始まらない。
+        // 支出はそのチェーンの別枠で縛られる（reserveSpend の firstQuotaApplies と同じ判断）。
+        // census の候補（census === "census"）は census の枠（censusFirstSelectable・2026-09-29）で判定する。
+        (census === "census" ? censusFirstSelectable : firstPurchasesSelectable) || lane
+          ? sql``
+          : sql`AND EXISTS (SELECT 1 FROM x402_l1_purchases fp WHERE fp.endpoint_id = e.id)`
+      }
+      ${
+        // 有料の優先測り直し（2026-12-09）: 払われた申し込みは、直近に買った掲載（通常 6 日・成熟 30 日）でも買う。
+        // 二重に買わないのは、この申し込み id で資格を出した行が無いことで締める（予約の dupPriorityRetestId と同じ条件）。
+        priorityRetestRequestId
+          ? sql`AND NOT EXISTS (
+        SELECT 1 FROM x402_l1_purchases pu
+        WHERE pu.endpoint_id = e.id
+          AND pu.auth_nonce IS NOT NULL
+          AND pu.raw_response_meta->>'priorityRetestId' = ${priorityRetestRequestId}
+      )`
+          : sql`AND NOT EXISTS (
+        SELECT 1 FROM x402_l1_purchases pu
+        WHERE pu.endpoint_id = e.id
+          AND pu.attempted_at > now() - make_interval(days => ${sweepWindowDaysSql(sql`e.id`, sql`e.resource_key`)})
+      )`
+      }
+${cooldownWhereSql}`;
   const targetsSql = (
     daily: boolean,
     lane?: { chain: CappedChain; networkLike: string; limit: number },
@@ -2927,15 +3055,20 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
       ORDER BY x.host, x.attempted_at DESC, x.id DESC
     )
     SELECT ${baseColumns}, hl.attempted_at AS refresh_delivered_at
-    FROM refresh_host_latest hl
-    JOIN x402_endpoints e ON e.id = hl.endpoint_id
+    FROM (
+      SELECT endpoint_id, attempted_at FROM refresh_host_latest
+      WHERE delivered AND attempted_at <= now() - make_interval(days => ${REFRESH_MIN_AGE_DAYS})
+      OFFSET 0
+    ) hl
+    -- 2026-12-28: 出品は id で 1 行ずつ引く（OFFSET 0 で計画を固定）。結合のままだと行数の見積もりが 1 行になり、active の全出品ごとに
+    -- refresh_host_latest を読み直していた（本番の読み取りで 44 秒）。返す行と並びは同じ（attempted_at と id で決まる）。
+    CROSS JOIN LATERAL (SELECT re.* FROM x402_endpoints re WHERE re.id = hl.endpoint_id OFFSET 0) e
     JOIN LATERAL (
       SELECT verdict FROM x402_l0_probes p
       WHERE p.endpoint_id = e.id
       ORDER BY probed_at DESC LIMIT 1
     ) lp ON lp.verdict = 'pass'
-    WHERE hl.delivered
-      AND hl.attempted_at <= now() - make_interval(days => ${REFRESH_MIN_AGE_DAYS})
+    WHERE true
       AND e.network IN (${BASE_CAIP2}, 'base')
       AND ${coreWhereOf(undefined, undefined, undefined, laneExclusions)}
       ${primaryExtra}
@@ -2994,6 +3127,124 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
     ORDER BY own_chain_other_delivered_at ASC, id ASC
     LIMIT ${pickLimit}
   `;
+  /**
+   * 記録を切らさない枠の候補（2026-12-28・l1-coverage.ts）。Base の掲載だけ。3 つの組をこの順に並べる:
+   *  expiring: 最後に届いた公開の購入（どのチェーンでも・または Base で）が 25〜30 日前で、Base の試行が 25 日以内に無い。
+   *  asked:    聞かれた host（別々の UTC 日に 2 日以上・目録に 7 日以上）で、30 日以内に Base の試行が無い。askedHosts が真の時だけ。
+   *  popular:  支払い元が 5 人以上で、30 日以内に Base の試行が無い。
+   * 購入は判定と同じ単位（同じ resource_id・network・pay_to の兄弟行）で数え、1 つの単位から 1 件だけ選ぶ。
+   * 聞かれた回数は並べ方に使わない。登録ドメインと受取先ごとの上限は、この枠の 30 日分の行と、この回で前に並んだ候補を足して掛ける。
+   * 出品は id で 1 行ずつ引く（OFFSET 0。refreshTargetsSql と同じ理由）。重い判定（coreWhere・L0・冷却）は組に入った出品だけに掛ける。
+   */
+  const coverageTargetsSql = (input: { limit: number; left: CoverageRemaining; askedHosts: boolean }) => {
+    const groupKey = (a: string): SQL =>
+      sql`(coalesce(${sql.raw(`${a}.resource_id`)}, ${sql.raw(`${a}.id`)}::text) || '|' || ${payToNormSql(sql.raw(`${a}.pay_to`))})`;
+    const isBase = (col: string): SQL => sql`lower(coalesce(${sql.raw(col)}, '')) IN (lower(${BASE_CAIP2}), 'base')`;
+    const days = (n: number): SQL => sql`now() - make_interval(days => ${n})`;
+    const publicDelivery = sql.raw(`(${deliveredHttpOnlyPredicate("pu")} AND ${publicPurchaseVisible("pu")})`);
+    const dueForRebuy = (col: string): SQL =>
+      sql`(${sql.raw(col)} > ${days(COVERAGE_WINDOW_DAYS)} AND ${sql.raw(col)} <= ${days(COVERAGE_REBUY_MIN_AGE_DAYS)})`;
+    const askedCte = input.askedHosts
+      ? sql`cov_asked AS MATERIALIZED (
+      SELECT hl.host FROM host_lookup_daily hl
+      WHERE hl.day > (now() AT TIME ZONE 'utc')::date - ${COVERAGE_ASKED_LOOKBACK_DAYS}::int
+        AND hl.caller_kind IN (${sql.join(COVERAGE_ASKED_CALLER_KINDS.map((k) => sql`${k}`), sql`, `)})
+      GROUP BY hl.host HAVING count(DISTINCT hl.day) >= ${COVERAGE_ASKED_MIN_DAYS}
+    ), cov_asked_host AS MATERIALIZED (
+      SELECT a.host FROM cov_asked a
+      JOIN x402_endpoints ah ON ${censusHostSql(sql`ah.resource_key`)} = a.host
+      GROUP BY a.host HAVING min(ah.first_seen_at) <= ${days(COVERAGE_ASKED_HOST_MIN_AGE_DAYS)}
+    )`
+      : sql`cov_asked_host AS MATERIALIZED (SELECT NULL::text AS host WHERE false)`;
+    return sql`
+    WITH cov_seen AS MATERIALIZED (
+      SELECT ${groupKey("ke")} AS grp,
+             max(pu.attempted_at) FILTER (WHERE ${publicDelivery}) AS delivered_at,
+             max(pu.attempted_at) FILTER (WHERE ${publicDelivery} AND ${isBase("pu.network")}) AS delivered_base_at,
+             max(pu.attempted_at) FILTER (WHERE ${isBase("pu.network")}) AS base_at,
+             max(pu.attempted_at) FILTER (WHERE coalesce(pu.network, '') = '') AS empty_at
+      FROM x402_l1_purchases pu JOIN x402_endpoints ke ON ke.id = pu.endpoint_id
+      WHERE ${isBase("ke.network")}
+      GROUP BY 1
+    ), cov_used AS MATERIALIZED (
+      SELECT ${censusHostSql(sql`ue.resource_key`)} AS host, ${registeredDomainSql(censusHostSql(sql`ue.resource_key`))} AS domain,
+             ${payToNormSql(sql`ue.pay_to`)} AS payto, up.raw_response_meta->>'coverageGroup' AS cov_group, up.spent_units::numeric AS spent
+      FROM x402_l1_purchases up JOIN x402_endpoints ue ON ue.id = up.endpoint_id
+      WHERE up.attempted_at > ${days(COVERAGE_SELLER_WINDOW_DAYS)}
+        AND jsonb_typeof(up.raw_response_meta) = 'object' AND up.raw_response_meta->>'selection' = ${COVERAGE_SELECTION}
+    ), ${askedCte}, cov_base AS MATERIALIZED (
+      SELECT b.id, ${groupKey("b")} AS grp, ${censusHostSql(sql`b.resource_key`)} AS host, ${payToNormSql(sql`b.pay_to`)} AS payto,
+             b.price_amount::numeric AS price, coalesce(b.quality_payers_30d, 0) AS payers, coalesce(b.quality_calls_30d, 0) AS calls,
+             (upper(coalesce(nullif(b.method, ''), 'GET')) = 'GET'
+               OR (upper(b.method) = 'POST' AND coalesce(${sql.raw(declaredInputBodySql("b.declared_input"))}, false))) AS sendable
+      FROM x402_endpoints b
+      WHERE b.status = 'active' AND b.network IN (${BASE_CAIP2}, 'base') AND lower(b.price_asset) = ${BASE_USDC.toLowerCase()}
+        AND CASE WHEN b.price_amount ~ '^[0-9]{1,18}$' THEN b.price_amount::numeric > 0 AND b.price_amount::numeric <= ${String(COVERAGE_MAX_PRICE_UNITS)}::numeric ELSE false END
+    ), cov_class AS MATERIALIZED (
+      SELECT c.*, (a.host IS NOT NULL) AS asked, s.delivered_at, s.delivered_base_at,
+             CASE
+               WHEN (${dueForRebuy("s.delivered_at")} OR ${dueForRebuy("s.delivered_base_at")})
+                 THEN CASE WHEN coalesce(s.base_at <= ${days(COVERAGE_REBUY_MIN_AGE_DAYS)}, true)
+                            AND coalesce(s.empty_at <= ${days(COVERAGE_REBUY_EMPTY_NETWORK_DAYS)}, true) THEN 'expiring' END
+               WHEN c.sendable AND coalesce(s.base_at <= ${days(COVERAGE_WINDOW_DAYS)}, true)
+                 AND coalesce(s.empty_at <= ${days(COVERAGE_NEW_EMPTY_NETWORK_DAYS)}, true)
+                 THEN CASE WHEN a.host IS NOT NULL THEN 'asked' WHEN c.payers >= ${COVERAGE_POPULAR_MIN_PAYERS} THEN 'popular' END
+             END AS cov_group
+      FROM cov_base c LEFT JOIN cov_seen s ON s.grp = c.grp LEFT JOIN cov_asked_host a ON a.host = c.host
+    ), cov_ok AS MATERIALIZED (
+      SELECT DISTINCT ON (c.grp) c.*, array_position(ARRAY['expiring', 'asked', 'popular'], c.cov_group) AS ord,
+             ${registeredDomainSql(sql`c.host`)} AS domain,
+             NOT EXISTS (SELECT 1 FROM x402_l1_purchases np WHERE np.endpoint_id = e.id) AS is_first
+      FROM (SELECT * FROM cov_class WHERE cov_group IS NOT NULL OFFSET 0) c
+      CROSS JOIN LATERAL (SELECT re.* FROM x402_endpoints re WHERE re.id = c.id OFFSET 0) e
+      JOIN LATERAL (
+        SELECT verdict FROM x402_l0_probes p
+        WHERE p.endpoint_id = e.id
+        ORDER BY probed_at DESC LIMIT 1
+      ) lp ON lp.verdict = 'pass'
+      WHERE ${coreWhereOf(undefined, undefined, undefined, laneExclusions)}
+        ${firstPurchasesSelectable ? sql`` : sql`AND EXISTS (SELECT 1 FROM x402_l1_purchases fp WHERE fp.endpoint_id = e.id)`}
+${cooldownWhereSql}
+        ${primaryExtra}
+      ORDER BY c.grp, is_first ASC, c.price ASC, c.id ASC
+    ), cov_host AS MATERIALIZED (
+      SELECT o.*, row_number() OVER (PARTITION BY o.host, (o.ord = 1) ORDER BY o.ord, o.payers DESC, o.calls DESC, o.price, o.id)
+               + (SELECT count(*) FROM cov_used u WHERE u.host = o.host AND u.cov_group IN ('asked', 'popular')) AS host_n
+      FROM cov_ok o
+    ), cov_seller AS MATERIALIZED (
+      SELECT h.*,
+             row_number() OVER by_domain + (SELECT count(*) FROM cov_used u WHERE u.domain = h.domain) AS domain_n,
+             sum(h.price) OVER by_domain + (SELECT coalesce(sum(u.spent), 0) FROM cov_used u WHERE u.domain = h.domain) AS domain_units,
+             row_number() OVER by_payto + (SELECT count(*) FROM cov_used u WHERE u.payto = h.payto) AS payto_n,
+             sum(h.price) OVER by_payto + (SELECT coalesce(sum(u.spent), 0) FROM cov_used u WHERE u.payto = h.payto) AS payto_units
+      FROM cov_host h
+      WHERE h.ord = 1 OR h.host_n <= ${COVERAGE_NEW_MAX_PER_HOST}
+      WINDOW by_domain AS (PARTITION BY h.domain ORDER BY h.ord, h.asked DESC, h.payers DESC, h.calls DESC, h.price, h.id ROWS UNBOUNDED PRECEDING),
+             by_payto AS (PARTITION BY h.payto ORDER BY h.ord, h.asked DESC, h.payers DESC, h.calls DESC, h.price, h.id ROWS UNBOUNDED PRECEDING)
+    ), cov_day AS MATERIALIZED (
+      SELECT q.*,
+             sum(q.price) OVER (ORDER BY q.ord, q.asked DESC, q.payers DESC, q.calls DESC, q.price, q.id ROWS UNBOUNDED PRECEDING) AS lane_units
+      FROM (
+        SELECT t.*, sum(t.price) OVER (PARTITION BY t.ord ORDER BY t.asked DESC, t.payers DESC, t.calls DESC, t.price, t.id ROWS UNBOUNDED PRECEDING) AS group_units
+        FROM (
+          SELECT f.*, row_number() OVER (PARTITION BY f.is_first ORDER BY f.ord, f.asked DESC, f.payers DESC, f.calls DESC, f.price, f.id) AS first_n
+          FROM cov_seller f
+          WHERE f.domain_n <= ${COVERAGE_SELLER_MAX_COUNT} AND f.payto_n <= ${COVERAGE_SELLER_MAX_COUNT}
+          AND f.domain_units <= ${String(COVERAGE_SELLER_MAX_UNITS)}::numeric AND f.payto_units <= ${String(COVERAGE_SELLER_MAX_UNITS)}::numeric
+        ) t
+        WHERE NOT t.is_first OR t.first_n <= ${input.left.firstCount * COVERAGE_FIRST_CANDIDATE_FACTOR}
+      ) q
+      WHERE q.cov_group <> 'asked' OR q.group_units <= ${String(input.left.askedUnits)}::numeric
+    )
+    SELECT ${baseColumns}, d.cov_group, d.is_first AS cov_first, d.delivered_at AS cov_delivered_at, d.asked AS cov_asked, d.payers AS cov_payers
+    FROM (
+      SELECT * FROM cov_day WHERE lane_units <= ${String(input.left.units)}::numeric
+      ORDER BY ord, asked DESC, payers DESC, calls DESC, price, id LIMIT ${input.limit}
+    ) d
+    CROSS JOIN LATERAL (SELECT re.* FROM x402_endpoints re WHERE re.id = d.id OFFSET 0) e
+    ORDER BY d.ord, d.asked DESC, d.payers DESC, d.calls DESC, d.price, d.id
+  `;
+  };
   /**
    * tier_agg の枠（2026-12-03・l1-tier-agg.ts）。直近 SETTLEMENT_WINDOW_DAYS 日の決済インデックス（source = chain_index、
    * wash_flag = none）で endpoint を並べ、上位 topN のうち L1 の目標周期を満たし、カタログ価格が上限以下で買えるもの。
@@ -3080,7 +3331,7 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
     ORDER BY d.index402_listings DESC, d.price_amount::numeric ASC, d.id ASC
     LIMIT ${pickLimit}
   `;
-  return { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, ownChainTargetsSql, tierAggTargetsSql, index402TargetsSql };
+  return { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, ownChainTargetsSql, coverageTargetsSql, tierAggTargetsSql, index402TargetsSql };
 }
 
 /** Gateway 専用・POST・目録本文不明の active 行数。DB 障害時は null。 */
@@ -3170,6 +3421,11 @@ export async function runL1Batch(
      * priorityRetestRequestId と一緒では投げる。
      */
     onlyOwnChain?: boolean;
+    /**
+     * 2026-12-28: /api/cron/l1-coverage だけが渡す。記録を切らさない枠（l1-coverage.ts）の候補だけを買う。
+     * ほかの枠の候補は引かない。onlyOwnChain / onlyEndpointId / longWaitPaidTimeoutMs / priorityRetestRequestId と一緒では投げる。
+     */
+    onlyCoverage?: boolean;
   } = {},
 ): Promise<L1BatchSummary> {
   const now = options.now ?? Date.now;
@@ -3190,7 +3446,18 @@ export async function runL1Batch(
     longWaitPaidTimeoutMs,
     priorityRetestRequestId,
     onlyOwnChain = false,
+    onlyCoverage = false,
   } = options;
+  if (
+    onlyCoverage &&
+    (onlyOwnChain || onlyEndpointId !== undefined || longWaitPaidTimeoutMs !== undefined || priorityRetestRequestId !== undefined)
+  ) {
+    throw new Error(
+      "onlyCoverage cannot be combined with onlyOwnChain, onlyEndpointId, longWaitPaidTimeoutMs or priorityRetestRequestId",
+    );
+  }
+  /** 1 つの枠だけを買う専用の回。ほかの枠の候補は引かない。 */
+  const dedicatedLane = onlyOwnChain || onlyCoverage;
   if (
     onlyOwnChain &&
     (onlyEndpointId !== undefined || longWaitPaidTimeoutMs !== undefined || priorityRetestRequestId !== undefined)
@@ -3287,6 +3554,11 @@ export async function runL1Batch(
   const pk = rawPk.startsWith("0x") ? rawPk : rawPk ? `0x${rawPk}` : "";
   if (!/^0x[0-9a-fA-F]{64}$/.test(pk)) {
     summary.disabledReason = "wallet_key_missing";
+    return summary;
+  }
+  const coverageLaneLimits = onlyCoverage ? coverageLimits() : null;
+  if (onlyCoverage && coverageLaneLimits === null) {
+    summary.disabledReason = "coverage_off";
     return summary;
   }
   const db = getDb();
@@ -3421,7 +3693,7 @@ export async function runL1Batch(
   const laneSelectable = new Map<CappedChain, boolean>();
   /** そのレーンの当日支出（バッチ開始時の台帳 + このバッチで署名した額）。別枠を使い切ったら優先を止める（レビュー C2）。 */
   const laneSpent = new Map<CappedChain, bigint>();
-  if (!onlyOwnChain) {
+  if (!dedicatedLane) {
     for (const lane of lanes) {
       const read = await readLaneSelectable(db, lane.chain, lane.ready);
       const selectable = read.selectable;
@@ -3462,7 +3734,7 @@ export async function runL1Batch(
     unprovenGate = await loadUnprovenGate(db);
     summary.unprovenPoolClosed = !unprovenGate.poolOpen;
     summary.overDimePoolClosed = !unprovenGate.overDimeOpen;
-    if (!onlyEndpointId && !onlyOwnChain) summary.unprovenPriceExcluded = await countUnprovenPriceExcluded(db, unprovenGate);
+    if (!onlyEndpointId && !dedicatedLane) summary.unprovenPriceExcluded = await countUnprovenPriceExcluded(db, unprovenGate);
   } catch (error) {
     logServerErrorSafe("observatory.l1.unproven_gate_read", redactedError(error));
   }
@@ -3489,7 +3761,7 @@ export async function runL1Batch(
   // 2026-09-19 最終確認 Note: 読み取り経路の逐語コピーは operator-sql.ts へ寄せた。
   // 買い手側に残っていたこの 1 箇所も同じ述語を通す（denylist が空なら `AND true` で、
   // 以前の「句ごと空」と結果は同じ。違いは、空なら 1 回鳴ること）。
-  const { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, ownChainTargetsSql, tierAggTargetsSql, index402TargetsSql } = l1TargetsSqlBuilders({
+  const { targetsSql, censusTargetsSql, primaryExtra, refreshTargetsSql, ownChainTargetsSql, coverageTargetsSql, tierAggTargetsSql, index402TargetsSql } = l1TargetsSqlBuilders({
     limit,
     onlyEndpointId,
     laneExclusions,
@@ -3503,7 +3775,7 @@ export async function runL1Batch(
     ignoreLatestL0Verdict: priorityRetestRequestId !== undefined,
   });
   let candidates: Candidate[] = [];
-  if (!onlyOwnChain) {
+  if (!dedicatedLane) {
     const primaryStartedAt = now();
     const rawTargets = await withDailyFallback(
       async () => await db.execute(targetsSql(true, undefined, undefined, undefined, primaryExtra)),
@@ -3540,7 +3812,7 @@ export async function runL1Batch(
   //     主候補の LIMIT は減らさない（Base の候補は毎回 20 件以上残す）。旗が off・別枠が尽きた
   //     レーンは laneExclusions が同じ WHERE で外すので、ここでも 0 行。playground の 1 件指定
   //     （onlyEndpointId）では枠を使わない。
-  const laneHead = onlyOwnChain
+  const laneHead = dedicatedLane
     ? { head: [] as Candidate[], counts: {}, hostCapped: {}, fetchMs: {} }
     : await laneFloorCandidates({
     lanes,
@@ -3568,7 +3840,7 @@ export async function runL1Batch(
   summary.laneFloor = laneHead.counts;
   summary.laneFloorHostCapped = laneHead.hostCapped;
   summary.laneFetchMs = laneHead.fetchMs;
-  if (!onlyOwnChain && !onlyEndpointId && laneSelectable.get("arc_gateway") === true && isArcGatewayL1Enabled()) {
+  if (!dedicatedLane && !onlyEndpointId && laneSelectable.get("arc_gateway") === true && isArcGatewayL1Enabled()) {
     summary.gatewayPostBodyUnknownActive = await queryGatewayPostBodyUnknownActive(db);
   }
   // 3.6 売り手の census（2026-09-28・budget.ts CENSUS_PER_RUN）。L1 の購入行がまだ無い Base のホストを、
@@ -3581,7 +3853,7 @@ export async function runL1Batch(
   //     最新の行がこちらの側の理由で失敗している Base の売り手を、同じ規則（1 売り手 1 件・払う額の最安・
   //     $1 以下・主ネットワーク Base）で 1 件ずつ選ぶ。retest は購入行のある売り手、census は無い売り手なので
   //     本来重ならないが、ホスト名でも重複を外す（同じ売り手を 1 回のバッチで 2 度買わない）。
-  const censusOn = isCensusEnabled() && !onlyEndpointId && !onlyOwnChain;
+  const censusOn = isCensusEnabled() && !onlyEndpointId && !dedicatedLane;
   const laneIds = new Set(laneHead.head.map((c) => c.id));
   const fetchCensusRows = async (censusLimit: number) =>
     await withDailyFallback(
@@ -3596,7 +3868,7 @@ export async function runL1Batch(
   const fairOn = censusOn && fairBudgetUnits > 0n;
   const retestParams = fairOn ? await readRetestSellers(db) : null;
   const l2StaleParams = fairOn ? await readRetestL2StaleListings(db) : null;
-  const plan = onlyOwnChain
+  const plan = dedicatedLane
     ? { head: [] as Candidate[], retestCount: 0, censusCount: 0 }
     : await planCensusAndRetest({
         censusOn: fairOn,
@@ -3627,7 +3899,9 @@ export async function runL1Batch(
       cronMaxMs: L1_CRON_MAX_DURATION_MS,
       conservativeWorstMs: l1ConservativeWorstPurchaseMs(timeoutMs, celoPaidTimeoutMs, xrplPaidTimeoutMs, longWaitPaidTimeoutMs),
     });
-  if (censusOn && !skipOptionalSetup()) summary.censusRemaining = await countCensusRemaining(db);
+  // 2026-12-28: 件数の記録だけで候補の選び方に使わないので、下の枠の問い合わせと並べて走らせ、買い始める前に受け取る
+  // （本番の読み取りで約 8 秒。countCensusRemaining は投げない）。
+  const censusRemainingRead = censusOn && !skipOptionalSetup() ? countCensusRemaining(db) : null;
 
   // 3.65 買い直しの枠（2026-11-29・l1-refresh.ts）。L1_REFRESH_MAX_PER_DAY と L1_REFRESH_MAX_USD_PER_DAY の両方が正の値の日だけ、
   //      届いた日が REFRESH_MIN_AGE_DAYS 日以上前の host を古い順に候補へ足す。どちらかが 0（既定）なら問い合わせも出さず、
@@ -3639,7 +3913,7 @@ export async function runL1Batch(
   const refreshUsed: RefreshUsage = { paid: 0, spentUnits: 0n };
   let refreshClosed = false;
   let refreshHead: Candidate[] = [];
-  if (refreshLimits && !onlyOwnChain) {
+  if (refreshLimits && !dedicatedLane) {
     const refreshSummary: L1RefreshSummary = {
       candidates: 0,
       paid: 0,
@@ -3685,7 +3959,7 @@ export async function runL1Batch(
   let ownChainPaid = 0;
   let ownChainClosed = false;
   let ownChainHead: Candidate[] = [];
-  if (!onlyEndpointId && ownChainLaneEnabled()) {
+  if (!onlyEndpointId && !onlyCoverage && ownChainLaneEnabled()) {
     const dedicatedOwnChain = onlyOwnChain;
     if (dedicatedOwnChain) {
       summary.ownChain = {
@@ -3743,7 +4017,7 @@ export async function runL1Batch(
   }
   // 3.655 402 Index の未購入 host（2026-12-16）。レーン枠の直後・tier_agg の前。払う経路は purchaseOne のまま。
   let index402Head: Candidate[] = [];
-  if (!onlyEndpointId && !onlyOwnChain) {
+  if (!onlyEndpointId && !dedicatedLane) {
     const index402Summary: L1Index402DiscoverySummary = {
       candidates: 0,
       paid: 0,
@@ -3782,7 +4056,7 @@ export async function runL1Batch(
   let tierAggHead: Candidate[] = [];
   const tierAggMaxPrice = tierAggConfig ? tierAggMaxPriceUnits(tierAggConfig) : 0n;
   // 専用の回（onlyOwnChain）は tier_agg の候補を引かない。
-  if (!onlyOwnChain)
+  if (!dedicatedLane)
   if (tierAggConfig) {
     const tierAggSummary: L1TierAggSummary = {
       candidates: 0,
@@ -3886,7 +4160,7 @@ export async function runL1Batch(
   }
 
   // 版管理された予約購入（pinned-purchases.ts）: 窓の内で settled が足りなければ先頭へ。上限・署名は変えない。
-  if (!onlyEndpointId && !onlyOwnChain) {
+  if (!onlyEndpointId && !dedicatedLane) {
     try {
       const pinTargets = await loadActivePinnedPurchaseTargets(db, now());
       // network を書いた予約の窓のあいだ、同じホストのそのレーンの枠の候補は外す（予約が届いた後も・2026-11-27）。
@@ -3928,6 +4202,62 @@ export async function runL1Batch(
       }
     } catch (error) {
       logServerErrorSafe("observatory.l1.pinned_purchase", redactedError(error));
+    }
+  }
+
+  // 3.68 記録を切らさない枠（2026-12-28・l1-coverage.ts）。専用の回だけ。ほかの枠は候補を引いていないので、この枠の候補だけになる。
+  //      使った分は UTC 日ごとに台帳（raw_response_meta.selection = 'coverage'。途中で落ちた行も）から数え、読めなければ何も買わない。
+  let coverageLeft: CoverageRemaining | null = null;
+  let coverageClosed = false;
+  if (coverageLaneLimits) {
+    const coverage: L1CoverageSummary = {
+      readFailed: false,
+      candidates: { expiring: 0, asked: 0, popular: 0 },
+      paid: 0,
+      spentUnits: "0",
+      capSkipped: 0,
+      usedTodayPaid: 0,
+      usedTodayUnits: "0",
+    };
+    summary.coverage = coverage;
+    try {
+      const used = rowsOf(await db.execute(sql`
+        SELECT count(*) FILTER (WHERE spent_units::numeric > 0)::text AS paid,
+               coalesce(sum(spent_units::numeric), 0)::text AS spent,
+               coalesce(sum(spent_units::numeric) FILTER (WHERE raw_response_meta->>'coverageGroup' = 'asked'), 0)::text AS asked_spent,
+               count(*) FILTER (WHERE spent_units::numeric > 0 AND raw_response_meta->>'coverageFirst' = 'true')::text AS first_count
+        FROM x402_l1_purchases
+        WHERE attempted_at >= ${utcDayStart()}
+          AND jsonb_typeof(raw_response_meta) = 'object'
+          AND raw_response_meta->>'selection' = ${COVERAGE_SELECTION}`))[0];
+      const units = (v: unknown): bigint => {
+        if (typeof v !== "string" || !/^[0-9]+(\.[0-9]+)?$/.test(v)) throw new Error("l1 coverage usage query returned no total");
+        return BigInt(v.split(".")[0]);
+      };
+      const usedToday = { paid: Number(units(used?.paid)), spentUnits: units(used?.spent), askedSpentUnits: units(used?.asked_spent), firstCount: Number(units(used?.first_count)) };
+      coverage.usedTodayPaid = usedToday.paid;
+      coverage.usedTodayUnits = String(usedToday.spentUnits);
+      const dayLeft = coverageRemaining(coverageLaneLimits, usedToday);
+      const left = { ...dayLeft, count: Math.min(dayLeft.count, COVERAGE_MAX_PER_RUN) };
+      if (left.count > 0 && left.units > 0n && DAILY_BUDGET_UNITS - spentToday > 0n) {
+        const raw = await db.execute(
+          coverageTargetsSql({ limit: Math.min(COVERAGE_CANDIDATES_PER_RUN, limit), left, askedHosts: coverageLaneLimits.askedHosts }),
+        );
+        candidates = rowsOf(raw).map((r) => ({
+          ...rowToCandidate(r),
+          selection: COVERAGE_SELECTION,
+          coverageGroup: coverageGroupOf(r.cov_group),
+          coverageFirst: r.cov_first !== false,
+          coverageCaps: { maxPerDay: coverageLaneLimits.maxPerDay, maxUnitsPerDay: coverageLaneLimits.maxUnitsPerDay, asked: r.cov_group === "asked" },
+          pinnedNetwork: BASE_CAIP2,
+        }));
+        for (const c of candidates) if (c.coverageGroup) coverage.candidates[c.coverageGroup]++;
+      }
+      coverageLeft = left;
+    } catch (error) {
+      logServerErrorSafe("observatory.l1.coverage_read", redactedError(error));
+      candidates = [];
+      coverage.readFailed = true;
     }
   }
 
@@ -4026,6 +4356,7 @@ export async function runL1Batch(
   // レーン枠の時間の上限（2026-10-27・budget.ts laneTimeShare）。使った時間がこれを超えたら、残りのレーン候補は
   // 買わずに飛ばして、持ち時間を Base の主候補に回す。並びは変えない（時間で飛ばすだけ）。
   const laneTimeLimitMs = batchBudgetMs * laneTimeShare();
+  if (censusRemainingRead) summary.censusRemaining = await censusRemainingRead;
   summary.setupMs = now() - runStartedAt;
   // 準備が持ち時間の半分を超えたら、この回の中で知らせる（2026-11-27: 11/26 は 22:34 のカナリアまで誰も知らなかった）。
   if (summary.setupMs > batchBudgetMs / 2) {
@@ -4062,7 +4393,7 @@ export async function runL1Batch(
   // 払う経路は Celo レーンと同じ purchaseOne（selectAccept と signX402Payment）。Base 以外かつ Celo 以外は拒む。
   // 1 回の上限、日次の予算、payTo の上限、unproven の関門は Base の依頼と同じものを掛けたままにする。
   // BEGIN seller_request_lane
-  if (!onlyEndpointId && !onlyOwnChain && sellerRetestLaneEnabled()) {
+  if (!onlyEndpointId && !dedicatedLane && sellerRetestLaneEnabled()) {
     const handSellerCatalog = options.sellerRetestCatalog ?? sellerRetestCatalogForBatch();
     const completedSeller = await completedSellerRequestIds(db);
     const attemptedToday = await sellerRequestIdsAttemptedToday(db);
@@ -4389,6 +4720,21 @@ export async function runL1Batch(
       }
       candidate.ownChainMaxUnits = lifetimeLeft;
     }
+    if (candidate.selection === COVERAGE_SELECTION) {
+      const verdict = coverageGate({
+        group: candidate.coverageGroup,
+        left: coverageLeft,
+        priceUnits: listingLedgerUnitsOf(candidate.network, candidate.priceAmount),
+        first: candidate.coverageFirst === true,
+        closed: coverageClosed,
+      });
+      if (verdict !== "ok" || coverageLeft === null || candidate.coverageGroup === undefined) {
+        summary.skipped++;
+        if (summary.coverage) summary.coverage.capSkipped++;
+        continue;
+      }
+      candidate.coverageMaxUnits = coverageMaxUnits(candidate.coverageGroup, coverageLeft);
+    }
     if (candidate.selection === TIER_AGG_SELECTION) {
       const verdict =
         tierAggLeft === null || tierAggConfig === null
@@ -4414,7 +4760,8 @@ export async function runL1Batch(
       // レーンがまだ開いていて（別枠が残る）、この endpoint にそのチェーンでの決済主張も非決済も
       // 無いときに、そのレーンの network を先に選ばせる。主候補には掛けない。
       const laneNetwork = candidate.laneChain !== null ? LANE_NETWORK[candidate.laneChain] : undefined;
-      const ownChainPinned = candidate.selection === OWN_CHAIN_SELECTION;
+      // own_chain と coverage は Base の accept だけで買う（別のチェーンへ落とさない・買い直さない）。
+      const ownChainPinned = candidate.selection === OWN_CHAIN_SELECTION || candidate.selection === COVERAGE_SELECTION;
       let preferNetworks: string[] =
         candidate.laneChain !== null &&
         laneNetwork !== undefined &&
@@ -4507,6 +4854,17 @@ export async function runL1Batch(
           summary.ownChain.paid = ownChainPaid;
           summary.ownChain.spentUnits = String(ownChainUsed.spentUnits);
         }
+      }
+      if (candidate.selection === COVERAGE_SELECTION && coverageLeft !== null && summary.coverage && outcome.spent > 0n) {
+        coverageLeft = {
+          count: coverageLeft.count - 1,
+          units: coverageLeft.units - outcome.spent,
+          askedUnits: coverageLeft.askedUnits - (candidate.coverageGroup === "asked" ? outcome.spent : 0n),
+          firstCount: coverageLeft.firstCount - (candidate.coverageFirst ? 1 : 0),
+        };
+        if (coverageLeft.askedUnits > coverageLeft.units) coverageLeft.askedUnits = coverageLeft.units;
+        summary.coverage.paid++;
+        summary.coverage.spentUnits = String(BigInt(summary.coverage.spentUnits) + outcome.spent);
       }
       if (candidate.selection === TIER_AGG_SELECTION) {
         tierAggUsed.spentUnits += outcome.spent;
@@ -4601,6 +4959,8 @@ export async function runL1Batch(
         summary.overDimePoolClosed = true;
       } else if (outcome.kind === "budget_denied") {
         summary.budgetDenied++;
+        // 台帳の読みより先に、予約の文の 1 日の行が尽きていた（lease の外で別の回が使った時）。この回の残りは止める。
+        if (outcome.skipReason === "reservation_coverage_cap_day") coverageClosed = true;
         if (candidate.selection === TIER_AGG_SELECTION && outcome.skipReason && summary.tierAgg) {
           summary.tierAgg.skipReasons.push(outcome.skipReason);
         }
@@ -4629,6 +4989,7 @@ export async function runL1Batch(
       // 買い直しの候補で落ちたら、払った額が分からないので、この回の残りの買い直しは止める（翌回は台帳から数え直す）。
       if (candidate.selection === REFRESH_SELECTION) refreshClosed = true;
       if (candidate.selection === OWN_CHAIN_SELECTION) ownChainClosed = true;
+      if (candidate.selection === COVERAGE_SELECTION) coverageClosed = true;
       if (candidate.selection === TIER_AGG_SELECTION) tierAggClosed = true;
     }
   }
@@ -5230,6 +5591,8 @@ async function purchaseOne(input: {
       ? {
           selection: candidate.selection,
           ...(candidate.sellerRequest ? { sellerRequestId: candidate.sellerRequest.id } : {}),
+          ...(candidate.coverageGroup ? { coverageGroup: candidate.coverageGroup } : {}),
+          ...(candidate.coverageFirst ? { coverageFirst: true } : {}),
         }
       : null;
   // 有料の優先測り直し（2026-12-09）: 申し込み id を行に残す（予約の重複判定と候補 SQL がこの印で 1 回に締める）。
@@ -5299,6 +5662,7 @@ async function purchaseOne(input: {
   const blindSampleAllowed = l1CandidateMayEnterBlindSample({
     sellerRequest: candidate.sellerRequest,
     priorityRetestId: candidate.priorityRetestId,
+    coverage: candidate.selection === COVERAGE_SELECTION,
     weeklyRequestPrefix: SELLER_PLAN_WEEKLY_REQUEST_PREFIX,
   });
   if (
@@ -5657,6 +6021,9 @@ async function purchaseOne(input: {
   if (candidate.ownChainMaxUnits !== undefined && amount > OWN_CHAIN_MAX_PRICE_UNITS) {
     return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "own_chain_lane_cap" };
   }
+  if (candidate.coverageMaxUnits !== undefined && amount > candidate.coverageMaxUnits) {
+    return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "coverage_lane_cap" };
+  }
   if (candidate.tierAggMaxUnits !== undefined && amount > candidate.tierAggMaxUnits) {
     return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "tier_agg_lane_cap" };
   }
@@ -5892,6 +6259,16 @@ async function purchaseOne(input: {
           ownChainLifetimeCapUnits: OWN_CHAIN_LIFETIME_MAX_UNITS,
         }
       : {}),
+    // coverage（2026-12-28）: 候補 SQL と同じ窓で、同じ出品の重複をもう一度締める（候補を引いた後に別の回が買った場合）。
+    ...(candidate.selection === COVERAGE_SELECTION
+      ? {
+          dupNetworkWindowDays: candidate.coverageGroup === "expiring" ? COVERAGE_REBUY_MIN_AGE_DAYS : COVERAGE_WINDOW_DAYS,
+          dupNetwork: BASE_CAIP2,
+          dupEmptyNetworkDays:
+            candidate.coverageGroup === "expiring" ? COVERAGE_REBUY_EMPTY_NETWORK_DAYS : COVERAGE_NEW_EMPTY_NETWORK_DAYS,
+          coverageCaps: candidate.coverageCaps,
+        }
+      : {}),
   });
   if (reservation.ok && blindRowExtras.blindUntil) {
     await db
@@ -5946,6 +6323,9 @@ async function purchaseOne(input: {
     if (reservation.reason === "over_dime_cap") {
       // $0.10 を超える購入全体の日次枠（2026-11-02）。行を書かない: 売り手の失敗ではなく、書くと掃引の窓のあいだ再選択されない。翌 UTC 日にまた候補になる。
       return { kind: "over_dime_capped", settled: false, spent: 0n, skipReason: "reservation_over_dime_cap" };
+    }
+    if (reservation.reason === "coverage_cap") {
+      return { kind: "budget_denied", settled: false, spent: 0n, skipReason: `reservation_coverage_cap_${reservation.coverageScope ?? "day"}` };
     }
     if (reservation.reason === "own_chain_cap") {
       const scope = reservation.ownChainScope ?? "lifetime";

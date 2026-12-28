@@ -73,6 +73,8 @@ export function callMcpTool(
     mcpEntry,
     mcpCwd,
     keepToolUrl = false,
+    // Kill the server as soon as it answers. Only for a test that reads no file this call writes.
+    stopAtAnswer = false,
   } = {},
 ) {
   const signs = [];
@@ -304,17 +306,16 @@ export function callMcpTool(
         err += d;
       });
       child.stdin.write(`${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+      let answered = false;
       const timer = setTimeout(() => {
         child.kill();
         apiServer.close();
         sellerServer?.close();
-        reject(new Error(`tools/call timed out\n${err}`));
+        reject(new Error(`${answered ? "the server answered but did not end" : "tools/call timed out"}\n${err}`));
       }, timeoutMs);
       const finish = (text) => {
-        clearTimeout(timer);
-        child.kill();
-        apiServer.close();
-        sellerServer?.close();
+        if (answered) return;
+        answered = true;
         let payload = null;
         try {
           const outer = JSON.parse(text);
@@ -333,10 +334,17 @@ export function callMcpTool(
           sellerStats: { ...sellerStats },
           apiCalls: [...apiCalls],
         };
-        // Answer after the server process is gone. A caller that blocks this thread next (spawnSync) would keep a
-        // stopped process listed as running, and the spend ledger would wait for the lock it held.
-        if (child.exitCode !== null || child.signalCode !== null) resolve(result);
-        else child.once("exit", () => resolve(result));
+        // The server still writes to disk after its answer: it clears `answerPending` once the answer is out. Killing it
+        // here made those files depend on which came first. Close stdin instead and wait for it to end by itself, so
+        // every write is done when a test reads the files. The timer above still fails a server that does not end.
+        child.once("close", () => {
+          clearTimeout(timer);
+          apiServer.close();
+          sellerServer?.close();
+          resolve({ ...result, stderr: err });
+        });
+        if (stopAtAnswer) child.kill();
+        else child.stdin.end();
       };
       child.stdout.on("data", () => {
         for (const line of out.split("\n")) {

@@ -5,6 +5,7 @@ import { nearAiDayPayload, nearAiDayRootHash } from "@/lib/nearai/anchors";
 import { getNearAiStore } from "@/lib/nearai/store";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { errorBody, RATE_LIMITED_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 export const dynamic = "force-dynamic";
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -14,11 +15,11 @@ export async function GET(request: NextRequest) {
   const limited = await consumeIpRateLimit(`nearai-anchors-day:${ip}`, 30, 60_000);
   const perCaller = ipRateLimitHeaders(limited);
   if (!limited.allowed) {
-    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }), { status: 429, headers: perCaller });
   }
   const day = request.nextUrl.searchParams.get("day")?.trim() ?? "";
   if (!DAY_RE.test(day)) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: "day must be a UTC date as YYYY-MM-DD. Example: ?day=2026-12-01" }), { status: 400, headers: perCaller });
   }
   try {
     const store = getNearAiStore();
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
     );
   } catch (error) {
     logServerErrorSafe("nearai-anchors-day", error);
-    return NextResponse.json({ error: "nearai_unavailable" }, { status: 503, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "nearai_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   }
 }
 

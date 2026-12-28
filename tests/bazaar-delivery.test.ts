@@ -133,7 +133,11 @@ test("by-resource: url 無しは 400 invalid_url", async () => {
   const { GET } = await import("@/app/api/v1/delivery/by-resource/route");
   const res = await GET(new NextRequest("http://localhost/api/v1/delivery/by-resource"));
   assert.equal(res.status, 400);
-  assert.deepEqual(await res.json(), { error: "invalid_url" });
+  assert.deepEqual(await res.json(), {
+    error: "invalid_url",
+    message: "url must be an absolute https URL. Example: ?url=https%3A%2F%2Fapi.exa.ai%2Fsearch",
+    documentation: "https://vet402.com/docs/api",
+  });
 });
 
 test("annotate: 101 件は 400 invalid_request", async () => {
@@ -150,7 +154,12 @@ test("annotate: 101 件は 400 invalid_request", async () => {
     }),
   );
   assert.equal(res.status, 400);
-  assert.deepEqual(await res.json(), { error: "invalid_request" });
+  assert.deepEqual(await res.json(), {
+    error: "invalid_request",
+    message:
+      'The body must be JSON with items, a list of 1 to 100 Bazaar discovery items, up to 2 MiB. Example: {"items":[{"resource":"https://api.exa.ai/search"}]}',
+    documentation: "https://vet402.com/docs/api",
+  });
 });
 
 function rateLimitFakeDb() {
@@ -226,4 +235,45 @@ test("openapi に by-resource と annotate がある", () => {
   assert.ok(o.includes("BazaarDeliveryField:"));
   assert.ok(o.includes("paidAttempts30d"));
   assert.ok(o.includes("rate_formula"));
+});
+test("annotate: method の無い item は GET、POST の順に探し、無い時は理由を返す", async () => {
+  __setDbForTests(rateLimitFakeDb() as never);
+  resetDeliveryFeedCacheForTest();
+  const url = "https://api.example.com/post-only";
+  seedDeliveryFeedCacheForTest(
+    { as_of: "2026-11-25T12:00:00.000Z", rows: [mockFeedRow({ endpoint_id: "bbbbbbbb-aaaa-4aaa-8aaa-aaaaaaaaaaaa", url, method: "POST", paid_attempts_30d: 7 })] },
+    0,
+  );
+  const withMethod = (method: string) => ({ bazaar: { info: { input: { method } } } });
+  try {
+    const { POST } = await import("@/app/api/v1/delivery/annotate/route");
+    const res = await POST(
+      new NextRequest("http://localhost/api/v1/delivery/annotate", {
+        method: "POST",
+        body: JSON.stringify({
+          items: [
+            { resource: url },
+            { resource: url, extensions: withMethod("GET") },
+            { resource: "https://no-record.example/api" },
+            { resource: "not a url" },
+          ],
+        }),
+        headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.51" },
+      }),
+    );
+    const { items } = (await res.json()) as { items: { delivery: { paidAttempts30d: number } | null; delivery_reason?: string }[] };
+    assert.equal(items[0]!.delivery?.paidAttempts30d, 7);
+    assert.equal("delivery_reason" in items[0]!, false);
+    assert.deepEqual(
+      items.slice(1).map((i) => [i.delivery, i.delivery_reason]),
+      [
+        [null, "no_record_for_method_GET"],
+        [null, "no_record_for_method_GET_or_POST"],
+        [null, "resource_url_not_readable"],
+      ],
+    );
+  } finally {
+    __setDbForTests(undefined as never);
+    resetDeliveryFeedCacheForTest();
+  }
 });
