@@ -7,15 +7,15 @@ export const DOCS_SAFE_PAY_DESCRIPTION =
 
 /** What safePay does and does not do, as list items. */
 export const SAFE_PAY_RULES: readonly string[] = [
-  "vet402 checks the URL first. ALLOW pays it. WARN, BLOCK or no record stops the payment before a signature exists.",
-  "After a stop, safePay tries the listings vet402 names for the same use, in vet402's order. It pays one on its own when the listing's inputShapeHash equals the checked listing's, so the same request fits both.",
+  "safePay reads the seller's 402, then vet402's decision. ALLOW pays when the 402 matches the terms of the last delivered purchase. WARN, BLOCK, NO RECORD or NOT CHECKED stops the payment before a signature exists.",
+  "With fallback \"same-use\" (the default), after a WARN, a BLOCK or no record safePay tries the listings vet402 names for the same use, in vet402's order. It pays one on its own when the listing's inputShapeHash equals the checked listing's, so the same request fits both.",
   "An alternative is called with the original URL's query, so a request like ?address=0x... reaches the alternative with the same input. A query name the alternative already has keeps the original value.",
   "When the seller answers with no payment request at all (a 502 or 503, or no answer), safePay asks vet402 about the URL and tries the same alternatives. Nothing is signed for the seller that did not answer.",
   "Any other alternative comes back in alternatives with the reason (input_shape_unknown, input_shape_differs, network_differs, not_tried) for the runtime or its user to decide.",
   "At most one payment succeeds in a call. Once an answer arrives, nothing else is tried.",
   "After a payment is signed, no other seller is tried in that call, and the amount counts toward maxUsd. When the seller sends no usable receipt, safePay reads USDC on the payment chain and answers in paymentState: paid, may_have_paid or not_paid.",
   "A second call with the same wallet, chain, method, URL and body signs nothing while the earlier payment can still settle (authorization_pending), and nothing after it settled without a whole answer (already_paid). It signs again when the chain shows that the earlier payment expired unused. Without an idempotencyKey it also signs again after 24 hours, once the earlier authorization has expired, and the chain is not read.",
-  "That memory is in the process, for 24 hours. It does not reach a restarted process or another server. Pass paymentJournal with storage they share and it does. paymentJournal needs get and put. A payer can pay when list is missing. Before signing, the SDK reads the record for the same request with get. Tools that look up earlier payments by URL only answer journal_unreadable when list is missing, and sign nothing new. Two processes that start the same request at the same moment can still both sign, so give each job one worker at a time.",
+  "Without paymentJournal that memory is in the process, and it does not reach a restarted process or another server. Pass paymentJournal with storage they share and it does. The table under Across restarts says how long it lasts. paymentJournal needs get and put. A payer can pay when list is missing. Before signing, the SDK reads the record for the same request with get. Tools that look up earlier payments by URL only answer journal_unreadable when list is missing, and sign nothing new. Two processes that start the same request at the same moment can still both sign, so give each job one worker at a time.",
   "A payment that was answered in full is finished. The same call after it is a new purchase, unless both calls carry the same idempotencyKey.",
   "The answer is read to its end, up to 100 MiB and 120 seconds (maxResponseBytes, responseBodyTimeoutMs). When it breaks off, status is failed, response holds the part that came, and the same call pays nothing.",
   "An empty answer has the reason answer_empty, and the same call pays nothing. When empty is right for that seller, pass allowRepeatPayment: true.",
@@ -30,10 +30,11 @@ export const SAFE_PAY_KEEPS: readonly string[] = [
   "The key stays with the payer. safePay takes an account with signTypedData, and vet402 does not receive it.",
   "vet402 holds no funds. Money moves from the payer's wallet to the seller.",
   "vet402 stores no receipt and sends nothing to the seller. The runtime decides where receipts and refund requests go.",
+  "After a payment on Base, the SDK sends vet402 the payee, transaction, amount, network, URL and authorization nonce (POST /api/v1/payments/x402). That route takes an API key, so a call without apiKey is turned away and nothing of it is kept.",
 ];
 
 /** Run as written by tests/connect-snippet-runs-1223.test.ts against an official x402 seller. */
-export const PAY_FUNCTION = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
+export const PAY_FUNCTION = `import { createFilePaymentJournal, safePay, type SafePayOptions } from "@vet402/sdk";
 
 // The one place your runtime pays an x402 URL for a user or an agent.
 // account is the payer's own signer (any object with address and signTypedData).
@@ -41,22 +42,23 @@ const paymentJournal = createFilePaymentJournal("./payments");
 
 export async function payX402(
   job: { url: string; init?: RequestInit; maxUsd: number; idempotencyKey: string },
-  account,
+  account: SafePayOptions["account"],
 ) {
   const result = await safePay(job.url, job.init, {
     account,
     maxUsd: job.maxUsd,
+    fallback: "same-use", // the default: may pay another seller with the same input shape. "off" pays job.url or nobody.
     idempotencyKey: job.idempotencyKey,
     paymentJournal,
   });
 
   if (result.status === "paid" || result.status === "no_payment_required") {
-    // finalUrl may be another seller with the same input shape.
+    // finalUrl is the seller that was paid. With "same-use" it can differ from job.url.
     // reasons has "answer_empty" when the seller was paid and sent nothing.
     return { ok: true, url: result.finalUrl, response: result.response, receipt: result.receipt, reasons: result.reasonCodes };
   }
   // "paid": the money moved and no usable answer came. "may_have_paid": not known yet. "not_paid": nothing moved.
-  // Choose another seller only on "not_paid". result.refundRequest has a ready text for the seller.
+  // Choose another seller when it is "not_paid". The other two can mean paying twice. result.refundRequest has a ready text for the seller.
   return {
     ok: false,
     status: result.status,
@@ -73,6 +75,7 @@ export const FETCH_WRAPPER = `import { wrapFetchWithSafePay, SafePayError } from
 // Same call shape as fetch. Swap it in where the runtime already calls a paying fetch.
 const payingFetch = wrapFetchWithSafePay(fetch, account, {
   maxUsd: 0.05,
+  fallback: "off", // this URL or nobody. The default "same-use" may pay another seller.
   onResult: (r) => log({ url: r.finalUrl, attempts: r.attempts, spentUsd: r.spentUsd }),
 });
 

@@ -44,6 +44,7 @@ import { USER_APPROVAL_CAP_PARAM } from "@/lib/approve/user-cap";
 import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
 import { CAPABILITY_TAGS_V1 } from "@/lib/discovery/capability-tags";
 import { MCP_DOCS_TOOL_APPROVAL } from "@/lib/docs/mcp-try-in-chat";
+import { MCP_TOOLS_NOTE } from "@/lib/docs/safe-pay-details";
 import { MCP_CONNECT_STEPS, MCP_READ_ONLY_LINE, MCP_REFUSED_SECTION } from "@/lib/docs/mcp-first-prompts";
 import { TryInChat } from "@/components/docs/TryInChat";
 import { DOCS_MCP_OG_DESCRIPTION, DOCS_MCP_OG_TITLE } from "@/lib/og/docs-copy";
@@ -165,6 +166,7 @@ export default async function McpDocsPage() {
             Any MCP client that speaks Streamable HTTP can use the same URL.
           </p>
           <p className="text-[0.8125rem] text-brand">{MCP_READ_ONLY_LINE}</p>
+          <p className="text-[0.8125rem] text-brand">{MCP_TOOLS_NOTE}</p>
           <ol className="list-decimal space-y-1 pl-5 text-[0.8125rem] text-brand">
             {MCP_CONNECT_STEPS.map((step) => (
               <li key={step}>{step}</li>
