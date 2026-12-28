@@ -5,6 +5,7 @@
 // ============================================================
 import { pctText as pct, type TrackRecord, type TrackRecordGroup } from "@/lib/observatory/track-record";
 import { TRACK_RECORD_UNREAD } from "@/lib/observatory/track-record-copy";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
 import { CHECK_SAMPLE_CURL } from "./before-paying";
 import { SELLER_SAMPLE as S } from "./samples";
 import { utcText, type AnswerBlock } from "./types";
@@ -151,7 +152,7 @@ export function whichWorkBlocks(r: TrackRecord | null): AnswerBlock[] {
     },
     {
       kind: "p",
-      text: "The first 100 calls per IP each UTC day are free. After that, a URL with a verdict gets a 402 with a price, and a client that pays 402s automatically will pay it. In an MCP client, add `https://vet402.com/mcp` and call `check_x402_seller`, which is outside that count.",
+      text: `The first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} calls per IP each UTC day are free. After that, a URL with a verdict gets a 402 with a price, and a client that pays 402s automatically will pay it. In an MCP client, add \`https://vet402.com/mcp\` and call \`check_x402_seller\`, which is outside that count.`,
     },
     { kind: "h2", text: "Print the numbers again" },
     { kind: "code", lang: "python", label: "Print the track record", code: REPRINT },

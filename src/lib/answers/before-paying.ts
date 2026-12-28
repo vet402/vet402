@@ -1,4 +1,5 @@
 // /blog/how-to-check-an-x402-api-before-paying の本文。見本の値は samples.ts から。
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
 import { SELLER_SAMPLE as S } from "./samples";
 import { utcText, type AnswerBlock } from "./types";
 
@@ -99,7 +100,7 @@ export const BEFORE_PAYING_BLOCKS: readonly AnswerBlock[] = [
   { kind: "p", text: "No record is not an `ALLOW`. An error in place of an answer means the URL was not checked." },
   {
     kind: "p",
-    text: "The first 100 calls per IP each UTC day are free. After that, a URL with a verdict gets a 402 with a price, and a client that pays 402s automatically will pay it. Over MCP, `check_x402_seller` at `https://vet402.com/mcp` gives the same record outside that count.",
+    text: `The first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} calls per IP each UTC day are free. After that, a URL with a verdict gets a 402 with a price, and a client that pays 402s automatically will pay it. Over MCP, \`check_x402_seller\` at \`https://vet402.com/mcp\` gives the same record outside that count.`,
   },
   { kind: "h2", text: "4. Plan for an empty answer" },
   {
