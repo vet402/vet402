@@ -320,7 +320,7 @@ test("性質: 乱数の引数で、call が元の要求より緩い物は 0 件�
   const pick = rng(20261228);
   const NAMES = [
     ...Object.values(MEANS).flat(), ...DROP_OK, "limit", "days", "after", "since", "min_delivered", "pay_network", "pay_asset", "include", "month",
-    "max_total_usd", "budget", "daily_limit_usd", "max_cents", "seller", "payTo", "payer", "tx", "transaction", "asset", "network!", "not_network", "excluded_network", "foo", "予算", "constructor", "__proto__",
+    "max_total_usd", "budget", "daily_limit_usd", "max_usd_per_day", "daily_max_usd", "max_usd_per_month", "max_cents", "seller", "payTo", "payer", "tx", "transaction", "asset", "network!", "not_network", "excluded_network", "foo", "予算", "constructor", "__proto__",
   ];
   const VALUES = [SELLER, "api.exa.ai/search", "https://other.example/x", "base", "solana", "eip155:8453", "8453", "GET", "POST", "0.05", "1", "30", "weather", `0x${"1".repeat(40)}`, "", "%", "constructor", ID];
   const deps = { findAlternatives: async () => ({ fetchedAt: "2026-12-28T00:00:00Z", listings: [] }) };

@@ -8,4 +8,4 @@
   - `/check` の `endpoint` に URL を入れた時は、endpoint は出品の id だと言い、同じ売り手の時は `call` に url で組み直した物を置く。
   - `after-pay`・`after-pay/refund-basis`・`payment-proof` の `invalid_transaction` は、その網の形と例を言う。検査・形・例は `src/lib/validation/settlement-tx.ts` の 1 つの表。
 - **なぜ**: 本番で、allowed の一覧だけでは何が余分か分からず、上限を付けたつもりの呼び手が直せなかった。
-- **影響**: 欄は足すだけ。HTTP の番号・`error` の語・`allowed`・断る条件・キャッシュは同じ。`paid/check` と `paid/find` は 4 つ目を渡さず、答えは前と同じ。`call` を出さない口: presign（本文が要る）、evidence・receipts/{id}・proof・judgments（道に呼び手の文字が入る）、agent-trust・erc8004/check（値の組み合わせの検査が鎖の読みの中にある）。
+- **影響**: 欄は足すだけ。HTTP の番号・`error` の語・`allowed`・断る条件・キャッシュは同じ（網の名前が constructor などの時だけ、例外から 400 invalid_network に変わる）。`paid/check` と `paid/find` は 4 つ目を渡さず、答えは前と同じ。`call` を出さない口: presign（本文が要る）、evidence・receipts/{id}・proof・judgments（道に呼び手の文字が入る）、agent-trust・erc8004/check（値の組み合わせの検査が鎖の読みの中にある）。

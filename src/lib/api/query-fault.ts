@@ -32,7 +32,7 @@ export type QueryFault = { message: string; not_read?: IgnoredQuery[]; call?: st
 const URL_ENCODE_NOTE = "If those parameters belong to the seller URL, percent-encode the whole URL (& as %26) and send it as one url value.";
 
 /** 落としても、頼んだ事が変わらない名前: 計測用とキャッシュよけ。迷う名前は足さない。 */
-const HARMLESS = /^(?:utm_[a-z_]+|gclid|fbclid|msclkid|cb|_|cache_?buster?|no_?cache)$/;
+const HARMLESS = /^(?:utm_[a-z_]+|gclid|fbclid|msclkid|cb|_|cache_?buster?)$/;
 export const changesNothing = (name: string): boolean => HARMLESS.test(name);
 
 /** 別の名前（区切りを除いた小文字）→ その口が読む名前。先に書いた物から、読む物を選ぶ。値がそのまま同じ意味になる物だけを置く。 */

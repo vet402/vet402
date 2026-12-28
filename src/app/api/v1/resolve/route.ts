@@ -24,6 +24,7 @@ function keylessPrivateHeaders(headers: Record<string, string>): Record<string, 
 // キー不要。ID を持たない呼び手が「この URL / この受取先 / この tx は何か」を
 // 1 回で引く入口。判定は返さない（それは /resources/{id}/decision）。
 const RESOLVE_QUERY: readonly string[] = ["q", "method", "network"];
+const METHOD_FORM = /^[A-Za-z]{1,10}$/;
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -47,10 +48,12 @@ export async function GET(request: NextRequest) {
       body.suggestion = invalid.suggestion;
       // q だけ直し、method と network は送られたまま残す。読まない引数があれば、落とした URL は渡さない。
       const next = new URLSearchParams(request.nextUrl.searchParams);
+      // 2 つ送られた名前や読めない網・method は、どれを指したか決められないので、直した URL を出さない。
+      const once = RESOLVE_QUERY.every((k) => next.getAll(k).length <= 1);
       next.set("q", invalid.suggestion);
       const unread = [...new Set(next.keys())].filter((k) => !RESOLVE_QUERY.includes(k));
       for (const k of unread) if (changesNothing(k)) next.delete(k);
-      if (unread.every(changesNothing)) body.next = `https://vet402.com/api/v1/resolve?${next.toString()}`;
+      if (once && unread.every(changesNothing) && parseListingNetworkQuery(next.get("network")).ok && METHOD_FORM.test(next.get("method") ?? "GET")) body.next = `https://vet402.com/api/v1/resolve?${next.toString()}`;
     }
     if (q && q.trim().length > 0 && q.length <= 2048) body.query = classifyQuery(q);
     return NextResponse.json(body, { status: 400, headers: keylessPrivateHeaders(gate.headers) });
@@ -58,7 +61,7 @@ export async function GET(request: NextRequest) {
   // 2026-09-29 監査 7 周目: `method`（任意）で URL の問いを 1 つの method に絞る。支払う側が
   // 「払う method の正規の resource_id」を得るため。英字 1〜10 文字以外は 400 invalid_method。
   const methodRaw = request.nextUrl.searchParams.get("method");
-  if (methodRaw !== null && !/^[A-Za-z]{1,10}$/.test(methodRaw)) {
+  if (methodRaw !== null && !METHOD_FORM.test(methodRaw)) {
     return NextResponse.json(
       errorBody({ error: "invalid_method", expected: "method", message: "method must be an HTTP method name such as GET or POST.", documentation: "https://vet402.com/docs/api#endpoints" }),
       { status: 400, headers: keylessPrivateHeaders(gate.headers) },
