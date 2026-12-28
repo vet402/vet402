@@ -1123,7 +1123,7 @@ export async function checkSellerBundle(
       url: resource.canonical_url,
       protectSupported: protectSupportedSeller,
       listingRegistrationStatus,
-      legacyNext: verdictNextStep(decision.recommendation, decision.reason_codes),
+      legacyNext: verdictNextStep(decision.recommendation, decision.reason_codes, vt ?? null),
       verifiedAmount: vt?.amount ?? null,
     }),
     rules_version: decision.rules_version,
@@ -1162,7 +1162,7 @@ export async function checkSellerBundle(
         url: resource.canonical_url,
         protectSupported: protectSupportedSeller,
         listingRegistrationStatus,
-        legacyNext: verdictNextStep(adjusted.recommendation, adjusted.reason_codes),
+        legacyNext: verdictNextStep(adjusted.recommendation, adjusted.reason_codes, vt ?? null),
         verifiedAmount: vt?.amount ?? null,
       }),
     );
@@ -1796,7 +1796,8 @@ function approvalRequestAnswer<T extends { ok: true }>(out: T): Omit<T, "ok"> {
 /** 402 から写した条件の綴り。答えの文に写すので、アドレスと数字に見えない物は受けない。 */
 function sentTermsReadable(t: { pay_to?: string; asset?: string; amount?: string }): boolean {
   return (
-    (!t.pay_to || /^[A-Za-z0-9]{20,70}$/.test(t.pay_to)) &&
+    // 0.0.12345 は Hedera の口座。
+    (!t.pay_to || /^(?:[A-Za-z0-9]{20,70}|\d{1,5}\.\d{1,5}\.\d{1,12})$/.test(t.pay_to)) &&
     (!t.asset || /^[A-Za-z0-9:_.-]{2,130}$/.test(t.asset)) &&
     (!t.amount || /^[0-9]{1,30}(?:\.[0-9]{1,30})?$/.test(t.amount))
   );

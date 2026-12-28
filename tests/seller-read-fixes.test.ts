@@ -305,7 +305,7 @@ test("表13: 掲載鎖が 402 に無いとき offered[0] に落とさない", ()
 });
 
 test("PasteCheck は verdictNextStep に reason_codes を渡す", () => {
-  assert.match(readFileSync("src/components/site/home/PasteCheck.tsx", "utf8"), /verdictNextStep\(verdict, check\.reason_codes\)/);
+  assert.match(readFileSync("src/components/site/home/PasteCheck.tsx", "utf8"), /verdictNextStep\(verdict, check\.reason_codes, check\.verified_terms\)/);
 });
 
 test("上限ちょうどの ASCII（JSON でない）は fail のまま", async () => {

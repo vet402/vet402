@@ -61,6 +61,10 @@ const SHORT: Record<string, (out: Json) => Json> = {
     ...(typeof o.next_action === "object" && o.next_action !== null ? pick(o, ["next_action"]) : {}),
     ...(o.diagnose_url ? pick(o, ["diagnose_url"]) : {}),
     ...((o.same_resource_listings as unknown[] | undefined)?.length && o.recommendation === null ? pick(o, ["same_resource_listings"]) : {}),
+    // 払わない・比べる時の、次に引く先。about が、別の出品の記録だと最初に言う。
+    ...((o.related_listings as unknown[] | undefined)?.length && (o.summary as Json | undefined)?.do !== "pay"
+      ? { related_listings: rows(o.related_listings, ["about", "url", "check_url"], 3) }
+      : {}),
   }),
   check_after_payment: (o) => ({
     ...pick(o, ["summary"]),

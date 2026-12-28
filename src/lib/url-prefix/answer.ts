@@ -66,7 +66,7 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
   const next = check.not_in_catalog
     ? `${otherMethod ? `${otherMethod} Otherwise pay` : "Pay"} only under your own ceiling, or pick a seller with a record. Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
     : check.recommendation
-      ? verdictNextStep(check.recommendation, check.reason_codes)
+      ? verdictNextStep(check.recommendation, check.reason_codes, check.verified_terms)
       : "Read the record before you pay.";
   const lines = [
     verdictLine(check, dropped),

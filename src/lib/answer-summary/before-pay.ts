@@ -14,6 +14,7 @@
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { canonicalNetwork } from "@/lib/diagnose/assets";
 import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
+import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
 import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
 import { amountVsLastPrice, paidAttemptsText, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
 
@@ -30,6 +31,7 @@ export type BeforePayInput = {
   verified_terms: { pay_to: string; asset: string; amount: string; decimals: number; network: string; scheme: string; verified_at: string } | null;
   verified_pay_to_by_network: readonly { network: string; pay_to: string }[];
   pay_to_flags: readonly unknown[];
+  related_listings?: readonly RelatedListing[];
 };
 
 export type BeforePayOptions = {
@@ -103,7 +105,8 @@ function decide(input: BeforePayInput, sent: SentTerms, unusedLimit: boolean, vs
     return { answer: "A recipient on this answer matches an entry of a published sanctions list.", do: "do_not_pay", next: "Do not pay this URL. pay_to_flags names the entry and its source." };
   }
   if (input.not_in_catalog) {
-    return { answer: "vet402 has no record of this URL, so it cannot say whether it delivers.", do: "do_not_pay", next: `Do not pay on this answer. Having no record says nothing about the URL itself. ${LIVE}` };
+    const otherMethod = otherMethodNextStep(input.related_listings);
+    return { answer: "vet402 has no record of this URL, so it cannot say whether it delivers.", do: "do_not_pay", next: `Do not pay on this answer. Having no record says nothing about the URL itself. ${otherMethod ?? LIVE}` };
   }
   if (input.recommendation === null) {
     return input.network_unmatched
@@ -150,10 +153,10 @@ function decide(input: BeforePayInput, sent: SentTerms, unusedLimit: boolean, vs
     return { answer: `${allow} The pay_to you sent is not the recipient vet402 paid.`, do: "do_not_pay", next: "Do not pay this offer. Its recipient is not in the record vet402 has for this listing." };
   }
   if (vs === "higher") {
-    return { answer: `${allow} The amount you sent is higher.`, do: "compare_first", next: "The recipient matches and the price went up. Leave the higher price to the person or to your own limit." };
+    return { answer: `${allow} The amount you sent is higher.`, do: "compare_first", next: `The recipient matches and the price went up. ${HOLD}` };
   }
   if (why.length > 0 || vs === "not_compared") {
-    return { answer: `${allow} vet402 could not compare the asset or amount you sent with that purchase.`, do: "compare_first", next: "Compare the asset and amount of the 402 you hold with verified_terms." };
+    return { answer: `${allow} vet402 could not compare the asset or amount you sent with that purchase.`, do: "compare_first", next: "Compare the asset and amount of the 402 you hold with verified_terms. If they differ, do not pay. If you cannot compare them, hold the payment and ask the person." };
   }
   if (unusedLimit) return { answer: allow, do: "compare_first", next: "Apply your own limit to the 402 you hold." };
   const match =

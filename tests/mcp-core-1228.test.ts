@@ -5,6 +5,8 @@ import { NextRequest } from "next/server";
 import { beforePaySummary, type BeforePayInput } from "@/lib/answer-summary/before-pay";
 import { offerAmountOf } from "@/lib/answer-summary/amount";
 import { answerSummarySchema } from "@/lib/answer-summary/summary";
+import { verdictNextStep } from "@/lib/decision/verdict-next-step";
+import type { RelatedListing } from "@/lib/resolve/related-listings";
 import { answerText } from "@/lib/mcp/answer-text";
 import { setMcpDepsForTest } from "@/lib/mcp/deps";
 import { ignoredArguments, ignoredNote, limitsPayment } from "@/lib/mcp/ignored-args";
@@ -352,4 +354,32 @@ test("Hedera と XRPL: 比べろと言わず、人に聞かせる。届いた記
   assert.match(x.next, /Hold the payment and ask the person/);
   assert.match(beforePaySummary({ ...xrpl, recommendation: "WARN" }).next, /Hold the payment and ask the person/);
   assert.match(beforePaySummary({ ...xrpl, delivery: null }).answer, /no delivered purchase of this listing on record/);
+});
+
+test("1 つの答えの中で、summary と next_action が逆を言わない。text だけでも次に引く先が分かる", async () => {
+  const higher = beforePaySummary(record(), { sent: { ...SENT, amount: "10001" } });
+  assert.match(higher.next, /price went up\. Hold the payment and ask the person\./);
+  assert.match(beforePaySummary(record(), { sent: { ...SENT, asset: OTHER } }).next, /If they differ, do not pay\./);
+  for (const s of [higher, beforePaySummary(record({ recommendation: "WARN" }))]) assert.doesNotMatch(s.next, /own limit/);
+  assert.match(verdictNextStep("ALLOW", [], null), /Hold the payment until a person decides/);
+  assert.match(verdictNextStep("ALLOW", [], { network: "hedera:mainnet" }), /Hold the payment until a person decides/);
+  assert.match(verdictNextStep("ALLOW", [], TERMS), /^Pay only if/);
+
+  const check_url = "https://vet402.com/api/v1/check?url=x&method=POST&endpoint=1";
+  const related = [{ about: "This is the record of a different listing: x.", relation: "other_method", url: URL_A, method: "POST", network: BASE, last_delivered_at: null, record_url: "r", check_url }] as RelatedListing[];
+  const none = record({ recommendation: null, not_in_catalog: true, verified_terms: null, verified_pay_to_by_network: [], delivery: null, related_listings: related });
+  const summary = beforePaySummary(none);
+  assert.equal(summary.do, "do_not_pay");
+  assert.ok(summary.next.endsWith(`check it again with method=POST: ${check_url}`));
+  const text = JSON.parse(answerText("check_x402_seller", { ...none, summary } as never)) as { related_listings?: unknown };
+  assert.deepEqual(text.related_listings, [{ about: related[0]!.about, url: URL_A, check_url }]);
+  const paid = JSON.parse(answerText("check_x402_seller", { ...record({ related_listings: related }), summary: beforePaySummary(record(), { sent: SENT }) } as never)) as object;
+  assert.ok(!("related_listings" in paid));
+});
+
+test("Hedera の口座の形の pay_to を受け取り、pay にしない", async () => {
+  setMcpDepsForTest(deps(true));
+  const r = await call("check_x402_seller", { url: URL_A, network: "hedera:mainnet", pay_to: "0.0.12345", asset: "0.0.456858", amount: "10000" });
+  assert.notEqual(r.isError, true, JSON.stringify(r.text));
+  assert.notEqual((r.structuredContent!.summary as { do: string }).do, "pay");
 });

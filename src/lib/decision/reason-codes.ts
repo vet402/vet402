@@ -280,7 +280,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN",
     meaning: "The price, asset or payTo changed three or more times within 24 hours.",
-    forPayer: "Compare the 402 you get with verified_terms before paying.",
+    forPayer: "Hold the payment until a person decides. Compare the 402 you get with verified_terms.",
     sellerCanFix: "yes",
   },
   {
@@ -289,7 +289,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     effect: "WARN",
     meaning:
       "The payTo of this listing differs from the one vet402 saw before, in an earlier delivered purchase on that network or an earlier L0 pass probe in the last 30 days, and vet402 has no delivered purchase to the payTo in use now on that network.",
-    forPayer: "Compare the payTo in the 402 with verified_terms and verified_pay_to_by_network before paying.",
+    forPayer: "Hold the payment until a person decides. Compare the payTo in the 402 with verified_terms and verified_pay_to_by_network.",
     sellerCanFix: "yes",
   },
   {

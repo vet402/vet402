@@ -3,8 +3,13 @@
 export function verdictNextStep(
   recommendation: "ALLOW" | "WARN" | "BLOCK",
   reasonCodes?: readonly string[],
+  /** 最後に届いた購入の条件。null（XRPL など）と Hedera は 402 と比べられないので、ALLOW でも人へ。渡さなければ見ない。 */
+  terms?: { network: string } | null,
 ): string {
   if (recommendation === "ALLOW") {
+    if (terms === null || (terms && /^(?:xrpl|hedera):/i.test(terms.network))) {
+      return "The terms of a 402 cannot be compared with this record. Hold the payment until a person decides.";
+    }
     return "Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment can still fail after you pay.";
   }
   if (recommendation === "WARN") {

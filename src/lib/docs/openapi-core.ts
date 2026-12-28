@@ -33,7 +33,7 @@ export const CORE_ROUTES: Readonly<Record<string, { method: "get" | "post"; abou
   "/api/v1/resolve": {
     method: "get",
     depth: 1,
-    about: "Looks up a URL, domain, address, payee_id or transaction hash and returns the ids vet402 uses for it. No recommendation.",
+    about: "Looks up a URL, domain, address, payee_id or transaction hash and returns the ids vet402 uses for it, such as resource.observatory_id and resource.resource_id. No recommendation.",
   },
   "/api/v1/decision": {
     method: "get",
@@ -54,7 +54,8 @@ function firstSentence(text: unknown): string | undefined {
   if (typeof text !== "string") return undefined;
   const flat = text.replace(/\s+/g, " ").replace(/`/g, "").replace(/\s*[—;]\s*/g, ", ").trim();
   const one = /^.*?[.](?=\s|$)/.exec(flat)?.[0] ?? flat;
-  return one.length > 200 ? undefined : one;
+  // 「Since 2026-12-05.」だけの文は、短い版では何も伝えない。
+  return one.length > 200 || /^Since \d{4}-\d{2}(-\d{2})?\.$/.test(one) ? undefined : one;
 }
 
 function deref(spec: Json, node: Json): Json {
