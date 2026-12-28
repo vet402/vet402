@@ -159,6 +159,8 @@ for (const lane of LANES) {
     });
     assert.equal(w.settles, 0);
     assert.equal(w.store.ledger.size, 0);
+    // 答えを作らず、支払いの行も残さない。
+    assert.deepEqual([w.built, w.store.rows.size], [0, 0]);
     // 鍵なしは今までどおり。
     const terms = await lane.call(null);
     assert.equal(terms.status, 402);
