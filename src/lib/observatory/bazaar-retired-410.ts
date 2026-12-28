@@ -30,7 +30,7 @@ export const BAZAAR_RETIRED_410_MAX_PER_RUN = 50;
 
 /** 方法論 §4・llms.txt の Freshness と同じ英文（旗 off でも嘘にならない書き方）。 */
 export const BAZAAR_RETIRED_410_METHODOLOGY_SENTENCE =
-  "When the environment variable VET402_BAZAAR_RETIRED_410_DELIST is on (default off), vet402 may mark an active CDP Bazaar listing delisted only after a complete CDP Bazaar catalog pass has finished within the last 7 days, when the listing HTTP method has L0 probes at two different times and the two most recent of those times both have every probe answering HTTP 410, and the listing has not appeared in a Bazaar fetch for more than 7 days. L0 probes on a different HTTP method than the listing do not count. A single 410 probe time, a later probe that is not HTTP 410, 404, 5xx, a timeout, or a missing status does not qualify.";
+  "This rule is off by default. When the operator turns it on, vet402 may mark an active CDP Bazaar listing delisted only after a complete CDP Bazaar catalog pass has finished within the last 7 days, when the listing HTTP method has L0 probes at two different times and the two most recent of those times both have every probe answering HTTP 410, and the listing has not appeared in a Bazaar fetch for more than 7 days. L0 probes on a different HTTP method than the listing do not count. A single 410 probe time, a later probe that is not HTTP 410, 404, 5xx, a timeout, or a missing status does not qualify.";
 
 export function bazaarRetired410DelistEnabled(): boolean {
   return process.env[BAZAAR_RETIRED_410_DELIST_ENV]?.trim().toLowerCase() === "on";

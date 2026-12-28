@@ -54,8 +54,8 @@ function plainHost(host: string): string {
 export function watchAddCurl(host: string): string {
   const target = plainHost(host) || "api.example.org";
   return [
-    `curl -s -X POST -H "Authorization: Bearer $VET402_API_KEY" -H "Content-Type: application/json" \\`,
-    `  https://vet402.com/api/v1/watchlist -d '{"targetType":"seller","target":"${target}"}'`,
+    `curl -s -X POST -H "Authorization: Bearer $VET402_API_KEY" -H 'Content-Type: application/json' \\`,
+    `  'https://vet402.com/api/v1/watchlist' -d '{"targetType":"seller","target":"${target}"}'`,
   ].join("\n");
 }
 

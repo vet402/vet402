@@ -31,7 +31,7 @@ export type ForTypeSection = {
 const sample = HOME_PASTE_EXAMPLE_URL;
 const checkCurl =
   beforePaySnippets(sample).find((s) => s.id === "curl")?.code ??
-  `curl -s "${SITE_URL}/api/v1/check?url=${encodeURIComponent(sample)}"`;
+  `curl -s '${SITE_URL}/api/v1/check?url=${encodeURIComponent(sample).replace(/'/g, "%27")}'`;
 const checkTs =
   beforePaySnippets(sample).find((s) => s.id === "ts")?.code ??
   `import { check } from "vet402"; const r = await check(${JSON.stringify(sample)});`;

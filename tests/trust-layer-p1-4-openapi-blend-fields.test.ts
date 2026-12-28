@@ -13,10 +13,10 @@ test("openapi wilson_lower_bound and protect_adjusted_lower_bound match D04 plai
   assert.ok(wilson, "openapi find alternative wilson_lower_bound description");
   assert.ok(adjusted, "openapi find alternative protect_adjusted_lower_bound description");
   assert.equal(/discovery filter is active/.test(wilson![1]!), false);
-  assert.match(wilson![1]!, /PROTECT_RANKING_BLEND_ENABLED is true/);
+  assert.match(wilson![1]!, /when the Protect ranking filters are on \(off by default\)/);
   assert.match(wilson![1]!, /no discovery filter|plain find|without a discovery filter/);
   assert.match(adjusted![1]!, /wilson_lower_bound/);
-  assert.match(adjusted![1]!, /PROTECT_RANKING_BLEND_ENABLED is true/);
+  assert.match(adjusted![1]!, /when the Protect ranking filters are on \(off by default\)/);
 
   const prev = process.env.PROTECT_RANKING_BLEND_ENABLED;
   process.env.PROTECT_RANKING_BLEND_ENABLED = "true";

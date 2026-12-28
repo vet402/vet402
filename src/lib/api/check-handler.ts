@@ -3,6 +3,8 @@
 // ============================================================
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { correctCall, looksLikeHttpsUrl, type QueryRoute } from "@/lib/api/query-fault";
+import { DECISION_EXAMPLE_URL } from "@/lib/front-door/entry";
+import { checkParamHint } from "@/lib/front-door/param-hint";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { httpsUrlValidationError } from "@/lib/mcp/schemas";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT } from "@/lib/mcp/text";
@@ -108,6 +110,8 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
   const url = new URL(request.url);
   const baseHeaders: Record<string, string> = {};
 
+  // 名前の間違い（endpoint= や link= だけを送った）には、正しい名前を足して返す。無料の check と decision だけ。
+  const hint = options.completeUrl ? checkParamHint(url.searchParams, url.pathname.endsWith("/decision") ? DECISION_EXAMPLE_URL : undefined) : null;
   const allowedQuery: string[] = options.allowEndpointPin ? [...ALLOWED_QUERY, ENDPOINT_QUERY] : [...ALLOWED_QUERY];
   const { parseListingNetworkQuery } = await import("@/lib/answer/network-query");
   // 答えの説明を足すのは無料の口だけ（completeUrl は無料の check と decision?url= だけが渡す）。
@@ -126,7 +130,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
   const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders, route);
   if (badQuery) {
     const body = await badQuery.json();
-    return json(request, 400, { ...body, documentation: CHECK_DOCS }, baseHeaders);
+    return json(request, 400, { ...body, ...hint, documentation: CHECK_DOCS }, baseHeaders);
   }
 
   const urlSent = url.searchParams.get("url");
@@ -153,6 +157,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
         error: "invalid_url",
         message: urlErr,
         ...(!urlSent && endpointUrl !== null ? endpointFix() : {}),
+        ...hint,
         documentation: CHECK_DOCS,
       },
       baseHeaders,

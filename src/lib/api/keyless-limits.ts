@@ -133,4 +133,15 @@ export function signupKeylessDailySuccessFragment(): string | null {
   );
 }
 
+/**
+ * 無料の範囲の 1 文（2026-12-28）。llms.txt・check-a-seller（頁と .md）・短い入口（/index.md）・SDK の頁が同じ文を使う。
+ * check と find は数え方が違うので分けて書く: check は毎分の枠と 1 日の枠、find は毎分の枠だけ。
+ */
+export function freeRangeSentence(): string {
+  const check = keylessDailyEnabled()
+    ? `Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} calls per IP each UTC day are free on /api/v1/check, up to ${keylessResolvePerMinute()} a minute. Calls to /api/v1/decision count toward the same ${KEYLESS_DAILY_FREE_LIMIT}. Past it, /api/v1/check answers 402 or 429 with a way to get a free key.`
+    : `Without a key, /api/v1/check is free up to ${keylessResolvePerMinute()} calls a minute per IP.`;
+  return `${check} /api/v1/find is free up to ${keylessResolvePerMinute()} calls a minute per IP${keylessDailyEnabled() ? " and has no per-day count" : ""}.`;
+}
+
 export const KEYLESS_READ_STOP = "Keyless reads of /decision can be paused by the operator.";

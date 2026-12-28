@@ -119,7 +119,7 @@ test("the built curl URL returns 200 from GET /api/v1/decision with DEV_API_KEY"
 
   const curl = keyedFirstCallDecisionCurl(DEV_KEY, "http://localhost:3000");
   const target = keyedFirstCallDecisionUrl("http://localhost:3000");
-  assert.equal(curl, `curl -H "Authorization: Bearer ${DEV_KEY}" "${target}"`);
+  assert.equal(curl, `curl -H "Authorization: Bearer ${DEV_KEY}" '${target}'`);
   assert.ok(target.includes(encodeURIComponent(SIGNUP_FIRST_CALL_SAMPLE_URL)));
 
   const sample = SIGNUP_FIRST_CALL_SAMPLE_URL;
