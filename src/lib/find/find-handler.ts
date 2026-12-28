@@ -43,6 +43,7 @@ import { jobOf, jobOfPath, phraseJobOf, redactFindInput, unreadWordsOf, type Par
 
 import {
   allowedFindQueryKeys,
+  freeFindQueryKeys,
   FIND_CAPABILITY_TAGS_DOCS,
   parseFindDiscoveryOptions,
 } from "./find-discovery-query";
@@ -112,7 +113,7 @@ export function findRuleSummary(limit: number): string {
   return `Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most ${limit} ${limit === 1 ? "is" : "are"} returned.`;
 }
 
-/** GET /api/v1/find だけが渡す。有料の検索（/api/v1/paid/find）は渡さず、受ける入力も答えも今までどおり。 */
+/** GET /api/v1/find だけが、3 つとも渡す。有料の検索（/api/v1/paid/find）は渡さず、受ける入力も答えも今までどおり。 */
 export type FindHandlerOptions = {
   /** limit（1 から FIND_LIMIT_MAX）を受ける。 */
   allowLimit?: boolean;
@@ -228,7 +229,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     ? { rule: findRuleFor(limit) }
     : { rule: explain === "1" ? findRuleFor(limit) : findRuleSummary(cap), rule_url: FIND_METHOD_URL };
 
-  const allowedQuery = [...allowedFindQueryKeys(url.searchParams), ...(options.allowLimit ? ["limit"] : []), ...(options.shortRule ? ["explain"] : [])];
+  const allowedQuery = options.completeUrl ? freeFindQueryKeys(url.searchParams) : [...allowedFindQueryKeys(url.searchParams)];
   // completeUrl は無料の find だけが渡す。有料の find の 400 は変えない。
   const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders, options.completeUrl ? findQueryRoute(url.searchParams) : undefined);
   if (badQuery) {

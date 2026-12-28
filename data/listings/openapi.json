@@ -12160,7 +12160,7 @@
             }
           },
           {
-            "description": "The chain of an asset the caller already holds, as a CAIP-2 id or a published slug such as\nbase or solana. Send it together with pay_asset. For each use word the handler reads up to 500\ncandidates that meet the delivered bar, then leaves out listings whose 402 does not accept that\nasset on that chain. Each listing kept carries a pay_with object. One of the two alone, or an\nunknown chain, is 400 invalid_pay_with with reason. When either is sent, allowed in a 400\ninvalid_query also lists pay_network and pay_asset.\n",
+            "description": "The chain of an asset the caller already holds, as a CAIP-2 id or a published slug such as\nbase or solana. Send it together with pay_asset. For each use word the handler reads up to 500\ncandidates that meet the delivered bar, then leaves out listings whose 402 does not accept that\nasset on that chain. Each listing kept carries a pay_with object. One of the two alone, or an\nunknown chain, is 400 invalid_pay_with with reason.\n",
             "in": "query",
             "name": "pay_network",
             "required": false,
