@@ -9,11 +9,14 @@ Save as `delivery_log.py`. It uses the Python standard library and sends nothing
 ```python
 import base64, json, time
 
-def record(url, status, body, payment_response=None, path="x402-deliveries.jsonl"):
+def record(url, status, body, payment_response=None, pay_to=None, path="x402-deliveries.jsonl"):
     """Call this after each paid request. payment_response is the PAYMENT-RESPONSE header value."""
+    body = body or b""
     try:
         receipt = json.loads(base64.b64decode(payment_response or ""))
     except ValueError:
+        receipt = {}
+    if not isinstance(receipt, dict):
         receipt = {}
     if status == 202:
         outcome = "PENDING"
@@ -23,7 +26,7 @@ def record(url, status, body, payment_response=None, path="x402-deliveries.jsonl
         outcome = "PAID_NO_CONTENT"
     else:
         outcome = "UNKNOWN"
-    row = {"at": int(time.time()), "url": url, "status": status, "bytes": len(body), "outcome": outcome,
+    row = {"at": int(time.time()), "url": url, "pay_to": pay_to, "status": status, "bytes": len(body), "outcome": outcome,
            "network": receipt.get("network"), "transaction": receipt.get("transaction")}
     with open(path, "a") as f:
         f.write(json.dumps(row) + "\n")
@@ -36,7 +39,7 @@ if __name__ == "__main__":
     print(record("https://seller.example/a", 504, b"")["outcome"])
 ```
 
-Run `python3 delivery_log.py` and it prints `CONTENT`, `PAID_NO_CONTENT` and `UNKNOWN`. Pass a status of 0 when the request timed out.
+Run `python3 delivery_log.py` and it prints `CONTENT`, `PAID_NO_CONTENT` and `UNKNOWN`. Pass a status of 0 when the request timed out, and `pay_to` from the 402 you signed.
 
 ## What to do with each outcome
 

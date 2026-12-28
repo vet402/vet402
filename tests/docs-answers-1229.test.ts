@@ -1,6 +1,7 @@
 // docs/answers（買う側の問い 1 つに 1 枚）の形を守る。リンクの実在、語数、curl の引用符、判定の 5 つ、払い直しの案内、回数の文は README の 1 か所。
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -51,4 +52,34 @@ test("a page that names summary.do or after-pay says that no value clears a seco
 test("the free limit is written in README alone, so that one line changes with it", () => {
   for (const { f, text } of pages) assert.doesNotMatch(text, /\b1?,?\d{2,3} (free )?(calls|checks)\b|per IP|each UTC day/i, f);
   assert.equal([...readFileSync("README.md", "utf8").matchAll(/calls per IP each UTC day are free/g)].length, 1);
+});
+
+const script = (f: string) => fences(pages.find((p) => p.f === f)!.text).find((b) => b.lang === "python")!.code;
+
+test("auth_state.py gives no answer for a payment that is outside USDC on Base, and asks no RPC about it", () => {
+  const page = pages.find((p) => p.f === "x402-timeout-safe-retry.md")!.text;
+  const sample = /echo '([A-Za-z0-9+/=]+)' \| python3 auth_state\.py/.exec(page)![1]!;
+  // The RPC is replaced by a line that prints RPC, so the sample reaches it and the others stop before it.
+  const code = script("x402-timeout-safe-retry.md").replace(/^def rpc\(method, params\):\n(?: .*\n)+/m, 'def rpc(method, params):\n    sys.exit("RPC")\n');
+  const run = (input: string) => spawnSync("python3", ["-c", code], { input, encoding: "utf8" }).stderr.trim();
+  type Sent = { accepted: Record<string, string>; payload: { authorization: Record<string, string> } };
+  const changed = (fn: (s: Sent) => void) => { const s = JSON.parse(Buffer.from(sample, "base64").toString()) as Sent; fn(s); return Buffer.from(JSON.stringify(s)).toString("base64"); };
+  assert.equal(run(sample), "RPC");
+  for (const input of [
+    changed((s) => { s.accepted.network = "eip155:42161"; }),
+    changed((s) => { s.accepted.asset = "0x" + "11".repeat(20); }),
+    changed((s) => { s.accepted.scheme = "upto"; }),
+    changed((s) => { s.payload.authorization.nonce = "0x12"; }),
+    changed((s) => { delete s.payload.authorization.validBefore; }),
+    sample.slice(0, -9),
+    "",
+  ]) assert.match(run(input), /^UNREADABLE: .*Do not sign again/, input.slice(0, 40));
+});
+
+test("gate.py asks with the body the buyer will send, and PASS names the asset, the chain and the recipient", () => {
+  const code = script("stop-agent-paying-broken-x402.md");
+  assert.match(code, /request_body = json\.loads\(sys\.argv\[4\]\)/);
+  assert.match(code, /send\(url, method, request_body if method != "GET" else None\)/);
+  for (const field of ["amount", "asset", "network", "pay_to"]) assert.ok(/print\(f"PASS.*/.exec(code)![0].includes(`offer['${field}']`), field);
+  assert.match(script("monitor-x402-delivery.md"), /"pay_to": pay_to/);
 });

@@ -62,7 +62,7 @@ You can build the basic version yourself: a tool that sends an unpaid request, d
 - The answer your agent will get. The record is about earlier purchases with vet402's inputs.
 - The text sellers write about themselves. Descriptions and input names in the results come from sellers, so the agent should treat them as data.
 
-I run vet402 and this server. The purchases behind a verdict have public transaction hashes, so you can check them in a block explorer.
+I run vet402 and this server. The purchases behind a verdict have public transaction hashes, except some settled in a Circle Gateway batch. You can check the hashes in a block explorer.
 
 ## Measured
 

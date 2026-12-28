@@ -13,14 +13,13 @@ Many clients do the second kind without saying so. Turn off automatic retries ar
 
 ## Check the first signature
 
-This is for `exact` payments in USDC on Base that use an EIP-3009 authorization. You need three values from the payment you signed: `from`, `nonce` and `validBefore`. They are under `payload.authorization` in the base64 JSON of the `PAYMENT-SIGNATURE` header you sent.
+This is for `exact` payments in USDC on Base that use an EIP-3009 authorization. You need the `PAYMENT-SIGNATURE` header value your client sent.
 
-Save as `auth_state.py`. It reads a public RPC, needs no key and does not contact vet402.
+Save as `auth_state.py`. It needs no key and does not contact vet402. A public RPC gets your address and the nonce, and the signature stays on your machine.
 
 ```python
-import json, re, sys, urllib.request
+import base64, json, re, sys, urllib.request
 
-wallet, nonce, valid_before = sys.argv[1], sys.argv[2], int(sys.argv[3])
 RPC = "https://mainnet.base.org"
 USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 
@@ -36,8 +35,18 @@ def rpc(method, params):
         sys.exit("UNREADABLE: the RPC gave no answer. Do not sign again on this.")
     return result
 
-if not re.fullmatch("0x[0-9a-fA-F]{40}", wallet) or not re.fullmatch("0x[0-9a-fA-F]{64}", nonce):
-    sys.exit("UNREADABLE: wallet or nonce has the wrong form.")
+try:
+    sent = json.loads(base64.b64decode(sys.stdin.read().strip(), validate=True))
+    terms, signed = sent["accepted"], sent["payload"]["authorization"]
+    wallet, nonce, valid_before = signed["from"], signed["nonce"], int(signed["validBefore"])
+    covered = (terms["scheme"] == "exact" and terms["network"] == "eip155:8453" and terms["asset"].lower() == USDC.lower()
+               and terms["extra"]["name"] == "USD Coin"
+               and re.fullmatch("0x[0-9a-fA-F]{40}", wallet) and re.fullmatch("0x[0-9a-fA-F]{64}", nonce))
+except (ValueError, KeyError, TypeError, AttributeError):
+    covered = False
+if not covered:
+    sys.exit("UNREADABLE: this is no exact USDC payment on Base in x402 v2. Do not sign again on this.")
+print("from", wallet, "nonce", nonce)
 
 # The state and the clock come from the same finalized block.
 block = rpc("eth_getBlockByNumber", ["finalized", False])
@@ -57,8 +66,10 @@ else:
 Try it with a payment of vet402's own:
 
 ```bash
-python3 auth_state.py 0xc9c7b38c0942914fc8ea12063bc92dcd3b581670 0xd7931f0a0778be6a99b71f3c26282dcc58028f68c1bd2ab6c04ea92ccb7ac15e 1796666670
+echo 'eyJzYW1wbGUiOiJ5ZXMiLCJ4NDAyVmVyc2lvbiI6MiwiYWNjZXB0ZWQiOnsic2NoZW1lIjoiZXhhY3QiLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMiLCJhc3NldCI6IjB4ODMzNTg5ZkNENmVEYjZFMDhmNGM3QzMyRDRmNzFiNTRiZEEwMjkxMyIsImV4dHJhIjp7Im5hbWUiOiJVU0QgQ29pbiIsInZlcnNpb24iOiIyIn19LCJwYXlsb2FkIjp7ImF1dGhvcml6YXRpb24iOnsiZnJvbSI6IjB4YzljN2IzOGMwOTQyOTE0ZmM4ZWExMjA2M2JjOTJkY2QzYjU4MTY3MCIsIm5vbmNlIjoiMHhkNzkzMWYwYTA3NzhiZTZhOTliNzFmM2MyNjI4MmRjYzU4MDI4ZjY4YzFiZDJhYjZjMDRlYTkyY2NiN2FjMTVlIiwidmFsaWRCZWZvcmUiOiIxNzk2NjY2NjcwIn19fQ==' | python3 auth_state.py
 ```
+
+Paste the whole `PAYMENT-SIGNATURE` value you sent. Compare the printed `from` and nonce with the payment you signed, because a nonce you did not sign also reads as unused. Your shell history keeps the value, and whoever reads it can submit that payment until it expires.
 
 | It prints | What to do |
 | --- | --- |
@@ -67,7 +78,7 @@ python3 auth_state.py 0xc9c7b38c0942914fc8ea12063bc92dcd3b581670 0xd7931f0a0778b
 | `EXPIRED UNUSED` | This signature can no longer settle. A new one cannot double it |
 | `UNREADABLE`, or a crash | Treat it as `STILL OPEN` |
 
-Two traps. A nonce with a typing error also reads as unused, so copy it from the payment you sent. And if your client signed more than once for the job, run the check for each signature.
+If your client signed more than once for the job, run the check for each signature.
 
 ## Avoid the question next time
 

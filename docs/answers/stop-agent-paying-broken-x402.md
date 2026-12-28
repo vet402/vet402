@@ -11,6 +11,7 @@ import base64, json, sys, urllib.error, urllib.request
 from decimal import Decimal
 
 url, method, cap = sys.argv[1], sys.argv[2], int(Decimal(sys.argv[3]) * 10**6)
+request_body = json.loads(sys.argv[4]) if len(sys.argv) > 4 else {}
 BASE, USDC = "eip155:8453", "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 
 def stop(why):
@@ -29,7 +30,7 @@ def send(to, verb, body=None):
 
 if not url.startswith("https://"):
     stop("the address is not https")
-code, headers, body, landed = send(url, method, {} if method == "POST" else None)
+code, headers, body, landed = send(url, method, request_body if method != "GET" else None)
 if landed != url:
     stop("the seller redirected to another address")
 if code != 402:
@@ -47,19 +48,19 @@ if answer["recommendation"] != "ALLOW":
 for offer in answer["accepts"]:
     if (offer["terms_match"] is True and offer["scheme"] == "exact" and offer["network"] == BASE
             and offer["asset"].lower() == USDC and int(offer["amount"]) <= cap):
-        print(f"PASS accepts[{offer['index']}] {offer['amount']} units to {offer['pay_to']}")
+        print(f"PASS accepts[{offer['index']}] {offer['amount']} units of {offer['asset']} on {offer['network']} to {offer['pay_to']}")
         break
 else:
     stop("no offer matches the record within the cap")
 ```
 
-The arguments are the URL, the method, and the most you would pay in USD:
+The arguments are the URL, the method, the most you would pay in USD, and the JSON body if there is one:
 
 ```bash
-python3 gate.py https://api.exa.ai/search POST 0.01
+python3 gate.py https://api.exa.ai/search POST 0.01 '{"query":"x402"}'
 ```
 
-Exit code 0 means PASS. Sign the offer it names, from the same 402. If your client fetches the terms again before it signs, compare them again.
+Exit code 0 means PASS. Pass the body you will send, because the price can depend on it. The gate reads its own 402. In the code that signs, refuse unless scheme, network, asset and `payTo` equal the PASS line and the amount is no higher.
 
 ## What gets refused, and why
 
@@ -94,8 +95,8 @@ I run vet402, and the gate depends on it for the record. The rules above do not.
 
 ## Measured
 
-On 2026-12-28 I ran the command above and got `PASS`. With a cap of 0.001 it stopped on the cap, and the same 402 under an address vet402 does not list got `NO RECORD`.
+On 2026-12-28 I ran the command above and got `PASS`. With a cap of 0.001 it stopped on the cap, and the same 402 under an address vet402 does not list got `NO RECORD`. Once the last delivery is over 30 days old, the same command stops on `WARN`.
 
-A bad record is worth acting on. In the 60 days to that date vet402 paid again on 520 occasions where its previous payment to the URL had brought nothing back, and content returned on 104 of them (20.0%). Some of those failures came from vet402's own requests. Details: [track record](https://vet402.com/track-record).
+A bad record is worth acting on. In the 60 days to that date vet402 sent another payment 520 times where its previous payment to the URL had brought nothing back, and content returned on 104 of them (20.0%). Some of those failures came from vet402's own requests. Details: [track record](https://vet402.com/track-record).
 
 Related: [agent payment safety](https://vet402.com/x402/agent-payment-safety), [the MCP version](./mcp-server-verify-x402-sellers.md)

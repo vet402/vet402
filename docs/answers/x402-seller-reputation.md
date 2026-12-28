@@ -1,6 +1,6 @@
 # Is there a reputation or trust score for x402 sellers before I pay?
 
-There is a delivery record you can read for a seller's URL, and it is more useful than a single score: how often content came back after payment, how recently, and to which address the money went. vet402 publishes that record from its own purchases, and it retired its 0 to 100 trust score in September 2026.
+There is a delivery record you can read for a seller's URL, and it is more useful than a single score: how often content came back after payment, how recently, and to which address the money went. vet402 publishes that record from its own purchases, and it deprecated its 0 to 100 trust score in September 2026 and does not report it as a measurement.
 
 ## Read the record for one URL
 
@@ -64,6 +64,6 @@ Read on 2026-12-28 at 20:13 UTC, for payments in the 60 days before:
 
 The same URL counts separately for each method and chain.
 
-Some of the failures come from the way vet402 formed its request, and the table does not say which side was at fault. The method and later figures are on the [track record](https://vet402.com/track-record). The retired score is explained on [x402 trust score](https://vet402.com/x402/trust-score).
+Some of the failures come from the way vet402 formed its request, and the table does not say which side was at fault. The method and later figures are on the [track record](https://vet402.com/track-record). The deprecated score is explained on [x402 trust score](https://vet402.com/x402/trust-score).
 
 Related: [check one API before paying](./check-x402-api-before-paying.md)

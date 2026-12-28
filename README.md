@@ -3,11 +3,11 @@
 [![ci](https://github.com/vet402/vet402/actions/workflows/ci.yml/badge.svg)](https://github.com/vet402/vet402/actions/workflows/ci.yml)
 [![vet402/vet402 MCP server](https://glama.ai/mcp/servers/vet402/vet402/badges/score.svg)](https://glama.ai/mcp/servers/vet402/vet402)
 
-**Check whether an x402 API is legit before your agent pays it. Give vet402 the URL, and it shows what came back when vet402 paid that seller with its own money.**
+**Is this x402 API legit? Give vet402 the URL before your agent pays, and it shows what came back when vet402 paid that seller with its own money, where it has a record.**
 
 An x402 seller can take the payment and return nothing. vet402 records whether the paid response came back and answers one question before your agent signs: did this seller deliver when vet402 paid?
 
-A past delivery helps, and the next one can still fail. From 2026-10-29 to 2026-12-28 UTC, content came back on 1,604 of 1,695 vet402 payments (94.6%) where its previous payment to that URL had delivered, and on 4,421 of 5,576 (79.3%) where it had no earlier payment for the same URL, method and chain. vet402 picks the sellers it pays, so this is not a random sample. Method and current figures: https://vet402.com/track-record
+A past delivery helps, and the next one can still fail. From 2026-10-29 to 2026-12-28 UTC, content came back on 1,604 of 1,695 vet402 payments (94.6%) where its previous payment to that URL had brought content back, and on 4,421 of 5,576 (79.3%) where it had no earlier payment for the same URL, method and chain. vet402 picks the sellers it pays, so this is not a random sample. Method and current figures: https://vet402.com/track-record
 
 *Independent verification of the x402 agent-payment economy. vet402 buys. It settles. It publishes the measurements.* Live totals (settled, delivered, settled but not delivered): https://vet402.com/api/v1/observatory/state
 
@@ -46,7 +46,7 @@ See [examples/mcp/README.md](./examples/mcp/README.md) for setup links.
 
 ## Questions buyers ask
 
-Each page answers one question, with commands you can run and a list of what vet402 has not checked.
+Each page answers one question, with commands you can run and a list of what is not checked or covered.
 
 | Question | Answer |
 | --- | --- |
