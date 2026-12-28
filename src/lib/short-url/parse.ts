@@ -7,7 +7,7 @@
 // 全部の網の RPC を試すことはしない（鍵なしの 1 回で外の RPC を何本も使う口になる）。
 // 入口: parseShortUrl、networkByForm、shortUrlPathOf。
 // ============================================================
-import { canonicalNetworkId } from "@/lib/observatory/chains";
+import { canonicalNetworkId, isKnownNetworkFilterInput } from "@/lib/observatory/chains";
 import { isWellFormedSettlementTx } from "@/lib/validation/settlement-tx";
 
 /** GET /api/v1/find の q と同じ長さ（tests/short-urls-1228.test.ts が突き合わせる）。 */
@@ -50,7 +50,8 @@ export function shortNetworkId(raw: string): string | null {
   if (/^\d{1,18}$/.test(name)) return `eip155:${name}`;
   for (const spelling of [name, name.replace(/[-_ ]mainnet$/i, ""), name.replace(/[-_]/g, " ")]) {
     const id = canonicalNetworkId(spelling);
-    if (/^[a-z0-9-]{3,8}:[A-Za-z0-9_-]{1,64}$/.test(id)) return id;
+    // 答えの JSON の行に写すので、知っている網だけ（作った名前に文を入れさせない）。番号だけの eip155 は文にならない。
+    if (/^eip155:\d{1,18}$/.test(id) || isKnownNetworkFilterInput(id)) return id;
   }
   return null;
 }
