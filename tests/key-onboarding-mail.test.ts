@@ -24,7 +24,7 @@ test("body: subject, one curl line matching the docs quickstart, one docs link, 
   assert.equal(m.subject, "Your vet402 key hasn't been used yet");
   const curls = m.text.split("\n").filter((l) => l.startsWith("curl "));
   assert.deepEqual(curls, [
-    'curl -H "Authorization: Bearer YOUR_KEY" "https://vet402.com/api/v1/decision?url=https%3A%2F%2Fapi.exa.ai%2Fsearch&method=POST"',
+    `curl -H "Authorization: Bearer YOUR_KEY" 'https://vet402.com/api/v1/decision?url=https%3A%2F%2Fapi.exa.ai%2Fsearch&method=POST'`,
   ]);
   // 2026-12-08 監査 N-6: 鍵が効く decision を例にする（/check は鍵を照合しない）。N-5: 作っていない人へ1行。
   assert.ok(!m.text.includes("/api/v1/check?"), "the key example must not use the keyless /check");

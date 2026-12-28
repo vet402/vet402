@@ -24,7 +24,7 @@ export const SELLER_REPUTATION_API = {
   sections: {
     curl: {
       title: "Call the API (no key)",
-      body: `curl -sSG '${SITE_URL}/api/v1/check' --data-urlencode 'url=https://api.exa.ai/search' needs no API key. It shares the per-IP limit with GET /api/v1/resolve?q= (${keylessResolvePerMinute()} requests a minute).${keylessDailyNote()} ${KEYLESS_READ_STOP} Shapes and error codes are in the API reference at ${SITE_URL}/docs/api.`,
+      body: `curl -sSG '${SITE_URL}/api/v1/check' --data-urlencode 'url=https://api.exa.ai/search' (your URL inside the single quotes, a single quote in it written as %27) needs no API key. It shares the per-IP limit with GET /api/v1/resolve?q= (${keylessResolvePerMinute()} requests a minute).${keylessDailyNote()} ${KEYLESS_READ_STOP} Shapes and error codes are in the API reference at ${SITE_URL}/docs/api.`,
     },
     fields: {
       title: "Fields in the check response",

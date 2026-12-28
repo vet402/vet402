@@ -529,11 +529,11 @@ Two `curl`s tell the whole story (run them against production; the first was mea
 
 ```bash
 # live: expect (.[0] | IN("ALLOW", "WARN", "BLOCK")) and .[1].verdict == "REFUSE" and .[1].reason_codes == ["price_above_ceiling"] and .[2] == false
-RID=$(curl -sL "https://vet402.com/api/v1/resolve?q=https://kronossignals.com/api/v1/price/btc" | jq -r '.resource.resource_id')
+RID=$(curl -sL 'https://vet402.com/api/v1/resolve?q=https://kronossignals.com/api/v1/price/btc' | jq -r '.resource.resource_id')
 # over your ceiling → caller_policy.verdict REFUSE, reason_codes ["price_above_ceiling"]
-curl -sL "https://vet402.com/api/v1/resources/$RID/decision?role=payer&amount_usd=1.5&max_per_tx_usd=1" | jq '.recommendation, .caller_policy'
+curl -sL 'https://vet402.com/api/v1/resources/'"$RID"'/decision?role=payer&amount_usd=1.5&max_per_tx_usd=1' | jq '.recommendation, .caller_policy'
 # no policy query → the body of 2026-09-02, unchanged (no caller_policy key)
-curl -sL "https://vet402.com/api/v1/resources/$RID/decision?role=payer" | jq 'has("caller_policy")'
+curl -sL 'https://vet402.com/api/v1/resources/'"$RID"'/decision?role=payer' | jq 'has("caller_policy")'
 ```
 
 Production answered the first `curl` on 2026-09-07 (HTTP 200, `jq '{recommendation, caller_policy}'`):

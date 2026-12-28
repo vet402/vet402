@@ -59,6 +59,7 @@ export const metadata: Metadata = pageMetadata({
   title: DOCS_MCP_OG_TITLE,
   description: DOCS_MCP_OG_DESCRIPTION,
   path: "/docs/mcp",
+  markdown: true,
   perRouteOgImage: true,
 });
 
@@ -142,6 +143,12 @@ export default async function McpDocsPage() {
             </div>
           </div>
           <h1 className="page-title mt-6">{DOCS_MCP_OG_TITLE}</h1>
+          <p className="mt-3 text-[0.8125rem] text-brand-lift">
+            Text version:{" "}
+            <a href="/docs/mcp.md" className="doc-link">
+              /docs/mcp.md
+            </a>
+          </p>
           <p className="mt-3 max-w-[62ch] text-brand">{faq[0].answer}</p>
           <QuickStart />
           <p className="mt-3 max-w-[62ch] text-brand">{MCP_DOCS_INTRO}</p>

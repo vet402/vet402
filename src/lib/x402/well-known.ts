@@ -22,7 +22,7 @@ export function x402WellKnownDocument(site: string = SITE_URL) {
       `${site}${PRO_KEYLESS_PATH}`,
     ],
     instructions:
-      `GET /api/v1/paid/check?url=<seller URL>: ${PAID_CHECK_DESCRIPTION} GET /api/v1/paid/find?q=<job>: ${PAID_FIND_DESCRIPTION} The free key-less copy of the seller check is GET /api/v1/check.${keylessDailyNote()} The RWA routes return Robinhood Chain Stock Token facts for one wallet. Full spec: ` +
+      `Methods: every URL in resources takes GET except ${site}${PRO_KEYLESS_PATH}, which takes POST. GET /api/v1/paid/check?url=<seller URL>: ${PAID_CHECK_DESCRIPTION} GET /api/v1/paid/find?q=<job>: ${PAID_FIND_DESCRIPTION} The free key-less copy of the seller check is GET /api/v1/check.${keylessDailyNote()} The RWA routes return Robinhood Chain Stock Token facts for one wallet. Full spec: ` +
       `${site}/openapi.json ${proKeylessOfferSentence()} ${proUsdcClientCapNote()}`,
   };
 }

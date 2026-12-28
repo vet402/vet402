@@ -401,7 +401,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     method: "GET",
     path: "/api/v1/price-reference/bulk",
     note: "Reserved bulk time series for price_reference.v1. Behind PRICE_REFERENCE_ENABLED and PRICE_REFERENCE_BULK_ENABLED. Default off. Returns 404 unless both flags are true. No charge in the current release.",
-    response: `{ "error": "not_found", "path": "/api/v1/price-reference/bulk", "message": "No API route matches this path. See the documented endpoints at /docs/api, or the machine-readable schema at /openapi.yaml.", "documentation": "https://vet402.com/docs/api", "schema": "https://vet402.com/openapi.yaml" }`,
+    response: `{ "error": "not_found", "path": "/api/v1/price-reference/bulk", "message": "No API route matches this path. See the documented endpoints at /docs/api, or the machine-readable schema at /openapi.yaml.", "documentation": "https://vet402.com/docs/api", "schema": "https://vet402.com/openapi.yaml", "did_you_mean": null, "start": "https://vet402.com/index.md" }`,
   },
   {
     method: "GET",
