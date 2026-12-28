@@ -971,9 +971,9 @@ export default async function PrivacyPage() {
               <strong>GitHub</strong> (United States) — hosts vet402&apos;s public source code and
               issue tracker. If you open an issue or pull request there, it is published under your
               GitHub account and GitHub&apos;s own terms apply. GitHub also stores a daily encrypted copy of
-              three tables: accounts, API keys (the keys themselves are stored only as hashes), and record
-              subscriptions. Record subscriptions hold the email addresses, and the other details saved with
-              them, of people who asked on the record page to be notified when a record changes and of people who
+              five tables: accounts, API keys (the keys themselves are stored only as hashes), record
+              subscriptions, disputes, and payments reported with an API key. Record subscriptions hold the
+              email addresses, and the other details saved with them, of people who asked on the record page to be notified when a record changes and of people who
               filed a dispute there. The copy is made in a private repository&apos;s workflow and encrypted there
               before it is stored. GitHub does not have the key that opens it. Each copy is deleted after 7 days.
               Data that you ask vet402 to delete can stay in these copies until then.
