@@ -621,6 +621,7 @@ export async function handleProKeyless(request: NextRequest, deps: ProKeylessDep
       return withUnchargedKeyless(c, intake, json(
         errorBody({
           error: "invalid_request",
+          charged: false,
           message: "This wallet cannot be linked to a Pro account automatically. vet402 did not submit this payment. Do not send it again. Write to support@vet402.com.",
         }),
         400,
