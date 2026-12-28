@@ -272,7 +272,8 @@ export function toRowFacts(r: Record<string, unknown>): SellerRowFacts {
     schema: asRecord(r.schema_min),
     declaredInput: declaredInputSummaryFromDb(r.declared_input),
     unpaidStatus: toInt(r.unpaid_status),
-    selection: str(r.selection),
+    // 選んだ枠の名のうち coverage は公開の頁に出さない（選び方の内訳は公開しない）。
+    selection: r.selection === "coverage" ? null : str(r.selection),
     verifyReason: str(r.settlement_verify_reason),
     verifiedAt: str(r.settlement_verified_at),
     amountUnits: str(r.amount_units),
