@@ -12,6 +12,8 @@ import {
 import { signedJson } from "@/lib/signing/response-signature";
 import { SITE_URL } from "@/lib/site-url";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { errorBody, PURCHASE_ID_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
+import { parsePurchaseRef, purchaseUuidOf } from "@/lib/observatory/purchase-ref";
 
 const ALLOWED_QUERY = ["format"] as const;
 const RL_LIMIT = 60;
@@ -22,7 +24,10 @@ export const dynamic = "force-dynamic";
 function rejectUnknownQuery(searchParams: URLSearchParams, headers: Record<string, string>): NextResponse | null {
   for (const key of searchParams.keys()) {
     if (!(ALLOWED_QUERY as readonly string[]).includes(key)) {
-      return NextResponse.json({ error: "invalid_query", allowed: [...ALLOWED_QUERY] }, { status: 400, headers });
+      return NextResponse.json(
+        errorBody({ error: "invalid_query", message: "This route reads one query parameter, format. Example: ?format=kleros", allowed: [...ALLOWED_QUERY] }),
+        { status: 400, headers },
+      );
     }
   }
   return null;
@@ -36,28 +41,32 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pur
   if (badQuery) return badQuery;
 
   const { purchaseId: rawId } = await context.params;
-  const purchaseId = parseEvidencePurchaseId(rawId);
-  if (!purchaseId) {
-    return NextResponse.json({ error: "invalid_purchase_id" }, { status: 400, headers: gate.headers });
+  const ref = parsePurchaseRef(rawId);
+  if (!ref || (ref.kind === "uuid" && !parseEvidencePurchaseId(ref.id))) {
+    return NextResponse.json(errorBody({ error: "invalid_purchase_id", message: PURCHASE_ID_MESSAGE }), { status: 400, headers: gate.headers });
   }
 
   const format = (request.nextUrl.searchParams.get("format") ?? "default").trim().toLowerCase();
   if (format !== "default" && format !== "kleros" && format !== "erc8183") {
     return NextResponse.json(
-      { error: "invalid_query", allowed: ["format", "default", "kleros", "erc8183"] },
+      errorBody({ error: "invalid_query", message: "format must be default, kleros or erc8183. Example: ?format=kleros", allowed: ["format", "default", "kleros", "erc8183"] }),
       { status: 400, headers: gate.headers },
     );
   }
 
   const db = getDb();
   if (!db) {
-    return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: gate.headers });
   }
 
   try {
-    const pack = await readPurchaseForEvidencePack(db, purchaseId);
+    const purchaseId = await purchaseUuidOf(db, ref);
+    const pack = purchaseId ? await readPurchaseForEvidencePack(db, purchaseId) : null;
     if (!pack) {
-      return NextResponse.json({ error: "not_found" }, { status: 404, headers: gate.headers });
+      return NextResponse.json(
+        errorBody({ error: "not_found", message: `vet402 has published no purchase with this id. ${PURCHASE_ID_MESSAGE}` }),
+        { status: 404, headers: gate.headers },
+      );
     }
 
     // SITE_URL, not the request's Host header: the signed body must not carry a caller-chosen origin.
@@ -79,7 +88,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pur
     });
   } catch (error) {
     logServerErrorSafe("evidence_pack", error);
-    return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: gate.headers });
   }
 }
 

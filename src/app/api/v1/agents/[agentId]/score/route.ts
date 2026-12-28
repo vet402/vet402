@@ -13,6 +13,7 @@ import { scoreAgentById } from "@/lib/scoring/engine";
 import { withScoreDeprecationBody, withScoreDeprecationHeaders } from "@/lib/api/score-deprecation";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
+import { errorBody } from "@/lib/api/error-body";
 
 type RouteContext = { params: Promise<{ agentId: string }> };
 
@@ -26,12 +27,12 @@ async function handleGET(request: NextRequest, context: RouteContext) {
   const { agentId: agentIdParam } = await context.params;
   const agentId = parseAgentId(agentIdParam);
   if (agentId === null) {
-    return NextResponse.json({ error: "invalid_agent_id" }, { status: 400 });
+    return NextResponse.json(errorBody({ error: "invalid_agent_id", message: "agentId must be a whole number, the ERC-8004 token id. Example: 42" }), { status: 400 });
   }
 
   const verifyWallet = request.nextUrl.searchParams.get("wallet") ?? undefined;
   if (verifyWallet && !isValidAddress(verifyWallet)) {
-    return NextResponse.json({ error: "invalid_wallet_address" }, { status: 400 });
+    return NextResponse.json(errorBody({ error: "invalid_wallet_address", message: "wallet must be a 0x address with 40 hex characters. Example: 0x1111111111111111111111111111111111111111" }), { status: 400 });
   }
 
   // ?chain=base|ethereum (2026-08-05, C-8). Omitted = Base, byte-identical to
@@ -44,7 +45,7 @@ async function handleGET(request: NextRequest, context: RouteContext) {
     const chain = chainBySlug(chainSlug);
     if (!chain || !isChainEnabled(chain)) {
       return NextResponse.json(
-        { error: "unsupported_chain", supported: enabledChainSlugs() },
+        errorBody({ error: "unsupported_chain", message: "chain must be one of the names in supported. Example: ?chain=base", supported: enabledChainSlugs() }),
         { status: 400 },
       );
     }
@@ -75,7 +76,7 @@ async function handleGET(request: NextRequest, context: RouteContext) {
     // request never got an answer, so credit it back rather than charging
     // the caller for an outage on our end.
     void refundRateLimitUnits(auth.ctx, 1, limited.rateLimit);
-    return NextResponse.json({ error: "scoring_unavailable" }, { status: 503 });
+    return NextResponse.json(errorBody({ error: "scoring_unavailable", message: "vet402 could not read the chain data for this score. No unit was charged. Send the same request again in 30 seconds." }), { status: 503 });
   }
 }
 // 2026-12-14: 有効な鍵で 2xx を返した呼び出しを client_usage_keyed_daily に数える（応答は変えない）。

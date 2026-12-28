@@ -15,8 +15,10 @@ import {
   judgmentCacheControl,
   utcDayOf,
 } from "./public-judgment";
+import { errorBody } from "@/lib/api/error-body";
 
 const JUDGMENTS_BASE = "https://vet402.com/api/v1/judgments";
+const JUDGMENT_INDEX = `${JUDGMENTS_BASE}/index.json`;
 const LICENSE_LINK = "<https://creativecommons.org/licenses/by/4.0/>; rel=\"license\"";
 const DESCRIBEDBY_LINK = "<https://vet402.com/docs/api#judgments>; rel=\"describedby\"";
 const INDEX_SHARD_LINKS = Array.from({ length: 256 }, (_, i) => {
@@ -46,11 +48,17 @@ function judgmentHeaders(day: string, cacheControl: string): Record<string, stri
 function notFoundJudgment(cacheControl: string, day: string, url?: string): NextResponse {
   const body: Record<string, unknown> = url
     ? {
-        error: "not_found",
-        message: "No judgment for this resource on the catalog shard for today.",
+        ...errorBody({ error: "not_found", message: "No judgment for this resource on the catalog shard for today." }),
+        index: JUDGMENT_INDEX,
         next: `https://vet402.com/api/v1/resolve?q=${encodeURIComponent(url)}`,
       }
-    : { error: "not_found" };
+    : {
+        ...errorBody({
+          error: "not_found",
+          message: "No file has this name today. Files are index.json, index-<two hex digits>.json and <resource_id>.json. index lists them.",
+        }),
+        index: JUDGMENT_INDEX,
+      };
   return NextResponse.json(body, { status: 404, headers: judgmentHeaders(day, cacheControl) });
 }
 
@@ -87,7 +95,8 @@ export async function handleJudgmentFile(
     return notFoundJudgment(JUDGMENT_NOT_FOUND_CACHE_CONTROL, day);
   }
 
-  if (file === "index.json") {
+  // latest.json は推測で呼ばれる名前。今日の目次を返す。
+  if (file === "index.json" || file === "latest.json") {
     return NextResponse.json(staticIndex(day), { headers: judgmentHeaders(day, okCache) });
   }
 
@@ -107,7 +116,7 @@ export async function handleJudgmentFile(
     } catch (error) {
       logServerErrorSafe("judgments", error);
       return NextResponse.json(
-        { error: "judgments_unavailable" },
+        errorBody({ error: "judgments_unavailable", message: "vet402 could not read the judgments. Send the same request again in 30 seconds." }),
         { status: 503, headers: { "Cache-Control": JUDGMENT_UNAVAILABLE_CACHE_CONTROL } },
       );
     }
@@ -128,7 +137,7 @@ export async function handleJudgmentFile(
     } catch (error) {
       logServerErrorSafe("judgments", error);
       return NextResponse.json(
-        { error: "judgments_unavailable" },
+        errorBody({ error: "judgments_unavailable", message: "vet402 could not read the judgments. Send the same request again in 30 seconds." }),
         { status: 503, headers: { "Cache-Control": JUDGMENT_UNAVAILABLE_CACHE_CONTROL } },
       );
     }

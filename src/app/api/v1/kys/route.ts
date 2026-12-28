@@ -4,10 +4,11 @@ import { consumeIpRateLimit, ipRateLimitHeaders, sharedCacheRateLimitHeaders } f
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { getDb } from "@/lib/db/client";
 import { buildKysResponse } from "@/lib/kys/build-response";
-import { parseKysHostQuery } from "@/lib/kys/host-query";
 import { readKysSellerRecord } from "@/lib/kys/reader";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { errorBody, RATE_LIMITED_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
+import { hostOfText } from "@/lib/api/host-of-text";
 
 /**
  * GET /api/v1/kys?host=
@@ -31,22 +32,28 @@ export async function GET(request: NextRequest) {
   if (!limited.allowed) {
     const status = limited.unavailable ? 503 : 429;
     return NextResponse.json(
-      { error: limited.unavailable ? "temporarily_unavailable" : "rate_limited" },
+      errorBody({
+        error: limited.unavailable ? "temporarily_unavailable" : "rate_limited",
+        message: limited.unavailable ? RECORDS_UNREADABLE_MESSAGE : RATE_LIMITED_MESSAGE,
+      }),
       { status, headers: perCaller },
     );
   }
   const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], perCaller);
   if (badQuery) return badQuery;
-  const host = parseKysHostQuery(request.nextUrl.searchParams.get("host"));
+  const host = hostOfText(request.nextUrl.searchParams.get("host"));
   if (!host) {
-    return NextResponse.json({ error: "invalid_host" }, { status: 400, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "invalid_host", message: "host must be a host name such as api.exa.ai, or an https URL to take it from. Example: ?host=api.exa.ai" }), { status: 400, headers: perCaller });
   }
   const db = getDb();
-  if (!db) return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: perCaller });
+  if (!db) return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   try {
     const record = await readKysSellerRecord(db, host);
     if (!record) {
-      return NextResponse.json({ error: "not_in_catalog" }, { status: 404, headers: perCaller });
+      return NextResponse.json(errorBody({
+          error: "not_in_catalog",
+          message: `vet402 has no active listing for ${host}. This is not a verdict on the seller. To verify one URL before paying, call GET https://vet402.com/api/v1/check?url=<https URL>.`,
+        }), { status: 404, headers: perCaller });
     }
     const body = await buildKysResponse(record);
     return NextResponse.json(body, {
@@ -59,7 +66,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     logServerErrorSafe("kys", error);
-    return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: perCaller });
+    return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: perCaller });
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

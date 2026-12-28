@@ -86,16 +86,21 @@ export function bazaarItemResourceUrl(item: unknown): string | null {
 }
 
 export function bazaarItemMethod(item: unknown): string {
+  return bazaarCatalogProbeMethod(bazaarItemDeclaredMethod(item));
+}
+
+/** item が書いている method。書いていなければ null。 */
+export function bazaarItemDeclaredMethod(item: unknown): string | null {
   const ext = item && typeof item === "object" && !Array.isArray(item) ? (item as { extensions?: unknown }).extensions : null;
-  if (!ext || typeof ext !== "object") return "GET";
+  if (!ext || typeof ext !== "object") return null;
   const bazaar = (ext as { bazaar?: unknown }).bazaar;
-  if (!bazaar || typeof bazaar !== "object") return "GET";
+  if (!bazaar || typeof bazaar !== "object") return null;
   const info = (bazaar as { info?: unknown }).info;
-  if (!info || typeof info !== "object") return "GET";
+  if (!info || typeof info !== "object") return null;
   const input = (info as { input?: unknown }).input;
-  if (!input || typeof input !== "object") return "GET";
+  if (!input || typeof input !== "object") return null;
   const method = (input as { method?: unknown }).method;
-  return bazaarCatalogProbeMethod(typeof method === "string" ? method : null);
+  return typeof method === "string" && method.trim() !== "" ? method : null;
 }
 
 /** Bazaar item の primary accept の network（catalog-source.ts と同じく accepts[0]）。 */

@@ -10,6 +10,7 @@ import { recordKeyedClientUsageAfterAuth } from "@/lib/api/client-usage-keyed";
 import { resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { rateLimitPolicyHeader } from "@/lib/api/ip-rate-limit";
+import { errorBody, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 const KEYLESS_POLICY = rateLimitPolicyHeader(RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS);
 
@@ -39,7 +40,10 @@ export async function GET(request: NextRequest) {
       accepted: ACCEPTED_QUERY_FORMS,
       documentation: "https://vet402.com/docs/api#endpoints",
     };
-    if (invalid?.suggestion) body.suggestion = invalid.suggestion;
+    if (invalid?.suggestion) {
+      body.suggestion = invalid.suggestion;
+      body.next = `https://vet402.com/api/v1/resolve?q=${encodeURIComponent(invalid.suggestion)}`;
+    }
     if (q && q.trim().length > 0 && q.length <= 2048) body.query = classifyQuery(q);
     return NextResponse.json(body, { status: 400, headers: keylessPrivateHeaders(gate.headers) });
   }
@@ -48,7 +52,7 @@ export async function GET(request: NextRequest) {
   const methodRaw = request.nextUrl.searchParams.get("method");
   if (methodRaw !== null && !/^[A-Za-z]{1,10}$/.test(methodRaw)) {
     return NextResponse.json(
-      { error: "invalid_method", expected: "method", message: "method must be an HTTP method name such as GET or POST.", documentation: "https://vet402.com/docs/api#endpoints" },
+      errorBody({ error: "invalid_method", expected: "method", message: "method must be an HTTP method name such as GET or POST.", documentation: "https://vet402.com/docs/api#endpoints" }),
       { status: 400, headers: keylessPrivateHeaders(gate.headers) },
     );
   }
@@ -83,7 +87,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     logServerErrorSafe("resolve", error);
     return NextResponse.json(
-      { error: "resolve_unavailable" },
+      errorBody({ error: "resolve_unavailable", message: RECORDS_UNREADABLE_MESSAGE }),
       { status: 503, headers: keylessPrivateHeaders(gate.headers) },
     );
   }

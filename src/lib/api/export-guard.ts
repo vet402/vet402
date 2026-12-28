@@ -11,6 +11,7 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { errorBody } from "@/lib/api/error-body";
 import { isProduction } from "@/lib/config/env";
 import { getDb } from "@/lib/db/client";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -25,7 +26,7 @@ export function rejectUnknownQuery(
   for (const name of searchParams.keys()) {
     if (!allowed.includes(name) || seen.has(name)) {
       return NextResponse.json(
-        { error: "invalid_query", allowed: [...allowed] },
+        errorBody({ error: "invalid_query", message: "This route reads only the query parameters in allowed, each once.", allowed: [...allowed] }),
         { status: 400, headers },
       );
     }

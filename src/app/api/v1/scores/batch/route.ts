@@ -14,6 +14,7 @@ import { mapWithConcurrency } from "@/lib/util/concurrency";
 import { withScoreDeprecationBody, withScoreDeprecationHeaders } from "@/lib/api/score-deprecation";
 import { exportDisallowedMethodHandlers } from "@/lib/api/method-not-allowed";
 import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
+import { errorBody } from "@/lib/api/error-body";
 
 const BATCH_CONCURRENCY = 3;
 
@@ -39,7 +40,7 @@ async function handlePOST(request: NextRequest) {
   const body = await request.json().catch(() => null);
   const parsed = batchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: 'The body must be JSON with agents, a list of 1 to 25 objects with agentId. Example: {"agents":[{"agentId":"42"}]}' }), { status: 400 });
   }
 
   const validItems: Array<{ agentId: string; wallet?: string; parsedId: bigint }> = [];
@@ -80,7 +81,7 @@ async function handlePOST(request: NextRequest) {
         void persistScoreResult(auth.ctx.apiKeyId, score).catch((error) =>
           logServerErrorSafe("persist_score", error),
         );
-        return score;
+        return { ...score, do_not_use_for_payment: true as const };
       } catch {
         return { agentId: item.agentId, error: "scoring_unavailable" as const };
       }
