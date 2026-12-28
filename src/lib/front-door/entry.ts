@@ -57,7 +57,7 @@ Leave API keys out of the URL.
 curl -sG '${SITE_URL}/api/v1/find' --data-urlencode 'q=weather'
 \`\`\`
 
-\`alternatives\` lists sellers that delivered in the last 30 days (\`url\`, \`call_with\`). This list is no clearance to pay. Check the \`url\` you pick. Empty list: try other words or ask your user.
+\`alternatives\` lists sellers that delivered in the last 30 days, with \`check\`. This list is no clearance to pay. Check its \`url\`, \`call_with.method\` and \`network\`. Empty list: try other words or ask your user.
 
 ## After you paid
 

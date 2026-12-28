@@ -11,6 +11,7 @@ import { deliveredByNetworkOf, listingDetailsOrEmpty, type ListingDetail } from 
 import type { FindListing } from "@/lib/find/reads";
 import { cutAtWord, redactSellerInstructions, sanitizeSellerText, sellerNote, SELLER_TEXT_MAX_CHARS } from "@/lib/find/seller-text";
 import { closestJobsOf, jobOf, phraseJobOf, unreadWordsOf } from "@/lib/find/terms";
+import { guessedQueryHelp } from "@/lib/find/find-help";
 import { findSellersOutput } from "@/lib/mcp/schemas";
 import { findSellers, MAX_STRUCTURED_BYTES, type McpDeps } from "@/lib/mcp/tools";
 import { assertFindSellersOk } from "./helpers/find-origin-main-legacy";
@@ -457,17 +458,17 @@ test("pickChecked: BLOCK leaves, spares fill in, WARN goes behind ALLOW", async 
   const out = await pickFrom(pool, 3, verdictBy((u) => (u.includes("//a.") ? "BLOCK" : u.includes("//b.") ? "WARN" : "ALLOW"), seen));
   assert.deepEqual(out.rows.map((r) => r.observatoryId), ["id-c", "id-d", "id-e"]);
   assert.equal(out.excludedBlock, 1);
-  assert.deepEqual(seen, [6], "one read when the spares are enough");
+  assert.deepEqual(seen, [3, 3], "the spares are read when the top is not all ALLOW");
   const few = await pickFrom(pool.slice(0, 3), 3, verdictBy((u) => (u.includes("//a.") ? "WARN" : u.includes("//b.") ? null : "ALLOW")));
   assert.deepEqual(few.rows.map((r) => r.observatoryId), ["id-c", "id-a", "id-b"]);
 });
 
-test("pickChecked: reads on when the top is BLOCK, stops after three reads, and returns no unread row", async () => {
+test("pickChecked: reads on when the top is BLOCK, stops after the spares and two more reads, and returns no unread row", async () => {
   const pool = Array.from({ length: 30 }, (_, i) => row(`s${i}`));
   const seen: number[] = [];
   const later = await pickFrom(pool, 3, verdictBy((u) => (Number(/s(\d+)/.exec(u)![1]) < 7 ? "BLOCK" : "ALLOW"), seen));
   assert.deepEqual(later.rows.map((r) => r.observatoryId), ["id-s7", "id-s8", "id-s9"]);
-  assert.deepEqual([later.excludedBlock, seen.length], [7, 2]);
+  assert.deepEqual([later.excludedBlock, seen.length], [7, 3]);
   const none = await pickFrom(pool, 3, verdictBy(() => "BLOCK"));
   assert.deepEqual([none.rows.length, none.excludedBlock], [0, 18]);
 });
@@ -501,7 +502,7 @@ test("pickChecked: checked sellers that did not fit are counted, a WARN pushed o
   const out = await pickFrom(pool, 3, verdictBy((u) => (u.includes("//w.") ? "WARN" : "ALLOW")));
   assert.deepEqual(out.rows.map((r) => r.observatoryId), ["id-a", "id-b", "id-c"]);
   assert.deepEqual([out.excludedBlock, out.notShown], [0, { allow: 1, warn: 1, no_verdict: 0 }]);
-  const res = await find("q=weather&limit=1", [listing("https://w.example/weather"), listing("https://a.example/weather")], { checkRows: verdictBy((u) => (u.includes("//w.") ? "WARN" : "ALLOW")) });
+  const res = await find("q=weather&limit=1", [listing("https://w.example/weather", { delivered30d: 30, paidAttempts30d: 30 }), listing("https://a.example/weather", { delivered30d: 9, paidAttempts30d: 9 })], { checkRows: verdictBy((u) => (u.includes("//w.") ? "WARN" : "ALLOW")) });
   assert.deepEqual(res.body.checked_not_shown, { allow: 0, warn: 1, no_verdict: 0 });
 });
 
@@ -552,4 +553,31 @@ test("MCP find: a check that cannot be read lists nobody, a declaration that can
   assert.ok(typeof out !== "string" && "sellers" in out);
   assert.match(String(out.sellers[0]!.call_with!.reason), /^declaration_unreadable/);
   assert.doesNotThrow(() => findSellersOutput.parse(out));
+});
+
+test("pickChecked: spares are read only when the top is not all ALLOW, and the rows match reading them each time", async () => {
+  const seen: number[] = [];
+  await pickFrom(Array.from({ length: 9 }, (_, i) => row(`t${i}`)), 3, verdictBy(() => "ALLOW", seen));
+  assert.deepEqual(seen, [3]);
+  let n = 7;
+  const next = () => (n = (n * 48271) % 2147483647) / 2147483647;
+  for (let k = 0; k < 3000; k++) {
+    const pool = Array.from({ length: Math.floor(next() * 25) }, (_, i) => row(`r${i}`));
+    const verdicts = new Map(pool.map((r) => [r.url, next() < 0.6 ? "ALLOW" : next() < 0.6 ? "BLOCK" : next() < 0.7 ? "WARN" : null] as const));
+    const cap = 1 + Math.floor(next() * 5);
+    // 予備まで毎回読む、そのままの手順。
+    const read = new Set<string>();
+    const left = () => pool.filter((r) => !(read.has(r.url) && verdicts.get(r.url) === "BLOCK"));
+    for (let round = 0; round < 3 && left().slice(0, cap).some((r) => !read.has(r.url)); round++) for (const r of left().slice(0, cap + FIND_CHECK_SPARE)) read.add(r.url);
+    const kept = left().slice(0, cap + FIND_CHECK_SPARE).filter((r) => read.has(r.url));
+    const want = [...kept.filter((r) => verdicts.get(r.url) === "ALLOW"), ...kept.filter((r) => verdicts.get(r.url) !== "ALLOW")].slice(0, cap);
+    const got = await pickFrom(pool, cap, verdictBy((u) => verdicts.get(u) ?? null));
+    assert.deepEqual(got.rows.map((r) => r.url), want.map((r) => r.url), `case ${k}`);
+  }
+});
+
+test("a guessed parameter name gets an example that names the right parameters", () => {
+  assert.match(guessedQueryHelp(["query", "max_price"], true).message!, /max_usd=0\.01&pay_network=/);
+  assert.match(guessedQueryHelp(["chain"], true).message!, /pay_network=eip155:8453&pay_asset=USDC/);
+  assert.match(guessedQueryHelp(["query"], true).message!, /q=weather/);
 });

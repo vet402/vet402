@@ -4,7 +4,7 @@
 // 判定の近似は作らない。GET /api/v1/check?url=&method=&network= と同じ順で、同じ関数を呼ぶ:
 //   resolveForRoute（URL・method・網 → 出品）→ decide（5 分のキャッシュも共通）→ 手動の名簿（当たれば decide をやり直す）
 //   → Protect の加味（check-protect.ts。スイッチが入っている時だけ効く）。
-// 読むのは limit の数＋予備だけ。上位に BLOCK があって入れ替わった時だけ、続けて読む（全部で 3 回まで）。同じ受取先の名簿は 1 回だけ引く。
+// 先に limit の数だけ読み、全部 ALLOW ならそこで終わる。違う物があれば予備を足す。上位に BLOCK があって入れ替わった時だけ、続けて読む（予備の後に 2 回まで）。同じ受取先の名簿は 1 回だけ引く。
 // 同じ出品を同時に判定している要求は、1 回の読みを分け合う。読みには上限時間があり、読めなければ候補を出さない。
 import { decide, type DecisionResult } from "@/lib/decision/decide";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
@@ -138,22 +138,32 @@ export type RankWithout = (blocked: ReadonlySet<string>) => Promise<readonly Fin
 export async function pickChecked(rankWithout: RankWithout, cap: number, check: FindRowsChecker): Promise<PickedRows> {
   const checks = new Map<string, FindCheck>();
   const blocked = new Set<string>();
-  let ranked = await rankWithout(blocked);
-  for (let round = 0; round < MAX_ROUNDS; round++) {
-    const unread = (n: number) => ranked.slice(0, n).filter((r) => !checks.has(r.observatoryId));
-    if (unread(cap).length === 0) break;
-    const batch = unread(cap + FIND_CHECK_SPARE);
+  const allowed = (r: FindListing) => checks.get(r.observatoryId)?.recommendation === "ALLOW";
+  const read = async (batch: readonly FindListing[]) => {
     const answers = await check(batch);
-    const before = blocked.size;
     for (const row of batch) {
       const answer = answers.get(row.observatoryId) ?? NO_ANSWER;
       checks.set(row.observatoryId, answer);
       if (answer.recommendation === "BLOCK") blocked.add(row.observatoryId);
     }
+  };
+  let ranked = await rankWithout(blocked);
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const unread = (n: number) => ranked.slice(0, n).filter((r) => !checks.has(r.observatoryId));
+    if (unread(cap).length === 0) break;
+    const before = blocked.size;
+    let batch = unread(cap + FIND_CHECK_SPARE);
+    if (round === 0) {
+      // 上位 cap 件が全部 ALLOW なら、予備の判定は返す行も順番も変えないので読まない。
+      const top = batch.slice(0, cap);
+      await read(top);
+      if (top.every(allowed)) break;
+      batch = batch.slice(cap);
+    }
+    if (batch.length > 0) await read(batch);
     if (blocked.size > before) ranked = await rankWithout(blocked);
   }
   const kept = ranked.filter((r) => checks.has(r.observatoryId));
-  const allowed = (r: FindListing) => checks.get(r.observatoryId)!.recommendation === "ALLOW";
   const ordered = [...kept.filter(allowed), ...kept.filter((r) => !allowed(r))];
   // 判定して BLOCK でなかったのに、件数の上限で載らなかった物。WARN が後ろに回って落ちた事も分かるように数える。
   const left = (want: FindCheck["recommendation"]) => ordered.slice(cap).filter((r) => checks.get(r.observatoryId)!.recommendation === want).length;

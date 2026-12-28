@@ -113,7 +113,10 @@ function requiredUnclear(schema: Rec | null): boolean {
 
 /** 「ここに入れる」と書いただけの文字（空・型の名前・{address}・<address>・:address・YOUR_KEY）。値ではない。 */
 const BLANK_TEXT = /^(?:\{[A-Za-z_][\w.-]*\}|<[A-Za-z_][\w .-]*>|:[A-Za-z_]\w*|\[[A-Za-z_]\w*\]|your[_-][\w-]+)$/i;
-const isBlankText = (v: string): boolean => v.trim() === "" || isTypePlaceholder(v) || BLANK_TEXT.test(v.trim());
+/** 値の代わりに説明や省略を書いた文字（required (example: base)・0x...・0xd8dA...・eyJhbGci...・your prompt here・replace-with-…・<…>）。 */
+const NOT_A_VALUE =
+  /^\(?(?:required|optional)\s*[-–—:.,(]|^(?:0x[0-9a-f]*|eyJ[\w-]*)(?:\.{3}|…)[0-9a-f]*$|^your\s[\w\s]{1,30}\shere$|^replace[-_\s]with\b|^<[A-Za-z_][^<>/]*\s[^<>]*>$|^x{3,}$|^(?:\.{3}|…)$/i;
+const isBlankText = (v: string): boolean => v.trim() === "" || isTypePlaceholder(v) || BLANK_TEXT.test(v.trim()) || NOT_A_VALUE.test(v.trim());
 
 /** 値が宣言の選択肢・const の中にあるか。クエリの値は文字で届くので、字で比べる。 */
 function isChoice(field: Rec | null, v: unknown): boolean {

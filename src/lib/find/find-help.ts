@@ -22,10 +22,15 @@ export function guessedQueryHelp(names: Iterable<string>, acceptsLimit: boolean)
     if (right && right !== name && (right !== "limit" || acceptsLimit)) did[key] = right;
   }
   if (Object.keys(did).length === 0) return {};
-  const priced = Object.values(did).some((v) => v === "max_usd" || v.startsWith("pay_"));
+  const sent = Object.values(did);
+  const next = sent.includes("max_usd")
+    ? "To cap the price on one chain, send max_usd=0.01&pay_network=eip155:8453 with q. max_usd is in USDC."
+    : sent.some((v) => v.startsWith("pay_"))
+      ? "To pick a chain, send pay_network=eip155:8453&pay_asset=USDC with q."
+      : "For example q=weather.";
   return {
     did_you_mean: did,
-    message: `Send the name on the right side of did_you_mean. ${priced ? "To cap the price on one chain, send max_usd=0.01&pay_network=eip155:8453 with q. max_usd is in USDC." : "For example q=weather."}`,
+    message: `Send the name on the right side of did_you_mean. ${next}`,
   };
 }
 

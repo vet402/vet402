@@ -212,5 +212,22 @@ test("delivered_by_network reads only public purchases", () => {
 
 test("the page behind rule_url says what the check takes out", () => {
   const page = readFileSync("src/app/observatory/methodology/page.tsx", "utf8").replace(/\s+/g, " ");
-  for (const s of ["answers BLOCK for is left out and counted in excluded_block", "Listings with WARN come after the ones with ALLOW", "checks the limit plus three candidates", "counted in checked_not_shown", "the full text with explain=1"]) assert.ok(page.includes(s), s);
+  for (const s of ["answers BLOCK for is left out and counted in excluded_block", "Listings with WARN come after the ones with ALLOW", "three more when one of them is not ALLOW", "counted in checked_not_shown", "the full text with explain=1"]) assert.ok(page.includes(s), s);
+});
+
+const closedCall = (input: object, queryParams: object | null = null) =>
+  declaredCallOf({ url: "https://a.example/x", method: "GET", declared: { declaredSchema: { properties: { input: { properties: input, additionalProperties: false } } }, declaredInput: queryParams ? { queryParams } : null } })!;
+test("headers listed without saying which are required keep ready false", () => {
+  const c = closedCall({ queryParams: { properties: {} }, headers: { properties: { "X-Api-Version": { type: "string" } } } });
+  assert.deepEqual([c.ready, c.reason!.split(".")[0], c.unmarked![0]!.in], [false, "required_not_marked", "header"]);
+});
+test("a withheld example is said to be withheld, not called an empty request", () => {
+  const c = closedCall({ queryParams: { type: "object", additionalProperties: false } }, { email: "jane@corp.io" });
+  assert.deepEqual([c.ready, c.query, c.reason!.split(".")[0]], [false, null, "example_withheld"]);
+});
+test("text that stands in for a value is not a value", () => {
+  const q = (example: string) => closedCall({ queryParams: { required: ["address"], properties: { address: { type: "string", example } } } });
+  for (const bad of ["0x...", "0xd8dA...", "0x…", "...", "eyJhbGci...", "required (example: base)", "Optional. Your vault address", "optional - opaque reference", "your prompt here", "replace-with-real-id", "<report_token from /v1/new>", "xxx"])
+    assert.deepEqual([q(bad).ready, q(bad).query], [false, null], bad);
+  for (const good of ["0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045", "Required reading list", "optional", "Your order has shipped.", "Wait...", "<p>Hi</p>", "<Invoice/>", "base"]) assert.equal(q(good).ready, true, good);
 });

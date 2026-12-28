@@ -1820,8 +1820,9 @@ export default async function ObservatoryMethodologyPage() {
           minus those whose result vet402 did not see (a settled paid request that answered 202 Accepted
           or gave no HTTP answer, returned as result_unseen_30d). The pasted URL is left out. A listing that GET
           /api/v1/check answers BLOCK for is left out and counted in excluded_block. Listings with WARN come
-          after the ones with ALLOW. check holds that answer for each row. vet402 checks the limit plus three
-          candidates in that order, and reads up to two more times when a BLOCK leaves the top. Candidates that
+          after the ones with ALLOW. check holds that answer for each row. vet402 checks the first
+          candidates up to the limit, three more when one of them is not ALLOW, and reads up to two more times
+          when a BLOCK leaves the top. Candidates that
           were checked and not shown are counted in checked_not_shown. At most
           three are returned. rank is that
           order, starting at 1. next is the rank to call when the one before it does not deliver, and is

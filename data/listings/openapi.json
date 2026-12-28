@@ -12361,7 +12361,7 @@
                       "type": "object"
                     },
                     "excluded_block": {
-                      "description": "Listings that fit the job and were left out because GET /api/v1/check answers BLOCK for them. Counts the candidates vet402 checked for this answer (limit plus 3, and up to two more reads when a BLOCK row leaves the top). Another method or network of the same URL can still be in alternatives.",
+                      "description": "Listings that fit the job and were left out because GET /api/v1/check answers BLOCK for them. Counts the candidates vet402 checked for this answer (the first ones up to the limit, 3 more when one of them is not ALLOW, and up to two more reads when a BLOCK row leaves the top). Another method or network of the same URL can still be in alternatives.",
                       "type": "integer"
                     },
                     "how_to_use": {

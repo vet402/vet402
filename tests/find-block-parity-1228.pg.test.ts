@@ -277,6 +277,20 @@ if (!TEST_DB) {
     assert.deepEqual([sold.res.status, sold.body.alternatives.length, sold.settles], [200, 1, 1]);
   });
 
+  test("a payee_id that changes to a listed one while the verdict is cached is left out, as in check", async () => {
+    await wipe();
+    const id = await add({ host: "moved.example" });
+    const { db, sql, schema } = await load();
+    await db.insert(schema.customerLists).values({ apiKeyId: null, wallet: LISTED, listType: "blacklist" });
+    (await import("@/lib/decision/decide")).invalidateDecisionCache();
+    assert.equal((await find()).alternatives.length, 1, "the verdict is now in the cache");
+    await db.execute(sql`UPDATE x402_endpoints SET payee_id = ${`${BASE}:${LISTED}`} WHERE id = ${id}::uuid`);
+    const answer = await checkOf({ url: "https://moved.example/weather", network: BASE, call_with: { method: "GET" } });
+    assert.equal(answer.recommendation, "BLOCK");
+    const body = await find();
+    assert.deepEqual([body.alternatives.length, body.excluded_block], [0, 1]);
+  });
+
   test("when every seller is BLOCK the answer says so", async () => {
     await wipe();
     await add({ host: "bad.example", mismatch: true });

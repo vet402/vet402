@@ -7,6 +7,7 @@ import { recordClientUsage } from "@/lib/api/client-usage";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { getDb } from "@/lib/db/client";
 import { allowedFindQueryKeys } from "@/lib/find/find-discovery-query";
+import { guessedQueryHelp } from "@/lib/find/find-help";
 import { findParamHint } from "@/lib/front-door/param-hint";
 import { signedJson } from "@/lib/signing/response-signature";
 import { withNoindex } from "@/lib/api/public-read-robots";
@@ -28,11 +29,13 @@ export async function GET(request: NextRequest) {
   // 引数の名前の間違い（query= や category= だけを送った）は、読む前に正しい名前を返す。値は見ない。
   const hint = findParamHint(request.nextUrl.searchParams);
   if (hint) {
+    const didYouMean = guessedQueryHelp(request.nextUrl.searchParams.keys(), true).did_you_mean;
     return signedJson(
       request,
       {
         error: "invalid_query",
-        allowed: [...allowedFindQueryKeys(request.nextUrl.searchParams), "limit"],
+        allowed: [...allowedFindQueryKeys(request.nextUrl.searchParams), "limit", "explain"],
+        ...(didYouMean ? { did_you_mean: didYouMean } : {}),
         ...hint,
         message: hint.hint,
         documentation: "https://vet402.com/docs/api#endpoints",
