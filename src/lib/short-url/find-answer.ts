@@ -7,7 +7,7 @@ import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import type { CallWith } from "@/lib/find/call-with";
 import { KNOWN_JOBS } from "@/lib/find/topics";
 import { hasInstructionText } from "@/lib/find/seller-text";
-import { isKnownNetworkFilterInput, publicChainLabel } from "@/lib/observatory/chains";
+import { canonicalNetworkId, isKnownNetworkFilterInput, publicChainLabel } from "@/lib/observatory/chains";
 import { SITE_URL } from "@/lib/site-url";
 import { shownSellerUrl } from "./seller-url";
 
@@ -73,6 +73,13 @@ function usd(v: number): string {
 
 const day = (iso: string | null | undefined): string | null => (iso && Number.isFinite(Date.parse(iso)) ? new Date(iso).toISOString().slice(0, 10) : null);
 
+/** この行をそのまま確かめられる URL。method・網・住所のどれかを出せない行は null（下の案内の書き方で組む）。' は %27（URL を貼る殻の単一引用符を閉じない）。 */
+function checkUrlOf(url: string | null, method: string | null, network: string | null): string | null {
+  if (!url || !method || !network || !isKnownNetworkFilterInput(network)) return null;
+  const value = (v: string) => encodeURIComponent(v).replace(/'/g, "%27");
+  return `${SITE_URL}/api/v1/check?url=${value(url)}&method=${method}&network=${value(canonicalNetworkId(network))}`;
+}
+
 function rowLines(r: FindRow, rank: number): string[] {
   const url = shownSellerUrl(r.url);
   const method = r.call_with.method;
@@ -81,11 +88,13 @@ function rowLines(r: FindRow, rank: number): string[] {
   const price = r.price_usd === null ? `No USD price listed, on ${chain}` : `${usd(r.price_usd)} on ${chain}`;
   const last = day(r.last_delivered_at);
   const when = last ? `Last delivered ${last}` : `Last paid test ${day(r.last_paid_test_at) ?? "not known"}`;
+  const check = checkUrlOf(url, method, r.network);
   return [
     `${rank}. ${method ?? "Method not known,"} ${url ?? "address not shown here, see url in the JSON"}`,
     `   Last check: ${r.check?.recommendation ?? "NO VERDICT"}. ${price}. ${when}. ${r.delivered_30d} of ${r.paid_attempts_30d} paid tests delivered in 30 days`,
     `   ${sendLine(r.call_with)}`,
     `   Record: ${r.record_url}`,
+    ...(check ? [`   Check before you pay: ${check}`] : []),
   ];
 }
 
