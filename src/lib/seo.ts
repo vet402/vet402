@@ -175,9 +175,9 @@ export function pageMetadata({
   const alternateTypes: Record<string, string> = {
     "application/rss+xml": `${SITE_URL}/blog/rss.xml`,
   };
-  if (markdown) {
-    alternateTypes["text/markdown"] = `${SITE_URL}${path}.md`;
-  }
+  // ホームの文字だけの版は短い入口（/index.md）。`/.md` という道は無い。
+  if (path === "/") alternateTypes["text/markdown"] = `${SITE_URL}/index.md`;
+  else if (markdown) alternateTypes["text/markdown"] = `${SITE_URL}${path}.md`;
   return {
     title: path === "/" ? { absolute: title } : title,
     description,

@@ -74,8 +74,8 @@
     "indexer:settlements": "tsx scripts/index-settlements.ts",
     "settlements:rollup": "tsx scripts/settlements-rollup.ts",
     "registry:inbox": "tsx scripts/registry-inbox.ts",
-    "listings:generate": "tsx scripts/listings/generate.ts",
-    "listings:check": "tsx scripts/listings/generate.ts --check",
+    "listings:generate": "tsx scripts/listings/generate.ts && tsx scripts/front-door/generate-api-routes.ts",
+    "listings:check": "tsx scripts/listings/generate.ts --check && tsx scripts/front-door/generate-api-routes.ts --check",
     "rwa:test": "tsx --test packages/rwa/test/*.test.ts"
   },
   "dependencies": {

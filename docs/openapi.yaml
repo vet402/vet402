@@ -131,11 +131,11 @@ tags:
   - name: Protect
     description: vet402 Protect bridge (Bearer key for the Protect service only, no paid credits)
   - name: Resolve
-    description: Reverse lookups over the canonical object ids (product spec §5 / §7.3)
+    description: Reverse lookups over the canonical object ids
   - name: Decision
-    description: Pre-payment / pre-service decisions derived from L0–L2 facts (product spec §8.3 / §9.1)
+    description: Pre-payment / pre-service decisions derived from L0–L2 facts
   - name: Census
-    description: Settlement index summaries — raw and real (wash/test excluded) side by side (product spec §7.2)
+    description: Settlement index summaries — raw and real (wash/test excluded) side by side
   - name: Webhooks
     description: Webhook endpoint registration
   - name: Badges
@@ -172,7 +172,7 @@ paths:
     get:
       operationId: getAgentScore
       tags: [Scores]
-      summary: Get trust score by ERC-8004 agent ID
+      summary: "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: trust score by ERC-8004 agent ID"
       deprecated: true
       description: |
         Returns trust score for a registered ERC-8004 agent.
@@ -216,6 +216,7 @@ paths:
         ledger rows, settled rows, distinct settled transactions and a block explorer link when one exists.
         Counted on each read from the same rows as `/api/v1/observatory/export.csv` (same join, same excluded
         statuses). Balances are not included. HTML: https://vet402.com/wallets. CC BY 4.0.
+      security: []
       responses:
         "200":
           description: Wallet list
@@ -267,7 +268,7 @@ paths:
     get:
       operationId: getWalletScore
       tags: [Scores]
-      summary: Get trust score by wallet address
+      summary: "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: trust score by wallet address"
       deprecated: true
       description: |
         Resolves wallet to agent when indexed; otherwise returns wallet heuristics.
@@ -303,7 +304,7 @@ paths:
     get:
       operationId: getPayeeScore
       tags: [Payees]
-      summary: Get trust score for a payee (payment-receiving wallet)
+      summary: "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: trust score for a payee (payment-receiving wallet)"
       deprecated: true
       description: |
         Deprecated since 2026-09-02: use
@@ -477,7 +478,7 @@ paths:
     post:
       operationId: batchScore
       tags: [Scores]
-      summary: Batch trust score lookup
+      summary: "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: batch trust score lookup"
       deprecated: true
       description: |
         Score up to 25 agents in a single request. Deprecated since
@@ -517,7 +518,7 @@ paths:
       summary: Attest an x402 payment settlement
       description: |
         Call after x402 payment verification. Idempotent on `txHash`.
-        Settlement history is weighted into trust scores (SCORE_WEIGHTS.x402).
+        Settlement history is weighted into trust scores.
 
         `signature` is optional but load-bearing: without a valid EIP-191
         signature by `wallet` over the canonical attestation message, the row
@@ -822,6 +823,9 @@ paths:
       operationId: deleteWebhook
       tags: [Webhooks]
       summary: Remove a webhook endpoint this key owns
+      description: |
+        Stops deliveries to one webhook endpoint registered with this API key. The id comes from
+        GET /api/v1/webhooks. An id that belongs to another key answers 404, the same as an unknown id.
       parameters:
         - name: id
           in: path
@@ -1011,6 +1015,9 @@ paths:
       operationId: deleteWatch
       tags: [Watchlist]
       summary: Remove a watch this key owns
+      description: |
+        Removes one watch this API key added. The id comes from GET /api/v1/watchlist. An id that
+        belongs to another key answers 404, the same as an unknown id.
       parameters:
         - name: id
           in: path
@@ -1045,10 +1052,8 @@ paths:
         are NOT written into the public register, so the Observatory's daily
         cadence stays clean. Key-less; IP-throttled to 5/min. `level: l1`
         triggers one real purchase through the exact same budget-reserved
-        runner the daily batch uses, and is double-gated (DEMO_L1_ENABLED and
-        the Observatory L1 flag, both off by default) plus limited to one call
-        per caller per day. While the runtime spending halt is engaged
-        (`runtime_flags.l1_spending_halt`), `level: l1` returns 503
+        runner the daily batch uses. It is off by default and limited to one call
+        per caller per day. While the runtime spending halt is engaged, `level: l1` returns 503
         `spending_halted` and nothing is signed.
       security: []
       requestBody:
@@ -1904,7 +1909,7 @@ paths:
                     type: string
                     description: Version of the delivery rate formula. v1.1-wilson95 (since rules 2026-12-08.1; v1.0 before it) is the 95% Wilson score lower bound of delivered over settled (delivered plus settled_not_delivered), in basis points, rounded down.
                   row_count: { type: integer, description: Rows in this page. }
-                  total_rows: { type: integer, description: Rows after filters, all pages. }
+                  total_rows: { type: integer, description: "Rows after filters, all pages." }
                   next_cursor: { type: string, nullable: true }
                   rows:
                     type: array
@@ -2405,7 +2410,7 @@ paths:
                   cite: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
         "429": { description: Rate limited }
-        "503": { description: Store unavailable, or anchors_head_stale with the full body }
+        "503": { description: "Store unavailable, or anchors_head_stale with the full body" }
 
   /api/v1/observatory/anchors/tx:
     post:
@@ -2416,8 +2421,8 @@ paths:
         After scripts/anchor-base.mjs broadcasts a 0-value self-transaction on Base mainnet
         (chainId 8453) with calldata `vet402-anchor:v1:YYYY-MM-DD:<rootHash>`, this route
         fetches the tx from RPC, checks receipt status, self-send, signer and calldata, then
-        stores the tx hash in ledger_anchors.anchored_tx when it was still null. Bearer
-        ANCHOR_POST_SECRET. Returns 503 when the secret or ANCHOR_BASE_SIGNER is unset.
+        stores the tx hash in ledger_anchors.anchored_tx when it was still null. Operator
+        only, with a Bearer secret. Returns 503 when the secret or the signer address is not configured.
       security: []
       requestBody:
         required: true
@@ -2435,7 +2440,7 @@ paths:
         "400": { description: invalid_request or invalid_tx_hash }
         "403": { description: anchor_post_unauthorized }
         "409": { description: anchor_tx_already_set }
-        "422": { description: Verification failed (receipt, self-send, signer, or calldata) }
+        "422": { description: "Verification failed (receipt, self-send, signer, or calldata)" }
         "503": { description: anchor_post_unconfigured or observatory_unavailable }
 
   /api/v1/observatory/ledger-corrections:
@@ -2462,10 +2467,14 @@ paths:
       operationId: postLedgerCorrection
       tags: [Observatory]
       summary: Add a ledger correction (self with a bearer token, third_party with a signature)
+      description: |
+        Appends one correction to the public list and leaves the cited row as it is. kind self is for
+        vet402 with its Bearer token. kind third_party needs a signature from a signer vet402 has listed.
+        10 requests per minute per IP.
       security: []
       responses:
         "201": { description: Added }
-        "400": { description: Bad input, or cited_row_not_found when citedRowId is not a row of citedDay }
+        "400": { description: "Bad input, or cited_row_not_found when citedRowId is not a row of citedDay" }
         "403": { description: Token or signer refused }
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
@@ -2564,6 +2573,10 @@ paths:
       operationId: getNearAiAnchorDay
       tags: [Observatory]
       summary: Canonical JSON for one NEAR AI TEE sealed UTC day
+      description: |
+        Returns the canonical payload of one UTC day of NEAR AI TEE checks, its root hash and the root
+        hash of the day before, so you can recompute the hash. sealed is true once the day is closed.
+        30 requests per minute per IP.
       security: []
       parameters:
         - name: day
@@ -2658,6 +2671,27 @@ paths:
       responses:
         "200":
           description: Counts by previous result, one vote shares, the changed pairs, scope and limits
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [answer, scope, retrievedAt, windowDays, since, afterContentCameBack, afterNoContent, noPreviousPayment, leftOut, misses, limits, humanReadable, license, licenseUrl, cite]
+                properties:
+                  answer: { type: string, description: One sentence to quote together with scope. }
+                  scope: { type: string }
+                  retrievedAt: { type: string, format: date-time }
+                  windowDays: { type: integer }
+                  since: { type: string }
+                  afterContentCameBack: { type: object, description: Payments whose previous payment in the same line brought content back. }
+                  afterNoContent: { type: object, description: Payments whose previous payment in the same line brought no content. }
+                  noPreviousPayment: { type: object, description: Payments with no earlier payment counted in the same line. }
+                  leftOut: { type: object, description: Attempts that are not in these numbers. }
+                  misses: { type: object, description: Pairs of judged purchases where one was delivered and the other was not. }
+                  limits: { type: array, items: { type: string } }
+                  humanReadable: { type: string }
+                  license: { type: string }
+                  licenseUrl: { type: string }
+                  cite: { type: string }
         "429":
           description: Rate limited
         "503":
@@ -2739,14 +2773,14 @@ paths:
         `request_payment_approval` creates nothing when a call has any argument it does not have, and answers isError with `invalid_arguments`,
         `unknown`, `did_you_mean` and `allowed`.
 
-        Limits: 120 requests per minute per IP (`MCP_RATE_PER_MIN`), 30 per
-        minute per IP for `find_x402_sellers` (`MCP_FIND_RATE_PER_MIN`) and
-        30 per minute per IP for `check_my_x402_endpoint`
-        (`MCP_SELLER_RATE_PER_MIN`), 20 per minute per IP for `check_payment_proof`
+        Limits: 120 requests per minute per IP, 30 per
+        minute per IP for `find_x402_sellers` and
+        30 per minute per IP for `check_my_x402_endpoint`,
+        20 per minute per IP for `check_payment_proof`
         (shared with POST /api/v1/payment-proof), 10 per minute per IP for
         `request_payment_approval`, 30 per minute per IP for `get_payment_approval`,
         30 per minute per IP for `check_8004_agent` (shared with GET /api/v1/erc8004/check),
-        15 per minute per IP for `gateway_pay_plan` (`MCP_GATEWAY_RATE_PER_MIN`),
+        15 per minute per IP for `gateway_pay_plan`,
         and 6 per minute per IP for `check_github_repo`, each on top of the first. The
         request body is capped at 64 KB and JSON-RPC batches are refused.
         Most tools read vet402's own database. The tools that also send outbound
@@ -2758,7 +2792,7 @@ paths:
         `get_payment_approval`, which reads USDC on Base when the signed header is no longer held,
         `check_github_repo`, which downloads one public repository from github.com and
         codeload.github.com and sends the x402 package names and versions to api.osv.dev, and
-        `gateway_pay_plan` (listed when `GATEWAY_PAY_PLAN_ENABLED` is on), which sends the
+        `gateway_pay_plan` (in tools/list when it is on), which sends the
         wallet address to the Circle Gateway API at gateway-api.circle.com.
         Calls are counted per client kind and UTC day in `client_usage_daily`
         (routes `mcp:initialize`, `mcp:check_x402_seller`,
@@ -2827,7 +2861,7 @@ paths:
               schema: { type: object, additionalProperties: true }
         "503":
           description: |
-            `mcp_disabled` when the entry is switched off (`MCP_ENABLED=false`),
+            `mcp_disabled` when the entry is switched off,
             or `temporarily_unavailable` with `Retry-After: 30` when the
             database or the rate-limit store cannot be read.
           content:
@@ -2837,6 +2871,9 @@ paths:
       operationId: mcpEntryGet
       tags: [MCP]
       summary: Not served (stateless server, no SSE stream)
+      description: |
+        A client that asks for text/html is sent to /docs/mcp with a 303. Any other GET answers 405,
+        because this server opens no SSE stream. Send POST with JSON-RPC.
       security: []
       responses:
         "405":
@@ -2850,6 +2887,8 @@ paths:
       operationId: mcpEntryDelete
       tags: [MCP]
       summary: Not served (no session to end)
+      description: |
+        Answers 405. The server is stateless and keeps no session to end. Send POST with JSON-RPC.
       security: []
       responses:
         "405":
@@ -2884,7 +2923,7 @@ paths:
     get:
       operationId: checkX402SellerPaid
       tags: [Observatory]
-      summary: Did this x402 seller deliver when vet402 paid it
+      summary: "Use /api/v1/check to decide before paying. Use this only when you want no cap per day and will pay 0.002 USDC on Base: did this x402 seller deliver when vet402 paid it"
       description: |
         Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.
         The same fields as `GET /api/v1/check` for one seller URL, plus `history`
@@ -2996,10 +3035,10 @@ paths:
         `allowed`. Bad `url` is 400 `invalid_url`; bad `method` is 400
         `invalid_method`; bad `network` is 400 `invalid_network`. Store read errors
         are 503 `temporarily_unavailable` (`Cache-Control: no-store`).
-        When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt
+        When receipt signing is on, the body also carries receipt
         (input_sha256, verdict, as_of, signer, signature). POST
         /api/v1/receipts/verify checks that signature with no API key. When
-        the variable is unset, receipt is omitted and the rest of the body
+        it is off, receipt is omitted and the rest of the body
         stays as it is.
         No API key is needed. An invalid Bearer key is treated as keyless: the
         account block list does not apply and the response carries
@@ -3072,9 +3111,13 @@ paths:
                       allowed:
                         type: array
                         items: { type: string }
-                      expected: { type: string, enum: [method, network] }
+                      expected: { type: string, enum: [method, network, url] }
+                      hint: { type: string, description: "The right parameter name, when the query had another one." }
+                      example: { type: string, format: uri, description: A URL that works as it is. }
                       message: { type: string }
                       documentation: { type: string, format: uri }
+        "402":
+          description: keyless_daily_limit. The free key-less calls of this IP for the UTC day are used. x402 payment terms on Base in accepts and PAYMENT-REQUIRED.
         "429":
           description: >-
             Per-IP minute cap (`rate_limited`, same bucket as GET /api/v1/resolve).
@@ -3100,7 +3143,7 @@ paths:
     get:
       operationId: decisionX402Seller
       tags: [Observatory]
-      summary: Seller decision by URL, same body as GET /api/v1/check
+      summary: "Use /api/v1/check to decide before paying. Use this only when you send an API key: seller decision by URL, same body as GET /api/v1/check"
       description: |
         Same JSON body, per-minute limit per IP, and RateLimit-* headers as `GET /api/v1/check`.
         Without a key, the first 100 calls per IP each UTC day are free, counted together with `GET /api/v1/check`
@@ -3265,7 +3308,7 @@ paths:
                   - l1_delivered
                 truncated: false
                 next_action: >-
-                  Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment
+                  Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment
                   can still fail after you pay.
                 spending_halted: false
                 verified_terms:
@@ -3596,6 +3639,7 @@ paths:
         keys used, keys issued, paid subscriptions and npm downloads, counted from the usage tables on each read.
         No cookie and no IP address is used. Keyed call totals are null with calls_withheld true when fewer than
         3 key owners made them. A figure that could not be read is null, not 0. HTML: https://vet402.com/stats. CC BY 4.0.
+      security: []
       responses:
         "200":
           description: Usage stats
@@ -3839,19 +3883,19 @@ paths:
           required: false
           schema: { type: boolean }
           description: |
-            When PROTECT_RANKING_BLEND_ENABLED is true (default off), true keeps only sellers whose
-            listing host and pay_to both match the signed Protect registry. When the flag is off,
+            Off by default. When the operator turns it on, true keeps only sellers whose
+            listing host and pay_to both match the signed Protect registry. While it is off,
             true is 400 invalid_query with reason_code protect_ranking_blend_disabled.
         - in: query
           name: capability_tags
           required: false
           schema: { type: string }
           description: |
-            When PROTECT_RANKING_BLEND_ENABLED is true (default off), a comma-separated list of up to
+            Off by default. When the operator turns it on, a comma-separated list of up to
             five controlled capability tags (same vocabulary as MCP find_x402_sellers). Unknown tags
-            are 400 invalid_capability_tag. When the flag is off, a non-empty list is 400 invalid_query
+            are 400 invalid_capability_tag. While it is off, a non-empty list is 400 invalid_query
             with reason_code protect_ranking_blend_disabled.
-            When the flag is on and this filter is sent but the tag table is unavailable, the handler
+            When it is on and this filter is sent but the tag table is unavailable, the handler
             returns 503 temporarily_unavailable with reason capability_tags_unavailable.
         - in: query
           name: pay_network
@@ -4061,10 +4105,10 @@ paths:
                             reason: { type: string, nullable: true }
                         wilson_lower_bound:
                           type: number
-                          description: Present on each alternative when PROTECT_RANKING_BLEND_ENABLED is true, including plain find with no discovery filter.
+                          description: Present on each alternative when the Protect ranking filters are on (off by default), including plain find with no discovery filter.
                         protect_adjusted_lower_bound:
                           type: number
-                          description: Present with wilson_lower_bound when PROTECT_RANKING_BLEND_ENABLED is true, including plain find with no discovery filter.
+                          description: Present with wilson_lower_bound when the Protect ranking filters are on (off by default), including plain find with no discovery filter.
                         protect_supported:
                           type: boolean
                           description: Whether the listing host and pay_to match the signed Protect registry.
@@ -4072,7 +4116,7 @@ paths:
                           nullable: true
                           type: array
                           items: { type: string }
-                          description: Operator-assigned capability tags for the listing. Null when PROTECT_RANKING_BLEND_ENABLED is true and the tag table cannot be read. An empty array means the listing has no registered tags.
+                          description: Operator-assigned capability tags for the listing. Null when the Protect ranking filters are on and the tag table cannot be read. An empty array means the listing has no registered tags.
                         capability_tags_reason:
                           type: string
                           enum: [capability_tags_unavailable]
@@ -4107,7 +4151,7 @@ paths:
                     description: "Wilson 95% lower-bound formula version. v1.1-wilson95 (since rules 2026-12-08.1) uses paid_attempts_30d minus result_unseen_30d as the denominator. v1.0-wilson95 used paid_attempts_30d."
                   rules_version:
                     type: string
-                    description: "Decision rules version (DECISION_RULES_VERSION) for the ranking cutoff."
+                    description: "Decision rules version for the ranking cutoff."
                   as_of: { type: string, format: date-time }
                   license: { type: string }
                   limit: { type: integer, minimum: 1, maximum: 10, description: The limit applied. Present only when limit was sent. }
@@ -4151,7 +4195,9 @@ paths:
                       allowed:
                         type: array
                         items: { type: string }
-                      expected: { type: string, enum: [limit], description: Present when limit is the value to fix. }
+                      expected: { type: string, enum: [limit, q], description: The parameter to fix. }
+                      hint: { type: string, description: "The right parameter name, when the query had another one." }
+                      example: { type: string, format: uri, description: A URL that works as it is. }
                       message: { type: string }
                       reason:
                         type: string
@@ -4423,12 +4469,13 @@ paths:
     post:
       operationId: postSafePayProtectEligibility
       tags: [Protect]
-      summary: Check vet402 Protect routing for one x402 URL (P1-3)
+      x-vet402-status: "off"
+      summary: "[Off on vet402.com] Check vet402 Protect routing for one x402 URL"
       description: |
         Key-less. Returns the protect block and next_action that safe_pay_plan would add when
-        SAFE_PAY_PLAN_PROTECT_ENABLED is true on this deployment. With protect_mode require,
+        this route is on. With protect_mode require,
         returns 503 E_PROTECT_UNAVAILABLE when @vet402/sdk protect_pay cannot proceed
-        (retryable for session_uneconomic and bridge_unavailable). When the feature flag is off,
+        (retryable for session_uneconomic and bridge_unavailable). While the route is off, it
         returns 404 E_NOT_ENABLED. Does not move funds.
       security: []
       requestBody:
@@ -4471,7 +4518,7 @@ paths:
         "400":
           description: Invalid JSON or input.
         "404":
-          description: SAFE_PAY_PLAN_PROTECT_ENABLED is false on this deployment.
+          description: E_NOT_ENABLED. The route is off.
         "429": { description: E_RATE_LIMITED. More than 30 requests in a minute from one network. }
         "503":
           description: >-
@@ -4831,7 +4878,7 @@ paths:
                   count: { type: integer }
                   retrieved_at: { type: string, format: date-time }
                   license: { type: string, example: CC-BY-4.0 }
-        "400": { description: invalid_url, invalid_limit or invalid_query }
+        "400": { description: "invalid_url, invalid_limit or invalid_query" }
         "429": { description: Rate limited }
         "503": { description: observatory_unavailable }
 
@@ -4868,7 +4915,7 @@ paths:
                   history: { type: array, items: { $ref: "#/components/schemas/PurchaseReceipt" } }
                   retrieved_at: { type: string, format: date-time }
         "400": { description: invalid_purchase_id }
-        "404": { description: not_found (no receipt for this purchase, or receipts_enabled false) }
+        "404": { description: "not_found (no receipt for this purchase, or receipts_enabled false)" }
         "429": { description: Rate limited }
 
   /api/v1/receipts/{purchaseId}/proof:
@@ -4952,16 +4999,17 @@ paths:
     get:
       operationId: getPriceReference
       tags: [Observatory]
-      summary: Signed delivery-adjusted price reference for a use bucket
+      x-vet402-status: "off"
+      summary: "[Off on vet402.com] Signed delivery-adjusted price reference for a use bucket"
       description: |
-        Behind PRICE_REFERENCE_ENABLED. Default off. While the flag is off the path answers 404 like an unknown API route.
+        Off by default. While it is off the path answers 404 like an unknown API route.
         Key-less read of price_reference.v1 for one of the 16 capability use_bucket values.
         Aggregates active listings and vet402 L1 settled purchases in the last 30 days.
         When listings_n is below 3 or distinct_settled_30d is below 10, status is insufficient_sample
         and price_usd, effective_price_median_usd, and delivered_per_dollar are null.
         When settled purchases exist, status stays insufficient_sample unless at least 1 listing has a USD-readable price and USD-settled endpoints are at least 10.
         delivered_rate_30d, effective_price_median_usd, and delivered_per_dollar stay null unless at least 10 settled USD purchases in the bucket have payload_non_empty recorded (rows with an unknown payload, a 202 whose result vet402 has not seen, a paid request with no HTTP answer and a paid 4xx are excluded from the rate, and a 202 whose result vet402 fetched later counts as delivered).
-        MCP get_price_reference is listed only when PRICE_REFERENCE_ENABLED is on and returns the same JSON shape.
+        MCP get_price_reference is listed only when this route is on and returns the same JSON shape.
       security: []
       parameters:
         - in: query
@@ -5000,17 +5048,18 @@ paths:
         "400":
           description: missing_use_bucket, invalid_use_bucket, or invalid_network
         "404":
-          description: PRICE_REFERENCE_ENABLED is off. Default off. Same JSON 404 as an unknown API path.
+          description: The route is off (the default). Same JSON 404 as an unknown API path.
         "503":
           description: temporarily_unavailable or signature_unavailable
   /api/v1/price-reference/bulk:
     get:
       operationId: getPriceReferenceBulk
       tags: [Observatory]
-      summary: Reserved bulk time series (disabled by default)
+      x-vet402-status: "off"
+      summary: "[Off on vet402.com] Reserved bulk time series"
       description: |
-        Behind PRICE_REFERENCE_ENABLED and PRICE_REFERENCE_BULK_ENABLED. Default off.
-        Returns 404 unless both flags are true. No payment is taken in the current release.
+        Off by default.
+        Returns 404 while it is off. No payment is taken in the current release.
       security: []
       responses:
         "404":
@@ -5022,9 +5071,10 @@ paths:
     post:
       operationId: verifyMandate
       tags: [Trust]
-      summary: Verify enterprise payment mandate (P3-1)
+      x-vet402-status: "off"
+      summary: "[Off on vet402.com] Verify enterprise payment mandate"
       description: |
-        Keyless. Off by default until `MANDATE_VERIFY_ENABLED` is true (same
+        Keyless. Off by default (same
         switch as MCP `verify_mandate`). Bodies over 64 KiB return 413.
         60 requests per minute per IP.
       requestBody:
@@ -5086,7 +5136,7 @@ paths:
         "400":
           description: invalid_mandate_input.
         "403":
-          description: mandate_verify_disabled when MANDATE_VERIFY_ENABLED is off.
+          description: mandate_verify_disabled while the route is off.
         "413":
           description: body_too_large when the body is over 64 KiB.
         "429":
@@ -5098,9 +5148,10 @@ paths:
     post:
       operationId: verifyParentOrderRef
       tags: [Trust, Protect]
-      summary: Verify subcontract parentOrderRef (P3-3)
+      x-vet402-status: "off"
+      summary: "[Off on vet402.com] Verify subcontract parentOrderRef"
       description: |
-        Keyless. Off by default until `PARENT_ORDER_REF_ENABLED` is true (same
+        Keyless. Off by default (same
         switch as MCP `verify_parent_order_ref`). Validates intermediary B EIP-712
         SubcontractBind and optional salted parent_reveal. Responses include
         `parent_commitment` only, never raw parent paymentInfoHash. 60 requests
@@ -5180,7 +5231,7 @@ paths:
         "400":
           description: invalid_parent_order_ref_request.
         "403":
-          description: parent_order_ref_disabled when PARENT_ORDER_REF_ENABLED is off.
+          description: parent_order_ref_disabled while the route is off.
         "429":
           description: Rate limited (60 requests per minute per IP).
         "503":
@@ -5190,15 +5241,17 @@ paths:
     get:
       operationId: getAgentTrustProfile
       tags: [Trust]
-      summary: Signed agent-level trust profile (public read)
+      x-vet402-status: "off"
+      summary: "[Off on vet402.com] Signed agent-level trust profile"
       description: |
-        Keyless. Off by default until `AGENT_TRUST_PROFILE_ENABLED` is true (same
+        Keyless. Off by default (same
         switch as MCP `get_agent_trust_profile`). Pass at least one of agentId
         (ERC-8004 decimal token id), origin (https seller URL or hostname), or payTo
         (0x address). chain defaults to eip155:8453. Returns agent_trust_profile.v1
         with identities, catalog listings, aggregate verdict, and an Ed25519
         signature envelope (RFC 8785 JCS; verify with /.well-known/vet402-keys.json).
         30 requests per minute per IP.
+      security: []
       parameters:
         - name: agentId
           in: query
@@ -5225,7 +5278,7 @@ paths:
         "400":
           description: missing_query or invalid_agent_id.
         "403":
-          description: agent_trust_profile_disabled when AGENT_TRUST_PROFILE_ENABLED is off.
+          description: agent_trust_profile_disabled while the route is off.
         "429":
           description: Rate limited (30 requests per minute per IP).
         "503":
@@ -5235,9 +5288,10 @@ paths:
     post:
       operationId: postVerifyAgreedTerms
       tags: [Trust]
-      summary: Verify AgreedTerms dual signatures and capture bounds (P3-2)
+      x-vet402-status: "off"
+      summary: "[Off on vet402.com] Verify AgreedTerms dual signatures and capture bounds"
       description: |
-        Keyless. Off by default until `PROTECT_AGREED_TERMS_ENABLED` is true (same
+        Keyless. Off by default (same
         switch as MCP `verify_agreed_terms`). Verifies EIP-712 Vet402AgreedTerms
         buyer and seller signatures, quote deadline (`E_QUOTE_EXPIRED` when expired),
         `payment_info_hash` matching the signed payment, and
@@ -5259,7 +5313,7 @@ paths:
         "400":
           description: invalid_request or invalid_json.
         "403":
-          description: agreed_terms_disabled when PROTECT_AGREED_TERMS_ENABLED is off.
+          description: agreed_terms_disabled while the route is off.
         "413":
           description: payload_too_large when the body exceeds 64 KiB.
         "429":
@@ -5273,8 +5327,8 @@ paths:
       tags: [Protect]
       summary: Signed trust view for one seller origin (vet402 Protect bridge)
       description: |
-        Bearer PROTECT_VET402_API_KEY only. The key is issued to the Protect service,
-        scope protect-bridge, and draws no paid credits. vet402 builds a TrustScoreView
+        Bearer key issued to the Protect service only,
+        scope protect-bridge. It draws no paid credits. vet402 builds a TrustScoreView
         from existing measurements and signs it with Ed25519 (keys at
         /.well-known/vet402-trust-keys.json, looked up by keyId). The signature covers
         the RFC 8785 JCS of the body without signature, so keyId is signed too. UNKNOWN means vet402 has no record for
@@ -5329,7 +5383,8 @@ paths:
     get:
       operationId: getSellerAttestation
       tags: [Protect]
-      summary: Signed seller performance attestation (seller_attestation.v1, P2-3)
+      x-vet402-status: "off"
+      summary: "[Off on vet402.com] Signed seller performance attestation (seller_attestation.v1)"
       description: |
         Key-less read. Returns a signed seller_attestation.v1 JSON document for one seller
         origin (hostname or https URL). vet402 evidence is from existing vet402 purchase
@@ -5339,6 +5394,7 @@ paths:
         is at most 7 days in signature_envelope.expires_at. Revoked attestations are listed
         at /.well-known/vet402-revoked-attestations.json (Cache-Control max-age=300).
         30 requests per minute per IP. When signing keys are unset, returns 503 unavailable.
+      security: []
       parameters:
         - name: origin
           in: query
@@ -5376,8 +5432,8 @@ paths:
       tags: [Protect]
       summary: Ingest one signed Protect order outcome (vet402 Protect bridge)
       description: |
-        Bearer PROTECT_VET402_API_KEY only. The body is protect_outcome.v1
-        (OrderOutcomeReport) with an Ed25519 signature from PROTECT_BRIDGE_SIGNING_KEY
+        Bearer key issued to the Protect service only. The body is protect_outcome.v1
+        (OrderOutcomeReport) with an Ed25519 signature from the Protect service
         (public keys at the Protect host /.well-known/vet402-protect-keys.json).
         Idempotency-Key header must equal body.idempotencyKey. Same key and identical
         body returns 200 with replay true. Same key and a different body returns 409
@@ -5440,9 +5496,10 @@ paths:
     post:
       operationId: postProtectBridgeDeclaration
       tags: [Protect]
-      summary: Register seller declaration.v2 acceptance criteria (Protect bridge, P2-1)
+      x-vet402-status: "off"
+      summary: "[Off on vet402.com] Register seller declaration.v2 acceptance criteria (Protect bridge)"
       description: |
-        Bearer PROTECT_VET402_API_KEY only. Requires PROTECT_DECLARATION_V2_ENABLED=true.
+        Bearer key issued to the Protect service only. Off by default.
         Registers protect_declaration_registration.v1 with declaration_acceptance.v2 bounds.
         Invalid acceptance (for example minBytes > maxBytes, out-of-range bounds, unsupported
         JSON Schema keywords, or jsonSchemaSha256 mismatch) returns 400 E_INVALID_DECLARATION.
@@ -5500,9 +5557,10 @@ paths:
     post:
       operationId: postProtectBridgeDeclarationEvaluate
       tags: [Protect]
-      summary: Evaluate declaration.v2 acceptance rules for one delivery (P2-1)
+      x-vet402-status: "off"
+      summary: "[Off on vet402.com] Evaluate declaration.v2 acceptance rules for one delivery"
       description: |
-        Bearer PROTECT_VET402_API_KEY only. Requires PROTECT_DECLARATION_V2_ENABLED=true.
+        Bearer key issued to the Protect service only. Off by default.
         Loads the latest registration for origin and declarationHash, applies deterministic
         rule_violation rules (schema, size, freshness, latency for zkTLS only), and enforces
         M92 NoAcceptanceFailWithoutProof before returning violations. 600 reads per minute per
@@ -5555,9 +5613,10 @@ paths:
     post:
       operationId: postProtectBridgeAgreedTermsEvaluate
       tags: [Protect]
-      summary: Evaluate AgreedTerms for one capture (Protect bridge, P3-2)
+      x-vet402-status: "off"
+      summary: "[Off on vet402.com] Evaluate AgreedTerms for one capture (Protect bridge)"
       description: |
-        Bearer PROTECT_VET402_API_KEY only. Requires PROTECT_AGREED_TERMS_ENABLED=true.
+        Bearer key issued to the Protect service only. Off by default.
         Verifies dual EIP-712 signatures, quote deadline, and capture bounds for M30.
         Expired quotes return reason_code agreed_terms_expired with protect_error_code
         E_QUOTE_EXPIRED. Capture bound violations return protect_error_code E_CAPTURE_BOUNDS.
@@ -5880,7 +5939,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
         "429": { description: Rate limited }
-        "503": { description: Chain read did not finish, or the rate limit store is unavailable }
+        "503": { description: "Chain read did not finish, or the rate limit store is unavailable" }
 
   /api/v1/after-pay:
     post:
@@ -5948,7 +6007,7 @@ paths:
             schema:
               type: object
               properties:
-                paymentResponse: { type: string, description: Seller PAYMENT-RESPONSE header, base64 JSON. }
+                paymentResponse: { type: string, description: "Seller PAYMENT-RESPONSE header, base64 JSON." }
                 network: { type: string, description: Chain id or name. Used when paymentResponse is left out. }
                 transaction: { type: string, description: Transaction hash. Used when paymentResponse is left out. }
                 payer: { type: string, description: The wallet that paid. vet402 reads the transfer from it in the transaction. }
@@ -6162,7 +6221,7 @@ paths:
                   totals:
                     type: object
                     properties:
-                      payments: { type: integer, description: Payments read, at most 2000. The verdict counts and amounts cover these. }
+                      payments: { type: integer, description: "Payments read, at most 2000. The verdict counts and amounts cover these." }
                       rows_read: { type: integer }
                       truncated: { type: boolean, description: The month has more than 2000 payments. vet402 does not count the rest. }
                       delivered: { type: integer }
@@ -6199,7 +6258,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
         "429": { description: Rate limited }
-        "503": { description: The read did not finish, or the rate limit store is unavailable }
+        "503": { description: "The read did not finish, or the rate limit store is unavailable" }
 
   /api/v1/after-pay/refund-basis:
     post:
@@ -6225,7 +6284,7 @@ paths:
             schema:
               type: object
               properties:
-                paymentResponse: { type: string, description: Seller PAYMENT-RESPONSE header, base64 JSON. }
+                paymentResponse: { type: string, description: "Seller PAYMENT-RESPONSE header, base64 JSON." }
                 network: { type: string }
                 transaction: { type: string }
                 payer: { type: string }
@@ -6265,7 +6324,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
         "429": { description: Rate limited }
-        "503": { description: Chain or catalog read did not finish, or the rate limit store is unavailable }
+        "503": { description: "Chain or catalog read did not finish, or the rate limit store is unavailable" }
 
   /api/v1/resolve:
     get:
@@ -6273,7 +6332,7 @@ paths:
       tags: [Resolve]
       summary: Reverse lookup — URL, domain, address, tx hash or payee_id in, canonical objects out
       description: |
-        Product spec §7.3. `q` is classified by shape: a URL resolves to its
+        `q` is classified by shape: a URL resolves to its
         Resource (`resource_id` = sha256(method + " " + canonical_url)) and the
         endpoints on that host; a domain to its endpoints; an address (0x or
         base58) or a `payee_id` (`chain:address`) to the endpoints that declare
@@ -6362,7 +6421,7 @@ paths:
       tags: [Resolve]
       summary: Resource by resource_id (sha256 hex)
       description: |
-        Product spec §9.1. The Resource record (canonical URL, method,
+        The Resource record (canonical URL, method,
         payee_id, catalog status) with its payees and links to `/decision`,
         `/facts` and the observatory page. Key-less; 120/min.
       security: []
@@ -6388,7 +6447,7 @@ paths:
       tags: [Resolve]
       summary: Endpoint by endpoint_id (sha256 hex) or legacy observatory uuid
       description: |
-        Product spec §9.1. `endpoint_id` = sha256(origin + pathname_prefix).
+        `endpoint_id` = sha256(origin + pathname_prefix).
         The observatory uuid used by /observatory/e/{id} is accepted too, so
         existing links keep resolving. Key-less; 120/min.
       security: []
@@ -6414,7 +6473,7 @@ paths:
       tags: [Resolve]
       summary: payee → endpoints[]
       description: |
-        Product spec §7.3. `payeeId` is `chain:address` (EVM lowercased,
+        `payeeId` is `chain:address` (EVM lowercased,
         Solana base58 as-is); a bare 0x address is read as Base, a bare base58
         address as Solana mainnet. Key-less; 120/min.
       security: []
@@ -6439,7 +6498,7 @@ paths:
       tags: [Resolve]
       summary: endpoint → payees[]
       description: |
-        Product spec §7.3. Every payee_id declared by resources under the same
+        Every payee_id declared by resources under the same
         endpoint_id, with the number of resources naming each. Key-less; 120/min.
       security: []
       parameters:
@@ -6464,7 +6523,7 @@ paths:
       tags: [RWA]
       summary: Stock Token track record of one address on Robinhood Chain — reconstruction only
       description: |
-        docs/rwa/SPEC.md §7 and patches 018 to 023 (rwa-recon-0.3). Rebuilds the
+        Method: docs/rwa/SPEC.md in the vet402 repository (rwa-recon-0.3). Rebuilds the
         address's history in the canonical Stock Tokens of Robinhood's own
         list (195, frozen in packages/rwa/registry.json): token Transfers,
         Uniswap v3/v4 swaps verified against the official factory and
@@ -6533,7 +6592,7 @@ paths:
                         token: { type: string }
                         canonical: { type: boolean }
                         raw: { type: string, description: uint256 as a decimal string }
-                        shares_ui: { type: string, description: raw × uiMultiplier / 1e18, 8 decimals }
+                        shares_ui: { type: string, description: "raw × uiMultiplier / 1e18, 8 decimals" }
                         usd: { type: string, nullable: true, description: null while the feed is stale or when the token has no feed }
                         usd_reason: { type: string, nullable: true, enum: [feed_stale, no_feed] }
                         feed: { type: string, nullable: true }
@@ -6559,9 +6618,9 @@ paths:
                               time: { type: string, format: date-time }
                               effective_at: { type: string, format: date-time }
                               tx: { type: string }
-                              multiplier_before: { type: string, description: uiMultiplier, 18 decimals, integer string }
+                              multiplier_before: { type: string, description: "uiMultiplier, 18 decimals, integer string" }
                               multiplier_after: { type: string }
-                              ratio: { type: string, description: multiplier_after / multiplier_before, a number and never a label }
+                              ratio: { type: string, description: "multiplier_after / multiplier_before, a number and never a label" }
                               held: { type: boolean, nullable: true, description: the wallet held the token right after the update; null when its history was not walked }
                               wallet_raw_at: { type: string, nullable: true }
                               wallet_shares_before: { type: string, nullable: true }
@@ -6629,7 +6688,7 @@ paths:
                               - reference_code_not_listed
                               - mimics_counterparty
                               - not_canonical_address
-                        needs_review: { type: boolean, description: Stock Token proxy code outside Robinhood's list, left for a human }
+                        needs_review: { type: boolean, description: "Stock Token proxy code outside Robinhood's list, left for a human" }
                         direction: { type: string, enum: [received, sent] }
                         counterparty: { type: string }
                         mimics: { type: string, nullable: true }
@@ -6691,7 +6750,7 @@ paths:
                   registry_tokens: { type: integer, example: 195 }
                   held_tokens: { type: integer, example: 0 }
                   history_checked: { type: string, enum: [every_canonical_token, nvda_only] }
-                  sent_tx_count: { type: integer, nullable: true, description: transactions the address has sent (its nonce), null for a contract }
+                  sent_tx_count: { type: integer, nullable: true, description: "transactions the address has sent (its nonce), null for a contract" }
                   is_contract: { type: boolean }
                   gaps: { type: array, items: { type: string } }
                   detail: { type: string }
@@ -6849,14 +6908,14 @@ paths:
       tags: [Observatory]
       summary: L0–L2 facts for one endpoint — measurement records only, no score
       description: |
-        Product spec §8.1 / §9.1. `facts.l0` (published verdict, dialect),
+        `facts.l0` (published verdict, dialect),
         `facts.l1` (n_delivered / n_settled / n_attempts, p50/p95, last
         purchase_id), `facts.l2` (conform | mismatch | undeclared | not_checked with the
         declaration hash), availability, offer_stability, payees, and the 30-day
         settlement counts raw and real side by side. `freshness` carries the
         observation times; `evidence` links the public receipts. Contains no
-        trustScore and no recommendation by design (§8.3). `id` is the
-        observatory uuid or the §5 endpoint_id. Key-less; 120/min.
+        trustScore and no recommendation by design. `id` is the
+        observatory uuid or the endpoint_id. Key-less; 120/min.
       security: []
       parameters:
         - in: path
@@ -6878,12 +6937,12 @@ paths:
     get:
       operationId: getResourceDecision
       tags: [Decision]
-      summary: Pre-payment / pre-service decision with the facts that produced it
+      summary: "Use /api/v1/check to decide before paying. Use this only when you hold a resource_id or are a seller checking a payer (role=payee): decision with the facts that produced it"
       description: |
-        When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt.
+        When receipt signing is on, the body also carries receipt.
         POST /api/v1/receipts/verify checks that signature with no API key.
-        When the variable is unset, receipt is omitted and the rest of the body stays as it is.
-        Product spec §8.3 / §9.1. `role=payer` (default) answers "what did"
+        When it is off, receipt is omitted and the rest of the body stays as it is.
+        `role=payer` (default) answers "what did"
         vet402 record when it paid this URL in the last 30 days?" from L0
         liveness, L1 settle-through and L2 conformance. An ALLOW can carry
         `l2_undeclared`: the listing declared no output to compare with.
@@ -6904,7 +6963,7 @@ paths:
         result. Otherwise the decision is computed again. Answers to
         keyed calls carry `Cache-Control: private, no-store`.
         1 unit per call.
-        Key-less reads (AQ-053, 2026-09-07): with no `Authorization` header
+        Key-less reads (since 2026-09-07): with no `Authorization` header
         the same body is returned under a per-IP window of 60/min
         (since 2026-11-15, 10/min before). Without a key the transitional
         `score` is not read, so `include_score=1` returns `score: null`
@@ -6912,7 +6971,6 @@ paths:
         (`rate_limited` on 429, `RateLimit-*` headers on the wire);
         `Idempotency-Key` and customer allow/block lists apply only to keyed
         calls. A present-but-invalid key is still 401, never anonymous.
-        `DECISION_KEYLESS_READ=0` restores key-only access.
         Without an API key, the first 100 calls per IP each UTC day are free, counted together with
         `GET /api/v1/check` (and the /check page), `GET /api/v1/decision` and the MCP tools except check_x402_seller.
         After that the call answers 402 `keyless_daily_limit`, or 429 when no payment rail is configured, for a resource vet402 has a verdict for.
@@ -6996,7 +7054,7 @@ paths:
           name: max_per_tx_usd
           required: false
           schema: { type: number, exclusiveMinimum: 0, default: 1 }
-          description: The caller's per-payment ceiling in USD. Default equals the SDK's DEFAULT_MAX_PER_TX_USD.
+          description: The caller's per-payment ceiling in USD. Default equals the default per-payment cap in @vet402/sdk.
         - in: query
           name: min_l1_deliveries
           required: false
@@ -7063,7 +7121,7 @@ paths:
       tags: [Census]
       summary: Settlement census — raw and real side by side
       description: |
-        Product spec §7.2 / §9.1. `settlements_raw` counts every indexed
+        `settlements_raw` counts every indexed
         x402-related settlement in the window. `settlements_real` leaves out
         wash_flag self_deal, circular, test (wallets vet402 pays from), and
         measurement (the published list of other measurement services). Both
@@ -7100,7 +7158,7 @@ paths:
       tags: [Observatory]
       summary: Correction log — public verdicts that changed after publication
       description: |
-        Product spec §10. Every row is a published verdict that was later
+        Every row is a published verdict that was later
         overturned or completed: `dispute_remeasure` (a seller's signed dispute
         triggered a re-measurement over a separate path that overturned the
         verdict), `settlement_backfill` (a claimed settlement was later
@@ -7336,7 +7394,7 @@ paths:
     get:
       operationId: getTradeDisputeDay
       tags: [Observatory]
-      summary: "Draft: E6 trade dispute day root"
+      summary: "Draft: trade dispute day root"
       description: Draft. One UTC day of trade dispute leg commitments and the chained root hash.
       security: []
       parameters:
@@ -7387,7 +7445,7 @@ paths:
     get:
       operationId: getTradeDispute
       tags: [Observatory]
-      summary: "Draft: public E6 trade dispute JSON for one trade id (P2)"
+      summary: "Draft: public trade dispute JSON for one trade id"
       description: |
         Draft on Base Sepolia. tradeId is the auth-capture payment info hash
         (0x plus 64 lowercase hex). purchaseId is rejected. vet402 lists each
@@ -7547,7 +7605,7 @@ paths:
         definition embedded. Facts
         summarized — weighting is the caller's. API key required (1 unit).
       responses:
-        "200": { description: Flags, counts, definition }
+        "200": { description: "Flags, counts, definition" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "503": { description: Store unavailable }
@@ -7556,7 +7614,7 @@ paths:
     get:
       operationId: getPayeeVerdictFast
       tags: [Scores]
-      summary: verify-at-settle — cached verdict, never computes
+      summary: "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: cached payee verdict at settle time, nothing is computed"
       deprecated: true
       description: |
         Deprecated since 2026-09-02 with the payee score it caches; since
@@ -7592,8 +7650,8 @@ paths:
       summary: Record interest in paid surfaces / design partnership
       description: |
         Stores an email + interest. Sends nothing — no automated emails; a
-        human reads the list. Paid surfaces stay off until the economic-
-        capture gates (docs/economic-capture-design.md §5) are passed. 5/min.
+        human reads the list. Paid surfaces stay off until vet402
+        opens them. 5/min.
       security: []
       requestBody:
         required: true
@@ -7848,7 +7906,7 @@ paths:
                   retrievedAt: { type: string, format: date-time }
                   license: { type: string, description: CC-BY-4.0 }
                   licenseUrl: { type: string, format: uri }
-                  cite: { type: string, description: The citation to use, with the retrieval time. }
+                  cite: { type: string, description: "The citation to use, with the retrieval time." }
                   humanReadable: { type: string, format: uri }
                   methodology: { type: string, format: uri }
                   days:
@@ -8149,7 +8207,7 @@ paths:
                   retrievedAt: { type: string, format: date-time }
                   license: { type: string, description: CC-BY-4.0 }
                   licenseUrl: { type: string, format: uri }
-                  cite: { type: string, description: The citation to use, with the retrieval time. }
+                  cite: { type: string, description: "The citation to use, with the retrieval time." }
                   humanReadable: { type: string, format: uri }
                   methodology: { type: string, format: uri }
                   erc8004:
@@ -8171,11 +8229,11 @@ paths:
                       checkedAt: { type: string, format: date-time }
                       readAt: { type: string, format: date-time }
                       reason: { type: string, description: Present only when status is unavailable. }
-                      about: { type: string, description: One line on what is counted, how a payTo with several agents is counted, and what readAt means. }
+                      about: { type: string, description: "One line on what is counted, how a payTo with several agents is counted, and what readAt means." }
                       scannedAgents: { type: integer, description: Agent rows in the Base owner index. }
                       matchedAgents: { type: integer }
                       matchedPayTo: { type: integer }
-                      matchedPurchases: { type: integer, description: Purchase attempt rows whose payTo matched, each counted once. }
+                      matchedPurchases: { type: integer, description: "Purchase attempt rows whose payTo matched, each counted once." }
                       matchedSettled: { type: integer, description: The part of matchedPurchases with status settled. }
                       byChain:
                         type: object
@@ -8911,6 +8969,9 @@ paths:
       operationId: unregisterObservatoryWatch
       tags: [Observatory]
       summary: Remove this key's observatory watch on a wallet
+      description: |
+        Stops endpoint.delisted events for one wallet registered with this API key. Send the wallet
+        address in the JSON body. Watches of other keys stay as they are.
       requestBody:
         required: true
         content:
@@ -9104,7 +9165,7 @@ paths:
 
         Rates move as the sample grows: cite them with `generatedAt`.
 
-        Product spec §12 (2026-09-02) adds the measuring instrument's own
+        Since 2026-09-02 it also carries the measuring instrument's own
         quality: `l0` (false-fail rate = published fails overturned to pass
         within 7 days, target < 3%; false-pass rate = published passes whose
         next probe was no_402, target < 2%; null below the minimum sample),
@@ -9291,7 +9352,7 @@ paths:
       tags: [Scores]
       summary: One fixed agent, scored live, with no key
       description: |
-        Scores a single agent chosen server-side (`DEMO_AGENT_ID`) so anyone can
+        Scores a single agent chosen server-side so anyone can
         see a real computed verdict without an account. Nothing in the request
         selects what gets scored — this is a demo, not a free lookup API.
         10 requests per minute per IP.
@@ -10832,7 +10893,7 @@ components:
         as_of: '2026-12-28T00:00:00.000Z'
         truncated: false
         next_action: >-
-          Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment
+          Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment
           can still fail after you pay.
         rules_version: 2026-12-24.2
         alternatives: []
@@ -10909,7 +10970,7 @@ components:
         as_of: '2026-12-28T00:00:00.000Z'
         truncated: false
         next_action: >-
-          Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment
+          Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment
           can still fail after you pay.
         rules_version: 2026-12-24.2
         alternatives: []
@@ -10925,7 +10986,7 @@ components:
       description: >-
         Ed25519 signature over RFC 8785 (JCS) bytes of
         `{"v":1,"path":<pathname+search>,"signedAt":<UTC seconds>,"body":<JSON>}`.
-        Omitted when VET402_RESPONSE_SIGNING_KEY is unset. See docs/response-signatures.md.
+        Omitted when response signing is off. See docs/response-signatures.md.
       schema:
         type: string
         example: "v=1; alg=ed25519; keyid=a1b2c3d4e5f67890; signed_at=2026-11-25T07:00:00Z; sig=abc"
@@ -11202,7 +11263,7 @@ components:
     MandateV1:
       type: object
       additionalProperties: false
-      description: Enterprise delegation mandate (P3-1). JSON Schema canonical copy at /schemas/mandate.v1.json.
+      description: Enterprise delegation mandate. JSON Schema canonical copy at /schemas/mandate.v1.json.
       required:
         - type
         - adapter_kind
@@ -11248,7 +11309,7 @@ components:
     VerifyMandateResponseV1:
       type: object
       additionalProperties: false
-      description: MCP verify_mandate output (P3-1). Listed when MANDATE_VERIFY_ENABLED is true.
+      description: MCP verify_mandate output. The tool is off by default.
       required:
         - valid
         - revoked
@@ -11680,7 +11741,7 @@ components:
           properties:
             type: { type: string, enum: [purchase_receipt.v1] }
             purchase_id: { type: string, format: uuid }
-            resource_key: { type: string, description: Host and path, the same value as resource_key in export.csv }
+            resource_key: { type: string, description: "Host and path, the same value as resource_key in export.csv" }
             method: { type: string, nullable: true }
             network: { type: string, nullable: true }
             asset: { type: string, nullable: true }
@@ -11699,7 +11760,7 @@ components:
             http_status: { type: integer, nullable: true }
             outcome: { type: string, description: The status column of export.csv }
             delivery: { type: string, nullable: true, enum: [delivered, no_body_observed, not_established] }
-            attempted_at: { type: string, description: UTC to the microsecond, as in the daily ledger payload }
+            attempted_at: { type: string, description: "UTC to the microsecond, as in the daily ledger payload" }
             rules_version: { type: string }
             payer_ref: { type: object, properties: { kind: { type: string, enum: [address] }, value: { type: string, nullable: true } } }
             tx_ref: { type: object, properties: { kind: { type: string, enum: [tx] }, value: { type: string, nullable: true } } }
@@ -11800,7 +11861,7 @@ components:
             message: { type: string }
         rules_version:
           type: string
-          description: Decision rules version (DECISION_RULES_VERSION) for the deprecated score.
+          description: Decision rules version for the deprecated score.
     Recommendation:
       type: string
       enum: [ALLOW, WARN, BLOCK]
@@ -12341,6 +12402,7 @@ components:
         verified_terms:
           type: object
           nullable: true
+          description: "pay_to, amount, decimals, asset, network and scheme of the last delivered purchase. amount is in vet402's 6-decimal unit. Multiply amount by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the amount in a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user."
         verified_pay_to_by_network:
           type: array
           items: { $ref: "#/components/schemas/VerifiedPayTo" }
@@ -12408,7 +12470,7 @@ components:
           description: Plain-language next step after ALLOW, WARN, or BLOCK (verdictNextStep).
         rules_version:
           type: string
-          description: Decision rules version (DECISION_RULES_VERSION) for recommendation.
+          description: Decision rules version for recommendation.
         alternatives:
           type: array
           items: { $ref: "#/components/schemas/VerdictAlternative" }
@@ -12545,7 +12607,7 @@ components:
         required: [name, did_you_mean]
         properties:
           name: { type: string, description: 'The name as you sent it, or "(not shown)" when it holds other characters than letters, digits, "_", "." and "-", is longer than 40 characters or looks like a key.' }
-          did_you_mean: { type: string, nullable: true, description: The parameter this route reads for that purpose, or null. }
+          did_you_mean: { type: string, nullable: true, description: "The parameter this route reads for that purpose, or null." }
 
     DecisionLead:
       type: object
@@ -12578,7 +12640,7 @@ components:
     DecisionResult:
       type: object
       description: >-
-        Product spec §9.1. A pre-payment (role=payer) or pre-service
+        A pre-payment (role=payer) or pre-service
         (role=payee) decision. `facts` and `recommendation` always travel in
         the same document; there is no facts-less mode. `score` is the
         transitional 0–100 opinion, present only with `include_score=1`
@@ -12592,7 +12654,7 @@ components:
           description: Since 2026-11-15, last delivery age from a paid test for role payer, first in the JSON object, null for role payee.
         subject:
           type: object
-          description: The Resource decided on (§5 ids plus the observatory uuid).
+          description: The Resource decided on (resource_id and endpoint_id plus the observatory uuid).
         role:
           type: string
           enum: [payer, payee]
@@ -12890,7 +12952,7 @@ components:
             purchase_id: { type: string, nullable: true, description: "Same form as facts.l1.last_purchase_id (`<CAIP-2>:<tx>`); null when the row has no tx." }
             pay_to: { type: string, description: "The recipient paid. EVM addresses lowercase; Solana base58 and XRPL r-addresses as written." }
             asset: { type: string, description: "The asset paid (EVM token contract, Solana mint, XRPL RLUSD currency code in hex)." }
-            amount: { type: string, description: "Amount paid in vet402's 6-decimal ledger units (integer string), which are not always the asset's own base units. A 402 on BNB Chain (USD1, 18 decimals) or Stellar (USDC, 7 decimals) writes more digits: multiply this value by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the 402." }
+            amount: { type: string, description: "Amount paid in vet402's 6-decimal ledger units (integer string), which are not always the asset's own base units. A 402 on BNB Chain (USD1, 18 decimals) or Stellar (USDC, 7 decimals) writes more digits: multiply this value by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user." }
             decimals: { type: integer, enum: [6], description: "The decimals of `amount` in the ledger: always 6, not the decimals of the asset." }
             network: { type: string, description: "CAIP-2, e.g. eip155:8453." }
             scheme: { type: string, enum: [exact, charge], description: "exact for x402, charge for MPP (Tempo)." }
@@ -12990,7 +13052,7 @@ components:
       type: object
       description: >-
         The caller's policy, applied by the server to the decision it sits beside
-        (WINDOW_PLAN §16.3, 2026-09-07). Same order as the SDK's payOrRefuse:
+        (since 2026-09-07). Same order as the SDK's payOrRefuse:
         ceiling first, then degraded, then BLOCK, then not-ALLOW (unless waived
         with `require_vet402_allow=false`), then the L1 floor. `verdict` REFUSE
         carries the first gate that failed, in the SDK's own word; ALLOW carries
@@ -13379,8 +13441,8 @@ components:
     SellerFacts:
       type: object
       description: >-
-        §8.1 seller facts for a Resource / Endpoint / Payee. Measurement
-        records only — no trustScore, no recommendation (§8.3).
+        Seller facts for a Resource / Endpoint / Payee. Measurement
+        records only — no trustScore, no recommendation.
       required: [l0, l1, l2, availability_7d, availability_30d, offer_stability, payees, settlement_30d_real, settlement_30d_raw, settlement_30d_test, settlement_30d_measurement, unique_payers_30d_real, wash_dominated]
       properties:
         l0:
@@ -13445,7 +13507,7 @@ components:
           type: object
           required: [status, declaration_hash, response_hash, diff_hash, missing_keys, observed_at]
           description: >-
-            §6.3 — a mismatch is published with the declaration hash, the response hash and a
+            A mismatch is published with the declaration hash, the response hash and a
             diff hash (sha256 of {declaration_hash, response_hash, missing}) plus the missing keys;
             never the paid body itself. response_hash is present for conform too. Rows recorded
             before 2026-09-02 carry no detail and report null (nothing is fabricated).
@@ -13456,15 +13518,15 @@ components:
             diff_hash: { type: string, nullable: true }
             missing_keys: { type: array, nullable: true, items: { type: string } }
             observed_at: { type: string, format: date-time, nullable: true }
-        availability_7d: { type: number, nullable: true, description: L0 pass share over 7 days, 0–1. }
+        availability_7d: { type: number, nullable: true, description: "L0 pass share over 7 days, 0–1." }
         availability_30d: { type: number, nullable: true }
         offer_stability: { $ref: "#/components/schemas/OfferStability" }
         payees:
           type: array
           items: { type: string }
           description: payee_id values (chain:address) declared by resources under this endpoint.
-        settlement_30d_real: { type: integer, description: 30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out. }
-        settlement_30d_raw: { type: integer, description: Indexed 30-day settlements, including wash, test, and measurement. }
+        settlement_30d_real: { type: integer, description: "30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out." }
+        settlement_30d_raw: { type: integer, description: "Indexed 30-day settlements, including wash, test, and measurement." }
         settlement_30d_test:
           type: integer
           description: Of raw, wallets vet402 pays from (wash_flag test). Left out of the wash_dominated denominator. Other measurement services are settlement_30d_measurement.
@@ -13475,7 +13537,7 @@ components:
         wash_dominated:
           type: boolean
           description: >-
-            Real demand is near zero while listings are thick (§8.3 BLOCK
+            Real demand is near zero while listings are thick (a BLOCK
             condition). Denominator is third-party raw (raw minus test minus measurement).
         demand_shape:
           nullable: true
@@ -13485,7 +13547,7 @@ components:
             It does not change the recommendation.
     BuyerFacts:
       type: object
-      description: §8.2 buyer facts for a Payer / Agent (role=payee decisions).
+      description: Buyer facts for a Payer / Agent (role=payee decisions).
       required: [settled_count_30d, unique_payees_30d, short_interval_payment_rate, retry_burst_rate, sybil, erc8004, first_seen, last_seen]
       properties:
         settled_count_30d: { type: integer }
@@ -13549,10 +13611,10 @@ components:
         purchase_id: { type: string, description: "source: vet402 only." }
         observation_id: { type: string, description: "source: vet402 only." }
         url: { type: string, format: uri }
-        declaration_hash: { type: string, nullable: true, description: L2 only (§6.3). }
-        response_hash: { type: string, nullable: true, description: L2 only (§6.3). }
-        diff_hash: { type: string, nullable: true, description: L2 mismatch only (§6.3). }
-        missing_keys: { type: array, nullable: true, items: { type: string }, description: L2 mismatch only (§6.3). }
+        declaration_hash: { type: string, nullable: true, description: L2 only. }
+        response_hash: { type: string, nullable: true, description: L2 only. }
+        diff_hash: { type: string, nullable: true, description: L2 mismatch only. }
+        missing_keys: { type: array, nullable: true, items: { type: string }, description: L2 mismatch only. }
         mismatch_kind:
           type: string
           nullable: true
@@ -13589,12 +13651,12 @@ components:
             number different things.
     ResourceSubject:
       type: object
-      description: The Resource a facts / decision document is about (§5 ids plus the observatory uuid).
+      description: The Resource a facts / decision document is about (resource_id and endpoint_id plus the observatory uuid).
       required: [type, id, endpoint_id, observatory_id, canonical_url, method]
       properties:
         type: { type: string, enum: [resource] }
         id: { type: string, nullable: true, description: resource_id (sha256 hex) when the catalog has one. }
-        endpoint_id: { type: string, description: sha256(origin + pathname_prefix), or the observatory uuid for legacy rows. }
+        endpoint_id: { type: string, description: "sha256(origin + pathname_prefix), or the observatory uuid for legacy rows." }
         observatory_id: { type: string, format: uuid }
         canonical_url: { type: string, format: uri }
         method: { type: string }
@@ -13612,7 +13674,7 @@ components:
         retrievedAt: { type: string, format: date-time }
     EndpointRef:
       type: object
-      description: §5 Endpoint / Resource record as returned by the resolve family.
+      description: Endpoint / Resource record as returned by the resolve family.
       required: [endpoint_id, resource_id, observatory_id, canonical_url, method, payee_id, catalog_status, first_seen, last_seen]
       properties:
         endpoint_id: { type: string }
@@ -13626,7 +13688,7 @@ components:
         last_seen: { type: string, nullable: true }
     SettlementRef:
       type: object
-      description: One indexed settlement (§7.2), with its attribution and wash flag.
+      description: One indexed settlement, with its attribution and wash flag.
       required: [purchase_id, chain, tx_hash, payer_id, payee_id, amount, asset, block_time, block_time_source, attribution, wash_flag, resource_id, endpoint_id]
       properties:
         purchase_id: { type: string }
@@ -13634,7 +13696,7 @@ components:
         tx_hash: { type: string }
         payer_id: { type: string, nullable: true }
         payee_id: { type: string, nullable: true }
-        amount: { type: string, nullable: true, description: Smallest units, as a decimal string. }
+        amount: { type: string, nullable: true, description: "Smallest units, as a decimal string." }
         asset: { type: string, nullable: true }
         block_time: { type: string, nullable: true }
         block_time_source:
@@ -13662,7 +13724,7 @@ components:
     ResolveResult:
       type: object
       description: >-
-        §7.3. `query.kind` says how `q` was read; the optional keys follow
+        `query.kind` says how `q` was read; the optional keys follow
         from it — url → resource + endpoints, domain → endpoints, address /
         payee_id → endpoints + payees, tx → settlement (+ resource when
         attributed). Measurement identifiers only, never a recommendation.
@@ -13698,7 +13760,7 @@ components:
           required: [matched_method, requested_method, resource]
           properties:
             matched_method: { type: string, description: The method the catalog lists this URL under. }
-            requested_method: { type: string, description: The `method` of the query, upper case. }
+            requested_method: { type: string, description: "The `method` of the query, upper case." }
             resource: { $ref: "#/components/schemas/EndpointRef" }
         settlement_not_found:
           type: object
@@ -13811,10 +13873,10 @@ components:
         disclaimer: { type: string }
     CensusSummary:
       type: object
-      description: §7.2 / §9.1 settlement census. `settlements_raw` and `settlements_real` are always both present and never merged.
+      description: Settlement census. `settlements_raw` and `settlements_real` are always both present and never merged.
       required: [chain, window, settlements_raw, settlements_real, wash, attribution, unique_payers_raw, unique_payers_real, unique_payees_real, endpoints_with_real_settlement, by_source, indexed_since, definition, disclaimer, retrievedAt]
       properties:
-        chain: { type: string, description: CAIP-2, or "all". }
+        chain: { type: string, description: "CAIP-2, or \"all\"." }
         window: { type: string, enum: [7d, 30d] }
         settlements_raw: { type: integer }
         settlements_real: { type: integer }
@@ -13860,16 +13922,16 @@ components:
               description: Oldest indexed UTC day per CAIP-2 chain. One entry when `chain` is set.
               additionalProperties: { type: string, format: date }
             all_chains_since: { type: string, format: date, nullable: true, description: Oldest UTC day from which every listed chain is indexed (the latest of the byChain days). }
-            window_requested_days: { type: integer, description: 7 or 30, matching `window`. }
+            window_requested_days: { type: integer, description: "7 or 30, matching `window`." }
             window_covered_days: { type: integer, description: "Whole UTC days of the requested window, ending today, that the index holds for each listed chain (from all_chains_since)." }
             window_fully_covered: { type: boolean, description: "False when any listed chain's index does not reach back a full window." }
-            note: { type: string, description: What is counted and what is not, in the response itself. }
+            note: { type: string, description: "What is counted and what is not, in the response itself." }
         definition: { type: string }
         disclaimer: { type: string }
         retrievedAt: { type: string, format: date-time }
     CorrectionRow:
       type: object
-      description: §10. One published verdict that changed after publication. Rows are never deleted.
+      description: One published verdict that changed after publication. Rows are never deleted.
       required: [id, subject_type, subject_id, level, before, after, reason, dispute_id, created_at]
       properties:
         id: { type: string }
@@ -13912,7 +13974,7 @@ components:
         disclaimer: { type: string }
     L0Accuracy:
       type: object
-      description: §12 L0 false-fail / false-pass over the last 7 days. Rates are null below min_sample.
+      description: L0 false-fail / false-pass over the last 7 days. Rates are null below min_sample.
       required: [window_days, published_fail, false_fail, false_fail_rate, published_pass, false_pass, false_pass_rate, min_sample, slo]
       properties:
         window_days: { type: integer, enum: [7] }
@@ -13933,7 +13995,7 @@ components:
             false_pass_ok: { type: boolean, nullable: true }
     SloSnapshot:
       type: object
-      description: §14 operator SLOs. A metric that could not be measured is null and is named in `unmeasured`.
+      description: Operator SLOs. A metric that could not be measured is null and is named in `unmeasured`.
       required: [l1_probe_error_rate_pct, c1_l0_within_36h_pct, c2_l1_within_48h_pct, reverse_lookup_confirmed_within_60s_pct, published_failure_evidence_complete_pct, unmeasured, targets]
       properties:
         l1_probe_error_rate_pct:
@@ -13984,7 +14046,7 @@ components:
             decision_availability_monthly_pct: { type: number }
     CoverageWeekly:
       type: object
-      description: §12 weekly coverage — how much of the listed catalog was actually measured.
+      description: Weekly coverage — how much of the listed catalog was actually measured.
       required: [window_days, listed, l0_measured, l0_measured_pct, l1_measured, l1_measured_pct, real_settlements, raw_settlements, definition]
       properties:
         window_days: { type: integer, enum: [7] }

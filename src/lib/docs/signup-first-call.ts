@@ -50,12 +50,12 @@ function firstCallMethodQuery(payeeUrl: string): string {
 /** Absolute URL for a keyed GET /api/v1/decision (resolve inside the route). */
 export function keyedFirstCallDecisionUrl(origin: string, payeeUrl?: string | null): string {
   const url = normalizeFirstCallPayeeUrl(payeeUrl);
-  return `${siteApiV1Base(origin)}/decision?url=${encodeURIComponent(url)}${firstCallMethodQuery(url)}`;
+  return `${siteApiV1Base(origin)}/decision?url=${encodeURIComponent(url).replace(/'/g, "%27")}${firstCallMethodQuery(url)}`;
 }
 
 /** One paste-ready curl: keyed resolve then decision via decision?url=. */
 export function keyedFirstCallDecisionCurl(apiKey: string, origin: string, payeeUrl?: string | null): string {
-  return `curl -H "Authorization: Bearer ${apiKey}" "${keyedFirstCallDecisionUrl(origin, payeeUrl)}"`;
+  return `curl -H "Authorization: Bearer ${apiKey}" '${keyedFirstCallDecisionUrl(origin, payeeUrl)}'`;
 }
 
 /** Cursor / Claude Desktop: hosted Streamable HTTP MCP with a bearer key on each request. */

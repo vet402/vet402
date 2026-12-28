@@ -638,6 +638,9 @@ function publicSurfaces(): string[] {
   out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/catalog.ts")));
   out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/shared-text.ts")));
   out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/count-sentence.ts")));
+  // 2026-12-28: AI の入口（/index.md・/docs/api.md・/docs/sdk.md・無い道・/api の 404 と 400 の案内）。文は lib に在る。
+  for (const f of ["entry", "api-page", "sdk-page", "not-found-text", "did-you-mean", "param-hint", "api-not-found"]) out.push(relative(ROOT, join(ROOT, `src/lib/front-door/${f}.ts`)));
+  out.push(relative(ROOT, join(ROOT, "src/app/docs/md/pages.ts")));
   return out.sort();
 }
 

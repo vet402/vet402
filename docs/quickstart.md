@@ -5,7 +5,7 @@ Check an x402 seller before paying. No API key and no wallet are required for th
 ## 1. Check with curl
 
 ```bash
-curl -sL "https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code"
+curl -sL 'https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code'
 ```
 
 Read `recommendation` (`ALLOW`, `WARN`, or `BLOCK`), `delivery`, and `evidence_age`. `delivery` is what came back on vet402's own paid requests. `evidence_age` is how old the last delivery is. Compare `verified_terms` with the 402 you are about to sign.
@@ -21,7 +21,7 @@ npm install vet402
 ```typescript
 import { check } from "vet402";
 const r = await check("https://seller.example/api/endpoint");
-if (r.recommendation === "BLOCK") throw new Error("vet402: seller did not deliver when paid");
+if (r.recommendation !== "ALLOW") throw new Error(`vet402: ${r.recommendation}`); // WARN, BLOCK or no record
 ```
 
 `check()` returns `recommendation`, `reasonCodes`, `verifiedTerms`, `resourceId`, `evidenceUrl`, `retrievedAt`, and `scoredAt`. It does not return `delivery` or `evidence_age`. For those fields, use the curl above or MCP.
@@ -60,7 +60,7 @@ Seller check (`GET /api/v1/check`) does not spend the monthly cap. A decision se
 Resolve a URL, then read the payer decision:
 
 ```bash
-curl -sL --get --data-urlencode "q=https://llm.gedx402.com/v1/chat/code" \
+curl -sL --get --data-urlencode 'q=https://llm.gedx402.com/v1/chat/code' \
   https://vet402.com/api/v1/resolve
 ```
 

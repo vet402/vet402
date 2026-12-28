@@ -125,22 +125,22 @@ export const TOOL_TEXT = {
       "For disclosure_mode minimal with proof_system none, after those earlier stages pass, vet402 cannot check the hidden cap, so within_budget stays null and reason_code is mandate_budget_unverified. " +
       "vet402 does not verify zk_range_proof. Those mandates return mandate_zk_proof_invalid after the earlier stages pass. An over-cap zk_range_proof also returns mandate_zk_proof_invalid. " +
       "Fail-closed revocation uses an HTTPS list cache TTL of 60s. " +
-      `Listed only when MANDATE_VERIFY_ENABLED is on. Read-only. No API key. ${MCP_TOOL_DAILY_NOTE} Does not execute payments. The matching HTTP route is POST /api/v1/mandate/verify.`,
+      `Off by default. Read-only. No API key. ${MCP_TOOL_DAILY_NOTE} Does not execute payments. The matching HTTP route is POST /api/v1/mandate/verify.`,
   },
   verify_agreed_terms: {
     title: "Verify negotiated AgreedTerms signatures",
     description:
       "Required: agreed_terms (agreed_terms.v1 with buyer and seller EIP-712 signatures on Vet402AgreedTerms), capture_amount_base, and payment_info_max_amount_base. Omitting payment_info_hash or chain_id returns valid false with reason_code agreed_terms_malformed. " +
-      "Confirms capture_amount_base <= price <= payment_info_max_amount_base, quote deadline, and dual signatures before Protect capture (M30). " +
-      `Listed only when PROTECT_AGREED_TERMS_ENABLED is on. Read-only. No API key. ${MCP_TOOL_DAILY_NOTE}`,
+      "Confirms capture_amount_base <= price <= payment_info_max_amount_base, quote deadline, and dual signatures before Protect capture. " +
+      `Off by default. Read-only. No API key. ${MCP_TOOL_DAILY_NOTE}`,
   },
   verify_parent_order_ref: {
     title: "Verify subcontract parent order linkage",
     description:
-      "Validates parentOrderRef for multi-hop subcontract chains (spec P3-3). " +
+      "Validates parentOrderRef for multi-hop subcontract chains. " +
       "Required: child_payment_info_hash, parent_order_ref (type parent_order_ref.v1, parent_commitment, and B-signed EIP-712 SubcontractBind), and chain_id. " +
       "Optional parent_reveal checks the salted parentCommitment without exposing raw parent hashes in the response. " +
-      `Listed only when PARENT_ORDER_REF_ENABLED is on. Read-only. No API key. ${MCP_TOOL_DAILY_NOTE} The matching HTTP route is POST /api/v1/parent-order-ref/verify.`,
+      `Off by default. Read-only. No API key. ${MCP_TOOL_DAILY_NOTE} The matching HTTP route is POST /api/v1/parent-order-ref/verify.`,
   },
   get_agent_trust_profile: {
     title: "Signed agent delivery and Protect profile",
@@ -148,7 +148,7 @@ export const TOOL_TEXT = {
       "Required: at least one of agentId (ERC-8004 decimal id), origin (https seller URL or host), or payTo (0x address). " +
       "Optional chain defaults to eip155:8453. " +
       "Returns a signed JSON profile with identities, per-listing ALLOW/WARN/BLOCK, Protect-adjusted ranking bounds, and an Ed25519 signature envelope (RFC 8785 JCS). " +
-      `Listed only when AGENT_TRUST_PROFILE_ENABLED is on. Read-only. No API key. ${MCP_TOOL_DAILY_NOTE} The matching keyless HTTP route is on /docs/api.`,
+      `Off by default. Read-only. No API key. ${MCP_TOOL_DAILY_NOTE} The matching keyless HTTP route is on /docs/api.`,
   },
   gateway_pay_plan: {
     title: "Circle Gateway balance and sellers it can pay",
@@ -161,7 +161,7 @@ export const TOOL_TEXT = {
       "Route mint_then_exact: Circle mints USDC from the Gateway balance to the same address on the seller's chain, then that address signs the usual exact payment. " +
       "Celo is not a Circle Gateway chain. When Circle cannot be read, balances are unknown and are not reported as 0. " +
       "next names the vet402 tool to call after this one, with its arguments. " +
-      "vet402 does not sign, deposit, move, or hold funds here and is not a Gateway delegate. Listed when GATEWAY_PAY_PLAN_ENABLED is on.",
+      "vet402 does not sign, deposit, move, or hold funds here and is not a Gateway delegate.",
   },
   safe_pay_plan: {
     title: "Plan a safe x402 payment without handing over a key",
@@ -203,8 +203,8 @@ export const TOOL_TEXT = {
       "Look up vet402's published purchase record for one x402 URL. Read-only. It does not pay. " +
       "check_x402_seller shows what happened when vet402 paid an x402 URL: whether the payment settled, whether content came back, and the transaction where vet402 recorded one. " +
       "For WARN or BLOCK, read reason_codes. " +
-      "verified_terms holds the payTo, amount and network of the last purchase where content came back, so they can be set against the terms of a 402 response. " +
-      "Its amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. " +
+      "verified_terms holds the payTo, asset, amount and network of the last purchase where content came back, so they can be set against the terms of a 402 response. " +
+      "Its amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user. " +
       "verified_pay_to_by_network lists each payTo vet402 paid and saw content come back from, per network. If the network and payTo of a 402 response are not in that list, vet402 has not checked that payTo on that network. " +
       "When method is left out, GET is looked up first and then POST. " +
       "When network names a chain vet402 recognizes and this URL has no active listing on that chain, recommendation is null, network_unmatched is true, and delivered_on_network can name the newest delivered purchase vet402 made on that network at this URL. " +
@@ -467,20 +467,20 @@ export const ERROR_TEXT = {
   invalid_capability_tag:
     "Each capability_tags entry must be one of the 16 controlled tags on https://vet402.com/docs/mcp#capability-tags (at most 5 tags).",
   protect_ranking_blend_disabled:
-    "protect_supported and capability_tags apply only when PROTECT_RANKING_BLEND_ENABLED is on (default off).",
+    "protect_supported and capability_tags are off on this server. Leave both out.",
   missing_query: "Pass at least one of agentId, origin, or payTo.",
   parent_order_ref_disabled:
-    "verify_parent_order_ref is off until PARENT_ORDER_REF_ENABLED is on (same switch as POST /api/v1/parent-order-ref/verify).",
+    "verify_parent_order_ref is off on this server (same switch as POST /api/v1/parent-order-ref/verify).",
   invalid_parent_order_ref_request:
     "Pass child_payment_info_hash, parent_order_ref (type parent_order_ref.v1, parent_commitment, subcontract_bind, subcontractor_agent), and chain_id.",
   agent_trust_profile_disabled:
-    "get_agent_trust_profile is off until AGENT_TRUST_PROFILE_ENABLED is on (same switch as the keyless HTTP profile route on /docs/api).",
+    "get_agent_trust_profile is off on this server (same switch as the keyless HTTP profile route on /docs/api).",
   invalid_mandate_input:
     "mandate must be mandate.v1, requested_amount_base must be digits only, and target_origin must be an https URL within 253 characters.",
   mandate_verify_disabled:
-    "verify_mandate is off until MANDATE_VERIFY_ENABLED is on.",
+    "verify_mandate is off on this server.",
   agreed_terms_disabled:
-    "verify_agreed_terms is off until PROTECT_AGREED_TERMS_ENABLED is on (same switch as POST /api/v1/verify-agreed-terms).",
+    "verify_agreed_terms is off on this server (same switch as POST /api/v1/verify-agreed-terms).",
   invalid_agreed_terms_request:
     "agreed_terms must be agreed_terms.v1 with valid hex fields. capture_amount_base and payment_info_max_amount_base must be decimal base-unit strings.",
   invalid_host: "The host of url is not one vet402 can look up.",
