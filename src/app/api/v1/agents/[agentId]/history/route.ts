@@ -10,6 +10,8 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 import { billingPlanIdFromAuth, historyApiAllowed } from "@/lib/billing/plans";
 import { planUpgradeRequiredBody } from "@/lib/billing/seller-watch-upgrade";
 import { withKeyedUsage } from "@/lib/api/client-usage-keyed";
+import { errorBody } from "@/lib/api/error-body";
+import { SITE_URL } from "@/lib/site-url";
 
 type RouteContext = { params: Promise<{ agentId: string }> };
 
@@ -20,14 +22,22 @@ async function handleGET(request: NextRequest, context: RouteContext) {
   const { agentId: agentIdParam } = await context.params;
   const agentId = parseAgentId(agentIdParam);
   if (agentId === null) {
-    return NextResponse.json({ error: "invalid_agent_id" }, { status: 400 });
+    return NextResponse.json(errorBody({ error: "invalid_agent_id", message: "agentId must be a whole number, the ERC-8004 token id. Example: 42" }), { status: 400 });
   }
 
   const auth = await authenticateApiRequest(request);
   if (!auth.ok) return auth.error;
 
   if (!historyApiAllowed(billingPlanIdFromAuth(auth.ctx.plan))) {
-    return NextResponse.json(planUpgradeRequiredBody(), { status: 403 });
+    const upgrade = planUpgradeRequiredBody();
+    return NextResponse.json(
+      errorBody({
+        ...upgrade,
+        message: "Score history needs a Pro or Scale key. upgrade names the request that raises this key to Pro. GET https://vet402.com/api/v1/check?url=<https URL> verifies a seller and needs no plan.",
+        upgrade: { method: "POST", url: `${SITE_URL}${upgrade.x402_url}` },
+      }),
+      { status: 403 },
+    );
   }
 
   const limited = await applyRateLimit(auth.ctx, 1);

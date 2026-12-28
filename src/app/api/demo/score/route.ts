@@ -10,6 +10,7 @@ import { hasUnavailableInput } from "@/lib/scoring/verdict";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
+import { withScoreDeprecationBody } from "@/lib/api/score-deprecation";
 
 /**
  * GET /api/demo/score — the one unauthenticated score on the site.
@@ -125,7 +126,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (cached && cached.expiresAt > now) {
-    return NextResponse.json(cached.payload, {
+    return NextResponse.json(withScoreDeprecationBody(cached.payload), {
       headers: {
         ...rlHeaders,
         "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
@@ -169,7 +170,7 @@ export async function GET(request: NextRequest) {
     if (!degraded) {
       cached = { payload, expiresAt: now + DEMO_TTL_MS };
     }
-    return NextResponse.json(payload, {
+    return NextResponse.json(withScoreDeprecationBody(payload), {
       headers: {
         ...rlHeaders,
         "Cache-Control": degraded

@@ -8,6 +8,7 @@ import { UUID_RE } from "@/lib/validation/uuid";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { Evidence, Freshness } from "@/lib/decision/types";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { ENDPOINT_ID_MESSAGE, errorBody, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 // §9.1: GET /api/v1/observatory/endpoints/{id}/facts — L0–L2 の事実だけ。
 // スコアも判定も含めない（§8.3「trustScore を L0–L2 フィールドに入れて返すことを禁止」）。
@@ -22,13 +23,13 @@ export async function GET(request: NextRequest, context: RouteContext) {
   if (!gate.ok) return gate.response;
   const { id } = await context.params;
   if (!UUID_RE.test(id) && !SHA256_HEX_RE.test(id)) {
-    return NextResponse.json({ error: "invalid_endpoint_id" }, { status: 400, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "invalid_endpoint_id", message: ENDPOINT_ID_MESSAGE }), { status: 400, headers: gate.headers });
   }
   try {
     const ref = await getEndpoint(id);
-    if (!ref) return NextResponse.json({ error: "not_found" }, { status: 404, headers: gate.headers });
+    if (!ref) return NextResponse.json(errorBody({ error: "not_found", message: `No listing has this id. ${ENDPOINT_ID_MESSAGE}` }), { status: 404, headers: gate.headers });
     const loaded = await loadSellerFacts(ref.observatory_id);
-    if (!loaded) return NextResponse.json({ error: "not_found" }, { status: 404, headers: gate.headers });
+    if (!loaded) return NextResponse.json(errorBody({ error: "not_found", message: `No listing has this id. ${ENDPOINT_ID_MESSAGE}` }), { status: 404, headers: gate.headers });
     const { facts, endpoint } = loaded;
     const freshness: Freshness = { l0: facts.l0.observed_at, l1: facts.l1.observed_at, l2: facts.l2.observed_at };
     // /decision と同じ行契約。この面も我々自身の台帳しか読まないので source は vet402。
@@ -60,7 +61,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     );
   } catch (error) {
     logServerErrorSafe("endpoint.facts", error);
-    return NextResponse.json({ error: "unavailable" }, { status: 503, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: gate.headers });
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

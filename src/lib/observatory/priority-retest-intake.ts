@@ -60,6 +60,7 @@ import {
   type PriorityRetestRow,
 } from "./priority-retest";
 import type { PriorityRetestPurchaseGate } from "./l1-runner";
+import { errorBody, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 /** paid/check と同じ: これを過ぎたら settle を始めない（maxDuration 60 秒の内に答えを返す）。 */
 export const PRIORITY_RETEST_SETTLE_START_BY_MS = 38_000;
@@ -427,17 +428,17 @@ export async function handlePriorityRetestStatus(request: NextRequest, deps: { d
   const rate = gate.headers;
   const params = request.nextUrl.searchParams;
   const unknown = [...params.keys()].filter((k) => k !== "id");
-  if (unknown.length > 0) return json({ error: "invalid_request", unknown_params: unknown }, 400, rate);
+  if (unknown.length > 0) return json(errorBody({ error: "invalid_request", message: "id is the only query parameter here. Example: ?id=<the id from the 200 answer of the POST>", unknown_params: unknown }), 400, rate);
   const id = params.get("id") ?? "";
-  if (!isPriorityRetestId(id)) return json({ error: "invalid_id", expected: "?id=<the id from the 200 answer of the POST>" }, 400, rate);
+  if (!isPriorityRetestId(id)) return json(errorBody({ error: "invalid_id", message: "id must be the id from the 200 answer of the POST.", expected: "?id=<the id from the 200 answer of the POST>" }), 400, rate);
   const db = deps.db === undefined ? getDb() : deps.db;
-  if (!db) return json({ error: "temporarily_unavailable" }, 503, rate);
+  if (!db) return json(errorBody({ error: "temporarily_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), 503, rate);
   try {
     const body = await readPriorityRetestStatus(db, id);
-    if (!body) return json({ error: "not_found" }, 404, rate);
+    if (!body) return json(errorBody({ error: "not_found", message: "No priority re-test has this id. Use the id from the 200 answer of the POST. To verify a URL before paying, call GET https://vet402.com/api/v1/check?url=<https URL>." }), 404, rate);
     return json(body, 200, rate);
   } catch (err) {
     logServerErrorSafe("priority_retest_status_read", err);
-    return json({ error: "temporarily_unavailable" }, 503, rate);
+    return json(errorBody({ error: "temporarily_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), 503, rate);
   }
 }

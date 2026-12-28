@@ -25,6 +25,8 @@ export type NamedBuyerDeliveryForecast = {
   snapshotDate: string;
   resourceKey: string;
   text: string;
+  /** text の英語の部分だけ。 */
+  text_en: string;
   trainCount: number;
   trainDelivered: number;
   deliveryRate: number | null;
@@ -79,6 +81,7 @@ export function buildNamedBuyerDeliveryForecast(input: {
     snapshotDate: input.snapshotDate,
     resourceKey: input.resourceKey,
     text,
+    text_en: englishTail,
     trainCount,
     trainDelivered,
     deliveryRate,

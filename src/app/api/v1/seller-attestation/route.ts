@@ -6,6 +6,8 @@ import { buildSellerAttestation } from "@/lib/seller-attestation/build";
 import { parseSellerAttestationOrigin } from "@/lib/seller-attestation/origin";
 import { mcpDeps } from "@/lib/mcp/deps";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
+import { errorBody } from "@/lib/api/error-body";
+import { SITE_URL } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -18,7 +20,7 @@ export async function GET(request: NextRequest) {
   const parsed = parseSellerAttestationOrigin(url.searchParams.get("origin"));
   if (!parsed) {
     return NextResponse.json(
-      { error: "invalid_request", message: "Query parameter origin is required (hostname or https URL)." },
+      errorBody({ error: "invalid_request", message: "Query parameter origin is required (hostname or https URL). Example: ?origin=api.exa.ai" }),
       { status: 400, headers: gate.headers },
     );
   }
@@ -27,17 +29,22 @@ export async function GET(request: NextRequest) {
   if (built.ok === false) {
     if (built.reason === "disabled") {
       return NextResponse.json(
-        { error: "temporarily_unavailable", message: "Seller attestation is not enabled." },
+        errorBody({
+          error: "temporarily_unavailable",
+          message: "Seller attestation is not enabled on vet402.com. Sending the request again gives the same answer. use_instead returns the public records of the same host.",
+          retry: false,
+          use_instead: `${SITE_URL}/api/v1/kys?host=${encodeURIComponent(parsed.host)}`,
+        }),
         { status: 503, headers: gate.headers },
       );
     }
     if (built.reason === "signing_unavailable") {
       return NextResponse.json(
-        { error: "temporarily_unavailable", message: SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE },
+        errorBody({ error: "temporarily_unavailable", message: SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE }),
         { status: 503, headers: gate.headers },
       );
     }
-    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: "origin must be a hostname or an https URL. Example: ?origin=api.exa.ai" }), { status: 400, headers: gate.headers });
   }
 
   return NextResponse.json(built.attestation, {

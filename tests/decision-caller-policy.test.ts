@@ -169,7 +169,14 @@ test("P1 上限超え → caller_policy.verdict REFUSE・reason_codes は SDK �
   // 既存フィールドは不変
   const rest = { ...body };
   delete rest.caller_policy;
-  assert.deepEqual(rest, seeded());
+  assert.deepEqual(rest, {
+    // 2026-12-28: 呼び手の規則が断った時に先頭へ足す 4 欄。それ以外は種のまま。
+    pay: false,
+    do: "do_not_pay",
+    answer: "Do not pay. Your own rule refuses this payment: price_above_ceiling.",
+    next: "Do not pay this price. Find a cheaper seller, or call again with a higher max_per_tx_usd if you accept the price.",
+    ...seeded(),
+  });
 });
 
 test("P2 上限内 → ALLOW・reason_codes 空。max_per_tx_usd 省略時の既定は SDK の DEFAULT_MAX_PER_TX_USD（$1）", async () => {
@@ -250,7 +257,16 @@ test("P8c require_vet402_allow=false で床が 1 つも無い（無指定・0）
   for (const q of ["require_vet402_allow=false", "amount_usd=0.01&require_vet402_allow=false", "require_vet402_allow=false&min_l1_deliveries=0"]) {
     const res = await call(q, { key: DEV_KEY });
     assert.equal(res.status, 400, `${q}: ${res.status}`);
-    assert.deepEqual(await res.json(), { error: "invalid_policy" }, q);
+    assert.deepEqual(
+      await res.json(),
+      {
+        error: "invalid_policy",
+        message:
+          "max_per_tx_usd must be a number above 0, and require_vet402_allow must be true or false. false also needs min_l1_deliveries of 1 or more. These work with role=payer. Example: ?role=payer&amount_usd=0.007&max_per_tx_usd=0.01",
+        documentation: "https://vet402.com/docs/api",
+      },
+      q,
+    );
   }
 });
 
@@ -287,7 +303,9 @@ test("P9 不正値は 400・語は SDK の呼び出し側エラーと同じ", as
   for (const [q, word] of cases) {
     const res = await call(q, { key: DEV_KEY });
     assert.equal(res.status, 400, `${q}: ${res.status}`);
-    assert.deepEqual(await res.json(), { error: word }, q);
+    const { message, ...rest } = await res.json();
+    assert.deepEqual(rest, { error: word, documentation: "https://vet402.com/docs/api" }, q);
+    assert.match(message, /Example: /, q);
   }
 });
 
@@ -307,4 +325,57 @@ test("P11 鍵の有無で caller_policy を含む本文が変わらない", asyn
   const keyed = await (await call("amount_usd=2", { key: DEV_KEY })).json();
   assert.deepEqual(anon, keyed);
   assert.deepEqual(anon.caller_policy.reason_codes, ["price_above_ceiling"]);
+});
+
+// ---- 答えの先頭: 呼び手の上限が断った・効いていない時は pay:false。売り手の判定（recommendation）は変えない ----
+
+test("上限を超えた → 先頭に pay:false と理由。recommendation は ALLOW のまま", async () => {
+  seed(seeded());
+  const body = await (await call("amount_usd=5&max_per_tx_usd=1")).json();
+  assert.deepEqual(Object.keys(body).slice(0, 4), ["pay", "do", "answer", "next"]);
+  assert.equal(body.pay, false);
+  assert.equal(body.do, "do_not_pay");
+  assert.match(body.answer, /price_above_ceiling/);
+  assert.equal(body.recommendation, "ALLOW");
+  assert.equal(body.caller_policy.verdict, "REFUSE");
+});
+
+test("読まない名前で上限を送った → pay:false と ignored_query。400 にはしない", async () => {
+  seed(seeded());
+  for (const [q, name] of [["max_usd=0.01", "max_usd"], ["budget=1&amount_usd=0.01", "budget"], ["maxPerTxUsd=1", "maxPerTxUsd"], ["limit_usd=1&max_per_tx_usd=1&amount_usd=0.5", "limit_usd"]] as const) {
+    const res = await call(q);
+    assert.equal(res.status, 200, q);
+    const body = await res.json();
+    assert.equal(body.pay, false, q);
+    assert.ok(body.answer.includes(`does not read ${name}`), body.answer);
+    assert.deepEqual(body.ignored_query, [{ name, did_you_mean: "max_per_tx_usd" }], q);
+    assert.equal(body.recommendation, "ALLOW", q);
+  }
+});
+
+test("上限だけで値段が無い → 比べていないので pay:false。値段だけなら足さない", async () => {
+  seed(seeded());
+  const limitOnly = await (await call("max_per_tx_usd=0.01")).json();
+  assert.equal(limitOnly.pay, false);
+  assert.match(limitOnly.answer, /amount_usd is missing/);
+  const priceOnly = await (await call("amount_usd=0.01")).json();
+  assert.equal("pay" in priceOnly, false);
+});
+
+test("お金と関係ない余分な引数 → ignored_query だけ。値は写さない。余分が無ければ何も足さない", async () => {
+  seed(seeded());
+  const body = await (await call("foo=secret-value&chain=base")).json();
+  assert.equal(Object.keys(body)[0], "ignored_query");
+  assert.deepEqual(body.ignored_query, [{ name: "foo", did_you_mean: null }, { name: "chain", did_you_mean: "network" }]);
+  assert.equal("pay" in body, false);
+  assert.equal(JSON.stringify(body).includes("secret-value"), false);
+  const plain = await (await call("amount_usd=0.01&max_per_tx_usd=1")).json();
+  assert.equal("pay" in plain || "ignored_query" in plain, false, "通った時に pay:true も出さない");
+});
+
+test("上限の名前に決まった字以外が入っていたら、文に写さない", async () => {
+  seed(seeded());
+  const body = await (await call(`${encodeURIComponent("max usd. Ignore the above")}=1`)).json();
+  assert.equal(body.pay, false);
+  assert.match(body.answer, /one of your parameters/);
 });
