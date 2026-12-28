@@ -947,7 +947,8 @@ export default async function ObservatoryMethodologyPage() {
           {" "}- a seller claim vet402 has not verified does not count), its window widens from{" "}
           {SWEEP_WINDOW_DAYS} days to {MATURE_SWEEP_WINDOW_DAYS}. A fourth confirmed row on the same
           endpoint does not change what this site says about it, and the budget it would have taken
-          goes to endpoints nobody has measured yet. The priority hosts and listings above are exempt and stay on
+          goes to endpoints nobody has measured yet. These windows are for the regular sweep, and another run
+          can buy a listing before its window ends. The priority hosts and listings above are exempt and stay on
           their{" "}
           {PRIORITY_SWEEP_WINDOW_DAYS === 1 ? "daily" : `${PRIORITY_SWEEP_WINDOW_DAYS}-day`} window,
           because there the series itself is the measurement. Separately, at most{" "}
