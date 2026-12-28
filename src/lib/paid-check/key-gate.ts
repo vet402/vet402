@@ -12,6 +12,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { NextResponse, type NextRequest } from "next/server";
 import { errorBody } from "@/lib/api/error-body";
 import { resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
 
 type KeyLoader = (request: Request) => Promise<ApiKeyAttempt>;
@@ -75,7 +76,12 @@ export function paidKeyGate(request: Request): PaidKeyGate {
     attempt,
     async refuseNewPayment() {
       if (!(request.headers.get("authorization") ?? "").trim().startsWith("Bearer ")) return null;
-      const seen = await attempt();
+      // 照合が落ちた時は、鍵が違うと言えない（鍵の表が読めない時と同じ）。払い終えた答えも、ここで失わせない。
+      const seen = await attempt().catch((error) => {
+        logServerErrorSafe("paid_key_gate", error);
+        return null;
+      });
+      if (!seen) return null;
       if (seen.kind === "rejected") return invalidKey();
       return seen.kind === "unavailable" && !seen.storeUnread ? tooManyKeys() : null;
     },

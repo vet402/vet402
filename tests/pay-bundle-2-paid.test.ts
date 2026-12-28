@@ -194,6 +194,20 @@ for (const lane of LANES) {
     assert.equal(w.settles, 1);
   });
 
+  test(`${lane.name}: the key check fails; a payment made before still returns its answer`, async () => {
+    const sig = await lane.sign(freshAccount());
+    assert.equal((await lane.call(sig)).status, 200);
+    const again = await runWithResolveApiKeyAttemptOverrideForPaidCheckTest(
+      async () => {
+        throw new Error("db down");
+      },
+      () => lane.call(sig, { bearer: true }),
+    );
+    assert.equal(again.status, 200, JSON.stringify(await bodyOf(again)));
+    assert.equal(again.headers.get("X-Payment-Status"), "already_settled");
+    assert.equal(w.settles, 1);
+  });
+
   test(`${lane.name}: a payment recorded and not sent is not sent with a key that is not valid, and works without the key`, async () => {
     const sig = await lane.sign(freshAccount());
     const claim = w.store.claim.bind(w.store);
