@@ -21,7 +21,7 @@ import {
   type CallFilterActive,
 } from "./call-filter";
 import { listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
-import { checkedReadCap, checkFindRows, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
+import { checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
 import { FIND_HOW_TO_USE, guessedQueryHelp, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import {
   parsePayWith,
@@ -35,7 +35,7 @@ import {
 } from "./pay-with";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
-import { callWithFor } from "./call-with";
+import { callWithFor, callWithUnreadable } from "./call-with";
 import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
 import { jobOf, jobOfPath, phraseJobOf, redactFindInput, unreadWordsOf, type ParsedJob } from "./terms";
@@ -82,6 +82,8 @@ export type FindDeps = {
   listingDetails?: ListingDetailReader;
   /** check と同じ判定。省略時は db がある時だけ checkFindRows（本番は必ず通る）。 */
   checkRows?: FindRowsChecker;
+  /** 判定の読みの上限（試験だけが変える）。 */
+  checkDeadlineMs?: number;
 };
 
 
@@ -94,7 +96,7 @@ const FIND_RULE_COUNT = "At most three are returned.";
 export const FIND_RULE =
   "A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape, draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting and converter count as convert. translating, translator and translated count as translate. scraping and scraper count as scrape. drawing counts as draw. generating and generator count as generate. articles count as article. texts count as text. Other words are left out unless they name a listed use. A listing matches an action when that word is a path segment, or when the description uses it as a verb or names that action. A past participle placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A listing matches an object when that word is a path segment, or when the description uses it as a noun. When the job names an action and an object, a listing must match both. A listing that matches only one is left out. When the job names only an action or only an object, a listing must match that one. " +
   FIND_USES_RULE +
-  " Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. A listing that GET /api/v1/check answers BLOCK for is left out and counted in excluded_block. Listings with WARN come after the ones with ALLOW. check holds that answer for each row. " +
+  " Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. A listing that GET /api/v1/check answers BLOCK for is left out and counted in excluded_block. Listings with WARN come after the ones with ALLOW. check holds that answer for each row. vet402 checks the limit plus three candidates in that order, and reads up to two more times when a BLOCK leaves the top. Candidates that were checked and not shown are counted in checked_not_shown. " +
   FIND_RULE_COUNT +
   " rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
 
@@ -461,9 +463,9 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         callFilterTop = { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: out.leftOut };
       }
     }
-    const picked = checker ? await pickChecked(rankWithout, cap, checker) : null;
+    const picked = checker ? await readChecks(() => pickChecked(rankWithout, cap, checker), deps.checkDeadlineMs) : null;
     const rankedList = picked ? picked.rows : ranked!.alternatives;
-    const excludedBlock = picked ? { excluded_block: picked.excludedBlock } : {};
+    const excludedBlock = picked ? { excluded_block: picked.excludedBlock, checked_not_shown: picked.notShown } : {};
     if (phraseJob && rankedList.length === 0 && !picked?.excludedBlock) return emptyAnswer(asOf);
     const detailReader: ListingDetailReader | null =
       deps.listingDetails ?? (db ? (ids) => readListingDetails(db, ids, FIND_WINDOW_DAYS) : null);
@@ -480,7 +482,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
           const judged = findJudgedAttempts(s);
           const wilson = wilsonLower(s.delivered30d, judged);
           const meta = protectMeta?.get(s.resourceKey.toLowerCase());
-          const detail = details.get(s.observatoryId);
+          const detail = details?.get(s.observatoryId);
           const base = {
             url: s.url,
             seller_description: redactSellerInstructions(sanitizeSellerText(s.description)),
@@ -497,7 +499,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             ...(picked ? { check: picked.checks.get(s.observatoryId)! } : {}),
             rank: i + 1,
             next: i + 1 < rankedList.length ? i + 2 : null,
-            call_with: callWithFor(s, detail?.declared),
+            call_with: details === null ? callWithUnreadable(s) : callWithFor(s, detail?.declared),
           };
           const payFields = payRecords ? payWithPublicFields(payRecords.get(s.observatoryId)!) : {};
           if (!discovery.options.extended) return { ...base, ...payFields };
@@ -536,6 +538,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         baseHeaders,
       );
     }
+    if (error instanceof FindCheckUnreadableError) return json(request, 503, { ...FIND_CHECK_UNREADABLE, documentation: FIND_DOCS }, baseHeaders);
     logServerErrorSafe("find", error);
     return json(request, 503, { error: "temporarily_unavailable" }, baseHeaders);
   }

@@ -89,13 +89,13 @@ export async function readListingDetails(db: Db, observatoryIds: readonly string
   return out;
 }
 
-/** 宣言を読めなくても、検索と確認の答えは返す（call_with が今までの理由に戻るだけ）。 */
-export async function listingDetailsOrEmpty(read: ListingDetailReader | null, ids: readonly string[]): Promise<Map<string, ListingDetail>> {
+/** 宣言を読めなくても、検索と確認の答えは返す。読めなかった時は null（call_with が「読めなかった」と言う）。 */
+export async function listingDetailsOrEmpty(read: ListingDetailReader | null, ids: readonly string[]): Promise<Map<string, ListingDetail> | null> {
   if (!read || ids.length === 0) return new Map();
   try {
     return await read(ids);
   } catch (error) {
     logServerErrorSafe("find_listing_details", error);
-    return new Map();
+    return null;
   }
 }

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { declaredCallOf, MAX_EXAMPLE_BYTES, MAX_REQUIRED_INPUTS, pathBlanks } from "@/lib/find/declared-call";
-import { FIND_CHECK_SPARE, pickChecked, withoutBlocked, type FindCheck, type FindRowsChecker } from "@/lib/find/find-checks";
+import { FIND_CHECK_SPARE, pickChecked, shareRead, withoutBlocked, type FindCheck, type FindRowsChecker } from "@/lib/find/find-checks";
 import { callWithFor } from "@/lib/find/call-with";
 import { FIND_RULE, handleFind, type FindDeps } from "@/lib/find/find-handler";
 import { deliveredByNetworkOf, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
@@ -304,9 +304,9 @@ test("find: a recorded example goes before the declaration", () => {
 test("find: when the declarations cannot be read the answer still comes", async () => {
   const { status, body } = await find("q=weather", [listing(URL_)], { listingDetails: async () => { throw new Error("down"); } });
   assert.equal(status, 200);
-  assert.match(String(body.alternatives[0]!.call_with.reason), /^example_not_stored/);
+  assert.match(String(body.alternatives[0]!.call_with.reason), /^declaration_unreadable/);
   assert.equal("delivered_by_network" in body.alternatives[0]!, false);
-  assert.equal((await listingDetailsOrEmpty(null, ["a"])).size, 0);
+  assert.equal((await listingDetailsOrEmpty(null, ["a"]))!.size, 0);
   assert.deepEqual(deliveredByNetworkOf({ a: 1, b: 3, c: 0, d: "x" }), { b: 3, a: 1 });
 });
 
@@ -494,4 +494,62 @@ test("MCP find: BLOCK is left out of sellers and untested, and check passes the 
   assert.equal(JSON.stringify(out).includes("bad.example"), false);
   assert.equal(out.excluded_block, 2);
   assert.equal(out.sellers[0]!.check!.recommendation, "ALLOW");
+});
+
+test("pickChecked: checked sellers that did not fit are counted, a WARN pushed out by a spare too", async () => {
+  const pool = ["w", "a", "b", "c", "d"].map((h) => row(h));
+  const out = await pickFrom(pool, 3, verdictBy((u) => (u.includes("//w.") ? "WARN" : "ALLOW")));
+  assert.deepEqual(out.rows.map((r) => r.observatoryId), ["id-a", "id-b", "id-c"]);
+  assert.deepEqual([out.excludedBlock, out.notShown], [0, { allow: 1, warn: 1, no_verdict: 0 }]);
+  const res = await find("q=weather&limit=1", [listing("https://w.example/weather"), listing("https://a.example/weather")], { checkRows: verdictBy((u) => (u.includes("//w.") ? "WARN" : "ALLOW")) });
+  assert.deepEqual(res.body.checked_not_shown, { allow: 0, warn: 1, no_verdict: 0 });
+});
+
+test("a check that does not finish in time says so, and lists nobody", { timeout: 10_000 }, async () => {
+  const pool = [listing("https://slow.example/weather")];
+  const never: FindRowsChecker = () => new Promise(() => {});
+  const { status, body } = await find("q=weather", pool, { checkRows: never, checkDeadlineMs: 20 });
+  assert.equal(status, 503);
+  const b = body as Obj;
+  assert.deepEqual([b.reason, "alternatives" in b], ["check_unreadable", false]);
+  assert.match(String(b.message), /could not read its check verdict/);
+  assert.equal(JSON.stringify(b).includes("slow.example"), false);
+  assert.equal(JSON.stringify(b).includes("ALLOW"), false);
+});
+
+const ok = (n: number): FindCheck => ({ recommendation: "ALLOW", reason_codes: [String(n)], checked_at: null });
+test("shareRead: one read serves those waiting, nothing is kept after it, keys do not mix", async () => {
+  let reads = 0;
+  const read = async () => { await new Promise((r) => setTimeout(r, 5)); return ok(++reads); };
+  const got = await Promise.all(Array.from({ length: 30 }, () => shareRead("k", read)));
+  assert.equal(reads, 1);
+  assert.ok(got.every((g) => g.reason_codes[0] === "1"));
+  assert.equal((await shareRead("k", read)).reason_codes[0], "2", "a later request reads again");
+  const [a, b] = await Promise.all([shareRead("a", async () => ok(7)), shareRead("b", async () => ok(8))]);
+  assert.deepEqual([a.reason_codes[0], b.reason_codes[0]], ["7", "8"]);
+});
+
+test("shareRead: those waiting on a failed read do not get its failure, and one new read serves them", { timeout: 10_000 }, async () => {
+  let reads = 0;
+  const read = async () => {
+    const n = ++reads;
+    await new Promise((r) => setTimeout(r, 5));
+    if (n === 1) throw new Error("down");
+    return ok(n);
+  };
+  const got = await Promise.allSettled(Array.from({ length: 10 }, () => shareRead("f", read)));
+  assert.equal(got[0]!.status, "rejected");
+  assert.ok(got.slice(1).every((g) => g.status === "fulfilled"));
+  assert.equal(reads, 2);
+  await assert.rejects(shareRead("hang", () => new Promise<FindCheck>(() => {}), 10));
+  assert.equal((await shareRead("hang", async () => ok(3))).reason_codes[0], "3", "a read that hung does not hold later ones");
+});
+
+test("MCP find: a check that cannot be read lists nobody, a declaration that cannot be read is said", async () => {
+  const base = mcp([listing(URL_)]);
+  await assert.rejects(findSellers({ ...base, checkFindRows: async () => { throw new Error("db"); } } as McpDeps, { query: "weather" }), { name: "FindCheckUnreadableError" });
+  const out = await findSellers({ ...base, listingDetails: async () => { throw new Error("down"); } } as McpDeps, { query: "weather" });
+  assert.ok(typeof out !== "string" && "sellers" in out);
+  assert.match(String(out.sellers[0]!.call_with!.reason), /^declaration_unreadable/);
+  assert.doesNotThrow(() => findSellersOutput.parse(out));
 });

@@ -6,4 +6,9 @@
 - **影響**: `max_usd` だけの要求は、前は 400 missing_call、今は pay_network があれば受ける。売り手の説明は語の切れ目で切り … を付ける。MCP の答えが 7,000 バイトを超える時は、下の順位の行から `call_with` を外してから行を落とす。check 1件ごとに DB の読みが1回増える。
 - **check との一致**: 上位の候補（limit＋予備3件）を check と同じ関数（resolveForRoute → decide → 手動の名簿、src/lib/find/find-checks.ts）に通す。BLOCK は `alternatives`（MCP は `sellers` と `untested`）に出さず `excluded_block` で数える。WARN は ALLOW の後ろ。各行に `check`（recommendation・reason_codes・checked_at）。代表の出品が BLOCK なら順位を付け直し、同じ URL の別の method・網の健全な出品を出す。読むのは最大3回。判定が読めない時は 503。有料の検索とホームの最初の答えも同じ関数を通る。check には行の `call_with.method` と `network` を渡す（url だけだと別の出品の判定になり得る）。
 - **応答時間**: 判定が 5 分のキャッシュに無い時、6 件で SQL 約 100 本・直列は約 8〜9 段（判定がキャッシュにあれば約 2 段）。本番の SQL は中央値 0.2ms・最大約 22ms（EXPLAIN ANALYZE）。本番での実際の p50 は未測定で、デプロイ後に測る。
+- **ready の決まり**: 必須がそろったと宣言から確かに言える時だけ true。値が無い・URL に穴がある（`:id`・`{id}`・空のクエリ）・GET なのに必須が本文側・見本が選択肢に無い・必須の書き方が読めない（allOf など）は false で、足りない名前か「分からない」を reason に返す。URL に入っている見本の値は `value_in_url` で名指しする。tests/find-ready-property-1228.test.ts が乱数の宣言 60,000 件で確かめる。
+- **Protect の加味**: check と検索は src/lib/decision/check-protect.ts の同じ関数を通る（`PROTECT_RANKING_BLEND_ENABLED` が入っても食い違わない）。
+- **同時の要求**: 同じ出品を判定している途中の読みは1回にまとめる（終われば消す。失敗した読みは使い回さず1回だけ読み直す）。判定の読みは全部で10秒まで。切れたら 503 `reason: check_unreadable` で、候補は出さない（有料の検索は課金しない）。
+- **数え方**: 判定したが件数の上限で載らなかった物は `checked_not_shown`（allow・warn・no_verdict）。
+- **ホームの一覧**: 各仕事の1位を同じ判定に通し、BLOCK なら次の売り手で付け直す。キャッシュの作り直しの中だけで読む。
 - **残り**: 本文の見本の値は購入時の 402（challenge_402・内部専用）にしか無いので、POST は必須の一覧だけになることが多い。同じ URL でも別の網の行は別の宣言を持つことがあり、答えは live の 402 に従うよう書いた。

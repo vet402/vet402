@@ -12,6 +12,8 @@
 //   - 値を作らない。const・example・examples・default と、保存済みの見本だけ。enum は選択肢として見せ、値には選ばない。
 //   - 名前・説明・値は売り手の文字。名前は字の種類で、説明は seller-text.ts で、値は safeExample で絞る。
 //   - 必須が全部そろわない見本は query / body に入れない（半分の要求で払わせない）。
+//   - ready は、必須がそろったと宣言から確かに言える時だけ true。分からない・空欄・選択肢の外・読めない書き方は false。
+//     「必須は無い」と書くのも、宣言がそう書いている時（required: [] / 空の properties / additionalProperties: false）だけ。
 //   - どんな宣言でも投げない。深さと数に上限がある。
 // ============================================================
 import { declaredRequestUrlFromDoc, foldQueryName, isTypePlaceholder } from "@/lib/observatory/declared-input-rules";
@@ -83,6 +85,67 @@ function names(v: unknown): string[] {
   return Array.isArray(v) ? [...new Set(v.slice(0, MAX_NAMES).filter((x): x is string => typeof x === "string"))] : [];
 }
 
+/** 必須の名前。標準の配列と、項目の中に required: true と書く古い形の両方。 */
+function requiredOf(schema: Rec | null): string[] {
+  const props = rec(own(schema, "properties"));
+  const inField = Object.keys(props ?? {}).slice(0, MAX_NAMES).filter((n) => own(rec(own(props, n)), "required") === true);
+  return [...new Set([...names(own(schema, "required")), ...inField])];
+}
+
+const COMBINERS = ["allOf", "anyOf", "oneOf", "not", "if", "then", "else", "dependentSchemas", "dependencies", "patternProperties"];
+
+/** 必須がどれかを、この読み方では言い切れない書き方（組み合わせの中の必須・参照・数だけの条件・壊れた required）。 */
+function requiredUnclear(schema: Rec | null): boolean {
+  if (!schema) return false;
+  const required = own(schema, "required");
+  if (required !== undefined && typeof required !== "boolean") {
+    if (!Array.isArray(required) || required.length > MAX_NAMES || required.some((x) => typeof x !== "string")) return true;
+  }
+  if (Object.keys(rec(own(schema, "properties")) ?? {}).length > MAX_NAMES) return true;
+  if (["$ref", "$dynamicRef", "dependentRequired"].some((k) => own(schema, k) !== undefined)) return true;
+  const min = own(schema, "minProperties");
+  if (min !== undefined && min !== 0) return true;
+  return COMBINERS.some((k) => {
+    const v = own(schema, k);
+    return v !== undefined && /"(?:required|\$ref|\$dynamicRef|dependentRequired|minProperties)":/.test(JSON.stringify(v) ?? "");
+  });
+}
+
+/** 「ここに入れる」と書いただけの文字（空・型の名前・{address}・<address>・:address・YOUR_KEY）。値ではない。 */
+const BLANK_TEXT = /^(?:\{[A-Za-z_][\w.-]*\}|<[A-Za-z_][\w .-]*>|:[A-Za-z_]\w*|\[[A-Za-z_]\w*\]|your[_-][\w-]+)$/i;
+const isBlankText = (v: string): boolean => v.trim() === "" || isTypePlaceholder(v) || BLANK_TEXT.test(v.trim());
+
+/** 値が宣言の選択肢・const の中にあるか。クエリの値は文字で届くので、字で比べる。 */
+function isChoice(field: Rec | null, v: unknown): boolean {
+  const same = (x: unknown) => x === v || (typeof x !== "object" && typeof v !== "object" && String(x) === String(v)) || JSON.stringify(x) === JSON.stringify(v);
+  const choices = own(field, "enum");
+  if (Array.isArray(choices) && choices.length > 0 && !choices.some(same)) return false;
+  const only = own(field, "const");
+  return only === undefined || same(only);
+}
+
+/** 値が、宣言の必須（入れ子も）と選択肢を満たすと言い切れるか。 */
+function fits(field: Rec | null, v: unknown, depth = 0): boolean {
+  if (depth > MAX_DEPTH * 2 || !isUsableValue(v) || !isChoice(field, v)) return false;
+  if (typeof v !== "object") return true;
+  if (requiredUnclear(field)) return false;
+  if (Array.isArray(v)) {
+    const items = rec(own(field, "items"));
+    return items === null || v.every((x) => fits(items, x, depth + 1));
+  }
+  const value = rec(v)!;
+  const props = rec(own(field, "properties"));
+  const required = requiredOf(field);
+  return (
+    required.every((n) => own(value, n) !== undefined && own(value, n) !== null) &&
+    Object.keys(value).every((n) => {
+      const inner = own(value, n);
+      const f = rec(own(props, n));
+      return (inner === null && !required.includes(n)) || f === null || fits(f, inner, depth + 1);
+    })
+  );
+}
+
 const SECRET_NAME =
   /(api[_-]?key|secret|passw|passphrase|private[_-]?key|access[_-]?token|refresh[_-]?token|^auth$|authorization|bearer|credential|session|cookie|mnemonic|seed[_-]?phrase|jwt|ssn|passport[_-]?(?:no|num|number|id)|signature)/i;
 const PHONE_NAME = /(phone|mobile|msisdn|whatsapp|^tel$)/i;
@@ -98,6 +161,8 @@ function safeString(name: string, v: string): boolean {
   // ログ用の伏せ字は URL を丸ごと伏せるので、:// を外してから鍵の形だけを見る（URL そのものは下で項目名と照らす）。
   const plain = v.replace(/:\/\//g, " ");
   if (hasInstructionText(v) || KEY_SHAPE.test(v) || redactSecretsForLog(plain) !== plain) return false;
+  // 送金の指示に読める文（宛先のアドレス・金額と通貨が、文の中にある）。
+  if (/\s/.test(v) && (/0x[0-9a-fA-F]{40}/.test(v) || /\b\d+(?:\.\d+)?\s*(?:USDC|USDT|USD|ETH|SOL)\b/i.test(v))) return false;
   const mail = EMAIL.exec(v);
   if (mail && !EXAMPLE_MAIL_DOMAIN.test(mail[1]!)) return false;
   if (PHONE_NAME.test(name) && (v.match(/\d/g)?.length ?? 0) >= 8) return false;
@@ -126,7 +191,7 @@ const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v) ?? "",
 
 function isUsableValue(v: unknown): boolean {
   if (v === undefined || v === null || isTypePlaceholder(v)) return false;
-  if (typeof v === "string") return v.trim() !== "";
+  if (typeof v === "string") return !isBlankText(v);
   if (Array.isArray(v)) return v.length > 0 && v.every(isUsableValue);
   const r = rec(v);
   if (r) return Object.keys(r).length > 0 && Object.values(r).every((x) => x === null || isUsableValue(x));
@@ -137,7 +202,7 @@ function isUsableValue(v: unknown): boolean {
 function declaredValue(field: Rec | null): unknown {
   const examples = own(field, "examples");
   for (const v of [own(field, "const"), own(field, "example"), Array.isArray(examples) ? examples[0] : undefined, own(field, "default")]) {
-    if (isUsableValue(v)) return v;
+    if (isUsableValue(v) && isChoice(field, v)) return v;
   }
   return undefined;
 }
@@ -183,13 +248,17 @@ function describe(place: InputPlace, prefix: string, name: string, field: Rec | 
   return item;
 }
 
-type Walk = { inputs: RequiredInput[]; total: number; unsafe: boolean };
+type Walk = { inputs: RequiredInput[]; total: number; unsafe: boolean; unclear: boolean };
 
 /** 必須の項目を平らにする。必須の object と、object の配列は、その中の必須も並べる。 */
 function walkRequired(schema: Rec | null, place: InputPlace, prefix: string, depth: number, out: Walk, skip: (name: string) => boolean): void {
   const props = rec(own(schema, "properties"));
-  for (const name of names(own(schema, "required"))) {
-    if (out.total >= MAX_NODES) return;
+  if (requiredUnclear(schema)) out.unclear = true;
+  for (const name of requiredOf(schema)) {
+    if (out.total >= MAX_NODES) {
+      out.unclear = true;
+      return;
+    }
     if (depth === 0 && skip(name)) continue;
     if (!safeName(name)) {
       out.unsafe = true;
@@ -198,6 +267,7 @@ function walkRequired(schema: Rec | null, place: InputPlace, prefix: string, dep
     out.total++;
     const field = rec(own(props, name));
     if (out.inputs.length < MAX_REQUIRED_INPUTS) out.inputs.push(describe(place, prefix, name, field));
+    if (requiredUnclear(field)) out.unclear = true;
     if (depth + 1 < MAX_DEPTH) {
       if (rec(own(field, "properties"))) walkRequired(field, place, `${prefix}${name}.`, depth + 1, out, skip);
       const items = rec(own(field, "items"));
@@ -212,7 +282,7 @@ function assemble(field: Rec | null, depth: number, left: { nodes: number }): un
   const v = declaredValue(field);
   if (v !== undefined) return v;
   const props = rec(own(field, "properties"));
-  const required = names(own(field, "required"));
+  const required = requiredOf(field);
   if (!props || required.length === 0 || depth >= MAX_DEPTH) return undefined;
   const out: Rec = {};
   for (const name of required) {
@@ -224,17 +294,10 @@ function assemble(field: Rec | null, depth: number, left: { nodes: number }): un
   return out;
 }
 
-/** 宣言全体の見本（example など）が、必須の名前を全部持っているか。 */
-function holdsRequired(field: Rec | null, value: unknown): boolean {
-  const required = names(own(field, "required"));
-  if (required.length === 0) return true;
-  const r = rec(value);
-  return r !== null && required.every((n) => own(r, n) !== undefined && own(r, n) !== null);
-}
+/** 区切りの中の空欄。{id}・<id> は途中でも、:id は頭か - . ~ の後、[id] は区切りの全部。 */
+const PATH_BLANK = /\{([^{}]+)\}|<([^<>]+)>|(?:^|[-.~]):([A-Za-z_]\w*)|^\[([^[\]]+)\](?=\.\w+$|$)|^(your[_-]\w+)$/gi;
 
-const PATH_BLANK = /^(?::([A-Za-z_]\w*)|\{([^{}]+)\}|\[([^[\]]+)\]|<([^<>]+)>)$/;
-
-/** URL の道に残っている、値を入れる場所（:id・{id}・[id]）。埋まった例ではない。 */
+/** URL の道に残っている、値を入れる場所（:id・:id.json・{id}・[id]・*）。埋まった例ではない。 */
 export function pathBlanks(url: string): string[] {
   if (!URL.canParse(url)) return [];
   return new URL(url).pathname.split("/").flatMap((seg) => {
@@ -244,10 +307,16 @@ export function pathBlanks(url: string): string[] {
     } catch {
       // 壊れた % 符号は、そのままの字で読む。
     }
-    const m = PATH_BLANK.exec(s);
-    return m ? [(m[1] ?? m[2] ?? m[3] ?? m[4])!] : [];
+    if (/^\*{1,2}$/.test(s)) return ["path"];
+    return [...s.matchAll(PATH_BLANK)].map((m) => (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5])!);
   });
 }
+
+/** URL のクエリの値が空欄か（空・{address}・途中の {address}）。 */
+const isQueryBlank = (v: string): boolean => isBlankText(v) || /\{[A-Za-z_][\w.-]*\}|<[A-Za-z_][\w.-]*>/.test(v);
+
+const KNOWN_INPUT = new Set(["type", "method", "queryParams", "body", "bodyType", "headers", "pathParams", "path", "discoverable", "description", "example"]);
+const UNCLEAR = "declaration_unusable. vet402 could not tell from the seller's declaration which inputs are required. Read the seller's live 402.";
 
 const IGNORED_HEADERS = new Set(["content-type", "accept", "user-agent", "content-length", "host", "x-payment", "payment-signature"]);
 const CONTENT_TYPES: Record<string, string> = { json: "application/json", "form-data": "multipart/form-data", text: "text/plain" };
@@ -283,42 +352,55 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
   const sample = stored.source === "declared" && stored.query ? [...new URLSearchParams(stored.query)] : [];
   if (!rec(own(inputSchema, "properties")) && sample.length === 0) return null;
 
-  const listed = new Set(URL.canParse(url) ? [...new URL(url).searchParams.keys()].map(foldQueryName) : []);
-  const inUrl = (name: string) => listed.has(foldQueryName(name));
+  const inputProps = rec(own(inputSchema, "properties"));
+  const closed = own(inputSchema, "additionalProperties") === false;
+  const queryProps = rec(own(querySchema, "properties"));
+  const bodyProps = rec(own(bodySchema, "properties"));
+  const pathSchema = rec(declaredInputProperty(schema, "pathParams"));
+  const queryRequired = requiredOf(querySchema);
+  const listedIn = (props: Rec | null) => Object.keys(props ?? {}).slice(0, MAX_NAMES);
+
+  // URL に既にあるクエリ。空欄と、宣言の選択肢に無い値は、値として数えない。
+  const urlQuery = URL.canParse(url) ? [...new URL(url).searchParams] : [];
+  const fieldOf = (name: string) => rec(own(queryProps, listedIn(queryProps).find((n) => foldQueryName(n) === foldQueryName(name)) ?? name));
+  const urlBlanks = [...new Set(urlQuery.filter(([k, v]) => isQueryBlank(v) || !isChoice(fieldOf(k), v)).map(([k]) => k))];
+  const inUrlNames = new Set(urlQuery.map(([k]) => foldQueryName(k)));
+  const inUrl = (name: string) => inUrlNames.has(foldQueryName(name));
   const never = () => false;
 
-  const q: Walk = { inputs: [], total: 0, unsafe: false };
+  const q: Walk = { inputs: [], total: 0, unsafe: false, unclear: false };
   walkRequired(querySchema, "query", "", 0, q, inUrl);
-  const b: Walk = { inputs: [], total: 0, unsafe: false };
+  const b: Walk = { inputs: [], total: 0, unsafe: false, unclear: false };
   if (sendsBody) walkRequired(bodySchema, "body", "", 0, b, never);
-  const h: Walk = { inputs: [], total: 0, unsafe: false };
+  const h: Walk = { inputs: [], total: 0, unsafe: false, unclear: false };
   walkRequired(headerSchema, "header", "", 0, h, (name) => IGNORED_HEADERS.has(name.toLowerCase()));
-  const pathSchema = rec(declaredInputProperty(schema, "pathParams"));
   const blanks = pathBlanks(url);
-  const p: RequiredInput[] = blanks.filter(safeName).map((name) => {
-    const field = rec(own(rec(own(pathSchema, "properties")), name));
-    const note = sellerNote(own(field, "description"));
-    return { in: "path", name, type: field ? typeOf(field) : "string", ...(note ? { note } : {}) };
-  });
+  const p: RequiredInput[] = [
+    ...blanks.filter(safeName).map((name): RequiredInput => {
+      const field = rec(own(rec(own(pathSchema, "properties")), name));
+      return field ? describe("path", "", name, field) : { in: "path", name, type: "string" };
+    }),
+    ...urlBlanks.filter(safeName).map((name) => describe("query", "", name, fieldOf(name))),
+  ];
+  const holes = blanks.length + urlBlanks.length;
 
   // クエリ: 保存済みの見本に、宣言の値で足りない必須を足す。1つでも欠けるか出せない値があれば、まとめて使わない。
-  const queryProps = rec(own(querySchema, "properties"));
-  const query = new Map<string, string | number | boolean>(sample);
-  for (const name of names(own(querySchema, "required"))) {
+  // 選択肢に無い見本の値は使わない。
+  const query = new Map<string, string | number | boolean>(sample.filter(([k, v]) => fits(rec(own(queryProps, k)), v)));
+  for (const name of queryRequired) {
     if (inUrl(name) || query.has(name)) continue;
     const v = declaredValue(rec(own(queryProps, name)));
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") query.set(name, v);
   }
-  const queryMissing = names(own(querySchema, "required")).some((n) => !inUrl(n) && !query.has(n));
+  const queryMissing = queryRequired.some((n) => !inUrl(n) && !query.has(n));
   const queryWithheld = bytes([...query]) > MAX_EXAMPLE_BYTES || [...query].some(([k, v]) => !safeName(k) || !safeExample(k, v));
   const queryOk = !queryMissing && !queryWithheld;
 
   // 本文: 宣言全体の見本か、必須の項目の値がそろった物。
   const whole = declaredValue(bodySchema);
-  const built =
-    whole !== undefined && holdsRequired(bodySchema, whole)
-      ? whole
-      : assemble(bodySchema && { properties: own(bodySchema, "properties"), required: own(bodySchema, "required") }, 0, { nodes: MAX_NODES });
+  const candidate =
+    whole !== undefined && fits(bodySchema, whole) ? whole : assemble(bodySchema && { properties: bodyProps, required: requiredOf(bodySchema) }, 0, { nodes: MAX_NODES });
+  const built = candidate !== undefined && fits(bodySchema, candidate) ? candidate : undefined;
   const bodyWithheld = built !== undefined && (bytes(built) > MAX_EXAMPLE_BYTES || !safeExample("body", built));
   const body = sendsBody && built !== undefined && !bodyWithheld ? built : null;
 
@@ -333,44 +415,88 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
     }
   };
   if (!queryOk) annotate(q.inputs, queryProps, (n) => query.get(n));
-  if (body === null) annotate(b.inputs, rec(own(bodySchema, "properties")), () => undefined);
+  if (body === null) annotate(b.inputs, bodyProps, () => undefined);
 
   const required = [...p, ...h.inputs, ...q.inputs, ...b.inputs].slice(0, MAX_REQUIRED_INPUTS);
   const total = p.length + h.total + q.total + b.total;
   const optionalOf = (s: Rec | null, skip: (n: string) => boolean) => {
-    const req = new Set(names(own(s, "required")));
-    return Object.keys(rec(own(s, "properties")) ?? {})
-      .slice(0, MAX_NAMES)
-      .filter((n) => !req.has(n) && !skip(n) && safeName(n));
+    const req = new Set(requiredOf(s));
+    return listedIn(rec(own(s, "properties"))).filter((n) => !req.has(n) && !skip(n) && safeName(n));
   };
   const optional = [...optionalOf(querySchema, inUrl), ...(sendsBody ? optionalOf(bodySchema, never) : [])].slice(0, MAX_OPTIONAL_NAMES);
 
-  const unsafe = q.unsafe || b.unsafe || h.unsafe || p.length < blanks.length;
-  // 項目を並べ、どれも必須と書かず、見本も無い宣言は「何も要らない」とは読まない（宛先の無いメール確認に払わせない）。
-  const bodyUnmarked = sendsBody && body === null && b.total === 0;
-  const queryNames = Object.keys(queryProps ?? {}).slice(0, MAX_NAMES).filter((n) => safeName(n) && !inUrl(n));
-  const queryUnmarked = q.total === 0 && (!queryOk || query.size === 0) && queryNames.length > 0 && body === null;
-  const bodyProps = rec(own(bodySchema, "properties"));
-  const queryOpen = queryUnmarked ? queryNames.slice(0, MAX_UNMARKED).map((n) => describe("query", "", n, rec(own(queryProps, n)))) : [];
-  annotate(queryOpen, queryProps, (n) => query.get(n));
-  const bodyOpen = bodyUnmarked
-    ? Object.keys(bodyProps ?? {}).slice(0, MAX_NAMES).filter(safeName).slice(0, MAX_UNMARKED).map((n) => describe("body", "", n, rec(own(bodyProps, n))))
-    : [];
-  annotate(bodyOpen, bodyProps, () => undefined);
-  const unmarked = [...queryOpen, ...bodyOpen].slice(0, MAX_UNMARKED);
-  const missing = [...p, ...h.inputs, ...(queryOk ? [] : q.inputs), ...(body === null ? b.inputs : [])];
+  // 項目を並べて、どれが必須かを書かない宣言。並んだ項目の全部に値がある時か、required: [] と書いて見本がある時だけ足りる
+  // （宛先の無いメール確認に払わせない。見本の1つの項目だけで「そろった」と言わない）。
+  const open = (s: Rec | null, has: (n: string) => boolean, sampled: boolean): boolean => {
+    const listed = listedIn(rec(own(s, "properties")));
+    if (requiredOf(s).length > 0 || listed.every(has)) return false;
+    return !(sampled && Array.isArray(own(s, "required")));
+  };
+  const queryHas = (n: string) => inUrl(n) || (queryOk && query.has(n));
+  const queryUnmarked = open(querySchema, queryHas, queryOk && query.size > 0);
+  const bodyRec = rec(body);
+  const bodyUnmarked =
+    sendsBody && b.total === 0 && (body === null || listedIn(bodyProps).length === 0 || open(bodySchema, (n) => own(bodyRec, n) !== undefined, true));
+  const headerListed = listedIn(rec(own(headerSchema, "properties"))).filter((n) => !IGNORED_HEADERS.has(n.toLowerCase()));
+  const headerUnmarked = requiredOf(headerSchema).length === 0 && !Array.isArray(own(headerSchema, "required")) && headerListed.length > 0;
 
+  const openOf = (on: boolean, place: InputPlace, listed: string[], props: Rec | null) =>
+    on ? listed.filter(safeName).slice(0, MAX_UNMARKED).map((n) => describe(place, "", n, rec(own(props, n)))) : [];
+  const queryOpen = openOf(queryUnmarked, "query", listedIn(queryProps).filter((n) => !queryHas(n)), queryProps);
+  annotate(queryOpen, queryProps, (n) => query.get(n));
+  const bodyOpen = openOf(bodyUnmarked, "body", listedIn(bodyProps).filter((n) => own(bodyRec, n) === undefined), bodyProps);
+  annotate(bodyOpen, bodyProps, () => undefined);
+  const headerOpen = openOf(headerUnmarked, "header", headerListed, rec(own(headerSchema, "properties")));
+  const unmarked = [...queryOpen, ...bodyOpen, ...headerOpen].slice(0, MAX_UNMARKED);
+
+  // GET なのに入力を本文に書いた宣言。同じ名前が URL かクエリにあれば足りる。
+  const bodyNames = sendsBody ? [] : requiredOf(bodySchema).length > 0 || Array.isArray(own(bodySchema, "required")) ? requiredOf(bodySchema) : listedIn(bodyProps);
+  const sentAs = (n: string) => query.get(n) ?? urlQuery.find(([k]) => foldQueryName(k) === foldQueryName(n))?.[1];
+  const badForBody = sendsBody ? [] : listedIn(bodyProps).filter((n) => queryHas(n) && !fits(rec(own(bodyProps, n)), sentAs(n)));
+  const strayBody = [...new Set([...bodyNames.filter((n) => !queryHas(n)), ...badForBody])];
+  const inputRequired = names(own(inputSchema, "required"));
+  const bodyOnGet = !sendsBody && (strayBody.length > 0 || (bodyNames.length === 0 && inputRequired.includes("body")));
+
+  // 宣言のどこかが、必須を言い切れない書き方か、この読み方の知らない入れ物を使っている。
+  const methodField = rec(own(inputProps, "method"));
+  const unclear =
+    q.unclear || b.unclear || h.unclear || requiredUnclear(inputSchema) || requiredUnclear(pathSchema) || (!sendsBody && requiredUnclear(bodySchema)) ||
+    Object.keys(inputProps ?? {}).some((k) => !KNOWN_INPUT.has(k)) ||
+    inputRequired.some((k) => !KNOWN_INPUT.has(k) || (own(inputProps, k) === undefined && !["type", "method", "bodyType"].includes(k))) ||
+    (method !== null && methodField !== null && !isChoice(methodField, method)) ||
+    (own(inputProps, "queryParams") !== undefined && querySchema === null);
+  // クエリの説明が無い GET は、ほかに何も足せないと宣言が書いている時だけ「入力なし」と読む。
+  const querySaid = querySchema !== null ? queryProps !== null || own(querySchema, "additionalProperties") === false : closed || body !== null;
+  const pathNames = [...new Set([...requiredOf(pathSchema), ...listedIn(rec(own(pathSchema, "properties")))])].filter((n) => !blanks.includes(n));
+
+  const missing = [...h.inputs, ...(queryOk ? [] : q.inputs), ...(body === null ? b.inputs : [])];
   let reason: string | null = null;
-  if (unsafe) reason = "declaration_unusable. A required input in the seller's declaration has a name vet402 does not repeat. Read the seller's live 402.";
-  else if (p.length > 0) reason = `path_value_needed. The URL has a blank to fill first: ${listOf(p)}.`;
-  else if (missing.length > 0) reason = `values_needed. Choose a value for: ${listOf(missing)}.`;
-  else if (bodyUnmarked || queryUnmarked)
-    reason = unmarked.length > 0
-      ? "required_not_marked. The seller lists inputs and does not mark which are required."
-      : "body_not_declared. The seller's declaration does not describe the body of this request.";
+  if (q.unsafe || b.unsafe || h.unsafe || p.length < holes)
+    reason = "declaration_unusable. A required input in the seller's declaration has a name vet402 does not repeat. Read the seller's live 402.";
+  else if (blanks.length > 0) reason = `path_value_needed. The URL has a blank to fill first: ${listOf(p)}.`;
+  else if (p.length > 0 || missing.length > 0) reason = `values_needed. Choose a value for: ${listOf([...p, ...missing])}.`;
+  else if (bodyOnGet)
+    reason = `body_on_get. The seller describes body inputs${strayBody.some(safeName) ? ` (${strayBody.filter(safeName).slice(0, 5).join(", ")})` : ""} and the catalog lists this URL as GET. Read the seller's live 402.`;
+  else if (unclear) reason = UNCLEAR;
+  else if (sendsBody && body === null && bodyUnmarked && bodyOpen.length === 0)
+    reason = "body_not_declared. The seller's declaration does not describe the body of this request.";
+  else if (queryUnmarked || bodyUnmarked || headerUnmarked) reason = "required_not_marked. The seller lists inputs and does not mark which are required.";
+  else if (queryWithheld) reason = "example_withheld. vet402 does not repeat the example the seller declares for this request.";
+  else if (!querySaid) reason = UNCLEAR;
+  else if (method === null) reason = "method_unknown. The catalog row has no HTTP method.";
   const ready = reason === null;
   const outQuery = queryOk && query.size > 0 ? Object.fromEntries(query) : null;
-  if (ready && outQuery === null && body === null) reason = "no_required_input. The seller's declaration marks no input as required.";
+
+  // URL に入っている値は、目録の見本。呼ぶ側の値ではない。
+  const said = [...urlQuery.map(([k]) => k).filter((k) => !urlBlanks.includes(k) && fieldOf(k) !== null), ...pathNames].filter(safeName);
+  const unsaid = urlQuery.map(([k]) => k).filter((k) => !urlBlanks.includes(k) && fieldOf(k) === null && safeName(k));
+  const namesOf = (list: string[]) => [...new Set(list)].slice(0, 5).join(", ");
+  const urlNote = [
+    ...(said.length > 0 ? [`The value in the URL for ${namesOf(said)} is an example. Put in your own before you pay.`] : []),
+    ...(unsaid.length > 0 ? [`The URL also sets ${namesOf(unsaid)}, which the seller does not describe. Check it before you pay.`] : []),
+  ].join(" ");
+  if (urlNote) reason = `${reason ?? "value_in_url."} ${urlNote}`;
+  else if (ready && outQuery === null && body === null) reason = "no_required_input. The seller's declaration marks no input as required.";
   return {
     ready,
     query: outQuery,

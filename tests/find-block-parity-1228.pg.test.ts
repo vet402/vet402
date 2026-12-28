@@ -158,6 +158,125 @@ if (!TEST_DB) {
     for (const row of [...out.sellers, ...out.untested] as Row[]) assert.notEqual((await checkOf(row)).recommendation, "BLOCK", row.url);
   });
 
+  test("with the Protect evidence switched on, find and check still give the same answer", async () => {
+    await seed();
+    const { db, sql } = await load();
+    const evidence = await import("@/lib/protect/request-evidence");
+    await db.execute(sql`TRUNCATE protect_outcome_payers_internal, protect_outcomes RESTART IDENTITY CASCADE`);
+    const hex = (n: number, len: number) => "0x" + n.toString(16).padStart(len, "0");
+    for (let i = 1; i <= 6; i++) {
+      await db.execute(sql`
+        INSERT INTO protect_outcomes (type, idempotency_key, payment_info_hash, lane, chain, token, receiver, origin, amount, verdict, reason_codes, void_tx_hash, decided_at, affiliated, key_id, signature, body_jcs)
+        VALUES ('protect_outcome.v1', ${hex(i, 64)}, ${hex(100 + i, 64)}, 'lite', ${BASE}, ${USDC[BASE]}, ${hex(7, 40)}, 'good.example/weather', '1000000', 'fail', '[]'::jsonb, ${hex(200 + i, 64)}, now() - ${i}::int * interval '1 hour', false, 'kid1', '0xab', '{}')`);
+      await db.execute(sql`
+        INSERT INTO protect_outcome_payers_internal (outcome_id, payer_key, resolution, resolved_at)
+        SELECT id, ${"payer-" + (i % 3)}, 'tier1_tx', now() FROM protect_outcomes WHERE idempotency_key = ${hex(i, 64)}`);
+    }
+    evidence.__setAffiliatedCacheForTests({ ok: true, receivers: new Set(), payerKeys: new Set(), paymentInfoHashes: new Set() });
+    process.env.PROTECT_RANKING_BLEND_ENABLED = "1";
+    try {
+      const direct = await checkOf({ url: "https://good.example/weather", network: BASE, call_with: { method: "GET" } });
+      assert.equal(direct.recommendation, "BLOCK", "the evidence turns this ALLOW into a BLOCK");
+      assert.ok(direct.reason_codes.includes("protect_high_failure_rate"));
+      const body = await find();
+      assert.equal(body.alternatives.some((r) => r.url.includes("good.example")), false);
+      assert.ok(body.alternatives.length >= 3);
+      for (const row of body.alternatives) {
+        const answer = await checkOf(row);
+        assert.deepEqual([row.check!.recommendation, row.check!.reason_codes], [answer.recommendation, answer.reason_codes], row.url);
+      }
+    } finally {
+      delete process.env.PROTECT_RANKING_BLEND_ENABLED;
+      evidence.__resetAffiliatedCacheForTests();
+      await db.execute(sql`TRUNCATE protect_outcome_payers_internal, protect_outcomes RESTART IDENTITY CASCADE`);
+    }
+  });
+
+  test("a row whose URL resolves to another listing gets that listing's verdict", async () => {
+    await wipe();
+    const primary = await add({ host: "pair.example", mismatch: true });
+    const other = await add({ host: "pair.example", source: "seller_retest_request", probe: false });
+    (await import("@/lib/decision/decide")).invalidateDecisionCache();
+    const { checkFindRows } = await import("@/lib/find/find-checks");
+    const row = (observatoryId: string) => ({ observatoryId, url: "https://pair.example/weather", method: "GET", network: BASE });
+    const answer = await checkOf({ url: "https://pair.example/weather", network: BASE, call_with: { method: "GET" } });
+    const got = await checkFindRows([row(primary), row(other)]);
+    for (const id of [primary, other]) assert.deepEqual([got.get(id)!.recommendation, got.get(id)!.reason_codes], [answer.recommendation, answer.reason_codes]);
+  });
+
+  test("thirty of the same search at once read each verdict once, and a blind purchase stays out of it", async () => {
+    await seed();
+    const { __setDbForTests } = await import("@/lib/db/client");
+    const { db } = await load();
+    const { invalidateDecisionCache } = await import("@/lib/decision/decide");
+    let queries = 0;
+    const counted = new Proxy(db as object, {
+      get: (t, k) => {
+        const v = Reflect.get(t, k, t);
+        if (typeof v !== "function") return v;
+        if (k === "execute" || k === "select") return (...a: unknown[]) => { queries++; return (v as (...x: unknown[]) => unknown).apply(t, a); };
+        return (v as (...x: unknown[]) => unknown).bind(t);
+      },
+    });
+    __setDbForTests(counted);
+    try {
+      invalidateDecisionCache();
+      await find({ db: counted });
+      const one = queries;
+      invalidateDecisionCache();
+      queries = 0;
+      const bodies = await Promise.all(Array.from({ length: 30 }, () => find({ db: counted })));
+      assert.ok(one > 20, `one search reads the verdicts (${one})`);
+      assert.ok(queries < one * 6, `30 at once: ${queries} queries, one alone: ${one}`);
+      const shown = (b: (typeof bodies)[number]) => b.alternatives.map((r) => [r.url, r.check!.recommendation, r.check!.reason_codes]);
+      for (const b of bodies) assert.deepEqual(shown(b), shown(bodies[0]!));
+      const blind = bodies[0]!.alternatives.find((r) => r.url.includes("blind"))!;
+      assert.equal(blind.check!.recommendation, "ALLOW");
+      assert.equal(blind.check!.reason_codes.includes("l2_mismatch"), false);
+    } finally {
+      __setDbForTests(null);
+    }
+  });
+
+  test("GET /api/v1/paid/find: when every seller is BLOCK nothing is settled", async () => {
+    await wipe();
+    await add({ host: "bad.example", mismatch: true });
+    (await import("@/lib/decision/decide")).invalidateDecisionCache();
+    const { NextRequest } = await import("next/server");
+    const { handlePaidFind } = await import("@/lib/paid-find/handler");
+    const { createMemoryPaymentStore } = await import("@/lib/payments/core/store-memory");
+    const { signedFindPayment, withPaidFindEnv } = await import("./helpers/paid-find-payment");
+    const { mcpDeps } = await import("@/lib/mcp/deps");
+    const { handleFind } = await import("@/lib/find/find-handler");
+    const { db } = await load();
+    const pay = async (nonce: string) => {
+      let settles = 0;
+      const store = createMemoryPaymentStore();
+      const payment = await signedFindPayment(nonce);
+      const res = await withPaidFindEnv(() =>
+        handlePaidFind(new NextRequest("https://vet402.com/api/v1/paid/find?q=weather", { headers: { "PAYMENT-SIGNATURE": Buffer.from(JSON.stringify(payment)).toString("base64") } }), {
+          handleFind: (req: Request) => handleFind(req, { db, findAlternatives: mcpDeps().findAlternatives! } as never),
+          paymentStore: store,
+          verifyPayment: async () => ({ isValid: true, payer: payment.payload.authorization.from }),
+          settlePayment: async () => {
+            settles++;
+            return { kind: "settled" as const, result: { success: true, transaction: "0x" + "ab".repeat(32), network: BASE, payer: payment.payload.authorization.from } };
+          },
+        } as never),
+      );
+      return { res, body: (await res.json()) as Record<string, unknown> & { alternatives: unknown[] }, settles, ledger: store.ledger.size };
+    };
+    const blocked = await pay("41");
+    assert.equal(blocked.res.status, 200);
+    assert.deepEqual([blocked.body.alternatives.length, blocked.body.excluded_block, blocked.body.charged], [0, 1, false]);
+    assert.deepEqual([blocked.settles, blocked.ledger], [0, 0]);
+    // 同じ口で、薦められる売り手がいれば課金される（上の 0 が、口が壊れているための 0 でない事）。
+    await add({ host: "good.example" });
+    (await import("@/lib/decision/decide")).invalidateDecisionCache();
+    const sold = await pay("42");
+    assert.deepEqual([sold.res.status, sold.body.alternatives.length, sold.settles], [200, 1, 1]);
+  });
+
   test("when every seller is BLOCK the answer says so", async () => {
     await wipe();
     await add({ host: "bad.example", mismatch: true });

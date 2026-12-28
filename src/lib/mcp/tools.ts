@@ -61,10 +61,11 @@ import {
   wilsonLower,
   FIND_LIMIT_MAX,
 } from "@/lib/find/rank";
-import { callWithFor, callWithFromDeclaration, callWithoutSellerText } from "@/lib/find/call-with";
+import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaration, callWithoutSellerText } from "@/lib/find/call-with";
+import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
 import { maxUsdToMicros, payWithSupportsMaxUsd } from "@/lib/find/call-filter";
-import { checkedReadCap, pickChecked, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
+import { checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
 import { noMatchOf } from "@/lib/find/find-help";
 import { hasInstructionText, redactSellerInstructions, sanitizeSellerText, SELLER_DESCRIPTION_REDACTION } from "@/lib/find/seller-text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
@@ -765,7 +766,7 @@ export async function checkSellerBundle(
   } satisfies DecideRequest & { observatoryId: string };
   let decision: Awaited<ReturnType<typeof decideFn>> = null;
   let purchases: L1PurchaseOut[] = [];
-  let details: Promise<Map<string, ListingDetail>> = Promise.resolve(new Map());
+  let details: Promise<Map<string, ListingDetail> | null> = Promise.resolve(new Map());
   let sameResource: Promise<SameResourcePack> = Promise.resolve({ listings: [], siblingWallets: [] });
   if (resource) {
     decideReq.observatoryId = resource.observatory_id;
@@ -1008,18 +1009,14 @@ export async function checkSellerBundle(
   const listWallets = listWalletsForCatalogSeller(resource, decision, out);
   const siblingWallets = (await sameResource).siblingWallets;
   const alternativeListWallets = altBundle.alternativeListWallets;
-  const skipProtectForList = decision.reason_codes.includes("operator_blacklist");
   let withProtect = out as unknown as CheckSellerOutput;
-  if (!skipProtectForList) {
-    const { adjustRecommendationWithProtect } = await import("@/lib/protect/request-evidence");
-    const adjusted = await adjustRecommendationWithProtect({
-      canonicalUrl: resource.canonical_url,
-      recommendation: out.recommendation!,
-      reason_codes: out.reason_codes,
-      vet402Delivered30d: out.delivery!.delivered,
-      vet402PaidAttempts30d: out.delivery!.paid_attempts,
-      vet402ResultUnseen30d: out.delivery!.result_unseen,
-    });
+  const adjusted = await withProtectEvidence({
+    canonicalUrl: resource.canonical_url,
+    recommendation: out.recommendation!,
+    reason_codes: decision.reason_codes,
+    delivery: out.delivery!,
+  });
+  if (adjusted) {
     out.recommendation = adjusted.recommendation;
     out.reason_codes = adjusted.reason_codes;
     Object.assign(
@@ -1039,9 +1036,9 @@ export async function checkSellerBundle(
   // 判定と文には触らず、呼び方の欄を 1 つ足すだけ。大きさの調整（fitBudget）の後に足し、既存の行を押し出さない。
   const callWith = callWithFromDeclaration(
     { url: resource.canonical_url, method: resource.method },
-    (await details).get(resource.observatory_id)?.declared,
+    (await details)?.get(resource.observatory_id)?.declared,
   );
-  const answer = callWith ? ({ ...withProtect, call_with: callWith } as unknown as CheckSellerOutput) : withProtect;
+  const answer = callWith ? ({ ...withProtect, call_with: { ...callWith, note: CALL_WITH_NOTE } } as unknown as CheckSellerOutput) : withProtect;
   return pack(withWatchHint(answer), listWallets, siblingWallets, alternativeListWallets);
 }
 
@@ -1571,17 +1568,17 @@ export async function findSellers(
   const untestedRead = payWith ? [] : pathRegex ? untestedPool.slice(0, FIND_UNTESTED_MAX) : untestedPool;
   // 売り手の候補と、未購入の出品の両方を、check と同じ判定に通す（どちらも BLOCK は出さない）。
   const [picked, untestedChecks] = deps.checkFindRows
-    ? await Promise.all([pickChecked(rankWithout, limit, deps.checkFindRows), deps.checkFindRows(untestedRead)])
+    ? await readChecks(() => Promise.all([pickChecked(rankWithout, limit, deps.checkFindRows!), deps.checkFindRows!(untestedRead)]))
     : [null, null];
   const chosen = picked ? picked.rows : ranked!.alternatives;
   const untested = untestedRead.filter((s) => untestedChecks?.get(s.observatoryId)?.recommendation !== "BLOCK");
-  const excludedBlock = picked ? { excluded_block: picked.excludedBlock + untestedRead.length - untested.length } : {};
+  const excludedBlock = picked ? { excluded_block: picked.excludedBlock + untestedRead.length - untested.length, checked_not_shown: picked.notShown } : {};
 
   if (phraseJob && ranked!.alternatives.length === 0 && untestedRead.length === 0) return unreadAnswer(pool.fetchedAt);
   const details = await listingDetailsOrEmpty(deps.listingDetails ?? null, chosen.map((s) => s.observatoryId));
 
   const mapSeller = (s: FindListing) => {
-    const detail = details.get(s.observatoryId);
+    const detail = details?.get(s.observatoryId);
     const wilson = wilsonLower(s.delivered30d, findJudgedAttempts(s));
     const base = {
       url: s.url,
@@ -1598,7 +1595,7 @@ export async function findSellers(
       last_attempt_at: s.lastAttemptAt,
       record_url: recordUrlOf(s.observatoryId),
       ...(picked ? { check: picked.checks.get(s.observatoryId)! } : {}),
-      call_with: includeSellerText ? callWithFor(s, detail?.declared) : callWithoutSellerText(s),
+      call_with: includeSellerText ? (details === null ? callWithUnreadable(s) : callWithFor(s, detail?.declared)) : callWithoutSellerText(s),
       ...(payRecords ? payWithPublicFields(payRecords.get(s.observatoryId)!) : {}),
     };
     if (!blendOn) return base;
@@ -1730,6 +1727,10 @@ async function guarded(state: McpRequestState, tool: string, run: () => Promise<
           },
         ],
       };
+    }
+    if (error instanceof FindCheckUnreadableError) {
+      state.unavailable = true;
+      return { isError: true, content: [{ type: "text", text: JSON.stringify(FIND_CHECK_UNREADABLE) }] };
     }
     if (error instanceof ProtectRegistryUnavailableError) {
       state.unavailable = true;
