@@ -31,6 +31,6 @@ export function presignCall(q: { url?: string | null; method?: string | null; ne
   return `curl -sL -X POST ${q.asked && network ? `'${to}?network=${encodeURIComponent(network)}'` : to} -H 'Content-Type: application/json' -d '${body}'`;
 }
 
-/** challenge に入れる物。402 の本文の JSON は、売り手の文の ' でシェルの引用が切れるので、1 本には入れさせない。 */
+/** challenge に入れる物。402 の本文の JSON は、売り手の文の ' でシェルの引用が切れるので、そのままでは入れさせず、base64 にさせる（decodeHeaderChallenge は見出しの値と同じに読む）。 */
 export const PRESIGN_CALL_HOW =
-  "challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand.";
+  "challenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64.";

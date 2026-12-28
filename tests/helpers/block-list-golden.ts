@@ -131,8 +131,54 @@ function atWording1228(value: unknown): unknown {
   );
 }
 
+/** The evidence age of a listing without a paid test, as presign returns it since 2026-12-28. Same value as check. */
+const EVIDENCE_AGE_NONE_1228 = {
+  "last_delivered_at": null,
+  "days_since_last_delivery": null,
+  "last_paid_test_at": null,
+  "tier": "none",
+  "max_recommendation": "WARN",
+  "waived_by_caller": false,
+  "fresh_within_days": 7,
+  "stale_after_days": 30,
+  "awaiting_confirmation": 0,
+  "awaiting_confirmation_since_last_delivery": 0,
+  "newest_awaiting_confirmation_at": null,
+  "text": "No paid test by vet402 has returned content from this URL so far."
+};
+const PRESIGN_NO_MATCH_1228 = "The offer in this 402 does not match the record. Do not pay before your user decides. accepts[].reason_codes says what differs.";
+const PRESIGN_NO_LISTING_1228 = "vet402 has no listing for this URL, so it compared nothing. Ask your user before you pay a seller without a record.";
+
+/** The comparison reads the order of the fields too, so an added field goes to its place. */
+function withAfter(row: Record<string, unknown>, after: string, added: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).flatMap(([k, v]) => (k === after ? [[k, v] as const, ...Object.entries(added)] : [[k, v] as const])));
+}
+
+/**
+ * Fields added on 2026-12-28, pinned per scene: others_30d on check_x402_seller, evidence_age and summary on presign.
+ * One presign sentence also gained "Tell your user." Nothing recorded is dropped.
+ */
+function withFields1228(scene: string, mouth: unknown): unknown {
+  if (typeof mouth !== "object" || mouth === null || !("presign" in mouth)) return mouth;
+  const m = mouth as { check_x402_seller: Record<string, unknown>; presign: { body: Record<string, unknown> } };
+  const listed = scene !== "not_in_catalog";
+  const next = m.presign.body.next_action;
+  return {
+    ...m,
+    check_x402_seller: listed && scene !== "network_unmatched" ? withAfter(m.check_x402_seller, "spending_halted", { others_30d: { payments: 0, wallets: 0 } }) : m.check_x402_seller,
+    presign: {
+      ...m.presign,
+      body: {
+        summary: listed ? PRESIGN_NO_MATCH_1228 : PRESIGN_NO_LISTING_1228,
+        ...withAfter(m.presign.body, "terms_note", { evidence_age: listed ? EVIDENCE_AGE_NONE_1228 : null }),
+        next_action: typeof next === "string" ? next.replace("or a higher price. Read accepts[]", "or a higher price. Tell your user. Read accepts[]") : next,
+      },
+    },
+  };
+}
+
 export function goldenMouthExpected(scene: string, goldenMouth: unknown): unknown {
-  return atWording1228(goldenMouthAsRecorded(scene, goldenMouth));
+  return withFields1228(scene, atWording1228(goldenMouthAsRecorded(scene, goldenMouth)));
 }
 
 function goldenMouthAsRecorded(scene: string, goldenMouth: unknown): unknown {

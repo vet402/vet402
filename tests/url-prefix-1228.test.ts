@@ -205,6 +205,7 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
       "Last delivery: 2026-12-27 01:35 UTC",
       "Paid tests: 3 of 4 delivered in the last 30 days. 1 settled without a usable response",
       "Price: 0.007 USDC on Base, paid to 0x1111111111111111111111111111111111111111 (the last delivered purchase)",
+      "In the 402: eip155:8453, asset 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913, amount 7000. Those purchases may have used other query values.",
       "Next: Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment can still fail after you pay.",
       "Record: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
       "JSON: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fx",
@@ -213,6 +214,8 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
     ].join("\n"),
   );
   const order = ["Last delivery", "Paid tests", "Price", "Next", "Record", "JSON"];
+  // 402 と並べる行は、最後に届いた購入の条件が読める時だけ。
+  const withMatch = ["Last delivery", "Paid tests", "Price", "In the 402", "Next", "Record", "JSON"];
   const cases = [
     check({ recommendation: "WARN", reason_codes: ["l1_latest_failed", "made_up_code"] }),
     check({ recommendation: "BLOCK", reason_codes: ["l1_never_delivered"], verified_terms: null }),
@@ -227,7 +230,7 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
     // 2026-12-28: 記録なしだけ、JSON の使い方の行と find の口の行が付く。
     const noRecord = c.not_in_catalog ? ["The JSON address takes the seller URL, URL-encoded, in its url parameter.", "Find a seller with a record"] : [];
     const paid = ALREADY_PAID_LINE.split(":")[0];
-    assert.deepEqual(labels(body), [...order, paid, ...noRecord, "Note"]);
+    assert.deepEqual(labels(body), [...(c.verified_terms && c.verified_terms.pay_to !== EVIL ? withMatch : order), paid, ...noRecord, "Note"]);
     assert.ok(body.includes(URL_PREFIX_DROPPED_NOTE));
     assert.ok(!body.includes("IGNORE"), body);
     assert.ok(body.trimEnd().split("\n").length <= 20);

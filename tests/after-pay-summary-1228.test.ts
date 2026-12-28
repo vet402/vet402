@@ -116,7 +116,7 @@ const LOWER = "and the amount is lower than the 0.007 USDC of vet402's last deli
 const NO_402 = " If you did not keep that 402, GET https://vet402.com/api/v1/diagnose with the url and method you paid reads the seller's current one, which can have changed since.";
 const COMPARE = "Do not pay again. Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
 const UNSEEN = "vet402 did not see the response to your request.";
-const CLOSE = `Do not pay again. If no usable response reached you, send refund_basis.summary to the seller of the URL you called. ${UNSEEN}`;
+const CLOSE = `Do not pay again. refund_basis lists no reason to dispute this payment. If no usable response reached you, send the seller your request and the response you got, with refund_basis.summary. If it came back with no results in it, ask the seller whether it charges for that. vet402 counts a non-empty 2xx as delivered and does not judge the results. ${UNSEEN}`;
 
 type Want = { answer: string; next: string; do: "do_not_pay_again" | "do_not_pay_again_yet"; moved: "yes" | "no" | "unknown"; amount?: string | null; to?: string | null; vs?: string };
 
@@ -203,12 +203,16 @@ const SCENES: Record<string, [Scene, Want]> = {
   ],
 };
 
+/** payer を渡していない場面で、お金が動き、送り主を読めた時は、その住所が自分の財布かを先に見させる。 */
+const withSender = (next: string, p: { from: string | null }) =>
+  p.from ? next.replace(/^Do not pay again\. /, `Do not pay again. First see whether ${p.from} is your wallet. If it is not, this may be another wallet's payment, so look for your own transaction hash. `) : next;
+
 for (const [name, [scene, want]] of Object.entries(SCENES)) {
   test(`場面: ${name}`, LIMIT, async () => {
-    const { summary: s } = await run(scene);
+    const { summary: s, payment: p } = await run(scene);
     assert.equal(s.money.network, scene.network ? null : BASE);
     assert.equal(s.answer, want.answer);
-    assert.equal(s.next, want.next);
+    assert.equal(s.next, withSender(want.next, scene.payer ? { from: null } : p));
     assert.deepEqual([s.do, s.money.moved, s.money.amount, s.money.to, s.money.amount_vs_last_price], [want.do, want.moved, want.amount, want.to, want.vs]);
   });
 }
@@ -385,8 +389,8 @@ test("diagnose: quoted_accept が別の網の提示の時、accept_note が 2 �
   const both = judge([offer(POLYGON, POLYGON_USDC, "5000"), offer(BASE, BASE_USDC, "7000")]);
   assert.equal(both.recommended_accept?.network, BASE);
   assert.equal(both.quoted_accept?.network, POLYGON);
-  assert.equal(both.accept_note, "These are two different offers. recommended_accept is the cheapest one here that passes these checks: 0.007 USDC on Base. quoted_accept shows a price vet402 can read: 0.005 USDC on Polygon. vet402 reads that offer and does not purchase it. Paying quoted_accept pays on Polygon.");
+  assert.equal(both.accept_note, "These are two different offers. Build a payment from recommended_accept alone. recommended_accept is the cheapest one here that passes these checks: 0.007 USDC on Base. quoted_accept shows a price vet402 can read: 0.005 USDC on Polygon. vet402 reads that offer and does not purchase it. Paying quoted_accept pays on Polygon.");
   assert.equal(judge([offer(BASE, BASE_USDC, "7000")]).accept_note, "recommended_accept and quoted_accept are the same offer: 0.007 USDC on Base.");
-  assert.equal(judge([offer(POLYGON, POLYGON_USDC, "5000")]).accept_note, "quoted_accept shows an offer this 402 makes: 0.005 USDC on Polygon. recommended_accept is null, so vet402 does not recommend paying it on these checks.");
+  assert.equal(judge([offer(POLYGON, POLYGON_USDC, "5000")]).accept_note, "quoted_accept shows an offer this 402 makes: 0.005 USDC on Polygon. Do not build a payment from it. recommended_accept is null because no offer passed the checks a recommendation needs.");
   assert.equal(judge([]).accept_note, null);
 });

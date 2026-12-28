@@ -123,7 +123,9 @@ async function run(s: Scene) {
 
 // ---- 文 ----
 const UNSEEN = "vet402 did not see the response to your request.";
-const CLOSE = `Do not pay again. If no usable response reached you, send refund_basis.summary to the seller of the URL you called. ${UNSEEN}`;
+/** 争う理由がある時（grounds が空でない）は、根拠の文をそのまま送らせる。 */
+const CLOSE_WITH_GROUNDS = `Do not pay again. If no usable response reached you, send refund_basis.summary to the seller of the URL you called. If it came back with no results in it, ask the seller whether it charges for that. vet402 counts a non-empty 2xx as delivered and does not judge the results. ${UNSEEN}`;
+const CLOSE = `Do not pay again. refund_basis lists no reason to dispute this payment. If no usable response reached you, send the seller your request and the response you got, with refund_basis.summary. If it came back with no results in it, ask the seller whether it charges for that. vet402 counts a non-empty 2xx as delivered and does not judge the results. ${UNSEEN}`;
 const NO_402 = " If you did not keep that 402, GET https://vet402.com/api/v1/diagnose with the url and method you paid reads the seller's current one, which can have changed since.";
 const TERMS = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
 const ASSET = `Do not pay again. Compare payment.asset with the asset in the 402 you accepted. ${UNSEEN}${NO_402}`;
@@ -237,7 +239,7 @@ const SCENES: Record<string, [Scene, Want]> = {
   ],
   "vet402 の試行 3 件は決済され、届かなかった": [
     { readers: evm([pay(7000n)]), counts: [3, 0, 3] },
-    [names("0.007 USDC", "Base"), CLOSE, ["0.007 USDC", SELLER], { tests: "vet402's own past purchases on Base in 30 days: 3 paid attempts, 0 delivered, 3 settled without a usable response", grounds: ["seller_not_delivering_in_vet402_record"] }],
+    [names("0.007 USDC", "Base"), CLOSE_WITH_GROUNDS, ["0.007 USDC", SELLER], { tests: "vet402's own past purchases on Base in 30 days: 3 paid attempts, 0 delivered, 3 settled without a usable response", grounds: ["seller_not_delivering_in_vet402_record"] }],
   ],
   "同じ宛先へ 2 本（payer なし）": [
     { readers: evm([pay(7000n), [BASE_USDC, STRANGER, SELLER, 3000n]]), last: USDC_LAST },
@@ -283,7 +285,10 @@ for (const [group, scenes] of [["場面", SCENES], ["時間切れ", LATE]] as co
       const out = await run(scene);
       const s = out.summary;
       assert.equal(s.answer, answer);
-      assert.equal(s.next, next);
+      // payer を渡していない場面では、読めた送り主が自分の財布かを先に見させる。
+      const from = scene.payer ? null : out.payment.from;
+      const sender = from ? `Do not pay again. First see whether ${from} is your wallet. If it is not, this may be another wallet's payment, so look for your own transaction hash. ` : "Do not pay again. ";
+      assert.equal(s.next, next.replace(/^Do not pay again\. /, sender));
       const again = next.startsWith("Do not pay again. ");
       assert.deepEqual([s.do, s.money.moved], again ? ["do_not_pay_again", "yes"] : ["do_not_pay_again_yet", answer.includes(" failed on ") ? "no" : "unknown"]);
       assert.deepEqual([s.money.amount, s.money.to, s.money.amount_vs_last_price], [amount, to, vs ?? "not_compared"]);

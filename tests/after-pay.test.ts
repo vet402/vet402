@@ -769,7 +769,13 @@ test("Base で払った人に、他のチェーンを含む件数を on eip155:8
   assert.deepEqual(out.delivery.purchase_networks, [BASE, XLM]);
   assert.equal(/Delivery record on eip155:8453/.test(out.refund_basis.summary), false);
   assert.match(out.refund_basis.summary, /paid requests to this listing itself, counted on any chain \(chains in this window: eip155:8453, stellar:pubnet\)/);
-  const only = await check(realWorld(), { transaction: c.tx, url: c.url });
+  // 届いた記録だけの時は、売り手に送る文に配達の行を書かない。
+  const deliveredOnly = await check(realWorld(), { transaction: c.tx, url: c.url });
+  assert.equal(deliveredOnly.delivery.counts_scope, "paid_chain");
+  assert.doesNotMatch(deliveredOnly.refund_basis.summary, /Delivery record/);
+  const missed = realWorld();
+  missed.delivery.set(`${c.url}|${BASE}`, { field: field(5, 1, c.observatoryId, c.lastAt), purchase_networks: [BASE] });
+  const only = await check(missed, { transaction: c.tx, url: c.url });
   assert.equal(only.delivery.counts_scope, "paid_chain");
   assert.match(only.refund_basis.summary, /^Delivery record on eip155:8453: /m);
 });
