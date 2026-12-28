@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
     return signedJson(request, errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }), { status: 429, headers: perCaller });
   }
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], perCaller);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], perCaller, { path: "/api/v1/lookalike", accepts: (q) => isHttpsAbsoluteUrl(q.get("url") ?? "") });
   if (badQuery) return badQuery;
 
   const urlRaw = request.nextUrl.searchParams.get("url");

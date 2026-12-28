@@ -8,6 +8,10 @@
 // chainLabel() or it silently undercounts the chain with the split identity.
 // ============================================================
 
+/** 表に書いた名前だけを引く。呼び手の書いた constructor や __proto__ で、表に無い物を拾わない。 */
+const own = (table: Readonly<Record<string, string>>, key: string): string | undefined =>
+  Object.hasOwn(table, key) ? table[key] : undefined;
+
 const KNOWN: Record<string, string> = {
   "eip155:1": "Ethereum",
   "eip155:8453": "Base",
@@ -104,7 +108,8 @@ export function chainLabel(network: unknown): string {
   if (network === `solana:${SOLANA_DEVNET_GENESIS}`) return "Solana Devnet";
   const key = network.toLowerCase();
   if (key === "solana-devnet") return "Solana Devnet";
-  if (KNOWN[key]) return KNOWN[key];
+  const known = own(KNOWN, key);
+  if (known) return known;
   if (network === ALGORAND_TESTNET) return "Algorand Testnet";
   if (key.startsWith("algorand:")) return `Algorand (${network})`;
   return network;
@@ -227,7 +232,7 @@ export function publicChainCanonRows(): { label: string; network: string; spelli
   const labels = new Set<string>([...Object.keys(PUBLIC_CHAIN_NETWORKS), ...spellingsByLabel.keys()]);
   return [...labels].map((label) => ({
     label,
-    network: PUBLIC_CHAIN_NETWORKS[label] ?? "",
+    network: own(PUBLIC_CHAIN_NETWORKS, label) ?? "",
     spellings: spellingsByLabel.get(label) ?? [],
   }));
 }
@@ -252,7 +257,7 @@ const TRACEABLE_PUBLIC_CHAIN_LABELS = [
 
 export function traceablePublicChains(): { label: string; network: string }[] {
   return TRACEABLE_PUBLIC_CHAIN_LABELS.map((label) => {
-    const network = PUBLIC_CHAIN_NETWORKS[label];
+    const network = own(PUBLIC_CHAIN_NETWORKS, label);
     if (!network) throw new Error(`traceablePublicChains: ${label} has no public CAIP-2`);
     return { label, network };
   });
@@ -261,13 +266,13 @@ export function traceablePublicChains(): { label: string; network: string }[] {
 /** Public name. Accepts a CAIP-2 id, a legacy slug, or a `chainLabel()` key such as `BSC`. */
 export function publicChainLabel(networkOrChain: unknown): string {
   if (typeof networkOrChain !== "string" || networkOrChain === "") return chainLabel(networkOrChain);
-  if (PUBLIC_CHAIN_LABELS[networkOrChain]) return PUBLIC_CHAIN_LABELS[networkOrChain];
   const lower = networkOrChain.toLowerCase();
-  if (PUBLIC_CHAIN_LABELS[lower]) return PUBLIC_CHAIN_LABELS[lower];
   const caip = toCaip2(networkOrChain);
-  if (caip && PUBLIC_CHAIN_LABELS[caip]) return PUBLIC_CHAIN_LABELS[caip];
   const joined = chainLabel(caip ?? networkOrChain);
-  if (PUBLIC_CHAIN_LABELS[joined]) return PUBLIC_CHAIN_LABELS[joined];
+  for (const key of [networkOrChain, lower, caip, joined]) {
+    const label = key ? own(PUBLIC_CHAIN_LABELS, key) : undefined;
+    if (label) return label;
+  }
   return joined;
 }
 
@@ -278,7 +283,8 @@ export function publicChainLabel(networkOrChain: unknown): string {
 export function chainNetwork(networkOrChain: unknown): string | null {
   if (typeof networkOrChain !== "string" || networkOrChain === "") return null;
   const label = publicChainLabel(networkOrChain);
-  if (PUBLIC_CHAIN_NETWORKS[label]) return PUBLIC_CHAIN_NETWORKS[label];
+  const listed = own(PUBLIC_CHAIN_NETWORKS, label);
+  if (listed) return listed;
   for (const [k, v] of Object.entries(KNOWN)) {
     if (v === label && k.includes(":")) return k;
   }
@@ -459,7 +465,8 @@ function knownCaipFold(raw: string): string | null {
 export function canonicalNetworkId(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed === "") return "";
-  const alias = FILTER_ALIAS_TO_CANONICAL[trimmed.toLowerCase()];
+  const key = trimmed.toLowerCase();
+  const alias = own(FILTER_ALIAS_TO_CANONICAL, key);
   if (alias) return alias;
   const slug = toCaip2(trimmed);
   if (slug && slug !== trimmed) return slug;
@@ -541,13 +548,13 @@ const NETWORK_EURC_ASSET: Record<string, string> = {
 export function usdcAssetForNetwork(network: string | null | undefined): string | null {
   if (!network) return null;
   const id = (toCaip2(network) ?? network).toLowerCase();
-  return NETWORK_USDC_ASSET[id] ?? null;
+  return own(NETWORK_USDC_ASSET, id) ?? null;
 }
 
 export function eurcAssetForNetwork(network: string | null | undefined): string | null {
   if (!network) return null;
   const id = (toCaip2(network) ?? network).toLowerCase();
-  return NETWORK_EURC_ASSET[id] ?? null;
+  return own(NETWORK_EURC_ASSET, id) ?? null;
 }
 
 /** Block-explorer URL for a settlement tx on the given network, or null when the chain has no explorer here or the tx is not well-formed for it. */
@@ -573,7 +580,7 @@ export function explorerTxUrl(network: unknown, tx: unknown): string | null {
     const m = HEDERA_TX_ID_RE.exec(tx);
     return m ? `https://hashscan.io/mainnet/transaction/0.0.${m[1]}-${m[2]}-${m[3].padStart(9, "0")}` : null;
   }
-  const base = EVM_EXPLORERS[label];
+  const base = own(EVM_EXPLORERS, label);
   if (!base) return null;
   return EVM_TX_RE.test(tx) ? `${base}${tx}` : null;
 }
@@ -614,7 +621,7 @@ export function explorerAddressUrl(network: unknown, address: unknown): string |
   if (label === "XRPL") return `https://livenet.xrpl.org/accounts/${a}`;
   if (caip === "stellar:pubnet") return `https://stellar.expert/explorer/public/account/${a}`;
   if (caip === "hedera:mainnet") return `https://hashscan.io/mainnet/account/${a}`;
-  const base = EVM_EXPLORERS[label];
+  const base = own(EVM_EXPLORERS, label);
   if (!base || !caip?.startsWith("eip155:")) return null;
   return `${base.replace(/\/tx\/$/, "/address/")}${a}`;
 }

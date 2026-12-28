@@ -11,6 +11,7 @@
 //   - 規則の文（rules-text.ts）と disclaimer（セミコロンとダッシュを含む）は写さない。測り方は method_url で渡す
 // ============================================================
 
+import { SETTLEMENT_TX_FORMS } from "@/lib/validation/settlement-tx";
 import { MCP_TOOL_DAILY_NOTE } from "@/lib/keyless-daily/config";
 
 export const SITE = "https://vet402.com";
@@ -488,7 +489,9 @@ export const ERROR_TEXT = {
   invalid_host: "The host of url is not one vet402 can look up.",
   invalid_payment_response:
     "payment_response must be base64 JSON whose decoded form has transaction and network strings.",
-  invalid_transaction: "transaction must be a hash on that chain, for example a 0x-prefixed EVM hash on Base.",
+  invalid_transaction:
+    `transaction must be a transaction id on that chain. On Base and other EVM chains it is ${SETTLEMENT_TX_FORMS.evm.form}, on Solana ${SETTLEMENT_TX_FORMS.solana.form}, ` +
+    `on the XRP Ledger and Stellar ${SETTLEMENT_TX_FORMS.xrpl.form}. EVM example: ${SETTLEMENT_TX_FORMS.evm.example}`,
   invalid_body:
     "Pass payment_response (base64 JSON), or pass network and transaction together (for example network eip155:8453 and a transaction hash).",
   invalid_payer: "payer must be the wallet address that paid, for example a 0x-prefixed EVM address.",
