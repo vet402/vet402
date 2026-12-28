@@ -12911,7 +12911,7 @@
                       "type": "string"
                     },
                     "searched_as": {
-                      "description": "The uses vet402 searched for when q names them in other words. Email check is read as email verification.",
+                      "description": "The uses vet402 searched for when q names them in other words. Email verification is read as email check.",
                       "items": {
                         "type": "string"
                       },

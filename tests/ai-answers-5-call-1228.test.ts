@@ -49,7 +49,13 @@ test("省ける入力の見本は外し、過ぎた日付は値を出さず、re
   assert.equal(callWithOut.safeParse(c).success, true);
 });
 
-test("性質: 無料の答えで ready が true なのは、替える値が 1 つも無い時だけ。過ぎた日付はどこにも残らない", () => {
+test("売り手が値を1つに決めた入力は、過ぎた日付に見えてもその値のまま送れると言う", () => {
+  const v = namedUnmarked(get(["version"], { version: { type: "string", enum: ["2024-06-20"] } }, { version: "2024-06-20" }), NOW);
+  assert.deepEqual([v.query, v.ready, v.reason], [{ version: "2024-06-20" }, true, null]);
+  assert.doesNotMatch(v.about!, /put in your own/);
+});
+
+test("性質: 無料の答えで ready が true なのは、替える値が 1 つも無い時だけ。過ぎた日付は、売り手が 1 つに決めた値のほかに残らない", () => {
   const dates = ["2026-02-01", "2025-12-31T10:00:00Z", "2026-12-28", "2027-01-01", "Osaka"];
   let ready = 0;
   let yours = 0;
@@ -60,8 +66,10 @@ test("性質: 無料の答えで ready が true なのは、替える値が 1 �
           const props: Props = { a: only ? { type: "string", enum: [a] } : { type: "string" }, b: { type: "string" } };
           for (const raw of [get(required, props, { a, b }), get(required, props, { a }), get(required, { a: props.a! }, { a }), post(required ?? [], { a: { type: "string", example: a }, b: { type: "string", example: b } })]) {
             const c = namedUnmarked(raw, NOW);
-            const values = JSON.stringify([c.query, c.body]);
-            assert.doesNotMatch(values, /2026-02-01|2025-12-31/);
+            // 売り手が 1 つに決めた値だけは、日付に見えてもそのまま残る。
+            const chosen = c.declared!.required.filter((r) => r.one_of?.length === 1).map((r) => r.name);
+            const free = Object.entries({ ...(c.query ?? {}), ...((c.body as object | null) ?? {}) }).filter(([n]) => !chosen.includes(n));
+            assert.doesNotMatch(JSON.stringify(free), /2026-02-01|2025-12-31/);
             assert.equal(callWithOut.safeParse(c).success, true, JSON.stringify(c));
             if (c.ready) {
               ready++;

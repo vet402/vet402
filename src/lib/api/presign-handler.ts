@@ -78,7 +78,9 @@ export function presignSummary(accepts: readonly PresignAcceptResult[], recommen
       ? "vet402 answers ALLOW for this URL. Your own spending limit is not checked here."
       : recommendation === "WARN"
         ? "vet402 answers WARN for this URL, so hold the payment until your user decides."
-        : "";
+        : recommendation === null
+          ? "vet402 gives no verdict for this URL, so ask your user before you pay."
+          : "";
   return `${blocked}${list(hit)} ${hit.length > 1 ? "match" : "matches"} the record${rest}. ${next}${otherInput}`.trim();
 }
 

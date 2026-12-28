@@ -215,6 +215,8 @@ function yourValues(c: CallWith, today: string): CallWith {
   if (c.source !== "seller_declared" || !c.declared) return c;
   const { required, required_total } = c.declared;
   const past = new Set<string>();
+  // 売り手が値を1つに決めた入力は、過ぎた日付に見えてもその値のまま送る。
+  const fixed = (name: string) => required.some((r) => r.name === name && r.one_of?.length === 1 && r.one_of_total === undefined);
   const strip = (place: "query" | "body", value: unknown): unknown => {
     const rec = asRecord(value);
     if (!rec) return place === "body" ? withoutPastDates(value, today, () => past.add("body")) : value;
@@ -223,13 +225,12 @@ function yourValues(c: CallWith, today: string): CallWith {
     return Object.fromEntries(
       Object.entries(rec)
         .filter(([name]) => !drop || needed.has(name))
-        .map(([name, v]) => [name, withoutPastDates(v, today, () => past.add(name))]),
+        .map(([name, v]) => [name, fixed(name) ? v : withoutPastDates(v, today, () => past.add(name))]),
     );
   };
   const query = strip("query", c.query) as CallWith["query"];
   const body = strip("body", c.body);
-  const shown = (r: RequiredInput): RequiredInput => (r.example === undefined ? r : { ...r, example: withoutPastDates(r.example, today, () => past.add(r.name)) });
-  const fixed = (name: string) => required.some((r) => r.name === name && r.one_of?.length === 1 && r.one_of_total === undefined);
+  const shown = (r: RequiredInput): RequiredInput => (r.example === undefined || fixed(r.name) ? r : { ...r, example: withoutPastDates(r.example, today, () => past.add(r.name)) });
   const samples = [...Object.keys(query ?? {}), ...(asRecord(body) ? Object.keys(asRecord(body)!) : (body ?? null) === null ? [] : ["body"])].some((n) => !fixed(n));
   const yours = c.ready === true && (samples || c.reason?.startsWith("value_in_url.") === true);
   const dated = past.size > 0 ? `The seller's example date for ${[...past].slice(0, 5).join(", ")} has passed, so choose one.` : null;
@@ -259,7 +260,7 @@ function defaultText(c: CallWith): string | null {
 /** 値と ready のすぐ前（query の前）に、その読み方を置いた写し。言う事が無ければそのまま。 */
 function aboutValues(c: CallWith): CallWith {
   const about = [
-    ...((c.query ?? null) === null && (c.body ?? null) === null ? [] : [c.source === "purchase" ? PURCHASE_VALUES : EXAMPLE_VALUES]),
+    ...(((c.query ?? null) === null && (c.body ?? null) === null) || (c.source === "seller_declared" && c.declared && c.ready === true) ? [] : [c.source === "purchase" ? PURCHASE_VALUES : EXAMPLE_VALUES]),
     ...(c.ready === undefined ? [] : [c.ready_with_your_values ? YOURS_MEANS : READY_MEANS]),
     ...(defaultText(c) ? [defaultText(c)!] : []),
   ].join(" ");

@@ -182,6 +182,7 @@ test("presign: 理由の語の全部に stop か ask と意味があり、openap
 test("presignSummary: 番号の並べ方", () => {
   const row = (index: number, terms_match: boolean): PresignAcceptResult => ({ index, readable: true, scheme: null, network: null, asset: null, amount: null, pay_to: null, terms_match, reason_codes: [] });
   assert.match(presignSummary([row(0, true)], "ALLOW"), /^accepts\[0\] matches the record\. /);
+  assert.match(presignSummary([row(0, true)], null), /ask your user before you pay\.$/);
   assert.match(presignSummary([row(0, true), row(1, true), row(2, false)], "ALLOW"), /^accepts\[0\], accepts\[1\] match the record, and accepts\[2\] does not\. /);
   assert.match(presignSummary([row(0, false)], "ALLOW"), /^The offer in this 402 does not match the record\. Do not pay/);
 });
