@@ -6,7 +6,7 @@
 - `null_reasons`（null の欄ごとの理由: none_found・not_looked_up・could_not_read・could_not_tell）、`payee.declared_pay_tos_on_paid_network`、`delivery.about`（vet402 自身の過去の購入だという1文）。
 - diagnose に `accept_note`（recommended_accept と quoted_accept の違い）。
 - after-pay の答え全体に 14 秒の上限。読み終わった分だけで答える。受取先の照合が終わらない時は返金の根拠を作らない。
-- 既存の欄の名前と意味はそのまま。refund-basis と payment-proof の答えも同じ。
+- 既存の欄の名前と意味はそのまま。payment-proof の答えは同じ。refund-basis は欄が同じで、`statement` の文は、複数送金と XRPL の額が読めない場面で変わる。
 
 **「払い直してよい」と言う条件**
 次の3つを同じブロックで読めた時だけ: 署名が未使用、ブロック時刻が期限を過ぎた、その署名の取引が確定した範囲に無い。
