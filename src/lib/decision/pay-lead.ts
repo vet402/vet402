@@ -1,12 +1,12 @@
 // ============================================================
 // 判定の答えの先頭に置く「この答えでは払わない」。呼び手自身の上限か規則が断った時と、上限が効いていない時だけ出す。
-// 入口: payLead、suggestDecisionQuery、DECISION_QUERY。
+// 入口: payLead、spendingLimitLead、suggestDecisionQuery、DECISION_QUERY。
 // 決まり:
 //   - 売り手の判定（recommendation）は書き換えない。ここは呼び手の規則の結果で、別の欄。
 //   - 払ってよい時は何も足さない。pay: true とは言わない（呼び手の規則が通っただけで、払う前の確かめは他にもある）。
 //   - do・answer・next は、答えの先頭の要約（answer_summary.v1）と同じ名前と同じ語。
 // ============================================================
-import { echoName, isSpendLimit } from "@/lib/api/ignored-query";
+import { echoName, isSpendLimit, plainName } from "@/lib/api/ignored-query";
 import { CALLER_POLICY_QUERY_KEYS, type CallerPolicy, type CallerPolicyReason } from "./caller-policy";
 
 /** /api/v1/resources/{id}/decision が読む引数。 */
@@ -41,8 +41,8 @@ const ALIASES: Record<string, (typeof DECISION_QUERY)[number]> = {
   maxpertx: "max_per_tx_usd",
 };
 
-export function suggestDecisionQuery(plainName: string, name: string, values: readonly string[]): string | null {
-  return Object.hasOwn(ALIASES, plainName) ? ALIASES[plainName]! : isSpendLimit(name, values) ? "max_per_tx_usd" : null;
+export function suggestDecisionQuery(plain: string, name: string, values: readonly string[]): string | null {
+  return Object.hasOwn(ALIASES, plain) ? ALIASES[plain]! : isSpendLimit(name, values) ? "max_per_tx_usd" : null;
 }
 
 export type PayLead = { pay: false; do: "do_not_pay"; answer: string; next: string };
@@ -65,13 +65,35 @@ export function payLead(input: { policy: CallerPolicy | null; params: URLSearchP
   if (reason) return lead(`Do not pay. Your own rule refuses this payment: ${reason}.`, REFUSED_NEXT[reason]);
   // 答えに並べる一覧（件数に上限がある）でなく、送られた引数の全部から探す。
   const known: readonly string[] = DECISION_QUERY;
-  const dropped = [...input.params.keys()].find((k) => !known.includes(k) && isSpendLimit(k, input.params.getAll(k)));
+  const dropped = [...input.params.keys()].find(
+    // did_you_mean と同じ関数で決める。「上限だと分かっていて止めない」を作らない。
+    (k) => !known.includes(k) && suggestDecisionQuery(plainName(k), k, input.params.getAll(k)) === "max_per_tx_usd",
+  );
   if (dropped !== undefined) {
     const name = echoName(dropped);
-    return lead(`Do not pay on this answer. ${name ? `vet402 does not read ${name}` : "vet402 does not read one of your parameters"}, so your limit was not applied.`, LIMIT_NEXT);
+    return lead(`Do not pay on this answer. ${name ? `vet402 does not read ${name}` : "vet402 does not read one of your parameters"}, so that limit was not applied.`, LIMIT_NEXT);
   }
   if (input.params.has("max_per_tx_usd") && input.policy?.applied.amount_usd === null) {
     return lead("Do not pay on this answer. amount_usd is missing, so your limit was not compared with the price.", LIMIT_NEXT);
   }
   return null;
+}
+
+export type SpendingLimitLead = { spending_limit: "none_applied" | "default_applied"; spending_limit_note: string };
+
+/**
+ * 使わなかった引数があり、呼び手の決めた max_per_tx_usd が値段と比べられていない時に、名前が何であっても知らせる。
+ * 支払いは止めない（読めなかった名前が上限だったのか、vet402 には分からない）。
+ * amount_usd だけ送られた時は既定の上限が効いているので、「何も効いていない」とは言わない。
+ */
+export function spendingLimitLead(input: { policy: CallerPolicy | null; params: URLSearchParams; ignored: number }): SpendingLimitLead | null {
+  if (input.ignored === 0) return null;
+  const compared = input.policy !== null && input.policy.applied.amount_usd !== null;
+  if (compared && input.params.has("max_per_tx_usd")) return null;
+  return compared
+    ? {
+        spending_limit: "default_applied",
+        spending_limit_note: `vet402 applied its default limit of ${input.policy!.applied.max_per_tx_usd} USD. To set your own, send max_per_tx_usd with amount_usd.`,
+      }
+    : { spending_limit: "none_applied", spending_limit_note: "vet402 applied no spending limit. To set one, send max_per_tx_usd with amount_usd." };
 }

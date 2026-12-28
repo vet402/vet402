@@ -5569,7 +5569,7 @@ paths:
               schema: { $ref: "#/components/schemas/ProtectBridgeError" }
         "404":
           description: |
-            not_enabled when PROTECT_AGREED_TERMS_ENABLED is off. retry is false.
+            not_enabled while this route is off. retry is false.
             Sending the request again gives the same answer.
           content:
             application/json:
@@ -6871,7 +6871,8 @@ paths:
         `answer` and `next` when `caller_policy` refuses, when `max_per_tx_usd` is
         sent without `amount_usd`, or when a parameter that looks like a spending
         limit is not one this route reads. `recommendation` stays as it is.
-        Parameters this route does not read are listed in `ignored_query`.
+        Parameters this route does not read are listed in `ignored_query`. When there
+        are some and your own limit was not applied, `spending_limit` says so.
       security:
         - {}
         - bearerAuth: []
@@ -12474,7 +12475,7 @@ components:
         type: object
         required: [name, did_you_mean]
         properties:
-          name: { type: string }
+          name: { type: string, description: 'The name as you sent it, or "(not shown)" when it holds other characters than letters, digits, "_", "." and "-", is longer than 40 characters or looks like a key.' }
           did_you_mean: { type: string, nullable: true, description: The parameter this route reads for that purpose, or null. }
 
     DecisionLead:
@@ -12493,6 +12494,14 @@ components:
         do: { type: string, enum: [do_not_pay], description: Present with pay. }
         answer: { type: string, description: Present with pay. The reason in one or two sentences. }
         next: { type: string, description: Present with pay. What to do next. }
+        spending_limit:
+          type: string
+          enum: [none_applied, default_applied]
+          description: >-
+            Since 2026-12-28, role=payer. Present without pay, when ignored_query is present and
+            your own max_per_tx_usd was not compared with a price. default_applied means
+            amount_usd was compared with the default limit.
+        spending_limit_note: { type: string, description: Present with spending_limit. How to set a limit. }
         ignored_query: { $ref: "#/components/schemas/IgnoredQuery" }
 
     DecisionResult:

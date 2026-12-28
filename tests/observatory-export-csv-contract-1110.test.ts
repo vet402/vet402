@@ -110,7 +110,7 @@ test("凍結: `days` だけが許可されたクエリ名（知らない名前�
       }),
     );
     assert.equal(bad.status, 400);
-    assert.deepEqual(await bad.json(), { error: "invalid_query", allowed: ["days", "include"] });
+    assert.deepEqual(await bad.json(), { error: "invalid_query", message: "This route reads only the query parameters in allowed, each once.", allowed: ["days", "include"], documentation: "https://vet402.com/docs/api" });
   } finally {
     if (savedDb === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = savedDb;

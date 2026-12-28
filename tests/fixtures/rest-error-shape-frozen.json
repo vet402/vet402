@@ -156,7 +156,6 @@
   "src/lib/api/auth.ts": 4,
   "src/lib/api/check-handler.ts": 1,
   "src/lib/api/diagnose-handler.ts": 3,
-  "src/lib/api/export-guard.ts": 1,
   "src/lib/api/guard.ts": 2,
   "src/lib/api/method-not-allowed.ts": 1,
   "src/lib/api/public-route.ts": 2,

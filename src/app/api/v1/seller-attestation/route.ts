@@ -8,6 +8,7 @@ import { mcpDeps } from "@/lib/mcp/deps";
 import { SELLER_ATTESTATION_SIGNING_UNAVAILABLE_MESSAGE } from "@/lib/seller-attestation/unavailable";
 import { errorBody } from "@/lib/api/error-body";
 import { SITE_URL } from "@/lib/site-url";
+import { hostOfText } from "@/lib/api/host-of-text";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -27,13 +28,15 @@ export async function GET(request: NextRequest) {
 
   const built = await buildSellerAttestation(parsed, mcpDeps());
   if (built.ok === false) {
-    if (built.reason === "disabled") {
+    const kysHost = hostOfText(parsed.host);
+    // use_instead の kys が読めないホストなら、打つと 400 になる URL を渡さず、ここで 400 にする。
+    if (built.reason === "disabled" && kysHost) {
       return NextResponse.json(
         errorBody({
           error: "temporarily_unavailable",
           message: "Seller attestation is not enabled on vet402.com. Sending the request again gives the same answer. use_instead returns the public records of the same host.",
           retry: false,
-          use_instead: `${SITE_URL}/api/v1/kys?host=${encodeURIComponent(parsed.host)}`,
+          use_instead: `${SITE_URL}/api/v1/kys?host=${encodeURIComponent(kysHost)}`,
         }),
         { status: 503, headers: gate.headers },
       );

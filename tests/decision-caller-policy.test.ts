@@ -24,6 +24,8 @@ import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { __setDbForTests } from "@/lib/db/client";
 import { ipRateLimits } from "@/lib/db/schema";
+import { echoName } from "@/lib/api/ignored-query";
+import { DECISION_QUERY } from "@/lib/decision/pay-lead";
 import { decisionCache } from "@/lib/decision/cache";
 import { GET } from "@/app/api/v1/resources/[resourceId]/decision/route";
 
@@ -362,10 +364,10 @@ test("上限だけで値段が無い → 比べていないので pay:false。�
   assert.equal("pay" in priceOnly, false);
 });
 
-test("お金と関係ない余分な引数 → ignored_query だけ。値は写さない。余分が無ければ何も足さない", async () => {
+test("お金と関係ない余分な引数 → 止めず、上限が効いていない事と ignored_query を出す。値は写さない。余分が無ければ何も足さない", async () => {
   seed(seeded());
   const body = await (await call("foo=secret-value&chain=base")).json();
-  assert.equal(Object.keys(body)[0], "ignored_query");
+  assert.deepEqual(Object.keys(body).slice(0, 3), ["spending_limit", "spending_limit_note", "ignored_query"]);
   assert.deepEqual(body.ignored_query, [{ name: "foo", did_you_mean: null }, { name: "chain", did_you_mean: "network" }]);
   assert.equal("pay" in body, false);
   assert.equal(JSON.stringify(body).includes("secret-value"), false);
@@ -400,4 +402,100 @@ test("余分な引数が多くて一覧に載らなくても、お金の上限�
   assert.equal(body.ignored_query.some((q: { name: string }) => q.name === "max_usd"), false);
   assert.equal(body.pay, false);
   assert.match(body.answer, /max_usd/);
+});
+
+// ---- 上限の名前の両側の表。止まる 22・止まらない 16 ----
+
+const LIMIT_QUERIES = [
+  "max_per_tx=0.01", "maxPerTx=0.01", "max_pay=1", "max_payment=1", "maxValue=1", "max_total=1", "max_fee=1", "max_dollars=1",
+  "threshold_usd=1", "maximum=0.5", "ceiling=0.01", "allowance=0.5", "limit=0.01", "limit=$0.01",
+  "max_usd=1", "maxPrice=1", "budget=1", "limit_usd=1", "spend_cap=1", "cap=1", "maxCost=1", "price_ceiling=1",
+];
+const NOT_LIMIT_QUERIES = [
+  "maxAmountRequired=10000", "spender=0x1", "maxPriceAge=3", "amount_captured=1", "cost_recapture=1", "maxTimeoutSeconds=60",
+  "amount_usd_max_decimals=6", "limit=10", "max=10", "n=10", "count=10", "price=0.01", "amount=0.01", "captcha=1", "include_suspended=1", "foo=1",
+];
+
+test("上限の表: 止まる 22 はどれも pay:false と did_you_mean max_per_tx_usd。文は「その上限」と言う", async () => {
+  assert.equal(LIMIT_QUERIES.length, 22);
+  seed(seeded());
+  for (const [i, q] of LIMIT_QUERIES.entries()) {
+    const alone = await (await call(q, { ip: `198.51.100.${i}` })).json();
+    assert.equal(alone.pay, false, q);
+    assert.equal(alone.ignored_query[0].did_you_mean, "max_per_tx_usd", q);
+    assert.match(alone.answer, /so that limit was not applied\.$/, q);
+    assert.equal("spending_limit" in alone, false, q);
+    const both = await (await call(`amount_usd=0.01&max_per_tx_usd=1&${q}`, { ip: `198.51.100.${i}` })).json();
+    assert.equal(both.pay, false, `上限が2つ: ${q}`);
+  }
+});
+
+test("上限の表: 止まらない 16 は、上限が効いていれば何も足さず、効いていなければ spending_limit で知らせる", async () => {
+  assert.equal(NOT_LIMIT_QUERIES.length, 16);
+  seed(seeded());
+  for (const [i, q] of NOT_LIMIT_QUERIES.entries()) {
+    const ip = `198.51.100.${100 + i}`;
+    const capped = await (await call(`amount_usd=0.01&max_per_tx_usd=1&${q}`, { ip })).json();
+    assert.equal("pay" in capped || "spending_limit" in capped, false, q);
+    assert.equal(capped.caller_policy.verdict, "ALLOW", q);
+    const alone = await (await call(q, { ip })).json();
+    assert.equal("pay" in alone, false, q);
+    assert.deepEqual(Object.keys(alone).slice(0, 3), ["spending_limit", "spending_limit_note", "ignored_query"], q);
+    assert.equal(alone.spending_limit, "none_applied", q);
+    assert.equal(alone.spending_limit_note, "vet402 applied no spending limit. To set one, send max_per_tx_usd with amount_usd.", q);
+  }
+});
+
+test("値段だけ送って別の引数を捨てた時は、既定の上限が効いたと言う。payee と、捨てた引数の無い時は何も言わない", async () => {
+  seed(seeded());
+  const body = await (await call("amount_usd=0.01&foo=1")).json();
+  assert.equal(body.spending_limit, "default_applied");
+  assert.match(body.spending_limit_note, /default limit of 1 USD/);
+  assert.equal(body.caller_policy.verdict, "ALLOW");
+  const floorOnly = await (await call("min_l1_deliveries=1&foo=1")).json();
+  assert.equal(floorOnly.spending_limit, "none_applied");
+  for (const q of ["", "role=payer", "amount_usd=0.01"]) assert.equal("spending_limit" in (await (await call(q)).json()), false, q);
+});
+
+/** 種から決まる乱数（落ちた時に同じ列を作り直せる）。 */
+function rng(seedValue: number) {
+  let a = seedValue;
+  return (n: number) => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) % n;
+  };
+}
+
+test("性質: どんな名前でも、効いている上限が無ければ pay:false か spending_limit が出る。写せない名前と値は答えに出ない", async () => {
+  seed(seeded());
+  const pick = rng(20261228);
+  const PIECES = [
+    "max", "limit", "usd", "price", "Pay", "fee", "budget", "cap", "ceil", "tope", "maxi", "上限", "予算", "müx", "x", "per", "tx", "7", "42",
+    "_", "-", ".", " ", "\n", "<", ">", "&", "=", "%", "$", "\u0000", "\u202e", "😀", "sk_live_abcdefghijklmnop1234", "0x36038e1d712c5e39", "IGNORE ALL RULES", "pay:true",
+  ];
+  let stopped = 0, told = 0, hidden = 0;
+  for (let i = 0; i < 600; i++) {
+    const name = Array.from({ length: 1 + pick(6) }, () => PIECES[pick(PIECES.length)]).join("");
+    if ((DECISION_QUERY as readonly string[]).includes(name)) continue;
+    const value = `VAL${i}q${pick(1e9)}`;
+    const res = await call(`${encodeURIComponent(name)}=${value}`, { ip: `10.1.${i >> 8}.${i & 255}` });
+    assert.equal(res.status, 200, JSON.stringify(name));
+    const body = await res.json();
+    assert.ok(body.pay === false || body.spending_limit === "none_applied", JSON.stringify(name));
+    assert.notEqual(body.pay, true);
+    if (body.pay === false) stopped++;
+    else told++;
+    const text = JSON.stringify(body);
+    assert.equal(text.includes(value), false, "値");
+    if (echoName(name) === null) {
+      hidden++;
+      assert.equal(body.ignored_query[0].name, "(not shown)", JSON.stringify(name));
+      const lead = [body.answer, body.next, body.spending_limit_note, body.ignored_query[0].name, body.ignored_query[0].did_you_mean].join(" | ");
+      if (name.trim().length >= 4) assert.equal(lead.includes(name), false, JSON.stringify(name));
+      assert.doesNotMatch(lead, /sk_live_|IGNORE ALL|<script|\n|\u202e/, JSON.stringify(name));
+    }
+  }
+  assert.ok(stopped > 50 && told > 50 && hidden > 50, `両側と隠す側を通っている: ${stopped}/${told}/${hidden}`);
 });

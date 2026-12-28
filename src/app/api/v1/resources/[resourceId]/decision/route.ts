@@ -41,7 +41,7 @@ import { filterListedAlternatives } from "@/lib/api/check-seller-manual-list";
 import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
 import { errorBody } from "@/lib/api/error-body";
 import { ignoredQuery } from "@/lib/api/ignored-query";
-import { DECISION_QUERY, payLead, suggestDecisionQuery } from "@/lib/decision/pay-lead";
+import { DECISION_QUERY, payLead, spendingLimitLead, suggestDecisionQuery } from "@/lib/decision/pay-lead";
 
 export { DECISION_KEYLESS_LIMIT };
 
@@ -323,7 +323,8 @@ async function executeResourceDecisionGet(
   /** 答えの先頭: 呼び手の規則が断った・上限が効いていない（role=payer だけ）と、使わなかった引数。どちらも無ければ何も足さない。 */
   const withLead = <T extends DecisionResult>(body: T) => ({
     ...(roleRaw === "payer"
-      ? payLead({ policy: body.caller_policy ?? null, params })
+      ? (payLead({ policy: body.caller_policy ?? null, params }) ??
+        spendingLimitLead({ policy: body.caller_policy ?? null, params, ignored: ignored.length }))
       : null),
     ...(ignored.length > 0 ? { ignored_query: ignored } : {}),
     ...body,
