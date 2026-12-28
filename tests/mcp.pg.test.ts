@@ -23,6 +23,32 @@ import type { CheckEndpointOutput, CheckSellerOutput, FindSellersOutput } from "
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
+/** 短い text の道具で、必ず本文と同じ値で載る欄。 */
+const MUST_IN_TEXT: Record<string, readonly string[] | undefined> = {
+  check_x402_seller: ["summary", "canonical_url", "recommendation", "reason_codes", "verified_terms", "record_url", "as_of"],
+  check_after_payment: ["summary", "refund_basis", "as_of"],
+  find_x402_sellers: ["note", "known_jobs", "next_action", "truncated"],
+  check_my_x402_endpoint: ["host", "on_record", "l0", "l1", "l1_failure_modes", "fix_first_url", "notes", "record_url", "truncated"],
+  gateway_pay_plan: ["address", "can_pay", "next", "fees_status", "notes"],
+};
+
+/** t の値が、入れ子の先まで s の同じ場所の値と同じ。 */
+function inside(t: unknown, s: unknown, at: string): void {
+  if (Array.isArray(t)) {
+    assert.ok(Array.isArray(s), at);
+    t.forEach((x, i) => inside(x, s[i], `${at}[${i}]`));
+    return;
+  }
+  if (t !== null && typeof t === "object") {
+    for (const [k, v] of Object.entries(t)) {
+      assert.ok(s !== null && typeof s === "object" && k in s, `${at}.${k}`);
+      inside(v, (s as Record<string, unknown>)[k], `${at}.${k}`);
+    }
+    return;
+  }
+  assert.equal(t, s, at);
+}
+
 if (!TEST_DB) {
   test("mcp entry (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
 } else {
@@ -245,12 +271,21 @@ if (!TEST_DB) {
       assert.ok(result, r.text.slice(0, 300));
       if (result.structuredContent) {
         // 2026-12-28 F21: text は structuredContent と同じ名前の欄を持つ JSON 1 行（長い道具では短い）。
-        const { more: _more, ...line } = JSON.parse(result.content[0].text) as Record<string, unknown>;
-        void _more;
+        // 短くしない道具は丸ごと一致。短くする道具は、入れ子の値まで全部が本文と同じで、払うかを決める欄が欠けない。
+        const { more, ...line } = JSON.parse(result.content[0].text) as Record<string, unknown>;
         assert.ok(!result.content[0].text.includes("\n"));
-        for (const key of Object.keys(line)) assert.ok(key in result.structuredContent, `${name}: ${key}`);
-        for (const key of ["summary", "recommendation", "verified_terms", "record_url", "as_of", "next_action"]) {
-          if (key in line) assert.deepEqual(line[key], result.structuredContent[key], `${name}: ${key}`);
+        const must = MUST_IN_TEXT[name];
+        if (!must) {
+          assert.equal(more, undefined, name);
+          assert.deepEqual(line, result.structuredContent, name);
+        } else {
+          assert.match(String(more), /^The full answer is in structuredContent/, name);
+          inside(line, result.structuredContent, name);
+          for (const key of must) assert.deepEqual(line[key], result.structuredContent[key], `${name}: ${key}`);
+          for (const key of ["ignored_arguments", "ignored_note"]) assert.deepEqual(line[key], result.structuredContent[key], `${name}: ${key}`);
+          if (name === "check_x402_seller" && result.structuredContent.recommendation !== "ALLOW") {
+            for (const key of ["reasons", "alternatives", "not_in_catalog"]) assert.deepEqual(line[key], result.structuredContent[key], `${name}: ${key}`);
+          }
         }
       }
       assert.ok(Buffer.byteLength(r.text) <= 16 * 1024, `${name} の応答が 16KB を超えた: ${Buffer.byteLength(r.text)}`);

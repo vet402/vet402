@@ -16,7 +16,7 @@ import {
   usdAtomic,
   type PinnedAsset,
 } from "./assets";
-import { amountText, tokenAmountOf } from "@/lib/answer-summary/amount";
+import { amountText, offerAmountOf } from "@/lib/answer-summary/amount";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { howToFix, retestFor } from "./fix-steps";
 import {
@@ -275,7 +275,7 @@ export const PURCHASE_NOTE_POLYGON = "vet402 does not purchase on Polygon yet.";
 export const UNSUPPORTED_ASSET_REASON = "unsupported_asset";
 
 function offerText(accept: RecommendedAccept | QuotedAccept): string {
-  const amount = tokenAmountOf(accept.network, accept.asset, accept.amount);
+  const amount = offerAmountOf(accept.network, accept.asset, accept.amount);
   return `${amount ? amountText(amount) : "an amount"} on ${publicChainLabel(accept.network)}`;
 }
 

@@ -116,7 +116,7 @@ export function withToolContract(server: McpServer, state: { sentArguments?: unk
         const raw = await (handler as unknown as Handler)(args as never, unused);
         const result = unused.length > 0 ? withNote(raw, unused) : raw;
         if (result.isError || !result.structuredContent) return result;
-        return { ...result, content: [{ type: "text", text: answerText(name, result.structuredContent) }] };
+        return { ...result, content: [{ type: "text", text: answerText(name, result.structuredContent, (args ?? {}) as Record<string, unknown>) }] };
       };
       server.registerTool(
         name,

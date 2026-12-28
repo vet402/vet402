@@ -23,7 +23,7 @@
         "readOnlyHint": true,
         "title": "Plan a safe x402 payment without handing over a key"
       },
-      "description": "Required: url, and this tool does not pay. Returns the steps and the @vet402/sdk line your own wallet code can run for one x402 URL: the recipient, network and asset of the last delivered purchase, a suggested ceiling, and other sellers when vet402 says WARN or BLOCK. To look at the record alone, use check_x402_seller.",
+      "description": "Required: url, and this tool does not pay. Returns the steps and the @vet402/sdk line your own wallet code can run for one x402 URL: the recipient, network and asset of the last delivered purchase, a suggested ceiling, and other sellers when vet402 says WARN or BLOCK. Any alternative without pay_automatically needs your own decision. To look at the record alone, use check_x402_seller.",
       "inputSchema": {
         "properties": {
           "method": {

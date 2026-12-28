@@ -67,7 +67,7 @@ export const checkSellerInput = z.object({
   network: z.string().max(128).optional().describe(INPUT_TEXT.listing_network),
   pay_to: z.string().max(128).optional().describe(INPUT_TEXT.terms_pay_to),
   asset: z.string().max(160).optional().describe(INPUT_TEXT.terms_asset),
-  amount: z.string().max(40).optional().describe(INPUT_TEXT.terms_amount),
+  amount: z.union([z.string().max(40), z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)]).transform(String).optional().describe(INPUT_TEXT.terms_amount),
 }).meta(listRequired("url"));
 
 export const checkEndpointInput = z.object({
@@ -1346,6 +1346,9 @@ export const checkPaymentProofOutput = z
     payer_found: z.boolean().nullable(),
   })
   .strict();
+
+/** 道具の答えだけが持つ note（まだ見つからない時と、受取先が 2 つ以上の時の次の手）。REST と check_after_payment の payment には足さない。 */
+export const checkPaymentProofToolOutput = checkPaymentProofOutput.extend({ note: z.string().optional() });
 
 export const checkAfterPaymentOutput = z
   .object({

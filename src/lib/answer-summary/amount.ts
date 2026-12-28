@@ -1,5 +1,6 @@
 // 原子単位の額を「0.003 USDC」の形にする。桁と記号は既にある表から引き、表に無い資産は推測せず null。
-// 入口: TokenAmount、tokenAmountOf、ledgerAmountOf、amountText。
+// 入口: TokenAmount、offerAmountOf（402 の額）、tokenAmountOf（チェーンで読んだ額）、ledgerAmountOf（台帳の額）、amountText。
+// 402 の額と台帳の額を比べる時は、offerAmountOf と ledgerAmountOf を amountVsLastPrice に渡す。数字のまま比べない。
 import { BNB_CAIP2, BNB_USD1_ADDRESS, BNB_USD1_DECIMALS } from "@/lib/chain/bnb";
 import { pinnedAssetFor, RLUSD_ISSUER } from "@/lib/diagnose/assets";
 import { payableAssetsOnNetwork } from "@/lib/find/pay-with";
@@ -32,11 +33,20 @@ function assetOf(networkRaw: string, asset: string): { symbol: string; decimals:
   return hit ? { symbol: hit.symbol, decimals: pin?.decimals ?? 6 } : null;
 }
 
-/** チェーンか 402 の額（資産そのものの桁）。 */
+/** 整数の最小単位の額（資産そのものの桁）。402 の額は offerAmountOf で読む。 */
 export function tokenAmountOf(network: string, asset: string | null, units: string | null): TokenAmount | null {
   if (!asset || !units || !DIGITS.test(units)) return null;
   const known = assetOf(network, asset);
   return known ? { units: BigInt(units), ...known } : null;
+}
+
+/**
+ * 402 に書かれた額。XRPL と Hedera は null（台帳と比べられない）:
+ * XRPL の RLUSD は 402 が小数の額で書くので、「1」は最小単位の 1 でなく 1 RLUSD。Hedera の台帳は、払った HBAR を USD に直した額。
+ */
+export function offerAmountOf(network: string, asset: string | null, amount: string | null): TokenAmount | null {
+  const net = canonicalNetworkId(network);
+  return net.startsWith("xrpl:") || net.startsWith("hedera:") ? null : tokenAmountOf(net, asset, amount);
 }
 
 /** 購入の台帳の額（6 桁）。記号は資産から引く。 */

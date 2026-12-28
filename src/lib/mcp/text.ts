@@ -21,10 +21,22 @@ export const recordUrlOf = (observatoryId: string) => `${SITE}/observatory/e/${o
 export const sellerUrlOf = (host: string) => `${SITE}/sellers/${host}`;
 export const fixFirstUrlOf = (modeKey: string) => `${FIX_FIRST_URL}#${modeKey}`;
 
+/** check_payment_proof の答えの note。text だけを読む客にも、次の手が届く。 */
+export const PAYMENT_PROOF_NOTE = {
+  not_found: "The transaction is not found yet. Read it again later and do not pay again on this answer.",
+  ambiguous: "This transaction paid more than one recipient. Compare each transfer at explorer before you decide anything.",
+} as const;
+
+/** 道具の答え。まだ見つからない時と、受取先が 2 つ以上の時は、次の手を note で先頭に置く。 */
+export function withPaymentProofNote<T extends { status: string; ambiguous?: boolean }>(out: T): T & { note?: string } {
+  const note = out.status === "not_found" ? PAYMENT_PROOF_NOTE.not_found : out.ambiguous ? PAYMENT_PROOF_NOTE.ambiguous : null;
+  return { ...(note ? { note } : {}), ...out };
+}
+
 export const SERVER_INSTRUCTIONS =
   "vet402 pays x402 URLs and keeps what happened: whether money moved, whether content came back, and the transaction. " +
   "To pick a seller: find_x402_sellers. To look at one x402 URL before a payment: check_x402_seller. After your wallet paid: check_after_payment. " +
-  "tools/list has the other tools. In those three flows, start with summary when the answer has one: do says what to do and next says how. " +
+  "tools/list has the other tools. Without a key, calls to tools other than check_x402_seller count toward the free calls of the IP for the UTC day. In those three flows, start with summary when the answer has one: do says what to do and next says how. " +
   "ignored_arguments names arguments a call sent that the tool did not use. " +
   "Example: check_x402_seller with url https://api.exa.ai/search.";
 
@@ -155,7 +167,7 @@ export const TOOL_TEXT = {
     title: "Plan a safe x402 payment without handing over a key",
     /** tools/list description when SAFE_PAY_PLAN_PROTECT_ENABLED is off. */
     description:
-      "Required: url, and this tool does not pay. Returns the steps and the @vet402/sdk line your own wallet code can run for one x402 URL: the recipient, network and asset of the last delivered purchase, a suggested ceiling, and other sellers when vet402 says WARN or BLOCK. To look at the record alone, use check_x402_seller.",
+      "Required: url, and this tool does not pay. Returns the steps and the @vet402/sdk line your own wallet code can run for one x402 URL: the recipient, network and asset of the last delivered purchase, a suggested ceiling, and other sellers when vet402 says WARN or BLOCK. Any alternative without pay_automatically needs your own decision. To look at the record alone, use check_x402_seller.",
     detail:
       "Required: url (absolute https, for example https://api.exa.ai/search). " +
       "Returns the plan safePay from @vet402/sdk follows for this x402 URL, so your own wallet can sign it. vet402 holds no key and this tool does not pay. " +
@@ -286,7 +298,7 @@ export const TOOL_TEXT = {
   check_payment_proof: {
     title: "Read a payment response on its chain",
     description:
-      "Required: payment_response, or both network and transaction. Reads one transaction on its chain and returns from, to, asset and amount in atomic units. It compares nothing with a seller. After a payment to a seller, check_after_payment says what to do next.",
+      "Required: payment_response, or both network and transaction. Reads one transaction on its chain and returns from, to, asset and amount in atomic units. status not_found means not found yet. Read it again later and do not pay again on it. ambiguous true means more than one recipient was paid. It compares nothing with a seller. After a payment to a seller, check_after_payment says what to do next. Does not pay or sign.",
     detail:
       "Required: payment_response (base64 JSON from PAYMENT-RESPONSE), or both network (for example eip155:8453) and transaction (hex hash on that chain). " +
       "Read a seller payment receipt on its chain. Read-only. It does not pay. " +

@@ -13,9 +13,9 @@
 // ============================================================
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { canonicalNetwork } from "@/lib/diagnose/assets";
-import { matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
-import { amountText, ledgerAmountOf, tokenAmountOf } from "./amount";
-import { amountVsLastPrice, paidAttemptsText, type AnswerSummary, type SummaryDo } from "./summary";
+import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
+import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
+import { amountVsLastPrice, paidAttemptsText, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
 
 /** 402 に書かれた条件。amount は 402 のままの綴り（資産の最小単位）。 */
 export type SentTerms = { network?: string; pay_to?: string; asset?: string; amount?: string };
@@ -53,16 +53,31 @@ type Decided = { answer: string; do: SummaryDo; next: string };
 
 const RECIPIENT_REASONS: readonly TermsMismatchReason[] = ["payee_mismatch", "payee_unverified_on_rail"];
 
+/**
+ * 受取先・資産・方式の食い違い。規則は SDK の物。SDK の額の比べ方は桁をそろえないので、額 0 を渡し、額の理由は使わない
+ * （額は amountVs だけで比べる）。
+ */
 function mismatchOf(input: BeforePayInput, sent: SentTerms): TermsMismatchReason[] {
   const accept = normalizeAccept({
     scheme: input.verified_terms?.scheme ?? "exact",
     network: canonicalNetwork(sent.network!),
-    amount: sent.amount!,
+    amount: "0",
     asset: sent.asset!,
     payTo: sent.pay_to!,
   });
   if (!accept) return ["evidence_unavailable"];
-  return matchDeclaredPayTerms(input, accept, { network: accept.network }, true) ?? [];
+  const all = matchDeclaredPayTerms(input, accept, { network: accept.network }, true) ?? [];
+  return all.filter((r) => r !== "price_above_declared" && r !== "price_unverified");
+}
+
+/** 渡された 402 の額と、最後に届いた購入の額。網が違う時は、両方が 6 桁の USDC の時だけ比べる。額 0 は比べない。 */
+function amountVs(input: BeforePayInput, sent: SentTerms): SummaryAmountVs {
+  const vt = input.verified_terms;
+  if (!vt || !sent.network || !sent.asset || !sent.amount) return "not_compared";
+  const [network, last] = [canonicalNetwork(sent.network), canonicalNetwork(vt.network)];
+  if (network !== last && !(isKnownUsdc6(network, sent.asset) && isKnownUsdc6(last, vt.asset))) return "not_compared";
+  const offer = offerAmountOf(network, sent.asset, sent.amount);
+  return offer?.units === 0n ? "not_compared" : amountVsLastPrice(offer, ledgerAmountOf(last, vt.asset, vt.amount));
 }
 
 /** 網と受取先だけが渡された時も、その網で確かめた受取先に無ければ止める。 */
@@ -73,7 +88,7 @@ function recipientUnseen(input: BeforePayInput, sent: SentTerms): boolean {
   return !input.verified_pay_to_by_network.some((v) => canonicalNetwork(v.network) === net && same(v.pay_to, sent.pay_to!));
 }
 
-function decide(input: BeforePayInput, sent: SentTerms, unusedLimit: boolean): Decided {
+function decide(input: BeforePayInput, sent: SentTerms, unusedLimit: boolean, vs: SummaryAmountVs): Decided {
   if (input.pay_to_flags.length > 0) {
     return { answer: "A recipient on this answer matches an entry of a published sanctions list.", do: "do_not_pay", next: "Do not pay this URL. pay_to_flags names the entry and its source." };
   }
@@ -121,25 +136,29 @@ function decide(input: BeforePayInput, sent: SentTerms, unusedLimit: boolean): D
   if (why.some((r) => RECIPIENT_REASONS.includes(r))) {
     return { answer: `${allow} The pay_to you sent is not the recipient vet402 paid.`, do: "do_not_pay", next: "Do not pay this offer. Its recipient is not in the record vet402 has for this listing." };
   }
-  if (why.includes("price_above_declared")) {
+  if (vs === "higher") {
     return { answer: `${allow} The amount you sent is higher.`, do: "compare_first", next: "The recipient matches and the price went up. Leave the higher price to the person or to your own limit." };
   }
-  if (why.length > 0) {
+  if (why.length > 0 || vs === "not_compared") {
     return { answer: `${allow} vet402 could not compare the asset or amount you sent with that purchase.`, do: "compare_first", next: "Compare the asset and amount of the 402 you hold with verified_terms." };
   }
   if (unusedLimit) return { answer: allow, do: "compare_first", next: "Apply your own limit to the 402 you hold." };
-  return { answer: `${allow} The network, pay_to, asset and amount you sent match this record.`, do: "pay", next: `Pay this one offer, under your own limit. ${AFTER}` };
+  const match =
+    canonicalNetwork(sent.network!) === canonicalNetwork(input.verified_terms.network)
+      ? "The network, pay_to and asset you sent match this record"
+      : "vet402 has a delivered purchase to this pay_to on the network you sent";
+  return { answer: `${allow} ${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}.`, do: "pay", next: `Pay this one offer, under your own limit. ${AFTER}` };
 }
 
 export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions = {}): AnswerSummary {
   const sent = opts.sent ?? {};
-  const d = decide(input, sent, opts.unusedLimit === true);
+  const vs = amountVs(input, sent);
+  const d = decide(input, sent, opts.unusedLimit === true, vs);
   const vt = input.verified_terms;
   const network = sent.network ? canonicalNetwork(sent.network) : null;
   const known = network !== null && /^(?:eip155:\d{1,12}|solana:[1-9A-HJ-NP-Za-km-z]{32}|stellar:[a-z]{1,16}|xrpl:\d{1,6})$/.test(network) ? network : null;
-  const offer = known ? tokenAmountOf(known, sent.asset ?? null, sent.amount ?? null) : null;
+  const offer = known ? offerAmountOf(known, sent.asset ?? null, sent.amount ?? null) : null;
   const last = vt ? ledgerAmountOf(vt.network, vt.asset, vt.amount) : null;
-  const sameNetwork = vt !== null && known === canonicalNetwork(vt.network);
   const c = input.delivery;
   return {
     answer: d.answer,
@@ -151,7 +170,7 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
       network: known,
       to: sent.pay_to ?? null,
       at: null,
-      amount_vs_last_price: sameNetwork ? amountVsLastPrice(offer, last) : "not_compared",
+      amount_vs_last_price: vs,
     },
     record: {
       last_price: last ? amountText(last) : null,

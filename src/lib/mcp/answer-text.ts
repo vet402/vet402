@@ -5,9 +5,37 @@
 // 決まり: 欄の名前と場所は structuredContent と同じにする（next の文が指す欄を、text でも引ける）。
 // ============================================================
 
+import { completeHttpsUrl, withoutUrlSecrets } from "@/lib/ids/url-text";
+
 type Json = Record<string, unknown>;
 
-const FULL = "structuredContent has the full answer.";
+const API = "https://vet402.com/api/v1";
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
+/** 呼び手の URL を写す時は、クエリ・ログイン・鍵を落とす（目録の canonical_url があればそれを使う）。 */
+const urlOf = (listed: unknown, sent: unknown): string | null => str(listed) ?? (str(sent) ? withoutUrlSecrets(completeHttpsUrl(str(sent)!)) : null);
+const queryOf = (q: Record<string, string | null>): string =>
+  Object.entries(q).flatMap(([k, v]) => (v ? [`${k}=${encodeURIComponent(v)}`] : [])).join("&");
+
+/** 全文の取り方。structuredContent を渡さない客のために、そのまま送れる REST の形で書く。REST の無い 2 つはある物だけを言う。 */
+const MORE: Record<string, (out: Json, args: Json) => string> = {
+  check_x402_seller: (o, a) =>
+    `The full answer is in structuredContent. The full record without summary: GET ${API}/check?${queryOf({ url: urlOf(o.canonical_url, a.url), method: str(o.method) ?? str(a.method), network: str(a.network) })}`,
+  check_after_payment: (o, a) => {
+    const p = (o.payment ?? {}) as Json;
+    const url = urlOf(null, a.url);
+    const body = { network: p.network, transaction: p.tx, ...(url ? { url } : {}), ...pick(a, ["method", "payer"]) };
+    return `The full answer is in structuredContent and at POST ${API}/after-pay with the JSON body ${JSON.stringify(body)}`;
+  },
+  find_x402_sellers: (_o, a) => {
+    const q = str(a.query);
+    // REST は 3 字から。
+    return q && q.length >= 3
+      ? `The full answer is in structuredContent. The same ranking: GET ${API}/find?${queryOf({ q: withoutUrlSecrets(q), limit: typeof a.limit === "number" ? String(a.limit) : null, pay_network: str(a.pay_network), pay_asset: str(a.pay_asset) })}`
+      : "The full answer is in structuredContent.";
+  },
+  check_my_x402_endpoint: (o) => `The full answer is in structuredContent.${str(o.record_url) ? " record_url is the page with the listings of this host." : ""}`,
+  gateway_pay_plan: () => "The full answer is in structuredContent. sellers.items has up to 5 rows here.",
+};
 
 const pick = (from: unknown, keys: readonly string[]): Json => {
   const src = (from ?? {}) as Json;
@@ -18,6 +46,8 @@ const rows = (from: unknown, keys: readonly string[], max: number): Json[] => (A
 const SHORT: Record<string, (out: Json) => Json> = {
   check_x402_seller: (o) => ({
     ...pick(o, ["summary", "canonical_url", "recommendation", "reason_codes", "verified_terms", "record_url", "as_of"]),
+    ...(o.recommendation !== "ALLOW" ? pick(o, ["not_in_catalog", "network_unmatched", "reasons", "alternatives"]) : {}),
+    ...((o.summary as Json | undefined)?.do !== "pay" ? pick(o, ["verified_pay_to_by_network"]) : {}),
     ...((o.pay_to_flags as unknown[] | undefined)?.length ? pick(o, ["pay_to_flags"]) : {}),
     ...(typeof o.next_action === "object" && o.next_action !== null ? pick(o, ["next_action"]) : {}),
     ...(o.diagnose_url ? pick(o, ["diagnose_url"]) : {}),
@@ -25,7 +55,8 @@ const SHORT: Record<string, (out: Json) => Json> = {
   }),
   check_after_payment: (o) => ({
     ...pick(o, ["summary"]),
-    payment: pick(o.payment, ["tx", "status", "asset", "explorer"]),
+    payment: pick(o.payment, ["network", "tx", "status", "asset", "amount", "to", "ambiguous", "explorer"]),
+    payee: { ...pick(o.payee, ["status", "paid_to"]), listing: (o.payee as Json | undefined)?.listing ? pick((o.payee as Json).listing, ["url"]) : null },
     refund_basis: o.refund_basis,
     ...pick(o, ["as_of"]),
   }),
@@ -49,8 +80,8 @@ const SHORT: Record<string, (out: Json) => Json> = {
 };
 
 /** 使わなかった引数の印は、どの道具でも先頭に置く。 */
-export function answerText(tool: string, out: Json): string {
+export function answerText(tool: string, out: Json, args: Json = {}): string {
   const short = SHORT[tool];
   if (!short) return JSON.stringify(out);
-  return JSON.stringify({ ...pick(out, ["ignored_arguments", "ignored_note"]), ...short(out), more: FULL });
+  return JSON.stringify({ ...pick(out, ["ignored_arguments", "ignored_note"]), ...short(out), more: MORE[tool]!(out, args) });
 }

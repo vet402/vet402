@@ -3,13 +3,16 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { beforePaySummary, type BeforePayInput } from "@/lib/answer-summary/before-pay";
+import { offerAmountOf } from "@/lib/answer-summary/amount";
 import { answerSummarySchema } from "@/lib/answer-summary/summary";
 import { answerText } from "@/lib/mcp/answer-text";
 import { setMcpDepsForTest } from "@/lib/mcp/deps";
 import { ignoredArguments, ignoredNote, limitsPayment } from "@/lib/mcp/ignored-args";
-import { TOOL_TEXT } from "@/lib/mcp/text";
+import { SERVER_INSTRUCTIONS, TOOL_TEXT, withPaymentProofNote } from "@/lib/mcp/text";
 import { nearestTool, withToolNameHint } from "@/lib/mcp/tool-name-hint";
 import type { McpDeps } from "@/lib/mcp/tools";
+import { checkPaymentProofToolOutput } from "@/lib/mcp/schemas";
+import LIMIT_NAMES from "./fixtures/spend-limit-names.json";
 
 delete process.env.DATABASE_URL;
 delete process.env.PROTECT_RANKING_BLEND_ENABLED;
@@ -185,7 +188,7 @@ test("text: 長い道具は同じ名前の欄だけに短くし、ほかの道�
   const out = { summary: { do: "pay" }, recommendation: "ALLOW", reason_codes: ["a"], verified_terms: TERMS, reasons: [{ text: "long" }], pay_to_flags: [], same_resource_listings: [] };
   const short = JSON.parse(answerText("check_x402_seller", out)) as Record<string, unknown>;
   for (const [k, v] of Object.entries(short)) if (k !== "more") assert.deepEqual(v, (out as Record<string, unknown>)[k], k);
-  assert.equal("reasons" in short, false);
+  assert.equal("reasons" in short, false, "ALLOW の時は理由を text に写さない");
   assert.deepEqual(JSON.parse(answerText("check_x402_seller", { ...out, pay_to_flags: [{ list: "x" }] })).pay_to_flags, [{ list: "x" }]);
   const approval = { status: "approved", payment_header: { name: "X", value: "y" } };
   assert.deepEqual(JSON.parse(answerText("get_payment_approval", approval)), approval);
@@ -204,4 +207,102 @@ test("無い道具の名前と GET: 次にすることを言う", async () => {
   const res = await GET(new NextRequest("http://localhost:3000/api/mcp"));
   assert.equal(res.status, 405);
   assert.match(((await res.json()) as { error: { message: string } }).error.message, /Send POST with a JSON-RPC body to https:\/\/vet402\.com\/mcp\. Docs: https:\/\/vet402\.com\/docs\/mcp/);
+});
+
+const USD1 = "0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d";
+const JPYC = "0xe7c3d8c9a439fede00d2600032d5db0be71c3c29";
+const G = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
+const RLUSD = "RLUSD:rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De";
+const STELLAR_USDC = "USDC:GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+
+test("払う前の要約: 額は、網と資産の桁をそろえてから比べる（記録は 0.01）", () => {
+  const on = (network: string, asset: string, payee: string) => (amount: string, sentAsset = asset) => {
+    const input = record({ verified_terms: { ...TERMS, network, asset, pay_to: payee }, verified_pay_to_by_network: [{ network, pay_to: payee }] });
+    const s = beforePaySummary(input, { sent: { network, pay_to: payee, asset: sentAsset, amount } });
+    return [s.do, s.money.amount_vs_last_price, /higher|went up/.test(s.answer + s.next)];
+  };
+  const same = ["pay", "same", false], lower = ["pay", "lower", false], higher = ["compare_first", "higher", true], none = ["compare_first", "not_compared", false];
+  for (const [network, asset, unit] of [["eip155:8453", USDC, 10n ** 4n], ["eip155:56", USD1, 10n ** 16n], ["eip155:137", JPYC, 10n ** 16n]] as const) {
+    const at = on(network, asset, PAYEE);
+    assert.deepEqual(at(String(unit)), same, network);
+    assert.deepEqual(at(String(unit + 1n)), higher, network);
+    assert.deepEqual(at(String(unit - 1n)), lower, network);
+    assert.deepEqual(at("0"), none, network);
+  }
+  const stellar = on("stellar:pubnet", STELLAR_USDC, G);
+  assert.deepEqual(stellar("100000"), same);
+  assert.deepEqual(stellar("100001"), higher);
+  assert.deepEqual(stellar("10000"), lower);
+  // 比べられない網: XRPL の 402 は小数の額、Hedera の台帳は HBAR を USD に直した額。
+  for (const amount of ["0.01", "1", "10000"]) assert.deepEqual(on("xrpl:0", RLUSD, "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe")(amount), none, amount);
+  assert.deepEqual(on("hedera:mainnet", "0.0.456858", "0.0.12345")("10000"), none);
+});
+
+test("払う前の要約: 別の網では、両方が 6 桁の USDC の時だけ比べる。文は比べた事だけを言う", () => {
+  const solana = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+  const both = record({ verified_pay_to_by_network: [{ network: BASE, pay_to: PAYEE }, { network: solana, pay_to: G }, { network: "eip155:56", pay_to: PAYEE }] });
+  const cross = beforePaySummary(both, { sent: { network: solana, pay_to: G, asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: "9999" } });
+  assert.equal(cross.do, "pay");
+  assert.match(cross.answer, /vet402 has a delivered purchase to this pay_to on the network you sent, and the amount is lower\.$/);
+  const bnb = beforePaySummary(both, { sent: { network: "eip155:56", pay_to: PAYEE, asset: USD1, amount: String(10n ** 16n) } });
+  assert.deepEqual([bnb.do, bnb.money.amount_vs_last_price], ["compare_first", "not_compared"]);
+  const onStellar = beforePaySummary(record({ verified_pay_to_by_network: [{ network: BASE, pay_to: PAYEE }, { network: "stellar:pubnet", pay_to: G }] }), { sent: { network: "stellar:pubnet", pay_to: G, asset: STELLAR_USDC, amount: "100000" } });
+  assert.deepEqual([onStellar.do, onStellar.money.amount_vs_last_price], ["compare_first", "not_compared"]);
+  assert.match(beforePaySummary(record(), { sent: SENT }).answer, /The network, pay_to and asset you sent match this record, and the amount is the same\.$/);
+});
+
+test("402 の額: XRPL と Hedera は読まない。BNB は 18 桁で読む", () => {
+  assert.equal(offerAmountOf("xrpl:0", RLUSD, "1"), null);
+  assert.equal(offerAmountOf("hedera:mainnet", "0.0.456858", "10000"), null);
+  assert.equal(offerAmountOf("eip155:56", USD1, "1")?.decimals, 18);
+});
+
+test("text: next と answer が指す欄と、払うかを決める欄が text にもあり、全文の取り方はそのまま送れる", () => {
+  const { method, ...shown } = { summary: { do: "compare_first" }, canonical_url: URL_A, method: "GET", not_in_catalog: false, recommendation: "WARN", reason_codes: ["a"], reasons: [{ text: "why" }], alternatives: [{ url: "u" }], verified_terms: TERMS, verified_pay_to_by_network: [{ network: BASE, pay_to: PAYEE }], record_url: "r", as_of: "t" };
+  const { more, ...text } = JSON.parse(answerText("check_x402_seller", { ...shown, method }, { url: URL_A, network: "base" })) as Record<string, unknown>;
+  assert.deepEqual(text, shown);
+  assert.equal(String(more).split("GET ")[1], "https://vet402.com/api/v1/check?url=https%3A%2F%2Fapi.example.org%2Fx&method=GET&network=base");
+  // 目録に無い URL: 呼び手の URL から、ログインとクエリを落として写す。
+  const none = JSON.parse(answerText("check_x402_seller", { recommendation: null, canonical_url: null }, { url: "https://me:pw@api.example.org/x?api_key=abc" })) as { more: string };
+  assert.ok(none.more.endsWith("/check?url=https%3A%2F%2Fapi.example.org%2Fx"), none.more);
+
+  const paid = { summary: { do: "do_not_pay_again" }, payment: { network: BASE, tx: "0x1", status: "confirmed", asset: USDC, amount: "1", to: PAYEE, ambiguous: false, explorer: "e" }, payee: { status: "match", paid_to: PAYEE, listing: { url: URL_A } }, refund_basis: { summary: "s" }, as_of: "t" };
+  const { more: how, ...after } = JSON.parse(answerText("check_after_payment", paid, { url: URL_A })) as Record<string, unknown>;
+  assert.deepEqual(after, paid);
+  assert.match(String(how), /POST https:\/\/vet402\.com\/api\/v1\/after-pay with the JSON body /);
+  assert.deepEqual(JSON.parse(String(how).split("JSON body ")[1]!), { network: BASE, transaction: "0x1", url: URL_A });
+  const found = JSON.parse(answerText("find_x402_sellers", { sellers: [] }, { query: "web search", limit: 3 })) as { more: string };
+  assert.equal(found.more.split("GET ")[1], "https://vet402.com/api/v1/find?q=web%20search&limit=3");
+});
+
+test("check_x402_seller: 額を数で送っても、小数で送っても、答えが返る", async () => {
+  setMcpDepsForTest(deps(true));
+  const doOf = async (amount: unknown) => ((await call("check_x402_seller", { url: URL_A, ...SENT, amount })).structuredContent!.summary as { do: string }).do;
+  assert.equal(await doOf(10000), "pay");
+  assert.equal(await doOf("0.01"), "compare_first");
+});
+
+test("check_payment_proof: まだ見つからない時と、受取先が 2 つ以上の時は、答えの本文に次の手がある", async () => {
+  const base = { found: false, network: BASE, tx: "0x1", block: null, from: null, to: null, asset: null, amount: null, status: "not_found", explorer: null, as_of: TERMS.verified_at, assets_read: [], ambiguous: false, payer_found: null };
+  const textOf = (out: typeof base) => {
+    const answer = withPaymentProofNote(out);
+    checkPaymentProofToolOutput.parse(answer);
+    return JSON.parse(answerText("check_payment_proof", answer)) as { note?: string };
+  };
+  assert.match(textOf(base).note!, /not found yet\. Read it again later and do not pay again/);
+  assert.match(textOf({ ...base, found: true, status: "confirmed", ambiguous: true }).note!, /more than one recipient/);
+  assert.equal("note" in textOf({ ...base, found: true, status: "confirmed" }), false);
+});
+
+test("お金の断りと、鍵なしの回数が、説明に残っている", () => {
+  assert.match(TOOL_TEXT.check_after_payment.description, /before a second payment/);
+  assert.match(TOOL_TEXT.check_after_payment.description, /Does not pay, sign or refund/);
+  assert.match(TOOL_TEXT.check_payment_proof.description, /not_found means not found yet\. Read it again later and do not pay again on it\..*ambiguous true.*Does not pay or sign\./);
+  assert.match(TOOL_TEXT.get_payment_approval.description, /once.*does not relay/);
+  assert.match(SERVER_INSTRUCTIONS, /count toward the free calls/);
+});
+
+test("上限のつもりの名前: 効いていない時は「払ってよい」と言わない。REST が上限と読む名前は全部ここでも上限", () => {
+  for (const n of ["ceil", "up_to", "not_more_than", "budget_cents", "threshold", "dollars", "per_call"]) assert.equal(limitsPayment({ name: n, did_you_mean: null }), true, n);
+  assert.deepEqual(LIMIT_NAMES.stop.map((x) => x.split("=")[0]!).filter((name) => !limitsPayment({ name, did_you_mean: null })), []);
 });

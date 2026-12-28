@@ -79,7 +79,7 @@ export function ignoredArguments(sent: unknown, allowed: readonly string[]): Ign
 }
 
 const LIMIT_WORDS =
-  /chain|network|rail|budget|price|cost|spend|usd|amount|recipient|receiver|payee|payto|asset|token|currency|ceiling|wallet|address|^(?:net|max|cap|limit|to|value|coin|payer|from)$|^max|limit$/;
+  /chain|network|rail|budget|price|cost|spend|usd|amount|recipient|receiver|payee|payto|asset|token|currency|ceil|cents?|dollar|threshold|upto|morethan|percall|testnet|mainnet|wallet|address|^(?:net|max|cap|limit|to|value|coin|payer|from)$|^max|limit$|cap$/;
 
 /** お金の上限・網・受取先・資産のつもりの引数か。これが効いていない答えでは「払ってよい」と言わない。読めない名前も止める側に数える。 */
 export function limitsPayment(arg: IgnoredArgument): boolean {

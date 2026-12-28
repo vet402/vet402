@@ -116,7 +116,7 @@ import {
   checkEndpointInput,
   checkEndpointOutput,
   checkPaymentProofInput,
-  checkPaymentProofOutput,
+  checkPaymentProofToolOutput,
   checkAfterPaymentInput,
   checkAfterPaymentOutput,
   checkSellerInput,
@@ -162,6 +162,7 @@ import {
   sellerUrlOf,
   TOOL_EMPTY_HINT,
   TOOL_TEXT,
+  withPaymentProofNote,
 } from "./text";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
@@ -1719,7 +1720,7 @@ function sentTermsReadable(t: { pay_to?: string; asset?: string; amount?: string
   return (
     (!t.pay_to || /^[A-Za-z0-9]{20,70}$/.test(t.pay_to)) &&
     (!t.asset || /^[A-Za-z0-9:_.-]{2,130}$/.test(t.asset)) &&
-    (!t.amount || /^[0-9]{1,30}$/.test(t.amount))
+    (!t.amount || /^[0-9]{1,30}(?:\.[0-9]{1,30})?$/.test(t.amount))
   );
 }
 
@@ -1972,14 +1973,14 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
       title: TOOL_TEXT.check_payment_proof.title,
       description: TOOL_TEXT.check_payment_proof.description,
       inputSchema: checkPaymentProofInput,
-      outputSchema: checkPaymentProofOutput,
+      outputSchema: checkPaymentProofToolOutput,
       annotations: { title: TOOL_TEXT.check_payment_proof.title, ...CHAIN_READ_ANNOTATIONS },
     },
     async (args) =>
       guarded(state, TOOL_NAMES.checkPayment, async () => {
         try {
           const out = await runCheckPaymentProof(args);
-          return ok({ ...out });
+          return ok(withPaymentProofNote(out));
         } catch (error) {
           if (error instanceof Error && PAYMENT_INPUT_CODES.has(error.message)) {
             return fail(error.message as "invalid_payment_response" | "invalid_transaction" | "invalid_body");

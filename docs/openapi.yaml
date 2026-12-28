@@ -2723,18 +2723,20 @@ paths:
         returned in full as `structuredContent`, with a text block that holds one line of JSON.
         For `find_x402_sellers`, `check_x402_seller`, `check_after_payment`, `check_my_x402_endpoint` and
         `gateway_pay_plan` that line is a short form with the same field names. For the other tools it is the
-        same JSON. `outputSchema` in `tools/list` names the top-level fields. The fields inside them are on the
-        matching REST routes in this file.
+        same JSON. In the short form, `more` says where the full answer is. `outputSchema` in `tools/list` names
+        the top-level fields. The fields inside them are on the matching REST routes in this file. The answer of
+        `check_payment_proof` starts with `note` when `status` is `not_found` or `ambiguous` is true.
 
         `check_x402_seller` takes the optional `network`, `pay_to`, `asset` and `amount` of the 402 the caller
         holds. Its `summary` comes first and has the shape of `summary` in `POST /api/v1/after-pay`: `do` is
-        `pay`, `compare_first` or `do_not_pay`, and `next` says how. `pay` needs an ALLOW decision and all four
-        terms matching the last delivered purchase. `summary` changes no verdict.
+        `pay`, `compare_first` or `do_not_pay`, and `next` says how. `pay` needs an ALLOW decision, a recipient
+        and asset vet402 has a delivered purchase for, and an amount that is the same or lower. The amount is
+        compared after both are put in the same unit. `summary` changes no verdict.
 
         Arguments the tool does not have come back in `ignored_arguments` (`name`, `did_you_mean`) with one
         sentence in `ignored_note`. When one of them names a price limit, a chain or a recipient,
         `check_x402_seller` does not answer `pay` and `safe_pay_plan` returns `sdk_call` null.
-        `request_payment_approval` creates nothing in that case and answers isError with `invalid_arguments`,
+        `request_payment_approval` creates nothing when a call has any argument it does not have, and answers isError with `invalid_arguments`,
         `unknown`, `did_you_mean` and `allowed`.
 
         Limits: 120 requests per minute per IP (`MCP_RATE_PER_MIN`), 30 per
@@ -2957,12 +2959,13 @@ paths:
     get:
       operationId: checkX402Seller
       tags: [Observatory]
-      summary: What vet402 recorded when it paid an x402 URL — same document as MCP check_x402_seller
+      summary: What vet402 recorded when it paid an x402 URL. MCP check_x402_seller returns the same record with a summary first
       description: |
         Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the
-        same JSON document the tool returns (`recommendation`, `delivery`, the five
+        same record (`recommendation`, `delivery`, the five
         latest purchases with explorer links, `verified_terms`,
-        `verified_pay_to_by_network`, `listing_sources`).
+        `verified_pay_to_by_network`, `listing_sources`). The tool also puts `summary`
+        first. This route does not return `summary`.
         Uses the same cached readers as `POST /mcp` tools/call. Counts against the
         same per-IP rate limit as `GET /api/v1/resolve`.
         Without an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.
