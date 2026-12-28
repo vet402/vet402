@@ -205,8 +205,8 @@ export default async function McpDocsPage() {
             <a href="/docs/api" className="doc-link">
               /docs/api
             </a>
-            ). <code className="text-brand-deep">GET /api/v1/diagnose</code> fetches the URL now and reads the 402
-            response.
+            ). <code className="text-brand-deep">GET /api/v1/diagnose</code> fetches the URL now and checks the format
+            of the 402 response. A pass there says nothing about what comes back after payment.
           </p>
           <p className="m-0 text-[0.8125rem] text-brand">{MCP_DOCS_PAYMENT_APPROVAL}</p>
           {tools.map((tool) => (

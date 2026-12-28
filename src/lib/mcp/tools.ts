@@ -12,13 +12,14 @@
 // 読み手は引数（McpDeps）で受け取る: route は cached の読み手を、pg テストは reader の関数を渡す。
 // ============================================================
 import type { McpServer } from "@modelcontextprotocol/server";
-import type { decide as decideFn } from "@/lib/decision/decide";
+import type { decide as decideFn, DecisionResult } from "@/lib/decision/decide";
 import type { resolve as resolveFn, resolveForRoute as resolveForRouteFn, ResolveOpts } from "@/lib/resolve/lookup";
 import type { EndpointRef } from "@/lib/resolve/lookup";
 import { alternateEndpointRowsForResourceId, getEndpointWithNetwork, takeResolveModuleCold } from "@/lib/resolve/lookup";
 import { runDbMissTimingPhase, sliceWithApp } from "@/lib/db/miss-timing";
 import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/answer/delivered-on-network";
 import { usageChainOf } from "@/lib/api/decision-usage";
+import { otherMethodNextStep, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
 import { canonicalUrl } from "@/lib/ids/canonical";
 import { pinnedListingMatches } from "@/lib/answer/identify";
 import type { SellerFacts } from "@/lib/decision/types";
@@ -402,6 +403,18 @@ export function fitBudget<T extends { truncated: boolean }>(out: T, arrays: (key
   return out;
 }
 
+/** ほかの欄を削らずに入る分だけ、近い出品の行を足す（この欄のために truncated にしない）。 */
+export function withRelatedListings<T extends { related_listings: RelatedListing[] }>(out: T, rows: readonly RelatedListing[]): T {
+  for (const row of rows) {
+    out.related_listings.push(row);
+    if (Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES) {
+      out.related_listings.pop();
+      break;
+    }
+  }
+  return out;
+}
+
 /**
  * 売り手が書いた文（description）。エージェントにとってプロンプト注入の口になるので、改行・制御文字・書式文字を落とし、
  * 空白を 1 つに詰め、200 字（コードポイント）で切る。空なら null。
@@ -627,13 +640,55 @@ export const SAME_RESOURCE_LISTINGS_MAX = 5;
 type SameResourcePack = {
   listings: CheckSellerOutput["same_resource_listings"];
   siblingWallets: import("@/lib/api/check-seller-manual-list").SiblingListWallet[];
+  related: RelatedListing[];
 };
+
+type RelatedPack = Pick<SameResourcePack, "related" | "siblingWallets">;
+
+/**
+ * 近い出品を出す前に、その出品自身の判定を check と同じ decide に通す。BLOCK の物と、判定を読めない物は出さない。
+ * known はこの答えのために既に始めた判定。判定するのは rows の数（RELATED_LISTINGS_MAX）まで。外した分の補充はしない。
+ * 名簿は共有キャッシュの後に当てるので、ここでは受取先を全部集めて渡す。
+ */
+async function relatedAfterDecision(
+  deps: Pick<CheckSellerDeps, "decide">,
+  rows: readonly RelatedListing[],
+  known: ReadonlyMap<string, Promise<DecisionResult | null>> = new Map(),
+): Promise<RelatedPack> {
+  if (rows.length === 0) return { related: [], siblingWallets: [] };
+  const [{ observatoryIdFromRecordUrl }, { listWalletsForCatalogSeller }] = await Promise.all([
+    import("@/lib/api/check-seller-manual-list"),
+    import("@/lib/decision/manual-list-enforce"),
+  ]);
+  const settled = await Promise.allSettled(
+    rows.map(async (row) => {
+      const id = observatoryIdFromRecordUrl(row.record_url)!;
+      return known.get(id) ?? deps.decide(siblingDecideRequest(id));
+    }),
+  );
+  const pack: RelatedPack = { related: [], siblingWallets: [] };
+  rows.forEach((row, i) => {
+    const s = settled[i]!;
+    if (s.status === "rejected") logServerErrorSafe("check_related_decide", s.reason);
+    const decision = s.status === "fulfilled" ? s.value : null;
+    if (!decision || decision.recommendation === "BLOCK") return;
+    pack.related.push(row);
+    for (const wallet of listWalletsForCatalogSeller({ payee_id: null }, decision, decision)) {
+      pack.siblingWallets.push({ record_url: row.record_url, wallet });
+    }
+  });
+  return pack;
+}
+
+const siblingDecideRequest = (observatoryId: string) =>
+  ({ role: "payer" as const, observatoryId, operatorBlacklist: false, callerMaterial: null, skipScore: true }) satisfies DecideRequest;
 
 async function sameResourceListingsForCheck(
   deps: CheckSellerDeps,
   resource: { resource_id: string | null; observatory_id: string },
+  ownNetwork: string | undefined,
 ): Promise<SameResourcePack> {
-  const empty: SameResourcePack = { listings: [], siblingWallets: [] };
+  const empty: SameResourcePack = { listings: [], siblingWallets: [], related: [] };
   if (!resource.resource_id) return empty;
   let rows: { ref: EndpointRef; network: string | null }[];
   try {
@@ -645,17 +700,16 @@ async function sameResourceListingsForCheck(
   const picked = rows.filter((r) => r.ref.observatory_id !== resource.observatory_id).slice(0, SAME_RESOURCE_LISTINGS_MAX);
   const { siblingWalletOf } = await import("@/lib/api/check-seller-manual-list");
   const siblingWallets: SameResourcePack["siblingWallets"] = [];
-  const settled = await Promise.allSettled(
-    picked.map((row) =>
-      deps.decide({
-        role: "payer" as const,
-        observatoryId: row.ref.observatory_id,
-        operatorBlacklist: false,
-        callerMaterial: null,
-        skipScore: true,
-      } satisfies DecideRequest & { observatoryId: string }),
-    ),
+  // 別の網の記録は、兄弟の判定と並列に読む。
+  const relatedRead = relatedOtherNetworks(
+    deps,
+    rows
+      .filter((r) => r.ref.observatory_id !== resource.observatory_id && r.ref.catalog_status === "listed")
+      .map((r) => ({ observatory_id: r.ref.observatory_id, url: r.ref.canonical_url, method: r.ref.method, network: r.network })),
+    ownNetwork,
   );
+  const deciding = picked.map((row) => deps.decide(siblingDecideRequest(row.ref.observatory_id)));
+  const settled = await Promise.allSettled(deciding);
   const listings = picked.map((row, i) => {
     const sw = siblingWalletOf(row);
     if (sw) siblingWallets.push(sw);
@@ -668,7 +722,8 @@ async function sameResourceListingsForCheck(
       record_url: recordUrlOf(row.ref.observatory_id),
     };
   });
-  return { listings, siblingWallets };
+  const near = await relatedAfterDecision(deps, await relatedRead, new Map(picked.map((row, i) => [row.ref.observatory_id, deciding[i]!])));
+  return { listings, siblingWallets: [...siblingWallets, ...near.siblingWallets], related: near.related };
 }
 
 export type CheckSellerBundle = {
@@ -757,12 +812,12 @@ export async function checkSellerBundle(
       const sameResourcePack = await sameResourceListingsForCheck(deps, {
         resource_id: anchor.resource_id,
         observatory_id: "00000000-0000-0000-0000-000000000000",
-      });
+      }, input.network);
       const deliveredReader = deps.deliveredOnNetwork ?? readDeliveredOnNetwork;
       const delivered = await networkUnmatchedDeliveredFields(anchor.resource_id, input.network, deliveredReader);
       return pack(
         withWatchHint({
-          ...fitBudget<CheckSellerOutput>(
+          ...withRelatedListings(fitBudget<CheckSellerOutput>(
             {
               evidence_age: null,
               canonical_url: anchor.canonical_url,
@@ -784,6 +839,7 @@ export async function checkSellerBundle(
             l1_purchases: [],
             same_host_listings: [],
             same_resource_listings: sameResourcePack.listings,
+            related_listings: [],
             listing_sources: listingSources(),
             note: delivered.note,
             record_url: null,
@@ -803,7 +859,7 @@ export async function checkSellerBundle(
             inputShapeHash: null,
           } as unknown as CheckSellerOutput,
           ["same_resource_listings"],
-        ),
+        ), sameResourcePack.related),
         }),
         [],
         sameResourcePack.siblingWallets,
@@ -821,7 +877,7 @@ export async function checkSellerBundle(
   } satisfies DecideRequest & { observatoryId: string };
   let decision: Awaited<ReturnType<typeof decideFn>> = null;
   let purchases: L1PurchaseOut[] = [];
-  let sameResource: Promise<SameResourcePack> = Promise.resolve({ listings: [], siblingWallets: [] });
+  let sameResource: Promise<SameResourcePack> = Promise.resolve({ listings: [], siblingWallets: [], related: [] });
   if (resource) {
     decideReq.observatoryId = resource.observatory_id;
     // decide と l1Purchases は互いに依存しないので並列に読む。l1Purchases の失敗は、直列の時と同じく
@@ -835,7 +891,7 @@ export async function checkSellerBundle(
       (error: unknown) => ({ ok: false as const, error }),
     );
     // 同じ resource_id の他の出品は主の判定と並列に読む（直列に足さない。失敗は sameResourceListingsForCheck の中で握る）。
-    sameResource = sameResourceListingsForCheck(deps, resource);
+    sameResource = sameResourceListingsForCheck(deps, resource, listingNetwork);
     decision = await deps.decide(decideReq);
     const l1 = await l1Settled;
     if (decision) {
@@ -856,13 +912,30 @@ export async function checkSellerBundle(
       endpoints = (await deps.resolve(input.url, method ? { method } : {})).endpoints;
     }
     const host = hostnameOf(input.url);
-    const same = (endpoints ?? []).filter((e) => host !== null && hostnameOf(e.canonical_url) === host).slice(0, 5);
+    const onHost = (endpoints ?? []).filter((e) => host !== null && hostnameOf(e.canonical_url) === host);
+    const same = onHost.slice(0, 5);
+    const near = await relatedAfterDecision(
+      deps,
+      resource
+        ? []
+        : await relatedForNoRecord(
+            deps,
+            { url: input.url, method },
+            onHost
+              .filter((e) => e.catalog_status === "listed")
+              .map((e) => ({ observatory_id: e.observatory_id, url: e.canonical_url, method: e.method, network: null })),
+          ),
+    );
+    const related = near.related;
+    const otherMethodNext = otherMethodNextStep(related);
     // 判定が無いときは掲載の主網だけ（以前どおり。鍵つきは not_in_catalog を数えない）。
     emitUsageNetwork(deps, listingNetwork);
     return pack(
       withWatchHint({
-        ...fitBudget<CheckSellerOutput>(
+        ...withRelatedListings(fitBudget<CheckSellerOutput>(
           {
+            // 別の method の出品がある時だけ、次の一手を答えの最初の欄にする。値は下の checkSellerNextFields が入れる。
+            ...(otherMethodNext ? { next_action: otherMethodNext } : {}),
             evidence_age: null,
             canonical_url: null,
             method: method ?? null,
@@ -886,6 +959,7 @@ export async function checkSellerBundle(
             record_url: recordUrlOf(e.observatory_id),
           })),
           same_resource_listings: [],
+          related_listings: [],
           listing_sources: listingSources(),
           note: OUTPUT_TEXT.notInCatalog,
           record_url: null,
@@ -898,15 +972,17 @@ export async function checkSellerBundle(
             notInCatalog: true,
             url: input.url,
             protectSupported: false,
-            legacyNext: null,
+            legacyNext: otherMethodNext,
           }),
           rules_version: publicRulesVersion(now),
           alternatives: [],
           inputShapeHash: null,
         } as unknown as CheckSellerOutput,
         ["same_host_listings"],
-      ),
+      ), related),
       }),
+      [],
+      near.siblingWallets,
     );
   }
   const sellerRegistration = trustLayerStructuredNextActionEnabled()
@@ -1031,6 +1107,7 @@ export async function checkSellerBundle(
     l1_purchases: purchases.slice(0, 5).map(copyPurchase),
     same_host_listings: [],
     same_resource_listings: (await sameResource).listings,
+    related_listings: [],
     listing_sources: [],
     note: null,
     record_url: recordUrlOf(resource.observatory_id),
@@ -1057,6 +1134,7 @@ export async function checkSellerBundle(
   if (Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES) {
     fitBudget(out, ["l1_purchases"]);
   }
+  withRelatedListings(out, (await sameResource).related);
   emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
   const { listWalletsForCatalogSeller } = await import("@/lib/decision/manual-list-enforce");
   const listWallets = listWalletsForCatalogSeller(resource, decision, out);
@@ -1149,7 +1227,7 @@ export function safePayPlanOf(url: string, seller: CheckSellerOutput): SafePayPl
   const payOriginal = seller.recommendation === "ALLOW";
   const auto = alternatives.filter((a) => a.pay_automatically).length;
   const steps = seller.not_in_catalog
-    ? ["vet402 has no record of this URL, so safePay stops before signing.", "Open diagnose_url from check_x402_seller to read the live 402."]
+    ? ["vet402 has no record of this URL, so safePay stops before signing.", "diagnose_url from check_x402_seller checks the format of the live 402. A pass there is a format result, and it says nothing about what comes back after payment."]
     : payOriginal
       ? [
           "safePay checks the URL with vet402 and gets ALLOW.",
