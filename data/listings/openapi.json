@@ -617,6 +617,11 @@
             "type": "object"
           },
           "score": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ScoreDeprecationNotice"
+              }
+            ],
             "description": "Best-effort. null when the agent could not be scored; the passport is still valid.",
             "nullable": true,
             "properties": {
@@ -2018,6 +2023,49 @@
         ],
         "type": "string"
       },
+      "DecisionLead": {
+        "description": "Fields that come before the decision itself, and so before evidence_age. Each one is absent when it does not apply.",
+        "properties": {
+          "answer": {
+            "description": "Present with pay. The reason in one or two sentences.",
+            "type": "string"
+          },
+          "do": {
+            "description": "Present with pay.",
+            "enum": [
+              "do_not_pay"
+            ],
+            "type": "string"
+          },
+          "ignored_query": {
+            "$ref": "#/components/schemas/IgnoredQuery"
+          },
+          "next": {
+            "description": "Present with pay. What to do next.",
+            "type": "string"
+          },
+          "pay": {
+            "description": "Since 2026-12-28, role=payer. Present when your own limit or rule refuses this payment, or when a limit you sent was not applied. When your max_per_tx_usd was compared with the price, another limit counts if it is below the price or its value cannot be read as USD. It is about your rule, and recommendation is about the seller. Absent does not mean pay.",
+            "enum": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "spending_limit": {
+            "description": "Since 2026-12-28, role=payer. Present without pay, when ignored_query is present and your own max_per_tx_usd was not compared with a price. default_applied means amount_usd was compared with the default limit.",
+            "enum": [
+              "none_applied",
+              "default_applied"
+            ],
+            "type": "string"
+          },
+          "spending_limit_note": {
+            "description": "Present with spending_limit. How to set a limit.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "DecisionReasonCode": {
         "description": "Since 2026-12-27.2. The reason codes of `DecisionResult.reason_codes`: the fixed words in `enum`, plus the families in `x-vet402-patterns` (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the verdict, what it means for the payer and whether the seller can fix it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).",
         "enum": [
@@ -2697,8 +2745,24 @@
             "description": "True when the verdict was computed with an input that could not be read. Fail-closed: such a verdict is not cached and the SDK and middleware deny on it.",
             "type": "boolean"
           },
+          "deprecated": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "deprecation": {
+            "description": "Same object as in ScoreDeprecationNotice.",
+            "type": "object"
+          },
           "disclaimer": {
             "type": "string"
+          },
+          "do_not_use_for_payment": {
+            "enum": [
+              true
+            ],
+            "type": "boolean"
           },
           "live": {
             "enum": [
@@ -2711,6 +2775,9 @@
           },
           "registered": {
             "type": "boolean"
+          },
+          "rules_version": {
+            "type": "string"
           },
           "scoredAt": {
             "format": "date-time",
@@ -2963,7 +3030,7 @@
             "type": "object"
           },
           "documentation": {
-            "description": "On a 401: where the API is documented.",
+            "description": "Where the API is documented.",
             "type": "string"
           },
           "error": {
@@ -2986,6 +3053,7 @@
               "week_required",
               "no_erc8004_match",
               "invalid_purchase_id",
+              "not_enabled",
               "not_covered",
               "not_sealed_yet",
               "proof_unavailable",
@@ -3151,6 +3219,10 @@
               "not_available",
               "not_implemented"
             ],
+            "type": "string"
+          },
+          "message": {
+            "description": "What is wrong with the request, the form it should have and an example.",
             "type": "string"
           },
           "reason": {
@@ -3375,6 +3447,29 @@
           "l2"
         ],
         "type": "object"
+      },
+      "IgnoredQuery": {
+        "description": "Query parameters you sent that this route does not read, at most 10, those with a did_you_mean first. Absent when there are none.",
+        "items": {
+          "properties": {
+            "did_you_mean": {
+              "description": "The parameter this route reads for that purpose",
+              "nullable": true,
+              "or null.": null,
+              "type": "string"
+            },
+            "name": {
+              "description": "The name as you sent it, or \"(not shown)\" when it holds other characters than letters, digits, \"_\", \".\" and \"-\", is longer than 40 characters or looks like a key.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "did_you_mean"
+          ],
+          "type": "object"
+        },
+        "type": "array"
       },
       "L0Accuracy": {
         "description": "§12 L0 false-fail / false-pass over the last 7 days. Rates are null below min_sample.",
@@ -5576,15 +5671,32 @@
               },
               "use_instead": {
                 "type": "string"
+              },
+              "use_instead_example": {
+                "format": "uri",
+                "type": "string"
+              },
+              "use_instead_url": {
+                "description": "The call to make instead. Replace the value of url.",
+                "type": "string"
               }
             },
             "required": [
               "since",
               "use_instead",
+              "use_instead_url",
+              "use_instead_example",
               "find_resource_id",
               "message"
             ],
             "type": "object"
+          },
+          "do_not_use_for_payment": {
+            "description": "Since 2026-12-28. Do not decide a payment on this score.",
+            "enum": [
+              true
+            ],
+            "type": "boolean"
           },
           "rules_version": {
             "description": "Decision rules version (DECISION_RULES_VERSION) for the deprecated score.",
@@ -5593,6 +5705,7 @@
         },
         "required": [
           "deprecated",
+          "do_not_use_for_payment",
           "deprecation",
           "rules_version"
         ],
@@ -8692,11 +8805,33 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "documentation": {
+                      "type": "string"
+                    },
                     "error": {
                       "enum": [
                         "plan_upgrade_required"
                       ],
                       "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "upgrade": {
+                      "description": "The request that raises this key to Pro.",
+                      "properties": {
+                        "method": {
+                          "enum": [
+                            "POST"
+                          ],
+                          "type": "string"
+                        },
+                        "url": {
+                          "format": "uri",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
                     },
                     "x402_amount": {
                       "description": "49 USDC in atomic units.",
@@ -10234,7 +10369,7 @@
     },
     "/api/v1/delivery/annotate": {
       "post": {
-        "description": "Key-less batch read. Body is JSON `{ \"items\": [ … ] }` where each element is one\nBazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body\nlimit 2 MiB. Each returned item is the input object plus `delivery` (object or null).\nURL and method are taken from `resource` and `extensions.bazaar.info.input.method`.\nNetwork disambiguation uses `accepts[0].network` when several feed rows share URL and method.\n30 requests per minute per IP. Response includes `rules_version`, `rate_formula`,\n`window_days`, and `as_of`. Spec: https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md\n",
+        "description": "Key-less batch read. Body is JSON `{ \"items\": [ … ] }` where each element is one\nBazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body\nlimit 2 MiB. Each returned item is the input object plus `delivery` (object or null).\nURL and method are taken from `resource` and `extensions.bazaar.info.input.method`.\nAn item without a method is looked up as GET, then as POST. When `delivery` is null,\n`delivery_reason` says why.\nNetwork disambiguation uses `accepts[0].network` when several feed rows share URL and method.\n30 requests per minute per IP. Response includes `rules_version`, `rate_formula`,\n`window_days`, and `as_of`. Spec: https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md\n",
         "operationId": "postBazaarDeliveryAnnotate",
         "requestBody": {
           "content": {
@@ -10284,6 +10419,10 @@
                                 "$ref": "#/components/schemas/BazaarDeliveryField"
                               }
                             ]
+                          },
+                          "delivery_reason": {
+                            "description": "Present when delivery is null. no_record_for_method_<METHOD>,\nno_record_for_method_GET_or_POST or resource_url_not_readable.\n",
+                            "type": "string"
                           }
                         },
                         "type": "object"
@@ -11043,7 +11182,7 @@
     },
     "/api/v1/erc8004/check": {
       "get": {
-        "description": "Keyless read of one ERC-8004 Reputation Registry feedback on Base\n(chain=eip155:8453). Pass agentId and client or feedbackIndex.\nvet402 loads feedbackURI, checks feedbackHash, re-reads the payment\ntransaction from proofOfPayment or, for vet402 weekly rollups through\n2026-W46 without that field, the earliest delivered transactions[] row,\nand matches the recipient to\nvet402 state.erc8004 payTo and the agent owner or agentWallet only.\nPayees named only inside feedback JSON (for example seller.payTo) are\nnever pass evidence. When the same tx appears in more than one indexed\nfeedback event, sources may note the count without affecting verdict.\nverdict is verified (payer matches the feedback writer),\nverified_payment_unlinked_client (on-chain payment aligns but the\npayer cannot be tied to the writer, e.g. another chain or wallet—not\na demerit), payment_recipient_unverified (a payment exists but vet402\ncould not confirm it went to the payTo or wallet of the agent; not verified\nand not a demerit), mismatch (hash, recipient, amount, or token conflict,\nwith reasons), no_proof, or unreadable. mismatch is returned only when a\nvalue the feedback states and the value vet402 read can be compared and differ,\nor when the payment transaction failed. For an https feedbackURI, feedback_hash\nfails when the content served now does not hash to feedbackHash. A feedback\nwritten with an all-zero feedbackHash leaves the feedback_hash check unknown.\nA proofOfPayment that states no\namount leaves checks.amount unknown, and that alone does not change the\nverdict. 30 requests a minute per IP.\nResults cache 30 minutes (60 seconds when unreadable_reason is\nfeedback_log_not_found_in_time, feedback_uri_unreadable or payment_tx_unreadable).\nNo on-chain writes.\n",
+        "description": "Keyless read of one ERC-8004 Reputation Registry feedback on Base\n(chain=eip155:8453). agentId is required, and so is one of client or\nfeedbackIndex. agentId alone answers 400.\nExample: ?agentId=1233551&client=0xddc6cc3e4d11c1f3527b867c7dad4ed9869c33f7\nvet402 loads feedbackURI, checks feedbackHash, re-reads the payment\ntransaction from proofOfPayment or, for vet402 weekly rollups through\n2026-W46 without that field, the earliest delivered transactions[] row,\nand matches the recipient to\nvet402 state.erc8004 payTo and the agent owner or agentWallet only.\nPayees named only inside feedback JSON (for example seller.payTo) are\nnever pass evidence. When the same tx appears in more than one indexed\nfeedback event, sources may note the count without affecting verdict.\nverdict is verified (payer matches the feedback writer),\nverified_payment_unlinked_client (on-chain payment aligns but the\npayer cannot be tied to the writer, e.g. another chain or wallet—not\na demerit), payment_recipient_unverified (a payment exists but vet402\ncould not confirm it went to the payTo or wallet of the agent; not verified\nand not a demerit), mismatch (hash, recipient, amount, or token conflict,\nwith reasons), no_proof, or unreadable. mismatch is returned only when a\nvalue the feedback states and the value vet402 read can be compared and differ,\nor when the payment transaction failed. For an https feedbackURI, feedback_hash\nfails when the content served now does not hash to feedbackHash. A feedback\nwritten with an all-zero feedbackHash leaves the feedback_hash check unknown.\nA proofOfPayment that states no\namount leaves checks.amount unknown, and that alone does not change the\nverdict. 30 requests a minute per IP.\nResults cache 30 minutes (60 seconds when unreadable_reason is\nfeedback_log_not_found_in_time, feedback_uri_unreadable or payment_tx_unreadable).\nNo on-chain writes.\n",
         "operationId": "checkErc8004Feedback",
         "parameters": [
           {
@@ -11057,7 +11196,7 @@
             }
           },
           {
-            "example": "1",
+            "example": "1233551",
             "in": "query",
             "name": "agentId",
             "required": true,
@@ -11066,11 +11205,11 @@
             }
           },
           {
-            "example": "0x1111111111111111111111111111111111111111",
+            "example": "0xddc6cc3e4d11c1f3527b867c7dad4ed9869c33f7",
             "in": "query",
             "name": "client",
             "schema": {
-              "description": "Feedback writer address. Use with or instead of feedbackIndex.",
+              "description": "Feedback writer address. Required when feedbackIndex is absent.",
               "type": "string"
             }
           },
@@ -11079,7 +11218,7 @@
             "in": "query",
             "name": "feedbackIndex",
             "schema": {
-              "description": "1-based index for that client. Use with or instead of client.",
+              "description": "1-based index for that client. Required when client is absent.",
               "type": "string"
             }
           }
@@ -11089,52 +11228,52 @@
             "content": {
               "application/json": {
                 "example": {
-                  "agentId": "1",
-                  "as_of": "2026-12-28T00:00:00.000Z",
+                  "agentId": "1233551",
+                  "as_of": "2026-12-27T23:56:03.412Z",
                   "chain": "eip155:8453",
                   "checks": {
                     "amount": "unknown",
                     "block_time": "pass",
                     "feedback_hash": "pass",
-                    "from_matches_client": "pass",
+                    "from_matches_client": "unknown",
                     "proof_source": "proofOfPayment",
-                    "to_matches_agent_payTo_or_wallet": "pass",
-                    "token": "pass",
+                    "to_matches_agent_payTo_or_wallet": "unknown",
+                    "token": "unknown",
                     "tx_exists": "pass"
                   },
-                  "clientAddress": "0x1111111111111111111111111111111111111111",
+                  "clientAddress": "0xddc6cc3e4d11c1f3527b867c7dad4ed9869c33f7",
                   "feedback": {
-                    "endpoint": "https://api.example.com/v1/weather",
-                    "feedbackHash": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
-                    "feedbackURI": "https://api.example.com/feedback/1.json",
+                    "endpoint": "",
+                    "feedbackHash": "0x8846020904218c3f2eae941be0b1607368f275a405217c40a7794f080a4ee596",
+                    "feedbackURI": "https://api.taskmarket.dev/api/feedback/87a86bf6-bfcc-4a6a-808f-4be6b6fa84e8",
                     "isRevoked": false,
-                    "tag1": "x402",
-                    "tag2": "delivered",
+                    "tag1": "tmp.task.rating",
+                    "tag2": "tmp.mode.bounty",
                     "value": "100",
                     "valueDecimals": 0
                   },
                   "feedbackIndex": "1",
                   "proofOfPayment": {
                     "chainId": "8453",
-                    "fromAddress": "0x1111111111111111111111111111111111111111",
-                    "toAddress": "0x2222222222222222222222222222222222222222",
-                    "txHash": "0xabababababababababababababababababababababababababababababababab"
+                    "from": "0x6349D6b80540073ABE4Bc271f2E832f9E75C4D24",
+                    "to": "0xDDc6cC3e4D11c1f3527B867C7DAD4ED9869C33f7",
+                    "txHash": "0xdb90b21ce4798b5f5162faedc20cfeeaeaebe497992a5d48c2517839b3edf754"
                   },
                   "sources": [
                     {
-                      "detail": "eip155:8453",
+                      "detail": "readFeedback agent=1233551 client=0xddc6cc3e4d11c1f3527b867c7dad4ed9869c33f7 index=1",
                       "kind": "reputation_registry"
                     },
                     {
-                      "detail": "https://api.example.com/feedback/1.json",
+                      "detail": "https://api.taskmarket.dev/api/feedback/87a86bf6-bfcc-4a6a-808f-4be6b6fa84e8",
                       "kind": "feedback_uri"
                     },
                     {
-                      "detail": "eip155:8453",
+                      "detail": "evm tx=0xdb90b21ce4798b5f5162faedc20cfeeaeaebe497992a5d48c2517839b3edf754",
                       "kind": "payment_chain"
                     }
                   ],
-                  "verdict": "verified"
+                  "verdict": "verified_payment_unlinked_client"
                 },
                 "schema": {
                   "properties": {
@@ -11337,11 +11476,11 @@
         "operationId": "getPurchaseEvidencePack",
         "parameters": [
           {
+            "description": "The uuid from GET /api/v1/receipts?url=, or `<network>:<transaction>` as\nGET /api/v1/check returns it in purchase_id. Example of the second form:\neip155:8453:0x followed by 64 hex characters.\n",
             "in": "path",
             "name": "purchaseId",
             "required": true,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -12150,11 +12289,11 @@
     },
     "/api/v1/judgments/{file}": {
       "get": {
-        "description": "One JSON file per active listing in the catalog, built once per UTC day from the same\npayer decision record as `GET /api/v1/resources/{resourceId}/decision` without a\nkey (no score, no caller_policy). Key-less with no per-IP rate limit on this path.\nProcess cache and CDN `Cache-Control`: `public, max-age=300, s-maxage` until the\nnext UTC midnight (at least 300 seconds, at most 86400), `stale-while-revalidate=86400`.\nA document whose `spending_halted` or `degraded` is true is not kept for the day:\nit is rebuilt on the next read and caches for 300 seconds (`s-maxage=300`).\nLicense CC-BY-4.0 (`x-vet402-license`, `Link` rel=license and rel=describedby).\nFiles: `index.json` (shard index, no database read), `index-{00..ff}.json` (listing\nfor one hex prefix with `href` per resource), `{resource_id}.json` (the judgment).\nA `{resource_id}.json` request checks the shard listing first so random ids do not hit\nthe database. Unknown query parameters return 400 `invalid_query`. Missing files return\n404 `not_found`. Database or cache failure returns 503 `judgments_unavailable` with\n`Cache-Control: no-store`. `x-vet402-judgment-day` names the UTC day of the snapshot.\nCall `live` on each document for the answer as of now.\n",
+        "description": "One JSON file per active listing in the catalog, built once per UTC day from the same\npayer decision record as `GET /api/v1/resources/{resourceId}/decision` without a\nkey (no score, no caller_policy). Key-less with no per-IP rate limit on this path.\nProcess cache and CDN `Cache-Control`: `public, max-age=300, s-maxage` until the\nnext UTC midnight (at least 300 seconds, at most 86400), `stale-while-revalidate=86400`.\nA document whose `spending_halted` or `degraded` is true is not kept for the day:\nit is rebuilt on the next read and caches for 300 seconds (`s-maxage=300`).\nLicense CC-BY-4.0 (`x-vet402-license`, `Link` rel=license and rel=describedby).\nFiles: `index.json` (shard index, no database read, also served as `latest.json`), `index-{00..ff}.json` (listing\nfor one hex prefix with `href` per resource), `{resource_id}.json` (the judgment).\nA `{resource_id}.json` request checks the shard listing first so random ids do not hit\nthe database. Unknown query parameters return 400 `invalid_query`. Missing files return\n404 `not_found` with the URL of `index.json` in `index`. Database or cache failure returns 503 `judgments_unavailable` with\n`Cache-Control: no-store`. `x-vet402-judgment-day` names the UTC day of the snapshot.\nCall `live` on each document for the answer as of now.\n",
         "operationId": "getJudgmentFile",
         "parameters": [
           {
-            "description": "`index.json`, `index-{two lowercase hex digits}.json`, or `{64 lowercase hex}.json`.",
+            "description": "`index.json` (or `latest.json`), `index-{two lowercase hex digits}.json`, or `{64 lowercase hex}.json`.",
             "in": "path",
             "name": "file",
             "required": true,
@@ -12186,11 +12325,11 @@
     },
     "/api/v1/kys": {
       "get": {
-        "description": "One JSON document of public records vet402 already publishes for a\nhost name. It is not identity verification. The host query must be a\nbare hostname. Scheme, port, path, whitespace or an IP address return\n400 invalid_host. Zero active listings return 404 not_in_catalog. No\nAPI key. 30 requests per minute per IP. Cache-Control public,\ns-maxage=900, stale-while-revalidate=1800. X-Robots-Tag noindex.\n",
+        "description": "One JSON document of public records vet402 already publishes for a\nhost name. It is not identity verification. host is a host name.\nWhen an http(s) URL is sent, its host name is used. Another port, a user name\nin the URL, whitespace or an IP address return 400 invalid_host. Zero active listings return 404 not_in_catalog. No\nAPI key. 30 requests per minute per IP. Cache-Control public,\ns-maxage=900, stale-while-revalidate=1800. X-Robots-Tag noindex.\n",
         "operationId": "getKnowYourSeller",
         "parameters": [
           {
-            "description": "Lowercase hostname after normalization.",
+            "description": "Host name such as api.exa.ai, or a URL to take it from.",
             "in": "query",
             "name": "host",
             "required": true,
@@ -12917,7 +13056,7 @@
     },
     "/api/v1/observatory/changes": {
       "get": {
-        "description": "JSON view of the same delisting, relisting, settle-drop and public L0 word\ntransitions already listed on endpoint record pages. Each row matches the\nseller change payload shape. Key-less; IP-throttled to 30/min.\n",
+        "description": "JSON view of the same delisting, relisting, settle-drop and public L0 word\ntransitions already listed on endpoint record pages. Each row matches the\nseller change payload shape. Key-less; IP-throttled to 30/min.\nQuery parameters this route does not read are listed in ignored_query, before changes.\n",
         "operationId": "getObservatoryChanges",
         "parameters": [
           {
@@ -12931,7 +13070,7 @@
             }
           },
           {
-            "description": "Seller host to filter (census host rule, lowercase).",
+            "description": "Seller host to filter (census host rule, lowercase). A URL is read as its host name.",
             "in": "query",
             "name": "host",
             "required": false,
@@ -13015,6 +13154,17 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "ignored_query": {
+                      "$ref": "#/components/schemas/IgnoredQuery"
+                    },
+                    "next": {
+                      "description": "The call that filters by seller, when another parameter named one.",
+                      "type": "string"
+                    },
+                    "note": {
+                      "description": "Present when the list is not about the seller you named, or when it is empty for that host.",
+                      "type": "string"
                     }
                   },
                   "type": "object"
@@ -13838,12 +13988,11 @@
         "operationId": "getObservatoryEndpointPurchases",
         "parameters": [
           {
-            "description": "Endpoint id from `/observatory` (the `e/{id}` page id).",
+            "description": "The observatory uuid or the endpoint_id (64 lowercase hex). GET /api/v1/resolve?q= returns both.",
             "in": "path",
             "name": "id",
             "required": true,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           }
@@ -17418,7 +17567,29 @@
             "description": "E_UNAUTHORIZED."
           },
           "404": {
-            "description": "Empty 404 when PROTECT_AGREED_TERMS_ENABLED is off, matching an unknown path."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "properties": {
+                        "retry": {
+                          "enum": [
+                            false
+                          ],
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "not_enabled while this route is off. retry is false.\nSending the request again gives the same answer.\n"
           },
           "413": {
             "content": {
@@ -17891,6 +18062,7 @@
         "operationId": "listPurchaseReceipts",
         "parameters": [
           {
+            "description": "The https URL of the listing. A host name start without https:// is read as https.",
             "in": "query",
             "name": "url",
             "required": true,
@@ -18133,11 +18305,11 @@
         "operationId": "getPurchaseReceipts",
         "parameters": [
           {
+            "description": "The uuid from GET /api/v1/receipts?url=, or `<network>:<transaction>` as\nGET /api/v1/check returns it in purchase_id. Example of the second form:\neip155:8453:0x followed by 64 hex characters.\n",
             "in": "path",
             "name": "purchaseId",
             "required": true,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           }
@@ -18196,11 +18368,11 @@
         "operationId": "getPurchaseReceiptProof",
         "parameters": [
           {
+            "description": "The uuid from GET /api/v1/receipts?url=, or `<network>:<transaction>` as\nGET /api/v1/check returns it in purchase_id. Example of the second form:\neip155:8453:0x followed by 64 hex characters.\n",
             "in": "path",
             "name": "purchaseId",
             "required": true,
             "schema": {
-              "format": "uuid",
               "type": "string"
             }
           },
@@ -18294,7 +18466,7 @@
             "description": "The proof"
           },
           "400": {
-            "description": "invalid_purchase_id (purchaseId is not a uuid, or receipt_sha256 is not 64 lowercase hex)"
+            "description": "invalid_purchase_id (purchaseId is neither a uuid nor <network>:<transaction>, or receipt_sha256 is not 64 lowercase hex)"
           },
           "404": {
             "description": "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)"
@@ -18748,7 +18920,7 @@
     },
     "/api/v1/resources/{resourceId}/decision": {
       "get": {
-        "description": "When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt.\nPOST /api/v1/receipts/verify checks that signature with no API key.\nWhen the variable is unset, receipt is omitted and the rest of the body stays as it is.\nProduct spec §8.3 / §9.1. `role=payer` (default) answers \"what did\"\nvet402 record when it paid this URL in the last 30 days?\" from L0\nliveness, L1 settle-through and L2 conformance. An ALLOW can carry\n`l2_undeclared`: the listing declared no output to compare with.\n`role=payee` answers \"should this\nseller serve this payer?\" and requires `payer`. The response carries\n`facts` and `recommendation` together. The transitional 0–100 `score`\nis left out unless `include_score=1` (since 2026-09-29.3); when\nreturned it carries `superseded_by: \"recommendation\"` and is not the\nbasis of the recommendation. Every reason code is listed in\n`DecisionReasonCode` and in the table at /docs/api#reason-codes.\n`caller_dialect` (v1|v2) lets the engine WARN on a wall that speaks a\ndifferent x402 dialect than your client. `allow_without_l1=true` is\nthe operator's explicit opt-in to ALLOW a resource vet402 has not yet\npurchased from, or whose last delivery is older than 30 days. Send `Idempotency-Key` to retry without spending a\nsecond rate-limit unit.\nA retry returns the saved answer when it names the same\narguments and the allow and block lists still give the same\nresult. Otherwise the decision is computed again. Answers to\nkeyed calls carry `Cache-Control: private, no-store`.\n1 unit per call.\nKey-less reads (AQ-053, 2026-09-07): with no `Authorization` header\nthe same body is returned under a per-IP window of 60/min\n(since 2026-11-15, 10/min before). Without a key the transitional\n`score` is not read, so `include_score=1` returns `score: null`\n(since 2026-11-15). The recommendation does not use it.\n(`rate_limited` on 429, `RateLimit-*` headers on the wire);\n`Idempotency-Key` and customer allow/block lists apply only to keyed\ncalls. A present-but-invalid key is still 401, never anonymous.\n`DECISION_KEYLESS_READ=0` restores key-only access.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together with\n`GET /api/v1/check` (and the /check page), `GET /api/v1/decision` and the MCP tools except check_x402_seller.\nAfter that the call answers 402 `keyless_daily_limit`, or 429 when no payment rail is configured, for a resource vet402 has a verdict for.\nA resource with no verdict still gets the free answer with `get_key_url`, and no payment is asked.\nCaller policy (2026-09-07, role=payer only): send `amount_usd` (what the\n402 asks), `max_per_tx_usd` (your ceiling, default 1) and/or\n`min_l1_deliveries` (floor on vet402's delivered L1 purchases) and/or\n`require_vet402_allow` (default `true`, the SDK's `requireVet402Allow`)\nand the same document gains `caller_policy` — the caller's own rule\napplied server-side, in the SDK's words (`price_above_ceiling`,\n`evidence_unavailable`, `payee_recommendation_block`,\n`payee_recommendation_not_allow`, `insufficient_delivery_evidence`).\nWith `require_vet402_allow=true` a WARN refuses with\n`payee_recommendation_not_allow`, exactly as the SDK's default does;\n`false` waives the WARN and needs `min_l1_deliveries` ≥ 1 or the call\nis 400 `invalid_policy` (waive the verdict, put a floor in its place).\nIt sits beside `recommendation` and never rewrites it; BLOCK and\ndegraded are never lifted by a floor or a waiver; without these queries\nthe body is byte-identical to before. A bad value is 400 with the SDK's\nown word (`invalid_amount_usd`, `invalid_policy`,\n`invalid_evidence_policy`); a policy query with role=payee is 400\n`invalid_policy`. An unknown resource stays 404 (the SDK judges those\nfrom the 402's payTo and the payee score).\n",
+        "description": "When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt.\nPOST /api/v1/receipts/verify checks that signature with no API key.\nWhen the variable is unset, receipt is omitted and the rest of the body stays as it is.\nProduct spec §8.3 / §9.1. `role=payer` (default) answers \"what did\"\nvet402 record when it paid this URL in the last 30 days?\" from L0\nliveness, L1 settle-through and L2 conformance. An ALLOW can carry\n`l2_undeclared`: the listing declared no output to compare with.\n`role=payee` answers \"should this\nseller serve this payer?\" and requires `payer`. The response carries\n`facts` and `recommendation` together. The transitional 0–100 `score`\nis left out unless `include_score=1` (since 2026-09-29.3); when\nreturned it carries `superseded_by: \"recommendation\"` and is not the\nbasis of the recommendation. Every reason code is listed in\n`DecisionReasonCode` and in the table at /docs/api#reason-codes.\n`caller_dialect` (v1|v2) lets the engine WARN on a wall that speaks a\ndifferent x402 dialect than your client. `allow_without_l1=true` is\nthe operator's explicit opt-in to ALLOW a resource vet402 has not yet\npurchased from, or whose last delivery is older than 30 days. Send `Idempotency-Key` to retry without spending a\nsecond rate-limit unit.\nA retry returns the saved answer when it names the same\narguments and the allow and block lists still give the same\nresult. Otherwise the decision is computed again. Answers to\nkeyed calls carry `Cache-Control: private, no-store`.\n1 unit per call.\nKey-less reads (AQ-053, 2026-09-07): with no `Authorization` header\nthe same body is returned under a per-IP window of 60/min\n(since 2026-11-15, 10/min before). Without a key the transitional\n`score` is not read, so `include_score=1` returns `score: null`\n(since 2026-11-15). The recommendation does not use it.\n(`rate_limited` on 429, `RateLimit-*` headers on the wire);\n`Idempotency-Key` and customer allow/block lists apply only to keyed\ncalls. A present-but-invalid key is still 401, never anonymous.\n`DECISION_KEYLESS_READ=0` restores key-only access.\nWithout an API key, the first 100 calls per IP each UTC day are free, counted together with\n`GET /api/v1/check` (and the /check page), `GET /api/v1/decision` and the MCP tools except check_x402_seller.\nAfter that the call answers 402 `keyless_daily_limit`, or 429 when no payment rail is configured, for a resource vet402 has a verdict for.\nA resource with no verdict still gets the free answer with `get_key_url`, and no payment is asked.\nCaller policy (2026-09-07, role=payer only): send `amount_usd` (what the\n402 asks), `max_per_tx_usd` (your ceiling, default 1) and/or\n`min_l1_deliveries` (floor on vet402's delivered L1 purchases) and/or\n`require_vet402_allow` (default `true`, the SDK's `requireVet402Allow`)\nand the same document gains `caller_policy` — the caller's own rule\napplied server-side, in the SDK's words (`price_above_ceiling`,\n`evidence_unavailable`, `payee_recommendation_block`,\n`payee_recommendation_not_allow`, `insufficient_delivery_evidence`).\nWith `require_vet402_allow=true` a WARN refuses with\n`payee_recommendation_not_allow`, exactly as the SDK's default does;\n`false` waives the WARN and needs `min_l1_deliveries` ≥ 1 or the call\nis 400 `invalid_policy` (waive the verdict, put a floor in its place).\nIt sits beside `recommendation` and never rewrites it; BLOCK and\ndegraded are never lifted by a floor or a waiver; without these queries\nthe body is byte-identical to before. A bad value is 400 with the SDK's\nown word (`invalid_amount_usd`, `invalid_policy`,\n`invalid_evidence_policy`); a policy query with role=payee is 400\n`invalid_policy`. An unknown resource stays 404 (the SDK judges those\nfrom the 402's payTo and the payee score).\nSince 2026-12-28, with role=payer the body starts with `pay: false`, `do`,\n`answer` and `next` when `caller_policy` refuses, when `max_per_tx_usd` is\nsent without `amount_usd`, or when a parameter that looks like a spending\nlimit is not one this route reads. `recommendation` stays as it is.\nParameters this route does not read are listed in `ignored_query`. When there\nare some and your own limit was not applied, `spending_limit` says so.\n",
         "operationId": "getResourceDecision",
         "parameters": [
           {
@@ -18893,7 +19065,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DecisionResult"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/DecisionLead"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DecisionResult"
+                    }
+                  ]
                 }
               }
             },
@@ -18910,6 +19089,9 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "documentation": {
+                      "type": "string"
+                    },
                     "error": {
                       "enum": [
                         "not_found"
@@ -20086,7 +20268,33 @@
             "description": "Rate limited."
           },
           "503": {
-            "description": "Feature disabled or signing unavailable."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "properties": {
+                        "retry": {
+                          "enum": [
+                            false
+                          ],
+                          "type": "boolean"
+                        },
+                        "use_instead": {
+                          "format": "uri",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "temporarily_unavailable. When the feature is off, retry is false and\nuse_instead is the GET /api/v1/kys URL for the same host. Without\nretry, signing is unavailable for now.\n"
           }
         },
         "summary": "Signed seller performance attestation (seller_attestation.v1, P2-3)",
@@ -21282,6 +21490,13 @@
                     },
                     {
                       "properties": {
+                        "allowed_chains": {
+                          "description": "The published network ids. Present for chain_required, chain_invalid and chain_unlisted.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
                         "message": {
                           "type": "string"
                         }
@@ -21930,6 +22145,15 @@
               "application/json": {
                 "schema": {
                   "additionalProperties": true,
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "text_en": {
+                      "description": "The English part of text.",
+                      "type": "string"
+                    }
+                  },
                   "type": "object"
                 }
               }

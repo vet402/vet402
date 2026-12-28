@@ -14,6 +14,8 @@ import { buildFactsSummary, type FactsSummary } from "@/lib/decision/facts-summa
 import { endpointsByPayee } from "@/lib/resolve/lookup";
 import { payeeId as toPartyId } from "@/lib/ids/canonical";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { errorBody, RATE_LIMITED_MESSAGE } from "@/lib/api/error-body";
+import { withScoreDeprecationBody } from "@/lib/api/score-deprecation";
 
 // A-10 — the portable, third-party-verifiable passport. Key-less on purpose:
 // a counterparty deciding whether to transact with an agent must be able to
@@ -97,13 +99,13 @@ export async function GET(
   const limited = await consumeIpRateLimit(`agent-passport:${ip}`, PASSPORT_LIMIT, PASSPORT_WINDOW_MS);
   const rlHeaders = ipRateLimitHeaders(limited);
   if (!limited.allowed) {
-    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: rlHeaders });
+    return NextResponse.json(errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }), { status: 429, headers: rlHeaders });
   }
 
   const { agentId: agentIdParam } = await params;
   const agentId = parseAgentId(agentIdParam);
   if (agentId === null) {
-    return NextResponse.json({ error: "invalid_agent_id" }, { status: 400, headers: rlHeaders });
+    return NextResponse.json(errorBody({ error: "invalid_agent_id", message: "agentId must be a whole number, the ERC-8004 token id. Example: 42" }), { status: 400, headers: rlHeaders });
   }
 
   // 1+2. Identity claim + verification material (DB-only, always attempted).
@@ -215,7 +217,8 @@ export async function GET(
             },
           }
         : null,
-      score,
+      // 点数だけが廃止。passport そのもの（署名と財布の照合）は廃止ではないので、印は score の中に置く。
+      score: score ? withScoreDeprecationBody(score) : null,
       facts_summary: factsSummary,
       disclaimer:
         "A passport proves control of the agent's wallet and reports an independently-computed score. facts_summary carries L0–L2 measurement records for endpoints paid to that wallet. It is not an endorsement or a guarantee.",

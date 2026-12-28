@@ -244,7 +244,7 @@ test("カタログの取り込み: URL として読めない resource は捨て�
 test("export のクエリ: 知らない名前・重複は 400、許可した名前だけなら null", async () => {
   const bad = rejectUnknownQuery(new URLSearchParams("cb=123"), ["days"], {});
   assert.equal(bad?.status, 400);
-  assert.deepEqual(await bad?.json(), { error: "invalid_query", allowed: ["days"] });
+  assert.deepEqual(await bad?.json(), { error: "invalid_query", message: "This route reads only the query parameters in allowed, each once.", allowed: ["days"], documentation: "https://vet402.com/docs/api" });
   assert.equal(rejectUnknownQuery(new URLSearchParams("days=1&days=2"), ["days"], {})?.status, 400);
   assert.equal(rejectUnknownQuery(new URLSearchParams("x"), [], {})?.status, 400);
   assert.equal(rejectUnknownQuery(new URLSearchParams("days=90"), ["days"], {}), null);
