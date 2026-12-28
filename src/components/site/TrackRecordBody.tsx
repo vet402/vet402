@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DeliveryShareNote } from "@/components/site/DeliveryShareNote";
 import { TableScroll } from "@/components/site/TableScroll";
 import {
   missChain,
@@ -166,6 +167,7 @@ export function TrackRecordBody({ record }: { record: TrackRecord }) {
             <li key={l}>{l}</li>
           ))}
         </ul>
+        <DeliveryShareNote self="/track-record" />
       </section>
 
       <p className="doc-p mt-8">
