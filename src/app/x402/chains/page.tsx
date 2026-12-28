@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
-import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
+import { readDecoration } from "@/lib/public/records-read";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { CHAINS_HUB, GUIDE_UPDATED } from "@/components/site/x402-answers";
@@ -37,12 +36,9 @@ function rowFor(chain: string, rows: L1ChainStats[]): L1ChainStats | undefined {
 
 export default async function ChainsHubPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const statsRead = await readRecord(() => getObservatoryStatsCached());
-  if (isRecordsUnread(statsRead)) {
-    return <PublicRecordsFailedPage title={PAGE.h1} />;
-  }
-  const stats = statsRead;
-  const rows = stats.l1.byChain ?? [];
+  // 件数は飾り。読めなくても説明は出す（その時は数を書かない）。
+  const stats = await readDecoration(() => getObservatoryStatsCached(), null);
+  const rows = stats?.l1.byChain ?? [];
   const readable = rows.length > 0;
   const article = articleJsonLd({
     headline: PAGE.h1,

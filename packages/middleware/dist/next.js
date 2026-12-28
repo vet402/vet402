@@ -37,7 +37,7 @@ export function createNextGate(options) {
  *
  *   export const POST = withVouchGate(
  *     { apiUrl: process.env.VOUCH_API_URL!, apiKey: process.env.VOUCH_API_KEY!,
- *       getAddress: (req) => new URL(req.url).searchParams.get("payer") ?? undefined },
+ *       getAddress: (req) => verifiedPayer(req) }, // your function: the payer from the verified payment
  *     async (req, trust) => Response.json({ ok: true, trust }),
  *   );
  */

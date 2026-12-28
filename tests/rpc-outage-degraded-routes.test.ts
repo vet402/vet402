@@ -107,7 +107,11 @@ test("wallets/{address}/score（非推奨）: チェーン全断は文書どお�
   assert.ok(upstreamCalls > 0);
   assert.equal(res.status, 503);
   assert.match(res.headers.get("content-type") ?? "", /application\/json/);
-  assert.deepEqual(await res.json(), { error: "scoring_unavailable" });
+  assert.deepEqual(await res.json(), {
+    error: "scoring_unavailable",
+    message: "vet402 could not read the chain data for this score. No unit was charged. Send the same request again in 30 seconds.",
+    documentation: "https://vet402.com/docs/api",
+  });
 });
 
 test("劣化した判定はキャッシュされない: RPC が戻った次の呼び出しで上流を読み直す", async () => {

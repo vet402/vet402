@@ -94,7 +94,7 @@ const MUTATIONS = [
     id: "FW12",
     what: "0件の時に一覧を返さない",
     file: "src/lib/find/find-handler.ts",
-    find: "        known_jobs: [...KNOWN_JOBS],\n",
+    find: "        ...(readJob.terms.length === 0 ? { known_jobs: [...KNOWN_JOBS] } : {}),\n",
     replace: "",
   },
   {
@@ -108,7 +108,7 @@ const MUTATIONS = [
     id: "FW13",
     what: "打ち消しの語を見ない",
     file: "src/lib/find/terms.ts",
-    find: "filter((s) => !isNegated(tokens, s))",
+    find: "filter((s) => !isNegated(tokens, s) && !isReversed(tokens, s))",
     replace: "filter(() => true)",
   },
   {

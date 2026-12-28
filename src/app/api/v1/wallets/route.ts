@@ -27,7 +27,7 @@ export async function GET(request: NextRequest) {
     const status = limited.unavailable ? 503 : 429;
     return signedJson(request, { error: limited.unavailable ? "temporarily_unavailable" : "rate_limited" }, { status, headers: perCaller });
   }
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], perCaller);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], perCaller, { path: "/api/v1/wallets" });
   if (badQuery) return badQuery;
 
   const db = getDb();

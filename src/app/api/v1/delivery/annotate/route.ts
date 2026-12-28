@@ -12,14 +12,16 @@ import {
   BAZAAR_DELIVERY_MAX_ITEMS,
   BAZAAR_DELIVERY_RATE_PER_MIN,
   bazaarDeliveryEnvelope,
-  type BazaarDeliveryField,
 } from "@/lib/delivery/bazaar-field";
 import { bazaarAnnotateKeys, readBazaarDeliveryAnnotateBatch } from "@/lib/delivery/bazaar-read";
 import { getDb } from "@/lib/db/client";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { errorBody, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 45;
+
+const ANNOTATE_BODY_MESSAGE = `The body must be JSON with items, a list of 1 to ${BAZAAR_DELIVERY_MAX_ITEMS} Bazaar discovery items, up to 2 MiB. Example: {"items":[{"resource":"https://api.exa.ai/search"}]}`;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -54,41 +56,42 @@ export async function POST(request: NextRequest) {
   try {
     raw = await readBodyCapped(request);
   } catch {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: ANNOTATE_BODY_MESSAGE }), { status: 400, headers: gate.headers });
   }
   if (raw === null) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: ANNOTATE_BODY_MESSAGE }), { status: 400, headers: gate.headers });
   }
 
   let body: unknown;
   try {
     body = raw === "" ? null : JSON.parse(raw);
   } catch {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: ANNOTATE_BODY_MESSAGE }), { status: 400, headers: gate.headers });
   }
   if (!isRecord(body) || !Array.isArray(body.items)) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: ANNOTATE_BODY_MESSAGE }), { status: 400, headers: gate.headers });
   }
 
   const items = body.items;
   if (items.length === 0 || items.length > BAZAAR_DELIVERY_MAX_ITEMS) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: ANNOTATE_BODY_MESSAGE }), { status: 400, headers: gate.headers });
   }
   if (items.some((x) => !isRecord(x))) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "invalid_request", message: ANNOTATE_BODY_MESSAGE }), { status: 400, headers: gate.headers });
   }
 
   const db = getDb();
   if (!db) {
-    return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: gate.headers });
   }
 
   try {
     const keys = bazaarAnnotateKeys(items);
-    const { snapshot, byIndex: deliveryByIndex } = await readBazaarDeliveryAnnotateBatch(db, keys);
+    const { snapshot, byIndex: deliveryByIndex, reasonByIndex } = await readBazaarDeliveryAnnotateBatch(db, keys);
     const annotated = items.map((item, index) => ({
       ...(item as Record<string, unknown>),
       delivery: deliveryByIndex.get(index) ?? null,
+      ...(deliveryByIndex.get(index) ? {} : { delivery_reason: reasonByIndex.get(index) ?? "resource_url_not_readable" }),
     }));
 
     return NextResponse.json(
@@ -102,7 +105,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof DeliveryFeedExportBusy) return exportBusyResponse(error, gate.headers);
     logServerErrorSafe("delivery.annotate", error);
-    return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: gate.headers });
   }
 }
 

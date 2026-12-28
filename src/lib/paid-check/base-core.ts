@@ -5,6 +5,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";
+import { errorBody } from "@/lib/api/error-body";
 import { handleCheck } from "@/lib/api/check-handler";
 import { consumeIpRateLimit, getClientIp, refundIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { publicRateLimit } from "@/lib/api/public-route";
@@ -31,8 +32,9 @@ import {
   type SettleResult,
   type VerifyResult,
 } from "@/lib/x402/cdp-facilitator";
-import { facilitatorUnavailableDetail, mayHideUsedNonce, nonceWasUsed } from "@/lib/x402/next-step";
+import { facilitatorUnavailableDetail, mayHideUsedNonce, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import type { LedgerEntry, NewAuthorization, PaymentProduct, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
@@ -95,6 +97,10 @@ export type BaseCoreResponders = {
 export type BaseCoreDeps = {
   store: PaymentStore;
   handleCheck?: typeof handleCheck;
+  /** 有料チェックだけ。無いときは handleCheck に mcpDeps()（find・RWA は今までどおり）。 */
+  sellerDeps?: CheckSellerDeps;
+  /** 有料チェック: PaidCheckManualListSession が名簿か鍵の表を読めなかったとき true。 */
+  manualListUnavailable?: () => boolean;
   verifyPayment?: typeof verifyPayment;
   settlePayment?: typeof settlePayment;
   checkSignature?: typeof realCheckSignature;
@@ -142,7 +148,12 @@ function baseScheme(c: Ctx): PaymentScheme<BasePaymentPayload> {
       return { auth, hash: authHash(auth) };
     },
     check: (p) => (deps.checkSignature ?? realCheckSignature)(p),
-    mismatchReason: c.mismatchReason ?? (async () => "signature_does_not_match_from"),
+    mismatchReason:
+      c.mismatchReason ??
+      (async (p) => {
+        const pl = p.payload as { signature?: unknown; authorization: Eip3009Authorization };
+        return signatureRefusal(pl.authorization, pl.signature);
+      }),
     configured: cdpConfigured,
     verify: (p) => (deps.verifyPayment ?? verifyPayment)(send(p), c.resourceUrl, fetch, c.req, c.merge),
     settle: (p) => (deps.settlePayment ?? settlePayment)(send(p), c.resourceUrl, fetch, c.req, c.merge),
@@ -272,6 +283,22 @@ function recordUnreadable(c: Ctx): NextResponse {
   );
 }
 
+/** 名簿か鍵の表が読めない。settle 前は charged false。払い済みの再送は already_paid を付ける（再送枠は減らさない）。 */
+function manualListUnavailablePaid(c: Ctx, row: PaymentRow | null): NextResponse {
+  const paid =
+    row && (row.state === "settled" || row.state === "pending" || row.state === "settling");
+  return json(
+    errorBody({
+      error: "temporarily_unavailable",
+      charged: false,
+      ...(paid ? { already_paid: true } : {}),
+      message: "Send the same header again in a few seconds. Do not sign a new payment.",
+    }),
+    503,
+    c.r.exposeHeaders({ "Retry-After": "2" }),
+  );
+}
+
 /** 202: この署名は使われたか、送った結果がまだ分からない。新しい支払い条件は出さない。 */
 function unconfirmed(c: Ctx): NextResponse {
   return json(
@@ -294,13 +321,23 @@ function isChargeable(c: Ctx, answer: Response, body: unknown): boolean {
 
 const targetOf = (c: Ctx) => `${c.request.method} ${c.bindingUrl ?? c.resourceUrl}`;
 
-async function buildAnswer(c: Ctx): Promise<{ answer: Response; chargeable: boolean }> {
+async function buildAnswer(c: Ctx): Promise<{ answer: Response; chargeable: boolean; listUnavailable?: boolean }> {
+  const sellerDeps = c.deps.sellerDeps ?? mcpDeps();
   const answer = c.deps.buildAnswer
     ? await c.deps.buildAnswer(c.request)
-    : await (c.deps.handleCheck ?? handleCheck)(c.request, mcpDeps());
-  if (answer.status !== 200) return { answer, chargeable: false };
+    : await (c.deps.handleCheck ?? handleCheck)(c.request, sellerDeps);
+  const listUnavailable = answer.status === 503 && c.deps.manualListUnavailable?.() === true;
+  if (answer.status !== 200) return { answer, chargeable: false, listUnavailable };
   const body = await answer.clone().json().catch(() => null);
   return { answer, chargeable: isChargeable(c, answer, body) };
+}
+
+function listUnavailableFromBuilt(
+  c: Ctx,
+  row: PaymentRow | null,
+  built: { listUnavailable?: boolean },
+): NextResponse | null {
+  return built.listUnavailable ? manualListUnavailablePaid(c, row) : null;
 }
 
 async function ledgerFor<P>(c: CoreCtx<P>, payer: string | null): Promise<LedgerEntry> {
@@ -356,9 +393,12 @@ async function withinResendLimit(c: Ctx, row: PaymentRow, give: () => Promise<Ne
 }
 
 /** 決着済みの行に答えを返す（X-Payment-Status: already_settled。client_usage は数えない）。 */
-async function answerAlreadySettled(c: Ctx, row: PaymentRow, built?: { answer: Response }): Promise<NextResponse> {
+async function answerAlreadySettled(c: Ctx, row: PaymentRow, built?: { answer: Response; listUnavailable?: boolean }): Promise<NextResponse> {
+  const pre = built ?? (await buildAnswer(c));
+  const blocked = listUnavailableFromBuilt(c, row, pre);
+  if (blocked) return blocked;
   return withinResendLimit(c, row, async () => {
-    const { answer } = built ?? (await buildAnswer(c));
+    const { answer } = pre;
     const extra: Record<string, string> = { "X-Payment-Status": "already_settled" };
     if (row.paymentResponse) extra["PAYMENT-RESPONSE"] = row.paymentResponse;
     if (answer.status !== 200) return paidButNoAnswer(c, answer, extra, true);
@@ -482,6 +522,8 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
   }
 
   const built = await buildAnswer(c);
+  const listBlock = listUnavailableFromBuilt(c, null, built);
+  if (listBlock) return listBlock;
   if (!built.chargeable) return r.attachChargedFalse(built.answer, request) as Promise<NextResponse>;
   if (c.now() - c.started > c.settleStartBy) return r.tooSlow();
 
@@ -573,7 +615,9 @@ async function chainDecision<P>(c: CoreCtx<P>, row: PaymentRow, built?: { answer
 }
 
 /** 行がある要求（再送・同時の 2 本目・挿入に負けた要求）。 */
-async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRow, built?: { answer: Response; chargeable: boolean }): Promise<NextResponse> {
+type BuiltAnswer = { answer: Response; chargeable: boolean; listUnavailable?: boolean };
+
+async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRow, built?: BuiltAnswer): Promise<NextResponse> {
   let row = first;
   for (let step = 0; step < 4; step++) {
     if (row.authHash !== intake.hash) return conflict(c, "auth_hash");
@@ -594,7 +638,10 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
         const decided = await chainDecision(c, row, built);
         if (decided) return decided;
         if (c.withholdOnFailedSettle && row.lastError?.startsWith(SETTLE_FAILED)) return unconfirmed(c);
-        return withinResendLimit(c, row, () => answerUnknown(c, built));
+        const pre = built ?? (await buildAnswer(c));
+        const listBlock = listUnavailableFromBuilt(c, row, pre);
+        if (listBlock) return listBlock;
+        return withinResendLimit(c, row, () => answerUnknown(c, pre));
       }
       case "received": {
         if (c.resolveBeforeResettle) {
@@ -602,6 +649,11 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
           if (decided) return decided;
         }
         const b = built ?? (await buildAnswer(c));
+        const listBlock = listUnavailableFromBuilt(c, row, b);
+        if (listBlock) {
+          await c.deps.store.releaseReceived(intake.key, intake.hash, "answer_not_chargeable").catch((err) => logServerErrorSafe("payment_core_release", err));
+          return listBlock;
+        }
         if (!b.chargeable) {
           await c.deps.store.releaseReceived(intake.key, intake.hash, "answer_not_chargeable").catch((err) => logServerErrorSafe("payment_core_release", err));
           return c.r.attachChargedFalse(b.answer, c.request) as Promise<NextResponse>;
@@ -617,6 +669,8 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
               if (decided) return decided;
             }
             const b = built ?? (await buildAnswer(c));
+            const listBlock = listUnavailableFromBuilt(c, row, b);
+            if (listBlock) return listBlock;
             if (!b.chargeable) return c.r.attachChargedFalse(b.answer, c.request) as Promise<NextResponse>;
             if (c.now() - c.started > c.settleStartBy) return c.r.tooSlow();
             return claimAndSettle(c, intake, b);

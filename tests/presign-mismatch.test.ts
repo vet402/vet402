@@ -4,11 +4,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
 import {
+  PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING,
   PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING,
   handlePresign,
   presignNextActionAfterTermsCheck,
   type PresignAcceptResult,
 } from "@/lib/api/presign-handler";
+import { REASON_CODES } from "@/lib/decision/reason-codes";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import type { NextActionV1Out } from "@/lib/mcp/schemas";
 import type { McpDeps } from "@/lib/mcp/tools";
@@ -141,13 +143,40 @@ for (const code of ["payee_mismatch", "price_above_declared", "chain_or_asset_mi
   });
 }
 
-for (const code of ["payee_unverified_on_rail", "price_unverified", "evidence_unavailable"] as const) {
+for (const code of ["payee_unverified_on_rail", "evidence_unavailable"] as const) {
   test(`presignNextActionAfterTermsCheck: non-clear ${code} alone keeps check next_action`, () => {
     const accepts = [acceptRow(false, [code])];
     assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), ALLOW_LEGACY);
     assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, null), STRUCTURED_ALLOW);
   });
 }
+
+test("presignNextActionAfterTermsCheck: an amount that cannot be compared does not carry the ALLOW step", () => {
+  const accepts = [acceptRow(false, ["price_unverified"])];
+  assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING);
+  assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, "ALLOW"), { ...STRUCTURED_MISMATCH, reason_code: "price_unverified" });
+  assert.equal(presignNextActionAfterTermsCheck(accepts, BLOCK_LEGACY, "BLOCK"), BLOCK_LEGACY);
+  assert.equal(presignNextActionAfterTermsCheck([...accepts, acceptRow(true, [], 1)], ALLOW_LEGACY, "ALLOW"), ALLOW_LEGACY);
+});
+
+test("presignNextActionAfterTermsCheck: a check answer that already says not to pay is kept when the amount cannot be compared", () => {
+  const accepts = [acceptRow(false, ["price_unverified"])];
+  const failed = verdictNextStep("WARN", ["l1_latest_failed"]);
+  assert.equal(presignNextActionAfterTermsCheck(accepts, failed, "WARN"), failed);
+  const abort: NextActionV1Out = { ...STRUCTURED_MISMATCH, reason_code: "l1_latest_failed" };
+  assert.deepEqual(presignNextActionAfterTermsCheck(accepts, abort, "WARN"), abort);
+});
+
+test("presignNextActionAfterTermsCheck: every check text that holds the payment is kept when the amount cannot be compared", () => {
+  const accepts = [acceptRow(false, ["price_unverified"])];
+  for (const { code } of REASON_CODES.filter((r) => r.role === "payer" && r.effect === "WARN")) {
+    const text = verdictNextStep("WARN", [code]);
+    assert.equal(presignNextActionAfterTermsCheck(accepts, text, "WARN"), text, code);
+  }
+  const hold = verdictNextStep("ALLOW", [], { network: "hedera:mainnet" });
+  assert.equal(presignNextActionAfterTermsCheck(accepts, hold, "ALLOW"), hold);
+  assert.equal(presignNextActionAfterTermsCheck(accepts, null, null), PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING);
+});
 
 test("presignNextActionAfterTermsCheck: one clear mismatch is enough, wherever it sits among up to 32 accepts", () => {
   const unclear = (i: number) => acceptRow(false, ["evidence_unavailable"], i);
@@ -332,8 +361,17 @@ test("handlePresign: BLOCK seller keeps BLOCK next_action despite payee_mismatch
 
 test("presign mismatch docs: openapi and api-endpoints note mention the next_action rule", () => {
   const rule =
-    "next_action is the GET /api/v1/check value, except when no accept matches and at least one is payee_mismatch, price_above_declared or chain_or_asset_mismatch: then it says not to pay on these terms, unless recommendation is BLOCK.";
+    "next_action is the GET /api/v1/check value, except when no accept matches. When at least one is payee_mismatch, price_above_declared or chain_or_asset_mismatch it says not to pay on these terms. When none of those is present and at least one is price_unverified it says not to pay on this answer alone. A BLOCK recommendation keeps its own next_action, and so does a price_unverified answer whose GET /api/v1/check value already says not to pay or to hold the payment.";
   for (const path of ["docs/openapi.yaml", "src/lib/docs/api-endpoints-data.tsx"]) {
     assert.ok(readFileSync(path, "utf8").replace(/\s+/g, " ").includes(rule), path);
   }
+});
+
+test("check_url は、送られた network を落とさない", async () => {
+  __setCheckSellerCacheForTests(passthrough);
+  const body = { x402Version: 2, resource: { url: URL_A }, accepts: [{ scheme: "exact", network: "eip155:42161", asset: ARB_USDC, amount: "7000", payTo: PAY_TO }] };
+  const sent = (query: string) => handlePresign(new Request(`https://vet402.com/api/v1/check/presign${query}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), deps());
+  const url = async (query: string) => new URL((await (await sent(query)).json()).check_url).searchParams;
+  assert.equal((await url("?network=eip155:42161")).get("network"), "eip155:42161");
+  assert.equal((await url("")).has("network"), false);
 });

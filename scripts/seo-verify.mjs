@@ -73,7 +73,8 @@ function typesOf(node, out) {
 }
 
 async function get(url) {
-  const res = await fetch(url, { redirect: "manual" });
+  // 検索の巡回が見る HTML を見る。Accept を書かない node の fetch には文字だけの版が返る（src/lib/front-door/tool-reader.ts）。
+  const res = await fetch(url, { redirect: "manual", headers: { accept: "text/html" } });
   const text = await res.text();
   return { status: res.status, text };
 }

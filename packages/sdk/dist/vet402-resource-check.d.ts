@@ -6,6 +6,11 @@ export type Vet402ResourceCheckOptions = {
     /** Sent as Authorization: Bearer on resolve and decision only (same trimming as safePay / beforePay). */
     apiKey?: string;
     method?: string;
+    /**
+     * The network the payment is made on, as CAIP-2 or a name such as "base" or "solana". Without it vet402 reads the
+     * Base listing first, which can differ from the listing on another network. Pass it when you know it.
+     */
+    network?: string;
     recordSpan?: boolean;
     /** Stops the two vet402 reads (resolve, decision) when it fires. */
     signal?: AbortSignal | null;
@@ -14,6 +19,8 @@ export type Vet402ResourceCheckResult = Vet402SpanRecord & {
     recommendation: string | null;
     degraded: boolean;
     blockedByPolicy: boolean;
+    /** The network this answer was asked for. Null when `network` was not passed. */
+    network: string | null;
 };
 /**
  * The URL as it is sent to vet402: no user:password, no fragment, no credential-like query names.

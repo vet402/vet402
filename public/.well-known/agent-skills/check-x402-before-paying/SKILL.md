@@ -14,6 +14,7 @@ Run this before you sign or send any x402 payment.
    - `BLOCK`: do not pay. Show the user `reason_codes` and `record_url`.
    - `WARN`: before paying, show the user `reason_codes` and `record_url`, and go on only if the user agrees.
    - `ALLOW`: you may pay.
-3. Compare the 402 you received with `verified_terms` (`pay_to`, `amount` in base units, `asset`, `network`, `scheme`). Compare 0x addresses without regard to case. If the 402 asks for a different recipient, asset, network or scheme, or a higher amount, treat it as `WARN` and tell the user what differs.
+   - `null`, or `not_in_catalog` true: unknown, neither good nor bad. If you pay, stay within the limit your user set, or pick a seller with a record.
+3. Compare the 402 you received with `verified_terms` (`pay_to`, `amount` in 6-decimal units, `asset`, `network`, `scheme`). Multiply `amount` by 10^12 on BNB Chain and by 10 on Stellar before comparing. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL `verified_terms` is null. In both cases hold the payment and ask your user. Compare 0x addresses without regard to case. If the 402 asks for a different recipient, asset, network or scheme, or a higher amount, treat it as `WARN` and tell the user what differs.
 
 This only reports what vet402 recorded. vet402 does not pay, sign or hold funds. Whether to pay stays with the user and the user's own rules.

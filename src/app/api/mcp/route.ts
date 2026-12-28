@@ -45,6 +45,7 @@ import { APPROVE_GET_PER_MIN, APPROVE_REQUEST_PER_MIN } from "@/lib/approve/rate
 import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
 import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
+import { withToolNameHint } from "@/lib/mcp/tool-name-hint";
 import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import { keylessDailyMcpGate, resolveCallerKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { scheduleFunnelEvent } from "@/lib/kpi/funnel-events";
@@ -58,6 +59,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 export const MCP_MAX_BODY_BYTES = 64 * 1024;
 export const MCP_RATE_LIMIT_CODE = -32029;
+const METHOD_NOT_ALLOWED_TEXT =
+  "Method not allowed. Send POST with a JSON-RPC body to https://vet402.com/mcp. Docs: https://vet402.com/docs/mcp";
 const DEFAULT_FIND_RATE_PER_MIN = 30;
 const DEFAULT_SELLER_RATE_PER_MIN = 30;
 /** gateway_pay_plan reads Circle up to 4 times per call (balances + up to 3 estimates), so it has its own lower bucket. */
@@ -112,7 +115,7 @@ function withCors(res: Response): Response {
 
 function methodNotAllowed(): NextResponse {
   return NextResponse.json(
-    { jsonrpc: "2.0", id: null, error: { code: -32000, message: "Method not allowed." } },
+    { jsonrpc: "2.0", id: null, error: { code: -32000, message: METHOD_NOT_ALLOWED_TEXT } },
     { status: 405, headers: { ...NO_STORE, Allow: "POST" } },
   );
 }
@@ -145,7 +148,7 @@ async function readBodyCapped(request: Request): Promise<string | null> {
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
-type Rpc = { id?: unknown; method?: unknown; params?: { name?: unknown; clientInfo?: { name?: unknown; version?: unknown } } };
+type Rpc = { id?: unknown; method?: unknown; params?: { name?: unknown; arguments?: unknown; clientInfo?: { name?: unknown; version?: unknown } } };
 
 function parseRpc(text: string): Rpc | Rpc[] | null {
   try {
@@ -293,7 +296,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
     }
   }
 
-  const state: McpRequestState = { unavailable: false };
+  const state: McpRequestState = { unavailable: false, sentArguments: rpc?.method === "tools/call" ? rpc.params?.arguments : undefined };
   const deps = {
     ...mcpDeps(),
     apiKeyId: apiKeyId ?? undefined,
@@ -329,6 +332,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
     return unavailable();
   }
   if (state.unavailable) return unavailable();
+  body = withToolNameHint(body, tool);
 
   const headers = new Headers(NO_STORE);
   const ct = res.headers.get("content-type");

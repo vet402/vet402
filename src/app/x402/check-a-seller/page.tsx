@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
-import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
-import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
+import { readDecoration } from "@/lib/public/records-read";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
+import { freeRangeSentence, KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { CHECK_SELLER, GUIDE_UPDATED } from "@/components/site/x402-answers";
-import { CHECK_SELLER_SECTIONS, checkSellerDailyLine } from "@/lib/x402/check-a-seller-sections";
+import CodeBlock from "@/components/docs/CodeBlock";
+import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_SECTIONS, CHECK_SELLER_STEPS, CHECK_SELLER_UPDATED } from "@/lib/x402/check-a-seller-sections";
 import { PasteCheckEmbed } from "@/components/site/home/PasteCheckEmbed";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -30,30 +30,22 @@ export const revalidate = 300;
 
 export default async function CheckSellerPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const statsRead = await readRecord(() => getObservatoryStatsCached());
-  if (isRecordsUnread(statsRead)) {
-    return <PublicRecordsFailedPage title={PAGE.h1} />;
-  }
-  const stats = statsRead;
+  // 件数は飾り。読めなくても手順と表は出す（その時は数を書かない）。
+  const stats = await readDecoration(() => getObservatoryStatsCached(), null);
   const readAt = stats?.readAt ?? null;
   const faq = checkASellerFaq(stats?.l1 ?? null, readAt);
   const howTo = howToJsonLd({
-    name: "How to check an x402 seller before paying",
+    name: PAGE.h1,
     description: PAGE.description,
     url: `${SITE_URL}${PAGE.path}`,
-    steps: [
-      CHECK_SELLER_SECTIONS.checkByUrl,
-      CHECK_SELLER_SECTIONS.bazaarDelivery,
-      CHECK_SELLER_SECTIONS.readDecision,
-      CHECK_SELLER_SECTIONS.purchaseRecord,
-      CHECK_SELLER_SECTIONS.compareTerms,
-    ].map((sec) => ({ name: sec.title, text: sec.body })),
+    steps: CHECK_SELLER_STEPS.map((text, i) => ({ name: ["Run the check", "Read recommendation", "Compare the 402"][i]!, text })),
   });
   const article = articleJsonLd({
     headline: PAGE.h1,
     description: PAGE.description,
     path: PAGE.path,
     datePublished: GUIDE_UPDATED,
+    dateModified: CHECK_SELLER_UPDATED,
   });
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -75,12 +67,24 @@ export default async function CheckSellerPage() {
           </div>
           <div className="page-meta-col">
             <span>vet402</span>
-            <span>{GUIDE_UPDATED}</span>
+            <span>{CHECK_SELLER_UPDATED}</span>
           </div>
         </div>
 
         <h1 className="page-title mt-8">{PAGE.h1}</h1>
-        {PAGE.lead.map((sentence) => (
+        <p className="doc-p">{PAGE.lead[0]}</p>
+        <ol className="mt-4 list-decimal space-y-2 pl-5 text-brand">
+          {CHECK_SELLER_STEPS.map((step) => (
+            <li key={step} className="doc-p">
+              {step}
+            </li>
+          ))}
+        </ol>
+        <div className="mt-4">
+          <CodeBlock code={CHECK_SELLER_COMMAND} label="Check an x402 URL" />
+        </div>
+        <p className="doc-p">{CHECK_SELLER_COMMAND_NOTE}</p>
+        {PAGE.lead.slice(1).map((sentence) => (
           <p key={sentence} className="doc-p">
             {sentence}
           </p>
@@ -94,9 +98,7 @@ export default async function CheckSellerPage() {
         <p className="doc-p">
           <code>GET /api/v1/check?url=</code> returns what vet402 recorded when it paid that x402 URL, including{" "}
           <code>recommendation</code>, <code>delivery</code>, <code>verified_terms</code>, and recent purchases. It
-          needs no API key and shares the per-minute limit for each IP with <code>/api/v1/resolve</code>.{" "}
-          {checkSellerDailyLine()} {KEYLESS_READ_STOP} Shapes are
-          in the{" "}
+          needs no API key. {freeRangeSentence()} Shapes are in the{" "}
           <Link href="/docs/api" className="doc-link">
             API reference
           </Link>
@@ -117,8 +119,8 @@ export default async function CheckSellerPage() {
           When you already hold a <code>resource_id</code>,{" "}
           <code>GET /api/v1/resources/{"{resourceId}"}/decision</code> returns the L0, L1, and L2 facts for that
           resource, with an ALLOW, WARN, or BLOCK recommendation. While keyless reads are on, the route answers with no
-          API key, at {keylessDecisionPerMinute()} requests a minute per IP. Reason codes and <code>verified_terms</code>{" "}
-          travel in the same document.
+          API key, at {keylessDecisionPerMinute()} requests a minute per IP. {KEYLESS_READ_STOP} Reason codes and{" "}
+          <code>verified_terms</code> travel in the same document.
         </p>
 
         <h2 className="sec-head">

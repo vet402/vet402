@@ -271,7 +271,7 @@ function assertSentTransactionKept(r, f) {
   assert.equal(f.sent.length, 1, "売り手へ署名つきで1回送っている");
   assert.equal(r.svmTransaction, f.sent[0], "送った取引そのものが結果に残る");
   assert.match(r.nonce, /^[0-9a-f]{32}$/);
-  assert.deepEqual(r.receipt.retry.svm, { memo: r.nonce, recentBlockhash: BLOCKHASH, transaction: f.sent[0] });
+  assert.deepEqual(r.receipt.retry.svm, { memo: r.nonce, recentBlockhash: BLOCKHASH, transaction: f.sent[0], lastValidBlockHeight: 100, signedSlot: 1 });
   const tx = VersionedTransaction.deserialize(Uint8Array.from(atob(r.svmTransaction), (c) => c.charCodeAt(0)));
   assert.equal(tx.message.recentBlockhash, r.receipt.retry.svm.recentBlockhash, "receipt の blockhash は取引の blockhash");
   const memoIx = tx.message.compiledInstructions.at(-1);
@@ -346,7 +346,7 @@ test("R9 Solana: 署名者が別の取引を返した（送らない）→ svmTr
   assert.equal(r.signed, true);
   assert.equal(f.sent.length, 0, "売り手へ送っていない");
   assert.equal(r.svmTransaction, null);
-  assert.deepEqual(r.receipt.retry.svm, { memo: r.nonce, recentBlockhash: BLOCKHASH, transaction: null });
+  assert.deepEqual(r.receipt.retry.svm, { memo: r.nonce, recentBlockhash: BLOCKHASH, transaction: null, lastValidBlockHeight: 100, signedSlot: 1 });
 });
 
 test("R10 Solana: 払えた → receipt の settlement は売り手の申告そのまま", async () => {

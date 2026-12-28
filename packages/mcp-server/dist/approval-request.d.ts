@@ -92,6 +92,17 @@ export declare function callPublicApprovalMcp(args: {
 /** Hostname for browser approval links (vet402.com in production; tests with a local MCP mock use the same host). */
 export declare function approvalSiteHostname(env: Record<string, string | undefined>): string;
 export declare function isTrustedApprovalUrl(url: string, env: Record<string, string | undefined>): boolean;
+/**
+ * One unpaid request to the seller, for an approval link after a refusal above the ceiling. It signs nothing and sends
+ * no payment header. Undefined for a URL that cannot be paid, and when the seller does not ask this payee's price, or asks no more than the ceiling.
+ */
+export declare function readSellerOffer(input: {
+    url: string;
+    method: string;
+    payee: string;
+    ceilingUsd: number;
+    fetch: typeof fetch;
+}): Promise<X402AcceptSummary | undefined>;
 export declare function offerApprovalOnSpendRefusal(input: OfferApprovalInput): Promise<OfferApprovalResult | null>;
 /** Attach approval fields to early index refusals (spend setup broken before pay runs). */
 export declare function enrichEarlyRefusalPayload(payload: Record<string, unknown>, env: Record<string, string | undefined>, setup: SpendLedgerSetup): Record<string, unknown>;

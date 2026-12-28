@@ -10,7 +10,7 @@ import { handleFind } from "@/lib/find/find-handler";
 import type { PayWithRecord } from "@/lib/find/pay-with";
 import type { FindListing } from "@/lib/find/reads";
 import { HOME_LIMITS, jobsWithin } from "@/lib/home/home-jobs";
-import { homeJobsFrom } from "@/lib/observatory/home-jobs";
+import { homeJobsChecked, homeJobsFrom } from "@/lib/observatory/home-jobs";
 
 const PLAIN = { properties: { input: { properties: { type: { const: "http" }, method: { const: "GET" } }, required: ["type"] } } };
 const NEEDS_INPUT = {
@@ -23,7 +23,7 @@ function row(id: string, path: string, description: string, over: Partial<FindLi
     resourceKey: `${id}.example${path}`,
     url: `https://${id}.example${path}`,
     description,
-    priceAmount: "1000",
+    priceAsset: null, priceAmount: "1000",
     network: "eip155:8453",
     method: "GET",
     delivered30d: 9,
@@ -117,4 +117,39 @@ test("a key or signature in a pasted URL never reaches a request, the rest of th
 test("the setup steps ask for a quote before a purchase", async () => {
   const { LP_STEPS } = await import("@/lib/home/lp-copy");
   assert.match(LP_STEPS[1], /quote.*Buy when/);
+});
+
+test("a job whose sellers are BLOCK leaves the list, and the next seller keeps a job on it", async () => {
+  const rows = { listings: [...listings, row("h", "/v2/news", "News headlines", { delivered30d: 8 })], records: new Map([...records, ["h", paid("30000")]]), schemas: new Map([...schemas, ["h", PLAIN]]) };
+  const asked: string[] = [];
+  const check = (blocked: string[]) => async (batch: readonly { observatoryId: string }[]) => {
+    asked.push(...batch.map((b) => b.observatoryId));
+    return new Map(batch.map((b) => [b.observatoryId, { recommendation: blocked.includes(b.observatoryId) ? ("BLOCK" as const) : ("ALLOW" as const), reason_codes: [], checked_at: null }]));
+  };
+  const all = homeJobsFrom(rows);
+  assert.deepEqual(await homeJobsChecked(rows, check([])), all);
+  assert.equal(new Set(asked).size, asked.length, "each seller is checked once");
+  const names = (await homeJobsChecked(rows, check(["b"]))).map((j) => j.name);
+  assert.deepEqual(names, all.map((j) => j.name).filter((n) => !/dns/i.test(n)));
+  const news = (await homeJobsChecked(rows, check(["a"]))).find((j) => /news/i.test(j.name));
+  const before = all.find((j) => /news/i.test(j.name));
+  assert.ok(news && before && news.from !== before.from, "the next seller asks for more, so the limit moves");
+  assert.deepEqual(await homeJobsChecked(rows, check(["a", "b", "c", "d", "h"])), []);
+  await assert.rejects(homeJobsChecked(rows, async () => { throw new Error("down"); }));
+});
+
+test("a job whose next seller was never checked is left out", async () => {
+  const ids = ["n1", "n2", "n3", "n4", "n5", "n6"];
+  const rows = {
+    listings: ids.map((id, i) => row(id, `/v${i}/news`, "News headlines", { delivered30d: 30 - i })),
+    records: new Map(ids.map((id) => [id, paid("10000")] as const)),
+    schemas: new Map(ids.map((id) => [id, PLAIN] as const)),
+  };
+  assert.ok(homeJobsFrom(rows).length > 0);
+  let asked = 0;
+  const jobs = await homeJobsChecked(rows, async (batch) => {
+    asked += batch.length;
+    return new Map(batch.map((b) => [b.observatoryId, { recommendation: "BLOCK" as const, reason_codes: [], checked_at: null }]));
+  });
+  assert.deepEqual([jobs, asked < ids.length], [[], true]);
 });

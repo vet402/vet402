@@ -5,7 +5,7 @@ This example shows a minimal buyer flow for an MPP (Tempo) listing: receive the 
 ## Flow
 
 1. `GET` the listing URL. MPP listings answer **402** with `WWW-Authenticate: Payment …` (Tempo charge challenges).
-2. `GET https://vet402.com/api/v1/check?url=<listing url>` (no API key). vet402 returns `recommendation` (`ALLOW`, `WARN`, or `BLOCK`), `reason_codes`, and for MPP directory URLs the same record fields as x402 listings.
+2. `GET https://vet402.com/api/v1/check?url=<listing url>` (no API key). Without a key, the first 100 calls per IP each UTC day are free. vet402 returns `recommendation` (`ALLOW`, `WARN`, or `BLOCK`), `reason_codes`, and for MPP directory URLs the same record fields as x402 listings.
 3. **BLOCK** stops before payment.
 4. **WARN** and `not_in_catalog` proceed unless you set `blockOnWarn: true` in policy (same default as the Nanocode guard example).
 5. **ALLOW** calls your `pay({ resourceUrl })` stub.

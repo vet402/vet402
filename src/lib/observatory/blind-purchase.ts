@@ -100,9 +100,10 @@ export function isBaseEvmPurchaseNetwork(network: string | null | undefined): bo
 export function l1CandidateMayEnterBlindSample(input: {
   sellerRequest?: unknown;
   priorityRetestId?: string | null;
+  coverage?: boolean;
   weeklyRequestPrefix: string;
 }): boolean {
-  if (input.sellerRequest) return false;
+  if (input.sellerRequest || input.coverage) return false;
   const id = input.priorityRetestId;
   if (!id) return true;
   return id.startsWith(input.weeklyRequestPrefix);

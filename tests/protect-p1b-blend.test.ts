@@ -36,7 +36,7 @@ function listing(url: string, delivered: number, paid: number): FindListing {
     resourceKey: url,
     url,
     description: null,
-    priceAmount: null,
+    priceAsset: null, priceAmount: null,
     network: "eip155:8453",
     delivered30d: delivered,
     paidAttempts30d: paid,

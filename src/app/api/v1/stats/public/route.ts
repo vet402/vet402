@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   const gate = await publicRateLimit(request, "stats-public", RL_LIMIT, RL_WINDOW_MS);
   if (!gate.ok) return gate.response;
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], gate.headers);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], gate.headers, { path: "/api/v1/stats/public" });
   if (badQuery) return badQuery;
 
   const db = getDb();

@@ -11,6 +11,7 @@ import { bridgeErrorResponse } from "@/lib/protect/bridge-errors";
 import { protectAgreedTermsBridgeReady } from "@/lib/protect/bridge-ready";
 import { protectAgreedTermsEnabled } from "@/lib/protect/config";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { errorBody } from "@/lib/api/error-body";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -56,7 +57,14 @@ async function rateLimitRead(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   if (!protectAgreedTermsEnabled()) {
-    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(
+      errorBody({
+        error: "not_enabled",
+        message: "This route is off on vet402.com. Sending the request again gives the same answer. To verify a seller before paying, call GET https://vet402.com/api/v1/check?url=<https URL>.",
+        retry: false,
+      }),
+      { status: 404, headers: { "Cache-Control": "no-store" } },
+    );
   }
   if (!authorizeProtectBridge(request)) {
     return bridgeErrorResponse(401, "E_UNAUTHORIZED", "Missing or invalid API key.");

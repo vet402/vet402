@@ -8,7 +8,8 @@ import { payerId as toPartyId } from "@/lib/ids/canonical";
 import { isWalletAddressFor, toCaip2 } from "@/lib/observatory/chains";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { AFTER_PAY_DOCS } from "./check";
-import { AFTER_PAY_MESSAGE, AfterPayInputFailure, parseAfterPayFields } from "./handle";
+import { settlementTxMessage } from "@/lib/payment-proof/chain";
+import { AFTER_PAY_MESSAGE, AfterPayInputFailure, afterPayNetworkOf, parseAfterPayFields } from "./handle";
 import {
   WALLET_MONTH_EVM_NETWORKS,
   WALLET_MONTH_LIMIT_DEFAULT,
@@ -61,7 +62,13 @@ export async function handleWalletMonth(request: NextRequest, depsFactory: () =>
   const gate = await publicRateLimit(request, "after-pay-wallet", WALLET_MONTH_KEYLESS_LIMIT, WALLET_MONTH_KEYLESS_WINDOW_MS);
   if (!gate.ok) return gate.response;
   const sp = request.nextUrl.searchParams;
-  const bad = rejectUnknownQuery(sp, ["wallet", "network", "month", "limit"], headersRecord(gate));
+  const bad = rejectUnknownQuery(sp, ["wallet", "network", "month", "limit"], headersRecord(gate), {
+    path: "/api/v1/after-pay/wallet",
+    accepts: (q) =>
+      parseWalletParams(q.get("wallet"), q.get("network")).ok &&
+      (!q.has("limit") || (/^\d{1,4}$/.test(q.get("limit")!) && Number(q.get("limit")) >= 1 && Number(q.get("limit")) <= WALLET_MONTH_LIMIT_MAX)) &&
+      typeof parseMonth(q.get("month"), new Date()) !== "string",
+  });
   if (bad) return bad;
 
   const w = parseWalletParams(sp.get("wallet"), sp.get("network"));
@@ -103,14 +110,15 @@ export async function handleRefundBasis(request: NextRequest, depsFactory: () =>
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return afterPayError(400, "invalid_body", gate);
   const parsed = parseAfterPayFields(value as Record<string, unknown>);
-  if (!parsed.ok) return afterPayError(400, parsed.error, gate);
+  const network = afterPayNetworkOf(value as Record<string, unknown>);
+  if (!parsed.ok) return afterPayError(400, parsed.error, gate, network);
   const deps = depsFactory();
   if (!deps) return afterPayError(503, "temporarily_unavailable", gate);
   try {
     return json(200, await buildRefundBasis(parsed.value, deps), gate);
   } catch (error) {
-    if (error instanceof AfterPayInputFailure) return afterPayError(400, error.code, gate);
-    if (error instanceof Error && error.message === "invalid_transaction") return afterPayError(400, "invalid_transaction", gate);
+    if (error instanceof AfterPayInputFailure) return afterPayError(400, error.code, gate, network);
+    if (error instanceof Error && error.message === "invalid_transaction") return afterPayError(400, "invalid_transaction", gate, network);
     logServerErrorSafe("after_pay_refund_basis", error);
     return afterPayError(503, "temporarily_unavailable", gate);
   }
@@ -138,8 +146,8 @@ function walletError(status: number, code: WalletCode, gate: OkGate): Response {
   return NextResponse.json({ error: code, message: WALLET_MONTH_MESSAGE[code], documentation: AFTER_PAY_DOCS }, { status, headers });
 }
 
-function afterPayError(status: number, code: keyof typeof AFTER_PAY_MESSAGE, gate: OkGate): Response {
+function afterPayError(status: number, code: keyof typeof AFTER_PAY_MESSAGE, gate: OkGate, network = ""): Response {
   const headers = headersOf(gate);
   if (status === 503) headers.set("retry-after", String(UNAVAILABLE_RETRY_AFTER_S));
-  return NextResponse.json({ error: code, message: AFTER_PAY_MESSAGE[code], documentation: AFTER_PAY_DOCS }, { status, headers });
+  return NextResponse.json({ error: code, message: code === "invalid_transaction" ? settlementTxMessage(network) : AFTER_PAY_MESSAGE[code], documentation: AFTER_PAY_DOCS }, { status, headers });
 }

@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], perCaller);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], perCaller, { path: "/api/v1/policy/pay-permissions.yml", accepts: (q) => typeof parsePayPolicyQuery(q) !== "string" });
   if (badQuery) return badQuery;
 
   const parsed = parsePayPolicyQuery(request.nextUrl.searchParams);
