@@ -22,6 +22,8 @@ export type QueryRoute = {
   accepts?: (query: URLSearchParams) => boolean;
   /** 上限の名前を送られた時に足す文。 */
   limitNote?: string;
+  /** 近い名前。did_you_mean にだけ使い、call には移さない（同じ意味とは限らない）。返すのは、その口が読む名前だけ。 */
+  guess?: (name: string) => string | null;
   /** 正しい書き方の文。call を出せない時に足す。 */
   form?: string;
 };
@@ -76,9 +78,9 @@ function renameOf(name: string, values: readonly string[], allowed: readonly str
 export const looksLikeHttpsUrl = (raw: string): boolean => isHttpsAbsoluteUrl(completeHttpsUrl(raw.trim()));
 
 /** did_you_mean。上限の名前は、その口が上限の引数を読む時（max_amount_usd など）だけ、その引数。 */
-function suggestFor(allowed: readonly string[]) {
+function suggestFor(allowed: readonly string[], guess: QueryRoute["guess"]) {
   return (_plain: string, name: string, values: readonly string[]): string | null =>
-    renameOf(name, values, allowed) ?? (isSpendLimit(name, values) ? (allowed.find((a) => isSpendLimit(a, ["1"])) ?? null) : null);
+    renameOf(name, values, allowed) ?? guess?.(name) ?? (isSpendLimit(name, values) ? (allowed.find((a) => isSpendLimit(a, ["1"])) ?? null) : null);
 }
 
 const sameValue = (name: string, a: string, b: string): boolean => (name === "url" ? completeHttpsUrl(a) === completeHttpsUrl(b) : a === b);
@@ -136,7 +138,7 @@ export function queryFault(params: URLSearchParams, allowed: readonly string[], 
   if (call === null && route.form) said.push(route.form);
   return {
     message: said.join(" "),
-    ...(unread.length > 0 ? { not_read: ignoredQuery(params, allowed, suggestFor(allowed)) } : {}),
+    ...(unread.length > 0 ? { not_read: ignoredQuery(params, allowed, suggestFor(allowed, route.guess)) } : {}),
     ...(call !== null ? { call } : {}),
   };
 }

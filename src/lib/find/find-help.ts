@@ -1,0 +1,66 @@
+// 検索の答えに足す案内（2026-12-28）: 推測した引数の正しい名前、候補が無い時の理由と次の一手、行の読み方。
+// 入口: guessedFindName、findQueryForm、noMatchOf、FIND_HOW_TO_USE。
+import { CALL_WITH_NOTE } from "@/lib/find/call-with";
+import { closestJobsOf } from "@/lib/find/terms";
+
+/** よくある言い方 → 正しい名前。自動では読み替えない（別の意味で送った値で絞らないため）。 */
+const GUESSED: Readonly<Record<string, string>> = {
+  max_price: "max_usd", max_price_usd: "max_usd", maxprice: "max_usd", price_max: "max_usd", max_amount: "max_usd", max_amount_usd: "max_usd",
+  max_cost: "max_usd", budget: "max_usd", price: "max_usd",
+  network: "pay_network", chain: "pay_network", chain_id: "pay_network", chainid: "pay_network", networks: "pay_network",
+  asset: "pay_asset", token: "pay_asset", currency: "pay_asset",
+  query: "q", search: "q", text: "q", keyword: "q", keywords: "q", job: "q", task: "q", term: "q",
+  count: "limit", max_results: "limit", top_k: "limit", size: "limit", per_page: "limit", n: "limit",
+};
+
+/** 送られた名前に近い、この口の名前。無ければ null。did_you_mean（query-fault.ts）だけに使う。 */
+export function guessedFindName(name: string): string | null {
+  const key = name.toLowerCase();
+  return Object.hasOwn(GUESSED, key) ? GUESSED[key]! : null;
+}
+
+/** 直した URL を出せない 400 に足す、正しい書き方の例。 */
+export function findQueryForm(names: Iterable<string>): string {
+  const meant = [...names].map(guessedFindName);
+  if (meant.includes("max_usd")) return "To cap the price on one chain, send max_usd=0.01&pay_network=eip155:8453 with q. max_usd is in USDC.";
+  if (meant.some((v) => v?.startsWith("pay_"))) return "To pick a chain, send pay_network=eip155:8453&pay_asset=USDC with q.";
+  return "For example q=weather.";
+}
+
+/** 値段・網・資産の引数が足りない、または読めない 400 に足す例文。 */
+export const PAY_FILTER_MESSAGE =
+  "To cap the price on one chain, send max_usd=0.01&pay_network=eip155:8453. pay_asset is then USDC. To name another asset you hold, send pay_network and pay_asset together. call=plain_get needs max_usd, pay_network and pay_asset.";
+
+export const FIND_HOW_TO_USE =
+  CALL_WITH_NOTE +
+  " delivered_30d counts every chain, and delivered_by_network splits it. To check a row first, send its url, call_with.method and network to /api/v1/check. The id in record_url is no resource_id.";
+
+export type NoMatch = { reason: "no_use_read" | "no_delivered_seller" | "none_within_filters" | "blocked_by_check"; message: string; closest_jobs: string[] };
+
+/** 候補 0 件の理由と、次にできる事。売り手が無い時は無いと言う。 */
+export function noMatchOf(input: { q: string | null; terms: readonly string[]; filtered: boolean; blocked?: number }): NoMatch {
+  const closest_jobs = input.q === null ? [] : closestJobsOf(input.q, input.terms);
+  const next = closest_jobs.length > 0 ? " closest_jobs lists the uses vet402 reads that share a word with this job." : "";
+  if (input.blocked) {
+    return {
+      reason: "blocked_by_check",
+      message: `vet402 found sellers for this job and left out the ones GET /api/v1/check answers BLOCK for. excluded_block counts them.${next}`,
+      closest_jobs,
+    };
+  }
+  if (input.terms.length === 0) {
+    return {
+      reason: "no_use_read",
+      message: `vet402 found no use it knows in this job, and no seller with recent deliveries whose URL or description holds these words together.${next} known_jobs lists every use.`,
+      closest_jobs,
+    };
+  }
+  if (input.filtered) {
+    return { reason: "none_within_filters", message: `No seller for this job passed the filters sent. Raise max_usd or leave a filter out to see the others.${next}`, closest_jobs };
+  }
+  return {
+    reason: "no_delivered_seller",
+    message: `vet402 read the use in query_terms and has no seller for it that delivered at least 80% of its paid tests in the last 30 days.${next} If you hold a seller URL, send it to https://vet402.com/api/v1/check.`,
+    closest_jobs,
+  };
+}

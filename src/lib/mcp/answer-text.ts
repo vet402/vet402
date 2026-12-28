@@ -39,7 +39,7 @@ const MORE: Record<string, (out: Json, args: Json) => string> = {
     const q = str(a.query);
     // REST は 3 字から。
     return q && q.length >= 3
-      ? `The full answer is in structuredContent. The same ranking: GET ${API}/find?${queryOf({ q: withoutUrlSecrets(q), limit: String(typeof a.limit === "number" ? a.limit : 5), pay_network: str(a.pay_network), pay_asset: str(a.pay_asset) })}`
+      ? `The full answer is in structuredContent. The same ranking: GET ${API}/find?${queryOf({ q: withoutUrlSecrets(q), limit: String(typeof a.limit === "number" ? a.limit : 5), pay_network: str(a.pay_network), pay_asset: str(a.pay_asset), max_usd: a.max_usd === undefined ? null : String(a.max_usd) })}`
       : "The full answer is in structuredContent.";
   },
   check_my_x402_endpoint: (o) => `The full answer is in structuredContent.${str(o.record_url) ? " record_url is the page with the listings of this host." : ""}`,
@@ -52,9 +52,14 @@ const pick = (from: unknown, keys: readonly string[]): Json => {
 };
 const rows = (from: unknown, keys: readonly string[], max: number): Json[] => (Array.isArray(from) ? from : []).slice(0, max).map((r) => pick(r, keys));
 
+/** 送り方は、要求を組むのに要る欄だけ（宣言の一覧は structuredContent）。足りない名前は reason が言う。 */
+const shortCall = (row: Json): Json =>
+  row.call_with ? { ...row, call_with: pick(row.call_with, ["method", "url", "query", "body", "content_type", "source", "ready", "reason", "note"]) } : row;
+
 const SHORT: Record<string, (out: Json) => Json> = {
   check_x402_seller: (o) => ({
     ...pick(o, ["summary", "canonical_url", "recommendation", "reason_codes", "verified_terms", "record_url", "as_of"]),
+    ...shortCall(pick(o, ["call_with"])),
     ...(o.recommendation !== "ALLOW" ? pick(o, ["not_in_catalog", "network_unmatched", "reasons", "alternatives"]) : {}),
     ...((o.summary as Json | undefined)?.do !== "pay" ? pick(o, ["verified_pay_to_by_network"]) : {}),
     ...((o.pay_to_flags as unknown[] | undefined)?.length ? pick(o, ["pay_to_flags"]) : {}),
@@ -74,8 +79,8 @@ const SHORT: Record<string, (out: Json) => Json> = {
     ...pick(o, ["as_of"]),
   }),
   find_x402_sellers: (o) => ({
-    ...pick(o, ["note", "known_jobs"]),
-    sellers: rows(o.sellers, ["url", "price_usd", "network", "delivered_30d", "paid_attempts_30d", "seller_description", "seller_description_untrusted", "pay_with"], 10),
+    ...pick(o, ["note", "known_jobs", "words_not_used", "no_match", "excluded_block"]),
+    sellers: rows(o.sellers, ["url", "price_usd", "network", "delivered_30d", "paid_attempts_30d", "seller_description", "seller_description_untrusted", "pay_with", "check", "call_with"], 10).map(shortCall),
     untested: rows(o.untested, ["url", "price_usd", "network"], 10),
     ...pick(o, ["next_action", "truncated"]),
   }),

@@ -142,7 +142,9 @@ test("max_usd works with USDC by symbol or by asset id, and with nothing else", 
 test("#17 the four parameters go together and bad values are 400", async () => {
   const all: Record<string, string> = { call: PLAIN_GET_CALL, max_usd: "0.01", pay_network: BASE, pay_asset: BASE_USDC };
   const cases: [Record<string, string | null>, string, string][] = [
-    [{ call: null }, "invalid_call_filter", "missing_call"],
+    // 2026-12-28: max_usd は call なしでも受ける（pay_network は要る）。前はここが missing_call だった。
+    [{ call: null, pay_network: null, pay_asset: null }, "invalid_call_filter", "missing_pay_network"],
+    [{ call: null, pay_asset: "EURC" }, "invalid_call_filter", "max_usd_needs_usdc"],
     [{ max_usd: null }, "invalid_call_filter", "missing_max_usd"],
     [{ pay_network: null }, "invalid_call_filter", "missing_pay_network"],
     [{ pay_asset: null }, "invalid_call_filter", "missing_pay_asset"],

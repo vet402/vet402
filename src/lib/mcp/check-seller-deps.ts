@@ -20,6 +20,8 @@ export type CheckSellerDeps = RelatedListingReaders & {
   resolveForRoute?: typeof resolveForRouteFn;
   captureUsageNetwork?: (network: string) => void;
   decide: typeof decideFn;
+  /** 売り手の宣言（call_with の材料）。無い・読めないときは call_with を付けずに答える。 */
+  listingDetails?: import("@/lib/find/declared-schema-read").ListingDetailReader;
   l1Purchases: (endpointId: string) => Promise<L1PurchaseOut[]>;
   verdictAlternativesIndex?: () => Promise<VerdictAlternativesIndex | null>;
   verdictAlternativesGate?: AlternativeGate;

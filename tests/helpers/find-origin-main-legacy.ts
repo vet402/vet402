@@ -62,6 +62,8 @@ export const ORIGIN_MAIN_MCP_SELLER_KEYS = [
   "wilson_lower_bound",
   "last_attempt_at",
   "record_url",
+  // 2026-12-28 に足した欄（flag に関係なく出る）。GET /api/v1/find の行には前からある。
+  "call_with",
 ] as const;
 
 export function pickKeys(row: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
