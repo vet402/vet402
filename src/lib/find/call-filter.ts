@@ -18,13 +18,13 @@ export type LeftOutCounts = {
 };
 
 export type CallFilterActive = {
-  call: typeof PLAIN_GET_CALL;
+  /** null: 値段だけで絞る（max_usd と pay_network）。 */
+  call: typeof PLAIN_GET_CALL | null;
   maxUsd: string;
   maxMicros: bigint;
 };
 
 export const CALL_FILTER_REASONS = [
-  "missing_call",
   "missing_max_usd",
   "invalid_call",
   "invalid_max_usd",
@@ -56,8 +56,17 @@ export function payWithSupportsMaxUsd(pw: PayWith): boolean {
   return usdc !== null && pw.assets.some((a) => a.toLowerCase() === usdc.toLowerCase());
 }
 
+/** max_usd は USDC の額なので、pay_asset を省いた時は USDC と読む（call を送った時は今までどおり 4 つとも要る）。 */
+export function payAssetForMaxUsd(searchParams: URLSearchParams): string | null {
+  const asset = searchParams.get("pay_asset");
+  return asset === null && searchParams.has("max_usd") && !searchParams.has("call") ? "USDC" : asset;
+}
+
 /**
- * call・max_usd・pay_network・pay_asset は 4 つ一緒に送る。欠けたら 400。
+ * call を送ったら、call・max_usd・pay_network・pay_asset は 4 つ一緒。欠けたら 400（SDK の払う前の選び方が、絞れていない
+ * 一覧を受け取らないための決まり）。
+ * 2026-12-28: max_usd だけなら pay_network と一緒で足りる。値段は、その網でその出品が求める USDC の額と比べる。網が無いと
+ * どの額と比べるかが決まらないので、pay_network は要る。
  * pay は parsePayWith の答え（読めなければその理由をそのまま返す）。同じ名前の 2 回書きは rejectUnknownQuery が先に 400 にする。
  */
 export function parseCallFilter(
@@ -68,15 +77,14 @@ export function parseCallFilter(
   const maxUsd = searchParams.get("max_usd");
   if (call === null && maxUsd === null) return { ok: true, value: null };
   const bad = (reason: CallFilterReason): CallFilterParse => ({ ok: false, error: "invalid_call_filter", reason });
-  if (call === null) return bad("missing_call");
   if (maxUsd === null) return bad("missing_max_usd");
   if (!pay.ok) return bad(pay.reason);
   if (pay.value === null) return bad("missing_pay_network");
-  if (call !== PLAIN_GET_CALL) return bad("invalid_call");
+  if (call !== null && call !== PLAIN_GET_CALL) return bad("invalid_call");
   const maxMicros = maxUsdToMicros(maxUsd);
   if (maxMicros === null) return bad("invalid_max_usd");
   if (!payWithSupportsMaxUsd(pay.value)) return bad("max_usd_needs_usdc");
-  return { ok: true, value: { call: PLAIN_GET_CALL, maxUsd, maxMicros } };
+  return { ok: true, value: { call: call === null ? null : PLAIN_GET_CALL, maxUsd, maxMicros } };
 }
 
 export type RowCallFilterReason = PlainGetVerdict | "bad_amount" | "over_max" | "keep";
@@ -99,8 +107,9 @@ export function rowCallFilterReason(
   record: PayWithRecord | undefined,
   schema: unknown | null | undefined,
   maxMicros: bigint,
+  plainGetOnly = true,
 ): RowCallFilterReason {
-  const pg = plainGetOf({ method: listing.method ?? null, declaredSchema: schema ?? null });
+  const pg = plainGetOnly ? plainGetOf({ method: listing.method ?? null, declaredSchema: schema ?? null }) : "yes";
   if (pg !== "yes") return pg;
   const amount = record?.accept.amount;
   if (!integerAmountString(amount)) return "bad_amount";
@@ -113,8 +122,9 @@ export function rowPassesCallFilter(
   record: PayWithRecord | undefined,
   schema: unknown | null | undefined,
   maxMicros: bigint,
+  plainGetOnly = true,
 ): boolean {
-  return rowCallFilterReason(listing, record, schema, maxMicros) === "keep";
+  return rowCallFilterReason(listing, record, schema, maxMicros, plainGetOnly) === "keep";
 }
 
 function pickLeftOutReason(reasons: RowCallFilterReason[]): RowCallFilterReason {
@@ -134,6 +144,7 @@ export function countLeftOut(
   records: ReadonlyMap<string, PayWithRecord>,
   schemaFor: (observatoryId: string) => unknown | null | undefined,
   maxMicros: bigint,
+  plainGetOnly = true,
 ): LeftOutCounts {
   const out = emptyLeftOut();
   const byKey = new Map<string, FindListing[]>();
@@ -146,7 +157,7 @@ export function countLeftOut(
   }
   for (const rows of byKey.values()) {
     const reasons = rows.map((r) =>
-      rowCallFilterReason(r, records.get(r.observatoryId), schemaFor(r.observatoryId), maxMicros),
+      rowCallFilterReason(r, records.get(r.observatoryId), schemaFor(r.observatoryId), maxMicros, plainGetOnly),
     );
     if (reasons.some((r) => r === "keep")) continue;
     const pick = pickLeftOutReason(reasons);
@@ -161,8 +172,9 @@ export function filterPayablePoolForCall(
   records: ReadonlyMap<string, PayWithRecord>,
   schemaFor: (observatoryId: string) => unknown | null | undefined,
   maxMicros: bigint,
+  plainGetOnly = true,
 ): FindListing[] {
   return payablePool.filter((row) =>
-    rowPassesCallFilter(row, records.get(row.observatoryId), schemaFor(row.observatoryId), maxMicros),
+    rowPassesCallFilter(row, records.get(row.observatoryId), schemaFor(row.observatoryId), maxMicros, plainGetOnly),
   );
 }

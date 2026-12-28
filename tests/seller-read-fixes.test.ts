@@ -9,6 +9,7 @@ import {
   probeEndpoint,
   type ProbeTarget,
 } from "@/lib/observatory/l0-probe";
+import { REASON_CODES } from "@/lib/decision/reason-codes";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { offeredPayToFromProbeMeta } from "@/lib/decision/payto-change";
 import { buildAfterPay } from "@/lib/after-pay/check";
@@ -242,8 +243,19 @@ test("表7: ホーム WARN・l1_latest_failed → 払わない（MCP と同文�
   );
 });
 
-test("表8: ホーム WARN・理由なし → 上限の下で払える案内（変わらない）", () => {
-  assert.match(verdictNextStep("WARN", []), /Pay only under your own ceiling/);
+test("表8: ホーム WARN・理由なし → 払わずに人へ", () => {
+  assert.match(verdictNextStep("WARN", []), /Hold the payment until a person decides/);
+});
+
+test("WARN の次の手は、どの理由でも入口の案内と同じ: 払わずに待つ", () => {
+  const warn = REASON_CODES.filter((r) => r.role === "payer" && r.effect === "WARN");
+  assert.ok(warn.length > 5);
+  for (const codes of [[], ...warn.map((r) => [r.code]), warn.map((r) => r.code)]) {
+    const next = verdictNextStep("WARN", codes);
+    assert.match(next, /Hold the payment until a person decides|Do not pay until/, codes.join());
+    assert.doesNotMatch(next, /own ceiling|own policy|own limit/i, codes.join());
+  }
+  for (const r of warn) assert.doesNotMatch(r.forPayer, /pay under your own/i, r.code);
 });
 
 test("表9: /check の判定読めない文は購入表を示さない", () => {
@@ -293,7 +305,7 @@ test("表13: 掲載鎖が 402 に無いとき offered[0] に落とさない", ()
 });
 
 test("PasteCheck は verdictNextStep に reason_codes を渡す", () => {
-  assert.match(readFileSync("src/components/site/home/PasteCheck.tsx", "utf8"), /verdictNextStep\(verdict, check\.reason_codes\)/);
+  assert.match(readFileSync("src/components/site/home/PasteCheck.tsx", "utf8"), /verdictNextStep\(verdict, check\.reason_codes, check\.verified_terms\)/);
 });
 
 test("上限ちょうどの ASCII（JSON でない）は fail のまま", async () => {

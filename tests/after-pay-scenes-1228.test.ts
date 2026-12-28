@@ -124,8 +124,9 @@ async function run(s: Scene) {
 // ---- 文 ----
 const UNSEEN = "vet402 did not see the response to your request.";
 const CLOSE = `Do not pay again. If no usable response reached you, send the seller refund_basis.summary. ${UNSEEN}`;
+const NO_402 = " If you did not keep that 402, GET https://vet402.com/api/v1/diagnose with the url and method you paid reads the seller's current one, which can have changed since.";
 const TERMS = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
-const ASSET = `Do not pay again. Compare payment.asset with the asset in the 402 you accepted. ${UNSEEN}`;
+const ASSET = `Do not pay again. Compare payment.asset with the asset in the 402 you accepted. ${UNSEEN}${NO_402}`;
 const OPEN = "Do not pay again yet. Open payment.explorer. vet402 does not read transfers of other assets here.";
 const WITHOUT_PAYER = "Do not pay again yet. Open payment.explorer. Transfers from other wallets can be in it, and asking again without payer reads them.";
 const FAILED = "Do not pay again yet. The signed payment may still be usable until it expires. Sign a new one after it has expired and the chain shows it was not used.";
@@ -168,7 +169,7 @@ const SCENES: Record<string, [Scene, Want]> = {
   ],
   "Solana: 受け手が 2 人": [
     onSolana(solana([[ALICE, 1000, 0], [SHOP, 0, 900], [CAROL, 0, 100]]), ALICE),
-    ["Money moved on Solana to more than one recipient, so vet402 cannot tell which transfer is this payment.", "Do not pay again. Compare the transfers at payment.explorer with the 402 you accepted.", [null, null]],
+    ["Money moved on Solana to more than one recipient, so vet402 cannot tell which transfer is this payment.", `Do not pay again. Compare the transfers at payment.explorer with the 402 you accepted.${NO_402}`, [null, null]],
   ],
   "Solana: 送り手が 2 人、受け手が 1 人": [
     onSolana(solana([[ALICE, 500, 0], [CAROL, 400, 0], [SHOP, 0, 900]])),
@@ -176,7 +177,7 @@ const SCENES: Record<string, [Scene, Want]> = {
   ],
   "Solana: 受け手を読めない": [
     onSolana(solana([[ALICE, 100, 0]])),
-    ["0.0001 USDC left the sending wallet on Solana, and vet402 could not read who received it.", "Do not pay again. Compare the transfer at payment.explorer with the 402 you accepted.", ["0.0001 USDC", null]],
+    ["0.0001 USDC left the sending wallet on Solana, and vet402 could not read who received it.", `Do not pay again. Compare the transfer at payment.explorer with the 402 you accepted.${NO_402}`, ["0.0001 USDC", null]],
   ],
   "Solana: 失敗": [onSolana(solana("failed")), ["This transaction failed on Solana and moved no payment.", FAILED, [null, null], { grounds: ["payment_failed"] }]],
   "Solana: 見つからない": [
@@ -208,7 +209,7 @@ const SCENES: Record<string, [Scene, Want]> = {
   "XRPL: 発行者の無い RLUSD": [onXrpl(xrpl({ currency: "RLUSD", value: "5" }), null), [names("A payment of an amount vet402 could not read", "XRPL"), CLOSE, [null, "rSeller"]]],
   "XRPL: 受け取られた額が無い": [
     onXrpl(xrpl("unavailable"), "XRP", "rPayer"),
-    ["This transaction succeeded on XRPL, and vet402 could not read the amount of the payment in it.", "Do not pay again yet. Compare the payment at payment.explorer with the 402 you accepted.", [null, null], { refund: /could not read the amount of the payment/ }],
+    ["This transaction succeeded on XRPL, and vet402 could not read the amount of the payment in it.", `Do not pay again yet. Compare the payment at payment.explorer with the 402 you accepted.${NO_402}`, [null, null], { refund: /could not read the amount of the payment/ }],
   ],
   "XRPL: tec の失敗": [onXrpl(xrpl(undefined, "tecPATH_DRY"), "XRP"), ["This transaction failed on XRPL and moved no payment.", FAILED, [null, null], { grounds: ["payment_failed"] }]],
   "Stellar: 受取先も額も同じ（7 桁）": [onStellar([op("0.0093")]), [names("0.0093 USDC", "Stellar", "0.0093 USDC"), CLOSE, ["0.0093 USDC", "GSELLER", "same"]]],
@@ -232,7 +233,7 @@ const SCENES: Record<string, [Scene, Want]> = {
   "読まない網: Polygon": [{ network: "eip155:137", readers: {} }, ["vet402 does not read this network, so it cannot say whether money moved.", EXPLORER, [null, null], { grounds: ["unsupported_network"] }]],
   "vet402 の試行 3 件は決済に失敗しただけ": [
     { readers: evm([pay(7000n)]), counts: [3, 0, 0] },
-    [names("0.007 USDC", "Base"), CLOSE, ["0.007 USDC", SELLER], { tests: "vet402's own past purchases on Base in 30 days: 3 paid attempts, 0 delivered, 0 settled without a usable response", grounds: [] }],
+    [names("0.007 USDC", "Base"), CLOSE, ["0.007 USDC", SELLER], { tests: "vet402's own past purchases on Base in 30 days: 3 paid attempts, 0 delivered, 0 settled without a usable response, and 3 had no confirmed payment, or a result vet402 could not judge or caused itself", grounds: [] }],
   ],
   "vet402 の試行 3 件は決済され、届かなかった": [
     { readers: evm([pay(7000n)]), counts: [3, 0, 3] },
@@ -254,7 +255,7 @@ const SCENES: Record<string, [Scene, Want]> = {
     { readers: evm([pay(7000n, STRANGER)]), last: USDC_LAST },
     [
       "0.007 USDC moved on Base to an address this listing does not name now, and the amount equals the 0.007 USDC of vet402's last delivered purchase here.",
-      `Do not pay again. ${TERMS} If they match, ask the seller for the response. If they differ, check that this hash is your payment, then send the seller refund_basis.summary.`,
+      `Do not pay again. ${TERMS} If they match, ask the seller for the response. If they differ, check that this hash is your payment, then send the seller refund_basis.summary.${NO_402}`,
       ["0.007 USDC", STRANGER, "same"], { grounds: ["paid_to_not_declared_pay_to"] },
     ],
   ],
@@ -264,7 +265,7 @@ const SCENES: Record<string, [Scene, Want]> = {
 /** 時間切れの 6 場面。上限 60ms で、終わらない読みを 1 つずつ置く。 */
 const hang = () => new Promise<never>(() => {});
 const late = (extra: Partial<AfterPayDeps>, more: Partial<Scene> = {}): Scene => ({ readers: evm([pay(7000n)]), last: USDC_LAST, counts: [1, 1, 0], ...more, extra: { budgetMs: 60, ...extra } });
-const UNFINISHED: Want = ["0.007 USDC moved on Base, and vet402 did not finish comparing the recipient.", `Do not pay again. ${TERMS} Ask again in 30 seconds for the comparison.`, ["0.007 USDC", SELLER], { tests: "not read, because the lookup did not finish", grounds: [] }];
+const UNFINISHED: Want = ["0.007 USDC moved on Base, and vet402 did not finish comparing the recipient.", `Do not pay again. ${TERMS} Ask again in 30 seconds for the comparison.${NO_402}`, ["0.007 USDC", SELLER], { tests: "not read, because the lookup did not finish", grounds: [] }];
 const LATE: Record<string, [Scene, Want]> = {
   "url の掲載": [late({ listingsByUrl: hang }), UNFINISHED],
   "取引の索引": [late({ listingsByTx: hang }, { noUrl: true }), UNFINISHED],

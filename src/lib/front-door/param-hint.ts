@@ -2,6 +2,7 @@
 // 引数の名前の間違いを教える（2026-12-28）。値は読まず、写さず、読み替えない。名前も写さない（打ち間違いで鍵が名前の側に入りうる）。
 // 入口: checkParamHint、findParamHint。
 // ============================================================
+import { FIND_QUERY_DISCOVERY, freeFindQueryKeys } from "@/lib/find/find-discovery-query";
 import { CHECK_EXAMPLE_URL, FIND_EXAMPLE_URL } from "./entry";
 
 export type ParamHint = { expected: string; hint: string; example: string };
@@ -19,7 +20,7 @@ export function checkParamHint(params: URLSearchParams, example: string = CHECK_
   };
 }
 
-const FIND_OWN = ["url", "q", "limit", "pay_network", "pay_asset", "call", "max_usd", "protect_supported", "capability_tags"] as const;
+const FIND_OWN = [...freeFindQueryKeys(new URLSearchParams()), ...FIND_QUERY_DISCOVERY];
 
 /** find: q も url も無い時だけ。 */
 export function findParamHint(params: URLSearchParams): ParamHint | null {

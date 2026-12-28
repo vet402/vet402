@@ -7,6 +7,8 @@ import { pageMetadata } from "@/lib/seo";
 import { SellerVerdictCard } from "@/components/site/verdict/SellerVerdictCard";
 import { readRecordPageCheck } from "@/lib/verdict/record-page-check";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
+import { completeHttpsUrl } from "@/lib/ids/url-text";
+import { RelatedListings } from "@/components/site/verdict/RelatedListings";
 import { isPathTemplate } from "@/lib/observatory/path-template";
 import { consumeIpRateLimit, getClientIp } from "@/lib/api/ip-rate-limit";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
@@ -34,13 +36,19 @@ export const dynamic = "force-dynamic";
 
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
+/** GET /api/v1/check と同じく、https:// の無い住所を https として読む。 */
+function urlOf(v: string | string[] | undefined): string | null {
+  const raw = one(v);
+  return raw ? completeHttpsUrl(raw) : raw;
+}
+
 function one(v: string | string[] | undefined): string | null {
   const x = Array.isArray(v) ? v[0] : v;
   return typeof x === "string" ? x.trim() : null;
 }
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
-  const url = one((await searchParams).url);
+  const url = urlOf((await searchParams).url);
   const subject = url && isHttpsAbsoluteUrl(url) ? checkPageSubject(url) : null;
   return pageMetadata({
     title: subject && url ? checkPageHeading(url) : "Check an x402 seller",
@@ -52,7 +60,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
 export default async function CheckPage({ searchParams }: Props) {
   const sp = await searchParams;
-  const url = one(sp.url);
+  const url = urlOf(sp.url);
   if (!url) redirect("/#lp-paste-url");
   const methodRaw = one(sp.method);
   const method = methodRaw && /^[A-Za-z]{1,10}$/.test(methodRaw) ? methodRaw.toUpperCase() : undefined;
@@ -154,6 +162,7 @@ export default async function CheckPage({ searchParams }: Props) {
             />
           </div>
         )}
+        {daily.kind === "exceeded" ? null : <RelatedListings rows={initial?.related_listings ?? []} />}
         <p className="doc-p mt-6 text-[0.8125rem]">
           The same document as JSON:{" "}
           <a href={apiUrl} className="underline break-all" rel="nofollow">

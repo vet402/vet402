@@ -180,7 +180,7 @@ function row(n: number): FindListing {
     resourceKey: `s${n}.example/weather`,
     url: `https://s${n}.example/weather`,
     description: "Weather API",
-    priceAmount: "10000",
+    priceAsset: null, priceAmount: "10000",
     network: "eip155:8453",
     delivered30d: 40 - n,
     paidAttempts30d: 40 - n,

@@ -20,7 +20,10 @@ export type DiagnoseDeps = Pick<DiagnoseLiveInput, "fetchImpl" | "resolve" | "no
 
 export async function handleDiagnose(request: Request, deps: DiagnoseDeps = {}): Promise<Response> {
   const url = new URL(request.url);
-  const badQuery = rejectUnknownQuery(url.searchParams, [...ALLOWED_QUERY], {});
+  const badQuery = rejectUnknownQuery(url.searchParams, [...ALLOWED_QUERY], {}, {
+    path: "/api/v1/diagnose",
+    accepts: (q) => isHttpsAbsoluteUrl(q.get("url") ?? "") && /^(?:get|post)$/i.test(q.get("method") ?? "GET"),
+  });
   if (badQuery) {
     badQuery.headers.set("x-robots-tag", "noindex");
     badQuery.headers.set("cache-control", "no-store");

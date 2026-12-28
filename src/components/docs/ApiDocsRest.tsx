@@ -359,8 +359,12 @@ console.log(d.recommendation, d.reason_codes);`}
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">SDK: gate a payment</h3>
         <p className="text-[0.8125rem] text-brand">
           Gate the payment on the resource decision for the URL, not on the payee wallet score.
-          Pay when <code>recommendation</code> is <code>ALLOW</code> and <code>degraded</code> is
-          false. A missing resource, a WARN, a BLOCK, or a degraded read stays unpaid.
+          Pay when <code>recommendation</code> is <code>ALLOW</code>, <code>degraded</code> is false, and the
+          payTo, asset, amount and network of the 402 you hold match <code>verified_terms</code>. A missing
+          resource, a WARN, a BLOCK, a degraded read, or a 402 that differs stays unpaid.
+          <code>verified_terms.amount</code> has 6 decimals. On BNB Chain multiply it by 10^12, and on Stellar by 10,
+          before you compare.
+          <code>POST /api/v1/check/presign</code> compares the whole 402 for you.
         </p>
         <CodeBlock
           label="TypeScript: gate a payment on the resource decision"
@@ -372,11 +376,24 @@ const { resource } = await vouch.resolve("https://api.exa.ai/search");
 if (!resource?.resource_id) throw new Error("not in the vet402 catalog");
 const d = await vouch.getDecision(resource.resource_id, { role: "payer" });
 
-if (d.recommendation === "ALLOW" && d.degraded === false) {
+// the unpaid 402 of the seller, and the option your wallet is about to sign (x402 v2, USDC on Base)
+const unpaid = await fetch("https://api.exa.ai/search", { method: "POST" });
+const terms = JSON.parse(atob(unpaid.headers.get("PAYMENT-REQUIRED") ?? "e30="));
+const offer = terms.accepts?.find((a: { network: string }) => a.network === "eip155:8453");
+
+const t = d.verified_terms;
+const sameTerms =
+  !!t && !!offer &&
+  offer.network === t.network &&
+  offer.payTo.toLowerCase() === t.pay_to.toLowerCase() &&
+  offer.asset.toLowerCase() === t.asset.toLowerCase() &&
+  offer.amount === t.amount;
+
+if (d.recommendation === "ALLOW" && d.degraded === false && sameTerms) {
   // the caller pays from here. this sample does not sign or send
   console.log("gate open", d.recommendation, d.degraded);
 } else {
-  console.error(d.recommendation, d.reason_codes, d.degraded);
+  console.error(d.recommendation, d.reason_codes, d.degraded, { sameTerms });
 }`}
         />
 
@@ -385,7 +402,8 @@ if (d.recommendation === "ALLOW" && d.degraded === false) {
           This sample checks the payee wallet score. It does not call the resource decision. A
           wallet score can read ALLOW when the decision for one URL paid to that wallet reads WARN
           or BLOCK. Call getDecision for that URL. Pay only when recommendation is ALLOW and
-          degraded is false.
+          degraded is false. The payTo, asset, amount and network of the 402 you hold must also match
+          verified_terms.
         </p>
         <CodeBlock
           label="TypeScript: read a payee wallet score with SpendGuard"
@@ -609,8 +627,7 @@ app.use("/api/paid", createExpressGate({
                   enough to condemn the address, not enough to pass it either.
                 </td>
                 <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                  Decide deliberately rather than by default: allow it under a spend ceiling, queue
-                  it for review, or require a second signal.
+                  Hold the payment until a person decides, or require a second signal.
                 </td>
               </tr>
               <tr>

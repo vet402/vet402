@@ -7,10 +7,10 @@
 //
 // 売り手の URL・呼び手の網の名前は文に写さない（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
 import { amountText } from "@/lib/answer-summary/amount";
-import { paidAttemptsText, type AnswerSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
+import { testCountsText, type AnswerSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import type { PaymentProof } from "@/lib/payment-proof/handle";
-import type { AfterPayResult } from "./check";
+import type { AfterPayResult, PayToHosts } from "./check";
 import { factsOf, paymentNullReason, type AfterPayFacts } from "./facts";
 
 /** vet402 自身がこの出品へ同じ網で払い、届いた購入のうち最後の 1 件。 */
@@ -33,10 +33,14 @@ export type SummaryContext = {
   /** 受取先の照合か、届いた記録の読みが時間内に終わらなかった。 */
   unfinished: { payee: boolean; delivery: boolean };
   last: Looked<LastDelivered>;
+  /** 払った先が掲載と違う時だけ: その住所を掲げる、ほかの今の掲載のホスト。 */
+  elsewhere: Looked<PayToHosts>;
   paidAt: Looked<string>;
 };
 
 const COMPARE_402 = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
+/** 402 を残していない時の代わりの手。今の 402 は払った時の物とは限らないと、同じ文で言う。 */
+const NO_402 = "If you did not keep that 402, GET https://vet402.com/api/v1/diagnose with the url and method you paid reads the seller's current one, which can have changed since.";
 const SEND_BASIS = "send the seller refund_basis.summary";
 const UNSEEN = "vet402 did not see the response to your request.";
 
@@ -44,7 +48,7 @@ function testsText(c: SummaryContext, chain: string): string {
   const d = c.delivery;
   if (d.paid_attempts_30d !== null) {
     const where = d.counts_scope === "paid_chain" ? `on ${chain}` : "on any chain";
-    return `vet402's own past purchases ${where} in ${d.window_days} days: ${paidAttemptsText(d.paid_attempts_30d)}, ${d.delivered_30d} delivered, ${d.settled_not_delivered_30d} settled without a usable response`;
+    return `vet402's own past purchases ${where} in ${d.window_days} days: ${testCountsText(d.paid_attempts_30d, d.delivered_30d ?? 0, d.settled_not_delivered_30d ?? 0)}`;
   }
   if (d.status === "no_record_in_active_listings") return `no purchase by vet402 on ${chain} in ${d.window_days} days in its feed of active listings`;
   return c.unfinished.payee || c.unfinished.delivery ? "not read, because the lookup did not finish" : "not looked up";
@@ -163,6 +167,14 @@ function movedText(f: AfterPayFacts, chain: string): Said {
   }
 }
 
+/** 払った先をほかの掲載で見たか。探した範囲を同じ文で言い、見つからない事も見つかった事も、誰かの落ち度とは言わない。 */
+function elsewhereText(e: SummaryContext["elsewhere"], chain: string): string {
+  if (e.state !== "read") return "";
+  if (!e.value) return ` vet402 also searched the first recipient it has on file for each current listing on ${chain} and did not find that address.`;
+  const where = e.value.hosts.length > 0 ? ", and payee.paid_to_listed_on has their hosts" : ", but vet402 has no host name it can show for them";
+  return ` Other current listings name that address${where}. Several sellers can share one address.`;
+}
+
 export function afterPaySummary(c: SummaryContext): AnswerSummary {
   const p = c.payment;
   const f = factsOf(c);
@@ -170,9 +182,9 @@ export function afterPaySummary(c: SummaryContext): AnswerSummary {
   const s = said(f, chain, p.network.startsWith("solana:"));
   const last = c.last.state === "read" ? c.last.value : null;
   return {
-    answer: s.answer,
+    answer: `${s.answer}${elsewhereText(c.elsewhere, chain)}`,
     do: s.do,
-    next: s.next,
+    next: s.next.includes("the 402 you accepted") ? `${s.next} ${NO_402}` : s.next,
     money: {
       moved: s.moved,
       amount: s.moved === "yes" && f.amount.is === "read" ? amountText(f.amount.value) : null,
@@ -212,6 +224,7 @@ function reasonOf(path: string, c: SummaryContext): NullReason {
   if (path.startsWith("summary.record.")) return lookedReason(c.last);
   if (path === "payee.listings_declaring_paid_to") return "not_looked_up";
   if (path === "payee.past_payments") return c.unfinished.payee ? "could_not_read" : c.payee.status === "mismatch" ? "none_found" : "not_looked_up";
+  if (path === "payee.paid_to_listed_on") return lookedReason(c.elsewhere);
   if (path === "payee.listing" && c.payee.status === "not_checked") return c.unfinished.payee ? "could_not_read" : "not_looked_up";
   if (path.startsWith("payee.") && c.payee.status !== "not_checked") return "none_found";
   if (path.startsWith("delivery.")) {

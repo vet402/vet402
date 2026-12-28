@@ -1,11 +1,14 @@
 // 失敗の辞典の索引（2026-12-28 案3）。文は src/lib/x402-errors の catalog.ts と shared-text.ts。
 import type { Metadata } from "next";
+import Link from "next/link";
 import { headers } from "next/headers";
 import { ErrorTable } from "@/components/errors/ErrorTable";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { X402_ERRORS, X402_ERRORS_DESCRIPTION, X402_ERRORS_PATH, X402_ERRORS_TITLE, x402ErrorPath } from "@/lib/x402-errors/catalog";
+import { INDEX_COLUMNS } from "@/lib/x402-errors/index-columns";
 import { INDEX_TEXT } from "@/lib/x402-errors/shared-text";
+import { STILL_402, STILL_402_PATH } from "@/lib/x402-errors/still-402";
 
 export const metadata: Metadata = pageMetadata({
   title: X402_ERRORS_TITLE,
@@ -31,6 +34,12 @@ export default async function X402ErrorsPage() {
         />
         <h1 className="page-title mt-8">{X402_ERRORS_TITLE}</h1>
         <p className="doc-p">{INDEX_TEXT.lead}</p>
+        <p className="doc-p">
+          You paid, and the seller answers 402 again?{" "}
+          <Link href={STILL_402_PATH} className="doc-link relative py-4">
+            {STILL_402.title}
+          </Link>
+        </p>
         <ErrorTable
           rows={X402_ERRORS.map((e) => ({
             href: x402ErrorPath(e.slug),
@@ -38,6 +47,7 @@ export default async function X402ErrorsPage() {
             alsoSeenAs: e.alsoSeenAs,
             short: e.short,
             raisedBy: e.raisedBy,
+            ...INDEX_COLUMNS[e.slug]!,
           }))}
           label={INDEX_TEXT.filterLabel}
           note={INDEX_TEXT.filterNote}

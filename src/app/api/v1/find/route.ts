@@ -1,12 +1,13 @@
 import { NextRequest } from "next/server";
-import { handleFind } from "@/lib/find/find-handler";
+import { findQueryRoute, handleFind } from "@/lib/find/find-handler";
 import { readFindAlternatives } from "@/lib/find/reads";
 import { FIND_MIN_DELIVERED_RATE, FIND_WINDOW_DAYS } from "@/lib/find/rank";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
 import { recordClientUsage } from "@/lib/api/client-usage";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { getDb } from "@/lib/db/client";
-import { allowedFindQueryKeys } from "@/lib/find/find-discovery-query";
+import { freeFindQueryKeys } from "@/lib/find/find-discovery-query";
+import { queryFault } from "@/lib/api/query-fault";
 import { findParamHint } from "@/lib/front-door/param-hint";
 import { signedJson } from "@/lib/signing/response-signature";
 import { withNoindex } from "@/lib/api/public-read-robots";
@@ -28,11 +29,15 @@ export async function GET(request: NextRequest) {
   // 引数の名前の間違い（query= や category= だけを送った）は、読む前に正しい名前を返す。値は見ない。
   const hint = findParamHint(request.nextUrl.searchParams);
   if (hint) {
+    const allowed = freeFindQueryKeys(request.nextUrl.searchParams);
+    const { not_read, call } = queryFault(request.nextUrl.searchParams, allowed, findQueryRoute(request.nextUrl.searchParams));
     return signedJson(
       request,
       {
         error: "invalid_query",
-        allowed: [...allowedFindQueryKeys(request.nextUrl.searchParams), "limit"],
+        allowed,
+        ...(not_read ? { not_read } : {}),
+        ...(call ? { call } : {}),
         ...hint,
         message: hint.hint,
         documentation: "https://vet402.com/docs/api#endpoints",
@@ -55,7 +60,7 @@ export async function GET(request: NextRequest) {
         windowDays: FIND_WINDOW_DAYS,
         ...ctx,
       }),
-  }, { allowLimit: true, completeUrl: true });
+  }, { allowLimit: true, completeUrl: true, shortRule: true });
   // 鍵なしの 200 だけ rest:find。client は recordClientUsage（応答の後・失敗は捨てる）。429/400/503 は数えない。
   if (res.status === 200) recordClientUsage(request.headers, "rest:find");
   const headers = new Headers(res.headers);

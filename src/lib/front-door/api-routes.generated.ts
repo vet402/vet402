@@ -49,7 +49,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: "GET", path: "/api/v1/observatory/traceable-by-chain", summary: "The latest traceable settled purchase on each public chain", key: false, needs: [] },
   { method: "GET", path: "/api/mcp/server-card", summary: "MCP Server Card (SEP-2127). Public URL https://vet402.com/mcp/server-card", key: false, needs: [] },
   { method: "GET", path: "/api/v1/paid/check", summary: "Use /api/v1/check to decide before paying. Use this only when you want no cap per day and will pay 0.002 USDC on Base: did this x402 seller deliver when vet402 paid it", key: false, needs: ["url"] },
-  { method: "GET", path: "/api/v1/check", summary: "What vet402 recorded when it paid an x402 URL: same document as MCP check_x402_seller", key: false, needs: ["url"] },
+  { method: "GET", path: "/api/v1/check", summary: "What vet402 recorded when it paid an x402 URL, with a short summary first", key: false, needs: ["url"] },
   { method: "GET", path: "/api/v1/decision", summary: "Use /api/v1/check to decide before paying. Use this only when you send an API key: seller decision by URL, same body as GET /api/v1/check", key: false, needs: ["url"] },
   { method: "POST", path: "/api/v1/check/presign", summary: "Scan a 402 challenge before you sign: same verdict as GET /api/v1/check, plus per-accept terms", key: false, needs: [] },
   { method: "POST", path: "/api/v1/check/batch", summary: "Batch seller check for facilitators (API key, up to 100 URLs)", key: true, needs: [] },

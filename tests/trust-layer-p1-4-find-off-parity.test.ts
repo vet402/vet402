@@ -30,7 +30,7 @@ function listing(
     description,
     observatoryId: `00000000-0000-4000-8000-${String(obsSeq).padStart(12, "0")}`,
     network: "eip155:8453",
-    priceAmount: "10000",
+    priceAsset: null, priceAmount: "10000",
     delivered30d: delivered,
     paidAttempts30d: attempts,
     resultUnseen30d: 0,

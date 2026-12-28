@@ -19,9 +19,10 @@ const FAMILY: Record<string, string> = { draw: "depict", generate: "depict" };
 
 export type FitKind = "none" | "partial" | "full";
 
-export type ListingFit = { kind: FitKind; score: number };
+/** exact: 用途に当たった道の区切り（/weather、/verify-email）が、仕事の語だけでできているか、仕事の語を 2 つ持つ。energy-weather のように別の語が付けば false。 */
+export type ListingFit = { kind: FitKind; score: number; exact?: boolean };
 
-export type JobRoles = { actions: readonly string[]; objects: readonly string[]; uses?: readonly JobUse[] };
+export type JobRoles = { actions: readonly string[]; objects: readonly string[]; uses?: readonly JobUse[]; words?: readonly string[]; phrase?: string };
 
 function family(action: string): string {
   return FAMILY[action] ?? action;
@@ -92,6 +93,30 @@ export function listingMatchesUse(listing: { url: string; description: string | 
   return DESCRIBES.get(useKey)!.test(listing.description.replace(/"[^"]*"/g, " "));
 }
 
+/** 句（用途が読めない文）が、道か、引用符の外の説明に、その並びのままあるか。 */
+function hasJobPhrase(listing: { url: string; description: string | null }, phrase: string): boolean {
+  const need = [phrase.split(" ").join("_")];
+  const desc = (listing.description ?? "").replace(/"[^"]*"/g, " ").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return hasPhrase(pathTokens(listing.url), need) || hasPhrase(desc, need);
+}
+
+/**
+ * 用途・動作・対象に当たった道の区切りのうち、仕事の語（と、その用途の道の語）だけでできた物か、仕事の文の語を 2 つ以上持つ物があるか。
+ * 同じ合い方の掲載の中で、頼んだ物そのもの（/weather）を、別の語を足した物（/energy-weather）より上にするため。
+ */
+function hasExactSegment(url: string, job: JobRoles): boolean {
+  if (!job.words || !URL.canParse(url)) return false;
+  const uses = (job.uses ?? []).filter((u) => u.required).flatMap((u) => USE_TOPICS[u.key]?.path ?? []).flatMap((p) => p.split("_"));
+  const wanted = new Set([...job.actions, ...job.objects.flatMap((o) => o.split(" ")), ...uses].map(family));
+  const said = new Set(job.words.map(family));
+  const known = new Set([...said, ...wanted]);
+  return new URL(url).pathname.split("/").some((seg) => {
+    const words = pathWords(`https://x.invalid/${seg}`).map((w) => family(foldUseToken(w)));
+    if (!words.some((w) => wanted.has(w))) return false;
+    return words.every((w) => known.has(w)) || new Set(words.filter((w) => said.has(w))).size >= 2;
+  });
+}
+
 /**
  * 動作と対象の両方を仕事が名指しているとき、両方揃えば full、片方なら partial、無ければ none。
  * 片方しか名指していないときは、その片方があれば full。
@@ -102,6 +127,7 @@ export function listingFit(
   listing: { url: string; description: string | null },
   job: JobRoles,
 ): ListingFit {
+  if (job.phrase) return { kind: hasJobPhrase(listing, job.phrase) ? "full" : "none", score: 0 };
   const uses = job.uses ?? [];
   if (uses.some((u) => u.required && !listingMatchesUse(listing, u.key))) return { kind: "none", score: 0 };
   const path = evidenceOfWords(pathWords(listing.url));
@@ -117,12 +143,12 @@ export function listingFit(
     (job.objects.length > 0 ? (objectInPath ? 2 : objectHit ? 1 : 0) : 0) +
     uses.filter((u) => !u.required && listingMatchesUse(listing, u.key)).length;
 
-  if (uses.length > 0 && job.actions.length === 0 && job.objects.length === 0) return { kind: "full", score };
+  if (uses.length > 0 && job.actions.length === 0 && job.objects.length === 0) return { kind: "full", score, exact: hasExactSegment(listing.url, job) };
   if (job.actions.length > 0 && job.objects.length > 0) {
-    if (actionHit && objectHit) return { kind: "full", score };
+    if (actionHit && objectHit) return { kind: "full", score, exact: hasExactSegment(listing.url, job) };
     if (actionHit || objectHit) return { kind: "partial", score: 1 };
     return { kind: "none", score: 0 };
   }
-  if (actionHit && objectHit) return { kind: "full", score };
+  if (actionHit && objectHit) return { kind: "full", score, exact: hasExactSegment(listing.url, job) };
   return { kind: "none", score: 0 };
 }

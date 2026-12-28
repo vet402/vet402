@@ -376,7 +376,7 @@ test("p14y medium find protect_supported registry unavailable returns 503 while 
     description: "item",
     observatoryId: "00000000-0000-4000-8000-00000000000a",
     network: "eip155:8453",
-    priceAmount: "1000000",
+    priceAsset: null, priceAmount: "1000000",
     delivered30d: 10,
     paidAttempts30d: 12,
     resultUnseen30d: 0,

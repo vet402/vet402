@@ -88,7 +88,7 @@ export async function handleJudgmentFile(
   const day = utcDayOf(now);
   const okCache = judgmentCacheControl(now);
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], { "Cache-Control": JUDGMENT_UNAVAILABLE_CACHE_CONTROL });
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], { "Cache-Control": JUDGMENT_UNAVAILABLE_CACHE_CONTROL }, { path: null });
   if (badQuery) return badQuery;
 
   if (file !== "index.json" && (file.includes("..") || file.includes("/"))) {

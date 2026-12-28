@@ -638,9 +638,15 @@ function publicSurfaces(): string[] {
   out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/catalog.ts")));
   out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/shared-text.ts")));
   out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/count-sentence.ts")));
+  // 2026-12-28: 困りごとの頁・索引の 2 欄・比較の表・届いた率の分母の 1 文・返金の答え。
+  for (const f of ["x402-errors/still-402", "x402-errors/index-columns", "x402/ways-to-check-table", "x402/refunds-answers", "observatory/delivery-share-note"]) out.push(relative(ROOT, join(ROOT, `src/lib/${f}.ts`)));
   // 2026-12-28: AI の入口（/index.md・/docs/api.md・/docs/sdk.md・無い道・/api の 404 と 400 の案内）。文は lib に在る。
   for (const f of ["entry", "api-page", "sdk-page", "not-found-text", "did-you-mean", "param-hint", "api-not-found"]) out.push(relative(ROOT, join(ROOT, `src/lib/front-door/${f}.ts`)));
   out.push(relative(ROOT, join(ROOT, "src/app/docs/md/pages.ts")));
+  // 2026-12-28: /docs/safe-pay の文と表。
+  for (const f of ["safe-pay-page-text", "safe-pay-details"]) out.push(relative(ROOT, join(ROOT, `src/lib/docs/${f}.ts`)));
+  // 2026-12-28: 記録の頁の文字だけの版（/observatory/e/<id>.md）。
+  out.push(relative(ROOT, join(ROOT, "src/lib/markdown/record-page.ts")));
   return out.sort();
 }
 

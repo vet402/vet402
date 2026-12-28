@@ -16,7 +16,7 @@ function listing(description: string, url: string): FindListing {
     resourceKey: url,
     url,
     description,
-    priceAmount: "10000",
+    priceAmount: "10000", priceAsset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     network: "eip155:8453",
     delivered30d: 10,
     paidAttempts30d: 10,

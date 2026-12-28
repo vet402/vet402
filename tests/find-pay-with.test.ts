@@ -36,7 +36,7 @@ const SOLANA_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 function row(partial: Partial<FindListing> & Pick<FindListing, "url" | "resourceKey" | "observatoryId">): FindListing {
   return {
     description: "Weather API",
-    priceAmount: "10000",
+    priceAsset: null, priceAmount: "10000",
     network: "eip155:8453",
     delivered30d: 20,
     paidAttempts30d: 20,

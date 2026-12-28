@@ -11,14 +11,24 @@ export const RECORD_PAGE_RL_LIMIT = 300;
 export const RECORD_PAGE_RL_WINDOW_MS = 60 * 60_000;
 
 export function isRecordPagePath(pathname: string): boolean {
-  return pathname.startsWith("/observatory/e/");
+  // /md/ で始まる方は同じ記録の文字だけの版（src/app/md/observatory/e/[id]/route.ts）。同じ読みをするので同じ枠で数える。
+  return pathname.startsWith("/observatory/e/") || pathname.startsWith("/md/observatory/e/");
 }
 
-/** 通ってよければ null、上限なら 429（枠の判定不能なら 503）の HTML 頁。 */
-export async function recordPageRateLimitResponse(request: Request): Promise<NextResponse | null> {
+/** 通ってよければ null、上限なら 429（枠の判定不能なら 503）の HTML 頁。asText は文字だけの版の相手。 */
+export async function recordPageRateLimitResponse(request: Request, asText = false): Promise<NextResponse | null> {
   const ip = getClientIp(request) ?? "unknown";
   const limited = await consumeIpRateLimit(`record-page:${ip}`, RECORD_PAGE_RL_LIMIT, RECORD_PAGE_RL_WINDOW_MS);
   if (limited.allowed) return null;
+  if (asText) {
+    const why = limited.unavailable
+      ? "vet402 could not read its request counter just now."
+      : `This network has opened record pages more than ${RECORD_PAGE_RL_LIMIT} times in the last hour.`;
+    return new NextResponse(`NOT CHECKED. ${why} Try again in ${limited.retryAfter ?? 60} seconds.\n`, {
+      status: limited.unavailable ? 503 : 429,
+      headers: { ...ipRateLimitHeaders(limited), "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
   const html = rateLimitPageHtml({
     waitSeconds: limited.retryAfter ?? 60,
     unavailable: limited.unavailable,

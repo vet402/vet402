@@ -4,6 +4,7 @@
 // 大きさ（10,000 トークン以下）と、正典との欄の一致は tests/docs-friction-1228.test.ts が見る。
 // 入口: coreOpenApi。
 // ============================================================
+import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { freeRangeSentence } from "@/lib/api/keyless-limits";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -15,29 +16,30 @@ export const CORE_ROUTES: Readonly<Record<string, { method: "get" | "post"; abou
     method: "get",
     depth: 2,
     about:
-      "Call this before paying an x402 URL. recommendation ALLOW: pay when recipient, asset, network and amount in the 402 you hold match verified_terms. WARN: hold the payment and read reason_codes. BLOCK: do not pay. A null recommendation or not_in_catalog true means unknown, neither good nor bad. If you pay, stay within the limit your user set, or pick a seller with a record.",
+      `Call this before paying an x402 URL. Act on summary.do and summary.next. recommendation ALLOW: pay when recipient, asset, network and amount in the 402 you hold match verified_terms. WARN: hold the payment and read reason_codes. BLOCK: do not pay. A null recommendation or not_in_catalog true means: ${NO_RECORD_STEP}`,
   },
   "/api/v1/find": {
     method: "get",
     depth: 3,
     about:
-      "Sellers that delivered to vet402 in the last 30 days for a job, best first. Send exactly one of q (the job in words) or url (a seller to replace). call_with says how to call each one.",
+      "Sellers that delivered to vet402 in the last 30 days for a job, best first. Send exactly one of q (the job in words) or url (a seller to replace). call_with says how to call each one. https://vet402.com/find/weather is the same as plain text.",
   },
   "/api/v1/after-pay": {
     method: "post",
     depth: 2,
     about:
-      "Call this after your own wallet paid. Send network and transaction, or paymentResponse, plus the url you paid. It compares the recipient on chain with the listing and returns the delivery record and refund_basis. It does not pay and does not sign.",
+      "Call this after your own wallet paid. Send network and transaction, or paymentResponse, plus the url you paid. It compares the recipient on chain with the listing and returns the delivery record and refund_basis. It does not pay and does not sign. https://vet402.com/tx/{network}/{transaction} is the same read as plain text, without url.",
   },
+  // 番号を引くだけの口。払う前後の判断に使わないので、答えの欄は 1 段だけ。
   "/api/v1/resolve": {
     method: "get",
-    depth: 2,
-    about: "Looks up a URL, domain, address, payee_id or transaction hash and returns the ids vet402 uses for it. No recommendation.",
+    depth: 1,
+    about: "Looks up a URL, domain, address, payee_id or transaction hash and returns the ids vet402 uses for it, such as resource.observatory_id and resource.resource_id. No recommendation.",
   },
   "/api/v1/decision": {
     method: "get",
     depth: 0,
-    about: "Same JSON body as GET /api/v1/check. Use it when you send an API key.",
+    about: "Same parameters and JSON body as GET /api/v1/check. Use it when you send an API key.",
   },
   "/api/v1/track-record": {
     method: "get",
@@ -53,7 +55,8 @@ function firstSentence(text: unknown): string | undefined {
   if (typeof text !== "string") return undefined;
   const flat = text.replace(/\s+/g, " ").replace(/`/g, "").replace(/\s*[—;]\s*/g, ", ").trim();
   const one = /^.*?[.](?=\s|$)/.exec(flat)?.[0] ?? flat;
-  return one.length > 200 ? undefined : one;
+  // 「Since 2026-12-05.」だけの文は、短い版では何も伝えない。
+  return one.length > 200 || /^Since \d{4}-\d{2}(-\d{2})?\.$/.test(one) ? undefined : one;
 }
 
 function deref(spec: Json, node: Json): Json {
@@ -70,8 +73,21 @@ function deref(spec: Json, node: Json): Json {
 /** 既定で止まっている機能の答えの欄。短い版には載せない。 */
 const OFF_FIELD = /off by default|trust-layer|Protect registry|capability[_ ]tags/i;
 
+/** 2 つの口の答えで同じ欄。2 回書かず、components に 1 つ置いて参照する。 */
+const SHARED_SCHEMAS = ["AnswerSummary", "CallWith"] as const;
+
+/** node がそのまま指す共有の欄（$ref か、$ref 1 つだけの allOf）。 */
+function sharedRef(node: unknown): string | undefined {
+  if (!isObj(node)) return undefined;
+  const one = Array.isArray(node.allOf) && node.allOf.length === 1 ? node.allOf[0] : node;
+  const ref = isObj(one) ? one.$ref : undefined;
+  return SHARED_SCHEMAS.map((n) => `#/components/schemas/${n}`).find((r) => r === ref);
+}
+
 /** 欄の名前と型を depth 段まで残す。nullable は OpenAPI 3.1 の書き方（type に "null"）に直す。 */
 export function shallowSchema(spec: Json, node: unknown, depth: number): Json {
+  const shared = sharedRef(node);
+  if (shared) return { $ref: shared };
   const s = isObj(node) ? deref(spec, node) : {};
   const type = typeof s.type === "string" ? s.type : undefined;
   const out: Json = {};
@@ -93,6 +109,12 @@ export function shallowSchema(spec: Json, node: unknown, depth: number): Json {
   return out;
 }
 
+/** 答えの本文の一番上の説明は、口の説明の言い直しなので載せない。 */
+function answerSchema(spec: Json, node: unknown, depth: number): Json {
+  const { description: _same, ...schema } = shallowSchema(spec, node, depth);
+  return schema;
+}
+
 const json = (schema: Json, example?: unknown) => ({ "application/json": { schema, ...(example === undefined ? {} : { example }) } });
 
 function coreOperation(spec: Json, path: string): Json {
@@ -108,7 +130,7 @@ function coreOperation(spec: Json, path: string): Json {
         ? path === "/api/v1/decision" || path === "/api/v1/check"
           ? { content: json({ $ref: "#/components/schemas/Check" }) }
           : body
-            ? { content: json(shallowSchema(spec, body, depth)) }
+            ? { content: json(answerSchema(spec, body, depth)) }
             : {}
         : { content: json({ $ref: "#/components/schemas/Error" }) }),
     };
@@ -129,7 +151,8 @@ function coreOperation(spec: Json, path: string): Json {
               in: p.in,
               name: p.name,
               required: p.required === true,
-              ...(firstSentence(p.description) ? { description: firstSentence(p.description) } : {}),
+              // decision の引数は check と同じ。口の説明がそう言うので、文は check の側に 1 回だけ置く。
+              ...(path !== "/api/v1/decision" && firstSentence(p.description) ? { description: firstSentence(p.description) } : {}),
               schema: shallowSchema(spec, p.schema, 1),
               ...(p.example === undefined ? {} : { example: p.example }),
             })),
@@ -155,7 +178,8 @@ export function coreOpenApi(spec: Json): Json {
     components: {
       securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } },
       schemas: {
-        Check: shallowSchema(spec, (check["application/json"] as Json).schema, CORE_ROUTES["/api/v1/check"]!.depth),
+        Check: answerSchema(spec, (check["application/json"] as Json).schema, CORE_ROUTES["/api/v1/check"]!.depth),
+        ...Object.fromEntries(SHARED_SCHEMAS.map((n) => [n, shallowSchema(spec, deref(spec, { $ref: `#/components/schemas/${n}` }), 1)])),
         Error: {
           type: "object",
           properties: {
