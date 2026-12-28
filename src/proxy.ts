@@ -8,6 +8,7 @@ import { urlPrefixResponse } from "@/lib/url-prefix/proxy";
 import { shortUrlResponse } from "@/lib/short-url/proxy";
 import { prefersMarkdown } from "@/lib/front-door/accept";
 import { ENTRY_PATH, markdownPathFor, NEGOTIATED_HEADER } from "@/lib/front-door/paths";
+import { isToolRead } from "@/lib/front-door/tool-reader";
 import { SITE_URL } from "@/lib/site-url";
 
 const isDev = process.env.NODE_ENV !== "production";
@@ -36,9 +37,10 @@ export async function proxy(request: NextRequest) {
   // /find/<仕事の言葉> と /tx/<網>/<取引>（2026-12-28）: 文字の route へ。それ以外の道は null。
   const shortUrl = shortUrlResponse(request);
   if (shortUrl) return shortUrl;
-  // 2026-12-28: text/markdown を名指しした相手にだけ、/ と /docs の頁を文字で返す。ブラウザの答えはこの先で今までどおり作る。
+  // 2026-12-28: 文字だけの版がある頁を、text/markdown を名指しした相手と道具（src/lib/front-door/tool-reader.ts）には文字で返す。
+  // ブラウザ・検索の巡回・カードの取得の答えは、この先で今までどおり HTML を作る。
   const markdownPath = request.method === "GET" || request.method === "HEAD" ? markdownPathFor(request.nextUrl.pathname) : null;
-  if (markdownPath && prefersMarkdown(request.headers.get("accept"))) {
+  if (markdownPath && (prefersMarkdown(request.headers.get("accept")) || isToolRead(request.headers))) {
     const to = request.nextUrl.clone();
     to.pathname = markdownPath;
     to.search = "";

@@ -5,7 +5,7 @@
 //   /index.html.md  同上
 //   /AGENTS.md      エージェント向けの説明の名前として広く使われる（リポの習慣）。12/28 の実測で推測された名前
 //   /skill.md       Mintlify が文書サイトの根に置く名前
-// 入口: ENTRY_PATH、ENTRY_ALIASES、DOCS_MD_PAGES、markdownPathFor、frontDoorRewrites、frontDoorFallback。
+// 入口: ENTRY_PATH、ENTRY_ALIASES、DOCS_MD_PAGES、PAGES_WITH_MD、markdownPathFor、frontDoorRewrites、frontDoorFallback。
 // ============================================================
 import { ACCEPTS_HTML_PATTERN } from "./accept";
 
@@ -22,10 +22,23 @@ export const NEGOTIATED_HEADER = "x-vet402-negotiated";
 export const NOT_FOUND_TEXT_PATH = "/not-found/text";
 export const NOT_FOUND_PAGE_PATH = "/not-found/page";
 
-/** text/markdown を求められた時に返す文字の道。無ければ null。 */
+/**
+ * 名指しの .md が在る、docs と / 以外の頁。同じ URL に HTML もあるので、選ばれた答えは MD_ROUTE_PREFIX の route が no-store で返す
+ * （名指しの .md の route は組み立ての時に作られて共有のキャッシュに載るため、そこへは直に送らない）。
+ */
+export const PAGES_WITH_MD = [
+  "/erc-8004", "/errors", "/integrity", "/observatory/methodology", "/track-record", "/x402/agent-payment-safety", "/x402/check-a-seller",
+  "/x402/glossary", "/x402/seller-reputation-api", "/x402/statistics", "/x402/trust-score",
+] as const;
+export type PageWithMd = (typeof PAGES_WITH_MD)[number];
+export const MD_ROUTE_PREFIX = "/md";
+const ERROR_PAGE = /^\/errors\/[a-z0-9-]+$/;
+
+/** 文字で読みたい相手（Accept の名指しか、道具の User-Agent）に返す文字の道。無ければ null。 */
 export function markdownPathFor(pathname: string): string | null {
   if (pathname === "/") return ENTRY_PATH;
   if (pathname === "/docs") return "/docs/md/index";
+  if ((PAGES_WITH_MD as readonly string[]).includes(pathname) || ERROR_PAGE.test(pathname)) return `${MD_ROUTE_PREFIX}${pathname}`;
   const page = /^\/docs\/([a-z-]+)$/.exec(pathname)?.[1];
   return page && page !== "index" && page !== "sdk" && (DOCS_MD_PAGES as readonly string[]).includes(page) ? `/docs/md/${page}` : null;
 }
