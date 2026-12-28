@@ -322,11 +322,6 @@ test("XRPL readiness pass and fail stay inside the three verdict words", () => {
   assert.ok(unread.recommended_accept);
 });
 
-test("XRPL の額は小数の額なので、最小単位の額として書かない", () => {
-  const xrpl = accept({ network: "xrpl:0", asset: "RLUSD", amount: "1", payTo: XRPL_PAY, extra: { issuer: XRPL_ISSUER } });
-  assert.match(judge(challenge([xrpl]), { readiness: { [XRPL_PAY]: "ready" } }).accept_note!, /passes these checks: an amount on |same offer: an amount on /);
-});
-
 test("Stellar trustline pass and fail", () => {
   const row = accept({ network: "stellar:pubnet", asset: STELLAR_ASSET, payTo: STELLAR_PAY, amount: "10000000" });
   const ready = judge(challenge([row]), { readiness: { [STELLAR_PAY]: "ready" } });

@@ -13,6 +13,11 @@ const API = "https://vet402.com/api/v1";
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 /** 呼び手の URL を写す時は、クエリ・ログイン・鍵を落とす（目録の canonical_url があればそれを使う）。 */
 const urlOf = (listed: unknown, sent: unknown): string | null => str(listed) ?? (str(sent) ? withoutUrlSecrets(completeHttpsUrl(str(sent)!)) : null);
+/** 払った URL は、落とす物が無い時だけ写す。クエリの違う URL は別の出品で、落とすと別の受取先と比べてしまう。 */
+const unchangedUrl = (sent: unknown): string | null => {
+  const full = str(sent) ? completeHttpsUrl(str(sent)!) : null;
+  return full !== null && withoutUrlSecrets(full) === full ? full : null;
+};
 const queryOf = (q: Record<string, string | null>): string =>
   Object.entries(q).flatMap(([k, v]) => (v ? [`${k}=${encodeURIComponent(v)}`] : [])).join("&");
 
@@ -22,15 +27,19 @@ const MORE: Record<string, (out: Json, args: Json) => string> = {
     `The full answer is in structuredContent. The full record without summary: GET ${API}/check?${queryOf({ url: urlOf(o.canonical_url, a.url), method: str(o.method) ?? str(a.method), network: str(a.network) })}`,
   check_after_payment: (o, a) => {
     const p = (o.payment ?? {}) as Json;
-    const url = urlOf(null, a.url);
-    const body = { network: p.network, transaction: p.tx, ...(url ? { url } : {}), ...pick(a, ["method", "payer"]) };
-    return `The full answer is in structuredContent and at POST ${API}/after-pay with the JSON body ${JSON.stringify(body)}`;
+    const listing = ((o.payee as Json | undefined)?.listing ?? {}) as Json;
+    const url = (listing.matched_by === "url" ? str(listing.url) : null) ?? unchangedUrl(a.url);
+    // payment_response の中の payer も、読む送金を決める。payer で送金を選べた時の from が、その payer。
+    const payer = str(a.payer) ?? (p.payer_found === true ? str(p.from) : null);
+    const body = { network: p.network, transaction: p.tx, ...(url ? { url } : {}), ...pick(a, ["method"]), ...(payer ? { payer } : {}) };
+    const add = str(a.url) && !url ? " Add url, the URL you paid, to that body. It is left out here because it may hold a key." : "";
+    return `The full answer is in structuredContent and at POST ${API}/after-pay with the JSON body ${JSON.stringify(body)}${add ? `.${add}` : ""}`;
   },
   find_x402_sellers: (_o, a) => {
     const q = str(a.query);
     // REST は 3 字から。
     return q && q.length >= 3
-      ? `The full answer is in structuredContent. The same ranking: GET ${API}/find?${queryOf({ q: withoutUrlSecrets(q), limit: typeof a.limit === "number" ? String(a.limit) : null, pay_network: str(a.pay_network), pay_asset: str(a.pay_asset) })}`
+      ? `The full answer is in structuredContent. The same ranking: GET ${API}/find?${queryOf({ q: withoutUrlSecrets(q), limit: String(typeof a.limit === "number" ? a.limit : 5), pay_network: str(a.pay_network), pay_asset: str(a.pay_asset) })}`
       : "The full answer is in structuredContent.";
   },
   check_my_x402_endpoint: (o) => `The full answer is in structuredContent.${str(o.record_url) ? " record_url is the page with the listings of this host." : ""}`,

@@ -306,3 +306,30 @@ test("上限のつもりの名前: 効いていない時は「払ってよい」
   for (const n of ["ceil", "up_to", "not_more_than", "budget_cents", "threshold", "dollars", "per_call"]) assert.equal(limitsPayment({ name: n, did_you_mean: null }), true, n);
   assert.deepEqual(LIMIT_NAMES.stop.map((x) => x.split("=")[0]!).filter((name) => !limitsPayment({ name, did_you_mean: null })), []);
 });
+
+const bodyIn = (more: string) => JSON.parse(more.split("JSON body ")[1]!.split("}. Add url")[0]!.replace(/\}?$/, "}")) as Record<string, unknown>;
+const moreAfter = (out: Record<string, unknown>, args: Record<string, unknown>) => (JSON.parse(answerText("check_after_payment", out, args)) as { more: string }).more;
+
+test("more（払った後）: 同じ出品と、同じ送金を指す。鍵は写さない", () => {
+  const payment = { network: BASE, tx: "0x1", status: "confirmed", from: OTHER, payer_found: true };
+  const listed = { payment, payee: { status: "match", listing: { url: "https://api.example.org/run?model=big", matched_by: "url" } } };
+  const key = "https://api.example.org/run?model=big&api_key=SECRET12345";
+  assert.deepEqual(bodyIn(moreAfter(listed, { url: key })), { network: BASE, transaction: "0x1", url: "https://api.example.org/run?model=big", payer: OTHER });
+  // 掲載が無い時: クエリを落とした別の URL を渡さず、自分で足せと言う。
+  const none = moreAfter({ payment: { ...payment, payer_found: null }, payee: { status: "no_listing", listing: null } }, { url: key });
+  assert.deepEqual(bodyIn(none), { network: BASE, transaction: "0x1" });
+  assert.match(none, /Add url, the URL you paid/);
+  assert.doesNotMatch(none, /SECRET|api\.example\.org/);
+  // 受取先から引いた掲載は、払った URL ではない。
+  const byPayee = moreAfter({ payment, payee: { status: "match", listing: { url: "https://other.example/x", matched_by: "payee_index" } } }, { url: URL_A });
+  assert.equal(bodyIn(byPayee).url, URL_A);
+});
+
+test("find の text: 選ぶのに要る欄がそろい、more は鍵を落とし、件数を MCP と同じにする", () => {
+  const row = { url: "u", price_usd: 0.01, network: BASE, delivered_30d: 3, paid_attempts_30d: 4, seller_description: "d", seller_description_untrusted: true, pay_with: { verdict: "ok" } };
+  const t = JSON.parse(answerText("find_x402_sellers", { sellers: [{ ...row, record_url: "r" }], untested: [{ url: "v", price_usd: 0.02, network: BASE }] }, { query: "weather api_key=SECRET12345" })) as Record<string, unknown>;
+  assert.deepEqual(t.sellers, [row]);
+  assert.deepEqual(t.untested, [{ url: "v", price_usd: 0.02, network: BASE }]);
+  assert.doesNotMatch(String(t.more), /SECRET/);
+  assert.match(String(t.more), /&limit=5$/);
+});
