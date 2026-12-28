@@ -108,18 +108,28 @@ export function resourceUrls(challenge: ParsedChallenge): string[] {
   return out;
 }
 
-/** protocol + host + path（末尾スラッシュ 1 つは無視）+ search。 */
-export function sameResource(left: string, right: string): boolean {
+export type ResourceGap = "none" | "query" | "protocol" | "host" | "path" | "unreadable";
+
+/** 402 の resource と、呼んだ URL の違い。違いが複数ある時は、先に見る方（host → protocol → path → query）。 */
+export function resourceGap(resource: string, requested: string): ResourceGap {
   let a: URL;
   let b: URL;
   try {
-    a = new URL(left);
-    b = new URL(right);
+    a = new URL(resource);
+    b = new URL(requested);
   } catch {
-    return false;
+    return "unreadable";
   }
   const path = (value: string) => (value.length > 1 && value.endsWith("/") ? value.slice(0, -1) : value);
-  return a.protocol === b.protocol && a.host === b.host && path(a.pathname) === path(b.pathname) && a.search === b.search;
+  if (a.host !== b.host) return "host";
+  if (a.protocol !== b.protocol) return "protocol";
+  if (path(a.pathname) !== path(b.pathname)) return "path";
+  return a.search === b.search ? "none" : "query";
+}
+
+/** protocol + host + path（末尾スラッシュ 1 つは無視）+ search。 */
+export function sameResource(left: string, right: string): boolean {
+  return resourceGap(left, right) === "none";
 }
 
 function normToken(value: string): string {

@@ -221,7 +221,7 @@ test("diagnose は、書式だけの答えだと verdict より先に言う。ve
   const body = (await res.json()) as Record<string, unknown>;
   assert.deepEqual(Object.keys(body).slice(0, 3), ["what_this_checked", "payment_record", "verdict"]);
   assert.equal(body.verdict, "ALLOW");
-  assert.equal(body.what_this_checked, "The format of one unpaid 402 response. ALLOW here means the format passed. It is not a verdict that this URL is safe to pay.");
+  assert.equal(body.what_this_checked, "The format of one unpaid 402 response. ALLOW here means the format passed. WARN means vet402 could read an offer, and format.why names what to look at. BLOCK means vet402 found no offer it can recommend, and format.why names the reason. None of the three is a verdict that this URL is safe to pay.");
   assert.match(String(body.payment_record), /^Not read for this answer\. .*https:\/\/vet402\.com\/api\/v1\/check\?url=https%3A%2F%2Fs\.example%2Fx&method=GET$/);
   for (const t of [DIAGNOSE_WHAT_THIS_CHECKED, diagnosePaymentRecordText(null), diagnosePaymentRecordText({ listed: false, check_url: null })]) assert.deepEqual(publicEnglishFaults(t), []);
 });

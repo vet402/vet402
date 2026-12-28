@@ -209,11 +209,14 @@ function foldToken(lower: string): string {
   return foldUseToken(lower);
 }
 
+const SEARCHED_AS_NOTE =
+  "vet402 searched for the names in searched_as in place of your words. A seller can do a related job, so read its own description before you choose it.";
+
 /** 送られた言い方に無い用途の名で探した時だけ、その名を言う（email verification → email check）。 */
-export function searchedAs(input: string, terms: readonly string[]): { searched_as?: string[] } {
+export function searchedAs(input: string, terms: readonly string[]): { searched_as?: string[]; searched_as_note?: string } {
   const said = ` ${input.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
   const other = terms.filter((t) => !said.includes(` ${t} `));
-  return other.length > 0 ? { searched_as: other } : {};
+  return other.length > 0 ? { searched_as: other, searched_as_note: SEARCHED_AS_NOTE } : {};
 }
 
 export type JobUse = { key: string; required: boolean };
@@ -558,6 +561,25 @@ export function termsOfUrl(url: string): string[] {
   return fromHost.slice(0, 2);
 }
 
+/** 同じ条件を通った相手がまだいるか。いる時は、出し方も言う。 */
+export function moreSellers(more: boolean, next: readonly string[] = []): { more_sellers: boolean; more_sellers_note?: string; more_sellers_urls?: string[] } {
+  if (!more) return { more_sellers: false };
+  if (next.length === 0) return { more_sellers: true, more_sellers_note: "Ask again with a higher limit, up to 10, to see them." };
+  return { more_sellers: true, more_sellers_note: "Ask again with a higher limit, up to 10, to see them. more_sellers_urls has the next ones without their verdict, so check one before you pay it.", more_sellers_urls: [...next] };
+}
+
+/** 頼んだ語が 1 つも無い行に付ける。同じ意味の語で当たった行（llm と chat model）もあるので、順位は変えずに、何で当たったかを言う。 */
+export function matchNote(match: readonly string[], terms: readonly string[]): { match_note?: string } {
+  if (match.length > 0) return {};
+  return { match_note: `None of your words is in the URL path or description of this row. It is here for ${terms.length > 0 ? terms.join(", ") : "a related use"}, so read seller_description first.` };
+}
+
+/** 頼んだ文の意味のある語のうち、この掲載の道か説明にある語。順位の理由と、絞り込みに使わなかった語の両方が見える。 */
+export function matchWordsOf(q: string, listing: { url: string; description: string | null }): string[] {
+  const has = new Set([...pathWords(listing.url), ...(listing.description ?? "").toLowerCase().split(/[^a-z0-9]+/)].filter(Boolean).map(foldToken));
+  return [...new Set(queryTokens(q))].filter((t) => !FILLER.has(t) && t.length >= 2 && t.length <= 30 && has.has(foldToken(t))).slice(0, MAX_UNREAD);
+}
+
 /** 使わなかった語がある時に、候補より前で言う。候補がその語まで満たすとは限らない。 */
 export const WORDS_NOT_USED_NOTE =
-  "vet402 did not filter by the words in words_not_used, so a seller below may not cover them. Read each seller's own description before you choose one.";
+  "vet402 did not filter by the words in words_not_used, so a seller below may not cover them. match on a row lists your words in its URL path or description.";

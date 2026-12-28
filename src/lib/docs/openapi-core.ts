@@ -29,13 +29,13 @@ export const CORE_ROUTES: Readonly<Record<string, { method: "get" | "post"; abou
     method: "get",
     depth: 3,
     about:
-      "Sellers that delivered to vet402 in the last 30 days for a job, best first. Send exactly one of q (the job in words) or url (a seller to replace). call_with says how to call each one. https://vet402.com/find/weather is the same as plain text.",
+      "Sellers that delivered to vet402 in the last 30 days for a job, best first. Send exactly one of q (the job in words) or url (a seller to replace). call_with says how to call each one. https://vet402.com/find/weather is the same as text.",
   },
   "/api/v1/after-pay": {
     method: "post",
     depth: 2,
     about:
-      "Call this after your own wallet paid. Send network and transaction, or paymentResponse, plus the url you paid. It compares the recipient on chain with the listing and returns the delivery record and refund_basis. It does not pay and does not sign. https://vet402.com/tx/{network}/{transaction} is the same read as plain text, without url.",
+      "Call this after your own wallet paid. Send network and transaction, or paymentResponse, plus the url you paid. It compares the recipient on chain with the listing and returns the delivery record and refund_basis. Do not pay again on any value of summary.do. https://vet402.com/tx/{network}/{transaction} is the same read as plain text, without url.",
   },
   // 番号を引くだけの口。払う前後の判断に使わないので、答えの欄は 1 段だけ。
   "/api/v1/resolve": {

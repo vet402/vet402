@@ -2,7 +2,7 @@
 // DECISION_KEYLESS_LIMIT、DECISION_KEYLESS_LIMIT_SINCE、DECISION_KEYLESS_WINDOW_MS、RESOLVE_KEYLESS_LIMIT、RESOLVE_KEYLESS_WINDOW_MS、DIAGNOSE_KEYLESS_LIMIT、DIAGNOSE_KEYLESS_WINDOW_MS、PAYMENT_PROOF_KEYLESS_LIMIT、ほか 15 個 を export する。
 // 入口: DECISION_KEYLESS_LIMIT、DECISION_KEYLESS_LIMIT_SINCE、DECISION_KEYLESS_WINDOW_MS、RESOLVE_KEYLESS_LIMIT、RESOLVE_KEYLESS_WINDOW_MS、DIAGNOSE_KEYLESS_LIMIT、DIAGNOSE_KEYLESS_WINDOW_MS、PAYMENT_PROOF_KEYLESS_LIMIT、PAYMENT_PROOF_KEYLESS_WINDOW_MS、AFTER_PAY_KEYLESS_LIMIT、AFTER_PAY_KEYLESS_WINDOW_MS、PAYMENT_PROOF_RPC_TIMEOUT_MS、ほか 11 個。
 // ============================================================
-import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceAtomic } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceAtomic, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 /**
  * 鍵なし読み取りの回数。公開文はここの値から作る（2026-10-26）。
  *
@@ -139,9 +139,9 @@ export function signupKeylessDailySuccessFragment(): string | null {
  */
 export function freeRangeSentence(): string {
   const check = keylessDailyEnabled()
-    ? `Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} calls per IP each UTC day are free on /api/v1/check, up to ${keylessResolvePerMinute()} a minute. Calls to /api/v1/decision count toward the same ${KEYLESS_DAILY_FREE_LIMIT}. Past it, /api/v1/check answers 402 or 429 with a way to get a free key.`
+    ? `Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} calls per IP each UTC day are free on /api/v1/check and /api/v1/decision together, up to ${keylessResolvePerMinute()} a minute. Past it, /api/v1/check answers 402 or 429: get a free key, or on 402 pay ${overagePriceUsdcLabel()} USDC on Base per call.`
     : `Without a key, /api/v1/check is free up to ${keylessResolvePerMinute()} calls a minute per IP.`;
-  return `${check} /api/v1/find is free up to ${keylessResolvePerMinute()} calls a minute per IP${keylessDailyEnabled() ? " and has no per-day count" : ""}.`;
+  return `${check} /api/v1/find is free up to ${keylessResolvePerMinute()} calls a minute per IP.${keylessDailyEnabled() ? " Find, presign and after-pay have no per-day count." : ""}`;
 }
 
 export const KEYLESS_READ_STOP = "Keyless reads of /decision can be paused by the operator.";

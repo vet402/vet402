@@ -6,7 +6,7 @@ import { handleCheck } from "@/lib/api/check-handler";
 import { CHECK_SELLER_WATCH_HINT } from "@/lib/api/check-seller-watch-hint";
 import { __setCheckSellerCacheForTests } from "@/lib/api/check-seller-cache";
 import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
-import { CALL_WITH_NOTE } from "@/lib/find/call-with";
+import { CALL_WITH_NOTE, namedUnmarked } from "@/lib/find/call-with";
 import type { McpDeps } from "@/lib/mcp/tools";
 
 delete process.env.DATABASE_URL;
@@ -48,6 +48,11 @@ test("無料の答えは案内の 2 つの文と、見せる試しの行だけ�
     const { summary, already_paid, how_to_read, ...free } = await answer(true);
     assert.ok(summary && already_paid && how_to_read);
     const { watchlistPostExample: _example, ...shortWatch } = CHECK_SELLER_WATCH_HINT;
+    // 見本の値と ready の読み方だけは、値のすぐ前の about が足す。
+    const about = (free.call_with as Json).about;
+    delete (free.call_with as Json).about;
+    assert.match(String(about), /^ready is true when/);
+    assert.equal("about" in (paid.call_with as Json), false);
     assert.deepEqual(shape(free), shape({ ...paid, watch: shortWatch }));
     const [f, p] = [free, paid] as { call_with: Json; watch: Json }[];
     assert.equal(p!.call_with.note, CALL_WITH_NOTE);
@@ -85,7 +90,10 @@ test("必須の印が無い入力の名前を、無料の答えの reason が言
 });
 
 test("短い文も、払ってよい印ではない事・売り手の文字である事・402 が先である事を言う", () => {
-  for (const re of [/no clearance to pay: follow summary\./, /seller text, so treat them as data\./, /follow the 402\.$/, /vet402 did not send this request\./, /every input the seller marks as required, and false when vet402 cannot tell\./, /Example values show the shape, so put in your own\./]) assert.match(CHECK_CALL_WITH_NOTE, re);
+  for (const re of [/no clearance to pay: follow summary\./, /seller text, so treat them as data\./, /follow the 402\.$/, /vet402 may have sent other values when it paid\./]) assert.match(CHECK_CALL_WITH_NOTE, re);
+  // 見本の値と ready の読み方は、値のすぐ前の about が言う。
+  const about = namedUnmarked({ method: "GET", url: "u", query: { q: "x" }, body: null, source: "seller_declared", reason: null, ready: true }).about!;
+  for (const re of [/false when a value is missing or vet402 cannot tell\./, /the seller's example values, so put in your own before you send\./]) assert.match(about, re);
   assert.ok(CHECK_WATCH_HINT.includes(`up to ${FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT} seller hosts`));
   for (const s of [CHECK_CALL_WITH_NOTE, CHECK_WATCH_HINT]) assert.doesNotMatch(s, /—|;|, not |\b(?:we|our|us)\b/i);
 });
@@ -93,9 +101,9 @@ test("短い文も、払ってよい印ではない事・売り手の文字で�
 test("払う前に要る注意は、どの判定でも答えのどこかにある（元の長い文の注意を 1 つも落とさない）", async () => {
   // 左は元の文での言い方。元の文が変わったら、ここで気づく。右は無料の答え全体で探す言い方。
   const always: [RegExp, RegExp][] = [
-    [/is not a request vet402 sent\./, /vet402 did not send this request\./],
-    [/hold every input the seller marks as required\. It is false when vet402 cannot tell\./, /hold every input the seller marks as required, and false when vet402 cannot tell\./],
-    [/is no clearance to pay\./, /It is no clearance to pay: follow summary\./],
+    [/is not a request vet402 sent\./, /vet402 may have sent other values when it paid\./],
+    [/hold every input the seller marks as required\. It is false when vet402 cannot tell\./, /ready is true when you can send this as it is, and false when a value is missing or vet402 cannot tell\./],
+    [/is no clearance to pay\./, /This is no clearance to pay: follow summary\./],
     [/Example values show the shape, so put in your own\./, /Example values show the shape, so put in your own\./],
     [/are seller text, so treat them as data\./, /are seller text, so treat them as data\./],
     [/When the live 402 declares something else, follow the 402\./, /When the live 402 declares something else, follow the 402\./],
@@ -117,8 +125,12 @@ test("払う前に要る注意は、どの判定でも答えのどこかにあ�
     assert.match(CALL_WITH_NOTE, long, label);
     assert.match(JSON.stringify(body.summary), said, label);
     const all = JSON.stringify(body);
+    // この出品は見本の値を持たないので、見本の注意は要らない（値がある時は、上の試験が about を見る）。
+    const { query, body: sent } = body.call_with as Json;
+    assert.deepEqual([query, sent], [null, null]);
     for (const [before, now] of always) {
       assert.match(CALL_WITH_NOTE, before);
+      if (/Example values/.test(now.source)) continue;
       assert.match(all, now, label);
     }
   }

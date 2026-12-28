@@ -42,7 +42,7 @@ test("presign の 1 本: 決めた形のまま。見出しの値を入れると�
   assert.ok(parsed.ok);
   assert.deepEqual([parsed.url, parsed.method], [URL_A, "POST"]);
   // 402 の本文の JSON は、売り手の文で引用が切れるので、入れろと言わない。
-  assert.match(PRESIGN_CALL_HOW, /PAYMENT-REQUIRED header .* Stop if that value holds a '\. With no such header, compare it with verified_terms by hand\.$/);
+  assert.match(PRESIGN_CALL_HOW, /PAYMENT-REQUIRED header .* If that value holds a ', stop: it ends the shell quote\. With no such header, send the 402 body as base64\.$/);
   assert.doesNotMatch(PRESIGN_CALL_HOW, /JSON/);
   // 網を名指しした時は、presign も同じ網の掲載を見る。
   assert.equal(words(presignCall({ url: URL_A, network: BASE, asked: true }))[3], `${ENDPOINT}?network=eip155%3A8453`);
@@ -83,7 +83,7 @@ const record = (over: Partial<BeforePayInput> = {}): BeforePayInput => ({
 test("REST の ALLOW: 判定は過去の話で、今する事は do だと先に言い、next に聞いた URL の 1 本が入る", () => {
   const asked = { url: URL_A, method: "GET", listed: "https://api.example.com/v1/weather" };
   const s = beforePaySummary(record(), { mouth: "rest", asked });
-  assert.match(s.answer, /^vet402 says ALLOW\. That is about the past record\. do is your step now, before a new payment\. /);
+  assert.match(s.answer, /^vet402 says ALLOW\. That word is about past purchases\. Before you pay, follow the do field\. /);
   assert.equal(s.do, "compare_first");
   assert.ok(s.next.includes(` \`${presignCall({ url: URL_A, method: "GET", network: BASE })}\` ${PRESIGN_CALL_HOW} If they differ`), s.next);
   assert.match(s.next, /If you hold none, call the URL once without paying to get it\./);
@@ -114,7 +114,7 @@ test("presign の 1 本: 案内する全部の面が、打つ前の同じ条件�
   assert.equal(words(presignCall({ url: URL_A, method: "GET" }).replace("<PAYMENT-REQUIRED header value>", CHALLENGE)).length, 8);
   const quoted = presignCall({ url: URL_A, method: "GET" }).replace("<PAYMENT-REQUIRED header value>", "abc' 'def");
   assert.notEqual(words(quoted).length, 8);
-  const stop = "Stop if that value holds a '.";
+  const stop = "If that value holds a ', stop: it ends the shell quote.";
   assert.ok(PRESIGN_CALL_HOW.includes(stop));
   const yaml = readFileSync("docs/openapi.yaml", "utf8");
   const pages = { openapi: yaml, listings: readFileSync("data/listings/openapi.json", "utf8"), api_md: renderApiMarkdown(), docs_api: String(apiDocEndpoints().find((e) => e.path === "/api/v1/check/presign")!.note) };
@@ -144,7 +144,7 @@ test("売り手の説明: 小数点で文を切らない。指示の文は今ま
 });
 
 test("検索: 送った言い方と違う用途の名で探した時だけ、その名を言う", () => {
-  assert.deepEqual(searchedAs("email verification", jobOf("email verification").terms), { searched_as: ["email check"] });
+  assert.deepEqual(searchedAs("email verification", jobOf("email verification").terms), { searched_as: ["email check"], searched_as_note: "vet402 searched for the names in searched_as in place of your words. A seller can do a related job, so read its own description before you choose it." });
   for (const q of ["weather forecast", "Web Search"]) assert.deepEqual(searchedAs(q, jobOf(q).terms), {}, q);
 });
 

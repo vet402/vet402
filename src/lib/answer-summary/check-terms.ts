@@ -9,7 +9,8 @@ import { amountText, ledgerAmountOf } from "./amount";
 export const CHECK_HOW_TO_READ =
   "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. " +
   "settled: the money moved. delivered: content also came back. A 202 counts in result_unseen. " +
-  "Empty pay_to_flags: no match on the sanctions lists vet402 reads. Empty same_host_listings: looked up when a URL has no record.";
+  "Empty pay_to_flags: no match on the sanctions lists vet402 reads. Empty same_host_listings: looked up when a URL has no record. " +
+  "Letter case counts in a Solana address and not in a 0x address.";
 
 /** 返金を 1 つも待っていない答え（0）には足さない。 */
 export const PAID_UNITS_TEXT =
