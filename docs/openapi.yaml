@@ -4388,7 +4388,7 @@ paths:
                 required: [what_this_checked, payment_record, verdict, recommended_accept, checks, checked, not_checked, as_of, catalog, http_status]
                 properties:
                   what_this_checked: { type: string, description: What this answer read. The format of one unpaid 402 response. }
-                  payment_record: { type: string, description: Says that the purchase record was not read for this answer, and where to read it. }
+                  payment_record: { type: string, description: "Says that the purchase record was not read for this answer, and where to read it." }
                   verdict: { type: string, enum: [ALLOW, WARN, BLOCK], description: The result of the format checks. }
                   recommended_accept: { type: object, nullable: true, description: The cheapest offer in this 402 that passes these checks. }
                   quoted_accept: { type: object, nullable: true, description: "An offer this 402 makes that vet402 can price. It can be on another network than recommended_accept, and vet402 may not purchase it." }

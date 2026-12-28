@@ -11278,8 +11278,7 @@
                       "type": "array"
                     },
                     "payment_record": {
-                      "and where to read it.": null,
-                      "description": "Says that the purchase record was not read for this answer",
+                      "description": "Says that the purchase record was not read for this answer, and where to read it.",
                       "type": "string"
                     },
                     "quoted_accept": {

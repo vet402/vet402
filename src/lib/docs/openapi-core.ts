@@ -29,9 +29,10 @@ export const CORE_ROUTES: Readonly<Record<string, { method: "get" | "post"; abou
     about:
       "Call this after your own wallet paid. Send network and transaction, or paymentResponse, plus the url you paid. It compares the recipient on chain with the listing and returns the delivery record and refund_basis. It does not pay and does not sign.",
   },
+  // 番号を引くだけの口。払う前後の判断に使わないので、答えの欄は 1 段だけ。
   "/api/v1/resolve": {
     method: "get",
-    depth: 2,
+    depth: 1,
     about: "Looks up a URL, domain, address, payee_id or transaction hash and returns the ids vet402 uses for it. No recommendation.",
   },
   "/api/v1/decision": {
