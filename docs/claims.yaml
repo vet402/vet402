@@ -3247,7 +3247,7 @@ claims:
     verified_at: 2026-12-19
   - id: mcp_verify_mandate_disabled
     surface: src/lib/mcp/text.ts
-    quote: "verify_mandate is off until MANDATE_VERIFY_ENABLED is on"
+    quote: "verify_mandate is off on this server"
     means: "既定 off では verify_mandate は tools/list に載らない（tests/helpers/mcp-tools-list-flags-off.ts のフラグ集合）。MCP_ENABLED は別スイッチ"
     check: null
     why_unverifiable: "tests/mcp-route.test.ts が MANDATE_VERIFY_ENABLED=true 時の掲載を固定する"

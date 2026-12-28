@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     return signedJson(request, { error: "rate_limited" }, { status: 429, headers: perCaller });
   }
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], perCaller);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], perCaller, { path: "/api/v1/reliability" });
   if (badQuery) return badQuery;
 
   try {

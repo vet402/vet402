@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams,
     ["agentId", "chain", "origin", "payTo"],
     gate.headers,
+    { path: null },
   );
   if (badQuery) return badQuery;
 

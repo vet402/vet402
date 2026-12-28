@@ -224,6 +224,7 @@ const PUBLIC_TOTAL_READERS: Readonly<Record<string, number>> = {
   "src/lib/observatory/decisions.ts": 3, // 公開判定フィードと合計・/impact の受領証
   "src/lib/observatory/home-example.ts": 1, // ホームの 1 件と窓の件数
   "src/lib/observatory/traceable-by-chain.ts": 1, // 鎖ごとの辿れる 1 件
+  "src/lib/observatory/track-record.ts": 1, // /track-record の前後の結果
   "src/lib/observatory/ledger-export.ts": 1, // export.csv と月次凍結
   "src/lib/observatory/delivery-export.ts": 1, // delivery.csv
   "src/lib/observatory/delivery-feed.ts": 2, // delivery-feed と explain

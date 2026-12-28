@@ -6,18 +6,19 @@
 // 方式の説明は x402 の仕様（specs/schemes/exact と auth-capture）に合わせる。
 // 公開文: we/our/us・セミコロン・ダッシュを使わない。vet402 は資金を預からず、返金もしない。
 // ============================================================
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import type { Metadata } from "next";
-import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
-import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
+import { readDecoration } from "@/lib/public/records-read";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
-import { REFUNDS_Q12_ANSWER, REFUNDS_Q12_LEAD } from "@/lib/x402/refunds-answers";
+import { REFUNDS_LEAD_ANSWER, REFUNDS_Q12_ANSWER, REFUNDS_Q12_LEAD } from "@/lib/x402/refunds-answers";
 
 const REFUNDS_PATH = "/x402/refunds";
-const REFUNDS_UPDATED = "2026-11-12";
+const REFUNDS_PUBLISHED = "2026-11-12";
+const REFUNDS_UPDATED = "2026-12-28";
 
 const REFUNDS_TITLE = "x402 refunds: failed payment and non-delivery";
 const REFUNDS_DESCRIPTION =
@@ -44,7 +45,7 @@ export const metadata: Metadata = pageMetadata({
   description: REFUNDS_DESCRIPTION,
   path: REFUNDS_PATH,
   ogType: "article",
-  publishedTime: REFUNDS_UPDATED,
+  publishedTime: REFUNDS_PUBLISHED,
   modifiedTime: REFUNDS_UPDATED,
 });
 
@@ -52,12 +53,9 @@ export const revalidate = 300;
 
 export default async function RefundsPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const statsRead = await readRecord(() => getObservatoryStatsCached());
-  if (isRecordsUnread(statsRead)) {
-    return <PublicRecordsFailedPage title={REFUNDS_TITLE} />;
-  }
-  const stats = statsRead;
-  const live = stats.l1.settled > 0 && stats.readAt;
+  // 件数は飾り。読めなくても手順と表は出す（その時は数を書かない）。
+  const stats = await readDecoration(() => getObservatoryStatsCached(), null);
+  const live = stats !== null && stats.l1.settled > 0 && stats.readAt;
   const readAt = stats?.readAt ?? null;
   const faqNoContentAnswer = live
     ? refundStatsSentence(stats, readAt!)
@@ -92,7 +90,7 @@ export default async function RefundsPage() {
     headline: REFUNDS_TITLE,
     description: REFUNDS_DESCRIPTION,
     path: REFUNDS_PATH,
-    datePublished: REFUNDS_UPDATED,
+    datePublished: REFUNDS_PUBLISHED,
     dateModified: readAt?.slice(0, 10) ?? REFUNDS_UPDATED,
   });
   const breadcrumb = breadcrumbJsonLd([
@@ -135,6 +133,7 @@ export default async function RefundsPage() {
         </div>
 
         <h1 className="page-title mt-8">{REFUNDS_TITLE}</h1>
+        <p className="doc-p">{REFUNDS_LEAD_ANSWER}</p>
         <p className="doc-p">{REFUNDS_Q12_LEAD}</p>
         <p className="doc-p">
           When an x402 payment fails or the seller does not deliver after settlement, recovery depends on the payment
@@ -230,7 +229,7 @@ export default async function RefundsPage() {
           Read the <code>scheme</code> and <code>extra.paymentFlow</code> of each entry in <code>accepts</code> to see
           which rules apply. Then read the purchases
           vet402 made from that seller: <code>GET /api/v1/check?url=</code> answers with no key, and the hosted MCP
-          server answers the same question for an agent. The steps are in{" "}
+          server answers the same question for an agent.{keylessDailyNote()} The steps are in{" "}
           <Link href="/x402/check-a-seller" className="doc-link">
             How to check an x402 seller before paying
           </Link>

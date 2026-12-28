@@ -23,6 +23,8 @@ import { productionAlternativeGate } from "@/lib/alternatives/confirm";
 import { sellerDetailIsTrimmed } from "@/lib/sellers/detail-cache";
 import { readSellerDetail } from "@/lib/sellers/reader";
 import type { SellerDetail } from "@/lib/sellers/board";
+import { checkFindRows } from "@/lib/find/find-checks";
+import { readListingDetails } from "@/lib/find/declared-schema-read";
 import { readFindAlternatives } from "@/lib/find/reads";
 import { FIND_MIN_DELIVERED_RATE, FIND_WINDOW_DAYS } from "@/lib/find/rank";
 import { readFindUntested, readHostExtras, readL1Purchases, type HostExtras } from "./reads";
@@ -76,6 +78,7 @@ export function productionMcpDeps(): McpDeps {
       db();
       return alternateEndpointRowsForResourceId(resourceIdHex, primaryObservatoryId);
     },
+    listingDetails: (ids) => readListingDetails(db(), ids, FIND_WINDOW_DAYS),
     l1Purchases: (id) => readL1Purchases(db(), id),
     sellerPage: {
       board: getSellerBoardCached,
@@ -92,6 +95,10 @@ export function productionMcpDeps(): McpDeps {
         windowDays: FIND_WINDOW_DAYS,
         ...ctx,
       }),
+    checkFindRows: (rows) => {
+      db();
+      return checkFindRows(rows);
+    },
     findUntested: (like, ctx) => readFindUntested(db(), like, ctx),
     verdictAlternativesIndex: () => getVerdictAlternativesIndexCached(db()),
     verdictAlternativesGate: productionAlternativeGate,

@@ -45,7 +45,6 @@ test("public price-reference docs say Protect rate is null in the first release"
 
 test("public price-reference docs say the surface is behind PRICE_REFERENCE_ENABLED default off", () => {
   const files = [
-    "docs/openapi.yaml",
     "src/lib/docs/api-endpoints-data.tsx",
     "src/app/docs/api/page.tsx",
     ".env.example",
@@ -55,6 +54,11 @@ test("public price-reference docs say the surface is behind PRICE_REFERENCE_ENAB
     assert.match(body, /PRICE_REFERENCE_ENABLED/, `${rel} must name PRICE_REFERENCE_ENABLED`);
     assert.match(body, /default off/i, `${rel} must say default off`);
   }
+  // 2026-12-28 F42: openapi は環境変数の名前を出さず、止まっている印と既定だけを書く。
+  const openapi = readFileSync(join(ROOT, "docs/openapi.yaml"), "utf8");
+  const block = openapi.slice(openapi.indexOf("  /api/v1/price-reference:"), openapi.indexOf("  /api/v1/price-reference/bulk:"));
+  assert.match(block, /x-vet402-status: "off"/);
+  assert.match(block, /Off by default\. While it is off the path answers 404 like an unknown API route\./);
 });
 
 test("OpenAPI and API list name the USD-readable listing floor from the implementation", async () => {

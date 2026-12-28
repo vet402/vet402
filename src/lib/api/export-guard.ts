@@ -11,21 +11,31 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { errorBody } from "@/lib/api/error-body";
+import { queryFault, type QueryRoute } from "@/lib/api/query-fault";
 import { isProduction } from "@/lib/config/env";
 import { getDb } from "@/lib/db/client";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
-/** 知らないクエリ・重複したクエリがあれば 400 の応答、無ければ null。 */
+/**
+ * 知らないクエリ・重複したクエリがあれば 400 の応答、無ければ null。
+ * route を渡した口だけ、どれが余分か（not_read）と直した呼び出し（call）も答える。断る条件は同じ。
+ * 有料の口（paid/check・paid/find）は渡さない。払う前に見える 400 を変えないため。
+ */
 export function rejectUnknownQuery(
   searchParams: URLSearchParams,
   allowed: readonly string[],
   headers: Record<string, string>,
+  route?: QueryRoute,
 ): NextResponse | null {
   const seen = new Set<string>();
   for (const name of searchParams.keys()) {
     if (!allowed.includes(name) || seen.has(name)) {
+      const { message, ...fields } = route
+        ? queryFault(searchParams, allowed, route)
+        : { message: "This route reads only the query parameters in allowed, each once." };
       return NextResponse.json(
-        { error: "invalid_query", allowed: [...allowed] },
+        errorBody({ error: "invalid_query", message, allowed: [...allowed], ...fields }),
         { status: 400, headers },
       );
     }

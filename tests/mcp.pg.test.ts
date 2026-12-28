@@ -23,6 +23,32 @@ import type { CheckEndpointOutput, CheckSellerOutput, FindSellersOutput } from "
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
+/** 短い text の道具で、必ず本文と同じ値で載る欄。 */
+const MUST_IN_TEXT: Record<string, readonly string[] | undefined> = {
+  check_x402_seller: ["summary", "canonical_url", "recommendation", "reason_codes", "verified_terms", "record_url", "as_of"],
+  check_after_payment: ["summary", "refund_basis", "as_of"],
+  find_x402_sellers: ["note", "known_jobs", "next_action", "truncated"],
+  check_my_x402_endpoint: ["host", "on_record", "l0", "l1", "l1_failure_modes", "fix_first_url", "notes", "record_url", "truncated"],
+  gateway_pay_plan: ["address", "can_pay", "next", "fees_status", "notes"],
+};
+
+/** t の値が、入れ子の先まで s の同じ場所の値と同じ。 */
+function inside(t: unknown, s: unknown, at: string): void {
+  if (Array.isArray(t)) {
+    assert.ok(Array.isArray(s), at);
+    t.forEach((x, i) => inside(x, s[i], `${at}[${i}]`));
+    return;
+  }
+  if (t !== null && typeof t === "object") {
+    for (const [k, v] of Object.entries(t)) {
+      assert.ok(s !== null && typeof s === "object" && k in s, `${at}.${k}`);
+      inside(v, (s as Record<string, unknown>)[k], `${at}.${k}`);
+    }
+    return;
+  }
+  assert.equal(t, s, at);
+}
+
 if (!TEST_DB) {
   test("mcp entry (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
 } else {
@@ -93,6 +119,7 @@ if (!TEST_DB) {
           network: o.network,
           payTo: PAY_TO,
           priceAmount: "10000",
+          priceAsset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
           description: o.description ?? null,
           status: o.status ?? "active",
           canonicalUrl: c.url,
@@ -244,7 +271,23 @@ if (!TEST_DB) {
       const result = r.json.result as { isError?: boolean; structuredContent?: Record<string, unknown>; content: { type: string; text: string }[] };
       assert.ok(result, r.text.slice(0, 300));
       if (result.structuredContent) {
-        assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent, "TextContent は structuredContent と同じ JSON");
+        // 2026-12-28 F21: text は structuredContent と同じ名前の欄を持つ JSON 1 行（長い道具では短い）。
+        // 短くしない道具は丸ごと一致。短くする道具は、入れ子の値まで全部が本文と同じで、払うかを決める欄が欠けない。
+        const { more, ...line } = JSON.parse(result.content[0].text) as Record<string, unknown>;
+        assert.ok(!result.content[0].text.includes("\n"));
+        const must = MUST_IN_TEXT[name];
+        if (!must) {
+          assert.equal(more, undefined, name);
+          assert.deepEqual(line, result.structuredContent, name);
+        } else {
+          assert.match(String(more), /^The full answer is in structuredContent/, name);
+          inside(line, result.structuredContent, name);
+          for (const key of must) assert.deepEqual(line[key], result.structuredContent[key], `${name}: ${key}`);
+          for (const key of ["ignored_arguments", "ignored_note"]) assert.deepEqual(line[key], result.structuredContent[key], `${name}: ${key}`);
+          if (name === "check_x402_seller" && result.structuredContent.recommendation !== "ALLOW") {
+            for (const key of ["reasons", "alternatives", "not_in_catalog"]) assert.deepEqual(line[key], result.structuredContent[key], `${name}: ${key}`);
+          }
+        }
       }
       assert.ok(Buffer.byteLength(r.text) <= 16 * 1024, `${name} の応答が 16KB を超えた: ${Buffer.byteLength(r.text)}`);
       return { result, text: r.text };
@@ -278,9 +321,12 @@ if (!TEST_DB) {
         // 2026-11-22: 配達を確かめた受取先は網ごとの一覧にも載る（payTo は EVM なので小文字）
         for (const v of o.verified_pay_to_by_network) assert.equal(v.pay_to, v.pay_to.toLowerCase());
         if (o.verified_terms) assert.ok(o.verified_pay_to_by_network.some((v) => v.pay_to === o.verified_terms!.pay_to && v.network === o.verified_terms!.network));
-        // pay_to は verified_terms と verified_pay_to_by_network の中にだけある
-        const withoutTerms = JSON.stringify({ ...o, verified_terms: null, verified_pay_to_by_network: [] });
-        assert.ok(!withoutTerms.toLowerCase().includes(PAY_TO), "pay_to が verified_terms・verified_pay_to_by_network の外に出た");
+        // pay_to は verified_terms と verified_pay_to_by_network と、verified_terms を写した summary.record.last_paid_to にだけある
+        assert.ok(o.summary);
+        assert.equal(o.summary.record.last_paid_to, o.verified_terms?.pay_to ?? null);
+        const summary = { ...o.summary, record: { ...o.summary.record, last_paid_to: null } };
+        const withoutTerms = JSON.stringify({ ...o, summary, verified_terms: null, verified_pay_to_by_network: [] });
+        assert.ok(!withoutTerms.toLowerCase().includes(PAY_TO), "pay_to が決めた欄の外に出た");
       });
 
       await t.test("#4 ① にカタログに無い URL（同じホストに出品あり／なし）", async () => {
@@ -416,11 +462,12 @@ if (!TEST_DB) {
           assert.equal(best.delivered_30d, 2, "30 日の外の配達は数えない");
           assert.ok(!o.sellers.some((s: { url: string }) => s.url.includes("weather.old.example")), "30 日の内に配達の無い出品は出さない");
           assert.deepEqual(o.untested.map((s: { url: string }) => s.url), ["https://weather.untested.example/a"]);
+          assert.equal(o.untested[0].price_usd, 0.01);
           assert.equal(o.untested[0].record_url, `https://vet402.com/observatory/e/${untested}`);
           const shop = o.sellers.find((s: { url: string }) => s.url === "https://weather.shop.example/v1/forecast");
           assert.ok(shop);
           assert.equal(shop.text_source, "seller");
-          assert.ok(Array.from(shop.seller_description as string).length <= 200);
+          assert.ok(Array.from(shop.seller_description as string).length <= 500);
           assert.ok(!/[\n\r\u0000\u2028\u2029]/.test(shop.seller_description ?? ""));
           assert.equal(shop.price_usd, 0.01);
           for (const s of [...o.sellers, ...o.untested]) assert.equal(s.text_source, "seller");

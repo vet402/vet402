@@ -5,6 +5,7 @@ import { getEndpoint, payeesByEndpoint } from "@/lib/resolve/lookup";
 import { UUID_RE } from "@/lib/validation/uuid";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { ENDPOINT_ID_MESSAGE, errorBody, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 
 // §9.1: GET /api/v1/endpoints/{endpoint_id} — sha256（§5）でも既存 uuid でも引ける。
 export const dynamic = "force-dynamic";
@@ -17,11 +18,11 @@ export async function GET(request: NextRequest, context: RouteContext) {
   if (!gate.ok) return gate.response;
   const { endpointId } = await context.params;
   if (!SHA256_HEX_RE.test(endpointId) && !UUID_RE.test(endpointId)) {
-    return NextResponse.json({ error: "invalid_endpoint_id" }, { status: 400, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "invalid_endpoint_id", message: ENDPOINT_ID_MESSAGE }), { status: 400, headers: gate.headers });
   }
   try {
     const endpoint = await getEndpoint(endpointId);
-    if (!endpoint) return NextResponse.json({ error: "not_found" }, { status: 404, headers: gate.headers });
+    if (!endpoint) return NextResponse.json(errorBody({ error: "not_found", message: `No listing has this id. ${ENDPOINT_ID_MESSAGE}` }), { status: 404, headers: gate.headers });
     const payees = await payeesByEndpoint(endpointId);
     return NextResponse.json(
       {
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     );
   } catch (error) {
     logServerErrorSafe("endpoints.get", error);
-    return NextResponse.json({ error: "unavailable" }, { status: 503, headers: gate.headers });
+    return NextResponse.json(errorBody({ error: "unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers: gate.headers });
   }
 }
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

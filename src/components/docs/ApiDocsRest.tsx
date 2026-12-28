@@ -1,3 +1,4 @@
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import Link from "next/link";
 import ApiEndpointsSection from "@/components/docs/ApiEndpointsSectionLazy";
 import TrackedLink from "@/components/site/TrackedLink";
@@ -40,7 +41,7 @@ import {
   LocalToolNames,
 } from "@/components/docs/local-mcp-tools";
 import { SELLER_GATE_DEFAULT_SENTENCE } from "@/lib/connect/snippets";
-import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_FREE_LIMIT, MCP_TOOL_DAILY_NOTE } from "@/lib/keyless-daily/config";
 
 const SELLER_FIX_LABEL: Record<SellerCanFix, string> = { yes: "Yes", partly: "Partly", no: "No", "n/a": "n/a" };
 
@@ -65,7 +66,7 @@ export default function ApiDocsRest({ inviteRequired }: { inviteRequired: boolea
           </p>
           <CodeBlock label="Cursor mcp.json" code={MCP_DOCS_CONNECT_CURSOR} />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
-            Same URL for Claude Code, Claude Desktop, and any MCP client that speaks Streamable HTTP. Setup and example
+            {MCP_TOOL_DAILY_NOTE} check_x402_seller is not in that count. Same URL for Claude Code, Claude Desktop, and any MCP client that speaks Streamable HTTP. Setup and example
             chat prompts live on{" "}
             <Link href="/docs/mcp" className="doc-link">
               /docs/mcp
@@ -91,10 +92,10 @@ export default function ApiDocsRest({ inviteRequired }: { inviteRequired: boolea
           <CodeBlock
             label="curl: resolve a URL to its resource_id, then read the decision"
             code={`# 1. the URL that answers 402 -> its resource_id
-curl "${SITE_URL}/api/v1/resolve?q=https://api.exa.ai/search"
+curl '${SITE_URL}/api/v1/resolve?q=https://api.exa.ai/search'
 
 # 2. resource_id -> facts + ALLOW / WARN / BLOCK in one document
-curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb/decision?role=payer"`}
+curl '${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb/decision?role=payer'`}
           />
           <TryItPanel path="/api/v1/resolve?q=https://api.exa.ai/search" label="GET /api/v1/resolve" />
           <TryItPanel
@@ -110,7 +111,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             </a>
             ) and the L0-L2 facts behind them. Without a key,{" "}
             <code className="text-brand-deep">/decision</code> answers {keylessDecisionPerMinute()} requests per minute per IP
-            and <code className="text-brand-deep">/resolve</code> {keylessResolvePerMinute()}. Past that you get 429{" "}
+            and <code className="text-brand-deep">/resolve</code> {keylessResolvePerMinute()}.{keylessDailyNote()} /resolve is not in that count. Past the per-minute rate you get 429{" "}
             <code>rate_limited</code> with a <code>Retry-After</code> under 60 seconds. A URL that
             is not in the catalog comes back from <code>/resolve</code> with no{" "}
             <code>resource</code> (and, when nothing on its host is on record either, an empty{" "}
@@ -137,7 +138,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           </p>
           <CodeBlock
             label="curl: read an endpoint's real purchase receipts"
-            code={`curl "${SITE_URL}/api/v1/observatory/endpoints/521e929e-5f89-4603-a964-d1812caf118f/purchases"`}
+            code={`curl '${SITE_URL}/api/v1/observatory/endpoints/521e929e-5f89-4603-a964-d1812caf118f/purchases'`}
           />
           <TryItPanel
             path="/api/v1/observatory/endpoints/521e929e-5f89-4603-a964-d1812caf118f/purchases"
@@ -162,7 +163,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           </p>
           <CodeBlock
             label="curl: read the public accuracy ledger"
-            code={`curl "${SITE_URL}/api/v1/accuracy"`}
+            code={`curl '${SITE_URL}/api/v1/accuracy'`}
           />
           <TryItPanel path="/api/v1/accuracy" label="GET /api/v1/accuracy" />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
@@ -180,7 +181,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           </p>
           <CodeBlock
             label="curl: preview the canonical payee-verify message"
-            code={`curl "${SITE_URL}/api/v1/payees/verify?wallet=0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045&name=Acme%20API"`}
+            code={`curl '${SITE_URL}/api/v1/payees/verify?wallet=0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045&name=Acme%20API'`}
           />
           <TryItPanel
             path="/api/v1/payees/verify?wallet=0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045&name=Acme%20API"
@@ -201,7 +202,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           <CodeBlock
             label="curl: deprecated payee score"
             code={`curl -H "Authorization: Bearer vouch_live_…" \\
-  "${SITE_URL}/api/v1/payees/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045/score"`}
+  '${SITE_URL}/api/v1/payees/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045/score'`}
           />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
             This 0 to 100 payee score was deprecated in September 2026 and remains for callers still migrating. New work uses{" "}
@@ -358,8 +359,12 @@ console.log(d.recommendation, d.reason_codes);`}
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">SDK: gate a payment</h3>
         <p className="text-[0.8125rem] text-brand">
           Gate the payment on the resource decision for the URL, not on the payee wallet score.
-          Pay when <code>recommendation</code> is <code>ALLOW</code> and <code>degraded</code> is
-          false. A missing resource, a WARN, a BLOCK, or a degraded read stays unpaid.
+          Pay when <code>recommendation</code> is <code>ALLOW</code>, <code>degraded</code> is false, and the
+          payTo, asset, amount and network of the 402 you hold match <code>verified_terms</code>. A missing
+          resource, a WARN, a BLOCK, a degraded read, or a 402 that differs stays unpaid.
+          <code>verified_terms.amount</code> has 6 decimals. On BNB Chain multiply it by 10^12, and on Stellar by 10,
+          before you compare.
+          <code>POST /api/v1/check/presign</code> compares the whole 402 for you.
         </p>
         <CodeBlock
           label="TypeScript: gate a payment on the resource decision"
@@ -371,11 +376,24 @@ const { resource } = await vouch.resolve("https://api.exa.ai/search");
 if (!resource?.resource_id) throw new Error("not in the vet402 catalog");
 const d = await vouch.getDecision(resource.resource_id, { role: "payer" });
 
-if (d.recommendation === "ALLOW" && d.degraded === false) {
+// the unpaid 402 of the seller, and the option your wallet is about to sign (x402 v2, USDC on Base)
+const unpaid = await fetch("https://api.exa.ai/search", { method: "POST" });
+const terms = JSON.parse(atob(unpaid.headers.get("PAYMENT-REQUIRED") ?? "e30="));
+const offer = terms.accepts?.find((a: { network: string }) => a.network === "eip155:8453");
+
+const t = d.verified_terms;
+const sameTerms =
+  !!t && !!offer &&
+  offer.network === t.network &&
+  offer.payTo.toLowerCase() === t.pay_to.toLowerCase() &&
+  offer.asset.toLowerCase() === t.asset.toLowerCase() &&
+  offer.amount === t.amount;
+
+if (d.recommendation === "ALLOW" && d.degraded === false && sameTerms) {
   // the caller pays from here. this sample does not sign or send
   console.log("gate open", d.recommendation, d.degraded);
 } else {
-  console.error(d.recommendation, d.reason_codes, d.degraded);
+  console.error(d.recommendation, d.reason_codes, d.degraded, { sameTerms });
 }`}
         />
 
@@ -384,7 +402,8 @@ if (d.recommendation === "ALLOW" && d.degraded === false) {
           This sample checks the payee wallet score. It does not call the resource decision. A
           wallet score can read ALLOW when the decision for one URL paid to that wallet reads WARN
           or BLOCK. Call getDecision for that URL. Pay only when recommendation is ALLOW and
-          degraded is false.
+          degraded is false. The payTo, asset, amount and network of the 402 you hold must also match
+          verified_terms.
         </p>
         <CodeBlock
           label="TypeScript: read a payee wallet score with SpendGuard"
@@ -608,8 +627,7 @@ app.use("/api/paid", createExpressGate({
                   enough to condemn the address, not enough to pass it either.
                 </td>
                 <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                  Decide deliberately rather than by default: allow it under a spend ceiling, queue
-                  it for review, or require a second signal.
+                  Hold the payment until a person decides, or require a second signal.
                 </td>
               </tr>
               <tr>

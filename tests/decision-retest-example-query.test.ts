@@ -315,16 +315,18 @@ test("retest example candidate cap is 500 and overflow discards every candidate"
   assert.match(src, /export const RETEST_EXAMPLE_CANDIDATE_LIMIT = 500;/);
 });
 
-test("public copy names the flag and does not claim the new path while it is off", () => {
+test("public copy says the default and does not claim the new path while it is off", () => {
   const methodology = readFileSync(join(process.cwd(), "src/app/observatory/methodology/page.tsx"), "utf8");
   const llms = readFileSync(join(process.cwd(), "public/llms.txt"), "utf8");
   assert.match(methodology, /DECISION_RETEST_EXAMPLE_QUERY/);
   assert.match(methodology, /while that flag is off/i);
-  assert.match(llms, /DECISION_RETEST_EXAMPLE_QUERY/);
+  // 2026-12-28 F42: AI 向けの文には環境変数の名前を出さず、既定の動きだけを書く。
+  assert.doesNotMatch(llms, /DECISION_RETEST_EXAMPLE_QUERY/);
+  assert.match(llms, /By default a seller retest purchase on a URL with an added query does not change the catalog listing decision\./);
   const added = [methodology, llms]
     .join("\n")
     .split("\n")
-    .filter((line) => line.includes("DECISION_RETEST_EXAMPLE_QUERY") || /example query/i.test(line))
+    .filter((line) => line.includes("DECISION_RETEST_EXAMPLE_QUERY") || /example query|retest purchase on a URL/i.test(line))
     .join("\n");
   assert.equal(added.includes("—"), false, "new public copy must not use an em dash");
   assert.equal(added.includes(";"), false, "new public copy must not use a semicolon");

@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   const gate = await publicRateLimit(request, "erc8004-check", RL_LIMIT, RL_WINDOW_MS);
   if (!gate.ok) return gate.response;
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, ["chain", "agentId", "client", "feedbackIndex"], gate.headers);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, ["chain", "agentId", "client", "feedbackIndex"], gate.headers, { path: null });
   if (badQuery) return badQuery;
 
   const chain = request.nextUrl.searchParams.get("chain");

@@ -2,6 +2,7 @@
 // 2026-12-25: with PAID_CHANGE_NOTIFY=1 seller watches exist (POST /api/v1/watchlist, targetType seller), so the page
 // shows how to add one. With the flag off it says alerts do not exist yet and records interest as waitlist rows with
 // interest seller_watch and host=<seller host>. ?url= or ?host= fills the host.
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import type { Metadata } from "next";
 import Link from "next/link";
 import MonoCode from "@/components/connect/MonoCode";
@@ -53,8 +54,8 @@ function plainHost(host: string): string {
 export function watchAddCurl(host: string): string {
   const target = plainHost(host) || "api.example.org";
   return [
-    `curl -s -X POST -H "Authorization: Bearer $VET402_API_KEY" -H "Content-Type: application/json" \\`,
-    `  https://vet402.com/api/v1/watchlist -d '{"targetType":"seller","target":"${target}"}'`,
+    `curl -s -X POST -H "Authorization: Bearer $VET402_API_KEY" -H 'Content-Type: application/json' \\`,
+    `  'https://vet402.com/api/v1/watchlist' -d '{"targetType":"seller","target":"${target}"}'`,
   ].join("\n");
 }
 
@@ -102,7 +103,7 @@ export function WatchArticle({ initialHost = "", alertsOpen = false }: { initial
         <Link href="/docs/api" className="doc-link">
           GET /api/v1/check?url=
         </Link>
-        .
+        .{keylessDailyNote()}
       </p>
       <h2 className="sec-head mt-10">Ask for alerts on this seller</h2>
       <p className="doc-p">vet402 does not charge a card on this form.</p>

@@ -109,7 +109,7 @@ function fitRow(url: string, desc: string, delivered = 8, attempts = 10): FindLi
     resourceKey: url.replace(/^https:\/\//, ""),
     url,
     description: desc,
-    priceAmount: "1000",
+    priceAsset: null, priceAmount: "1000",
     network: "eip155:8453",
     method: "GET",
     delivered30d: delivered,

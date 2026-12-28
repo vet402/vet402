@@ -8,6 +8,8 @@ import { listPurchaseReceiptsByPurchase } from "@/lib/receipts/purchase-receipt-
 import { PURCHASE_RECEIPT_DOCS, PURCHASE_RECEIPT_LICENSE } from "@/lib/receipts/purchase-receipt-public";
 import { signedJson } from "@/lib/signing/response-signature";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { errorBody, PURCHASE_ID_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
+import { parsePurchaseRef, purchaseUuidOf } from "@/lib/observatory/purchase-ref";
 
 /**
  * GET /api/v1/receipts/{purchase_id} — 1 つの購入の受領証すべて、新しい順（A-L4 R5）。
@@ -23,25 +25,34 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pur
   if (!gate.ok) return gate.response;
   const headers = withNoindex(gate.headers);
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], headers);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [], headers, { path: null });
   if (badQuery) return badQuery;
 
-  const { purchaseId } = await context.params;
+  const ref = parsePurchaseRef((await context.params).purchaseId);
+  if (!ref) {
+    return NextResponse.json(
+      errorBody({ error: "invalid_purchase_id", message: PURCHASE_ID_MESSAGE, documentation: PURCHASE_RECEIPT_DOCS }),
+      { status: 400, headers },
+    );
+  }
   const db = getDb();
-  if (!db) return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers });
+  if (!db) return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers });
   try {
-    const receipts = await listPurchaseReceiptsByPurchase(db, purchaseId);
-    if (receipts === "invalid") {
-      return NextResponse.json({ error: "invalid_purchase_id", documentation: PURCHASE_RECEIPT_DOCS }, { status: 400, headers });
-    }
-    if (receipts === "missing_table" || receipts.length === 0) {
+    const purchaseId = await purchaseUuidOf(db, ref);
+    const receipts = purchaseId ? await listPurchaseReceiptsByPurchase(db, purchaseId) : [];
+    if (receipts === "invalid" || receipts === "missing_table" || receipts.length === 0) {
       return NextResponse.json(
-        { error: "not_found", receipts_enabled: receipts !== "missing_table", documentation: PURCHASE_RECEIPT_DOCS },
+        errorBody({
+          error: "not_found",
+          message: `vet402 has published no receipt for this purchase. ${PURCHASE_ID_MESSAGE}`,
+          receipts_enabled: receipts !== "missing_table",
+          documentation: PURCHASE_RECEIPT_DOCS,
+        }),
         { status: 404, headers },
       );
     }
     const body = {
-      purchase_id: purchaseId.toLowerCase(),
+      purchase_id: purchaseId,
       current: receipts[0],
       history: receipts.slice(1),
       retrieved_at: new Date().toISOString(),
@@ -51,7 +62,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pur
     return signedJson(request, body, { status: 200, headers: withNoindex({ ...gate.cacheHeaders }) });
   } catch (error) {
     logServerErrorSafe("purchase_receipts.one", error);
-    return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers });
+    return NextResponse.json(errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }), { status: 503, headers });
   }
 }
 

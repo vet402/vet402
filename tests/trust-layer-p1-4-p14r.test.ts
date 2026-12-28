@@ -189,7 +189,7 @@ function listing(url: string, description: string, capabilityTags?: string[]): F
     description,
     observatoryId: `00000000-0000-4000-8000-${idTail}`,
     network: "eip155:8453",
-    priceAmount: "10000",
+    priceAsset: null, priceAmount: "10000",
     delivered30d: 15,
     paidAttempts30d: 18,
     resultUnseen30d: 0,

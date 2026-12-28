@@ -7,6 +7,7 @@
 // config は MCP_DOCS_CONNECT_CURSOR の vet402 の中身を JSON.stringify して base64 にしたもの（試験が同じ式で突き合わせる）。
 // 公開英語: we・em-dash・セミコロンを使わない。頁（サーバ）で読み、InstallTabs には値だけを渡す。
 // ============================================================
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-connect-cursor-json";
 
 export const MCP_URL = "https://vet402.com/mcp";
@@ -76,7 +77,7 @@ export const MCP_INSTALL_TABS: readonly InstallTab[] = [
     id: "skill",
     label: "Skill",
     intro:
-      "Save SKILL.md as check-x402-before-paying/SKILL.md inside the skills folder of your agent. Without the MCP server, the skill calls GET /api/v1/check, which needs no key.",
+      "Save SKILL.md as check-x402-before-paying/SKILL.md inside the skills folder of your agent. Without the MCP server, the skill calls GET /api/v1/check, which needs no key." + keylessDailyNote(),
     // 2026-12-22: skills.sh（npx skills）の案内は外した。上位が偽スキルで埋まった（JFrog 2026-12-21）。
     code: `mkdir -p .claude/skills/${SKILL_NAME} && curl -sL https://vet402.com${SKILL_WELL_KNOWN_PATH} -o .claude/skills/${SKILL_NAME}/SKILL.md`,
     codeLabel: "Agent skill",

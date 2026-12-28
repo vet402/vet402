@@ -3,21 +3,27 @@
 // 入口: FindDeps、FIND_RULE、handleFind。
 // ============================================================
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
+import type { QueryRoute } from "@/lib/api/query-fault";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
-import { priceUsdOf, redactSellerInstructions, sanitizeSellerText } from "@/lib/mcp/tools";
-import { ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
+import { listingPriceUsd } from "@/lib/find/price-usd";
+import { sellerDescription } from "@/lib/find/seller-text";
+import { ABSOLUTE_URL_ERROR, ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
+import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type FindListing } from "@/lib/find/reads";
 import { pct1 } from "@/lib/util/pct";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
-import { FIND_MAX_ALTERNATIVES, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower } from "./rank";
+import { FIND_LIMIT_MAX, FIND_MAX_ALTERNATIVES, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower, WILSON_MEANING } from "./rank";
 import {
   parseCallFilter,
+  payAssetForMaxUsd,
   emptyLeftOut,
   type CallFilterActive,
 } from "./call-filter";
-import { readDeclaredSchemas, type DeclaredSchemaReader } from "./declared-schema-read";
+import { listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
+import { checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
+import { FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import {
   parsePayWith,
   rankPayable,
@@ -30,13 +36,14 @@ import {
 } from "./pay-with";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
-import { callWithFor } from "./call-with";
+import { callWithFor, callWithUnreadable } from "./call-with";
 import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
-import { jobOf, jobOfPath, redactFindInput, type ParsedJob } from "./terms";
+import { jobOf, jobOfPath, phraseJobOf, redactFindInput, unreadWordsOf, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
 
 import {
   allowedFindQueryKeys,
+  freeFindQueryKeys,
   FIND_CAPABILITY_TAGS_DOCS,
   parseFindDiscoveryOptions,
 } from "./find-discovery-query";
@@ -73,17 +80,81 @@ export type FindDeps = {
   payWithRecords?: PayWithReader;
   /** call=plain_get の declared_schema 読み手。省略時は db で readDeclaredSchemas。 */
   declaredSchemas?: DeclaredSchemaReader;
+  /** 答えに載せる出品の宣言と、網ごとの配達。省略時は db で readListingDetails。読めなければ付けずに答える。 */
+  listingDetails?: ListingDetailReader;
+  /** check と同じ判定。省略時は db がある時だけ checkFindRows（本番は必ず通る）。 */
+  checkRows?: FindRowsChecker;
+  /** 判定の読みの上限（試験だけが変える）。 */
+  checkDeadlineMs?: number;
 };
 
 
 
 export const FIND_USES_RULE =
-  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order.`;
+  `A job can also name one of these uses: ${Object.keys(USE_TOPICS).sort((a, b) => a.localeCompare(b)).join(", ")}. A listing matches a use only when its URL path names it and its description does too. When a job asks to send, book, buy, order, create or update something, also as sending or booking, the uses are left out unless the action is the use itself, as in create a qr code or convert currency. A verb right after a use is read as a noun, as in reddit post. A use right after not, no, without, except, never or non is left out. With two uses, the main one must match: the last one named before the first preposition, the last one named when none is before it, or summarize when it comes first. The others only raise the order. A use with to in its name, such as text to speech, is left out when the job names it the other way round. A job of two to five words that names no use matches listings whose URL path or description holds those words together. Within one fit, a listing comes first when a URL path segment is made of words from the job, as /weather is for weather forecast.`;
+
+const FIND_RULE_COUNT = "At most three are returned.";
 
 export const FIND_RULE =
   "A pasted URL and a job in plain words use the same match. Use words come from the job, or from the path of the pasted URL. query_terms lists those words in the order they appear. A query of one word is read the same way. A job names an action, an object, or both. Actions are search, convert, translate, scrape, draw and generate. draw and generate are the same action. Objects are image, weather, and the phrase token price. article and text count only when the job also names an action. png, webp, jpg, jpeg, gif, svg and avif count as image. searching counts as search. converting and converter count as convert. translating, translator and translated count as translate. scraping and scraper count as scrape. drawing counts as draw. generating and generator count as generate. articles count as article. texts count as text. Other words are left out unless they name a listed use. A listing matches an action when that word is a path segment, or when the description uses it as a verb or names that action. A past participle placed before a noun, such as scraped pages, does not count. Words inside double quotes do not count. A listing matches an object when that word is a path segment, or when the description uses it as a noun. When the job names an action and an object, a listing must match both. A listing that matches only one is left out. When the job names only an action or only an object, a listing must match that one. " +
   FIND_USES_RULE +
-  " Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. At most three are returned. rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
+  " Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. " +
+  WILSON_MEANING +
+  " A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). paid_attempts_30d counts payments vet402 signed, including ones with no confirmed payment and results it could not judge or caused itself. The pasted URL is left out. A listing that GET /api/v1/check answers BLOCK for is left out and counted in excluded_block. Listings with WARN come after the ones with ALLOW. check holds that answer for each row. vet402 checks the first candidates up to the limit, three more when one of them is not ALLOW, and reads up to two more times when a BLOCK leaves the top. Candidates that were checked and not shown are counted in checked_not_shown. " +
+  FIND_RULE_COUNT +
+  " rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
+
+/** The rule of one answer. With limit it names the number that was applied. */
+function findRuleFor(limit: number | null): string {
+  if (limit === null) return FIND_RULE;
+  return FIND_RULE.replace(FIND_RULE_COUNT, `This request set limit to ${limit}, so at most ${limit} ${limit === 1 ? "is" : "are"} returned.`);
+}
+
+/** 毎回の答えに載せる 1 文。全文は explain=1 で返す（2026-12-28。全文は約 1,000 トークンあり、毎回同じ）。 */
+export function findRuleSummary(limit: number): string {
+  return `Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test, and at most ${limit} ${limit === 1 ? "is" : "are"} returned.`;
+}
+
+/** GET /api/v1/find だけが、3 つとも渡す。有料の検索（/api/v1/paid/find）は渡さず、受ける入力も答えも今までどおり。 */
+export type FindHandlerOptions = {
+  /** limit（1 から FIND_LIMIT_MAX）を受ける。 */
+  allowLimit?: boolean;
+  /** api.exa.ai/search を https://api.exa.ai/search として読む。 */
+  completeUrl?: boolean;
+  /** rule を 1 文にして rule_url を足し、全文は explain=1 の時だけ返す。 */
+  shortRule?: boolean;
+};
+
+const FIND_LIMIT_ERROR = `limit must be sent once, as a whole number from 1 to ${FIND_LIMIT_MAX}, for example limit=5. Leave it out to get up to ${FIND_MAX_ALTERNATIVES} sellers.`;
+
+const FIND_EXPLAIN_ERROR = "explain takes the value 1, for example explain=1. It returns the full ranking rule in rule. Leave it out to get one sentence.";
+
+/** null: 送られていない。"invalid": 範囲外・小数・空・重複。 */
+function parseFindLimit(searchParams: URLSearchParams): number | null | "invalid" {
+  const sent = searchParams.getAll("limit");
+  if (sent.length === 0) return null;
+  if (sent.length > 1 || !/^[1-9]\d?$/.test(sent[0]!)) return "invalid";
+  const n = Number(sent[0]);
+  return n <= FIND_LIMIT_MAX ? n : "invalid";
+}
+
+/** 組み直した呼び出しが、この口の検査を通るか（400 の call に使う）。 */
+function acceptsFindQuery(query: URLSearchParams): boolean {
+  const url = query.get("url");
+  const q = query.get("q");
+  if ((url === null) === (q === null)) return false;
+  if (url !== null ? !isHttpsAbsoluteUrl(url) : q!.trim().length < 3 || q!.trim().length > 80) return false;
+  const pay = parsePayWith(query.get("pay_network"), payAssetForMaxUsd(query));
+  return pay.ok && parseCallFilter(query, pay).ok && parseFindDiscoveryOptions(query).ok && parseFindLimit(query) !== "invalid" && (query.get("explain") ?? "1") === "1";
+}
+
+/** 400 の案内（queryFault）に渡す、無料の find の決まり。 */
+export const findQueryRoute = (params: URLSearchParams): QueryRoute => ({
+  path: "/api/v1/find",
+  accepts: acceptsFindQuery,
+  guess: guessedFindName,
+  form: findQueryForm(params.keys()),
+});
 
 function json(
   request: Request,
@@ -139,15 +210,37 @@ async function prepareFindListings(
   return { listings: pool, protectMeta };
 }
 
-export async function handleFind(request: Request, deps: FindDeps): Promise<Response> {
+export async function handleFind(request: Request, deps: FindDeps, options: FindHandlerOptions = {}): Promise<Response> {
   const url = new URL(request.url);
   const baseHeaders: Record<string, string> = {};
 
-  const allowedQuery = allowedFindQueryKeys(url.searchParams);
-  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders);
+  const limit = options.allowLimit ? parseFindLimit(url.searchParams) : null;
+  if (limit === "invalid") {
+    return json(
+      request,
+      400,
+      { error: "invalid_query", expected: "limit", message: FIND_LIMIT_ERROR, documentation: FIND_DOCS },
+      baseHeaders,
+    );
+  }
+  // 送られた時だけ答えに載せる。省略した答えは欄も文も変えない。
+  const limitField = limit === null ? {} : { limit };
+  const cap = limit ?? FIND_MAX_ALTERNATIVES;
+  const explain = url.searchParams.get("explain");
+  const ruleFields = !options.shortRule
+    ? { rule: findRuleFor(limit) }
+    : { rule: explain === "1" ? findRuleFor(limit) : findRuleSummary(cap), rule_url: FIND_METHOD_URL };
+
+  const allowedQuery = options.completeUrl ? freeFindQueryKeys(url.searchParams) : [...allowedFindQueryKeys(url.searchParams)];
+  // completeUrl は無料の find だけが渡す。有料の find の 400 は変えない。
+  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders, options.completeUrl ? findQueryRoute(url.searchParams) : undefined);
   if (badQuery) {
     const body = await badQuery.json();
     return json(request, 400, { ...body, documentation: FIND_DOCS }, baseHeaders);
+  }
+
+  if (options.shortRule && explain !== null && explain !== "1") {
+    return json(request, 400, { error: "invalid_query", expected: "explain", message: FIND_EXPLAIN_ERROR, documentation: FIND_DOCS }, baseHeaders);
   }
 
   const discoveryParse = parseFindDiscoveryOptions(url.searchParams);
@@ -189,14 +282,14 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
   }
   const discovery = discoveryParse;
 
-  const payParse = parsePayWith(url.searchParams.get("pay_network"), url.searchParams.get("pay_asset"));
+  const payParse = parsePayWith(url.searchParams.get("pay_network"), payAssetForMaxUsd(url.searchParams));
   const callParse = parseCallFilter(url.searchParams, payParse);
   for (const parsed of [callParse, payParse]) {
     if (parsed.ok) continue;
     return json(
       request,
       400,
-      { error: parsed.error, reason: parsed.reason, documentation: FIND_DOCS },
+      { error: parsed.error, reason: parsed.reason, message: PAY_FILTER_MESSAGE, documentation: FIND_DOCS },
       baseHeaders,
     );
   }
@@ -204,11 +297,12 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
   const payWith = payParse.value;
   const callFilter: CallFilterActive | null = callParse.value;
   const emptyCallFilter: Record<string, unknown> = callFilter
-    ? { call: callFilter.call, max_usd: callFilter.maxUsd, left_out: emptyLeftOut() }
+    ? { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: emptyLeftOut() }
     : {};
   const emptyPayWith = payWith ? { pay_with: payWithSummary(payWith, 0, 0) } : {};
 
-  const urlRaw = url.searchParams.get("url");
+  const urlSent = url.searchParams.get("url");
+  const urlRaw = urlSent !== null && options.completeUrl ? completeHttpsUrl(urlSent) : urlSent;
   const qRaw = url.searchParams.get("q");
   const hasUrl = urlRaw !== null;
   const hasQ = qRaw !== null;
@@ -231,7 +325,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       return json(
         request,
         400,
-        { error: "invalid_url", message: ERROR_TEXT.invalid_url, documentation: FIND_DOCS },
+        { error: "invalid_url", message: options.completeUrl ? ERROR_TEXT.invalid_url : ABSOLUTE_URL_ERROR, documentation: FIND_DOCS },
         baseHeaders,
       );
     }
@@ -254,56 +348,43 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
     input = redactFindInput(q);
     job = jobOf(q);
   }
+  // 用途が 1 つも読めない文は、句そのもの（speech to text）を持つ掲載だけを探す。無ければ「読めなかった」と答える。
+  const phraseJob = basis === "q" && job.terms.length === 0 ? phraseJobOf(input) : null;
+  const unread = basis === "q" ? unreadWordsOf(input, phraseJob ? { ...job, terms: [] } : job) : [];
+  const readJob = job;
+  if (phraseJob) job = phraseJob;
   const queryTerms = job.terms;
 
-  if (queryTerms.length === 0) {
-    const asOf = new Date().toISOString();
-    return signedJson(
+  const emptyAnswer = (asOf: string): Response =>
+    signedJson(
       request,
       {
         basis,
         input,
-        query_terms: [],
-        known_jobs: [...KNOWN_JOBS],
+        query_terms: readJob.terms,
+        ...(unread.length > 0 ? { words_not_used: unread } : {}),
+        ...(readJob.terms.length === 0 ? { known_jobs: [...KNOWN_JOBS] } : {}),
         alternatives: [],
-        rule: FIND_RULE,
+        no_match: noMatchOf({ q: basis === "q" ? input : null, terms: readJob.terms, filtered: payWith !== null || discovery.options.filterActive }),
+        ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
         rate_formula: FIND_RATE_FORMULA,
         rules_version: publicRulesVersion(new Date(asOf)),
         as_of: asOf,
         license: FIND_LICENSE,
+        ...limitField,
         ...emptyPayWith,
         ...emptyCallFilter,
       },
       { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
     );
-  }
+
+  if (queryTerms.length === 0) return emptyAnswer(new Date().toISOString());
 
   try {
     const { likes, pathRegex } = readPlanOfJob(job);
-    if (likes.length === 0) {
-      const asOf = new Date().toISOString();
-      return signedJson(
-        request,
-        {
-          basis,
-          input,
-          query_terms: queryTerms,
-          alternatives: [],
-          rule: FIND_RULE,
-          method_url: FIND_METHOD_URL,
-          window_days: FIND_WINDOW_DAYS,
-          rate_formula: FIND_RATE_FORMULA,
-          rules_version: publicRulesVersion(new Date(asOf)),
-          as_of: asOf,
-          license: FIND_LICENSE,
-          ...emptyPayWith,
-          ...emptyCallFilter,
-        },
-        { headers: withNoindex(successHeaders(asOf, baseHeaders)) },
-      );
-    }
+    if (likes.length === 0) return emptyAnswer(new Date().toISOString());
 
     const baseReadCtx: FindAlternativesReadContext | undefined = discovery.options.extended
       ? {
@@ -349,7 +430,11 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
       : protectMeta
         ? protectFindRankingFromMeta(protectMeta)
         : await protectFindRankingForListings(pool);
-    let ranked = payWith ? null : rankFindAlternatives(pool, excludeUrl, undefined, job, protectRanking);
+    const checker: FindRowsChecker | null = deps.checkRows ?? (db ? checkFindRows : null);
+    const readCap = checker ? checkedReadCap(cap) : cap;
+    let ranked = payWith ? null : rankFindAlternatives(pool, excludeUrl, readCap, job, protectRanking);
+    let rankWithout: RankWithout = (blocked) =>
+      rankFindAlternatives(withoutBlocked(pool, blocked), excludeUrl, readCap, job, protectRanking).alternatives;
     let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
     let payWithTop: Record<string, unknown> = {};
     let callFilterTop: Record<string, unknown> = emptyCallFilter;
@@ -368,29 +453,41 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
             if (!db) throw new Error("find: DATABASE_URL is not configured");
             return readDeclaredSchemas(db, ids);
           });
-        const schemaMap = await schemaReader([...new Set(pool.map((s) => s.observatoryId))]);
+        const schemaMap = callFilter.call ? await schemaReader([...new Set(pool.map((s) => s.observatoryId))]) : new Map<string, unknown>();
         plainGetOpt = {
           callFilter,
           schemaFor: (id: string) => schemaMap.get(id),
         };
       }
-      const out = await rankPayable(pool, {
+      const payOpts = {
         excludeUrl,
         job,
         protectRanking,
-        cap: FIND_MAX_ALTERNATIVES,
+        cap: readCap,
         payWith,
         reader,
         plainGet: plainGetOpt,
-      });
+      };
+      const out = await rankPayable(pool, payOpts);
+      // 支払いの記録は最初に候補の全部を読んである。付け直しでは読み直さない。
+      rankWithout = async (blocked) =>
+        blocked.size === 0
+          ? out.alternatives
+          : (await rankPayable(withoutBlocked(pool, blocked), { ...payOpts, reader: async () => out.records })).alternatives;
       payRecords = out.records;
       ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
       payWithTop = { pay_with: payWithSummary(payWith, out.payable, out.notPayable) };
       if (callFilter) {
-        callFilterTop = { call: callFilter.call, max_usd: callFilter.maxUsd, left_out: out.leftOut };
+        callFilterTop = { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: out.leftOut };
       }
     }
-    const rankedList = ranked!.alternatives;
+    const picked = checker ? await readChecks(() => pickChecked(rankWithout, cap, checker), deps.checkDeadlineMs) : null;
+    const rankedList = picked ? picked.rows : ranked!.alternatives;
+    const excludedBlock = picked ? { excluded_block: picked.excludedBlock, checked_not_shown: picked.notShown } : {};
+    if (phraseJob && rankedList.length === 0 && !picked?.excludedBlock) return emptyAnswer(asOf);
+    const detailReader: ListingDetailReader | null =
+      deps.listingDetails ?? (db ? (ids) => readListingDetails(db, ids, FIND_WINDOW_DAYS) : null);
+    const details = await listingDetailsOrEmpty(detailReader, rankedList.map((s) => s.observatoryId));
 
     return signedJson(
       request,
@@ -398,25 +495,30 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         basis,
         input,
         query_terms: queryTerms,
+        ...(unread.length > 0 && !phraseJob ? { words_not_used: unread, ...(options.shortRule && rankedList.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}) } : {}),
         alternatives: rankedList.map((s, i) => {
           const judged = findJudgedAttempts(s);
           const wilson = wilsonLower(s.delivered30d, judged);
           const meta = protectMeta?.get(s.resourceKey.toLowerCase());
+          const detail = details?.get(s.observatoryId);
           const base = {
             url: s.url,
-            seller_description: redactSellerInstructions(sanitizeSellerText(s.description)),
+            seller_description: sellerDescription(s.description),
             text_source: "seller" as const,
-            price_usd: priceUsdOf(s.priceAmount),
+            price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
             network: s.network,
             delivered_30d: s.delivered30d,
+            ...(detail ? { delivered_by_network: detail.deliveredByNetwork } : {}),
             paid_attempts_30d: s.paidAttempts30d,
             result_unseen_30d: s.resultUnseen30d ?? 0,
             delivered_rate_pct: pct1(s.delivered30d, judged),
             last_paid_test_at: s.lastAttemptAt,
+            ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
             record_url: recordUrlOf(s.observatoryId),
+            ...(picked ? { check: picked.checks.get(s.observatoryId)! } : {}),
             rank: i + 1,
             next: i + 1 < rankedList.length ? i + 2 : null,
-            call_with: callWithFor(s),
+            call_with: details === null ? callWithUnreadable(s) : callWithFor(s, detail?.declared),
           };
           const payFields = payRecords ? payWithPublicFields(payRecords.get(s.observatoryId)!) : {};
           if (!discovery.options.extended) return { ...base, ...payFields };
@@ -429,13 +531,18 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
             ...capabilityTagsPublicFields(s),
           };
         }),
-        rule: FIND_RULE,
+        ...(rankedList.length > 0
+          ? { how_to_use: FIND_HOW_TO_USE }
+          : { no_match: noMatchOf({ q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
+        ...excludedBlock,
+        ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
         rate_formula: FIND_RATE_FORMULA,
         rules_version: publicRulesVersion(new Date(asOf)),
         as_of: asOf,
         license: FIND_LICENSE,
+        ...limitField,
         ...payWithTop,
         ...callFilterTop,
       },
@@ -450,6 +557,7 @@ export async function handleFind(request: Request, deps: FindDeps): Promise<Resp
         baseHeaders,
       );
     }
+    if (error instanceof FindCheckUnreadableError) return json(request, 503, { ...FIND_CHECK_UNREADABLE, documentation: FIND_DOCS }, baseHeaders);
     logServerErrorSafe("find", error);
     return json(request, 503, { error: "temporarily_unavailable" }, baseHeaders);
   }

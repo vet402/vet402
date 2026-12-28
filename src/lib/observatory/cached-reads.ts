@@ -33,7 +33,8 @@
 //  state-reads.ts が readAt から retrievedAt を作ることを固定する）。
 // ============================================================
 import { unstable_cache } from "next/cache";
-import { PUBLIC_READ_REVALIDATE } from "./public-read-revalidate";
+import { HOME_FIRST_ANSWER_MAX_AGE_MS, PUBLIC_READ_REVALIDATE } from "./public-read-revalidate";
+import { freshTrackRecord, readTrackRecord, type TrackRecord } from "./track-record";
 import {
   getChainScope,
   getCoverageShare,
@@ -166,3 +167,15 @@ export const getBazaarPriceDriftCached: () => Promise<BazaarPriceDriftRead | nul
   ["observatory:bazaar-price-drift:v1"],
   { revalidate: PUBLIC_READ_REVALIDATE, tags: ["observatory"] },
 );
+
+const trackRecordCached = unstable_cache(() => readTrackRecord(), ["observatory:track-record:v2"], {
+  revalidate: PUBLIC_READ_REVALIDATE,
+  tags: ["observatory"],
+});
+
+/**
+ * /track-record と /track-record.md（2026-12-28）。GET /api/v1/track-record は同じ readTrackRecord を直接読む。
+ * DB が止まっている間、Data Cache は前の値を返し続ける。1 時間を超えた写しは使わず読み直す（読めなければ投げる）。
+ */
+export const getTrackRecordCached = (): Promise<TrackRecord> =>
+  freshTrackRecord(trackRecordCached, readTrackRecord, HOME_FIRST_ANSWER_MAX_AGE_MS);

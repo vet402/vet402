@@ -9,6 +9,8 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import { TryItPanel } from "@/components/docs/TryItPanel";
 import DocsToc, { type TocItem } from "@/components/docs/DocsToc";
 import { WideColumn } from "@/components/site/WideColumn";
+import { URL_PREFIX_EXAMPLE } from "@/lib/url-prefix/answer-refusal";
+import { SHORT_FIND_EXAMPLE, SHORT_TX_FORM } from "@/lib/short-url/refusal";
 import { SITE_URL } from "@/lib/site-url";
 import { KEYLESS_READ_STOP, keylessDailySentence, keylessRatesSentence, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { DOCS_API_OG_DESCRIPTION, DOCS_API_OG_TITLE } from "@/lib/og/docs-copy";
@@ -29,6 +31,7 @@ export const metadata: Metadata = pageMetadata({
   title: DOCS_API_OG_TITLE,
   description: DOCS_API_OG_DESCRIPTION,
   path: "/docs/api",
+  markdown: true,
   perRouteOgImage: true,
 });
 
@@ -139,6 +142,12 @@ export default async function ApiDocsPage() {
           </div>
 
           <h1 className="page-title mt-8">API reference</h1>
+          <p className="mt-3 text-[0.8125rem] text-brand-lift">
+            Text version, one line per route:{" "}
+            <a href="/docs/api.md" className="doc-link">
+              /docs/api.md
+            </a>
+          </p>
           <QuickStart />
           <p className="mt-3 max-w-[62ch] text-brand">
             Decision API for x402 agent payments.{" "}
@@ -180,7 +189,11 @@ export default async function ApiDocsPage() {
           <code className="whitespace-nowrap text-brand-deep">{`${SITE_URL}/api/v1`}</code>
         </p>
         <p className="text-[0.8125rem] text-brand-lift">
-          Full machine-readable schema:{" "}
+          Six main routes in a small schema:{" "}
+          <TrackedLink href="/openapi-core.json" event="openapi_click" className="underline" prefetch={false}>
+            <code className="text-brand-deep">/openapi-core.json</code>
+          </TrackedLink>
+          . Full machine-readable schema:{" "}
           {/* 2026-08-06 growth: openapi_click — pulling the machine-readable
               schema signals codegen/tooling-level integration intent, deeper
               than reading the human docs. */}
@@ -227,24 +240,39 @@ export default async function ApiDocsPage() {
           </p>
           <CodeBlock
             label="curl: what vet402 recorded when it paid this URL"
-            code={`curl "${SITE_URL}/api/v1/check?url=${encodeURIComponent("https://api.exa.ai/search")}&method=POST"`}
+            code={`curl '${SITE_URL}/api/v1/check?url=${encodeURIComponent("https://api.exa.ai/search")}&method=POST'`}
           />
           <TryItPanel
             path={`/api/v1/check?url=${encodeURIComponent("https://api.exa.ai/search")}&method=POST`}
             label="GET /api/v1/check?url=…"
           />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
-            Same document as MCP <code className="text-brand-deep">check_x402_seller</code>:{" "}
+            Same record as MCP <code className="text-brand-deep">check_x402_seller</code>, which adds a summary first:{" "}
             <code>recommendation</code>, <code>evidence_age</code>, <code>delivery</code>, the five latest purchases, and{" "}
             <code>verified_terms</code>. Optional <code>method=</code> narrows GET or POST like{" "}
             <code>/api/v1/resolve</code>. {keylessResolvePerMinute()} requests per minute per IP, shared with{" "}
             <code>/api/v1/resolve</code>. {KEYLESS_READ_STOP} This listing is POST on{" "}
             <code className="text-brand-deep">https://api.exa.ai/search</code>.
           </p>
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
+            For a tool that can open a page and nothing else, put <code>{SITE_URL}/</code> in front of the URL:{" "}
+            <code className="text-brand-deep [overflow-wrap:anywhere]">{URL_PREFIX_EXAMPLE}</code> answers in a few lines
+            of plain text and shares the limits of this check. In a shell use <code>curl -sL</code>, because the first
+            answer is a redirect. The query string is dropped. Leave API keys and logins out
+            of the URL.
+          </p>
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
+            Two more addresses answer in plain text.{" "}
+            <code className="text-brand-deep [overflow-wrap:anywhere]">{SHORT_FIND_EXAMPLE}</code> lists up to three
+            sellers for the job after <code>/find/</code> and uses the per-minute limit of{" "}
+            <code>GET /api/v1/find</code>. The list is no clearance to pay.{" "}
+            <code className="text-brand-deep [overflow-wrap:anywhere]">{SHORT_TX_FORM}</code> reads a payment you made and
+            uses the per-minute limit of <code>POST /api/v1/after-pay</code>.
+          </p>
           {/* 2026-12-08 監査 r2 B: 偽の鍵でも黙って 200 だった。答えは変えず、x-vet402-key と本文の api_key で知らせる。 */}
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
             A key is not needed here. It changes the answer only for wallets on the block list of its account, which return
-            BLOCK. If you send{" "}
+            BLOCK, where another caller may read ALLOW or WARN. If you send{" "}
             <code>Authorization</code>, the response has <code>x-vet402-key</code>: <code>valid</code>,{" "}
             <code>invalid</code>, <code>ignored</code> (not a Bearer key) or <code>unchecked</code>. For an invalid key
             the answer still comes back, and the body has <code>api_key.status: &quot;invalid&quot;</code>. Keyed routes

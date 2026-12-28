@@ -5,7 +5,7 @@ import { withNoindex } from "@/lib/api/public-read-robots";
 import { UNSAFE_TARGET_FIX } from "@/lib/diagnose/fix-steps";
 import { diagnoseLive, type DiagnoseBody, type DiagnoseLiveInput } from "@/lib/diagnose/diagnose";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
-import { ERROR_TEXT } from "@/lib/mcp/text";
+import { ABSOLUTE_URL_ERROR } from "@/lib/mcp/text";
 
 const ALLOWED_QUERY = ["url", "method"] as const;
 
@@ -20,7 +20,10 @@ export type DiagnoseDeps = Pick<DiagnoseLiveInput, "fetchImpl" | "resolve" | "no
 
 export async function handleDiagnose(request: Request, deps: DiagnoseDeps = {}): Promise<Response> {
   const url = new URL(request.url);
-  const badQuery = rejectUnknownQuery(url.searchParams, [...ALLOWED_QUERY], {});
+  const badQuery = rejectUnknownQuery(url.searchParams, [...ALLOWED_QUERY], {}, {
+    path: "/api/v1/diagnose",
+    accepts: (q) => isHttpsAbsoluteUrl(q.get("url") ?? "") && /^(?:get|post)$/i.test(q.get("method") ?? "GET"),
+  });
   if (badQuery) {
     badQuery.headers.set("x-robots-tag", "noindex");
     badQuery.headers.set("cache-control", "no-store");
@@ -29,7 +32,7 @@ export async function handleDiagnose(request: Request, deps: DiagnoseDeps = {}):
 
   const urlRaw = url.searchParams.get("url");
   if (!urlRaw || !isHttpsAbsoluteUrl(urlRaw)) {
-    return json(400, { error: "invalid_url", message: ERROR_TEXT.invalid_url }, "no-store");
+    return json(400, { error: "invalid_url", message: ABSOLUTE_URL_ERROR }, "no-store");
   }
 
   const methodRaw = url.searchParams.get("method");

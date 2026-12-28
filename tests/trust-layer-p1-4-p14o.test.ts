@@ -106,7 +106,7 @@ function listing(host: string, delivered: number, attempts: number, tags?: strin
       ? "00000000-0000-4000-8000-00000000000a"
       : "00000000-0000-4000-8000-00000000000b",
     network: "eip155:8453",
-    priceAmount: "10000",
+    priceAsset: null, priceAmount: "10000",
     delivered30d: delivered,
     paidAttempts30d: attempts,
     resultUnseen30d: 0,

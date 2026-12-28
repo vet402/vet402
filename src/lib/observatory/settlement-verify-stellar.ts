@@ -559,6 +559,8 @@ export type StellarMovementRead =
       amount: string | null;
       /** 読んだ送金（payer があればその財布からの物）に、宛先が 2 つ以上ある。 */
       recipientUndecided: boolean;
+      /** 同じ宛先への送金が 2 本以上あり、amount はそのうちの 1 本。 */
+      severalTransfers: boolean;
       /** payer から出た送金を読めたか。null = payer なし、または読める送金が無い。 */
       payerFound: boolean | null;
     }
@@ -622,7 +624,7 @@ export async function readStellarSettlementMovement(
 
   const collected = collectStellarMoves(ops.records, effects.records);
   if ("error" in collected) return { state: "unavailable" };
-  const { move, recipients } = pickStellarMove(collected.moves, input.payer);
+  const { move, recipients, several } = pickStellarMove(collected.moves, input.payer);
   return {
     state: "confirmed",
     block: String(tx.ledger),
@@ -631,11 +633,12 @@ export async function readStellarSettlementMovement(
     asset: move?.asset ?? null,
     amount: move ? move.stroops.toString() : null,
     recipientUndecided: recipients >= 2,
+    severalTransfers: several,
     payerFound: input.payer === null ? null : move ? true : collected.moves.some((m) => m.stroops > 0n) ? false : null,
   };
 }
 
-function pickStellarMove(moves: Move[], payer: string | null): { move: Move | null; recipients: number } {
+function pickStellarMove(moves: Move[], payer: string | null): { move: Move | null; recipients: number; several: boolean } {
   const positive = moves.filter((m) => m.stroops > 0n && m.from);
   const fromPayer = payer ? positive.filter((m) => m.from === payer) : positive;
   const usdc = fromPayer.filter((m) => m.kind === "usdc");
@@ -647,7 +650,8 @@ function pickStellarMove(moves: Move[], payer: string | null): { move: Move | nu
   // 宛先は資産の種類を問わずに数える。同じ送金が operation と SAC の effect の両方に出るので、operation があればその側だけで数える。
   const fromOperations = fromPayer.filter((m) => !m.asset.startsWith("contract:"));
   const counted = fromOperations.length > 0 ? fromOperations : fromPayer;
-  return { move: best, recipients: new Set(counted.map((m) => m.to).filter((to) => to !== "")).size };
+  const recipients = new Set(counted.map((m) => m.to).filter((to) => to !== "")).size;
+  return { move: best, recipients, several: recipients === 1 && counted.filter((m) => m.to !== "").length >= 2 };
 }
 
 function isUsdcTrustline(raw: unknown): { balance: string; authorized: boolean } | null {

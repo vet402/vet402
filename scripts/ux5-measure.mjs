@@ -34,7 +34,7 @@ async function placeholderAt(page, w, h) {
 }
 
 async function htmlBytes(path) {
-  const res = await fetch(`${base}${path}`, { redirect: "follow" });
+  const res = await fetch(`${base}${path}`, { redirect: "follow", headers: { accept: "text/html" } });
   const text = await res.text();
   return Buffer.byteLength(text, "utf8");
 }

@@ -12,6 +12,9 @@ import { readRecordSides } from "@/lib/sellers/reader";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { UUID_RE } from "@/lib/validation/uuid";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { ENDPOINT_ID_MESSAGE, errorBody, RATE_LIMITED_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
+import { getEndpoint } from "@/lib/resolve/lookup";
+import { SHA256_HEX_RE } from "@/lib/ids/canonical";
 
 /**
  * GET /api/v1/observatory/endpoints/{id}/purchases — the receipt, as data.
@@ -43,22 +46,24 @@ export async function GET(
   const perCallerHeaders = ipRateLimitHeaders(limited);
   const sharedHeaders = sharedCacheRateLimitHeaders(limited);
   if (!limited.allowed) {
-    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: perCallerHeaders });
+    return NextResponse.json(errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }), { status: 429, headers: perCallerHeaders });
   }
 
-  const { id } = await params;
-  if (!UUID_RE.test(id)) {
+  const { id: sent } = await params;
+  if (!UUID_RE.test(sent) && !SHA256_HEX_RE.test(sent)) {
     return NextResponse.json(
-      { error: "invalid_endpoint_id" },
+      errorBody({ error: "invalid_endpoint_id", message: ENDPOINT_ID_MESSAGE }),
       { status: 400, headers: perCallerHeaders },
     );
   }
 
   try {
-    const result = await getEndpointPurchases(id);
-    if (!result) {
+    // endpoint_id（sha256）は facts と同じ決め方で、同じ道の代表の 1 行に直す（endpoint_hash の索引）。uuid では読みを足さない。
+    const id = UUID_RE.test(sent) ? sent : (await getEndpoint(sent))?.observatory_id;
+    const result = id ? await getEndpointPurchases(id) : null;
+    if (!id || !result) {
       return NextResponse.json(
-        { error: "endpoint_not_found" },
+        errorBody({ error: "endpoint_not_found", message: `No listing has this id. ${ENDPOINT_ID_MESSAGE}` }),
         { status: 404, headers: perCallerHeaders },
       );
     }
@@ -93,7 +98,7 @@ export async function GET(
   } catch (error) {
     logServerErrorSafe("observatory_purchases", error);
     return NextResponse.json(
-      { error: "observatory_unavailable" },
+      errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }),
       { status: 503, headers: perCallerHeaders },
     );
   }

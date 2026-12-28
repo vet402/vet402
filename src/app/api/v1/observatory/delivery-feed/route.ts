@@ -36,7 +36,13 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: perCaller });
   }
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, ["after", "limit", "delivery"], perCaller);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, ["after", "limit", "delivery"], perCaller, {
+    path: "/api/v1/observatory/delivery-feed",
+    accepts: (q) =>
+      (!q.has("after") || decodeDeliveryFeedCursor(q.get("after")!) !== null) &&
+      parseDeliveryFeedLimit(q.get("limit")) !== "invalid" &&
+      parseDeliveryFeedDelivery(q.get("delivery")) !== "invalid",
+  });
   if (badQuery) return badQuery;
 
   const afterRaw = request.nextUrl.searchParams.get("after");
