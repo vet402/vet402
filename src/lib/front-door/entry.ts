@@ -3,6 +3,7 @@
 // 数は設定値から取る。答えの見本の行の名前は tests が urlPrefixAnswerText の実物と照合する。
 // 入口: renderEntryMarkdown、AFTER_PAY_EXAMPLE_BODY。
 // ============================================================
+import { presignCall } from "@/lib/answer-summary/presign-call";
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { freeRangeSentence } from "@/lib/api/keyless-limits";
 import { SHORT_FIND_EXAMPLE } from "@/lib/short-url/refusal";
@@ -15,7 +16,7 @@ export const FIND_EXAMPLE_URL = `${SITE_URL}/api/v1/find?q=weather`;
 export const AFTER_PAY_EXAMPLE_BODY = `{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","url":"${EXAMPLE_SELLER_URL}"}`;
 
 /** 402 は売り手の文。header の base64 には引用符が無く、貼っても手元の shell は何も実行しない（tests/ai-entry-2-1228.test.ts が sh で動かす）。 */
-export const PRESIGN_CURL = `curl -sL -X POST ${SITE_URL}/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"<the URL you will pay>","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'`;
+export const PRESIGN_CURL = presignCall({ method: "GET" });
 
 export function renderEntryMarkdown(): string {
   return `# vet402

@@ -3,7 +3,7 @@
 // 購入行の公開列はクエリ文字列も本文も持たない（ハッシュだけ）。402 の応答そのものと、支払いヘッダの中身は、ここでは取らない。
 // 2026-12-28: どちらも無ければ、売り手の宣言から組み立てる（declared-call.ts）。source は seller_declared で、vet402 が送った入力ではない。
 // 見本の値の採否は declared-input-rules と同じ: スカラーだけ、型の名前（"string" など）は見本ではない。
-import { declaredCallOf, type DeclaredCallSource, type RequiredInput } from "@/lib/find/declared-call";
+import { declaredCallOf, REQUIRED_NOT_MARKED, WITHHELD_WHY, type DeclaredCallSource, type RequiredInput } from "@/lib/find/declared-call";
 import type { FindListing, PaidRequestShape } from "@/lib/find/reads";
 import { isTypePlaceholder } from "@/lib/observatory/declared-input-rules";
 
@@ -163,6 +163,20 @@ export function callWithoutSellerText(listing: Pick<FindListing, "url" | "method
 
 export function callWithUnreadable(listing: Pick<FindListing, "url" | "method">): CallWith {
   return { method: httpMethod(listing.method), url: listing.url, query: null, body: null, source: null, reason: CALL_WITH_REASON_UNREADABLE };
+}
+
+/**
+ * 必須の印が無い宣言の理由を、入力の名前まで言う文にした写し（2026-12-28）。無料の REST と MCP だけが通し、有料の答えの文は変えない。
+ * 1 つだけの入力も必須だとは書いていないので、ready は false のまま。
+ */
+export function namedUnmarked<T extends Pick<CallWith, "reason" | "declared">>(c: T): T {
+  const unmarked = c.declared?.unmarked ?? [];
+  if (!c.reason?.startsWith(REQUIRED_NOT_MARKED) || unmarked.length === 0) return c;
+  const one = unmarked.length === 1 && c.declared!.optional.length === 0;
+  const what = one
+    ? `required_not_marked. The seller lists one input, ${unmarked[0]!.name}, and does not mark it as required. Choose a value for it.`
+    : `${REQUIRED_NOT_MARKED} declared.unmarked lists them.`;
+  return { ...c, reason: `${what}${unmarked.some((u) => u.example_withheld) ? ` ${WITHHELD_WHY}` : ""}${c.reason.slice(REQUIRED_NOT_MARKED.length)}` };
 }
 
 /** 購入の形があればそれを優先する。無ければカタログの見本、その次に売り手の宣言。どれも無ければ null と理由。 */

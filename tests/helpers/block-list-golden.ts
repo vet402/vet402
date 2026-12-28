@@ -95,6 +95,12 @@ const REWORDED_1228: readonly (readonly [recorded: string, now: string])[] = [
     "Having no record says nothing about the URL itself. To look for a seller with a record, describe what you need: https://vet402.com/api/v1/find?q=<what you need>.",
   ],
 ];
+/** The note on accepts[], reworded on 2026-12-28: it named a field this answer does not have, and the SDK. Nothing else in it changed. */
+const TERMS_NOTE_1228: readonly (readonly [recorded: string, now: string])[] = [
+  ["(verified_terms, verified_pay_to_by_network, facts.payees).", "(verified_terms, verified_pay_to_by_network), or with the listed recipients when there is no such purchase."],
+  [", then uses the same function the vet402 SDK payOrRefuse runs before it signs.", "."],
+  [" terms_match true on a network does not mean the SDK pays on that network.", ""],
+];
 const NOT_PAID_YET_1228 = "vet402 has no paid test of this listing on record. Hold the payment until a person decides, or pick a seller with a record.";
 /** The next step of a WARN, reworded on 2026-12-28 to the instruction of /index.md: hold and ask. */
 const GENERAL_WARN_1228 = "Treat this as uncertain. The record is old or incomplete. Hold the payment until a person decides, or pick another URL.";
@@ -118,6 +124,7 @@ function atWording1228(value: unknown): unknown {
     Object.entries(value).flatMap(([k, v]): [string, unknown][] => {
       if (k === "next_action" && v === null && noVerdict) return [[k, NO_RECORD_STEP]];
       if (k === "next_action" && v === GENERAL_WARN) return [[k, notPaid ? NOT_PAID_YET_1228 : GENERAL_WARN_1228]];
+      if (k === "terms_note" && typeof v === "string") return [[k, TERMS_NOTE_1228.reduce((s, [from, to]) => s.replace(from, to), v)]];
       if (k === "same_resource_listings") return [[k, atWording1228(v)], ["related_listings", []]];
       return [[k, atWording1228(v)]];
     }),

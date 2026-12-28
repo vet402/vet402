@@ -23,6 +23,7 @@ import { rowsOf } from "@/lib/settlements/upsert";
 import { shownSellerUrl } from "@/lib/short-url/seller-url";
 import { keepAliveUntilSettled } from "@/lib/util/after-response";
 import { AfterPayReadUnfinished, declaredFromAccept, sameNetwork, type AfterPayCandidate, type AfterPayDeliveryQuery, type AfterPayDeps, type PastPayee, type PayToHosts } from "./check";
+import { readAsksNow } from "./live-402";
 import type { LastDelivered, Looked } from "./summary";
 
 const ROWS_MAX = 50;
@@ -256,6 +257,7 @@ export function productionAfterPayAnswerDeps(): AfterPayDeps | null {
     },
     lastDelivered,
     payToHosts,
+    asksNow: (q) => readAsksNow(q),
     paidAt: (payment) => paidAt(payment),
     budgetMs: AFTER_PAY_BUDGET_MS,
   };

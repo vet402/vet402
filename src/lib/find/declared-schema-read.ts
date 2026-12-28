@@ -4,6 +4,7 @@ import type { DeclaredCallSource } from "@/lib/find/declared-call";
 import type { Db } from "@/lib/find/reads";
 import { uuidArray } from "@/lib/find/pay-with";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { deliveredPredicate } from "@/lib/observatory/delivery";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -84,6 +85,10 @@ export function deliveredByNetworkOf(raw: unknown): Record<string, number> {
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
   );
 }
+
+/** 名指しの網で届いた数。網の綴りの違いは同じ網として足す。 */
+export const deliveredOn = (byNetwork: Readonly<Record<string, number>>, network: string): number =>
+  Object.entries(byNetwork).reduce((sum, [n, count]) => (canonicalNetworkId(n) === canonicalNetworkId(network) ? sum + count : sum), 0);
 
 export async function readListingDetails(db: Db, observatoryIds: readonly string[], windowDays: number): Promise<Map<string, ListingDetail>> {
   const out = new Map<string, ListingDetail>();

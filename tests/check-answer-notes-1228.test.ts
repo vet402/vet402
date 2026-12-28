@@ -1,7 +1,7 @@
 // 無料の check と decision?url= の答えの、長い案内の文だけを短くする（2026-12-28）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHECK_CALL_WITH_NOTE, CHECK_WATCH_HINT, withShortNotes } from "@/lib/api/check-answer-notes";
+import { CHECK_CALL_WITH_NOTE, CHECK_WATCH_HINT, shortPurchases, withShortNotes } from "@/lib/api/check-answer-notes";
 import { handleCheck } from "@/lib/api/check-handler";
 import { CHECK_SELLER_WATCH_HINT } from "@/lib/api/check-seller-watch-hint";
 import { __setCheckSellerCacheForTests } from "@/lib/api/check-seller-cache";
@@ -40,18 +40,19 @@ async function answer(free: boolean, over: object = {}): Promise<Json> {
 const shape = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(shape) : v && typeof v === "object" ? Object.entries(v).map(([k, x]) => [k, shape(x)]) : v === null ? "null" : typeof v;
 
-test("無料の答えは案内の 2 つの文だけが短く、欄の名前・型・並びとほかの値は同じ。有料の check に渡る答えは変えない", async () => {
+test("無料の答えは案内の 2 つの文と、見せる試しの行だけが短く、欄の名前・型・並びとほかの値は同じ。有料の check に渡る答えは変えない", async () => {
   const saved = process.env.PAID_CHANGE_NOTIFY;
   process.env.PAID_CHANGE_NOTIFY = "1";
   try {
     const paid = await answer(false);
     const { summary, already_paid, how_to_read, ...free } = await answer(true);
     assert.ok(summary && already_paid && how_to_read);
-    assert.deepEqual(shape(free), shape(paid));
+    const { watchlistPostExample: _example, ...shortWatch } = CHECK_SELLER_WATCH_HINT;
+    assert.deepEqual(shape(free), shape({ ...paid, watch: shortWatch }));
     const [f, p] = [free, paid] as { call_with: Json; watch: Json }[];
     assert.equal(p!.call_with.note, CALL_WITH_NOTE);
     assert.deepEqual(p!.watch, CHECK_SELLER_WATCH_HINT);
-    assert.deepEqual(f!.watch, { ...CHECK_SELLER_WATCH_HINT, hint: CHECK_WATCH_HINT });
+    assert.deepEqual(f!.watch, { ...shortWatch, hint: CHECK_WATCH_HINT });
     assert.equal(f!.call_with.note, CHECK_CALL_WITH_NOTE);
     assert.deepEqual({ ...free, watch: 0, call_with: { ...f!.call_with, note: 0 } }, { ...paid, watch: 0, call_with: { ...p!.call_with, note: 0 } });
     assert.ok(JSON.stringify(paid).length - JSON.stringify(free).length >= 450);
@@ -59,6 +60,28 @@ test("無料の答えは案内の 2 つの文だけが短く、欄の名前・�
     if (saved === undefined) delete process.env.PAID_CHANGE_NOTIFY;
     else process.env.PAID_CHANGE_NOTIFY = saved;
   }
+});
+
+test("試しの行: 一番新しい行と、最後に届いた購入の行だけ。届いた行へは、秒の同じ時刻でつなげる", () => {
+  const row = (s: number) => ({ attempted_at: `2026-12-2${s}T00:00:00.500Z`, tx_hash: String(s) });
+  const rows = [row(7), row(6), row(5), row(4), row(3)];
+  const ids = (last: string | null | undefined) => shortPurchases(rows, last).map((r) => r.tx_hash);
+  assert.deepEqual(ids("2026-12-25T00:00:00.000Z"), ["7", "5"]);
+  assert.deepEqual(ids("2026-12-27T00:00:00.000Z"), ["7"]);
+  for (const none of [null, undefined, "2026-01-01T00:00:00.000Z"]) assert.deepEqual(ids(none), ["7"]);
+  assert.deepEqual(shortPurchases([], "2026-12-25T00:00:00.000Z"), []);
+  const out = withShortNotes({ l1_purchases: rows, evidence_age: { last_delivered_at: "2026-12-25T00:00:00.000Z" } });
+  assert.deepEqual(out.l1_purchases.map((r) => r.tx_hash), ["7", "5"]);
+  assert.equal(rows.length, 5);
+});
+
+test("必須の印が無い入力の名前を、無料の答えの reason が言う。渡した答えは書き換えない", () => {
+  const call_with = { url: "u", reason: "required_not_marked. The seller lists inputs and does not mark which are required.", note: "x", declared: { by: "seller", required: [], optional: [], unmarked: [{ in: "query", name: "city", type: "string" }] } };
+  const before = structuredClone(call_with);
+  const out = withShortNotes({ call_with });
+  assert.match(out.call_with.reason, /lists one input, city, and does not mark it as required/);
+  assert.deepEqual(Object.keys(out.call_with), Object.keys(call_with));
+  assert.deepEqual(call_with, before);
 });
 
 test("短い文も、払ってよい印ではない事・売り手の文字である事・402 が先である事を言う", () => {

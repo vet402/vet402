@@ -1,6 +1,6 @@
 // ============================================================
 // 短い openapi（/openapi-core.json・2026-12-28・F18）。全部の口の openapi は 14 万トークンあり、AI が 1 回で読めない。
-// 払う前・探す・払った後の 6 口だけを、配る openapi から抜いて浅くする。説明はここに短く書き、引数・答えの欄の名前と型は正典から取る。
+// 払う前・402 の照合・探す・払った後の 7 口だけを、配る openapi から抜いて浅くする。説明はここに短く書き、引数・答えの欄の名前と型は正典から取る。
 // 大きさ（10,000 トークン以下）と、正典との欄の一致は tests/docs-friction-1228.test.ts が見る。
 // 入口: coreOpenApi。
 // ============================================================
@@ -11,12 +11,19 @@ import { SITE_URL } from "@/lib/site-url";
 type Json = Record<string, unknown>;
 
 /** 口ごとの説明。depth は答えの欄を何段まで残すか。 */
-export const CORE_ROUTES: Readonly<Record<string, { method: "get" | "post"; about: string; depth: number }>> = {
+export const CORE_ROUTES: Readonly<Record<string, { method: "get" | "post"; about: string; depth: number; example?: Json }>> = {
   "/api/v1/check": {
     method: "get",
     depth: 2,
     about:
       `Call this before paying an x402 URL. Act on summary.do and summary.next. recommendation ALLOW: pay when recipient, asset, network and amount in the 402 you hold match verified_terms. WARN: hold the payment and read reason_codes. BLOCK: do not pay. A null recommendation or not_in_catalog true means: ${NO_RECORD_STEP}`,
+  },
+  "/api/v1/check/presign": {
+    method: "post",
+    depth: 1,
+    about:
+      "Compares the 402 you hold with the record, before you sign. Pay when recommendation is ALLOW, accepts[].terms_match is true for the offer you take, and the amount is under your own limit.",
+    example: { url: "https://api.example.com/v1/weather", method: "GET", challenge: "<PAYMENT-REQUIRED header value>" },
   },
   "/api/v1/find": {
     method: "get",
@@ -84,11 +91,15 @@ function sharedRef(node: unknown): string | undefined {
   return SHARED_SCHEMAS.map((n) => `#/components/schemas/${n}`).find((r) => r === ref);
 }
 
+/** 本文の形が 2 つある口（presign）は、url も渡せる { challenge, url } の形だけを載せる。 */
+const wrapper = (node: Json): Json =>
+  (Array.isArray(node.oneOf) ? node.oneOf.filter(isObj).find((n) => isObj(n.properties) && "challenge" in n.properties) : undefined) ?? node;
+
 /** 欄の名前と型を depth 段まで残す。nullable は OpenAPI 3.1 の書き方（type に "null"）に直す。 */
 export function shallowSchema(spec: Json, node: unknown, depth: number): Json {
   const shared = sharedRef(node);
   if (shared) return { $ref: shared };
-  const s = isObj(node) ? deref(spec, node) : {};
+  const s = isObj(node) ? deref(spec, wrapper(node)) : {};
   const type = typeof s.type === "string" ? s.type : undefined;
   const out: Json = {};
   if (type) out.type = s.nullable === true ? [type, "null"] : type;
@@ -112,13 +123,24 @@ export function shallowSchema(spec: Json, node: unknown, depth: number): Json {
 /** 答えの本文の一番上の説明は、口の説明の言い直しなので載せない。 */
 function answerSchema(spec: Json, node: unknown, depth: number): Json {
   const { description: _same, ...schema } = shallowSchema(spec, node, depth);
-  return schema;
+  return withoutRequired(schema);
+}
+
+/** 答えの欄の required・長さ・綴りの型は、送る側の役に立たないので短い版に載せない。130 字を超える説明も、金額の単位の文のほかは全体の版に任せる（送る本文の物は残す）。 */
+function withoutRequired(schema: Json): Json {
+  const { required: _r, minLength: _a, maxLength: _b, minimum: _c, maximum: _d, pattern: _p, ...rest } = schema;
+  if (typeof rest.description === "string" && rest.description.length > 130 && !/10\^12/.test(rest.description)) delete rest.description;
+  return {
+    ...rest,
+    ...(isObj(rest.properties) ? { properties: Object.fromEntries(Object.entries(rest.properties).map(([k, v]) => [k, isObj(v) ? withoutRequired(v) : v])) } : {}),
+    ...(isObj(rest.items) ? { items: withoutRequired(rest.items) } : {}),
+  };
 }
 
 const json = (schema: Json, example?: unknown) => ({ "application/json": { schema, ...(example === undefined ? {} : { example }) } });
 
 function coreOperation(spec: Json, path: string): Json {
-  const { method, about, depth } = CORE_ROUTES[path]!;
+  const { method, about, depth, example } = CORE_ROUTES[path]!;
   const op = ((spec.paths as Json)[path] as Json)[method] as Json;
   const responses: Json = {};
   for (const [code, raw] of Object.entries(op.responses as Json)) {
@@ -132,7 +154,9 @@ function coreOperation(spec: Json, path: string): Json {
           : body
             ? { content: json(answerSchema(spec, body, depth)) }
             : {}
-        : { content: json({ $ref: "#/components/schemas/Error" }) }),
+        : code === "400" // 失敗の本文はどの番号でも同じ形なので、参照は 400 に 1 回だけ。
+          ? { content: json({ $ref: "#/components/schemas/Error" }) }
+          : {}),
     };
   }
   const request = op.requestBody as Json | undefined;
@@ -158,7 +182,7 @@ function coreOperation(spec: Json, path: string): Json {
             })),
         }
       : {}),
-    ...(requestBody ? { requestBody: { required: true, content: json(shallowSchema(spec, requestBody.schema, 2), requestBody.example) } } : {}),
+    ...(requestBody ? { requestBody: { required: true, content: json(shallowSchema(spec, requestBody.schema, 2), example ?? requestBody.example) } } : {}),
     responses,
   };
 }
@@ -171,7 +195,7 @@ export function coreOpenApi(spec: Json): Json {
     info: {
       title: "vet402 core API",
       version: (spec.info as Json).version,
-      description: `Six routes: check a seller before paying, find a seller, check a payment after paying. ${freeRangeSentence()} The full file with every public route is ${SITE_URL}/openapi.json (about 140,000 tokens) and ${SITE_URL}/openapi.yaml (about 170,000 tokens).`,
+      description: `Seven routes: check a seller before paying, compare its 402, find a seller, check a payment after paying. A failure at any status has the body Error. ${freeRangeSentence()} The full file with every public route is ${SITE_URL}/openapi.json (about 140,000 tokens) and ${SITE_URL}/openapi.yaml (about 170,000 tokens).`,
     },
     servers: [{ url: SITE_URL }],
     paths: Object.fromEntries(Object.entries(CORE_ROUTES).map(([path, { method }]) => [path, { [method]: coreOperation(spec, path) }])),
@@ -179,7 +203,7 @@ export function coreOpenApi(spec: Json): Json {
       securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } },
       schemas: {
         Check: answerSchema(spec, (check["application/json"] as Json).schema, CORE_ROUTES["/api/v1/check"]!.depth),
-        ...Object.fromEntries(SHARED_SCHEMAS.map((n) => [n, shallowSchema(spec, deref(spec, { $ref: `#/components/schemas/${n}` }), 1)])),
+        ...Object.fromEntries(SHARED_SCHEMAS.map((n) => [n, withoutRequired(shallowSchema(spec, deref(spec, { $ref: `#/components/schemas/${n}` }), 1))])),
         Error: {
           type: "object",
           properties: {
