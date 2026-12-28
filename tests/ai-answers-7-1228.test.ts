@@ -47,7 +47,7 @@ test("答えの 1 文目は do と同じ事を言い、判定の語より先に�
   const lead: Record<string, RegExp> = {
     pay: /^The network, pay_to and asset you sent match this record, and the amount is (?:the same|lower)\. /,
     compare_first: /^(?:Compare the (?:402 first|price with your own limit first)|Hold this payment)\. /,
-    ask_user: /^Ask the person first\. /,
+    ask_user: /^Ask (?:the person first|your user before you pay this offer)\. /,
     do_not_pay: /^Do not pay(?: this offer)?\. /,
   };
   const cases: [string, Partial<BeforePayInput>, SentTerms, boolean?][] = [
@@ -61,6 +61,7 @@ test("答えの 1 文目は do と同じ事を言い、判定の語より先に�
     ["do_not_pay", { recommendation: "WARN", reason_codes: ["l1_latest_failed"] }, {}],
     ["do_not_pay", { recommendation: "BLOCK" }, {}],
     ["do_not_pay", {}, { ...same, pay_to: OTHER }],
+    ["ask_user", {}, { ...same, network: SOLANA }],
     ["do_not_pay", { verified_pay_to_by_network: [] }, { ...same, pay_to: OTHER }],
     ["do_not_pay", { pay_to_flags: [{}] }, {}],
     ["ask_user", { recommendation: null, not_in_catalog: true }, {}],

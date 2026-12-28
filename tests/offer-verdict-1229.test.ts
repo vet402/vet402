@@ -1,9 +1,11 @@
-// 渡した 402 の条件が合わない時の recommendation と listing_recommendation（presign・batch・MCP check_x402_seller・2026-12-29）。
+// 渡した 402 の条件が記録と違う時・比べられない時の recommendation と listing_recommendation（presign・batch・MCP check_x402_seller・2026-12-29）。
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { beforePaySummary, sentOfferMismatch, type BeforePayInput, type SentTerms } from "@/lib/answer-summary/before-pay";
-import { OFFER_MISMATCH, OFFER_VERDICT_NOTE, withOfferVerdict, withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
+import { beforePaySummary, sentOfferFit, type BeforePayInput, type SentTerms } from "@/lib/answer-summary/before-pay";
+import { verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { offersFit } from "@/lib/answer-summary/offer-fit";
+import { OFFER_MISMATCH, OFFER_NOT_CHECKED, OFFER_NOT_CHECKED_NEXT, OFFER_VERDICT_NOTE, withOfferVerdict, withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
 import { handleCheckBatch } from "@/lib/api/check-batch-handler";
 import { handlePresign, presignSummary } from "@/lib/api/presign-handler";
@@ -24,8 +26,10 @@ type Verdict = (typeof VERDICTS)[number];
 const TERMS = { purchase_id: `${BASE}:0xabc`, pay_to: PAY_TO, asset: USDC, amount: "7000", decimals: 6, network: BASE, scheme: "exact", protocol: "x402", verified_at: "2026-12-25T06:01:44.136Z" };
 const good = { scheme: "exact", network: BASE, amount: "7000", asset: USDC, payTo: PAY_TO };
 const bad = { recipient: { ...good, payTo: OTHER }, amount: { ...good, amount: "7001" }, asset: { ...good, asset: OTHER }, network: { ...good, network: "eip155:137" }, unreadable: { ...good, amount: "1.5" } };
+/** 違うと言えるか、比べていないか。 */
+const WORD: Record<keyof typeof bad, string> = { recipient: OFFER_MISMATCH, amount: OFFER_MISMATCH, asset: OFFER_MISMATCH, network: OFFER_NOT_CHECKED, unreadable: OFFER_NOT_CHECKED };
 
-function deps(recommendation: Verdict): McpDeps {
+function deps(recommendation: Verdict, record: object = {}): McpDeps {
   return {
     now: () => new Date("2026-12-29T00:00:00.000Z"),
     resolve: async () => ({ resource: { observatory_id: "00000000-0000-4000-8000-0000000000b7", canonical_url: URL_A, method: "GET" }, endpoints: [] }),
@@ -33,27 +37,29 @@ function deps(recommendation: Verdict): McpDeps {
       recommendation, reason_codes: ["l0_pass"], reasons: [],
       facts: { l0: { status: "pass" }, l1: { n_attempts: 1, n_delivered: 1, n_settled: 1, last_attempt_at: null }, l2: { status: "undeclared" }, payees: [`${BASE}:${PAY_TO}`] },
       verified_terms: TERMS, verified_pay_to_by_network: [{ network: BASE, pay_to: PAY_TO, purchase_id: TERMS.purchase_id, verified_at: TERMS.verified_at }],
-      scoredAt: "2026-12-29T00:00:00.000Z", freshness: { l0: null, l1: null, l2: null }, spending_halted: false, evidence_age: null, rules_version: "2026-12-27.2",
+      scoredAt: "2026-12-29T00:00:00.000Z", freshness: { l0: null, l1: null, l2: null }, spending_halted: false, evidence_age: null, rules_version: "2026-12-27.2", ...record,
     }),
     nearListings: async () => [], lastDeliveries: async () => [], l1Purchases: async () => [], sellerPage: {}, hostExtras: async () => ({}),
   } as unknown as McpDeps;
 }
 const passthrough = ((fn: () => Promise<unknown>) => async () => fn()) as unknown as Parameters<typeof makeGetCheckSellerCached>[0];
 afterEach(() => __setCheckSellerCacheForTests(null));
-async function presign(verdict: Verdict, accepts: unknown[]): Promise<Any> {
+async function presign(verdict: Verdict, accepts: unknown[], record: object = {}): Promise<Any> {
   __setCheckSellerCacheForTests(passthrough);
   const body = JSON.stringify({ challenge: { x402Version: 2, resource: { url: URL_A }, accepts }, url: URL_A, method: "GET" });
-  const res = await handlePresign(new Request("https://vet402.com/api/v1/check/presign", { method: "POST", body }), deps(verdict));
+  const res = await handlePresign(new Request("https://vet402.com/api/v1/check/presign", { method: "POST", body }), deps(verdict, record));
   assert.equal(res.status, 200);
   return res.json();
 }
 
 test("presign: 合う offer が 1 つも無い ALLOW だけが WARN になる。1 つでも合えばそのまま。元の判定はいつも出る", async () => {
   for (const [name, accept] of Object.entries(bad)) {
+    const word = WORD[name as keyof typeof bad];
     const b = await presign("ALLOW", [accept]);
-    assert.deepEqual([b.recommendation, b.listing_recommendation, b.reason_codes], ["WARN", "ALLOW", ["l0_pass", OFFER_MISMATCH]], name);
-    assert.match(b.summary, /^Do not pay this offer before your user decides\. .* Past purchases: ALLOW\.$/, name);
-    assert.match(b.next_action, /^Do not pay/, name);
+    assert.deepEqual([b.recommendation, b.listing_recommendation, b.reason_codes], ["WARN", "ALLOW", ["l0_pass", word]], name);
+    assert.match(b.summary, word === OFFER_MISMATCH ? /^Do not pay this offer before your user decides\. It does not match the record\. .* Past purchases: ALLOW\.$/ : /^Ask your user before you pay this offer\. vet402 has not checked it: .* Past purchases: ALLOW\.$/, name);
+    if (word === OFFER_MISMATCH) assert.match(b.next_action, /^Do not pay/, name);
+    else assert.equal(b.next_action, OFFER_NOT_CHECKED_NEXT, name);
     const mixed = await presign("ALLOW", [accept, good]);
     assert.deepEqual([mixed.recommendation, mixed.listing_recommendation, mixed.reason_codes, mixed.matching_accepts], ["ALLOW", "ALLOW", ["l0_pass"], [1]], name);
   }
@@ -66,7 +72,7 @@ test("presign: 合う offer が 1 つも無い ALLOW だけが WARN になる。
       assert.deepEqual([b.recommendation, b.listing_recommendation, b.reason_codes], [verdict, verdict, ["l0_pass"]]);
     }
   }
-  assert.match(presignSummary([{ terms_match: false, index: 0 } as Any], "BLOCK"), /^Do not pay this offer\. It does not match the record, and vet402 answers BLOCK for this URL\./);
+  assert.match(presignSummary([{ terms_match: false, index: 0, reason_codes: ["payee_mismatch"] } as Any], "BLOCK"), /^Do not pay this offer\. It does not match the record, and vet402 answers BLOCK for this URL\./);
 });
 
 const input = (recommendation: Verdict, over: Partial<BeforePayInput> = {}): BeforePayInput => ({
@@ -86,7 +92,7 @@ test("性質: どの判定 × どの条件の組でも、上がらず、下が�
         const i = input(recommendation, over);
         const frozen = JSON.stringify(i);
         const s = beforePaySummary(i, { sent });
-        const out = withSentOfferVerdict({ ...i, reason_codes: [...i.reason_codes], reasons: [], next_action: "x" } as Any, sentOfferMismatch(i, sent), s.next);
+        const out = withSentOfferVerdict({ ...i, reason_codes: [...i.reason_codes], reasons: [], next_action: "x" } as Any, sentOfferFit(i, sent), s.next);
         const label = JSON.stringify([recommendation, over, sent]);
         assert.equal(JSON.stringify(i), frozen, "渡した物を書き換えない");
         assert.equal(out.listing_recommendation, recommendation, label);
@@ -96,18 +102,24 @@ test("性質: どの判定 × どの条件の組でも、上がらず、下が�
           lowered++;
           assert.deepEqual([recommendation, out.recommendation], ["ALLOW", "WARN"], label);
           assert.ok(RANK[out.recommendation as "WARN"] < RANK.ALLOW);
-          assert.deepEqual([out.reason_codes.at(-1), out.reasons.at(-1).code, out.next_action], [OFFER_MISMATCH, OFFER_MISMATCH, s.next], label);
+          const fit = sentOfferFit(i, sent);
+          const word = fit === "mismatch" ? OFFER_MISMATCH : OFFER_NOT_CHECKED;
+          assert.deepEqual([out.reason_codes.at(-1), out.reasons.at(-1).code, out.next_action], [word, word, s.next], label);
           assert.notEqual(s.do, "pay", label);
+          assert.equal(s.do === "ask_user", fit === "not_checked", label);
+          assert.equal(/has not checked/.test(s.answer), fit === "not_checked", label);
+          if (fit === "not_checked") assert.doesNotMatch(s.answer, /not match|differ|Do not pay/, label);
         }
         if (recommendation === "ALLOW" && s.do === "do_not_pay") assert.equal(out.recommendation, "WARN", label);
+        if (s.do === "pay") assert.equal(sentOfferFit(i, sent), "match", label);
         if (!pay_to && !(network && asset && amount)) assert.equal(out.recommendation, recommendation, `条件が無い・足りない: ${label}`);
       }
   assert.ok(runs === 4320 && lowered > 0, `${runs} ${lowered}`);
 });
 
-async function mcpCheck(verdict: Verdict, args: Record<string, unknown>): Promise<{ full: Any; text: Any }> {
+async function mcpCheck(verdict: Verdict, args: Record<string, unknown>, record: object = {}): Promise<{ full: Any; text: Any }> {
   const handlers = new Map<string, (args: object) => Promise<Any>>();
-  registerVet402Tools({ registerTool: (name: string, _config: unknown, handler: never) => void handlers.set(name, handler) } as never, deps(verdict), { unavailable: false });
+  registerVet402Tools({ registerTool: (name: string, _config: unknown, handler: never) => void handlers.set(name, handler) } as never, deps(verdict, record), { unavailable: false });
   const r = await handlers.get("check_x402_seller")!({ url: URL_A, ...args });
   return { full: r.structuredContent, text: JSON.parse(r.content[0].text) };
 }
@@ -134,10 +146,10 @@ test("MCP check: 合わない条件で ALLOW が WARN になり、text も同じ
   }
 });
 
-async function batch(verdict: Verdict, items: object[]): Promise<Any[]> {
+async function batch(verdict: Verdict, items: object[], record: object = {}): Promise<Any[]> {
   __setCheckSellerCacheForTests(passthrough);
   const req = new Request("https://vet402.com/api/v1/check/batch", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: items.map((i) => ({ url: URL_A, method: "GET", ...i })) }) });
-  const res = await handleCheckBatch(req, { apiKeyId: "k", plan: "pro" } as Any, deps(verdict));
+  const res = await handleCheckBatch(req, { apiKeyId: "k", plan: "pro" } as Any, deps(verdict, record));
   assert.equal(res.status, 200);
   return (await res.json()).items;
 }
@@ -176,6 +188,95 @@ test("batch: 条件なし・足りない条件の要素は、合わない要素�
   }
 });
 
+const POLYGON = "eip155:137";
+const POLYGON_USDC = "0x3c499c542cef5e3811e1192ce70d8cc03d5c3359";
+const at = (network: string, pay_to: string) => ({ network, pay_to, purchase_id: `${network}:0xabc`, verified_at: TERMS.verified_at });
+const onPolygon = { ...good, network: POLYGON, asset: POLYGON_USDC };
+const HEDERA = { verified_terms: { ...TERMS, network: "hedera:mainnet", asset: "0.0.0", pay_to: "0.0.5" }, verified_pay_to_by_network: [at("hedera:mainnet", "0.0.5")] };
+const NINE: [name: string, accept: typeof good, record: object, fit: "match" | "mismatch" | "not_checked", why?: string][] = [
+  ["同じ", good, {}, "match"],
+  ["受取先が違う", bad.recipient, {}, "mismatch"],
+  ["額が高い", bad.amount, {}, "mismatch"],
+  ["同じ網で資産が違う", bad.asset, {}, "mismatch"],
+  ["ほかの網で、確かめた受取先が別にある", onPolygon, { verified_pay_to_by_network: [at(BASE, PAY_TO), at(POLYGON, OTHER)] }, "mismatch"],
+  ["届いた購入の無い網", onPolygon, {}, "not_checked", "it has no delivered purchase on that network"],
+  ["Hedera の額", { ...good, network: "hedera:mainnet", asset: "0.0.0", payTo: "0.0.5" }, HEDERA, "not_checked", "it cannot compare amounts on Hedera or XRPL"],
+  ["条件の記録が無い", good, { verified_terms: null, verified_pay_to_by_network: [] }, "not_checked", "it has no terms on record to compare"],
+  ["額を比べられない", { ...onPolygon, asset: OTHER }, { verified_pay_to_by_network: [at(BASE, PAY_TO), at(POLYGON, PAY_TO)] }, "not_checked", "it cannot compare the price"],
+];
+
+/** 9 つのほかに、同じ口で落としやすい 2 つ。 */
+const MORE: typeof NINE = [
+  ["XRPL の額", { ...good, network: "xrpl:0", asset: "RLUSD:rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De", payTo: "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe" }, { verified_terms: null, facts: { l0: { status: "pass" }, l1: { n_attempts: 1, n_delivered: 1, n_settled: 1, last_attempt_at: null }, l2: { status: "undeclared" }, payees: ["xrpl:0:rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe"] } }, "not_checked", "it cannot compare amounts on Hedera or XRPL"],
+  ["読めない額", bad.unreadable, {}, "not_checked", "it could not read the offer"],
+];
+
+test("9 つの例: 違うのか、比べていないのかを、3 つの口が同じに言う", async () => {
+  for (const [name, accept, record, fit, why] of [...NINE, ...MORE]) {
+    const p = await presign("ALLOW", [accept], record);
+    const [b, f] = await batch("ALLOW", [{ payment_requirements: accept }, flat(accept)], record);
+    const { scheme: _s, ...sent } = flat(accept);
+    void _s;
+    const { full: m, text } = await mcpCheck("ALLOW", sent, record);
+    const want = fit === "match" ? ["ALLOW", "ALLOW", ["l0_pass"]] : ["WARN", "ALLOW", ["l0_pass", fit === "mismatch" ? OFFER_MISMATCH : OFFER_NOT_CHECKED]];
+    for (const [mouth, x] of Object.entries({ presign: p, batch: b, "batch flat": f, mcp: m, "mcp text": text })) assert.deepEqual([x.recommendation, x.listing_recommendation, x.reason_codes], want, `${mouth}: ${name}`);
+    if (fit !== "not_checked") {
+      assert.doesNotMatch(p.summary + m.summary.answer, /has not checked/, name);
+      continue;
+    }
+    const lead = `Ask your user before you pay this offer. vet402 has not checked it: ${why}. Past purchases: ALLOW.`;
+    assert.equal(p.summary, lead, name);
+    assert.ok(m.summary.answer.startsWith(lead), `${name}: ${m.summary.answer}`);
+    // 比べる条件が記録に無い ALLOW は、check がもう止める文を出している。presign はそれを弱い文に置き換えない。
+    const held = record === HEDERA || (record as { verified_terms?: unknown }).verified_terms === null;
+    assert.deepEqual([m.summary.do, m.summary.next, m.next_action, p.next_action], ["ask_user", OFFER_NOT_CHECKED_NEXT, OFFER_NOT_CHECKED_NEXT, held ? verdictNextStep("ALLOW", [], null) : OFFER_NOT_CHECKED_NEXT], name);
+    assert.match(m.reasons.at(-1).text, /could not compare the terms you sent with a delivered purchase\. This is no sign against the seller\./);
+    assert.doesNotMatch(JSON.stringify([p.summary, p.next_action, m.summary]), /not match|Do not pay|differ/, name);
+  }
+});
+
+test("届いた条件の無い掲載: 掲載の受取先は、同じ網の offer とだけ比べる（XRPL と Solana の受取先も読む）", async () => {
+  const facts = (payee: string) => ({ l0: { status: "pass" }, l1: { n_attempts: 1, n_delivered: 1, n_settled: 1, last_attempt_at: null }, l2: { status: "undeclared" }, payees: [payee] });
+  const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+  const rows: [string, string, string][] = [["xrpl:0", "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe", "rDxNZCDfLxUzeMWGGwsY3sjQT8eoZCf8UJ"], [SOLANA, "BENrLoUbndxoNMUS5JXApGMtNykLjFXXixMtpDwDR9SP", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"], [BASE, PAY_TO, OTHER]];
+  for (const [network, payee, other] of rows) {
+    const record = { verified_terms: null, verified_pay_to_by_network: [], facts: facts(`${network}:${payee}`) };
+    const code = async (accept: object) => {
+      const p = await presign("ALLOW", [accept], record);
+      const [b] = await batch("ALLOW", [{ payment_requirements: accept }], record);
+      assert.deepEqual([b.terms_reason_codes, b.reason_codes], [p.accepts[0].reason_codes, p.reason_codes], network);
+      return [p.accepts[0].reason_codes, p.reason_codes.at(-1)];
+    };
+    const offer = { ...good, network, payTo: payee };
+    assert.deepEqual(await code(offer), [["price_unverified"], OFFER_NOT_CHECKED], network);
+    assert.deepEqual(await code({ ...offer, payTo: other }), [["payee_mismatch"], OFFER_MISMATCH], network);
+    assert.deepEqual(await code({ ...offer, network: "eip155:10", payTo: OTHER }), [["evidence_unavailable"], OFFER_NOT_CHECKED], network);
+  }
+});
+
+test("複数の offer: 1 つでも合えば合う。違う物が 1 つでもあれば違う。全部比べていなければ、まとめて聞く", async () => {
+  const unseen = { ...onPolygon };
+  const other = await presign("ALLOW", [unseen, bad.recipient]);
+  assert.deepEqual([other.recommendation, other.reason_codes.at(-1)], ["WARN", OFFER_MISMATCH]);
+  assert.match(other.summary, /^Do not pay any of the 2 offers/);
+  assert.equal((await presign("ALLOW", [unseen, good])).recommendation, "ALLOW");
+  const none = await presign("ALLOW", [unseen, { ...unseen, network: "eip155:10" }]);
+  assert.equal(none.summary, "Ask your user before you pay any of the 2 offers in this 402. vet402 has not checked them: it has no delivered purchase on that network. Past purchases: ALLOW.");
+  const warn = await presign("WARN", [unseen]);
+  assert.match(warn.summary, /^Ask your user before you pay this offer\. .* vet402 answers WARN for this URL\.$/);
+  assert.deepEqual([warn.recommendation, warn.reason_codes], ["WARN", ["l0_pass"]]);
+  assert.match(warn.next_action, /Hold the payment/, "check の止める文は弱めない");
+  assert.equal((await presign("BLOCK", [unseen])).summary, "Do not pay this offer. vet402 answers BLOCK for this URL.");
+  assert.equal(offersFit([], { verified_terms: null, verified_pay_to_by_network: [] }), "not_checked");
+});
+
+test("MCP: 網と受取先だけでも、記録に無い網は「比べていない」、別の受取先は「払わない」", async () => {
+  const unseen = (await mcpCheck("ALLOW", { network: POLYGON, pay_to: PAY_TO })).full;
+  assert.deepEqual([unseen.recommendation, unseen.reason_codes.at(-1), unseen.summary.do], ["WARN", OFFER_NOT_CHECKED, "ask_user"]);
+  const wrong = (await mcpCheck("ALLOW", { network: BASE, pay_to: OTHER })).full;
+  assert.deepEqual([wrong.recommendation, wrong.reason_codes.at(-1), wrong.summary.do], ["WARN", OFFER_MISMATCH, "do_not_pay"]);
+});
+
 test("条件を受けない読みは変わらない: checkSeller（REST check・decision・plan・承認・find が読む）に新しい欄も語も無い", async () => {
   const out = (await checkSeller(deps("ALLOW"), { url: URL_A, method: "GET" })) as Any;
   assert.equal(out.recommendation, "ALLOW");
@@ -186,12 +287,13 @@ test("条件を受けない読みは変わらない: checkSeller（REST check・
   for (const f of ["src/lib/api/check-handler.ts", "src/lib/find/find-checks.ts", "src/lib/approve/terms.ts"]) assert.doesNotMatch(readFileSync(f, "utf8"), /offer-verdict/, f);
   assert.equal(REASON_CODES.some((r) => r.code === OFFER_MISMATCH), false, "規則が出す語の表は変えない");
   const kept = { recommendation: "ALLOW" as const, reason_codes: ["l0_pass"] };
-  assert.deepEqual(withOfferVerdict(kept, false), { ...kept, listing_recommendation: "ALLOW" });
+  assert.deepEqual(withOfferVerdict(kept, null), { ...kept, listing_recommendation: "ALLOW" });
+  assert.deepEqual(withOfferVerdict(kept, "match"), { ...kept, listing_recommendation: "ALLOW" });
 });
 
 test("説明は 1 つの文: openapi と docs が同じ事を言う", () => {
   const oneLine = (s: string) => s.replace(/\s+/g, " ").replace(/`/g, "");
   assert.equal(oneLine(readFileSync("docs/openapi.yaml", "utf8")).split(OFFER_VERDICT_NOTE).length, 3, "presign と batch");
   for (const path of ["/api/v1/check/presign", "/api/v1/check/batch"]) assert.ok(String(apiDocEndpoints().find((e) => e.path === path)!.note).includes(OFFER_VERDICT_NOTE), path);
-  assert.match(readFileSync("src/components/docs/ApiDocsRest.tsx", "utf8"), /id="reason-offer_mismatch"[\s\S]{0,400}\{OFFER_VERDICT_NOTE\}/);
+  assert.match(readFileSync("src/components/docs/ApiDocsRest.tsx", "utf8"), /id="reason-offer_mismatch"[\s\S]{0,250}id="reason-offer_not_checked"[\s\S]{0,400}\{OFFER_VERDICT_NOTE\}/);
 });

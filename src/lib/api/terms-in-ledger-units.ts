@@ -3,10 +3,13 @@
 // 規則と語は SDK の matchDeclaredPayTerms。その額の比べ方は桁をそろえないので、402 の額をここで台帳の 6 桁に直してから渡す
 // （BNB の USD1 と JPYC は 18 桁、Stellar の USDC は 7 桁）。端数は切り上げる（高い額が同額に見えないように）。
 // 桁の分からない資産・XRPL（402 が小数の額）・Hedera（台帳が USD に直した額）・額 0 は比べず price_unverified。
+// 届いた購入の条件が無い掲載は、掲載の受取先（facts.payees）と比べる。SDK は eip155 のほかの網の頭を読まないので、その網の受取先だけを
+// 住所にして渡す。その網の受取先が掲載に無ければ、違うのではなく比べる物が無い（evidence_unavailable）。
 // 安い額はどの網でも合う（SDK の Base と同じ）。
 // ============================================================
 import { ledgerAmountOf, offerAmountOf, type TokenAmount } from "@/lib/answer-summary/amount";
 import { amountVsLastPrice } from "@/lib/answer-summary/summary";
+import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { matchDeclaredPayTerms, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
 
 const LEDGER_DECIMALS = 6;
@@ -16,8 +19,19 @@ function toLedgerUnits(a: TokenAmount): bigint {
   return (a.units + scale - 1n) / scale;
 }
 
+/** 掲載の受取先（網:住所、または住所だけ）のうち、この網の物を住所で返す。 */
+function listedPayeesOn(decision: TermsDecision, network: string): string[] {
+  const { payees } = (decision.facts ?? {}) as { payees?: unknown };
+  return (Array.isArray(payees) ? payees : []).flatMap((p) => {
+    if (typeof p !== "string") return [];
+    const id = /^([a-z0-9-]+:[^:]+):([^:]+)$/i.exec(p);
+    return !id ? [p] : canonicalNetworkId(id[1]!) === network ? [id[2]!] : [];
+  });
+}
+
 function sdkMatch(decision: TermsDecision, accept: TermsAccept, amount: bigint): TermsMismatchReason[] | null {
-  return matchDeclaredPayTerms(decision, { ...accept, amount: amount.toString() }, { network: accept.network }, true);
+  const read = decision.verified_terms ? decision : { ...decision, facts: { payees: listedPayeesOn(decision, accept.network) } };
+  return matchDeclaredPayTerms(read, { ...accept, amount: amount.toString() }, { network: accept.network }, true);
 }
 
 /** SDK が比べない Stellar の額を、方式と合わせて見る。受取先は確かめ済み。比べられなければ null でなく理由を返す。 */

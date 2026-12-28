@@ -2,10 +2,9 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { OFFER_NOT_CHECKED_NEXT } from "@/lib/answer-summary/offer-verdict";
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
 import {
-  PRESIGN_NOT_CONFIRMED_NEXT_ACTION_STRING,
-  PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING,
   PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING,
   handlePresign,
   presignNextActionAfterTermsCheck,
@@ -145,17 +144,17 @@ for (const code of ["payee_mismatch", "price_above_declared", "chain_or_asset_mi
 }
 
 for (const code of ["payee_unverified_on_rail", "evidence_unavailable"] as const) {
-  test(`presignNextActionAfterTermsCheck: non-clear ${code} alone → do-not-pay`, () => {
+  test(`presignNextActionAfterTermsCheck: non-clear ${code} alone → ask the user, not a difference`, () => {
     const accepts = [acceptRow(false, [code])];
-    assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), PRESIGN_NOT_CONFIRMED_NEXT_ACTION_STRING);
-    assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, null), STRUCTURED_MISMATCH);
+    assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), OFFER_NOT_CHECKED_NEXT);
+    assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, null), { ...STRUCTURED_MISMATCH, reason_code: "offer_not_checked" });
   });
 }
 
 test("presignNextActionAfterTermsCheck: an amount that cannot be compared does not carry the ALLOW step", () => {
   const accepts = [acceptRow(false, ["price_unverified"])];
-  assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING);
-  assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, "ALLOW"), { ...STRUCTURED_MISMATCH, reason_code: "price_unverified" });
+  assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), OFFER_NOT_CHECKED_NEXT);
+  assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, "ALLOW"), { ...STRUCTURED_MISMATCH, reason_code: "offer_not_checked" });
   assert.equal(presignNextActionAfterTermsCheck(accepts, BLOCK_LEGACY, "BLOCK"), BLOCK_LEGACY);
   assert.equal(presignNextActionAfterTermsCheck([...accepts, acceptRow(true, [], 1)], ALLOW_LEGACY, "ALLOW"), ALLOW_LEGACY);
 });
@@ -176,7 +175,7 @@ test("presignNextActionAfterTermsCheck: every check text that holds the payment 
   }
   const hold = verdictNextStep("ALLOW", [], { network: "hedera:mainnet" });
   assert.equal(presignNextActionAfterTermsCheck(accepts, hold, "ALLOW"), hold);
-  assert.equal(presignNextActionAfterTermsCheck(accepts, null, null), PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING);
+  assert.equal(presignNextActionAfterTermsCheck(accepts, null, null), OFFER_NOT_CHECKED_NEXT);
 });
 
 test("presignNextActionAfterTermsCheck: one clear mismatch is enough, wherever it sits among up to 32 accepts", () => {
@@ -246,7 +245,7 @@ test("handlePresign: wrong chain only (Base) → do-not-pay next_action", async 
   const res = await handlePresign(post(challenge), deps());
   const body = (await res.json()) as { next_action: string; accepts: { reason_codes: string[] }[] };
   assert.deepEqual(body.accepts[0]!.reason_codes, ["payee_unverified_on_rail"]);
-  assert.equal(body.next_action, PRESIGN_NOT_CONFIRMED_NEXT_ACTION_STRING);
+  assert.equal(body.next_action, OFFER_NOT_CHECKED_NEXT);
 });
 
 test("handlePresign: one matching accept keeps check next_action", async () => {
@@ -364,7 +363,7 @@ test("handlePresign: BLOCK seller keeps BLOCK next_action despite payee_mismatch
 
 test("presign mismatch docs: openapi and api-endpoints note mention the next_action rule", () => {
   const rule =
-    "next_action is the GET /api/v1/check value when an accept matches or vet402 has no listing for the URL. When no accept matches it says not to pay.";
+    "next_action is the GET /api/v1/check value when an accept matches or vet402 has no listing for the URL. When no accept matches it says not to pay, or to ask your user when vet402 could not compare them.";
   for (const path of ["docs/openapi.yaml", "src/lib/docs/api-endpoints-data.tsx"]) {
     assert.ok(readFileSync(path, "utf8").replace(/\s+/g, " ").includes(rule), path);
   }

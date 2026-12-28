@@ -4,7 +4,7 @@
 // エージェントが売り手から受け取った 402（PAYMENT-REQUIRED の challenge）を、署名する前にそのまま渡す口。
 // 判定は GET /api/v1/check と同じ読み手（getCheckSellerCached・60 秒）から取る。新しい判定の規則は無い:
 //   - listing_recommendation / rules_version は check の値をそのまま返す。recommendation と reason_codes も同じだが、
-//     合う accept が 1 つも無い ALLOW だけは WARN に下げ、offer_mismatch を足す（offer-verdict.ts）
+//     合う accept が 1 つも無い ALLOW だけは WARN に下げ、offer_mismatch か offer_not_checked を足す（offer-verdict.ts）
 //   - accept ごとの照合は SDK の payOrRefuse が署名の前に使う matchDeclaredPayTerms（packages/sdk/src/terms-match.ts）
 //     を当てる。網の名前は CAIP-2 へ、額は台帳の 6 桁へ、照合の前に揃える（terms-in-ledger-units.ts）。語も SDK の語（payee_mismatch・price_above_declared など）
 // verified_terms が無い掲載だけ、SDK と同じく facts.payees で照合する（check と同じ 1 回の読みから取る。取れなければ resolve と decide を読む）。
@@ -25,7 +25,8 @@ import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { Recommendation } from "@/lib/decision/rules";
 import type { CheckSellerOutput, NextActionV1Out } from "@/lib/mcp/schemas";
 import { otherInputText } from "@/lib/answer-summary/before-pay";
-import { TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, withOfferVerdict } from "@/lib/answer-summary/offer-verdict";
+import { offerNotCheckedText, offersFit, type OfferRecord } from "@/lib/answer-summary/offer-fit";
+import { OFFER_NOT_CHECKED_NEXT, OFFER_NOT_CHECKED_STRUCTURED_NEXT_ACTION, TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, withOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { PRESIGN_CALL_HOW, presignCall } from "@/lib/answer-summary/presign-call";
 import { checkUrlOf, otherMethodBlockNext, otherMethodSummary, otherMethodVerdicts, type OtherMethodVerdict } from "@/lib/answer-summary/other-methods";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -38,28 +39,16 @@ export const PRESIGN_MAX_BODY_BYTES = 64 * 1024;
 export const PRESIGN_MAX_ACCEPTS = 32;
 const WRAPPER_KEYS = ["challenge", "url", "method", "selected_network"] as const;
 
-/** 食い違いがはっきりしたときだけ presign の next_action を書き換える（照合語と同じセット）。 */
-const PRESIGN_CLEAR_TERMS_MISMATCH_CODES = new Set<string>([
-  "payee_mismatch",
-  "price_above_declared",
-  "chain_or_asset_mismatch",
-]);
-
 export const PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING =
   "Do not pay on the terms in this 402. None of its accepts match the terms vet402 recorded for this URL, and at least one names a different recipient, asset or scheme, or a higher price. Tell your user. Read accepts[].reason_codes.";
 
-/** 一致が無く、はっきりした食い違いの語も無い時（その網の受取先を vet402 が知らない・読めない・比べる記録が無い）。 */
-export const PRESIGN_NOT_CONFIRMED_NEXT_ACTION_STRING =
-  "Do not pay on the terms in this 402. None of its accepts match a purchase vet402 has on record for this URL. Ask your user before you pay any of them. Read accepts[].reason_codes.";
-
-export const PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING =
-  "Do not pay on this answer alone. vet402 could not compare the price in this 402 with its record. Show your user the amount and ask first. Read accepts[].reason_codes.";
+const NO_RECORD_TERMS: OfferRecord = { verified_terms: null, verified_pay_to_by_network: [] };
 
 /** 同じ URL の、別の method の掲載とその判定。答えた method の掲載が無い時だけ答えに入る。 */
 export type { OtherMethodVerdict };
 
-/** 答えの最初の 1 文。どの offer が記録と一致したか。一致が無ければ、払わないと言う。 */
-export function presignSummary(accepts: readonly PresignAcceptResult[], recommendation: Recommendation | null, otherInput = "", others: readonly OtherMethodVerdict[] = [], method: string | null = null): string {
+/** 答えの最初の 1 文。どの offer が記録と一致したか。違えば払わないと言い、比べていなければ利用者に聞くと言う。record は比べた記録（verified_terms と確かめた受取先）。 */
+export function presignSummary(accepts: readonly PresignAcceptResult[], recommendation: Recommendation | null, otherInput = "", others: readonly OtherMethodVerdict[] = [], method: string | null = null, record: OfferRecord = NO_RECORD_TERMS): string {
   if (accepts.some((a) => a.terms_match === null)) return others.length > 0 ? otherMethodSummary(others, method) : "vet402 has no listing for this URL, so it compared nothing. Ask your user before you pay a seller without a record.";
   const hit = accepts.filter((a) => a.terms_match === true);
   const miss = accepts.filter((a) => a.terms_match !== true);
@@ -67,7 +56,9 @@ export function presignSummary(accepts: readonly PresignAcceptResult[], recommen
   const blocked = recommendation === "BLOCK" ? "Do not pay. vet402 answers BLOCK for this URL. " : "";
   if (hit.length === 0) {
     const [offer, none] = accepts.length === 1 ? ["this offer", "It does not match the record"] : [`any of the ${accepts.length} offers in this 402`, "None of them matches the record"];
+    if (recommendation === "BLOCK" && offersFit(accepts, record) === "not_checked") return `Do not pay ${offer}. vet402 answers BLOCK for this URL.${otherInput}`;
     if (recommendation === "BLOCK") return `Do not pay ${offer}. ${none}, and vet402 answers BLOCK for this URL.${otherInput}`;
+    if (offersFit(accepts, record) === "not_checked") return `${offerNotCheckedText(accepts, record)}${recommendation === "ALLOW" ? " Past purchases: ALLOW." : recommendation === "WARN" ? " vet402 answers WARN for this URL." : ""}${otherInput}`;
     return `Do not pay ${offer} before your user decides. ${none}. accepts[].reason_codes says what differs.${recommendation === "ALLOW" ? " Past purchases: ALLOW." : recommendation === "WARN" ? " vet402 also answers WARN for this URL." : ""}${otherInput}`;
   }
   const rest = miss.length > 0 ? `, and ${list(miss)} ${miss.length > 1 ? "do" : "does"} not` : "";
@@ -82,13 +73,6 @@ export function presignSummary(accepts: readonly PresignAcceptResult[], recommen
   return `${blocked}${list(hit)} ${hit.length > 1 ? "match" : "matches"} the record${rest}. ${next}${otherInput}`.trim();
 }
 
-function acceptHasClearTermsMismatch(accept: PresignAcceptResult): boolean {
-  return (
-    accept.terms_match === false &&
-    accept.reason_codes.some((code) => PRESIGN_CLEAR_TERMS_MISMATCH_CODES.has(code))
-  );
-}
-
 function checkNextActionIsStructured(next: string | NextActionV1Out | null): next is NextActionV1Out {
   return typeof next === "object" && next !== null && "action_kind" in next;
 }
@@ -98,34 +82,30 @@ const STOPS = /Do not pay|Hold the payment until a person decides/;
 
 /**
  * accepts の照合だけを読んで、GET /api/v1/check の next_action を上書きするか決める（規則は 1 か所）。
- * recommendation・BLOCK・合う accept は check の値のまま。一致が 1 つも無ければ、必ず払わないと言う。
+ * recommendation・BLOCK・合う accept は check の値のまま。違う offer しか無ければ払わないと言い、比べていなければ利用者に聞くと言う。
  * terms_match が null（掲載が無い）の時は何も比べていないので、check の「記録が無い」の文のまま。
  */
 export function presignNextActionAfterTermsCheck(
   accepts: readonly PresignAcceptResult[],
   checkNextAction: string | NextActionV1Out | null,
   recommendation: Recommendation | null,
+  record: OfferRecord = NO_RECORD_TERMS,
 ): string | NextActionV1Out | null {
   if (recommendation === "BLOCK") return checkNextAction;
   if (accepts.some((a) => a.terms_match === true)) return checkNextAction;
   const structured = checkNextActionIsStructured(checkNextAction);
-  if (accepts.some(acceptHasClearTermsMismatch)) {
+  if (offersFit(accepts, record) === "mismatch") {
     return structured ? { ...TERMS_MISMATCH_STRUCTURED_NEXT_ACTION } : PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING;
   }
   // check がもう「払わない」か「人が決めるまで止める」と言っている時は、その文のまま（弱い文に置き換えない）。
   const alreadyStops = structured ? checkNextAction.action_kind === "abort" : checkNextAction !== null && STOPS.test(checkNextAction);
   if (alreadyStops || !accepts.some((a) => a.terms_match === false)) return checkNextAction;
-  if (accepts.some((a) => a.reason_codes.includes("price_unverified"))) {
-    return structured
-      ? { ...TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, reason_code: "price_unverified" }
-      : PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING;
-  }
-  return structured ? { ...TERMS_MISMATCH_STRUCTURED_NEXT_ACTION } : PRESIGN_NOT_CONFIRMED_NEXT_ACTION_STRING;
+  return structured ? { ...OFFER_NOT_CHECKED_STRUCTURED_NEXT_ACTION } : OFFER_NOT_CHECKED_NEXT;
 }
 
 export const PRESIGN_TERMS_NOTE =
   "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network), or with the listed recipients when there is no such purchase. " +
-  "It puts the amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified. When no accept matches, an ALLOW is given as WARN (offer_mismatch), and listing_recommendation keeps the verdict on the record. " +
+  "It puts the amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified. When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or offer_not_checked when vet402 could not compare any of them, and listing_recommendation keeps the verdict on the record. " +
   "It does not apply your own limits such as a per-transaction ceiling. " +
   "An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.";
 
@@ -401,13 +381,13 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const decision = await termsDecisionForCheckOutput(deps, url, parsed.method, out, cacheTiming, networkParsed.pickOpts.network);
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision);
     const termsMs = performance.now() - tTerms;
-    // 比べた結果、合う offer が 1 つも無い時だけ下げる。比べていない（terms_match が null）時は掲載が無く、判定も無い。
-    const said = withOfferVerdict(out, !accepts.some((a) => a.terms_match !== false));
+    // 合う offer が 1 つも無い時だけ下げ、違うのか比べていないのかを理由の語で分ける。terms_match が null の時は掲載が無く、判定も無い。
+    const said = withOfferVerdict(out, offersFit(accepts, out));
     const others = await otherMethodVerdicts(out, deps, { url, method: parsed.method, network: networkParsed.pickOpts.network }, (input) => getCheckSellerCached({ ...listDeps, captureUsageNetwork: undefined }, input));
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);
     const version = parsed.challenge.x402Version;
     const body: Record<string, unknown> = {
-      summary: presignSummary(accepts, out.recommendation, otherInputText({ url, method: out.method ?? null, listed: out.canonical_url }), others, parsed.method),
+      summary: presignSummary(accepts, out.recommendation, otherInputText({ url, method: out.method ?? null, listed: out.canonical_url }), others, parsed.method, out),
       resource_url: url,
       resource_url_source: source,
       canonical_url: out.canonical_url,
@@ -420,7 +400,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       reason_codes: said.reason_codes,
       ...(out.recommendation === "BLOCK" ? { reasons: out.reasons } : {}),
       truncated: out.truncated,
-      next_action: (checkNextActionIsStructured(out.next_action) ? null : otherMethodBlockNext(others)) ?? presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation),
+      next_action: (checkNextActionIsStructured(out.next_action) ? null : otherMethodBlockNext(others)) ?? presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation, out),
       spending_halted: out.spending_halted,
       verified_terms: out.verified_terms,
       verified_pay_to_by_network: out.verified_pay_to_by_network,

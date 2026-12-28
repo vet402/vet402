@@ -568,7 +568,8 @@ app.use("/api/paid", createExpressGate({
           </table>
         </TableScroll>
         <p id="reason-offer_mismatch" className="text-[0.8125rem] text-brand">
-          <code className="text-brand-deep">offer_mismatch</code> is in the answers that read a 402 you sent (POST
+          <code className="text-brand-deep">offer_mismatch</code> and{" "}
+          <code id="reason-offer_not_checked" className="text-brand-deep">offer_not_checked</code> are in the answers that read a 402 you sent (POST
           /api/v1/check/presign, POST /api/v1/check/batch and MCP check_x402_seller). {OFFER_VERDICT_NOTE}
         </p>
       </DocBodySection>

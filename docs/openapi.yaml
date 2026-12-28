@@ -3300,7 +3300,7 @@ paths:
         x402 v1 accepts (`network: "base"`, `maxAmountRequired`, `resource`) and v2 accepts are read.
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
-        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN and reason_codes has offer_mismatch. WARN, BLOCK and null stay as they are.
+        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are.
         The verdict, `verified_terms`, `verified_pay_to_by_network` and `rules_version`
         come from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide
         block list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is
@@ -3320,6 +3320,9 @@ paths:
         - `price_unverified` (ask): vet402 could not compare the amount, or the asset is not the one on record.
         - `evidence_unavailable` (ask): the offer could not be read, or the record has no terms to compare it with.
         - `resource_uncatalogued` (ask): vet402 has no listing for this URL, so terms_match is null.
+        `offer_mismatch` is for a stop word, for a chain where vet402 has a delivery to another payTo, or for another asset on
+        the chain of the record. `offer_not_checked` is for the rest: vet402 has not compared the offer, and that is no sign
+        against the seller.
 
         An accept vet402 cannot read has an amount that is not an integer string, or no payTo, scheme or asset. This route does not apply caller limits
         such as a per-transaction ceiling, and it does not pay.
@@ -3435,7 +3438,8 @@ paths:
                   terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms,
                   verified_pay_to_by_network), or with the listed recipients when there is no such purchase. It puts the
                   amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified.
-                  When no accept matches, an ALLOW is given as WARN (offer_mismatch), and
+                  When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or
+                  offer_not_checked when vet402 could not compare any of them, and
                   listing_recommendation keeps the verdict on the record. It does not apply your own limits such as a per-transaction ceiling. An
                   accept with no readable amount, payTo, scheme or asset is evidence_unavailable.
                 evidence_age:
@@ -3481,7 +3485,7 @@ paths:
                     description: >-
                       The next step.
                       next_action is the GET /api/v1/check value when an accept matches or vet402 has no listing for the URL.
-                      When no accept matches it says not to pay. A GET /api/v1/check value
+                      When no accept matches it says not to pay, or to ask your user when vet402 could not compare them. A GET /api/v1/check value
                       that already says not to pay or to hold the payment is kept.
                   spending_halted: { type: boolean, nullable: true }
                   verified_terms: { type: object, nullable: true }
@@ -3557,7 +3561,7 @@ paths:
         the same comparison as `accepts[]` of `POST /api/v1/check/presign`.
         An entry states a whole offer when it has `payment_requirements`, or the five fields `pay_to`, `amount`, `asset`,
         `network` and `scheme`. For those entries,
-        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN and reason_codes has offer_mismatch. WARN, BLOCK and null stay as they are.
+        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are.
         Other entries have no `listing_recommendation`, and their `recommendation` is the verdict on the record.
         When an API key is present, each element's declared pay_to or payment_requirements.payTo
         is checked against that key's manual list the same way as `POST /api/v1/check/presign`.

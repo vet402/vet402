@@ -170,7 +170,7 @@ test("性質: 網の綴りだけが違う問いは、同じ要約になる（4 �
       }
     }
   }
-  assert.deepEqual([...seen].sort(), ["compare_first", "do_not_pay", "pay"]);
+  assert.deepEqual([...seen].sort(), ["ask_user", "compare_first", "do_not_pay", "pay"]);
 });
 
 test("性質: 購入の停止・返金・受取先の印・名簿のどれが重なっても、理由の全部で食い違わない", async () => {
@@ -241,7 +241,7 @@ test("食い違いの検査は、要約だけが違う答えを見つける", as
   ] as const) assert.notDeepEqual(contradictions({ ...b, summary: s as AnswerSummary }), []);
 });
 
-test("ask_user は記録が無い時だけ: 判定・名簿・受取先の違いは、記録なしの印が重なっても ask_user に落ちない", () => {
+test("ask_user は記録が無い時と、送られた条件を比べる記録が無い ALLOW だけ: 判定・名簿・受取先の違いは、記録なしの印が重なっても ask_user に落ちない", () => {
   const vt = terms(BASE);
   const wrong = { network: BASE, pay_to: "0x2222222222222222222222222222222222222222", asset: vt.asset, amount: vt.amount };
   for (const recommendation of ["ALLOW", "WARN", "BLOCK", null] as const) {
@@ -261,7 +261,8 @@ test("ask_user は記録が無い時だけ: 判定・名簿・受取先の違い
                   { sent, mouth: "rest" },
                 ).do;
                 const at = [recommendation, not_in_catalog, network_unmatched, pay_to_flags.length, verified_terms !== null, code, sent !== undefined].join("/");
-                assert.equal(got === "ask_user", recommendation === null && pay_to_flags.length === 0, `${at} → ${got}`);
+                const nothingToCompare = recommendation === "ALLOW" && verified_terms === null && sent !== undefined;
+                assert.equal(got === "ask_user", (recommendation === null || nothingToCompare) && pay_to_flags.length === 0, `${at} → ${got}`);
                 if (recommendation === "BLOCK" || pay_to_flags.length > 0) assert.equal(got, "do_not_pay", at);
               }
             }

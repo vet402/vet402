@@ -4,9 +4,8 @@
 // 売り手が書いた文は出さない。出すのはここと REASON_TEXT の決まった文、数、日時、住所、vet402.com の URL だけ。
 // ============================================================
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
-import { ledgerAmountOf, offerAmountOf } from "@/lib/answer-summary/amount";
+import { amountUnreadable, ledgerAmountOf, offerAmountOf } from "@/lib/answer-summary/amount";
 import { otherMethodAnswer, otherMethodCheckNext } from "@/lib/answer-summary/other-methods";
-import { amountUnreadable } from "@/lib/answer-summary/before-pay";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { UNJUDGED_ATTEMPT, unjudgedAttempts } from "@/lib/answer-summary/summary";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";

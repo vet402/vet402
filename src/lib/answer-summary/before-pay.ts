@@ -6,8 +6,9 @@
 //   BLOCK・名簿の印・最新の支払いが失敗                               → do_not_pay
 //   記録なし・判定なし・その網の掲載なし                              → ask_user（良い印でも悪い印でもない）
 //   WARN                                                              → compare_first（受取先が違えば do_not_pay）
-//   ALLOW で、条件が 4 つそろわない・額が高い・比べられない           → compare_first
-//   ALLOW で、受取先か網が記録に無い                                  → do_not_pay
+//   ALLOW で、4 つの条件が比べられない・その網で届いた購入が無い      → ask_user（offer_not_checked。違うとは言わない）
+//   ALLOW で、条件が 4 つそろわない・額が高い・資産が違う             → compare_first
+//   その網で確かめた受取先と違う受取先                                → do_not_pay
 //   ALLOW で、網・受取先・資産・額の 4 つが記録と合う                 → pay
 //   どの場合も、上限・網・受取先のつもりの引数を使っていない答えは pay にしない。
 // 条件の照合は presign と承認の口と同じ matchDeclaredPayTerms（規則を 2 か所に書かない）。
@@ -16,9 +17,12 @@ import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
-import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
+import { matchTermsInLedgerUnits } from "@/lib/api/terms-in-ledger-units";
+import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "./amount";
 import { otherMethodAnswer, otherMethodCheckNext, type OtherMethodVerdict } from "./other-methods";
 import { networkUnmatchedText, type NetworkUnmatchedInput } from "./network-unmatched";
+import { networkHasVerifiedPayee, offerFit, offerNotCheckedText, type OfferFit, type OfferRow } from "./offer-fit";
+import { OFFER_NOT_CHECKED_NEXT } from "./offer-verdict";
 import { othersText, type Others30d } from "./others";
 import { PRESIGN_CALL_HOW, presignCall } from "./presign-call";
 import { amountVsLastPrice, MONEY_BEFORE_PAYING, testCountsText, UNJUDGED_ATTEMPT, unjudgedAttempts, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
@@ -57,8 +61,6 @@ export type BeforePayOptions = {
 
 const TERMS = ["network", "pay_to", "asset", "amount"] as const;
 const HOLD = "Hold the payment and ask the person.";
-/** 402 の額を台帳と比べられない網（offerAmountOf と同じ 2 つ）。入口の /index.md と同じく、払わずに人へ聞く。 */
-export const amountUnreadable = (network: string | null | undefined): boolean => !!network && /^(?:xrpl|hedera):/.test(canonicalNetworkId(network));
 /** 402 をまだ受け取っていない人の 1 手。 */
 const GET_402 = "If you hold none, call the URL once without paying to get it.";
 /** REST の ALLOW。402 をまだ比べていない時の次の 1 手。 */
@@ -149,14 +151,33 @@ function amountVs(input: BeforePayInput, sent: SentTerms): SummaryAmountVs {
   return offer?.units === 0n ? "not_compared" : amountVsLastPrice(offer, ledgerAmountOf(last, vt.asset, vt.amount));
 }
 
-/** 網と受取先だけが渡された時も、その網で確かめた受取先に無ければ止める。 */
+/** 網と受取先だけが渡された時も、その網で確かめた受取先が別にあれば止める。その網の受取先を 1 つも知らない時は、違うと言えない。 */
 function recipientUnseen(input: BeforePayInput, sent: SentTerms): boolean {
-  if (!sent.network || !sent.pay_to || input.verified_pay_to_by_network.length === 0) return false;
+  if (!sent.network || !sent.pay_to || !networkHasVerifiedPayee(sent.network, input)) return false;
   const net = canonicalNetworkId(sent.network);
-  // XRPL の受取先は、届いていても verified_pay_to_by_network に載らない。
-  if (net.startsWith("xrpl:")) return false;
   const same = (a: string, b: string) => (/^0x/i.test(a) ? a.toLowerCase() === b.toLowerCase() : a === b);
   return !input.verified_pay_to_by_network.some((v) => canonicalNetworkId(v.network) === net && same(v.pay_to, sent.pay_to!));
+}
+
+/**
+ * 渡された条件を、照合の理由の語に直す。null は、条件が足りず比べていない時。
+ * 網と受取先だけでも、その網の受取先が記録に無い事は分かる（XRPL の受取先は、届いていても載らないので言わない）。
+ */
+function sentOfferRow(input: BeforePayInput, sent: SentTerms): OfferRow | null {
+  if (!sent.network || !sent.pay_to) return null;
+  const [network, asset] = [canonicalNetworkId(sent.network), sent.asset ?? null];
+  const unknownRail = input.verified_pay_to_by_network.length > 0 && !network.startsWith("xrpl:") && !networkHasVerifiedPayee(network, input);
+  if (recipientUnseen(input, sent)) return { network, asset, reason_codes: ["payee_unverified_on_rail"] };
+  if (TERMS.some((k) => !sent[k])) return unknownRail ? { network, asset, reason_codes: ["payee_unverified_on_rail"] } : null;
+  const accept = normalizeAccept({ scheme: input.verified_terms?.scheme ?? "exact", network, amount: sent.amount, asset: sent.asset, payTo: sent.pay_to });
+  if (!accept || !/^[0-9]+$/.test(accept.amount)) return { network, asset, reason_codes: ["evidence_unavailable"] };
+  return { network, asset, reason_codes: matchTermsInLedgerUnits(input, accept) ?? [] };
+}
+
+/** 渡された条件が記録と合うか（presign・batch と同じ 3 つの分け方）。null は、条件が足りず比べていない時。 */
+export function sentOfferFit(input: BeforePayInput, sent: SentTerms): OfferFit | null {
+  const row = sentOfferRow(input, sent);
+  return row && offerFit(row, input);
 }
 
 function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, vs: SummaryAmountVs): Decided {
@@ -200,6 +221,8 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     };
   }
   const allow = `${pastPurchases("ALLOW")} ${lastText(input)}${strength}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
+  const row = sentOfferRow(input, sent);
+  if (row && offerFit(row, input) === "not_checked") return { answer: `${offerNotCheckedText([row], input)} ${allow}`, do: "ask_user", next: OFFER_NOT_CHECKED_NEXT };
   if (input.verified_terms === null) {
     return { answer: `${HOLD_LEAD} ${allow}`, do: "compare_first", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
   }
@@ -225,7 +248,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     return { answer: `${HOLD_LEAD} The amount you sent is higher. ${allow}`, do: "compare_first", next: `The recipient matches and the price went up. ${HOLD}` };
   }
   if (why.length > 0 || vs === "not_compared") {
-    return { answer: `Compare the 402 first. vet402 could not compare the asset or amount you sent with its last delivered purchase. ${allow}`, do: "compare_first", next: "Compare the asset and amount of the 402 you hold with verified_terms. If they differ, do not pay. If you cannot compare them, hold the payment and ask the person." };
+    return { answer: `Compare the 402 first. The asset you sent is not the asset of its last delivered purchase. ${allow}`, do: "compare_first", next: "Compare the asset and amount of the 402 you hold with verified_terms. If they differ, do not pay." };
   }
   if (opts.unusedLimit === true) return { answer: `Compare the price with your own limit first. ${allow}`, do: "compare_first", next: "Apply your own limit to the 402 you hold." };
   const match =
@@ -233,18 +256,6 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       ? "The network, pay_to and asset you sent match this record"
       : "vet402 has a delivered purchase to this pay_to on the network you sent";
   return { answer: `${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}. ${allow}`, do: "pay", next: `Pay this one offer, under your own limit. ${AFTER}` };
-}
-
-/**
- * 渡された条件が、記録のどれとも合わないか。4 つの条件がそろって照合を通らない時（比べられない額を含む。presign の terms_match: false と同じ）と、
- * 網と受取先だけでも、その網で確かめた受取先でない時。条件が足りず比べていない時は合わないと言わない。
- */
-export function sentOfferMismatch(input: BeforePayInput, sent: SentTerms): boolean {
-  if (recipientUnseen(input, sent)) return true;
-  if (TERMS.some((k) => !sent[k])) return false;
-  if (input.verified_terms === null || amountUnreadable(sent.network) || amountUnreadable(input.verified_terms.network)) return true;
-  const vs = amountVs(input, sent);
-  return vs === "higher" || vs === "not_compared" || mismatchOf(input, sent).length > 0;
 }
 
 export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions = {}): AnswerSummary {
