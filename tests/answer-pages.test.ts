@@ -140,11 +140,13 @@ test("日付つきの見本の値は samples.ts の 1 か所だけにある", ()
 });
 
 // ---- 手順 1〜3 の台本を、にせの応答で動かす（網には出ない） ----
-const OFFER = { scheme: "exact", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: SELLER_SAMPLE.payTo, amount: "7000" };
+/** 見本の売り手は公開の時に取り直すので、額も見本から取る。 */
+const AMOUNT = Math.round(Number(SELLER_SAMPLE.priceUsd) * 1e6);
+const OFFER = { scheme: "exact", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: SELLER_SAMPLE.payTo, amount: String(AMOUNT) };
 const RECORD = {
   recommendation: "ALLOW",
   reason_codes: [] as string[],
-  verified_terms: { network: OFFER.network, asset: OFFER.asset, pay_to: OFFER.payTo.toLowerCase(), amount: "7000" },
+  verified_terms: { network: OFFER.network, asset: OFFER.asset, pay_to: OFFER.payTo.toLowerCase(), amount: String(AMOUNT) },
 };
 type Fake = { offers?: object[]; inBody?: boolean; sellerStatus?: number; check?: object; checkStatus?: number; url?: string; cap?: string };
 
@@ -176,9 +178,9 @@ test("台本: ALLOW で条件が全部合った時だけ PASS を出す", () => 
     [{ check: { not_in_catalog: true, recommendation: null } }, /^STOP: vet402 says None/],
     [{ check: { ...RECORD, verified_terms: null } }, /^STOP: no delivered USDC purchase/],
     [{ check: { ...RECORD, verified_terms: { ...terms, pay_to: `0x${"1".repeat(40)}` } } }, /^STOP: payTo differs/],
-    [{ check: { ...RECORD, verified_terms: { ...terms, amount: "6999" } } }, /^STOP: price is above the last/],
+    [{ check: { ...RECORD, verified_terms: { ...terms, amount: String(AMOUNT - 1) } } }, /^STOP: price is above the last/],
     [{ checkStatus: 402 }, /^STOP: no record read, HTTP 402$/],
-    [{ cap: "0.0069" }, /^STOP: price above my cap$/],
+    [{ cap: ((AMOUNT - 1) / 1e6).toFixed(6) }, /^STOP: price above my cap$/],
     [{ sellerStatus: 200 }, /^STOP: HTTP 200/],
     [{ url: "http://seller.example/a" }, /^STOP: plain http$/],
     [{ offers: [{ ...OFFER, network: "eip155:1" }] }, /^STOP: no exact USDC offer on Base$/],
