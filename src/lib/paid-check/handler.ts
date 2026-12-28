@@ -21,7 +21,7 @@ import {
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
-import { facilitatorUnavailableDetail, signatureRefusal } from "@/lib/x402/next-step";
+import { facilitatorUnavailableDetail, signatureRefusal, signerStepFor } from "@/lib/x402/next-step";
 import { buildMppSolanaChallenge } from "./mpp-challenge";
 import { paidCheckX402Body, paidCheckX402Headers } from "./x402-response";
 import { paidCheckDiscovery } from "./bazaar";
@@ -109,7 +109,9 @@ async function payment402(
   if (rails.base) {
     const body = paidCheckX402Body(resourceUrl, rails.base.payTo, error);
     Object.assign(headers, paidCheckX402Headers(body));
-    const jsonBody = error ? { ...body, charged: false } : body;
+    // 次の手は本文だけに書く。PAYMENT-REQUIRED の中身（払い方の約束）は変えない。
+    const detail = signerStepFor(error);
+    const jsonBody = error ? { ...body, charged: false, ...(detail ? { detail } : {}) } : body;
     return NextResponse.json(jsonBody, { status: 402, headers });
   }
 

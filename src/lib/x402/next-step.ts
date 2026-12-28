@@ -110,6 +110,11 @@ export function nextStepFor(reason: string | null | undefined): string | null {
   return reason && Object.hasOwn(STEPS, reason) ? STEPS[reason]! : null;
 }
 
+/** 有料チェックと有料の検索の 402 に付ける次の手。署名した財布の理由（2 つ）だけで、ほかの理由の本文は変えない。 */
+export function signerStepFor(reason: string | null | undefined): string | null {
+  return reason === CONTRACT_WALLET_REASON || reason === "signature_does_not_match_from" ? nextStepFor(reason) : null;
+}
+
 /** facilitator が「その nonce はもう使われた」と言った時の語。誰かがチェーンに出したので、「課金していない」とは言えない。 */
 export function nonceWasUsed(reason: string | null | undefined): boolean {
   return /nonce/i.test(reason ?? "") && !/invalid_nonce_format/i.test(reason ?? "");

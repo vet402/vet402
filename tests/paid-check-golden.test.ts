@@ -13,6 +13,7 @@
 // 2026-12-23: the Bazaar output example inside the 402 got a date that agrees with its own age text, and
 // days_since_last_delivery, a key live answers carry. The fixture was re-recorded, and only output.example.evidence_age changed.
 //
+// 2026-12-28: signature_mismatch gained `detail` in the body (the next step), by hand. PAYMENT-REQUIRED stays as recorded.
 // Run: env -u DATABASE_URL npx tsx --test tests/paid-check-golden.test.ts
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";

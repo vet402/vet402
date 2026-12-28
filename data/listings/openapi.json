@@ -17270,7 +17270,7 @@
             "description": "invalid_api_key. The request carried a Bearer key that vet402 checked and refused. Nothing was charged and no payment terms are in the answer. Send the request without the Authorization header, or with a valid key. A payment made before is not stopped: its resend returns the answer with `x-vet402-key: invalid` and `api_key` in the body."
           },
           "402": {
-            "description": "Payment required, refused (the reason is in `error`), or settle answered success:false. Nothing was settled. Over MPP, a 402 means vet402 found no transaction that pays the right amount to the right recipient for this challenge. When it found one, the answer is 409, 410, 429 or 503 with no payment terms."
+            "description": "Payment required, refused (the reason is in `error`), or settle answered success:false. Nothing was settled. For `signature_does_not_match_from` and `contract_wallet_not_supported`, `detail` says what to do next. Over MPP, a 402 means vet402 found no transaction that pays the right amount to the right recipient for this challenge. When it found one, the answer is 409, 410, 429 or 503 with no payment terms."
           },
           "409": {
             "description": "payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). MPP: payment_landed_late (the transaction landed after its challenge expired) or signature_reused (the refund of the transaction was made or has started). No check and no new payment terms."
@@ -17353,7 +17353,7 @@
             "description": "invalid_api_key. The request carried a Bearer key that vet402 checked and refused. Nothing was charged and no payment terms are in the answer. Send the request without the Authorization header, or with a valid key. A payment made before is not stopped: its resend returns the answer with `x-vet402-key: invalid` and `api_key` in the body."
           },
           "402": {
-            "description": "Payment required or refused. Nothing was settled for this call."
+            "description": "Payment required or refused. Nothing was settled for this call. For `signature_does_not_match_from` and `contract_wallet_not_supported`, `detail` says what to do next."
           },
           "409": {
             "description": "payment_bound_to_another_request (the authorization was sent before with another q or url). Nothing was settled for this call."

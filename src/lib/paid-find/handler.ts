@@ -14,6 +14,7 @@ import { paymentCoreBlocked, paymentCoreBlockedError, paymentCoreNotReadyRespons
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolver";
 import { getDb } from "@/lib/db/client";
+import { signerStepFor } from "@/lib/x402/next-step";
 import { verifyPayment, settlePayment } from "@/lib/x402/cdp-facilitator";
 import { signedJson } from "@/lib/signing/response-signature";
 import { PAID_FIND_PRICE_ATOMIC, paidFindDiscovery } from "./bazaar";
@@ -66,7 +67,8 @@ function payment402(request: NextRequest, rateHeaders: Record<string, string>, e
   }
   const body = paidFindX402Body(resourceUrl, rails.base.payTo, error);
   Object.assign(headers, paidFindX402Headers(body));
-  const jsonBody = error ? { ...body, charged: false } : body;
+  const detail = signerStepFor(error);
+  const jsonBody = error ? { ...body, charged: false, ...(detail ? { detail } : {}) } : body;
   return NextResponse.json(jsonBody, { status: 402, headers });
 }
 
