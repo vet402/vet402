@@ -26,6 +26,13 @@ test("verified_terms に通貨の名と小数の額を足し、もとの欄は�
   }
 });
 
+test("受取先の行に網の名を足す。名を引けない網は推測せず、元の行も書き換えない", () => {
+  const rows = [{ network: "eip155:5042", pay_to: "x" }, { network: "eip155:99999", pay_to: "y" }];
+  const out = withReadableTerms({ recommendation: "ALLOW", verified_terms: null, verified_pay_to_by_network: rows });
+  assert.deepEqual(out.verified_pay_to_by_network, [{ network: "eip155:5042", pay_to: "x", network_name: "Arc" }, { network: "eip155:99999", pay_to: "y" }]);
+  assert.equal("network_name" in rows[0]!, false);
+});
+
 test("名を引けない資産は推測しない。記録の無い答えには読み方を足さない", () => {
   const unknown = terms("eip155:8453", `0x${"99".repeat(20)}`, "7000");
   assert.deepEqual(withReadableTerms({ recommendation: "WARN", verified_terms: unknown }).verified_terms, unknown);
@@ -33,15 +40,27 @@ test("名を引けない資産は推測しない。記録の無い答えには�
   assert.equal(withReadableTerms({ recommendation: "BLOCK", verified_terms: null }).how_to_read, CHECK_HOW_TO_READ);
 });
 
-test("読み方の文は、4 つの語を全部言う", () => {
-  for (const re of [/l0: the 402, read without paying/, /l1: a purchase by vet402/, /l2: its response against the declared output/, /refunds\.paid_units: what vet402 paid on Base purchases that failed on the seller's side and whose 30 days for a refund have passed, 0 when there are none/]) assert.match(CHECK_HOW_TO_READ, re);
+test("読み方の文は、出ている欄の語を全部言う。返金の数の読み方は、0 でない時だけ", () => {
+  for (const re of [/l0: the 402, read without paying/, /l1: a purchase by vet402/, /l2: its response against the declared output/, /settled: the money moved\. delivered: content also came back\. A 202 counts in result_unseen\./, /Empty pay_to_flags: no match on the sanctions lists vet402 reads\./, /Empty same_host_listings: looked up when a URL has no record\./]) assert.match(CHECK_HOW_TO_READ, re);
+  const REFUND = /refunds\.paid_units: what vet402 paid on Base purchases that failed on the seller's side and whose 30 days for a refund have passed/;
+  const read = (refunds: unknown) => (withReadableTerms({ recommendation: "ALLOW", verified_terms: null, refunds } as never) as { how_to_read: string }).how_to_read;
+  assert.match(read({ paid_units: "7000" }), REFUND);
+  for (const none of [null, { paid_units: "0" }]) assert.equal(read(none), CHECK_HOW_TO_READ);
+  // 署名の付いた答えだけ、確かめ方を言う。
+  assert.match((withReadableTerms({ recommendation: "ALLOW", verified_terms: null, receipt: {} } as never) as { how_to_read: string }).how_to_read, /POST receipt to \/api\/v1\/receipts\/verify/);
   assert.doesNotMatch(CHECK_HOW_TO_READ, /—|;| - |, not |\b(?:we|our|us)\b/i);
 });
 
-test("払う前の答えの money は、自分の支払いの失敗ではないと最初に言う", () => {
+test("402 の条件を渡していない答えに money は無い。渡した答えの money は、自分の支払いの失敗ではないと最初に言う", () => {
   const input: BeforePayInput = { recommendation: "ALLOW", not_in_catalog: false, reason_codes: [], reasons: [], delivery: null, verified_terms: null, verified_pay_to_by_network: [], pay_to_flags: [] };
   for (const s of [beforePaySummary(input), beforePaySummary({ ...input, recommendation: null, not_in_catalog: true }), notCheckedSummary("bad_request"), notCheckedSummary("unavailable")]) {
     answerSummarySchema.parse(s);
+    assert.equal("money" in s, false);
+  }
+  for (const sent of [{ pay_to: `0x${"22".repeat(20)}` }, { asset: "USDC" }, { amount: "1" }]) {
+    const s = beforePaySummary(input, { sent });
+    answerSummarySchema.parse(s);
+    assert.ok(s.money);
     assert.equal(s.money.moved, "not_checked");
     assert.equal(Object.keys(s.money)[0], "about");
     assert.equal(s.money.about, "The payment you have not made yet, so not_checked is no failure.");

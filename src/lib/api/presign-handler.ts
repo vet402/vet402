@@ -23,6 +23,7 @@ import { ABSOLUTE_URL_ERROR } from "@/lib/mcp/text";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { Recommendation } from "@/lib/decision/rules";
 import type { CheckSellerOutput, NextActionV1Out } from "@/lib/mcp/schemas";
+import { PRESIGN_CALL_HOW, presignCall } from "@/lib/answer-summary/presign-call";
 import { signedJson } from "@/lib/signing/response-signature";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -95,9 +96,9 @@ export function presignNextActionAfterTermsCheck(
 }
 
 export const PRESIGN_TERMS_NOTE =
-  "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). " +
-  "It puts the amount of the 402 in the 6-decimal unit of that record, then uses the same function the vet402 SDK payOrRefuse runs before it signs. An amount it cannot compare is price_unverified. It does not change recommendation. " +
-  "It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. " +
+  "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network), or with the listed recipients when there is no such purchase. " +
+  "It puts the amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified. It does not change recommendation. " +
+  "It does not apply your own limits such as a per-transaction ceiling. " +
   "An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.";
 
 export type PresignAcceptResult = {
@@ -121,8 +122,9 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function bad(error: string, message: string, extra: Record<string, unknown> = {}): Parsed {
-  return { ok: false, status: 400, body: { error, message, ...extra, documentation: PRESIGN_DOCS } };
+/** 400 にも、そのまま打てる 1 本を付ける。url と method が読めていれば、それを入れる。 */
+function bad(error: string, message: string, extra: Record<string, unknown> = {}, call: { url?: string; method?: string } = {}): Parsed {
+  return { ok: false, status: 400, body: { error, message, ...extra, example: presignCall(call), how: PRESIGN_CALL_HOW, documentation: PRESIGN_DOCS } };
 }
 
 /** PAYMENT-REQUIRED ヘッダの値（base64 の JSON）を読む。読めなければ null。 */
@@ -158,7 +160,7 @@ export function parsePresignBody(text: string): Parsed {
   } else if ("challenge" in json) {
     const unknownKeys = Object.keys(json).filter((k) => !(WRAPPER_KEYS as readonly string[]).includes(k));
     if (unknownKeys.length > 0) {
-      return bad("invalid_body", "Unknown keys in the body.", { allowed: ["challenge", "url", "method"] });
+      return bad("invalid_body", "Unknown keys in the body.", { allowed: [...WRAPPER_KEYS] });
     }
     challenge = typeof json.challenge === "string" ? decodeHeaderChallenge(json.challenge) : isObj(json.challenge) ? json.challenge : null;
     url = json.url ?? null;
@@ -167,7 +169,10 @@ export function parsePresignBody(text: string): Parsed {
     return bad("invalid_body", "Send the 402 body (with accepts) or { \"challenge\": ... }.", { allowed: [...WRAPPER_KEYS] });
   }
   if (!challenge || !Array.isArray(challenge.accepts)) {
-    return bad("invalid_challenge", "challenge must be the 402 JSON body or the base64 PAYMENT-REQUIRED header value, with an accepts array.");
+    return bad("invalid_challenge", "challenge must be the 402 JSON body or the base64 PAYMENT-REQUIRED header value, with an accepts array.", {}, {
+      ...(typeof url === "string" ? { url } : {}),
+      ...(typeof method === "string" ? { method: method.toUpperCase() } : {}),
+    });
   }
   if (challenge.accepts.length === 0 || challenge.accepts.length > PRESIGN_MAX_ACCEPTS) {
     return bad("invalid_challenge", `accepts must have 1 to ${PRESIGN_MAX_ACCEPTS} entries.`);
@@ -316,6 +321,8 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     return respond(request, 400, {
       error: "invalid_url",
       message: "The 402 has no https resource URL. Pass the URL you called as url.",
+      example: presignCall({ method: parsed.method }),
+      how: PRESIGN_CALL_HOW,
       documentation: PRESIGN_DOCS,
     }, signStart, "");
   }

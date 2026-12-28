@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { isValidAddress } from "@/lib/chain/client";
-import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { apiMethodNotAllowed, headFromGet } from "@/lib/api/method-not-allowed";
+import { applyPaidCors, paidCorsOptionsResponse, withPaidCors } from "@/lib/api/paid-cors";
 import { handleBasePaidCore } from "@/lib/paid-check/base-core";
 import { RWA_PAID_BASE_ROUTE, routeChainResolver, routePaymentStore } from "@/lib/paid-check/route-store";
 import { createPaidCheckChainResolver } from "@/lib/paid-check/chain-resolver";
@@ -24,6 +25,10 @@ export const maxDuration = 60;
 const EXPOSED = "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status, X-Facts-Hash, X-Bazaar-Status";
 
 export async function GET(request: NextRequest, context: RouteContext) {
+  return withPaidCors(request, () => getPaidBaseFacts(request, context));
+}
+
+async function getPaidBaseFacts(request: NextRequest, context: RouteContext) {
   const started = Date.now();
   const gate = await publicRateLimit(request, "rwa-paid-base-facts", 60, 60_000);
   if (!gate.ok) return gate.response;
@@ -66,6 +71,17 @@ export async function GET(request: NextRequest, context: RouteContext) {
   });
 }
 
-const __disallowed = exportDisallowedMethodHandlers(["GET"]);
-export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
-export const HEAD = headFromGet(GET);
+const ALLOWED = ["GET", "HEAD", "OPTIONS"] as const;
+
+export function OPTIONS() {
+  return paidCorsOptionsResponse("GET, HEAD, OPTIONS");
+}
+
+const methodNotAllowed = () => applyPaidCors(apiMethodNotAllowed(ALLOWED));
+export const POST = methodNotAllowed;
+export const PUT = methodNotAllowed;
+export const PATCH = methodNotAllowed;
+export const DELETE = methodNotAllowed;
+export const HEAD = headFromGet((request: NextRequest, context: RouteContext) =>
+  withPaidCors(request, () => getPaidBaseFacts(request, context)),
+);

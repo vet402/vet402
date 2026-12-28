@@ -130,7 +130,7 @@ export const checkFindRows: FindRowsChecker = async (rows) => {
   return new Map(answers);
 };
 
-export type PickedRows = { rows: FindListing[]; checks: Map<string, FindCheck>; excludedBlock: number; notShown: { allow: number; warn: number; no_verdict: number } };
+export type PickedRows = { rows: FindListing[]; checks: Map<string, FindCheck>; excludedBlock: number; notShown: { allow: number; warn: number; no_verdict: number }; /** BLOCK を外した順位に、載せた行のほかの売り手がまだあるか。 */ more: boolean };
 /** BLOCK の出品を除いた候補の順位。同じ URL は 1 行に畳むので、除いた後に付け直すと、別の method・網の健全な出品が代わりに出る。 */
 export type RankWithout = (blocked: ReadonlySet<string>) => Promise<readonly FindListing[]> | readonly FindListing[];
 
@@ -167,7 +167,7 @@ export async function pickChecked(rankWithout: RankWithout, cap: number, check: 
   const ordered = [...kept.filter(allowed), ...kept.filter((r) => !allowed(r))];
   // 判定して BLOCK でなかったのに、件数の上限で載らなかった物。WARN が後ろに回って落ちた事も分かるように数える。
   const left = (want: FindCheck["recommendation"]) => ordered.slice(cap).filter((r) => checks.get(r.observatoryId)!.recommendation === want).length;
-  return { rows: ordered.slice(0, cap), checks, excludedBlock: blocked.size, notShown: { allow: left("ALLOW"), warn: left("WARN"), no_verdict: left(null) } };
+  return { rows: ordered.slice(0, cap), checks, excludedBlock: blocked.size, notShown: { allow: left("ALLOW"), warn: left("WARN"), no_verdict: left(null) }, more: ranked.length > Math.min(ordered.length, cap) };
 }
 
 /** 順位づけから受け取る件数。 */

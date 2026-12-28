@@ -32,7 +32,7 @@ import {
   type SettleResult,
   type VerifyResult,
 } from "@/lib/x402/cdp-facilitator";
-import { facilitatorUnavailableDetail, mayHideUsedNonce, nonceWasUsed } from "@/lib/x402/next-step";
+import { facilitatorUnavailableDetail, mayHideUsedNonce, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
@@ -148,7 +148,12 @@ function baseScheme(c: Ctx): PaymentScheme<BasePaymentPayload> {
       return { auth, hash: authHash(auth) };
     },
     check: (p) => (deps.checkSignature ?? realCheckSignature)(p),
-    mismatchReason: c.mismatchReason ?? (async () => "signature_does_not_match_from"),
+    mismatchReason:
+      c.mismatchReason ??
+      (async (p) => {
+        const pl = p.payload as { signature?: unknown; authorization: Eip3009Authorization };
+        return signatureRefusal(pl.authorization, pl.signature);
+      }),
     configured: cdpConfigured,
     verify: (p) => (deps.verifyPayment ?? verifyPayment)(send(p), c.resourceUrl, fetch, c.req, c.merge),
     settle: (p) => (deps.settlePayment ?? settlePayment)(send(p), c.resourceUrl, fetch, c.req, c.merge),

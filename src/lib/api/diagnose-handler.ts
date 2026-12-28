@@ -1,9 +1,11 @@
 // GET /api/v1/diagnose — 未掲載 URL の 402 を 1 回読んで検査する。支払わない。
 import { NextResponse } from "next/server";
+import { errorBody } from "@/lib/api/error-body";
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { UNSAFE_TARGET_FIX } from "@/lib/diagnose/fix-steps";
 import { diagnoseLive, type DiagnoseBody, type DiagnoseLiveInput } from "@/lib/diagnose/diagnose";
+import { SELLER_HOST_LIMIT, sellerHostRateLimit, type SellerHostLimit } from "@/lib/diagnose/host-limit";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { ABSOLUTE_URL_ERROR } from "@/lib/mcp/text";
 
@@ -16,9 +18,9 @@ function json(status: number, body: object, cache: string): Response {
   });
 }
 
-export type DiagnoseDeps = Pick<DiagnoseLiveInput, "fetchImpl" | "resolve" | "now" | "dbPresent" | "catalogLookup" | "timeoutMs">;
+export type DiagnoseDeps = Pick<DiagnoseLiveInput, "fetchImpl" | "resolve" | "now" | "dbPresent" | "catalogLookup" | "timeoutMs"> & { hostLimit?: SellerHostLimit };
 
-export async function handleDiagnose(request: Request, deps: DiagnoseDeps = {}): Promise<Response> {
+export async function handleDiagnose(request: Request, { hostLimit = sellerHostRateLimit, ...deps }: DiagnoseDeps = {}): Promise<Response> {
   const url = new URL(request.url);
   const badQuery = rejectUnknownQuery(url.searchParams, [...ALLOWED_QUERY], {}, {
     path: "/api/v1/diagnose",
@@ -40,6 +42,28 @@ export async function handleDiagnose(request: Request, deps: DiagnoseDeps = {}):
     return json(400, { error: "invalid_method", message: "method must be GET or POST." }, "no-store");
   }
   const method = methodRaw?.toUpperCase() === "POST" ? "POST" : "GET";
+
+  // 1 つの売り手へ、多くの IP から読みに行かせない。after-pay の読みと同じ桶。
+  const limited = await hostLimit(new URL(urlRaw).hostname);
+  if (!limited.allowed) {
+    const headers = withNoindex({ "Cache-Control": "no-store", "Retry-After": String(limited.retryAfter ?? 60) });
+    if (limited.unavailable) {
+      return NextResponse.json(
+        errorBody({
+          error: "temporarily_unavailable",
+          message: "vet402 could not count its reads of this seller host, so it did not read it. This says nothing about the seller. Send the same request again after Retry-After seconds.",
+        }),
+        { status: 503, headers },
+      );
+    }
+    return NextResponse.json(
+      errorBody({
+        error: "rate_limited",
+        message: `vet402 reads one seller host up to ${SELLER_HOST_LIMIT} times a minute, counted across callers. Send this request again after Retry-After seconds.`,
+      }),
+      { status: 429, headers },
+    );
+  }
 
   const out = await diagnoseLive({ url: urlRaw, method, ...deps });
   if (!out.ok) return json(400, { error: "unsafe_target", how_to_fix: UNSAFE_TARGET_FIX }, "no-store");

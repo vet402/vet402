@@ -105,7 +105,7 @@ test("F41: 配る openapi に注釈行と日本語が無い。正典には注釈
   assert.deepEqual(await jsonRoute().json(), JSON.parse(JSON.stringify(load(yaml))));
 });
 
-test("F18: 短い openapi は 6 口だけで 10,000 トークン以下。形が正しく、欄は正典と同じ", async () => {
+test("F18: 短い openapi は 7 口だけで 10,000 トークン以下。形が正しく、欄は正典と同じ", async () => {
   const text = await coreRoute().text();
   assert.ok(tokens(text) <= 10_000, `${tokens(text)}`);
   assert.ok(text.length / 3 <= 10_000, "3 文字 1 トークンの辛い見積もりでも収まる");
@@ -113,7 +113,7 @@ test("F18: 短い openapi は 6 口だけで 10,000 トークン以下。形が�
   assert.match(core.openapi, /^3\.1\.\d$/);
   assert.ok(core.info.title && core.info.version);
   assert.deepEqual(core.servers, [{ url: "https://vet402.com" }]);
-  assert.deepEqual(Object.keys(core.paths).sort(), ["after-pay", "check", "decision", "find", "resolve", "track-record"].map((p) => `/api/v1/${p}`));
+  assert.deepEqual(Object.keys(core.paths).sort(), ["after-pay", "check", "check/presign", "decision", "find", "resolve", "track-record"].map((p) => `/api/v1/${p}`));
   const TYPES = new Set(["string", "number", "integer", "boolean", "object", "array", "null"]);
   const schemaOk = (s: Json, at: string): void => {
     if (typeof s.$ref === "string") {
@@ -150,7 +150,7 @@ test("F18: 短い openapi は 6 口だけで 10,000 トークン以下。形が�
     }
     if (real.requestBody) schemaOk(((op.requestBody!.content as Json)["application/json"] as Json).schema as Json, path);
   }
-  assert.equal(ids.size, 6);
+  assert.equal(ids.size, 7);
   for (const [n, s] of Object.entries(core.components.schemas)) schemaOk(s as Json, n);
   const check = core.components.schemas.Check as { properties: Record<string, Json> };
   for (const k of Object.keys(check.properties)) assert.ok(k in canonical.components.schemas.CheckSellerDocument!.properties, k);

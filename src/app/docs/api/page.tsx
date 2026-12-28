@@ -248,7 +248,7 @@ export default async function ApiDocsPage() {
           />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
             Same record as MCP <code className="text-brand-deep">check_x402_seller</code>, which adds a summary first:{" "}
-            <code>recommendation</code>, <code>evidence_age</code>, <code>delivery</code>, the five latest purchases, and{" "}
+            <code>recommendation</code>, <code>evidence_age</code>, <code>delivery</code>, the newest purchase and the last one that delivered, and{" "}
             <code>verified_terms</code>. Optional <code>method=</code> narrows GET or POST like{" "}
             <code>/api/v1/resolve</code>. {keylessResolvePerMinute()} requests per minute per IP, shared with{" "}
             <code>/api/v1/resolve</code>. {KEYLESS_READ_STOP} This listing is POST on{" "}
