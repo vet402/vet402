@@ -78,6 +78,7 @@ import {
   type SellerRequestBody,
 } from "./seller-request.js";
 import {
+  answerNotDeliveredCodes,
   checkEvmPayment,
   DEFAULT_CHAIN_CHECK_MS,
   SpendLedgerRefusal,
@@ -254,6 +255,8 @@ export const PAY_REFUSE_REASONS = [
   //  - `previous_payment_settled` … 前の署名で払い終えている（`allowRepeatPayment: true` でもう一度買う）
   "previous_payment_pending",
   "previous_payment_settled",
+  //  - `answer_not_delivered` … `previous_payment_settled` に添える。売り手は答えたが、答えが呼び手に届いていない。無ければ売り手が答えていない
+  "answer_not_delivered",
   /** 控え（paymentJournal）を読めない。前の支払いがあるかどうか分からないので署名しない。`previous_payment_pending` に添える。 */
   "journal_unreadable",
   "spend_ledger_unreadable",
@@ -1995,7 +1998,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     const stop = earlier.ok ? "previous_payment_pending" : earlier.reason;
     return {
       // 控えを読めない時は、前の支払いがあるとは言えない。その語も添える。
-      ...refuse([...pathReasons, stop, ...(!earlier.ok && earlier.detail === "journal_unreadable" ? (["journal_unreadable"] as const) : [])], "local_policy", decision, payeeScore, accept),
+      ...refuse([...pathReasons, stop, ...(!earlier.ok && earlier.detail === "journal_unreadable" ? (["journal_unreadable"] as const) : []), ...(stop === "previous_payment_settled" && !earlier.ok ? answerNotDeliveredCodes(earlier.record) : [])], "local_policy", decision, payeeScore, accept),
       paymentState: stop === "previous_payment_settled" ? "paid" : "may_have_paid",
       previousPayment: earlier.ok ? null : earlier.record,
     };
@@ -2536,7 +2539,8 @@ function spendLedgerRefuseReasons(refusal: SpendLedgerRefusal): PayRefuseReason[
     return ["spend_rule_refused"];
   }
   const allowed = new Set<string>(PAY_REFUSE_REASONS);
-  return allowed.has(refusal.code) ? [refusal.code as PayRefuseReason] : ["spend_ledger_unreadable"];
+  if (!allowed.has(refusal.code)) return ["spend_ledger_unreadable"];
+  return [refusal.code as PayRefuseReason, ...(refusal.code === "previous_payment_settled" ? answerNotDeliveredCodes(refusal.pendingRow) : [])];
 }
 
 /** 署名の前に書く控え。署名そのものは載せない。 */

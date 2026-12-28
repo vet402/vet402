@@ -257,10 +257,16 @@ export async function checkSvmTransaction(args) {
     const network = args.network ?? SOLANA_MAINNET_NETWORK;
     return checkSvmPayment({ resource: "", network, memo, messageB64, lastValidBlockHeight, signedSlot, payer, rpcUrl, signedAtMs: 0 }, args.fetch);
 }
-function settledDetail(record) {
-    if (record?.answerPending === true)
-        return "journal_authorization_used:answer_not_delivered";
-    return "journal_authorization_used";
+/**
+ * An earlier payment that went through is open in one of two ways. The seller gave no complete answer: no extra code.
+ * The seller answered and the answer did not reach the caller: this code, on every path that stops for that payment.
+ */
+export const ANSWER_NOT_DELIVERED = "answer_not_delivered";
+export function answerNotDeliveredCodes(record) {
+    return record?.answerPending === true ? [ANSWER_NOT_DELIVERED] : [];
+}
+export function settledDetail(record) {
+    return ["journal_authorization_used", ...answerNotDeliveredCodes(record)].join(":");
 }
 const ledgerKeyOf = (ctx) => spendLedgerRequestKey(ctx.key, ctx.named, ctx.network, ctx.payer);
 function isJournalRecord(v) {
@@ -457,6 +463,7 @@ export function journalRecordFromSpendLedgerRow(row, profile) {
         txHash: row.txHash,
         ...(row.delivered === null || row.delivered === undefined ? {} : { delivered: row.delivered }),
         ...(row.answerPending === true ? { answerPending: true } : {}),
+        ...(row.answerSavedPath === undefined ? {} : { answerSavedPath: row.answerSavedPath }),
     };
 }
 /** Reads the chain for one ledger row. Null when this call has no way to read that chain. */
@@ -778,7 +785,7 @@ async function readLedgerPayments(ctx, matches) {
         const profile = profileForCaip2(row.network) ?? ctx.profile;
         const record = journalRecordFromSpendLedgerRow(row, profile);
         const settled = (txHash) => ({
-            ok: false, reason: "previous_payment_settled", detail: settledDetail(record), ledgerCodes: ["previous_payment_settled", settledDetail(record)],
+            ok: false, reason: "previous_payment_settled", detail: settledDetail(row), ledgerCodes: ["previous_payment_settled", settledDetail(row)],
             record: record === null || txHash === null ? record : { ...record, txHash },
         });
         if (row.state === "settled")

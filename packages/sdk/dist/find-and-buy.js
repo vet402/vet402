@@ -13,7 +13,7 @@ import { isSpendRowPending, parseSpendLedgerFile, SpendLedgerRefusal, } from "./
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
-import { DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, reconcileSpendLedgerRow, reportLedgerJob } from "./payment-guard.js";
+import { answerNotDeliveredCodes, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, reconcileSpendLedgerRow, reportLedgerJob } from "./payment-guard.js";
 import { findBuyCandidates, MAX_FIND_BUY_CANDIDATES, } from "./find-buy-candidates.js";
 const MAX_CANDIDATES = MAX_FIND_BUY_CANDIDATES;
 const BASE_PROFILE = CHAIN_PROFILES.base;
@@ -45,7 +45,7 @@ function stoppedByEarlierPayment(reason, row, finalUrl) {
         status: "paid_outcome_unknown",
         finalUrl,
         spentUsd: 0,
-        reasonCodes: [reason],
+        reasonCodes: [reason, ...(reason === "previous_payment_settled" ? answerNotDeliveredCodes(row) : [])],
         paymentState: reason === "previous_payment_settled" ? "paid" : "may_have_paid",
         quoteBound: true,
         response: null,

@@ -3,6 +3,7 @@
 ## 0.15.1
 
 - One rule for a request whose earlier payment is unclear or brought no answer, in every paying function: without `allowRepeatPayment`, the same request with the same `idempotencyKey` is signed again only when the chain shows that the earlier payment expired unused. A purchase that was answered does not hold the next one, so the same call buys again. An earlier payment that holds the request is reported in `paymentState` and `previousPayment`, also when the call stops before its payment step. See "What happened to the money" in the README.
+- A call that stops for an earlier payment has the reason code `answer_not_delivered` next to `previous_payment_settled` when the seller answered and the answer did not reach the caller. Without it the seller gave no complete answer. `previousPayment` from the spend ledger has `answerSavedPath` when the answer was saved.
 - `findAndPay` and `buyFindAndBuy` return the status `paid_outcome_unknown` where an earlier payment for the job stops the call. The status was `refused`. Read `paymentState` and `previousPayment` for the money.
 - An earlier Solana payment on the spend ledger is now looked up on the chain at `svm.rpcUrl`, for at most 20 seconds and 10 pages of the wallet's history. Use an RPC with full history.
 - Upgrade every process that shares one spend ledger folder together, `@vet402/mcp-server` included. The reader leaves out fields that it does not know. A `SpendLedger` of your own can add the optional `listOpenPayments()`.
