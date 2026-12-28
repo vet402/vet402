@@ -10,11 +10,11 @@ import { SITE_URL } from "@/lib/site-url";
 /** tests/sdk-docs-facts-1228.test.ts が、公開中の package の型で検査し、答えの届き方ごとに動かす。 */
 export const SDK_PAGE_EXAMPLE = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
 
-// Create once
+// Create once, not per call
 const paymentJournal = createFilePaymentJournal("./payments");
 const result = await safePay("https://api.example.com/v1/quote", undefined, {
   account, // your viem account
-  maxUsd: 0.05, // USD cap
+  maxUsd: 0.05,
   fallback: "off",
   idempotencyKey: "quote-1234", // one per purchase
   paymentJournal,

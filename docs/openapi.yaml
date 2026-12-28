@@ -6198,8 +6198,8 @@ paths:
         vet402 made of this listing on that chain. summary.do is
         do_not_pay_again when money moved, and do_not_pay_again_yet when
         it did not or when vet402 cannot tell. It is find_your_hash when
-        the transaction is a purchase vet402 made and has published, so
-        it is not the caller's payment. This answer does not say
+        the transaction is a purchase in vet402's public record, unless
+        payer is the wallet that paid it. This answer does not say
         that paying again is fine. A signed payment can settle until it
         expires, and this route does not read whether it is unused and
         expired. delivery is about past purchases vet402 made, and
@@ -14697,7 +14697,7 @@ components:
         do:
           type: string
           enum: [pay, compare_first, ask_user, do_not_pay, do_not_pay_again, do_not_pay_again_yet, find_your_hash]
-          description: pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means vet402 made it.
+          description: pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase in vet402's public record and payer is not the wallet that paid it.
         next: { type: string }
         money:
           type: object

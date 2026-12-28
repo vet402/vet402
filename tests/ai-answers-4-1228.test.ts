@@ -63,6 +63,8 @@ test("vet402 自身の公開の購入: 最初にそう言い、する事は自�
 
 test("自社の購入だと言うのは、読んだ送金の送り主がその購入の財布の時だけ。ほかは、記録が無い時と 1 文字も違わない", async () => {
   const plain = await afterPay({ own: async () => null });
+  const mine = { payer: PAYER, proof: { payer_found: true } };
+  assert.deepEqual(await afterPay({ ...mine, own: async () => OWN }), await afterPay({ ...mine, own: async () => null }));
   assert.deepEqual(await afterPay(), plain);
   assert.deepEqual(await afterPay({ own: async () => { throw new Error("down"); } }), plain);
   assert.deepEqual(await afterPay({ own: async () => ({ ...OWN, payer: OTHER }) }), plain);

@@ -613,6 +613,8 @@ function ownOf(parts: FinishParts, own: Looked<OwnPurchase>): SummaryContext["ow
   const { from, to, network, ambiguous } = parts.payment;
   const row = own.state === "read" ? own.value : null;
   if (!row?.payer || !from || !to || ambiguous || parts.severalTransfers || !sameAddress(caipOf(network), row.payer, from)) return null;
+  // その財布を payer に送った人には、自分の支払いとして答える。
+  if (parts.input.payer && sameAddress(caipOf(network), parts.input.payer, from)) return null;
   const ids = parts.urlEndpointIds ?? null;
   return { payer: from, on: row.attempted_at.slice(0, 10), delivered: row.delivered, url: ids === null ? "not_compared" : ids.includes(row.endpoint_id) ? "this" : "another" };
 }
