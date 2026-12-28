@@ -126,6 +126,8 @@ export const SEO_TOOL_CRAWLERS = [
   "Barkrowler",
   "MirendilBot",
 ] as const;
+/** 1 回ごとに DB か RPC を読む文字の口。一括の巡回には閉じる。`*` は開けたまま（noindex は読めて初めて効く）。 */
+export const SHORT_URL_DISALLOWS = ["/find/", "/tx/"] as const;
 export const SEO_TOOL_DISALLOW_EXTRA = ["/observatory/e/"] as const;
 
 export default function robots(): MetadataRoute.Robots {
@@ -137,9 +139,9 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       { userAgent: "*", allow: [...onDemand], disallow },
       ...ON_DEMAND_READERS.map((userAgent) => ({ userAgent, allow: [...onDemand], disallow })),
-      ...BULK_CRAWLERS.map((userAgent) => ({ userAgent, allow: [...bulk], disallow })),
+      ...BULK_CRAWLERS.map((userAgent) => ({ userAgent, allow: [...bulk], disallow: [...disallow, ...SHORT_URL_DISALLOWS] })),
       { userAgent: "probe402", allow: PROBE402_ALLOW, disallow },
-      ...SEO_TOOL_CRAWLERS.map((userAgent) => ({ userAgent, allow: [...allow], disallow: [...disallow, ...SEO_TOOL_DISALLOW_EXTRA] })),
+      ...SEO_TOOL_CRAWLERS.map((userAgent) => ({ userAgent, allow: [...allow], disallow: [...disallow, ...SHORT_URL_DISALLOWS, ...SEO_TOOL_DISALLOW_EXTRA] })),
     ],
     // 2026-09-05 SEO: sitemap は 2 本。静的な公開頁（/sitemap.xml）と、
     // 測定済み endpoint 頁（/sitemap-observatory.xml — カタログに現在も掲載され、

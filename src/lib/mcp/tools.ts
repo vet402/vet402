@@ -1677,6 +1677,7 @@ export async function findSellers(
       delivered_rate_pct: pct1(s.delivered30d, findJudgedAttempts(s)),
       wilson_lower_bound: wilson,
       last_attempt_at: s.lastAttemptAt,
+      ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
       record_url: recordUrlOf(s.observatoryId),
       ...(picked ? { check: picked.checks.get(s.observatoryId)! } : {}),
       call_with: includeSellerText ? (details === null ? callWithUnreadable(s) : callWithFor(s, detail?.declared)) : callWithoutSellerText(s),

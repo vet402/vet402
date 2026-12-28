@@ -10,6 +10,7 @@ import { TryItPanel } from "@/components/docs/TryItPanel";
 import DocsToc, { type TocItem } from "@/components/docs/DocsToc";
 import { WideColumn } from "@/components/site/WideColumn";
 import { URL_PREFIX_EXAMPLE } from "@/lib/url-prefix/answer-refusal";
+import { SHORT_FIND_EXAMPLE, SHORT_TX_FORM } from "@/lib/short-url/refusal";
 import { SITE_URL } from "@/lib/site-url";
 import { KEYLESS_READ_STOP, keylessDailySentence, keylessRatesSentence, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { DOCS_API_OG_DESCRIPTION, DOCS_API_OG_TITLE } from "@/lib/og/docs-copy";
@@ -259,6 +260,14 @@ export default async function ApiDocsPage() {
             of plain text and shares the limits of this check. In a shell use <code>curl -sL</code>, because the first
             answer is a redirect. The query string is dropped. Leave API keys and logins out
             of the URL.
+          </p>
+          <p className="mt-1 text-[0.8125rem] text-brand-lift">
+            Two more addresses answer in plain text.{" "}
+            <code className="text-brand-deep [overflow-wrap:anywhere]">{SHORT_FIND_EXAMPLE}</code> lists up to three
+            sellers for the job after <code>/find/</code> and uses the per-minute limit of{" "}
+            <code>GET /api/v1/find</code>. The list is no clearance to pay.{" "}
+            <code className="text-brand-deep [overflow-wrap:anywhere]">{SHORT_TX_FORM}</code> reads a payment you made and
+            uses the per-minute limit of <code>POST /api/v1/after-pay</code>.
           </p>
           {/* 2026-12-08 監査 r2 B: 偽の鍵でも黙って 200 だった。答えは変えず、x-vet402-key と本文の api_key で知らせる。 */}
           <p className="mt-1 text-[0.8125rem] text-brand-lift">

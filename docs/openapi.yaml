@@ -3921,7 +3921,8 @@ paths:
         `no_match` says why. Bad `url` is 400
         `invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are
         503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same
-        cache headers as `GET /api/v1/check`. Listings with no vet402 paid test in the window do not
+        cache headers as `GET /api/v1/check`. `https://vet402.com/find/weather` returns the same
+        first three sellers as plain text, with the job after `/find/`, and uses the same per-minute limit. Listings with no vet402 paid test in the window do not
         appear as alternatives.
       security: []
       parameters:
@@ -4223,6 +4224,7 @@ paths:
                         result_unseen_30d: { type: integer, description: "Settled paid requests that answered 202 Accepted or gave no HTTP answer (vet402 did not see the result). Out of the delivered-rate denominator since rate_formula v1.1-wilson95." }
                         delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent with one decimal." }
                         last_paid_test_at: { type: string, format: date-time, nullable: true }
+                        last_delivered_at: { type: string, format: date-time, description: "The newest delivered paid test in the 30 days. Left out when it could not be read." }
                         record_url: { type: string, format: uri }
                         check:
                           type: object
@@ -6159,6 +6161,8 @@ paths:
         field.
         20 requests a minute per IP, shared with the MCP tool
         check_after_payment. This route does not pay and does not sign.
+        GET https://vet402.com/tx/{network}/{transaction} returns the same
+        read as plain text without url, and counts toward the same limit.
       security: []
       requestBody:
         required: true

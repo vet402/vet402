@@ -1319,6 +1319,7 @@ export const findSellersOutput = z
           capability_tags: z.union([z.array(z.string()), z.null()]).optional(),
           capability_tags_reason: z.literal("capability_tags_unavailable").optional(),
           last_attempt_at: z.string().nullable(),
+          last_delivered_at: z.string().optional().describe("The newest delivered paid test in the 30 days. Left out when it could not be read."),
           record_url: z.string(),
           check: z
             .object({ recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable(), reason_codes: z.array(z.string()), checked_at: z.string().nullable() })

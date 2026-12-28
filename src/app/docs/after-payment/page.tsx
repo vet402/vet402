@@ -5,6 +5,7 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import { keylessAfterPayPerMinute } from "@/lib/api/keyless-limits";
 import { AFTER_PAY_WINDOW_DAYS } from "@/lib/after-pay/check";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
+import { SHORT_TX_FORM } from "@/lib/short-url/refusal";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
 const PATH = "/docs/after-payment";
@@ -85,6 +86,13 @@ export default async function AfterPaymentPage() {
           </li>
         </ol>
         <CodeBlock code={CURL} label="POST /api/v1/after-pay" />
+        <p className="doc-p">
+          For a tool that can open a page and nothing else, open{" "}
+          <code className="[overflow-wrap:anywhere]">{SHORT_TX_FORM}</code>, with a network name such as base or solana. It
+          answers in plain text from the same read, without the URL you paid, and shares the limit above. When you leave the
+          network out, vet402 answers if the form of the id or its own index settles it. Otherwise it names the networks to
+          try. The hash is part of the address, so it is in vet402&apos;s request logs. With POST it is in the body.
+        </p>
         <p className="doc-p">
           If a payment came back with an error and you have no transaction hash, look the error up in{" "}
           <Link href="/errors" className="doc-link">
