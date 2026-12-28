@@ -200,7 +200,7 @@ const OPERATOR_BLACKLIST_FALSE_ALLOW: ReadonlyArray<{ file: string; sites: numbe
   { file: "src/lib/mcp/tools.ts", sites: 1, reason: "sibling listing previews inside checkSellerBundle" },
   { file: "src/lib/observatory/home-verdict-samples.ts", sites: 2, reason: "sample cards and the decision that confirms each card, not a payment mouth" },
   { file: "src/lib/approve/vet402-record.ts", sites: 1, reason: "internal payee record read" },
-  { file: "src/lib/api/presign-handler.ts", sites: 1, reason: "payees read for terms match, not final verdict" },
+  { file: "src/lib/api/terms-decision.ts", sites: 1, reason: "payees read for terms match, not final verdict" },
   { file: "src/lib/alternatives/index-read.ts", sites: 1, reason: "alternatives index build" },
   { file: "src/lib/alternatives/confirm.ts", sites: 1, reason: "alternative confirmation" },
   { file: "src/lib/protect/agent-trust-profile.ts", sites: 1, reason: "neutral decide pass before batched manual list" },

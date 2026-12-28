@@ -12,6 +12,7 @@
 // 保存するのは client_usage_daily の件数だけ（route = rest:presign）。402 の本文・URL は保存しない（IP は GET /api/v1/check と同じく回数制限の桶のキーにだけ使う）。
 // ============================================================
 import { normalizeAccept, type TermsDecision } from "../../../packages/sdk/src/terms-match";
+import { termsDecisionForCheckOutput } from "@/lib/api/terms-decision";
 import { matchOffer, readOffer } from "@/lib/api/terms-in-ledger-units";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getCheckSellerCached, type CheckSellerCacheTiming } from "@/lib/api/check-seller-cache";
@@ -30,6 +31,8 @@ import { PRESIGN_CALL_HOW, presignCall } from "@/lib/answer-summary/presign-call
 import { checkUrlOf, otherMethodBlockNext, otherMethodSummary, otherMethodVerdicts, type OtherMethodVerdict } from "@/lib/answer-summary/other-methods";
 import { signedJson } from "@/lib/signing/response-signature";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+
+export { termsDecisionForCheckOutput };
 
 export const PRESIGN_DOCS = "https://vet402.com/docs/api#endpoints";
 /** 受け取る本文の上限（バイト）。GET /api/v1/diagnose が読む 402 の上限と同じ 64 KB。 */
@@ -106,7 +109,7 @@ export const PRESIGN_TERMS_NOTE =
   "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network), or with the listed recipients when there is no such purchase. " +
   "It puts the amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified. When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or offer_not_checked when vet402 could not compare any of them, and listing_recommendation keeps the verdict on the record. " +
   "It does not apply your own limits such as a per-transaction ceiling. " +
-  "An accept with no readable amount is still compared by network and payTo, and is evidence_unavailable when that finds no difference.";
+  "An accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference.";
 
 export type PresignAcceptResult = {
   index: number;
@@ -216,57 +219,6 @@ export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDe
     const mismatch = matchOffer(decision, offer);
     return { ...row, terms_match: mismatch === null, reason_codes: mismatch ?? [] };
   });
-}
-
-/** verified_terms が無いときだけ facts.payees を読む（SDK はそのとき facts.payees で照合する）。 */
-async function payeesFor(deps: CheckSellerDeps, url: string, method: string | null, network: string | undefined): Promise<string[]> {
-  const opts = { ...(method ? { method } : {}), ...(network ? { network } : {}) };
-  const resolved = deps.resolveForRoute
-    ? (await deps.resolveForRoute(url, opts)).result
-    : await deps.resolve(url, opts);
-  if (!resolved.resource) return [];
-  const decision = await deps.decide({
-    role: "payer",
-    observatoryId: resolved.resource.observatory_id,
-    operatorBlacklist: false,
-    callerMaterial: null,
-    skipScore: true,
-  });
-  const facts = decision?.facts as { payees?: unknown } | undefined;
-  return Array.isArray(facts?.payees) ? facts.payees.filter((p): p is string => typeof p === "string") : [];
-}
-
-async function catalogPayeesForTerms(
-  deps: CheckSellerDeps,
-  url: string,
-  method: string | null,
-  cacheTiming: CheckSellerCacheTiming,
-  network: string | undefined,
-): Promise<string[]> {
-  if (cacheTiming.catalogPayees) return cacheTiming.catalogPayees;
-  const t0 = performance.now();
-  const payees = await payeesFor(deps, url, method, network);
-  const miss = (cacheTiming.miss ??= {});
-  miss.terms_payees = performance.now() - t0;
-  return payees;
-}
-
-/** GET /api/v1/check の本文と同じ欄から、matchDeclaredPayTerms が読む decision を作る（batch と presign で共有）。 */
-export async function termsDecisionForCheckOutput(
-  deps: CheckSellerDeps,
-  url: string,
-  method: string | null,
-  out: CheckSellerOutput,
-  cacheTiming: CheckSellerCacheTiming = {},
-  network?: string,
-): Promise<TermsDecision | null> {
-  if (out.not_in_catalog) return null;
-  const payees = out.verified_terms ? [] : await catalogPayeesForTerms(deps, url, method, cacheTiming, network);
-  return {
-    verified_terms: out.verified_terms,
-    verified_pay_to_by_network: out.verified_pay_to_by_network,
-    facts: { payees },
-  };
 }
 
 function respond(

@@ -114,7 +114,7 @@ import { AFTER_PAY_UNREAD_SUMMARY } from "@/lib/after-pay/summary";
 import { withReadableTerms } from "@/lib/answer-summary/check-terms";
 import { amountUnreadable } from "@/lib/answer-summary/amount";
 import { beforePaySummary, sentOfferFit, type BeforePayInput } from "@/lib/answer-summary/before-pay";
-import { termsDecisionForCheckOutput } from "@/lib/api/presign-handler";
+import { termsDecisionForCheckOutput } from "@/lib/api/terms-decision";
 import { withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";

@@ -14,7 +14,7 @@ import { getCheckSellerCached, type CheckSellerCacheTiming } from "@/lib/api/che
 import { offerFit } from "@/lib/answer-summary/offer-fit";
 import { withOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { batchItemTermsMatch } from "@/lib/api/check-batch-terms";
-import { termsDecisionForCheckOutput } from "@/lib/api/presign-handler";
+import { termsDecisionForCheckOutput } from "@/lib/api/terms-decision";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";

@@ -3443,7 +3443,7 @@ paths:
                   When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or
                   offer_not_checked when vet402 could not compare any of them, and
                   listing_recommendation keeps the verdict on the record. It does not apply your own limits such as a per-transaction ceiling. An
-                  accept with no readable amount is still compared by network and payTo, and is evidence_unavailable when that finds no difference.
+                  accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference.
                 evidence_age:
                   last_delivered_at: '2026-12-27T06:30:00.000Z'
                   days_since_last_delivery: 0
