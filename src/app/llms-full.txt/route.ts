@@ -57,7 +57,9 @@ export function GET(request: NextRequest) {
   const blog = posts
     .map((post) => {
       const note = post.editorsNote ? `\n\n_${post.editorsNote}_\n` : "";
-      return `## ${post.title}\n\nPublished ${post.publishedAt}. Updated ${post.updatedAt}.\nCanonical: ${SITE_URL}/blog/${post.slug}${note}\n\n${post.body.join("\n\n")}`;
+      return `## ${post.title}\n\nPublished ${post.publishedAt}. Updated ${post.updatedAt}.\nCanonical: ${SITE_URL}/blog/${post.slug}${note}\n\n${
+        post.hasBlocks ? `${post.description}\n\nFull text with commands: ${SITE_URL}/blog/${post.slug}.md` : post.body.join("\n\n")
+      }`;
     })
     .join("\n\n---\n\n");
 

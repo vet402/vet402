@@ -3,7 +3,7 @@
   "src/app/accuracy/page.tsx": "2026-12-26",
   "src/app/agent/[agentId]/page.tsx": "2026-12-26",
   "src/app/approve/[id]/page.tsx": "2026-12-26",
-  "src/app/blog/[slug]/page.tsx": "2026-12-09",
+  "src/app/blog/[slug]/page.tsx": "2026-12-28",
   "src/app/blog/page.tsx": "2026-12-09",
   "src/app/check/page.tsx": "2026-12-28",
   "src/app/commitments/aggregator-tier/page.tsx": "2026-12-07",
