@@ -248,6 +248,29 @@ export function termsOf(paymentRequired, selected) {
 export function termsTooLarge() {
     return { abort: true, reason: clip("The payment terms in this 402 are too large to check (payment_terms_too_large)") };
 }
+/**
+ * The reason codes that can stand next to `l0_fail` and are no BLOCK reason themselves: facts, and WARN reasons.
+ * vet402's table is at https://vet402.com/docs/api#reason-codes. A code that is not here counts as a BLOCK reason.
+ */
+const NOT_A_BLOCK_REASON = new Set([
+    "l1_delivered", "l1_not_attempted", "l1_stale", "l1_inconclusive", "l1_never_delivered", "l1_latest_failed",
+    "l1_empty_2xx_settlement_unknown", "l1_paid_result_unseen", "l1_not_counted_vet402_side", "l1_not_counted_held",
+    "l1_not_counted_no_charge", "l1_not_counted_unproven", "l1_not_counted_unconfirmed", "l1_waived_by_operator",
+    "seller_refunded_failures", "l2_conform", "l2_conform_no_required_keys", "l2_conform_binary_media", "l2_undeclared",
+    "l2_not_checked", "l2_mismatch_unexplained", "offer_drifting", "payto_changed_unverified", "payto_changed_declared",
+    "dialect_mismatch", "data_thin",
+]);
+/**
+ * Whether a BLOCK of one chain's listing counts for a payment on another chain. `l0_fail` compares the 402 with the
+ * listing of its own chain, and a seller that moved to another chain has it on the old listing. So a BLOCK whose only
+ * BLOCK reason is `l0_fail` does not count. Any other BLOCK does, also one without reasons.
+ */
+function blocksOtherChains(body) {
+    if (body.recommendation !== "BLOCK")
+        return false;
+    const codes = Array.isArray(body.reason_codes) ? body.reason_codes : [];
+    return !codes.includes("l0_fail") || codes.some((code) => code !== "l0_fail" && !NOT_A_BLOCK_REASON.has(code));
+}
 /** Asks for the record of a URL alone. No word of the 402 is in it. */
 const NO_TERMS = { x402Version: 2, accepts: [{}] };
 async function askPresign(settings, challenge, url, selectedNetwork) {
@@ -304,16 +327,19 @@ export async function readPresign(settings, challenge, url, selected) {
     if (first.body !== null && first.body.network_unmatched !== true)
         return answered(first.body);
     const alone = await askPresign(settings, NO_TERMS, url ?? acceptResourceUrlOf(challenge), undefined);
-    if (alone.body?.recommendation === "BLOCK")
+    if (alone.body !== null && (network === undefined ? alone.body.recommendation === "BLOCK" : blocksOtherChains(alone.body))) {
         return outcome(blocked(alone.body));
+    }
     if (first.body !== null)
         return answered(first.body);
+    if (alone.body === null && settings.onLookupError === "refuse") {
+        return outcome({ abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") });
+    }
     // A chain vet402 does not read: it has no record for this payment, so onUnknown decides.
     if (network !== undefined && first.error === "invalid_network")
         return outcome(notLookedUp(settings, "invalid_network"));
-    if (alone.body === null) {
-        return outcome(settings.onLookupError === "refuse" ? { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") } : undefined);
-    }
+    if (alone.body === null)
+        return outcome(undefined);
     // vet402 answers for the URL. One more try, in case the first read was cut by a short outage.
     const again = await askPresign(settings, challenge, url, network);
     return again.body === null ? outcome({ abort: true, reason: termsMessage("payment_terms_not_read") }) : answered(again.body);

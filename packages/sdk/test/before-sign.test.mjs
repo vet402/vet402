@@ -390,18 +390,56 @@ test("payment hooks: when the terms are not read, vet402's answer for the URL al
   }
 });
 
-test("payment hooks: with no verdict for the chain, BLOCK of the URL on another chain stops, and any other verdict follows onUnknown", async () => {
+test("payment hooks: with no verdict for the chain, BLOCK of the URL on another chain stops, and any other verdict does not decide", async () => {
+  const unchecked = challenge(GOOD).accepts.map((a) => ({ ...a, terms_match: false, reason_codes: ["evidence_unavailable"] }));
   const none = {
-    network_unmatched: () => Response.json({ recommendation: null, network_unmatched: true, not_in_catalog: false, reason_codes: [], accepts: [] }),
+    network_unmatched: () => Response.json({ recommendation: null, network_unmatched: true, not_in_catalog: false, reason_codes: [], accepts: unchecked }),
     invalid_network: () => Response.json({ error: "invalid_network" }, { status: 400 }),
   };
   for (const name of ["vet402BeforeSign", "vet402BeforePaymentHook"]) {
     for (const [kind, here] of Object.entries(none)) {
       const api = (recommendation) => vet402({ answer: (body, network) => (network === null ? Response.json({ recommendation, reason_codes: [], accepts: [] }) : here()) });
       assert.equal(await THREE[name](GOOD, challenge(GOOD), {}, api("BLOCK")), false, `${name} ${kind}`);
-      assert.equal(await THREE[name](GOOD, challenge(GOOD), {}, api("ALLOW")), true, `${name} ${kind}`);
+      // A URL listed on other chains only has no terms to compare with. A chain vet402 does not read follows onUnknown.
+      assert.equal(await THREE[name](GOOD, challenge(GOOD), {}, api("ALLOW")), kind === "invalid_network", `${name} ${kind}`);
       assert.equal(await THREE[name](GOOD, challenge(GOOD), { onUnknown: "refuse" }, api("ALLOW")), false, `${name} ${kind}`);
     }
+  }
+});
+
+const BLOCK_CODES = [
+  [["l0_fail"], false], [["l0_fail", "l1_delivered", "l2_conform"], false], [["l0_fail", "l1_stale", "l2_undeclared"], false],
+  [["l0_fail", "l1_paid_not_delivered"], true], [["l0_fail", "l2_mismatch"], true], [["wash_dominated"], true],
+  [["l0_fail", "operator_blacklist"], true], [["a_new_code"], true], [["l0_fail", "a_new_code"], true],
+  [["l0_fail", 7], true], [[], true], [undefined, true], ["l0_fail", true],
+];
+const otherChain = (codes, here, status) => vet402({
+  answer: (_body, network) => (network === null ? Response.json({ recommendation: "BLOCK", reason_codes: codes, accepts: [] }) : Response.json(here, { status })),
+});
+
+test("payment hooks: a BLOCK of another chain counts, unless l0_fail is its only BLOCK reason", async () => {
+  for (const name of ["vet402BeforeSign", "vet402BeforePaymentHook"]) {
+    for (const [codes, stops] of BLOCK_CODES) {
+      const at = `${name} ${JSON.stringify(codes)}`;
+      assert.equal(await THREE[name](GOOD, challenge(GOOD), {}, otherChain(codes, { error: "invalid_network" }, 400)), !stops, at);
+      assert.equal(await THREE[name](GOOD, challenge(GOOD), { onUnknown: "refuse" }, otherChain(codes, { error: "invalid_network" }, 400)), false, at);
+      // The terms were not read on the chain of the payment: nothing is signed.
+      assert.equal(await THREE[name](GOOD, challenge(GOOD), {}, otherChain(codes, {}, 500)), false, at);
+    }
+  }
+  // The MCP hook names no chain, so the record of the URL decides.
+  const alone = (body) => JSON.stringify(body.challenge.accepts) === "[{}]";
+  const api = vet402({ answer: (body) => (alone(body) ? Response.json({ recommendation: "BLOCK", reason_codes: ["l0_fail"] }) : Response.json({}, { status: 500 })) });
+  assert.equal(await THREE.vet402OnPaymentRequested(null, challenge(GOOD), {}, api), false);
+  const noChain = await vet402BeforePaymentHook({ apiBase: API, fetch: api.fetchImpl })({ paymentRequired: challenge(GOOD) });
+  assert.match(noChain.reason, /says BLOCK/);
+});
+
+test("payment hooks: on a chain vet402 does not read, onLookupError decides when the URL cannot be read either", async () => {
+  const api = () => vet402({ answer: (_body, network) => (network === null ? Response.json({}, { status: 503 }) : Response.json({ error: "invalid_network" }, { status: 400 })) });
+  for (const name of ["vet402BeforeSign", "vet402BeforePaymentHook"]) {
+    assert.equal(await THREE[name](GOOD, challenge(GOOD), {}, api()), true, name);
+    assert.equal(await THREE[name](GOOD, challenge(GOOD), { onLookupError: "refuse" }, api()), false, name);
   }
 });
 
