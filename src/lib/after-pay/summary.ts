@@ -7,7 +7,7 @@
 //
 // 売り手の URL・呼び手の網の名前は文に写さない（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
 import { amountText } from "@/lib/answer-summary/amount";
-import type { AnswerSummary, NullReason, SummaryDo } from "@/lib/answer-summary/summary";
+import { paidAttemptsText, type AnswerSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayResult } from "./check";
@@ -44,7 +44,7 @@ function testsText(c: SummaryContext, chain: string): string {
   const d = c.delivery;
   if (d.paid_attempts_30d !== null) {
     const where = d.counts_scope === "paid_chain" ? `on ${chain}` : "on any chain";
-    return `vet402's own past purchases ${where} in ${d.window_days} days: ${d.paid_attempts_30d} paid attempts, ${d.delivered_30d} delivered, ${d.settled_not_delivered_30d} settled without a usable response`;
+    return `vet402's own past purchases ${where} in ${d.window_days} days: ${paidAttemptsText(d.paid_attempts_30d)}, ${d.delivered_30d} delivered, ${d.settled_not_delivered_30d} settled without a usable response`;
   }
   if (d.status === "no_record_in_active_listings") return `no purchase by vet402 on ${chain} in ${d.window_days} days in its feed of active listings`;
   return c.unfinished.payee || c.unfinished.delivery ? "not read, because the lookup did not finish" : "not looked up";

@@ -76,3 +76,8 @@ export function amountVsLastPrice(amount: TokenAmount | null, last: TokenAmount 
   const b = last.units * 10n ** BigInt(amount.decimals);
   return a === b ? "same" : a > b ? "higher" : "lower";
 }
+
+/** record.tests の試行の数。1 件だけ単数。 */
+export function paidAttemptsText(n: number): string {
+  return `${n} paid ${n === 1 ? "attempt" : "attempts"}`;
+}

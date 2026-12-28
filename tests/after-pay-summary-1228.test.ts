@@ -29,7 +29,7 @@ const OBS = "00000000-0000-4000-8000-0000000000a1";
 const URL_A = "https://seller.example/v1/q";
 const PAID_AT = "2026-12-26T00:08:22.000Z";
 const LAST: LastDelivered = { pay_to: SELLER, asset: BASE_USDC, amount_units: "7000", delivered_at: "2026-11-28T18:01:54Z" };
-const TESTS = "vet402's own past purchases on Base in 30 days: 1 paid attempts, 1 delivered, 0 settled without a usable response";
+const TESTS = "vet402's own past purchases on Base in 30 days: 1 paid attempt, 1 delivered, 0 settled without a usable response";
 
 type Move = { asset?: string; from?: string; to: string; amount: bigint };
 type Chain = Move[] | "missing" | "failed" | "down";
