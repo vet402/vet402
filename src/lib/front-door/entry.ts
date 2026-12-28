@@ -65,7 +65,7 @@ curl -sG '${SITE_URL}/api/v1/find' --data-urlencode 'q=weather'
 curl -s ${SITE_URL}/api/v1/after-pay -H 'content-type: application/json' -d '${AFTER_PAY_EXAMPLE_BODY}'
 \`\`\`
 
-Do not pay again while \`payment.status\` is \`confirmed\` or \`not_found\` (check again later). \`failed\` means it did not go through: check the seller again before a new payment. Other status: ask your user. Nothing came: send the seller \`refund_basis.summary\` and tell your user. vet402 does not refund it.
+Follow \`summary.next\`. Do not pay again on \`do_not_pay_again\` or \`do_not_pay_again_yet\`. A failed payment can still settle: sign a new one only after it expired and the chain shows it unused. Nothing came: send the seller \`refund_basis.summary\` and tell your user. vet402 does not refund it.
 
 ## Free range
 

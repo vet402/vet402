@@ -12589,7 +12589,7 @@ components:
         required: [name, did_you_mean]
         properties:
           name: { type: string, description: 'The name as you sent it, or "(not shown)" when it holds other characters than letters, digits, "_", "." and "-", is longer than 40 characters or looks like a key.' }
-          did_you_mean: { type: string, nullable: true, description: The parameter this route reads for that purpose, or null. }
+          did_you_mean: { type: string, nullable: true, description: "The parameter this route reads for that purpose, or null." }
 
     DecisionLead:
       type: object

@@ -1,3 +1,4 @@
+import { errorBody } from "@/lib/api/error-body";
 import { NextRequest, NextResponse } from "next/server";
 import { apiNotFoundFields } from "@/lib/front-door/api-not-found";
 
@@ -25,7 +26,7 @@ import { apiNotFoundFields } from "@/lib/front-door/api-not-found";
 export const dynamic = "force-dynamic";
 
 function notFound(request: NextRequest): NextResponse {
-  return NextResponse.json({ error: "not_found", ...apiNotFoundFields(request) }, { status: 404, headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json(errorBody({ error: "not_found", ...apiNotFoundFields(request) }), { status: 404, headers: { "Cache-Control": "no-store" } });
 }
 
 export async function GET(request: NextRequest) {

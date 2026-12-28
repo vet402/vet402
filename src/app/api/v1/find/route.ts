@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
         error: "invalid_query",
         allowed: [...allowedFindQueryKeys(request.nextUrl.searchParams), "limit"],
         ...hint,
+        message: hint.hint,
         documentation: "https://vet402.com/docs/api#endpoints",
       },
       { status: 400, headers: withNoindex({ ...gate.headers, "Cache-Control": "no-store" }) },
