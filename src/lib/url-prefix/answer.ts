@@ -7,7 +7,7 @@ import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
 import { reasonTextOf } from "@/lib/decision/reason-text";
-import { verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { NO_RECORD_STEP, verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep } from "@/lib/resolve/related-listings";
 import { SITE_URL } from "@/lib/site-url";
 import { URL_PREFIX_DROPPED_NOTE, URL_PREFIX_FULL_URL_NEXT, URL_PREFIX_NO_RECORD_DROPPED } from "@/lib/url-prefix/answer-refusal";
@@ -26,7 +26,7 @@ const DROPPED_LEAD = "CHECK THE FULL URL.";
 const DROPPED_SCOPE = "vet402 did not look up the full URL. For the address without the part that was dropped, the answer is";
 
 function verdictLine(check: CheckJson, dropped: boolean): string {
-  if (check.not_in_catalog) return dropped ? `${DROPPED_LEAD} ${URL_PREFIX_NO_RECORD_DROPPED}` : `NO RECORD. ${NO_RECORD_LINE}`;
+  if (check.not_in_catalog && !check.recommendation) return dropped ? `${DROPPED_LEAD} ${URL_PREFIX_NO_RECORD_DROPPED}` : `NO RECORD. ${NO_RECORD_LINE}`;
   const word = check.recommendation ?? "NO VERDICT";
   return dropped ? `${DROPPED_LEAD} ${DROPPED_SCOPE} ${word}: ${verdictReason(check)}` : `${word}. ${verdictReason(check)}`;
 }
@@ -64,11 +64,14 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
   const jsonUrl = checkApiUrl(url);
   const d = verdictCardDataFromCheck(check, url, jsonUrl);
   const otherMethod = check.not_in_catalog ? otherMethodNextStep(check.related_listings) : null;
-  const next = check.not_in_catalog
-    ? `${otherMethod ? `${otherMethod} Otherwise pay` : "Pay"} only under your own ceiling, or pick a seller with a record. Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
-    : check.recommendation
-      ? verdictNextStep(check.recommendation, check.reason_codes, check.verified_terms)
-      : "Read the record before you pay.";
+  // 判定と受取先の印を先に見る。名簿で止めた相手は、記録が無くても recommendation が BLOCK。
+  const next = check.recommendation
+    ? verdictNextStep(check.recommendation, check.reason_codes, check.verified_terms)
+    : check.pay_to_flags.length > 0
+      ? "Do not pay this URL. pay_to_flags in the JSON names the entry and its source."
+      : check.not_in_catalog
+        ? `${otherMethod ? `${otherMethod} ` : ""}${NO_RECORD_STEP} Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
+        : NO_RECORD_STEP;
   const lines = [
     verdictLine(check, dropped),
     `Last delivery: ${check.not_in_catalog ? "none on record" : lastDeliveredLabel(d)}`,

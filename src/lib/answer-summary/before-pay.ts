@@ -3,7 +3,8 @@
 // 入口: beforePaySummary。判定と規則は変えない。すでにある判定・記録・渡された 402 の条件だけから組み立てる。
 //
 // do の決まり（上から順）:
-//   BLOCK・名簿の印・記録なし・その網の掲載なし・最新の支払いが失敗 → do_not_pay
+//   BLOCK・名簿の印・最新の支払いが失敗                               → do_not_pay
+//   記録なし・判定なし・その網の掲載なし                              → ask_user（良い印でも悪い印でもない）
 //   WARN                                                              → compare_first（受取先が違えば do_not_pay）
 //   ALLOW で、条件が 4 つそろわない・額が高い・比べられない           → compare_first
 //   ALLOW で、受取先か網が記録に無い                                  → do_not_pay
@@ -14,6 +15,7 @@
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { canonicalNetwork } from "@/lib/diagnose/assets";
 import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
+import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
 import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
 import { amountVsLastPrice, paidAttemptsText, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
@@ -53,7 +55,7 @@ const amountUnreadable = (network: string | undefined): boolean => network !== u
 const REST_COMPARE =
   "This answer has not compared the 402 you hold. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. " +
   "POST that 402 to /api/v1/check/presign to have vet402 compare them. If they differ, do not pay.";
-const LIVE = "Read the live 402 with GET /api/v1/diagnose, or look for a seller with a delivered record.";
+const LIVE = "GET /api/v1/diagnose reads the live 402. GET /api/v1/find looks for a seller with a record.";
 const AFTER = "After paying, check the transaction with check_after_payment or POST /api/v1/after-pay.";
 
 function lastText(input: BeforePayInput): string {
@@ -113,17 +115,18 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   if (input.pay_to_flags.length > 0) {
     return { answer: "A recipient on this answer matches an entry of a published sanctions list.", do: "do_not_pay", next: "Do not pay this URL. pay_to_flags names the entry and its source." };
   }
+  if (input.recommendation === "BLOCK") {
+    return { answer: `vet402 says BLOCK. ${lastText(input)}`, do: "do_not_pay", next: "Do not pay this URL on the current record. reasons says why, and alternatives lists other sellers when vet402 has some." };
+  }
+  // BLOCK より後に見る。名簿で止めた相手は、記録が無くても recommendation が BLOCK で、not_in_catalog は true のまま。
   if (input.not_in_catalog) {
     const otherMethod = otherMethodNextStep(input.related_listings);
-    return { answer: "vet402 has no record of this URL, so it cannot say whether it delivers.", do: "do_not_pay", next: `Do not pay on this answer. Having no record says nothing about the URL itself. ${otherMethod ?? LIVE}` };
+    return { answer: "vet402 has no record of this URL, so it cannot say whether it delivers.", do: "ask_user", next: `${NO_RECORD_STEP} ${otherMethod ?? LIVE}` };
   }
   if (input.recommendation === null) {
     return input.network_unmatched
-      ? { answer: "vet402 has no active listing of this URL on the network you named.", do: "do_not_pay", next: "Do not pay on this answer. same_resource_listings shows the networks this URL is listed on." }
-      : { answer: "vet402 has no verdict for this URL now.", do: "do_not_pay", next: `Do not pay on this answer. ${LIVE}` };
-  }
-  if (input.recommendation === "BLOCK") {
-    return { answer: `vet402 says BLOCK. ${lastText(input)}`, do: "do_not_pay", next: "Do not pay this URL on the current record. reasons says why, and alternatives lists other sellers when vet402 has some." };
+      ? { answer: "vet402 has no active listing of this URL on the network you named.", do: "ask_user", next: `${NO_RECORD_STEP} same_resource_listings shows the networks this URL is listed on.` }
+      : { answer: "vet402 has no verdict for this URL now.", do: "ask_user", next: `${NO_RECORD_STEP} ${LIVE}` };
   }
   if (recipientUnseen(input, sent)) {
     return {

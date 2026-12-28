@@ -102,7 +102,7 @@ test("check-a-seller: 手順 3 行と 1 行のコマンドが .md の先頭に�
   assert.equal(CHECK_SELLER_STEPS.length, 3);
   assert.match(CHECK_SELLER_COMMAND, /^curl -sLG 'https:\/\/vet402\.com\/api\/v1\/check' --data-urlencode 'url=https:\/\/[^'\s]+'$/);
   assert.match(CHECK_SELLER_COMMAND_NOTE, /' as %27/);
-  assert.match(CHECK_SELLER_STEPS[1]!, /ALLOW: go to step 3\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* unknown.* NOT CHECKED .* do not pay on it\./);
+  assert.match(CHECK_SELLER_STEPS[1]!, /ALLOW: go to step 3\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* Unknown, neither good nor bad\..* NOT CHECKED .* do not pay on it\./);
   const md = renderCheckASellerMarkdown();
   const head = md.slice(0, md.indexOf("## 1."));
   for (const s of [CHECK_SELLER.lead[0]!, ...CHECK_SELLER_STEPS, CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE]) assert.ok(head.includes(s), s);

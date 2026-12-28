@@ -1,4 +1,8 @@
 // AI の入口（2026-12-28）: 短い入口・Accept での文字の答え・/api の 404 の案内・引数の名前・robots。
+import { CHECK_SELLER_STEPS } from "@/lib/x402/check-a-seller-sections";
+import { servedOpenApi } from "@/lib/docs/served-openapi";
+import { coreOpenApi } from "@/lib/docs/openapi-core";
+import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import "./helpers/css-module-stub";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -396,7 +400,8 @@ test("robots: 頼みで読む物は勧めている口を読め、一括の巡回
 test("払ってよいのは ALLOW だけだと、入口と llms.txt の先頭の両方が言う", () => {
   const head = read("public/llms.txt").split("\n## ")[0]!;
   for (const [n, t] of [["entry", renderEntryMarkdown()], ["llms", head]] as const) {
-    for (const re of [/not_in_catalog/, /\bnull\b/, /neither good nor bad\. If you pay, stay within the limit your user set, or pick a seller with a record\./, /NO RECORD/, /NOT CHECKED/, /CHECK THE FULL URL/, /first word of ALLOW means the same as ALLOW above: match the 402 before you pay\./, /A 429 for the minute limit clears after a minute/, /asset, network and amount/, /status other than 200/, /A 402 from vet402\.com is about vet402's own/, /no clearance to pay\./]) assert.match(t, re, `${n} ${re}`);
+    for (const re of [/not_in_catalog/, /\bnull\b/, /NO RECORD/, /NOT CHECKED/, /CHECK THE FULL URL/, /first word of ALLOW means the same as ALLOW above: match the 402 before you pay\./, /A 429 for the minute limit clears after a minute/, /asset, network and amount/, /status other than 200/, /A 402 from vet402\.com is about vet402's own/, /no clearance to pay\./]) assert.match(t, re, `${n} ${re}`);
+    assert.ok(t.includes(NO_RECORD_STEP), n);
     assert.doesNotMatch(t, /fine to pay/i);
   }
   // 1 語目の一覧が、頭に付ける形の実物の語と合う
@@ -457,11 +462,24 @@ test("ホームの curl: 貼った URL の単一引用符は %27 になる", asy
   assert.equal(line.split("'").length, 3);
 });
 
-test("記録なしの案内はどの面も同じ意味: 分からない。上限の中で払うか、記録のある売り手を選ぶ", () => {
-  const same = /unknown, neither good nor bad\. If you pay, stay within the limit your user set, or pick a seller with a record\./;
-  for (const f of ["src/lib/front-door/entry.ts", "public/llms.txt", "src/lib/docs/openapi-core.ts", "public/.well-known/agent-skills/check-x402-before-paying/SKILL.md"]) {
-    assert.match(read(f), same, f);
-    for (const line of read(f).split("\n")) if (/NO RECORD|not_in_catalog/.test(line)) assert.doesNotMatch(line, /no clearance[.,:]|(?:NO RECORD|not_in_catalog)[^.]*(?:do not pay|hold the payment)/i, `${f}: ${line.slice(0, 160)}`);
+test("記録なしの案内はどの面も同じ文: 分からない。利用者が許す時だけ上限の中で払い、でなければ聞くか、記録のある売り手を選ぶ", () => {
+  assert.equal(
+    NO_RECORD_STEP,
+    "Unknown, neither good nor bad. Pay only if your user allows sellers without a record, and stay within the limit they set. Otherwise ask them, or pick a seller that has a record.",
+  );
+  const core = JSON.stringify(coreOpenApi(servedOpenApi()));
+  const faces: [string, string][] = [
+    ["/index.md", renderEntryMarkdown()],
+    ["public/llms.txt", read("public/llms.txt")],
+    ["openapi-core.json", core],
+    ["check-a-seller", CHECK_SELLER_STEPS.join("\n")],
+    ["SKILL.md", read("public/.well-known/agent-skills/check-x402-before-paying/SKILL.md")],
+  ];
+  for (const [f, text] of faces) {
+    // SKILL.md は vet402-plugin リポと同じバイトに固定してある（agent-skill-well-known.test.ts）。向こうと一緒に直すまで前の文。
+    if (f === "SKILL.md") assert.match(text, /unknown, neither good nor bad\. If you pay, stay within the limit your user set, or pick a seller with a record\./);
+    else assert.ok(text.includes(NO_RECORD_STEP), f);
+    for (const line of text.split("\n")) if (/NO RECORD|not_in_catalog/.test(line)) assert.doesNotMatch(line, /no clearance[.,:]|(?:NO RECORD|not_in_catalog)[^.]*(?:do not pay|hold the payment)/i, `${f}: ${line.slice(0, 160)}`);
   }
-  assert.match(read("src/lib/url-prefix/answer.ts"), /only under your own ceiling, or pick a seller with a record\./);
+  assert.match(read("src/lib/url-prefix/answer.ts"), /\$\{NO_RECORD_STEP\} Watch this one/);
 });

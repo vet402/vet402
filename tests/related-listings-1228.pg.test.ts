@@ -1,4 +1,5 @@
 // 2026-12-28: 近い出品の読みを DB で確かめる（GET /api/v1/check の答えまで）。
+import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
@@ -100,7 +101,7 @@ test("別の method と、同じホストの届いた出品", { skip }, async ()
   );
   const raw = await checkSeller(mcpDeps(), { url: `https://${HOST}/search`, method: "GET" });
   assert.equal(Object.keys(raw)[0], "next_action");
-  assert.equal((await ask("/zzz")).next_action, null);
+  assert.equal((await ask("/zzz")).next_action, NO_RECORD_STEP);
   assert.deepEqual(brief(out), [
     ["other_method", "01", BASE, "2026-11-28"],
     ["other_method", "02", SOL, "2026-12-20"],
@@ -168,7 +169,7 @@ test("check が BLOCK と答える出品は、近い出品にも次の一手に�
   assert.equal((await ask("/b", { host: HOST2, method: "POST" })).recommendation, "BLOCK");
   const out = await ask("/b", { host: HOST2, method: "GET" });
   assert.equal(out.not_in_catalog, true);
-  assert.equal(out.next_action, null);
+  assert.equal(out.next_action, NO_RECORD_STEP);
   assert.deepEqual(brief(out), []);
   // 型の出品は BLOCK ではないので、同じ聞き方で残る
   assert.deepEqual(brief(await ask("/b/7", { host: HOST2 })), [["path_template", "51", BASE, null]]);
@@ -218,7 +219,7 @@ test("名簿で止めた相手は、4 種のどの近い出品にも次の一手
       await db().execute(sql`INSERT INTO customer_lists (api_key_id, wallet, list_type) VALUES (${owner}::uuid, ${LISTED}, 'blacklist')`);
       const out = await apply(key);
       assert.deepEqual(relations(out), [], `${relation} ${owner}`);
-      if (relation !== "other_network") assert.equal(out.next_action, null);
+      if (relation !== "other_network") assert.equal(out.next_action, NO_RECORD_STEP);
       if (owner) assert.deepEqual(relations(await apply()), relations(bundle.seller), "ほかの呼び手の答えは変えない");
       else assert.deepEqual(relations(await checkSeller(mcpDeps(), input)), []);
       await db().execute(sql`DELETE FROM customer_lists WHERE wallet = ${LISTED}`);

@@ -289,7 +289,7 @@ test("記録なしの文: ALLOW でも BLOCK でもないと言い、払う時�
   const lines = urlPrefixAnswerText(check(NONE), "https://a.example/x", false).split("\n");
   assert.equal(lines[0], "NO RECORD. vet402 has no paid test of this URL to show. This is neither an ALLOW nor a BLOCK.");
   assert.equal(lines[1], "Last delivery: none on record");
-  assert.equal(lines[4], "Next: Pay only under your own ceiling, or pick a seller with a record. Watch this one: https://vet402.com/watch?host=a.example");
+  assert.equal(lines[4], "Next: Unknown, neither good nor bad. Pay only if your user allows sellers without a record, and stay within the limit they set. Otherwise ask them, or pick a seller that has a record. Watch this one: https://vet402.com/watch?host=a.example");
 });
 
 test("届いた購入があっても条件が読めない時（XRPL など）、「届いた購入が無い」と言わない", () => {

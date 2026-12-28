@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import ts from "typescript";
+import { beforePaySummary } from "@/lib/answer-summary/before-pay";
+import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { answerSummarySchema, type AnswerSummary } from "@/lib/answer-summary/summary";
 import { handleCheck } from "@/lib/api/check-handler";
@@ -69,12 +71,14 @@ function actionOf(text: string): "do_not_pay" | "compare" | "hold" {
 function contradictions(b: Body): string[] {
   const { do: act, next, answer } = b.summary;
   const out: string[] = [];
+  if (act === "ask_user" && b.recommendation) out.push("判定があるのに ask_user");
   if (act === "pay") out.push("REST は 402 を読まないので pay と言えない");
   if (b.recommendation && !answer.includes(`vet402 says ${b.recommendation}.`)) out.push("answer の判定");
   if (!b.recommendation && /\b(ALLOW|WARN|BLOCK)\b/.test(answer)) out.push("無い判定を言う");
   if (/call again with/.test(next)) out.push("この口が読まない引数を薦める");
   if (b.recommendation === null) {
-    if (act !== "do_not_pay" || !/^Do not pay on this answer\./.test(next)) out.push("判定なし");
+    if (act !== "ask_user" || !next.startsWith(NO_RECORD_STEP)) out.push("判定なし");
+    if (b.next_action !== NO_RECORD_STEP) out.push("判定なしの next_action");
     return out;
   }
   const want = actionOf(b.next_action!);
@@ -119,7 +123,54 @@ test("食い違いの検査は、要約だけが違う答えを見つける", as
     [allow, warn.summary],
     [warn, allow.summary],
     [none, allow.summary],
+    [none, { ...none.summary, do: "do_not_pay" }],
+    [warn, none.summary],
+    [allow, none.summary],
   ] as const) assert.notDeepEqual(contradictions({ ...b, summary: s as AnswerSummary }), []);
+});
+
+test("ask_user は記録が無い時だけ: 判定・名簿・受取先の違いは、記録なしの印が重なっても ask_user に落ちない", () => {
+  const vt = terms(BASE);
+  const wrong = { network: BASE, pay_to: "0x2222222222222222222222222222222222222222", asset: vt.asset, amount: vt.amount };
+  for (const recommendation of ["ALLOW", "WARN", "BLOCK", null] as const) {
+    for (const not_in_catalog of [true, false]) {
+      for (const network_unmatched of [true, false]) {
+        for (const pay_to_flags of [[], [{}]]) {
+          for (const verified_terms of [vt, null]) {
+            for (const code of ["", ...REASON_CODES.map((c) => c.code)]) {
+              for (const sent of [undefined, wrong]) {
+                if (recommendation === "ALLOW" && not_in_catalog) continue; // 起きない組: 記録なしは判定 null か、名簿の BLOCK
+                if (recommendation === "WARN" && not_in_catalog) continue;
+                const got = beforePaySummary(
+                  {
+                    recommendation, not_in_catalog, network_unmatched, pay_to_flags, verified_terms, reason_codes: code ? [code] : [], reasons: [], delivery: null,
+                    verified_pay_to_by_network: verified_terms ? [{ network: BASE, pay_to: PAYEE }] : [],
+                  },
+                  { sent, mouth: "rest" },
+                ).do;
+                const at = [recommendation, not_in_catalog, network_unmatched, pay_to_flags.length, verified_terms !== null, code, sent !== undefined].join("/");
+                assert.equal(got === "ask_user", recommendation === null && pay_to_flags.length === 0, `${at} → ${got}`);
+                if (recommendation === "BLOCK" || pay_to_flags.length > 0) assert.equal(got, "do_not_pay", at);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+});
+
+test("文字の答え: 記録が無くても判定か受取先の印があれば、払ってよいかを利用者に聞く文にしない", () => {
+  const url = "https://a.example/x";
+  const doc = (over: Record<string, unknown>) =>
+    ({ not_in_catalog: true, recommendation: null, reason_codes: [], pay_to_flags: [], l1_purchases: [], related_listings: [], record_url: null, ...over }) as never;
+  const blocked = urlPrefixAnswerText(doc({ recommendation: "BLOCK", reason_codes: ["operator_blacklist"] }), url, false);
+  assert.match(blocked, /^BLOCK\./);
+  for (const text of [blocked, urlPrefixAnswerText(doc({ pay_to_flags: [{}] }), url, false), urlPrefixAnswerText(doc({ not_in_catalog: false, pay_to_flags: [{}] }), url, false)]) {
+    assert.match(text, /\nNext: Do not pay/);
+    assert.ok(!text.includes(NO_RECORD_STEP));
+  }
+  assert.ok(urlPrefixAnswerText(doc({ not_in_catalog: false }), url, false).includes(`\nNext: ${NO_RECORD_STEP}\n`));
 });
 
 test("足すのは先頭の 2 欄だけ。ほかの欄は名前・値・順とも同じで、有料の check には足さない", async () => {
@@ -175,12 +226,12 @@ test("MCP と REST は、同じ相手に同じ要約を返す。違うのは、4
   }
 });
 
-test("記録なし・読めない・400: 要約は do_not_pay で、判定も記録も言わない", async () => {
+test("記録なし・読めない・400: 記録なしは ask_user、読めない・400 は do_not_pay。判定は言わない", async () => {
   const none = (await rest({ rec: "ALLOW", codes: [], terms: null, listed: false })).body;
   assert.equal(none.not_in_catalog, true);
   assert.deepEqual(contradictions(none), []);
   assert.match(none.summary.answer, /^vet402 has no record of this URL/);
-  assert.match(none.summary.next, /says nothing about the URL itself/);
+  assert.equal(none.summary.do, "ask_user");
 
   const ok: Scene = { rec: "ALLOW", codes: [], terms: terms(BASE) };
   const down = await rest({ ...ok, fails: true });
@@ -259,6 +310,7 @@ test("もう払った人の 1 行: check の答えと、先頭 URL の文字の�
   for (const listed of [true, false]) {
     const url = freshUrl();
     const { body } = await rest({ rec: "ALLOW", codes: [], terms: terms(BASE), listed }, url);
+    if (!listed) assert.ok(urlPrefixAnswerText(body as never, url, false).includes(`\nNext: ${NO_RECORD_STEP} Watch this one: `));
     for (const dropped of [false, true]) {
       assert.equal(urlPrefixAnswerText(body as never, url, dropped).split("\n").filter((l) => l === ALREADY_PAID_LINE).length, 1);
     }

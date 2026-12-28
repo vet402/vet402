@@ -171,7 +171,7 @@ import {
   TOOL_TEXT,
   withPaymentProofNote,
 } from "./text";
-import { verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { NO_RECORD_STEP, verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
 import { capabilityTagsPublicFields, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { funnelOnlySafePayPlanBody } from "@/lib/mcp/safe-pay-plan-next";
@@ -800,7 +800,7 @@ export async function checkSellerBundle(
               notInCatalog: false,
               url: anchor.canonical_url,
               protectSupported: false,
-              legacyNext: null,
+              legacyNext: NO_RECORD_STEP,
             }),
             rules_version: publicRulesVersion(now),
             alternatives: [],
@@ -922,7 +922,7 @@ export async function checkSellerBundle(
             notInCatalog: true,
             url: input.url,
             protectSupported: false,
-            legacyNext: otherMethodNext,
+            legacyNext: otherMethodNext ?? NO_RECORD_STEP,
           }),
           rules_version: publicRulesVersion(now),
           alternatives: [],
