@@ -7,7 +7,7 @@ import { amountText, ledgerAmountOf } from "./amount";
 /** 理由と欄の名前に出る l0・l1・l2 と、refunds.paid_units の数え方。 */
 export const CHECK_HOW_TO_READ =
   "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. " +
-  "refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side, 0 when none did.";
+  "refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side and whose 30 days for a refund have passed, 0 when there are none.";
 
 type Terms = { network: string; asset: string; amount: string };
 

@@ -34,7 +34,7 @@ test("名を引けない資産は推測しない。記録の無い答えには�
 });
 
 test("読み方の文は、4 つの語を全部言う", () => {
-  for (const re of [/l0: the 402, read without paying/, /l1: a purchase by vet402/, /l2: its response against the declared output/, /refunds\.paid_units: what vet402 paid on Base purchases that failed on the seller's side, 0 when none did/]) assert.match(CHECK_HOW_TO_READ, re);
+  for (const re of [/l0: the 402, read without paying/, /l1: a purchase by vet402/, /l2: its response against the declared output/, /refunds\.paid_units: what vet402 paid on Base purchases that failed on the seller's side and whose 30 days for a refund have passed, 0 when there are none/]) assert.match(CHECK_HOW_TO_READ, re);
   assert.doesNotMatch(CHECK_HOW_TO_READ, /—|;| - |, not |\b(?:we|our|us)\b/i);
 });
 

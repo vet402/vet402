@@ -81,7 +81,19 @@ export function amountVsLastPrice(amount: TokenAmount | null, last: TokenAmount 
   return a === b ? "same" : a > b ? "higher" : "lower";
 }
 
-/** record.tests の試行の数。1 件だけ単数。 */
+/** 試行の数。1 件だけ単数。 */
 export function paidAttemptsText(n: number): string {
   return `${n} paid ${n === 1 ? "attempt" : "attempts"}`;
+}
+
+/** 届いてもなく、お金が動いて使える答えが無かったのでもない試行。売り手の失敗と読ませない。 */
+export const UNJUDGED_ATTEMPT = "had no confirmed payment, or a result vet402 could not judge or caused itself";
+
+/** 署名した試行のうち、届いた数と使える答えが無かった数のどちらにも入らない数。 */
+export const unjudgedAttempts = (paid: number, delivered: number, unusable: number): number => Math.max(0, paid - delivered - unusable);
+
+/** record.tests の数。足すと必ず試行の数になるように、残りがあれば何の数かと一緒に言う。 */
+export function testCountsText(paid: number, delivered: number, unusable: number): string {
+  const rest = unjudgedAttempts(paid, delivered, unusable);
+  return `${paidAttemptsText(paid)}, ${delivered} delivered, ${unusable} settled without a usable response${rest > 0 ? `, and ${rest} ${UNJUDGED_ATTEMPT}` : ""}`;
 }

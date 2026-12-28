@@ -104,7 +104,7 @@ test("払う前の要約: do は判定と、渡された条件の照合で決ま
     assert.ok(answerSummarySchema.safeParse(s).success, name);
     assert.doesNotMatch(`${s.answer} ${s.next}`, /\b(we|our|us)\b|—|;|, not | - /i, name);
   }
-  assert.equal(beforePaySummary(record()).record.tests, "vet402's own past purchases of this listing in 30 days: 3 paid attempts, 1 delivered, 0 settled without a usable response");
+  assert.equal(beforePaySummary(record()).record.tests, "vet402's own past purchases of this listing in 30 days: 3 paid attempts, 1 delivered, 0 settled without a usable response, and 2 had no confirmed payment, or a result vet402 could not judge or caused itself");
   assert.match(beforePaySummary(rows[16]![1], {}).next, /^Unknown, neither good nor bad\./);
   assert.match(beforePaySummary(record(), { sent: { network: BASE } }).next, /call again with pay_to, asset, amount from that 402/);
   assert.match(beforePaySummary(record(), { sent: { ...SENT, amount: "10001" } }).next, /price went up/);

@@ -13,7 +13,7 @@ const USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const [SELLER, OTHER, PAYER] = ["22", "33", "11"].map((h) => `0x${h.repeat(20)}`) as [string, string, string];
 const TX = `0x${"ab".repeat(32)}`;
 const URL_A = "https://seller.example/v1/x";
-const NONE = " vet402 also searched the first recipient of each current listing on Base and did not find that address.";
+const NONE = " vet402 also searched the first recipient it has on file for each current listing on Base and did not find that address.";
 const FOUND = " Other current listings name that address, and payee.paid_to_listed_on has their hosts. Several sellers can share one address.";
 
 type Opt = { to?: string; hosts?: AfterPayDeps["payToHosts"]; budgetMs?: number; past?: boolean };
@@ -49,6 +49,11 @@ test("掲載と違う受取先: 見つかれば答えがそう言い、ホスト
   const none = await run({ hosts: async () => null });
   assert.equal(none.out.summary.next, out.summary.next);
   assert.equal(none.out.summary.do, "do_not_pay_again");
+});
+
+test("名前を出せるホストが無い時は、payee にホストがあると言わない", async () => {
+  const { out } = await run({ hosts: async () => ({ hosts: [], more_hosts: true }) });
+  assert.ok(out.summary.answer.endsWith(" Other current listings name that address, but vet402 has no host name it can show for them. Several sellers can share one address."));
 });
 
 test("見つからない時は、探した範囲と一緒に言う。どこにも無いとは言わない", async () => {

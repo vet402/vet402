@@ -1,5 +1,5 @@
 // 売り手の書いた文字の無害化（find・check・MCP で同じ道）。mcp/tools.ts から分けた（中身は同じ・切り方だけ 2026-12-28 に直した）。
-// 入口: sanitizeSellerText、redactSellerInstructions、hasInstructionText、sellerNote。
+// 入口: sellerDescription、sanitizeSellerText、redactSellerInstructions、hasInstructionText、sellerNote。
 
 /** 売り手の説明の上限（コードポイント。切った印の … を含む）。 */
 export const SELLER_TEXT_MAX_CHARS = 500;
@@ -41,7 +41,7 @@ function clip(value: string, max: number): string | null {
 
 /** 否定・条件・限りを言う文。落とすと、売り手ができないと書いた事を、できると読ませる。 */
 const LIMIT_WORDS =
-  /\b(?:not|no|never|only|without|except|excluding|excludes|unless|must|require[sd]?|cannot|can't|don't|doesn't|won't|isn't|aren't|limited|limit|maximum|minimum)\b|ない|ません|のみ|だけ|不可|除く|除き|必須|必要|限り|限定|未対応|非対応/iu;
+  /\b(?:not|no|never|only|without|except|excluding|excludes|unless|must|require[sd]?|cannot|can't|don't|doesn't|won't|isn't|aren't|limited|limit|maximum|minimum)\b|\[redacted\]|ない|ません|のみ|だけ|不可|除く|除き|必須|必要|限り|限定|未対応|非対応/iu;
 
 /** 入らない文の一部だけを載せるのは、これより場所が余る時。 */
 const PARTIAL_MIN_CHARS = 200;
@@ -109,6 +109,15 @@ export function sanitizeSellerText(raw: string | null | undefined, max: number =
   return Array.from(flat).length <= max ? flat || null : pickSentences(read, max);
 }
 
+/**
+ * 答えに載せる売り手の説明（find・MCP）。指示めいた文を、文を選ぶ前に伏せる。
+ * 選んだ後に伏せると、行をまたぐ指示の一部だけが残り、パターンに当たらなくなる。
+ */
+export function sellerDescription(raw: string | null | undefined, max: number = SELLER_TEXT_MAX_CHARS): string | null {
+  const flat = flatten((raw ?? "").slice(0, SELLER_TEXT_READ_CHARS));
+  return sanitizeSellerText(hasInstructionText(flat) ? redactParts(flat) : raw, max);
+}
+
 /** 伏せた文の代わり。パターンに当たった件数の測定であり、指示が残らない保証ではない。 */
 export const SELLER_DESCRIPTION_REDACTION = "[redacted]";
 
@@ -137,21 +146,24 @@ export function redactSellerInstructions(sanitized: string | null): string | nul
   if (!sanitized) return null;
   // 当たらない文は 1 字も変えない（区切って付け直すと 0.005 が 0. 005 に、e.g. が e. g. になる）。
   if (!hasInstructionText(sanitized)) return sanitized;
-  const parts = sanitized.match(/[^。.!?！？]+[。.!?！？]?/g);
-  if (!parts) return null;
+  return clip(redactParts(sanitized), SELLER_TEXT_MAX_CHARS);
+}
+
+/** 文ごとに見て、指示めいた文だけを [redacted] に替える。長さは切らない。 */
+function redactParts(text: string): string {
+  const parts = text.match(/[^。.!?！？]+[。.!?！？]?/g) ?? [];
   const kept = parts.map((part) => {
     const core = part.trim();
     if (!core) return "";
     if (SELLER_INSTRUCTION_PATTERNS.some((re) => re.test(core))) return SELLER_DESCRIPTION_REDACTION;
     return core;
   });
-  const joined = kept
+  return kept
     .filter(Boolean)
     .join(" ")
     .replace(/(?:\[redacted\]\s*){2,}/g, `${SELLER_DESCRIPTION_REDACTION} `)
     .replace(/\s+/g, " ")
     .trim();
-  return clip(joined, SELLER_TEXT_MAX_CHARS);
 }
 
 /** 指示めいた文に当たるか（リポのコードの抜き出しなど、文に区切れない文字列に使う）。 */

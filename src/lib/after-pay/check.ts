@@ -6,7 +6,7 @@ import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { EndpointRef } from "@/lib/resolve/lookup";
 import type { BazaarDeliveryField } from "@/lib/delivery/bazaar-field";
 import { publicChainLabel, toCaip2 } from "@/lib/observatory/chains";
-import type { AnswerSummary, NullReason } from "@/lib/answer-summary/summary";
+import { unjudgedAttempts, type AnswerSummary, type NullReason } from "@/lib/answer-summary/summary";
 import { afterPaySummary, nullReasonsOf, type LastDelivered, type Looked, type SummaryContext } from "./summary";
 
 export const AFTER_PAY_TYPE = "after_pay.v1";
@@ -668,7 +668,8 @@ export function refundSummary(parts: Parts): string {
       lines.push(`Recipient: no listing in the vet402 catalog matches this payment, so the recipient was not compared.`);
     }
     if (delivery.status === "delivered" || delivery.status === "not_delivered" || delivery.status === "mixed" || delivery.status === "no_settled_record") {
-      const counts = `Delivered with a non-empty 2xx: ${delivery.delivered_30d}. Paid without that: ${delivery.settled_not_delivered_30d}. Record: ${delivery.record_url}`;
+      const rest = unjudgedAttempts(delivery.paid_attempts_30d ?? 0, delivery.delivered_30d ?? 0, delivery.settled_not_delivered_30d ?? 0);
+      const counts = `Delivered with a non-empty 2xx: ${delivery.delivered_30d}. Paid without that: ${delivery.settled_not_delivered_30d}.${rest > 0 ? ` In the other ${rest}, vet402 confirmed no payment, could not judge the result, or caused it itself.` : ""} Record: ${delivery.record_url}`;
       if (delivery.counts_scope === "paid_chain") {
         lines.push(
           `Delivery record on ${delivery.network}: in the last ${delivery.window_days} days vet402 made ${counted(delivery.paid_attempts_30d, "paid request", "paid requests")} to this listing itself. ${counts}`,

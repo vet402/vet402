@@ -111,8 +111,9 @@ const PAY_TO_ROWS_MAX = 200;
 const PAY_TO_HOSTS_SHOWN = 3;
 
 /**
- * 受取先を先頭に掲げる今の掲載のホスト（payee_id の索引を 1 回引く。行の数で切る）。
- * 状態は SQL で絞らない: 1 つの受取先に数万行ある時、絞ると計画が全表の読みに変わる。
+ * 受取先を先頭に掲げる今の掲載のホスト（payee_id で 1 回引く。行の数で切る）。
+ * 1 つの受取先に数万行ある時、計画は表を頭から読むが 200 行で止まる（8.8 万行の受取先で 4.3 ms・2026-12-28 の実測）。
+ * 状態は SQL で絞らない: 当たる行が減ると、止まるまでに読む量が増える。
  */
 export async function payToHosts(payeeId: string): Promise<PayToHosts | null> {
   const db = getDb();

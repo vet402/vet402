@@ -36,7 +36,7 @@
             "l1": "2026-12-27T06:30:00.000Z",
             "l2": null
           },
-          "how_to_read": "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side, 0 when none did.",
+          "how_to_read": "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side and whose 30 days for a refund have passed, 0 when there are none.",
           "inputShapeHash": null,
           "l0_sibling_reading_note": null,
           "l0_status": "pass",
@@ -153,7 +153,7 @@
             "l1": "2026-12-27T06:30:00.000Z",
             "l2": null
           },
-          "how_to_read": "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side, 0 when none did.",
+          "how_to_read": "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side and whose 30 days for a refund have passed, 0 when there are none.",
           "inputShapeHash": null,
           "l0_sibling_reading_note": null,
           "l0_status": "pass",

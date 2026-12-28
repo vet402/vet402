@@ -17,7 +17,7 @@ import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatc
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
 import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
-import { amountVsLastPrice, MONEY_BEFORE_PAYING, paidAttemptsText, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
+import { amountVsLastPrice, MONEY_BEFORE_PAYING, testCountsText, UNJUDGED_ATTEMPT, unjudgedAttempts, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
 
 /** 402 に書かれた条件。amount は 402 のままの綴り（資産の最小単位）。 */
 export type SentTerms = { network?: string; pay_to?: string; asset?: string; amount?: string };
@@ -69,13 +69,24 @@ function lastText(input: BeforePayInput): string {
   return `Its last delivered purchase here was ${price ? `${amountText(price)} ` : ""}on ${publicChainLabel(vt.network)} on ${vt.verified_at.slice(0, 10)}.`;
 }
 
-/** 判定の下にある、vet402 自身の試しの数。1 回だけの時は 1 回と言い、届いていない時は届いたと読める語を置かない。 */
+/**
+ * 判定の下にある、vet402 自身の試しの数。届いていない分は、お金が動いて使える答えが無かった数と、それ以外
+ * （支払いを確かめていない・結果を決められない・vet402 側の原因）に分けて言う。全部を売り手の失敗と読ませないため。
+ */
 function strengthText(d: BeforePayInput["delivery"]): string {
   if (!d) return "";
-  const { paid_attempts: n, delivered, window_days: days } = d;
-  if (n === 0) return ` vet402 has made no paid attempt here in the last ${days} days.`;
-  if (n === 1) return ` Its one paid attempt here in the last ${days} days ${delivered === 1 ? "delivered" : "is not counted as delivered"}.`;
-  return ` vet402 made ${n} paid attempts here in the last ${days} days, and ${delivered} delivered.`;
+  const { paid_attempts: n, delivered, settled_not_delivered: unusable, window_days: days } = d;
+  const rest = unjudgedAttempts(n, delivered, unusable);
+  if (n === 0) return ` This record shows no paid attempt here in the last ${days} days.`;
+  if (n === 1) {
+    const end = delivered === 1 ? "delivered" : unusable === 1 ? "settled without a usable response" : UNJUDGED_ATTEMPT;
+    return ` Its one paid attempt here in the last ${days} days ${end}.`;
+  }
+  return (
+    ` vet402 made ${n} paid attempts here in the last ${days} days, and ${delivered} delivered.` +
+    (unusable > 0 ? ` ${unusable} settled without a usable response.` : "") +
+    (rest > 0 ? ` ${rest} ${UNJUDGED_ATTEMPT}.` : "")
+  );
 }
 
 type Decided = { answer: string; do: SummaryDo; next: string };
@@ -218,7 +229,7 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
       last_paid_to: vt?.pay_to ?? null,
       last_delivered_at: vt?.verified_at ?? null,
       tests: c
-        ? `vet402's own past purchases of this listing in ${c.window_days} days: ${paidAttemptsText(c.paid_attempts)}, ${c.delivered} delivered, ${c.settled_not_delivered} settled without a usable response`
+        ? `vet402's own past purchases of this listing in ${c.window_days} days: ${testCountsText(c.paid_attempts, c.delivered, c.settled_not_delivered)}`
         : "no purchase by vet402 on record for this answer",
     },
   };

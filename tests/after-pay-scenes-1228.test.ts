@@ -233,7 +233,7 @@ const SCENES: Record<string, [Scene, Want]> = {
   "読まない網: Polygon": [{ network: "eip155:137", readers: {} }, ["vet402 does not read this network, so it cannot say whether money moved.", EXPLORER, [null, null], { grounds: ["unsupported_network"] }]],
   "vet402 の試行 3 件は決済に失敗しただけ": [
     { readers: evm([pay(7000n)]), counts: [3, 0, 0] },
-    [names("0.007 USDC", "Base"), CLOSE, ["0.007 USDC", SELLER], { tests: "vet402's own past purchases on Base in 30 days: 3 paid attempts, 0 delivered, 0 settled without a usable response", grounds: [] }],
+    [names("0.007 USDC", "Base"), CLOSE, ["0.007 USDC", SELLER], { tests: "vet402's own past purchases on Base in 30 days: 3 paid attempts, 0 delivered, 0 settled without a usable response, and 3 had no confirmed payment, or a result vet402 could not judge or caused itself", grounds: [] }],
   ],
   "vet402 の試行 3 件は決済され、届かなかった": [
     { readers: evm([pay(7000n)]), counts: [3, 0, 3] },

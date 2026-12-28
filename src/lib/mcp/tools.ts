@@ -68,7 +68,7 @@ import { listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-s
 import { maxUsdToMicros, payWithSupportsMaxUsd } from "@/lib/find/call-filter";
 import { checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
 import { noMatchOf } from "@/lib/find/find-help";
-import { hasInstructionText, redactSellerInstructions, sanitizeSellerText, SELLER_DESCRIPTION_REDACTION, SELLER_TEXT_MAX_CHARS, SELLER_TEXT_SHORT_CHARS } from "@/lib/find/seller-text";
+import { hasInstructionText, redactSellerInstructions, sanitizeSellerText, SELLER_DESCRIPTION_REDACTION, SELLER_TEXT_MAX_CHARS, SELLER_TEXT_SHORT_CHARS, sellerDescription } from "@/lib/find/seller-text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
@@ -465,7 +465,7 @@ type SellerTextOnRow = {
  * それ以外は untrusted_seller_text.text を、今の seller_description と同じ値にする。
  */
 export function sellerDescriptionFields(raw: string | null | undefined, includeSellerText = true, max = SELLER_TEXT_MAX_CHARS): SellerTextOnRow {
-  const seller_description = redactSellerInstructions(sanitizeSellerText(raw, max));
+  const seller_description = sellerDescription(raw, max);
   if (includeSellerText === false) {
     return { seller_description: null, seller_description_untrusted: true };
   }

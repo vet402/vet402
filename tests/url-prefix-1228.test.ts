@@ -203,7 +203,7 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
     [
       "ALLOW. vet402 paid this URL within the 30 day window and content came back.",
       "Last delivery: 2026-12-27 01:35 UTC",
-      "Paid tests: 3 of 4 delivered in the last 30 days",
+      "Paid tests: 3 of 4 delivered in the last 30 days. 1 settled without a usable response",
       "Price: 0.007 USDC on Base, paid to 0x1111111111111111111111111111111111111111 (the last delivered purchase)",
       "Next: Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment can still fail after you pay.",
       "Record: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",

@@ -7,7 +7,7 @@
 //
 // 売り手の URL・呼び手の網の名前は文に写さない（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
 import { amountText } from "@/lib/answer-summary/amount";
-import { paidAttemptsText, type AnswerSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
+import { testCountsText, type AnswerSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayResult, PayToHosts } from "./check";
@@ -48,7 +48,7 @@ function testsText(c: SummaryContext, chain: string): string {
   const d = c.delivery;
   if (d.paid_attempts_30d !== null) {
     const where = d.counts_scope === "paid_chain" ? `on ${chain}` : "on any chain";
-    return `vet402's own past purchases ${where} in ${d.window_days} days: ${paidAttemptsText(d.paid_attempts_30d)}, ${d.delivered_30d} delivered, ${d.settled_not_delivered_30d} settled without a usable response`;
+    return `vet402's own past purchases ${where} in ${d.window_days} days: ${testCountsText(d.paid_attempts_30d, d.delivered_30d ?? 0, d.settled_not_delivered_30d ?? 0)}`;
   }
   if (d.status === "no_record_in_active_listings") return `no purchase by vet402 on ${chain} in ${d.window_days} days in its feed of active listings`;
   return c.unfinished.payee || c.unfinished.delivery ? "not read, because the lookup did not finish" : "not looked up";
@@ -170,9 +170,9 @@ function movedText(f: AfterPayFacts, chain: string): Said {
 /** 払った先をほかの掲載で見たか。探した範囲を同じ文で言い、見つからない事も見つかった事も、誰かの落ち度とは言わない。 */
 function elsewhereText(e: SummaryContext["elsewhere"], chain: string): string {
   if (e.state !== "read") return "";
-  return e.value
-    ? " Other current listings name that address, and payee.paid_to_listed_on has their hosts. Several sellers can share one address."
-    : ` vet402 also searched the first recipient of each current listing on ${chain} and did not find that address.`;
+  if (!e.value) return ` vet402 also searched the first recipient it has on file for each current listing on ${chain} and did not find that address.`;
+  const where = e.value.hosts.length > 0 ? ", and payee.paid_to_listed_on has their hosts" : ", but vet402 has no host name it can show for them";
+  return ` Other current listings name that address${where}. Several sellers can share one address.`;
 }
 
 export function afterPaySummary(c: SummaryContext): AnswerSummary {

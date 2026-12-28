@@ -7,7 +7,7 @@ import type { QueryRoute } from "@/lib/api/query-fault";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { listingPriceUsd } from "@/lib/find/price-usd";
-import { redactSellerInstructions, sanitizeSellerText } from "@/lib/find/seller-text";
+import { sellerDescription } from "@/lib/find/seller-text";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type FindListing } from "@/lib/find/reads";
@@ -100,7 +100,7 @@ export const FIND_RULE =
   FIND_USES_RULE +
   " Order is that fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid test. " +
   WILSON_MEANING +
-  " A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). The pasted URL is left out. A listing that GET /api/v1/check answers BLOCK for is left out and counted in excluded_block. Listings with WARN come after the ones with ALLOW. check holds that answer for each row. vet402 checks the first candidates up to the limit, three more when one of them is not ALLOW, and reads up to two more times when a BLOCK leaves the top. Candidates that were checked and not shown are counted in checked_not_shown. " +
+  " A path match ranks above a description-only match. Each needs at least one vet402 paid test in the last 30 days and a delivered rate of at least 80%. The delivered rate is delivered_30d over paid_attempts_30d minus result_unseen_30d (settled paid requests that answered 202 Accepted or gave no HTTP answer, so vet402 did not see the result). paid_attempts_30d counts payments vet402 signed, including ones with no confirmed payment and results it could not judge or caused itself. The pasted URL is left out. A listing that GET /api/v1/check answers BLOCK for is left out and counted in excluded_block. Listings with WARN come after the ones with ALLOW. check holds that answer for each row. vet402 checks the first candidates up to the limit, three more when one of them is not ALLOW, and reads up to two more times when a BLOCK leaves the top. Candidates that were checked and not shown are counted in checked_not_shown. " +
   FIND_RULE_COUNT +
   " rank is that order, starting at 1. next is the rank to call when the one before it does not deliver, and is null on the last. call_with names the HTTP method and URL, and an example query or body when one is recorded.";
 
@@ -503,7 +503,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
           const detail = details?.get(s.observatoryId);
           const base = {
             url: s.url,
-            seller_description: redactSellerInstructions(sanitizeSellerText(s.description)),
+            seller_description: sellerDescription(s.description),
             text_source: "seller" as const,
             price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
             network: s.network,

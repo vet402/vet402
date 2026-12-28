@@ -15,20 +15,22 @@ const said = (i: BeforePayInput) => beforePaySummary(i, { mouth: "rest" }).answe
 
 test("先頭の文は、何回払って何回届いたか・期間・最後に届いた日を言う", () => {
   assert.equal(said(input(1, 1)), "vet402 says ALLOW. Its last delivered purchase here was 0.007 USDC on Base on 2026-11-28. Its one paid attempt here in the last 30 days delivered.");
-  assert.match(said(input(45, 44)), /vet402 made 45 paid attempts here in the last 30 days, and 44 delivered\.$/);
+  assert.match(said(input(45, 44)), /vet402 made 45 paid attempts here in the last 30 days, and 44 delivered\. 1 settled without a usable response\.$/);
 });
 
 test("どの判定でも、文の数は delivery の数と同じ。届いていない時に届いたと読める文を出さない", () => {
   for (const recommendation of ["ALLOW", "WARN", "BLOCK"] as const) {
     for (const reason_codes of [[], ["l1_latest_failed"]]) {
       for (let n = 0; n <= 12; n++) {
-        for (let d = 0; d <= n; d++) {
-          const text = said(input(n, d, { recommendation, reason_codes }));
-          const label = `${recommendation} ${n}/${d}`;
-          if (n === 0) assert.match(text, /vet402 has made no paid attempt here in the last 30 days\.$/, label);
-          else if (n === 1) assert.match(text, d === 1 ? / Its one paid attempt here in the last 30 days delivered\.$/ : / Its one paid attempt here in the last 30 days is not counted as delivered\.$/, label);
-          else assert.ok(text.endsWith(`vet402 made ${n} paid attempts here in the last 30 days, and ${d} delivered.`), label);
-          assert.ok(text.length <= 300, label);
+        for (let d = 0; d <= n; d++) for (let u = 0; u <= n - d; u++) {
+          const text = said(input(n, d, { recommendation, reason_codes, delivery: { paid_attempts: n, delivered: d, settled_not_delivered: u, window_days: 30 } }));
+          const label = `${recommendation} ${n}/${d}/${u}`;
+          const rest = n - d - u;
+          if (n === 0) assert.match(text, /This record shows no paid attempt here in the last 30 days\.$/, label);
+          else if (n === 1) assert.match(text, d === 1 ? / Its one paid attempt here in the last 30 days delivered\.$/ : u === 1 ? / Its one paid attempt here in the last 30 days settled without a usable response\.$/ : / Its one paid attempt here in the last 30 days had no confirmed payment, or a result vet402 could not judge or caused itself\.$/, label);
+          // 届いていない分は、使える答えが無かった数と、それ以外に分ける。足すと必ず全部の数になる。
+          else assert.ok(text.endsWith(`vet402 made ${n} paid attempts here in the last 30 days, and ${d} delivered.${u ? ` ${u} settled without a usable response.` : ""}${rest ? ` ${rest} had no confirmed payment, or a result vet402 could not judge or caused itself.` : ""}`), label);
+          assert.ok(text.length <= 400, label);
         }
       }
     }
