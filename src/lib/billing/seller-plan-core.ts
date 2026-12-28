@@ -572,9 +572,41 @@ async function chainDecision(c: Ctx, row: SellerAuthRow): Promise<NextResponse |
   return grantResponse(c, row, resolved.tx.toLowerCase(), null, false);
 }
 
+/** 送る前に閉じた行の理由。この署名は二度と使わない。 */
+const EARLIER_PAYMENT_FIRST = "earlier_payment_first";
+
+/**
+ * 行を入れる間に、同じ host の前の支払いが確定していた。この署名は送らずに行を閉じ、前の支払いで付与を終わらせる。
+ * 付与がもう終わっていても閉じる。同じ署名の再送で続けると、枠が付いた後に 2 回目を引く（同時に来た 2 つ目の署名は使わない、と同じ）。
+ */
+async function finishEarlierInstead(c: Ctx, intake: Intake): Promise<NextResponse> {
+  const { store } = c.deps;
+  if (!(await store.releaseUnsent(intake.key, EARLIER_PAYMENT_FIRST))) {
+    // 同じ署名の別の要求が先に行を進めた。送ったかもしれないので、言い切らない。
+    return json(
+      errorBody({
+        error: "seller_plan_pending",
+        message: "Another request with this signature is being processed. This request did not send the payment.",
+        charged: "unknown",
+        detail: SAME_SIGNATURE_DETAIL,
+      }),
+      503,
+      { "Retry-After": "2" },
+    );
+  }
+  const [earlier] = await store.openRowsForHost(c.host, intake.key.payer, Math.floor(c.now() / 1000), 1);
+  return earlier?.state === "settled" && earlier.tx ? answerEarlierPayment(c, earlier, earlier.tx) : signatureNotUsed();
+}
+
+/** 使わないと決めた署名。新しい支払い条件は出さない。 */
+function signatureNotUsed(): NextResponse {
+  return json({ error: "seller_plan_signature_refused", charged: false, detail: SELLER_PLAN_SIGNATURE_REFUSED_DETAIL }, 409);
+}
+
 async function claimAndSettle(c: Ctx, intake: Intake): Promise<NextResponse> {
   if (!(await c.deps.store.markSettling(intake.key))) {
     const row = await c.deps.store.get(intake.key);
+    if (row?.state === "received") return finishEarlierInstead(c, intake);
     if (row) return continueRow(c, intake, row);
     return json({ error: "temporarily_unavailable", charged: false }, 503, { "Retry-After": "2" });
   }
@@ -631,6 +663,7 @@ async function continueRow(c: Ctx, intake: Intake, row: SellerAuthRow): Promise<
   // released でもチェーンを先に読む。第三者がその認可をチェーンに出していれば、払われている（2026-12-14 監査 高2）。
   const decided = await chainDecision(c, row);
   if (decided) return decided;
+  if (row.state === "released" && row.failureReason === EARLIER_PAYMENT_FIRST) return signatureNotUsed();
   if (row.state === "released") {
     if (unlisted) return hostNotListed();
     const reason = row.failureReason ?? "payment_released";
@@ -840,14 +873,7 @@ function openPaymentRefusal(holdUntil: number, nowSec: number, checking?: { earl
 
 function refuseRememberFailed(): NextResponse {
   logServerErrorSafe("seller_plan_refuse_remember_failed", new Error("remember refused authorization"));
-  return json(
-    {
-      error: "seller_plan_signature_refused",
-      charged: false,
-      detail: SELLER_PLAN_SIGNATURE_REFUSED_DETAIL,
-    },
-    409,
-  );
+  return signatureNotUsed();
 }
 
 /**
@@ -1124,14 +1150,7 @@ export async function handleSellerPlan(request: NextRequest, deps: SellerPlanDep
   }
   try {
     if (await deps.store.isBrowserRefusedAuthorization(intake.key)) {
-      return json(
-        {
-          error: "seller_plan_signature_refused",
-          charged: false,
-          detail: SELLER_PLAN_SIGNATURE_REFUSED_DETAIL,
-        },
-        409,
-      );
+      return signatureNotUsed();
     }
   } catch (error) {
     if (isMissingSchemaError(error)) return notReady();

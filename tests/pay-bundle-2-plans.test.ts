@@ -220,6 +220,39 @@ test("seller plan: the store itself takes no second open row while a settled one
   assert.equal((await w.pay(header)).status, 200);
 });
 
+for (const granted of [false, true]) test(`seller plan: an earlier payment settles after the row of a second signature is written${granted ? " and gets its plan at once" : ""}; the second one is not sent`, async () => {
+  const w = await sellerPlanWorld();
+  const store = w.deps.store;
+  const nowSec = Math.floor(w.deps.nowMs!() / 1000);
+  const quoted = await signSeller(freshAccount(), 600);
+  // 前の支払い: 断られて released のまま。払い手がチェーンに出すと、後から settled になる。
+  const earlier = {
+    network: "eip155:8453", payer: `0x${"a1".repeat(20)}`, nonce: `0x${"b2".repeat(32)}`, authHash: "h", host: HOST, payTo: `0x${"c3".repeat(20)}`,
+    valueAtomic: "29000000", tier: "29" as const, validAfter: 0, validBefore: nowSec + 600,
+  };
+  assert.equal(await store.insertReceived(earlier), true);
+  await store.markVerified(earlier);
+  assert.equal(await store.markSettling(earlier), true);
+  await store.finishReleased(earlier, "insufficient_funds");
+  const settle = store.markSettling.bind(store);
+  let tried = 0;
+  store.markSettling = async (k) => {
+    if (tried++ === 0) assert.equal(await store.resolveSettled(earlier, `0x${"d4".repeat(32)}`, false), true);
+    const sent = await settle(k);
+    // 見回りが、この要求が前の行を読む前に付与を終える。
+    if (granted && tried === 1) await store.grantIfNeeded(earlier, new Date(w.deps.nowMs!()).toISOString(), 30);
+    return sent;
+  };
+  const res = await w.pay(quoted);
+  const body = await read(res);
+  assert.equal(tried, 1);
+  if (granted) assert.deepEqual([res.status, body.error, body.charged, w.settles.length], [409, "seller_plan_signature_refused", false, 0], JSON.stringify(body));
+  else assert.deepEqual([res.status, body.new_signature_charged, w.settles.length], [200, false, 0], JSON.stringify(body));
+  const later = await read(await w.pay(quoted));
+  assert.deepEqual([later.error, later.charged, "accepts" in later], ["seller_plan_signature_refused", false, false]);
+  assert.equal(w.settles.length, 0, "the second signature is not used later");
+});
+
 test("seller plan: the five-minute sweep finishes a paid plan whose grant could not be written", async () => {
   const { w, gate } = await paidNotGranted();
   gate.broken = false;

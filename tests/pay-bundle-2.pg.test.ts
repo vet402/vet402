@@ -98,6 +98,35 @@ if (!TEST_DB) {
     const [open, ...rest] = await plans.openRowsForHost(HOST, hex(20), nowSec(), 5);
     assert.deepEqual([open?.nonce, open?.state, rest.length], [paid.nonce, "settled", 0]);
 
+    // 前の支払いの確定がまだ commit されていない間に、2 つ目の行を入れる。行は入るが、送る直前の文で止まる。
+    const { default: postgres } = await import("postgres");
+    const { drizzle } = await import("drizzle-orm/postgres-js");
+    const host2 = `two-${HOST}`;
+    const conn = postgres(TEST_DB, { max: 1 });
+    try {
+      const a = createPgSellerPlanStore(drizzle(conn) as never);
+      const [one, two] = [{ ...plan(), host: host2 }, { ...plan(), host: host2 }];
+      await a.insertReceived(one);
+      await a.markVerified(one);
+      assert.equal(await a.markSettling(one), true);
+      await conn`BEGIN`;
+      assert.equal(await a.finishSettled(one, hex(32), null as never, false), true);
+      const inserting = plans.insertReceived(two);
+      await new Promise((r) => setTimeout(r, 300));
+      await conn`COMMIT`;
+      assert.equal(await inserting, true, "the insert waited for the first payment and did not see it");
+      await plans.markVerified(two);
+      assert.equal(await plans.markSettling(two), false, "not sent");
+      assert.equal(await plans.releaseUnsent(two, "earlier_payment_first"), true);
+      assert.equal(await plans.releaseUnsent(one, "x"), false);
+      await plans.grantIfNeeded(one, nowIso, 30);
+      assert.equal(await plans.markSettling(two), false, "a released row is never sent");
+    } finally {
+      await conn`DELETE FROM seller_plan_authorizations WHERE host = ${host2}`;
+      await conn`DELETE FROM seller_plan_grants WHERE host = ${host2}`;
+      await conn.end();
+    }
+
     const grants = await Promise.all([1, 2, 3].map(() => plans.grantIfNeeded(paid, nowIso, 30)));
     assert.equal(grants.filter((g) => g?.extended).length, 1, "one grant");
     assert.deepEqual(await plans.openRowsForHost(HOST, hex(20), nowSec(), 5), []);

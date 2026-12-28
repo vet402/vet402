@@ -256,9 +256,21 @@ export function createPgSellerPlanStore(db: Exec): SellerPlanStore {
         WHERE ${keyWhere(k)} AND state = 'verifying'
         RETURNING 1
       `),
+    // 行を入れる文は、同時に確定した前の支払いを見落とし得る。送る直前の文でもう一度見る。
     markSettling: (k) =>
       changed(sql`
         UPDATE seller_plan_authorizations SET state = 'settling'
+        WHERE ${keyWhere(k)} AND state = 'received'
+          AND NOT EXISTS (
+            SELECT 1 FROM seller_plan_authorizations paid
+            WHERE paid.host = seller_plan_authorizations.host
+              AND paid.state = 'settled' AND paid.tx IS NOT NULL AND paid.fulfilled_at IS NULL
+          )
+        RETURNING 1
+      `),
+    releaseUnsent: (k, reason) =>
+      changed(sql`
+        UPDATE seller_plan_authorizations SET state = 'released', failure_reason = ${reason}
         WHERE ${keyWhere(k)} AND state = 'received'
         RETURNING 1
       `),

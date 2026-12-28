@@ -85,6 +85,8 @@ export interface SellerPlanStore {
   finishSettled(k: SellerAuthKey, tx: string, paymentResponse: string | null, isOwnWallet: boolean): Promise<boolean>;
   finishPending(k: SellerAuthKey, reason: string): Promise<boolean>;
   finishReleased(k: SellerAuthKey, reason: string): Promise<boolean>;
+  /** received のまま一度も送っていない行だけを released にする。送り始めた行（settling）には触れない。 */
+  releaseUnsent(k: SellerAuthKey, reason: string): Promise<boolean>;
   resolveSettled(k: SellerAuthKey, tx: string, isOwnWallet: boolean): Promise<boolean>;
   markFailed(k: SellerAuthKey, reason: string): Promise<boolean>;
   grantIfNeeded(k: SellerAuthKey, nowIso: string, days: number): Promise<SellerGrant | null>;

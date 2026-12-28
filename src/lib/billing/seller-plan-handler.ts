@@ -209,10 +209,12 @@ function chargedOf(request: NextRequest): false | "unknown" {
   return request.headers.get("PAYMENT-SIGNATURE") ? "unknown" : false;
 }
 
-async function payUnavailable(request: NextRequest, res: NextResponse): Promise<NextResponse> {
+function payUnavailable(request: NextRequest, error: "seller_plan_not_ready" | "temporarily_unavailable"): NextResponse {
   const charged = chargedOf(request);
-  const body = { ...((await res.json()) as object), charged, ...(charged === "unknown" ? { detail: SAME_SIGNATURE_DETAIL } : {}) };
-  return NextResponse.json(body, { status: res.status, headers: { ...noStore, "Retry-After": "2" } });
+  return NextResponse.json(
+    { error, charged, ...(charged === "unknown" ? { detail: SAME_SIGNATURE_DETAIL } : {}) },
+    { status: 503, headers: { ...noStore, "Retry-After": "2" } },
+  );
 }
 
 function unavailable(error: unknown): NextResponse {
@@ -231,14 +233,14 @@ export async function handleSellerPlanHttp(request: NextRequest, override?: Sell
   try {
     if (!override && browserPaySignedRequest(request)) {
       const nowMs = Date.now();
-      if (!(await schemaReady(nowMs))) return payUnavailable(request, notReady());
-      if (!(await browserRefusedNoncesReady(nowMs))) return payUnavailable(request, notReady());
+      if (!(await schemaReady(nowMs))) return payUnavailable(request, "seller_plan_not_ready");
+      if (!(await browserRefusedNoncesReady(nowMs))) return payUnavailable(request, "seller_plan_not_ready");
     }
     const deps = override ?? (await defaultDeps(Date.now()));
-    if (!deps) return payUnavailable(request, notReady());
+    if (!deps) return payUnavailable(request, "seller_plan_not_ready");
     return await handleSellerPlan(request, deps);
   } catch (error) {
-    return payUnavailable(request, unavailable(error));
+    return payUnavailable(request, isMissingSchemaError(error) ? "seller_plan_not_ready" : "temporarily_unavailable");
   }
 }
 

@@ -236,6 +236,7 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
     async markSettling(k) {
       const row = rows.get(idOf(k));
       if (!row || row.state !== "received") return false;
+      if ([...rows.values()].some((other) => other.host === row.host && paidNotGranted(other))) return false;
       row.state = "settling";
       return true;
     },
@@ -255,6 +256,13 @@ export function createMemorySellerPlanStore(options: MemorySellerPlanOptions = {
       row.state = "pending";
       row.failureReason = reason;
       row.settleCalls += 1;
+      return true;
+    },
+    async releaseUnsent(k, reason) {
+      const row = rows.get(idOf(k));
+      if (!row || row.state !== "received") return false;
+      row.state = "released";
+      row.failureReason = reason;
       return true;
     },
     async finishReleased(k, reason) {
