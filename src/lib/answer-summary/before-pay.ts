@@ -103,7 +103,7 @@ function strengthText(d: BeforePayInput["delivery"]): string {
 }
 
 /** 掲載の URL に、聞かれたクエリが無い時。試した時の入力は、この問いと同じとは限らない。 */
-function otherInputText(asked: BeforePayOptions["asked"]): string {
+export function otherInputText(asked: BeforePayOptions["asked"]): string {
   if (!asked?.listed || !URL.canParse(asked.url) || !URL.canParse(asked.listed)) return "";
   const { search } = new URL(asked.url);
   return search !== "" && new URL(asked.listed).search !== search ? " Those purchases may have used other query values than yours." : "";

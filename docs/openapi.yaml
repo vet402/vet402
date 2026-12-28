@@ -2709,7 +2709,7 @@ paths:
       security: []
       responses:
         "200":
-          description: Counts by previous result, one vote shares, the changed pairs, scope and limits
+          description: The counts. By previous result, one vote shares, the changed pairs, scope and limits
           content:
             application/json:
               schema:
@@ -3306,11 +3306,18 @@ paths:
         Then it uses the same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).
         `price_unverified` means vet402 could not compare the amount: an XRPL or Hedera accept, an asset whose decimals
         vet402 does not know, or an amount of 0. A lower amount than the record matches.
-        The words are the SDK words: `payee_mismatch`, `price_above_declared`, `chain_or_asset_mismatch`,
-        `payee_unverified_on_rail`, `price_unverified`, `evidence_unavailable`. `terms_match` is null with
-        `resource_uncatalogued` when the URL is not in the catalog. An accept vet402 cannot read (amount not an
-        integer string, or payTo, scheme or asset missing) is `evidence_unavailable`. This route does not apply caller limits
+        `accepts[].reason_codes` holds these words. stop means do not pay that offer. ask means do not pay it until your user decides.
+        - `payee_mismatch` (stop): payTo is not the recipient on record.
+        - `price_above_declared` (stop): the amount is above the one vet402 paid.
+        - `chain_or_asset_mismatch` (stop): the scheme or asset is not the one vet402 paid with.
+        - `payee_unverified_on_rail` (ask): vet402 has no delivery to this payTo on this chain (rail means chain).
+        - `price_unverified` (ask): vet402 could not compare the amount, or the asset is not the one on record.
+        - `evidence_unavailable` (ask): the offer could not be read, or the record has no terms to compare it with.
+        - `resource_uncatalogued` (ask): vet402 has no listing for this URL, so terms_match is null.
+
+        An accept vet402 cannot read has an amount that is not an integer string, or no payTo, scheme or asset. This route does not apply caller limits
         such as a per-transaction ceiling, and it does not pay.
+        A call here does not count toward the free calls of `GET /api/v1/check`.
         Counts against the same per-IP limit as `GET /api/v1/check` and `GET /api/v1/resolve`, with the
         same RateLimit-* headers. `Cache-Control: private, no-store`. The body is limited to 64 KB and 32 accepts.
         `Server-Timing: presign;dur=<ms>` is the time from the start of the route handler to the response
@@ -3374,6 +3381,7 @@ paths:
           content:
             application/json:
               example:
+                summary: accepts[0] matches the record. vet402 answers ALLOW for this URL. Your own spending limit is not checked here.
                 resource_url: https://api.example.com/v1/weather
                 resource_url_source: body
                 canonical_url: https://api.example.com/v1/weather
@@ -3422,6 +3430,19 @@ paths:
                   amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified.
                   It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. An
                   accept with no readable amount, payTo, scheme or asset is evidence_unavailable.
+                evidence_age:
+                  last_delivered_at: '2026-12-27T06:30:00.000Z'
+                  days_since_last_delivery: 0
+                  last_paid_test_at: '2026-12-27T06:30:00.000Z'
+                  tier: fresh
+                  max_recommendation: ALLOW
+                  waived_by_caller: false
+                  fresh_within_days: 7
+                  stale_after_days: 30
+                  awaiting_confirmation: 0
+                  awaiting_confirmation_since_last_delivery: 0
+                  newest_awaiting_confirmation_at: null
+                  text: vet402 last saw content come back from a paid test on 2026-12-27.
                 record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
                 diagnose_url: null
                 check_url: https://vet402.com/api/v1/check?url=https%3A%2F%2Fapi.example.com%2Fv1%2Fweather&method=GET
@@ -3431,6 +3452,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  summary: { type: string, description: Which accepts match the record. }
                   resource_url: { type: string }
                   resource_url_source: { type: string, enum: [body, challenge] }
                   canonical_url: { type: string, nullable: true }
@@ -3438,15 +3460,14 @@ paths:
                   not_in_catalog: { type: boolean }
                   recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
                   reason_codes: { type: array, items: { type: string } }
-                  truncated: { type: boolean }
+                  truncated: { type: boolean, description: GET /api/v1/check left out rows to fit its size limit. accepts is complete here. }
                   next_action:
                     nullable: true
                     description: >-
-                      next_action is the GET /api/v1/check value, except when no accept
-                      matches. When at least one is payee_mismatch, price_above_declared
-                      or chain_or_asset_mismatch it says not to pay on these terms. When
-                      none of those is present and at least one is price_unverified it says
-                      not to pay on this answer alone. A BLOCK recommendation keeps its own next_action, and so does a price_unverified answer whose GET /api/v1/check value already says not to pay or to hold the payment.
+                      The next step.
+                      next_action is the GET /api/v1/check value when an accept matches or vet402 has no listing for the URL.
+                      When no accept matches it says not to pay. A GET /api/v1/check value
+                      that already says not to pay or to hold the payment is kept.
                   spending_halted: { type: boolean, nullable: true }
                   verified_terms: { type: object, nullable: true }
                   verified_pay_to_by_network: { type: array, items: { type: object } }
@@ -3467,6 +3488,7 @@ paths:
                         reason_codes: { type: array, items: { type: string } }
                   matching_accepts: { type: array, items: { type: integer } }
                   terms_note: { type: string }
+                  evidence_age: { type: object, nullable: true }
                   record_url: { type: string, nullable: true }
                   diagnose_url: { type: string, nullable: true }
                   check_url: { type: string }
@@ -4175,7 +4197,7 @@ paths:
                   searched_as:
                     type: array
                     items: { type: string }
-                    description: The uses vet402 searched for when q names them in other words, such as email check for email verification.
+                    description: The uses vet402 searched for when q names them in other words. Email check is read as email verification.
                   searched_as_note: { type: string, description: Present with searched_as. }
                   more_sellers_note: { type: string, description: Present when more_sellers is true. }
                   more_sellers: { type: boolean, description: "true when more sellers passed the same conditions." }
@@ -4251,7 +4273,7 @@ paths:
                           additionalProperties: { type: integer }
                           description: delivered_30d per chain, as CAIP-2 ids. Left out when it could not be read.
                         paid_attempts_30d: { type: integer }
-                        result_unseen_30d: { type: integer, description: "Settled paid requests that answered 202 Accepted or gave no HTTP answer (vet402 did not see the result). Out of the delivered-rate denominator since rate_formula v1.1-wilson95." }
+                        result_unseen_30d: { type: integer, description: "Settled paid requests whose result vet402 did not see. They answered 202 Accepted or gave no HTTP answer. Out of the delivered-rate denominator since rate_formula v1.1-wilson95." }
                         delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent with one decimal." }
                         last_paid_test_at: { type: string, format: date-time, nullable: true }
                         last_delivered_at: { type: string, format: date-time, description: "The newest delivered paid test in the 30 days. Left out when it could not be read." }
@@ -12554,7 +12576,7 @@ components:
 
     ReasonExplanation:
       type: object
-      description: One reason code with its English sentence, verdict effect, recommendation cap, and evidence links.
+      description: One reason code. It has its English sentence, verdict effect, recommendation cap, and evidence links.
       required: [code, text, effect, max_recommendation, evidence_status, evidence]
       properties:
         code: { type: string }
@@ -12912,7 +12934,7 @@ components:
       properties:
         network: { type: string, description: "CAIP-2, e.g. eip155:8453." }
         pay_to: { type: string, description: "The recipient paid. EVM addresses lowercase; Solana base58 as written." }
-        purchase_id: { type: string, nullable: true, description: "Same form as facts.l1.last_purchase_id (`<CAIP-2>:<tx>`); null when the row has no tx." }
+        purchase_id: { type: string, nullable: true, description: "`<CAIP-2>:<tx>`, null when the row has no tx. Same form as facts.l1.last_purchase_id." }
         verified_at: { type: string, format: date-time, description: "When that purchase was made (ISO 8601 UTC)." }
         network_name: { type: string, description: "The chain name of network, such as Base. On GET /api/v1/check, GET /api/v1/decision?url= without a key and MCP check_x402_seller." }
 
@@ -12970,7 +12992,7 @@ components:
           description: Window attempts with a 2xx non-empty answer that still await on-chain confirmation, with no effect on delivery counts or the verdict.
         awaiting_confirmation_since_last_delivery:
           type: integer
-          description: The part of awaiting_confirmation newer than last_delivered_at, or all of it when that is null.
+          description: The part of awaiting_confirmation newer than last_delivered_at. All of it when that is null.
         newest_awaiting_confirmation_at:
           type: string
           format: date-time
@@ -13371,7 +13393,7 @@ components:
             guarantee for a different recipient or a higher price.
           required: [purchase_id, pay_to, asset, amount, decimals, network, scheme, protocol, verified_at]
           properties:
-            purchase_id: { type: string, nullable: true, description: "Same form as facts.l1.last_purchase_id (`<CAIP-2>:<tx>`); null when the row has no tx." }
+            purchase_id: { type: string, nullable: true, description: "`<CAIP-2>:<tx>`, null when the row has no tx. Same form as facts.l1.last_purchase_id." }
             pay_to: { type: string, description: "The recipient paid. EVM addresses lowercase; Solana base58 and XRPL r-addresses as written." }
             asset: { type: string, description: "The asset paid (EVM token contract, Solana mint, XRPL RLUSD currency code in hex)." }
             amount: { type: string, description: "Amount paid in vet402's 6-decimal ledger units (integer string), which are not always the asset's own base units. A 402 on BNB Chain (USD1, 18 decimals) or Stellar (USDC, 7 decimals) writes more digits: multiply this value by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user." }

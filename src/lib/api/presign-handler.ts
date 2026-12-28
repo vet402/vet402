@@ -23,6 +23,7 @@ import { ABSOLUTE_URL_ERROR } from "@/lib/mcp/text";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { Recommendation } from "@/lib/decision/rules";
 import type { CheckSellerOutput, NextActionV1Out } from "@/lib/mcp/schemas";
+import { otherInputText } from "@/lib/answer-summary/before-pay";
 import { PRESIGN_CALL_HOW, presignCall } from "@/lib/answer-summary/presign-call";
 import { signedJson } from "@/lib/signing/response-signature";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -42,10 +43,14 @@ const PRESIGN_CLEAR_TERMS_MISMATCH_CODES = new Set<string>([
 ]);
 
 export const PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING =
-  "Do not pay on the terms in this 402. None of its accepts match the terms vet402 recorded for this URL, and at least one names a different recipient, asset or scheme, or a higher price. Read accepts[].reason_codes.";
+  "Do not pay on the terms in this 402. None of its accepts match the terms vet402 recorded for this URL, and at least one names a different recipient, asset or scheme, or a higher price. Tell your user. Read accepts[].reason_codes.";
+
+/** 一致が無く、はっきりした食い違いの語も無い時（その網の受取先を vet402 が知らない・読めない・比べる記録が無い）。 */
+export const PRESIGN_NOT_CONFIRMED_NEXT_ACTION_STRING =
+  "Do not pay on the terms in this 402. None of its accepts match a purchase vet402 has on record for this URL. Ask your user before you pay any of them. Read accepts[].reason_codes.";
 
 export const PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING =
-  "Do not pay on this answer alone. vet402 could not compare the price in this 402 with its record. Check the amount against your own limit first. Read accepts[].reason_codes.";
+  "Do not pay on this answer alone. vet402 could not compare the price in this 402 with its record. Show your user the amount and ask first. Read accepts[].reason_codes.";
 
 const PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION: NextActionV1Out = {
   action_kind: "abort",
@@ -55,6 +60,27 @@ const PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION: NextActionV1Out = {
   protect_recommended: false,
   reason_code: "terms_mismatch",
 };
+
+/** 答えの最初の 1 文。どの offer が記録と一致したか。一致が無ければ、払わないと言う。 */
+export function presignSummary(accepts: readonly PresignAcceptResult[], recommendation: Recommendation | null, otherInput = ""): string {
+  if (accepts.some((a) => a.terms_match === null)) return "vet402 has no listing for this URL, so it compared nothing. Ask your user before you pay a seller without a record.";
+  const hit = accepts.filter((a) => a.terms_match === true);
+  const miss = accepts.filter((a) => a.terms_match !== true);
+  const list = (rows: readonly PresignAcceptResult[]) => rows.map((a) => `accepts[${a.index}]`).join(", ");
+  const blocked = recommendation === "BLOCK" ? "Do not pay. vet402 answers BLOCK for this URL. " : "";
+  if (hit.length === 0) {
+    const none = accepts.length === 1 ? "The offer in this 402 does not match the record." : `None of the ${accepts.length} offers in this 402 matches the record.`;
+    return `${none} Do not pay${recommendation === "BLOCK" ? ". vet402 also answers BLOCK for this URL." : " before your user decides. accepts[].reason_codes says what differs."}${otherInput}`;
+  }
+  const rest = miss.length > 0 ? `, and ${list(miss)} ${miss.length > 1 ? "do" : "does"} not` : "";
+  const next =
+    recommendation === "ALLOW"
+      ? "vet402 answers ALLOW for this URL. Your own spending limit is not checked here."
+      : recommendation === "WARN"
+        ? "vet402 answers WARN for this URL, so hold the payment until your user decides."
+        : "";
+  return `${blocked}${list(hit)} ${hit.length > 1 ? "match" : "matches"} the record${rest}. ${next}${otherInput}`.trim();
+}
 
 function acceptHasClearTermsMismatch(accept: PresignAcceptResult): boolean {
   return (
@@ -72,7 +98,8 @@ const STOPS = /Do not pay|Hold the payment until a person decides/;
 
 /**
  * accepts の照合だけを読んで、GET /api/v1/check の next_action を上書きするか決める（規則は 1 か所）。
- * recommendation・BLOCK・合う accept は check の値のまま。額を比べられない時は、この答えだけで払わないと言う。
+ * recommendation・BLOCK・合う accept は check の値のまま。一致が 1 つも無ければ、必ず払わないと言う。
+ * terms_match が null（掲載が無い）の時は何も比べていないので、check の「記録が無い」の文のまま。
  */
 export function presignNextActionAfterTermsCheck(
   accepts: readonly PresignAcceptResult[],
@@ -87,12 +114,13 @@ export function presignNextActionAfterTermsCheck(
   }
   // check がもう「払わない」か「人が決めるまで止める」と言っている時は、その文のまま（弱い文に置き換えない）。
   const alreadyStops = structured ? checkNextAction.action_kind === "abort" : checkNextAction !== null && STOPS.test(checkNextAction);
-  if (!alreadyStops && accepts.some((a) => a.terms_match === false && a.reason_codes.includes("price_unverified"))) {
+  if (alreadyStops || !accepts.some((a) => a.terms_match === false)) return checkNextAction;
+  if (accepts.some((a) => a.reason_codes.includes("price_unverified"))) {
     return structured
       ? { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, reason_code: "price_unverified" }
       : PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING;
   }
-  return checkNextAction;
+  return structured ? { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION } : PRESIGN_NOT_CONFIRMED_NEXT_ACTION_STRING;
 }
 
 export const PRESIGN_TERMS_NOTE =
@@ -376,6 +404,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);
     const version = parsed.challenge.x402Version;
     const body: Record<string, unknown> = {
+      summary: presignSummary(accepts, out.recommendation, otherInputText({ url, method: out.method ?? null, listed: out.canonical_url })),
       resource_url: url,
       resource_url_source: source,
       canonical_url: out.canonical_url,
@@ -394,6 +423,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       accepts,
       matching_accepts: accepts.filter((a) => a.terms_match === true).map((a) => a.index),
       terms_note: PRESIGN_TERMS_NOTE,
+      evidence_age: out.evidence_age ?? null,
       record_url: out.record_url,
       diagnose_url: out.diagnose_url,
       check_url: `https://vet402.com/api/v1/check?url=${encodeURIComponent(url)}${parsed.method ? `&method=${parsed.method}` : ""}${networkParsed.pickOpts.network ? `&network=${encodeURIComponent(networkParsed.pickOpts.network)}` : ""}`,
