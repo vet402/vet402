@@ -298,14 +298,14 @@ test("足すのは先頭の 2 欄と、読み方の欄（how_to_read、verified_
     assert.equal(free.already_paid, ALREADY_PAID_LINE);
     assert.deepEqual(Object.keys(free.summary).slice(0, 3), ["answer", "do", "next"]);
     assert.equal("summary" in paid || "already_paid" in paid, false);
-    const { how_to_read, ...old } = Object.fromEntries(Object.entries(free).slice(2)) as Record<string, any>;
+    const { how_to_read, ...old } = Object.fromEntries(Object.entries(free).slice(2)) as Record<string, Record<string, unknown> | undefined>;
     assert.equal(how_to_read, s.listed === false ? undefined : CHECK_HOW_TO_READ);
     if (old.verified_terms) {
       const { asset_symbol, amount_decimal, ...same } = old.verified_terms;
       assert.deepEqual([asset_symbol, amount_decimal], free.summary.record.last_price!.split(" ").reverse());
       old.verified_terms = same;
     }
-    assert.equal("how_to_read" in paid || "asset_symbol" in ((paid as Record<string, any>).verified_terms ?? {}), false);
+    assert.equal("how_to_read" in paid || "asset_symbol" in ((paid as { verified_terms?: object | null }).verified_terms ?? {}), false);
     assert.equal(JSON.stringify(old), JSON.stringify(paid));
   }
 });

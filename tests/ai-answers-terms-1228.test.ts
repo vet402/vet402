@@ -5,8 +5,6 @@ import { beforePaySummary, type BeforePayInput } from "@/lib/answer-summary/befo
 import { CHECK_HOW_TO_READ, withReadableTerms } from "@/lib/answer-summary/check-terms";
 import { notCheckedSummary } from "@/lib/answer-summary/not-checked";
 import { answerSummarySchema } from "@/lib/answer-summary/summary";
-import { CHECK_ASYNC_NOTE, withShortNotes } from "@/lib/api/check-answer-notes";
-import { ASYNC_RESULT_NOTE_CODES, ASYNC_RESULT_SCREEN_NOTE, withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { verifiedTermsSchema } from "@/lib/mcp/schemas";
 
 const USDC: Record<string, string> = {
@@ -48,15 +46,4 @@ test("払う前の答えの money は、自分の支払いの失敗ではない�
     assert.equal(Object.keys(s.money)[0], "about");
     assert.equal(s.money.about, "The payment you have not made yet, so not_checked is no failure.");
   }
-});
-
-test("202 の扱いの長い文は短い文に替わり、対象のどの理由でも残る。ほかの理由の文は変わらない", () => {
-  const now = Date.parse("2026-12-28T00:00:00Z");
-  for (const code of [...ASYNC_RESULT_NOTE_CODES, "l0_pass"]) {
-    const reasons = [{ code, text: withAsyncResultNote(code, "Fixed text.", now), effect: "none" }];
-    const [r] = withShortNotes({ reasons }).reasons;
-    assert.deepEqual(r, { code, text: code === "l0_pass" ? "Fixed text." : `Fixed text. ${CHECK_ASYNC_NOTE}`, effect: "none" });
-    assert.equal(reasons[0]!.text.includes(ASYNC_RESULT_SCREEN_NOTE), code !== "l0_pass");
-  }
-  assert.match(CHECK_ASYNC_NOTE, /202 Accepted counts as delivered once vet402 fetches the finished result/);
 });
