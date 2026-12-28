@@ -74,7 +74,7 @@ const SHORT: Record<string, (out: Json) => Json> = {
   check_after_payment: (o) => ({
     ...pick(o, ["summary"]),
     payment: pick(o.payment, ["network", "tx", "status", "asset", "amount", "to", "ambiguous", "explorer"]),
-    payee: { ...pick(o.payee, ["status", "paid_to", ...((o.payee as Json | undefined)?.paid_to_listed_on ? ["paid_to_listed_on"] : [])]), listing: (o.payee as Json | undefined)?.listing ? pick((o.payee as Json).listing, ["url"]) : null },
+    payee: { ...pick(o.payee, ["status", "paid_to", ...((o.payee as Json | undefined)?.paid_to_listed_on ? ["paid_to_listed_on"] : []), ...((o.payee as Json | undefined)?.asks_now ? ["asks_now"] : [])]), listing: (o.payee as Json | undefined)?.listing ? pick((o.payee as Json).listing, ["url"]) : null },
     refund_basis: o.refund_basis,
     ...pick(o, ["as_of"]),
   }),

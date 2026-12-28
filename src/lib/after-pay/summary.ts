@@ -6,11 +6,12 @@
 //   失敗・未着・読めない・言えない → do_not_pay_again_yet（失敗した取引の署名も、期限までは別の取引で通りうる）
 //
 // 売り手の URL・呼び手の網の名前は文に写さない。ほかの掲載のホスト名だけは、形を確かめた payee.paid_to_listed_on の値を書く（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
-import { amountText } from "@/lib/answer-summary/amount";
+import { amountText, offerAmountOf } from "@/lib/answer-summary/amount";
 import { testCountsText, type AfterPaymentSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayResult, PayToHosts } from "./check";
+import type { AsksNow } from "./live-402";
 import { factsOf, paymentNullReason, type AfterPayFacts } from "./facts";
 
 /** vet402 自身がこの出品へ同じ網で払い、届いた購入のうち最後の 1 件。 */
@@ -35,12 +36,18 @@ export type SummaryContext = {
   last: Looked<LastDelivered>;
   /** 払った先が掲載と違う時だけ: その住所を掲げる、ほかの今の掲載のホスト。 */
   elsewhere: Looked<PayToHosts>;
+  /** 掲載の URL の 402 が今出している条件。払った時の 402 と同じとは限らない。 */
+  asksNow: Looked<AsksNow>;
   paidAt: Looked<string>;
 };
 
 const COMPARE_402 = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
 /** 402 を残していない時の代わりの手。今の 402 は払った時の物とは限らないと、同じ文で言う。 */
 const NO_402 = "If you did not keep that 402, GET https://vet402.com/api/v1/diagnose with the url and method you paid reads the seller's current one, which can have changed since.";
+/** 今の 402 を読んだ答えでは、読みに行かせずに、答えの中の欄を指す。 */
+const NO_402_ASKS_NOW = "If you did not keep that 402, payee.asks_now has the current one, which can have changed since.";
+/** 払った先が今の 402 とも違う時の、最初の 1 手。 */
+const CHECK_HASH = "First check that this transaction hash is the payment you made to this URL.";
 const SEND_BASIS = "send refund_basis.summary to the seller of the URL you called";
 const UNSEEN = "vet402 did not see the response to your request.";
 
@@ -176,16 +183,30 @@ function elsewhereText(e: SummaryContext["elsewhere"], chain: string): string {
   return ` Other current listings name that address${where}. Several sellers can share one address.`;
 }
 
+/** 今の 402 と、払った先の住所を並べる。今の条件は払った時の物とは限らないので、同じ段でそう言う。値は形を確かめた 4 つだけ。 */
+function asksNowText(c: SummaryContext, moved: Said["moved"]): string {
+  const now = c.asksNow.state === "read" ? c.asksNow.value : null;
+  const amount = now && offerAmountOf(now.network, now.asset, now.amount);
+  if (!now || !amount || moved !== "yes" || !c.payment.to) return "";
+  const evm = now.network.startsWith("eip155:");
+  const sameTo = evm ? now.pay_to.toLowerCase() === c.payment.to.toLowerCase() : now.pay_to === c.payment.to;
+  const asks = ` Right now the 402 at this URL asks for ${amountText(amount)} on ${publicChainLabel(now.network)} to ${sameTo ? "the address you paid" : now.pay_to}.`;
+  return `${asks}${sameTo ? "" : ` This transaction paid ${c.payment.to}, so it may be a payment to another seller.`} The terms can change over time and differ per request.`;
+}
+
 export function afterPaySummary(c: SummaryContext): AfterPaymentSummary {
   const p = c.payment;
   const f = factsOf(c);
   const chain = publicChainLabel(p.network);
   const s = said(f, chain, p.network.startsWith("solana:"));
   const last = c.last.state === "read" ? c.last.value : null;
+  const live = asksNowText(c, s.moved);
+  const no402 = live ? NO_402_ASKS_NOW : NO_402;
+  const first = live && !live.includes("the address you paid") ? s.next.replace(/^Do not pay again\. /, `Do not pay again. ${CHECK_HASH} `) : s.next;
   return {
-    answer: `${s.answer}${elsewhereText(c.elsewhere, chain)}`,
+    answer: `${s.answer}${live}${elsewhereText(c.elsewhere, chain)}`,
     do: s.do,
-    next: s.next.includes("the 402 you accepted") ? `${s.next} ${NO_402}` : s.next,
+    next: s.next.includes("the 402 you accepted") ? `${first} ${no402}` : first,
     money: {
       moved: s.moved,
       amount: s.moved === "yes" && f.amount.is === "read" ? amountText(f.amount.value) : null,
@@ -226,6 +247,7 @@ function reasonOf(path: string, c: SummaryContext): NullReason {
   if (path === "payee.listings_declaring_paid_to") return "not_looked_up";
   if (path === "payee.past_payments") return c.unfinished.payee ? "could_not_read" : c.payee.status === "mismatch" ? "none_found" : "not_looked_up";
   if (path === "payee.paid_to_listed_on") return lookedReason(c.elsewhere);
+  if (path === "payee.asks_now") return lookedReason(c.asksNow);
   if (path === "payee.listing" && c.payee.status === "not_checked") return c.unfinished.payee ? "could_not_read" : "not_looked_up";
   if (path.startsWith("payee.") && c.payee.status !== "not_checked") return "none_found";
   if (path.startsWith("delivery.")) {

@@ -8052,7 +8052,7 @@
     },
     "/api/v1/after-pay": {
       "post": {
-        "description": "Keyless. No wallet. The body is network plus transaction, or\npaymentResponse, with optional url (the https URL that was paid),\nmethod and payer (the wallet that paid). vet402 reads the\ntransaction with the same chain reader as /api/v1/payment-proof,\ncompares the chain, asset and recipient with each payTo its catalog\nlists for that URL and method (each listing row, one per chain, and\neach entry of its accepts). It is a match when one of them fits and\na mismatch when no recipient fits. When the recipient fits but the\nasset differs from the listing, or is written differently, the\nstatus is payee_match_asset_unverified and it is not a refund\nground.\nWhen the transaction pays more than one recipient,\npayment.ambiguous is true, payee.status is not_checked and no\nrecipient is compared. When the recipient is not in the current\nlisting but purchases vet402 made of that listing settled to it\non that chain, the status is past_payee_match,\npayee.past_payments counts them, and it is not a refund ground.\npayment.status not_found means not found yet, so check again\nlater.\nWithout url it reads the listing its\nsettlement index ties to the transaction, or the listings that name\nthe recipient. It reads the delivery feed row of that listing the\nsame way /api/v1/delivery/sellers.json filters by network (the\nchain of the listing or a chain vet402 paid it on in the window), and adds\nthe counts of its own paid requests to that listing in the last 30\ndays. The feed covers listings that are active in the catalog.\ndelivery.counts_scope is paid_chain when those counts are from the\npaid chain alone and all_chains when they are counted on any chain.\ndelivery.purchase_networks lists the chains those counts cover.\nOn sellers.json the network field is the chain vet402 paid on that row.\nrefund_basis\ncarries grounds and an English summary the payer can send the\nseller. vet402 does not see the response the payer received.\nsummary comes first. It says whether money moved in this\ntransaction, how much and to which address, and what to do next,\nbeside the price and recipient of the last delivered purchase\nvet402 made of this listing on that chain. summary.do is\ndo_not_pay_again when money moved, and do_not_pay_again_yet when\nit did not or when vet402 cannot tell. This answer does not say\nthat paying again is fine. A signed payment can settle until it\nexpires, and this route does not read whether it is unused and\nexpired. delivery is about past purchases vet402 made, and\ndelivery.about says so. null_reasons gives a reason for each null\nfield.\n20 requests a minute per IP, shared with the MCP tool\ncheck_after_payment. This route does not pay and does not sign.\nGET https://vet402.com/tx/{network}/{transaction} returns the same\nread as plain text without url, and counts toward the same limit.\n",
+        "description": "Keyless. No wallet. The body is network plus transaction, or\npaymentResponse, with optional url (the https URL that was paid),\nmethod and payer (the wallet that paid). vet402 reads the\ntransaction with the same chain reader as /api/v1/payment-proof,\ncompares the chain, asset and recipient with each payTo its catalog\nlists for that URL and method (each listing row, one per chain, and\neach entry of its accepts). It is a match when one of them fits and\na mismatch when no recipient fits. When the recipient fits but the\nasset differs from the listing, or is written differently, the\nstatus is payee_match_asset_unverified and it is not a refund\nground.\nWhen the transaction pays more than one recipient,\npayment.ambiguous is true, payee.status is not_checked and no\nrecipient is compared. When the recipient is not in the current\nlisting but purchases vet402 made of that listing settled to it\non that chain, the status is past_payee_match,\npayee.past_payments counts them, and it is not a refund ground.\npayment.status not_found means not found yet, so check again\nlater.\nWhen you send url and its current listing does not name the address\nthat was paid, vet402 also reads the 402 at the listing URL once,\nwithout paying, and payee.asks_now has what it asks for now.\nWithout url it reads the listing its\nsettlement index ties to the transaction, or the listings that name\nthe recipient. It reads the delivery feed row of that listing the\nsame way /api/v1/delivery/sellers.json filters by network (the\nchain of the listing or a chain vet402 paid it on in the window), and adds\nthe counts of its own paid requests to that listing in the last 30\ndays. The feed covers listings that are active in the catalog.\ndelivery.counts_scope is paid_chain when those counts are from the\npaid chain alone and all_chains when they are counted on any chain.\ndelivery.purchase_networks lists the chains those counts cover.\nOn sellers.json the network field is the chain vet402 paid on that row.\nrefund_basis\ncarries grounds and an English summary the payer can send the\nseller. vet402 does not see the response the payer received.\nsummary comes first. It says whether money moved in this\ntransaction, how much and to which address, and what to do next,\nbeside the price and recipient of the last delivered purchase\nvet402 made of this listing on that chain. summary.do is\ndo_not_pay_again when money moved, and do_not_pay_again_yet when\nit did not or when vet402 cannot tell. This answer does not say\nthat paying again is fine. A signed payment can settle until it\nexpires, and this route does not read whether it is unused and\nexpired. delivery is about past purchases vet402 made, and\ndelivery.about says so. null_reasons gives a reason for each null\nfield.\n20 requests a minute per IP, shared with the MCP tool\ncheck_after_payment. This route does not pay and does not sign.\nGET https://vet402.com/tx/{network}/{transaction} returns the same\nread as plain text without url, and counts toward the same limit.\n",
         "operationId": "checkAfterPayment",
         "requestBody": {
           "content": {
@@ -8122,12 +8122,14 @@
                   },
                   "documentation": "https://vet402.com/docs/api",
                   "null_reasons": {
+                    "payee.asks_now": "not_looked_up",
                     "payee.listings_declaring_paid_to": "not_looked_up",
                     "payee.paid_to_listed_on": "not_looked_up",
                     "payee.past_payments": "not_looked_up"
                   },
                   "payee": {
                     "about": "Compares who you paid with the vet402 catalog. listings_checked counts catalog rows, declared_pay_tos_total counts the recipients those rows name, and past_payments are purchases vet402 made with its own money.",
+                    "asks_now": null,
                     "declared_pay_tos": [
                       "eip155:8453:0x2222222222222222222222222222222222222222"
                     ],
@@ -8277,6 +8279,29 @@
                         "about": {
                           "description": "What the counts below count.",
                           "type": "string"
+                        },
+                        "asks_now": {
+                          "description": "What the 402 at the listing URL asks for now. Read once, without paying, when url is a current listing that does not name paid_to. It can differ from the 402 you accepted. amount is in the smallest unit of asset. null_reasons says why it is null.",
+                          "nullable": true,
+                          "properties": {
+                            "amount": {
+                              "type": "string"
+                            },
+                            "asset": {
+                              "type": "string"
+                            },
+                            "network": {
+                              "type": "string"
+                            },
+                            "pay_to": {
+                              "type": "string"
+                            },
+                            "read_at": {
+                              "format": "date-time",
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
                         },
                         "declared_pay_tos": {
                           "items": {
@@ -11520,7 +11545,7 @@
     },
     "/api/v1/diagnose": {
       "get": {
-        "description": "Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once\nthrough its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest\npayable accept, and one fix line per check. verdict is about the format\nof the 402. ALLOW reads the 402 only and\nmeans its format passed. It is not a verdict that the URL is safe to\npay. what_this_checked and payment_record open the answer\nand say so. For the purchase record, use GET /api/v1/check. method is GET or POST.\n20 requests a minute per IP. The fetch stops at 10 seconds and 64 KB.\nPrivate addresses are refused with unsafe_target. A completed read may\nbe cached for 60 seconds. A failed live read is not stored. A listed\nURL also points at GET /api/v1/check. This route does not pay.\n",
+        "description": "Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once\nthrough its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest\npayable accept, and one fix line per check. verdict is about the format\nof the 402. ALLOW reads the 402 only and\nmeans its format passed. It is not a verdict that the URL is safe to\npay. what_this_checked and payment_record open the answer\nand say so. For the purchase record, use GET /api/v1/check. method is GET or POST.\n20 requests a minute per IP, and 6 a minute per seller host, counted across callers. The fetch stops at 10 seconds and 64 KB.\nPrivate addresses are refused with unsafe_target. A completed read may\nbe cached for 60 seconds. A failed live read is not stored. A listed\nURL also points at GET /api/v1/check. This route does not pay.\n",
         "operationId": "diagnoseX402Url",
         "parameters": [
           {

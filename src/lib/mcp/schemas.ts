@@ -1481,6 +1481,7 @@ export const checkAfterPaymentOutput = z
           .strict()
           .nullable(),
         paid_to_listed_on: z.object({ hosts: z.array(z.string()), more_hosts: z.boolean() }).strict().nullable(),
+        asks_now: z.object({ read_at: z.string(), network: z.string(), pay_to: z.string(), asset: z.string(), amount: z.string() }).strict().nullable(),
       })
       .strict(),
     delivery: z

@@ -7,6 +7,7 @@ import type { EndpointRef } from "@/lib/resolve/lookup";
 import type { BazaarDeliveryField } from "@/lib/delivery/bazaar-field";
 import { publicChainLabel, toCaip2 } from "@/lib/observatory/chains";
 import { unjudgedAttempts, type AfterPaymentSummary, type NullReason } from "@/lib/answer-summary/summary";
+import type { AsksNow, AsksNowQuery } from "./live-402";
 import { afterPaySummary, nullReasonsOf, type LastDelivered, type Looked, type SummaryContext } from "./summary";
 
 export const AFTER_PAY_TYPE = "after_pay.v1";
@@ -95,6 +96,8 @@ export type AfterPayResult = {
     past_payments: { settled_payments: number; last_settled_at: string | null } | null;
     /** mismatch の時だけ: 払った先を先頭の受取先に掲げる、今の掲載のホスト。無い時と読んでいない時は null（理由は null_reasons）。 */
     paid_to_listed_on: PayToHosts | null;
+    /** url で引いた掲載が払った先を掲げていない時だけ: その URL の 402 が今出している条件。 */
+    asks_now: AsksNow | null;
   };
   delivery: {
     /** この欄が誰の、どの購入の話か。status より先に置く。 */
@@ -166,6 +169,8 @@ export type AfterPayDeps = {
    * 402 の 2 番目より後の受取先は索引が無く、この読みでは見つからない（2026-12-28 の実測で、掲載中の受取先の 16%）。
    */
   payToHosts?: (payeeId: string) => Promise<PayToHosts | null>;
+  /** 掲載の URL の今の 402 を 1 回読む。渡すのは掲載の行の URL で、呼び手の URL ではない。 */
+  asksNow?: (q: AsksNowQuery) => Promise<AsksNow | null>;
   /** 要約の record: vet402 自身が同じ網でこの出品へ払い、届いた最後の購入。 */
   lastDelivered?: (q: { endpointIds: string[]; network: string }) => Promise<LastDelivered | null>;
   /** 取引が入ったブロックの時刻（ISO 8601 UTC）。その網で読めなければ null。 */
@@ -382,6 +387,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     listings_declaring_paid_to: null,
     past_payments: null,
     paid_to_listed_on: null,
+    asks_now: null,
   };
 
   // 要約だけに使う読み。失敗しても答えは返す。ブロックの時刻は照合を待たせずに読み始める。
@@ -454,11 +460,21 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
   }
   const payeeStatus: AfterPayPayeeStatus = compared ? compared.status : "no_listing";
   if (payeeStatus === "mismatch") grounds.push("paid_to_not_declared_pay_to");
-  const elsewhere: Looked<PayToHosts> =
-    payeeStatus === "mismatch" && deps.payToHosts
-      ? await looked(deps.payToHosts(partyIdOf(paidNetwork, payment.to)).then((value) => ({ state: "read" as const, value })))
-      : { state: "not_looked_up" };
   const shownCandidate = compared?.matched?.candidate ?? compared?.matchedCandidates[0] ?? candidates[0] ?? null;
+  // 売り手へ読みに行くのは、呼び手が名指しした URL が掲載中で、その掲載が払った先を掲げていない時だけ。行くのは掲載の行の URL。
+  const live =
+    matchedBy === "url" && (payeeStatus === "mismatch" || payeeStatus === "no_declaration")
+      ? candidates.find((c) => c.ref.catalog_status === "listed" && sameNetwork(splitPartyId(c.ref.payee_id ?? "")?.network ?? "", paidNetwork)) ??
+        candidates.find((c) => c.ref.catalog_status === "listed")
+      : undefined;
+  const [elsewhere, asksNow] = await Promise.all([
+    payeeStatus === "mismatch" && deps.payToHosts
+      ? looked<PayToHosts>(deps.payToHosts(partyIdOf(paidNetwork, payment.to)).then((value) => ({ state: "read" as const, value })))
+      : ({ state: "not_looked_up" } as Looked<PayToHosts>),
+    live && deps.asksNow
+      ? looked<AsksNow>(deps.asksNow({ url: live.ref.canonical_url, method: live.ref.method, network: paidNetwork, asset: payment.asset }).then((value) => ({ state: "read" as const, value })))
+      : ({ state: "not_looked_up" } as Looked<AsksNow>),
+  ]);
   const payee: AfterPayResult["payee"] = {
     about: PAYEE_ABOUT,
     status: payeeStatus,
@@ -469,6 +485,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     listings_declaring_paid_to: declaringCount,
     past_payments: past ? { settled_payments: past.settled_payments, last_settled_at: past.last_settled_at } : null,
     paid_to_listed_on: elsewhere.state === "read" ? elsewhere.value : null,
+    asks_now: asksNow.state === "read" ? asksNow.value : null,
   };
 
   let delivery: AfterPayResult["delivery"];
@@ -540,7 +557,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
       };
     }
   }
-  return finish({ ...base, payee, delivery, last, unfinishedDelivery, severalListings, elsewhere });
+  return finish({ ...base, payee, delivery, last, unfinishedDelivery, severalListings, elsewhere, asksNow });
 }
 
 function declaredFields(declared: string[], paidNetwork: string) {
@@ -570,6 +587,7 @@ type FinishParts = Parts & {
   paidAt: Promise<Looked<string>>;
   last?: Promise<Looked<LastDelivered>>;
   elsewhere?: Looked<PayToHosts>;
+  asksNow?: Looked<AsksNow>;
   unfinishedPayee?: boolean;
   unfinishedDelivery?: boolean;
 };
@@ -587,6 +605,7 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
     unfinished: { payee: parts.unfinishedPayee === true, delivery: parts.unfinishedDelivery === true },
     last,
     elsewhere: parts.elsewhere ?? { state: "not_looked_up" },
+    asksNow: parts.asksNow ?? { state: "not_looked_up" },
     paidAt,
   };
   const summary = afterPaySummary(context);

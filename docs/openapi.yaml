@@ -4508,7 +4508,7 @@ paths:
         means its format passed. It is not a verdict that the URL is safe to
         pay. what_this_checked and payment_record open the answer
         and say so. For the purchase record, use GET /api/v1/check. method is GET or POST.
-        20 requests a minute per IP. The fetch stops at 10 seconds and 64 KB.
+        20 requests a minute per IP, and 6 a minute per seller host, counted across callers. The fetch stops at 10 seconds and 64 KB.
         Private addresses are refused with unsafe_target. A completed read may
         be cached for 60 seconds. A failed live read is not stored. A listed
         URL also points at GET /api/v1/check. This route does not pay.
@@ -6140,6 +6140,9 @@ paths:
         payee.past_payments counts them, and it is not a refund ground.
         payment.status not_found means not found yet, so check again
         later.
+        When you send url and its current listing does not name the address
+        that was paid, vet402 also reads the 402 at the listing URL once,
+        without paying, and payee.asks_now has what it asks for now.
         Without url it reads the listing its
         settlement index ties to the transaction, or the listings that name
         the recipient. It reads the delivery feed row of that listing the
@@ -6248,6 +6251,7 @@ paths:
                   listings_declaring_paid_to: null
                   past_payments: null
                   paid_to_listed_on: null
+                  asks_now: null
                 delivery:
                   about: "vet402's own past purchases of this listing on Base. It does not say whether the request behind this transaction was answered."
                   status: delivered
@@ -6284,6 +6288,7 @@ paths:
                   payee.listings_declaring_paid_to: not_looked_up
                   payee.past_payments: not_looked_up
                   payee.paid_to_listed_on: not_looked_up
+                  payee.asks_now: not_looked_up
                 as_of: '2026-12-28T00:00:00.000Z'
                 documentation: https://vet402.com/docs/api
               schema:
@@ -6307,6 +6312,7 @@ paths:
                       listings_declaring_paid_to: { type: integer, nullable: true }
                       past_payments: { type: object, nullable: true, description: "Set with past_payee_match. The settled purchases vet402 made of this listing to this recipient on this chain.", properties: { settled_payments: { type: integer }, last_settled_at: { type: string, nullable: true } } }
                       paid_to_listed_on: { type: object, nullable: true, description: "Looked up when status is mismatch. Up to three hosts whose current listing has paid_to as its first recipient on this chain. null with the reason none_found means no first recipient matched. A recipient further down a 402 is not searched.", properties: { hosts: { type: array, items: { type: string } }, more_hosts: { type: boolean } } }
+                      asks_now: { type: object, nullable: true, description: "What the 402 at the listing URL asks for now. Read once, without paying, when url is a current listing that does not name paid_to. It can differ from the 402 you accepted. amount is in the smallest unit of asset. null_reasons says why it is null.", properties: { read_at: { type: string, format: date-time }, network: { type: string }, pay_to: { type: string }, asset: { type: string }, amount: { type: string } } }
                   delivery:
                     type: object
                     properties:
