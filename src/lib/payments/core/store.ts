@@ -117,14 +117,19 @@ export interface PaymentStore {
   proSettledSibling(k: AuthorizationKey, accountId: string, sinceOwnRow: boolean): Promise<PaymentRow | null>;
   /** Pro: チェーンを読み直す行（口座を問わない）。released を含み、生きているリースは含まない。 */
   listProRowsToResolve(limit: number): Promise<PaymentRow[]>;
-  /** paid_check: 同じ状態の行。Pro の一覧には混ぜない。 */
+  /**
+   * paid_check と paid_find: 同じ状態の行。Pro の一覧には混ぜない。
+   * 最後にチェーンを見た時刻（まだなら作られた時刻）の古い順。markChainChecked と組で、全部の行が順に読まれる。
+   */
   listPaidCheckRowsToResolve(limit: number): Promise<PaymentRow[]>;
+  /** 見回りがこの行のチェーンを読む。次の回は後ろに並ぶ。閉じた行は変えない。 */
+  markChainChecked(k: AuthorizationKey): Promise<boolean>;
   /** Pro: settled だが未付与の行。 */
   listSettledUnfulfilledPro(limit: number): Promise<PaymentRow[]>;
   /** Pro §3.3: settled かつ未付与の行を 1 回だけ付与する。 */
   fulfillProGrant(k: AuthorizationKey, nowIso: string, periodDays: number): Promise<ProGrantResult | null>;
   /** Pro: 口座の settled 未付与を古い順に付与し、最後の結果を返す。 */
   fulfillOutstandingProGrants(accountId: string, nowIso: string, periodDays: number): Promise<(ProGrantResult & { tx: string }) | null>;
-  /** Pro: settling・pending、または settled でまだ付与前の行があるか（カード checkout の先読み ①）。 */
+  /** Pro: received・settling・pending、または settled でまだ付与前の行があるか（カード checkout の先読み ①）。 */
   proPaymentInFlight(accountId: string): Promise<boolean>;
 }

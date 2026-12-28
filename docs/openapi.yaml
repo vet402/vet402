@@ -3024,6 +3024,9 @@ paths:
         `already_paid: true` and `prepaid` is `status: unused` with `refund: on_request`.
         `payment_pending` means vet402 cannot see the transaction as final yet: send the
         same Authorization header again and do not pay again.
+        409 `transfer_checked_mismatch` means enough USDC arrived and no transfer in the
+        transaction has the exact amount of the terms. It fetches no check, and `prepaid.amount`
+        is the amount received, open for a refund. Do not pay again.
       security: []
       x-payment-info:
         price: { mode: fixed, currency: USD, amount: "0.002" }
@@ -3047,18 +3050,20 @@ paths:
           description: "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, `unknown`, `unused_prepaid`, or `not_settled`. On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then. On `unused_prepaid`, the MPP refund row is open: send no new payment, and the body has `already_paid: true`, `detail` and `prepaid`. On `not_settled` for a landed MPP payment with no verdict, read `prepaid.status`. A no-record answer carries `charged: false`."
         "400":
           description: invalid_query, invalid_url or invalid_method (charged false)
+        "401":
+          description: "invalid_api_key. The request carried a Bearer key that vet402 checked and refused. No payment terms are in the answer. `charged` is false, or `unknown` when another request with the same payment may have sent it: then send the same payment again without the Authorization header and do not sign a new one. Send the request without the Authorization header, or with a valid key. A payment made before is not stopped: its resend returns the answer with `x-vet402-key: invalid` and `api_key` in the body."
         "402":
-          description: "Payment required, refused (the reason is in `error`), or settle answered success:false. Nothing was settled. Over MPP, a 402 means vet402 found no transaction that pays the right amount to the right recipient for this challenge. When it found one, the answer is 409, 410, 429 or 503 with no payment terms."
+          description: "Payment required, refused (the reason is in `error`), or settle answered success:false. Nothing was settled. For `signature_does_not_match_from` and `contract_wallet_not_supported`, `detail` says what to do next. Over MPP, a 402 means vet402 found no transaction that pays the right amount to the right recipient for this challenge. When it found one, the answer is 409, 410, 429 or 503 with no payment terms."
         "409":
-          description: "payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). MPP: payment_landed_late (the transaction landed after its challenge expired) or signature_reused (the refund of the transaction was made or has started). No check and no new payment terms."
+          description: "payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). MPP: payment_landed_late (the transaction landed after its challenge expired), transfer_checked_mismatch (the money arrived and no transfer has the exact amount) or signature_reused (the refund of the transaction was made or has started). No check and no new payment terms."
         "410":
           description: "resend_window_over. The payment is made, and more than 24 hours have passed since the x402 signature or the MPP challenge expired. No new payment terms."
         "429":
-          description: rate_limited (only before a payment is offered), or resend_limit_reached (the payment is made, and this caller has received the check 10 times, or the MPP transaction has reached 200 answers)
+          description: rate_limited (before a payment is offered, or before it is settled when too many keys that are not valid came from this IP address), or resend_limit_reached (the payment is made, and this caller has received the check 10 times, or the MPP transaction has reached 200 answers)
         "502":
           description: "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
         "503":
-          description: "paid_check_not_configured, facilitator_unconfigured, too_slow_retry, payment_pending (MPP: the transaction is not final yet) or temporarily_unavailable (the payment records cannot be read). For the last two, send the same header again and do not pay again."
+          description: "paid_check_not_configured, facilitator_unconfigured, too_slow_retry (charged is false when no request has sent this payment, and unknown when vet402 cannot tell. Send the same header again), payment_pending (MPP: the transaction is not final yet) or temporarily_unavailable (the payment records cannot be read). For the last two, send the same header again and do not pay again."
 
   /api/v1/check:
     get:
@@ -4480,14 +4485,16 @@ paths:
           description: The find document. X-Payment-Status is settled when a payment was just taken, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). charged false when no seller matched and nothing was settled.
         "400":
           description: invalid_query or invalid_url. Nothing was settled.
+        "401":
+          description: "invalid_api_key. The request carried a Bearer key that vet402 checked and refused. No payment terms are in the answer. `charged` is false, or `unknown` when another request with the same payment may have sent it: then send the same payment again without the Authorization header and do not sign a new one. Send the request without the Authorization header, or with a valid key. A payment made before is not stopped: its resend returns the answer with `x-vet402-key: invalid` and `api_key` in the body."
         "402":
-          description: Payment required or refused. Nothing was settled for this call.
+          description: Payment required or refused. Nothing was settled for this call. For `signature_does_not_match_from` and `contract_wallet_not_supported`, `detail` says what to do next.
         "409":
           description: payment_bound_to_another_request (the authorization was sent before with another q or url). Nothing was settled for this call.
         "410":
           description: resend_window_over. The payment is made, and more than 24 hours have passed since the signature expired. No new payment terms.
         "429":
-          description: resend_limit_reached. The payment is made, and this caller has received the find 10 times. Retry-After says when it opens again. No new payment terms.
+          description: rate_limited (before the payment is settled, when too many keys that are not valid came from this IP address), or resend_limit_reached. In the second case the payment is made, and this caller has received the find 10 times. Retry-After says when it opens again. No new payment terms.
         "503":
           description: paid_find_not_configured, payment_core_not_ready, facilitator_unconfigured, temporarily_unavailable, or answer_unavailable after a payment already settled.
 
@@ -7156,6 +7163,8 @@ paths:
           description: payment_unconfirmed. The payment may have moved and the chain cannot tell yet. Send the same signature again after `Retry-After`. Do not pay again.
         "400":
           description: invalid_address
+        "401":
+          description: "invalid_api_key. The request carried a Bearer key that vet402 checked and refused. No payment terms are in the answer. `charged` is false, or `unknown` when another request with the same payment may have sent it: then send the same payment again without the Authorization header and do not sign a new one. Send the request without the Authorization header, or with a valid key. A payment made before is not stopped: its resend returns the answer with `x-vet402-key: invalid`."
         "402":
           description: Payment required, or refused by the facilitator before the payment was sent to the chain (charged false, with `detail` when there is a next step).
         "404":
@@ -7171,7 +7180,7 @@ paths:
         "502":
           description: "facilitator_unavailable at verify (not charged). `detail` says when the same signature can be sent again and when to sign again."
         "503":
-          description: facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (not charged). temporarily_unavailable has charged unknown when the payment records could not be read.
+          description: facilitator_unconfigured, too_busy, feed_unavailable or too_slow_retry (charged is false when no request has sent this payment, and unknown when vet402 cannot tell). temporarily_unavailable has charged unknown when the payment records could not be read.
 
   /api/v1/observatory/endpoints/{id}/facts:
     get:
@@ -10527,7 +10536,8 @@ paths:
         After settle the row becomes `settled` with its transaction and Pro is
         applied. If that write fails, the next request finishes the grant
         without a second settle (until then 503 `pro_grant_pending`, `charged:
-        true`).         If settle's answer is not known (503 `settlement_unknown`,
+        true`, with the transaction and a `detail` that says to send the same
+        signature again). vet402 also finishes it on its own. If settle's answer is not known (503 `settlement_unknown`,
         `charged: "unknown"`) or the facilitator refuses before broadcast
         (402, `charged: false`, for example `insufficient_funds`), the row
         stays open. While a `received`, `pending`, or expired-lease `settling`
@@ -10613,7 +10623,8 @@ paths:
         chain cannot decide yet stays 202 (an open row), or 503
         `temporarily_unavailable` with `charged: "unknown"`. Every call ends
         inside the 60-second limit; a request that cannot start settle in time
-        is 503 `too_slow_retry` (`charged: false`): send the same authorization
+        is 503 `too_slow_retry` (`charged: "unknown"`, because another request
+        with the same signature may have sent it): send the same authorization
         again.
 
         One account has one unfinished payment at a time. While one is being
@@ -10682,7 +10693,8 @@ paths:
             open and later requests return 202 until the chain decides,
             without a second settle. `pro_grant_pending` (`charged: true`)
             means the transaction is known and Pro is not applied yet; send
-            the request again to finish.             `temporarily_unavailable` means the tables or the chain could not be
+            the same signature again to finish. It is not charged a second time.
+            `temporarily_unavailable` means the tables or the chain could not be
             read in time (`charged: "unknown"` once a signature was read).
             `pro_usdc_not_ready` means a table or column is not in this
             database yet.
@@ -10769,6 +10781,8 @@ paths:
             `api_key` null with `key_recovery`.
         "202":
           description: A previous authorization for this wallet is still open, or the grant is not decided yet, or `another_payment_in_progress`. Do not pay again. Send the same signature again after `Retry-After`.
+        "400":
+          description: "invalid_request with `charged: false` and `X-Payment-Status: refused`: this wallet cannot be linked to a Pro account automatically. The payment was not submitted. `message` says to write to support@vet402.com."
         "402":
           description: Payment required, or the signature was refused. No key is issued. A refused signature has charged false.
         "409":
@@ -10776,7 +10790,7 @@ paths:
         "502":
           description: "facilitator_unavailable. Send the same signature again to read the result (`charged: \"unknown\"`)."
         "503":
-          description: "pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, pro_grant_pending, or temporarily_unavailable. Also `stripe_unreadable` and `too_slow_retry`, both with `charged: \"unknown\"`: send the same signature again after `Retry-After`."
+          description: "pro_keyless_not_ready, facilitator_unconfigured, settlement_unknown, pro_grant_pending (`charged: true` with the transaction when the payment was received and Pro is not written yet. Send the same signature again. It is not charged a second time), or temporarily_unavailable. Also `stripe_unreadable` and `too_slow_retry`, both with `charged: \"unknown\"`: send the same signature again after `Retry-After`."
 
   /api/v1/billing/pro/keyless/recover:
     post:
@@ -11027,7 +11041,14 @@ paths:
         "503":
           description: >
             seller_plan_not_ready (tables absent, or the receipt cannot be
-            counted; not charged), facilitator_unconfigured,
+            counted; charged is `unknown` when a signed call came before vet402
+            could read its payment records, and false otherwise),
+            seller_plan_pending (charged true with the transaction: the payment
+            was received and the plan is not written yet. Send the same
+            signature again. It is not charged a second time. A new signature
+            for that host gets the same error with charged false and
+            `new_signature_charged` false, and is not settled),
+            facilitator_unconfigured,
             settlement_unknown, or temporarily_unavailable. When the rate
             limit cannot be read, charged is as on 429. When vet402 cannot
             read its payment records for a signed call, the body is

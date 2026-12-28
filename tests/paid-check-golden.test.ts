@@ -13,6 +13,7 @@
 // 2026-12-23: the Bazaar output example inside the 402 got a date that agrees with its own age text, and
 // days_since_last_delivery, a key live answers carry. The fixture was re-recorded, and only output.example.evidence_age changed.
 //
+// 2026-12-28: signature_mismatch gained `detail` in the body (the next step), by hand. PAYMENT-REQUIRED stays as recorded.
 // Run: env -u DATABASE_URL npx tsx --test tests/paid-check-golden.test.ts
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
@@ -240,7 +241,10 @@ if (RECORD) {
   for (const [i, c] of CASES.entries()) {
     test(`unchanged without a store (legacy path): ${c.name}`, async () => {
       currentIp = `10.0.${i}.2`;
-      assert.deepEqual(await snapshot(await c.run({ paymentStore: null } as Partial<PaidCheckHandlerDeps>)), fixture[c.name]);
+      const got = await snapshot(await c.run({ paymentStore: null } as Partial<PaidCheckHandlerDeps>));
+      // 2026-12-28 まとめ 2: 行を持たない旧経路は、同じ署名の別の要求が送っていないと言い切れない。ほかの欄は同じ。
+      const want = c.name === "too_slow_retry" ? { ...fixture[c.name]!, body: { error: "too_slow_retry", charged: "unknown" } } : fixture[c.name];
+      assert.deepEqual(got, want);
     });
     test(`unchanged with the payment core: ${c.name}`, async () => {
       currentIp = `10.0.${i}.3`;
