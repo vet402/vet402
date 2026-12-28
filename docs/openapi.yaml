@@ -3982,8 +3982,7 @@ paths:
             base or solana. Send it together with pay_asset. For each use word the handler reads up to 500
             candidates that meet the delivered bar, then leaves out listings whose 402 does not accept that
             asset on that chain. Each listing kept carries a pay_with object. One of the two alone, or an
-            unknown chain, is 400 invalid_pay_with with reason. When either is sent, allowed in a 400
-            invalid_query also lists pay_network and pay_asset.
+            unknown chain, is 400 invalid_pay_with with reason.
         - in: query
           name: pay_asset
           required: false

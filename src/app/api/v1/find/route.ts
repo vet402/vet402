@@ -6,7 +6,7 @@ import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyl
 import { recordClientUsage } from "@/lib/api/client-usage";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { getDb } from "@/lib/db/client";
-import { allowedFindQueryKeys } from "@/lib/find/find-discovery-query";
+import { freeFindQueryKeys } from "@/lib/find/find-discovery-query";
 import { queryFault } from "@/lib/api/query-fault";
 import { findParamHint } from "@/lib/front-door/param-hint";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
   // 引数の名前の間違い（query= や category= だけを送った）は、読む前に正しい名前を返す。値は見ない。
   const hint = findParamHint(request.nextUrl.searchParams);
   if (hint) {
-    const allowed = [...allowedFindQueryKeys(request.nextUrl.searchParams), "limit", "explain"];
+    const allowed = freeFindQueryKeys(request.nextUrl.searchParams);
     const { not_read, call } = queryFault(request.nextUrl.searchParams, allowed, findQueryRoute(request.nextUrl.searchParams));
     return signedJson(
       request,
