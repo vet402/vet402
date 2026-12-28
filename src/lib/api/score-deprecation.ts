@@ -24,16 +24,19 @@ export const SCORE_DEPRECATION_LINK = '<https://vet402.com/docs/api#endpoints>; 
 export const SCORE_DEPRECATION_NOTICE = {
   since: SCORE_DEPRECATED_SINCE,
   use_instead: "GET /api/v1/resources/{resourceId}/decision?role=payer (before paying) or ?role=payee&payer={address} (before serving)",
+  /** そのまま打てる形。url の値を、払おうとしている URL に差し替える。 */
+  use_instead_url: "https://vet402.com/api/v1/check?url=<https URL you are about to pay, percent-encoded>",
+  use_instead_example: "https://vet402.com/api/v1/check?url=https%3A%2F%2Fapi.exa.ai%2Fsearch",
   find_resource_id: "GET /api/v1/resolve?q={endpoint URL}",
   message:
     "This 0-100 score is deprecated and kept for callers migrating off it; its value is unchanged. It rates a wallet or agent as a whole, not the endpoint in front of you, and it is not the rule vet402 maintains, so it can say ALLOW where the decision for an endpoint paid to the same wallet says WARN or BLOCK. Decide with the decision endpoint (use_instead), not with this score.",
 } as const;
 
-/** 本文の先頭に 2 キーを足す（読み手が最初に目にする位置）。既存キーの値は上書きしない。 */
-type ScoreDeprecationFields = { deprecated: true; deprecation: typeof SCORE_DEPRECATION_NOTICE; rules_version: string };
+/** 本文の先頭にキーを足す（読み手が最初に目にする位置）。既存キーの値は上書きしない。 */
+type ScoreDeprecationFields = { deprecated: true; do_not_use_for_payment: true; deprecation: typeof SCORE_DEPRECATION_NOTICE; rules_version: string };
 
 export function withScoreDeprecationBody<T extends object>(body: T, at: Date = new Date()): Omit<ScoreDeprecationFields, keyof T> & T {
-  return { deprecated: true as const, deprecation: SCORE_DEPRECATION_NOTICE, rules_version: publicRulesVersion(at), ...body };
+  return { deprecated: true as const, do_not_use_for_payment: true as const, deprecation: SCORE_DEPRECATION_NOTICE, rules_version: publicRulesVersion(at), ...body };
 }
 
 /** ヘッダに Deprecation と Link を足す（既存の Link があれば後ろへ連ねる）。 */

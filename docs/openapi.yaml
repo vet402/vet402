@@ -621,6 +621,14 @@ paths:
                 type: object
                 required: [error, x402_url, x402_network, x402_amount, x402_pay_to]
                 properties:
+                  message: { type: string }
+                  documentation: { type: string }
+                  upgrade:
+                    type: object
+                    description: The request that raises this key to Pro.
+                    properties:
+                      method: { type: string, enum: [POST] }
+                      url: { type: string, format: uri }
                   error:
                     type: string
                     enum: [plan_upgrade_required]
@@ -1226,7 +1234,11 @@ paths:
         - in: path
           name: purchaseId
           required: true
-          schema: { type: string, format: uuid }
+          schema: { type: string }
+          description: |
+            The uuid from GET /api/v1/receipts?url=, or `<network>:<transaction>` as
+            GET /api/v1/check returns it in purchase_id. Example of the second form:
+            eip155:8453:0x followed by 64 hex characters.
         - in: query
           name: format
           required: false
@@ -1705,9 +1717,9 @@ paths:
       summary: Public seller records for one host (JSON)
       description: |
         One JSON document of public records vet402 already publishes for a
-        host name. It is not identity verification. The host query must be a
-        bare hostname. Scheme, port, path, whitespace or an IP address return
-        400 invalid_host. Zero active listings return 404 not_in_catalog. No
+        host name. It is not identity verification. host is a host name.
+        When an http(s) URL is sent, its host name is used. Another port, a user name
+        in the URL, whitespace or an IP address return 400 invalid_host. Zero active listings return 404 not_in_catalog. No
         API key. 30 requests per minute per IP. Cache-Control public,
         s-maxage=900, stale-while-revalidate=1800. X-Robots-Tag noindex.
       security: []
@@ -1716,7 +1728,7 @@ paths:
           name: host
           required: true
           schema: { type: string, maxLength: 253 }
-          description: Lowercase hostname after normalization.
+          description: Host name such as api.exa.ai, or a URL to take it from.
       responses:
         "200":
           description: Seller record JSON with record_sha256 and optional receipt.
@@ -2137,6 +2149,8 @@ paths:
         Bazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body
         limit 2 MiB. Each returned item is the input object plus `delivery` (object or null).
         URL and method are taken from `resource` and `extensions.bazaar.info.input.method`.
+        An item without a method is looked up as GET, then as POST. When `delivery` is null,
+        `delivery_reason` says why.
         Network disambiguation uses `accepts[0].network` when several feed rows share URL and method.
         30 requests per minute per IP. Response includes `rules_version`, `rate_formula`,
         `window_days`, and `as_of`. Spec: https://github.com/vet402/vet402/blob/main/docs/bazaar-delivery-field.md
@@ -2172,6 +2186,11 @@ paths:
                           oneOf:
                             - type: "null"
                             - $ref: "#/components/schemas/BazaarDeliveryField"
+                        delivery_reason:
+                          type: string
+                          description: |
+                            Present when delivery is null. no_record_for_method_<METHOD>,
+                            no_record_for_method_GET_or_POST or resource_url_not_readable.
                   rules_version: { type: string }
                   rate_formula: { type: string, enum: [v1.1-wilson95] }
                   window_days: { type: integer, enum: [30] }
@@ -2198,11 +2217,11 @@ paths:
         A document whose `spending_halted` or `degraded` is true is not kept for the day:
         it is rebuilt on the next read and caches for 300 seconds (`s-maxage=300`).
         License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license and rel=describedby).
-        Files: `index.json` (shard index, no database read), `index-{00..ff}.json` (listing
+        Files: `index.json` (shard index, no database read, also served as `latest.json`), `index-{00..ff}.json` (listing
         for one hex prefix with `href` per resource), `{resource_id}.json` (the judgment).
         A `{resource_id}.json` request checks the shard listing first so random ids do not hit
         the database. Unknown query parameters return 400 `invalid_query`. Missing files return
-        404 `not_found`. Database or cache failure returns 503 `judgments_unavailable` with
+        404 `not_found` with the URL of `index.json` in `index`. Database or cache failure returns 503 `judgments_unavailable` with
         `Cache-Control: no-store`. `x-vet402-judgment-day` names the UTC day of the snapshot.
         Call `live` on each document for the answer as of now.
       security: []
@@ -2211,7 +2230,7 @@ paths:
           name: file
           required: true
           schema: { type: string }
-          description: "`index.json`, `index-{two lowercase hex digits}.json`, or `{64 lowercase hex}.json`."
+          description: "`index.json` (or `latest.json`), `index-{two lowercase hex digits}.json`, or `{64 lowercase hex}.json`."
       responses:
         "200":
           description: Judgment index, shard listing, or one judgment document
@@ -4778,6 +4797,7 @@ paths:
           name: url
           required: true
           schema: { type: string, format: uri }
+          description: The https URL of the listing. A host name start without https:// is read as https.
         - in: query
           name: limit
           required: false
@@ -4815,7 +4835,11 @@ paths:
         - in: path
           name: purchaseId
           required: true
-          schema: { type: string, format: uuid }
+          schema: { type: string }
+          description: |
+            The uuid from GET /api/v1/receipts?url=, or `<network>:<transaction>` as
+            GET /api/v1/check returns it in purchase_id. Example of the second form:
+            eip155:8453:0x followed by 64 hex characters.
       responses:
         "200":
           description: The receipts of the purchase
@@ -4868,7 +4892,11 @@ paths:
         - in: path
           name: purchaseId
           required: true
-          schema: { type: string, format: uuid }
+          schema: { type: string }
+          description: |
+            The uuid from GET /api/v1/receipts?url=, or `<network>:<transaction>` as
+            GET /api/v1/check returns it in purchase_id. Example of the second form:
+            eip155:8453:0x followed by 64 hex characters.
         - in: query
           name: receipt_sha256
           required: false
@@ -4900,7 +4928,7 @@ paths:
                   rule: { type: object }
                   day_payload_url: { type: string, format: uri }
                   retrieved_at: { type: string, format: date-time }
-        "400": { description: "invalid_purchase_id (purchaseId is not a uuid, or receipt_sha256 is not 64 lowercase hex)" }
+        "400": { description: "invalid_purchase_id (purchaseId is neither a uuid nor <network>:<transaction>, or receipt_sha256 is not 64 lowercase hex)" }
         "404": { description: "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)" }
         "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
         "429": { description: Rate limited }
@@ -5313,7 +5341,19 @@ paths:
         "429":
           description: Rate limited.
         "503":
-          description: Feature disabled or signing unavailable.
+          description: |
+            temporarily_unavailable. When the feature is off, retry is false and
+            use_instead is the GET /api/v1/kys URL for the same host. Without
+            retry, signing is unavailable for now.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - type: object
+                    properties:
+                      retry: { type: boolean, enum: [false] }
+                      use_instead: { type: string, format: uri }
 
   /api/v1/protect-bridge/outcomes:
     post:
@@ -5533,7 +5573,17 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ProtectBridgeError" }
         "404":
-          description: Empty 404 when PROTECT_AGREED_TERMS_ENABLED is off, matching an unknown path.
+          description: |
+            not_enabled while this route is off. retry is false.
+            Sending the request again gives the same answer.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - type: object
+                    properties:
+                      retry: { type: boolean, enum: [false] }
         "413":
           description: E_PAYLOAD_TOO_LARGE.
           content:
@@ -5557,7 +5607,9 @@ paths:
       summary: Re-read proofOfPayment on an ERC-8004 feedback
       description: |
         Keyless read of one ERC-8004 Reputation Registry feedback on Base
-        (chain=eip155:8453). Pass agentId and client or feedbackIndex.
+        (chain=eip155:8453). agentId is required, and so is one of client or
+        feedbackIndex. agentId alone answers 400.
+        Example: ?agentId=1233551&client=0xddc6cc3e4d11c1f3527b867c7dad4ed9869c33f7
         vet402 loads feedbackURI, checks feedbackHash, re-reads the payment
         transaction from proofOfPayment or, for vet402 weekly rollups through
         2026-W46 without that field, the earliest delivered transactions[] row,
@@ -5593,65 +5645,65 @@ paths:
             default: eip155:8453
           description: Only eip155:8453 (Base) today.
         - name: agentId
-          example: "1"
+          example: "1233551"
           in: query
           required: true
           schema:
             type: string
         - name: client
-          example: "0x1111111111111111111111111111111111111111"
+          example: "0xddc6cc3e4d11c1f3527b867c7dad4ed9869c33f7"
           in: query
           schema:
             type: string
-            description: Feedback writer address. Use with or instead of feedbackIndex.
+            description: Feedback writer address. Required when feedbackIndex is absent.
         - name: feedbackIndex
           example: "1"
           in: query
           schema:
             type: string
-            description: 1-based index for that client. Use with or instead of client.
+            description: 1-based index for that client. Required when client is absent.
       responses:
         "200":
           description: Check result
           content:
             application/json:
               example:
-                verdict: verified
+                verdict: verified_payment_unlinked_client
                 chain: eip155:8453
-                agentId: '1'
-                clientAddress: '0x1111111111111111111111111111111111111111'
+                agentId: '1233551'
+                clientAddress: '0xddc6cc3e4d11c1f3527b867c7dad4ed9869c33f7'
                 feedbackIndex: '1'
                 feedback:
                   value: '100'
                   valueDecimals: 0
-                  tag1: x402
-                  tag2: delivered
-                  endpoint: https://api.example.com/v1/weather
-                  feedbackURI: https://api.example.com/feedback/1.json
-                  feedbackHash: '0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd'
+                  tag1: tmp.task.rating
+                  tag2: tmp.mode.bounty
                   isRevoked: false
+                  endpoint: ''
+                  feedbackURI: https://api.taskmarket.dev/api/feedback/87a86bf6-bfcc-4a6a-808f-4be6b6fa84e8
+                  feedbackHash: '0x8846020904218c3f2eae941be0b1607368f275a405217c40a7794f080a4ee596'
                 proofOfPayment:
-                  fromAddress: '0x1111111111111111111111111111111111111111'
-                  toAddress: '0x2222222222222222222222222222222222222222'
+                  txHash: '0xdb90b21ce4798b5f5162faedc20cfeeaeaebe497992a5d48c2517839b3edf754'
                   chainId: '8453'
-                  txHash: '0xabababababababababababababababababababababababababababababababab'
+                  from: '0x6349D6b80540073ABE4Bc271f2E832f9E75C4D24'
+                  to: '0xDDc6cC3e4D11c1f3527B867C7DAD4ED9869C33f7'
                 checks:
                   tx_exists: pass
-                  to_matches_agent_payTo_or_wallet: pass
-                  from_matches_client: pass
+                  to_matches_agent_payTo_or_wallet: unknown
+                  from_matches_client: unknown
                   amount: unknown
-                  token: pass
+                  token: unknown
                   block_time: pass
                   feedback_hash: pass
                   proof_source: proofOfPayment
                 sources:
                   - kind: reputation_registry
-                    detail: eip155:8453
+                    detail: readFeedback agent=1233551 client=0xddc6cc3e4d11c1f3527b867c7dad4ed9869c33f7 index=1
                   - kind: feedback_uri
-                    detail: https://api.example.com/feedback/1.json
+                    detail: https://api.taskmarket.dev/api/feedback/87a86bf6-bfcc-4a6a-808f-4be6b6fa84e8
                   - kind: payment_chain
-                    detail: eip155:8453
-                as_of: '2026-12-28T00:00:00.000Z'
+                    detail: evm tx=0xdb90b21ce4798b5f5162faedc20cfeeaeaebe497992a5d48c2517839b3edf754
+                as_of: '2026-12-27T23:56:03.412Z'
               schema:
                 type: object
                 required: [verdict, checks, sources, as_of]
@@ -6820,6 +6872,12 @@ paths:
         `invalid_evidence_policy`); a policy query with role=payee is 400
         `invalid_policy`. An unknown resource stays 404 (the SDK judges those
         from the 402's payTo and the payee score).
+        Since 2026-12-28, with role=payer the body starts with `pay: false`, `do`,
+        `answer` and `next` when `caller_policy` refuses, when `max_per_tx_usd` is
+        sent without `amount_usd`, or when a parameter that looks like a spending
+        limit is not one this route reads. `recommendation` stays as it is.
+        Parameters this route does not read are listed in `ignored_query`. When there
+        are some and your own limit was not applied, `spending_limit` says so.
       security:
         - {}
         - bearerAuth: []
@@ -6902,7 +6960,10 @@ paths:
           description: Decision with facts
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/DecisionResult" }
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/DecisionLead"
+                  - $ref: "#/components/schemas/DecisionResult"
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404":
@@ -6928,6 +6989,7 @@ paths:
                   host_sellers: { type: integer, nullable: true, description: "How many receiving addresses vet402 has on that host. Null when host_known is null or false." }
                   message: { type: string }
                   next: { type: string, format: uri }
+                  documentation: { type: string }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { description: Decision unavailable }
 
@@ -7674,6 +7736,9 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+                properties:
+                  text: { type: string }
+                  text_en: { type: string, description: The English part of text. }
         "400": { description: Missing or invalid query }
         "429": { description: Rate limited }
 
@@ -7778,6 +7843,7 @@ paths:
         JSON view of the same delisting, relisting, settle-drop and public L0 word
         transitions already listed on endpoint record pages. Each row matches the
         seller change payload shape. Key-less; IP-throttled to 30/min.
+        Query parameters this route does not read are listed in ignored_query, before changes.
       security: []
       parameters:
         - in: query
@@ -7789,7 +7855,7 @@ paths:
           name: host
           required: false
           schema: { type: string }
-          description: Seller host to filter (census host rule, lowercase).
+          description: Seller host to filter (census host rule, lowercase). A URL is read as its host name.
         - in: query
           name: limit
           required: false
@@ -7802,6 +7868,13 @@ paths:
               schema:
                 type: object
                 properties:
+                  ignored_query: { $ref: "#/components/schemas/IgnoredQuery" }
+                  note:
+                    type: string
+                    description: Present when the list is not about the seller you named, or when it is empty for that host.
+                  next:
+                    type: string
+                    description: The call that filters by seller, when another parameter named one.
                   changes:
                     type: array
                     items:
@@ -8822,8 +8895,8 @@ paths:
         - name: id
           in: path
           required: true
-          schema: { type: string, format: uuid }
-          description: Endpoint id from `/observatory` (the `e/{id}` page id).
+          schema: { type: string }
+          description: The observatory uuid or the endpoint_id (64 lowercase hex). GET /api/v1/resolve?q= returns both.
       responses:
         "200":
           description: The endpoint's purchase record with honest totals
@@ -9543,6 +9616,10 @@ paths:
                   - type: object
                     properties:
                       message: { type: string }
+                      allowed_chains:
+                        type: array
+                        items: { type: string }
+                        description: The published network ids. Present for chain_required, chain_invalid and chain_unlisted.
         "429": { description: Rate limited }
         "503":
           description: "`unavailable` when the usage tables could not be read."
@@ -11640,17 +11717,23 @@ components:
       description: |
         Carried by every 0–100 score response since 2026-09-29. The score
         itself is unchanged; this says it is deprecated and what to call instead.
-      required: [deprecated, deprecation, rules_version]
+      required: [deprecated, do_not_use_for_payment, deprecation, rules_version]
       properties:
         deprecated:
           type: boolean
           enum: [true]
+        do_not_use_for_payment:
+          type: boolean
+          enum: [true]
+          description: Since 2026-12-28. Do not decide a payment on this score.
         deprecation:
           type: object
-          required: [since, use_instead, find_resource_id, message]
+          required: [since, use_instead, use_instead_url, use_instead_example, find_resource_id, message]
           properties:
             since: { type: string, format: date, example: "2026-09-02" }
             use_instead: { type: string }
+            use_instead_url: { type: string, description: The call to make instead. Replace the value of url. }
+            use_instead_example: { type: string, format: uri }
             find_resource_id: { type: string }
             message: { type: string }
         rules_version:
@@ -12419,6 +12502,44 @@ components:
         it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).
       enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
       x-vet402-patterns: ["^l0_unverified_[a-z0-9_]{1,40}$", "^(settlements|funder_index|erc8004)_unavailable$"]
+
+    IgnoredQuery:
+      type: array
+      description: Query parameters you sent that this route does not read, at most 10, those with a did_you_mean first. Absent when there are none.
+      items:
+        type: object
+        required: [name, did_you_mean]
+        properties:
+          name: { type: string, description: 'The name as you sent it, or "(not shown)" when it holds other characters than letters, digits, "_", "." and "-", is longer than 40 characters or looks like a key.' }
+          did_you_mean: { type: string, nullable: true, description: The parameter this route reads for that purpose, or null. }
+
+    DecisionLead:
+      type: object
+      description: >-
+        Fields that come before the decision itself, and so before evidence_age. Each one is
+        absent when it does not apply.
+      properties:
+        pay:
+          type: boolean
+          enum: [false]
+          description: >-
+            Since 2026-12-28, role=payer. Present when your own limit or rule refuses this
+            payment, or when a limit you sent was not applied. When your max_per_tx_usd was
+            compared with the price, another limit counts if it is below the price or its value
+            cannot be read as USD. It is about your rule, and recommendation is about the seller.
+            Absent does not mean pay.
+        do: { type: string, enum: [do_not_pay], description: Present with pay. }
+        answer: { type: string, description: Present with pay. The reason in one or two sentences. }
+        next: { type: string, description: Present with pay. What to do next. }
+        spending_limit:
+          type: string
+          enum: [none_applied, default_applied]
+          description: >-
+            Since 2026-12-28, role=payer. Present without pay, when ignored_query is present and
+            your own max_per_tx_usd was not compared with a price. default_applied means
+            amount_usd was compared with the default limit.
+        spending_limit_note: { type: string, description: Present with spending_limit. How to set a limit. }
+        ignored_query: { $ref: "#/components/schemas/IgnoredQuery" }
 
     DecisionResult:
       type: object
@@ -13900,6 +14021,8 @@ components:
           type: object
           nullable: true
           description: Best-effort. null when the agent could not be scored; the passport is still valid.
+          allOf:
+            - $ref: "#/components/schemas/ScoreDeprecationNotice"
           properties:
             trustScore: { type: integer }
             recommendation: { $ref: "#/components/schemas/Recommendation" }
@@ -13935,6 +14058,10 @@ components:
         - disclaimer
         - degraded
       properties:
+        deprecated: { type: boolean, enum: [true] }
+        do_not_use_for_payment: { type: boolean, enum: [true] }
+        deprecation: { type: object, description: Same object as in ScoreDeprecationNotice. }
+        rules_version: { type: string }
         live:
           type: boolean
           enum: [true]
@@ -14046,7 +14173,8 @@ components:
     ErrorResponse:
       type: object
       properties:
-        documentation: { type: string, description: "On a 401: where the API is documented." }
+        message: { type: string, description: "What is wrong with the request, the form it should have and an example." }
+        documentation: { type: string, description: "Where the API is documented." }
         signup: { type: string, description: "On a 401: where to get a key." }
         error:
           type: string
@@ -14072,6 +14200,7 @@ components:
             - week_required
             - no_erc8004_match
             - invalid_purchase_id
+            - not_enabled
             - not_covered
             - not_sealed_yet
             - proof_unavailable

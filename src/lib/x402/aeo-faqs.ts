@@ -196,7 +196,7 @@ export function sellerReputationApiFaq(l1: AeoLedgerCounts | null = null, readAt
     },
     {
       question: "Do I need an API key to read x402 seller reputation?",
-      answer: `GET /api/v1/check needs no API key.${keylessDailyNote()} It shares the per-IP limit with POST /api/v1/resolve (${keylessResolvePerMinute()} requests a minute). ${KEYLESS_READ_STOP}`,
+      answer: `GET /api/v1/check needs no API key.${keylessDailyNote()} It shares the per-IP limit with GET /api/v1/resolve?q= (${keylessResolvePerMinute()} requests a minute). ${KEYLESS_READ_STOP}`,
     },
     {
       question: "How do ALLOW, WARN, and BLOCK work on the seller reputation API?",
