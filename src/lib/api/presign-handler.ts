@@ -11,9 +11,8 @@
 // 鍵なし。回数制限は GET /api/v1/check と同じ IP の枠（"resolve" の桶）を分け合う。応答は signedJson で署名する。
 // 保存するのは client_usage_daily の件数だけ（route = rest:presign）。402 の本文・URL は保存しない（IP は GET /api/v1/check と同じく回数制限の桶のキーにだけ使う）。
 // ============================================================
-import { normalizeAccept, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
-import { matchTermsInLedgerUnits } from "@/lib/api/terms-in-ledger-units";
-import { withCanonicalNetwork } from "@/lib/api/accept-network";
+import { normalizeAccept, type TermsDecision } from "../../../packages/sdk/src/terms-match";
+import { matchOffer, readOffer } from "@/lib/api/terms-in-ledger-units";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getCheckSellerCached, type CheckSellerCacheTiming } from "@/lib/api/check-seller-cache";
 import { formatPresignCheckTiming } from "@/lib/api/check-seller-miss-timing";
@@ -107,7 +106,7 @@ export const PRESIGN_TERMS_NOTE =
   "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network), or with the listed recipients when there is no such purchase. " +
   "It puts the amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified. When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or offer_not_checked when vet402 could not compare any of them, and listing_recommendation keeps the verdict on the record. " +
   "It does not apply your own limits such as a per-transaction ceiling. " +
-  "An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.";
+  "An accept with no readable amount is still compared by network and payTo, and is evidence_unavailable when that finds no difference.";
 
 export type PresignAcceptResult = {
   index: number;
@@ -206,29 +205,15 @@ export function resourceUrlOf(challenge: Record<string, unknown>, callerUrl: str
   return { url: null, source: null };
 }
 
-function acceptRow(index: number, accept: TermsAccept | null): Omit<PresignAcceptResult, "terms_match" | "reason_codes"> {
-  return {
-    index,
-    readable: accept !== null,
-    scheme: accept?.scheme ?? null,
-    network: accept?.network ? accept.network : null,
-    asset: accept?.asset ?? null,
-    amount: accept?.amount ?? null,
-    pay_to: accept?.payTo ?? null,
-  };
-}
-
 /** accept ごとに SDK と同じ照合をかける。decision が null（カタログに無い）なら照合しない。 */
 export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDecision | null): PresignAcceptResult[] {
   return rawAccepts.map((raw, index) => {
-    const accept = normalizeAccept(withCanonicalNetwork(raw));
-    const row = acceptRow(index, accept);
-    // 額が 10 進の整数でない accept は読めない扱い（SDK は照合の前に evaluateMoneyGate で同じ確かめをする。BigInt を投げさせない）。
-    if (accept === null || !/^[0-9]+$/.test(accept.amount)) {
-      return { ...row, readable: false, terms_match: false, reason_codes: ["evidence_unavailable"] };
-    }
-    if (decision === null) return { ...row, terms_match: null, reason_codes: ["resource_uncatalogued"] };
-    const mismatch: TermsMismatchReason[] | null = matchTermsInLedgerUnits(decision, accept);
+    const offer = readOffer(raw);
+    const { scheme, network, asset, payTo } = offer.names;
+    const amount = offer.accept?.amount ?? normalizeAccept(raw)?.amount ?? null;
+    const row = { index, readable: offer.accept !== null, scheme, network, asset, amount, pay_to: payTo };
+    if (decision === null) return offer.accept ? { ...row, terms_match: null, reason_codes: ["resource_uncatalogued"] } : { ...row, terms_match: false, reason_codes: ["evidence_unavailable"] };
+    const mismatch = matchOffer(decision, offer);
     return { ...row, terms_match: mismatch === null, reason_codes: mismatch ?? [] };
   });
 }
@@ -357,7 +342,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const challengeAccepts = (parsed.challenge.accepts ?? []) as Array<{ pay_to?: unknown }>;
     const extraWallets: string[] = [];
     for (const accept of challengeAccepts) {
-      const payTo = accept?.pay_to ?? (accept as { payTo?: unknown }).payTo;
+      const payTo = accept?.pay_to ?? (accept as { payTo?: unknown } | null)?.payTo;
       if (typeof payTo === "string") extraWallets.push(payTo);
     }
     const listDeps: CheckSellerDeps = {

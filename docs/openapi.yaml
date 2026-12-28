@@ -3318,13 +3318,15 @@ paths:
         - `chain_or_asset_mismatch` (stop): the scheme or asset is not the one vet402 paid with.
         - `payee_unverified_on_rail` (ask): vet402 has no delivery to this payTo on this chain (rail means chain).
         - `price_unverified` (ask): vet402 could not compare the amount, or the asset is not the one on record.
-        - `evidence_unavailable` (ask): the offer could not be read, or the record has no terms to compare it with.
+        - `evidence_unavailable` (ask): the offer could not be read and shows no other difference, or the record has no terms to compare it with.
         - `resource_uncatalogued` (ask): vet402 has no listing for this URL, so terms_match is null.
         `offer_mismatch` is for a stop word, for a chain where vet402 has a delivery to another payTo, or for another asset on
         the chain of the record. `offer_not_checked` is for the rest: vet402 has not compared the offer, and that is no sign
         against the seller.
 
-        An accept vet402 cannot read has an amount that is not an integer string, or no payTo, scheme or asset. This route does not apply caller limits
+        An accept vet402 cannot read has an amount that is not an integer string, or no payTo, scheme or asset. `readable` is then
+        false and it never matches, and vet402 still compares its network, payTo, scheme and asset. An XRPL accept with a decimal
+        amount is one of these. This route does not apply caller limits
         such as a per-transaction ceiling, and it does not pay.
         A call here does not count toward the free calls of `GET /api/v1/check`.
         Counts against the same per-IP limit as `GET /api/v1/check` and `GET /api/v1/resolve`, with the
@@ -3441,7 +3443,7 @@ paths:
                   When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or
                   offer_not_checked when vet402 could not compare any of them, and
                   listing_recommendation keeps the verdict on the record. It does not apply your own limits such as a per-transaction ceiling. An
-                  accept with no readable amount, payTo, scheme or asset is evidence_unavailable.
+                  accept with no readable amount is still compared by network and payTo, and is evidence_unavailable when that finds no difference.
                 evidence_age:
                   last_delivered_at: '2026-12-27T06:30:00.000Z'
                   days_since_last_delivery: 0

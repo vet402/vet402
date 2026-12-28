@@ -17,7 +17,7 @@ import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
-import { matchTermsInLedgerUnits } from "@/lib/api/terms-in-ledger-units";
+import { matchOffer, readOffer } from "@/lib/api/terms-in-ledger-units";
 import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "./amount";
 import { otherMethodAnswer, otherMethodCheckNext, type OtherMethodVerdict } from "./other-methods";
 import { networkUnmatchedText, type NetworkUnmatchedInput } from "./network-unmatched";
@@ -170,15 +170,10 @@ function sentOfferRow(input: BeforePayInput, sent: SentTerms): OfferRow | null {
   const [network, asset] = [canonicalNetworkId(sent.network), sent.asset ?? null];
   const unknownRail = input.verified_pay_to_by_network.length > 0 && !network.startsWith("xrpl:") && !networkHasVerifiedPayee(network, input);
   if (recipientUnseen(input, sent)) return { network, asset, reason_codes: ["payee_unverified_on_rail"] };
-  if (TERMS.some((k) => !sent[k])) {
-    // 条件の記録が無い掲載は、網と受取先だけでも掲載の受取先と比べられる（額と資産は比べない）。
-    const listed = input.verified_terms === null ? matchTermsInLedgerUnits(input, { scheme: "exact", network, amount: "0", asset: "", payTo: sent.pay_to }) : null;
-    if (listed?.includes("payee_mismatch")) return { network, asset, reason_codes: ["payee_mismatch"] };
-  }
-  if (TERMS.some((k) => !sent[k])) return unknownRail ? { network, asset, reason_codes: ["payee_unverified_on_rail"] } : null;
-  const accept = normalizeAccept({ scheme: input.verified_terms?.scheme ?? "exact", network, amount: sent.amount, asset: sent.asset, payTo: sent.pay_to });
-  if (!accept || !/^[0-9]+$/.test(accept.amount)) return { network, asset, reason_codes: ["evidence_unavailable"] };
-  return { network, asset, reason_codes: matchTermsInLedgerUnits(input, accept) ?? [] };
+  // 額が無い・読めない時も、受取先は presign・batch と同じに比べる。
+  const codes = matchOffer(input, readOffer({ scheme: input.verified_terms?.scheme ?? "exact", network, amount: sent.amount, asset: sent.asset, payTo: sent.pay_to })) ?? [];
+  if (TERMS.some((k) => !sent[k]) && !codes.includes("payee_mismatch")) return unknownRail ? { network, asset, reason_codes: ["payee_unverified_on_rail"] } : null;
+  return { network, asset, reason_codes: codes };
 }
 
 /** 渡された条件が記録と合うか（presign・batch と同じ 3 つの分け方）。null は、条件が足りず比べていない時。 */

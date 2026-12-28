@@ -9,12 +9,11 @@ import {
   withRateLimitHeaders,
   type AuthenticatedContext,
 } from "@/lib/api/guard";
-import { withCanonicalNetwork } from "@/lib/api/accept-network";
+import { readOffer } from "@/lib/api/terms-in-ledger-units";
 import { getCheckSellerCached, type CheckSellerCacheTiming } from "@/lib/api/check-seller-cache";
 import { offerFit } from "@/lib/answer-summary/offer-fit";
 import { withOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { batchItemTermsMatch } from "@/lib/api/check-batch-terms";
-import { normalizeAccept } from "../../../packages/sdk/src/terms-match";
 import { termsDecisionForCheckOutput } from "@/lib/api/presign-handler";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
@@ -114,7 +113,7 @@ function itemHasPaymentTerms(item: Record<string, unknown>): boolean {
  * network だけ・受取先だけの要素は、これまでと同じ答えのまま。
  */
 function itemStatesOffer(item: Record<string, unknown>): boolean {
-  return "payment_requirements" in item || PAYMENT_FIELD_KEYS.every((k) => typeof item[k] === "string");
+  return "payment_requirements" in item || PAYMENT_FIELD_KEYS.every((k) => typeof item[k] === "string" || (k === "amount" && item[k] !== undefined));
 }
 
 /** 要素の payment 欄から名簿照合用の payTo / pay_to を読む（presign の accepts と同じ）。 */
@@ -313,12 +312,6 @@ type BatchManualListApplied = {
   itemErrors: Map<number, "temporarily_unavailable">;
 };
 
-/** offer の網と資産。平らな欄も payment_requirements も、照合と同じ読み方。 */
-function offerNamed(acceptRaw: unknown): { network: string | null; asset: string | null } {
-  const accept = normalizeAccept(withCanonicalNetwork(acceptRaw));
-  return { network: accept?.network || null, asset: accept?.asset ?? null };
-}
-
 function itemFromLoaded(
   index: number,
   loaded: LoadedCheck,
@@ -331,9 +324,9 @@ function itemFromLoaded(
   const basis = manualOverride?.fields ?? loaded.fields;
   const row = { index, ...basis } as { index: number } & CheckBatchAnswerFields & Pick<CheckSellerOutput, "recommendation" | "reason_codes" | "verified_terms" | "verified_pay_to_by_network">;
   if (wantsTerms && acceptRaw !== null) {
-    const terms = batchItemTermsMatch(loaded.decision, acceptRaw);
+    const terms = batchItemTermsMatch(loaded.decision, acceptRaw, statesOffer);
     // presign・MCP check と同じ関数。名簿で BLOCK になった要素は BLOCK のまま。
-    const said = statesOffer ? withOfferVerdict(row, offerFit({ ...offerNamed(acceptRaw), reason_codes: terms.terms_reason_codes }, row)) : row;
+    const said = statesOffer ? withOfferVerdict(row, offerFit({ ...readOffer(acceptRaw).names, reason_codes: terms.terms_reason_codes }, row)) : row;
     return { ...said, terms_match: terms.terms_match, terms_reason_codes: terms.terms_reason_codes };
   }
   return row;

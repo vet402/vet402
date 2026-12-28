@@ -5,12 +5,14 @@
 // 桁の分からない資産・XRPL（402 が小数の額）・Hedera（台帳が USD に直した額）・額 0 は比べず price_unverified。
 // 届いた購入の条件が無い掲載は、掲載の受取先（facts.payees）と比べる。SDK は eip155 のほかの網の頭を読まないので、その網の受取先だけを
 // 住所にして渡す。その網の受取先が掲載に無ければ、違うのではなく比べる物が無い（evidence_unavailable）。
+// 額の読めない offer（小数・null・数字でない綴り）も、受取先・資産・方式は比べる（matchOffer）。XRPL の 402 は小数の額がふつう。
 // 安い額はどの網でも合う（SDK の Base と同じ）。
 // ============================================================
 import { ledgerAmountOf, offerAmountOf, type TokenAmount } from "@/lib/answer-summary/amount";
 import { amountVsLastPrice } from "@/lib/answer-summary/summary";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
-import { matchDeclaredPayTerms, payeeMatchesDeclared, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
+import { withCanonicalNetwork } from "@/lib/api/accept-network";
+import { matchDeclaredPayTerms, normalizeAccept, payeeMatchesDeclared, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
 
 const LEDGER_DECIMALS = 6;
 
@@ -61,4 +63,33 @@ export function matchTermsInLedgerUnits(decision: TermsDecision, accept: TermsAc
   const reasons = sdkMatch(decision, accept, toLedgerUnits(offer));
   const unread = reasons?.length === 1 && reasons[0] === "price_unverified";
   return unread && accept.network.startsWith("stellar:") ? stellarMatch(decision, accept, offer) : reasons;
+}
+
+/** offer に書いてある名前。額が読めなくても、文字で書いてある物はそのまま読む。 */
+export type OfferNames = { scheme: string | null; network: string | null; asset: string | null; payTo: string | null };
+export type ReadOffer = { accept: TermsAccept | null; names: OfferNames };
+
+/** 402 の offer を読む。accept は 4 つの条件と方式が全部読めた時だけ（額は 10 進の整数。BigInt を投げさせない）。 */
+export function readOffer(raw: unknown): ReadOffer {
+  const canonical = withCanonicalNetwork(raw);
+  const rec = (typeof canonical === "object" && canonical !== null ? canonical : {}) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === "string" && v !== "" ? v : null);
+  const accept = normalizeAccept(canonical);
+  return {
+    accept: accept && /^[0-9]+$/.test(accept.amount) ? accept : null,
+    names: { scheme: text(rec.scheme), network: accept?.network || text(rec.network), asset: text(rec.asset), payTo: text(rec.payTo) },
+  };
+}
+
+const NOT_ABOUT_AMOUNT: readonly TermsMismatchReason[] = ["payee_mismatch", "payee_unverified_on_rail", "chain_or_asset_mismatch"];
+
+/** 額の読める offer も読めない offer も、同じ記録と比べる。読めない offer は合うとは言わず、受取先・資産・方式の違いだけを言う。 */
+export function matchOffer(decision: TermsDecision, offer: ReadOffer): TermsMismatchReason[] | null {
+  if (offer.accept) return matchTermsInLedgerUnits(decision, offer.accept);
+  const { scheme, network, asset, payTo } = offer.names;
+  if (!network || !payTo) return ["evidence_unavailable"];
+  const recorded = (decision.verified_terms as { scheme?: unknown } | null | undefined)?.scheme;
+  const found = sdkMatch(decision, { scheme: scheme ?? (typeof recorded === "string" ? recorded : "exact"), network, asset: asset ?? "", payTo, amount: "0" }, 0n) ?? [];
+  const differs = found.filter((r) => NOT_ABOUT_AMOUNT.includes(r));
+  return differs.length > 0 ? differs : ["evidence_unavailable"];
 }
