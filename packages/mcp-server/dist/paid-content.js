@@ -236,13 +236,14 @@ export function answerKind(input) {
         return "empty";
     return input.contentTypeMismatch === true ? "other_type" : "arrived";
 }
-/** When an earlier payment's answer never reached the MCP caller (stdio ack missing). */
+/** The earlier payment went through and the seller answered, but the answer did not reach the caller of this server. */
 export function answerNotDeliveredSummary(url, savedPath) {
     const saved = typeof savedPath === "string" && savedPath.length > 0 ? ` The answer is saved at ${savedPath}.` : "";
-    return `An earlier call paid ${url}, and its answer did not reach you. This call signed nothing.${saved} To buy it again, pass allow_repeat_payment: true.`;
+    return `An earlier call paid ${url}, and its answer did not reach you. This call signed nothing.${saved} To buy it again, pass allow_repeat_payment: true. The money moved and that earlier call already paid for this request, so do that only when the user wants to buy it again.`;
 }
-function reasonMentionsAnswerNotDelivered(codes) {
-    return codes.some((c) => String(c).includes("answer_not_delivered"));
+/** Read from the reason codes, or from the record on a path that has no codes. Both say the same state. */
+function earlierAnswerNotDelivered(codes, record) {
+    return record?.answerPending === true || codes.some((c) => String(c).includes("answer_not_delivered"));
 }
 /** The wallet was asked and gave an error, so this server holds no signature. */
 export const WALLET_ERROR_SUMMARY = "Not paid by this server. The wallet returned an error, so no signature reached this SDK. If your signer can submit on its own, check the chain before calling again.";
@@ -251,8 +252,9 @@ const STAYS_UNCLEAR_HINT = 'If the answer stays the same, ask the owner to follo
 export function moneySummary(input) {
     const { state, answer, url, earlier, status } = input;
     const codes = input.reasonCodes ?? [];
-    if (earlier && state === "paid" && reasonMentionsAnswerNotDelivered(codes)) {
-        return answerNotDeliveredSummary(url);
+    const record = (input.previousPayment ?? null);
+    if (earlier && state === "paid" && earlierAnswerNotDelivered(codes, record)) {
+        return answerNotDeliveredSummary(url, typeof record?.answerSavedPath === "string" ? record.answerSavedPath : null);
     }
     if (codes.includes("journal_unreadable")) {
         return (`This call signed nothing for ${url}. The record of earlier payments could not be read, so it is not known whether one was made. ` +

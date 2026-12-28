@@ -177,6 +177,7 @@ function httpsUrl(v: unknown): string | null {
 type CheckBody = {
   recommendation?: unknown;
   not_in_catalog?: unknown;
+  network_unmatched?: unknown;
   verified_pay_to_by_network?: unknown;
 };
 
@@ -220,20 +221,30 @@ export function createFacilitatorGate(config: FacilitatorGateConfig): Facilitato
   async function compute(requirements: PaymentRequirementsLike, resource: string, network: string | null, key: string): Promise<Partial> {
     const t0 = now();
     const base = { resource, recommendation: null, notInCatalog: false, payToVerified: null, payToReason: network === null ? "network_unknown" : null } as const;
-    const params = new URLSearchParams({ url: resource });
-    if (network) params.set("network", network);
-    let body: CheckBody;
-    try {
-      const answer = await withDeadline(
+    const read = (onNetwork: string | null, ms: number) => {
+      const params = new URLSearchParams({ url: resource });
+      if (onNetwork) params.set("network", onNetwork);
+      return withDeadline(
         (async () => {
           const res = await fetchFn(`${apiUrl}/check?${params.toString()}`, {
             headers: { Authorization: `Bearer ${config.apiKey}`, Accept: "application/json" },
-            signal: AbortSignal.timeout(timeoutMs),
+            signal: AbortSignal.timeout(ms),
           });
           return res.ok ? { ok: true as const, body: (await res.json()) as CheckBody } : { ok: false as const, status: res.status };
         })(),
-        timeoutMs,
+        ms,
       );
+    };
+    let body: CheckBody;
+    try {
+      let answer = await read(network, timeoutMs);
+      // No verdict for this chain. A BLOCK of the same URL on another chain still counts. Both reads share timeoutMs.
+      const noVerdictHere = answer.ok ? answer.body?.network_unmatched === true : answer.status === 400;
+      const msLeft = Math.floor(timeoutMs - (now() - t0));
+      if (network !== null && noVerdictHere && msLeft > 0) {
+        const anyChain = await read(null, msLeft).catch(() => null);
+        if (anyChain?.ok && anyChain.body?.recommendation === "BLOCK") answer = anyChain;
+      }
       if (!answer.ok) {
         return { ...base, outcome: "unreadable", reason: `vet402_http_${answer.status}`, latencyMs: now() - t0 };
       }

@@ -3,17 +3,21 @@
  *
  * `@x402/fetch` and `@x402/axios` (2.23.0 and later) tell `http.onPaymentRequired` which URL answered with the 402,
  * then pass the same 402 object to `client.createPaymentPayload`. That object is the key here, so calls that run at
- * the same time on one client each keep their own URL. After a redirect the URL is the one that sent the 402.
+ * the same time on one client each keep their own URL. Only the last URL of a redirect is handed over, so use a fetch
+ * with `redirect: "error"` (axios: `maxRedirects: 0`).
  *
  * The record of the called URL decides. The URL written in the 402 and a vet402 record link in it are hints: they are
  * read only when vet402 does not list the called URL, and they can stop a payment, never allow one.
  * Nothing here is imported from another payment package, and nothing is signed.
  */
 import {
+  fitsPresign,
   isListableUrl,
   notLookedUp,
   presignSettings,
   readPresign,
+  termsOf,
+  termsTooLarge,
   throwIfAborted,
   type Vet402BeforePaymentContext,
   type Vet402BeforePaymentDecision,
@@ -71,19 +75,6 @@ function linkedListings(paymentRequired: unknown, calledAddress: string | null):
   return found;
 }
 
-/** What presign needs from the 402: the terms, without the URL on an accept and without extensions. */
-function termsOf(paymentRequired: unknown): unknown {
-  if (!isObject(paymentRequired) || !Array.isArray(paymentRequired.accepts)) return paymentRequired;
-  return {
-    x402Version: paymentRequired.x402Version,
-    accepts: paymentRequired.accepts.map((row: unknown) => {
-      if (!isObject(row)) return row;
-      const { resource: _resource, ...terms } = row;
-      return terms;
-    }),
-  };
-}
-
 const stop = (reason: string): Vet402BeforePaymentDecision => ({ abort: true, reason });
 
 /**
@@ -122,13 +113,14 @@ export function vet402BeforeSign<H extends Vet402HttpClient>(
     if (vet402SkipsResourceLookup(requestUrl, settings.apiBase) || !isListableUrl(lookupUrl)) {
       return notLookedUp(settings, "url_not_looked_up");
     }
-    const terms = termsOf(paymentRequired);
+    const terms = termsOf(paymentRequired, selectedRequirements);
+    if (!fitsPresign(terms)) return termsTooLarge();
     const own = await readPresign(settings, terms, lookupUrl, selectedRequirements);
     if (own.decision !== undefined) return own.decision;
 
     const stated = statedUrlOf(ctx);
     const calledAddress = addressOf(lookupUrl);
-    if (stated !== null && addressOf(stated) !== calledAddress && settings.onUnknown === "refuse") {
+    if (stated !== null && addressOf(stated) !== calledAddress && !own.termsMatched && settings.onUnknown === "refuse") {
       return stop("The 402 names another URL than the one you called (resource_url_mismatch). See https://vet402.com/x402/check-a-seller");
     }
     if (!own.unlisted) return undefined;

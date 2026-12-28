@@ -40,9 +40,12 @@ function vet402({ records = RECORDS, delay = () => 0, answer } = {}) {
     looked.push(body.url);
     bodies.push(body);
     await new Promise((r) => setTimeout(r, delay(body.url)));
-    if (answer) return answer(body);
+    if (answer) return answer(body, new URL(String(input)).searchParams.get("network"));
+    if (Buffer.byteLength(init.body) > 64 * 1024) return Response.json({ error: "body_too_large" }, { status: 413 });
+    if (body.challenge.accepts.length === 0 || body.challenge.accepts.length > 32) return Response.json({ error: "invalid_challenge" }, { status: 400 });
     const r = records[body.url];
     const accepts = body.challenge.accepts.map((a, index) => {
+      if (typeof a.payTo !== "string") return { index, terms_match: false, reason_codes: ["evidence_unavailable"] };
       const match = !r ? null : r.payTo ? r.payTo.toLowerCase() === a.payTo.toLowerCase() : false;
       return { index, scheme: a.scheme, network: a.network, asset: a.asset, amount: a.amount, pay_to: a.payTo, terms_match: match,
         reason_codes: !r ? ["resource_uncatalogued"] : match ? [] : ["payee_mismatch"] };
@@ -126,15 +129,17 @@ test("before-sign: the record of the called URL decides, with and without a reco
   }
 });
 
-test("before-sign: a 402 that names another URL follows onUnknown and gives that as the reason", async () => {
+test("before-sign: a 402 that names another URL follows onUnknown unless its terms match the record of the called URL", async () => {
+  const unmatched = () => vet402({ answer: () => Response.json({ not_in_catalog: false, recommendation: "ALLOW", reason_codes: [], accepts: [] }) });
   for (const stated of [NEW, "http://localhost/x", "not a url", "https://good.seller.example/other"]) {
-    const refused = await run(GOOD, challenge(stated), { onUnknown: "refuse" });
+    const refused = await run(GOOD, challenge(stated), { onUnknown: "refuse" }, unmatched());
     assert.equal(refused.signed, 0, stated);
     assert.match(refused.outcome, /resource_url_mismatch/);
-    assert.equal((await run(GOOD, challenge(stated))).signed, 1, stated);
+    assert.equal((await run(GOOD, challenge(stated), {}, unmatched())).signed, 1, stated);
+    assert.equal((await run(GOOD, challenge(stated), REFUSE)).signed, 1, stated);
   }
   const v1 = challenge(undefined, { x402Version: 1, accepts: [{ ...challenge(GOOD).accepts[0], resource: NEW }] });
-  assert.match((await run(GOOD, v1, { onUnknown: "refuse" })).outcome, /resource_url_mismatch/);
+  assert.match((await run(GOOD, v1, { onUnknown: "refuse" }, unmatched())).outcome, /resource_url_mismatch/);
   // The scheme, a query and a last slash are not another address. A 402 without a URL names none.
   for (const stated of ["http://good.seller.example/v1/forecast", `${GOOD}?city=paris`, `${GOOD}/`, undefined]) {
     assert.equal((await run(GOOD, challenge(stated), REFUSE)).signed, 1, String(stated));
@@ -300,4 +305,112 @@ test("payment hooks: an x402 v1 402 is looked up by the URL on its accept", asyn
   const out = await vet402BeforePaymentHook({ apiBase: API, fetch: api.fetchImpl, onUnknown: "refuse" })({ paymentRequired: v1 });
   assert.match(out.reason, /says BLOCK/);
   assert.deepEqual(api.bodies, [{ challenge: v1 }]);
+});
+
+/** The three functions on one 402. Each returns [signed, the URLs asked]. */
+const THREE = {
+  vet402BeforeSign: async (url, required, options, api) => (await run(url, required, options, api)).signed === 1,
+  vet402BeforePaymentHook: async (_url, required, options, api) =>
+    (await vet402BeforePaymentHook({ apiBase: API, fetch: api.fetchImpl, ...options })({ paymentRequired: required, selectedRequirements: required.accepts[0] })) === undefined,
+  vet402OnPaymentRequested: async (_url, required, options, api) => vet402OnPaymentRequested({ apiBase: API, fetch: api.fetchImpl, ...options })({ paymentRequired: required }),
+};
+const deep = () => JSON.parse(`${"[".repeat(20_000)}${"]".repeat(20_000)}`);
+const SHAPES = {
+  "33 accepts": (r) => { r.accepts = Array.from({ length: 33 }, () => ({ ...r.accepts[0] })); },
+  "an accept that is not selected has 70 KB": (r) => { r.accepts.push({ ...r.accepts[0], extra: { note: "x".repeat(70_000) } }); },
+  "the selected accept has 70 KB in extra": (r) => { r.accepts[0].extra = { note: "x".repeat(70_000) }; },
+  "70 KB outside the accepts": (r) => { r.error = "x".repeat(70_000); },
+  "deep nesting in extra": (r) => { r.accepts[0].extra = { deep: deep() }; },
+  "one term has 70 KB": (r) => { r.accepts[0].scheme = "x".repeat(70_000); },
+  "deep nesting in one term": (r) => { r.accepts[0].scheme = deep(); },
+};
+
+test("payment hooks: BLOCK stops for every size and shape of the 402", async () => {
+  for (const [name, pay402] of Object.entries(THREE)) {
+    for (const [shape, change] of Object.entries(SHAPES)) {
+      const required = challenge(BAD);
+      change(required);
+      assert.equal(await pay402(BAD, required, {}, vet402()), false, `${name}: ${shape}`);
+    }
+  }
+});
+
+test("payment hooks: a large 402 of a seller with a good record goes ahead by its terms, and terms that are too large stop", async () => {
+  for (const [shape, change] of Object.entries(SHAPES)) {
+    const required = challenge(GOOD);
+    change(required);
+    const tooLarge = shape.includes("one term");
+    for (const name of ["vet402BeforeSign", "vet402BeforePaymentHook"]) {
+      const api = vet402();
+      assert.equal(await THREE[name](GOOD, required, {}, api), !tooLarge, `${name}: ${shape}`);
+      assert.ok(api.bodies.every((b) => JSON.stringify(b).length < 64 * 1024), shape);
+      if (shape === "one term has 70 KB") assert.deepEqual(api.looked, []);
+    }
+  }
+  const required = challenge(GOOD);
+  required.accepts[0].scheme = "x".repeat(70_000);
+  assert.match((await run(GOOD, required)).outcome, /payment_terms_too_large/);
+});
+
+const NOT_READ = {
+  400: () => Response.json({ error: "invalid_challenge" }, { status: 400 }),
+  403: () => new Response("<html>", { status: 403 }),
+  413: () => Response.json({ error: "body_too_large" }, { status: 413 }),
+  414: () => new Response("", { status: 414 }),
+  429: () => Response.json({ error: "rate_limited" }, { status: 429 }),
+  500: () => new Response("", { status: 500 }),
+  503: () => Response.json({ error: "temporarily_unavailable" }, { status: 503 }),
+  "broken JSON": () => new Response("{"),
+  "timed out": () => { throw new DOMException("timed out", "TimeoutError"); },
+};
+const alone = (body) => JSON.stringify(body.challenge.accepts) === "[{}]";
+
+test("payment hooks: when the terms are not read, vet402's answer for the URL alone decides, not onLookupError", async () => {
+  for (const [name, pay402] of Object.entries(THREE)) {
+    for (const [status, notRead] of Object.entries(NOT_READ)) {
+      const at = `${name}: ${status}`;
+      const seen = [];
+      const terms = (recommendation) => vet402({ answer: (body, network) => {
+        seen.push([alone(body), network, body.url]);
+        return alone(body) ? Response.json({ recommendation, reason_codes: [], accepts: [{ terms_match: false }] }) : notRead();
+      } });
+      assert.equal(await pay402(BAD, challenge(BAD), {}, terms("BLOCK")), false, at);
+      assert.deepEqual(seen.at(-1), [true, null, BAD], at);
+      assert.equal(await pay402(GOOD, challenge(GOOD), {}, terms("ALLOW")), false, at);
+      assert.equal(await pay402(NEW, challenge(NEW), {}, terms(null)), false, at);
+      // vet402 does not answer at all: onLookupError.
+      assert.equal(await pay402(GOOD, challenge(GOOD), {}, vet402({ answer: notRead })), true, at);
+      assert.equal(await pay402(GOOD, challenge(GOOD), { onLookupError: "refuse" }, vet402({ answer: notRead })), false, at);
+      // One failed read, then vet402 answers.
+      let n = 0;
+      const normal = vet402();
+      const once = vet402({ answer: (body) => (n++ === 0 ? notRead() : normal.fetchImpl(`${API}/check/presign`, { body: JSON.stringify(body) })) });
+      assert.equal(await pay402(GOOD, challenge(GOOD), REFUSE, once), true, at);
+    }
+  }
+});
+
+test("payment hooks: with no verdict for the chain, BLOCK of the URL on another chain stops, and any other verdict follows onUnknown", async () => {
+  const none = {
+    network_unmatched: () => Response.json({ recommendation: null, network_unmatched: true, not_in_catalog: false, reason_codes: [], accepts: [] }),
+    invalid_network: () => Response.json({ error: "invalid_network" }, { status: 400 }),
+  };
+  for (const name of ["vet402BeforeSign", "vet402BeforePaymentHook"]) {
+    for (const [kind, here] of Object.entries(none)) {
+      const api = (recommendation) => vet402({ answer: (body, network) => (network === null ? Response.json({ recommendation, reason_codes: [], accepts: [] }) : here()) });
+      assert.equal(await THREE[name](GOOD, challenge(GOOD), {}, api("BLOCK")), false, `${name} ${kind}`);
+      assert.equal(await THREE[name](GOOD, challenge(GOOD), {}, api("ALLOW")), true, `${name} ${kind}`);
+      assert.equal(await THREE[name](GOOD, challenge(GOOD), { onUnknown: "refuse" }, api("ALLOW")), false, `${name} ${kind}`);
+    }
+  }
+});
+
+test("payment hooks: a URL with a user name or password in the 402 follows onUnknown", async () => {
+  for (const name of ["vet402BeforePaymentHook", "vet402OnPaymentRequested"]) {
+    const required = challenge("https://u:p@seller.example/x");
+    const api = vet402();
+    assert.equal(await THREE[name](null, required, { onUnknown: "refuse" }, api), false);
+    assert.equal(await THREE[name](null, required, {}, api), true);
+    assert.deepEqual(api.looked, []);
+  }
 });

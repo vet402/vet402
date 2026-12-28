@@ -4,7 +4,7 @@ Check an x402 seller before your agent pays: read vet402 purchase records and an
 
 To verify an x402 seller and read its reputation before paying, run `npx vet402 check <url>`: no key, no wallet, nothing is paid.
 
-- **Your code already pays with `@x402/fetch` or `@x402/axios`:** add `vet402BeforeSign` from `vet402/buyer`, one line that asks vet402 before the wallet signs.
+- **Your code already pays with `@x402/fetch` or `@x402/axios`:** add `vet402BeforeSign` from `vet402/buyer`, which asks vet402 before the wallet signs. Use it with a fetch that does not follow redirects.
 - **A coding agent works in your project:** run `npx vet402 init`, which leaves a note after you agree, so that its next conversations check an x402 URL before paying.
 
 This one npm package covers buyer checks and seller-side x402 middleware. The buyer side is

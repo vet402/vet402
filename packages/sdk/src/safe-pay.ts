@@ -47,6 +47,7 @@ import {
   linkRequest,
   paymentRequestKey,
   readEarlierPayment,
+  settledDetail,
   type GuardContext,
   type PaymentState,
 } from "./payment-guard.js";
@@ -637,7 +638,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
       const check = isUnsigned(prev) ? ({ kind: "unsigned" } as const) : await checkJournalRecord(prev, { network, rpc });
       if (check.kind === "used") {
         if (check.txHash !== null && previousPayment.txHash !== check.txHash) previousPayment = { ...previousPayment, txHash: check.txHash };
-        if (options.allowRepeatPayment !== true) return stopped("already_paid", ["journal_authorization_used"]);
+        if (options.allowRepeatPayment !== true) return stopped("already_paid", [settledDetail(previousPayment)]);
       }
       if (check.kind === "unexpired_unused") return stopped("authorization_pending", ["journal_authorization_unexpired"]);
       if (check.kind === "unverified") return stopped("authorization_pending", [check.reason]);

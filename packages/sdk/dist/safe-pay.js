@@ -40,7 +40,7 @@ import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { pay } from "./pay.js";
 import { DEFAULT_MAX_PER_TX_USD, spendLedgerRequestKey } from "./pay-or-refuse.js";
-import { DEFAULT_PAYMENT_RPC_URLS, forgetPayment, isUnsigned, linkRequest, paymentRequestKey, readEarlierPayment, } from "./payment-guard.js";
+import { DEFAULT_PAYMENT_RPC_URLS, forgetPayment, isUnsigned, linkRequest, paymentRequestKey, readEarlierPayment, settledDetail, } from "./payment-guard.js";
 import { answerFromBytes, answerReasons, readPaidAnswer } from "./paid-answer.js";
 import { readChallengeHeader } from "./seller-request.js";
 import { decodePaymentRequired, judgeDelivery, readDeclaredOutput } from "./safe-pay-delivery.js";
@@ -440,7 +440,7 @@ export async function safePay(url, init, options) {
                 if (check.txHash !== null && previousPayment.txHash !== check.txHash)
                     previousPayment = { ...previousPayment, txHash: check.txHash };
                 if (options.allowRepeatPayment !== true)
-                    return stopped("already_paid", ["journal_authorization_used"]);
+                    return stopped("already_paid", [settledDetail(previousPayment)]);
             }
             if (check.kind === "unexpired_unused")
                 return stopped("authorization_pending", ["journal_authorization_unexpired"]);

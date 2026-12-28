@@ -150,6 +150,17 @@ export type EarlierPayment = {
     /** Set when the spend ledger told: what a paying function adds to its reason codes. */
     ledgerCodes?: string[];
 };
+/**
+ * An earlier payment that went through is open in one of two ways. The seller gave no complete answer: no extra code.
+ * The seller answered and the answer did not reach the caller: this code, on every path that stops for that payment.
+ */
+export declare const ANSWER_NOT_DELIVERED = "answer_not_delivered";
+export declare function answerNotDeliveredCodes(record: {
+    answerPending?: boolean;
+} | null | undefined): (typeof ANSWER_NOT_DELIVERED)[];
+export declare function settledDetail(record: {
+    answerPending?: boolean;
+} | null): string;
 export type GuardContext = {
     key: string;
     profile: ChainProfile;

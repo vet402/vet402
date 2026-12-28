@@ -369,9 +369,18 @@ export type EarlierPayment =
       ledgerCodes?: string[];
     };
 
-function settledDetail(record: SafePayJournalRecord | null): string {
-  if (record?.answerPending === true) return "journal_authorization_used:answer_not_delivered";
-  return "journal_authorization_used";
+/**
+ * An earlier payment that went through is open in one of two ways. The seller gave no complete answer: no extra code.
+ * The seller answered and the answer did not reach the caller: this code, on every path that stops for that payment.
+ */
+export const ANSWER_NOT_DELIVERED = "answer_not_delivered";
+
+export function answerNotDeliveredCodes(record: { answerPending?: boolean } | null | undefined): (typeof ANSWER_NOT_DELIVERED)[] {
+  return record?.answerPending === true ? [ANSWER_NOT_DELIVERED] : [];
+}
+
+export function settledDetail(record: { answerPending?: boolean } | null): string {
+  return ["journal_authorization_used", ...answerNotDeliveredCodes(record)].join(":");
 }
 
 export type GuardContext = {
@@ -621,6 +630,7 @@ export function journalRecordFromSpendLedgerRow(
     txHash: row.txHash,
     ...(row.delivered === null || row.delivered === undefined ? {} : { delivered: row.delivered }),
     ...(row.answerPending === true ? { answerPending: true } : {}),
+    ...(row.answerSavedPath === undefined ? {} : { answerSavedPath: row.answerSavedPath }),
   };
 }
 
@@ -978,7 +988,7 @@ async function readLedgerPayments(
     const profile = profileForCaip2(row.network) ?? ctx.profile;
     const record = journalRecordFromSpendLedgerRow(row, profile);
     const settled = (txHash: string | null): EarlierPayment => ({
-      ok: false, reason: "previous_payment_settled", detail: settledDetail(record), ledgerCodes: ["previous_payment_settled", settledDetail(record)],
+      ok: false, reason: "previous_payment_settled", detail: settledDetail(row), ledgerCodes: ["previous_payment_settled", settledDetail(row)],
       record: record === null || txHash === null ? record : { ...record, txHash },
     });
     if (row.state === "settled") return settled(null);

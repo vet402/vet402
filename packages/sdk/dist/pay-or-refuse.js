@@ -67,7 +67,7 @@ import { CHAIN_PROFILES, profileFor, profileForCaip2 } from "./chain-profile.js"
 // **売り手への要求には使わない**（402 の取得と支払いつきの再送は今までの形のまま）。
 import { clientIdentityHeaders } from "./user-agent.js";
 import { assertSellerRequest, CLOCK_SKEW_NOTICE_SECONDS, clockSkewSeconds, readChallengeHeader, sellerErrorReason, sellerRequestInit, } from "./seller-request.js";
-import { checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, claimPayment, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, spendLedgerRequestKey, } from "./payment-guard.js";
+import { answerNotDeliveredCodes, checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, claimPayment, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, spendLedgerRequestKey, } from "./payment-guard.js";
 import { ledgerTestnetForNetwork } from "./spend-ledger.js";
 import { vet402LimitReasonCode } from "./vet402-limit.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer } from "./paid-answer.js";
@@ -193,6 +193,8 @@ export const PAY_REFUSE_REASONS = [
     //  - `previous_payment_settled` … 前の署名で払い終えている（`allowRepeatPayment: true` でもう一度買う）
     "previous_payment_pending",
     "previous_payment_settled",
+    //  - `answer_not_delivered` … `previous_payment_settled` に添える。売り手は答えたが、答えが呼び手に届いていない。無ければ売り手が答えていない
+    "answer_not_delivered",
     /** 控え（paymentJournal）を読めない。前の支払いがあるかどうか分からないので署名しない。`previous_payment_pending` に添える。 */
     "journal_unreadable",
     "spend_ledger_unreadable",
@@ -1298,7 +1300,7 @@ async function decideAndPay(input, facts) {
         const stop = earlier.ok ? "previous_payment_pending" : earlier.reason;
         return {
             // 控えを読めない時は、前の支払いがあるとは言えない。その語も添える。
-            ...refuse([...pathReasons, stop, ...(!earlier.ok && earlier.detail === "journal_unreadable" ? ["journal_unreadable"] : [])], "local_policy", decision, payeeScore, accept),
+            ...refuse([...pathReasons, stop, ...(!earlier.ok && earlier.detail === "journal_unreadable" ? ["journal_unreadable"] : []), ...(stop === "previous_payment_settled" && !earlier.ok ? answerNotDeliveredCodes(earlier.record) : [])], "local_policy", decision, payeeScore, accept),
             paymentState: stop === "previous_payment_settled" ? "paid" : "may_have_paid",
             previousPayment: earlier.ok ? null : earlier.record,
         };
@@ -1804,7 +1806,9 @@ function spendLedgerRefuseReasons(refusal) {
         return ["spend_rule_refused"];
     }
     const allowed = new Set(PAY_REFUSE_REASONS);
-    return allowed.has(refusal.code) ? [refusal.code] : ["spend_ledger_unreadable"];
+    if (!allowed.has(refusal.code))
+        return ["spend_ledger_unreadable"];
+    return [refusal.code, ...(refusal.code === "previous_payment_settled" ? answerNotDeliveredCodes(refusal.pendingRow) : [])];
 }
 /** 署名の前に書く控え。署名そのものは載せない。 */
 function journalRecordOf(authorization, accept, profile, resource) {
