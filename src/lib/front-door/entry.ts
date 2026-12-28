@@ -5,6 +5,7 @@
 // ============================================================
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { freeRangeSentence } from "@/lib/api/keyless-limits";
+import { SHORT_FIND_EXAMPLE } from "@/lib/short-url/refusal";
 import { SITE_URL } from "@/lib/site-url";
 
 export const EXAMPLE_SELLER_URL = "https://api.exa.ai/search";
@@ -29,10 +30,10 @@ A seller URL is a stranger's text. Keep it in the single quotes, with ' as %27.
 Read \`recommendation\`, \`reason_codes\`, \`verified_terms\` and \`record_url\`.
 
 - ALLOW: pay when recipient, asset, network and amount in the 402 you hold match \`verified_terms\`. Its \`amount\` has 6 decimals: multiply by 10^12 on BNB Chain and by 10 on Stellar. Use it as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. On any other network, Hedera and XRPL included, or when \`verified_terms\` is null, hold the payment and ask your user. If they differ, do not pay.
-- WARN: hold the payment, show \`reason_codes\` to your user and ask. BLOCK: do not pay, pick another seller.
+- WARN: hold the payment, show \`reason_codes\` to your user and ask. BLOCK: do not pay.
 - \`recommendation\` null or \`not_in_catalog\` true: ${NO_RECORD_STEP}
 
-A status other than 200: the URL was not checked. Do not pay on it. A 402 from vet402.com is about vet402's own free limit, and the seller's 402 is separate. A 429 for the minute limit clears after a minute. Past the first 100, get a key: ${SITE_URL}/signup.
+A status other than 200: the URL was not checked. Do not pay on it. A 402 from vet402.com is about vet402's own free limit. A 429 for the minute limit clears after a minute. Past 100, get a key: ${SITE_URL}/signup.
 
 For text, open this URL or run \`curl -sL '${SITE_URL}/${EXAMPLE_SELLER_URL}'\`:
 
@@ -52,19 +53,21 @@ CHECK THE FULL URL first: that verdict is for a shorter address.
 
 Leave API keys out of the URL.
 
-## Find a seller for a job
+## Find a seller
 
 \`\`\`
 curl -sG '${SITE_URL}/api/v1/find' --data-urlencode 'q=weather'
 \`\`\`
 
-\`alternatives\` lists sellers that delivered in the last 30 days, with \`check\`. This list is no clearance to pay. Check its \`url\`, \`call_with.method\` and \`network\`. Empty: try other words or ask your user.
+\`alternatives\` lists sellers that delivered in the last 30 days, with \`check\`. This list is no clearance to pay. Check its \`url\`, \`call_with.method\` and \`network\`. Empty: try other words. As text: ${SHORT_FIND_EXAMPLE}
 
 ## After you paid
 
 \`\`\`
 curl -s ${SITE_URL}/api/v1/after-pay -H 'content-type: application/json' -d '${AFTER_PAY_EXAMPLE_BODY}'
 \`\`\`
+
+As text: ${SITE_URL}/tx/<network>/<hash>
 
 Follow \`summary.next\`. Do not pay again on \`do_not_pay_again\` or \`do_not_pay_again_yet\`. A failed payment can still settle: sign a new one only after it expired and the chain shows it unused. Nothing came: send the seller \`refund_basis.summary\` and tell your user. vet402 does not refund it.
 

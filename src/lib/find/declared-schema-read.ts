@@ -32,7 +32,12 @@ export async function readDeclaredSchemas(db: Db, observatoryIds: readonly strin
 }
 
 /** 答えに載せる出品（多くて 10 件）だけ。宣言と、30 日の配達を網ごとに数えた物。 */
-export type ListingDetail = { declared: DeclaredCallSource; deliveredByNetwork: Record<string, number> };
+export type ListingDetail = {
+  declared: DeclaredCallSource;
+  deliveredByNetwork: Record<string, number>;
+  /** 同じ窓で、最後に届いた購入の時刻（ISO 8601 UTC）。 */
+  lastDeliveredAt?: string | null;
+};
 export type ListingDetailReader = (observatoryIds: readonly string[]) => Promise<Map<string, ListingDetail>>;
 
 /** delivered_30d と同じ式・同じ窓・同じ公開の条件で、購入の網ごとに数える（足すと delivered_30d になる）。 */
@@ -42,15 +47,19 @@ export function listingDetailSql(ids: readonly string[], windowDays: number) {
     SELECT e.id::text AS id,
            d.declared_schema AS declared_schema,
            d.declared_input AS declared_input,
-           (SELECT jsonb_object_agg(n.network, n.delivered)
-              FROM (SELECT coalesce(pu.network, 'unknown') AS network, count(*)::int AS delivered
+           w.delivered_by_network AS delivered_by_network,
+           to_char(w.last_delivered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_delivered_at
+    FROM x402_endpoints e
+    LEFT JOIN LATERAL (
+            SELECT jsonb_object_agg(n.network, n.delivered) AS delivered_by_network, max(n.last_at) AS last_delivered_at
+              FROM (SELECT coalesce(pu.network, 'unknown') AS network, count(*)::int AS delivered, max(pu.attempted_at) AS last_at
                       FROM x402_l1_purchases pu
                      WHERE pu.endpoint_id = e.id
                        AND pu.attempted_at > now() - (${windowDays}::int * interval '1 day')
                        AND ${sql.raw(publicPurchaseVisible("pu"))}
                        AND ${sql.raw(deliveredPredicate("pu"))}
-                     GROUP BY 1) n) AS delivered_by_network
-    FROM x402_endpoints e
+                     GROUP BY 1) n
+    ) w ON true
     -- 宣言の無い行（vet402 が帳簿から足した行など）は、同じ resource_key・同じ method の別の行の宣言を読む。
     -- 目録ごとに行が分かれているだけで、同じ売り手の同じ URL の宣言。自分の行が先、次に新しく見た行。
     LEFT JOIN LATERAL (
@@ -84,6 +93,7 @@ export async function readListingDetails(db: Db, observatoryIds: readonly string
     out.set(String(r.id), {
       declared: { declaredSchema: r.declared_schema ?? null, declaredInput: r.declared_input ?? null },
       deliveredByNetwork: deliveredByNetworkOf(r.delivered_by_network),
+      lastDeliveredAt: typeof r.last_delivered_at === "string" ? r.last_delivered_at : null,
     });
   }
   return out;

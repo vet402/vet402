@@ -645,6 +645,15 @@ export async function payeesByEndpoint(ref: string): Promise<{ payee_id: string;
   return rows.map((r) => ({ payee_id: r.payee_id, endpoints: Number(r.n) }));
 }
 
+/**
+ * 索引に入っている書き方の全部。EVM と Stellar は小文字、XRPL は大文字、Solana は打たれたまま（2026-12-28 に本番の行で確かめた）。
+ * lower(tx_hash) では引かない: settlements_tx_hash_idx が効かず、600 万行を毎回読む（本番で 30 秒を超えて切れた）。
+ */
+export function txHashSpellings(txHash: string) {
+  const all = /^(?:0x)?[0-9a-f]{64}$/i.test(txHash) ? [txHash, txHash.toLowerCase(), txHash.toUpperCase()] : [txHash];
+  return sql.join([...new Set(all)].map((t) => sql`${t}`), sql`, `);
+}
+
 export async function settlementByTx(txHash: string): Promise<SettlementRef | null> {
   const db = getDb();
   if (!db) return null;
@@ -654,7 +663,7 @@ export async function settlementByTx(txHash: string): Promise<SettlementRef | nu
       SELECT purchase_id, chain, tx_hash, payer_id, payee_id, amount, asset, block_time::text AS block_time,
              attribution, wash_flag, resource_id, endpoint_id::text AS endpoint_id, raw
       FROM settlements
-      WHERE (tx_hash = ${txHash} OR lower(tx_hash) = ${txHash.toLowerCase()})
+      WHERE tx_hash IN (${txHashSpellings(txHash)})
         AND ${sql.raw(settlementPayerPublic("payer_id"))}
       LIMIT 1
     `),

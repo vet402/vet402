@@ -5,6 +5,7 @@ import { isRecordPagePath, recordPageRateLimitResponse } from "@/lib/observatory
 import { invalidPayeeAddressHtml, isMalformedPayeePath } from "@/lib/payee/invalid-address-page";
 import { wantsDocsJson } from "@/lib/docs/docs-index";
 import { urlPrefixResponse } from "@/lib/url-prefix/proxy";
+import { shortUrlResponse } from "@/lib/short-url/proxy";
 import { prefersMarkdown } from "@/lib/front-door/accept";
 import { ENTRY_PATH, markdownPathFor, NEGOTIATED_HEADER } from "@/lib/front-door/paths";
 import { SITE_URL } from "@/lib/site-url";
@@ -32,6 +33,9 @@ export async function proxy(request: NextRequest) {
   // /https://host/path（2026-12-28）: 短い判定の文字か /check?url= の頁へ。それ以外の道は null で素通りする。
   const urlPrefix = urlPrefixResponse(request);
   if (urlPrefix) return urlPrefix;
+  // /find/<仕事の言葉> と /tx/<網>/<取引>（2026-12-28）: 文字の route へ。それ以外の道は null。
+  const shortUrl = shortUrlResponse(request);
+  if (shortUrl) return shortUrl;
   // 2026-12-28: text/markdown を名指しした相手にだけ、/ と /docs の頁を文字で返す。ブラウザの答えはこの先で今までどおり作る。
   const markdownPath = request.method === "GET" || request.method === "HEAD" ? markdownPathFor(request.nextUrl.pathname) : null;
   if (markdownPath && prefersMarkdown(request.headers.get("accept"))) {

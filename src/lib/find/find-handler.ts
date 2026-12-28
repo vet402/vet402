@@ -510,6 +510,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             result_unseen_30d: s.resultUnseen30d ?? 0,
             delivered_rate_pct: pct1(s.delivered30d, judged),
             last_paid_test_at: s.lastAttemptAt,
+            ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
             record_url: recordUrlOf(s.observatoryId),
             ...(picked ? { check: picked.checks.get(s.observatoryId)! } : {}),
             rank: i + 1,

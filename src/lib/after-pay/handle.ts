@@ -122,11 +122,16 @@ export async function runAfterPay(input: AfterPayInput, deps: AfterPayDeps): Pro
   }
 }
 
+/** 鍵なしの毎分の枠。POST /api/v1/after-pay・MCP check_after_payment・GET /tx が同じ桶を使う。 */
+export function afterPayGate(request: NextRequest): Promise<PublicGate> {
+  return publicRateLimit(request, "after-pay", AFTER_PAY_KEYLESS_LIMIT, AFTER_PAY_KEYLESS_WINDOW_MS);
+}
+
 export async function handleAfterPay(
   request: NextRequest,
   depsFactory: () => AfterPayDeps | null,
 ): Promise<Response> {
-  const gate = await publicRateLimit(request, "after-pay", AFTER_PAY_KEYLESS_LIMIT, AFTER_PAY_KEYLESS_WINDOW_MS);
+  const gate = await afterPayGate(request);
   if (!gate.ok) return gate.response;
 
   let raw: string;
@@ -145,8 +150,17 @@ export async function handleAfterPay(
     return errorResponse(400, "invalid_body", gate);
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return errorResponse(400, "invalid_body", gate);
-  const parsed = parseAfterPayFields(value as Fields);
-  const network = afterPayNetworkOf(value as Fields);
+  return answerAfterPay(value as Fields, gate, depsFactory);
+}
+
+/** 枠を 1 回使った後の、読みと答え。POST の本文と、GET /tx/<網>/<取引>（src/app/short/tx/route.ts）が同じここを通る。 */
+export async function answerAfterPay(
+  value: Fields,
+  gate: Extract<PublicGate, { ok: true }>,
+  depsFactory: () => AfterPayDeps | null,
+): Promise<Response> {
+  const parsed = parseAfterPayFields(value);
+  const network = afterPayNetworkOf(value);
   if (!parsed.ok) return errorResponse(400, parsed.error, gate, network);
 
   const deps = depsFactory();

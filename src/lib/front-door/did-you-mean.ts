@@ -6,6 +6,7 @@
 // 入口: didYouMean、safeApiPath。
 // ============================================================
 import { SITE_URL } from "@/lib/site-url";
+import { SHORT_TX_FORM } from "@/lib/short-url/refusal";
 import { routeIsOff } from "@/lib/docs/off-routes";
 import { API_ROUTES } from "./api-routes.generated";
 import { AFTER_PAY_EXAMPLE_BODY, CHECK_EXAMPLE_URL, EXAMPLE_SELLER_URL, FIND_EXAMPLE_URL } from "./entry";
@@ -21,7 +22,7 @@ export type DidYouMean = {
 
 const CHECK: DidYouMean = { method: "GET", url: CHECK_EXAMPLE_URL, about: "What vet402 recorded when it paid an x402 URL. Put the URL you are about to pay in the parameter named url." };
 const FIND: DidYouMean = { method: "GET", url: FIND_EXAMPLE_URL, about: "Sellers that delivered to vet402 for a job. Put the job in the parameter named q. Check the one you pick with /api/v1/check before you pay." };
-const AFTER_PAY: DidYouMean = { method: "POST", url: `${SITE_URL}/api/v1/after-pay`, about: "Check a payment you already made, from its network and transaction hash.", body: AFTER_PAY_EXAMPLE_BODY };
+const AFTER_PAY: DidYouMean = { method: "POST", url: `${SITE_URL}/api/v1/after-pay`, about: `Check a payment you already made, from its network and transaction hash. The same as text: open ${SHORT_TX_FORM}`, body: AFTER_PAY_EXAMPLE_BODY };
 const TRACK_RECORD: DidYouMean = { method: "GET", url: `${SITE_URL}/api/v1/track-record`, about: "How often content came back when vet402 sent a payment." };
 const ROUTE_LIST: DidYouMean = { method: "GET", url: `${SITE_URL}/docs/api.md`, about: "The public routes, one line each." };
 
