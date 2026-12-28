@@ -39,7 +39,7 @@ import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor, callWithUnreadable, namedUnmarked, withoutChoiceTotals } from "./call-with";
 import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
-import { jobOf, jobOfPath, matchNote, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
+import { jobOf, jobOfPath, matchNote, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
 
 import {
   allowedFindQueryKeys,
@@ -489,6 +489,9 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       deps.listingDetails ?? (db ? (ids) => readListingDetails(db, ids, FIND_WINDOW_DAYS) : null);
     const details = await listingDetailsOrEmpty(detailReader, rankedList.map((s) => s.observatoryId));
 
+    const rowMatches = options.shortRule && basis === "q" ? rankedList.map((s) => matchWordsOf(input, s)) : [];
+    const unused = wordsInNoRow(unread, rowMatches);
+
     return signedJson(
       request,
       {
@@ -496,7 +499,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         input,
         query_terms: queryTerms,
         ...(options.shortRule && basis === "q" ? searchedAs(input, queryTerms) : {}),
-        ...(unread.length > 0 && !phraseJob ? { words_not_used: unread, ...(options.shortRule && rankedList.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}) } : {}),
+        ...(unused.length > 0 && !phraseJob ? { words_not_used: unused, ...(options.shortRule && rankedList.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}) } : {}),
         alternatives: rankedList.map((s, i) => {
           const judged = findJudgedAttempts(s);
           const wilson = wilsonLower(s.delivered30d, judged);
@@ -520,7 +523,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             record_url: recordUrlOf(s.observatoryId),
             ...(picked ? { check: shownCheck(picked.checks.get(s.observatoryId)!) } : {}),
             ...(options.shortRule ? shownOthers(picked?.checks.get(s.observatoryId)) : {}),
-            ...(options.shortRule && basis === "q" ? { match: matchWordsOf(input, s), ...matchNote(matchWordsOf(input, s), queryTerms) } : {}),
+            ...(options.shortRule && basis === "q" ? { match: rowMatches[i]!, ...matchNote(rowMatches[i]!, queryTerms) } : {}),
             rank: i + 1,
             next: i + 1 < rankedList.length ? i + 2 : null,
             call_with: details === null ? callWithUnreadable(s) : options.shortRule ? namedUnmarked(callWithFor(s, detail?.declared)) : withoutChoiceTotals(callWithFor(s, detail?.declared)),

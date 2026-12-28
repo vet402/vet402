@@ -1,6 +1,5 @@
 import { MCP_TOOL_DAILY_NOTE } from "@/lib/keyless-daily/config";
 import type { Metadata } from "next";
-import Link from "next/link";
 import CodeBlock from "@/components/docs/CodeBlock";
 import DocsToc, { type TocItem } from "@/components/docs/DocsToc";
 import { WideColumn } from "@/components/site/WideColumn";
@@ -9,11 +8,12 @@ import {
   DOCS_SAFE_PAY_DESCRIPTION,
   DOCS_SAFE_PAY_TITLE,
   FETCH_WRAPPER,
+  BEFORE_PAY_SIGNATURE,
   PAY_FUNCTION,
   SAFE_PAY_ACROSS_PROCESSES,
   SAFE_PAY_KEEPS,
-  SAFE_PAY_PROTECT_REASON_CODES_DOC,
   SAFE_PAY_RULES,
+  X402_FETCH_HOOKS,
 } from "@/lib/docs/safe-pay-page-text";
 import {
   FALLBACK_NOTE,
@@ -89,15 +89,10 @@ function DocTable({ data }: { data: DocTableData }) {
   );
 }
 
-const PLAN_CALL = `# Hosted MCP, no key: the plan safePay would follow, for your own signer
-# ${MCP_TOOL_DAILY_NOTE}
+const PLAN_CALL = `# ${MCP_TOOL_DAILY_NOTE}
 curl -s https://vet402.com/mcp -H 'content-type: application/json' \\
   -H 'accept: application/json, text/event-stream' \\
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"safe_pay_plan","arguments":{"url":"https://api.example.com/v1/quote"}}}'`;
-
-const REPORT_CALL = `curl -s -X POST https://vet402.com/api/v1/safepay/reports \\
-  -H 'content-type: application/json' \\
-  -d "{\\"receipt\\": $(jq -c .receipt result.json)}"`;
 
 export default function SafePayDocsPage() {
   return (
@@ -127,8 +122,7 @@ export default function SafePayDocsPage() {
           <h2 className="sec-head">In your pay function</h2>
           <p className="text-[0.8125rem] text-brand">
             <code className="text-brand-deep">npm install @vet402/sdk@0.15.0 viem</code>. Replace the call that pays with
-            safePay. Pass the payer&apos;s signer and the most the job may spend. @x402/core and @solana/web3.js are optional, and safePay runs
-            without them.
+            safePay. Pass the payer&apos;s signer and the most the job may spend.
           </p>
           <p className="text-[0.8125rem] text-brand">{FALLBACK_NOTE}</p>
           <CodeBlock label="safePay in a runtime's pay function" code={PAY_FUNCTION} />
@@ -137,8 +131,9 @@ export default function SafePayDocsPage() {
         <section id="fetch" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">As a fetch wrapper</h2>
           <p className="text-[0.8125rem] text-brand">
-            When the runtime already wraps fetch to pay 402s, wrapFetchWithSafePay(fetch, account) has the same shape. It
-            resolves with the answer when one arrived and throws SafePayError with the full result otherwise.
+            wrapFetchWithSafePay(fetch, account, options) takes your signer, where @x402/fetch takes a client. It resolves with
+            the answer when one arrived and throws SafePayError with the full result otherwise. To keep @x402/fetch, add the
+            hooks under WARN, no record and no answer.
           </p>
           <CodeBlock label="wrapFetchWithSafePay" code={FETCH_WRAPPER} />
         </section>
@@ -177,6 +172,8 @@ export default function SafePayDocsPage() {
         <section id="verdicts" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">WARN, no record and no answer, by function</h2>
           <DocTable data={VERDICT_BY_FUNCTION} />
+          <p className="text-[0.8125rem] text-brand">{BEFORE_PAY_SIGNATURE}</p>
+          <CodeBlock label="@x402/fetch with vet402 before each signature" code={X402_FETCH_HOOKS} />
         </section>
 
         <section id="repeat" className="scroll-mt-32 space-y-3">
@@ -253,20 +250,11 @@ export default function SafePayDocsPage() {
             A runtime in another language can read the same plan and sign with its own code. The hosted MCP tool
             safe_pay_plan returns the payee, the price of the last delivered purchase as suggested_max_usd, and each
             alternative with same_input_shape and pay_automatically. GET /api/v1/check returns the same alternatives
-            and inputShapeHash. See the{" "}
-            <Link href="/docs/mcp" className="underline">
-              MCP docs
-            </Link>{" "}
-            and the{" "}
-            <Link href="/docs/api" className="underline">
-              API reference
-            </Link>
-            .
+            and inputShapeHash.
           </p>
           <CodeBlock label="safe_pay_plan" code={PLAN_CALL} />
           <p className="text-[0.8125rem] text-brand">
-            When SAFE_PAY_PLAN_PROTECT_ENABLED is on, safe_pay_plan adds a protect block. The protect.reason_code
-            values are {SAFE_PAY_PROTECT_REASON_CODES_DOC.join(", ")}. Schema:{" "}
+            A plan can have a protect block. Its fields:{" "}
             <a href="https://vet402.com/schemas/safe_pay_protect.v1.json" className="underline">
               safe_pay_protect.v1.json
             </a>
@@ -277,12 +265,11 @@ export default function SafePayDocsPage() {
         <section id="report" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Report a result</h2>
           <p className="text-[0.8125rem] text-brand">
-            A runtime may send a receipt to POST /api/v1/safepay/reports. vet402 counts a report when the receipt
+            A runtime may send {`{"receipt": result.receipt}`} to POST /api/v1/safepay/reports. vet402 counts a report when the receipt
             signature checks and the transaction is found on chain, once per transaction. The seller page shows the
             counts of delivered and not delivered reports, with no body and no buyer. Until the report store is open, the
             route answers 503 with not_accepting_yet and keeps nothing.
           </p>
-          <CodeBlock label="Send a safePay receipt" code={REPORT_CALL} />
         </section>
       </article>
     </main>

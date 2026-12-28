@@ -7,26 +7,25 @@ export const DOCS_SAFE_PAY_DESCRIPTION =
 
 /** What safePay does and does not do, as list items. */
 export const SAFE_PAY_RULES: readonly string[] = [
-  "safePay reads the seller's 402, then vet402's decision for the URL and the method of your call (GET when init names none). GET and POST are separate listings, so a delivery on one does not clear the other. ALLOW pays when the 402 matches the terms of the last delivered purchase. WARN, BLOCK, NO RECORD or NOT CHECKED stops the payment before a signature exists.",
+  "safePay reads the seller's 402, then vet402's decision for the URL and the method of your call (GET when init names none). GET and POST are separate listings, so a delivery on one does not clear the other. ALLOW pays when the 402 matches the terms of the last delivered purchase. Any other answer stops before a signature exists.",
   "With fallback \"same-use\" safePay tries the listings vet402 names for the same use, in vet402's order. It pays one on its own when the listing's inputShapeHash equals the checked listing's, so the same request fits both.",
   "An alternative is called with the original URL's query. A query name the alternative already has keeps the original value.",
   "Any other alternative comes back in alternatives with the reason (input_shape_unknown, input_shape_differs, network_differs, not_tried) for the runtime or its user to decide.",
-  "At most one payment succeeds in a call. Once an answer arrives, nothing else is tried.",
+  "At most one payment succeeds in a call.",
   "After a payment is signed, no other seller is tried in that call, and the amount counts toward maxUsd. When the seller sends no usable receipt, safePay reads USDC on the payment chain and answers in paymentState: paid, may_have_paid or not_paid.",
-  "While the earlier payment is remembered, a second call with the same wallet, chain, method, URL and body signs nothing as long as that payment can still settle (authorization_pending), and nothing after it settled without a whole answer (already_paid). Without an idempotencyKey it signs again after 24 hours, once the earlier authorization has expired, and the chain is not read.",
-  "The answer is read to its end, up to 100 MiB and 120 seconds. When it breaks off, status is failed, response holds the part that came, and the same call pays nothing while that payment is remembered.",
+  "A second call with the same wallet, chain, method, URL and body signs nothing while the earlier payment is remembered and can still settle (authorization_pending) or settled without a whole answer (already_paid). Without an idempotencyKey that ends after 24 hours, and the chain is not read.",
+  "The answer is read to its end, up to 100 MiB and 120 seconds. When it breaks off, status is failed and response holds the part that came.",
   "An empty answer has the reason answer_empty, and the same call pays nothing while that payment is remembered. When empty is right for that seller, pass allowRepeatPayment: true on the next purchase.",
   "maxUsd caps the total signed in one call, and spentUsd reports it. Without spendLedger there is no limit across calls (see Options).",
-  "When vet402 cannot be read in time, the result is degraded and nothing more is signed.",
 ];
 
-/** Public protect.reason_code list for /docs/safe-pay. Same definition as the implementation. */
+/** Public protect.reason_code list (schemas/safe_pay_protect.v1.json, which /docs/safe-pay links). Same definition as the implementation. */
 export const SAFE_PAY_PROTECT_REASON_CODES_DOC = SAFE_PAY_PROTECT_REASON_CODES;
 
 export const SAFE_PAY_KEEPS: readonly string[] = [
   "The key stays with the payer. safePay takes an account with signTypedData, and vet402 does not receive it.",
   "vet402 holds no funds. Money moves from the payer's wallet to the seller.",
-  "vet402 stores no receipt and sends nothing to the seller. The runtime decides where receipts and refund requests go.",
+  "vet402 stores no receipt and sends nothing to the seller.",
   "After a payment on Base, the SDK sends vet402 the payee, transaction, amount, network, URL with its query, and authorization nonce (POST /api/v1/payments/x402). With an apiKey, vet402 checks the report against the transaction on Base. A report that passes is kept, except the nonce, next to the id of that key. One that does not pass is refused and not stored. Without an apiKey the route answers 401 and stores none of it. 0.15.0 has no option that turns this off. To stop it, pass a fetch that answers that one POST itself with a 403. The payment and its result stay the same.",
 ];
 
@@ -70,11 +69,11 @@ export async function payX402(
 export const FETCH_WRAPPER = `import { createFilePaymentJournal, wrapFetchWithSafePay, SafePayError } from "@vet402/sdk";
 
 const paymentJournal = createFilePaymentJournal("./payments");
-// Its options are fixed when you wrap, so idempotencyKey cannot be passed per call. Make one wrapper per job. It has the call shape of fetch.
+// Its options are fixed when you wrap, so idempotencyKey cannot be passed per call. Make one wrapper per job.
 const fetchForJob = (idempotencyKey: string) =>
   wrapFetchWithSafePay(fetch, account, {
     maxUsd: 0.05,
-    fallback: "off", // this URL or nobody. The default "same-use" may pay another seller.
+    fallback: "off", // this URL or nobody
     idempotencyKey,
     paymentJournal,
     onResult: (r) => log({ url: r.finalUrl, attempts: r.attempts, spentUsd: r.spentUsd }),
@@ -88,6 +87,23 @@ try {
   if (e instanceof SafePayError) return { stopped: e.result.status, paymentState: e.result.paymentState };
   throw e;
 }`;
+
+/** vet402BeforePay の形。止める時は Vet402BeforePayRefused を投げる。 */
+export const BEFORE_PAY_SIGNATURE =
+  "vet402BeforePay({ method, network, refuseWarn, onLookupError }) returns ({ resource, signal }) => Promise<void>, and throws Vet402BeforePayRefused to stop. With these options a payment needs ALLOW and matching terms.";
+
+/** 公開中の @vet402/sdk 0.15.0 と @x402/fetch 2.35.0 で、書いたまま動かした（2026-12-29）。試験は同じ x402Client を @x402/core から使う。 */
+export const X402_FETCH_HOOKS = `import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm";
+import { vet402BeforePay, vet402BeforePaymentHook } from "@vet402/sdk"; // add
+
+const client = new x402Client().register("eip155:8453", new ExactEvmScheme(account));
+// add: a payment they stop is not signed
+const beforePay = vet402BeforePay({ method: "GET", network: "eip155:8453", refuseWarn: true, onLookupError: "refuse" });
+client.onBeforePaymentCreation(async () => beforePay({ resource: url }));
+client.onBeforePaymentCreation(vet402BeforePaymentHook({ onUnknown: "refuse", onLookupError: "refuse" }));
+
+const res = await wrapFetchWithPayment(fetch, client)(url);`;
 
 /** Repeat protection across processes. Run as written by the same test. */
 export const SAFE_PAY_ACROSS_PROCESSES = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";

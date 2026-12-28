@@ -22,6 +22,7 @@ import {
   VERDICT_SDK_DEFAULT_POLICY_SENTENCE,
   VERDICT_WARN_PAYMENT_GUARDS_SENTENCE,
 } from "@/lib/decision/warn-payment-guards";
+import { OFFER_VERDICT_NOTE } from "@/lib/answer-summary/offer-verdict";
 import { REASON_CODES, EFFECT_LABEL, type SellerCanFix } from "@/lib/decision/reason-codes";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { DELIVERY_VALUE_DEFINITIONS } from "@/lib/observatory/delivery-values";
@@ -568,6 +569,11 @@ app.use("/api/paid", createExpressGate({
             </tbody>
           </table>
         </TableScroll>
+        <p id="reason-offer_mismatch" className="text-[0.8125rem] text-brand">
+          <code className="text-brand-deep">offer_mismatch</code> and{" "}
+          <code id="reason-offer_not_checked" className="text-brand-deep">offer_not_checked</code> are in the answers that read a 402 you sent (POST
+          /api/v1/check/presign, POST /api/v1/check/batch and MCP check_x402_seller). {OFFER_VERDICT_NOTE}
+        </p>
       </DocBodySection>
 
       {/* 2026-08-13 UX監査R1 [C6]: ALLOW/WARN/BLOCK は全ページに出ているのに、

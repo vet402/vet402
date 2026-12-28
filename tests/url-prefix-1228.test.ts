@@ -284,7 +284,7 @@ test("判定の語で始まるのは、何も捨てていない時だけ", () =>
 test("捨てた時の /check の頁: 確かめ方を出し、「まだ払っていない」と言わない", () => {
   const page = readFileSync(join(process.cwd(), "src/app/check/page.tsx"), "utf8");
   assert.match(page, /\{URL_PREFIX_DROPPED_NOTE\} \{URL_PREFIX_FULL_URL_NEXT\}/);
-  assert.match(page, /\{dropped \? URL_PREFIX_NO_RECORD_DROPPED : NO_RECORD_NEXT\}/);
+  assert.match(page, /\{dropped \? URL_PREFIX_NO_RECORD_DROPPED : others\.length > 0 \? null : NO_RECORD_NEXT\}/);
   assert.ok(page.includes('const dropped = one(sp.dropped) === "1" && !/[?#]/.test(url);'));
 });
 

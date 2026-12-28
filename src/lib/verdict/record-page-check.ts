@@ -10,6 +10,7 @@
 // /sellers からは使わない（tests/sellers-no-payment-imports.test.ts の縛り）。
 // ============================================================
 import { getCheckSellerCached, getRecordCardCheckCached } from "@/lib/api/check-seller-cache";
+import { otherMethodVerdicts, type OtherMethodVerdict } from "@/lib/answer-summary/other-methods";
 import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { isPathTemplate } from "@/lib/observatory/path-template";
@@ -58,6 +59,23 @@ async function readByObservatoryId(
   return withRecordCardPrefetch(p, () =>
     getRecordCardCheckCached(recordCardDeps(mcpDeps(), p), { url: listingUrl, method, observatoryId }),
   );
+}
+
+/** /check の頁で、掲載が無い時の、同じ URL の別の method の判定。読めない・遅い時は空（頁は止めない）。 */
+export async function readCheckPageOtherMethods(
+  check: CheckJson | null,
+  url: string,
+  method: string | null,
+  deps: CheckSellerDeps = mcpDeps(),
+  timeoutMs = RECORD_PAGE_CHECK_TIMEOUT_MS,
+): Promise<OtherMethodVerdict[]> {
+  if (!check) return [];
+  const quiet = { ...deps, captureUsageNetwork: () => {} };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<OtherMethodVerdict[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), timeoutMs);
+  });
+  return Promise.race([otherMethodVerdicts(check, quiet, { url, method }, (input) => getCheckSellerCached(quiet, input)), late]).finally(() => clearTimeout(timer));
 }
 
 export async function readRecordPageCheck(

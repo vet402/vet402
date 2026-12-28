@@ -4,6 +4,18 @@
 // ============================================================
 export const INDEX_COLUMN_LABELS = { money: "Did the money move?", next: "Next" } as const;
 
+/** エラー名の付かない時間切れ。専用の頁は無く、行の先は支払いの後の頁の節。 */
+export const TIMED_OUT = {
+  path: "/docs/after-payment",
+  hash: "#timed-out",
+  text: "Timed out, no answer",
+  alsoSeenAs: ["timeout", "timed out", "AbortError", "TimeoutError", "ETIMEDOUT", "ECONNRESET", "fetch failed", "socket hang up"],
+  short: "The paid request ended without an answer and without a transaction hash.",
+  raisedBy: "Your HTTP client",
+  money: "It may have, or it may still move.",
+  next: "Run the authorization check. Sign again after it says EXPIRED UNUSED.",
+} as const;
+
 export const INDEX_COLUMNS: Record<string, { money: string; next: string }> = {
   "unexpected-settle-error": { money: "It may have. The code does not say.", next: "Run the authorization check. Sign again after it says EXPIRED UNUSED." },
   "settlement-pending": { money: "It may have, or it may still move.", next: "Look up the transaction hash and wait for a final result." },

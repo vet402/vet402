@@ -6,7 +6,7 @@ import { ErrorTable } from "@/components/errors/ErrorTable";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { X402_ERRORS, X402_ERRORS_DESCRIPTION, X402_ERRORS_PATH, X402_ERRORS_TITLE, x402ErrorPath } from "@/lib/x402-errors/catalog";
-import { INDEX_COLUMNS } from "@/lib/x402-errors/index-columns";
+import { INDEX_COLUMNS, TIMED_OUT } from "@/lib/x402-errors/index-columns";
 import { INDEX_TEXT } from "@/lib/x402-errors/shared-text";
 import { STILL_402, STILL_402_PATH } from "@/lib/x402-errors/still-402";
 
@@ -41,14 +41,14 @@ export default async function X402ErrorsPage() {
           </Link>
         </p>
         <ErrorTable
-          rows={X402_ERRORS.map((e) => ({
+          rows={[{ ...TIMED_OUT, href: `${TIMED_OUT.path}${TIMED_OUT.hash}` }, ...X402_ERRORS.map((e) => ({
             href: x402ErrorPath(e.slug),
             text: e.text,
             alsoSeenAs: e.alsoSeenAs,
             short: e.short,
             raisedBy: e.raisedBy,
             ...INDEX_COLUMNS[e.slug]!,
-          }))}
+          }))]}
           label={INDEX_TEXT.filterLabel}
           note={INDEX_TEXT.filterNote}
           none={INDEX_TEXT.none}

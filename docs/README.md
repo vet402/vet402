@@ -10,6 +10,7 @@ Load only what the current task needs. PRODUCT.md and DESIGN.md at the repo root
 | Env / Vercel | `deployment.md` |
 | First curl | `quickstart.md` |
 | x402 gate | `x402-integration.md` |
+| Buyer questions, one page each | `answers/` |
 | MCP | `mcp-setup.md` |
 | npm packages | `packages/*/README.md` |
 | ETHGlobal / Continuity strategy | `hackathons/README.md` → `hackathons/STRATEGY.md` |

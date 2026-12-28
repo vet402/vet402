@@ -37,6 +37,20 @@ export const MONEY_CHECK = {
   solanaUrl: "https://github.com/vet402/vet402/blob/main/packages/sdk/README.md#before-retrying-a-failed-payment",
 } as const;
 
+/** 番号も見出しも無い時間切れ（/docs/after-payment の節）。結果の語は AUTHORIZATION_CHECK が出す 4 つ。 */
+export const TIMED_OUT_TEXT = {
+  first:
+    "The paid call ended with no answer, no PAYMENT-RESPONSE header and no transaction hash. The signed payment can still settle until it expires, so do not sign another one yet.",
+  order:
+    "On USDC and other EIP-3009 tokens, sign again after two things, in this order. First validBefore passes. Then a finalized block dated after it shows authorizationState false for your address and the nonce. A false read before that says the payment is still open. The check below reads both from the same block.",
+  results: [
+    { word: "USED", means: "The money moved, or the nonce was cancelled. Do not pay again. Find the transfer in your wallet's token transfers, and send its hash to POST /api/v1/after-pay." },
+    { word: "STILL OPEN", means: "Nothing has settled yet, and it still can. Wait for the seconds it prints and run it again." },
+    { word: "EXPIRED UNUSED", means: "This payment did not settle and no longer can. You can sign a new one." },
+    { word: "UNREADABLE", means: "The check could not tell. Do not sign on this result. Read the text below." },
+  ],
+} as const;
+
 export const INDEX_TEXT = {
   lead: "Find the error text you got and open its page. Before you sign another payment after an x402 error, check on chain whether the first one already moved the money.",
   filterLabel: "Paste part of the error, or the whole response",

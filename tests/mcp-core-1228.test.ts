@@ -87,9 +87,9 @@ test("払う前の要約: do は判定と、渡された条件の照合で決ま
     ["上限の引数が使われていない", record(), { sent: SENT, unusedLimit: true }, "compare_first"],
     ["受取先が違う", record(), { sent: { ...SENT, pay_to: OTHER } }, "do_not_pay"],
     ["受取先が違う（網と受取先だけ）", record(), { sent: { network: BASE, pay_to: OTHER } }, "do_not_pay"],
-    ["その網で確かめた受取先が無い", record(), { sent: { ...SENT, network: "eip155:137" } }, "do_not_pay"],
+    ["その網で確かめた受取先が無い", record(), { sent: { ...SENT, network: "eip155:137" } }, "ask_user"],
     ["資産が違う", record(), { sent: { ...SENT, asset: OTHER } }, "compare_first"],
-    ["確かめた条件が無い", record({ verified_terms: null, verified_pay_to_by_network: [] }), { sent: SENT }, "compare_first"],
+    ["確かめた条件が無い", record({ verified_terms: null, verified_pay_to_by_network: [] }), { sent: SENT }, "ask_user"],
     ["WARN", record({ recommendation: "WARN" }), { sent: SENT }, "compare_first"],
     ["WARN で受取先が違う", record({ recommendation: "WARN" }), { sent: { ...SENT, pay_to: OTHER } }, "do_not_pay"],
     ["最新の支払いが失敗", record({ recommendation: "WARN", reason_codes: ["l1_latest_failed"] }), { sent: SENT }, "do_not_pay"],
@@ -225,7 +225,7 @@ test("払う前の要約: 額は、網と資産の桁をそろえてから比べ
     const s = beforePaySummary(input, { sent: { network, pay_to: payee, asset: sentAsset, amount } });
     return [s.do, s.money!.amount_vs_last_price, /higher|went up/.test(s.answer + s.next)];
   };
-  const same = ["pay", "same", false], lower = ["pay", "lower", false], higher = ["compare_first", "higher", true], none = ["compare_first", "not_compared", false];
+  const same = ["pay", "same", false], lower = ["pay", "lower", false], higher = ["compare_first", "higher", true], none = ["ask_user", "not_compared", false];
   for (const [network, asset, unit] of [["eip155:8453", USDC, 10n ** 4n], ["eip155:56", USD1, 10n ** 16n], ["eip155:137", JPYC, 10n ** 16n]] as const) {
     const at = on(network, asset, PAYEE);
     assert.deepEqual(at(String(unit)), same, network);
@@ -247,12 +247,12 @@ test("払う前の要約: 別の網では、両方が 6 桁の USDC の時だけ
   const both = record({ verified_pay_to_by_network: [{ network: BASE, pay_to: PAYEE }, { network: solana, pay_to: G }, { network: "eip155:56", pay_to: PAYEE }] });
   const cross = beforePaySummary(both, { sent: { network: solana, pay_to: G, asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: "9999" } });
   assert.equal(cross.do, "pay");
-  assert.match(cross.answer, /vet402 has a delivered purchase to this pay_to on the network you sent, and the amount is lower\.$/);
+  assert.match(cross.answer, /^vet402 has a delivered purchase to this pay_to on the network you sent, and the amount is lower\. /);
   const bnb = beforePaySummary(both, { sent: { network: "eip155:56", pay_to: PAYEE, asset: USD1, amount: String(10n ** 16n) } });
-  assert.deepEqual([bnb.do, bnb.money!.amount_vs_last_price], ["compare_first", "not_compared"]);
+  assert.deepEqual([bnb.do, bnb.money!.amount_vs_last_price], ["ask_user", "not_compared"]);
   const onStellar = beforePaySummary(record({ verified_pay_to_by_network: [{ network: BASE, pay_to: PAYEE }, { network: "stellar:pubnet", pay_to: G }] }), { sent: { network: "stellar:pubnet", pay_to: G, asset: STELLAR_USDC, amount: "100000" } });
-  assert.deepEqual([onStellar.do, onStellar.money!.amount_vs_last_price], ["compare_first", "not_compared"]);
-  assert.match(beforePaySummary(record(), { sent: SENT }).answer, /The network, pay_to and asset you sent match this record, and the amount is the same\.$/);
+  assert.deepEqual([onStellar.do, onStellar.money!.amount_vs_last_price], ["ask_user", "not_compared"]);
+  assert.match(beforePaySummary(record(), { sent: SENT }).answer, /^The network, pay_to and asset you sent match this record, and the amount is the same\. /);
 });
 
 test("402 の額: XRPL と Hedera は読まない。BNB は 18 桁で読む", () => {
@@ -283,7 +283,7 @@ test("check_x402_seller: 額を数で送っても、小数で送っても、答�
   setMcpDepsForTest(deps(true));
   const doOf = async (amount: unknown) => ((await call("check_x402_seller", { url: URL_A, ...SENT, amount })).structuredContent!.summary as { do: string }).do;
   assert.equal(await doOf(10000), "pay");
-  assert.equal(await doOf("0.01"), "compare_first");
+  assert.equal(await doOf("0.01"), "ask_user");
 });
 
 test("check_payment_proof: まだ見つからない時と、受取先が 2 つ以上の時は、答えの本文に次の手がある", async () => {
@@ -343,18 +343,23 @@ test("Hedera と XRPL: 比べろと言わず、人に聞かせる。届いた記
   const hedera = { ...TERMS, network: "hedera:mainnet", asset: "0.0.0", pay_to: "0.0.12345" };
   const onHedera = record({ verified_terms: hedera, verified_pay_to_by_network: [{ network: hedera.network, pay_to: hedera.pay_to }] });
   const sent = { network: hedera.network, pay_to: hedera.pay_to, asset: hedera.asset, amount: "10000000" };
-  for (const s of [beforePaySummary(onHedera, { sent }), beforePaySummary(onHedera)]) {
-    assert.equal(s.do, "compare_first");
-    assert.match(s.next, /cannot be compared.*Hold the payment and ask the person/);
-  }
+  const bare = beforePaySummary(onHedera);
+  assert.equal(bare.do, "compare_first");
+  assert.match(bare.next, /cannot be compared.*Hold the payment and ask the person/);
+  const NOT_COMPARED = /^Ask your user before you pay this offer\. vet402 has not checked it: it cannot compare amounts on Hedera or XRPL\. /;
+  const h = beforePaySummary(onHedera, { sent });
+  assert.equal(h.do, "ask_user");
+  assert.match(h.answer, NOT_COMPARED);
+  assert.match(h.next, /pay only if they agree/);
   assert.equal(beforePaySummary(onHedera, { sent: { ...sent, pay_to: "0.0.99999" } }).do, "do_not_pay");
   // XRPL: verified_terms は常に null。Base の受取先だけが載っていても、XRPL で届いていないとは言わない。
   const xrpl = record({ verified_terms: null, verified_pay_to_by_network: [{ network: BASE, pay_to: PAYEE }] });
   const x = beforePaySummary(xrpl, { sent: { network: "xrpl:0", pay_to: "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe", asset: "RLUSD", amount: "0.01" } });
-  assert.equal(x.do, "compare_first");
+  assert.equal(x.do, "ask_user");
+  assert.match(x.answer, NOT_COMPARED);
   assert.match(x.answer, /has delivered purchases of this listing/);
   assert.doesNotMatch(x.answer, /no delivered purchase/);
-  assert.match(x.next, /Hold the payment and ask the person/);
+  assert.match(x.next, /pay only if they agree/);
   assert.match(beforePaySummary({ ...xrpl, recommendation: "WARN" }).next, /Hold the payment and ask the person/);
   assert.match(beforePaySummary({ ...xrpl, delivery: null }).answer, /no delivered purchase of this listing on record/);
 });

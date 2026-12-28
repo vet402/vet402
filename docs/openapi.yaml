@@ -3293,7 +3293,7 @@ paths:
     post:
       operationId: presignCheckX402Challenge
       tags: [Observatory]
-      summary: Scan a 402 challenge before you sign — same verdict as GET /api/v1/check, plus per-accept terms
+      summary: Scan a 402 challenge before you sign — the verdict of GET /api/v1/check, set against each offer in the 402
       description: |
         Send the 402 an x402 seller returned, before you sign a payment. An API key is optional.
         The same verdict is returned with or without a key, except that a wallet on the block list of the key's account returns BLOCK. A missing, invalid or revoked key does not answer 401.
@@ -3306,7 +3306,8 @@ paths:
         x402 v1 accepts (`network: "base"`, `maxAmountRequired`, `resource`) and v2 accepts are read.
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
-        `recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network` and `rules_version`
+        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are.
+        The verdict, `verified_terms`, `verified_pay_to_by_network` and `rules_version`
         come from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide
         block list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is
         BLOCK and `reason_codes` includes `operator_blacklist`. A payee on another account's list leaves this read unchanged.
@@ -3323,10 +3324,15 @@ paths:
         - `chain_or_asset_mismatch` (stop): the scheme or asset is not the one vet402 paid with.
         - `payee_unverified_on_rail` (ask): vet402 has no delivery to this payTo on this chain (rail means chain).
         - `price_unverified` (ask): vet402 could not compare the amount, or the asset is not the one on record.
-        - `evidence_unavailable` (ask): the offer could not be read, or the record has no terms to compare it with.
+        - `evidence_unavailable` (ask): the offer could not be read and shows no other difference, or the record has no terms to compare it with.
         - `resource_uncatalogued` (ask): vet402 has no listing for this URL, so terms_match is null.
+        `offer_mismatch` is for a stop word, for a chain where vet402 has a delivery to another payTo, or for another asset on
+        the chain of the record. `offer_not_checked` is for the rest: vet402 has not compared the offer, and that is no sign
+        against the seller.
 
-        An accept vet402 cannot read has an amount that is not an integer string, or no payTo, scheme or asset. This route does not apply caller limits
+        An accept vet402 cannot read has an amount that is not an integer string, or no payTo, scheme or asset. `readable` is then
+        false and it never matches, and vet402 still compares its network, payTo, scheme and asset. An XRPL accept with a decimal
+        amount is one of these. This route does not apply caller limits
         such as a per-transaction ceiling, and it does not pay.
         A call here does not count toward the free calls of `GET /api/v1/check`.
         Counts against the same per-IP limit as `GET /api/v1/check` and `GET /api/v1/resolve`, with the
@@ -3399,6 +3405,7 @@ paths:
                 method: GET
                 not_in_catalog: false
                 recommendation: ALLOW
+                listing_recommendation: ALLOW
                 reason_codes:
                   - l0_pass
                   - l1_delivered
@@ -3439,8 +3446,10 @@ paths:
                   terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms,
                   verified_pay_to_by_network), or with the listed recipients when there is no such purchase. It puts the
                   amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified.
-                  It does not change recommendation. It does not apply your own limits such as a per-transaction ceiling. An
-                  accept with no readable amount, payTo, scheme or asset is evidence_unavailable.
+                  When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or
+                  offer_not_checked when vet402 could not compare any of them, and
+                  listing_recommendation keeps the verdict on the record. It does not apply your own limits such as a per-transaction ceiling. An
+                  accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference.
                 evidence_age:
                   last_delivered_at: '2026-12-27T06:30:00.000Z'
                   days_since_last_delivery: 0
@@ -3469,7 +3478,14 @@ paths:
                   canonical_url: { type: string, nullable: true }
                   method: { type: string, nullable: true }
                   not_in_catalog: { type: boolean }
+                  other_methods:
+                    type: array
+                    description: >-
+                      Present when vet402 has no listing of this URL for the method you asked about and has one with another
+                      method, with method, recommendation (BLOCK included) and check_url for each. accepts is not compared with them.
+                    items: { type: object }
                   recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
+                  listing_recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
                   reason_codes: { type: array, items: { type: string } }
                   truncated: { type: boolean, description: GET /api/v1/check left out rows to fit its size. accepts is complete here. }
                   next_action:
@@ -3477,7 +3493,7 @@ paths:
                     description: >-
                       The next step.
                       next_action is the GET /api/v1/check value when an accept matches or vet402 has no listing for the URL.
-                      When no accept matches it says not to pay. A GET /api/v1/check value
+                      When no accept matches it says not to pay, or to ask your user when vet402 could not compare them. A GET /api/v1/check value
                       that already says not to pay or to hold the payment is kept.
                   spending_halted: { type: boolean, nullable: true }
                   verified_terms: { type: object, nullable: true }
@@ -3510,7 +3526,7 @@ paths:
                     items: { $ref: "#/components/schemas/VerdictAlternative" }
                     description: >-
                       Since 2026-11-29. The same list as GET /api/v1/check. Up to three
-                      alternatives when recommendation is WARN or BLOCK, otherwise empty.
+                      alternatives when listing_recommendation is WARN or BLOCK, otherwise empty.
         "400":
           description: invalid_query, invalid_body, invalid_challenge, invalid_url or invalid_method, with message. example is a call you can paste, and how says what to put in it.
           content:
@@ -3551,6 +3567,10 @@ paths:
         `match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,
         `evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from
         the same comparison as `accepts[]` of `POST /api/v1/check/presign`.
+        An entry states a whole offer when it has `payment_requirements`, or the five fields `pay_to`, `amount`, `asset`,
+        `network` and `scheme`. For those entries,
+        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are.
+        Other entries have no `listing_recommendation`, and their `recommendation` is the verdict on the record.
         When an API key is present, each element's declared pay_to or payment_requirements.payTo
         is checked against that key's manual list the same way as `POST /api/v1/check/presign`.
         Duplicate `url`, `method` and listing network tuples are read once. Billing counts
@@ -3651,6 +3671,7 @@ paths:
                     rules_version: 2026-12-24.2
                     as_of: '2026-12-28T00:00:00.000Z'
                     record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
+                    listing_recommendation: ALLOW
                     terms_match: match
                     terms_reason_codes: []
                 count: 1
@@ -3691,6 +3712,7 @@ paths:
                               nullable: true
                               allOf:
                                 - $ref: "#/components/schemas/DeliveredOnNetwork"
+                            listing_recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
                             terms_match:
                               type: string
                               enum: [match, payto_unverified, amount_above_verified, network_unverified, evidence_unavailable, resource_uncatalogued]
@@ -4234,7 +4256,7 @@ paths:
                     type: array
                     items: { type: string }
                     description: |
-                      Words in q that no use was read from. They leave no seller out. Present only when there are any.
+                      Words in q that no use was read from and no row has. They leave no seller out. match on a row lists the words it has.
                   words_not_used_note: { type: string, description: Says that a seller below may not cover those words. }
                   how_to_use:
                     type: string
@@ -11139,7 +11161,7 @@ components:
       summary: A URL vet402 paid, with an ALLOW answer (example.com values)
       value:
         summary:
-          answer: vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
+          answer: 'Compare the 402 first. Past purchases: ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.'
           do: compare_first
           next: >-
             This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'` challenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64. If they differ, do not pay.
@@ -11231,7 +11253,7 @@ components:
       summary: The same answer from GET /api/v1/check without a key, with api_key (example.com values)
       value:
         summary:
-          answer: vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
+          answer: 'Compare the 402 first. Past purchases: ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.'
           do: compare_first
           next: >-
             This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'` challenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64. If they differ, do not pay.
@@ -12693,7 +12715,7 @@ components:
         already_paid:
           type: string
           description: What to do when you already paid this URL. On GET /api/v1/check and GET /api/v1/decision.
-        how_to_read: { type: string, description: "What l0, l1, l2, settled, delivered and the empty lists mean, and refunds.paid_units when it is above 0. Present with a verdict." }
+        how_to_read: { type: string, description: "What l0, l1, l2, settled, delivered and the empty lists mean, and refunds.paid_units when it is above 0, on each answer that has a verdict." }
         evidence_age:
           nullable: true
           allOf:
@@ -12701,6 +12723,13 @@ components:
         canonical_url: { type: string, nullable: true }
         method: { type: string, nullable: true }
         not_in_catalog: { type: boolean }
+        other_methods:
+          type: array
+          description: >-
+            Present on GET /api/v1/check, GET /api/v1/decision?url= and MCP check_x402_seller when vet402 has no listing of this URL
+            for the method you asked about and has one with another method. Each row has that method, its recommendation (BLOCK
+            included) and the check_url that reads it. recommendation of this answer stays null.
+          items: { type: object }
         recommendation:
           type: string
           nullable: true
@@ -12729,14 +12758,20 @@ components:
           type: object
           nullable: true
           description: >-
-            paid_attempts, delivered, settled_not_delivered, result_unseen,
-            last_attempt_at and window_days. result_unseen (since rules
+            vet402's own paid attempts in window_days, with paid_attempts, delivered, settled_not_delivered, result_unseen and
+            last_attempt_at. result_unseen (since rules
             2026-12-08.1) is DecisionResult.l1_result_unseen: paid attempts whose
             result vet402 did not see. A delivered rate is delivered over
             paid_attempts minus result_unseen.
         refunds:
           type: object
           nullable: true
+        refunds_not_read:
+          type: string
+          enum: [network]
+          description: >-
+            Present when this listing is on a network that vet402 does not read refunds on, in which case refunds is null in
+            place of a count of zero.
         l0_sibling_reading_note:
           type: string
           nullable: true
@@ -12844,7 +12879,7 @@ components:
         next_action:
           type: string
           nullable: true
-          description: Plain-language next step for the verdict, or for an answer without one.
+          description: Plain-language next step.
         rules_version:
           type: string
           description: Decision rules version for recommendation.

@@ -83,7 +83,7 @@ function contradictions(b: Body): string[] {
   if (act === "pay") out.push("REST は 402 を読まないので pay と言えない");
   const flagged = (b.pay_to_flags as unknown[]).length > 0;
   if (flagged && act !== "do_not_pay") out.push("受取先の印");
-  if (b.recommendation && !flagged && !answer.includes(`vet402 says ${b.recommendation}.`)) out.push("answer の判定");
+  if (b.recommendation && !flagged && !answer.includes(b.recommendation === "ALLOW" ? "Past purchases: ALLOW." : `vet402 says ${b.recommendation}.`)) out.push("answer の判定");
   if (!b.recommendation && /\b(ALLOW|WARN|BLOCK)\b/.test(answer)) out.push("無い判定を言う");
   if (/call again with/.test(next)) out.push("この口が読まない引数を薦める");
   if (b.recommendation === null) {
@@ -170,7 +170,7 @@ test("性質: 網の綴りだけが違う問いは、同じ要約になる（4 �
       }
     }
   }
-  assert.deepEqual([...seen].sort(), ["compare_first", "do_not_pay", "pay"]);
+  assert.deepEqual([...seen].sort(), ["ask_user", "compare_first", "do_not_pay", "pay"]);
 });
 
 test("性質: 購入の停止・返金・受取先の印・名簿のどれが重なっても、理由の全部で食い違わない", async () => {
@@ -241,7 +241,7 @@ test("食い違いの検査は、要約だけが違う答えを見つける", as
   ] as const) assert.notDeepEqual(contradictions({ ...b, summary: s as AnswerSummary }), []);
 });
 
-test("ask_user は記録が無い時だけ: 判定・名簿・受取先の違いは、記録なしの印が重なっても ask_user に落ちない", () => {
+test("ask_user は記録が無い時と、送られた条件を比べる記録が無い ALLOW だけ: 判定・名簿・受取先の違いは、記録なしの印が重なっても ask_user に落ちない", () => {
   const vt = terms(BASE);
   const wrong = { network: BASE, pay_to: "0x2222222222222222222222222222222222222222", asset: vt.asset, amount: vt.amount };
   for (const recommendation of ["ALLOW", "WARN", "BLOCK", null] as const) {
@@ -261,7 +261,8 @@ test("ask_user は記録が無い時だけ: 判定・名簿・受取先の違い
                   { sent, mouth: "rest" },
                 ).do;
                 const at = [recommendation, not_in_catalog, network_unmatched, pay_to_flags.length, verified_terms !== null, code, sent !== undefined].join("/");
-                assert.equal(got === "ask_user", recommendation === null && pay_to_flags.length === 0, `${at} → ${got}`);
+                const nothingToCompare = recommendation === "ALLOW" && verified_terms === null && sent !== undefined;
+                assert.equal(got === "ask_user", (recommendation === null || nothingToCompare) && pay_to_flags.length === 0, `${at} → ${got}`);
                 if (recommendation === "BLOCK" || pay_to_flags.length > 0) assert.equal(got, "do_not_pay", at);
               }
             }
@@ -356,7 +357,7 @@ test("記録なし・読めない・400: 記録なしは ask_user、読めない
   const none = (await rest({ rec: "ALLOW", codes: [], terms: null, listed: false })).body;
   assert.equal(none.not_in_catalog, true);
   assert.deepEqual(contradictions(none), []);
-  assert.match(none.summary.answer, /^vet402 has no record of this URL/);
+  assert.match(none.summary.answer, /^Ask the person first\. vet402 has no record of this URL/);
   assert.equal(none.summary.do, "ask_user");
 
   const ok: Scene = { rec: "ALLOW", codes: [], terms: terms(BASE) };

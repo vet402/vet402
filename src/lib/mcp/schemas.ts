@@ -950,6 +950,7 @@ export const checkSellerOutput = z
     method: z.string().nullable(),
     not_in_catalog: z.boolean(),
     recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable(),
+    listing_recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable().optional().describe("The verdict on the record. recommendation is WARN in place of ALLOW when the terms you sent differ from it (offer_mismatch in reason_codes) or vet402 could not compare them (offer_not_checked)."),
     network_unmatched: z
       .boolean()
       .optional()
@@ -957,9 +958,14 @@ export const checkSellerOutput = z
         "True when network named a chain vet402 recognizes and this URL has no active listing on that chain. recommendation is null. Other listings for the same URL and method are in same_resource_listings.",
       ),
     delivered_on_network: deliveredOnNetworkSchema.nullable().optional(),
+    other_methods: z
+      .array(z.object({ method: z.string(), recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable(), check_url: z.string() }).strict())
+      .optional()
+      .describe("Present when vet402 has no listing of this URL for the method you asked about and has one with another method. recommendation of this answer stays null."),
     reason_codes: z.array(z.string()),
     reasons: z.array(reasonExplanationSchema),
     refunds: decisionHostRefundsSchema.nullable(),
+    refunds_not_read: z.literal("network").optional().describe("vet402 reads refunds on the networks in refunds.networks_read only, and this listing is on another one. refunds is null then."),
     delivery: z
       .object({
         paid_attempts: z.number().int(),
@@ -1297,7 +1303,7 @@ export const findSellersOutput = z
     known_jobs: z.array(z.string()).optional(),
     searched_as: z.array(z.string()).optional().describe("The names vet402 searched for when query used other words."),
     searched_as_note: z.string().optional(),
-    words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from. They leave no seller out."),
+    words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from and that no row of sellers has. They leave no seller out."),
     words_not_used_note: z.string().optional(),
     no_match: z
       .object({
