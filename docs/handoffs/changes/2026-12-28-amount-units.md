@@ -13,7 +13,7 @@
 同じ単位の額どうしだけを比べて「合う」「高い」と言うため。
 
 **影響**
-- `check/presign` は、合う accept が無く `price_unverified` だけの時、`next_action` で「この答えだけで払わない」と言う。購入の条件がまだ無い URL（`verified_terms` が null）で受取先だけが分かる時も同じ。
+- `check/presign` は、合う accept が無く `price_unverified` だけの時、`next_action` で「この答えだけで払わない」と言う。購入の条件がまだ無い URL（`verified_terms` が null）で受取先だけが分かる時も同じ。 check がもう「払わない」と言う時（最新の支払いが失敗）は、その文のまま。
 - 桁の表は after-pay の要約と diagnose の `accept_note` も使う。足した 6 資産は、そこでも記号と額が出る。
 - 表に無い 6 桁の USDC（eip155:24101、X Layer の `0x74b7F16337b8972027F6196A17a631aC6dE26d22`）も `price_unverified` になる。どちらの網も vet402 の購入は 0 件。
 - `terms_note` の文が 1 文増えた。`accepts[].amount` は送られた額のまま（SDK は額で行を探す）。
