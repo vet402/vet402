@@ -1471,6 +1471,7 @@ export const checkAfterPaymentOutput = z
           .object({ settled_payments: z.number().int(), last_settled_at: z.string().nullable() })
           .strict()
           .nullable(),
+        paid_to_listed_on: z.object({ hosts: z.array(z.string()), more_hosts: z.boolean() }).strict().nullable(),
       })
       .strict(),
     delivery: z

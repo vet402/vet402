@@ -10,7 +10,7 @@ import { amountText } from "@/lib/answer-summary/amount";
 import { paidAttemptsText, type AnswerSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import type { PaymentProof } from "@/lib/payment-proof/handle";
-import type { AfterPayResult } from "./check";
+import type { AfterPayResult, PayToHosts } from "./check";
 import { factsOf, paymentNullReason, type AfterPayFacts } from "./facts";
 
 /** vet402 自身がこの出品へ同じ網で払い、届いた購入のうち最後の 1 件。 */
@@ -33,6 +33,8 @@ export type SummaryContext = {
   /** 受取先の照合か、届いた記録の読みが時間内に終わらなかった。 */
   unfinished: { payee: boolean; delivery: boolean };
   last: Looked<LastDelivered>;
+  /** 払った先が掲載と違う時だけ: その住所を掲げる、ほかの今の掲載のホスト。 */
+  elsewhere: Looked<PayToHosts>;
   paidAt: Looked<string>;
 };
 
@@ -163,6 +165,14 @@ function movedText(f: AfterPayFacts, chain: string): Said {
   }
 }
 
+/** 払った先をほかの掲載で見たか。探した範囲を同じ文で言い、見つからない事も見つかった事も、誰かの落ち度とは言わない。 */
+function elsewhereText(e: SummaryContext["elsewhere"], chain: string): string {
+  if (e.state !== "read") return "";
+  return e.value
+    ? " Other current listings name that address, and payee.paid_to_listed_on has their hosts. Several sellers can share one address."
+    : ` vet402 also searched the first recipient of each current listing on ${chain} and did not find that address.`;
+}
+
 export function afterPaySummary(c: SummaryContext): AnswerSummary {
   const p = c.payment;
   const f = factsOf(c);
@@ -170,7 +180,7 @@ export function afterPaySummary(c: SummaryContext): AnswerSummary {
   const s = said(f, chain, p.network.startsWith("solana:"));
   const last = c.last.state === "read" ? c.last.value : null;
   return {
-    answer: s.answer,
+    answer: `${s.answer}${elsewhereText(c.elsewhere, chain)}`,
     do: s.do,
     next: s.next,
     money: {
@@ -212,6 +222,7 @@ function reasonOf(path: string, c: SummaryContext): NullReason {
   if (path.startsWith("summary.record.")) return lookedReason(c.last);
   if (path === "payee.listings_declaring_paid_to") return "not_looked_up";
   if (path === "payee.past_payments") return c.unfinished.payee ? "could_not_read" : c.payee.status === "mismatch" ? "none_found" : "not_looked_up";
+  if (path === "payee.paid_to_listed_on") return lookedReason(c.elsewhere);
   if (path === "payee.listing" && c.payee.status === "not_checked") return c.unfinished.payee ? "could_not_read" : "not_looked_up";
   if (path.startsWith("payee.") && c.payee.status !== "not_checked") return "none_found";
   if (path.startsWith("delivery.")) {

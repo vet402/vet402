@@ -6239,6 +6239,7 @@ paths:
                     - eip155:8453:0x2222222222222222222222222222222222222222
                   listings_declaring_paid_to: null
                   past_payments: null
+                  paid_to_listed_on: null
                 delivery:
                   about: "vet402's own past purchases of this listing on Base. It does not say whether the request behind this transaction was answered."
                   status: delivered
@@ -6274,6 +6275,7 @@ paths:
                 null_reasons:
                   payee.listings_declaring_paid_to: not_looked_up
                   payee.past_payments: not_looked_up
+                  payee.paid_to_listed_on: not_looked_up
                 as_of: '2026-12-28T00:00:00.000Z'
                 documentation: https://vet402.com/docs/api
               schema:
@@ -6295,6 +6297,7 @@ paths:
                       declared_pay_tos_on_paid_network: { type: array, items: { type: string }, description: The entries of declared_pay_tos on the chain that was paid. }
                       listings_declaring_paid_to: { type: integer, nullable: true }
                       past_payments: { type: object, nullable: true, description: "Set with past_payee_match. The settled purchases vet402 made of this listing to this recipient on this chain.", properties: { settled_payments: { type: integer }, last_settled_at: { type: string, nullable: true } } }
+                      paid_to_listed_on: { type: object, nullable: true, description: "Looked up when status is mismatch. Up to three hosts whose current listing has paid_to as its first recipient on this chain. null with the reason none_found means no first recipient matched. A recipient further down a 402 is not searched.", properties: { hosts: { type: array, items: { type: string } }, more_hosts: { type: boolean } } }
                   delivery:
                     type: object
                     properties:

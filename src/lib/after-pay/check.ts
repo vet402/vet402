@@ -91,6 +91,8 @@ export type AfterPayResult = {
     listings_declaring_paid_to: number | null;
     /** この受取先へ vet402 自身が払い、着金を確かめた記録（past_payee_match のとき）。 */
     past_payments: { settled_payments: number; last_settled_at: string | null } | null;
+    /** mismatch の時だけ: 払った先を先頭の受取先に掲げる、今の掲載のホスト。無い時と読んでいない時は null（理由は null_reasons）。 */
+    paid_to_listed_on: PayToHosts | null;
   };
   delivery: {
     /** この欄が誰の、どの購入の話か。status より先に置く。 */
@@ -130,6 +132,9 @@ export type AfterPayDeliveryQuery = { url: string; method: string; network: stri
 /** vet402 自身の購入で着金を確かめた受取先（掲載の行 × 受取先）。 */
 export type PastPayee = { endpoint_id: string; pay_to: string; settled_payments: number; last_settled_at: string | null };
 
+/** 同じ受取先を掲げる今の掲載のホスト。1 つの住所を複数の売り手が使う事はあるので、名前だけを言い、良し悪しは言わない。 */
+export type PayToHosts = { hosts: string[]; more_hosts: boolean };
+
 /** 読んだ支払い。several_transfers は同じ宛先への送金が 2 本以上ある印で、答えの payment には載せない。 */
 export type PaymentRead = PaymentProof & { several_transfers?: true; transfer_unread?: true };
 
@@ -148,6 +153,11 @@ export type AfterPayDeps = {
   delivery: (q: AfterPayDeliveryQuery) => Promise<AfterPayDeliveryRecord | null>;
   /** 掲載の行（observatory_id）と網を渡し、vet402 の公開してよい購入で着金を確かめた受取先を読む。 */
   pastPayees?: (q: { endpointIds: string[]; network: string }) => Promise<PastPayee[]>;
+  /**
+   * payee_id（chain:address）を先頭の受取先に掲げる今の掲載のホスト。無ければ null。
+   * 402 の 2 番目より後の受取先は索引が無く、この読みでは見つからない（2026-12-28 の実測で、掲載中の受取先の 16%）。
+   */
+  payToHosts?: (payeeId: string) => Promise<PayToHosts | null>;
   /** 要約の record: vet402 自身が同じ網でこの出品へ払い、届いた最後の購入。 */
   lastDelivered?: (q: { endpointIds: string[]; network: string }) => Promise<LastDelivered | null>;
   /** 取引が入ったブロックの時刻（ISO 8601 UTC）。その網で読めなければ null。 */
@@ -362,6 +372,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     declared_pay_tos_on_paid_network: [],
     listings_declaring_paid_to: null,
     past_payments: null,
+    paid_to_listed_on: null,
   };
 
   // 要約だけに使う読み。失敗しても答えは返す。ブロックの時刻は照合を待たせずに読み始める。
@@ -434,6 +445,10 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
   }
   const payeeStatus: AfterPayPayeeStatus = compared ? compared.status : "no_listing";
   if (payeeStatus === "mismatch") grounds.push("paid_to_not_declared_pay_to");
+  const elsewhere: Looked<PayToHosts> =
+    payeeStatus === "mismatch" && deps.payToHosts
+      ? await looked(deps.payToHosts(partyIdOf(paidNetwork, payment.to)).then((value) => ({ state: "read" as const, value })))
+      : { state: "not_looked_up" };
   const shownCandidate = compared?.matched?.candidate ?? compared?.matchedCandidates[0] ?? candidates[0] ?? null;
   const payee: AfterPayResult["payee"] = {
     status: payeeStatus,
@@ -443,6 +458,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     ...declaredFields(compared?.declared ?? [], paidNetwork),
     listings_declaring_paid_to: declaringCount,
     past_payments: past ? { settled_payments: past.settled_payments, last_settled_at: past.last_settled_at } : null,
+    paid_to_listed_on: elsewhere.state === "read" ? elsewhere.value : null,
   };
 
   let delivery: AfterPayResult["delivery"];
@@ -514,7 +530,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
       };
     }
   }
-  return finish({ ...base, payee, delivery, last, unfinishedDelivery, severalListings });
+  return finish({ ...base, payee, delivery, last, unfinishedDelivery, severalListings, elsewhere });
 }
 
 function declaredFields(declared: string[], paidNetwork: string) {
@@ -543,6 +559,7 @@ type FinishParts = Parts & {
   severalListings?: boolean;
   paidAt: Promise<Looked<string>>;
   last?: Promise<Looked<LastDelivered>>;
+  elsewhere?: Looked<PayToHosts>;
   unfinishedPayee?: boolean;
   unfinishedDelivery?: boolean;
 };
@@ -559,6 +576,7 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
     transferUnread: parts.transferUnread === true,
     unfinished: { payee: parts.unfinishedPayee === true, delivery: parts.unfinishedDelivery === true },
     last,
+    elsewhere: parts.elsewhere ?? { state: "not_looked_up" },
     paidAt,
   };
   const summary = afterPaySummary(context);

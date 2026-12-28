@@ -40,6 +40,7 @@ export function shortTxText(r: AfterPayResult, input: { network: string; transac
     ...(how ? [how === "form" ? `Network: ${chain}, from the form of the transaction id` : `Network: ${chain}, from vet402's index of payments to listed sellers`] : []),
     paidLine(r),
     listing ? `Listing (payee.listing.url): ${listed ? `${method}${listed}` : "address not shown here, see the JSON"}. vet402 looked it up from the payment. You did not name a URL` : null,
+    r.payee.paid_to_listed_on?.hosts.length ? `Hosts that name the paid address (payee.paid_to_listed_on): ${r.payee.paid_to_listed_on.hosts.join(", ")}${r.payee.paid_to_listed_on.more_hosts ? " and more" : ""}` : null,
     `Tests: ${r.summary.record.tests}`,
     r.delivery.record_url ? `Record: ${r.delivery.record_url}` : null,
     `Next: ${r.summary.next}`,

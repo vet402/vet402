@@ -8117,6 +8117,7 @@
                   "documentation": "https://vet402.com/docs/api",
                   "null_reasons": {
                     "payee.listings_declaring_paid_to": "not_looked_up",
+                    "payee.paid_to_listed_on": "not_looked_up",
                     "payee.past_payments": "not_looked_up"
                   },
                   "payee": {
@@ -8137,6 +8138,7 @@
                     "listings_checked": 1,
                     "listings_declaring_paid_to": null,
                     "paid_to": "0x2222222222222222222222222222222222222222",
+                    "paid_to_listed_on": null,
                     "past_payments": null,
                     "status": "match"
                   },
@@ -8295,6 +8297,22 @@
                         "paid_to": {
                           "nullable": true,
                           "type": "string"
+                        },
+                        "paid_to_listed_on": {
+                          "description": "Looked up when status is mismatch. Up to three hosts whose current listing has paid_to as its first recipient on this chain. null with the reason none_found means no first recipient matched. A recipient further down a 402 is not searched.",
+                          "nullable": true,
+                          "properties": {
+                            "hosts": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "more_hosts": {
+                              "type": "boolean"
+                            }
+                          },
+                          "type": "object"
                         },
                         "past_payments": {
                           "description": "Set with past_payee_match. The settled purchases vet402 made of this listing to this recipient on this chain.",
