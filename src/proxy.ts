@@ -7,7 +7,8 @@ import { wantsDocsJson } from "@/lib/docs/docs-index";
 import { urlPrefixResponse } from "@/lib/url-prefix/proxy";
 import { shortUrlResponse } from "@/lib/short-url/proxy";
 import { prefersMarkdown } from "@/lib/front-door/accept";
-import { ENTRY_PATH, markdownPathFor, NEGOTIATED_HEADER } from "@/lib/front-door/paths";
+import { NO_TEXT_VERSION_TEXT } from "@/lib/front-door/not-found-text";
+import { ENTRY_PATH, isMdOfPageWithoutMd, markdownPathFor, namedRecordMarkdownPath, NEGOTIATED_HEADER } from "@/lib/front-door/paths";
 import { isToolRead } from "@/lib/front-door/tool-reader";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -39,14 +40,26 @@ export async function proxy(request: NextRequest) {
   if (shortUrl) return shortUrl;
   // 2026-12-28: 文字だけの版がある頁を、text/markdown を名指しした相手と道具（src/lib/front-door/tool-reader.ts）には文字で返す。
   // ブラウザ・検索の巡回・カードの取得の答えは、この先で今までどおり HTML を作る。
-  const markdownPath = request.method === "GET" || request.method === "HEAD" ? markdownPathFor(request.nextUrl.pathname) : null;
-  if (markdownPath && (prefersMarkdown(request.headers.get("accept")) || isToolRead(request.headers))) {
-    const to = request.nextUrl.clone();
-    to.pathname = markdownPath;
-    to.search = "";
-    const forwarded = new Headers(request.headers);
-    forwarded.set(NEGOTIATED_HEADER, "1");
-    return NextResponse.rewrite(to, { request: { headers: forwarded } });
+  if (request.method === "GET" || request.method === "HEAD") {
+    const path = request.nextUrl.pathname;
+    const wantsText = prefersMarkdown(request.headers.get("accept")) || isToolRead(request.headers);
+    const markdownPath = namedRecordMarkdownPath(path) ?? (wantsText ? markdownPathFor(path) : null);
+    if (markdownPath) {
+      const limited = isRecordPagePath(path) ? await recordPageRateLimitResponse(request, true) : null;
+      if (limited) return limited;
+      const to = request.nextUrl.clone();
+      to.pathname = markdownPath;
+      to.search = "";
+      const forwarded = new Headers(request.headers);
+      forwarded.set(NEGOTIATED_HEADER, "1");
+      return NextResponse.rewrite(to, { request: { headers: forwarded } });
+    }
+    if (isMdOfPageWithoutMd(path)) {
+      return new NextResponse(NO_TEXT_VERSION_TEXT, {
+        status: 404,
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },
+      });
+    }
   }
   // /docs is HTML only when Accept includes text/html. Other clients keep the 308.
   // A 308 from this proxy drops the body (Next replaces it with the Location path).
