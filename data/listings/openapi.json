@@ -7774,7 +7774,7 @@
                       "last_delivered_at": "2026-12-27T06:30:00.000Z",
                       "last_paid_to": "0x2222222222222222222222222222222222222222",
                       "last_price": "0.01 USDC",
-                      "tests": "vet402's own past purchases on Base in 30 days: 12 paid, 12 delivered"
+                      "tests": "vet402's own past purchases on Base in 30 days: 12 paid attempts, 12 delivered, 0 settled without a usable response"
                     }
                   },
                   "type": "after_pay.v1"

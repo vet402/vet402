@@ -131,7 +131,7 @@ export type AfterPayDeliveryQuery = { url: string; method: string; network: stri
 export type PastPayee = { endpoint_id: string; pay_to: string; settled_payments: number; last_settled_at: string | null };
 
 /** 読んだ支払い。several_transfers は同じ宛先への送金が 2 本以上ある印で、答えの payment には載せない。 */
-export type PaymentRead = PaymentProof & { several_transfers?: true };
+export type PaymentRead = PaymentProof & { several_transfers?: true; transfer_unread?: true };
 
 /** 混んでいて読めなかった、など、待てば読める読みの失敗。答え全体を捨てず、その欄だけ「読めなかった」にする。 */
 export class AfterPayReadUnfinished extends Error {}
@@ -350,7 +350,7 @@ function assetsReadText(payment: PaymentProof): string {
 export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): Promise<AfterPayResult> {
   const asOf = (deps.now ?? (() => new Date()))().toISOString();
   const until = deps.budgetMs === undefined ? null : Date.now() + deps.budgetMs;
-  const { several_transfers: several, ...payment } = await deps.proof({ network: input.network, transaction: input.transaction, payer: input.payer });
+  const { several_transfers: several, transfer_unread: unread, ...payment } = await deps.proof({ network: input.network, transaction: input.transaction, payer: input.payer });
   const grounds: AfterPayGround[] = [];
   const notChecked = {
     status: "not_checked" as const,
@@ -371,7 +371,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
   };
   const paidAt: Promise<Looked<string>> =
     deps.paidAt && payment.block !== null ? looked(deps.paidAt(payment)) : Promise.resolve({ state: "not_looked_up" });
-  const base = { payment, grounds, asOf, input, severalTransfers: several === true, paidAt };
+  const base = { payment, grounds, asOf, input, severalTransfers: several === true, transferUnread: unread === true, paidAt };
 
   if (payment.status !== "confirmed") {
     grounds.push(
@@ -449,9 +449,10 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
   let unfinishedDelivery = false;
   let last: Promise<Looked<LastDelivered>> = Promise.resolve({ state: "not_looked_up" });
   const distinctUrls = new Set((compared?.matchedCandidates ?? []).map((c) => `${c.ref.method} ${c.ref.canonical_url}`));
+  const severalListings = matchedBy === "payee_index" && distinctUrls.size > 1;
   if (!shownCandidate) {
     delivery = emptyDelivery("not_checked", paidNetwork, "vet402 lists no endpoint for this URL or recipient.");
-  } else if (matchedBy === "payee_index" && distinctUrls.size > 1) {
+  } else if (severalListings) {
     delivery = emptyDelivery(
       "not_checked",
       paidNetwork,
@@ -459,7 +460,9 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     );
   } else {
     if (deps.lastDelivered) {
-      const endpointIds = [...new Set(candidates.map((c) => c.ref.observatory_id).filter((id) => id !== null))];
+      const shown = shownCandidate.ref;
+      const sameListing = candidates.filter((c) => c.ref.method === shown.method && c.ref.canonical_url === shown.canonical_url);
+      const endpointIds = [...new Set(sameListing.map((c) => c.ref.observatory_id).filter((id) => id !== null))];
       last = looked(deps.lastDelivered({ endpointIds, network: paidNetwork }).then((value) => ({ state: "read" as const, value })));
     }
     const record = await within(
@@ -511,7 +514,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
       };
     }
   }
-  return finish({ ...base, payee, delivery, last, unfinishedDelivery });
+  return finish({ ...base, payee, delivery, last, unfinishedDelivery, severalListings });
 }
 
 function declaredFields(declared: string[], paidNetwork: string) {
@@ -530,10 +533,14 @@ type Parts = {
   grounds: AfterPayGround[];
   asOf: string;
   input: AfterPayInput;
+  /** 同じ宛先への送金が 2 本以上あり、payment.amount はそのうちの 1 本。 */
+  severalTransfers?: boolean;
+  /** 支払いの送金はあるが、額か相手を読めなかった（無かったとは言わない）。 */
+  transferUnread?: boolean;
 };
 
 type FinishParts = Parts & {
-  severalTransfers: boolean;
+  severalListings?: boolean;
   paidAt: Promise<Looked<string>>;
   last?: Promise<Looked<LastDelivered>>;
   unfinishedPayee?: boolean;
@@ -547,7 +554,9 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
     payee: parts.payee,
     delivery: parts.delivery,
     payerSent: parts.input.payer !== null,
-    severalTransfers: parts.severalTransfers,
+    severalTransfers: parts.severalTransfers === true,
+    severalListings: parts.severalListings === true,
+    transferUnread: parts.transferUnread === true,
     unfinished: { payee: parts.unfinishedPayee === true, delivery: parts.unfinishedDelivery === true },
     last,
     paidAt,
@@ -589,6 +598,8 @@ export function refundSummary(parts: Parts): string {
       lines.push(`Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. vet402 read a transfer from ${payment.from} and could not read its recipient.`);
     } else if (parts.input.payer && payment.payer_found === false) {
       lines.push(`Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. ${reads} The transfers of those assets in it do not come from ${parts.input.payer}.`);
+    } else if (parts.transferUnread) {
+      lines.push(`Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. ${reads} It could not read the amount of the payment in this transaction.`);
     } else {
       lines.push(
         `Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. ${reads} It found none of them${parts.input.payer ? ` from ${parts.input.payer}` : ""} in this transaction. A transfer of another asset is not checked here.`,
@@ -598,6 +609,7 @@ export function refundSummary(parts: Parts): string {
     lines.push(
       `Payment: transaction ${payment.tx} on ${payment.network}, confirmed in block ${payment.block ?? "unknown"}, moved ${payment.amount ?? "an unknown amount"} atomic units of ${payment.asset ?? "an unknown asset"} from ${payment.from ?? "an unknown sender"} to ${payment.to}.${payment.explorer ? ` Explorer: ${payment.explorer}` : ""}`,
     );
+    if (parts.severalTransfers) lines.push("This transaction has several transfers to that address. The amount above is one of them.");
     const l = payee.listing;
     const declaredCount = payee.declared_pay_tos_total;
     if (payee.status === "match" && l) {

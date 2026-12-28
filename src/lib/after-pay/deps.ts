@@ -182,12 +182,12 @@ export async function lastDelivered(q: { endpointIds: string[]; network: string 
 }
 
 /** 取引が入ったブロックの時刻。EVM の網だけを読む（ほかの網は not_looked_up）。 */
-export async function paidAt(payment: PaymentProof): Promise<Looked<string>> {
+export async function paidAt(payment: PaymentProof, clientFor: typeof evmVerifyClientFor = evmVerifyClientFor): Promise<Looked<string>> {
   const net = classifyPaymentNetwork(payment.network);
   if (payment.block === null || net.kind !== "supported" || (net.network.kind !== "evm" && net.network.kind !== "tempo")) {
     return { state: "not_looked_up" };
   }
-  const client = net.network.kind === "tempo" ? await defaultTempoVerifyClient() : evmVerifyClientFor(net.network.chain);
+  const client = net.network.kind === "tempo" ? await defaultTempoVerifyClient() : clientFor(net.network.chain);
   if (!client) return { state: "could_not_read" };
   const block = await client.getBlock({ blockNumber: BigInt(payment.block) });
   return { state: "read", value: new Date(Number(block.timestamp) * 1000).toISOString() };
@@ -217,7 +217,7 @@ export function productionAfterPayAnswerDeps(): AfterPayDeps | null {
       }
     },
     lastDelivered,
-    paidAt,
+    paidAt: (payment) => paidAt(payment),
     budgetMs: AFTER_PAY_BUDGET_MS,
   };
 }

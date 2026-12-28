@@ -113,21 +113,24 @@ export async function runCheckPaymentProof(
 
 /**
  * 支払いの読み（payer を渡すとその財布から出た送金だけ）。after-pay が使う。誤りは runCheckPaymentProof と同じ語で投げる。
- * several_transfers は同じ宛先への送金が 2 本以上ある印（amount はそのうち一番大きい 1 本）。公開の payment には載せない。
+ * several_transfers は同じ宛先への送金が 2 本以上ある印（amount はそのうちの 1 本）。
+ * transfer_unread は支払いの送金はあるが額を読めなかった印。どちらも公開の payment には載せない。
  */
 export async function readPaymentProof(
   input: { network: string; transaction: string; payer: string | null },
   deps?: PaymentProofDeps,
-): Promise<PaymentProof & { several_transfers?: true }> {
+): Promise<PaymentProof & { several_transfers?: true; transfer_unread?: true }> {
   let several = false;
+  let unread = false;
   try {
     const read = await withTimeout(
       buildProof(input, deps, (movement) => {
-        several = movement.ambiguous === true && movement.recipientUndecided !== true;
+        several = movement.severalTransfers === true || (movement.ambiguous === true && movement.recipientUndecided !== true);
+        unread = movement.transferUnread === true;
       }),
       deps?.timeoutMs ?? PAYMENT_PROOF_RPC_TIMEOUT_MS,
     );
-    return several ? { ...read, several_transfers: true } : read;
+    return { ...read, ...(several ? { several_transfers: true as const } : {}), ...(unread ? { transfer_unread: true as const } : {}) };
   } catch (error) {
     if (error instanceof ProofInputError) throw new Error(error.code);
     throw new Error("payment_proof_unavailable");

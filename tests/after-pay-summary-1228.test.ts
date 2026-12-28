@@ -29,7 +29,7 @@ const OBS = "00000000-0000-4000-8000-0000000000a1";
 const URL_A = "https://seller.example/v1/q";
 const PAID_AT = "2026-12-26T00:08:22.000Z";
 const LAST: LastDelivered = { pay_to: SELLER, asset: BASE_USDC, amount_units: "7000", delivered_at: "2026-11-28T18:01:54Z" };
-const TESTS = "vet402's own past purchases on Base in 30 days: 1 paid, 1 delivered";
+const TESTS = "vet402's own past purchases on Base in 30 days: 1 paid attempts, 1 delivered, 0 settled without a usable response";
 
 type Move = { asset?: string; from?: string; to: string; amount: bigint };
 type Chain = Move[] | "missing" | "failed" | "down";
@@ -166,7 +166,7 @@ const SCENES: Record<string, [Scene, Want]> = {
   ],
   "同じ宛先への 2 本": [
     { chain: [...pay(3000n), ...pay(4000n)] },
-    { answer: "0.004 USDC, the largest of several transfers to one address, moved on Base to a recipient this listing names.", next: CLOSE, do: "do_not_pay_again", moved: "yes", amount: "0.004 USDC", to: SELLER, vs: "not_compared" },
+    { answer: "0.004 USDC, one of several transfers to one address, moved on Base to a recipient this listing names.", next: CLOSE, do: "do_not_pay_again", moved: "yes", amount: "0.004 USDC", to: SELLER, vs: "not_compared" },
   ],
   "宛先の違う 2 本": [
     { chain: [...pay(9000n), ...pay(1000n, FEE)] },
@@ -182,11 +182,11 @@ const SCENES: Record<string, [Scene, Want]> = {
   ],
   "読む資産の送金が無い": [
     { chain: pay(7000n, SELLER, { asset: OTHER_TOKEN }) },
-    { answer: "This transaction succeeded on Base, and vet402 read no transfer of USDC or EURC in it.", next: "Do not pay again yet. Open payment.explorer. vet402 does not read transfers of other assets here.", do: "do_not_pay_again_yet", moved: "unknown", amount: null, to: null, vs: "not_compared" },
+    { answer: "This transaction succeeded on Base, and vet402 could not read a transfer of USDC or EURC in it.", next: "Do not pay again yet. Open payment.explorer. vet402 does not read transfers of other assets here.", do: "do_not_pay_again_yet", moved: "unknown", amount: null, to: null, vs: "not_compared" },
   ],
   "失敗した取引": [
     { chain: "failed" },
-    { answer: "This transaction failed on Base and moved no payment.", next: "Do not pay again yet. The same signed payment can still settle in another transaction. Sign a new one after the first has expired and the chain shows it unused.", do: "do_not_pay_again_yet", moved: "no", amount: null, to: null, vs: "not_compared" },
+    { answer: "This transaction failed on Base and moved no payment.", next: "Do not pay again yet. The signed payment may still be usable until it expires. Sign a new one after it has expired and the chain shows it was not used.", do: "do_not_pay_again_yet", moved: "no", amount: null, to: null, vs: "not_compared" },
   ],
   "見つからない・まだ確定していない": [
     { chain: "missing" },

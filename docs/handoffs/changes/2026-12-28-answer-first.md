@@ -33,3 +33,7 @@ after-pay は取引の番号から始まり、署名の番号と期限を持た�
 - 欄が増えるだけ。`npm run listings:generate` 済み。
 - after-pay は DB の読みが1本（最後に届いた購入）、EVM と Tempo ではブロックの読みが1本増える。どちらも失敗しても答えは返る。
 - 払う前の答えへの組み込みはこの変更に入っていない（型だけ用意した）。
+- MCP の `check_after_payment` は、チェーンを読めなかった時の本文が、共通の失敗文から `summary` つきの JSON に変わる（`isError` と HTTP 503 は同じ）。
+- 要約の材料は `src/lib/after-pay/facts.ts` で「読めた・読めなかった・対象外・決められない」に分けた値だけ。場面を足す時はここに事実を足し、`tests/after-pay-scenes-1228.test.ts` の表に文を足す。
+- url を渡さない時の掲載は vet402 が引いた物なので、「合った」と言わず、`payee.listing.url` の確認を先に求める。
+- `record.tests` は、試行・届いた・決済されたが使える答えが無い、の 3 つを書く。
