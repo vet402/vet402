@@ -39,6 +39,8 @@ export type SummaryContext = {
 };
 
 const COMPARE_402 = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
+/** 402 を残していない時の代わりの手。今の 402 は払った時の物とは限らないと、同じ文で言う。 */
+const NO_402 = "If you did not keep that 402, GET https://vet402.com/api/v1/diagnose with the url and method you paid reads the seller's current one, which can have changed since.";
 const SEND_BASIS = "send the seller refund_basis.summary";
 const UNSEEN = "vet402 did not see the response to your request.";
 
@@ -182,7 +184,7 @@ export function afterPaySummary(c: SummaryContext): AnswerSummary {
   return {
     answer: `${s.answer}${elsewhereText(c.elsewhere, chain)}`,
     do: s.do,
-    next: s.next,
+    next: s.next.includes("the 402 you accepted") ? `${s.next} ${NO_402}` : s.next,
     money: {
       moved: s.moved,
       amount: s.moved === "yes" && f.amount.is === "read" ? amountText(f.amount.value) : null,
