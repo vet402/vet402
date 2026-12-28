@@ -349,13 +349,19 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
     listPaidCheckRowsToResolve: (limit) =>
       many(sql`
         SELECT ${COLS} FROM payment_authorizations
-        WHERE product = 'paid_check'
+        WHERE product IN ('paid_check', 'paid_find')
           AND (
             state IN ('received', 'pending', 'released')
             OR (state = 'settling' AND lease_until <= now())
           )
-        ORDER BY created_at ASC
+        ORDER BY COALESCE(last_chain_check_at, created_at) ASC, nonce ASC
         LIMIT ${limit}`),
+
+    markChainChecked: (k) =>
+      updated(sql`
+        UPDATE payment_authorizations SET last_chain_check_at = now()
+        WHERE ${keyWhere(k)} AND state IN ('received', 'settling', 'pending', 'released')
+        RETURNING 1`),
 
     listSettledUnfulfilledPro: (limit) =>
       many(sql`

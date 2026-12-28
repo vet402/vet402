@@ -10,7 +10,7 @@ import { withPaidKeyGate, type PaidKeyGate } from "@/lib/paid-check/key-gate";
 import { checkSignature, paymentRequirements } from "@/lib/x402/base-usdc";
 import type { PaymentStore } from "@/lib/payments/core/store";
 import { createPgPaymentStore } from "@/lib/payments/core/store-pg";
-import { paymentCoreBlocked, paymentCoreBlockedError, paymentCoreNotReadyResponse, paymentCoreStoreMode } from "@/lib/paid-check/route-store";
+import { PAID_FIND_ROUTE, paymentCoreBlocked, paymentCoreBlockedError, paymentCoreNotReadyResponse, paymentCoreStoreMode } from "@/lib/paid-check/route-store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import { createProUsdcChainResolver } from "@/lib/billing/pro-usdc-chain-resolver";
 import { getDb } from "@/lib/db/client";
@@ -172,13 +172,13 @@ async function answerPaidFind(
     now,
     settleStartBy: SETTLE_START_BY_MS,
     product: "paid_find",
-    ledgerRoute: "paid:find",
+    ledgerRoute: PAID_FIND_ROUTE,
     // 同じ認可を同じ URL に再送すれば、同じ問いの答えを返す。別の q/url は 409 payment_bound_to_another_request で、
     // 「最初の URL に送れば答えが出る」と言い、元の問いは返さない。払い終えた署名はチェーンから誰でも組み直せるので、
     // 元の答えを返すと、財布のアドレスを見た人に、その人が何を探したかが分かる（2026-12-23）。
     // settle 前で止まった行と pending は、Pro と同じく先にチェーンを読んで決める。
     // settled なら facilitator を呼ばない。failed ならその理由の 402（payment_already_used ではない）。
-    // まだ使われていなければ、find には sweep が無いのでここで 1 回 settle する。
+    // まだ使われていなければ、ここで 1 回 settle する（5 分ごとの見回りは読むだけで、settle しない）。
     resolveBeforeResettle: true,
     r: RESPONDERS,
     refuseNewPayment: keyGate.refuseNewPayment,

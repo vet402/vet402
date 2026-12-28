@@ -31,6 +31,7 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
   const accounts = new Map<string, MemoryAccountPro>();
   const settledAt = new Map<string, number>();
   const createdAt = new Map<string, number>();
+  const chainCheckedAt = new Map<string, number>();
 
   const view = (r: Stored): PaymentRow => {
     const { leaseToken: _t, leaseUntil, ...rest } = r;
@@ -316,13 +317,20 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     async listPaidCheckRowsToResolve(limit) {
       const out: PaymentRow[] = [];
       for (const r of rows.values()) {
-        if (r.product !== "paid_check") continue;
+        if (r.product !== "paid_check" && r.product !== "paid_find") continue;
         const seen = view(r);
         if (!proRowNeedsChainRead(seen)) continue;
         out.push(seen);
       }
-      out.sort((a, b) => a.nonce.localeCompare(b.nonce));
+      const queuedAt = (r: PaymentRow) => chainCheckedAt.get(paymentKey(r)) ?? createdAt.get(paymentKey(r)) ?? 0;
+      out.sort((a, b) => queuedAt(a) - queuedAt(b) || a.nonce.localeCompare(b.nonce));
       return out.slice(0, limit);
+    },
+    async markChainChecked(k) {
+      const r = get(k);
+      if (!r || r.state === "settled" || r.state === "failed") return false;
+      chainCheckedAt.set(paymentKey(k), now());
+      return true;
     },
     async listSettledUnfulfilledPro(limit) {
       const out: PaymentRow[] = [];
