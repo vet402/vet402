@@ -5,3 +5,5 @@
 **なぜ**: 困った AI は困りごとの文そのもので検索し、題と冒頭が答えになっている頁を引く。届いた率は頁ごとに分母が違うので、違いを同じ文で言う。
 
 **影響**: 頁の数字と SQL は変えていない。`/errors/[slug]` の「金は動いたか」の節は `src/components/errors/MoneyCheck.tsx` へ移した（出る物は同じ）。`CHECK_SELLER` の題を変えたので、題を持つ試験の文字列も新しい題にした。
+
+**足した決まり**: エラー文の頁・索引・困りごとの頁で「署名し直す・残高を足す」と言う欄は、同じ欄で EXPIRED UNUSED を待つと書く。`/x402` の説明と手順の 8 頁は `readDecoration` で記録を読み、読めない時は数を書かずに本文を出す。読めない画面のままなのは、数字が本体の 4 頁（statistics・bazaar-price-drift・seller-disputes・chains/[slug]/sellers）。どちらも `tests/reach-pages.test.ts` が見る。

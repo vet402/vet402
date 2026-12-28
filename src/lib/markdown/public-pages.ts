@@ -3,14 +3,14 @@
 // 入口: BUCKET_ROWS、COPIED_PROSE、INTEGRITY_ABSTRACT、renderCheckASellerMarkdown、renderSellerReputationApiMarkdown、renderTrustScoreMarkdown、renderAgentPaymentSafetyMarkdown、renderGlossaryMarkdown、renderIntegrityMarkdown、renderStatisticsMarkdown、renderErc8004Markdown、renderMethodologyMarkdown。
 // ============================================================
 import { keylessMcpDailyNote } from "@/lib/api/keyless-limits";
-import { CHECK_SELLER, GUIDE_UPDATED } from "@/components/site/x402-answers";
+import { CHECK_SELLER } from "@/components/site/x402-answers";
 import { GLOSSARY } from "@/app/x402/glossary/page";
 import { ERC8004_FAQ, ERC8004_PAGE_DESCRIPTION, ERC8004_TERMS } from "@/app/erc-8004/page";
 import { DOES_NOT_TEXT, L1_USER_AGENT } from "@/app/integrity/page";
 import { integrity13Active } from "@/lib/integrity/integrity-copy";
 import { integrityTermsAt } from "@/lib/integrity/integrity-page-terms";
 import { publishedDecisionRulesVersion } from "@/lib/decision/rules-text";
-import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_SECTIONS, CHECK_SELLER_STEPS } from "@/lib/x402/check-a-seller-sections";
+import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_SECTIONS, CHECK_SELLER_STEPS, CHECK_SELLER_UPDATED } from "@/lib/x402/check-a-seller-sections";
 import { SELLER_REPUTATION_API, SELLER_REPUTATION_CHECK_FIELDS, SELLER_REPUTATION_API_PUBLISHED } from "@/lib/x402/seller-reputation-sections";
 import { TRUST_SCORE_PAGE, TRUST_SCORE_PUBLISHED } from "@/lib/x402/trust-score-sections";
 import {
@@ -126,7 +126,7 @@ export function renderCheckASellerMarkdown(): string {
     CHECK_SELLER_SECTIONS.compareTerms.body,
     "",
     `Canonical HTML: ${SITE_URL}${s.path}`,
-    `Updated: ${GUIDE_UPDATED}`,
+    `Updated: ${CHECK_SELLER_UPDATED}`,
   ];
   return lines.join("\n");
 }

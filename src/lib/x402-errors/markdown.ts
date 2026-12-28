@@ -23,7 +23,7 @@ export function renderX402ErrorsMarkdown(): string {
   return [
     `# ${X402_ERRORS_TITLE}`,
     INDEX_TEXT.lead,
-    `No error text, and the seller answers 402 again? [${STILL_402.title}](${SITE_URL}${STILL_402_PATH}.md)`,
+    `You paid, and the seller answers 402 again? [${STILL_402.title}](${SITE_URL}${STILL_402_PATH}.md)`,
     [`| Error text | What it means | ${INDEX_COLUMN_LABELS.money} | ${INDEX_COLUMN_LABELS.next} | Raised by |`, "| --- | --- | --- | --- | --- |", ...rows].join("\n"),
     INDEX_TEXT.sources,
     `HTML: ${SITE_URL}/errors`,

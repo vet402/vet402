@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
-import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
+import { readDecoration } from "@/lib/public/records-read";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
@@ -8,7 +7,7 @@ import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { TableScroll } from "@/components/site/TableScroll";
 import { freeRangeSentence } from "@/lib/api/keyless-limits";
-import { WAYS_LEAD, WAYS_TABLE_HEAD, WAYS_TABLE_NOTE, WAYS_TABLE_ROWS } from "@/lib/x402/ways-to-check-table";
+import { WAYS_LEAD, WAYS_TABLE_CHECKED, WAYS_TABLE_HEAD, WAYS_TABLE_NOTE, WAYS_TABLE_ROWS } from "@/lib/x402/ways-to-check-table";
 import { CHECK_SELLER } from "@/components/site/x402-answers";
 
 const PATH = "/x402/ways-to-check-a-seller";
@@ -18,6 +17,7 @@ const H1 = "Ways to check an x402 seller before paying";
 const DESCRIPTION =
   "Five ways to learn about an x402 seller before paying: the payment flow, the 402 response, public indexes, and vet402 purchase records.";
 
+const UPDATED = "2026-12-28";
 const CITED_2026_11_15 = "2026-11-15 UTC";
 
 export const metadata: Metadata = {
@@ -31,16 +31,14 @@ export const metadata: Metadata = {
 
 export default async function WaysToCheckSellerPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
-  const statsRead = await readRecord(() => getObservatoryStatsCached());
-  if (isRecordsUnread(statsRead)) {
-    return <PublicRecordsFailedPage title={H1} />;
-  }
-  const stats = statsRead;
+  // 件数は飾り。読めなくても手順と表は出す（その時は数を書かない）。
+  const stats = await readDecoration(() => getObservatoryStatsCached(), null);
   const article = articleJsonLd({
     headline: H1,
     description: DESCRIPTION,
     path: PATH,
     datePublished: "2026-11-16",
+    dateModified: UPDATED,
   });
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -60,7 +58,7 @@ export default async function WaysToCheckSellerPage() {
           </div>
           <div className="page-meta-col">
             <span>vet402</span>
-            <span>2026-11-16</span>
+            <span>{UPDATED}</span>
           </div>
         </div>
 
@@ -94,6 +92,7 @@ export default async function WaysToCheckSellerPage() {
         <p className="doc-p">
           {WAYS_TABLE_NOTE} {freeRangeSentence()}
         </p>
+        <p className="doc-p">{WAYS_TABLE_CHECKED}</p>
         <p className="doc-p">
           Each option below states what to look at, when to look at it, and where the description comes from.
         </p>

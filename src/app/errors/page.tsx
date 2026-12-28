@@ -35,7 +35,7 @@ export default async function X402ErrorsPage() {
         <h1 className="page-title mt-8">{X402_ERRORS_TITLE}</h1>
         <p className="doc-p">{INDEX_TEXT.lead}</p>
         <p className="doc-p">
-          No error text, and the seller answers 402 again?{" "}
+          You paid, and the seller answers 402 again?{" "}
           <Link href={STILL_402_PATH} className="doc-link relative py-4">
             {STILL_402.title}
           </Link>

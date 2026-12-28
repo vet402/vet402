@@ -2,7 +2,7 @@
 import "./helpers/css-module-stub";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import nextConfig from "../next.config";
@@ -24,7 +24,7 @@ import { renderX402ErrorsMarkdown } from "@/lib/x402-errors/markdown";
 import { renderStill402Markdown, STILL_402, STILL_402_PATH, STILL_402_SEEN } from "@/lib/x402-errors/still-402";
 import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_STEPS } from "@/lib/x402/check-a-seller-sections";
 import { REFUNDS_LEAD_ANSWER } from "@/lib/x402/refunds-answers";
-import { WAYS_LEAD, WAYS_TABLE_HEAD, WAYS_TABLE_ROWS } from "@/lib/x402/ways-to-check-table";
+import { WAYS_LEAD, WAYS_TABLE_CHECKED, WAYS_TABLE_HEAD, WAYS_TABLE_ROWS } from "@/lib/x402/ways-to-check-table";
 
 const read = (p: string) => readFileSync(p, "utf8");
 const SEEN = { payments: 4, listings: 3, payees: 2, settled: 1 };
@@ -39,6 +39,8 @@ test("困りごとの頁: 題は困りごとの文、冒頭で金の状態を断
   const text = strings(STILL_402).join("\n");
   assert.doesNotMatch(text, /\b(retry the payment|pay again|try the payment again)\b/i);
   for (const s of strings(STILL_402).filter((x) => /\bsign (a|one) new\b/i.test(x))) assert.match(s, /EXPIRED UNUSED/, s);
+  // 条件を直して署名し直す原因は、その欄だけを読んでも EXPIRED UNUSED を待つと分かる。
+  for (const slug of ["insufficient-funds", "no-matching-payment-requirements"]) assert.match(STILL_402.causes.find((c) => (c.slugs as readonly string[]).includes(slug))!.fix, /^Wait until the check says EXPIRED UNUSED/, slug);
   assert.ok(STILL_402.next.some((s) => /EXPIRED UNUSED/.test(s)) && STILL_402.next.some((s) => /STILL OPEN, wait/.test(s)));
 });
 
@@ -81,7 +83,6 @@ test("索引の表と .md: 全部のエラー文に「金は動いたか」と�
     const c = INDEX_COLUMNS[e.slug]!;
     if (e.money === "signed") assert.match(c.money, /may have|does not say|if you had not signed yet/, e.slug);
     else assert.match(c.money, /signed nothing/, e.slug);
-    if (/\bsign again\b/i.test(c.next)) assert.match(c.next, /before you sign again|EXPIRED UNUSED/, e.slug);
     assert.ok(md.includes(`| ${c.money} | ${c.next} |`), e.slug);
     assert.ok(html.includes(c.money) && html.includes(c.next), e.slug);
   }
@@ -99,7 +100,7 @@ test("索引と、エラー文の頁と、困りごとの頁がつながり、si
 
 test("check-a-seller: 手順 3 行と 1 行のコマンドが .md の先頭にあり、最初の語 5 つの意味を全部言う", () => {
   assert.equal(CHECK_SELLER_STEPS.length, 3);
-  assert.match(CHECK_SELLER_COMMAND, /^curl -sL 'https:\/\/vet402\.com\/api\/v1\/check\?url=https:\/\/[^'\s]+'$/);
+  assert.match(CHECK_SELLER_COMMAND, /^curl -sLG 'https:\/\/vet402\.com\/api\/v1\/check' --data-urlencode 'url=https:\/\/[^'\s]+'$/);
   assert.match(CHECK_SELLER_COMMAND_NOTE, /' as %27/);
   assert.match(CHECK_SELLER_STEPS[1]!, /ALLOW: go to step 3\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* unknown.* NOT CHECKED .* do not pay on it\./);
   const md = renderCheckASellerMarkdown();
@@ -112,12 +113,14 @@ test("check-a-seller: 手順 3 行と 1 行のコマンドが .md の先頭に�
 test("比較の表: 種類で比べ、vet402 の足りない所も書き、製品名を書かない", () => {
   for (const row of WAYS_TABLE_ROWS) {
     assert.equal(row.length, WAYS_TABLE_HEAD.length);
-    assert.match(row.at(-1)!, /^\d{4}-\d{2}-\d{2}$/);
   }
   assert.doesNotMatch(strings(WAYS_TABLE_ROWS).join("\n"), /x402scan|watch402|coinbase|stripe/i);
   const own = WAYS_TABLE_ROWS.find((r) => /vet402/.test(r[0]!))!;
   assert.match(own[3]!, /have no record.*no promise.*30 days/);
   assert.equal(L1_FRESH_DAYS, 30);
+  // 日付は、確かめた物の名と一緒に 1 か所だけ。表の全部の行を確かめたとは書かない。
+  assert.doesNotMatch(strings([WAYS_TABLE_HEAD, WAYS_TABLE_ROWS]).join("\n"), /20\d\d-|checked/i);
+  assert.match(WAYS_TABLE_CHECKED, /^Checked on \d{4}-\d{2}-\d{2}: the first two rows against .* and the quotes/);
   assert.match(read("src/app/x402/ways-to-check-a-seller/page.tsx"), /WAYS_TABLE_ROWS\.map/);
 });
 
@@ -153,10 +156,36 @@ test("返金の頁: 見出しのすぐ下が答えで、返金の道が無いと
 });
 
 test("新しい文は公開の文の決まりに合う", () => {
-  const texts = [STILL_402, INDEX_COLUMNS, CHECK_SELLER_STEPS, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER, WAYS_LEAD, WAYS_TABLE_HEAD, WAYS_TABLE_ROWS, DELIVERY_SHARE_NOTE, REFUNDS_LEAD_ANSWER].flatMap(strings);
+  const texts = [STILL_402, INDEX_COLUMNS, CHECK_SELLER_STEPS, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER, WAYS_LEAD, WAYS_TABLE_CHECKED, WAYS_TABLE_HEAD, WAYS_TABLE_ROWS, DELIVERY_SHARE_NOTE, REFUNDS_LEAD_ANSWER].flatMap(strings);
   for (const t of texts) {
     assert.doesNotMatch(t, /\b(we|our|us)\b/i, t);
     assert.doesNotMatch(t, /[—–;]|, not |\b(guarantee|insurance|audited)/i, t);
     for (const term of ASSERTIVE_TERMS) assert.doesNotMatch(t.replace(/ only (if|after|when|for|once) /g, " "), term.pattern, `${term.name}: ${t}`);
   }
+});
+
+/** 署名し直す・払い直す・残高を足す・条件を直す、と言う文。禁止の文、「…する前に」、署名が無い時だけの文は除く。 */
+const RESIGN = /\b(sign(ing)? (a |one |the )?(new|again|once more)|sign the new terms|pay (again|for the corrected)|add funds|top up|topped up|fix the sign|(add|put) (an|the) id\b)/i;
+const SAFE = /^(Do not|If no earlier call|On a first request)\b|\b(before you|until you)\b/i;
+const holes = (field: string): string[] =>
+  /EXPIRED UNUSED/.test(field) ? [] : field.split(/(?<=\.)\s+/).filter((s) => RESIGN.test(s) && !SAFE.test(s));
+
+test("エラー文の頁・索引・困りごとの頁: 署名し直す・残高を足すと言う欄は、同じ欄で EXPIRED UNUSED を待つ", () => {
+  // 物差しが働くこと。
+  assert.equal(holes("Check the chain. Then add an id under extensions and sign once more.").length, 1);
+  assert.equal(holes("Fix the signing domain.").length, 1);
+  assert.deepEqual(holes("Do not top up and sign again while it is open."), []);
+  for (const e of X402_ERRORS) {
+    const fields = [e.lead, ...e.next, e.signNow ?? "", INDEX_COLUMNS[e.slug]!.next, e.short];
+    for (const f of fields) assert.deepEqual(holes(f), [], `${e.slug}: ${f}`);
+  }
+  for (const f of [STILL_402.lead, ...STILL_402.next, ...STILL_402.causes.map((c) => c.fix)]) assert.deepEqual(holes(f), [], f);
+});
+
+test("/x402 の説明と手順の頁は、記録が読めない時も本文を出す。数字が本体の頁だけが読めない画面を出す", () => {
+  const pages = readdirSync("src/app/x402", { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith("page.tsx"));
+  const failing = pages.filter((f) => read(`src/app/x402/${f}`).includes("<PublicRecordsFailedPage")).sort();
+  assert.deepEqual(failing, ["bazaar-price-drift/page.tsx", "chains/[slug]/sellers/page.tsx", "seller-disputes/page.tsx", "statistics/page.tsx"]);
+  for (const f of ["check-a-seller", "ways-to-check-a-seller", "refunds", "seller-reputation-api", "trust-score", ".", "chains", "chains/[slug]"])
+    assert.match(read(`src/app/x402/${f}/page.tsx`), /readDecoration\(\(\) => getObservatoryStatsCached\(\), null\)/, f);
 });
