@@ -75,7 +75,10 @@ async function defaultStore(nowMs: number): Promise<PaymentStore | null> {
 
 function unavailable(error: unknown, signed: boolean): NextResponse {
   if (isMissingSchemaError(error)) {
-    return NextResponse.json({ error: "pro_usdc_not_ready" }, { status: 503, headers: noStore });
+    return NextResponse.json(
+      { error: "pro_usdc_not_ready", ...(signed ? { charged: "unknown", detail: SAME_PRO_SIGNATURE_DETAIL } : {}) },
+      { status: 503, headers: noStore },
+    );
   }
   // 署名つきの要求では、settle の後に DB が落ちたのかもしれない。払っていないとは言わない。
   return NextResponse.json(
@@ -144,8 +147,9 @@ export async function handleProUsdc(request: NextRequest, deps: ProUsdcDeps = {}
     };
     const ctx = buildProCtx(request, coreDeps);
     const header = request.headers.get("PAYMENT-SIGNATURE");
-    if (!header) return handleProUsdcUnsigned(ctx);
-    return handleProUsdcSigned(ctx, header);
+    // await して返す。待たずに返すと、中の失敗が下の catch に届かず、払った人に何も言わない 500 になる。
+    if (!header) return await handleProUsdcUnsigned(ctx);
+    return await handleProUsdcSigned(ctx, header);
   } catch (error) {
     return unavailable(error, request.headers.has("PAYMENT-SIGNATURE"));
   }

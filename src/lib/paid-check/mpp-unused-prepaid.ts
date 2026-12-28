@@ -1,8 +1,9 @@
 // ============================================================
 // MPP の先払いで判定を返せなかった時の共通処理（paid/check push と鍵なし超過の両方）。
-// 入口: keepMppUnusedPrepaidForPayment・unusedPrepaidAnswer・landedLatePrepaidAnswer・MPP_UNUSED_PREPAID_DETAIL。
+// 入口: keepMppUnusedPrepaidForPayment・unusedPrepaidAnswer・landedLatePrepaidAnswer・isMppLandedUnanswered・refuseLandedUnanswered・MPP_UNUSED_PREPAID_DETAIL。
 // ============================================================
 import { NextResponse } from "next/server";
+import { errorBody } from "@/lib/api/error-body";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { isMppSignatureUsed, keepMppUnusedPrepaid } from "./ledger";
 import type { MppVerifyDeps, MppVerifyOk } from "./mpp-verify";
@@ -64,6 +65,28 @@ function prepaidField(verified: MppVerifyOk, kept: KeptPrepaid) {
       : { status: "already_used" as const, transaction: verified.signature };
 }
 
+/** 払った後に答えを作れなかった。支払いの扱いは unusedPrepaidAnswer が prepaid に書く。 */
+export function mppAnswerFailed(headers: Record<string, string>): NextResponse {
+  return NextResponse.json(
+    errorBody({
+      error: "temporarily_unavailable",
+      message: "vet402 could not make its answer. The prepaid field says what happened to the payment. Do not sign a new payment.",
+    }),
+    { status: 503, headers: { ...headers, "Retry-After": "1" } },
+  );
+}
+
+/** 払った後に、答えが時間に間に合わなかった。 */
+export function mppTooSlow(headers: Record<string, string>): NextResponse {
+  return NextResponse.json(
+    errorBody({
+      error: "too_slow_retry",
+      message: "vet402 ran out of time before it could answer. The prepaid field says what happened to the payment. Do not sign a new payment.",
+    }),
+    { status: 503, headers: { ...headers, "Retry-After": "1" } },
+  );
+}
+
 /** 判定を返せなかった MPP の答え。本文に先払いの扱いを足す（決済の額・宛先は変えない）。 */
 export async function unusedPrepaidAnswer(
   res: Response,
@@ -92,34 +115,54 @@ export async function unusedPrepaidAnswer(
   return NextResponse.json(merged, { status: res.status, headers });
 }
 
-/** payment_landed_late: 返金の行を残し、今の断りの detail に取引を足す。 */
+/** お金は着いたが答えを渡さない理由。返金の行を残し、新しい支払い条件は出さない。 */
+export type LandedUnansweredCode = "payment_landed_late" | "transfer_checked_mismatch";
+
+const LANDED_LEADS: Record<LandedUnansweredCode, string> = {
+  payment_landed_late: "This transaction landed after its challenge expired, so it returns no answer.",
+  transfer_checked_mismatch: "This transaction reached vet402, and no transfer in it has the exact amount of the payment terms, so it returns no answer.",
+};
+
+/** 着いたが答えを渡さない支払いの断り。detail に取引を足す。 */
 export async function landedLatePrepaidAnswer(
   verified: MppVerifyOk,
   kept: KeptPrepaid,
   extraHeaders: Record<string, string>,
+  error: LandedUnansweredCode = "payment_landed_late",
 ): Promise<NextResponse> {
-  const lead = "This transaction landed after its challenge expired, so it returns no answer. This request took no payment. Do not pay again";
+  const lead = `${LANDED_LEADS[error]} This request took no payment. Do not pay again`;
   // The refund row could not be written, and the transaction is still free: the same header writes it.
   const next = kept === "not_recorded" ? "Send the same Authorization header again so that the refund is recorded" : null;
-  const body = {
-    error: "payment_landed_late",
+  const body = errorBody({
+    error,
+    message: LANDED_LEADS[error],
     charged: false as const,
     already_paid: true,
     detail: next
       ? `${lead}. ${next}. If it keeps failing, ${SUPPORT}. Transaction: ${verified.signature}.`
       : `${lead} and ${SUPPORT}. Transaction: ${verified.signature}.`,
     ...(kept === "already_used" ? {} : { prepaid: prepaidField(verified, kept) }),
-  };
+  });
   return NextResponse.json(body, {
     status: 409,
     headers: { "Cache-Control": "no-store", ...extraHeaders },
   });
 }
 
-export type MppVerifyWithLate = MppVerifyOk | { error: string } | (MppVerifyOk & { error: "payment_landed_late" });
-
-export function isMppLandedLate(
+export function isMppLandedUnanswered(
   verified: MppVerifyOk | { error: string },
-): verified is MppVerifyOk & { error: "payment_landed_late" } {
-  return "error" in verified && verified.error === "payment_landed_late" && "signature" in verified;
+): verified is MppVerifyOk & { error: LandedUnansweredCode } {
+  return "error" in verified && Object.hasOwn(LANDED_LEADS, verified.error) && "signature" in verified;
+}
+
+/** 返金の行を残してから断る。push と pull・有料チェックと鍵なしの超過分で同じ。 */
+export async function refuseLandedUnanswered(
+  verified: MppVerifyOk & { error: LandedUnansweredCode },
+  route: string,
+  mppDeps: MppVerifyDeps,
+  deps: MppUnusedPrepaidWriteDeps,
+  headers: Record<string, string>,
+): Promise<NextResponse> {
+  const kept = await keepMppUnusedPrepaidForPayment(verified, route, verified.error, mppDeps, deps);
+  return landedLatePrepaidAnswer(verified, kept, headers, verified.error);
 }

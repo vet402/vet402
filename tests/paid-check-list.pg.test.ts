@@ -286,7 +286,7 @@ if (!TEST_DB) {
     }
   });
 
-  test("row: rejected key stays on the no-key answer and is not 401", async () => {
+  test("row: rejected key is a 401 before the payment and does not settle", async () => {
     const { getDb } = await import("@/lib/db/client");
     const schema = await import("@/lib/db/schema");
     const { invalidateDecisionCache } = await import("@/lib/decision/decide");
@@ -311,10 +311,11 @@ if (!TEST_DB) {
         async () => {
           const res = await paidCheck({ sig: "13", bearer: "vk_bad", settles });
           const body = await res.json();
-          assert.equal(res.status, 200);
-          assert.equal(body.reason_codes?.includes("operator_blacklist"), false);
-          assert.equal(settles.n, 1);
-          assert.equal(JSON.stringify(body).includes("invalid_api_key"), false);
+          // 2026-12-28 まとめ 2: 無効な鍵は、払う前に断る（前は鍵なしの答えで決済していた）。
+          assert.equal(res.status, 401);
+          assert.deepEqual([body.error, body.charged], ["invalid_api_key", false]);
+          assert.equal(body.reason_codes, undefined);
+          assert.equal(settles.n, 0);
         },
       );
     } finally {

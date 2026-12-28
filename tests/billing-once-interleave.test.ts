@@ -486,6 +486,6 @@ test("checkout: USDC が動いている → usdc_payment_in_progress", async () 
   assert.equal(res.status, 409);
   const body = (await res.json()) as { error?: string; detail?: string };
   assert.equal(body.error, "usdc_payment_in_progress");
-  assert.equal(body.detail, "A USDC payment for this account is being confirmed. Try again in a minute.");
+  assert.equal(body.detail, "A USDC payment for this account is being confirmed. Try again in a minute. If you still see this after an hour, write to support@vet402.com.");
   assert.equal(openCount(state), 0);
 });

@@ -110,11 +110,10 @@ test("handler passes the same seller deps to payment core and legacy base paths"
   const src = readFileSync("src/lib/paid-check/handler.ts", "utf8");
   const buildBlock = src.slice(src.indexOf("async function paidCheckCheckDeps"), src.indexOf("export async function paidCheckSellerDeps"));
   assert.match(buildBlock, /\.\.\.mcpDeps\(\), manualListSession/);
-  assert.match(src, /await paidCheckCheckDeps\(request, deps\.checkSellerDeps\)/);
+  assert.match(src, /await paidCheckCheckDeps\(keyGate, deps\.checkSellerDeps\)/);
   assert.match(src, /sellerDeps: checkDeps/);
   assert.match(src, /check\(request, checkDeps\)/);
   assert.doesNotMatch(src, /check\(request, mcpDeps\(\)\)/);
-  assert.doesNotMatch(src, /kind === "rejected".*401/s);
 });
 
 test("base-core buildAnswer reads sellerDeps from payment core deps", () => {
@@ -160,7 +159,7 @@ test("no key no payment: still 402 unchanged", async () => {
   assert.equal(res.status, 402);
 });
 
-test("rejected bearer key does not answer 401 on paid check", async () => {
+test("rejected bearer key is 401 before the settle on the path without the payment table (2026-12-28)", async () => {
   const fx = facilitator();
   const allow = { canonical_url: SELLER, not_in_catalog: false, recommendation: "ALLOW" };
   try {
@@ -170,14 +169,14 @@ test("rejected bearer key does not answer 401 on paid check", async () => {
         error: new Response(JSON.stringify({ error: "invalid_api_key" }), { status: 401 }),
       }),
       async () => {
-        const res = await handlePaidCheck(paidReq(await paymentHeader("55")), {
+        const res = await handlePaidCheck(paidReq(await paymentHeader("55"), { authorization: "Bearer vouch_live_not_a_key" }), {
           paymentStore: null,
           handleCheck: async () =>
             new Response(JSON.stringify(allow), { status: 200, headers: { "content-type": "application/json" } }),
           recordOverage: async () => {},
         });
-        assert.equal(res.status, 200);
-        assert.equal(fx.settles, 1);
+        assert.equal(res.status, 401);
+        assert.deepEqual([(await res.json()).charged, fx.settles], [false, 0]);
       },
     );
   } finally {

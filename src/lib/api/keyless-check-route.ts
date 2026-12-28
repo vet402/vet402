@@ -321,6 +321,8 @@ export async function handleKeylessCheckRoute(
       const headers = new Headers(daily.headers);
       for (const [k, v] of Object.entries(withPolicy(gate.headers))) headers.set(k, v);
       headers.set("Cache-Control", "private, no-store");
+      // 枠の先でも、付いてきた鍵の扱いを無料の答えと同じヘッダで言う（2026-12-28）。
+      if (keyNotice) headers.set(KEY_STATUS_HEADER, keyStatusHeaderValue(await loadKeyAttempt()));
       await settleQuota(daily.status, headers, jsonBody(rawBody));
       recordCheckRouteHostLookup(request, gateRoute, daily.status, hasValidKey);
       const out = new Response(rawBody, { status: daily.status, headers });

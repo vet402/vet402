@@ -429,7 +429,8 @@ test("too slow: past the settle deadline nothing is settled or claimed", async (
       { nowMs: () => t },
     );
     assert.equal(res.status, 503);
-    assert.equal((await res.json()).charged, false);
+    // 2026-12-28 まとめ 2: 支払いの行を持たない経路では、取られていないと言い切らない。
+    assert.equal((await res.json()).charged, "unknown");
     assert.equal(fx.calls.filter((c) => c.path.endsWith("/settle")).length, 0);
   } finally {
     fx.restore();

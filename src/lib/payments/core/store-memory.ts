@@ -31,6 +31,8 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
   const accounts = new Map<string, MemoryAccountPro>();
   const settledAt = new Map<string, number>();
   const createdAt = new Map<string, number>();
+  let chainReads = 0;
+  const chainChecked = new Map<string, { at: number; seq: number }>();
 
   const view = (r: Stored): PaymentRow => {
     const { leaseToken: _t, leaseUntil, ...rest } = r;
@@ -316,13 +318,21 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     async listPaidCheckRowsToResolve(limit) {
       const out: PaymentRow[] = [];
       for (const r of rows.values()) {
-        if (r.product !== "paid_check") continue;
+        if (r.product !== "paid_check" && r.product !== "paid_find") continue;
         const seen = view(r);
         if (!proRowNeedsChainRead(seen)) continue;
         out.push(seen);
       }
-      out.sort((a, b) => a.nonce.localeCompare(b.nonce));
+      // 同じミリ秒の時は、見た順（pg の now() はもっと細かい）。
+      const queued = (r: PaymentRow) => chainChecked.get(paymentKey(r)) ?? { at: createdAt.get(paymentKey(r)) ?? 0, seq: 0 };
+      out.sort((a, b) => queued(a).at - queued(b).at || queued(a).seq - queued(b).seq || a.nonce.localeCompare(b.nonce));
       return out.slice(0, limit);
+    },
+    async markChainChecked(k) {
+      const r = get(k);
+      if (!r || r.state === "settled" || r.state === "failed") return false;
+      chainChecked.set(paymentKey(k), { at: now(), seq: ++chainReads });
+      return true;
     },
     async listSettledUnfulfilledPro(limit) {
       const out: PaymentRow[] = [];
@@ -369,7 +379,7 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     async proPaymentInFlight(accountId) {
       for (const r of rows.values()) {
         if (r.product !== "pro_usdc" || r.bindingKind !== "account" || r.bindingValue !== accountId) continue;
-        if (r.state === "settling" || r.state === "pending") return true;
+        if (r.state === "received" || r.state === "settling" || r.state === "pending") return true;
         if (r.state === "settled" && !r.fulfilledAt) return true;
       }
       return false;

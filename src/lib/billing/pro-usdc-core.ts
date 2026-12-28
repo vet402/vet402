@@ -260,6 +260,13 @@ export const NEW_SIGNATURE_NOT_USED = {
 export const SAME_PRO_SIGNATURE_DETAIL =
   "Do not pay again. Send the same PAYMENT-SIGNATURE to read the result, also after it expires. A new signature is a second payment.";
 
+/**
+ * お金は受け取った。プランの付与の書き込みだけが終わっていない時の次の手（Pro・鍵なし Pro・売り手枠で同じ）。
+ * 付与は同じ署名の再送か 5 分ごとの見回りで 1 回だけ書かれる。
+ */
+export const PAID_NOT_GRANTED_DETAIL =
+  "vet402 received this payment and the plan is not written yet. Do not sign a new payment. Send the same PAYMENT-SIGNATURE again to finish the plan. It is not charged a second time. vet402 also tries again on its own. If the plan is still missing after 15 minutes, write to support@vet402.com with this transaction.";
+
 /** 署名なしも署名付きも、新しい nonce の前に同じ確認を通す。clear のときだけ新しい支払いへ進む。 */
 async function gateNewProNonce(c: Ctx): Promise<AccountOpenDecision> {
   return confirmAccountOpenRows({
@@ -412,9 +419,12 @@ async function ledgerFor(c: Ctx, payer: string | null): Promise<LedgerEntry> {
 }
 
 async function tryGrant(c: Ctx, key: AuthorizationKey, tx: string): Promise<NextResponse> {
-  const granted = await c.deps.store.fulfillProGrant(key, new Date(c.now()).toISOString(), PRO_USDC_PERIOD_DAYS);
+  const granted = await c.deps.store.fulfillProGrant(key, new Date(c.now()).toISOString(), PRO_USDC_PERIOD_DAYS).catch((error) => {
+    logServerErrorSafe("pro_grant_failed", error);
+    return null;
+  });
   if (!granted) {
-    return json({ error: "pro_grant_pending", charged: true, tx, detail: SAME_PRO_SIGNATURE_DETAIL }, 503, { "Retry-After": "2" });
+    return json({ error: "pro_grant_pending", charged: true, tx, detail: PAID_NOT_GRANTED_DETAIL }, 503, { "Retry-After": "2" });
   }
   return (await signedJson(c.request, grantedBody({ ...granted, tx }), {
     status: 200,
@@ -674,7 +684,7 @@ async function claimAndSettle(c: Ctx, intake: ReturnType<typeof intakeOf>): Prom
     await store.finishSettled(intake.key, token, { tx, paymentResponse, ledger });
   } catch (err) {
     logServerErrorSafe("pro_record_failed", err);
-    return json({ error: "pro_grant_pending", charged: true, tx, detail: SAME_PRO_SIGNATURE_DETAIL }, 503, { "Retry-After": "2" });
+    return json({ error: "pro_grant_pending", charged: true, tx, detail: PAID_NOT_GRANTED_DETAIL }, 503, { "Retry-After": "2" });
   }
   const res = await tryGrant(c, intake.key, tx);
   if (res.status === 200) {
