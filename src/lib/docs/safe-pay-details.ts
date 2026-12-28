@@ -85,7 +85,7 @@ export const REPEAT_NOTES: readonly string[] = [
   "For a job that must be paid once, pass both. Use a new idempotencyKey for each job, and the same one when you repeat it. The key names the job: after a payment, another URL or body under the same key answers already_paid or authorization_pending and signs nothing.",
   "A repeat with another idempotencyKey, with one the first call did not have, or without the one it had does not find the earlier payment and can pay twice. So can allowRepeatPayment: true.",
   "While a payment is held, the call reads the chain. When the chain shows that it expired unused, the same call may sign a new one.",
-  "Inside one process, a second call for the same request stops while the first is in flight. Two processes that start the same request at the same moment can both find an empty journal and both pay. Give each job to one worker.",
+  "Inside one process, a second call for the same request stops while the first runs, if both use one paymentJournal object. Create it once. With one per call, or two processes that start together, both can pay. Give each job to one worker.",
 ];
 
 export const JOURNAL_FAILURES: DocTableData = {

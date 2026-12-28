@@ -15,7 +15,7 @@ export const FIND_EXAMPLE_URL = `${SITE_URL}/api/v1/find?q=weather`;
 export const AFTER_PAY_EXAMPLE_BODY = `{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","url":"${EXAMPLE_SELLER_URL}"}`;
 
 /** 402 は売り手の文。header の base64 には引用符が無く、貼っても手元の shell は何も実行しない（tests/ai-entry-2-1228.test.ts が sh で動かす）。 */
-export const PRESIGN_CURL = `curl -sL -X POST ${SITE_URL}/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"<the URL you will pay>","method":"GET","selected_network":"eip155:8453","challenge":"<PAYMENT-REQUIRED header value>"}'`;
+export const PRESIGN_CURL = `curl -sL -X POST ${SITE_URL}/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"<the URL you will pay>","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'`;
 
 export function renderEntryMarkdown(): string {
   return `# vet402
@@ -34,13 +34,13 @@ Keep the URL in single quotes, with ' as %27 and no API keys.
 - WARN: hold, show \`reason_codes\` and \`record_url\` to your user and ask. BLOCK: do not pay.
 - \`recommendation\` null or \`not_in_catalog\` true: ${NO_RECORD_STEP}
 
-Or let vet402 match the 402, units included:
+Or let vet402 match the 402:
 
 \`\`\`
 ${PRESIGN_CURL}
 \`\`\`
 
-Stop if that value holds a ' (base64 has none). No such header: match by hand. Pay when it says ALLOW and your entry in \`accepts\` has \`terms_match\` true.
+Use your method, and %22 for " in the URL. Stop if the header holds a '. No such header: match by hand. Pay when it says ALLOW and your entry in \`accepts\` has \`terms_match\` true.
 
 A status other than 200: not checked, do not pay on it. A 402 from vet402.com is about vet402's own free limit. A 429 for the minute limit clears after a minute.
 
@@ -76,7 +76,7 @@ curl -s ${SITE_URL}/api/v1/after-pay -d '{"network":"eip155:8453","transaction":
 
 As text: ${SITE_URL}/tx/<network>/<hash>
 
-Follow \`summary.next\`. Do not pay again on \`do_not_pay_again\` or \`do_not_pay_again_yet\`. A failed payment can still settle: sign a new one only after it expired and the chain shows it unused.
+Follow \`summary.next\`. Do not pay again on \`do_not_pay_again\` or \`do_not_pay_again_yet\`. A failed payment can still settle: sign a new one only after it expired and the chain shows it unused. vet402 does not refund.
 
 ## Links
 

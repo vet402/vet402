@@ -96,7 +96,7 @@
   "After a whole answer, the same call",
   "Buys again",
   "When the chain shows that it expired unused, the same call may sign a new one.",
-  "Inside one process, a second call for the same request stops while the first is in flight.",
+  "Inside one process, a second call for the same request stops while the first runs, if both use one paymentJournal object.",
   "may_have_paid",
   "Without the key, a call after 24 hours can pay twice.",
   "not_paid",

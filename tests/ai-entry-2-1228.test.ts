@@ -162,3 +162,25 @@ test("safe-pay.md は 20,217 字以内", async () => {
   const md = await renderDocsMarkdown("safe-pay");
   assert.ok(md.length <= 20_217, `${md.length}`);
 });
+
+test("同じ仕事を同時に 2 回呼ぶ: 記録の入れ物を 1 つだけ作れば払うのは 1 回。呼ぶたびに作ると 2 回。例は 1 つだけ作る", async () => {
+  for (const shared of [true, false]) {
+    const w: Any = createOfficialWorld();
+    const dir = mkdtempSync(join(tmpdir(), "vet402-once-"));
+    try {
+      const one = sdk.createFilePaymentJournal(dir);
+      const call = () =>
+        sdk.safePay(`${SELLER}/v2/quote`, undefined, { account: w.buyer, maxUsd: 0.05, fetch: w.fetch, fallback: "off", idempotencyKey: `at once ${shared}`, paymentJournal: shared ? one : sdk.createFilePaymentJournal(dir) });
+      await Promise.all([call(), call()]);
+      assert.equal(w.moved(), shared ? PRICE : 2n * PRICE);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const pages = [renderSdkMarkdown(), await renderDocsMarkdown("safe-pay")];
+  for (const text of pages) {
+    assert.match(text, /^const paymentJournal = createFilePaymentJournal\(/m);
+    assert.doesNotMatch(text, /paymentJournal: *createFilePaymentJournal\(/);
+  }
+  assert.match(pages[1]!, /if both use one paymentJournal object\. Create it once\./);
+});

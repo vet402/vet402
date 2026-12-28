@@ -243,7 +243,7 @@ test("覚えている長さの表: 答えの無い支払いの 25 時間後と�
   assert.deepEqual(two.map((r) => r.status).sort(), ["authorization_pending", "paid"]);
   assert.equal(both.w.moved(), PRICE);
   // 記録を分け合わない 2 つの記録（空の記録を同時に読んだのと同じ）では、名前があっても 2 回払いうる。
-  assert.match(D.REPEAT_NOTES.at(-1)!, /Two processes .* both pay\. Give each job to one worker\./);
+  assert.match(D.REPEAT_NOTES.at(-1)!, /if both use one paymentJournal object\. Create it once\. With one per call, or two processes that start together, both can pay\. Give each job to one worker\./);
 });
 
 test("may_have_paid の後: 名前か記録が欠けると 2 回払いうる。両方あれば払わない。文はそう言う", async () => {
