@@ -5,14 +5,14 @@
 //   2. Accept が text/html を挙げず、何でもよい（無し・空・星印）か text/plain を受ける
 // 知らない名前・空の名前は HTML。間違えた時に失う物が違う: カードの取得（X・Slack・Discord・Facebook など）と検索の巡回は
 // 星印の Accept で来る物があり、HTML を失うとリンクの絵と検索の文が消える。道具が HTML を受け取っても、長いだけで読める。
-// 表に入れない道具: got・node-fetch・http.rb・okhttp・Apache-HttpClient・Java。リンクの絵を作る側の既定の名前として使われる。
+// 表に入れない道具: undici（link-preview-js の既定の名前）・got・node-fetch・http.rb・okhttp・Apache-HttpClient・Java。リンクの絵を作る側の既定の名前として使われる。
 // 入口: isToolUserAgent、isToolRead、acceptsAnyText。
 // ============================================================
 
 /** 先頭の製品名（/ の前）。小文字で比べる。 */
 const TOOL_PRODUCTS: ReadonlySet<string> = new Set([
-  "curl", "wget", "python-requests", "python-httpx", "httpx", "python-urllib", "python", "aiohttp",
-  "node", "undici", "axios", "go-http-client", "deno", "bun",
+  "curl", "wget", "python-requests", "python-httpx", "httpx", "python-urllib", "python-urllib3", "python", "aiohttp", "httpie", "xh",
+  "node", "axios", "go-http-client", "deno", "bun", "modelcontextprotocol",
 ]);
 
 /** agent を 1 つの語として名乗る物（agent-http、my-agent、research_agent）。externalagent のような続き書きは入らない。 */

@@ -52,16 +52,20 @@ export const VERDICT_BY_FUNCTION: DocTableData = {
   ],
 };
 
+/** 名前と記録のどちらかが欠けると、前の支払いを見つけられずにもう 1 度払う（tests/sdk-docs-facts-1228.test.ts）。 */
+export const REPEAT_SAFELY =
+  "Repeat the same call later with the same idempotencyKey and the same paymentJournal. It reads the chain before it signs. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can pay twice. In those two cases run the authorization check at https://vet402.com/errors/settle-unconfirmed first, and call after it says EXPIRED UNUSED";
+
 export const STATUS_AND_MONEY: DocTableData = {
   label: "status and paymentState together",
   head: ["status", "paymentState", "What happened", "Next"],
   rows: [
     ["paid", "paid", "The money moved and a 2xx answer arrived whole. reasonCodes has answer_empty when it had no content", "Use response. delivery.delivered says whether it has the content type the seller declared"],
     ["failed", "paid", "The money moved. The answer broke off, was an error, or did not come. response holds what arrived", "Do not pay again. Send refundRequest to the seller"],
-    ["failed", "may_have_paid", "A payment was signed and its settlement is not known yet", "Repeat the same call later. It reads the chain before it signs"],
-    ["authorization_pending", "may_have_paid", "An earlier payment for this request can still settle. Nothing new was signed", "Repeat the same call later"],
+    ["failed", "may_have_paid", "A payment was signed and its settlement is not known yet", REPEAT_SAFELY],
+    ["authorization_pending", "may_have_paid", "An earlier payment for this request can still settle. Nothing new was signed", REPEAT_SAFELY],
     ["already_paid", "paid", "An earlier payment for this request settled. Nothing new was signed", "Use the answer you saved from that call. When none came, ask the seller with the transaction in previousPayment"],
-    ["refused, degraded or failed", "not_paid", "No money moved", "Read reasonCodes. Another seller is safe to try"],
+    ["refused, degraded or failed", "not_paid", "No money moved", "Read reasonCodes. Another seller is safe to try when no earlier call for the job ended in may_have_paid"],
     ["no_payment_required", "not_paid", "The URL answered without asking for money", "Use response"],
   ],
 };
@@ -78,7 +82,8 @@ export const REPEAT_MEMORY: DocTableData = {
 };
 
 export const REPEAT_NOTES: readonly string[] = [
-  "For a job that must be paid once, pass both, and use a new idempotencyKey for each job.",
+  "For a job that must be paid once, pass both. Use a new idempotencyKey for each job, and the same one when you repeat it.",
+  "A repeat with another idempotencyKey, with one the first call did not have, or without the one it had does not find the earlier payment and can pay twice. So can allowRepeatPayment: true.",
   "While a payment is held, the call reads the chain. When the chain shows that it expired unused, the same call may sign a new one.",
   "Inside one process, a second call for the same request stops while the first is in flight. Two processes that start the same request at the same moment can both find an empty journal and both pay. Give each job to one worker.",
 ];

@@ -197,13 +197,14 @@ export const X402_ERRORS: readonly X402Error[] = [
       "Read paymentState and txHash. With a hash, run the transaction check below.",
       "Without a hash, print the value below from the SDK result and run the authorization check with it.",
       `If the money moved, read the response body for the reason. A 400 or 422 can name a missing input field. ${SELLER_TEXT} Send the seller the transaction hash and the response.`,
-      "If paymentState is may_have_paid, run the authorization check before you call again. The SDK reads the chain first when it still has the record: in the same process, or with the same idempotencyKey and a paymentJournal that survives a restart.",
+      "If paymentState is may_have_paid, run the authorization check before you call again. The SDK reads the chain first when it still has the record: in the same process, or with the same idempotencyKey and a paymentJournal that survives a restart. Without an idempotencyKey the record ends after 24 hours.",
     ],
     avoid: [
       "Do not set allowRepeatPayment to get past this.",
       "Do not switch to a new idempotencyKey. A new key does not wait for the earlier payment.",
       "Do not call again from a new process without the saved paymentJournal. The SDK then knows nothing about the first payment and signs a second one.",
-      "Do not add an idempotencyKey that the first call did not have.",
+      "Do not call again after 24 hours when the first call had no idempotencyKey. The record of the first payment is gone by then.",
+      "Do not add an idempotencyKey that the first call did not have, and do not leave out one that it had.",
     ],
     causes: [
       "The seller settled first and its handler then failed.",
@@ -397,7 +398,7 @@ export const X402_ERRORS: readonly X402Error[] = [
       "Run the authorization check for the payment you already signed. If you paid on Solana, use the Solana check in its place.",
       WAIT_THEN_SIGN,
       'After the check says EXPIRED UNUSED, put an id in the new payment: 16 to 128 letters, digits, hyphens or underscores at extensions["payment-identifier"].info.id, next to the fields the seller declared there.',
-      "Use one id per purchase, and send the same id if you have to retry that purchase.",
+      "Use one id per purchase. A retry after EXPIRED UNUSED carries the same id.",
     ],
     avoid: ["Do not make a new id for a retry. The id is how the seller recognizes a purchase it has already handled."],
     causes: [

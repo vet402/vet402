@@ -23,7 +23,8 @@ const CHROME_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,ima
 /** 道具の既定の名前。実物の既定値で書く。 */
 const TOOLS = [
   "curl/8.7.1", "Wget/1.24.5", "python-requests/2.32.3", "python-httpx/0.27.0", "Python-urllib/3.12", "Python/3.12 aiohttp/3.10.5",
-  "node", "undici", "axios/1.7.7", "Go-http-client/2.0", "Go-http-client/1.1", "Deno/2.1.4", "Bun/1.1.38", "agent-http/1.0", "my-agent/0.1", "research_agent",
+  "node", "axios/1.7.7", "Go-http-client/2.0", "Go-http-client/1.1", "Deno/2.1.4", "Bun/1.1.38", "agent-http/1.0", "my-agent/0.1", "research_agent", "python-urllib3/2.2.3", "HTTPie/3.2.4", "xh/0.23.0",
+  "ModelContextProtocol/1.0 (Autonomous; +https://github.com/modelcontextprotocol/servers)",
 ];
 /** 頁の HTML が要る相手: ブラウザ・リンクの絵を作る側・検索と AI の巡回・名前の無い物。 */
 const PAGE_READERS = [
@@ -37,7 +38,7 @@ const PAGE_READERS = [
   "LinkedInBot/1.0 (compatible; Mozilla/5.0; Apache-HttpClient +http://www.linkedin.com)", "TelegramBot (like TwitterBot)", "WhatsApp/2.23.20.0 A", "SkypeUriPreview Preview/0.5",
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SkypeUriPreview Preview/0.5 skype-url-preview@microsoft.com", "Pinterestbot/1.0", "redditbot/1.0", "Iframely/1.3.1 (+https://iframely.com/docs/about)",
   "Embedly/0.2", "http.rb/5.2.0 (Mastodon/4.3.0; +https://mastodon.social/)", "Bluesky Cardyb/1.1; +mailto:support@bsky.app", "Synapse (bot; +https://github.com/matrix-org/synapse)", "Mattermost-Bot/1.1",
-  "got (https://github.com/sindresorhus/got)", "node-fetch/1.0 (+https://github.com/bitinn/node-fetch)", "node-fetch", "okhttp/4.12.0", "Java/17.0.2", "Apache-HttpClient/4.5.14 (Java/17)",
+  "got (https://github.com/sindresorhus/got)", "node-fetch/1.0 (+https://github.com/bitinn/node-fetch)", "node-fetch", "undici", "okhttp/4.12.0", "Java/17.0.2", "Apache-HttpClient/4.5.14 (Java/17)",
   "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)", "Mozilla/5.0 (compatible; YandexBot/3.0)", "Baiduspider/2.0",
   "DuckDuckBot/1.1", "Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (Applebot/0.1)", "Mozilla/5.0 AppleWebKit/537.36 (compatible; GPTBot/1.2; +https://openai.com/gptbot)", "CCBot/2.0", "ia_archiver",
   "python-requests/2.31 examplebot/1.0", "curl/8 link-preview", "axios/1.7 SomeCrawler", "vet402-surface-consistency-canary", "SomethingNew/1.0", "",
@@ -214,6 +215,12 @@ test("記録の文字だけの版: 売り手の書いた値は 1 つの語にな
   assert.match(md, new RegExp(`/api/v1/observatory/endpoints/${ID}/purchases`));
   const template = { ...detail, endpoint: { ...detail.endpoint, resourceUrl: "https://shop.example/{id}" } };
   assert.match(renderRecordMarkdown({ detail: template, check: null, sideWords: [] }), /NOT CHECKED\. This listing is a URL pattern/);
+});
+
+test("/docs/safe-pay.md は、最初の 2,000 字のうちに正しい例の呼び出しまで届く", async () => {
+  const { renderDocsMarkdown } = await import("@/app/docs/md/pages");
+  const head = (await renderDocsMarkdown("safe-pay")).slice(0, 2000);
+  assert.match(head, /npm install @vet402\/sdk[\s\S]*await safePay\(job\.url[\s\S]*fallback:[\s\S]*idempotencyKey:[\s\S]*paymentJournal,/);
 });
 
 test("HTML の 1 つめのタグに、入口と判定の口の住所。書くのは在る物の住所だけ", () => {

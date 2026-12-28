@@ -54,7 +54,7 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
     after: {
       title: "After the payment",
       body:
-        "Keep the transaction hash with the response. Use the response when status is paid. A paymentState of paid says that the money moved, and it can come with the status failed and a part of an answer. If the payment settled and nothing usable came back, the x402 refunds page explains when a refund is possible. vet402 records past purchases. It does not insure a payment, hold customer funds, or refund one.",
+        "Keep the transaction hash with the response. Use the response when status is paid. A paymentState of paid says that the money moved, and it can come with the status failed and a part of an answer. A paymentState of may_have_paid says that it moved or can still move. A new run of the code above does not remember that payment, so run the authorization check at https://vet402.com/errors/settle-unconfirmed first, and pay again after it says EXPIRED UNUSED. If the payment settled and nothing usable came back, the x402 refunds page explains when a refund is possible. vet402 records past purchases. It does not insure a payment, hold customer funds, or refund one.",
     },
   },
 } as const;

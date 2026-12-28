@@ -246,6 +246,33 @@ test("覚えている長さの表: 答えの無い支払いの 25 時間後と�
   assert.match(D.REPEAT_NOTES.at(-1)!, /Two processes .* both pay\. Give each job to one worker\./);
 });
 
+test("may_have_paid の後: 名前か記録が欠けると 2 回払いうる。両方あれば払わない。文はそう言う", async () => {
+  const realNow = Date.now;
+  for (const [named, kept, restart, later, pays] of [
+    [true, true, true, true, 1n], [true, false, false, true, 1n], [true, false, true, false, 2n], [false, true, true, true, 2n], [false, false, false, true, 2n],
+  ] as const) {
+    const x = world();
+    x.w.chain.down = true;
+    const store = journal();
+    const opts = (j: Any) => ({ chainCheckMs: 50, ...(named ? { idempotencyKey: `lost-${named}-${kept}-${restart}-${later}` } : {}), paymentJournal: j });
+    // 記録を渡さない process の中の記録と、起動し直した後の空の記録を、新しい入れ物で表す。
+    assert.equal((await x.call("/v2/drop", opts(store))).paymentState, "may_have_paid");
+    x.w.chain.down = false;
+    if (later) x.w.chain.timeShift = x.w.chain.apiShift = 25 * 3600;
+    if (later) Date.now = () => realNow() + 25 * 3600_000;
+    try {
+      await x.call("/v2/drop", opts(!kept && restart ? journal() : store));
+    } finally {
+      Date.now = realNow;
+    }
+    assert.equal(x.w.moved(), PRICE * pays, `${named} ${kept} ${restart} ${later}`);
+  }
+  for (const [status, money] of [["failed", "may_have_paid"], ["authorization_pending", "may_have_paid"]] as const) assert.equal(row(D.STATUS_AND_MONEY, status, money)[3], D.REPEAT_SAFELY);
+  assert.match(D.REPEAT_SAFELY, /same idempotencyKey and the same paymentJournal.*Without the journal, .*restart can pay twice\. Without the key, .*24 hours can pay twice/);
+  assert.match(renderSdkMarkdown(), /On `may_have_paid`, repeat the same call later \(Retries\)\.[\s\S]*createFilePaymentJournal[\s\S]*after a restart can pay twice/);
+  assert.match(SAFE_PAY_ACROSS_PROCESSES, /idempotencyKey: .*paymentJournal/);
+});
+
 test("記録の失敗の表", async () => {
   const says = (what: string) => row(D.JOURNAL_FAILURES, what)[1]!;
   const unread = world();
@@ -287,7 +314,11 @@ test("支払いの後に vet402 へ送る物は、文のとおりの欄だけ", 
   assert.deepEqual(Object.keys(sent.body).sort(), ["amount", "authNonce", "network", "resource", "source", "txHash", "wallet"]);
   assert.equal(sent.body.wallet.toLowerCase(), x.w.payTo.toLowerCase());
   assert.equal(sent.auth, null);
-  assert.match(SAFE_PAY_KEEPS.join("\n"), /payee, transaction, amount, network, URL and authorization nonce \(POST \/api\/v1\/payments\/x402\)/);
+  // 文に書いた止め方: その 1 本だけを自分で答える fetch でも、支払いの結果は同じ。
+  const y = world();
+  const quiet = await y.call("/v2/quote", { fetch: async (i: Any, init: Any) => (String(i?.url ?? i) === "https://vet402.com/api/v1/payments/x402" ? new Response(null, { status: 403 }) : y.doFetch(i, init)) });
+  assert.deepEqual([quiet.status, quiet.paymentState, y.log.includes("payments/x402"), y.w.moved()], ["paid", "paid", false, PRICE]);
+  assert.match(SAFE_PAY_KEEPS.join("\n"), /payee, transaction, amount, network, URL with its query, and authorization nonce \(POST \/api\/v1\/payments\/x402\)/);
   assert.match(readFileSync("src/app/api/v1/payments/x402/route.ts", "utf8"), /async function handlePOST[^}]*?authenticateApiRequest\(request\);\s*if \(!auth\.ok\) return auth\.error;/);
 });
 
@@ -330,7 +361,7 @@ test("/docs/sdk.md の例は、途中で切れた答えを受け取らない", a
     const x = world();
     let out = "";
     const pay = (u: string, i: Any, o: Any) => safePay(u, i, { ...o, fetch: x.doFetch });
-    await new Function("safePay", "account", "url", "handle", "report", `${js}; return run();`)(pay, x.account, `${SELLER}/v2/${path}`, () => (out = "handled"), (s: string, _r: unknown, money: string) => (out = `${s}`) && assert.equal(money, "paid"));
+    await new Function("safePay", "createFilePaymentJournal", "account", "url", "handle", "report", `${js}; return run();`)(pay, () => journal(), x.account, `${SELLER}/v2/${path}`, () => (out = "handled"), (s: string, _r: unknown, money: string) => (out = `${s}`) && assert.equal(money, "paid"));
     assert.equal(out, want, path);
   }
 });

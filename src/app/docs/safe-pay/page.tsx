@@ -42,9 +42,9 @@ export const metadata: Metadata = pageMetadata({
 });
 
 const TOC: TocItem[] = [
-  { href: "#why", label: "Why one place" },
   { href: "#function", label: "In your pay function" },
   { href: "#fetch", label: "As a fetch wrapper" },
+  { href: "#why", label: "Why one place" },
   { href: "#rules", label: "What it does" },
   { href: "#compare", label: "Order and comparison" },
   { href: "#verdicts", label: "WARN and no record" },
@@ -120,6 +120,25 @@ export default function SafePayDocsPage() {
           <p className="mt-3 max-w-[62ch] text-brand">{DOCS_SAFE_PAY_DESCRIPTION}</p>
         </div>
 
+        <section id="function" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">In your pay function</h2>
+          <p className="text-[0.8125rem] text-brand">
+            <code className="text-brand-deep">npm install @vet402/sdk@0.15.0 viem</code>. Replace the call that pays with
+            safePay. Pass the payer&apos;s signer and the most the job may spend.
+          </p>
+          <p className="text-[0.8125rem] text-brand">{FALLBACK_NOTE}</p>
+          <CodeBlock label="safePay in a runtime's pay function" code={PAY_FUNCTION} />
+        </section>
+
+        <section id="fetch" className="scroll-mt-32 space-y-3">
+          <h2 className="sec-head">As a fetch wrapper</h2>
+          <p className="text-[0.8125rem] text-brand">
+            When the runtime already wraps fetch to pay 402s, wrapFetchWithSafePay(fetch, account) has the same shape. It
+            resolves with the answer when one arrived and throws SafePayError with the full result otherwise.
+          </p>
+          <CodeBlock label="wrapFetchWithSafePay" code={FETCH_WRAPPER} />
+        </section>
+
         <section id="why" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Why one place</h2>
           <p className="text-[0.8125rem] text-brand">
@@ -141,24 +160,6 @@ export default function SafePayDocsPage() {
               <li key={t}>{t}</li>
             ))}
           </ul>
-        </section>
-
-        <section id="function" className="scroll-mt-32 space-y-3">
-          <h2 className="sec-head">In your pay function</h2>
-          <p className="text-[0.8125rem] text-brand">
-            Replace the call that pays with safePay. Pass the payer&apos;s signer and the most the job may spend.
-          </p>
-          <p className="text-[0.8125rem] text-brand">{FALLBACK_NOTE}</p>
-          <CodeBlock label="safePay in a runtime's pay function" code={PAY_FUNCTION} />
-        </section>
-
-        <section id="fetch" className="scroll-mt-32 space-y-3">
-          <h2 className="sec-head">As a fetch wrapper</h2>
-          <p className="text-[0.8125rem] text-brand">
-            When the runtime already wraps fetch to pay 402s, wrapFetchWithSafePay(fetch, account) has the same shape. It
-            resolves with the answer when one arrived and throws SafePayError with the full result otherwise.
-          </p>
-          <CodeBlock label="wrapFetchWithSafePay" code={FETCH_WRAPPER} />
         </section>
 
         <section id="rules" className="scroll-mt-32 space-y-3">
