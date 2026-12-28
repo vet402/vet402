@@ -82,7 +82,7 @@ test("XRPL の資産のどの綴りも比べない。試験網の記録は本番
 test("壊れた額・記録の無い額・別の網は match と言わない", () => {
   const base = RAILS[0]!;
   for (const amount of ["", "-1", "1e4", "0.01", " 1", "0x10"]) assert.equal(ask(base, decision(base, "10000"), amount), "evidence_unavailable", amount);
-  assert.equal(ask(base, decision(base, "10000"), "9".repeat(79)), "price_unverified");
+  assert.equal(ask(base, decision(base, "10000"), "9".repeat(79)), "price_above_declared");
   assert.equal(ask(base, { ...decision(base, "10000"), verified_terms: null, facts: { payees: [base.payTo] } }, "1"), "price_unverified");
   for (const paid of RAILS) for (const offered of RAILS) {
     if (paid.network === offered.network) continue;
@@ -132,5 +132,7 @@ test("price_usd: ドル建てで桁が分かる資産だけ", () => {
   ] as const) assert.equal(listingPriceUsd("10000", asset, network), 0.01, network);
   assert.equal(listingPriceUsd("10000", "0x036CbD53842c5426634e7929541eC2318f3dCF7e", "eip155:84532"), null, "試験網のお金");
   assert.equal(listingPriceUsd("1230", "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42", "eip155:8453"), null, "ユーロ建て");
+  assert.equal(listingPriceUsd("1230", "0xc891EB4cbdEFf6e073e859e987815Ed1505c2ACD", "eip155:43114"), null, "ユーロ建て（Avalanche）");
+  assert.equal(listingPriceUsd("10000", USDG, "eip155:8453"), null, "番地は網と組で読む");
   assert.equal(listingPriceUsd("1000", null, "eip155:8453"), null);
 });

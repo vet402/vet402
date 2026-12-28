@@ -118,7 +118,7 @@ export type FoundListing = {
   url: string;
   description: string | null;
   priceAmount: string | null;
-  priceAsset?: string | null;
+  priceAsset: string | null;
   payTo?: string | null;
   capabilityTags?: readonly string[] | null;
   network: string | null;

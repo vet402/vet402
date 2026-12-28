@@ -43,6 +43,9 @@ const PRESIGN_CLEAR_TERMS_MISMATCH_CODES = new Set<string>([
 export const PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING =
   "Do not pay on the terms in this 402. None of its accepts match the terms vet402 recorded for this URL, and at least one names a different recipient, asset or scheme, or a higher price. Read accepts[].reason_codes.";
 
+export const PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING =
+  "Do not pay on this answer alone. vet402 could not compare the price in this 402 with its record. Check the amount against your own limit first. Read accepts[].reason_codes.";
+
 const PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION: NextActionV1Out = {
   action_kind: "abort",
   mcp_tool: null,
@@ -65,7 +68,7 @@ function checkNextActionIsStructured(next: string | NextActionV1Out | null): nex
 
 /**
  * accepts の照合だけを読んで、GET /api/v1/check の next_action を上書きするか決める（規則は 1 か所）。
- * recommendation・BLOCK・合う accept・「確かめられない」だけの食い違いは check の値のまま。
+ * recommendation・BLOCK・合う accept は check の値のまま。額を比べられない時は、この答えだけで払わないと言う。
  */
 export function presignNextActionAfterTermsCheck(
   accepts: readonly PresignAcceptResult[],
@@ -74,9 +77,16 @@ export function presignNextActionAfterTermsCheck(
 ): string | NextActionV1Out | null {
   if (recommendation === "BLOCK") return checkNextAction;
   if (accepts.some((a) => a.terms_match === true)) return checkNextAction;
-  if (!accepts.some(acceptHasClearTermsMismatch)) return checkNextAction;
-  if (checkNextActionIsStructured(checkNextAction)) return { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION };
-  return PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING;
+  const structured = checkNextActionIsStructured(checkNextAction);
+  if (accepts.some(acceptHasClearTermsMismatch)) {
+    return structured ? { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION } : PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING;
+  }
+  if (accepts.some((a) => a.terms_match === false && a.reason_codes.includes("price_unverified"))) {
+    return structured
+      ? { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, reason_code: "price_unverified" }
+      : PRESIGN_PRICE_UNVERIFIED_NEXT_ACTION_STRING;
+  }
+  return checkNextAction;
 }
 
 export const PRESIGN_TERMS_NOTE =

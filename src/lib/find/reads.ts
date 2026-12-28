@@ -27,7 +27,7 @@ export type FindListing = {
   description: string | null;
   priceAmount: string | null;
   /** x402_endpoints.price_asset。額の桁と、ドル建てかを決める。 */
-  priceAsset?: string | null;
+  priceAsset: string | null;
   /** x402_endpoints.pay_to when present (registry match for protect_supported). */
   payTo?: string | null;
   /** Operator-assigned capability tags. Path segments and descriptions are not used. */

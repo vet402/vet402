@@ -3352,9 +3352,10 @@ paths:
                     nullable: true
                     description: >-
                       next_action is the GET /api/v1/check value, except when no accept
-                      matches and at least one is payee_mismatch, price_above_declared
-                      or chain_or_asset_mismatch: then it says not to pay on these
-                      terms, unless recommendation is BLOCK.
+                      matches. When at least one is payee_mismatch, price_above_declared
+                      or chain_or_asset_mismatch it says not to pay on these terms. When
+                      none of those is present and at least one is price_unverified it says
+                      not to pay on this answer alone. A BLOCK recommendation keeps its own next_action.
                   spending_halted: { type: boolean, nullable: true }
                   verified_terms: { type: object, nullable: true }
                   verified_pay_to_by_network: { type: array, items: { type: object } }

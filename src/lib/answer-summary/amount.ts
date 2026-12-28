@@ -66,7 +66,10 @@ export function tokenAmountOf(network: string, asset: string | null, units: stri
  */
 export function offerAmountOf(network: string, asset: string | null, amount: string | null): TokenAmount | null {
   const net = canonicalNetworkId(network);
-  return net.startsWith("xrpl:") || net.startsWith("hedera:") ? null : tokenAmountOf(net, asset, amount);
+  if (net.startsWith("xrpl:") || net.startsWith("hedera:") || !asset || !amount || !/^\d+$/.test(amount)) return null;
+  // 桁数の上限は置かない。とても大きい額も「高い」と言う（本文の大きさは呼び手が切る）。
+  const known = assetOf(net, asset);
+  return known ? { units: BigInt(amount), ...known } : null;
 }
 
 /** 購入の台帳の額（6 桁）。記号は資産から引く。 */
