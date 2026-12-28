@@ -27,7 +27,7 @@ export type Vet402BeforePaymentDecision = {
     abort: true;
     reason: string;
 };
-/** vet402 lists https URLs of at most 2048 characters. */
+/** vet402 lists https URLs of at most 2048 characters, without a user name or password. */
 export declare function isListableUrl(url: string): boolean;
 export type PresignSettings = {
     onUnknown: Vet402PaymentPolicy;
@@ -45,8 +45,20 @@ export type PresignOutcome = {
     decision: Vet402BeforePaymentDecision | undefined;
     /** vet402 answered that it has no listing for the URL (or for the URL on this network). */
     unlisted: boolean;
+    /** vet402 has a record of the URL, and the selected accept matches it. */
+    termsMatched: boolean;
 };
-/** One read of POST /check/presign. `url` null: presign takes the URL from the challenge. */
+export declare function fitsPresign(challenge: unknown): boolean;
+/** The payment terms alone: of the accept the client selected, or of every accept when it did not say which one it pays. */
+export declare function termsOf(paymentRequired: unknown, selected: unknown): unknown;
+export declare function termsTooLarge(): Vet402BeforePaymentDecision;
+/**
+ * The answer of POST /check/presign for one 402. `url` null: presign takes the URL from the challenge.
+ *
+ * The seller writes the 402, so a 402 that vet402 cannot read is not the same as a vet402 that cannot be read. When the
+ * first read brings no verdict, the URL is asked for alone: BLOCK stops, and when that read works while the terms still
+ * cannot be read, the payment stops. `onLookupError` decides only when vet402 does not answer for the URL either.
+ */
 export declare function readPresign(settings: PresignSettings, challenge: unknown, url: string | null, selected: Vet402BeforePaymentSelectedRequirements | null | undefined): Promise<PresignOutcome>;
 /** Looks up the URL written in the 402. `vet402BeforeSign` looks up the URL the caller called. */
 export declare function vet402BeforePaymentHook(options?: Vet402BeforePaymentHookOptions): (ctx: Vet402BeforePaymentContext) => Promise<Vet402BeforePaymentDecision | undefined>;

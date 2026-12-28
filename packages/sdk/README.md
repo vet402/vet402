@@ -606,20 +606,23 @@ import { vet402BeforeSign } from "@vet402/sdk";
 
 const client = new x402Client().register("eip155:8453", new ExactEvmScheme(account));
 const http = vet402BeforeSign(client, new x402HTTPClient(client));
-const fetchWithPayment = wrapFetchWithPayment(fetch, http);
+const directFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });
+const fetchWithPayment = wrapFetchWithPayment(directFetch, http);
 ```
 
-- The lookup uses the URL you called. After a redirect it is the URL that sent the 402. Credential-like query names are left out, and vet402 gets the payment terms of the 402, not its extensions.
+- The lookup uses the URL you called. Credential-like query names are left out, and vet402 gets only the payment terms of the option your client selected.
+- Keep `redirect: "error"`. With axios on Node, pass `axios.create({ maxRedirects: 0 })`. x402 hands over only the last URL of a redirect, so without this setting the first URL is not looked up. When a seller redirects, call the final URL yourself. In a browser, use `@x402/fetch`.
 - vet402's record of that URL decides. BLOCK stops the signature, and so do payment terms that do not match the record. WARN goes ahead.
-- `onUnknown: "refuse"` stops when vet402 has no record of the URL, when the URL cannot be looked up (a local host, vet402's own API), and when the 402 names another host or path than the one you called (`resource_url_mismatch`). The default is `"allow"`.
-- `onLookupError: "refuse"` stops when vet402 cannot be read. The default is `"allow"`.
+- Payment terms that are too large (`payment_terms_too_large`), or that vet402 cannot read while it answers for the URL (`payment_terms_not_read`), are not signed. When vet402 has no verdict for the chain of the payment, a BLOCK of the same URL on another chain stops it.
+- `onUnknown: "refuse"` stops when vet402 has no record of the URL and when the URL cannot be looked up (a local host, vet402's own API). It also stops when the 402 names another host or path than the one you called (`resource_url_mismatch`), unless the payment terms match vet402's record of the URL you called. The default is `"allow"`.
+- `onLookupError: "refuse"` stops when vet402 does not answer. The default is `"allow"`.
 - When vet402 does not list the URL you called, the URL named in the 402 and a vet402 record link in it are looked up too. They can stop the payment and never allow it.
-- Pass the returned `http` to the wrapper. When the called URL does not reach the hook (another http client, or a version before 2.23.0), nothing is signed and the reason is `request_url_missing`. Add it before other `onPaymentRequired` hooks, because a hook that returns headers ends that round.
+- Call it once per client, and pass the returned `http` to the wrapper. When the called URL does not reach the hook (another http client, or a version before 2.23.0), nothing is signed and the reason is `request_url_missing`. Add it before other `onPaymentRequired` hooks, because a hook that returns headers ends that round.
 - Calls can run at the same time on one client. `apiKey`, `apiBase`, `fetch` and `signal` work as in the hooks below.
 
 ### The hooks alone (`vet402BeforePaymentHook`, `vet402OnPaymentRequested`, 0.11.0)
 
-Both look up the URL that the seller wrote in the 402. x402 does not give these two hooks the URL you called. A 402 without a URL that vet402 can look up (no URL, not https, a local host, vet402's own API, an MCP tool name) follows `onUnknown`.
+Use these for an MCP client. With `@x402/fetch` or `@x402/axios`, use `vet402BeforeSign`. Both look up the URL that the seller wrote in the 402. x402 does not give these two hooks the URL you called. A 402 without a URL that vet402 can look up (no URL, not https, a local host, vet402's own API, an MCP tool name) follows `onUnknown`. If you pay for MCP tools that name no https URL, use `onUnknown: "allow"`.
 
 ```typescript
 import { vet402BeforePaymentHook, vet402OnPaymentRequested } from "@vet402/sdk";
@@ -627,7 +630,7 @@ client.onBeforePaymentCreation(vet402BeforePaymentHook({ onUnknown: "refuse", on
 new x402MCPClient({ onPaymentRequested: vet402OnPaymentRequested({ onUnknown: "refuse", onLookupError: "allow" }) });
 ```
 
-`@x402/core` is an optional peer. The SDK does not import it. Both hooks post the 402 to `POST /api/v1/check/presign`. Pass `apiKey` to send `Authorization: Bearer …` on that request only. When `selectedRequirements.network` is set, the hook adds `?network=<network>` to the presign URL so vet402 checks the chain you will sign on. The presign verdict follows that query. An answer of `network_unmatched`, or a chain vet402 does not read (400 `invalid_network`), is treated like an uncatalogued URL and follows `onUnknown`. BLOCK aborts before the signature. `vet402BeforePaymentHook` is called with the accept `x402Client` has already selected. It checks that option by scheme, network, asset, amount and payTo, and aborts when `terms_match` is false or when vet402's answer has no row for that option. `vet402OnPaymentRequested` runs before the MCP client selects. The client (`x402MCPClient.callTool`) passes the whole 402 and, only after the hook returns true, calls `createPaymentPayload`. Selection is `x402Client.selectPaymentRequirements` (registered scheme, spend controls, policies, then `paymentRequirementsSelector`, whose default is the first remaining accept). The hook cannot see that choice, so it returns true for terms only when every accept has `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. `onUnknown` and `onLookupError` are `"allow"` by default, the same choice as `vet402BeforePay`.
+`@x402/core` is an optional peer. The SDK does not import it. Both hooks post the 402 to `POST /api/v1/check/presign`. Pass `apiKey` to send `Authorization: Bearer …` on that request only. When `selectedRequirements.network` is set, the hook adds `?network=<network>` to the presign URL so vet402 checks the chain you will sign on. The presign verdict follows that query. An answer of `network_unmatched`, or a chain vet402 does not read (400 `invalid_network`), is treated like an uncatalogued URL and follows `onUnknown`, unless vet402 says BLOCK for the same URL on another chain. A 402 with many payment options or a large body is checked by its payment terms. When those are too large or cannot be read while vet402 answers for the URL, nothing is signed. BLOCK aborts before the signature. `vet402BeforePaymentHook` is called with the accept `x402Client` has already selected. It checks that option by scheme, network, asset, amount and payTo, and aborts when `terms_match` is false or when vet402's answer has no row for that option. `vet402OnPaymentRequested` runs before the MCP client selects. The client (`x402MCPClient.callTool`) passes the whole 402 and, only after the hook returns true, calls `createPaymentPayload`. Selection is `x402Client.selectPaymentRequirements` (registered scheme, spend controls, policies, then `paymentRequirementsSelector`, whose default is the first remaining accept). The hook cannot see that choice, so it returns true for terms only when every accept has `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. `onUnknown` and `onLookupError` are `"allow"` by default, the same choice as `vet402BeforePay`.
 
 ## Before retrying a `failed` payment
 
@@ -643,7 +646,7 @@ without one check the first payment yourself before retrying.
 | Rail | Did it settle? | Can it still settle? |
 |---|---|---|
 | Base, `retry.authorization` | USDC `authorizationState(from, nonce)` returns `true`. | Only until `validBefore` (unix seconds, at most 600 seconds after signing). |
-| Solana, `retry.svm` | `getSignaturesForAddress` for `receipt.payer` lists an entry with `err: null` whose `memo` contains `retry.svm.memo`. | Only while `isBlockhashValid` answers `true` for `retry.svm.recentBlockhash`. |
+| Solana, `retry.svm` | `getSignaturesForAddress` for `receipt.payer` lists an entry with `err: null` whose `memo` contains `retry.svm.memo`. | Only while `isBlockhashValid` answers `true` for `retry.svm.recentBlockhash`. Read it 5 minutes or more after signing, because a node that has not seen the blockhash yet also answers `false`. |
 
 Retry once the payment has not settled and no longer can. `retry.signed: false` means nothing was signed,
 so a retry cannot pay twice.
@@ -673,7 +676,7 @@ it once. Keep it out of logs that others can read.
 ### 0.11.0
 
 - Adds `findAndPay`. It reads the free `GET /api/v1/find` list for a job string or a source URL, then calls `safePay` on each row. A row vet402 stops is not paid. The next row is tried only when this row was not signed. Once this call has signed, it stops and returns `evidence`, including when the seller answers 402 or `success: false` with no transaction. The same URL and request are not signed twice. See [Pay the next listing when the answer does not arrive](#pay-the-next-listing-when-the-answer-does-not-arrive-findandpay-0110).
-- Adds `vet402BeforePaymentHook` and `vet402OnPaymentRequested`. Both post the 402 to `/api/v1/check/presign`. The hook that runs before `x402Client` signs checks the accept that client selected. The MCP hook does not learn which accept will be signed, so it allows terms only when every accept has `terms_match: true`. `@x402/core` is an optional peer and is not imported. See [Before an x402 client signs](#before-an-x402-client-signs-vet402beforepaymenthook-0110).
+- Adds `vet402BeforePaymentHook` and `vet402OnPaymentRequested`. Both post the 402 to `/api/v1/check/presign`. The hook that runs before `x402Client` signs checks the accept that client selected. The MCP hook does not learn which accept will be signed, so it allows terms only when every accept has `terms_match: true`. `@x402/core` is an optional peer and is not imported. See [The hooks alone](#the-hooks-alone-vet402beforepaymenthook-vet402onpaymentrequested-0110).
 
 ### 0.10.12
 

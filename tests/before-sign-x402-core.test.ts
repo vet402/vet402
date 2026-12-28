@@ -67,7 +67,9 @@ test("the SDK README shows vet402BeforeSign before vet402BeforePaymentHook", () 
   const readme = readFileSync("packages/sdk/README.md", "utf8");
   const line = "const http = vet402BeforeSign(client, new x402HTTPClient(client));";
   assert.ok(readme.includes(line));
-  assert.ok(readme.includes("wrapFetchWithPayment(fetch, http)"));
+  assert.ok(readme.includes("wrapFetchWithPayment(directFetch, http)"));
+  assert.ok(readme.includes('fetch(input, { ...init, redirect: "error" })'));
+  assert.ok(readme.includes("axios.create({ maxRedirects: 0 })"));
   assert.ok(readme.includes("The lookup uses the URL you called."));
   assert.ok(readme.indexOf(line) < readme.indexOf("client.onBeforePaymentCreation(vet402BeforePaymentHook("));
 });

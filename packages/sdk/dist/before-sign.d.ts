@@ -3,7 +3,8 @@
  *
  * `@x402/fetch` and `@x402/axios` (2.23.0 and later) tell `http.onPaymentRequired` which URL answered with the 402,
  * then pass the same 402 object to `client.createPaymentPayload`. That object is the key here, so calls that run at
- * the same time on one client each keep their own URL. After a redirect the URL is the one that sent the 402.
+ * the same time on one client each keep their own URL. Only the last URL of a redirect is handed over, so use a fetch
+ * with `redirect: "error"` (axios: `maxRedirects: 0`).
  *
  * The record of the called URL decides. The URL written in the 402 and a vet402 record link in it are hints: they are
  * read only when vet402 does not list the called URL, and they can stop a payment, never allow one.

@@ -113,6 +113,8 @@ vet402 timeout (150 ms), network error or non-200 is `outcome: "unreadable"`
 and never refuses (`failMode: "closed"` is an explicit opt-in). Under
 `observe` your verify and settle never wait for vet402; under `enforce` the
 lookup runs alongside your own verify and is cut at `timeoutMs`.
+When vet402 has no verdict for the chain of the payment, a `BLOCK` of the same
+URL on another chain is the result. Any other verdict of another chain is not used.
 
 `mode: "enforce"` refuses only `BLOCK` by default (`blockOn` to change). A
 refused verify becomes `{ isValid: false, invalidReason: "vet402_blocked" }`;
