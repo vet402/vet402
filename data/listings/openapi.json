@@ -12768,6 +12768,10 @@
                         "type": "string"
                       },
                       "type": "array"
+                    },
+                    "words_not_used_note": {
+                      "description": "Says that a seller below may not cover those words.",
+                      "type": "string"
                     }
                   },
                   "required": [

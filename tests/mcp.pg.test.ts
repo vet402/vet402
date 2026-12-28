@@ -467,7 +467,7 @@ if (!TEST_DB) {
           const shop = o.sellers.find((s: { url: string }) => s.url === "https://weather.shop.example/v1/forecast");
           assert.ok(shop);
           assert.equal(shop.text_source, "seller");
-          assert.ok(Array.from(shop.seller_description as string).length <= 200);
+          assert.ok(Array.from(shop.seller_description as string).length <= 500);
           assert.ok(!/[\n\r\u0000\u2028\u2029]/.test(shop.seller_description ?? ""));
           assert.equal(shop.price_usd, 0.01);
           for (const s of [...o.sellers, ...o.untested]) assert.equal(s.text_source, "seller");

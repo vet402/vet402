@@ -116,21 +116,23 @@ const NO_MATCH: Record<string, string> = {
 export function shortFindText(body: FindJson, words: string, dropped: boolean): string {
   const rows = body.alternatives;
   const notes = [
-    ...(body.words_not_used?.length ? ["Some of your words were not used. See words_not_used in the JSON."] : []),
     ...(dropped ? [`The query string was not read. Filters such as max_usd go to ${SITE_URL}/api/v1/find`] : []),
   ];
+  const unused = body.words_not_used?.length ? "vet402 did not use some of your words. See words_not_used in the JSON." : null;
   if (rows.length === 0) {
     const near = body.no_match?.closest_jobs ?? [];
     return `${[
       `NO SELLER FOUND. ${NO_MATCH[body.no_match?.reason ?? ""] ?? "vet402 has no seller to list for these words."}`,
       near.length > 0 ? `Near this job: ${near.slice(0, 5).map(shortFind).join(" ")}` : `Jobs vet402 knows: ${KNOWN_JOBS.join(", ")}`,
       `Use one of those after ${SITE_URL}/find/ or ask your user.`,
+      ...(unused ? [unused] : []),
       ...notes,
       `JSON: ${findJsonUrl(words)}`,
     ].join("\n")}\n`;
   }
   return `${[
     `${rows.length} ${rows.length === 1 ? "seller" : "sellers"} for this job, best first. Each delivered to vet402 in the last 30 days. This list is no clearance to pay.`,
+    ...(unused ? [`${unused} A seller below may not cover them, so read seller_description in the JSON before you choose one.`] : []),
     ...rows.flatMap((r, i) => rowLines(r, i + 1)),
     ...FIND_BEFORE_PAYING,
     ...notes,

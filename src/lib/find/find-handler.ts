@@ -39,7 +39,7 @@ import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor, callWithUnreadable } from "./call-with";
 import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
-import { jobOf, jobOfPath, phraseJobOf, redactFindInput, unreadWordsOf, type ParsedJob } from "./terms";
+import { jobOf, jobOfPath, phraseJobOf, redactFindInput, unreadWordsOf, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
 
 import {
   allowedFindQueryKeys,
@@ -495,7 +495,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         basis,
         input,
         query_terms: queryTerms,
-        ...(unread.length > 0 && !phraseJob ? { words_not_used: unread } : {}),
+        ...(unread.length > 0 && !phraseJob ? { words_not_used: unread, ...(options.shortRule && rankedList.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}) } : {}),
         alternatives: rankedList.map((s, i) => {
           const judged = findJudgedAttempts(s);
           const wilson = wilsonLower(s.delivered30d, judged);

@@ -79,7 +79,7 @@ const SHORT: Record<string, (out: Json) => Json> = {
     ...pick(o, ["as_of"]),
   }),
   find_x402_sellers: (o) => ({
-    ...pick(o, ["note", "known_jobs", "words_not_used", "no_match", "excluded_block"]),
+    ...pick(o, ["note", "known_jobs", "words_not_used", "words_not_used_note", "no_match", "excluded_block"]),
     sellers: rows(o.sellers, ["url", "price_usd", "network", "delivered_30d", "paid_attempts_30d", "seller_description", "seller_description_untrusted", "pay_with", "check", "call_with"], 10).map(shortCall),
     untested: rows(o.untested, ["url", "price_usd", "network"], 10),
     ...pick(o, ["next_action", "truncated"]),

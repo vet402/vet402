@@ -10,12 +10,13 @@ import { FIND_RULE, handleFind, type FindDeps } from "@/lib/find/find-handler";
 import { deliveredByNetworkOf, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
 import type { FindListing } from "@/lib/find/reads";
 import { cutAtWord, redactSellerInstructions, sanitizeSellerText, sellerNote, SELLER_TEXT_MAX_CHARS } from "@/lib/find/seller-text";
-import { closestJobsOf, jobOf, phraseJobOf, unreadWordsOf } from "@/lib/find/terms";
+import { closestJobsOf, jobOf, phraseJobOf, unreadWordsOf, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
 import { nextAfterFind } from "@/lib/discovery/next-action";
 import { CALL_WITH_NOTE } from "@/lib/find/call-with";
 import { findQueryForm } from "@/lib/find/find-help";
 import { answerText } from "@/lib/mcp/answer-text";
 import { findSellersOutput } from "@/lib/mcp/schemas";
+import type { FindSellersOutput } from "@/lib/mcp/schemas";
 import { findSellers, MAX_STRUCTURED_BYTES, type McpDeps } from "@/lib/mcp/tools";
 import { assertFindSellersOk } from "./helpers/find-origin-main-legacy";
 
@@ -215,7 +216,7 @@ test("a type name written as an example is not an example", () => {
 // ---- 売り手の説明の切り方 ----
 
 test("seller text is cut at a word and shows the cut", () => {
-  const long = `${"weather data for cities ".repeat(12)}end`;
+  const long = `${"weather data for cities ".repeat(30)}end`;
   const cut = sanitizeSellerText(long)!;
   assert.ok(Array.from(cut).length <= SELLER_TEXT_MAX_CHARS);
   assert.ok(cut.endsWith("…"));
@@ -335,6 +336,11 @@ test("find: no seller is said plainly, with the reason and nearby uses", async (
   const none = (await find("q=token%20holders", [])).body;
   assert.deepEqual([(none.no_match as Obj).reason, (none.no_match as Obj).closest_jobs], ["no_use_read", ["token risk", "token price"]]);
   assert.deepEqual(none.words_not_used, ["token", "holders"]);
+  assert.equal("words_not_used_note" in none, false, "no seller, no note about sellers");
+  assert.equal("words_not_used_note" in (await find("q=weather%20in%20osaka", [])).body, false);
+  const some = (await find("q=weather%20in%20osaka", [listing(URL_)])).body;
+  assert.deepEqual([some.words_not_used, some.words_not_used_note], [["osaka"], WORDS_NOT_USED_NOTE]);
+  assert.ok(Object.keys(some).indexOf("words_not_used_note") < Object.keys(some).indexOf("alternatives"));
   assert.ok(Array.isArray(none.known_jobs));
   const known = (await find("q=weather", [])).body;
   assert.equal((known.no_match as Obj).reason, "no_delivered_seller");
@@ -396,13 +402,29 @@ test("find: rule is one sentence with rule_url, and explain=1 returns the full t
 const mcp = (pool: FindListing[], d = DETAIL) =>
   ({ findAlternatives: async () => ({ fetchedAt: "2026-12-28T00:00:00.000Z", listings: pool }), findUntested: async () => [], listingDetails: detailsFor(d) }) as unknown as McpDeps;
 
+test("MCP find: long seller texts shorten from the bottom row, and take no row and no call_with away", async () => {
+  const rows = (text: string) => Array.from({ length: 4 }, (_, i) => listing(`https://s${i}.example/v1/weather`, { description: `Weather ${i}. ${text}` }));
+  const long = `${"More about the weather here. ".repeat(40)}No live prices.`;
+  const ask = (text: string) => findSellers(mcp(rows(text)), { query: "weather", limit: 4 }) as Promise<FindSellersOutput>;
+  const [old, now] = [await ask("x".repeat(190)), await ask(long)];
+  const shape = (o: FindSellersOutput) => o.sellers.map((s) => [s.url, "call_with" in s]);
+  assert.deepEqual([shape(now), now.truncated], [shape(old), old.truncated]);
+  const lengths = now.sellers.map((s) => s.seller_description!.length);
+  assert.ok(lengths[0]! > 200 && lengths.at(-1)! <= 200, lengths.join());
+  for (const s of now.sellers) {
+    assert.match(s.seller_description!, /No live prices\.$/);
+    assert.equal(s.untrusted_seller_text!.text, s.seller_description);
+  }
+});
+
 test("MCP find: the rows carry call_with and the output schema accepts them", async () => {
   const out = await findSellers(mcp([listing(URL_)]), { query: "weather in osaka" });
   assertFindSellersOk(out);
   assert.equal(findSellersOutput.safeParse(out).success, true);
   assert.equal(out.sellers[0]!.call_with!.ready, true);
   assert.deepEqual(out.sellers[0]!.delivered_by_network, { [BASE]: 4, "eip155:42161": 1 });
-  assert.deepEqual(out.words_not_used, ["osaka"]);
+  assert.deepEqual([out.words_not_used, out.words_not_used_note], [["osaka"], WORDS_NOT_USED_NOTE]);
+  assert.ok(Object.keys(out).indexOf("words_not_used_note") < Object.keys(out).indexOf("sellers"));
   const none = await findSellers(mcp([]), { query: "token holders" });
   assertFindSellersOk(none);
   assert.equal(findSellersOutput.safeParse(none).success, true);

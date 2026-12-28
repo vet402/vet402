@@ -1284,6 +1284,7 @@ export const findSellersOutput = z
     note: z.string().nullable().optional(),
     known_jobs: z.array(z.string()).optional(),
     words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from. They leave no seller out."),
+    words_not_used_note: z.string().optional(),
     no_match: z
       .object({
         reason: z.enum(["no_use_read", "no_delivered_seller", "none_within_filters", "blocked_by_check"]),
