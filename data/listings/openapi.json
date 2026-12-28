@@ -71,7 +71,7 @@
           "same_resource_listings": [],
           "spending_halted": false,
           "summary": {
-            "answer": "vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.",
+            "answer": "Compare the 402 first. Past purchases: ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.",
             "do": "compare_first",
             "next": "This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{\"url\":\"https://api.example.com/v1/weather\",\"method\":\"GET\",\"challenge\":\"<PAYMENT-REQUIRED header value>\"}'` challenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64. If they differ, do not pay.",
             "record": {
@@ -179,7 +179,7 @@
           "same_resource_listings": [],
           "spending_halted": false,
           "summary": {
-            "answer": "vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.",
+            "answer": "Compare the 402 first. Past purchases: ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.",
             "do": "compare_first",
             "next": "This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{\"url\":\"https://api.example.com/v1/weather\",\"method\":\"GET\",\"challenge\":\"<PAYMENT-REQUIRED header value>\"}'` challenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64. If they differ, do not pay.",
             "record": {
@@ -1876,7 +1876,7 @@
             "nullable": true
           },
           "delivery": {
-            "description": "paid_attempts, delivered, settled_not_delivered, result_unseen, last_attempt_at and window_days. result_unseen (since rules 2026-12-08.1) is DecisionResult.l1_result_unseen: paid attempts whose result vet402 did not see. A delivered rate is delivered over paid_attempts minus result_unseen.",
+            "description": "vet402's own paid attempts in window_days, with paid_attempts, delivered, settled_not_delivered, result_unseen and last_attempt_at. result_unseen (since rules 2026-12-08.1) is DecisionResult.l1_result_unseen: paid attempts whose result vet402 did not see. A delivered rate is delivered over paid_attempts minus result_unseen.",
             "nullable": true,
             "type": "object"
           },
@@ -1897,7 +1897,7 @@
             "type": "object"
           },
           "how_to_read": {
-            "description": "What l0, l1, l2, settled, delivered and the empty lists mean, and refunds.paid_units when it is above 0. Present with a verdict.",
+            "description": "What l0, l1, l2, settled, delivered and the empty lists mean, and refunds.paid_units when it is above 0, on each answer that has a verdict.",
             "type": "string"
           },
           "inputShapeHash": {
@@ -2001,6 +2001,13 @@
           "refunds": {
             "nullable": true,
             "type": "object"
+          },
+          "refunds_not_read": {
+            "description": "Present when this listing is on a network that vet402 does not read refunds on, in which case refunds is null in place of a count of zero.",
+            "enum": [
+              "network"
+            ],
+            "type": "string"
           },
           "related_listings": {
             "description": "Up to three records of different listings near this URL. Since 2026-12-28. about opens each row and says that the record belongs to a different listing. They do not change recommendation. A listing that vet402 answers BLOCK for is left out. Empty when there is none, or when vet402 could not read them.",
@@ -10638,6 +10645,13 @@
                     "not_in_catalog": {
                       "type": "boolean"
                     },
+                    "other_methods": {
+                      "description": "Present when vet402 has no listing of this URL for the method you asked about and has one with another method, with method, recommendation (BLOCK included) and check_url for each. accepts is not compared with them.",
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "reason_codes": {
                       "items": {
                         "type": "string"
@@ -12949,7 +12963,7 @@
                       "type": "integer"
                     },
                     "words_not_used": {
-                      "description": "Words in q that no use was read from. They leave no seller out. Present only when there are any.\n",
+                      "description": "Words in q that no use was read from and no row has. They leave no seller out. match on a row lists the words it has.\n",
                       "items": {
                         "type": "string"
                       },

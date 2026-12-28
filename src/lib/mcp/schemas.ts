@@ -960,6 +960,7 @@ export const checkSellerOutput = z
     reason_codes: z.array(z.string()),
     reasons: z.array(reasonExplanationSchema),
     refunds: decisionHostRefundsSchema.nullable(),
+    refunds_not_read: z.literal("network").optional().describe("vet402 reads refunds on the networks in refunds.networks_read only, and this listing is on another one. refunds is null then."),
     delivery: z
       .object({
         paid_attempts: z.number().int(),
@@ -1297,7 +1298,7 @@ export const findSellersOutput = z
     known_jobs: z.array(z.string()).optional(),
     searched_as: z.array(z.string()).optional().describe("The names vet402 searched for when query used other words."),
     searched_as_note: z.string().optional(),
-    words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from. They leave no seller out."),
+    words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from and that no row of sellers has. They leave no seller out."),
     words_not_used_note: z.string().optional(),
     no_match: z
       .object({

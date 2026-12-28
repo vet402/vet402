@@ -247,12 +247,12 @@ test("払う前の要約: 別の網では、両方が 6 桁の USDC の時だけ
   const both = record({ verified_pay_to_by_network: [{ network: BASE, pay_to: PAYEE }, { network: solana, pay_to: G }, { network: "eip155:56", pay_to: PAYEE }] });
   const cross = beforePaySummary(both, { sent: { network: solana, pay_to: G, asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: "9999" } });
   assert.equal(cross.do, "pay");
-  assert.match(cross.answer, /vet402 has a delivered purchase to this pay_to on the network you sent, and the amount is lower\.$/);
+  assert.match(cross.answer, /^vet402 has a delivered purchase to this pay_to on the network you sent, and the amount is lower\. /);
   const bnb = beforePaySummary(both, { sent: { network: "eip155:56", pay_to: PAYEE, asset: USD1, amount: String(10n ** 16n) } });
   assert.deepEqual([bnb.do, bnb.money!.amount_vs_last_price], ["compare_first", "not_compared"]);
   const onStellar = beforePaySummary(record({ verified_pay_to_by_network: [{ network: BASE, pay_to: PAYEE }, { network: "stellar:pubnet", pay_to: G }] }), { sent: { network: "stellar:pubnet", pay_to: G, asset: STELLAR_USDC, amount: "100000" } });
   assert.deepEqual([onStellar.do, onStellar.money!.amount_vs_last_price], ["compare_first", "not_compared"]);
-  assert.match(beforePaySummary(record(), { sent: SENT }).answer, /The network, pay_to and asset you sent match this record, and the amount is the same\.$/);
+  assert.match(beforePaySummary(record(), { sent: SENT }).answer, /^The network, pay_to and asset you sent match this record, and the amount is the same\. /);
 });
 
 test("402 の額: XRPL と Hedera は読まない。BNB は 18 桁で読む", () => {

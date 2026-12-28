@@ -83,7 +83,7 @@ function contradictions(b: Body): string[] {
   if (act === "pay") out.push("REST は 402 を読まないので pay と言えない");
   const flagged = (b.pay_to_flags as unknown[]).length > 0;
   if (flagged && act !== "do_not_pay") out.push("受取先の印");
-  if (b.recommendation && !flagged && !answer.includes(`vet402 says ${b.recommendation}.`)) out.push("answer の判定");
+  if (b.recommendation && !flagged && !answer.includes(b.recommendation === "ALLOW" ? "Past purchases: ALLOW." : `vet402 says ${b.recommendation}.`)) out.push("answer の判定");
   if (!b.recommendation && /\b(ALLOW|WARN|BLOCK)\b/.test(answer)) out.push("無い判定を言う");
   if (/call again with/.test(next)) out.push("この口が読まない引数を薦める");
   if (b.recommendation === null) {
@@ -356,7 +356,7 @@ test("記録なし・読めない・400: 記録なしは ask_user、読めない
   const none = (await rest({ rec: "ALLOW", codes: [], terms: null, listed: false })).body;
   assert.equal(none.not_in_catalog, true);
   assert.deepEqual(contradictions(none), []);
-  assert.match(none.summary.answer, /^vet402 has no record of this URL/);
+  assert.match(none.summary.answer, /^Ask the person first\. vet402 has no record of this URL/);
   assert.equal(none.summary.do, "ask_user");
 
   const ok: Scene = { rec: "ALLOW", codes: [], terms: terms(BASE) };

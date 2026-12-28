@@ -44,7 +44,7 @@ import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
 } from "@/lib/find/find-discovery-query";
-import { jobOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
+import { jobOf, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
 import {
   rankPayable,
   parsePayWith,
@@ -1707,12 +1707,13 @@ export async function findSellers(
   };
 
   const sellers: FindSellersOutput["sellers"] = chosen.map(mapSeller);
+  const unused = wordsInNoRow(unread, chosen.map((s) => matchWordsOf(shown, s)));
   return fitBudget<FindSellersOutput>(
     shedCallWith({
       query: shown,
       ...(phraseJob ? {} : searchedAs(shown, job.terms)),
-      ...(phraseJob ? {} : wordsNotUsed),
-      ...(!phraseJob && unread.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
+      ...(phraseJob || unused.length === 0 ? {} : { words_not_used: unused }),
+      ...(!phraseJob && unused.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
       sellers,
       ...(picked && sellers.length > 0 ? moreSellers(picked.more, picked.next) : {}),
       ...excludedBlock,
