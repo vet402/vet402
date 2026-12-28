@@ -3,6 +3,7 @@
 // 入口: handleSellerPlanHttp。呼び手: src/app/api/v1/billing/seller-plan。
 // 注意: 表が無いときは 503。settle しない。
 // ============================================================
+import { errorBody } from "@/lib/api/error-body";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "drizzle-orm";
 
@@ -212,7 +213,12 @@ function chargedOf(request: NextRequest): false | "unknown" {
 function payUnavailable(request: NextRequest, error: "seller_plan_not_ready" | "temporarily_unavailable"): NextResponse {
   const charged = chargedOf(request);
   return NextResponse.json(
-    { error, charged, ...(charged === "unknown" ? { detail: SAME_SIGNATURE_DETAIL } : {}) },
+    errorBody({
+      error,
+      message: "vet402 could not finish this request just now. Send the same request again in a few seconds.",
+      charged,
+      ...(charged === "unknown" ? { detail: SAME_SIGNATURE_DETAIL } : {}),
+    }),
     { status: 503, headers: { ...noStore, "Retry-After": "2" } },
   );
 }
