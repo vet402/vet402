@@ -890,6 +890,13 @@ claims:
     check: null
     why_unverifiable: "動きの約束。tests/keyed-check-usage.pg.test.ts が鍵つきの 200 で api_usage 1、400 で戻ること、日の上限を越えた IP でも鍵つきは 200 で口座の 1 日の枠を使うことを固定し、tests/keyless-1000-1228.pg.test.ts が口座の 1,000 回目と 1,001 回目（月の枠）、Pro・Scale、両方空の 429 を固定し、tests/keyless-daily-e2e.pg.test.ts が鍵なしの 402 keyless_daily_limit を固定する"
     verified_at: 2026-12-05
+  - id: terms_prepaid_order_of_use_free_daily
+    surface: src/app/legal/terms/page.tsx
+    quote: "On the Free plan, free daily decision calls are used first"
+    means: "Free の口座の decision は、口座ごとの UTC 日 1,000 回、月の枠、前払いの順に使う。Pro・Scale は月の枠、前払いの順"
+    check: null
+    why_unverifiable: "動きの約束。tests/keyless-1000-1228.pg.test.ts が Free の口座の 1 日の枠の後に月の枠が減る事と、Pro・Scale は 1 回目から月の枠である事を固定する"
+    verified_at: 2026-12-28
   - id: docs_decision_url_keyed_past_daily_monthly_unit
     surface: src/lib/docs/api-endpoints-data.tsx
     quote: "Each 200 that carries a verdict draws one unit from the monthly quota"

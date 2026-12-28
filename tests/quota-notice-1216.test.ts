@@ -160,3 +160,23 @@ test("80% message states the real usage and is true for prepaid accounts", () =>
   assert.doesNotMatch(unknown, /429/);
   assert.match(unknown, /Pro is 49 USDC on Base for 30 days, 50,000 calls/);
 });
+
+test("80% message says the free daily decision calls go on when the daily pool is open", () => {
+  const prev = process.env.KEYLESS_DAILY_X402;
+  process.env.KEYLESS_DAILY_X402 = "1";
+  try {
+    const free = /On the Free plan, the first 1,000 decision calls per account each UTC day stay free\. Pro is 49 USDC/;
+    const plain = quota80Notice(2_400, 3_000, 0).message;
+    assert.match(plain, /At 3,000, calls that spend units return 429 until the month resets\. On the Free plan/);
+    assert.match(plain, free);
+    const prepaid = quota80Notice(2_400, 3_000, 120).message;
+    assert.match(prepaid, /At 3,000, calls that spend units draw on the 120 prepaid lookups left, then return 429 until the month resets\. On the Free plan/);
+    assert.match(prepaid, free);
+    const unknown = quota80Notice(2_400, 3_000, null).message;
+    assert.doesNotMatch(unknown, /429/);
+    assert.match(unknown, free);
+  } finally {
+    if (prev === undefined) delete process.env.KEYLESS_DAILY_X402;
+    else process.env.KEYLESS_DAILY_X402 = prev;
+  }
+});
