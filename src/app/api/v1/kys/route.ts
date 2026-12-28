@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
       { status, headers: perCaller },
     );
   }
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], perCaller);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], perCaller, { path: "/api/v1/kys", accepts: (q) => hostOfText(q.get("host")) !== null });
   if (badQuery) return badQuery;
   const host = hostOfText(request.nextUrl.searchParams.get("host"));
   if (!host) {

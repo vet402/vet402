@@ -51,6 +51,12 @@ const urlInput = (describe: string) =>
     .refine((v) => isHttpsAbsoluteUrl(v), "invalid_url")
     .describe(describe);
 
+/** どの道具の答えにも付きうる欄: 使わなかった引数と、その 1 文（register.ts が足す）。 */
+export const ignoredFields = {
+  ignored_arguments: z.array(z.object({ name: z.string(), did_you_mean: z.string().nullable() }).strict()).optional(),
+  ignored_note: z.string().optional(),
+};
+
 export const checkSellerInput = z.object({
   url: z.string().optional().describe(INPUT_TEXT.url),
   method: z
@@ -59,6 +65,9 @@ export const checkSellerInput = z.object({
     .optional()
     .describe(INPUT_TEXT.method),
   network: z.string().max(128).optional().describe(INPUT_TEXT.listing_network),
+  pay_to: z.string().max(128).optional().describe(INPUT_TEXT.terms_pay_to),
+  asset: z.string().max(160).optional().describe(INPUT_TEXT.terms_asset),
+  amount: z.union([z.string().max(40), z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)]).transform(String).optional().describe(INPUT_TEXT.terms_amount),
 }).meta(listRequired("url"));
 
 export const checkEndpointInput = z.object({
@@ -108,13 +117,13 @@ export const findSellersInput = z.object({
     .boolean()
     .optional()
     .describe(
-      "When PROTECT_RANKING_BLEND_ENABLED is true, true returns only sellers registered for vet402 Protect escrow. When the flag is off, true is rejected with protect_ranking_blend_disabled.",
+      "true keeps sellers registered for vet402 Protect. Refused with protect_ranking_blend_disabled while that filter is off.",
     ),
   capability_tags: z
     .array(z.enum(CAPABILITY_TAGS_V1))
     .max(CAPABILITY_TAGS_MAX)
     .optional()
-    .describe(`Up to ${CAPABILITY_TAGS_MAX} controlled capability tags. Unknown tags are rejected.`),
+    .describe(`Up to ${CAPABILITY_TAGS_MAX} of these uses. Keeps the listings vet402 tagged with them.`),
   pay_network: z.string().max(128).optional().describe(INPUT_TEXT.pay_network),
   pay_asset: z.string().max(128).optional().describe(INPUT_TEXT.pay_asset),
 });
@@ -245,6 +254,7 @@ export const checkConcordiumAgentOutput = z
     network: z.literal("concordium-testnet"),
     badge_status: z.string(),
     verdict: z.enum(["go", "no", "unproven"]),
+    verdict_reason: z.string(),
     reason: z.string().nullable(),
     trust_summary: z.string().nullable(),
     row_url: z.string().nullable(),
@@ -491,6 +501,7 @@ export const safePayPlanAlternativeSchema = z
 /** Origin/main success JSON and tools/list outputSchema when SAFE_PAY_PLAN_PROTECT_ENABLED is off. */
 export const safePayPlanOutputLegacy = z
   .object({
+    ...ignoredFields,
     url: z.string(),
     canonical_url: z.string().nullable(),
     not_in_catalog: z.boolean(),
@@ -505,7 +516,7 @@ export const safePayPlanOutputLegacy = z
     alternatives: z.array(safePayPlanAlternativeSchema),
     steps: z.array(z.string()),
     signer: z.literal("caller"),
-    sdk_call: z.string(),
+    sdk_call: z.string().nullable(),
     record_url: z.string().nullable(),
     method_url: z.string(),
     as_of: z.string(),
@@ -862,8 +873,22 @@ export const decisionHostRefundsSchema = z
   })
   .strict();
 
+export const relatedListingSchema = z
+  .object({
+    about: z.string(),
+    relation: z.enum(["other_network", "other_method", "path_template", "same_host"]),
+    url: z.string(),
+    method: z.string(),
+    network: z.string().nullable(),
+    last_delivered_at: z.string().nullable(),
+    record_url: z.string(),
+    check_url: z.string(),
+  })
+  .strict();
+
 export const checkSellerOutput = z
   .object({
+    summary: answerSummarySchema.optional(),
     evidence_age: evidenceAgeSchema.nullable(),
     canonical_url: z.string().nullable(),
     method: z.string().nullable(),
@@ -928,6 +953,11 @@ export const checkSellerOutput = z
       )
       .describe(
         "Since 2026-12. Other catalog listings that share this resource_id (same URL and method, different network or source). Empty when only one row exists.",
+      ),
+    related_listings: z
+      .array(relatedListingSchema)
+      .describe(
+        "Since 2026-12-28. Up to three records of different listings near this URL, each opening with a sentence that says so: the same URL on another network, the same URL with another method, a path pattern that this URL fits, or another URL on the same host. They do not change recommendation. A listing that vet402 answers BLOCK for is left out. Empty when there is none, or when vet402 could not read them.",
       ),
     listing_sources: z.array(listingSourceSchema),
     note: z.string().nullable(),
@@ -1334,6 +1364,9 @@ export const checkPaymentProofOutput = z
     payer_found: z.boolean().nullable(),
   })
   .strict();
+
+/** 道具の答えだけが持つ note（まだ見つからない時と、受取先が 2 つ以上の時の次の手）。REST と check_after_payment の payment には足さない。 */
+export const checkPaymentProofToolOutput = checkPaymentProofOutput.extend({ note: z.string().optional() });
 
 export const checkAfterPaymentOutput = z
   .object({

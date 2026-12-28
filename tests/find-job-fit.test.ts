@@ -21,7 +21,7 @@ function row(
     resourceKey: url.replace(/^https:\/\//, ""),
     url,
     description,
-    priceAmount: "1000",
+    priceAsset: null, priceAmount: "1000",
     network: "eip155:8453",
     method: "GET",
     delivered30d: delivered,

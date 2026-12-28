@@ -609,8 +609,7 @@ app.use("/api/paid", createExpressGate({
                   enough to condemn the address, not enough to pass it either.
                 </td>
                 <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                  Decide deliberately rather than by default: allow it under a spend ceiling, queue
-                  it for review, or require a second signal.
+                  Hold the payment until a person decides, or require a second signal.
                 </td>
               </tr>
               <tr>

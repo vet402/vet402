@@ -7,6 +7,7 @@ import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
 import { reasonTextOf } from "@/lib/decision/reason-text";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
+import { otherMethodNextStep } from "@/lib/resolve/related-listings";
 import { SITE_URL } from "@/lib/site-url";
 import { URL_PREFIX_DROPPED_NOTE, URL_PREFIX_FULL_URL_NEXT, URL_PREFIX_NO_RECORD_DROPPED } from "@/lib/url-prefix/answer-refusal";
 import { lastDeliveredLabel, verdictCardDataFromCheck, type VerdictCardData } from "@/lib/verdict/card-data";
@@ -61,10 +62,11 @@ function priceLine(d: VerdictCardData): string {
 export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: boolean): string {
   const jsonUrl = checkApiUrl(url);
   const d = verdictCardDataFromCheck(check, url, jsonUrl);
+  const otherMethod = check.not_in_catalog ? otherMethodNextStep(check.related_listings) : null;
   const next = check.not_in_catalog
-    ? `Pay only under your own ceiling, or pick a seller with a record. Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
+    ? `${otherMethod ? `${otherMethod} Otherwise pay` : "Pay"} only under your own ceiling, or pick a seller with a record. Watch this one: ${SITE_URL}/watch?host=${encodeURIComponent(new URL(url).host)}`
     : check.recommendation
-      ? verdictNextStep(check.recommendation, check.reason_codes)
+      ? verdictNextStep(check.recommendation, check.reason_codes, check.verified_terms)
       : "Read the record before you pay.";
   const lines = [
     verdictLine(check, dropped),
@@ -75,6 +77,15 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
     `Record: ${check.record_url ?? "none yet"}`,
     `JSON: ${jsonUrl}`,
   ];
+  if (check.not_in_catalog) {
+    // 道具によっては、住所の ? から後ろを落として見せる。言葉でも使い方を言う。URL の語から用途は当てない（find に聞き手の言葉で渡す）。
+    lines.push(
+      "The JSON address takes the seller URL, URL-encoded, in its url parameter.",
+      `Find a seller with a record: ${SITE_URL}/api/v1/find?q=<what you need>`,
+    );
+  }
+  // 近い出品の行。この URL の記録の行と混ざらないように、後ろに置く。文はここの決まった文、網の名前、日時だけで、住所は vet402.com の記録の頁だけ。
+  lines.push(...(check.related_listings ?? []).map((r) => `${r.about} See ${r.record_url}`));
   if (check.pay_to_flags.length > 0) {
     lines.splice(1, 0, "Flag: a recipient on this record is listed on the public OFAC SDN list. See pay_to_flags in the JSON.");
   }

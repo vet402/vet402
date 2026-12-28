@@ -569,6 +569,23 @@ test("HTTP: 入力の誤りは 400（壊れた JSON・tx 無し・http の URL�
   }
 });
 
+test("HTTP: 取引の形が違う時は、その網の形と例を言う。例は検査を通る", async () => {
+  const { SETTLEMENT_TX_FORMS, isWellFormedSettlementTx } = await import("@/lib/validation/settlement-tx");
+  const deps = await depsOf(realWorld());
+  for (const [body, name, chain] of [
+    [{ network: "eip155:8453", transaction: "0x12" }, "Base", "evm"],
+    [{ network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", transaction: "0x12" }, "Solana", "solana"],
+    [{ paymentResponse: Buffer.from(JSON.stringify({ network: "eip155:8453", transaction: "0x12" })).toString("base64") }, "Base", "evm"],
+    [{ network: "eip155:8453", transaction: "a".repeat(200) }, "Base", "evm"],
+  ] as const) {
+    const out = await (await post(body, freshIp(), deps)).json();
+    assert.equal(out.error, "invalid_transaction");
+    const { form, example } = SETTLEMENT_TX_FORMS[chain];
+    assert.equal(out.message, `transaction must be a transaction id on that chain. On ${name} it is ${form}, for example ${example}.`);
+    assert.equal(isWellFormedSettlementTx(example, chain), true);
+  }
+});
+
 test("HTTP: DB が無ければ 503（掲載が無いとは言わない）", async () => {
   const res = await post({ network: "eip155:8453", transaction: REAL[0]!.tx }, freshIp(), null);
   assert.equal(res.status, 503);
@@ -800,4 +817,13 @@ test("本物のフィード行（window に複数鎖）でも払った鎖の行�
   assert.deepEqual(out.delivery.purchase_networks, [BASE]);
   assert.equal(out.delivery.paid_attempts_30d, 3);
   assert.match(out.refund_basis.summary, /^Delivery record on eip155:8453: /m);
+});
+
+test("HTTP: 網の名前が constructor や __proto__ でも、長すぎる取引は 400", async () => {
+  const deps = await depsOf(realWorld());
+  for (const network of ["constructor", "__proto__"]) {
+    const res = await post({ network, transaction: "a".repeat(200) }, freshIp(), deps);
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error, "invalid_transaction");
+  }
 });

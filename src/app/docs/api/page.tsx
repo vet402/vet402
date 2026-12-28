@@ -246,7 +246,7 @@ export default async function ApiDocsPage() {
             label="GET /api/v1/check?url=…"
           />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
-            Same document as MCP <code className="text-brand-deep">check_x402_seller</code>:{" "}
+            Same record as MCP <code className="text-brand-deep">check_x402_seller</code>, which adds a summary first:{" "}
             <code>recommendation</code>, <code>evidence_age</code>, <code>delivery</code>, the five latest purchases, and{" "}
             <code>verified_terms</code>. Optional <code>method=</code> narrows GET or POST like{" "}
             <code>/api/v1/resolve</code>. {keylessResolvePerMinute()} requests per minute per IP, shared with{" "}

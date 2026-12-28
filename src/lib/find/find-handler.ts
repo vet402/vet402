@@ -5,7 +5,8 @@
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
-import { priceUsdOf, redactSellerInstructions, sanitizeSellerText } from "@/lib/mcp/tools";
+import { listingPriceUsd } from "@/lib/find/price-usd";
+import { redactSellerInstructions, sanitizeSellerText } from "@/lib/mcp/tools";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type FindListing } from "@/lib/find/reads";
@@ -115,6 +116,16 @@ function parseFindLimit(searchParams: URLSearchParams): number | null | "invalid
   return n <= FIND_LIMIT_MAX ? n : "invalid";
 }
 
+/** 組み直した呼び出しが、この口の検査を通るか（400 の call に使う）。 */
+function acceptsFindQuery(query: URLSearchParams): boolean {
+  const url = query.get("url");
+  const q = query.get("q");
+  if ((url === null) === (q === null)) return false;
+  if (url !== null ? !isHttpsAbsoluteUrl(url) : q!.trim().length < 3 || q!.trim().length > 80) return false;
+  const pay = parsePayWith(query.get("pay_network"), query.get("pay_asset"));
+  return pay.ok && parseCallFilter(query, pay).ok && parseFindDiscoveryOptions(query).ok && parseFindLimit(query) !== "invalid";
+}
+
 function json(
   request: Request,
   status: number,
@@ -188,7 +199,8 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
   const cap = limit ?? FIND_MAX_ALTERNATIVES;
 
   const allowedQuery = [...allowedFindQueryKeys(url.searchParams), ...(options.allowLimit ? ["limit"] : [])];
-  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders);
+  // completeUrl は無料の find だけが渡す。有料の find の 400 は変えない。
+  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders, options.completeUrl ? { path: "/api/v1/find", accepts: acceptsFindQuery } : undefined);
   if (badQuery) {
     const body = await badQuery.json();
     return json(request, 400, { ...body, documentation: FIND_DOCS }, baseHeaders);
@@ -453,7 +465,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             url: s.url,
             seller_description: redactSellerInstructions(sanitizeSellerText(s.description)),
             text_source: "seller" as const,
-            price_usd: priceUsdOf(s.priceAmount),
+            price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
             network: s.network,
             delivered_30d: s.delivered30d,
             paid_attempts_30d: s.paidAttempts30d,
