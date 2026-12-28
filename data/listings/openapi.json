@@ -2045,7 +2045,7 @@
             "type": "string"
           },
           "pay": {
-            "description": "Since 2026-12-28, role=payer. Present when your own limit or rule refuses this payment, or when the limit you sent was not applied. It is about your rule, and recommendation is about the seller. Absent does not mean pay.",
+            "description": "Since 2026-12-28, role=payer. Present when your own limit or rule refuses this payment, or when a limit you sent was not applied. When your max_per_tx_usd was compared with the price, another limit counts if it is below the price or its value cannot be read as USD. It is about your rule, and recommendation is about the seller. Absent does not mean pay.",
             "enum": [
               false
             ],
@@ -3449,7 +3449,7 @@
         "type": "object"
       },
       "IgnoredQuery": {
-        "description": "Query parameters you sent that this route does not read, at most 10. Absent when there are none.",
+        "description": "Query parameters you sent that this route does not read, at most 10, those with a did_you_mean first. Absent when there are none.",
         "items": {
           "properties": {
             "did_you_mean": {

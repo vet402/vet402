@@ -22,12 +22,17 @@ export function echoName(name: string): string | null {
   return /^[A-Za-z0-9_.-]{1,40}$/.test(name) && !KEY_LIKE.test(name) && withoutUrlSecrets(name) === name ? name : null;
 }
 
-/** 402 の値段の欄（x402 v1）と、ガスの欄。上限の語を含むが、呼び手の決めた上限ではない。 */
-const NOT_A_LIMIT = /^maxamountrequired$|gas$/;
+/** 上限の語を含むが、呼び手の決めた上限ではない名前: 402 の値段の欄（x402 v1）、ガスと手数料の上限、時価総額、使った額、状態や種類（has_…・within_…・…_reached・…_type）。 */
+const NOT_A_LIMIT = /^maxamountrequired$|gas$|(?:fee|tip)cap$|marketcap|staleness$|^(?:has|within|over)|(?:type|reached|exceeded|remaining)$|^spendsofar$|^(?!max).*spent$/;
+/** 考える量・時間・再試行の予算。お金ではない。 */
+const OTHER_BUDGET = /(?:thinking|reasoning|token|retry|time|latency|error|step)s?budget/;
 /** 時間・桁・件数で終わる名前。ただし per の後（max_usd_per_order など）は、お金の上限の単位。 */
-const COUNT_WORD = /^(?:age|seconds|ms|order|decimals|results|items|count|size|bytes|tokens|calls|retries|requests|attempts)$/;
+const COUNT_WORD = /^(?:age|seconds|ms|order|decimals|results|items|count|size|bytes|tokens|calls|retries|requests|attempts|timeout|length|pages|payees|payments|id)$/;
+/** 1 回あたり、の名前（max_per_call・tx_limit・perRequestLimit）。値が小数の時だけお金と読む。 */
+const PER_PAYMENT = /per(?:call|request|tx|transaction|payment|purchase)|^(?:tx|transaction)limit$/;
+const DECIMAL = /^\s*\d*\.\d+\s*$/;
 const LIMIT_WORD = /max|(?<!un)limit|(?<![a-z])cap(?![a-z])|ceiling|under(?!l)|up_?to|at_?most|threshold/;
-const MONEY_WORD = /usd|dollar|price|amount|cost|pay(?!er|load|to)|(?<!su)spend(?!er)|value|total|fee(?!d)|pertx/;
+const MONEY_WORD = /usd|dollar|price|amount|cost|pay(?!er|load|to)|(?<!su)spend(?!er)|value|total|fee(?!d)|pertx|charge|debit|bid|cents/;
 
 /**
  * お金の上限のつもりの引数か。
@@ -39,16 +44,17 @@ const MONEY_WORD = /usd|dollar|price|amount|cost|pay(?!er|load|to)|(?<!su)spend(
 export function isSpendLimit(name: string, values: readonly string[]): boolean {
   const words = name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const n = plainName(name);
-  if (NOT_A_LIMIT.test(n) || (COUNT_WORD.test(words.at(-1) ?? "") && !words.includes("per"))) return false;
+  if (NOT_A_LIMIT.test(n) || OTHER_BUDGET.test(n) || (COUNT_WORD.test(words.at(-1) ?? "") && !words.includes("per"))) return false;
   if (n.includes("budget") || /(?<!su)spend(?!er)/.test(n) || words.includes("cap")) return true;
   const limit = LIMIT_WORD.test(words.join("_"));
-  if (limit && (MONEY_WORD.test(n) || values.some((v) => v.includes("$")))) return true;
+  if (limit && (MONEY_WORD.test(n) || values.some((v) => v.includes("$")) || (PER_PAYMENT.test(n) && values.some((v) => DECIMAL.test(v))))) return true;
   return /^(?:max|maximum|limit|ceiling|allowance)$/.test(n) && values.some((v) => /\$|\d\s*usdc?\s*$|^\s*\d*\.\d+\s*$/i.test(v));
 }
 
 /**
  * allowed に無い引数の一覧（重複なし）。did_you_mean は、区切りと大文字の違い、aliases（区切りを除いた小文字の名前）の順に探す。
  * 写せない名前（echoName が null）は "(not shown)" と書く。
+ * did_you_mean のある物を先に並べる（余分な引数が多くても、読まなかった上限が一覧に残る）。
  */
 export function ignoredQuery(
   params: URLSearchParams,
@@ -58,9 +64,8 @@ export function ignoredQuery(
   const out: IgnoredQuery[] = [];
   for (const name of new Set(params.keys())) {
     if (allowed.includes(name)) continue;
-    if (out.length >= IGNORED_QUERY_SHOWN) break;
     const p = plainName(name);
     out.push({ name: echoName(name) ?? "(not shown)", did_you_mean: allowed.find((a) => plainName(a) === p) ?? suggest(p, name, params.getAll(name)) });
   }
-  return out;
+  return [...out.filter((q) => q.did_you_mean !== null), ...out.filter((q) => q.did_you_mean === null)].slice(0, IGNORED_QUERY_SHOWN);
 }

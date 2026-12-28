@@ -122,11 +122,11 @@ test("hostOfText: URL からホスト名を取る。別のポート・ログイ�
   }
 });
 
-test("ignoredQuery: 重複は 1 つ、数に上限、写せない名前は (not shown)", () => {
+test("ignoredQuery: 代わりの名前がある物を先に、重複は 1 つ、数に上限、写せない名前は (not shown)", () => {
   const params = new URLSearchParams("foo=1&foo=2&Max-Per-Tx-Usd=3&ok=1");
   assert.deepEqual(ignoredQuery(params, ["ok", "max_per_tx_usd"]), [
-    { name: "foo", did_you_mean: null },
     { name: "Max-Per-Tx-Usd", did_you_mean: "max_per_tx_usd" },
+    { name: "foo", did_you_mean: null },
   ]);
   const many = new URLSearchParams(Array.from({ length: 50 }, (_, i) => [`${"n".repeat(100)}${i}`, "1"]));
   const listed = ignoredQuery(many, []);
@@ -178,6 +178,9 @@ test("isSpendLimit: 単位つきの上限は止め、支払いの部品・時間
   for (const n of ["maxFeePerGas", "maxPriorityFeePerGas", "max_payload_size", "limit_payers", "max_total_tokens", "budget_tokens", "max_feedback", "unlimited_usd", "underlying_price", "payTo"]) assert.equal(isSpendLimit(n, ["1"]), false, n);
   assert.equal(isSpendLimit("max_per_call", ["$0.01"]), true);
   assert.equal(isSpendLimit("max", ["1 USDC"]), true);
+  // 1 回あたりの名前は、値が小数の時だけお金。整数は件数かもしれない（1 回の呼び出しで 10 件まで、など）。
+  for (const n of ["max_per_call", "tx_limit", "perRequestLimit"]) assert.deepEqual([isSpendLimit(n, ["0.01"]), isSpendLimit(n, ["10"])], [true, false], n);
+  assert.deepEqual([isSpendLimit("budget_spent", ["1"]), isSpendLimit("max_total_spent", ["1"])], [false, true], "使った額と、使ってよい額");
 });
 
 test("echoName: 記号・改行・長い名前・鍵に見える名前は写さない", () => {

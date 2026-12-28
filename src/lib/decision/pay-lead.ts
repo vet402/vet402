@@ -6,7 +6,7 @@
 //   - 払ってよい時は何も足さない。pay: true とは言わない（呼び手の規則が通っただけで、払う前の確かめは他にもある）。
 //   - do・answer・next は、答えの先頭の要約（answer_summary.v1）と同じ名前と同じ語。
 // ============================================================
-import { echoName, isSpendLimit, plainName } from "@/lib/api/ignored-query";
+import { isSpendLimit, plainName } from "@/lib/api/ignored-query";
 import { CALLER_POLICY_QUERY_KEYS, type CallerPolicy, type CallerPolicyReason } from "./caller-policy";
 
 /** /api/v1/resources/{id}/decision が読む引数。 */
@@ -60,19 +60,32 @@ const LIMIT_NEXT =
 
 const lead = (answer: string, next: string): PayLead => ({ pay: false, do: "do_not_pay", answer, next });
 
+/** USD でない単位の名前（max_cents・max_amount_atomic・max_micro_usdc）。値段と大小を比べられない。 */
+const OTHER_UNIT = /cents|micro|atomic|units|wei/;
+
+/**
+ * 読まなかった 2 つ目の上限が、払おうとしている値段を許すと分かる時だけ true。
+ * 単位が USD でない名前と、USD の数と読めない値（0,005 のようなコンマ入りも）は false（止める側）。
+ */
+function allows(name: string, raw: string, price: number): boolean {
+  const usd = /^\s*\$?\s*(\d+(?:\.\d+)?|\.\d+)\s*(?:usdc?)?\s*$/i.exec(raw)?.[1];
+  return usd !== undefined && !OTHER_UNIT.test(plainName(name)) && Number(usd) >= price;
+}
+
 export function payLead(input: { policy: CallerPolicy | null; params: URLSearchParams }): PayLead | null {
   const reason = input.policy?.verdict === "REFUSE" ? input.policy.reason_codes[0] : undefined;
   if (reason) return lead(`Do not pay. Your own rule refuses this payment: ${reason}.`, REFUSED_NEXT[reason]);
   // 答えに並べる一覧（件数に上限がある）でなく、送られた引数の全部から探す。
   const known: readonly string[] = DECISION_QUERY;
-  const dropped = [...input.params.keys()].find(
+  const price = input.policy?.applied.amount_usd ?? null;
+  const ownLimitApplied = price !== null && input.params.has("max_per_tx_usd");
+  const dropped = [...input.params.keys()].some(
     // did_you_mean と同じ関数で決める。「上限だと分かっていて止めない」を作らない。
-    (k) => !known.includes(k) && suggestDecisionQuery(plainName(k), k, input.params.getAll(k)) === "max_per_tx_usd",
+    (k) => !known.includes(k) && suggestDecisionQuery(plainName(k), k, input.params.getAll(k)) === "max_per_tx_usd" &&
+      (!ownLimitApplied || input.params.getAll(k).some((v) => !allows(k, v, price))),
   );
-  if (dropped !== undefined) {
-    const name = echoName(dropped);
-    return lead(`Do not pay on this answer. ${name ? `vet402 does not read ${name}` : "vet402 does not read one of your parameters"}, so that limit was not applied.`, LIMIT_NEXT);
-  }
+  // 名前は文に書かない（文は vet402 の言葉として読まれる）。名前は ignored_query にある。
+  if (dropped) return lead("Do not pay on this answer. vet402 does not read one of the limits you sent (see ignored_query), so that limit was not applied.", LIMIT_NEXT);
   if (input.params.has("max_per_tx_usd") && input.policy?.applied.amount_usd === null) {
     return lead("Do not pay on this answer. amount_usd is missing, so your limit was not compared with the price.", LIMIT_NEXT);
   }

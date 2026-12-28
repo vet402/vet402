@@ -12470,7 +12470,7 @@ components:
 
     IgnoredQuery:
       type: array
-      description: Query parameters you sent that this route does not read, at most 10. Absent when there are none.
+      description: Query parameters you sent that this route does not read, at most 10, those with a did_you_mean first. Absent when there are none.
       items:
         type: object
         required: [name, did_you_mean]
@@ -12489,8 +12489,10 @@ components:
           enum: [false]
           description: >-
             Since 2026-12-28, role=payer. Present when your own limit or rule refuses this
-            payment, or when the limit you sent was not applied. It is about your rule, and
-            recommendation is about the seller. Absent does not mean pay.
+            payment, or when a limit you sent was not applied. When your max_per_tx_usd was
+            compared with the price, another limit counts if it is below the price or its value
+            cannot be read as USD. It is about your rule, and recommendation is about the seller.
+            Absent does not mean pay.
         do: { type: string, enum: [do_not_pay], description: Present with pay. }
         answer: { type: string, description: Present with pay. The reason in one or two sentences. }
         next: { type: string, description: Present with pay. What to do next. }
