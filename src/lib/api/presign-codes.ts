@@ -6,7 +6,7 @@ import type { TermsMismatchReason } from "../../../packages/sdk/src/terms-match"
  * stop: その offer は払わない。ask: 利用者が決めるまで払わない。
  */
 export const PRESIGN_CODES: Readonly<Record<TermsMismatchReason | "resource_uncatalogued", { do: "stop" | "ask"; means: string }>> = {
-  payee_mismatch: { do: "stop", means: "payTo is not the recipient on record." },
+  payee_mismatch: { do: "stop", means: "payTo is not the recipient on record. Letter case counts on Solana and not in a 0x address." },
   price_above_declared: { do: "stop", means: "the amount is above the one vet402 paid." },
   chain_or_asset_mismatch: { do: "stop", means: "the scheme or asset is not the one vet402 paid with." },
   payee_unverified_on_rail: { do: "ask", means: "vet402 has no delivery to this payTo on this chain (rail means chain)." },

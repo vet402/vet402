@@ -13,10 +13,10 @@ export const SDK_PAGE_EXAMPLE = `import { createFilePaymentJournal, safePay } fr
 // Create once, not per call
 const paymentJournal = createFilePaymentJournal("./payments");
 const result = await safePay("https://api.example.com/v1/quote", undefined, {
-  account, // your viem account
+  account, // viem account
   maxUsd: 0.05,
   fallback: "off",
-  idempotencyKey: "quote-1234", // one per purchase
+  idempotencyKey: "quote-1234",
   paymentJournal,
 });
 const finished = result.status === "paid" || result.status === "no_payment_required";
@@ -34,7 +34,7 @@ ${SDK_PAGE_EXAMPLE}
 
 ## Before it signs
 
-\`safePay\` looks for an earlier payment of this job, reads the seller's 402, reads vet402's decision, then reads the 402 again. It signs on ALLOW when payTo, network, USDC contract and amount match the last delivered purchase. A lower amount passes. On WARN, BLOCK, NO RECORD or NOT CHECKED nothing is signed for that seller. It pays USDC on Base or \`network: "base-sepolia"\`.
+\`safePay\` looks for an earlier payment of this job, reads the seller's 402, reads vet402's decision, then reads the 402 again. It signs on ALLOW when payTo, network, USDC contract and amount match the last delivered purchase. A lower amount passes. On WARN, BLOCK, NO RECORD or NOT CHECKED nothing is signed for that seller. It pays USDC on Base or \`base-sepolia\`. \`payOrRefuse\` also pays on Solana.
 
 ## fallback
 

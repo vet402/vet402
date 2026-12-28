@@ -8,7 +8,7 @@
 //
 // 売り手の URL・呼び手の網の名前は文に写さない。ほかの掲載のホスト名だけは、形を確かめた payee.paid_to_listed_on の値を書く（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
 import { amountText, offerAmountOf } from "@/lib/answer-summary/amount";
-import { testCountsText, type AfterPaymentSummary, type NullReason, type SummaryDo } from "@/lib/answer-summary/summary";
+import { testCountsText, type AfterPayDo, type AfterPaymentSummary, type NullReason } from "@/lib/answer-summary/summary";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayResult, PayToHosts } from "./check";
@@ -58,6 +58,8 @@ const OWN_URL = { this: "this URL", another: "a different URL from the one you s
 const FIND_YOUR_HASH =
   "Find your own transaction hash. It is in the PAYMENT-RESPONSE header of the answer you paid for, or in your wallet history. Send it here with the url you paid. Do not pay again until you have checked it.";
 const UNSEEN = "vet402 did not see the response to your request.";
+/** 中身が空の結果（件数 0 など）でも、本文があれば vet402 の「届いた」に入る。中身の良し悪しは見ていない。 */
+const NO_RESULTS = "If it came back with no results in it, ask the seller whether it charges for that. vet402 counts a non-empty 2xx as delivered and does not judge the results.";
 
 function testsText(c: SummaryContext, chain: string): string {
   const d = c.delivery;
@@ -69,7 +71,7 @@ function testsText(c: SummaryContext, chain: string): string {
   return c.unfinished.payee || c.unfinished.delivery ? "not read, because the lookup did not finish" : "not looked up";
 }
 
-type Said = { answer: string; do: SummaryDo; moved: "yes" | "no" | "unknown"; next: string };
+type Said = { answer: string; do: AfterPayDo; moved: "yes" | "no" | "unknown"; next: string };
 
 const yet = (answer: string, moved: "no" | "unknown", next: string): Said => ({ answer, do: "do_not_pay_again_yet", moved, next: `Do not pay again yet. ${next}` });
 const paid = (answer: string, next: string): Said => ({ answer, do: "do_not_pay_again", moved: "yes", next: `Do not pay again. ${next}` });
@@ -166,7 +168,7 @@ function movedText(f: AfterPayFacts, chain: string, ended: string): Said {
   const join = (fact: string) => `${moved}${fact}${vs ? `${fact.includes(", and ") ? ". Also" : ", and"} ${vs}` : ""}.`;
   const next = (text: string) => (fromUrl ? text : `Check that payee.listing.url is the URL you paid, or ask again with url. ${text}`);
   // 額が違う時は、受取先が合っていても 402 と見比べる。
-  const closing = f.vsLastPrice === "higher" || f.vsLastPrice === "lower" ? `${COMPARE_402} ${UNSEEN}` : `${ended} ${UNSEEN}`;
+  const closing = f.vsLastPrice === "higher" || f.vsLastPrice === "lower" ? `${COMPARE_402} ${UNSEEN}` : `${ended} ${NO_RESULTS} ${UNSEEN}`;
 
   switch (status) {
     case "match":

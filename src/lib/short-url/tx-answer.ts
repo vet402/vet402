@@ -16,7 +16,7 @@ const ADDRESS_RE = /^[A-Za-z0-9:._-]{1,128}$/;
 const AFTER_PAY_URL = `${SITE_URL}/api/v1/after-pay`;
 
 const lead = (d: string) =>
-  d === "find_your_hash" ? "FIND YOUR OWN TRANSACTION HASH." : d === "do_not_pay_again" ? "DO NOT PAY AGAIN." : "DO NOT PAY AGAIN YET.";
+  d === "find_your_hash" ? "DO NOT PAY AGAIN YET. FIND YOUR OWN TRANSACTION HASH." : d === "do_not_pay_again" ? "DO NOT PAY AGAIN." : "DO NOT PAY AGAIN YET.";
 
 function paidLine(r: AfterPayResult): string | null {
   const m = r.summary.money;

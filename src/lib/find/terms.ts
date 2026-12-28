@@ -562,8 +562,16 @@ export function termsOfUrl(url: string): string[] {
 }
 
 /** 同じ条件を通った相手がまだいるか。いる時は、出し方も言う。 */
-export function moreSellers(more: boolean): { more_sellers: boolean; more_sellers_note?: string } {
-  return { more_sellers: more, ...(more ? { more_sellers_note: "Ask again with a higher limit, up to 10, to see them." } : {}) };
+export function moreSellers(more: boolean, next: readonly string[] = []): { more_sellers: boolean; more_sellers_note?: string; more_sellers_urls?: string[] } {
+  if (!more) return { more_sellers: false };
+  if (next.length === 0) return { more_sellers: true, more_sellers_note: "Ask again with a higher limit, up to 10, to see them." };
+  return { more_sellers: true, more_sellers_note: "Ask again with a higher limit, up to 10, to see them. more_sellers_urls has the next ones without their verdict, so check one before you pay it.", more_sellers_urls: [...next] };
+}
+
+/** 頼んだ語が 1 つも無い行に付ける。同じ意味の語で当たった行（llm と chat model）もあるので、順位は変えずに、何で当たったかを言う。 */
+export function matchNote(match: readonly string[], terms: readonly string[]): { match_note?: string } {
+  if (match.length > 0) return {};
+  return { match_note: `None of your words is in this row. It is here for ${terms.length > 0 ? terms.join(", ") : "a related use"}, so read seller_description first.` };
 }
 
 /** 頼んだ文の意味のある語のうち、この掲載の道か説明にある語。順位の理由と、絞り込みに使わなかった語の両方が見える。 */

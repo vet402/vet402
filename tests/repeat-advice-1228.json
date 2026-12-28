@@ -34,7 +34,8 @@
   "Do not make a new id for a retry.",
   "Do not sign a second payment to test a header fix while the first authorization is open.",
   "Do not sign a second payment to test the fix while the first one is open.",
-  "Keep one signed payment per purchase, and leave the retry to a person or to code that has read the chain."
+  "Keep one signed payment per purchase, and leave the retry to a person or to code that has read the chain.",
+  "Do not pay again on any value of summary.do."
  ],
  "chain_first": [
   "A new run of the code above does not remember that payment, so run the authorization check at https://vet402.com/errors/settle-unconfirmed first, and pay again after it says EXPIRED UNUSED.",

@@ -21,7 +21,7 @@ export const PRESIGN_CURL = presignCall({ method: "GET" });
 export function renderEntryMarkdown(): string {
   return `# vet402
 
-Check an x402 seller before you pay. vet402 buys from x402 URLs and records what came back.
+vet402 buys from x402 URLs and records the result.
 
 ## Check a URL before paying
 
@@ -35,17 +35,17 @@ No API key in the URL. Write ' as %27, or it ends the quote.
 - WARN: hold, show \`reason_codes\` and \`record_url\` to your user and ask. BLOCK: do not pay.
 - \`recommendation\` null or \`not_in_catalog\` true: ${NO_RECORD_STEP}
 
-Or let vet402 match it:
+Or, on ALLOW, run the line in \`summary.next\`, like:
 
 \`\`\`
 ${PRESIGN_CURL}
 \`\`\`
 
-Use your method, and %22 for " in the URL. Header with a ': stop. No header: base64 the 402 body. Pay when it says ALLOW and your entry has \`terms_match\` true.
+Write " as %22. Send \`network\` to check too. Header with a ': stop. No header: base64 the 402 body. Pay when it says ALLOW and your entry has \`terms_match\` true.
 
 A status other than 200: not checked, do not pay. A 402 from vet402.com is about vet402's own free limit. A 429 for the minute limit clears after a minute.
 
-As text, open or run \`curl -sL '${SITE_URL}/${EXAMPLE_SELLER_URL}'\`
+As text, run \`curl -sL '${SITE_URL}/${EXAMPLE_SELLER_URL}'\`
 
 \`\`\`
 ALLOW. <reason>
@@ -75,9 +75,9 @@ curl -sG '${SITE_URL}/api/v1/find' --data-urlencode 'q=weather'
 curl -s ${SITE_URL}/api/v1/after-pay -d '{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xWALLET","url":"<URL>"}'
 \`\`\`
 
-As text: ${SITE_URL}/tx/<network>/<hash>
+As text: ${SITE_URL}/tx/<network>/<hash>. No hash: /docs/after-payment.md
 
-Follow \`summary.next\`. Do not pay again on \`do_not_pay_again\` or \`do_not_pay_again_yet\`. A failed payment can still settle. Sign a new one only after the old signature expired unused (EVM: authorizationState false). vet402 does not refund.
+Follow \`summary.next\`. Do not pay again on any value of \`summary.do\`. A failed payment can still settle. Sign a new one only after the old signature expired unused (EVM: authorizationState false). vet402 does not refund.
 
 ## Links
 
@@ -86,6 +86,6 @@ ${freeRangeSentence()}
 - MCP: ${SITE_URL}/mcp, tool \`check_x402_seller\`
 - OpenAPI: ${SITE_URL}/openapi-core.json
 - API routes: ${SITE_URL}/docs/api.md
-- Pay from code: ${SITE_URL}/docs/sdk.md
+- SDK: ${SITE_URL}/docs/sdk.md
 `;
 }

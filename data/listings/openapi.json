@@ -2087,7 +2087,7 @@
             "type": "array"
           },
           "same_resource_listings": {
-            "description": "Other catalog listings that share this resource (same URL and method). Each row carries its own recommendation. The response field name stays same_resource_listings.",
+            "description": "Other listings for the same URL and method. Each row carries its own recommendation. The response field name stays same_resource_listings.",
             "items": {
               "properties": {
                 "method": {
@@ -4117,7 +4117,7 @@
         "description": "Since 2026-12-07. One payTo that matched a public list. Source of ofac_sdn: https://www.treasury.gov/ofac/downloads/sdn.csv (digital currency addresses in the SDN remarks).",
         "properties": {
           "currency": {
-            "description": "Currency code OFAC published next to the address (ETH, USDC, SOL, ...).",
+            "description": "Currency code OFAC published next to the address.",
             "type": "string"
           },
           "entry_id": {
@@ -8070,7 +8070,7 @@
     },
     "/api/v1/after-pay": {
       "post": {
-        "description": "Keyless. No wallet. The body is network plus transaction, or\npaymentResponse, with optional url (the https URL that was paid),\nmethod and payer (the wallet that paid). vet402 reads the\ntransaction with the same chain reader as /api/v1/payment-proof,\ncompares the chain, asset and recipient with each payTo its catalog\nlists for that URL and method (each listing row, one per chain, and\neach entry of its accepts). It is a match when one of them fits and\na mismatch when no recipient fits. When the recipient fits but the\nasset differs from the listing, or is written differently, the\nstatus is payee_match_asset_unverified and it is not a refund\nground.\nWhen the transaction pays more than one recipient,\npayment.ambiguous is true, payee.status is not_checked and no\nrecipient is compared. When the recipient is not in the current\nlisting but purchases vet402 made of that listing settled to it\non that chain, the status is past_payee_match,\npayee.past_payments counts them, and it is not a refund ground.\npayment.status not_found means not found yet, so check again\nlater.\nWhen you send url and its current listing does not name the address\nthat was paid, vet402 also reads the 402 at the listing URL once,\nwithout paying, and payee.asks_now has what it asks for now.\nWithout url it reads the listing its\nsettlement index ties to the transaction, or the listings that name\nthe recipient. It reads the delivery feed row of that listing the\nsame way /api/v1/delivery/sellers.json filters by network (the\nchain of the listing or a chain vet402 paid it on in the window), and adds\nthe counts of its own paid requests to that listing in the last 30\ndays. The feed covers listings that are active in the catalog.\ndelivery.counts_scope is paid_chain when those counts are from the\npaid chain alone and all_chains when they are counted on any chain.\ndelivery.purchase_networks lists the chains those counts cover.\nOn sellers.json the network field is the chain vet402 paid on that row.\nrefund_basis\ncarries grounds and an English summary the payer can send the\nseller. vet402 does not see the response the payer received.\nsummary comes first. It says whether money moved in this\ntransaction, how much and to which address, and what to do next,\nbeside the price and recipient of the last delivered purchase\nvet402 made of this listing on that chain. summary.do is\ndo_not_pay_again when money moved, and do_not_pay_again_yet when\nit did not or when vet402 cannot tell. It is find_your_hash when\nthe transaction is a purchase in vet402's public record, unless\npayer is the wallet that paid it. This answer does not say\nthat paying again is fine. A signed payment can settle until it\nexpires, and this route does not read whether it is unused and\nexpired. delivery is about past purchases vet402 made, and\ndelivery.about says so. null_reasons gives a reason for each null\nfield.\n20 requests a minute per IP, shared with the MCP tool\ncheck_after_payment. This route does not pay and does not sign.\nGET https://vet402.com/tx/{network}/{transaction} returns the same\nread as plain text without url, and counts toward the same limit.\n",
+        "description": "Keyless. No wallet. The body is network plus transaction, or\npaymentResponse, with optional url (the https URL that was paid),\nmethod and payer (the wallet that paid). vet402 reads the\ntransaction with the same chain reader as /api/v1/payment-proof,\ncompares the chain, asset and recipient with each payTo its catalog\nlists for that URL and method (each listing row, one per chain, and\neach entry of its accepts). It is a match when one of them fits and\na mismatch when no recipient fits. When the recipient fits but the\nasset differs from the listing, or is written differently, the\nstatus is payee_match_asset_unverified and it is not a refund\nground.\nWhen the transaction pays more than one recipient,\npayment.ambiguous is true, payee.status is not_checked and no\nrecipient is compared. When the recipient is not in the current\nlisting but purchases vet402 made of that listing settled to it\non that chain, the status is past_payee_match,\npayee.past_payments counts them, and it is not a refund ground.\npayment.status not_found means not found yet, so check again\nlater.\nWhen you send url and its current listing does not name the address\nthat was paid, vet402 also reads the 402 at the listing URL once,\nwithout paying, and payee.asks_now has what it asks for now.\nWithout url it reads the listing its\nsettlement index ties to the transaction, or the listings that name\nthe recipient. It reads the delivery feed row of that listing the\nsame way /api/v1/delivery/sellers.json filters by network (the\nchain of the listing or a chain vet402 paid it on in the window), and adds\nthe counts of its own paid requests to that listing in the last 30\ndays. The feed covers listings that are active in the catalog.\ndelivery.counts_scope is paid_chain when those counts are from the\npaid chain alone and all_chains when they are counted on any chain.\ndelivery.purchase_networks lists the chains those counts cover.\nOn sellers.json the network field is the chain vet402 paid on that row.\nrefund_basis\ncarries grounds and an English summary the payer can send the\nseller. vet402 does not see the response the payer received.\nsummary comes first. It says whether money moved in this\ntransaction, how much and to which address, and what to do next,\nbeside the price and recipient of the last delivered purchase\nvet402 made of this listing on that chain. summary.do is\ndo_not_pay_again when money moved, and do_not_pay_again_yet when\nit did not or when vet402 cannot tell. It is find_your_hash when\nthe transaction is a purchase in vet402's public record, unless\npayer is the wallet that paid it.\nDo not pay again on any value of summary.do.\nThis answer does not say that paying again is fine. A signed payment can settle until it\nexpires, and this route does not read whether it is unused and\nexpired. delivery is about past purchases vet402 made, and\ndelivery.about says so. null_reasons gives a reason for each null\nfield.\n20 requests a minute per IP, shared with the MCP tool\ncheck_after_payment. This route does not pay and does not sign.\nGET https://vet402.com/tx/{network}/{transaction} returns the same\nread as plain text without url, and counts toward the same limit.\n",
         "operationId": "checkAfterPayment",
         "requestBody": {
           "content": {
@@ -10384,7 +10384,7 @@
     },
     "/api/v1/check/presign": {
       "post": {
-        "description": "Send the 402 an x402 seller returned, before you sign a payment. An API key is optional.\nThe same verdict is returned with or without a key, except that a wallet on the block list of the key's account returns BLOCK. A missing, invalid or revoked key does not answer 401.\nA valid key is counted separately for usage (not in `api_usage` or the keyless daily cap).\nThe body is the 402 JSON body itself (with `accepts`), or\n`{ \"challenge\": <402 body or the base64 PAYMENT-REQUIRED header value>, \"url\"?: string, \"method\"?: string }`.\nIn a shell, use the header form:\n`curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{\"url\":\"<the URL you will pay>\",\"method\":\"GET\",\"challenge\":\"<PAYMENT-REQUIRED header value>\"}'`\nchallenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64.\nx402 v1 accepts (`network: \"base\"`, `maxAmountRequired`, `resource`) and v2 accepts are read.\nThe listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.\nThe 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.\n`recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network` and `rules_version`\ncome from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide\nblock list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is\nBLOCK and `reason_codes` includes `operator_blacklist`. A payee on another account's list leaves this read unchanged.\nFor a URL not in the catalog, a readable accept `payTo` on either of those block lists is BLOCK with `operator_blacklist`,\nand `not_in_catalog` stays true.\n`accepts[]` compares each accept with the terms vet402 paid and saw delivered. The amount of the 402 is first\nput in the 6-decimal unit of that record (USD1 on BNB Chain and JPYC have 18 decimals, Stellar USDC has 7).\nThen it uses the same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).\n`price_unverified` means vet402 could not compare the amount: an XRPL or Hedera accept, an asset whose decimals\nvet402 does not know, or an amount of 0. A lower amount than the record matches.\n`accepts[].reason_codes` holds these words. stop means do not pay that offer. ask means do not pay it until your user decides.\n- `payee_mismatch` (stop): payTo is not the recipient on record.\n- `price_above_declared` (stop): the amount is above the one vet402 paid.\n- `chain_or_asset_mismatch` (stop): the scheme or asset is not the one vet402 paid with.\n- `payee_unverified_on_rail` (ask): vet402 has no delivery to this payTo on this chain (rail means chain).\n- `price_unverified` (ask): vet402 could not compare the amount, or the asset is not the one on record.\n- `evidence_unavailable` (ask): the offer could not be read, or the record has no terms to compare it with.\n- `resource_uncatalogued` (ask): vet402 has no listing for this URL, so terms_match is null.\n\nAn accept vet402 cannot read has an amount that is not an integer string, or no payTo, scheme or asset. This route does not apply caller limits\nsuch as a per-transaction ceiling, and it does not pay.\nA call here does not count toward the free calls of `GET /api/v1/check`.\nCounts against the same per-IP limit as `GET /api/v1/check` and `GET /api/v1/resolve`, with the\nsame RateLimit-* headers. `Cache-Control: private, no-store`. The body is limited to 64 KB and 32 accepts.\n`Server-Timing: presign;dur=<ms>` is the time from the start of the route handler to the response\n(rate limit and lookup included, network and platform routing not included).\nvet402 publishes the cold-start time, and the p50, p90, p95 and p99 of the remaining probe calls on one seller, measured by its own probe with the run time, at https://vet402.com/data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, the p50, p90, p95, p99 and max of the first check of sellers that delivered, one URL each, with the decision step (Server-Timing db_decide) in decide_ms. https://vet402.com/for/wallets shows the same numbers.\nvet402 does not store the 402 body or the URL. It adds 1 to a daily count per client name (route `rest:presign`).\nWith a valid API key, a fresh `200` whose `recommendation` is ALLOW, WARN or BLOCK and `not_in_catalog` is not true\nalso adds 1 to hook usage for that key and chain when the chain is known from `selected_network` in the body or the `network` query.\n",
+        "description": "Send the 402 an x402 seller returned, before you sign a payment. An API key is optional.\nThe same verdict is returned with or without a key, except that a wallet on the block list of the key's account returns BLOCK. A missing, invalid or revoked key does not answer 401.\nA valid key is counted separately for usage (not in `api_usage` or the keyless daily cap).\nThe body is the 402 JSON body itself (with `accepts`), or\n`{ \"challenge\": <402 body or the base64 PAYMENT-REQUIRED header value>, \"url\"?: string, \"method\"?: string }`.\nIn a shell, use the header form:\n`curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{\"url\":\"<the URL you will pay>\",\"method\":\"GET\",\"challenge\":\"<PAYMENT-REQUIRED header value>\"}'`\nchallenge is the PAYMENT-REQUIRED header value of that 402. If that value holds a ', stop: it ends the shell quote. With no such header, send the 402 body as base64.\nx402 v1 accepts (`network: \"base\"`, `maxAmountRequired`, `resource`) and v2 accepts are read.\nThe listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.\nThe 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.\n`recommendation`, `reason_codes`, `verified_terms`, `verified_pay_to_by_network` and `rules_version`\ncome from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide\nblock list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is\nBLOCK and `reason_codes` includes `operator_blacklist`. A payee on another account's list leaves this read unchanged.\nFor a URL not in the catalog, a readable accept `payTo` on either of those block lists is BLOCK with `operator_blacklist`,\nand `not_in_catalog` stays true.\n`accepts[]` compares each accept with the terms vet402 paid and saw delivered. The amount of the 402 is first\nput in the 6-decimal unit of that record (USD1 on BNB Chain and JPYC have 18 decimals, Stellar USDC has 7).\nThen it uses the same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).\n`price_unverified` means vet402 could not compare the amount: an XRPL or Hedera accept, an asset whose decimals\nvet402 does not know, or an amount of 0. A lower amount than the record matches.\n`accepts[].reason_codes` holds these words. stop means do not pay that offer. ask means do not pay it until your user decides.\n- `payee_mismatch` (stop): payTo is not the recipient on record. Letter case counts on Solana and not in a 0x address.\n- `price_above_declared` (stop): the amount is above the one vet402 paid.\n- `chain_or_asset_mismatch` (stop): the scheme or asset is not the one vet402 paid with.\n- `payee_unverified_on_rail` (ask): vet402 has no delivery to this payTo on this chain (rail means chain).\n- `price_unverified` (ask): vet402 could not compare the amount, or the asset is not the one on record.\n- `evidence_unavailable` (ask): the offer could not be read, or the record has no terms to compare it with.\n- `resource_uncatalogued` (ask): vet402 has no listing for this URL, so terms_match is null.\n\nAn accept vet402 cannot read has an amount that is not an integer string, or no payTo, scheme or asset. This route does not apply caller limits\nsuch as a per-transaction ceiling, and it does not pay.\nA call here does not count toward the free calls of `GET /api/v1/check`.\nCounts against the same per-IP limit as `GET /api/v1/check` and `GET /api/v1/resolve`, with the\nsame RateLimit-* headers. `Cache-Control: private, no-store`. The body is limited to 64 KB and 32 accepts.\n`Server-Timing: presign;dur=<ms>` is the time from the start of the route handler to the response\n(rate limit and lookup included, network and platform routing not included).\nvet402 publishes the cold-start time, and the p50, p90, p95 and p99 of the remaining probe calls on one seller, measured by its own probe with the run time, at https://vet402.com/data/presign-latency.json (null before the first published run), and apart from it, in distinct_sellers, the p50, p90, p95, p99 and max of the first check of sellers that delivered, one URL each, with the decision step (Server-Timing db_decide) in decide_ms. https://vet402.com/for/wallets shows the same numbers.\nvet402 does not store the 402 body or the URL. It adds 1 to a daily count per client name (route `rest:presign`).\nWith a valid API key, a fresh `200` whose `recommendation` is ALLOW, WARN or BLOCK and `not_in_catalog` is not true\nalso adds 1 to hook usage for that key and chain when the chain is known from `selected_network` in the body or the `network` query.\n",
         "operationId": "presignCheckX402Challenge",
         "parameters": [
           {
@@ -11617,6 +11617,16 @@
               ],
               "type": "string"
             }
+          },
+          {
+            "description": "The chain you pay on, as a CAIP-2 id or a slug such as base. recommended_accept and quoted_accept then show offers on it. verdict stays about the whole 402.",
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11689,12 +11699,12 @@
                       "type": "string"
                     },
                     "quoted_accept": {
-                      "description": "An offer this 402 makes that vet402 can price. It can be on another network than recommended_accept, and vet402 may not purchase it.",
+                      "description": "Shows a price, and is no offer to build a payment from unless recommended_accept is the same one. It can be on another network than recommended_accept, and vet402 may not purchase it.",
                       "nullable": true,
                       "type": "object"
                     },
                     "recommended_accept": {
-                      "description": "The cheapest offer in this 402 that passes these checks.",
+                      "description": "The cheapest offer in this 402 that passes these checks. Build a payment from this one alone.",
                       "nullable": true,
                       "type": "object"
                     },
@@ -11738,7 +11748,7 @@
                 }
               }
             },
-            "description": "invalid_query, invalid_url, invalid_method, or unsafe_target."
+            "description": "invalid_query, invalid_url, invalid_method, invalid_network, or unsafe_target."
           },
           "429": {
             "description": "Rate limited"
@@ -12455,7 +12465,10 @@
                   "limit": 2,
                   "method_url": "https://vet402.com/observatory/methodology#find-ranking",
                   "more_sellers": true,
-                  "more_sellers_note": "Ask again with a higher limit, up to 10, to see them.",
+                  "more_sellers_note": "Ask again with a higher limit, up to 10, to see them. more_sellers_urls has the next ones without their verdict, so check one before you pay it.",
+                  "more_sellers_urls": [
+                    "https://api.example.com/v1/forecast"
+                  ],
                   "query_terms": [
                     "weather"
                   ],
@@ -12554,6 +12567,9 @@
                               "type": "string"
                             },
                             "type": "array"
+                          },
+                          "match_note": {
+                            "type": "string"
                           },
                           "network": {
                             "nullable": true,
@@ -12816,12 +12832,18 @@
                       "type": "string"
                     },
                     "more_sellers": {
-                      "description": "true when more sellers passed the same conditions.",
+                      "description": "More sellers passed.",
                       "type": "boolean"
                     },
                     "more_sellers_note": {
-                      "description": "Present when more_sellers is true.",
                       "type": "string"
+                    },
+                    "more_sellers_urls": {
+                      "description": "The next sellers without a verdict.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "no_match": {
                       "description": "Present when alternatives is empty.",
@@ -12918,7 +12940,6 @@
                       "type": "array"
                     },
                     "searched_as_note": {
-                      "description": "Present with searched_as.",
                       "type": "string"
                     },
                     "window_days": {
