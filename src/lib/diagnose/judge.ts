@@ -16,6 +16,8 @@ import {
   usdAtomic,
   type PinnedAsset,
 } from "./assets";
+import { amountText, tokenAmountOf } from "@/lib/answer-summary/amount";
+import { publicChainLabel } from "@/lib/observatory/chains";
 import { howToFix, retestFor } from "./fix-steps";
 import {
   CHECK_IDS,
@@ -77,6 +79,8 @@ export type DiagnoseBody = {
   recommended_accept: RecommendedAccept | null;
   /** 固定資産として読めた最安の accept（購入不可でも表示する）。 */
   quoted_accept: QuotedAccept | null;
+  /** recommended_accept と quoted_accept の違いの説明。どちらも無ければ null。 */
+  accept_note: string | null;
   /** 読めたが vet402 がまだ買わない資産・チェーンのときの公開英文。 */
   purchase_note: string | null;
   /** WARN when vet402 read a pinned accept it does not purchase yet (for example unsupported_asset). */
@@ -276,6 +280,28 @@ export const PURCHASE_NOTE_POLYGON = "vet402 does not purchase on Polygon yet.";
 /** Diagnose-only: pinned asset read pass but vet402 does not purchase on this rail yet. */
 export const UNSUPPORTED_ASSET_REASON = "unsupported_asset";
 
+function offerText(accept: RecommendedAccept | QuotedAccept): string {
+  const amount = tokenAmountOf(accept.network, accept.asset, accept.amount);
+  return `${amount ? amountText(amount) : "an amount"} on ${publicChainLabel(accept.network)}`;
+}
+
+/** 2 つの欄は別の網の提示を指すことがある。quoted_accept をそのまま払うと、その網で払うことになる。 */
+function acceptNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccept | null): string | null {
+  if (!quoted) return recommended ? `recommended_accept is the cheapest offer here that passes these checks: ${offerText(recommended)}.` : null;
+  if (!recommended) {
+    return `quoted_accept shows an offer this 402 makes: ${offerText(quoted)}. recommended_accept is null, so vet402 does not recommend paying it on these checks.`;
+  }
+  const same = (["scheme", "network", "asset", "amount", "payTo"] as const).every((k) => quoted[k] === recommended[k]);
+  if (same) return `recommended_accept and quoted_accept are the same offer: ${offerText(recommended)}.`;
+  const why = pinnedAssetFor(quoted.network, quoted.asset)?.purchasable
+    ? "It did not pass the checks a recommendation needs."
+    : "vet402 reads that offer and does not purchase it.";
+  return (
+    `These are two different offers. recommended_accept is the cheapest one here that passes these checks: ${offerText(recommended)}. ` +
+    `quoted_accept is ${offerText(quoted)}. ${why} Paying quoted_accept pays on ${publicChainLabel(quoted.network)}.`
+  );
+}
+
 function purchaseNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccept | null): string | null {
   if (!quoted || recommended !== null) return null;
   if (quoted.asset_kind === "jpyc") return PURCHASE_NOTE_JPYC;
@@ -316,6 +342,7 @@ function bodyOf(
     verdict,
     recommended_accept: recommended,
     quoted_accept: quoted,
+    accept_note: acceptNoteOf(quoted, recommended),
     purchase_note,
     reason_codes: readOnlyPinned ? [UNSUPPORTED_ASSET_REASON] : [],
     checks,

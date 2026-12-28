@@ -13,6 +13,7 @@ import {
   classifyPaymentNetwork,
   isReadableTx,
   readPaymentOnChain,
+  type ChainMovement,
   type PaymentProofReaders,
 } from "@/lib/payment-proof/chain";
 
@@ -110,13 +111,26 @@ export async function runCheckPaymentProof(
   }
 }
 
-/** 支払いの読み（payer を渡すとその財布から出た送金だけ）。after-pay が使う。誤りは runCheckPaymentProof と同じ語で投げる。 */
+/**
+ * 支払いの読み（payer を渡すとその財布から出た送金だけ）。after-pay が使う。誤りは runCheckPaymentProof と同じ語で投げる。
+ * several_transfers は同じ宛先への送金が 2 本以上ある印（amount はそのうちの 1 本）。
+ * transfer_unread は支払いの送金はあるが額を読めなかった印。どちらも公開の payment には載せない。
+ */
 export async function readPaymentProof(
   input: { network: string; transaction: string; payer: string | null },
   deps?: PaymentProofDeps,
-): Promise<PaymentProof> {
+): Promise<PaymentProof & { several_transfers?: true; transfer_unread?: true }> {
+  let several = false;
+  let unread = false;
   try {
-    return await withTimeout(buildProof(input, deps), deps?.timeoutMs ?? PAYMENT_PROOF_RPC_TIMEOUT_MS);
+    const read = await withTimeout(
+      buildProof(input, deps, (movement) => {
+        several = movement.severalTransfers === true || (movement.ambiguous === true && movement.recipientUndecided !== true);
+        unread = movement.transferUnread === true;
+      }),
+      deps?.timeoutMs ?? PAYMENT_PROOF_RPC_TIMEOUT_MS,
+    );
+    return { ...read, ...(several ? { several_transfers: true as const } : {}), ...(unread ? { transfer_unread: true as const } : {}) };
   } catch (error) {
     if (error instanceof ProofInputError) throw new Error(error.code);
     throw new Error("payment_proof_unavailable");
@@ -129,7 +143,11 @@ class ProofInputError extends Error {
   }
 }
 
-async function buildProof(input: ParsedPayment, deps: PaymentProofDeps | undefined): Promise<PaymentProof> {
+async function buildProof(
+  input: ParsedPayment,
+  deps: PaymentProofDeps | undefined,
+  onRead?: (movement: ChainMovement) => void,
+): Promise<PaymentProof> {
   const asOf = (deps?.now ?? (() => new Date()))().toISOString();
   const classified = classifyPaymentNetwork(input.network);
   if (classified.kind === "unsupported") {
@@ -153,6 +171,7 @@ async function buildProof(input: ParsedPayment, deps: PaymentProofDeps | undefin
     allAcceptedAssets: true,
   });
   if (read.state === "unavailable") throw new Error("payment_proof_unavailable");
+  onRead?.(read);
   const status: PaymentProofStatus = read.state;
   return proof({
     found: status === "confirmed" || status === "failed",

@@ -103,6 +103,8 @@ const nextConfig: NextConfig = {
       { source: "/mcp", destination: "/api/mcp" },
       // 2026-12-05: MCP Server Card（SEP-2127）。<streamable-http-url>/server-card が推奨の場所。実体は src/app/api/mcp/server-card/route.ts。
       { source: "/mcp/server-card", destination: "/api/mcp/server-card" },
+      // 2026-12-28: 失敗の辞典の .md 版。実体は src/app/errors/md/[slug]/route.ts。
+      { source: "/errors/:slug.md", destination: "/errors/md/:slug" },
       { source: "/api/v1/reports/:month.json", destination: "/api/v1/reports/:month" },
       { source: "/api/v1/reports/:month.csv", destination: "/api/v1/reports/csv/:month" },
     ];
