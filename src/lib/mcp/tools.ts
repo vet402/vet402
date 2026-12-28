@@ -113,7 +113,8 @@ import { productionAfterPayAnswerDeps } from "@/lib/after-pay/deps";
 import { AFTER_PAY_UNREAD_SUMMARY } from "@/lib/after-pay/summary";
 import { withReadableTerms } from "@/lib/answer-summary/check-terms";
 import { amountUnreadable } from "@/lib/answer-summary/amount";
-import { beforePaySummary, sentOfferFit } from "@/lib/answer-summary/before-pay";
+import { beforePaySummary, sentOfferFit, type BeforePayInput } from "@/lib/answer-summary/before-pay";
+import { termsDecisionForCheckOutput } from "@/lib/api/presign-handler";
 import { withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
@@ -1918,9 +1919,12 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         });
         const otherMethods = await otherMethodVerdicts(read, deps, { url, method: args.method?.toUpperCase() ?? null, network: parsedNet.pickOpts.network }, (input) => checkSeller({ ...deps, captureUsageNetwork: undefined }, input));
         const seller = withNetworkUnmatchedNext(withOtherMethods(read, otherMethods), sent.network);
-        const summary = beforePaySummary(seller, { otherMethods, sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
+        // 条件の記録が無い ALLOW だけ、掲載の受取先も読む（presign・batch と同じ比べ方。答えには出さない）。読めない時は比べていない扱いにして、主の答えを返す。
+        const listed = sent.network && sent.pay_to && read.recommendation === "ALLOW" && read.verified_terms === null ? await termsDecisionForCheckOutput(deps, url, args.method?.toUpperCase() ?? null, read, {}, parsedNet.pickOpts.network).catch(() => null) : null;
+        const compared: BeforePayInput = { ...seller, facts: listed ? { ...(listed.facts as object) } : undefined };
+        const summary = beforePaySummary(compared, { otherMethods, sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
-        return ok({ summary, ...withSentOfferVerdict(withReadableTerms(seller), sentOfferFit(seller, sent), summary.next), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
+        return ok({ summary, ...withSentOfferVerdict(withReadableTerms(seller), sentOfferFit(compared, sent), summary.next), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
       }),
   );
   server.registerTool(

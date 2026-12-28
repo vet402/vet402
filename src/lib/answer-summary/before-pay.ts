@@ -42,6 +42,8 @@ export type BeforePayInput = {
   pay_to_flags: readonly unknown[];
   related_listings?: readonly RelatedListing[];
   others_30d?: Others30d;
+  /** 掲載の受取先。条件の記録が無い時だけ渡す。 */
+  facts?: Record<string, unknown>;
 } & NetworkUnmatchedInput;
 
 export type BeforePayOptions = {
@@ -168,6 +170,11 @@ function sentOfferRow(input: BeforePayInput, sent: SentTerms): OfferRow | null {
   const [network, asset] = [canonicalNetworkId(sent.network), sent.asset ?? null];
   const unknownRail = input.verified_pay_to_by_network.length > 0 && !network.startsWith("xrpl:") && !networkHasVerifiedPayee(network, input);
   if (recipientUnseen(input, sent)) return { network, asset, reason_codes: ["payee_unverified_on_rail"] };
+  if (TERMS.some((k) => !sent[k])) {
+    // 条件の記録が無い掲載は、網と受取先だけでも掲載の受取先と比べられる（額と資産は比べない）。
+    const listed = input.verified_terms === null ? matchTermsInLedgerUnits(input, { scheme: "exact", network, amount: "0", asset: "", payTo: sent.pay_to }) : null;
+    if (listed?.includes("payee_mismatch")) return { network, asset, reason_codes: ["payee_mismatch"] };
+  }
   if (TERMS.some((k) => !sent[k])) return unknownRail ? { network, asset, reason_codes: ["payee_unverified_on_rail"] } : null;
   const accept = normalizeAccept({ scheme: input.verified_terms?.scheme ?? "exact", network, amount: sent.amount, asset: sent.asset, payTo: sent.pay_to });
   if (!accept || !/^[0-9]+$/.test(accept.amount)) return { network, asset, reason_codes: ["evidence_unavailable"] };
@@ -223,6 +230,9 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   const allow = `${pastPurchases("ALLOW")} ${lastText(input)}${strength}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
   const row = sentOfferRow(input, sent);
   if (row && offerFit(row, input) === "not_checked") return { answer: `${offerNotCheckedText([row], input)} ${allow}`, do: "ask_user", next: OFFER_NOT_CHECKED_NEXT };
+  if (input.verified_terms === null && row?.reason_codes.includes("payee_mismatch")) {
+    return { answer: `Do not pay this offer. The pay_to you sent is not the recipient listed for this URL. ${allow}`, do: "do_not_pay", next: "Do not pay this offer. Its recipient is not the one in the listing vet402 has for this URL." };
+  }
   if (input.verified_terms === null) {
     return { answer: `${HOLD_LEAD} ${allow}`, do: "compare_first", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
   }

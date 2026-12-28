@@ -10,7 +10,7 @@
 import { ledgerAmountOf, offerAmountOf, type TokenAmount } from "@/lib/answer-summary/amount";
 import { amountVsLastPrice } from "@/lib/answer-summary/summary";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
-import { matchDeclaredPayTerms, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
+import { matchDeclaredPayTerms, payeeMatchesDeclared, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
 
 const LEDGER_DECIMALS = 6;
 
@@ -30,6 +30,11 @@ function listedPayeesOn(decision: TermsDecision, network: string): string[] {
 }
 
 function sdkMatch(decision: TermsDecision, accept: TermsAccept, amount: bigint): TermsMismatchReason[] | null {
+  if (!decision.verified_terms) {
+    // 条件の記録が無くても、その網で確かめた受取先があれば、それと先に比べる。
+    const verified = (Array.isArray(decision.verified_pay_to_by_network) ? decision.verified_pay_to_by_network : []).filter((v) => canonicalNetworkId(v.network) === accept.network);
+    if (verified.length > 0) return [verified.some((v) => payeeMatchesDeclared(v.pay_to, accept.payTo, accept.network)) ? "price_unverified" : "payee_unverified_on_rail"];
+  }
   const read = decision.verified_terms ? decision : { ...decision, facts: { payees: listedPayeesOn(decision, accept.network) } };
   return matchDeclaredPayTerms(read, { ...accept, amount: amount.toString() }, { network: accept.network }, true);
 }

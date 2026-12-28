@@ -9,6 +9,7 @@ import { OFFER_MISMATCH, OFFER_NOT_CHECKED, OFFER_NOT_CHECKED_NEXT, OFFER_VERDIC
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
 import { handleCheckBatch } from "@/lib/api/check-batch-handler";
 import { handlePresign, presignSummary } from "@/lib/api/presign-handler";
+import { matchDeclaredPayTerms } from "../packages/sdk/src/terms-match";
 import { REASON_CODES } from "@/lib/decision/reason-codes";
 import { apiDocEndpoints } from "@/lib/docs/api-endpoints-data";
 import { checkSellerOutput } from "@/lib/mcp/schemas";
@@ -205,9 +206,15 @@ const NINE: [name: string, accept: typeof good, record: object, fit: "match" | "
   ["額を比べられない", { ...onPolygon, asset: OTHER }, { verified_pay_to_by_network: [at(BASE, PAY_TO), at(POLYGON, PAY_TO)] }, "not_checked", "it cannot compare the price"],
 ];
 
-/** 9 つのほかに、同じ口で落としやすい 2 つ。 */
+const listedOn = (...payees: string[]) => ({ l0: { status: "pass" }, l1: { n_attempts: 1, n_delivered: 1, n_settled: 1, last_attempt_at: null }, l2: { status: "undeclared" }, payees });
+const [XRPL_PAYEE, XRPL_OTHER] = ["rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe", "rDxNZCDfLxUzeMWGGwsY3sjQT8eoZCf8UJ"];
+const onXrpl = { ...good, network: "xrpl:0", asset: "RLUSD:rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De" };
+/** 9 つのほかに、同じ口で落としやすい物。 */
 const MORE: typeof NINE = [
   ["XRPL の額", { ...good, network: "xrpl:0", asset: "RLUSD:rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De", payTo: "rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe" }, { verified_terms: null, facts: { l0: { status: "pass" }, l1: { n_attempts: 1, n_delivered: 1, n_settled: 1, last_attempt_at: null }, l2: { status: "undeclared" }, payees: ["xrpl:0:rPT1Sjq2YGrBMTttX4GZHjKu9dyfzbpAYe"] } }, "not_checked", "it cannot compare amounts on Hedera or XRPL"],
+  ["ア: XRPL の掲載で、Base の確かめた受取先と違う", bad.recipient, { verified_terms: null, facts: listedOn(`xrpl:0:${XRPL_PAYEE}`) }, "mismatch"],
+  ["イ: 条件の記録が無い Base の掲載の受取先と違う", bad.recipient, { verified_terms: null, verified_pay_to_by_network: [], facts: listedOn(`${BASE}:${PAY_TO}`) }, "mismatch"],
+  ["イ: XRPL の掲載の受取先と違う", { ...onXrpl, payTo: XRPL_OTHER }, { verified_terms: null, facts: listedOn(`xrpl:0:${XRPL_PAYEE}`) }, "mismatch"],
   ["読めない額", bad.unreadable, {}, "not_checked", "it could not read the offer"],
 ];
 
@@ -233,6 +240,94 @@ test("9 つの例: 違うのか、比べていないのかを、3 つの口が�
     assert.match(m.reasons.at(-1).text, /could not compare the terms you sent with a delivered purchase\. This is no sign against the seller\./);
     assert.doesNotMatch(JSON.stringify([p.summary, p.next_action, m.summary]), /not match|Do not pay|differ/, name);
   }
+});
+
+test("性質: 受取先の違いは、網 × 記録の有無 × 掲載の受取先 × 確かめた受取先のどの組でも、3 つの口が同じに言い、前の版より弱くならない", async () => {
+  const SOL = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+  const NETS: Record<string, { a: string; b: string; asset: string }> = {
+    [BASE]: { a: PAY_TO, b: OTHER, asset: USDC },
+    [POLYGON]: { a: PAY_TO, b: OTHER, asset: POLYGON_USDC }, // 住所は Base と同じ。網だけが違う形
+    [SOL]: { a: "BENrLoUbndxoNMUS5JXApGMtNykLjFXXixMtpDwDR9SP", b: "GCUj1pWN9pdKTBPkqGvPJoVVeH1tkfCBqqTa6zKgV3wB", asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+    "xrpl:0": { a: XRPL_PAYEE!, b: XRPL_OTHER!, asset: onXrpl.asset },
+  };
+  // 前の版が payee_mismatch と言い、今は「比べていない」と言ってよい組。ここに無い理由で弱くなれば落ちる。
+  const NONE = "その網の受取先が、記録にも掲載にも無い（比べる物が無い）";
+  const PAID = "掲載とは違うが、vet402 がその網で払って届いた受取先と同じ";
+  const SAME = "掲載の受取先と同じ（前の版は eip155 のほかの網の頭を読めず、同じ住所も違うと言っていた）";
+  const allowed = { [NONE]: 0, [PAID]: 0, [SAME]: 0 };
+  let [runs, was] = [0, 0];
+  for (const [net, { a, b, asset }] of Object.entries(NETS)) {
+    for (const [far, elsewhere] of Object.entries(NETS).filter(([n]) => n !== net)) {
+      // XRPL の条件と受取先は、記録の欄に出ない（verifiedTermsOf・verifiedPayToByNetworkOf が落とす）。
+      const canVerify = (n: string) => n !== "xrpl:0";
+      const termsOn = (network: string, t: { a: string; asset: string }) => ({ ...TERMS, network, pay_to: t.a, asset: t.asset });
+      const records = [null, ...(canVerify(net) ? [termsOn(net, { a, asset })] : []), ...(canVerify(far) ? [termsOn(far, elsewhere)] : [])];
+      for (const verified_terms of records)
+        for (const listed of [[], [`${net}:${a}`], [`${net}:${b}`], [`${far}:${elsewhere.a}`]])
+          for (const here of canVerify(net) ? [[], [a], [b], [a, b]] : [[]])
+            for (const there of canVerify(far) ? [[], [elsewhere.a]] : [[]]) {
+              const verified = [...here.map((p) => at(net, p)), ...there.map((p) => at(far, p))];
+              // 条件の記録がある掲載は、その受取先が必ず確かめた一覧にもある。
+              if (verified_terms && !verified.some((v) => v.network === verified_terms.network && v.pay_to === verified_terms.pay_to)) continue;
+              const record = { verified_terms, verified_pay_to_by_network: verified, facts: listedOn(...listed) };
+              const known = verified_terms?.network === net ? [verified_terms.pay_to] : here.length > 0 || verified_terms ? here : listed.filter((p) => p.startsWith(`${net}:`)).map((p) => p.slice(net.length + 1));
+              for (const payTo of [a, b]) {
+                const accept = { scheme: "exact", network: net, amount: "7000", asset, payTo };
+                const label = JSON.stringify({ net, far, terms: verified_terms?.network ?? null, listed, here, there, payTo });
+                const [p, [q, f], m] = [await presign("ALLOW", [accept], record), await batch("ALLOW", [{ payment_requirements: accept }, flat(accept)], record), (await mcpCheck("ALLOW", { network: net, pay_to: payTo, asset, amount: "7000" }, record)).full];
+                const word = (x: Any) => (x.recommendation === "ALLOW" ? "match" : x.reason_codes.at(-1));
+                assert.deepEqual([word(q), word(f), word(m)], [word(p), word(p), word(p)], label);
+                runs++;
+                if (known.length === 0) assert.equal(word(p), OFFER_NOT_CHECKED, label);
+                else assert.equal(word(p) === OFFER_MISMATCH, !known.includes(payTo), label);
+                if (word(p) === OFFER_MISMATCH) {
+                  assert.equal(m.summary.do, "do_not_pay", label);
+                  assert.doesNotMatch(JSON.stringify([m.summary, m.next_action, m.reasons]), /no sign against the seller/, label);
+                  // 網と受取先だけでも同じ。確かめた受取先の 1 つなら、残りの条件を聞いてから言う。
+                  if (!here.includes(payTo)) {
+                    const two = (await mcpCheck("ALLOW", { network: net, pay_to: payTo }, record)).full;
+                    assert.deepEqual([word(two), two.summary.do], [OFFER_MISMATCH, "do_not_pay"], label);
+                  }
+                }
+                // 前の版は、記録と掲載の受取先をそのまま SDK の照合に渡していた。
+                if (matchDeclaredPayTerms(record, accept, { network: net }, true)?.includes("payee_mismatch")) {
+                  was++;
+                  if (word(p) !== OFFER_MISMATCH) {
+                    const why = known.length === 0 ? NONE : here.includes(payTo) ? PAID : !net.startsWith("eip155:") && listed.includes(`${net}:${payTo}`) ? SAME : null;
+                    assert.ok(why, `理由なく弱くなった: ${label}`);
+                    allowed[why]!++;
+                  }
+                }
+              }
+            }
+    }
+  }
+  assert.deepEqual([runs, was], [984, 436], "見た組の数と、前の版が payee_mismatch だった組の数");
+  for (const [why, n] of Object.entries(allowed)) assert.ok(n > 0, why);
+});
+
+test("MCP: 掲載の受取先の読みが失敗しても、主の答えは返る。条件を渡さない時と ALLOW でない時は、足して読まない", async () => {
+  const record = { verified_terms: null, verified_pay_to_by_network: [], facts: listedOn(`${BASE}:${PAY_TO}`) };
+  const run = async (verdict: Verdict, args: object, failFrom = Infinity, rec: object = record) => {
+    const d = deps(verdict, rec) as Any;
+    const decide = d.decide;
+    let reads = 0;
+    d.decide = async () => { if (++reads >= failFrom) throw new Error("down"); return decide(); };
+    const handlers = new Map<string, (args: object) => Promise<Any>>();
+    registerVet402Tools({ registerTool: (name: string, _c: unknown, handler: never) => void handlers.set(name, handler) } as never, d, { unavailable: false });
+    const r = await handlers.get("check_x402_seller")!({ url: URL_A, ...args });
+    return { r, reads };
+  };
+  const sent = { network: BASE, pay_to: OTHER, asset: USDC, amount: "7000" };
+  const plain = (await run("ALLOW", {})).reads;
+  const ok = await run("ALLOW", sent);
+  assert.deepEqual([ok.reads, ok.r.structuredContent.reason_codes.at(-1)], [plain + 1, OFFER_MISMATCH]);
+  assert.equal("facts" in ok.r.structuredContent, false, "読んだ受取先は答えに出さない");
+  const down = await run("ALLOW", sent, plain + 1);
+  assert.notEqual(down.r.isError, true);
+  assert.deepEqual([down.reads, down.r.structuredContent.recommendation, down.r.structuredContent.reason_codes.at(-1), down.r.structuredContent.summary.do], [plain + 1, "WARN", OFFER_NOT_CHECKED, "ask_user"]);
+  assert.equal((await run("WARN", sent)).reads, plain);
+  assert.equal((await run("ALLOW", sent, Infinity, {})).reads, plain, "条件の記録がある掲載");
 });
 
 test("届いた条件の無い掲載: 掲載の受取先は、同じ網の offer とだけ比べる（XRPL と Solana の受取先も読む）", async () => {
