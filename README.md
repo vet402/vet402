@@ -1,13 +1,15 @@
-# vet402
+# vet402: check an x402 API before your agent pays
 
 [![ci](https://github.com/vet402/vet402/actions/workflows/ci.yml/badge.svg)](https://github.com/vet402/vet402/actions/workflows/ci.yml)
 [![vet402/vet402 MCP server](https://glama.ai/mcp/servers/vet402/vet402/badges/score.svg)](https://glama.ai/mcp/servers/vet402/vet402)
 
-**Independent Verification of the x402 Agent-Payment Economy**
+**Is this x402 API legit? Give vet402 the URL before your agent pays, and it shows what came back when vet402 paid that seller with its own money, where it has a record.**
 
-*vet402 buys. It settles. It publishes the measurements.*
+An x402 seller can take the payment and return nothing. vet402 records whether the paid response came back and answers one question before your agent signs: did this seller deliver when vet402 paid?
 
-An x402 seller can take the payment and return nothing. vet402 pays sellers with its own funds, records whether the paid response came back, and answers one question before your agent signs: did this seller deliver when vet402 paid? Live totals (settled, delivered, settled but not delivered): https://vet402.com/api/v1/observatory/state
+A past delivery helps, and the next one can still fail. From 2026-10-29 to 2026-12-28 UTC, content came back on 1,604 of 1,695 vet402 payments (94.6%) where its previous payment to that URL had brought content back, and on 4,421 of 5,576 (79.3%) where it had no earlier payment for the same URL, method and chain. vet402 picks the sellers it pays, so this is not a random sample. Method and current figures: https://vet402.com/track-record
+
+*Independent verification of the x402 agent-payment economy. vet402 buys. It settles. It publishes the measurements.* Live totals (settled, delivered, settled but not delivered): https://vet402.com/api/v1/observatory/state
 
 ## Try in 30 seconds
 
@@ -41,6 +43,20 @@ curl -sL 'https://vet402.com/api/v1/check?url=https://seller.example/api/endpoin
 ```
 
 See [examples/mcp/README.md](./examples/mcp/README.md) for setup links.
+
+## Questions buyers ask
+
+Each page answers one question, with commands you can run and a list of what is not checked or covered.
+
+| Question | Answer |
+| --- | --- |
+| How do I check if an x402 API is legit before paying? | [Read the 402, then the record](./docs/answers/check-x402-api-before-paying.md) |
+| Is there a reputation or trust score for x402 sellers? | [A delivery record in place of a score](./docs/answers/x402-seller-reputation.md) |
+| I paid and got no response. What do I do? | [Find out whether the money moved](./docs/answers/x402-paid-no-response.md) |
+| Settlement timed out. Is it safe to retry? | [Check the first signature](./docs/answers/x402-timeout-safe-retry.md) |
+| Is there an MCP server that verifies x402 sellers? | [Connect it and give the agent a rule](./docs/answers/mcp-server-verify-x402-sellers.md) |
+| How do I monitor payments and verify delivery? | [Keep a delivery log](./docs/answers/monitor-x402-delivery.md) |
+| How do I stop my agent from paying broken or fake endpoints? | [Put a gate in the signing code](./docs/answers/stop-agent-paying-broken-x402.md) |
 
 ## Buyer integration examples
 
