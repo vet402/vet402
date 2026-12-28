@@ -1,6 +1,6 @@
 export type Vet402PaymentPolicy = "allow" | "refuse";
 export type Vet402BeforePaymentHookOptions = {
-    /** "allow" (default): a URL vet402 does not list does not stop the signature. "refuse": it does. */
+    /** "allow" (default): a URL vet402 does not list or cannot look up does not stop the signature. "refuse": it does. */
     onUnknown?: Vet402PaymentPolicy;
     /** "allow" (default): a vet402 read that fails does not stop the signature. "refuse": it does. */
     onLookupError?: Vet402PaymentPolicy;
@@ -27,6 +27,28 @@ export type Vet402BeforePaymentDecision = {
     abort: true;
     reason: string;
 };
+/** vet402 lists https URLs of at most 2048 characters. */
+export declare function isListableUrl(url: string): boolean;
+export type PresignSettings = {
+    onUnknown: Vet402PaymentPolicy;
+    onLookupError: Vet402PaymentPolicy;
+    apiBase: string;
+    apiKey: string | undefined;
+    fetchImpl: typeof fetch;
+    signal: AbortSignal | undefined;
+};
+export declare function presignSettings(options: Vet402BeforePaymentHookOptions): PresignSettings;
+export declare function throwIfAborted(signal: AbortSignal | undefined): void;
+/** What a URL that is not looked up means for the signature. */
+export declare function notLookedUp(settings: PresignSettings, code: string): Vet402BeforePaymentDecision | undefined;
+export type PresignOutcome = {
+    decision: Vet402BeforePaymentDecision | undefined;
+    /** vet402 answered that it has no listing for the URL (or for the URL on this network). */
+    unlisted: boolean;
+};
+/** One read of POST /check/presign. `url` null: presign takes the URL from the challenge. */
+export declare function readPresign(settings: PresignSettings, challenge: unknown, url: string | null, selected: Vet402BeforePaymentSelectedRequirements | null | undefined): Promise<PresignOutcome>;
+/** Looks up the URL written in the 402. `vet402BeforeSign` looks up the URL the caller called. */
 export declare function vet402BeforePaymentHook(options?: Vet402BeforePaymentHookOptions): (ctx: Vet402BeforePaymentContext) => Promise<Vet402BeforePaymentDecision | undefined>;
 /**
  * False means do not sign. The MCP client does not say which accept it will pay, so terms allow

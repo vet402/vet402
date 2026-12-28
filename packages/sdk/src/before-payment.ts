@@ -10,7 +10,9 @@
  * learn which accept the MCP client will sign: the client chooses after the hook returns, and the
  * choice can be a custom selector. The hook returns true for terms only when every accept has
  * `terms_match: true`. A mix is false. Accepts that are all unknown follow `onUnknown`. A read
- * that fails follows `onLookupError`. WARN is left alone. Nothing here is imported from another
+ * that fails follows `onLookupError`. Both hooks look up the URL written in the 402. A 402 without a
+ * URL that vet402 can look up (none, unreadable, http, local, or vet402's own API) follows `onUnknown`.
+ * `vet402BeforeSign` (before-sign.ts) looks up the URL the caller called. WARN is left alone. Nothing here is imported from another
  * payment package, and nothing is signed.
  */
 import { beforePayMessage, BEFORE_PAY_MESSAGE_MAX } from "./before-pay.js";
@@ -27,7 +29,7 @@ const SAFE_CODE_RE = /^[a-z0-9_]{1,64}$/;
 export type Vet402PaymentPolicy = "allow" | "refuse";
 
 export type Vet402BeforePaymentHookOptions = {
-  /** "allow" (default): a URL vet402 does not list does not stop the signature. "refuse": it does. */
+  /** "allow" (default): a URL vet402 does not list or cannot look up does not stop the signature. "refuse": it does. */
   onUnknown?: Vet402PaymentPolicy;
   /** "allow" (default): a vet402 read that fails does not stop the signature. "refuse": it does. */
   onLookupError?: Vet402PaymentPolicy;
@@ -96,6 +98,22 @@ function resourceUrlOf(paymentRequired: unknown): string | null {
   if (typeof resource === "string") return resource;
   if (isObject(resource) && typeof resource.url === "string") return resource.url;
   return null;
+}
+
+/** x402 v1 names the URL on each accept. The first https one, which is the one presign reads. */
+function acceptResourceUrlOf(paymentRequired: unknown): string | null {
+  if (!isObject(paymentRequired)) return null;
+  for (const row of acceptsOf(paymentRequired)) {
+    if (typeof row.resource === "string" && URL.canParse(row.resource) && new URL(row.resource).protocol === "https:") {
+      return row.resource;
+    }
+  }
+  return null;
+}
+
+/** vet402 lists https URLs of at most 2048 characters. */
+export function isListableUrl(url: string): boolean {
+  return url.length <= 2048 && URL.canParse(url) && new URL(url).protocol === "https:";
 }
 
 function acceptsOf(body: Record<string, unknown>): Record<string, unknown>[] {
@@ -222,78 +240,123 @@ function decide(
   return undefined;
 }
 
+export type PresignSettings = {
+  onUnknown: Vet402PaymentPolicy;
+  onLookupError: Vet402PaymentPolicy;
+  apiBase: string;
+  apiKey: string | undefined;
+  fetchImpl: typeof fetch;
+  signal: AbortSignal | undefined;
+};
+
+export function presignSettings(options: Vet402BeforePaymentHookOptions): PresignSettings {
+  return {
+    onUnknown: options.onUnknown ?? "allow",
+    onLookupError: options.onLookupError ?? "allow",
+    apiBase: (options.apiBase ?? DEFAULT_API).replace(/\/$/, ""),
+    apiKey:
+      options.apiKey !== undefined && typeof options.apiKey === "string" && options.apiKey.trim() !== ""
+        ? options.apiKey.trim()
+        : undefined,
+    fetchImpl: options.fetch ?? globalThis.fetch,
+    signal: options.signal,
+  };
+}
+
+export function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+}
+
+/** What a URL that is not looked up means for the signature. */
+export function notLookedUp(settings: PresignSettings, code: string): Vet402BeforePaymentDecision | undefined {
+  return settings.onUnknown === "refuse" ? { abort: true, reason: unknownMessage(code) } : undefined;
+}
+
+export type PresignOutcome = {
+  decision: Vet402BeforePaymentDecision | undefined;
+  /** vet402 answered that it has no listing for the URL (or for the URL on this network). */
+  unlisted: boolean;
+};
+
+/** One read of POST /check/presign. `url` null: presign takes the URL from the challenge. */
+export async function readPresign(
+  settings: PresignSettings,
+  challenge: unknown,
+  url: string | null,
+  selected: Vet402BeforePaymentSelectedRequirements | null | undefined,
+): Promise<PresignOutcome> {
+  const { onUnknown, onLookupError, apiBase, apiKey, fetchImpl, signal } = settings;
+  const unread = (): PresignOutcome => ({
+    decision:
+      onLookupError === "refuse" ? { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") } : undefined,
+    unlisted: false,
+  });
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "application/json",
+    ...clientIdentityHeaders(),
+    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+  };
+  const networkRaw = selected?.network;
+  const selectedNetwork = typeof networkRaw === "string" && networkRaw.trim() !== "" ? networkRaw.trim() : undefined;
+  const presignUrl =
+    selectedNetwork === undefined
+      ? `${apiBase}/check/presign`
+      : `${apiBase}/check/presign?${new URLSearchParams({ network: selectedNetwork }).toString()}`;
+  let response: Response;
+  try {
+    response = await fetchImpl(presignUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(url === null ? { challenge } : { challenge, url }),
+      signal,
+      ...(apiKey ? { redirect: "manual" as const } : {}),
+    });
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason ?? error;
+    return unread();
+  }
+  if (response.status === 400 && selectedNetwork !== undefined) {
+    // A chain vet402 does not read: it has no record for this payment, so onUnknown decides.
+    const refused: unknown = await response.json().catch(() => null);
+    if (isObject(refused) && refused.error === "invalid_network") {
+      return { decision: notLookedUp(settings, "invalid_network"), unlisted: false };
+    }
+  }
+  if (!response.ok) return unread();
+  let parsed: unknown;
+  try {
+    parsed = await response.json();
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason ?? error;
+    return unread();
+  }
+  if (!isObject(parsed)) return unread();
+  return {
+    decision: decide(parsed, selected, onUnknown, onLookupError),
+    unlisted: parsed.not_in_catalog === true || parsed.network_unmatched === true,
+  };
+}
+
+/** Looks up the URL written in the 402. `vet402BeforeSign` looks up the URL the caller called. */
 export function vet402BeforePaymentHook(
   options: Vet402BeforePaymentHookOptions = {},
 ): (ctx: Vet402BeforePaymentContext) => Promise<Vet402BeforePaymentDecision | undefined> {
-  const onUnknown = options.onUnknown ?? "allow";
-  const onLookupError = options.onLookupError ?? "allow";
-  const apiBase = (options.apiBase ?? DEFAULT_API).replace(/\/$/, "");
-  const apiKey =
-    options.apiKey !== undefined && typeof options.apiKey === "string" && options.apiKey.trim() !== ""
-      ? options.apiKey.trim()
-      : undefined;
-  const fetchImpl = options.fetch ?? globalThis.fetch;
+  const settings = presignSettings(options);
   return async (ctx) => {
-    if (options.signal?.aborted) {
-      throw options.signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+    throwIfAborted(settings.signal);
+    const stated = resourceUrlOf(ctx.paymentRequired);
+    const url = stated ?? acceptResourceUrlOf(ctx.paymentRequired);
+    if (url === null || !isListableUrl(url) || vet402SkipsResourceLookup(url, settings.apiBase)) {
+      const decision = notLookedUp(settings, "url_not_looked_up");
+      if (decision !== undefined) return decision;
+      // A URL presign cannot take is also a read that failed. Local URLs and vet402's own API are left to onUnknown.
+      const presignRefusesUrl = url === null || (!isListableUrl(url) && !vet402SkipsResourceLookup(url, settings.apiBase));
+      return presignRefusesUrl && settings.onLookupError === "refuse"
+        ? { abort: true, reason: beforePayMessage("unavailable", "url_not_looked_up") }
+        : undefined;
     }
-    const paymentRequired = ctx.paymentRequired;
-    const url = resourceUrlOf(paymentRequired);
-    if (url !== null && vet402SkipsResourceLookup(url, apiBase)) return undefined;
-    const headers: Record<string, string> = {
-      "content-type": "application/json",
-      accept: "application/json",
-      ...clientIdentityHeaders(),
-      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-    };
-    const networkRaw = ctx.selectedRequirements?.network;
-    const selectedNetwork =
-      typeof networkRaw === "string" && networkRaw.trim() !== "" ? networkRaw.trim() : undefined;
-    const presignUrl =
-      selectedNetwork === undefined
-        ? `${apiBase}/check/presign`
-        : `${apiBase}/check/presign?${new URLSearchParams({ network: selectedNetwork }).toString()}`;
-    const payload =
-      url === null ? { challenge: paymentRequired } : { challenge: paymentRequired, url };
-    const body = payload;
-    let response: Response;
-    try {
-      response = await fetchImpl(presignUrl, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-        signal: options.signal,
-        ...(apiKey ? { redirect: "manual" as const } : {}),
-      });
-    } catch (error) {
-      if (options.signal?.aborted) throw options.signal.reason ?? error;
-      if (onLookupError === "refuse") return { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") };
-      return undefined;
-    }
-    if (response.status === 400 && selectedNetwork !== undefined) {
-      // A chain vet402 does not read: it has no record for this payment, so onUnknown decides.
-      const refused: unknown = await response.json().catch(() => null);
-      if (isObject(refused) && refused.error === "invalid_network") {
-        return onUnknown === "refuse" ? { abort: true, reason: unknownMessage("invalid_network") } : undefined;
-      }
-    }
-    if (!response.ok) {
-      if (onLookupError === "refuse") return { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") };
-      return undefined;
-    }
-    let parsed: unknown;
-    try {
-      parsed = await response.json();
-    } catch (error) {
-      if (options.signal?.aborted) throw options.signal.reason ?? error;
-      if (onLookupError === "refuse") return { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") };
-      return undefined;
-    }
-    if (!isObject(parsed)) {
-      if (onLookupError === "refuse") return { abort: true, reason: beforePayMessage("unavailable", "evidence_unavailable") };
-      return undefined;
-    }
-    return decide(parsed, ctx.selectedRequirements, onUnknown, onLookupError);
+    return (await readPresign(settings, ctx.paymentRequired, stated, ctx.selectedRequirements)).decision;
   };
 }
 

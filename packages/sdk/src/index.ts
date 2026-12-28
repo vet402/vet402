@@ -1178,6 +1178,7 @@ export {
   type Vet402BeforePaymentDecision,
   type Vet402PaymentPolicy,
 } from "./before-payment.js";
+export { vet402BeforeSign, type Vet402HttpClient, type Vet402SigningClient } from "./before-sign.js";
 export {
   installVet402Guard,
   maybeInstallVet402GuardFromEnv,

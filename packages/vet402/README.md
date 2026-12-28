@@ -4,6 +4,9 @@ Check an x402 seller before your agent pays: read vet402 purchase records and an
 
 To verify an x402 seller and read its reputation before paying, run `npx vet402 check <url>`: no key, no wallet, nothing is paid.
 
+- **Your code already pays with `@x402/fetch` or `@x402/axios`:** add `vet402BeforeSign` from `vet402/buyer`, one line that asks vet402 before the wallet signs.
+- **A coding agent works in your project:** run `npx vet402 init`, which leaves a note after you agree, so that its next conversations check an x402 URL before paying.
+
 This one npm package covers buyer checks and seller-side x402 middleware. The buyer side is
 [`@vet402/sdk`](https://www.npmjs.com/package/@vet402/sdk) and the seller side is
 [`@vet402/middleware`](https://www.npmjs.com/package/@vet402/middleware), under one name.
@@ -37,7 +40,7 @@ Prints `ALLOW`, `WARN`, `BLOCK` or `UNKNOWN` with the reasons and the public rec
 npx vet402 init
 ```
 
-An AI agent forgets vet402 when the conversation ends. `init` adds a note of six lines to the instruction files of the current project, so that the next conversation starts with it: check an x402 URL before paying it, how to read the answer, and how to remove the note.
+`init` adds a note of six lines to the instruction files of the current project: which command to run before paying an x402 URL, how to read the answer, and how to remove the note.
 
 It shows the full change first and writes after you answer `y`. When no terminal is attached, as when an agent runs it, it prints the change, writes nothing and exits with code 2. The agent shows you the change, and runs `npx vet402 init --yes` once you agree.
 

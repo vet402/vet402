@@ -777,4 +777,5 @@ export { checkVet402Resource, type Vet402ResourceCheckOptions, type Vet402Resour
 export { vet402AfterPay, Vet402AfterPayError, type Vet402AfterPayInput, type Vet402AfterPayOptions, type Vet402AfterPayResult, vet402AfterPayWallet, vet402RefundBasis, type Vet402AfterPayWalletInput, type Vet402AfterPayWalletResult, type Vet402PaymentVerdict, type Vet402RefundBasisResult, } from "./after-pay.js";
 export { vet402BeforePay, Vet402BeforePayRefused, BEFORE_PAY_MESSAGE_MAX, type Vet402BeforePayInput, type Vet402BeforePayOptions, } from "./before-pay.js";
 export { vet402BeforePaymentHook, vet402OnPaymentRequested, type Vet402BeforePaymentHookOptions, type Vet402BeforePaymentContext, type Vet402BeforePaymentDecision, type Vet402PaymentPolicy, } from "./before-payment.js";
+export { vet402BeforeSign, type Vet402HttpClient, type Vet402SigningClient } from "./before-sign.js";
 export { installVet402Guard, maybeInstallVet402GuardFromEnv, isVet402GuardEnabled, Vet402GuardBlockedError, } from "./vet402-guard.js";

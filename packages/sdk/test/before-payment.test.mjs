@@ -114,7 +114,13 @@ test("onUnknown and onLookupError follow the caller, and a local URL is not look
     paymentRequired: { ...challenge(), resource: { url: "http://127.0.0.1/pay" } },
     selectedRequirements: { payTo: PAY_TO },
   });
-  assert.equal(skipped, undefined);
+  assert.equal(skipped.abort, true);
+  assert.match(skipped.reason, /url_not_looked_up/);
+  const passed = await vet402BeforePaymentHook({ apiBase: API, fetch: local.fetchImpl })({
+    paymentRequired: { ...challenge(), resource: { url: "http://127.0.0.1/pay" } },
+    selectedRequirements: { payTo: PAY_TO },
+  });
+  assert.equal(passed, undefined);
   assert.equal(local.calls.length, 0);
 });
 

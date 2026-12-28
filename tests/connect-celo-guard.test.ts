@@ -216,11 +216,15 @@ test("payee_unverified_on_rail on the chosen option stops before signing", async
   assert.ok(r.stopped.includes("payee_unverified_on_rail"), r.stopped);
 });
 
-test("a resource URL the hook does not look up signs without asking vet402, even with refuse, as the page says", async () => {
+test("a resource URL the hook does not look up is not sent to vet402 and follows onUnknown", async () => {
   for (const url of ["http://127.0.0.1/x", "https://vet402.com/x", "ftp://seller.example/x", "not a url"]) {
     const r = await sign(verdict("BLOCK", accept(true)), { onUnknown: "refuse", onLookupError: "refuse" }, url);
-    assert.equal(r.signed, 1, `${url}: ${r.stopped}`);
+    assert.equal(r.signed, 0, url);
+    assert.ok(r.stopped.includes("url_not_looked_up"), r.stopped);
     assert.deepEqual(r.asked, [], url);
+    const open = await sign(verdict("BLOCK", accept(true)), {}, url);
+    assert.equal(open.signed, 1, `${url}: ${open.stopped}`);
+    assert.deepEqual(open.asked, [], url);
   }
   assert.match(celo.CONNECT_CELO_PASSES, /does not ask vet402 when the resource URL is not http or https, cannot be parsed, or points to a local or private host or to vet402\.com/);
 });

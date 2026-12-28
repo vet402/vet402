@@ -4,6 +4,9 @@ Check an x402 seller before your agent pays: read vet402 purchase records and an
 
 To verify an x402 seller and read its reputation before paying, call `resolve` and `getDecision` without a key, or let `payOrRefuse` pay after every check passes.
 
+- **Your code already pays with `@x402/fetch` or `@x402/axios`:** add `vet402BeforeSign`, one line that asks vet402 before the wallet signs.
+- **A coding agent works in your project:** run `npx vet402 init`, which leaves a note after you agree, so that its next conversations check an x402 URL before paying.
+
 TypeScript, Node 20+, ESM, one runtime dependency (`@x402/evm`).
 
 ## Answer pages
@@ -597,7 +600,31 @@ const payer = createPayer({
 - When vet402 cannot be read, `onLookupError: "allow"` (default) lets the payment through and `"refuse"` throws.
 - The lookup sends the paid URL to vet402.com, without credential-like query names.
 
-### Before an x402 client signs (`vet402BeforePaymentHook`, 0.11.0)
+### Before an x402 client signs (`vet402BeforeSign`, 0.15.1)
+
+For `@x402/fetch` and `@x402/axios` 2.23.0 or later. One line asks vet402 before the wallet signs:
+
+```typescript
+import { wrapFetchWithPayment, x402Client, x402HTTPClient } from "@x402/fetch";
+import { ExactEvmScheme } from "@x402/evm/exact/client";
+import { vet402BeforeSign } from "@vet402/sdk";
+
+const client = new x402Client().register("eip155:8453", new ExactEvmScheme(account));
+const http = vet402BeforeSign(client, new x402HTTPClient(client));
+const fetchWithPayment = wrapFetchWithPayment(fetch, http);
+```
+
+- The lookup uses the URL you called. After a redirect it is the URL that sent the 402. Credential-like query names are left out, and vet402 gets the payment terms of the 402, not its extensions.
+- vet402's record of that URL decides. BLOCK stops the signature, and so do payment terms that do not match the record. WARN goes ahead.
+- `onUnknown: "refuse"` stops when vet402 has no record of the URL, when the URL cannot be looked up (a local host, vet402's own API), and when the 402 names another host or path than the one you called (`resource_url_mismatch`). The default is `"allow"`.
+- `onLookupError: "refuse"` stops when vet402 cannot be read. The default is `"allow"`.
+- When vet402 does not list the URL you called, the URL named in the 402 and a vet402 record link in it are looked up too. They can stop the payment and never allow it.
+- Pass the returned `http` to the wrapper. When the called URL does not reach the hook (another http client, or a version before 2.23.0), nothing is signed and the reason is `request_url_missing`. Add it before other `onPaymentRequired` hooks, because a hook that returns headers ends that round.
+- Calls can run at the same time on one client. `apiKey`, `apiBase`, `fetch` and `signal` work as in the hooks below.
+
+### The hooks alone (`vet402BeforePaymentHook`, `vet402OnPaymentRequested`, 0.11.0)
+
+Both look up the URL that the seller wrote in the 402. x402 does not give these two hooks the URL you called. A 402 without a URL that vet402 can look up (no URL, not https, a local host, vet402's own API, an MCP tool name) follows `onUnknown`.
 
 ```typescript
 import { vet402BeforePaymentHook, vet402OnPaymentRequested } from "@vet402/sdk";
