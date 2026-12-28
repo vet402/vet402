@@ -4068,6 +4068,7 @@ paths:
                     call_with:
                       method: GET
                       url: https://api.example.com/v1/weather
+                      about: Example values show the shape, so put in your own. ready is true when url, query and body hold every input the seller marks as required, and false when vet402 cannot tell.
                       query:
                         city: Osaka
                       body: null
@@ -4137,7 +4138,8 @@ paths:
                   allow: 0
                   warn: 0
                   no_verdict: 0
-                more_sellers: false
+                more_sellers: true
+                more_sellers_note: Ask again with a higher limit, up to 10, to see them.
                 rule: >-
                   Sellers that fit the job and delivered at least 80% of their paid tests in the last 30 days, ordered
                   by fit, then the 95% Wilson lower bound on the delivered share, then deliveries, then the latest paid
@@ -4174,7 +4176,9 @@ paths:
                     type: array
                     items: { type: string }
                     description: The uses vet402 searched for when q names them in other words, such as email check for email verification.
-                  more_sellers: { type: boolean, description: "true when more sellers passed the same conditions. Raise limit, up to 10, to see them." }
+                  searched_as_note: { type: string, description: Present with searched_as. }
+                  more_sellers_note: { type: string, description: Present when more_sellers is true. }
+                  more_sellers: { type: boolean, description: "true when more sellers passed the same conditions." }
                   excluded_block:
                     type: integer
                     description: Listings left out because GET /api/v1/check answers BLOCK for them. Counts the candidates vet402 checked for this answer (the first ones up to the limit, 3 more when one of them is not ALLOW, and up to two more reads when a BLOCK row leaves the top). Another method or network of the same URL can still be in alternatives.
@@ -4564,7 +4568,7 @@ paths:
                 type: object
                 required: [what_this_checked, payment_record, verdict, recommended_accept, checks, checked, not_checked, as_of, catalog, http_status]
                 properties:
-                  what_this_checked: { type: string, description: What this answer read. The format of one unpaid 402 response. }
+                  what_this_checked: { type: string, description: "What this answer read, and what its verdict words mean. The format of one unpaid 402 response." }
                   payment_record: { type: string, description: "Says that the purchase record was not read for this answer, and where to read it." }
                   verdict: { type: string, enum: [ALLOW, WARN, BLOCK], description: The result of the format checks. }
                   format:
@@ -6193,7 +6197,9 @@ paths:
         beside the price and recipient of the last delivered purchase
         vet402 made of this listing on that chain. summary.do is
         do_not_pay_again when money moved, and do_not_pay_again_yet when
-        it did not or when vet402 cannot tell. This answer does not say
+        it did not or when vet402 cannot tell. It is find_your_hash when
+        the transaction is a purchase in vet402's public record, unless
+        payer is the wallet that paid it. This answer does not say
         that paying again is fine. A signed payment can settle until it
         expires, and this route does not read whether it is unused and
         expired. delivery is about past purchases vet402 made, and
@@ -6299,6 +6305,7 @@ paths:
                   record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
                   note: null
                 refund_basis:
+                  about: An empty grounds list means vet402 found no reason here to dispute this payment. It does not say that a usable response reached you.
                   grounds: []
                   summary: >-
                     Payment: transaction 0xabababababababababababababababababababababababababababababababab on eip155:8453,
@@ -6360,6 +6367,7 @@ paths:
                   refund_basis:
                     type: object
                     properties:
+                      about: { type: string, description: How to read grounds and summary. }
                       grounds: { type: array, items: { type: string } }
                       summary: { type: string }
                   null_reasons:
@@ -12803,6 +12811,7 @@ components:
       properties:
         method: { type: string, nullable: true }
         url: { type: string, format: uri }
+        about: { type: string, description: "How to read query, body and ready." }
         query:
           type: object
           nullable: true
@@ -14687,8 +14696,8 @@ components:
         answer: { type: string }
         do:
           type: string
-          enum: [pay, compare_first, ask_user, do_not_pay, do_not_pay_again, do_not_pay_again_yet]
-          description: pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by. do_not_pay_again and do_not_pay_again_yet belong to answers about a transaction.
+          enum: [pay, compare_first, ask_user, do_not_pay, do_not_pay_again, do_not_pay_again_yet, find_your_hash]
+          description: pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase in vet402's public record and payer is not the wallet that paid it.
         next: { type: string }
         money:
           type: object

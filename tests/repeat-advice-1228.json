@@ -6,7 +6,7 @@
   "Repeat the same call later with the same idempotencyKey and the same paymentJournal."
  ],
  "other_seller": [
-  "Try another seller on `not_paid`.",
+  "Try another seller on `not_paid`, unless an earlier call returned `may_have_paid`.",
   "  // Choose another seller when it is \"not_paid\".",
   "  // Call again on \"not_paid\".",
   "Another seller is safe to try when no earlier call for the job ended in may_have_paid",
@@ -74,7 +74,6 @@
   "Then read the new price and payTo, and sign one new payment if you accept them."
  ],
  "no_payment": [
-  "`npm install @vet402/sdk viem` (Node 20 or later, ESM).",
   "`safePay` looks for an earlier payment of this job, reads the seller's 402, reads vet402's decision, then reads the 402 again.",
   "After a WARN, a BLOCK, no record or no 402, it may pay one of up to two other sellers with the same input shape, inside `maxUsd`.",
   "`paid`, `may_have_paid` or `not_paid`.",

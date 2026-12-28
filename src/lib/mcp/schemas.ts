@@ -148,6 +148,7 @@ export const callWithOut = z
   .object({
     method: z.string().nullable(),
     url: z.string(),
+    about: z.string().optional().describe("How to read the values in query and body, and what ready means."),
     query: z.record(z.string(), scalarOut).nullable(),
     body: z.unknown(),
     source: z
@@ -1288,6 +1289,7 @@ export const findSellersOutput = z
     note: z.string().nullable().optional(),
     known_jobs: z.array(z.string()).optional(),
     searched_as: z.array(z.string()).optional().describe("The names vet402 searched for when query used other words."),
+    searched_as_note: z.string().optional(),
     words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from. They leave no seller out."),
     words_not_used_note: z.string().optional(),
     no_match: z
@@ -1301,6 +1303,7 @@ export const findSellersOutput = z
       .describe("Present when sellers is empty for a query."),
     excluded_block: z.number().int().optional().describe("Listings left out because check_x402_seller answers BLOCK for them."),
     more_sellers: z.boolean().optional().describe("true when more sellers passed the same conditions. Raise limit, up to 10, to see them."),
+    more_sellers_note: z.string().optional(),
     checked_not_shown: z
       .object({ allow: z.number().int(), warn: z.number().int(), no_verdict: z.number().int() })
       .strict()
@@ -1501,7 +1504,7 @@ export const checkAfterPaymentOutput = z
         note: z.string().nullable(),
       })
       .strict(),
-    refund_basis: z.object({ grounds: z.array(z.string()), summary: z.string() }).strict(),
+    refund_basis: z.object({ about: z.string(), grounds: z.array(z.string()), summary: z.string() }).strict(),
     null_reasons: z.record(z.string(), z.enum(NULL_REASONS)),
     as_of: iso,
     documentation: z.string(),

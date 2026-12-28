@@ -119,6 +119,8 @@ export type AfterPayResult = {
     note: string | null;
   };
   refund_basis: {
+    /** grounds が空の時の意味。vet402 自身の購入なら、売り手へ送らないと言う。 */
+    about: string;
     grounds: AfterPayGround[];
     /** 売り手へそのまま送れる英語の要約。 */
     summary: string;
@@ -131,6 +133,9 @@ export type AfterPayResult = {
 
 /** delivery 欄の 1 行と、その行の窓の中の購入の網（件数はこの網の全部をまたぐ）。 */
 export type AfterPayDeliveryRecord = { field: BazaarDeliveryField; purchase_networks: string[] };
+
+/** この取引が vet402 自身の公開の購入である時の、その購入。 */
+export type OwnPurchase = { endpoint_id: string; payer: string | null; attempted_at: string; delivered: boolean };
 
 export type AfterPayDeliveryQuery = { url: string; method: string; network: string; endpointId: string | null };
 
@@ -173,6 +178,8 @@ export type AfterPayDeps = {
   asksNow?: (q: AsksNowQuery) => Promise<AsksNow | null>;
   /** 要約の record: vet402 自身が同じ網でこの出品へ払い、届いた最後の購入。 */
   lastDelivered?: (q: { endpointIds: string[]; network: string }) => Promise<LastDelivered | null>;
+  /** 網と取引から、vet402 自身の公開の購入を 1 行引く。公開の行が無ければ null（理由は区別しない）。 */
+  ownPurchase?: (q: { network: string; tx: string }) => Promise<OwnPurchase | null>;
   /** 取引が入ったブロックの時刻（ISO 8601 UTC）。その網で読めなければ null。 */
   paidAt?: (payment: PaymentProof) => Promise<Looked<string>>;
   /** 始めてからこの時間が過ぎた読みは待たない。省略時は待ち続ける。 */
@@ -397,7 +404,12 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
   };
   const paidAt: Promise<Looked<string>> =
     deps.paidAt && payment.block !== null ? looked(deps.paidAt(payment)) : Promise.resolve({ state: "not_looked_up" });
-  const base = { payment, grounds, asOf, input, severalTransfers: several === true, transferUnread: unread === true, paidAt };
+  // どの取引でも同じ読みを 1 回だけ走らせる。送り主がその購入の財布と同じ時だけ「vet402 の購入」と言う。
+  const own: Promise<Looked<OwnPurchase>> =
+    deps.ownPurchase && payment.status === "confirmed"
+      ? looked(deps.ownPurchase({ network: caipOf(payment.network), tx: payment.tx }).then((value) => ({ state: "read" as const, value })))
+      : Promise.resolve({ state: "not_looked_up" });
+  const base = { payment, grounds, asOf, input, severalTransfers: several === true, transferUnread: unread === true, paidAt, own };
 
   if (payment.status !== "confirmed") {
     grounds.push(
@@ -557,7 +569,8 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
       };
     }
   }
-  return finish({ ...base, payee, delivery, last, unfinishedDelivery, severalListings, elsewhere, asksNow });
+  const endpointIds = candidates.map((c) => c.ref.observatory_id);
+  return finish({ ...base, payee, delivery, last, unfinishedDelivery, severalListings, elsewhere, asksNow, urlEndpointIds: matchedBy === "url" ? endpointIds : null });
 }
 
 function declaredFields(declared: string[], paidNetwork: string) {
@@ -588,12 +601,31 @@ type FinishParts = Parts & {
   last?: Promise<Looked<LastDelivered>>;
   elsewhere?: Looked<PayToHosts>;
   asksNow?: Looked<AsksNow>;
+  own: Promise<Looked<OwnPurchase>>;
+  /** 呼び手が送った URL の掲載の行。URL が無いか、読み終わらなかった時は null。 */
+  urlEndpointIds?: (string | null)[] | null;
   unfinishedPayee?: boolean;
   unfinishedDelivery?: boolean;
 };
 
+/** 読んだ送金の送り主が、その購入の財布と同じ時だけ。送金が複数の時は、どれの話か決められないので言わない。 */
+function ownOf(parts: FinishParts, own: Looked<OwnPurchase>): SummaryContext["own"] {
+  const { from, to, network, ambiguous } = parts.payment;
+  const row = own.state === "read" ? own.value : null;
+  if (!row?.payer || !from || !to || ambiguous || parts.severalTransfers || !sameAddress(caipOf(network), row.payer, from)) return null;
+  // その財布を payer に送った人には、自分の支払いとして答える。
+  if (parts.input.payer && sameAddress(caipOf(network), parts.input.payer, from)) return null;
+  const ids = parts.urlEndpointIds ?? null;
+  return { payer: from, on: row.attempted_at.slice(0, 10), delivered: row.delivered, url: ids === null ? "not_compared" : ids.includes(row.endpoint_id) ? "this" : "another" };
+}
+
+const REFUND_ABOUT =
+  "An empty grounds list means vet402 found no reason here to dispute this payment. It does not say that a usable response reached you.";
+const REFUND_ABOUT_OWN = "This is vet402's own purchase, so do not send this text to a seller as yours.";
+
 async function finish(parts: FinishParts): Promise<AfterPayResult> {
-  const [paidAt, last] = await Promise.all([parts.paidAt, parts.last ?? ({ state: "not_looked_up" } as const)]);
+  const [paidAt, last, ownRead] = await Promise.all([parts.paidAt, parts.last ?? ({ state: "not_looked_up" } as const), parts.own]);
+  const own = ownOf(parts, ownRead);
   const context: SummaryContext = {
     payment: parts.payment,
     payee: parts.payee,
@@ -607,6 +639,7 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
     elsewhere: parts.elsewhere ?? { state: "not_looked_up" },
     asksNow: parts.asksNow ?? { state: "not_looked_up" },
     paidAt,
+    own,
   };
   const summary = afterPaySummary(context);
   return {
@@ -615,7 +648,7 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
     payment: parts.payment,
     payee: parts.payee,
     delivery: parts.delivery,
-    refund_basis: { grounds: parts.grounds, summary: refundSummary(parts) },
+    refund_basis: { about: own ? REFUND_ABOUT_OWN : REFUND_ABOUT, grounds: parts.grounds, summary: refundSummary(parts) },
     null_reasons: nullReasonsOf({ summary, payment: parts.payment, payee: parts.payee, delivery: parts.delivery }, context),
     as_of: parts.asOf,
     documentation: AFTER_PAY_DOCS,
