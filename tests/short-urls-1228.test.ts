@@ -180,6 +180,7 @@ test("一覧に出る網の名前は、そのまま check の network に渡せ�
 
 test("確かめる URL: check がそのまま読めて、その行の住所・method・網になる。組めない行には出さない", async () => {
   const { parseListingNetworkQuery } = await import("@/lib/answer/network-query");
+  const { canonicalNetworkId } = await import("@/lib/observatory/chains");
   const lineOf = (r: FindRow) => /^   Check before you pay: (.*)$/m.exec(shortFindText({ alternatives: [r] }, "weather", false))?.[1] ?? null;
   const urls = ["https://a.example/x", "https://a.example/x?a=1&method=DELETE&b=%26", "https://a.example/it's/$(id)", "https://a.example/東京?q=a+b#f"];
   for (const url of urls) {
@@ -193,6 +194,7 @@ test("確かめる URL: check がそのまま読めて、その行の住所・me
         assert.deepEqual([...u.searchParams.keys()], ["url", "method", "network"]);
         assert.equal(u.searchParams.get("url"), shownSellerUrl(url));
         assert.equal(u.searchParams.get("method"), method);
+        assert.equal(u.searchParams.get("network"), canonicalNetworkId(network));
         assert.deepEqual(parseListingNetworkQuery(u.searchParams.get("network")), parseListingNetworkQuery(network));
       }
     }

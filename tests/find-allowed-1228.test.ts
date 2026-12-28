@@ -57,6 +57,12 @@ test("allowed の名前は、送っても「読まない名前」とは言われ
   assert.deepEqual([...documented].sort(), [...LIST].sort());
 });
 
+test("上限や網の綴り違いには、上限や網の無い例を薦めない", async () => {
+  const said = async (query: string) => ((await (await ask(query)).json()) as { message: string }).message;
+  for (const name of ["maxUsd", "MAX_USD", "max-usd"]) assert.match(await said(`q=weather&${name}=0.01`), /To cap the price on one chain, send max_usd=0\.01&pay_network=eip155:8453 with q\./, name);
+  assert.match(await said("q=weather&payNetwork=base"), /To pick a chain, send pay_network=eip155:8453&pay_asset=USDC with q\./);
+});
+
 test("発見の絞り込みは、使える時か送られた時だけ入る。有料の検索の allowed は変えない", async () => {
   assert.deepEqual(freeFindQueryKeys(new URLSearchParams("q=x")), LIST);
   for (const k of FIND_QUERY_DISCOVERY) assert.ok(freeFindQueryKeys(new URLSearchParams(`${k}=x`)).includes(k));

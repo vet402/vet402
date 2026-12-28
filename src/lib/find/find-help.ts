@@ -21,7 +21,9 @@ export function guessedFindName(name: string): string | null {
 
 /** 直した URL を出せない 400 に足す、正しい書き方の例。 */
 export function findQueryForm(names: Iterable<string>): string {
-  const meant = [...names].map(guessedFindName);
+  // maxUsd・payNetwork のような綴り違いも、上限や網を頼んだ問いとして読む（上限の無い例を薦めない）。
+  const pay = (name: string) => ["max_usd", "pay_network", "pay_asset"].find((k) => k.replace("_", "") === name.toLowerCase().replace(/[^a-z]/g, ""));
+  const meant = [...names].map((name) => guessedFindName(name) ?? pay(name) ?? null);
   if (meant.includes("max_usd")) return "To cap the price on one chain, send max_usd=0.01&pay_network=eip155:8453 with q. max_usd is in USDC.";
   if (meant.some((v) => v?.startsWith("pay_"))) return "To pick a chain, send pay_network=eip155:8453&pay_asset=USDC with q.";
   return "For example q=weather.";
