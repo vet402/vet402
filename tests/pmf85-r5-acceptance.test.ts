@@ -113,10 +113,12 @@ test("F: seven-day roll-up matches the daily table sums for the same UTC window"
 });
 
 test("G: /legal/notice revision and last updated use LEGAL_NOTICE_DISPLAY", async () => {
-  const { LEGAL_NOTICE_DISPLAY } = await import("@/lib/legal/document-dates");
+  const { LEGAL_NOTICE_DISPLAY, LEGAL_NOTICE_LAST_MODIFIED, LEGAL_REVISION_DAY } = await import("@/lib/legal/document-dates");
   const notice = read("src/app/legal/notice/page.tsx");
   assert.match(notice, /LEGAL_NOTICE_DISPLAY/);
   assert.match(notice, new RegExp(`Last updated: \\{LEGAL_NOTICE_DISPLAY\\}`));
   assert.doesNotMatch(notice, /Last updated: November 8, 2026/);
+  assert.match(notice, /<span>\{LEGAL_NOTICE_DISPLAY\}<\/span>/);
+  assert.equal(LEGAL_NOTICE_LAST_MODIFIED, LEGAL_REVISION_DAY);
   assert.equal(LEGAL_NOTICE_DISPLAY, legalDay()); // 2026-12-27: 売り手プランと Pro（USDC）の払い方・提供の時期・返金を足した
 });
