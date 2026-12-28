@@ -377,7 +377,7 @@ export function createMemoryPaymentStore(opts: { now?: () => number } = {}): Mem
     async proPaymentInFlight(accountId) {
       for (const r of rows.values()) {
         if (r.product !== "pro_usdc" || r.bindingKind !== "account" || r.bindingValue !== accountId) continue;
-        if (r.state === "settling" || r.state === "pending") return true;
+        if (r.state === "received" || r.state === "settling" || r.state === "pending") return true;
         if (r.state === "settled" && !r.fulfilledAt) return true;
       }
       return false;

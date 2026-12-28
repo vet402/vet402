@@ -328,7 +328,7 @@ export function createPgPaymentStore(db: Exec): PaymentStore {
           SELECT count(*) AS n FROM payment_authorizations
           WHERE product = 'pro_usdc' AND binding_kind = 'account' AND binding_value = ${accountId}
             AND (
-              state IN ('settling', 'pending')
+              state IN ('received', 'settling', 'pending')
               OR (state = 'settled' AND fulfilled_at IS NULL)
             )`),
       ) > 0;
