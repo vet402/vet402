@@ -131,7 +131,7 @@ const record = (over: object = {}): BeforePayInput => ({
 
 test("check: 過去の記録と今する事を普通の文で言い、ほかの網の記録があればその網を言う", () => {
   const s = beforePaySummary(record(), { mouth: "rest" });
-  assert.match(s.answer, /^vet402 says ALLOW\. That word is about past purchases\. Before you pay, follow the do field\. /);
+  assert.match(s.answer, /^Compare the 402 first\. Past purchases: ALLOW\. /);
   const near = (network: string, relation = "other_network") => ({ relation, network, about: "", url: "", method: "GET", last_delivered_at: null, record_url: "", check_url: "" });
   const other = beforePaySummary(record({ related_listings: [near(BASE, "same_host"), near("solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp")] }), {}).answer;
   assert.match(other, / A separate record on Solana is in related_listings\.$/);

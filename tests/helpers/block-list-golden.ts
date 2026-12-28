@@ -100,6 +100,9 @@ const TERMS_NOTE_1228: readonly (readonly [recorded: string, now: string])[] = [
   ["(verified_terms, verified_pay_to_by_network, facts.payees).", "(verified_terms, verified_pay_to_by_network), or with the listed recipients when there is no such purchase."],
   [", then uses the same function the vet402 SDK payOrRefuse runs before it signs.", "."],
   [" terms_match true on a network does not mean the SDK pays on that network.", ""],
+  // 2026-12-29
+  [" It does not change recommendation.", " When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or offer_not_checked when vet402 could not compare any of them, and listing_recommendation keeps the verdict on the record."],
+  ["An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.", "An accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference."],
 ];
 const NOT_PAID_YET_1228 = "vet402 has no paid test of this listing on record. Hold the payment until a person decides, or pick a seller with a record.";
 /** The next step of a WARN, reworded on 2026-12-28 to the instruction of /index.md: hold and ask. */
@@ -146,7 +149,17 @@ const EVIDENCE_AGE_NONE_1228 = {
   "newest_awaiting_confirmation_at": null,
   "text": "No paid test by vet402 has returned content from this URL so far."
 };
-const PRESIGN_NO_MATCH_1228 = "The offer in this 402 does not match the record. Do not pay before your user decides. accepts[].reason_codes says what differs.";
+const PRESIGN_NO_MATCH_1229 = "Do not pay this offer before your user decides. It does not match the record. accepts[].reason_codes says what differs.";
+/** The recorded offer has no word for a difference: the record has no terms to compare it with. */
+const PRESIGN_NOT_CHECKED_1229 = "Ask your user before you pay this offer. vet402 has not checked it: it has no terms on record to compare.";
+const PRESIGN_DIFFERS_1229 = ["payee_mismatch", "price_above_declared", "chain_or_asset_mismatch"];
+
+function presignSummary1229(body: Record<string, unknown>): string {
+  const codes = (body.accepts as { reason_codes: string[] }[]).flatMap((a) => a.reason_codes);
+  const differs = codes.some((c) => PRESIGN_DIFFERS_1229.includes(c));
+  if (body.recommendation === "WARN") return differs ? `${PRESIGN_NO_MATCH_1229} vet402 also answers WARN for this URL.` : `${PRESIGN_NOT_CHECKED_1229} vet402 answers WARN for this URL.`;
+  return differs ? PRESIGN_NO_MATCH_1229 : PRESIGN_NOT_CHECKED_1229;
+}
 const PRESIGN_NO_LISTING_1228 = "vet402 has no listing for this URL, so it compared nothing. Ask your user before you pay a seller without a record.";
 
 /** The comparison reads the order of the fields too, so an added field goes to its place. */
@@ -155,12 +168,34 @@ function withAfter(row: Record<string, unknown>, after: string, added: Record<st
 }
 
 /**
+ * Since 2026-12-29 presign names the verdict on the record in listing_recommendation (check, batch, safe_pay_plan and
+ * the read behind check_x402_seller do not take the terms of a 402 and are compared as recorded). No recorded scene has ALLOW, so recommendation and reason_codes are compared as they were recorded.
+ */
+function withListingVerdict1229(row: Record<string, unknown>): Record<string, unknown> {
+  if (row.recommendation === "ALLOW") throw new Error("a recorded scene with ALLOW needs its own expectation");
+  return withAfter(row, "recommendation", { listing_recommendation: row.recommendation });
+}
+
+type Mouth1228 = { check_x402_seller: Record<string, unknown>; presign: { body: Record<string, unknown> } };
+
+/**
+ * In this scene the listing is on Base and the offer is on Celo. Since 2026-12-29 the listed recipient is compared with
+ * offers on its own network, so there is nothing to compare here. Two fields of presign change, and it throws when the
+ * recorded answer is another one.
+ */
+function offerOnAnotherNetwork1229(m: Mouth1228): Mouth1228 {
+  const { accepts } = m.presign.body as { accepts: { network: string; reason_codes: string[] }[] };
+  if (accepts.length !== 1 || accepts[0]!.network !== "eip155:42220" || accepts[0]!.reason_codes.join() !== "payee_mismatch") throw new Error("the recorded offer of network_unmatched changed");
+  return { ...m, presign: { ...m.presign, body: { ...m.presign.body, accepts: [{ ...accepts[0]!, reason_codes: ["evidence_unavailable"] }], next_action: NOT_PAID_YET_1228 } } };
+}
+
+/**
  * Fields added on 2026-12-28, pinned per scene: others_30d on check_x402_seller, evidence_age and summary on presign.
  * One presign sentence also gained "Tell your user." Nothing recorded is dropped.
  */
 function withFields1228(scene: string, mouth: unknown): unknown {
   if (typeof mouth !== "object" || mouth === null || !("presign" in mouth)) return mouth;
-  const m = mouth as { check_x402_seller: Record<string, unknown>; presign: { body: Record<string, unknown> } };
+  const m = scene === "network_unmatched" ? offerOnAnotherNetwork1229(mouth as Mouth1228) : (mouth as Mouth1228);
   const listed = scene !== "not_in_catalog";
   const next = m.presign.body.next_action;
   return {
@@ -169,8 +204,8 @@ function withFields1228(scene: string, mouth: unknown): unknown {
     presign: {
       ...m.presign,
       body: {
-        summary: listed ? PRESIGN_NO_MATCH_1228 : PRESIGN_NO_LISTING_1228,
-        ...withAfter(m.presign.body, "terms_note", { evidence_age: listed ? EVIDENCE_AGE_NONE_1228 : null }),
+        summary: listed ? presignSummary1229(m.presign.body) : PRESIGN_NO_LISTING_1228,
+        ...withListingVerdict1229(withAfter(m.presign.body, "terms_note", { evidence_age: listed ? EVIDENCE_AGE_NONE_1228 : null })),
         next_action: typeof next === "string" ? next.replace("or a higher price. Read accepts[]", "or a higher price. Tell your user. Read accepts[]") : next,
       },
     },

@@ -83,7 +83,7 @@ const record = (over: Partial<BeforePayInput> = {}): BeforePayInput => ({
 test("REST の ALLOW: 判定は過去の話で、今する事は do だと先に言い、next に聞いた URL の 1 本が入る", () => {
   const asked = { url: URL_A, method: "GET", listed: "https://api.example.com/v1/weather" };
   const s = beforePaySummary(record(), { mouth: "rest", asked });
-  assert.match(s.answer, /^vet402 says ALLOW\. That word is about past purchases\. Before you pay, follow the do field\. /);
+  assert.match(s.answer, /^Compare the 402 first\. Past purchases: ALLOW\. /);
   assert.equal(s.do, "compare_first");
   assert.ok(s.next.includes(` \`${presignCall({ url: URL_A, method: "GET", network: BASE })}\` ${PRESIGN_CALL_HOW} If they differ`), s.next);
   assert.match(s.next, /If you hold none, call the URL once without paying to get it\./);

@@ -7,6 +7,8 @@ import { keylessAfterPayPerMinute } from "@/lib/api/keyless-limits";
 import { AFTER_PAY_WINDOW_DAYS } from "@/lib/after-pay/check";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { SHORT_TX_FORM } from "@/lib/short-url/refusal";
+import { AUTHORIZATION_CHECK } from "@/lib/x402-errors/commands";
+import { MONEY_CHECK, TIMED_OUT_TEXT } from "@/lib/x402-errors/shared-text";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
 const PATH = "/docs/after-payment";
@@ -97,11 +99,29 @@ export default async function AfterPaymentPage() {
           network out, vet402 answers if the form of the id or its own index settles it. Otherwise it names the networks to
           try. The hash is part of the address, so it is in vet402&apos;s request logs. With POST it is in the body.
         </p>
+        <h2 id="timed-out" className="sec-head scroll-mt-32">
+          Timed out, no hash
+        </h2>
+        <p className="doc-p">{TIMED_OUT_TEXT.first}</p>
+        <p className="doc-p">{TIMED_OUT_TEXT.order}</p>
+        <h3 className="font-semibold">{MONEY_CHECK.authorization.title}</h3>
+        <p className="doc-p">{MONEY_CHECK.paste}</p>
+        <p className="doc-p">{MONEY_CHECK.authorization.before}</p>
+        <CodeBlock code={AUTHORIZATION_CHECK} label={MONEY_CHECK.authorization.title} />
+        <ul className="list-disc space-y-1 pl-5">
+          {TIMED_OUT_TEXT.results.map((r) => (
+            <li key={r.word}>
+              <code>{r.word}</code>: {r.means}
+            </li>
+          ))}
+        </ul>
+        <p className="doc-p">{MONEY_CHECK.authorization.after}</p>
         <p className="doc-p">
-          If the call timed out and you hold no header and no transaction hash, look for the transfer in your wallet
-          history, and send its hash here. A signed payment that expired unused did not settle. On USDC and other EIP-3009
-          tokens, <code>authorizationState</code> with your address and the nonce is false while it is unused. Until it has
-          expired, it can still settle, so do not sign another one.
+          For Solana, follow the{" "}
+          <Link href="/errors/settle-unconfirmed#money" className="doc-link">
+            Solana check
+          </Link>
+          .
         </p>
         <p className="doc-p">
           If a payment came back with an error, look the error up in{" "}

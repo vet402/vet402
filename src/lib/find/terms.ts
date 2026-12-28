@@ -580,6 +580,12 @@ export function matchWordsOf(q: string, listing: { url: string; description: str
   return [...new Set(queryTokens(q))].filter((t) => !FILLER.has(t) && t.length >= 2 && t.length <= 30 && has.has(foldToken(t))).slice(0, MAX_UNREAD);
 }
 
+/** 用途に読まなかった語のうち、下のどの行の道と説明にも無い語。行にある語は、その行の match が言う。 */
+export function wordsInNoRow(unread: readonly string[], matches: readonly (readonly string[])[]): string[] {
+  const inRows = new Set(matches.flat());
+  return unread.filter((w) => !inRows.has(w));
+}
+
 /** 使わなかった語がある時に、候補より前で言う。候補がその語まで満たすとは限らない。 */
 export const WORDS_NOT_USED_NOTE =
   "vet402 did not filter by the words in words_not_used, so a seller below may not cover them. match on a row lists your words in its URL path or description.";

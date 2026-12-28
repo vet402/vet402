@@ -410,7 +410,7 @@ test("払ってよいのは ALLOW だけだと、入口と llms.txt の先頭の
     assert.ok(answers.includes(w), w);
     assert.ok(renderEntryMarkdown().includes(w), w);
   }
-  assert.match(renderEntryMarkdown(), /Do not pay again on any value of `summary\.do`\. A failed payment can still settle\. Sign a new one only after the old signature expired unused \(EVM: authorizationState false\)\./);
+  assert.match(renderEntryMarkdown(), /Do not pay again on any value of `summary\.do`\. A failed payment can still settle\. Sign again only after it expired and a later finalized block shows it unused \(EVM: authorizationState false\)\./);
 });
 
 test("find を案内する所は、払う前の check も言う", async () => {

@@ -29,7 +29,7 @@ vet402 buys from x402 URLs and records the result.
 curl -sG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}'
 \`\`\`
 
-No API key in the URL. Write ' as %27, or it ends the quote.
+No API key in the URL. Write ' as %27.
 
 - ALLOW: pay when recipient, asset, network and amount in the 402 you hold match \`verified_terms\`. A lower amount passes. Its \`amount\` has 6 decimals: multiply by 10^12 on BNB Chain and by 10 on Stellar. Use it as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. On any other network, Hedera and XRPL included, or when \`verified_terms\` is null, hold the payment and ask your user. If they differ, do not pay.
 - WARN: hold, show \`reason_codes\` and \`record_url\` to your user and ask. BLOCK: do not pay.
@@ -77,7 +77,7 @@ curl -s ${SITE_URL}/api/v1/after-pay -d '{"network":"eip155:8453","transaction":
 
 As text: ${SITE_URL}/tx/<network>/<hash>. No hash: /docs/after-payment.md
 
-Follow \`summary.next\`. Do not pay again on any value of \`summary.do\`. A failed payment can still settle. Sign a new one only after the old signature expired unused (EVM: authorizationState false). vet402 does not refund.
+Follow \`summary.next\`. Do not pay again on any value of \`summary.do\`. A failed payment can still settle. Sign again only after it expired and a later finalized block shows it unused (EVM: authorizationState false). vet402 does not refund.
 
 ## Links
 

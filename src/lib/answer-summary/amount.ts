@@ -60,6 +60,9 @@ export function tokenAmountOf(network: string, asset: string | null, units: stri
   return known ? { units: BigInt(units), ...known } : null;
 }
 
+/** 402 の額を、この記録の額と比べられない網（XRPL は小数の綴り、Hedera は HBAR）。 */
+export const amountUnreadable = (network: string | null | undefined): boolean => !!network && /^(?:xrpl|hedera):/.test(canonicalNetworkId(network));
+
 /**
  * 402 に書かれた額。XRPL と Hedera は null（台帳と比べられない）:
  * XRPL の RLUSD は 402 が小数の額で書くので、「1」は最小単位の 1 でなく 1 RLUSD。Hedera の台帳は、払った HBAR を USD に直した額。

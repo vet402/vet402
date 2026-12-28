@@ -73,7 +73,8 @@ function safeNetwork(network: string | null | undefined): string | null {
   return chain !== "" && (publicChainLabel(chain) !== chain || EVM_NETWORK_RE.test(chain)) ? chain : null;
 }
 
-function networkText(network: string | null): string | null {
+/** 網の名前。vet402 が知らない網の値（売り手の文でありうる）は null。 */
+export function networkText(network: string | null): string | null {
   const chain = safeNetwork(network);
   return chain ? publicChainLabel(chain) : null;
 }
