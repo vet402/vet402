@@ -165,7 +165,6 @@ export function callWithUnreadable(listing: Pick<FindListing, "url" | "method">)
   return { method: httpMethod(listing.method), url: listing.url, query: null, body: null, source: null, reason: CALL_WITH_REASON_UNREADABLE };
 }
 
-/** 購入の形があればそれを優先する。無ければカタログの見本、その次に売り手の宣言。どれも無ければ null と理由。 */
 /**
  * 必須の印が無い宣言の理由を、入力の名前まで言う文にした写し（2026-12-28）。無料の REST と MCP だけが通し、有料の答えの文は変えない。
  * 1 つだけの入力も必須だとは書いていないので、ready は false のまま。
@@ -180,6 +179,7 @@ export function namedUnmarked<T extends Pick<CallWith, "reason" | "declared">>(c
   return { ...c, reason: `${what}${unmarked.some((u) => u.example_withheld) ? ` ${WITHHELD_WHY}` : ""}${c.reason.slice(REQUIRED_NOT_MARKED.length)}` };
 }
 
+/** 購入の形があればそれを優先する。無ければカタログの見本、その次に売り手の宣言。どれも無ければ null と理由。 */
 export function callWithFor(listing: FindListing, declared?: DeclaredCallSource | null): CallWith {
   if (listing.paidRequest) return fromPurchase(listing, listing.paidRequest);
   const input = bazaarInputOf(listing.bazaarInput);

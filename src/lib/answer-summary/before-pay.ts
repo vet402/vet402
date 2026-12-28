@@ -58,7 +58,7 @@ const GET_402 = "If you hold none, call the URL once without paying to get it.";
 /** REST の ALLOW。402 をまだ比べていない時の次の 1 手。 */
 const restCompare = (call: string): string =>
   `This answer has not compared the 402 you hold. ${GET_402} Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. ` +
-  `To have vet402 compare them: ${call} ${PRESIGN_CALL_HOW} If they differ, do not pay.`;
+  `To have vet402 compare them: \`${call}\` ${PRESIGN_CALL_HOW} If they differ, do not pay.`;
 const LIVE = "GET /api/v1/diagnose reads the live 402. GET /api/v1/find looks for a seller with a record.";
 /** 判定は過去の記録の話、do は今する事。どちらに従うかを、判定のすぐ後で言う。 */
 const ALLOW_MEANS = "That is about the past record. do is your step now, before a new payment.";

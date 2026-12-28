@@ -27,10 +27,10 @@ export const MAX_UNMARKED = 6;
 export const MAX_CHOICES = 8;
 export const MAX_EXAMPLE_BYTES = 600;
 const MAX_VALUE_CHARS = 200;
-/** 見本を写さない理由（example_withheld）。どれに当たったかは言わない。 */
 /** 並べた入力のどれが必須かを書かない宣言。無料の口は namedUnmarked が名前まで言う。 */
 export const REQUIRED_NOT_MARKED = "required_not_marked. The seller lists inputs and does not mark which are required.";
 
+/** 見本を写さない理由（example_withheld）。どれに当たったかは言わない。 */
 export const WITHHELD_WHY = "A withheld example looks like a key, personal data, a link or an instruction, or is too long.";
 const MAX_DEPTH = 4;
 const MAX_NAMES = 64;

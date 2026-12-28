@@ -85,7 +85,7 @@ export async function GET(
         vet402SideNote:
           "settleRatePct is settledCount over attemptCount. settleRatePctExcludingVet402Side leaves out vet402SideCount, the paid attempts that failed on vet402's side, and is the rate the endpoint badge shows. The vet402 side fields are null when the classification could not be read.",
         settlementSourceNote:
-          "settlementSource says who named the transaction: seller_claim is the seller's receipt, vet402_index is vet402's own index, circle_gateway is a Circle Gateway batch. vet402 re-reads the chain before it counts any of them as settled. latencyMs here and latency_ms in export.csv are the same column.",
+          "settlementSource says who named the transaction: seller_claim is the seller's receipt, vet402_index is vet402's own index, circle_gateway is a Circle Gateway batch, vet402_lane_record is a copy of vet402's own Keeta lane test purchase or of a purchase in its public delivery ledger. vet402 re-reads the chain before it counts any of them as settled. latencyMs here and latency_ms in export.csv are the same column.",
         methodology: "https://vet402.com/observatory/methodology",
       },
       {

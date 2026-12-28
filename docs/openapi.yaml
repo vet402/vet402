@@ -3264,7 +3264,7 @@ paths:
         `{ "challenge": <402 body or the base64 PAYMENT-REQUIRED header value>, "url"?: string, "method"?: string }`.
         In a shell, use the header form:
         `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"<the URL you will pay>","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'`
-        When the 402 has no such header, compare it with verified_terms by hand.
+        challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand.
         x402 v1 accepts (`network: "base"`, `maxAmountRequired`, `resource`) and v2 accepts are read.
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
@@ -4147,7 +4147,7 @@ paths:
                     type: array
                     items: { type: string }
                     description: The uses vet402 searched for when q names them in other words, such as email check for email verification.
-                  more_sellers: { type: boolean, description: true when more sellers passed the same conditions. Raise limit to see them. }
+                  more_sellers: { type: boolean, description: "true when more sellers passed the same conditions. Raise limit, up to 10, to see them." }
                   excluded_block:
                     type: integer
                     description: Listings left out because GET /api/v1/check answers BLOCK for them. Counts the candidates vet402 checked for this answer (the first ones up to the limit, 3 more when one of them is not ALLOW, and up to two more reads when a BLOCK row leaves the top). Another method or network of the same URL can still be in alternatives.
@@ -9310,7 +9310,8 @@ paths:
                             Who named `txHash`: the seller's settlement receipt
                             (`seller_claim`), vet402's own settlements index after no
                             receipt came back (`vet402_index`), vet402's Keeta lane
-                            test-purchase record (`vet402_lane_record`), or a Circle Gateway
+                            test-purchase record or public delivery ledger
+                            (`vet402_lane_record`), or a Circle Gateway
                             batch transaction stored beside the row (`circle_gateway`).
                             This value is absent while the Arc Gateway lane flag is off.
                             `circle_gateway` can be set when `txHash` is empty, because
@@ -11026,7 +11027,7 @@ components:
           answer: vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
           do: compare_first
           next: >-
-            This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}' challenge is the PAYMENT-REQUIRED header value of that 402. With no such header, compare it with verified_terms by hand. If they differ, do not pay.
+            This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'` challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand. If they differ, do not pay.
           record:
             last_price: 0.01 USDC
             last_paid_to: '0x2222222222222222222222222222222222222222'
@@ -11118,7 +11119,7 @@ components:
           answer: vet402 says ALLOW. That is about the past record. do is your step now, before a new payment. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.
           do: compare_first
           next: >-
-            This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}' challenge is the PAYMENT-REQUIRED header value of that 402. With no such header, compare it with verified_terms by hand. If they differ, do not pay.
+            This answer has not compared the 402 you hold. If you hold none, call the URL once without paying to get it. Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. To have vet402 compare them: `curl -sL -X POST https://vet402.com/api/v1/check/presign -H 'Content-Type: application/json' -d '{"url":"https://api.example.com/v1/weather","method":"GET","challenge":"<PAYMENT-REQUIRED header value>"}'` challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand. If they differ, do not pay.
           record:
             last_price: 0.01 USDC
             last_paid_to: '0x2222222222222222222222222222222222222222'

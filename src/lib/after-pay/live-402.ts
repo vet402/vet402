@@ -16,8 +16,8 @@ import { safeFetch, type SafeFetchOptions } from "@/lib/net/safe-fetch";
 /** 掲載の URL が今出している 402 の条件。額は資産の最小単位。 */
 export type AsksNow = { read_at: string; network: string; pay_to: string; asset: string; amount: string };
 
-/** network・asset は、払われた網と資産。同じ物の提示を先に選ぶ。 */
-export type AsksNowQuery = { url: string; method: string; network: string; asset: string | null };
+/** network・asset・paidTo は、払われた網と資産と受取先。同じ物の提示を先に選ぶ。 */
+export type AsksNowQuery = { url: string; method: string; network: string; asset: string | null; paidTo: string };
 
 export type AsksNowDeps = {
   fetchImpl?: SafeFetchOptions["fetchImpl"];
@@ -32,7 +32,9 @@ const KEEP_MS = 60_000;
 const KEEP_MAX = 200;
 const AMOUNT_DIGITS_MAX = 30;
 
-type Offers = { at: string; offers: ParsedAccept[] };
+/** named は、読めない提示（額の決まらない払い方など）も含む全部。払った先が載っているかだけに使う。 */
+type Found = { offers: ParsedAccept[]; named: ParsedAccept[] };
+type Offers = Found & { at: string };
 const kept = new Map<string, { until: number; read: Promise<Offers> }>();
 
 export function __resetAsksNowForTests(): void {
@@ -44,9 +46,9 @@ function readable(a: ParsedAccept): boolean {
   return a.scheme === "exact" && payToOk(a.network, a.payTo) && a.amount.length <= AMOUNT_DIGITS_MAX && offerAmountOf(canonicalNetwork(a.network), a.asset, a.amount) !== null;
 }
 
-function offersIn(text: string | null): ParsedAccept[] {
-  const parsed = text ? parseChallengeText(text) : null;
-  return parsed?.versionOk ? parsed.accepts.filter(readable) : [];
+function offersIn(text: string | null): Found {
+  const named = (text ? parseChallengeText(text) : null) ?? { versionOk: false, accepts: [] };
+  return { offers: named.versionOk ? named.accepts.filter(readable) : [], named: named.accepts };
 }
 
 async function readOffers(q: AsksNowQuery, deps: AsksNowDeps, now: () => number): Promise<Offers> {
@@ -77,14 +79,15 @@ async function readOffers(q: AsksNowQuery, deps: AsksNowDeps, now: () => number)
     const at = new Date(now()).toISOString();
     if (res.status !== 402) {
       await res.body?.cancel().catch(() => undefined);
-      return { at, offers: [] };
+      return { at, offers: [], named: [] };
     }
     const fromHeader = offersIn(decodeHeader(res.headers.get("payment-required") ?? ""));
-    if (fromHeader.length > 0) {
+    if (fromHeader.offers.length > 0) {
       await res.body?.cancel().catch(() => undefined);
-      return { at, offers: fromHeader };
+      return { at, ...fromHeader };
     }
-    return { at, offers: offersIn(await readBodyCapped(res, DIAGNOSE_BODY_CAP_BYTES)) };
+    const fromBody = offersIn(await readBodyCapped(res, DIAGNOSE_BODY_CAP_BYTES));
+    return { at, offers: fromBody.offers, named: [...fromHeader.named, ...fromBody.named] };
   };
   try {
     return await Promise.race([read(), late]);
@@ -97,7 +100,7 @@ async function readOffers(q: AsksNowQuery, deps: AsksNowDeps, now: () => number)
 
 const same = (network: string, a: string, b: string): boolean => (network.startsWith("eip155:") ? a.toLowerCase() === b.toLowerCase() : a === b);
 
-/** 読めた条件。402 が返らない・読める提示が無い時は null。上限・時間切れ・転送・内側の住所は投げる（読めなかった）。 */
+/** 読めた条件。402 が返らない・読める提示が無い・払った先の提示だけ読めない時は null。上限・時間切れ・転送・内側の住所は投げる（読めなかった）。 */
 export async function readAsksNow(q: AsksNowQuery, deps: AsksNowDeps = {}): Promise<AsksNow | null> {
   const now = deps.now ?? Date.now;
   const key = `${q.method} ${q.url}`;
@@ -110,10 +113,14 @@ export async function readAsksNow(q: AsksNowQuery, deps: AsksNowDeps = {}): Prom
     kept.set(key, hit);
     if (kept.size > KEEP_MAX) kept.delete(kept.keys().next().value!);
   }
-  const { at, offers } = await hit.read;
+  const { at, offers, named } = await hit.read;
   const paid = canonicalNetwork(q.network);
   const onPaid = offers.filter((o) => canonicalNetwork(o.network) === paid);
-  const pick = onPaid.find((o) => q.asset !== null && same(paid, o.asset, q.asset)) ?? onPaid[0] ?? offers[0];
+  const sameAsset = (o: ParsedAccept) => q.asset !== null && same(paid, o.asset, q.asset);
+  const toPaid = onPaid.filter((o) => same(paid, o.payTo, q.paidTo));
+  // 払った先が今の 402 に載っているのに読める提示が無い時は、ほかの提示を「今の条件」として並べない。
+  const namesPaid = named.some((o) => same(canonicalNetwork(o.network), o.payTo, q.paidTo));
+  const pick = toPaid.find(sameAsset) ?? toPaid[0] ?? (namesPaid ? undefined : (onPaid.find(sameAsset) ?? onPaid[0] ?? offers[0]));
   if (!pick) return null;
   const network = canonicalNetwork(pick.network);
   return { read_at: at, network, pay_to: pick.payTo, asset: pick.asset, amount: pick.amount };

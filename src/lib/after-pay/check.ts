@@ -472,7 +472,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
       ? looked<PayToHosts>(deps.payToHosts(partyIdOf(paidNetwork, payment.to)).then((value) => ({ state: "read" as const, value })))
       : ({ state: "not_looked_up" } as Looked<PayToHosts>),
     live && deps.asksNow
-      ? looked<AsksNow>(deps.asksNow({ url: live.ref.canonical_url, method: live.ref.method, network: paidNetwork, asset: payment.asset }).then((value) => ({ state: "read" as const, value })))
+      ? looked<AsksNow>(deps.asksNow({ url: live.ref.canonical_url, method: live.ref.method, network: paidNetwork, asset: payment.asset, paidTo: payment.to }).then((value) => ({ state: "read" as const, value })))
       : ({ state: "not_looked_up" } as Looked<AsksNow>),
   ]);
   const payee: AfterPayResult["payee"] = {

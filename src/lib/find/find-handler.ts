@@ -22,7 +22,7 @@ import {
   type CallFilterActive,
 } from "./call-filter";
 import { deliveredOn, listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
-import { checkedReadCap, moreSellers, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
+import { checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
 import { FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import {
   parsePayWith,
@@ -538,7 +538,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
           ? { how_to_use: FIND_HOW_TO_USE }
           : { no_match: noMatchOf({ q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
         ...excludedBlock,
-        ...(options.shortRule && picked && rankedList.length > 0 ? { more_sellers: moreSellers(ranked!.alternatives.length, rankedList.length, picked.excludedBlock) } : {}),
+        ...(options.shortRule && picked && rankedList.length > 0 ? { more_sellers: picked.more } : {}),
         ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,

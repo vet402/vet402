@@ -66,7 +66,7 @@ import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaratio
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { deliveredOn, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
 import { maxUsdToMicros, payWithSupportsMaxUsd } from "@/lib/find/call-filter";
-import { checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, moreSellers, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
+import { checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
 import { noMatchOf } from "@/lib/find/find-help";
 import { hasInstructionText, redactSellerInstructions, sanitizeSellerText, SELLER_DESCRIPTION_REDACTION, SELLER_TEXT_MAX_CHARS, SELLER_TEXT_SHORT_CHARS, sellerDescription } from "@/lib/find/seller-text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
@@ -1711,7 +1711,7 @@ export async function findSellers(
       ...(phraseJob ? {} : wordsNotUsed),
       ...(!phraseJob && unread.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
       sellers,
-      ...(picked && sellers.length > 0 ? { more_sellers: moreSellers(ranked!.alternatives.length, sellers.length, picked.excludedBlock) } : {}),
+      ...(picked && sellers.length > 0 ? { more_sellers: picked.more } : {}),
       ...excludedBlock,
       ...(sellers.length > 0
         ? {}

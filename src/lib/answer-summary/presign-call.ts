@@ -2,7 +2,7 @@
 // 402 を vet402 に比べさせる、そのまま打てる 1 本（POST /api/v1/check/presign）。check の summary.next・presign の 400・docs が同じ文を使う。
 // 入口: presignCall、PRESIGN_CALL_HOW。
 // URL は呼び手の文字なので、短い URL の答えと同じ関門（shownSellerUrl）を通し、鍵に見える名前があれば写さない。
-// シェルに貼る 1 本なので、値は単一引用符の中の JSON に入れ、URL の中の ' は %27、" は %22 にする。
+// シェルに貼る 1 本なので、値は単一引用符の中の JSON に入れ、URL の中の ' は %27、" は %22、` は %60 にする。
 // ============================================================
 import { SITE_URL } from "@/lib/site-url";
 import { shownSellerUrl } from "@/lib/short-url/seller-url";
@@ -17,7 +17,7 @@ function urlFor(raw: string | null | undefined): string {
   const shown = shownSellerUrl(raw);
   if (!shown || KEY_VALUE.test(shown)) return YOUR_URL;
   for (const name of new URL(shown).searchParams.keys()) if (KEY_NAME.test(name)) return YOUR_URL;
-  return shown.replace(/'/g, "%27").replace(/"/g, "%22");
+  return shown.replace(/'/g, "%27").replace(/"/g, "%22").replace(/`/g, "%60");
 }
 
 /**
@@ -33,4 +33,4 @@ export function presignCall(q: { url?: string | null; method?: string | null; ne
 
 /** challenge に入れる物。402 の本文の JSON は、売り手の文の ' でシェルの引用が切れるので、1 本には入れさせない。 */
 export const PRESIGN_CALL_HOW =
-  "challenge is the PAYMENT-REQUIRED header value of that 402. With no such header, compare it with verified_terms by hand.";
+  "challenge is the PAYMENT-REQUIRED header value of that 402. Stop if that value holds a '. With no such header, compare it with verified_terms by hand.";

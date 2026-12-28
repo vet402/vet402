@@ -20,7 +20,7 @@ Base URL: ${SITE_URL}. One line per route, from the OpenAPI file. Request and an
 ## Start with these
 
 - Check a URL before paying: \`GET ${CHECK_EXAMPLE_URL}\`
-- Compare the 402 you hold with that record, before you sign: \`${presignCall({ url: EXAMPLE_SELLER_URL, method: "POST" })}\`. ${PRESIGN_CALL_HOW} Pay on ALLOW when accepts[].terms_match is true for the offer you take. The signed payment goes in the PAYMENT-SIGNATURE header when that 402 has x402Version 2, and in X-PAYMENT when it has 1.
+- Compare the 402 you hold with that record, before you sign: \`${presignCall({ url: EXAMPLE_SELLER_URL, method: "POST" })}\`. ${PRESIGN_CALL_HOW} Pay when recommendation is ALLOW, accepts[].terms_match is true for the offer you take, and the amount is under your own limit. The signed payment goes in the PAYMENT-SIGNATURE header when that 402 has x402Version 2, and in X-PAYMENT when it has 1.
 - Find a seller for a job: \`GET ${FIND_EXAMPLE_URL}\`. Check the one you pick before you pay.
 - After you paid: \`POST ${SITE_URL}/api/v1/after-pay\` with \`${AFTER_PAY_EXAMPLE_BODY}\`
 

@@ -36,7 +36,7 @@ export function withPaymentProofNote<T extends { status: string; ambiguous?: boo
 
 export const SERVER_INSTRUCTIONS =
   "vet402 pays x402 URLs and keeps what happened: whether money moved, whether content came back, and the transaction. " +
-  "The order: find_x402_sellers to pick a seller, check_x402_seller on its URL, then pay with your own wallet. safe_pay_plan is an optional plan for the vet402 SDK, and request_payment_approval asks a person to sign. After the payment: check_after_payment. " +
+  "The order: find_x402_sellers to pick a seller, check_x402_seller on its URL, then follow summary. Pay with your own wallet only when the 402 you hold matches the record and is under your own limit. safe_pay_plan is an optional plan for the vet402 SDK, and request_payment_approval asks a person to sign. After the payment: check_after_payment. " +
   "tools/list has the other tools. Without a key, calls to tools other than check_x402_seller count toward the free calls of the IP for the UTC day. In those three flows, start with summary when the answer has one: do says what to do and next says how. " +
   "ignored_arguments names arguments a call sent that the tool did not use. " +
   "Example: check_x402_seller with url https://api.exa.ai/search.";

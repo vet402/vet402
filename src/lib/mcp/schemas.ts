@@ -1300,7 +1300,7 @@ export const findSellersOutput = z
       .optional()
       .describe("Present when sellers is empty for a query."),
     excluded_block: z.number().int().optional().describe("Listings left out because check_x402_seller answers BLOCK for them."),
-    more_sellers: z.boolean().optional().describe("true when more sellers passed the same conditions. Raise limit to see them."),
+    more_sellers: z.boolean().optional().describe("true when more sellers passed the same conditions. Raise limit, up to 10, to see them."),
     checked_not_shown: z
       .object({ allow: z.number().int(), warn: z.number().int(), no_verdict: z.number().int() })
       .strict()

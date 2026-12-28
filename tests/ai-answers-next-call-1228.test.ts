@@ -2,17 +2,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { beforePaySummary, type BeforePayInput } from "@/lib/answer-summary/before-pay";
 import { PRESIGN_CALL_HOW, presignCall } from "@/lib/answer-summary/presign-call";
 import { handlePresign, parsePresignBody } from "@/lib/api/presign-handler";
 import { judgeChallenge } from "@/lib/diagnose/diagnose";
 import { callWithFromDeclaration, namedUnmarked } from "@/lib/find/call-with";
 import { REQUIRED_NOT_MARKED, WITHHELD_WHY } from "@/lib/find/declared-call";
+import { apiDocEndpoints } from "@/lib/docs/api-endpoints-data";
 import { deliveredOn } from "@/lib/find/declared-schema-read";
-import { moreSellers } from "@/lib/find/find-checks";
 import { sellerDescription } from "@/lib/find/seller-text";
 import { jobOf, searchedAs } from "@/lib/find/terms";
 import { renderApiMarkdown } from "@/lib/front-door/api-page";
+import { SETTLEMENT_SOURCES } from "@/lib/observatory/settlement-source";
 import type { McpDeps } from "@/lib/mcp/tools";
 
 const BASE = "eip155:8453";
@@ -40,7 +42,7 @@ test("presign の 1 本: 決めた形のまま。見出しの値を入れると�
   assert.ok(parsed.ok);
   assert.deepEqual([parsed.url, parsed.method], [URL_A, "POST"]);
   // 402 の本文の JSON は、売り手の文で引用が切れるので、入れろと言わない。
-  assert.match(PRESIGN_CALL_HOW, /PAYMENT-REQUIRED header .* With no such header, compare it with verified_terms by hand\.$/);
+  assert.match(PRESIGN_CALL_HOW, /PAYMENT-REQUIRED header .* Stop if that value holds a '\. With no such header, compare it with verified_terms by hand\.$/);
   assert.doesNotMatch(PRESIGN_CALL_HOW, /JSON/);
   // 網を名指しした時は、presign も同じ網の掲載を見る。
   assert.equal(words(presignCall({ url: URL_A, network: BASE, asked: true }))[3], `${ENDPOINT}?network=eip155%3A8453`);
@@ -83,7 +85,7 @@ test("REST の ALLOW: 判定は過去の話で、今する事は do だと先に
   const s = beforePaySummary(record(), { mouth: "rest", asked });
   assert.match(s.answer, /^vet402 says ALLOW\. That is about the past record\. do is your step now, before a new payment\. /);
   assert.equal(s.do, "compare_first");
-  assert.ok(s.next.includes(presignCall({ url: URL_A, method: "GET", network: BASE })));
+  assert.ok(s.next.includes(` \`${presignCall({ url: URL_A, method: "GET", network: BASE })}\` ${PRESIGN_CALL_HOW} If they differ`), s.next);
   assert.match(s.next, /If you hold none, call the URL once without paying to get it\./);
   // 掲載の URL と問いのクエリが違う時だけ、試した時の値は同じと限らないと言う。
   const other = / Those purchases may have used other query values than yours\.$/;
@@ -108,9 +110,32 @@ test("presign の 400: そのまま打てる例が付き、読めた url と met
   assert.doesNotMatch(JSON.stringify(await post(JSON.stringify({ challenge: "###", url: "https://a.example/x?token=abcdef123456" }))), /abcdef123456/);
 });
 
+test("presign の 1 本: 案内する全部の面が、打つ前の同じ条件を言う", () => {
+  assert.equal(words(presignCall({ url: URL_A, method: "GET" }).replace("<PAYMENT-REQUIRED header value>", CHALLENGE)).length, 8);
+  const quoted = presignCall({ url: URL_A, method: "GET" }).replace("<PAYMENT-REQUIRED header value>", "abc' 'def");
+  assert.notEqual(words(quoted).length, 8);
+  const stop = "Stop if that value holds a '.";
+  assert.ok(PRESIGN_CALL_HOW.includes(stop));
+  const yaml = readFileSync("docs/openapi.yaml", "utf8");
+  const pages = { openapi: yaml, listings: readFileSync("data/listings/openapi.json", "utf8"), api_md: renderApiMarkdown(), docs_api: String(apiDocEndpoints().find((e) => e.path === "/api/v1/check/presign")!.note) };
+  for (const [name, text] of Object.entries(pages)) {
+    const calls = text.split("/check/presign -H ").length - 1;
+    assert.ok(calls > 0, name);
+    assert.equal(text.split(stop).length - 1, calls, name);
+  }
+  assert.match(presignCall({ url: "https://a.example/x?q=`id`" }), /q=%60id%60/);
+});
+
+test("購入の一覧: 取引を名指した物の説明は、出し得る値の全部を言う", () => {
+  const route = readFileSync("src/app/api/v1/observatory/endpoints/[id]/purchases/route.ts", "utf8");
+  const note = route.split("settlementSourceNote:")[1]!.split("methodology:")[0]!;
+  for (const source of SETTLEMENT_SOURCES) assert.ok(note.includes(`${source} is `), source);
+});
+
 test("docs/api.md: 払う前に 402 を比べる 1 本と、署名を入れる見出しの名を版ごとに言う", () => {
   const start = renderApiMarkdown().split("## Without an API key")[0]!;
   assert.match(start, /curl -sL -X POST https:\/\/vet402\.com\/api\/v1\/check\/presign -H 'Content-Type: application\/json' -d '/);
+  assert.ok(start.includes("Pay when recommendation is ALLOW, accepts[].terms_match is true for the offer you take, and the amount is under your own limit."));
   assert.match(start, /PAYMENT-SIGNATURE header when that 402 has x402Version 2, and in X-PAYMENT when it has 1/);
 });
 
@@ -123,12 +148,9 @@ test("検索: 送った言い方と違う用途の名で探した時だけ、そ
   for (const q of ["weather forecast", "Web Search"]) assert.deepEqual(searchedAs(q, jobOf(q).terms), {}, q);
 });
 
-test("検索: 払う網の数は網の別名も足し、まだ候補があるかは BLOCK で外した数を引いて言う", () => {
+test("検索: 払う網の数は網の別名も足し", () => {
   assert.equal(deliveredOn({ [BASE]: 3, base: 2, "eip155:42161": 9 }, BASE), 5);
   assert.equal(deliveredOn({ "eip155:42161": 9 }, BASE), 0);
-  assert.equal(moreSellers(6, 3, 0), true);
-  assert.equal(moreSellers(4, 3, 1), false);
-  assert.equal(moreSellers(3, 3, 0), false);
 });
 
 test("call_with.reason: 入力が 1 つならその名を、複数なら見る所を言う。必須だとは言わず、ready は false のまま", () => {
