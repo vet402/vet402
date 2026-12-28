@@ -7,6 +7,7 @@
 // ============================================================
 import { z } from "zod";
 import { afterPaymentSummarySchema, answerSummarySchema, NULL_REASONS } from "@/lib/answer-summary/summary";
+import { OTHERS_NOTE } from "@/lib/answer-summary/others";
 import { ERC8004_NO_PROOF_REASONS, ERC8004_UNREADABLE_REASONS } from "@/lib/erc8004-check/types";
 import { SAFE_PAY_PROTECT_REASON_CODES } from "@/lib/protect/protect-reason-codes";
 import { LOST_SALES_WINDOW_DAYS, SELLER_LOST_KINDS } from "@/lib/sellers/lost-sales";
@@ -138,6 +139,7 @@ const requiredInputOut = z
     type: z.string(),
     note: z.string().optional().describe("Seller text, cut to 80 characters."),
     one_of: z.array(scalarOut).optional(),
+    one_of_total: z.number().int().optional().describe("How many values the seller allows, when one_of shows only the first ones."),
     example: z.unknown().optional().describe("A value from the seller's declaration. Present when query or body could not be filled."),
     example_withheld: z.literal(true).optional().describe("The declared example looked like a key or personal data, or was too long, and is not repeated."),
   })
@@ -156,7 +158,8 @@ export const callWithOut = z
       .nullable()
       .describe("seller_declared: built from the seller's catalog entry. It is not a request vet402 sent."),
     reason: z.string().nullable().describe("Why query and body hold no complete example, as a code and one sentence."),
-    ready: z.boolean().optional().describe("true when url, query and body hold every input the seller marks as required. false when vet402 cannot tell."),
+    ready: z.boolean().optional().describe("true when you can send this as it is. false when a value is missing or vet402 cannot tell."),
+    ready_with_your_values: z.literal(true).optional().describe("Every input the seller marks as required is here, with example values. Put in your own."),
     content_type: z.string().nullable().optional(),
     declared: z
       .object({
@@ -1337,6 +1340,7 @@ export const findSellersOutput = z
             .strict()
             .optional()
             .describe("The check_x402_seller verdict for this row. Rows with WARN come after rows with ALLOW."),
+          others_30d: z.object({ payments: z.number().int(), wallets: z.number().int() }).strict().optional().describe(OTHERS_NOTE),
           call_with: callWithOut
             .optional()
             .describe("How to call this seller. Example values show the shape, so put in your own. Left out on lower rows when the answer would be too long. check_x402_seller returns it for one URL."),

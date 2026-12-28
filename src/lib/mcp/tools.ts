@@ -62,12 +62,13 @@ import {
   wilsonLower,
   FIND_LIMIT_MAX,
 } from "@/lib/find/rank";
-import { CHECK_CALL_WITH_NOTE } from "@/lib/api/check-answer-notes";
+import { othersOf } from "@/lib/answer-summary/others";
+import { CHECK_CALL_WITH_NOTE, withoutOthers } from "@/lib/api/check-answer-notes";
 import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaration, callWithoutSellerText, namedUnmarked, type CallWith } from "@/lib/find/call-with";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { deliveredOn, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
 import { maxUsdToMicros, payWithSupportsMaxUsd } from "@/lib/find/call-filter";
-import { checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
+import { shownCheck, shownOthers, checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
 import { noMatchOf } from "@/lib/find/find-help";
 import { hasInstructionText, redactSellerInstructions, sanitizeSellerText, SELLER_DESCRIPTION_REDACTION, SELLER_TEXT_MAX_CHARS, SELLER_TEXT_SHORT_CHARS, sellerDescription } from "@/lib/find/seller-text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
@@ -1060,6 +1061,7 @@ export async function checkSellerBundle(
       fetched_at: f.fetched_at,
     })),
     spending_halted: decision.spending_halted,
+    ...(othersOf(facts) ? { others_30d: othersOf(facts)! } : {}),
     refunds: decision.refunds
       ? {
           ...decision.refunds,
@@ -1690,7 +1692,7 @@ export async function findSellers(
       last_attempt_at: s.lastAttemptAt,
       ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
       record_url: recordUrlOf(s.observatoryId),
-      ...(picked ? { check: picked.checks.get(s.observatoryId)! } : {}),
+      ...(picked ? { check: shownCheck(picked.checks.get(s.observatoryId)!), ...shownOthers(picked.checks.get(s.observatoryId)) } : {}),
       call_with: includeSellerText ? (details === null ? callWithUnreadable(s) : namedUnmarked(callWithFor(s, detail?.declared))) : callWithoutSellerText(s),
       ...(payRecords ? payWithPublicFields(payRecords.get(s.observatoryId)!) : {}),
     };
@@ -1911,7 +1913,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         });
         const summary = beforePaySummary(seller, { sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
-        return ok({ summary, ...withReadableTerms(seller), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
+        return ok({ summary, ...withReadableTerms(withoutOthers(seller)), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
       }),
   );
   server.registerTool(

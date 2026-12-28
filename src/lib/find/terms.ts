@@ -566,6 +566,12 @@ export function moreSellers(more: boolean): { more_sellers: boolean; more_seller
   return { more_sellers: more, ...(more ? { more_sellers_note: "Ask again with a higher limit, up to 10, to see them." } : {}) };
 }
 
+/** 頼んだ文の意味のある語のうち、この掲載の道か説明にある語。順位の理由と、絞り込みに使わなかった語の両方が見える。 */
+export function matchWordsOf(q: string, listing: { url: string; description: string | null }): string[] {
+  const has = new Set([...pathWords(listing.url), ...(listing.description ?? "").toLowerCase().split(/[^a-z0-9]+/)].filter(Boolean).map(foldToken));
+  return [...new Set(queryTokens(q))].filter((t) => !FILLER.has(t) && t.length >= 2 && t.length <= 30 && has.has(foldToken(t))).slice(0, MAX_UNREAD);
+}
+
 /** 使わなかった語がある時に、候補より前で言う。候補がその語まで満たすとは限らない。 */
 export const WORDS_NOT_USED_NOTE =
-  "vet402 did not filter by the words in words_not_used, so a seller below may not cover them. Read each seller's own description before you choose one.";
+  "vet402 did not filter by the words in words_not_used, so a seller below may not cover them. match on a row lists your words in its URL path or description.";

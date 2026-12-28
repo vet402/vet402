@@ -150,12 +150,12 @@ test("call_with: 値が見本だという事と ready の意味を、値の前�
   const said = namedUnmarked(plain);
   const keys = Object.keys(said);
   assert.ok(keys.indexOf("about") < keys.indexOf("query"));
-  assert.equal(said.about, "Example values show the shape, so put in your own. ready is true when url, query and body hold every input the seller marks as required, and false when vet402 cannot tell.");
+  assert.equal(said.about, "These are the seller's example values, so put in your own before you send. ready_with_your_values means every required input is here.");
   assert.equal("about" in plain, false);
-  assert.match(namedUnmarked({ ...plain, query: null, body: null }).about!, /^ready is true when/);
+  assert.match(namedUnmarked({ ...plain, query: null, body: null }).about!, /^ready is true when you can send this as it is/);
   assert.match(namedUnmarked({ ...plain, source: "purchase" }).about!, /^vet402 sent these values when it paid, so put in your own\./);
   const out = withShortNotes({ call_with: { ...plain, note: "x" } });
-  assert.match(JSON.stringify(out), /"about":"Example values/);
+  assert.match(JSON.stringify(out), /"about":"These are the seller's example values/);
 });
 
 test("検索: 言い換えた用途で探した時は、近い仕事をする相手かもしれないと言う", () => {

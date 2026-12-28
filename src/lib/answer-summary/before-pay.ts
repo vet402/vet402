@@ -17,6 +17,7 @@ import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatc
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
 import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
+import { othersText, type Others30d } from "./others";
 import { PRESIGN_CALL_HOW, presignCall } from "./presign-call";
 import { amountVsLastPrice, MONEY_BEFORE_PAYING, testCountsText, UNJUDGED_ATTEMPT, unjudgedAttempts, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
 
@@ -34,6 +35,7 @@ export type BeforePayInput = {
   verified_pay_to_by_network: readonly { network: string; pay_to: string }[];
   pay_to_flags: readonly unknown[];
   related_listings?: readonly RelatedListing[];
+  others_30d?: Others30d;
 };
 
 export type BeforePayOptions = {
@@ -261,6 +263,7 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
               ? `vet402's own past purchases of this listing in ${c.window_days} days: ${testCountsText(c.paid_attempts, c.delivered, c.settled_not_delivered)}`
               : "no purchase by vet402 on record for this answer",
           }),
+      ...(input.others_30d ? { others_30d: othersText(input.others_30d) } : {}),
     },
   };
 }

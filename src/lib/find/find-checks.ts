@@ -6,6 +6,7 @@
 //   → Protect の加味（check-protect.ts。スイッチが入っている時だけ効く）。
 // 先に limit の数だけ読み、全部 ALLOW ならそこで終わる。違う物があれば予備を足す。上位に BLOCK があって入れ替わった時だけ、続けて読む（予備の後に 2 回まで）。同じ受取先の名簿は 1 回だけ引く。
 // 同じ出品を同時に判定している要求は、1 回の読みを分け合う。読みには上限時間があり、読めなければ候補を出さない。
+import { othersOf, type Others30d } from "@/lib/answer-summary/others";
 import { decide, type DecisionResult } from "@/lib/decision/decide";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { applyManualListAfterCache, decidePayerWithManualList, listWalletsForCatalogSeller, ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
@@ -18,7 +19,13 @@ import type { FindListing } from "@/lib/find/reads";
 export const FIND_CHECK_SPARE = 3;
 const MAX_ROUNDS = 3;
 
-export type FindCheck = { recommendation: "ALLOW" | "WARN" | "BLOCK" | null; reason_codes: string[]; checked_at: string | null };
+/** others は判定の facts から写した値で、check の欄には出さない（shownCheck が外す）。 */
+export type FindCheck = { recommendation: "ALLOW" | "WARN" | "BLOCK" | null; reason_codes: string[]; checked_at: string | null; others?: Others30d | null };
+
+/** 行に載せる check の欄。 */
+export const shownCheck = ({ others: _others, ...check }: FindCheck): Omit<FindCheck, "others"> => check;
+/** 行に載せる、ほかの財布の数。無料の答えだけ。 */
+export const shownOthers = (c: FindCheck | undefined): { others_30d?: Others30d } => (c?.others ? { others_30d: c.others } : {});
 type Row = Pick<FindListing, "observatoryId" | "url" | "method" | "network">;
 /** 出品の id → check の答え。 */
 export type FindRowsChecker = (rows: readonly Row[]) => Promise<Map<string, FindCheck>>;
@@ -79,7 +86,7 @@ export async function shareRead(key: string, read: () => Promise<FindCheck>, ms:
   return started;
 }
 
-const answerOf = (d: DecisionResult): FindCheck => ({ recommendation: d.recommendation, reason_codes: [...d.reason_codes], checked_at: d.scoredAt });
+const answerOf = (d: DecisionResult): FindCheck => ({ recommendation: d.recommendation, reason_codes: [...d.reason_codes], checked_at: d.scoredAt, others: othersOf(d.facts) });
 
 /** 読めない時は投げる（判定を見ていない相手を、見たように薦めない）。 */
 export const checkFindRows: FindRowsChecker = async (rows) => {

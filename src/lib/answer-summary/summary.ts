@@ -51,6 +51,7 @@ export const answerSummarySchema = z
         last_paid_to: z.string().nullable(),
         last_delivered_at: z.string().nullable(),
         tests: z.string().optional(),
+        others_30d: z.string().optional(),
       })
       .strict(),
   })
