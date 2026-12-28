@@ -12,6 +12,7 @@ import { beforePaySummary } from "@/lib/answer-summary/before-pay";
 import { notCheckedSummary } from "@/lib/answer-summary/not-checked";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT } from "@/lib/mcp/text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
+import { withShortNotes } from "@/lib/api/check-answer-notes";
 import { getCheckSellerCached } from "@/lib/api/check-seller-cache";
 import { CheckEndpointMismatchError, type CheckSellerDeps } from "@/lib/mcp/tools";
 import { UUID_RE } from "@/lib/validation/uuid";
@@ -227,7 +228,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     const lead = route
       ? { summary: beforePaySummary(out, { sent: { network: networkRaw?.trim() || undefined }, mouth: "rest" }), already_paid: ALREADY_PAID_LINE }
       : {};
-    const answer = { ...lead, ...withReceipt };
+    const answer = route ? { ...lead, ...withShortNotes(withReceipt) } : withReceipt;
     const body = invalidKey
       ? { ...answer, api_key: CHECK_INVALID_KEY_NOTICE }
       : options.keyHint
