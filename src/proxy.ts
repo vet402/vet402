@@ -5,6 +5,9 @@ import { isRecordPagePath, recordPageRateLimitResponse } from "@/lib/observatory
 import { invalidPayeeAddressHtml, isMalformedPayeePath } from "@/lib/payee/invalid-address-page";
 import { wantsDocsJson } from "@/lib/docs/docs-index";
 import { urlPrefixResponse } from "@/lib/url-prefix/proxy";
+import { prefersMarkdown } from "@/lib/front-door/accept";
+import { ENTRY_PATH, markdownPathFor, NEGOTIATED_HEADER } from "@/lib/front-door/paths";
+import { SITE_URL } from "@/lib/site-url";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -29,6 +32,16 @@ export async function proxy(request: NextRequest) {
   // /https://host/path（2026-12-28）: 短い判定の文字か /check?url= の頁へ。それ以外の道は null で素通りする。
   const urlPrefix = urlPrefixResponse(request);
   if (urlPrefix) return urlPrefix;
+  // 2026-12-28: text/markdown を名指しした相手にだけ、/ と /docs の頁を文字で返す。ブラウザの答えはこの先で今までどおり作る。
+  const markdownPath = request.method === "GET" || request.method === "HEAD" ? markdownPathFor(request.nextUrl.pathname) : null;
+  if (markdownPath && prefersMarkdown(request.headers.get("accept"))) {
+    const to = request.nextUrl.clone();
+    to.pathname = markdownPath;
+    to.search = "";
+    const forwarded = new Headers(request.headers);
+    forwarded.set(NEGOTIATED_HEADER, "1");
+    return NextResponse.rewrite(to, { request: { headers: forwarded } });
+  }
   // /docs is HTML only when Accept includes text/html. Other clients keep the 308.
   // A 308 from this proxy drops the body (Next replaces it with the Location path).
   const docsPath = request.nextUrl.pathname;
@@ -88,11 +101,15 @@ export async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", contentSecurityPolicy);
+  // OPTIONS に頁は無い。無い道の答えを、Accept に関係なく文字の route（404）に決めさせる。
+  if (request.method === "OPTIONS") requestHeaders.set("accept", "*/*");
 
   const response = NextResponse.next({
     request: { headers: requestHeaders },
   });
   response.headers.set("Content-Security-Policy", contentSecurityPolicy);
+  // ホームの文字だけの版の場所（RFC 8288）。HTML を読まずにヘッダだけで着ける。
+  if (request.nextUrl.pathname === "/") response.headers.set("Link", `<${SITE_URL}${ENTRY_PATH}>; rel="alternate"; type="text/markdown"`);
 
   return response;
 }

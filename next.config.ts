@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { frontDoorFallback, frontDoorRewrites } from "./src/lib/front-door/paths";
 
 // Content-Security-Policy is no longer set here: it now needs a fresh
 // per-request nonce for script-src (replacing 'unsafe-inline'), so it's
@@ -94,7 +95,7 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    return [
+    const afterFiles = [
       // llmstxt.org lives at /llms.txt. Some agents still probe
       // /.well-known/llms.txt or /ai.txt; alias them rather than 404.
       { source: "/.well-known/llms.txt", destination: "/llms.txt" },
@@ -108,6 +109,8 @@ const nextConfig: NextConfig = {
       { source: "/api/v1/reports/:month.json", destination: "/api/v1/reports/:month" },
       { source: "/api/v1/reports/:month.csv", destination: "/api/v1/reports/csv/:month" },
     ];
+    // 2026-12-28: 文字だけの入口（/AGENTS.md・/skill.md・/docs/<頁>.md）と、無い道の答え。表は src/lib/front-door/paths.ts。
+    return { beforeFiles: [], afterFiles: [...afterFiles, ...frontDoorRewrites], fallback: frontDoorFallback };
   },
   // 2026-08-06 (JS-disabled / navigation audit): the header's "Pricing" item
   // points at the in-page anchor /#pricing, while direct URLs use /pricing.

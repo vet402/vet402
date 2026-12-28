@@ -45,7 +45,7 @@ export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
     cacheControl: null,
     maxStaleSec: 300,
     mechanism:
-      "rendered on every request, reading the aggregates through a 5-minute data cache (`PUBLIC_READ_REVALIDATE`, 300 s). A read after the window is served the older copy once while the fresh one is computed, so after a quiet spell one page view can be older than 5 minutes",
+      "rendered on every request, reading the aggregates through a 5-minute data cache (300 s). A read after the window is served the older copy once while the fresh one is computed, so after a quiet spell one page view can be older than 5 minutes",
   },
   {
     surface: "`GET /api/v1/resources/{resourceId}/decision`",
@@ -53,7 +53,7 @@ export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
     cacheControl: null,
     maxStaleSec: 300,
     mechanism:
-      "no `Cache-Control`. Each server instance reuses a decision it computed for up to 5 minutes (`DECISION_CACHE_TTL_MS`), so a copy can be up to 5 minutes old",
+      "no `Cache-Control`. Each server instance reuses a decision it computed for up to 5 minutes, so a copy can be up to 5 minutes old",
   },
   {
     ...cc(

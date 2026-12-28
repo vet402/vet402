@@ -20,6 +20,7 @@ export const metadata: Metadata = pageMetadata({
   title: DOCS_RECEIPTS_TITLE,
   description: DOCS_RECEIPTS_DESCRIPTION,
   path: "/docs/receipts",
+  markdown: true,
   perRouteOgImage: true,
 });
 
@@ -67,8 +68,8 @@ const SAMPLE = `{
 }`;
 
 const NODE_CHECK = `curl -s https://vet402.com/.well-known/vet402-keys.json -o keys.json
-curl -s "https://vet402.com/api/v1/receipts/<purchase_id>" | jq .current > receipt.json
-curl -s "https://vet402.com/api/v1/observatory/anchors/day?day=<anchor.day>" -o day.txt
+curl -s 'https://vet402.com/api/v1/receipts/<purchase_id>' | jq .current > receipt.json
+curl -s 'https://vet402.com/api/v1/observatory/anchors/day?day=<anchor.day>' -o day.txt
 # rootHash and prevRoot of that day: GET https://vet402.com/api/v1/observatory/anchors
 node scripts/verify-receipt.ts --receipt receipt.json --jwks keys.json \\
   --day-payload day.txt --prev-root <prevRoot or genesis> --root <rootHash>`;

@@ -25,8 +25,9 @@ import {
 
 const ROOT = process.cwd();
 const SKILL_FILE = join(ROOT, "public", SKILL_WELL_KNOWN_PATH);
-/** vet402-plugin skills/check-x402-before-paying/SKILL.md（feat/distribution-manifests・2026-11-30 実測）。 */
-const PLUGIN_SKILL_SHA256 = "b6b3efec0a5fa0fb3a9d0de32f7b6cbc5b0bf088adfe9c351182c1bcc979810a";
+/** vet402-plugin skills/check-x402-before-paying/SKILL.md。2026-12-28: BNB Chain・Stellar の額の単位と、Hedera・XRPL では払わずに聞く文を足した。
+ *  plugin リポにはまだ入っていない。同じバイトの SKILL.md を plugin 側にも出してから、この変更を本番へ出す。 */
+const PLUGIN_SKILL_SHA256 = "6c44c2f948c1b1cb6a3044386a38871c44c9eaa11de2d86d4835dd227e6a1565";
 const SPEC_FRONTMATTER_KEYS = new Set(["name", "description", "license", "compatibility", "metadata", "allowed-tools"]);
 
 const skill = readFileSync(SKILL_FILE, "utf8");

@@ -3,9 +3,9 @@ import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
 import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
+import { freeRangeSentence, KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { CHECK_SELLER, GUIDE_UPDATED } from "@/components/site/x402-answers";
-import { CHECK_SELLER_SECTIONS, checkSellerDailyLine } from "@/lib/x402/check-a-seller-sections";
+import { CHECK_SELLER_SECTIONS } from "@/lib/x402/check-a-seller-sections";
 import { PasteCheckEmbed } from "@/components/site/home/PasteCheckEmbed";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -94,9 +94,7 @@ export default async function CheckSellerPage() {
         <p className="doc-p">
           <code>GET /api/v1/check?url=</code> returns what vet402 recorded when it paid that x402 URL, including{" "}
           <code>recommendation</code>, <code>delivery</code>, <code>verified_terms</code>, and recent purchases. It
-          needs no API key and shares the per-minute limit for each IP with <code>/api/v1/resolve</code>.{" "}
-          {checkSellerDailyLine()} {KEYLESS_READ_STOP} Shapes are
-          in the{" "}
+          needs no API key. {freeRangeSentence()} Shapes are in the{" "}
           <Link href="/docs/api" className="doc-link">
             API reference
           </Link>
@@ -117,8 +115,8 @@ export default async function CheckSellerPage() {
           When you already hold a <code>resource_id</code>,{" "}
           <code>GET /api/v1/resources/{"{resourceId}"}/decision</code> returns the L0, L1, and L2 facts for that
           resource, with an ALLOW, WARN, or BLOCK recommendation. While keyless reads are on, the route answers with no
-          API key, at {keylessDecisionPerMinute()} requests a minute per IP. Reason codes and <code>verified_terms</code>{" "}
-          travel in the same document.
+          API key, at {keylessDecisionPerMinute()} requests a minute per IP. {KEYLESS_READ_STOP} Reason codes and{" "}
+          <code>verified_terms</code> travel in the same document.
         </p>
 
         <h2 className="sec-head">

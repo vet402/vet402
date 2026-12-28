@@ -100,8 +100,11 @@ test("src/app の全部の道・public の全部のファイル・next.config �
   const pub = filesUnder(join(process.cwd(), "public"));
   assert.ok(pub.includes("/llms.txt"));
   const redirects = await nextConfig.redirects!();
-  const rewrites = (await nextConfig.rewrites!()) as { source: string; destination: string }[];
-  const sources = [...redirects, ...rewrites].map((r) => r.source.replace(/:[a-z]+\*?/g, "x"));
+  type Rewrite = { source: string; destination: string };
+  const { beforeFiles, afterFiles, fallback } = (await nextConfig.rewrites!()) as Record<"beforeFiles" | "afterFiles" | "fallback", Rewrite[]>;
+  // fallback は、どの道にも当たらなかった時だけ来る受け皿（全部の道に当たる）。奪う・奪われるの関係が無い。
+  assert.ok(fallback.every((r) => r.destination.startsWith("/not-found/")));
+  const sources = [...redirects, ...beforeFiles, ...afterFiles].map((r) => r.source.replace(/:[a-z]+\*?/g, "x"));
   assert.ok(sources.includes("/mcp"));
   for (const p of [...paths, ...pub, ...sources, "/", "/_next/static/chunks/a.js", "/.well-known/x402"]) assert.equal(parseUrlPrefix(p), null, p);
 });
@@ -201,7 +204,7 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
       "Last delivery: 2026-12-27 01:35 UTC",
       "Paid tests: 3 of 4 delivered in the last 30 days",
       "Price: 0.007 USDC on Base, paid to 0x1111111111111111111111111111111111111111 (the last delivered purchase)",
-      "Next: Pay only if what you are about to send matches this record: same recipient, network, and amount. Payment can still fail after you pay.",
+      "Next: Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment can still fail after you pay.",
       "Record: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
       "JSON: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fx",
       "",
