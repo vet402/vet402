@@ -18,6 +18,7 @@ const LEGACY_CHECK_KEYS = [
   "l1_purchases",
   "same_host_listings",
   "same_resource_listings",
+  "related_listings",
   "listing_sources",
   "note",
   "record_url",

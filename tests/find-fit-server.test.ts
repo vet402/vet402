@@ -59,7 +59,7 @@ const QUERY_REQUIRED_SCHEMA = {
 function row(partial: Partial<FindListing> & Pick<FindListing, "url" | "resourceKey" | "observatoryId">): FindListing {
   return {
     description: "Weather API",
-    priceAmount: "10000",
+    priceAsset: null, priceAmount: "10000",
     network: BASE,
     method: "GET",
     delivered30d: 20,

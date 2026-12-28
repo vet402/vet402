@@ -109,8 +109,8 @@ export type PayWithParse =
   | { ok: false; error: "invalid_pay_with"; reason: PayWithReason };
 
 function resolveNetwork(n: string): { network: string; ids: string[] } | null {
-  const local = LOCAL_NETWORKS[n] ?? LOCAL_NETWORKS[n.toLowerCase()];
-  if (local) return local;
+  const local = [n, n.toLowerCase()].find((k) => Object.hasOwn(LOCAL_NETWORKS, k));
+  if (local !== undefined) return LOCAL_NETWORKS[local]!;
   if (n.length > 128 || !isKnownNetworkFilterInput(n)) return null;
   const network = canonicalNetworkId(n);
   if (!network.includes(":")) return null;

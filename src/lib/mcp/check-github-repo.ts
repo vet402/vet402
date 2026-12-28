@@ -7,7 +7,7 @@
 // vet402 の障害（503）には数えない（state.unavailable を立てない）。
 // DB に書かない。公開の記録・売り手の判定には影響しない。
 // ============================================================
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { ToolRegistrar } from "./register";
 import { z } from "zod";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { checkRepo, resolveRepo, type RepoCheck, type RepoCheckDeps, type RepoSkipReason } from "@/lib/seller-repo/check";
@@ -409,7 +409,7 @@ export async function runCheckGithubRepo(
   }
 }
 
-export function registerCheckGithubRepoTool(server: McpServer, deps: CheckGithubRepoDeps | undefined, has: HasInstructions): void {
+export function registerCheckGithubRepoTool(server: ToolRegistrar, deps: CheckGithubRepoDeps | undefined, has: HasInstructions): void {
   const text = TOOL_TEXT.check_github_repo;
   server.registerTool(
     CHECK_GITHUB_REPO_TOOL,

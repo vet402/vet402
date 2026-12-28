@@ -33,7 +33,7 @@ function listing(host: string, tags?: string[], payTo?: string | null): FindList
     description: "Search the web",
     observatoryId: `00000000-0000-4000-8000-${host.length.toString().padStart(12, "0")}`,
     network: "eip155:8453",
-    priceAmount: "10000",
+    priceAsset: null, priceAmount: "10000",
     payTo: payTo ?? null,
     delivered30d: host.startsWith("plain") ? 30 : 15,
     paidAttempts30d: host.startsWith("plain") ? 32 : 18,

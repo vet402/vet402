@@ -392,6 +392,26 @@ test("HTTP: POST refund-basis は after-pay と同じ本文を受け、200・400
   assert.equal((await badUrl.json()).error, "invalid_url");
 });
 
+test("HTTP: refund-basis も、形の違う取引にはその網の形と例を答える", async () => {
+  const { handleRefundBasis } = await import("@/lib/after-pay/wallet-month-handle");
+  const { settlementTxMessage } = await import("@/lib/payment-proof/chain");
+  const deps = { ...refundDeps(proof(11), [], null), proof: async () => { throw new Error("invalid_transaction"); } };
+  for (const transaction of ["0x12", "a".repeat(200)]) {
+    const res = await handleRefundBasis(
+      new NextRequest("https://vet402.com/api/v1/after-pay/refund-basis", {
+        method: "POST",
+        headers: { "x-forwarded-for": freshIp() },
+        body: JSON.stringify({ network: BASE, transaction }),
+      }),
+      () => deps,
+    );
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(body.error, "invalid_transaction");
+    assert.equal(body.message, settlementTxMessage(BASE));
+  }
+});
+
 test("新しい src のファイルに支払いのペイロードと 402 の本文の列名が無い", () => {
   const files = [
     "src/lib/after-pay/wallet-month.ts",

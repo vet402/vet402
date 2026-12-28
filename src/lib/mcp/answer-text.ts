@@ -1,0 +1,105 @@
+// ============================================================
+// 道具の答えの text（content）。本文の全部は structuredContent にあり、text は同じ事を短くした JSON 1 行（2026-12-28 F21）。
+// 入口: answerText。短くするのは、本文が長い 5 つの道具だけ。ほかの道具（承認・レシート・コードの確認など）は、
+// 本文そのものが答えなので、text だけを読む客にも全部を渡す。
+// 決まり: 欄の名前と場所は structuredContent と同じにする（next の文が指す欄を、text でも引ける）。
+// ============================================================
+
+import { completeHttpsUrl, withoutUrlSecrets } from "@/lib/ids/url-text";
+
+type Json = Record<string, unknown>;
+
+const API = "https://vet402.com/api/v1";
+const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
+/** 呼び手の URL を写す時は、クエリ・ログイン・鍵を落とす（目録の canonical_url があればそれを使う）。 */
+const urlOf = (listed: unknown, sent: unknown): string | null => str(listed) ?? (str(sent) ? withoutUrlSecrets(completeHttpsUrl(str(sent)!)) : null);
+/** 払った URL は、落とす物が無い時だけ写す。クエリの違う URL は別の出品で、落とすと別の受取先と比べてしまう。 */
+const unchangedUrl = (sent: unknown): string | null => {
+  const full = str(sent) ? completeHttpsUrl(str(sent)!) : null;
+  return full !== null && withoutUrlSecrets(full) === full ? full : null;
+};
+const queryOf = (q: Record<string, string | null>): string =>
+  Object.entries(q).flatMap(([k, v]) => (v ? [`${k}=${encodeURIComponent(v)}`] : [])).join("&");
+
+/** 全文の取り方。structuredContent を渡さない客のために、そのまま送れる REST の形で書く。REST の無い 2 つはある物だけを言う。 */
+const MORE: Record<string, (out: Json, args: Json) => string> = {
+  check_x402_seller: (o, a) =>
+    `The full answer is in structuredContent. The full record without summary: GET ${API}/check?${queryOf({ url: urlOf(o.canonical_url, a.url), method: str(o.method) ?? str(a.method), network: str(a.network) })}`,
+  check_after_payment: (o, a) => {
+    const p = (o.payment ?? {}) as Json;
+    const listing = ((o.payee as Json | undefined)?.listing ?? {}) as Json;
+    const url = (listing.matched_by === "url" ? str(listing.url) : null) ?? unchangedUrl(a.url);
+    // payment_response の中の payer も、読む送金を決める。payer で送金を選べた時の from が、その payer。
+    const payer = str(a.payer) ?? (p.payer_found === true ? str(p.from) : null);
+    const body = { network: p.network, transaction: p.tx, ...(url ? { url } : {}), ...pick(a, ["method"]), ...(payer ? { payer } : {}) };
+    const add = str(a.url) && !url ? " Add url, the URL you paid, to that body. It is left out here because it may hold a key." : "";
+    return `The full answer is in structuredContent and at POST ${API}/after-pay with the JSON body ${JSON.stringify(body)}${add ? `.${add}` : ""}`;
+  },
+  find_x402_sellers: (_o, a) => {
+    const q = str(a.query);
+    // REST は 3 字から。
+    return q && q.length >= 3
+      ? `The full answer is in structuredContent. The same ranking: GET ${API}/find?${queryOf({ q: withoutUrlSecrets(q), limit: String(typeof a.limit === "number" ? a.limit : 5), pay_network: str(a.pay_network), pay_asset: str(a.pay_asset), max_usd: a.max_usd === undefined ? null : String(a.max_usd) })}`
+      : "The full answer is in structuredContent.";
+  },
+  check_my_x402_endpoint: (o) => `The full answer is in structuredContent.${str(o.record_url) ? " record_url is the page with the listings of this host." : ""}`,
+  gateway_pay_plan: () => "The full answer is in structuredContent. sellers.items has up to 5 rows here.",
+};
+
+const pick = (from: unknown, keys: readonly string[]): Json => {
+  const src = (from ?? {}) as Json;
+  return Object.fromEntries(keys.filter((k) => src[k] !== undefined).map((k) => [k, src[k]]));
+};
+const rows = (from: unknown, keys: readonly string[], max: number): Json[] => (Array.isArray(from) ? from : []).slice(0, max).map((r) => pick(r, keys));
+
+/** 送り方は、要求を組むのに要る欄だけ（宣言の一覧は structuredContent）。足りない名前は reason が言う。 */
+const shortCall = (row: Json): Json =>
+  row.call_with ? { ...row, call_with: pick(row.call_with, ["method", "url", "query", "body", "content_type", "source", "ready", "reason", "note"]) } : row;
+
+const SHORT: Record<string, (out: Json) => Json> = {
+  check_x402_seller: (o) => ({
+    ...pick(o, ["summary", "canonical_url", "recommendation", "reason_codes", "verified_terms", "record_url", "as_of"]),
+    ...shortCall(pick(o, ["call_with"])),
+    ...(o.recommendation !== "ALLOW" ? pick(o, ["not_in_catalog", "network_unmatched", "reasons", "alternatives"]) : {}),
+    ...((o.summary as Json | undefined)?.do !== "pay" ? pick(o, ["verified_pay_to_by_network"]) : {}),
+    ...((o.pay_to_flags as unknown[] | undefined)?.length ? pick(o, ["pay_to_flags"]) : {}),
+    ...(typeof o.next_action === "object" && o.next_action !== null ? pick(o, ["next_action"]) : {}),
+    ...(o.diagnose_url ? pick(o, ["diagnose_url"]) : {}),
+    ...((o.same_resource_listings as unknown[] | undefined)?.length && o.recommendation === null ? pick(o, ["same_resource_listings"]) : {}),
+    // 払わない・比べる時の、次に引く先。about が、別の出品の記録だと最初に言う。
+    ...((o.related_listings as unknown[] | undefined)?.length && (o.summary as Json | undefined)?.do !== "pay"
+      ? { related_listings: rows(o.related_listings, ["about", "url", "check_url"], 3) }
+      : {}),
+  }),
+  check_after_payment: (o) => ({
+    ...pick(o, ["summary"]),
+    payment: pick(o.payment, ["network", "tx", "status", "asset", "amount", "to", "ambiguous", "explorer"]),
+    payee: { ...pick(o.payee, ["status", "paid_to"]), listing: (o.payee as Json | undefined)?.listing ? pick((o.payee as Json).listing, ["url"]) : null },
+    refund_basis: o.refund_basis,
+    ...pick(o, ["as_of"]),
+  }),
+  find_x402_sellers: (o) => ({
+    ...pick(o, ["note", "known_jobs", "words_not_used", "no_match", "excluded_block"]),
+    sellers: rows(o.sellers, ["url", "price_usd", "network", "delivered_30d", "paid_attempts_30d", "seller_description", "seller_description_untrusted", "pay_with", "check", "call_with"], 10).map(shortCall),
+    untested: rows(o.untested, ["url", "price_usd", "network"], 10),
+    ...pick(o, ["next_action", "truncated"]),
+  }),
+  check_my_x402_endpoint: (o) => ({
+    ...pick(o, ["host", "on_record", "l0", "l1", "l1_failure_modes"]),
+    listings: rows(o.listings, ["url", "network", "latest_result", "next_purchase_earliest_at"], 5),
+    ...pick(o, ["fix_first_url", "notes", "record_url", "truncated"]),
+  }),
+  gateway_pay_plan: (o) => ({
+    ...pick(o, ["address", "can_pay", "next"]),
+    balances: pick(o.balances, ["status", "unknown_reason", "total_available_usdc"]),
+    sellers: { items: rows((o.sellers as Json | undefined)?.items, ["url", "route", "seller_chain", "price_usdc", "fee_usdc", "payable"], 5) },
+    ...pick(o, ["fees_status", "notes"]),
+  }),
+};
+
+/** 使わなかった引数の印は、どの道具でも先頭に置く。 */
+export function answerText(tool: string, out: Json, args: Json = {}): string {
+  const short = SHORT[tool];
+  if (!short) return JSON.stringify(out);
+  return JSON.stringify({ ...pick(out, ["ignored_arguments", "ignored_note"]), ...short(out), more: MORE[tool]!(out, args) });
+}

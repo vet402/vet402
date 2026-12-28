@@ -222,7 +222,9 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
   ];
   for (const c of cases) {
     const body = urlPrefixAnswerText(c, "https://a.example/x", true);
-    assert.deepEqual(labels(body), [...order, "Note"]);
+    // 2026-12-28: 記録なしだけ、JSON の使い方の行と find の口の行が付く。
+    const noRecord = c.not_in_catalog ? ["The JSON address takes the seller URL, URL-encoded, in its url parameter.", "Find a seller with a record"] : [];
+    assert.deepEqual(labels(body), [...order, ...noRecord, "Note"]);
     assert.ok(body.includes(URL_PREFIX_DROPPED_NOTE));
     assert.ok(!body.includes("IGNORE"), body);
     assert.ok(body.trimEnd().split("\n").length <= 20);

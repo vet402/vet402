@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], perCaller);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, [...ALLOWED_QUERY], perCaller, { path: "/api/v1/delivery/sellers.json", accepts: (q) => typeof parseDeliverySellersQuery(q) !== "string" });
   if (badQuery) return badQuery;
 
   const parsed = parseDeliverySellersQuery(request.nextUrl.searchParams);

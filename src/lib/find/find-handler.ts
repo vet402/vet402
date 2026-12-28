@@ -3,9 +3,10 @@
 // 入口: FindDeps、FIND_RULE、handleFind。
 // ============================================================
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
+import type { QueryRoute } from "@/lib/api/query-fault";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
-import { priceUsdOf } from "@/lib/mcp/tools";
+import { listingPriceUsd } from "@/lib/find/price-usd";
 import { redactSellerInstructions, sanitizeSellerText } from "@/lib/find/seller-text";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
@@ -22,7 +23,7 @@ import {
 } from "./call-filter";
 import { listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
 import { checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
-import { FIND_HOW_TO_USE, guessedQueryHelp, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
+import { FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import {
   parsePayWith,
   rankPayable,
@@ -134,6 +135,24 @@ function parseFindLimit(searchParams: URLSearchParams): number | null | "invalid
   return n <= FIND_LIMIT_MAX ? n : "invalid";
 }
 
+/** 組み直した呼び出しが、この口の検査を通るか（400 の call に使う）。 */
+function acceptsFindQuery(query: URLSearchParams): boolean {
+  const url = query.get("url");
+  const q = query.get("q");
+  if ((url === null) === (q === null)) return false;
+  if (url !== null ? !isHttpsAbsoluteUrl(url) : q!.trim().length < 3 || q!.trim().length > 80) return false;
+  const pay = parsePayWith(query.get("pay_network"), query.get("pay_asset"));
+  return pay.ok && parseCallFilter(query, pay).ok && parseFindDiscoveryOptions(query).ok && parseFindLimit(query) !== "invalid" && (query.get("explain") ?? "1") === "1";
+}
+
+/** 400 の案内（queryFault）に渡す、無料の find の決まり。 */
+export const findQueryRoute = (params: URLSearchParams): QueryRoute => ({
+  path: "/api/v1/find",
+  accepts: acceptsFindQuery,
+  guess: guessedFindName,
+  form: findQueryForm(params.keys()),
+});
+
 function json(
   request: Request,
   status: number,
@@ -210,15 +229,11 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     : { rule: explain === "1" ? findRuleFor(limit) : findRuleSummary(cap), rule_url: FIND_METHOD_URL };
 
   const allowedQuery = [...allowedFindQueryKeys(url.searchParams), ...(options.allowLimit ? ["limit"] : []), ...(options.shortRule ? ["explain"] : [])];
-  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders);
+  // completeUrl は無料の find だけが渡す。有料の find の 400 は変えない。
+  const badQuery = rejectUnknownQuery(url.searchParams, allowedQuery, baseHeaders, options.completeUrl ? findQueryRoute(url.searchParams) : undefined);
   if (badQuery) {
     const body = await badQuery.json();
-    return json(
-      request,
-      400,
-      { ...body, ...guessedQueryHelp(url.searchParams.keys(), options.allowLimit === true), documentation: FIND_DOCS },
-      baseHeaders,
-    );
+    return json(request, 400, { ...body, documentation: FIND_DOCS }, baseHeaders);
   }
 
   if (options.shortRule && explain !== null && explain !== "1") {
@@ -487,7 +502,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             url: s.url,
             seller_description: redactSellerInstructions(sanitizeSellerText(s.description)),
             text_source: "seller" as const,
-            price_usd: priceUsdOf(s.priceAmount),
+            price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
             network: s.network,
             delivered_30d: s.delivered30d,
             ...(detail ? { delivered_by_network: detail.deliveredByNetwork } : {}),

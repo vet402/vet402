@@ -1,5 +1,5 @@
 // 検索の答えに足す案内（2026-12-28）: 推測した引数の正しい名前、候補が無い時の理由と次の一手、行の読み方。
-// 入口: guessedQueryHelp、noMatchOf、FIND_HOW_TO_USE。
+// 入口: guessedFindName、findQueryForm、noMatchOf、FIND_HOW_TO_USE。
 import { CALL_WITH_NOTE } from "@/lib/find/call-with";
 import { closestJobsOf } from "@/lib/find/terms";
 
@@ -13,25 +13,18 @@ const GUESSED: Readonly<Record<string, string>> = {
   count: "limit", max_results: "limit", top_k: "limit", size: "limit", per_page: "limit", n: "limit",
 };
 
-/** 知らない引数の 400 に足す。送られた名前は、上の表にある物だけを写す。 */
-export function guessedQueryHelp(names: Iterable<string>, acceptsLimit: boolean): { did_you_mean?: Record<string, string>; message?: string } {
-  const did: Record<string, string> = {};
-  for (const name of names) {
-    const key = name.toLowerCase();
-    const right = Object.prototype.hasOwnProperty.call(GUESSED, key) ? GUESSED[key]! : null;
-    if (right && right !== name && (right !== "limit" || acceptsLimit)) did[key] = right;
-  }
-  if (Object.keys(did).length === 0) return {};
-  const sent = Object.values(did);
-  const next = sent.includes("max_usd")
-    ? "To cap the price on one chain, send max_usd=0.01&pay_network=eip155:8453 with q. max_usd is in USDC."
-    : sent.some((v) => v.startsWith("pay_"))
-      ? "To pick a chain, send pay_network=eip155:8453&pay_asset=USDC with q."
-      : "For example q=weather.";
-  return {
-    did_you_mean: did,
-    message: `Send the name on the right side of did_you_mean. ${next}`,
-  };
+/** 送られた名前に近い、この口の名前。無ければ null。did_you_mean（query-fault.ts）だけに使う。 */
+export function guessedFindName(name: string): string | null {
+  const key = name.toLowerCase();
+  return Object.hasOwn(GUESSED, key) ? GUESSED[key]! : null;
+}
+
+/** 直した URL を出せない 400 に足す、正しい書き方の例。 */
+export function findQueryForm(names: Iterable<string>): string {
+  const meant = [...names].map(guessedFindName);
+  if (meant.includes("max_usd")) return "To cap the price on one chain, send max_usd=0.01&pay_network=eip155:8453 with q. max_usd is in USDC.";
+  if (meant.some((v) => v?.startsWith("pay_"))) return "To pick a chain, send pay_network=eip155:8453&pay_asset=USDC with q.";
+  return "For example q=weather.";
 }
 
 /** 値段・網・資産の引数が足りない、または読めない 400 に足す例文。 */

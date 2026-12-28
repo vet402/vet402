@@ -8,13 +8,14 @@ import type {
   resolveForRoute as resolveForRouteFn,
   EndpointRef,
 } from "@/lib/resolve/lookup";
+import type { RelatedListingReaders } from "@/lib/resolve/related-listings";
 import type { AlternativeGate } from "@/lib/alternatives/confirm";
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import type { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import type { CheckSellerOutput, DeliveredOnNetwork, L1PurchaseOut } from "./schemas";
 
 /** ① check_x402_seller が読む読み手だけ（tests の最小 fake deps 用）。 */
-export type CheckSellerDeps = {
+export type CheckSellerDeps = RelatedListingReaders & {
   resolve: typeof resolveFn;
   resolveForRoute?: typeof resolveForRouteFn;
   captureUsageNetwork?: (network: string) => void;

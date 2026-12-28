@@ -45,6 +45,17 @@ export type Verdict = (typeof VERDICTS)[number];
 export const DIAGNOSE_ALLOW_DOC =
   "This verdict reads the 402 only. For the purchase record, use GET /api/v1/check.";
 
+/** 答えの先頭に置く: 何を調べた答えか。verdict の語は判定の口と同じなので、値より先に読めるようにする。 */
+export const DIAGNOSE_WHAT_THIS_CHECKED =
+  "The format of one unpaid 402 response. ALLOW here means the format passed. It is not a verdict that this URL is safe to pay.";
+
+/** 購入の記録は読んでいないことと、その読み先。 */
+export function diagnosePaymentRecordText(catalog: { listed: boolean; check_url: string | null } | null): string {
+  if (catalog?.check_url) return `Not read for this answer. What happened when vet402 paid is at ${catalog.check_url}`;
+  if (catalog) return "vet402 found no listing for this URL and method, so there is no paid test to show.";
+  return "Not read for this answer. For the purchase record, use GET /api/v1/check.";
+}
+
 export type CheckStatus = "pass" | "warn" | "fail" | "info";
 
 const FIX: Record<CheckId, Partial<Record<CheckStatus, string>>> = {

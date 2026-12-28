@@ -26,7 +26,10 @@ export async function GET(request: NextRequest) {
   if (!gate.ok) return gate.response;
   const headers = withNoindex(gate.headers);
 
-  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, ["url", "limit"], headers);
+  const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, ["url", "limit"], headers, {
+    path: "/api/v1/receipts",
+    accepts: (q) => isHttpsAbsoluteUrl(q.get("url") ?? "") && parseReceiptListLimit(q.get("limit")) !== "invalid",
+  });
   if (badQuery) return badQuery;
 
   const urlSent = request.nextUrl.searchParams.get("url");

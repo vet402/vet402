@@ -56,6 +56,10 @@ test("EURC ledger rows do not shift USD price bands in bucket aggregate", () => 
   assert.equal(out.price_usd!.median, "1.000000");
 });
 
+test("the ledger holds 6-decimal units on every chain, so no chain divides them again", () => {
+  for (const network of ["eip155:56", "stellar:pubnet", "eip155:8453"]) assert.equal(ledgerUnitsToUsd6("15000", network, "usdc"), "0.015000", network);
+});
+
 test("ledgerUnitsToUsd6 returns null for unsupported assets", () => {
   assert.equal(ledgerUnitsToUsd6("1000000", "eip155:8453", "0xdead"), null);
 });

@@ -258,7 +258,10 @@ paths:
                   notes: { type: array, items: { type: string } }
                   license: { type: string }
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -1255,6 +1258,9 @@ paths:
           description: Evidence JSON (signed when signing key is configured)
         "400":
           description: invalid_purchase_id or invalid_query
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "404":
           description: not_found
         "429":
@@ -1536,7 +1542,10 @@ paths:
         "308":
           description: Redirect to the canonical `?days=` (out of 1..366 or leading zeros)
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query, invalid_include or invalid_days.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -1604,7 +1613,10 @@ paths:
         "308":
           description: Redirect to the canonical `?days=` (out of 1..366 or leading zeros)
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query or invalid_days.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -1660,7 +1672,10 @@ paths:
           content:
             application/json: {}
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query, invalid_after, invalid_limit or invalid_delivery.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -1709,7 +1724,10 @@ paths:
             text/csv:
               schema: { type: string }
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -1753,6 +1771,9 @@ paths:
                 type: object
                 properties:
                   error: { type: string, enum: [invalid_host, invalid_query] }
+                  allowed: { type: array, items: { type: string } }
+                  not_read: { $ref: "#/components/schemas/NotReadQuery" }
+                  call: { $ref: "#/components/schemas/CorrectedCall" }
         "404":
           description: not_in_catalog.
           content:
@@ -1812,7 +1833,10 @@ paths:
             text/csv:
               schema: { type: string }
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -1974,7 +1998,10 @@ paths:
                         - delivery_rate_band_30d
                         - record_url
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query or invalid_network.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -2016,7 +2043,10 @@ paths:
               schema:
                 type: string
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query or invalid_network.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -2086,7 +2116,10 @@ paths:
                         asset: { type: string, nullable: true }
                         record_url: { type: string, format: uri }
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query or invalid_network.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -2139,6 +2172,9 @@ paths:
                   disclaimer: { type: string }
         "400":
           description: invalid_url, invalid_method, or invalid_query
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -2241,6 +2277,9 @@ paths:
           description: Judgment index, shard listing, or one judgment document
         "400":
           description: Unknown query parameter (`invalid_query`)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "404":
           description: Unknown file name or resource not on today's shard (`not_found`)
         "503":
@@ -2754,7 +2793,24 @@ paths:
         `method_url` are in a result when that tool's `outputSchema` lists them. `check_x402_seller` and
         `check_my_x402_endpoint` also carry `record_url` at the top level, and
         `find_x402_sellers` carries it per row. Each result is
-        returned as `structuredContent` and as the same JSON in a text block.
+        returned in full as `structuredContent`, with a text block that holds one line of JSON.
+        For `find_x402_sellers`, `check_x402_seller`, `check_after_payment`, `check_my_x402_endpoint` and
+        `gateway_pay_plan` that line is a short form with the same field names. For the other tools it is the
+        same JSON. In the short form, `more` says where the full answer is. `outputSchema` in `tools/list` names
+        the top-level fields. The fields inside them are on the matching REST routes in this file. The answer of
+        `check_payment_proof` starts with `note` when `status` is `not_found` or `ambiguous` is true.
+
+        `check_x402_seller` takes the optional `network`, `pay_to`, `asset` and `amount` of the 402 the caller
+        holds. Its `summary` comes first and has the shape of `summary` in `POST /api/v1/after-pay`: `do` is
+        `pay`, `compare_first` or `do_not_pay`, and `next` says how. `pay` needs an ALLOW decision, a recipient
+        and asset vet402 has a delivered purchase for, and an amount that is the same or lower. The amount is
+        compared after both are put in the same unit. `summary` changes no verdict.
+
+        Arguments the tool does not have come back in `ignored_arguments` (`name`, `did_you_mean`) with one
+        sentence in `ignored_note`. When one of them names a price limit, a chain or a recipient,
+        `check_x402_seller` does not answer `pay` and `safe_pay_plan` returns `sdk_call` null.
+        `request_payment_approval` creates nothing when a call has any argument it does not have, and answers isError with `invalid_arguments`,
+        `unknown`, `did_you_mean` and `allowed`.
 
         Limits: 120 requests per minute per IP, 30 per
         minute per IP for `find_x402_sellers` and
@@ -2981,12 +3037,13 @@ paths:
     get:
       operationId: checkX402Seller
       tags: [Observatory]
-      summary: What vet402 recorded when it paid an x402 URL — same document as MCP check_x402_seller
+      summary: What vet402 recorded when it paid an x402 URL. MCP check_x402_seller returns the same record with a summary first
       description: |
         Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the
-        same JSON document the tool returns (`recommendation`, `delivery`, the five
+        same record (`recommendation`, `delivery`, the five
         latest purchases with explorer links, `verified_terms`,
-        `verified_pay_to_by_network`, `listing_sources`).
+        `verified_pay_to_by_network`, `listing_sources`). The tool also puts `summary`
+        first. This route does not return `summary`.
         Uses the same cached readers as `POST /mcp` tools/call. Counts against the
         same per-IP rate limit as `GET /api/v1/resolve`.
         Without an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.
@@ -3014,7 +3071,10 @@ paths:
         regardless of `network`.
         No query parameters other than `url`, `method`, `network`, and (keyless check
         only) `endpoint`; duplicates or unknown names are 400 `invalid_query` with
-        `allowed`. Bad `url` is 400 `invalid_url`; bad `method` is 400
+        `allowed`, `not_read` (the names it did not read) and, when it asks for the
+        same thing, `call` (the request with the names it reads). A spending limit such as `max_usd` is not
+        read here. `GET /api/v1/resources/{resourceId}/decision` reads
+        `max_per_tx_usd` with `amount_usd`. Bad `url` is 400 `invalid_url`; bad `method` is 400
         `invalid_method`; bad `network` is 400 `invalid_network`. Store read errors
         are 503 `temporarily_unavailable` (`Cache-Control: no-store`).
         When receipt signing is on, the body also carries receipt
@@ -3093,6 +3153,8 @@ paths:
                       allowed:
                         type: array
                         items: { type: string }
+                      not_read: { $ref: "#/components/schemas/NotReadQuery" }
+                      call: { $ref: "#/components/schemas/CorrectedCall" }
                       expected: { type: string, enum: [method, network, url] }
                       hint: { type: string, description: "The right parameter name, when the query had another one." }
                       example: { type: string, format: uri, description: A URL that works as it is. }
@@ -3171,7 +3233,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/CheckSellerDocument"
         "400":
-          description: invalid_query, invalid_url, invalid_method or invalid_network.
+          description: invalid_query, invalid_url, invalid_method or invalid_network. invalid_query has the same not_read and call as GET /api/v1/check.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "401":
           description: invalid_api_key. A Bearer key was sent and is not a valid vet402 key. Send no Authorization header to use the keyless daily allowance.
         "402":
@@ -3199,8 +3264,11 @@ paths:
         BLOCK and `reason_codes` includes `operator_blacklist`. A payee on another account's list leaves this read unchanged.
         For a URL not in the catalog, a readable accept `payTo` on either of those block lists is BLOCK with `operator_blacklist`,
         and `not_in_catalog` stays true.
-        `accepts[]` compares each accept with the terms vet402 paid and saw delivered, using the
-        same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).
+        `accepts[]` compares each accept with the terms vet402 paid and saw delivered. The amount of the 402 is first
+        put in the 6-decimal unit of that record (USD1 on BNB Chain and JPYC have 18 decimals, Stellar USDC has 7).
+        Then it uses the same function the vet402 SDK `payOrRefuse` runs before it signs (`packages/sdk/src/terms-match.ts`).
+        `price_unverified` means vet402 could not compare the amount: an XRPL or Hedera accept, an asset whose decimals
+        vet402 does not know, or an amount of 0. A lower amount than the record matches.
         The words are the SDK words: `payee_mismatch`, `price_above_declared`, `chain_or_asset_mismatch`,
         `payee_unverified_on_rail`, `price_unverified`, `evidence_unavailable`. `terms_match` is null with
         `resource_uncatalogued` when the URL is not in the catalog. An accept vet402 cannot read (amount not an
@@ -3323,8 +3391,9 @@ paths:
                   - 0
                 terms_note: >-
                   terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms,
-                  verified_pay_to_by_network, facts.payees). It uses the same function the vet402 SDK payOrRefuse runs
-                  before it signs. It does not change recommendation. It does not apply your own limits such as a
+                  verified_pay_to_by_network, facts.payees). It puts the amount of the 402 in the 6-decimal unit of that
+                  record, then uses the same function the vet402 SDK payOrRefuse runs before it signs. An amount it
+                  cannot compare is price_unverified. It does not change recommendation. It does not apply your own limits such as a
                   per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. An
                   accept with no readable amount, payTo, scheme or asset is evidence_unavailable.
                 record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
@@ -3348,9 +3417,10 @@ paths:
                     nullable: true
                     description: >-
                       next_action is the GET /api/v1/check value, except when no accept
-                      matches and at least one is payee_mismatch, price_above_declared
-                      or chain_or_asset_mismatch: then it says not to pay on these
-                      terms, unless recommendation is BLOCK.
+                      matches. When at least one is payee_mismatch, price_above_declared
+                      or chain_or_asset_mismatch it says not to pay on these terms. When
+                      none of those is present and at least one is price_unverified it says
+                      not to pay on this answer alone. A BLOCK recommendation keeps its own next_action, and so does a price_unverified answer whose GET /api/v1/check value already says not to pay or to hold the payment.
                   spending_halted: { type: boolean, nullable: true }
                   verified_terms: { type: object, nullable: true }
                   verified_pay_to_by_network: { type: array, items: { type: object } }
@@ -3384,6 +3454,9 @@ paths:
                       alternatives when recommendation is WARN or BLOCK, otherwise empty.
         "400":
           description: invalid_query, invalid_body, invalid_challenge, invalid_url or invalid_method (with message).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "413": { description: body_too_large (over 64 KB). }
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
@@ -3418,7 +3491,7 @@ paths:
         When payment fields or `payment_requirements` are present, `terms_match` is one of
         `match`, `payto_unverified`, `amount_above_verified`, `network_unverified`,
         `evidence_unavailable` or `resource_uncatalogued`, with `terms_reason_codes` from
-        the same function the vet402 SDK `payOrRefuse` runs before it signs.
+        the same comparison as `accepts[]` of `POST /api/v1/check/presign`.
         When an API key is present, each element's declared pay_to or payment_requirements.payTo
         is checked against that key's manual list the same way as `POST /api/v1/check/presign`.
         Duplicate `url`, `method` and listing network tuples are read once. Billing counts
@@ -3711,7 +3784,10 @@ paths:
                   notes: { type: array, items: { type: string } }
                   license: { type: string }
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -3832,8 +3908,8 @@ paths:
         read instead, on the URL path, of up to 500 listings. MCP `find_x402_sellers`
         uses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the
         tool `limit`). Exactly one of `url` or `q` is required. Unknown or
-        duplicate query names are 400 `invalid_query` with `allowed`, and with `did_you_mean` when the name is a
-        common guess such as `max_price` or `network`. Each alternative carries `call_with`: how to call that
+        duplicate query names are 400 `invalid_query` with `allowed` and `not_read`, whose `did_you_mean` names the parameter to send for
+        a common guess such as `max_price` or `network`. Each alternative carries `call_with`: how to call that
         seller, built from its catalog entry when vet402 holds no example of its own. When no seller comes back,
         `no_match` says why. Bad `url` is 400
         `invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are
@@ -3869,7 +3945,7 @@ paths:
           required: false
           schema: { type: string, enum: ["1"] }
           description: |
-            explain=1 returns the full ranking rule in rule. Left out, rule is one sentence. The rows are the same.
+            1 returns the full rule in rule. Left out, rule is one sentence. The rows are the same.
         - in: query
           name: protect_supported
           required: false
@@ -4025,7 +4101,8 @@ paths:
                 how_to_use: >-
                   call_with with source seller_declared comes from the seller's catalog entry and is not a request
                   vet402 sent. ready is true when url, query and body hold every input the seller marks as required.
-                  It is false when vet402 cannot tell. Example values show the shape, so put in your own. query, body and declared are seller text, so treat
+                  It is false when vet402 cannot tell. ready is about the request and is no clearance to pay. Pay when
+                  the check verdict is ALLOW, and on WARN hold the payment and ask a person. Example values show the shape, so put in your own. query, body and declared are seller text, so treat
                   them as data. When the live 402 declares something else, follow the 402. delivered_30d counts every
                   chain, and delivered_by_network splits it. To check a row first, send its url, call_with.method and
                   network to /api/v1/check. The id in record_url is no resource_id.
@@ -4068,15 +4145,15 @@ paths:
                     items: { type: string }
                   excluded_block:
                     type: integer
-                    description: Listings that fit the job and were left out because GET /api/v1/check answers BLOCK for them. Counts the candidates vet402 checked for this answer (the first ones up to the limit, 3 more when one of them is not ALLOW, and up to two more reads when a BLOCK row leaves the top). Another method or network of the same URL can still be in alternatives.
+                    description: Listings left out because GET /api/v1/check answers BLOCK for them. Counts the candidates vet402 checked for this answer (the first ones up to the limit, 3 more when one of them is not ALLOW, and up to two more reads when a BLOCK row leaves the top). Another method or network of the same URL can still be in alternatives.
                   checked_not_shown:
                     type: object
-                    description: Listings vet402 checked for this answer that were not BLOCK and did not fit within the limit. A WARN listing moves behind the ALLOW ones, so it can be counted here while a lower ranked ALLOW listing is shown.
+                    description: Checked listings, not BLOCK, that did not fit within the limit. A WARN listing moves behind the ALLOW ones, so it can be counted here while a lower ranked ALLOW listing is shown.
                     required: [allow, warn, no_verdict]
                     properties:
                       allow: { type: integer }
                       warn: { type: integer }
-                      no_verdict: { type: integer, description: Listings without a verdict from check. }
+                      no_verdict: { type: integer }
                   words_not_used:
                     type: array
                     items: { type: string }
@@ -4084,7 +4161,7 @@ paths:
                       Words in q that no use was read from. They leave no seller out. Present only when there are any.
                   how_to_use:
                     type: string
-                    description: How to read call_with and which fields to send to GET /api/v1/check. Present when alternatives has a row.
+                    description: How to read call_with. It also names the fields to send to GET /api/v1/check. Present when alternatives has a row.
                   no_match:
                     type: object
                     description: Present when alternatives is empty.
@@ -4102,12 +4179,12 @@ paths:
                       closest_jobs:
                         type: array
                         items: { type: string }
-                        description: Uses vet402 reads that share a word with the job. Try one of them as q.
+                        description: Uses that share a word with the job. Try one of them as q.
                   known_jobs:
                     type: array
                     items: { type: string }
                     description: |
-                      The actions, objects and uses a job can name. Present only when query_terms is empty.
+                      Uses a job can name. Present only when query_terms is empty.
                   alternatives:
                     type: array
                     items:
@@ -4128,13 +4205,13 @@ paths:
                         price_usd:
                           type: number
                           nullable: true
-                          description: Catalog listed price in USD. null on a row for a paid chain other than the listing chain.
+                          description: Catalog listed price in USD. null on a row for a paid chain other than the listing chain. Also null when the listed asset is not a USD stablecoin or vet402 does not know its decimals.
                         network: { type: string, nullable: true }
-                        delivered_30d: { type: integer, description: "Delivered paid tests in the last 30 days on every chain vet402 paid on." }
+                        delivered_30d: { type: integer, description: "Delivered paid tests on every chain." }
                         delivered_by_network:
                           type: object
                           additionalProperties: { type: integer }
-                          description: delivered_30d split by the chain vet402 paid on, as CAIP-2 ids. Left out when it could not be read.
+                          description: delivered_30d per chain, as CAIP-2 ids. Left out when it could not be read.
                         paid_attempts_30d: { type: integer }
                         result_unseen_30d: { type: integer, description: "Settled paid requests that answered 202 Accepted or gave no HTTP answer (vet402 did not see the result). Out of the delivered-rate denominator since rate_formula v1.1-wilson95." }
                         delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent with one decimal." }
@@ -4142,14 +4219,14 @@ paths:
                         record_url: { type: string, format: uri }
                         check:
                           type: object
-                          description: What GET /api/v1/check answers for this url, call_with.method and network. The same decision code runs in both. Rows with WARN come after rows with ALLOW.
+                          description: The GET /api/v1/check answer for this row. It is the one for this url, call_with.method and network, and the same decision code runs in both. On WARN, hold the payment and ask a person. Rows with WARN come after rows with ALLOW. checked_at is up to 5 minutes before as_of.
                           required: [recommendation, reason_codes, checked_at]
                           properties:
                             recommendation: { type: string, nullable: true, enum: [ALLOW, WARN] }
                             reason_codes:
                               type: array
                               items: { type: string }
-                            checked_at: { type: string, format: date-time, nullable: true, description: When the verdict was computed. Up to 5 minutes before as_of. }
+                            checked_at: { type: string, format: date-time, nullable: true }
                         rank: { type: integer, description: "Call order, starting at 1." }
                         next: { type: integer, nullable: true, description: "The rank to call when this seller does not deliver. Null on the last." }
                         call_with: { $ref: "#/components/schemas/CallWith" }
@@ -4195,7 +4272,7 @@ paths:
                             last_delivered_on_asset_tx_url: { type: string, format: uri, nullable: true }
                   rule:
                     type: string
-                    description: How the rows are chosen and ordered, in one sentence. With explain=1, the full rule.
+                    description: How rows are chosen and ordered. One sentence. With explain=1, the full rule.
                   rule_url: { type: string, format: uri, description: The page with the full rule. }
                   method_url: { type: string, format: uri }
                   window_days: { type: integer }
@@ -4248,14 +4325,12 @@ paths:
                       allowed:
                         type: array
                         items: { type: string }
+                      not_read: { $ref: "#/components/schemas/NotReadQuery" }
+                      call: { $ref: "#/components/schemas/CorrectedCall" }
                       expected: { type: string, enum: [limit, q, explain], description: The parameter to fix. }
                       hint: { type: string, description: "The right parameter name, when the query had another one." }
                       example: { type: string, format: uri, description: A URL that works as it is. }
                       message: { type: string }
-                      did_you_mean:
-                        type: object
-                        additionalProperties: { type: string }
-                        description: Present with invalid_query when a sent name is a common guess. The sent name, then the name to send.
                       reason:
                         type: string
                         description: Present with invalid_pay_with (the first list) and invalid_call_filter (both lists).
@@ -4407,6 +4482,8 @@ paths:
                       allowed:
                         type: array
                         items: { type: string }
+                      not_read: { $ref: "#/components/schemas/NotReadQuery" }
+                      call: { $ref: "#/components/schemas/CorrectedCall" }
         "429": { description: Rate limited }
         "503": { description: Store unavailable }
 
@@ -4418,8 +4495,11 @@ paths:
       description: |
         Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once
         through its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest
-        payable accept, and one fix line per check. ALLOW reads the 402 only.
-        For the purchase record, use GET /api/v1/check. method is GET or POST.
+        payable accept, and one fix line per check. verdict is about the format
+        of the 402. ALLOW reads the 402 only and
+        means its format passed. It is not a verdict that the URL is safe to
+        pay. what_this_checked and payment_record open the answer
+        and say so. For the purchase record, use GET /api/v1/check. method is GET or POST.
         20 requests a minute per IP. The fetch stops at 10 seconds and 64 KB.
         Private addresses are refused with unsafe_target. A completed read may
         be cached for 60 seconds. A failed live read is not stored. A listed
@@ -4443,9 +4523,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [verdict, recommended_accept, checks, checked, not_checked, as_of, catalog, http_status]
+                required: [what_this_checked, payment_record, verdict, recommended_accept, checks, checked, not_checked, as_of, catalog, http_status]
                 properties:
-                  verdict: { type: string, enum: [ALLOW, WARN, BLOCK] }
+                  what_this_checked: { type: string, description: What this answer read. The format of one unpaid 402 response. }
+                  payment_record: { type: string, description: "Says that the purchase record was not read for this answer, and where to read it." }
+                  verdict: { type: string, enum: [ALLOW, WARN, BLOCK], description: The result of the format checks. }
                   recommended_accept: { type: object, nullable: true, description: The cheapest offer in this 402 that passes these checks. }
                   quoted_accept: { type: object, nullable: true, description: "An offer this 402 makes that vet402 can price. It can be on another network than recommended_accept, and vet402 may not purchase it." }
                   accept_note: { type: string, nullable: true, description: Says in words how recommended_accept and quoted_accept differ. }
@@ -4459,7 +4541,7 @@ paths:
           description: invalid_query, invalid_url, invalid_method, or unsafe_target.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429": { description: Rate limited }
         "503": { description: Rate limit store unavailable }
 
@@ -4939,7 +5021,11 @@ paths:
                   count: { type: integer }
                   retrieved_at: { type: string, format: date-time }
                   license: { type: string, example: CC-BY-4.0 }
-        "400": { description: "invalid_url, invalid_limit or invalid_query" }
+        "400":
+          description: invalid_url, invalid_limit or invalid_query
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429": { description: Rate limited }
         "503": { description: observatory_unavailable }
 
@@ -4975,7 +5061,11 @@ paths:
                   current: { $ref: "#/components/schemas/PurchaseReceipt" }
                   history: { type: array, items: { $ref: "#/components/schemas/PurchaseReceipt" } }
                   retrieved_at: { type: string, format: date-time }
-        "400": { description: invalid_purchase_id }
+        "400":
+          description: invalid_purchase_id or invalid_query.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "404": { description: "not_found (no receipt for this purchase, or receipts_enabled false)" }
         "429": { description: Rate limited }
 
@@ -5051,7 +5141,11 @@ paths:
                   rule: { type: object }
                   day_payload_url: { type: string, format: uri }
                   retrieved_at: { type: string, format: date-time }
-        "400": { description: "invalid_purchase_id (purchaseId is neither a uuid nor <network>:<transaction>, or receipt_sha256 is not 64 lowercase hex)" }
+        "400":
+          description: "invalid_query, or invalid_purchase_id (purchaseId is neither a uuid nor <network>:<transaction>, or receipt_sha256 is not 64 lowercase hex)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "404": { description: "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)" }
         "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
         "429": { description: Rate limited }
@@ -5337,7 +5431,10 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AgentTrustProfileV1" }
         "400":
-          description: missing_query or invalid_agent_id.
+          description: missing_query, invalid_query or invalid_agent_id.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "403":
           description: agent_trust_profile_disabled while the route is off.
         "429":
@@ -5893,9 +5990,10 @@ paths:
                     type: string
                     format: date-time
         "400":
-          description: |
-            Invalid query, or `ambiguous_feedback_index` when feedbackIndex alone matches
-            more than one client (pass client too).
+          description: Invalid query, or ambiguous_feedback_index when feedbackIndex alone matches more than one client (pass client too).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "404":
           description: Feedback not found
         "429":
@@ -6317,7 +6415,7 @@ paths:
           description: invalid_query, invalid_wallet, invalid_network, network_required, invalid_month, future_month or invalid_limit.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429": { description: Rate limited }
         "503": { description: "The read did not finish, or the rate limit store is unavailable" }
 
@@ -8158,6 +8256,11 @@ paths:
                   license: { type: string }
                   licenseUrl: { type: string, format: uri }
                   cite: { type: string }
+        "400":
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           description: Rate limited
         "503":
@@ -8933,6 +9036,11 @@ paths:
                       statuses: { type: array, items: { type: string } }
                       readAt: { type: string, format: date-time }
                   disclaimer: { type: string }
+        "400":
+          description: invalid_query. The route takes no query parameters.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
@@ -10946,6 +11054,7 @@ components:
             explorer_url: https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab
         same_host_listings: []
         same_resource_listings: []
+        related_listings: []
         listing_sources: []
         note: null
         record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
@@ -11023,6 +11132,7 @@ components:
             explorer_url: https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab
         same_host_listings: []
         same_resource_listings: []
+        related_listings: []
         listing_sources: []
         note: null
         record_url: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
@@ -12516,6 +12626,34 @@ components:
               method: { type: string }
               recommendation: { type: string, nullable: true, enum: [ALLOW, WARN, BLOCK, null] }
               record_url: { type: string }
+        related_listings:
+          type: array
+          maxItems: 3
+          description: >-
+            Up to three records of different listings near this URL. Since
+            2026-12-28. about opens each row and says that the record belongs to a
+            different listing. They do not change recommendation. A listing that
+            vet402 answers BLOCK for is left out. Empty when there is none, or
+            when vet402 could not read them.
+          items:
+            type: object
+            required: [about, relation, url, method, network, last_delivered_at, record_url, check_url]
+            properties:
+              about: { type: string }
+              relation:
+                type: string
+                enum: [other_network, other_method, path_template, same_host]
+                description: >-
+                  other_network is the same URL and method on another network.
+                  other_method is the same URL with another method. path_template
+                  is a path pattern, such as /v1/tokens/:id, that this URL fits. same_host is
+                  another URL on the same host.
+              url: { type: string }
+              method: { type: string }
+              network: { type: string, nullable: true }
+              last_delivered_at: { type: string, format: date-time, nullable: true }
+              record_url: { type: string }
+              check_url: { type: string }
         listing_sources:
           type: array
           items: { type: object }
@@ -12584,8 +12722,7 @@ components:
           type: string
           nullable: true
           description: >-
-            Why query and body hold no complete example, or which value to replace, as a code and one or two
-            sentences. With seller_declared the codes are values_needed, path_value_needed,
+            Why the example is incomplete, or which value to replace. A code and one or two sentences. With seller_declared the codes are values_needed, path_value_needed,
             required_not_marked, body_not_declared, body_on_get, declaration_unusable, example_withheld,
             method_unknown, value_in_url and no_required_input. value_in_url comes with ready true and names
             the example values in the URL to replace with your own. declaration_unreadable means vet402 could
@@ -12593,8 +12730,8 @@ components:
         ready:
           type: boolean
           description: >-
-            Present with seller_declared. true when url, query and body hold every input the seller
-            marks as required. false when a value is missing, when it is not one of the values the seller
+            true when url, query and body hold every input the seller marks as required. Present with
+            seller_declared. false when a value is missing, when it is not one of the values the seller
             allows, and when vet402 cannot tell from the declaration what is required.
         note:
           type: string
@@ -12602,10 +12739,10 @@ components:
         content_type:
           type: string
           nullable: true
-          description: The content type to send with body. null when there is no body.
+          description: Content type of body. null when there is no body.
         declared:
           type: object
-          description: Present with seller_declared. Text written by the seller.
+          description: Seller text. Present with seller_declared.
           required: [by, required, optional]
           properties:
             by: { type: string, enum: [seller] }
@@ -12757,6 +12894,36 @@ components:
         properties:
           name: { type: string, description: 'The name as you sent it, or "(not shown)" when it holds other characters than letters, digits, "_", "." and "-", is longer than 40 characters or looks like a key.' }
           did_you_mean: { type: string, nullable: true, description: "The parameter this route reads for that purpose, or null." }
+
+    QueryErrorResponse:
+      allOf:
+        - $ref: "#/components/schemas/ErrorResponse"
+        - type: object
+          properties:
+            allowed: { type: array, items: { type: string }, description: "With invalid_query. The query parameters this route reads." }
+            not_read: { $ref: "#/components/schemas/NotReadQuery" }
+            call: { $ref: "#/components/schemas/CorrectedCall" }
+
+    NotReadQuery:
+      type: array
+      description: Since 2026-12-28, with invalid_query. The query parameters this route does not read, at most 10, those with a did_you_mean first.
+      items:
+        type: object
+        required: [name, did_you_mean]
+        properties:
+          name: { type: string, description: 'The name as you sent it, or "(not shown)" when it holds other characters than letters, digits, "_", "." and "-", is longer than 40 characters or looks like a key.' }
+          did_you_mean: { type: string, nullable: true, description: "The parameter this route reads for that purpose, or null." }
+
+    CorrectedCall:
+      type: string
+      format: uri
+      description: >-
+        Since 2026-12-28. The same request with the parameters this route reads, as a URL you can
+        send. A value sent under another name for the same thing moves to the name this route
+        reads. Absent when leaving a parameter out could change what you asked for (a limit, a
+        network, a method, a seller, a transaction, a payer or a name vet402 does not know), when
+        two values disagree, when a value is missing or invalid, when a value could hold a key or
+        an email address, and on routes that need a body or an id in the path.
 
     DecisionLead:
       type: object

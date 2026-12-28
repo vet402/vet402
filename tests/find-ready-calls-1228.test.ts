@@ -11,7 +11,8 @@ import { deliveredByNetworkOf, listingDetailsOrEmpty, type ListingDetail } from 
 import type { FindListing } from "@/lib/find/reads";
 import { cutAtWord, redactSellerInstructions, sanitizeSellerText, sellerNote, SELLER_TEXT_MAX_CHARS } from "@/lib/find/seller-text";
 import { closestJobsOf, jobOf, phraseJobOf, unreadWordsOf } from "@/lib/find/terms";
-import { guessedQueryHelp } from "@/lib/find/find-help";
+import { findQueryForm } from "@/lib/find/find-help";
+import { answerText } from "@/lib/mcp/answer-text";
 import { findSellersOutput } from "@/lib/mcp/schemas";
 import { findSellers, MAX_STRUCTURED_BYTES, type McpDeps } from "@/lib/mcp/tools";
 import { assertFindSellersOk } from "./helpers/find-origin-main-legacy";
@@ -249,6 +250,7 @@ test("words that were not used are named, used and filler words are not", () => 
 
 let seq = 0;
 const listing = (url: string, over: Partial<FindListing> = {}): FindListing => ({
+  priceAsset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
   observatoryId: `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`,
   resourceKey: url.replace("https://", "GET "),
   url,
@@ -357,10 +359,11 @@ test("find: a guessed name is refused with the right one, and is not read as it"
   const { status, body } = await find("q=weather&max_price=0.01&chain=base", [listing(URL_)]);
   assert.equal(status, 400);
   assert.equal(body.error, "invalid_query");
-  assert.deepEqual(body.did_you_mean, { max_price: "max_usd", chain: "pay_network" });
+  assert.deepEqual(body.not_read, [{ name: "max_price", did_you_mean: "max_usd" }, { name: "chain", did_you_mean: "pay_network" }]);
+  assert.equal("call" in body, false, "a guess is named, not sent for the caller");
   assert.match(String(body.message), /max_usd=0\.01&pay_network=eip155:8453/);
   const odd = await find("q=weather&zzz=1", [listing(URL_)]);
-  assert.equal("did_you_mean" in odd.body, false);
+  assert.deepEqual(odd.body.not_read, [{ name: "zzz", did_you_mean: null }]);
   const alone = await find("q=weather&max_usd=0.01", [listing(URL_)]);
   assert.deepEqual([alone.status, alone.body.reason], [400, "missing_pay_network"]);
   assert.match(String(alone.body.message), /pay_network=eip155:8453/);
@@ -577,7 +580,17 @@ test("pickChecked: spares are read only when the top is not all ALLOW, and the r
 });
 
 test("a guessed parameter name gets an example that names the right parameters", () => {
-  assert.match(guessedQueryHelp(["query", "max_price"], true).message!, /max_usd=0\.01&pay_network=/);
-  assert.match(guessedQueryHelp(["chain"], true).message!, /pay_network=eip155:8453&pay_asset=USDC/);
-  assert.match(guessedQueryHelp(["query"], true).message!, /q=weather/);
+  assert.match(findQueryForm(["query", "max_price"]), /max_usd=0\.01&pay_network=/);
+  assert.match(findQueryForm(["chain"]), /pay_network=eip155:8453&pay_asset=USDC/);
+  assert.match(findQueryForm(["query"]), /q=weather/);
+});
+
+test("MCP find: the short text keeps the verdict and the request of each row", async () => {
+  const out = await findSellers({ ...mcp([listing(URL_)]), checkFindRows: verdictBy(() => "WARN") } as McpDeps, { query: "weather" });
+  assert.ok(typeof out !== "string" && "sellers" in out);
+  const row = JSON.parse(answerText("find_x402_sellers", out as unknown as Record<string, unknown>, { query: "weather" })).sellers[0];
+  const full = out.sellers[0]!;
+  assert.deepEqual(row.check, full.check);
+  for (const k of ["method", "url", "query", "body", "ready", "source", "reason"] as const) assert.deepEqual(row.call_with[k], full.call_with![k], k);
+  assert.equal("declared" in row.call_with, false);
 });
