@@ -7,16 +7,22 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { timedDbExecute } from "@/lib/db/miss-timing";
 import { bazaarCatalogProbeMethod, bazaarDeliveryFieldFromFeedRow } from "@/lib/delivery/bazaar-field";
-import { getDeliveryFeedSnapshotCached } from "@/lib/delivery/sellers-feed-cache";
+import { DeliveryFeedExportBusy, getDeliveryFeedSnapshotCached } from "@/lib/delivery/sellers-feed-cache";
 import { rowMatchesNetwork, type DeliveryFeedRow } from "@/lib/delivery/sellers-feed";
 import { canonicalUrl, resourceId as toResourceId } from "@/lib/ids/canonical";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { networkFilterIds } from "@/lib/observatory/chains";
+import { deliveredPredicate } from "@/lib/observatory/delivery";
+import { evmVerifyClientFor } from "@/lib/observatory/settlement-verify";
+import { defaultTempoVerifyClient } from "@/lib/observatory/settlement-verify-tempo";
+import { classifyPaymentNetwork } from "@/lib/payment-proof/chain";
 import { uuidArray } from "@/lib/find/pay-with";
-import { readPaymentProof } from "@/lib/payment-proof/handle";
+import { readPaymentProof, type PaymentProof } from "@/lib/payment-proof/handle";
 import { resolve, type EndpointRef } from "@/lib/resolve/lookup";
 import { rowsOf } from "@/lib/settlements/upsert";
-import { declaredFromAccept, sameNetwork, type AfterPayCandidate, type AfterPayDeliveryQuery, type AfterPayDeps, type PastPayee } from "./check";
+import { keepAliveUntilSettled } from "@/lib/util/after-response";
+import { AfterPayReadUnfinished, declaredFromAccept, sameNetwork, type AfterPayCandidate, type AfterPayDeliveryQuery, type AfterPayDeps, type PastPayee } from "./check";
+import type { LastDelivered, Looked } from "./summary";
 
 const ROWS_MAX = 50;
 
@@ -145,6 +151,75 @@ export function pickDeliveryRow(rows: readonly DeliveryFeedRow[], q: AfterPayDel
     if (exact) return exact;
   }
   return sameListing.find((r) => r.network !== null && sameNetwork(r.network, q.network)) ?? sameListing[0] ?? null;
+}
+
+/**
+ * 同じ網で vet402 自身がこの出品へ払い、届いた購入のうち最後の 1 件（check の verified_terms と同じ述語・公開してよい行だけ）。
+ * 額は台帳の 6 桁。
+ */
+export async function lastDelivered(q: { endpointIds: string[]; network: string }): Promise<LastDelivered | null> {
+  const db = getDb();
+  if (!db || q.endpointIds.length === 0) return null;
+  const networks = sql.join(
+    networkFilterIds(q.network).map((id) => sql`${id}`),
+    sql`, `,
+  );
+  const rows = rowsOf<LastDelivered>(
+    await timedDbExecute(() =>
+      db.execute(sql`
+        SELECT CASE WHEN p.pay_to ILIKE '0x%' THEN lower(p.pay_to) ELSE p.pay_to END AS pay_to, p.asset, p.amount_units,
+               to_char(p.attempted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS delivered_at
+        FROM x402_l1_purchases p
+        WHERE p.endpoint_id = ANY(${uuidArray(q.endpointIds)})
+          AND p.network IN (${networks})
+          AND p.pay_to IS NOT NULL
+          AND ${sql.raw(deliveredPredicate("p"))}
+          AND ${sql.raw(publicPurchaseVisible("p"))}
+        ORDER BY p.attempted_at DESC LIMIT 1`),
+    ),
+  );
+  return rows[0] ?? null;
+}
+
+/** 取引が入ったブロックの時刻。EVM の網だけを読む（ほかの網は not_looked_up）。 */
+export async function paidAt(payment: PaymentProof, clientFor: typeof evmVerifyClientFor = evmVerifyClientFor): Promise<Looked<string>> {
+  const net = classifyPaymentNetwork(payment.network);
+  if (payment.block === null || net.kind !== "supported" || (net.network.kind !== "evm" && net.network.kind !== "tempo")) {
+    return { state: "not_looked_up" };
+  }
+  const client = net.network.kind === "tempo" ? await defaultTempoVerifyClient() : clientFor(net.network.chain);
+  if (!client) return { state: "could_not_read" };
+  const block = await client.getBlock({ blockNumber: BigInt(payment.block) });
+  return { state: "read", value: new Date(Number(block.timestamp) * 1000).toISOString() };
+}
+
+/**
+ * 答え全体の時間の上限。route の maxDuration は 20 秒で、超えると本文の無い 504 になり、何も言えなくなる。
+ * チェーンの読みは 8 秒で止まるので、残りで読めた分だけを返し、読み終わらなかった欄は「読み終わらなかった」と書く。
+ */
+export const AFTER_PAY_BUDGET_MS = 14_000;
+
+/** POST /api/v1/after-pay と MCP check_after_payment の読み手。refund-basis は要約を使わないので productionAfterPayDeps のまま。 */
+export function productionAfterPayAnswerDeps(): AfterPayDeps | null {
+  const base = productionAfterPayDeps();
+  if (!base) return null;
+  return {
+    ...base,
+    delivery: async (q) => {
+      const work = base.delivery(q);
+      // 待つのをやめても読みは最後まで走らせる。途中で止まると、共有の読みを待つ次の答えまで止まる。
+      keepAliveUntilSettled(work);
+      try {
+        return await work;
+      } catch (error) {
+        if (error instanceof DeliveryFeedExportBusy) throw new AfterPayReadUnfinished("delivery_feed_busy");
+        throw error;
+      }
+    },
+    lastDelivered,
+    paidAt: (payment) => paidAt(payment),
+    budgetMs: AFTER_PAY_BUDGET_MS,
+  };
 }
 
 export function productionAfterPayDeps(): AfterPayDeps | null {

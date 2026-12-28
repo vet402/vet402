@@ -1079,6 +1079,115 @@
         ],
         "type": "object"
       },
+      "AnswerSummary": {
+        "description": "The short answer. answer, do and next are enough to act on. The other fields hold the values behind them.",
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "do": {
+            "description": "pay, compare_first and do_not_pay belong to answers about a URL. do_not_pay_again and do_not_pay_again_yet belong to answers about a transaction.",
+            "enum": [
+              "pay",
+              "compare_first",
+              "do_not_pay",
+              "do_not_pay_again",
+              "do_not_pay_again_yet"
+            ],
+            "type": "string"
+          },
+          "money": {
+            "properties": {
+              "amount": {
+                "description": "For example 0.003 USDC.",
+                "nullable": true,
+                "type": "string"
+              },
+              "amount_vs_last_price": {
+                "enum": [
+                  "same",
+                  "higher",
+                  "lower",
+                  "not_compared"
+                ],
+                "type": "string"
+              },
+              "at": {
+                "description": "The block time.",
+                "format": "date-time",
+                "nullable": true,
+                "type": "string"
+              },
+              "moved": {
+                "description": "not_checked means the answer is not about a transaction.",
+                "enum": [
+                  "yes",
+                  "no",
+                  "unknown",
+                  "not_checked"
+                ],
+                "type": "string"
+              },
+              "network": {
+                "nullable": true,
+                "type": "string"
+              },
+              "to": {
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "required": [
+              "moved",
+              "amount",
+              "network",
+              "to",
+              "at",
+              "amount_vs_last_price"
+            ],
+            "type": "object"
+          },
+          "next": {
+            "type": "string"
+          },
+          "record": {
+            "description": "Past purchases vet402 made of this listing on the same network. The last_ fields come from the last one that was delivered.",
+            "properties": {
+              "last_delivered_at": {
+                "format": "date-time",
+                "nullable": true,
+                "type": "string"
+              },
+              "last_paid_to": {
+                "nullable": true,
+                "type": "string"
+              },
+              "last_price": {
+                "nullable": true,
+                "type": "string"
+              },
+              "tests": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "last_price",
+              "last_paid_to",
+              "last_delivered_at",
+              "tests"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "answer",
+          "do",
+          "next",
+          "money",
+          "record"
+        ],
+        "type": "object"
+      },
       "BatchScoreRequest": {
         "properties": {
           "agents": {
@@ -7672,7 +7781,7 @@
     },
     "/api/v1/after-pay": {
       "post": {
-        "description": "Keyless. No wallet. The body is network plus transaction, or\npaymentResponse, with optional url (the https URL that was paid),\nmethod and payer (the wallet that paid). vet402 reads the\ntransaction with the same chain reader as /api/v1/payment-proof,\ncompares the chain, asset and recipient with each payTo its catalog\nlists for that URL and method (each listing row, one per chain, and\neach entry of its accepts). It is a match when one of them fits and\na mismatch when no recipient fits. When the recipient fits but the\nasset differs from the listing, or is written differently, the\nstatus is payee_match_asset_unverified and it is not a refund\nground.\nWhen the transaction pays more than one recipient,\npayment.ambiguous is true, payee.status is not_checked and no\nrecipient is compared. When the recipient is not in the current\nlisting but purchases vet402 made of that listing settled to it\non that chain, the status is past_payee_match,\npayee.past_payments counts them, and it is not a refund ground.\npayment.status not_found means not found yet, so check again\nlater.\nWithout url it reads the listing its\nsettlement index ties to the transaction, or the listings that name\nthe recipient. It reads the delivery feed row of that listing the\nsame way /api/v1/delivery/sellers.json filters by network (the\nchain of the listing or a chain vet402 paid it on in the window), and adds\nthe counts of its own paid requests to that listing in the last 30\ndays. The feed covers listings that are active in the catalog.\ndelivery.counts_scope is paid_chain when those counts are from the\npaid chain alone and all_chains when they are counted on any chain.\ndelivery.purchase_networks lists the chains those counts cover.\nOn sellers.json the network field is the chain vet402 paid on that row.\nrefund_basis\ncarries grounds and an English summary the payer can send the\nseller. vet402 does not see the response the payer received.\n20 requests a minute per IP, shared with the MCP tool\ncheck_after_payment. This route does not pay and does not sign.\n",
+        "description": "Keyless. No wallet. The body is network plus transaction, or\npaymentResponse, with optional url (the https URL that was paid),\nmethod and payer (the wallet that paid). vet402 reads the\ntransaction with the same chain reader as /api/v1/payment-proof,\ncompares the chain, asset and recipient with each payTo its catalog\nlists for that URL and method (each listing row, one per chain, and\neach entry of its accepts). It is a match when one of them fits and\na mismatch when no recipient fits. When the recipient fits but the\nasset differs from the listing, or is written differently, the\nstatus is payee_match_asset_unverified and it is not a refund\nground.\nWhen the transaction pays more than one recipient,\npayment.ambiguous is true, payee.status is not_checked and no\nrecipient is compared. When the recipient is not in the current\nlisting but purchases vet402 made of that listing settled to it\non that chain, the status is past_payee_match,\npayee.past_payments counts them, and it is not a refund ground.\npayment.status not_found means not found yet, so check again\nlater.\nWithout url it reads the listing its\nsettlement index ties to the transaction, or the listings that name\nthe recipient. It reads the delivery feed row of that listing the\nsame way /api/v1/delivery/sellers.json filters by network (the\nchain of the listing or a chain vet402 paid it on in the window), and adds\nthe counts of its own paid requests to that listing in the last 30\ndays. The feed covers listings that are active in the catalog.\ndelivery.counts_scope is paid_chain when those counts are from the\npaid chain alone and all_chains when they are counted on any chain.\ndelivery.purchase_networks lists the chains those counts cover.\nOn sellers.json the network field is the chain vet402 paid on that row.\nrefund_basis\ncarries grounds and an English summary the payer can send the\nseller. vet402 does not see the response the payer received.\nsummary comes first. It says whether money moved in this\ntransaction, how much and to which address, and what to do next,\nbeside the price and recipient of the last delivered purchase\nvet402 made of this listing on that chain. summary.do is\ndo_not_pay_again when money moved, and do_not_pay_again_yet when\nit did not or when vet402 cannot tell. This answer does not say\nthat paying again is fine. A signed payment can settle until it\nexpires, and this route does not read whether it is unused and\nexpired. delivery is about past purchases vet402 made, and\ndelivery.about says so. null_reasons gives a reason for each null\nfield.\n20 requests a minute per IP, shared with the MCP tool\ncheck_after_payment. This route does not pay and does not sign.\n",
         "operationId": "checkAfterPayment",
         "requestBody": {
           "content": {
@@ -7725,6 +7834,7 @@
                 "example": {
                   "as_of": "2026-12-28T00:00:00.000Z",
                   "delivery": {
+                    "about": "vet402's own past purchases of this listing on Base. It does not say whether the request behind this transaction was answered.",
                     "counts_scope": "paid_chain",
                     "delivered_30d": 12,
                     "delivery_rate_band_30d": "provisional",
@@ -7741,8 +7851,15 @@
                     "window_days": 30
                   },
                   "documentation": "https://vet402.com/docs/api",
+                  "null_reasons": {
+                    "payee.listings_declaring_paid_to": "not_looked_up",
+                    "payee.past_payments": "not_looked_up"
+                  },
                   "payee": {
                     "declared_pay_tos": [
+                      "eip155:8453:0x2222222222222222222222222222222222222222"
+                    ],
+                    "declared_pay_tos_on_paid_network": [
                       "eip155:8453:0x2222222222222222222222222222222222222222"
                     ],
                     "declared_pay_tos_total": 1,
@@ -7782,6 +7899,25 @@
                     "grounds": [],
                     "summary": "Payment: transaction 0xabababababababababababababababababababababababababababababababab on eip155:8453, confirmed in block 68000000, moved 10000 atomic units of 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913 from 0x1111111111111111111111111111111111111111 to 0x2222222222222222222222222222222222222222. Explorer: https://basescan.org/tx/0xabababababababababababababababababababababababababababababababab\nRecipient: eip155:8453:0x2222222222222222222222222222222222222222 is one of the 1 payTo entries the vet402 catalog lists for GET https://api.example.com/v1/weather across 1 listing rows.\nDelivery record on eip155:8453: in the last 30 days vet402 made 12 paid requests to this listing itself. Delivered with a non-empty 2xx: 12. Paid without that: 0. Record: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001\nChecked by vet402 at 2026-12-28T00:00:00.000Z. vet402 read the chain and its own purchase records; it did not see the response this payer received."
                   },
+                  "summary": {
+                    "answer": "0.01 USDC moved on Base to a recipient this listing names, and the amount equals the 0.01 USDC of vet402's last delivered purchase here.",
+                    "do": "do_not_pay_again",
+                    "money": {
+                      "amount": "0.01 USDC",
+                      "amount_vs_last_price": "same",
+                      "at": "2026-12-27T23:59:00.000Z",
+                      "moved": "yes",
+                      "network": "eip155:8453",
+                      "to": "0x2222222222222222222222222222222222222222"
+                    },
+                    "next": "Do not pay again. If no usable response reached you, send the seller refund_basis.summary. vet402 did not see the response to your request.",
+                    "record": {
+                      "last_delivered_at": "2026-12-27T06:30:00.000Z",
+                      "last_paid_to": "0x2222222222222222222222222222222222222222",
+                      "last_price": "0.01 USDC",
+                      "tests": "vet402's own past purchases on Base in 30 days: 12 paid attempts, 12 delivered, 0 settled without a usable response"
+                    }
+                  },
                   "type": "after_pay.v1"
                 },
                 "schema": {
@@ -7792,6 +7928,10 @@
                     },
                     "delivery": {
                       "properties": {
+                        "about": {
+                          "description": "Says whose purchases this section counts. They are past purchases vet402 made.",
+                          "type": "string"
+                        },
                         "counts_scope": {
                           "enum": [
                             "paid_chain",
@@ -7846,9 +7986,29 @@
                     "documentation": {
                       "type": "string"
                     },
+                    "null_reasons": {
+                      "additionalProperties": {
+                        "enum": [
+                          "none_found",
+                          "not_looked_up",
+                          "could_not_read",
+                          "could_not_tell"
+                        ],
+                        "type": "string"
+                      },
+                      "description": "For each null field, its path and the reason. none_found means vet402 looked and found nothing. not_looked_up means it did not look. could_not_read means the read did not finish. could_not_tell means it read the data and could not pick one value.",
+                      "type": "object"
+                    },
                     "payee": {
                       "properties": {
                         "declared_pay_tos": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "declared_pay_tos_on_paid_network": {
+                          "description": "The entries of declared_pay_tos on the chain that was paid.",
                           "items": {
                             "type": "string"
                           },
@@ -7919,6 +8079,9 @@
                       },
                       "type": "object"
                     },
+                    "summary": {
+                      "$ref": "#/components/schemas/AnswerSummary"
+                    },
                     "type": {
                       "enum": [
                         "after_pay.v1"
@@ -7927,11 +8090,13 @@
                     }
                   },
                   "required": [
+                    "summary",
                     "type",
                     "payment",
                     "payee",
                     "delivery",
                     "refund_basis",
+                    "null_reasons",
                     "as_of",
                     "documentation"
                   ],
@@ -7955,8 +8120,26 @@
             "description": "Rate limited"
           },
           "503": {
-            "description": "Chain or catalog read did not finish",
-            "or the rate limit store is unavailable": null
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "properties": {
+                        "summary": {
+                          "$ref": "#/components/schemas/AnswerSummary"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Chain or catalog read did not finish, or the rate limit store is unavailable. When the read did not finish, summary opens the body with do_not_pay_again_yet. A 503 or a 504 says nothing about the payment."
           }
         },
         "security": [],
@@ -11041,6 +11224,11 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "accept_note": {
+                      "description": "Says in words how recommended_accept and quoted_accept differ.",
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "as_of": {
                       "format": "date-time",
                       "type": "string"
@@ -11071,7 +11259,13 @@
                       },
                       "type": "array"
                     },
+                    "quoted_accept": {
+                      "description": "An offer this 402 makes that vet402 can price. It can be on another network than recommended_accept, and vet402 may not purchase it.",
+                      "nullable": true,
+                      "type": "object"
+                    },
                     "recommended_accept": {
+                      "description": "The cheapest offer in this 402 that passes these checks.",
                       "nullable": true,
                       "type": "object"
                     },

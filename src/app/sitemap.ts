@@ -12,6 +12,7 @@ import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { SITE_URL } from "@/lib/site-url";
 import { solanaReportSitemapRows } from "@/lib/reports/solana-delivery-report";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { X402_ERRORS, x402ErrorPath } from "@/lib/x402-errors/catalog";
 import sitemapLastmodByFile from "./sitemap-lastmod.json";
 
 // 2026-11-27 I4: without this the sitemap was rendered once at build and kept until the next deploy
@@ -114,6 +115,14 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/docs/receipts`, lastModified: pageLastMod("src/app/docs/receipts/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/docs/safe-pay`, lastModified: pageLastMod("src/app/docs/safe-pay/page.tsx", "2026-12-06"), changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/docs/after-payment`, lastModified: pageLastMod("src/app/docs/after-payment/page.tsx", "2026-12-11"), changeFrequency: "monthly", priority: 0.7 },
+    // 2026-12-28: 失敗の辞典。1 頁 1 エラー文（正典は src/lib/x402-errors/catalog.ts）。
+    { url: `${SITE_URL}/errors`, lastModified: pageLastMod("src/app/errors/page.tsx", "2026-12-28"), changeFrequency: "monthly", priority: 0.8 },
+    ...X402_ERRORS.map((e) => ({
+      url: `${SITE_URL}${x402ErrorPath(e.slug)}`,
+      lastModified: pageLastMod("src/app/errors/[slug]/page.tsx", "2026-12-28"),
+      changeFrequency: "monthly" as const,
+      priority: 0.8,
+    })),
     { url: `${SITE_URL}/docs/catalogs`, lastModified: pageLastMod("src/app/docs/catalogs/page.tsx", "2026-12-16"), changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/connect`, lastModified: pageLastMod("src/app/connect/page.tsx", "2026-11-08"), changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/for/agent-developers`, lastModified: pageLastMod("src/app/for/agent-developers/page.tsx", REV_2026_11_29), changeFrequency: "monthly", priority: 0.85 },

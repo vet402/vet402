@@ -5,7 +5,9 @@
 import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { EndpointRef } from "@/lib/resolve/lookup";
 import type { BazaarDeliveryField } from "@/lib/delivery/bazaar-field";
-import { toCaip2 } from "@/lib/observatory/chains";
+import { publicChainLabel, toCaip2 } from "@/lib/observatory/chains";
+import type { AnswerSummary, NullReason } from "@/lib/answer-summary/summary";
+import { afterPaySummary, nullReasonsOf, type LastDelivered, type Looked, type SummaryContext } from "./summary";
 
 export const AFTER_PAY_TYPE = "after_pay.v1";
 export const AFTER_PAY_DOCS = "https://vet402.com/docs/api";
@@ -70,6 +72,8 @@ export type AfterPayGround =
   | "seller_mixed_delivery_in_vet402_record";
 
 export type AfterPayResult = {
+  /** 最初に読む所: お金は動いたか、次に何をするか（answer-summary と同じ形）。 */
+  summary: AnswerSummary;
   type: typeof AFTER_PAY_TYPE;
   payment: PaymentProof;
   payee: {
@@ -81,12 +85,16 @@ export type AfterPayResult = {
     /** 照合に当てた宣言（network:payTo、重複なし、先頭 AFTER_PAY_DECLARED_SHOWN 件）。 */
     declared_pay_tos: string[];
     declared_pay_tos_total: number;
+    /** 宣言のうち、払ったチェーンの物だけ（先頭 AFTER_PAY_DECLARED_SHOWN 件）。 */
+    declared_pay_tos_on_paid_network: string[];
     /** 受取先を掲げる掲載の件数（payee_index のとき）。 */
     listings_declaring_paid_to: number | null;
     /** この受取先へ vet402 自身が払い、着金を確かめた記録（past_payee_match のとき）。 */
     past_payments: { settled_payments: number; last_settled_at: string | null } | null;
   };
   delivery: {
+    /** この欄が誰の、どの購入の話か。status より先に置く。 */
+    about: string;
     status: AfterPayDeliveryStatus;
     window_days: number;
     /** 行を選んだ網（払ったチェーン）。件数がこの網だけのものかは counts_scope で読む。 */
@@ -108,6 +116,8 @@ export type AfterPayResult = {
     /** 売り手へそのまま送れる英語の要約。 */
     summary: string;
   };
+  /** null の欄ごとに、無かったのか、見ていないのか。 */
+  null_reasons: Record<string, NullReason>;
   as_of: string;
   documentation: string;
 };
@@ -120,8 +130,14 @@ export type AfterPayDeliveryQuery = { url: string; method: string; network: stri
 /** vet402 自身の購入で着金を確かめた受取先（掲載の行 × 受取先）。 */
 export type PastPayee = { endpoint_id: string; pay_to: string; settled_payments: number; last_settled_at: string | null };
 
+/** 読んだ支払い。several_transfers は同じ宛先への送金が 2 本以上ある印で、答えの payment には載せない。 */
+export type PaymentRead = PaymentProof & { several_transfers?: true; transfer_unread?: true };
+
+/** 混んでいて読めなかった、など、待てば読める読みの失敗。答え全体を捨てず、その欄だけ「読めなかった」にする。 */
+export class AfterPayReadUnfinished extends Error {}
+
 export type AfterPayDeps = {
-  proof: (input: { network: string; transaction: string; payer: string | null }) => Promise<PaymentProof>;
+  proof: (input: { network: string; transaction: string; payer: string | null }) => Promise<PaymentRead>;
   /** 呼び手の URL の全部の行（method が null なら GET と POST の両方）。 */
   listingsByUrl: (url: string, method: string | null) => Promise<AfterPayCandidate[]>;
   /** tx の索引（settlements）が結びつけた掲載と、同じ URL・method の全部の行。 */
@@ -132,6 +148,12 @@ export type AfterPayDeps = {
   delivery: (q: AfterPayDeliveryQuery) => Promise<AfterPayDeliveryRecord | null>;
   /** 掲載の行（observatory_id）と網を渡し、vet402 の公開してよい購入で着金を確かめた受取先を読む。 */
   pastPayees?: (q: { endpointIds: string[]; network: string }) => Promise<PastPayee[]>;
+  /** 要約の record: vet402 自身が同じ網でこの出品へ払い、届いた最後の購入。 */
+  lastDelivered?: (q: { endpointIds: string[]; network: string }) => Promise<LastDelivered | null>;
+  /** 取引が入ったブロックの時刻（ISO 8601 UTC）。その網で読めなければ null。 */
+  paidAt?: (payment: PaymentProof) => Promise<Looked<string>>;
+  /** 始めてからこの時間が過ぎた読みは待たない。省略時は待ち続ける。 */
+  budgetMs?: number;
   now?: () => Date;
 };
 
@@ -218,8 +240,31 @@ function listingOf(c: AfterPayCandidate, matchedBy: AfterPayListing["matched_by"
   };
 }
 
+/** delivery の件数は vet402 の過去の購入で、呼び手の要求の結果ではない。その 1 文。 */
+function deliveryAbout(scope: "paid_chain" | "all_chains" | null, network: string | null): string {
+  const where = scope === "paid_chain" && network ? ` on ${publicChainLabel(network)}` : scope === "all_chains" ? " on any chain" : "";
+  return `vet402's own past purchases of this listing${where}. It does not say whether the request behind this transaction was answered.`;
+}
+
+const UNFINISHED: unique symbol = Symbol("unfinished");
+
+/** until（時刻）までに終わらなければ UNFINISHED。until が null なら待つ。 */
+async function within<T>(work: Promise<T>, until: number | null): Promise<T | typeof UNFINISHED> {
+  if (until === null) return work;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<typeof UNFINISHED>((resolve) => {
+    timer = setTimeout(() => resolve(UNFINISHED), Math.max(0, until - Date.now()));
+  });
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function emptyDelivery(status: AfterPayDeliveryStatus, network: string | null, note: string | null): AfterPayResult["delivery"] {
   return {
+    about: deliveryAbout(null, network),
     status,
     window_days: AFTER_PAY_WINDOW_DAYS,
     network,
@@ -304,7 +349,8 @@ function assetsReadText(payment: PaymentProof): string {
 
 export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): Promise<AfterPayResult> {
   const asOf = (deps.now ?? (() => new Date()))().toISOString();
-  const payment = await deps.proof({ network: input.network, transaction: input.transaction, payer: input.payer });
+  const until = deps.budgetMs === undefined ? null : Date.now() + deps.budgetMs;
+  const { several_transfers: several, transfer_unread: unread, ...payment } = await deps.proof({ network: input.network, transaction: input.transaction, payer: input.payer });
   const grounds: AfterPayGround[] = [];
   const notChecked = {
     status: "not_checked" as const,
@@ -313,40 +359,66 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     listings_checked: 0,
     declared_pay_tos: [],
     declared_pay_tos_total: 0,
+    declared_pay_tos_on_paid_network: [],
     listings_declaring_paid_to: null,
     past_payments: null,
   };
+
+  // 要約だけに使う読み。失敗しても答えは返す。ブロックの時刻は照合を待たせずに読み始める。
+  const looked = async <T>(work: Promise<Looked<T>>): Promise<Looked<T>> => {
+    const got = await within(work.catch((): Looked<T> => ({ state: "could_not_read" })), until);
+    return got === UNFINISHED ? { state: "could_not_read" } : got;
+  };
+  const paidAt: Promise<Looked<string>> =
+    deps.paidAt && payment.block !== null ? looked(deps.paidAt(payment)) : Promise.resolve({ state: "not_looked_up" });
+  const base = { payment, grounds, asOf, input, severalTransfers: several === true, transferUnread: unread === true, paidAt };
 
   if (payment.status !== "confirmed") {
     grounds.push(
       payment.status === "not_found" ? "payment_not_found" : payment.status === "failed" ? "payment_failed" : "unsupported_network",
     );
     const delivery = emptyDelivery("not_checked", null, "The payment is not a confirmed transfer, so delivery was not looked up.");
-    return finish({ payment, payee: notChecked, delivery, grounds, asOf, input });
+    return finish({ ...base, payee: notChecked, delivery });
   }
   // 宛先の違う送金が 2 つ以上: 相手を 1 つに決めず、受取先も届いた記録も照合しない。
   if (payment.ambiguous) {
     const delivery = emptyDelivery("not_checked", null, "This transaction pays more than one recipient, so vet402 did not pick a listing to look up.");
-    return finish({ payment, payee: notChecked, delivery, grounds, asOf, input });
+    return finish({ ...base, payee: notChecked, delivery });
   }
   if (!payment.to) {
     if (input.payer && payment.payer_found === false) grounds.push("payer_not_in_transaction");
     const delivery = emptyDelivery("not_checked", null, "vet402 did not read a recipient in this transaction, so delivery was not looked up.");
-    return finish({ payment, payee: notChecked, delivery, grounds, asOf, input });
+    return finish({ ...base, payee: notChecked, delivery });
   }
+
+  const paidNetwork = caipOf(payment.network);
+  // 受取先の照合が終わらなかった: 違うとも合うとも言わず、返金の根拠も付けない。
+  const payeeUnfinished = (declared: string[]): Promise<AfterPayResult> =>
+    finish({
+      ...base,
+      payee: { ...notChecked, paid_to: payment.to, ...declaredFields(declared, paidNetwork) },
+      delivery: emptyDelivery("not_checked", paidNetwork, "The listing lookup did not finish, so delivery was not looked up. Ask again in 30 seconds."),
+      unfinishedPayee: true,
+    });
 
   let matchedBy: AfterPayListing["matched_by"];
   let candidates: AfterPayCandidate[];
   let declaringCount: number | null = null;
   if (input.url) {
     matchedBy = "url";
-    candidates = await deps.listingsByUrl(input.url, input.method);
+    const read = await within(deps.listingsByUrl(input.url, input.method), until);
+    if (read === UNFINISHED) return payeeUnfinished([]);
+    candidates = read;
   } else {
     matchedBy = "settlement_index";
-    candidates = await deps.listingsByTx(payment.tx);
+    const byTx = await within(deps.listingsByTx(payment.tx), until);
+    if (byTx === UNFINISHED) return payeeUnfinished([]);
+    candidates = byTx;
     if (candidates.length === 0) {
       matchedBy = "payee_index";
-      candidates = await deps.listingsByPayee(partyIdOf(payment.network, payment.to));
+      const byPayee = await within(deps.listingsByPayee(partyIdOf(payment.network, payment.to)), until);
+      if (byPayee === UNFINISHED) return payeeUnfinished([]);
+      candidates = byPayee;
       declaringCount = candidates.length;
     }
   }
@@ -354,7 +426,9 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
   let compared = candidates.length === 0 ? null : compareAll(payment, candidates);
   let past: PastPayee | null = null;
   if (compared?.status === "mismatch") {
-    past = await pastPayeeOf(payment, candidates, deps);
+    const read = await within(pastPayeeOf(payment, candidates, deps), until);
+    if (read === UNFINISHED) return payeeUnfinished(compared.declared);
+    past = read;
     const hit = past ? candidates.find((c) => c.ref.observatory_id === past?.endpoint_id) : undefined;
     if (past && hit) compared = { ...compared, status: "past_payee_match", matchedCandidates: [hit] };
   }
@@ -366,31 +440,49 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     paid_to: payment.to,
     listing: shownCandidate ? listingOf(shownCandidate, matchedBy, compared?.matched?.accept ?? null) : null,
     listings_checked: candidates.length,
-    declared_pay_tos: (compared?.declared ?? []).slice(0, AFTER_PAY_DECLARED_SHOWN),
-    declared_pay_tos_total: compared?.declared.length ?? 0,
+    ...declaredFields(compared?.declared ?? [], paidNetwork),
     listings_declaring_paid_to: declaringCount,
     past_payments: past ? { settled_payments: past.settled_payments, last_settled_at: past.last_settled_at } : null,
   };
 
-  const paidNetwork = caipOf(payment.network);
   let delivery: AfterPayResult["delivery"];
+  let unfinishedDelivery = false;
+  let last: Promise<Looked<LastDelivered>> = Promise.resolve({ state: "not_looked_up" });
   const distinctUrls = new Set((compared?.matchedCandidates ?? []).map((c) => `${c.ref.method} ${c.ref.canonical_url}`));
+  const severalListings = matchedBy === "payee_index" && distinctUrls.size > 1;
   if (!shownCandidate) {
     delivery = emptyDelivery("not_checked", paidNetwork, "vet402 lists no endpoint for this URL or recipient.");
-  } else if (matchedBy === "payee_index" && distinctUrls.size > 1) {
+  } else if (severalListings) {
     delivery = emptyDelivery(
       "not_checked",
       paidNetwork,
       `${distinctUrls.size} listings name this recipient. Pass url to read the delivery record of the one you paid.`,
     );
   } else {
-    const record = await deps.delivery({
-      url: shownCandidate.ref.canonical_url,
-      method: shownCandidate.ref.method,
-      network: paidNetwork,
-      endpointId: compared?.matchedCandidates[0]?.ref.observatory_id ?? null,
-    });
-    if (!record) {
+    if (deps.lastDelivered) {
+      const shown = shownCandidate.ref;
+      const sameListing = candidates.filter((c) => c.ref.method === shown.method && c.ref.canonical_url === shown.canonical_url);
+      const endpointIds = [...new Set(sameListing.map((c) => c.ref.observatory_id).filter((id) => id !== null))];
+      last = looked(deps.lastDelivered({ endpointIds, network: paidNetwork }).then((value) => ({ state: "read" as const, value })));
+    }
+    const record = await within(
+      deps
+        .delivery({
+          url: shownCandidate.ref.canonical_url,
+          method: shownCandidate.ref.method,
+          network: paidNetwork,
+          endpointId: compared?.matchedCandidates[0]?.ref.observatory_id ?? null,
+        })
+        .catch((error: unknown): typeof UNFINISHED => {
+          if (error instanceof AfterPayReadUnfinished) return UNFINISHED;
+          throw error;
+        }),
+      until,
+    );
+    if (record === UNFINISHED) {
+      unfinishedDelivery = true;
+      delivery = emptyDelivery("not_checked", paidNetwork, "The delivery record lookup did not finish. Ask again in 30 seconds.");
+    } else if (!record) {
       delivery = emptyDelivery(
         "no_record_in_active_listings",
         paidNetwork,
@@ -406,6 +498,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
       if (status === "not_delivered") grounds.push("seller_not_delivering_in_vet402_record");
       if (status === "mixed") grounds.push("seller_mixed_delivery_in_vet402_record");
       delivery = {
+        about: deliveryAbout(paidChainOnly ? "paid_chain" : "all_chains", paidNetwork),
         status,
         window_days: AFTER_PAY_WINDOW_DAYS,
         network: paidNetwork,
@@ -421,7 +514,16 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
       };
     }
   }
-  return finish({ payment, payee, delivery, grounds, asOf, input });
+  return finish({ ...base, payee, delivery, last, unfinishedDelivery, severalListings });
+}
+
+function declaredFields(declared: string[], paidNetwork: string) {
+  const onPaid = declared.filter((id) => sameNetwork(splitPartyId(id)?.network ?? "", paidNetwork));
+  return {
+    declared_pay_tos: declared.slice(0, AFTER_PAY_DECLARED_SHOWN),
+    declared_pay_tos_total: declared.length,
+    declared_pay_tos_on_paid_network: onPaid.slice(0, AFTER_PAY_DECLARED_SHOWN),
+  };
 }
 
 type Parts = {
@@ -431,15 +533,43 @@ type Parts = {
   grounds: AfterPayGround[];
   asOf: string;
   input: AfterPayInput;
+  /** 同じ宛先への送金が 2 本以上あり、payment.amount はそのうちの 1 本。 */
+  severalTransfers?: boolean;
+  /** 支払いの送金はあるが、額か相手を読めなかった（無かったとは言わない）。 */
+  transferUnread?: boolean;
 };
 
-function finish(parts: Parts): AfterPayResult {
+type FinishParts = Parts & {
+  severalListings?: boolean;
+  paidAt: Promise<Looked<string>>;
+  last?: Promise<Looked<LastDelivered>>;
+  unfinishedPayee?: boolean;
+  unfinishedDelivery?: boolean;
+};
+
+async function finish(parts: FinishParts): Promise<AfterPayResult> {
+  const [paidAt, last] = await Promise.all([parts.paidAt, parts.last ?? ({ state: "not_looked_up" } as const)]);
+  const context: SummaryContext = {
+    payment: parts.payment,
+    payee: parts.payee,
+    delivery: parts.delivery,
+    payerSent: parts.input.payer !== null,
+    severalTransfers: parts.severalTransfers === true,
+    severalListings: parts.severalListings === true,
+    transferUnread: parts.transferUnread === true,
+    unfinished: { payee: parts.unfinishedPayee === true, delivery: parts.unfinishedDelivery === true },
+    last,
+    paidAt,
+  };
+  const summary = afterPaySummary(context);
   return {
+    summary,
     type: AFTER_PAY_TYPE,
     payment: parts.payment,
     payee: parts.payee,
     delivery: parts.delivery,
     refund_basis: { grounds: parts.grounds, summary: refundSummary(parts) },
+    null_reasons: nullReasonsOf({ summary, payment: parts.payment, payee: parts.payee, delivery: parts.delivery }, context),
     as_of: parts.asOf,
     documentation: AFTER_PAY_DOCS,
   };
@@ -468,6 +598,8 @@ export function refundSummary(parts: Parts): string {
       lines.push(`Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. vet402 read a transfer from ${payment.from} and could not read its recipient.`);
     } else if (parts.input.payer && payment.payer_found === false) {
       lines.push(`Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. ${reads} The transfers of those assets in it do not come from ${parts.input.payer}.`);
+    } else if (parts.transferUnread) {
+      lines.push(`Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. ${reads} It could not read the amount of the payment in this transaction.`);
     } else {
       lines.push(
         `Transaction ${payment.tx} on ${payment.network} is confirmed${inBlock}. ${reads} It found none of them${parts.input.payer ? ` from ${parts.input.payer}` : ""} in this transaction. A transfer of another asset is not checked here.`,
@@ -477,6 +609,7 @@ export function refundSummary(parts: Parts): string {
     lines.push(
       `Payment: transaction ${payment.tx} on ${payment.network}, confirmed in block ${payment.block ?? "unknown"}, moved ${payment.amount ?? "an unknown amount"} atomic units of ${payment.asset ?? "an unknown asset"} from ${payment.from ?? "an unknown sender"} to ${payment.to}.${payment.explorer ? ` Explorer: ${payment.explorer}` : ""}`,
     );
+    if (parts.severalTransfers) lines.push("This transaction has several transfers to that address. The amount above is one of them.");
     const l = payee.listing;
     const declaredCount = payee.declared_pay_tos_total;
     if (payee.status === "match" && l) {
@@ -501,6 +634,8 @@ export function refundSummary(parts: Parts): string {
       );
     } else if (payee.status === "no_declaration" && l) {
       lines.push(`Recipient: the vet402 catalog lists ${l.method} ${l.url} without a payTo, so the recipient was not compared.`);
+    } else if (payee.status === "not_checked") {
+      lines.push("Recipient: the lookup did not finish, so the recipient was not compared.");
     } else {
       lines.push(`Recipient: no listing in the vet402 catalog matches this payment, so the recipient was not compared.`);
     }
