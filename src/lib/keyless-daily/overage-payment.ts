@@ -25,9 +25,9 @@ import { verifyMppPushPayment, type MppVerifyDeps } from "@/lib/paid-check/mpp-v
 import { claimOrResend, mppCheckRefusal, mppRefusal, takeMppAnswerSlot } from "@/lib/paid-check/mpp-replay";
 import { recordOveragePayment } from "@/lib/paid-check/ledger";
 import {
-  isMppLandedLate,
+  isMppLandedUnanswered,
   keepMppUnusedPrepaidForPayment,
-  landedLatePrepaidAnswer,
+  refuseLandedUnanswered,
   unusedPrepaidAnswer,
   type MppUnusedPrepaidWriteDeps,
 } from "@/lib/paid-check/mpp-unused-prepaid";
@@ -229,10 +229,7 @@ export async function handleKeylessDailyOveragePayment(
 
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
-      if (isMppLandedLate(verified)) {
-        const kept = await keepMppUnusedPrepaidForPayment(verified, ledgerRoute, "payment_landed_late", mppDeps, deps);
-        return landedLatePrepaidAnswer(verified, kept, overageExposeHeaders());
-      }
+      if (isMppLandedUnanswered(verified)) return refuseLandedUnanswered(verified, ledgerRoute, mppDeps, deps, overageExposeHeaders());
       return mppCheckRefusal(verified.error, overageExposeHeaders()) ?? (await payment402(request, rateHeaders, verified.error, ledgerRoute));
     }
     const slot = await takeMppAnswerSlot(request, verified.signature, bindingUrlOf(request, resourceUrl), overageExposeHeaders());

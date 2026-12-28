@@ -3024,6 +3024,9 @@ paths:
         `already_paid: true` and `prepaid` is `status: unused` with `refund: on_request`.
         `payment_pending` means vet402 cannot see the transaction as final yet: send the
         same Authorization header again and do not pay again.
+        409 `transfer_checked_mismatch` means enough USDC arrived and no transfer in the
+        transaction has the exact amount of the terms. It fetches no check, and `prepaid.amount`
+        is the amount received, open for a refund. Do not pay again.
       security: []
       x-payment-info:
         price: { mode: fixed, currency: USD, amount: "0.002" }
@@ -3052,7 +3055,7 @@ paths:
         "402":
           description: "Payment required, refused (the reason is in `error`), or settle answered success:false. Nothing was settled. For `signature_does_not_match_from` and `contract_wallet_not_supported`, `detail` says what to do next. Over MPP, a 402 means vet402 found no transaction that pays the right amount to the right recipient for this challenge. When it found one, the answer is 409, 410, 429 or 503 with no payment terms."
         "409":
-          description: "payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). MPP: payment_landed_late (the transaction landed after its challenge expired) or signature_reused (the refund of the transaction was made or has started). No check and no new payment terms."
+          description: "payment_bound_to_another_request, or authorization_conflict (another signature with the same wallet and nonce). MPP: payment_landed_late (the transaction landed after its challenge expired), transfer_checked_mismatch (the money arrived and no transfer has the exact amount) or signature_reused (the refund of the transaction was made or has started). No check and no new payment terms."
         "410":
           description: "resend_window_over. The payment is made, and more than 24 hours have passed since the x402 signature or the MPP challenge expired. No new payment terms."
         "429":

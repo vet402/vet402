@@ -225,9 +225,6 @@ async function verifyOnChain(
     for (const t of transfers) {
       if (t.mint === SOLANA_USDC_MINT && t.amount === deps.expectedAmount) matched = true;
     }
-    if (transfers.length > 0 && !matched) {
-        return { error: "transfer_checked_mismatch" };
-    }
     let payer: string | null = null;
     for (const row of post) {
       if (row.mint === SOLANA_USDC_MINT && row.owner && row.owner !== deps.expectedRecipient) {
@@ -247,6 +244,11 @@ async function verifyOnChain(
       recipient: deps.expectedRecipient,
       network: SOLANA_MAINNET_CAIP2,
     };
+    // Enough USDC reached vet402, but no transfer in the tx has the exact amount. It buys no answer.
+    // The money did arrive, so the caller keeps a refund row for what was received.
+    if (transfers.length > 0 && !matched) {
+      return { ...landed, amount: payee.received.toString(), error: "transfer_checked_mismatch" as const };
+    }
     // A credential works for 24 hours after it expires, but only for a tx that landed while
     // its challenge was open. Otherwise one kept challenge would fit every later payment.
     // Checked after the amount and recipient: from here on the money did reach vet402.
@@ -503,8 +505,9 @@ export async function verifyLandedMppPull(prepared: MppPullPrepared, deps: MppVe
 /**
  * How a pull settle ended without a checked payment. `retryable` means the same
  * credential can be sent again: nothing was claimed, and the tx may still land.
+ * `landed`: the money reached vet402 and the tx buys no answer. The caller keeps a refund row.
  */
-export type MppPullFailure = { error: string; retryable: boolean };
+export type MppPullFailure = { error: string; retryable: boolean; landed?: MppVerifyOk };
 
 /** On-chain results that will not change on a retry. */
 const FINAL_VERIFY_ERRORS = new Set([
@@ -561,7 +564,10 @@ export async function settleMppPullPayment(
   for (;;) {
     const verified = await verifyOnChain(prepared.signature, prepared.expiresMs, deps, rpc, "confirmed", left());
     if (!("error" in verified)) return verified;
-    if (FINAL_VERIFY_ERRORS.has(verified.error)) return { error: verified.error, retryable: false };
+    if (FINAL_VERIFY_ERRORS.has(verified.error)) {
+      const { error, ...landed } = verified;
+      return { error, retryable: false, ...("signature" in landed ? { landed: landed as MppVerifyOk } : {}) };
+    }
     // A read right after "confirmed" can miss the tx on a lagging node. Try again while time is left.
     if (now() + pollMs >= deadlineMs) return { error: verified.error, retryable: true };
     await new Promise((r) => setTimeout(r, pollMs));

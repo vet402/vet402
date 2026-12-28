@@ -36,9 +36,9 @@ import {
 import { parseMppCredentialHeader } from "./mpp-verify";
 import { claimOrResend, mppCheckRefusal, mppPaidCheckAnswerTarget, mppRefusal, takeMppAnswerSlot } from "./mpp-replay";
 import {
-  isMppLandedLate,
+  isMppLandedUnanswered,
   keepMppUnusedPrepaidForPayment,
-  landedLatePrepaidAnswer,
+  refuseLandedUnanswered,
   unusedPrepaidAnswer,
 } from "./mpp-unused-prepaid";
 import { keepMppUnusedPrepaid, recordOveragePayment } from "./ledger";
@@ -450,17 +450,15 @@ async function answerPaidCheck(
         started,
         now,
         deps.recordOverage ?? recordOveragePayment,
+        { keepUnusedPrepaid: deps.keepUnusedPrepaid },
       );
     }
 
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
       logServerErrorSafe("paid_check_mpp_rejected", new Error(`push_verify:${verified.error}`));
-      if (isMppLandedLate(verified)) {
-        const kept = await keepMppUnusedPrepaidForPayment(verified, PAID_CHECK_ROUTE, "payment_landed_late", mppDeps, {
-          keepUnusedPrepaid: deps.keepUnusedPrepaid,
-        });
-        return landedLatePrepaidAnswer(verified, kept, exposeHeaders({}));
+      if (isMppLandedUnanswered(verified)) {
+        return refuseLandedUnanswered(verified, PAID_CHECK_ROUTE, mppDeps, { keepUnusedPrepaid: deps.keepUnusedPrepaid }, exposeHeaders({}));
       }
       const refused = mppCheckRefusal(verified.error, exposeHeaders({}));
       if (refused) return refused;
@@ -617,6 +615,7 @@ async function handleMppPull(
   started: number,
   now: () => number,
   record: typeof recordOveragePayment,
+  prepaidWrite: { keepUnusedPrepaid?: typeof keepMppUnusedPrepaid },
 ): Promise<NextResponse> {
   const prepared = await prepareMppPullPayment(authPayment, mppDeps);
   if ("error" in prepared) {
@@ -643,6 +642,9 @@ async function handleMppPull(
     const verified = await verifyLandedMppPull(prepared, { ...mppDeps, nowMs: mppDeps.nowMs ?? now });
     if ("error" in verified) {
       logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_landed:${verified.error}`));
+      if (isMppLandedUnanswered(verified)) {
+        return refuseLandedUnanswered(verified, PAID_CHECK_ROUTE, mppDeps, prepaidWrite, exposeHeaders({}));
+      }
       const refused = mppCheckRefusal(verified.error, exposeHeaders({}), prepared.signature);
       if (refused) return refused;
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
@@ -669,6 +671,10 @@ async function handleMppPull(
       return mppRefusal("payment_pending", exposeHeaders({}), { reason: settled.error, signature: prepared.signature });
     }
     logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_settle:${settled.error}`));
+    const landed = settled.landed && { ...settled.landed, error: settled.error };
+    if (landed && isMppLandedUnanswered(landed)) {
+      return refuseLandedUnanswered(landed, PAID_CHECK_ROUTE, mppDeps, prepaidWrite, exposeHeaders({}));
+    }
     const refused = mppCheckRefusal(settled.error, exposeHeaders({}), prepared.signature);
     if (refused) return refused;
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
