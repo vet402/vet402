@@ -30,7 +30,7 @@ export const SAFE_PAY_KEEPS: readonly string[] = [
   "The key stays with the payer. safePay takes an account with signTypedData, and vet402 does not receive it.",
   "vet402 holds no funds. Money moves from the payer's wallet to the seller.",
   "vet402 stores no receipt and sends nothing to the seller. The runtime decides where receipts and refund requests go.",
-  "After a payment on Base, the SDK sends vet402 the payee, transaction, amount, network, URL with its query, and authorization nonce (POST /api/v1/payments/x402). With an apiKey, vet402 keeps these, except the nonce, next to the id of that key. Without an apiKey the route answers 401 and stores none of them. 0.15.0 has no option that turns this off. To stop it, pass a fetch that answers that one POST itself with a 403. The payment and its result stay the same.",
+  "After a payment on Base, the SDK sends vet402 the payee, transaction, amount, network, URL with its query, and authorization nonce (POST /api/v1/payments/x402). With an apiKey, vet402 checks the report against the transaction on Base. A report that passes is kept, except the nonce, next to the id of that key. One that does not pass is refused and not stored. Without an apiKey the route answers 401 and stores none of it. 0.15.0 has no option that turns this off. To stop it, pass a fetch that answers that one POST itself with a 403. The payment and its result stay the same.",
 ];
 
 /** Run as written by tests/connect-snippet-runs-1223.test.ts against an official x402 seller. */
