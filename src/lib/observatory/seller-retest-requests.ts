@@ -1555,6 +1555,20 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-26",
     amountUnits: "30000",
   },
+  // 売り手の申し込み（2026-12-27 UTC・この口は初めての購入）。402 は 2026-12-27 23:53 UTC に未払いで読んだ
+  // （Base USDC の exact 1 つ・extra.name "USD Coin" / version "2"）。申し込みは「引数なし」なので、宣言の例の query は送らない。
+  {
+    id: "tensorust-2026-12-27-rate-move",
+    requestedOn: "2026-12-27",
+    sellerDomain: "prices.tensorust.com",
+    url: "https://prices.tensorust.com/v1/rate-move",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x5f2dAbA9EA8B95d86195412A24F3Ab0168791696",
+    expiresOn: "2027-01-27",
+    amountUnits: "50000",
+    sendDeclaredQuery: false,
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
