@@ -550,3 +550,7 @@ export function termsOfUrl(url: string): string[] {
   const fromHost = tokensFromHost(parsed.hostname);
   return fromHost.slice(0, 2);
 }
+
+/** 使わなかった語がある時に、候補より前で言う。候補がその語まで満たすとは限らない。 */
+export const WORDS_NOT_USED_NOTE =
+  "vet402 did not filter by the words in words_not_used, so a seller below may not cover them. Read each seller's own description before you choose one.";

@@ -27,6 +27,8 @@ export const MAX_UNMARKED = 6;
 export const MAX_CHOICES = 8;
 export const MAX_EXAMPLE_BYTES = 600;
 const MAX_VALUE_CHARS = 200;
+/** 見本を写さない理由（example_withheld）。どれに当たったかは言わない。 */
+export const WITHHELD_WHY = "A withheld example looks like a key, personal data, a link or an instruction, or is too long.";
 const MAX_DEPTH = 4;
 const MAX_NAMES = 64;
 /** 1 つの宣言で見る項目の数の上限（入れ子を掛け合わせた大きな宣言で遅くならないため）。 */
@@ -477,14 +479,14 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
   if (q.unsafe || b.unsafe || h.unsafe || p.length < holes)
     reason = "declaration_unusable. A required input in the seller's declaration has a name vet402 does not repeat. Read the seller's live 402.";
   else if (blanks.length > 0) reason = `path_value_needed. The URL has a blank to fill first: ${listOf(p)}.`;
-  else if (p.length > 0 || missing.length > 0) reason = `values_needed. Choose a value for: ${listOf([...p, ...missing])}.`;
+  else if (p.length > 0 || missing.length > 0) reason = `values_needed. Choose a value for: ${listOf([...p, ...missing])}.${missing.some((m) => m.example_withheld) ? ` ${WITHHELD_WHY}` : ""}`;
   else if (bodyOnGet)
     reason = `body_on_get. The seller describes body inputs${strayBody.some(safeName) ? ` (${strayBody.filter(safeName).slice(0, 5).join(", ")})` : ""} and the catalog lists this URL as GET. Read the seller's live 402.`;
   else if (unclear) reason = UNCLEAR;
   else if (sendsBody && body === null && bodyUnmarked && bodyOpen.length === 0)
     reason = "body_not_declared. The seller's declaration does not describe the body of this request.";
   else if (queryUnmarked || bodyUnmarked || headerUnmarked) reason = "required_not_marked. The seller lists inputs and does not mark which are required.";
-  else if (queryWithheld) reason = "example_withheld. vet402 does not repeat the example the seller declares for this request.";
+  else if (queryWithheld) reason = `example_withheld. vet402 does not repeat the example the seller declares for this request. ${WITHHELD_WHY}`;
   else if (!querySaid) reason = UNCLEAR;
   else if (method === null) reason = "method_unknown. The catalog row has no HTTP method.";
   const ready = reason === null;

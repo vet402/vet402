@@ -104,7 +104,7 @@ test("払う前の要約: do は判定と、渡された条件の照合で決ま
     assert.ok(answerSummarySchema.safeParse(s).success, name);
     assert.doesNotMatch(`${s.answer} ${s.next}`, /\b(we|our|us)\b|—|;|, not | - /i, name);
   }
-  assert.equal(beforePaySummary(record()).record.tests, "vet402's own past purchases of this listing in 30 days: 3 paid attempts, 1 delivered, 0 settled without a usable response");
+  assert.equal(beforePaySummary(record()).record.tests, "vet402's own past purchases of this listing in 30 days: 3 paid attempts, 1 delivered, 0 settled without a usable response, and 2 had no confirmed payment, or a result vet402 could not judge or caused itself");
   assert.match(beforePaySummary(rows[16]![1], {}).next, /^Unknown, neither good nor bad\./);
   assert.match(beforePaySummary(record(), { sent: { network: BASE } }).next, /call again with pay_to, asset, amount from that 402/);
   assert.match(beforePaySummary(record(), { sent: { ...SENT, amount: "10001" } }).next, /price went up/);
@@ -131,7 +131,9 @@ test("使わなかった引数: 近い名前と、お金に関わる名前か", 
 test("check_x402_seller: 要約が先頭にあり、使わなかった引数を言い、その時は pay にしない", async () => {
   setMcpDepsForTest(deps(true));
   const plain = await call("check_x402_seller", { url: URL_A, ...SENT });
-  assert.equal(Object.keys(plain.structuredContent!)[0], "summary");
+  assert.deepEqual(Object.keys(plain.structuredContent!).slice(0, 2), ["summary", "how_to_read"]);
+  const vt = plain.structuredContent!.verified_terms as { asset_symbol?: string; amount_decimal?: string };
+  assert.match(`${vt.amount_decimal} ${vt.asset_symbol}`, /^[0-9.]+ USDC$/);
   assert.equal((plain.structuredContent!.summary as { do: string }).do, "pay");
   assert.equal((plain.text.summary as { do: string }).do, "pay");
 

@@ -44,7 +44,7 @@ import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
 } from "@/lib/find/find-discovery-query";
-import { jobOf, phraseJobOf, redactFindInput, unreadWordsOf } from "@/lib/find/terms";
+import { jobOf, phraseJobOf, redactFindInput, unreadWordsOf, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
 import {
   rankPayable,
   parsePayWith,
@@ -68,7 +68,7 @@ import { listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-s
 import { maxUsdToMicros, payWithSupportsMaxUsd } from "@/lib/find/call-filter";
 import { checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
 import { noMatchOf } from "@/lib/find/find-help";
-import { hasInstructionText, redactSellerInstructions, sanitizeSellerText, SELLER_DESCRIPTION_REDACTION } from "@/lib/find/seller-text";
+import { hasInstructionText, redactSellerInstructions, sanitizeSellerText, SELLER_DESCRIPTION_REDACTION, SELLER_TEXT_MAX_CHARS, SELLER_TEXT_SHORT_CHARS, sellerDescription } from "@/lib/find/seller-text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
@@ -107,6 +107,7 @@ import type { AfterPayDeps, AfterPayResult } from "@/lib/after-pay/check";
 import { AFTER_PAY_MESSAGE, AfterPayInputFailure, parseAfterPayMcpArgs, runAfterPay } from "@/lib/after-pay/handle";
 import { productionAfterPayAnswerDeps } from "@/lib/after-pay/deps";
 import { AFTER_PAY_UNREAD_SUMMARY } from "@/lib/after-pay/summary";
+import { withReadableTerms } from "@/lib/answer-summary/check-terms";
 import { amountUnreadable, beforePaySummary } from "@/lib/answer-summary/before-pay";
 import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
@@ -426,11 +427,19 @@ export function withRelatedListings<T extends { related_listings: RelatedListing
   return out;
 }
 
+type RawText = string | null | undefined;
+
 /**
  * 大きさの上限を超える時は、行を落とす前に、下の順位の行から call_with を外す（行が減ると、選べる売り手が減る）。
  * 1 位の call_with は外さない（この答えだけで 1 件は呼べる）。外した行は GET /api/v1/find か check で読める。
  */
-function shedCallWith(out: FindSellersOutput): FindSellersOutput {
+function shedCallWith(out: FindSellersOutput, descriptions: { sellers: readonly RawText[]; untested: readonly RawText[] }): FindSellersOutput {
+  // 先に売り手の説明を、下の行から短くする（説明の長さのために、行や call_with を減らさない）。
+  for (const key of ["untested", "sellers"] as const) {
+    for (let i = out[key].length - 1; i >= 0 && Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES; i--) {
+      if (out[key][i]!.seller_description !== null) Object.assign(out[key][i]!, sellerDescriptionFields(descriptions[key][i], true, SELLER_TEXT_SHORT_CHARS));
+    }
+  }
   for (let i = out.sellers.length - 1; i > 0 && Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES; i--) {
     delete out.sellers[i]!.call_with;
   }
@@ -455,8 +464,8 @@ type SellerTextOnRow = {
  * includeSellerText が false のときは seller_description を null にし、untrusted_seller_text は出さない。
  * それ以外は untrusted_seller_text.text を、今の seller_description と同じ値にする。
  */
-export function sellerDescriptionFields(raw: string | null | undefined, includeSellerText = true): SellerTextOnRow {
-  const seller_description = redactSellerInstructions(sanitizeSellerText(raw));
+export function sellerDescriptionFields(raw: string | null | undefined, includeSellerText = true, max = SELLER_TEXT_MAX_CHARS): SellerTextOnRow {
+  const seller_description = sellerDescription(raw, max);
   if (includeSellerText === false) {
     return { seller_description: null, seller_description_untrusted: true };
   }
@@ -1698,6 +1707,7 @@ export async function findSellers(
     shedCallWith({
       query: shown,
       ...(phraseJob ? {} : wordsNotUsed),
+      ...(!phraseJob && unread.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
       sellers,
       ...excludedBlock,
       ...(sellers.length > 0
@@ -1732,7 +1742,7 @@ export async function findSellers(
             }),
           }
         : {}),
-    }),
+    }, { sellers: chosen.map((x) => x.description), untested: untested.map((x) => x.description) }),
     ["untested", "sellers"],
   );
 }
@@ -1896,7 +1906,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
           ...(parsedNet.pickOpts.network ? { network: parsedNet.pickOpts.network } : {}),
         });
         const summary = beforePaySummary(seller, { sent, unusedLimit: unusedLimit(unused) });
-        return ok({ summary, ...seller });
+        return ok({ summary, ...withReadableTerms(seller) });
       }),
   );
   server.registerTool(

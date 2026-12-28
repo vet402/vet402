@@ -298,7 +298,7 @@ function acceptNoteOf(quoted: QuotedAccept | null, recommended: RecommendedAccep
     : "vet402 reads that offer and does not purchase it.";
   return (
     `These are two different offers. recommended_accept is the cheapest one here that passes these checks: ${offerText(recommended)}. ` +
-    `quoted_accept is ${offerText(quoted)}. ${why} Paying quoted_accept pays on ${publicChainLabel(quoted.network)}.`
+    `quoted_accept shows a price vet402 can read: ${offerText(quoted)}. ${why} Paying quoted_accept pays on ${publicChainLabel(quoted.network)}.`
   );
 }
 
@@ -340,9 +340,9 @@ function bodyOf(
     what_this_checked: DIAGNOSE_WHAT_THIS_CHECKED,
     payment_record: diagnosePaymentRecordText(input.catalog),
     verdict,
+    accept_note: acceptNoteOf(quoted, recommended),
     recommended_accept: recommended,
     quoted_accept: quoted,
-    accept_note: acceptNoteOf(quoted, recommended),
     purchase_note,
     reason_codes: readOnlyPinned ? [UNSUPPORTED_ASSET_REASON] : [],
     checks,

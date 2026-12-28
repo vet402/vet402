@@ -17,7 +17,7 @@ import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatc
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
 import { amountText, ledgerAmountOf, offerAmountOf } from "./amount";
-import { amountVsLastPrice, paidAttemptsText, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
+import { amountVsLastPrice, MONEY_BEFORE_PAYING, testCountsText, UNJUDGED_ATTEMPT, unjudgedAttempts, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
 
 /** 402 に書かれた条件。amount は 402 のままの綴り（資産の最小単位）。 */
 export type SentTerms = { network?: string; pay_to?: string; asset?: string; amount?: string };
@@ -69,6 +69,26 @@ function lastText(input: BeforePayInput): string {
   return `Its last delivered purchase here was ${price ? `${amountText(price)} ` : ""}on ${publicChainLabel(vt.network)} on ${vt.verified_at.slice(0, 10)}.`;
 }
 
+/**
+ * 判定の下にある、vet402 自身の試しの数。届いていない分は、お金が動いて使える答えが無かった数と、それ以外
+ * （支払いを確かめていない・結果を決められない・vet402 側の原因）に分けて言う。全部を売り手の失敗と読ませないため。
+ */
+function strengthText(d: BeforePayInput["delivery"]): string {
+  if (!d) return "";
+  const { paid_attempts: n, delivered, settled_not_delivered: unusable, window_days: days } = d;
+  const rest = unjudgedAttempts(n, delivered, unusable);
+  if (n === 0) return ` This record shows no paid attempt here in the last ${days} days.`;
+  if (n === 1) {
+    const end = delivered === 1 ? "delivered" : unusable === 1 ? "settled without a usable response" : UNJUDGED_ATTEMPT;
+    return ` Its one paid attempt here in the last ${days} days ${end}.`;
+  }
+  return (
+    ` vet402 made ${n} paid attempts here in the last ${days} days, and ${delivered} delivered.` +
+    (unusable > 0 ? ` ${unusable} settled without a usable response.` : "") +
+    (rest > 0 ? ` ${rest} ${UNJUDGED_ATTEMPT}.` : "")
+  );
+}
+
 type Decided = { answer: string; do: SummaryDo; next: string };
 
 const RECIPIENT_REASONS: readonly TermsMismatchReason[] = ["payee_mismatch", "payee_unverified_on_rail"];
@@ -111,11 +131,12 @@ function recipientUnseen(input: BeforePayInput, sent: SentTerms): boolean {
 }
 
 function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, vs: SummaryAmountVs): Decided {
+  const strength = strengthText(input.delivery);
   if (input.pay_to_flags.length > 0) {
     return { answer: "A recipient on this answer matches an entry of a published sanctions list.", do: "do_not_pay", next: "Do not pay this URL. pay_to_flags names the entry and its source." };
   }
   if (input.recommendation === "BLOCK") {
-    return { answer: `vet402 says BLOCK. ${lastText(input)}`, do: "do_not_pay", next: "Do not pay this URL on the current record. reasons says why, and alternatives lists other sellers when vet402 has some." };
+    return { answer: `vet402 says BLOCK. ${lastText(input)}${strength}`, do: "do_not_pay", next: "Do not pay this URL on the current record. reasons says why, and alternatives lists other sellers when vet402 has some." };
   }
   // BLOCK より後に見る。名簿で止めた相手は、記録が無くても recommendation が BLOCK で、not_in_catalog は true のまま。
   if (input.not_in_catalog) {
@@ -136,15 +157,15 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   }
   if (input.recommendation === "WARN") {
     if (input.reason_codes.includes("l1_latest_failed")) {
-      return { answer: `vet402 says WARN. Its latest paid call to this seller failed. ${lastText(input)}`, do: "do_not_pay", next: "Do not pay until a newer delivery is on record, or pick another seller." };
+      return { answer: `vet402 says WARN. Its latest paid call to this seller failed. ${lastText(input)}${strength}`, do: "do_not_pay", next: "Do not pay until a newer delivery is on record, or pick another seller." };
     }
     return {
-      answer: `vet402 says WARN. ${lastText(input)}`,
+      answer: `vet402 says WARN. ${lastText(input)}${strength}`,
       do: "compare_first",
       next: `Treat this as uncertain. reasons says why. ${HOLD} Another seller with a delivered record is the other way.`,
     };
   }
-  const allow = `vet402 says ALLOW. ${lastText(input)}`;
+  const allow = `vet402 says ALLOW. ${lastText(input)}${strength}`;
   if (input.verified_terms === null) {
     return { answer: allow, do: "compare_first", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
   }
@@ -195,6 +216,7 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
     do: d.do,
     next: d.next,
     money: {
+      about: MONEY_BEFORE_PAYING,
       moved: "not_checked",
       amount: offer ? amountText(offer) : null,
       network: known,
@@ -207,7 +229,7 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
       last_paid_to: vt?.pay_to ?? null,
       last_delivered_at: vt?.verified_at ?? null,
       tests: c
-        ? `vet402's own past purchases of this listing in ${c.window_days} days: ${paidAttemptsText(c.paid_attempts)}, ${c.delivered} delivered, ${c.settled_not_delivered} settled without a usable response`
+        ? `vet402's own past purchases of this listing in ${c.window_days} days: ${testCountsText(c.paid_attempts, c.delivered, c.settled_not_delivered)}`
         : "no purchase by vet402 on record for this answer",
     },
   };

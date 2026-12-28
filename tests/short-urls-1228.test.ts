@@ -159,6 +159,7 @@ test("/find の実物: 1 件 5 行、下に払う前の決まりと JSON", () =>
    Send: query q. ready is true, and the JSON has an example value for each
    Record: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001
    Check before you pay: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fv1%2Fweather&method=GET&network=eip155%3A8453
+A paid test that did not count as delivered may have had no confirmed payment, or a result vet402 could not judge or caused itself.
 This list and ready are no clearance to pay. ready is about the request.
 Before you pay, check the one you pick: GET https://vet402.com/api/v1/check?url=<its URL, URL-encoded>&method=<its method>&network=<its network>. Then compare the recipient, asset, network and amount in the 402 you hold with verified_terms.
 ALLOW: pay when they match. WARN: hold the payment and ask your user. BLOCK: do not pay. NOT CHECKED: do not pay on it.
@@ -234,7 +235,7 @@ test("売り手の文: 改行・指示・長い住所・https でない住所・
   assert.equal(text.split("\n").filter((l) => /^\d+\. /.test(l)).length, rows.length);
   // 1 件は 4 行で、確かめる URL を組める行（evilNames の 8 件）だけ 5 行。売り手の改行で行は増えない。
   assert.equal(text.split("\n").filter((l) => l.startsWith("   Check before you pay: ")).length, evilNames.length * 2);
-  assert.equal(text.trimEnd().split("\n").length, 1 + rows.length * 4 + evilNames.length * 2 + 6);
+  assert.equal(text.trimEnd().split("\n").length, 1 + rows.length * 4 + evilNames.length * 2 + 7);
   assert.match(text, /^3\. GET address not shown here, see url in the JSON$/m);
   assert.match(text, /No USD price listed, on a network the listing does not name\. Last paid test 2026-12-28\./);
   for (const u of ["http://a.example/x", "javascript:alert(1)", "data:text/plain,x", "not a url", null]) assert.equal(shownSellerUrl(u), null);

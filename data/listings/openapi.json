@@ -36,6 +36,7 @@
             "l1": "2026-12-27T06:30:00.000Z",
             "l2": null
           },
+          "how_to_read": "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side and whose 30 days for a refund have passed, 0 when there are none.",
           "inputShapeHash": null,
           "l0_sibling_reading_note": null,
           "l0_status": "pass",
@@ -70,9 +71,10 @@
           "same_resource_listings": [],
           "spending_halted": false,
           "summary": {
-            "answer": "vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27.",
+            "answer": "vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.",
             "do": "compare_first",
             "money": {
+              "about": "The payment you have not made yet, so not_checked is no failure.",
               "amount": null,
               "amount_vs_last_price": "not_compared",
               "at": null,
@@ -99,7 +101,9 @@
           ],
           "verified_terms": {
             "amount": "10000",
+            "amount_decimal": "0.01",
             "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "asset_symbol": "USDC",
             "decimals": 6,
             "network": "eip155:8453",
             "pay_to": "0x2222222222222222222222222222222222222222",
@@ -149,6 +153,7 @@
             "l1": "2026-12-27T06:30:00.000Z",
             "l2": null
           },
+          "how_to_read": "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. refunds.paid_units: what vet402 paid on Base purchases that failed on the seller's side and whose 30 days for a refund have passed, 0 when there are none.",
           "inputShapeHash": null,
           "l0_sibling_reading_note": null,
           "l0_status": "pass",
@@ -183,9 +188,10 @@
           "same_resource_listings": [],
           "spending_halted": false,
           "summary": {
-            "answer": "vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27.",
+            "answer": "vet402 says ALLOW. Its last delivered purchase here was 0.01 USDC on Base on 2026-12-27. vet402 made 3 paid attempts here in the last 30 days, and 3 delivered.",
             "do": "compare_first",
             "money": {
+              "about": "The payment you have not made yet, so not_checked is no failure.",
               "amount": null,
               "amount_vs_last_price": "not_compared",
               "at": null,
@@ -212,7 +218,9 @@
           ],
           "verified_terms": {
             "amount": "10000",
+            "amount_decimal": "0.01",
             "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+            "asset_symbol": "USDC",
             "decimals": 6,
             "network": "eip155:8453",
             "pay_to": "0x2222222222222222222222222222222222222222",
@@ -1141,6 +1149,10 @@
           },
           "money": {
             "properties": {
+              "about": {
+                "description": "On answers before a payment.",
+                "type": "string"
+              },
               "amount": {
                 "description": "For example 0.003 USDC.",
                 "nullable": true,
@@ -1889,6 +1901,10 @@
             "nullable": true,
             "type": "object"
           },
+          "how_to_read": {
+            "description": "What l0, l1, l2 and refunds.paid_units mean. Present with a verdict.",
+            "type": "string"
+          },
           "inputShapeHash": {
             "description": "Since 2026-12-06. sha256 (hex) of the checked listing's input shape only (method, query and body field names, types, required, keys sorted). Compare it with inputShapeHash on each alternative. null outside the catalog or when the listing declares no readable input or no query/body field.",
             "nullable": true,
@@ -2126,7 +2142,7 @@
             "type": "array"
           },
           "verified_terms": {
-            "description": "pay_to, amount, decimals, asset, network and scheme of the last delivered purchase. amount is in vet402's 6-decimal unit. Multiply amount by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the amount in a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user.",
+            "description": "pay_to, amount, decimals, asset, network and scheme of the last delivered purchase. amount is in vet402's 6-decimal unit. Multiply amount by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the amount in a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user. asset_symbol and amount_decimal give the same amount as a name and a decimal number, for assets vet402 can name.",
             "nullable": true,
             "type": "object"
           }
@@ -8117,9 +8133,11 @@
                   "documentation": "https://vet402.com/docs/api",
                   "null_reasons": {
                     "payee.listings_declaring_paid_to": "not_looked_up",
+                    "payee.paid_to_listed_on": "not_looked_up",
                     "payee.past_payments": "not_looked_up"
                   },
                   "payee": {
+                    "about": "Compares who you paid with the vet402 catalog. listings_checked counts catalog rows, declared_pay_tos_total counts the recipients those rows name, and past_payments are purchases vet402 made with its own money.",
                     "declared_pay_tos": [
                       "eip155:8453:0x2222222222222222222222222222222222222222"
                     ],
@@ -8137,6 +8155,7 @@
                     "listings_checked": 1,
                     "listings_declaring_paid_to": null,
                     "paid_to": "0x2222222222222222222222222222222222222222",
+                    "paid_to_listed_on": null,
                     "past_payments": null,
                     "status": "match"
                   },
@@ -8265,6 +8284,10 @@
                     },
                     "payee": {
                       "properties": {
+                        "about": {
+                          "description": "What the counts below count.",
+                          "type": "string"
+                        },
                         "declared_pay_tos": {
                           "items": {
                             "type": "string"
@@ -8295,6 +8318,22 @@
                         "paid_to": {
                           "nullable": true,
                           "type": "string"
+                        },
+                        "paid_to_listed_on": {
+                          "description": "Looked up when status is mismatch. Up to three hosts whose current listing has paid_to as its first recipient on this chain. null with the reason none_found means no first recipient matched. A recipient further down a 402 is not searched.",
+                          "nullable": true,
+                          "properties": {
+                            "hosts": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "more_hosts": {
+                              "type": "boolean"
+                            }
+                          },
+                          "type": "object"
                         },
                         "past_payments": {
                           "description": "Set with past_payee_match. The settled purchases vet402 made of this listing to this recipient on this chain.",
@@ -12750,6 +12789,10 @@
                         "type": "string"
                       },
                       "type": "array"
+                    },
+                    "words_not_used_note": {
+                      "description": "Says that a seller below may not cover those words.",
+                      "type": "string"
                     }
                   },
                   "required": [

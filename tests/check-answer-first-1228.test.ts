@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import ts from "typescript";
+import { CHECK_HOW_TO_READ } from "@/lib/answer-summary/check-terms";
 import { beforePaySummary } from "@/lib/answer-summary/before-pay";
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
@@ -284,7 +285,7 @@ test("文字の答え: 記録が無くても判定か受取先の印があれば
   assert.ok(urlPrefixAnswerText(doc({ not_in_catalog: false }), url, false).includes(`\nNext: ${NO_RECORD_STEP}\n`));
 });
 
-test("足すのは先頭の 2 欄だけ。ほかの欄は名前・値・順とも同じで、有料の check には足さない", async () => {
+test("足すのは先頭の 2 欄と、読み方の欄（how_to_read、verified_terms の 2 欄）だけ。ほかの欄は名前・値・順とも同じで、有料の check には足さない", async () => {
   const scenes: Scene[] = [
     ...(["ALLOW", "WARN", "BLOCK"] as const).map((rec) => ({ rec, codes: ["l1_delivered"], terms: terms(BASE) })),
     { rec: "ALLOW", codes: [], terms: null, listed: false },
@@ -297,7 +298,14 @@ test("足すのは先頭の 2 欄だけ。ほかの欄は名前・値・順と�
     assert.equal(free.already_paid, ALREADY_PAID_LINE);
     assert.deepEqual(Object.keys(free.summary).slice(0, 3), ["answer", "do", "next"]);
     assert.equal("summary" in paid || "already_paid" in paid, false);
-    const old = Object.fromEntries(Object.entries(free).slice(2));
+    const { how_to_read, ...old } = Object.fromEntries(Object.entries(free).slice(2)) as Record<string, Record<string, unknown> | undefined>;
+    assert.equal(how_to_read, s.listed === false ? undefined : CHECK_HOW_TO_READ);
+    if (old.verified_terms) {
+      const { asset_symbol, amount_decimal, ...same } = old.verified_terms;
+      assert.deepEqual([asset_symbol, amount_decimal], free.summary.record.last_price!.split(" ").reverse());
+      old.verified_terms = same;
+    }
+    assert.equal("how_to_read" in paid || "asset_symbol" in ((paid as { verified_terms?: object | null }).verified_terms ?? {}), false);
     assert.equal(JSON.stringify(old), JSON.stringify(paid));
   }
 });

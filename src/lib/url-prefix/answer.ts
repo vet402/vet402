@@ -4,6 +4,7 @@
 // 売り手が書いた文は出さない。出すのはここと REASON_TEXT の決まった文、数、日時、住所、vet402.com の URL だけ。
 // ============================================================
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
+import { UNJUDGED_ATTEMPT, unjudgedAttempts } from "@/lib/answer-summary/summary";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
 import { reasonTextOf } from "@/lib/decision/reason-text";
@@ -45,12 +46,14 @@ function verdictReason(check: CheckJson): string {
   return text ? withAsyncResultNote(code!, text) : "The reason codes are in the JSON.";
 }
 
-function paidTestsLine(d: VerdictCardData): string {
+function paidTestsLine(d: VerdictCardData, unusable: number): string {
   if (d.paidAttempts === null || d.delivered === null) return "Paid tests: none on record";
   const span = d.windowDays === null ? "" : ` in the last ${d.windowDays} days`;
   const waiting = d.awaitingConfirmation > 0 ? `, ${d.awaitingConfirmation} awaiting confirmation on chain` : "";
   if (d.paidAttempts === 0) return `Paid tests: 0${span}${waiting}`;
-  return `Paid tests: ${d.delivered} of ${d.paidAttempts} delivered${span}${waiting}`;
+  const rest = unjudgedAttempts(d.paidAttempts, d.delivered, unusable);
+  const missed = [...(unusable > 0 ? [`${unusable} settled without a usable response`] : []), ...(rest > 0 ? [`${rest} ${UNJUDGED_ATTEMPT}`] : [])];
+  return [`Paid tests: ${d.delivered} of ${d.paidAttempts} delivered${span}${waiting}`, ...missed].join(". ");
 }
 
 function priceLine(d: VerdictCardData): string {
@@ -75,7 +78,7 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
   const lines = [
     verdictLine(check, dropped),
     `Last delivery: ${check.not_in_catalog ? "none on record" : lastDeliveredLabel(d)}`,
-    paidTestsLine(d),
+    paidTestsLine(d, check.delivery?.settled_not_delivered ?? 0),
     priceLine(d),
     `Next: ${dropped ? `${URL_PREFIX_FULL_URL_NEXT} ` : ""}${next}`,
     `Record: ${check.record_url ?? "none yet"}`,

@@ -9,6 +9,7 @@ import { withNoindex } from "@/lib/api/public-read-robots";
 import { httpsUrlValidationError } from "@/lib/mcp/schemas";
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { beforePaySummary } from "@/lib/answer-summary/before-pay";
+import { withReadableTerms } from "@/lib/answer-summary/check-terms";
 import { notCheckedSummary } from "@/lib/answer-summary/not-checked";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT } from "@/lib/mcp/text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
@@ -228,7 +229,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     const lead = route
       ? { summary: beforePaySummary(out, { sent: { network: networkRaw?.trim() || undefined }, mouth: "rest" }), already_paid: ALREADY_PAID_LINE }
       : {};
-    const answer = route ? { ...lead, ...withShortNotes(withReceipt) } : withReceipt;
+    const answer = route ? { ...lead, ...withShortNotes(withReadableTerms(withReceipt)) } : withReceipt;
     const body = invalidKey
       ? { ...answer, api_key: CHECK_INVALID_KEY_NOTICE }
       : options.keyHint

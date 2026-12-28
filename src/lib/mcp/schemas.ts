@@ -373,6 +373,8 @@ export const verifiedTermsSchema = z
     scheme: z.enum(["exact", "charge"]),
     protocol: z.enum(["x402", "mpp"]),
     verified_at: z.string(),
+    asset_symbol: z.string().optional(),
+    amount_decimal: z.string().optional(),
   })
   .strict();
 
@@ -933,6 +935,7 @@ export const relatedListingSchema = z
 export const checkSellerOutput = z
   .object({
     summary: answerSummarySchema.optional(),
+    how_to_read: z.string().optional(),
     evidence_age: evidenceAgeSchema.nullable(),
     canonical_url: z.string().nullable(),
     method: z.string().nullable(),
@@ -1284,6 +1287,7 @@ export const findSellersOutput = z
     note: z.string().nullable().optional(),
     known_jobs: z.array(z.string()).optional(),
     words_not_used: z.array(z.string()).optional().describe("Words in query that no use was read from. They leave no seller out."),
+    words_not_used_note: z.string().optional(),
     no_match: z
       .object({
         reason: z.enum(["no_use_read", "no_delivered_seller", "none_within_filters", "blocked_by_check"]),
@@ -1450,6 +1454,7 @@ export const checkAfterPaymentOutput = z
     payment: checkPaymentProofOutput,
     payee: z
       .object({
+        about: z.string(),
         status: z.enum(["match", "payee_match_asset_unverified", "past_payee_match", "mismatch", "no_listing", "no_declaration", "not_checked"]),
         paid_to: z.string().nullable(),
         listing: z
@@ -1471,6 +1476,7 @@ export const checkAfterPaymentOutput = z
           .object({ settled_payments: z.number().int(), last_settled_at: z.string().nullable() })
           .strict()
           .nullable(),
+        paid_to_listed_on: z.object({ hosts: z.array(z.string()), more_hosts: z.boolean() }).strict().nullable(),
       })
       .strict(),
     delivery: z

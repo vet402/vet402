@@ -74,12 +74,12 @@ const SHORT: Record<string, (out: Json) => Json> = {
   check_after_payment: (o) => ({
     ...pick(o, ["summary"]),
     payment: pick(o.payment, ["network", "tx", "status", "asset", "amount", "to", "ambiguous", "explorer"]),
-    payee: { ...pick(o.payee, ["status", "paid_to"]), listing: (o.payee as Json | undefined)?.listing ? pick((o.payee as Json).listing, ["url"]) : null },
+    payee: { ...pick(o.payee, ["status", "paid_to", ...((o.payee as Json | undefined)?.paid_to_listed_on ? ["paid_to_listed_on"] : [])]), listing: (o.payee as Json | undefined)?.listing ? pick((o.payee as Json).listing, ["url"]) : null },
     refund_basis: o.refund_basis,
     ...pick(o, ["as_of"]),
   }),
   find_x402_sellers: (o) => ({
-    ...pick(o, ["note", "known_jobs", "words_not_used", "no_match", "excluded_block"]),
+    ...pick(o, ["note", "known_jobs", "words_not_used", "words_not_used_note", "no_match", "excluded_block"]),
     sellers: rows(o.sellers, ["url", "price_usd", "network", "delivered_30d", "paid_attempts_30d", "seller_description", "seller_description_untrusted", "pay_with", "check", "call_with"], 10).map(shortCall),
     untested: rows(o.untested, ["url", "price_usd", "network"], 10),
     ...pick(o, ["next_action", "truncated"]),

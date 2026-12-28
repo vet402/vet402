@@ -20,8 +20,9 @@ import { uuidArray } from "@/lib/find/pay-with";
 import { readPaymentProof, type PaymentProof } from "@/lib/payment-proof/handle";
 import { resolve, type EndpointRef } from "@/lib/resolve/lookup";
 import { rowsOf } from "@/lib/settlements/upsert";
+import { shownSellerUrl } from "@/lib/short-url/seller-url";
 import { keepAliveUntilSettled } from "@/lib/util/after-response";
-import { AfterPayReadUnfinished, declaredFromAccept, sameNetwork, type AfterPayCandidate, type AfterPayDeliveryQuery, type AfterPayDeps, type PastPayee } from "./check";
+import { AfterPayReadUnfinished, declaredFromAccept, sameNetwork, type AfterPayCandidate, type AfterPayDeliveryQuery, type AfterPayDeps, type PastPayee, type PayToHosts } from "./check";
 import type { LastDelivered, Looked } from "./summary";
 
 const ROWS_MAX = 50;
@@ -104,6 +105,43 @@ async function listingsByPayee(payeeId: string): Promise<AfterPayCandidate[]> {
     ),
   );
   return rows.map(candidateOfRow);
+}
+
+const PAY_TO_ROWS_MAX = 200;
+const PAY_TO_HOSTS_SHOWN = 3;
+
+/**
+ * 受取先を先頭に掲げる今の掲載のホスト（payee_id で 1 回引く。行の数で切る）。
+ * 1 つの受取先に数万行ある時、計画は表を頭から読むが 200 行で止まる（8.8 万行の受取先で 4.3 ms・2026-12-28 の実測）。
+ * 状態は SQL で絞らない: 当たる行が減ると、止まるまでに読む量が増える。
+ */
+export async function payToHosts(payeeId: string): Promise<PayToHosts | null> {
+  const db = getDb();
+  if (!db) throw new AfterPayReadUnfinished("no_db");
+  const rows = rowsOf<{ url: string; status: string }>(
+    await timedDbExecute(() =>
+      db.execute(sql`SELECT coalesce(canonical_url, resource_url) AS url, status FROM x402_endpoints WHERE payee_id = ${payeeId} LIMIT ${PAY_TO_ROWS_MAX}`),
+    ),
+  );
+  return payToHostsOf(rows);
+}
+
+/** 行の数の多いホストから 3 つ。今の掲載が無ければ null。上限まで読んで今の掲載が無い時は、無いと言えないので投げる。 */
+export function payToHostsOf(rows: readonly { url: string; status: string }[]): PayToHosts | null {
+  const full = rows.length >= PAY_TO_ROWS_MAX;
+  const active = rows.filter((r) => r.status === "active");
+  if (active.length === 0) {
+    if (full) throw new AfterPayReadUnfinished("pay_to_rows_max");
+    return null;
+  }
+  const counts = new Map<string, number>();
+  for (const r of active) {
+    // ホストの名前も売り手の選んだ文字なので、住所と同じ関門を通す。
+    const shown = shownSellerUrl(URL.canParse(r.url) ? new URL("/", r.url).href : r.url);
+    if (shown) counts.set(new URL(shown).hostname, (counts.get(new URL(shown).hostname) ?? 0) + 1);
+  }
+  const hosts = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([host]) => host);
+  return { hosts: hosts.slice(0, PAY_TO_HOSTS_SHOWN), more_hosts: full || hosts.length > PAY_TO_HOSTS_SHOWN || hosts.length === 0 };
 }
 
 /**
@@ -217,6 +255,7 @@ export function productionAfterPayAnswerDeps(): AfterPayDeps | null {
       }
     },
     lastDelivered,
+    payToHosts,
     paidAt: (payment) => paidAt(payment),
     budgetMs: AFTER_PAY_BUDGET_MS,
   };
