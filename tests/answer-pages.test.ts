@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
+import { NextRequest } from "next/server";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import sitemap from "@/app/sitemap";
@@ -14,7 +15,9 @@ import { AnswerBody } from "@/components/blog/AnswerBody";
 import { BEFORE_PAY_PASS, BEFORE_PAY_SCRIPT, BEFORE_PAYING_BLOCKS } from "@/lib/answers/before-paying";
 import { answerBlocksMarkdown, renderAnswerMarkdown } from "@/lib/answers/markdown";
 import { PAID_NO_RESPONSE_BLOCKS } from "@/lib/answers/paid-no-response";
-import { ANSWER_POSTS, BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG } from "@/lib/answers/posts";
+import { ANSWER_PATHS, ANSWER_POSTS, BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG } from "@/lib/answers/posts";
+import { proxy } from "@/proxy";
+import { GET as getNegotiated } from "@/app/md/[...path]/route";
 import { AFTER_PAY_SAMPLE, SELLER_SAMPLE } from "@/lib/answers/samples";
 import { inlineParts, type AnswerBlock } from "@/lib/answers/types";
 import { whichWorkBlocks, whichWorkDescription } from "@/lib/answers/which-work";
@@ -251,6 +254,25 @@ test("canonical・.md への案内・題と説明の長さ・sitemap・RSS・llm
   }
   assert.ok(whichWorkDescription(record)!.length <= 160);
   for (const f of ["posts", "before-paying", "paid-no-response", "which-work"]) assert.ok(claims.includes(`"${f}"`), f);
+});
+
+test("入口（proxy）は記事の .md を止めず、道具で読む頁の URL には同じ文字を返す。ほかの記事の .md は 404 のまま", async () => {
+  const go = (path: string, accept: string) => proxy(new NextRequest(`https://vet402.com${path}`, { headers: { "user-agent": "curl/8.7.1", accept } }));
+  assert.deepEqual(ANSWER_PATHS, ANSWER_POSTS.map((p) => `/blog/${p.slug}`));
+  const llms = readFileSync("public/llms.txt", "utf8");
+  for (const path of ANSWER_PATHS) {
+    assert.ok(llms.includes(`https://vet402.com${path}.md`), path);
+    const named = await go(`${path}.md`, "*/*");
+    assert.equal(named.status, 200, path);
+    assert.equal(named.headers.get("x-middleware-next"), "1", path);
+    assert.equal((await go(path, "*/*")).headers.get("x-middleware-rewrite"), `https://vet402.com/md${path}`);
+    assert.equal((await go(path, "text/html")).headers.get("x-middleware-rewrite"), null);
+    const text = await getNegotiated(new Request(`https://vet402.com/md${path}`), { params: Promise.resolve({ path: path.slice(1).split("/") }) });
+    assert.equal(text.status, 200, path);
+    assert.match(text.headers.get("cache-control") ?? "", /no-store/);
+    assert.ok((await text.text()).includes(`HTML: https://vet402.com${path}`), path);
+  }
+  assert.equal((await go("/blog/what-is-x402.md", "*/*")).status, 404);
 });
 
 test(".md は記事の頁を canonical に指す。読めない時の版は写しに残さない。.md の無い記事と無い slug は 404", async () => {

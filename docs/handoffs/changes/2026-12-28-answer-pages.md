@@ -19,6 +19,8 @@
 2. `npx tsx --test tests/answer-pages.test.ts tests/claims-registry.test.ts`、commit。
 3. commit の後に `npx tsx scripts/sitemap-lastmod.ts`。差分が出たら、もう 1 つ commit する。
 
+文字の版の入口: `.md` のある記事の住所は `ANSWER_PATHS`（`posts.ts`）。`src/lib/front-door/paths.ts` がこれを読み、`.md` を 404 にせず、道具で頁の URL を読んだ時も同じ文字を返す。
+
 なぜ:
 
 - /errors は「エラー文を持っている人」の入口。こちらは「払う前に確かめたい」「払ったのに返事が無い」「どれが動くのか」と聞く人と AI の入口で、答えを最初の段落に置く。

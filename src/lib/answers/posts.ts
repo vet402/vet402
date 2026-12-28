@@ -1,6 +1,6 @@
 // ============================================================
 // 表とコードの載る記事の、一覧・検索・構造化データに使う欄。本文は before-paying.ts・paid-no-response.ts・which-work.ts。
-// 入口: ANSWER_POSTS、BEFORE_PAYING_SLUG、PAID_NO_RESPONSE_SLUG、WHICH_WORK_SLUG。
+// 入口: ANSWER_POSTS、ANSWER_PATHS、BEFORE_PAYING_SLUG、PAID_NO_RESPONSE_SLUG、WHICH_WORK_SLUG。
 // 測った数字はここに書かない（一覧と RSS は DB を読まない）。公開の日は PUBLISHED の 1 か所。
 // ============================================================
 import type { BlogPost } from "@/lib/blog";
@@ -18,6 +18,9 @@ const link = {
   errors: { href: "/errors", label: "x402 payment errors" },
   safety: { href: "/x402/agent-payment-safety", label: "stop an AI agent before it pays a seller that does not deliver" },
 };
+
+/** `.md` のある記事の住所。proxy と /md の route が読む（src/lib/front-door/paths.ts）。 */
+export const ANSWER_PATHS: readonly string[] = [BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG].map((slug) => `/blog/${slug}`);
 
 export const ANSWER_POSTS: BlogPost[] = [
   {
