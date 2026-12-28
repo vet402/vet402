@@ -1,5 +1,6 @@
 // GET /api/v1/diagnose — 未掲載 URL の 402 を 1 回読んで検査する。支払わない。
 import { NextResponse } from "next/server";
+import { errorBody } from "@/lib/api/error-body";
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { UNSAFE_TARGET_FIX } from "@/lib/diagnose/fix-steps";
@@ -46,9 +47,20 @@ export async function handleDiagnose(request: Request, { hostLimit = sellerHostR
   const limited = await hostLimit(new URL(urlRaw).hostname);
   if (!limited.allowed) {
     const headers = withNoindex({ "Cache-Control": "no-store", "Retry-After": String(limited.retryAfter ?? 60) });
-    if (limited.unavailable) return NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers });
+    if (limited.unavailable) {
+      return NextResponse.json(
+        errorBody({
+          error: "temporarily_unavailable",
+          message: "vet402 could not count its reads of this seller host, so it did not read it. This says nothing about the seller. Send the same request again after Retry-After seconds.",
+        }),
+        { status: 503, headers },
+      );
+    }
     return NextResponse.json(
-      { error: "rate_limited", message: `vet402 reads one seller host up to ${SELLER_HOST_LIMIT} times a minute, counted across callers. Send this request again after Retry-After seconds.` },
+      errorBody({
+        error: "rate_limited",
+        message: `vet402 reads one seller host up to ${SELLER_HOST_LIMIT} times a minute, counted across callers. Send this request again after Retry-After seconds.`,
+      }),
       { status: 429, headers },
     );
   }
