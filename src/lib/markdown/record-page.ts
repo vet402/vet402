@@ -8,6 +8,7 @@ import { paymentChainLabel, receiptNetwork } from "@/lib/observatory/chains";
 import { purchaseShownAsWithdrawn, withdrawnFromCatalogSentence, WITHDRAWN_FROM_CATALOG } from "@/lib/observatory/l0-verdict";
 import { isPathTemplate } from "@/lib/observatory/path-template";
 import type { EndpointDetail } from "@/lib/observatory/reader";
+import { blockFixMarkdown, probeDetailShown, type BlockFix } from "@/lib/sellers/block-fix";
 import { SITE_URL } from "@/lib/site-url";
 import { urlPrefixAnswerText } from "@/lib/url-prefix/answer";
 import { declaredUsdcAmount } from "@/lib/verdict/card-data";
@@ -40,11 +41,14 @@ export function renderRecordMarkdown(input: {
   check: CheckJson | null;
   /** purchases と同じ並びの「どちらの側か」。読めなければ null。 */
   sideWords: readonly (string | null)[];
+  /** BLOCK を決めた理由ごとの、理由・鍵・直し方・外れる条件。 */
+  blockFixes?: readonly BlockFix[];
 }): string {
-  const { detail, check, sideWords } = input;
+  const { detail, check, sideWords, blockFixes = [] } = input;
   const { endpoint, l1, purchases, probes } = detail;
   const page = `${SITE_URL}/observatory/e/${endpoint.id}`;
   const usdc = declaredUsdcAmount(endpoint.priceAmount, endpoint.network, endpoint.priceAsset);
+  const probeDetail = detail.publishedVerdict === "fail" ? probeDetailShown(probes[0]?.reasonDetail) : null;
   const rows = purchases.slice(0, RECORD_MD_PURCHASES).map((p, i) => {
     const network = receiptNetwork(p.network, endpoint.network);
     const tx = p.txHash ?? p.gatewayBatchTx;
@@ -65,13 +69,14 @@ export function renderRecordMarkdown(input: {
     verdictPart(detail, check),
     ...(detail.publishedVerdict === "withdrawn" ? [withdrawnFromCatalogSentence()] : []),
     ...(endpoint.isOperatorEndpoint ? ["This is vet402's own endpoint. It is excluded from the network measurements, and vet402 does not buy from it."] : []),
+    ...(blockFixes.length > 0 ? ["## If you run this URL: why BLOCK, and how to fix it", blockFixMarkdown(blockFixes)] : []),
     "## What the catalog declares",
     [
       `- Network: ${oneWord(endpoint.network)}`,
       `- Paid to: ${oneWord(endpoint.payTo)}`,
       `- Price: ${usdc ? `${usdc} USDC` : endpoint.priceAmount ? `${oneWord(endpoint.priceAmount)} base units` : "not stated"}`,
       `- Catalog status: ${endpoint.status}`,
-      `- Last free probe: ${probes[0] ? `${detail.publishedVerdict}, ${minute(probes[0].probedAt)}` : "none on record"}`,
+      `- Last free probe: ${probes[0] ? `${detail.publishedVerdict}, ${minute(probes[0].probedAt)}${probeDetail ? `. ${probeDetail}` : ""}` : "none on record"}`,
       "The seller can change these terms. Compare them with the 402 you receive.",
     ].join("\n"),
     "## Paid calls vet402 made",

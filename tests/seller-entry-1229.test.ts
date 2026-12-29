@@ -61,7 +61,7 @@ test("売り手の文字: 数・新しい掲載・記録の住所・次の道だ
   assert.ok(text.includes(`${fixMode(MODE).title} (on 2026-12-20, Base). ${fixMode(MODE).fix}`));
   assert.match(text, /no verdict\. For the verdict on one URL: GET https:\/\/vet402\.com\/api\/v1\/check/);
   assert.match(text, /https:\/\/vet402\.com\/docs\/sellers\.md/);
-  assert.match(sellerHostText("shop.example", page([listing(1, "none", null)])), /: not tried yet\n/);
+  assert.match(sellerHostText("shop.example", page([listing(1, "none", null)])), /: no paid try on record, on Base or another chain\n/);
 });
 
 test("売り手の文字: 照合待ちを失敗と書かず、売り手の側の数には見直し中の印を付け、目録から消えた行を責めない", () => {
