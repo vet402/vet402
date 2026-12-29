@@ -21,6 +21,9 @@ export function parseL2Detail(v: unknown): PurchaseInput["l2Detail"] {
     responseHash: o.responseHash,
     reason: typeof o.reason === "string" ? o.reason : null,
   ...(liveOutputExample ? { liveOutputExample } : {}),
+    ...(o.catalogRequired !== undefined
+      ? { catalogRequired: Array.isArray(o.catalogRequired) && o.catalogRequired.every((k): k is string => typeof k === "string") ? o.catalogRequired : null }
+      : {}),
   };
 }
 
@@ -40,7 +43,14 @@ export type PurchaseInput = {
     responseHash: string;
     reason?: string | null;
     liveOutputExample?: { exampleHash: string | null } | null;
+    /** 2026-12-30: 購入の時の目録の必須の印。記録の無い行は undefined、読み切れない形は null。 */
+    catalogRequired?: string[] | null;
   } | null;
+  /**
+   * 2026-12-30.1: 購入の時の 402 の出力の schema の節と見本（L2 = mismatch の行だけ読む）。
+   * 欠けたキーに必須の印があるかを見る材料（missingKeysOnlyInExample）。公開面には出さない。
+   */
+  live402Output?: { outputNode: unknown; example: unknown } | null;
   /**
    * 2026-09-29: 支払い付き応答の本文の先頭 500 文字（raw_response_meta.bodyHead）。L2 = mismatch の行だけ読む。
    * 印の無い古い mismatch を読み直す材料（legacyL2SchemaOf）。公開面には出さない。

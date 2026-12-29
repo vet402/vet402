@@ -1,7 +1,7 @@
 // Rules-only decision CLI. One JSON object on stdin, one JSON object on stdout.
 // No database, no network, no environment.
 import { decidePayee, decidePayer, type PayeeOptions, type PayerOptions } from "../src/lib/decision/rules";
-import { rulesVersionAt } from "../src/lib/decision/rules-version";
+import { l2ExampleMismatchAt, rulesVersionAt } from "../src/lib/decision/rules-version";
 import type { BuyerFacts, SellerFacts } from "../src/lib/decision/types";
 import { pathToFileURL } from "node:url";
 
@@ -17,6 +17,7 @@ type Input = {
   l0UnverifiedCause?: string | null;
   l1Timeline?: PayerOptions["l1Timeline"];
   l2ConformNoRequiredKeys?: boolean;
+  l2ExampleMismatch?: boolean;
 };
 
 function asNow(value: unknown, required: boolean): Date | undefined {
@@ -44,6 +45,7 @@ export function decisionFromInput(input: Input): { recommendation: string; reaso
       ...(input.l0UnverifiedCause !== undefined ? { l0UnverifiedCause: input.l0UnverifiedCause } : {}),
       ...(input.l1Timeline !== undefined ? { l1Timeline: input.l1Timeline } : {}),
       ...(input.l2ConformNoRequiredKeys !== undefined ? { l2ConformNoRequiredKeys: input.l2ConformNoRequiredKeys } : {}),
+      ...(input.l2ExampleMismatch !== undefined ? { l2ExampleMismatch: l2ExampleMismatchAt(input.l2ExampleMismatch, now ?? new Date()) } : {}),
       ...(now ? { now } : {}),
     };
     const versionAt = rulesVersionAt(now ?? new Date());

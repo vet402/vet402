@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { rulesVersionAt, RESEARCH_DATASET_RULES_AT, type Integrity13Release } from "@/lib/decision/rules-version";
+import { L2_EXAMPLE_KEYS_RULES_ROW, rulesVersionAt, RESEARCH_DATASET_RULES_AT, type Integrity13Release } from "@/lib/decision/rules-version";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
 import { publishedDecisionRulesVersion, decisionRulesTextAt } from "@/lib/decision/rules-text";
 import { buildEvidencePack } from "@/lib/observatory/evidence-pack";
@@ -172,8 +172,8 @@ test("(b) release: before 2026-12-05 stays on prior; at and after 2026-12-05 use
 test("(b2) scheduled release: boundary readers flip with the same release object", () => {
   assert.equal(rulesVersionAt(SAMPLE_BEFORE, SAMPLE), PRIOR);
   assert.equal(rulesVersionAt(SAMPLE_AFTER, SAMPLE), SAMPLE.version);
-  // 本番の読み手は本番の版の表（2030 には LATER_RULES_ROWS の 2026-12-27.2）。
-  assert.equal(publicRulesVersion(SAMPLE_AFTER), "2026-12-27.2");
+  // 本番の読み手は本番の版の表（2030 には LATER_RULES_ROWS の 2026-12-30.1）。
+  assert.equal(publicRulesVersion(SAMPLE_AFTER), L2_EXAMPLE_KEYS_RULES_ROW.version);
   assert.equal(publishedDecisionRulesVersion(SAMPLE_AFTER, SAMPLE), SAMPLE.version);
   assert.match(decisionRulesTextAt(SAMPLE_AFTER, SAMPLE), new RegExp(`^Rules ${SAMPLE.version.replace(/\./g, "\\.")}`));
   assert.equal(
@@ -188,7 +188,7 @@ test("(b2) scheduled release: boundary readers flip with the same release object
         csv_url: "https://vet402.com/api/v1/reports/2030-06.csv",
       },
     }).rules_version,
-    "2026-12-27.2",
+    L2_EXAMPLE_KEYS_RULES_ROW.version,
     "evidence-pack stamps the production schedule",
   );
 });

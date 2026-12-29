@@ -26,6 +26,7 @@ import { rowsOf } from "@/lib/settlements/upsert";
 import { L0_SIBLING_READING_NOTE, l2EvidenceOf, loadSellerFacts, type SellerFactsLoaded } from "./seller-facts";
 import { loadBuyerFacts } from "./buyer-facts";
 import { decidePayer, decidePayee, l1BasisOf, type L1Basis, type Recommendation, type PayerOptions } from "./rules";
+import { l2ExampleMismatchAt } from "./rules-version";
 import { publicRulesVersion } from "./rules-version-public";
 import {
   attachSellerRefundsToDecision,
@@ -536,8 +537,11 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
       }
       const registry = await waitRegistryOf();
       const tBuild = req.missTiming ? performance.now() : 0;
+      // 版の門（l2ExampleMismatchAt）と、答えに刻む rules_version・scoredAt を同じ時刻で決める。
+      const now = new Date();
       const built = buildDecision({
         role: "payer",
+        now,
         subject,
         spendingHalted: halt.halted,
         facts: loaded.facts,
@@ -553,6 +557,7 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
           l1Timeline: loaded.l1Timeline,
           l2ConformNoRequiredKeys: loaded.l2ConformNoRequiredKeys,
           l2ConformBinaryMedia: loaded.l2ConformBinaryMedia,
+          l2ExampleMismatch: l2ExampleMismatchAt(loaded.l2ExampleMismatch, now),
           paytoChange: loaded.paytoChange ?? null,
         },
         score,

@@ -79,11 +79,12 @@ if (!TEST_DB) {
         status: 402,
         headers: { "content-type": "application/json", "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(challengeDoc(n))).toString("base64") },
       });
-    /** seller1 = 40 KB の JSON、seller2 = 上限を超える JSON、seller3 = 上限の内側で閉じない JSON。 */
+    /** seller1 = 40 KB の JSON、seller2 = 上限を超える JSON、seller3 = 上限の内側で閉じない JSON、seller6 = 宣言した items が無い JSON。 */
     const BODIES: Record<string, string> = {
       "1": longJson(40_000),
       "2": longJson(L1_PAID_BODY_CAP_BYTES + 10_000),
       "3": '{"count": 3, "items": [1, 2',
+      "6": '{"count": 3}',
     };
     /** seller4 = 途中まで送って切れる本文、seller5 = 1 バイトも送らずに切れる本文。 */
     const failingStream = (chunk: string) => {
@@ -118,7 +119,7 @@ if (!TEST_DB) {
       });
     };
 
-    const items = [item(1), item(2), item(3), item(4), item(5)];
+    const items = [item(1), item(2), item(3), item(4), item(5), item(6)];
     await db.execute(
       sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_l0_probes, x402_delisting_events, x402_payee_watchers, x402_l1_purchases, observed_purchases`,
     );
@@ -167,7 +168,18 @@ if (!TEST_DB) {
       const l2 = r.meta.l2 as { reason: string; missing: string[] };
       assert.equal(l2.reason, "unparseable");
       assert.deepEqual(l2.missing, []);
+      assert.equal("catalogRequired" in l2, false, "欠けたキーの無い行には目録の必須の印を残さない");
       assert.equal("bodyTruncated" in r.meta, false);
+    });
+
+    await t.test("欠けたキーを記録した mismatch は、照合した時の目録の必須の印（catalogRequired）も残す", async () => {
+      const r = await rowFor(6);
+      assert.equal(r.l2_schema, "mismatch");
+      const l2 = r.meta.l2 as { reason: string; missing: string[]; catalogRequired?: unknown };
+      assert.equal(l2.reason, "missing_keys");
+      assert.deepEqual(l2.missing, ["items"]);
+      assert.deepEqual(l2.catalogRequired, ["count", "items"]);
+      assert.equal("catalogRequired" in ((await rowFor(1)).meta.l2 as object), false);
     });
 
     await t.test("途中まで受け取って切れた本文は not_checked（body_read_error）。0 バイトなら従来どおり。中身は届いていない扱いのまま", async () => {
