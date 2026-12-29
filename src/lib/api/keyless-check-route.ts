@@ -40,6 +40,7 @@ import { OVERAGE_EXPOSE_HEADERS } from "@/lib/keyless-daily/x402-response";
 import { PUBLIC_READ_CORS_HEADERS, applyPublicReadCors } from "@/lib/api/public-read-cors";
 import { recordCheckRouteHostLookup } from "@/lib/api/host-lookup";
 import { PRESIGN_MAX_BODY_BYTES } from "@/lib/api/presign-handler";
+import { recordEntryRefusal } from "@/lib/kpi/entry-counts";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 
@@ -300,7 +301,7 @@ export async function handleKeylessCheckRoute(
   const recordKeylessFreeUsage = () => {
     if (!keyless) return;
     recordClientUsage(request.headers, usageRoute, usage.network);
-    if (gateRoute === "rest:check" || gateRoute === "rest:decision") scheduleKeylessCallerRecord(request.headers);
+    if (gateRoute === "rest:check" || gateRoute === "rest:decision") scheduleKeylessCallerRecord(request.headers, usageRoute);
   };
   const dailyLedgerRoute = DAILY_LEDGER_ROUTE[gateRoute];
   if (dailyLedgerRoute && keylessDailyEnabled()) {
@@ -323,8 +324,10 @@ export async function handleKeylessCheckRoute(
       headers.set("Cache-Control", "private, no-store");
       // 枠の先でも、付いてきた鍵の扱いを無料の答えと同じヘッダで言う（2026-12-28）。
       if (keyNotice) headers.set(KEY_STATUS_HEADER, keyStatusHeaderValue(await loadKeyAttempt()));
-      await settleQuota(daily.status, headers, jsonBody(rawBody));
+      const dailyBody = jsonBody(rawBody);
+      await settleQuota(daily.status, headers, dailyBody);
       recordCheckRouteHostLookup(request, gateRoute, daily.status, hasValidKey);
+      recordEntryRefusal(request.headers, usageRoute, daily.status, dailyBody);
       const out = new Response(rawBody, { status: daily.status, headers });
       return gateRoute === "rest:check" ? withCheckCors(out, true) : out;
     }
@@ -339,7 +342,7 @@ export async function handleKeylessCheckRoute(
   if (res.status === 200 && keyless) {
     recordClientUsage(request.headers, usageRoute, usage.network);
     // 週ごとの呼び手の数（/stats/keyless-callers）は check と decision だけを数える（公開の説明どおり）。
-    if (gateRoute === "rest:check" || gateRoute === "rest:decision") scheduleKeylessCallerRecord(request.headers);
+    if (gateRoute === "rest:check" || gateRoute === "rest:decision") scheduleKeylessCallerRecord(request.headers, usageRoute);
   }
 
   const headers = new Headers(res.headers);
@@ -383,6 +386,7 @@ export async function handleKeylessCheckRoute(
     });
   }
   await settleQuota(res.status, headers, parsedBody);
+  recordEntryRefusal(request.headers, usageRoute, res.status, parsedBody);
   recordCheckRouteHostLookup(request, gateRoute, res.status, res.status === 200 && tracksKeyedDecision && (await loadKeyId()) !== null);
   const out = new Response(rawBody, { status: res.status, headers });
   return gateRoute === "rest:check" ? applyPublicReadCors(out) : out;
