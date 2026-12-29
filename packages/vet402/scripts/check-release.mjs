@@ -1,11 +1,14 @@
 // Runs before `npm publish` of this package (prepublishOnly) and stops it when `setup` would not work for the people who
 // install it. setup starts a fixed version of @vet402/mcp-server, and both read the wallet through @vet402/sdk/wallet.
-// The order of a release: @vet402/sdk, then @vet402/mcp-server, then vet402.
+// The order of a release: @vet402/sdk, then vet402 with `--tag next`, then @vet402/mcp-server, which depends on vet402, then
+// `npm dist-tag add vet402@<version> latest`. Without --tag next everybody would get a setup whose server is not there yet.
+// With `--latest` it is run by hand before that last step.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { MCP_SERVER_VERSION, VIEM_VERSION } from "../dist/setup-apps.js";
+import { MCP_SERVER_VERSION } from "../dist/setup-apps.js";
 
 const WALLET = "./wallet";
+const first = process.env.npm_config_tag === "next" && !process.argv.includes("--latest");
 const own = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 /** The published versions that match, or an empty list. An npm that gives no answer stops the release too. */
@@ -33,9 +36,9 @@ function sdkHasWallet(who, range) {
 try {
   sdkHasWallet(`vet402 ${own.version}`, own.dependencies["@vet402/sdk"]);
   const [server] = view(`@vet402/mcp-server@${MCP_SERVER_VERSION}`, "dependencies");
-  if (!server) problems.push(`setup starts @vet402/mcp-server ${MCP_SERVER_VERSION}, and npm does not have it. Publish @vet402/mcp-server first.`);
-  else sdkHasWallet(`@vet402/mcp-server ${MCP_SERVER_VERSION}`, server.dependencies?.["@vet402/sdk"]);
-  if (view(`viem@${VIEM_VERSION}`).length === 0) problems.push(`setup starts the server with viem ${VIEM_VERSION}, and npm does not have it.`);
+  if (!server) {
+    if (!first) problems.push(`setup starts @vet402/mcp-server ${MCP_SERVER_VERSION}, and npm does not have it. Publish vet402 with --tag next, then @vet402/mcp-server, then move the tag latest.`);
+  } else sdkHasWallet(`@vet402/mcp-server ${MCP_SERVER_VERSION}`, server.dependencies?.["@vet402/sdk"]);
 } catch (e) {
   problems.push(e.message);
 }
@@ -43,4 +46,4 @@ if (problems.length > 0) {
   console.error(`vet402 ${own.version} is not ready to be published:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
   process.exit(1);
 }
-console.log(`vet402 ${own.version}: npm has @vet402/mcp-server ${MCP_SERVER_VERSION} and an @vet402/sdk with "${WALLET}".`);
+console.log(first ? `vet402 ${own.version}: npm has an @vet402/sdk with "${WALLET}". Next: @vet402/mcp-server ${MCP_SERVER_VERSION}.` : `vet402 ${own.version}: npm has @vet402/mcp-server ${MCP_SERVER_VERSION} and an @vet402/sdk with "${WALLET}".`);

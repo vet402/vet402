@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 
 const me = basename(process.argv[1]);
 const args = process.argv.slice(2);
-const home = process.env.HOME;
+const home = process.env["HOME"];
 const base = dirname(home);
 appendFileSync(join(base, "calls.jsonl"), `${JSON.stringify({ me, args, env: process.env, cwd: process.cwd() })}\n`);
 const mode = existsSync(join(base, "mode")) ? readFileSync(join(base, "mode"), "utf8") : "";
@@ -41,7 +41,7 @@ function parse(list, greedy) {
 
 if (mode === `${me}-fails`) fail("broken");
 if (me === "claude") {
-  const path = join(process.env.CLAUDE_CONFIG_DIR || home, ".claude.json");
+  const path = join(process.env["CLAUDE_CONFIG_DIR"] || home, ".claude.json");
   const v = load(path);
   if (args[1] === "add") {
     const o = parse(args.slice(2), true);
@@ -55,7 +55,7 @@ if (me === "claude") {
   } else fail("usage");
 } else if (me === "codex") {
   // Kept as JSON beside a config.toml that has the table header.
-  const dir = process.env.CODEX_HOME || join(home, ".codex");
+  const dir = process.env["CODEX_HOME"] || join(home, ".codex");
   const v = load(join(dir, "fake.json"));
   const store = () => {
     save(join(dir, "fake.json"), v);
@@ -89,6 +89,8 @@ if (me === "claude") {
       if (m.method !== "tools/call") return;
       if (m.params.name !== "wallet_status" || mode === "npx-error") return reply({ isError: true, content: [{ type: "text", text: "no" }] });
       const ready = mode !== "npx-not-ready" && existsSync(process.env.VET402_SPEND_RULES);
+      const reason = mode.startsWith("npx-reason ") ? mode.slice(11) : null;
+      if (reason) return reply({ content: [], structuredContent: { payer_ready: false, reason, how_to_fix: "The owner sets the spending limits.", address: info.address, problems: [] } });
       const why = ready ? { reason: null, how_to_fix: null } : { reason: "spend_rules_missing", how_to_fix: "The owner sets the spending limits." };
       const address = mode === "npx-other-wallet" ? `0x${"1".repeat(40)}` : info.address;
       reply({ content: [{ type: "text", text: "" }], structuredContent: { payer_ready: ready, ...why, address, problems: ["rpc_unreadable"] } });

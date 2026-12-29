@@ -7,6 +7,8 @@
   },
   "scripts": {
     "build": "tsc && chmod +x dist/index.js",
+    "prepack": "node ../../scripts/npm-shrinkwrap.mjs",
+    "postpack": "node ../../scripts/npm-shrinkwrap.mjs --remove",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "test": "npm run build && VET402_PAYMENT_JOURNAL=off VET402_SPEND_DIR=off VET402_SPEND_RULES=off node --test --test-force-exit 'test/*.test.mjs'"
@@ -14,7 +16,8 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@vet402/sdk": "^0.16.0",
-    "vet402": "^0.1.10 || ^0.2.0",
+    "vet402": "^0.2.0",
+    "viem": "^2.58.13",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -22,8 +25,7 @@
     "@types/node": "^20",
     "@typescript/native": "npm:typescript@^7",
     "tsx": "^4.20.3",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "viem": "^2.58.13"
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "overrides": {
     "@hono/node-server": "^2.1.8",
@@ -68,6 +70,7 @@
   ],
   "files": [
     "dist",
+    "npm-shrinkwrap.json",
     "README.md"
   ],
   "publishConfig": {

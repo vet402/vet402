@@ -1,4 +1,4 @@
-// The wallet of npx -y vet402@latest wallet: creating it once, showing and restoring the words, and no key or word anywhere else.
+// The wallet of cd ~ && npx -y vet402@latest wallet: creating it once, showing and restoring the words, and no key or word anywhere else.
 // Each test has its own home folder. The keys are made here and thrown away. Failures print names of places, no secrets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -21,7 +21,7 @@ const FIXTURE = (name) => fileURLToPath(new URL(`./fixtures/wallet/${name}`, imp
 const TEST_WORDS = "test test test test test test test test test test test junk";
 const TEST_ADDRESS = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
 const TEST_KEY = `0x${Buffer.from(mnemonicToAccount(TEST_WORDS).getHdKey().privateKey).toString("hex")}`;
-const REFUSED = "Recovery words are shown only in a terminal used by a person. Nothing was shown. Ask your user to open a terminal window and run: npx -y vet402@latest wallet backup\n";
+const REFUSED = "Recovery words are shown only in a terminal used by a person. Nothing was shown. Ask your user to open a terminal window and run: cd ~ && npx -y vet402@latest wallet backup\n";
 const posix = { skip: process.platform === "win32" };
 
 function folder(t) {
@@ -32,7 +32,7 @@ function folder(t) {
 const at = (home, ...rest) => join(home, ".vet402", ...rest);
 const wallet = (home, name) => at(home, "wallet", name);
 const mode = (path) => statSync(path).mode & 0o7777;
-const environment = (home, extra = {}) => ({ PATH: process.env.PATH, HOME: home, TERM: "xterm-256color", ...extra });
+const environment = (home, extra = {}) => ({ PATH: process.env["PATH"], HOME: home, TERM: "xterm-256color", ...extra });
 const args = (command, home, build = BUILD) => [FIXTURE("run.mjs"), build, command, home];
 
 function pipe(command, home, { build, env, input, before = [] } = {}) {
@@ -457,7 +457,7 @@ test("backup: a signal or a closed window while the words are shown erases them 
 
 test("restore: refused without a terminal, and Ctrl-C or a signal leaves nothing behind", posix, async (t) => {
   const home = folder(t);
-  const refused = "Recovery words are entered only in a terminal used by a person. Nothing was written. Ask your user to open a terminal window and run: npx -y vet402@latest wallet restore\n";
+  const refused = "Recovery words are entered only in a terminal used by a person. Nothing was written. Ask your user to open a terminal window and run: cd ~ && npx -y vet402@latest wallet restore\n";
   const r = pipe("restore", home, { input: `${TEST_WORDS}\n` });
   assert.deepEqual([r.code, r.out, r.err], [3, "", refused]);
   assert.equal(terminal("restore", home, [], { env: { CLAUDECODE: "1" } }).output, refused.replace("\n", "\r\n"));

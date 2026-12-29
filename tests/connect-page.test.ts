@@ -377,7 +377,7 @@ test("scripts/release-packages.mjs publishes packages/vet402 with the other thre
   for (const dir of list) assert.ok(src.includes(`run("npm", ["test"], path.join(ROOT, "${dir}"))`), `${dir} tests are not run`);
 });
 
-test("scripts/release-packages.mjs publishes @vet402/mcp-server before vet402, whose setup starts a fixed version of it", () => {
+test("scripts/release-packages.mjs publishes vet402 before @vet402/mcp-server", () => {
   const src = read("scripts/release-packages.mjs");
   const m = src.match(/const PACKAGES = \[([^\]]+)\]/);
   assert.ok(m);
@@ -385,5 +385,5 @@ test("scripts/release-packages.mjs publishes @vet402/mcp-server before vet402, w
   const vet402Idx = list.indexOf("packages/vet402");
   const mcpIdx = list.indexOf("packages/mcp-server");
   assert.ok(vet402Idx >= 0 && mcpIdx >= 0);
-  assert.ok(list.indexOf("packages/sdk") < mcpIdx && mcpIdx < vet402Idx, `PACKAGES order: ${list.join(", ")}`);
+  assert.ok(vet402Idx < mcpIdx, `PACKAGES order: ${list.join(", ")}`);
 });

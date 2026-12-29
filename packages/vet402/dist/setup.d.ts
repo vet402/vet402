@@ -1,6 +1,6 @@
 import { type ServerEntry } from "./setup-apps.js";
 export declare const SETUP_USAGE: string;
-export declare const WALLET_USAGE = "usage: npx -y vet402@latest wallet [--json]\n       npx -y vet402@latest wallet backup\n       npx -y vet402@latest wallet restore";
+export declare const WALLET_USAGE = "usage: cd ~ && npx -y vet402@latest wallet [--json]\n       cd ~ && npx -y vet402@latest wallet backup\n       cd ~ && npx -y vet402@latest wallet restore";
 /** From wallet-cli.ts: the wallet itself. */
 type WalletMaker = Pick<typeof import("./wallet-cli.js"), "createWallet" | "walletBackup" | "walletRestore">;
 export type SetupDeps = {
@@ -21,7 +21,8 @@ type Check = {
     ok: true;
 } | {
     ok: false;
-    why: string;
+    why: string; /** The limits stop every payment, and setup does not change them. */
+    limits?: boolean;
 };
 /** Runs the registered command itself and calls wallet_status, a tool that reads and signs nothing. */
 export declare function checkServer(entry: ServerEntry, home: string, env: Record<string, string | undefined>, address: string, timeoutMs: number, onStart?: (stop: () => void) => void): Promise<Check>;

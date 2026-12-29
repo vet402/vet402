@@ -234,7 +234,7 @@ test("wallet_status without a usable wallet says why and what to do, and reads n
     for (const [env, reason, fix] of [
       [{}, "payer_not_configured", /npx -y vet402@latest setup/],
       [{ VOUCH_PAYER_PRIVATE_KEY: "0x12" }, "payer_not_configured", /VOUCH_PAYER_PRIVATE_KEY is set/],
-      [{ VET402_WALLET_FILE: bad.keyFile }, "wallet_file_invalid", /run: npx -y vet402@latest wallet restore/],
+      [{ VET402_WALLET_FILE: bad.keyFile }, "wallet_file_invalid", /run: cd ~ && npx -y vet402@latest wallet restore/],
       [{ ...w.env, VOUCH_PAYER_PRIVATE_KEY: OTHER }, "payer_conflict", /Remove one of the two/],
     ]) {
       const { result, all } = await statusOverMcp({ ...env, VET402_PAYMENT_RPC_URL: rpc.url }, w.home);
@@ -260,6 +260,7 @@ test("wallet_status and the paying tools agree on settings that stop every payme
       ["rules broken", (w) => writeFileSync(w.rulesFile, "{"), {}, "spend_rules_unreadable"],
       ["ledger off", () => {}, { VET402_SPEND_DIR: "off" }, "spend_ledger_unreadable"],
       ["ledger broken", (w) => { mkdirSync(w.spendDir); writeFileSync(join(w.spendDir, "ledger-v1.json"), "{"); }, {}, "spend_ledger_unreadable"],
+      ["a lock of another computer", (w) => { mkdirSync(w.spendDir, { mode: 0o700 }); writeFileSync(join(w.spendDir, "ledger.lock"), JSON.stringify({ pid: 1, hostname: "another-computer", token: "t" }), { mode: 0o600 }); }, {}, "spend_ledger_busy"],
       ["rules set to a wrong word", () => {}, { VET402_SPEND_RULES: "false" }, "spend_rules_unreadable"],
     ];
     for (const [label, damage, extra, reason] of cases) {
@@ -272,6 +273,23 @@ test("wallet_status and the paying tools agree on settings that stop every payme
       const paid = await call(TOOLS[1], { ...w.env, ...extra });
       assert.equal(paid.signCount, 0, label);
       assert.ok(codes(paid).includes(reason), `${label}: ${codes(paid)}`);
+    }
+    // Limits that can be read and stop every payment. The figures stay.
+    for (const [rules, reason] of [
+      [{ maxPerTxUsd: 0.5, maxPerDayUsd: 2, expiresAt: "2020-01-01T00:00:00Z" }, "spend_rules_expired"],
+      [{ maxPerTxUsd: 0, maxPerDayUsd: 2 }, "spend_rules_zero"],
+      [{ maxPerTxUsd: 0.5, maxPerDayUsd: 0 }, "spend_rules_zero"],
+    ]) {
+      const w = wallet({ rules });
+      const { result } = await statusOverMcp({ ...w.env, VET402_PAYMENT_RPC_URL: rpc.url }, w.home);
+      assert.deepEqual([result.structuredContent.payer_ready, result.structuredContent.reason, result.structuredContent.can_spend_usd], [false, reason, "0.00"]);
+      assert.equal((await call(TOOLS[1], w.env)).signCount, 0, reason);
+    }
+    // The lower of the two limits per payment is shown, also when it is the one in the env.
+    for (const [env, shown] of [["0.2", "0.20"], ["5", "0.50"], ["x", "0.50"]]) {
+      const w = wallet();
+      const { result } = await statusOverMcp({ ...w.env, VOUCH_MAX_PER_TX_USD: env, VET402_PAYMENT_RPC_URL: rpc.url }, w.home);
+      assert.equal(result.structuredContent.limits.per_payment_usd, shown);
     }
     // No limits at all is a setting that pays, so the status says that the wallet is ready and that no limit is set.
     const w = wallet();

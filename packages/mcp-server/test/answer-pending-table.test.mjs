@@ -223,6 +223,9 @@ function unpackPacked() {
     .trim()
     .split("\n")
     .pop();
+  const siblings = ["middleware", "vet402"].map((dir) =>
+    execFileSync("npm", ["pack", "--pack-destination", stage], { cwd: join(MCP_ROOT, "..", dir), encoding: "utf8" }).trim().split("\n").pop(),
+  );
   const unpackDir = mkdtempSync(join(stage, "u-"));
   for (const [tgz, name] of [
     [sdkTgz, "sdk"],
@@ -235,8 +238,8 @@ function unpackPacked() {
     execFileSync("mv", [join(u, "package"), join(vetDir, name)]);
   }
   const mcpCwd = join(stage, "node_modules", "@vet402", "mcp-server");
-  // Packed package.json declares ^0.16.0 (not on npm in CI). Resolve the sibling unpacked SDK like a fresh install with a local tarball first.
-  execFileSync("npm", ["install", join(stage, sdkTgz), "--omit=dev"], {
+  // Packed package.json needs sdk ^0.16.0 and vet402 ^0.2.0, which needs middleware ^0.5.4 (not on npm in CI). Resolve the siblings like a fresh install with a local tarball first.
+  execFileSync("npm", ["install", ...[sdkTgz, ...siblings].map((tgz) => join(stage, tgz)), "--omit=dev"], {
     cwd: mcpCwd,
     stdio: "ignore",
   });

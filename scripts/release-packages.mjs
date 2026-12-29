@@ -31,9 +31,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// vet402 publishes last: `vet402 setup` starts a fixed version of @vet402/mcp-server, which npm must have by then.
-// @vet402/mcp-server also takes the vet402 that is on npm already (its range names both minor versions).
-const PACKAGES = ["packages/sdk", "packages/middleware", "packages/mcp-server", "packages/vet402"];
+// @vet402/mcp-server depends on vet402, and `vet402 setup` starts a fixed version of @vet402/mcp-server. So vet402 goes out
+// first under the tag `next`, and gets the tag `latest` at the end, when npm has both.
+const PACKAGES = ["packages/sdk", "packages/middleware", "packages/vet402", "packages/mcp-server"];
 const DRY_RUN_ONLY = process.argv.includes("--dry-run");
 
 const run = (cmd, args, cwd) =>
@@ -164,9 +164,13 @@ if (answer !== "publish") {
 
 for (const { dir, pkg } of manifests) {
   console.log(`\n── publishing ${pkg.name}@${pkg.version} ──`);
-  run("npm", ["publish", "--access", "public"], path.join(ROOT, dir));
+  run("npm", ["publish", "--access", "public", ...(pkg.name === "vet402" ? ["--tag", "next"] : [])], path.join(ROOT, dir));
   await untilOnNpm(`${pkg.name}@${pkg.version}`);
 }
+
+const vet402 = manifests.find(({ pkg }) => pkg.name === "vet402");
+run("node", ["scripts/check-release.mjs", "--latest"], path.join(ROOT, vet402.dir));
+run("npm", ["dist-tag", "add", `vet402@${vet402.pkg.version}`, "latest"], ROOT);
 
 console.log(
   `\n✓ published.\n\n  npm view ${manifests[0].pkg.name}\n  npx vet402\n\n` +

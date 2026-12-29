@@ -5,6 +5,7 @@
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { WalletStatus } from "@vet402/sdk/wallet";
+import { MAX_PER_TX_USD_ENV, resolveMaxPerTxUsd } from "./ceiling.js";
 import { PAYER_KEY_ENV, resolveEvmPayer, VIEM_INSTALL_HINT, WALLET_FILE_ENV } from "./payer.js";
 import { PAYMENT_RPC_URL_ENV } from "./safe-pay-tool.js";
 import { getSpendLedgerSetup, resolveSpendDirectory, resolveSpendRulesEnv } from "./spend-ledger-env.js";
@@ -74,7 +75,7 @@ function answer(output: WalletStatusOutput, text: string): CallToolResult {
 /** Problems with the rules or the ledger that stop every payment while spend rules apply. */
 function blockingProblem(problems: string[]): string | undefined {
   return problems.find((code) =>
-    ["spend_rules_missing", "spend_rules_invalid", "spend_rules_unreadable", "spend_ledger_unreadable", "spend_ledger_unwritable"].includes(code),
+    ["spend_rules_missing", "spend_rules_invalid", "spend_rules_unreadable", "spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy"].includes(code),
   );
 }
 
@@ -102,13 +103,14 @@ export async function runWalletStatusTool(deps: { env: Record<string, string | u
     );
   }
 
-  const { formatWalletStatus, readWalletStatusForAddress } = await import("@vet402/sdk/wallet");
+  const { formatWalletStatus, readWalletStatusForAddress, RULES_EXPIRED_NOTE } = await import("@vet402/sdk/wallet");
   const setup = await getSpendLedgerSetup(env);
   const rules = resolveSpendRulesEnv(env);
   const status = await readWalletStatusForAddress(signer.address as `0x${string}`, {
     rulesPath: rules.kind === "off" || rules.kind === "invalid" ? null : rules.path,
     rulesOptional: rules.kind === "default_optional",
     spendDir: resolveSpendDirectory(env),
+    perPaymentCeilingUsd: resolveMaxPerTxUsd(undefined, env[MAX_PER_TX_USD_ENV]).ceiling,
     ...(env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: env[PAYMENT_RPC_URL_ENV] } : {}),
     fetch: deps.fetch,
   });
@@ -121,6 +123,10 @@ export async function runWalletStatusTool(deps: { env: Record<string, string | u
       ? notReady(early.reasonCode, early.summary)
       : blocking !== undefined
         ? notReady(blocking, spendInfraNotice(blocking) ?? "The owner sets the spending limits.")
-        : READY;
+        : status.notes.includes(RULES_EXPIRED_NOTE)
+          ? notReady("spend_rules_expired", RULES_EXPIRED_NOTE)
+          : [status.limits.per_payment_usd, status.limits.per_24h_usd].includes("0.00")
+            ? notReady("spend_rules_zero", "A spending limit is $0.00, so no payment is signed. The owner sets the spending limits.")
+            : READY;
   return answer({ ...readiness, ...status }, formatWalletStatus(status));
 }

@@ -11,7 +11,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdt
 import { hostname, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MCP_SERVER_VERSION, VIEM_VERSION, changeApp, serverEntry, withServer, withoutServer } from "../dist/setup-apps.js";
+import { MCP_SERVER_VERSION, changeApp, serverEntry, withServer, withoutServer } from "../dist/setup-apps.js";
 import { runSetup, runWallet } from "../dist/setup.js";
 import { walletPaths } from "@vet402/sdk/wallet";
 
@@ -110,10 +110,10 @@ Keep only a small amount in this wallet.
 `;
 const SAVED = (a) => `Wallet saved. Address ${a}. Checking the server now. This can take up to 3 minutes. If this command is cut off, run it again.
 `;
-const BACKUP = "Save your recovery words. Do this yourself, not through an AI agent: npx -y vet402@latest wallet backup";
+const BACKUP = "Save your recovery words. Do this yourself, not through an AI agent: cd ~ && npx -y vet402@latest wallet backup";
 const ADD_MONEY = `Add money: send USDC on the Base network to the full address above.
      In your exchange or wallet, choose "Base" as the network. Do not choose Ethereum or another network.
-     Send 1 USDC first. Run "npx -y vet402@latest wallet" to see it arrive. Then add more, up to 5 USDC in total.
+     Send 1 USDC first, then add more, up to 5 USDC in total. To see it arrive, run: cd ~ && npx -y vet402@latest wallet
      No ETH is needed to pay. Tokens sent on another network do not show up here and may be lost.`;
 const QUOTE = '"Use vet402 to get a quote for a weather API. Do not buy."';
 const DONE = (a) => `${SAVED(a)}
@@ -451,9 +451,11 @@ test("6. the entry has absolute places and no key, in a home with spaces and quo
   const r = c.run(["setup", "--yes"]);
   assert.equal(r.code, 0, r.out + r.err);
   const w = walletPaths(c.home);
+  const folder = join(c.home, ".vet402/npx");
+  const npxArgs = ["--prefix", folder, "--script-shell", "/bin/sh", "-y", "-p", `@vet402/mcp-server@${MCP_SERVER_VERSION}`, "vet402-mcp"];
   const wanted = {
-    command: join(c.bin, "npx"),
-    args: ["-y", "-p", `viem@${VIEM_VERSION}`, "-p", `@vet402/mcp-server@${MCP_SERVER_VERSION}`, "vet402-mcp"],
+    command: "/bin/sh",
+    args: ["-c", 'export VET402_START_DIR="$PWD" && cd "$1" && shift && exec "$@"', "vet402", folder, join(c.bin, "npx"), ...npxArgs],
     env: { VET402_WALLET_FILE: w.keyFile, VET402_SPEND_RULES: w.rulesFile, VET402_SPEND_DIR: w.spendDir, PATH: `${c.bin}:/usr/local/bin:/usr/bin:/bin` },
   };
   const { env_vars: _v, cwd: _c, ...codex } = c.json(".codex/fake.json")["vet402-wallet"];
@@ -462,8 +464,60 @@ test("6. the entry has absolute places and no key, in a home with spaces and quo
   assert.deepEqual(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"], { type: "stdio", ...wanted });
   assert.deepEqual(c.json(DESKTOP).mcpServers["vet402-wallet"], wanted);
   const server = c.calls().find((x) => x.me === "npx");
-  assert.deepEqual(server.args, wanted.args);
+  assert.deepEqual(server.args, npxArgs);
+  assert.deepEqual([server.cwd, server.env.VET402_START_DIR], [folder, c.home]);
+  assert.deepEqual([statSync(folder).mode & 0o777, readdirSync(folder)], [0o700, []]);
   for (const [k, v] of Object.entries(wanted.env)) assert.equal(server.env[k], v);
+});
+
+test("6. the folder of the server entry: closed to others, and refused when something is in it that npx reads", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  const folder = join(c.home, ".vet402/npx");
+  mkdirSync(folder, { recursive: true });
+  chmodSync(folder, 0o777);
+  assert.equal(c.run(["setup", "--yes"]).code, 0);
+  assert.equal(statSync(folder).mode & 0o777, 0o700);
+  const cases = {
+    ".npmrc": () => writeFileSync(join(folder, ".npmrc"), ""),
+    node_modules: () => mkdirSync(join(folder, "node_modules")),
+    "package.json": () => symlinkSync("/nowhere", join(folder, "package.json")),
+    "": () => symlinkSync(c.base, folder),
+  };
+  for (const [name, spoil] of Object.entries(cases)) {
+    rmSync(folder, { recursive: true, force: true });
+    if (name) mkdirSync(folder);
+    spoil();
+    const calls = c.calls().length;
+    const r = c.run(["setup", "--yes"]);
+    assert.equal(r.code, 3, name);
+    assert.ok(r.err.startsWith(name ? `vet402: ~/.vet402/npx/${name} was not made by setup. Move it away, then run setup again.\n` : "vet402: ~/.vet402/npx is a link or a file. Setup needs a folder there.\n"), r.err);
+    assert.equal(c.calls().length, calls, `${name}: no program was started`);
+  }
+});
+
+test("6. the entry of a setup before the folder is known as setup's own and is replaced", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  c.run(["setup", "--yes"]);
+  const old = (e) => ({ ...e, command: join(c.bin, "npx"), args: ["-y", "-p", `@vet402/mcp-server@${MCP_SERVER_VERSION}`, "vet402-mcp"] });
+  const settings = c.json(".cursor/mcp.json"), record = c.json(".vet402/setup.json");
+  const wanted = settings.mcpServers["vet402-wallet"];
+  c.put(".cursor/mcp.json", JSON.stringify({ mcpServers: { "vet402-wallet": old(wanted) } }));
+  c.put(".vet402/setup.json", JSON.stringify({ ...record, entries: record.entries.map(old) }));
+  const r = c.run(["setup", "--yes"]);
+  assert.match(r.out, /Cursor: updated\./);
+  assert.deepEqual(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"], wanted);
+});
+
+test("limits that stop every payment: not ready, and what the person changes", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  for (const reason of ["spend_rules_expired", "spend_rules_zero"]) {
+    c.mode(`npx-reason ${reason}`);
+    const r = c.run(["setup", "--yes"]);
+    assert.equal(r.code, 3);
+    assert.doesNotMatch(r.out, /Wallet ready/);
+    assert.ok(r.out.includes(`(${reason})`));
+    assert.ok(r.out.endsWith("  2. Change the limits in ~/.vet402/spend-rules.json. Do this yourself, not through an AI agent.\n  3. Run setup again. It goes on from here: npx -y vet402@latest setup --yes\n"), r.out);
+  }
 });
 
 test("6. a home folder whose path an app would rewrite is refused", unix, (t) => {
@@ -482,7 +536,7 @@ test("6. npx is taken from a place that stays", unix, (t) => {
     chmodSync(join(c.base, d, "npx"), 0o755);
   }
   const path = [join(c.base, "_npx/1/node_modules/.bin"), join(c.base, "fnm_multishells/1/bin"), "relative/bin", c.bin].join(":");
-  assert.equal(serverEntry(walletPaths(c.home), { PATH: path }).command, join(c.bin, "npx"));
+  assert.equal(serverEntry(walletPaths(c.home), { PATH: path }).args[4], join(c.bin, "npx"));
   assert.equal(serverEntry(walletPaths(c.home), { PATH: "/nowhere" }, "/nowhere/node"), null);
 });
 
@@ -709,7 +763,7 @@ test("wallet: what was typed by mistake is not repeated", unix, (t) => {
   for (const argv of [["backup", "--json"], ["backup", "alpha"], ["restore", "alpha", "bravo"], ["restore", "--json"], ["alpha"], ["--json", "alpha"]]) {
     const bad = c.run(["wallet", ...argv]);
     assert.equal(bad.code, 3);
-    assert.match(bad.err, /^usage: npx -y vet402@latest wallet \[--json\]\n +npx -y vet402@latest wallet backup\n +npx -y vet402@latest wallet restore\n$/);
+    assert.match(bad.err, /^usage: cd ~ && npx -y vet402@latest wallet \[--json\]\n +cd ~ && npx -y vet402@latest wallet backup\n +cd ~ && npx -y vet402@latest wallet restore\n$/);
     assert.doesNotMatch(bad.out + bad.err, /alpha|bravo/);
   }
 });
@@ -721,7 +775,7 @@ test("wallet backup and restore of the built command: refused through a pipe, an
   for (const sub of ["backup", "restore"]) {
     const r = spawnSync(process.execPath, [CLI, "wallet", sub], { encoding: "utf8", env: c.env(), input: "" });
     assert.equal(r.status, 3);
-    assert.match(r.stderr, /only in a terminal used by a person\. Nothing was (?:shown|written)\. Ask your user to open a terminal window and run: npx -y vet402@latest wallet (?:backup|restore)\n$/);
+    assert.match(r.stderr, /only in a terminal used by a person\. Nothing was (?:shown|written)\. Ask your user to open a terminal window and run: cd ~ && npx -y vet402@latest wallet (?:backup|restore)\n$/);
     assert.ok(!leaks(c, r.stdout + r.stderr));
   }
   const terminal = (home, sub, steps) => {
@@ -821,8 +875,8 @@ test("a wallet that cannot be used: what repairs it, and the wallet stays", unix
   const again = "Then run setup again: npx -y vet402@latest setup --yes\n";
   const at = (c, f) => join(c.home, ".vet402/wallet", f);
   const cases = [
-    [(c) => writeFileSync(at(c, "base.key"), "nothing\n"), `${REFUSED}To see what to repair, run: npx -y vet402@latest wallet\n`],
-    [(c) => rmSync(at(c, "wallet.json")), `${REFUSED}~/.vet402/wallet/wallet.json is missing or cannot be read. Move the folder ~/.vet402/wallet to another place, keep it, and then run: npx -y vet402@latest wallet restore\n`],
+    [(c) => writeFileSync(at(c, "base.key"), "nothing\n"), `${REFUSED}To see what to repair, run: cd ~ && npx -y vet402@latest wallet\n`],
+    [(c) => rmSync(at(c, "wallet.json")), `${REFUSED}~/.vet402/wallet/wallet.json is missing or cannot be read. Move the folder ~/.vet402/wallet to another place, keep it, and then run: cd ~ && npx -y vet402@latest wallet restore\n`],
     [(c) => chmodSync(at(c, "base.key"), 0o644), `${UNSAFE}~/.vet402/wallet/base.key must be a regular file of your user, not a link, with permission 600. To set the permission, run: chmod 600 ~/.vet402/wallet/base.key\n${again}`],
     [(c) => chmodSync(at(c, "wallet.json"), 0o644), `${UNSAFE}~/.vet402/wallet must be a folder that only your user can write to, and wallet.json in it a regular file with permission 600. To set the permissions, run: chmod 700 ~/.vet402/wallet && chmod 600 ~/.vet402/wallet/wallet.json\n${again}`],
   ];
@@ -1005,7 +1059,7 @@ test("wallet: more money than suggested comes with the way to take it out", unix
   t.after(() => rpc.close());
   const r = await c.start(["wallet"], { VET402_PAYMENT_RPC_URL: `http://127.0.0.1:${rpc.address().port}` });
   assert.match(r.out, /^Can spend   \$2\.00 now, up to \$0\.50 per payment$/m);
-  assert.ok(r.out.endsWith('This wallet holds more than suggested. Move the rest to a wallet that AI agents cannot reach.\nTo take money out, run "npx -y vet402@latest wallet backup" and enter the recovery words in a wallet app that supports Base. Send the USDC from there.\n'), r.out);
+  assert.ok(r.out.endsWith('This wallet holds more than suggested. Move the rest to a wallet that AI agents cannot reach.\nTo take money out, enter the recovery words in a wallet app that supports Base and send the USDC from there. To see the words, run: cd ~ && npx -y vet402@latest wallet backup\n'), r.out);
 });
 
 test("the release check: it passes with the right packages on npm, and stops for each one that is missing or too old", unix, async (t) => {
@@ -1015,7 +1069,6 @@ test("the release check: it passes with the right packages on npm, and stops for
   const good = {
     "@vet402/sdk": { "0.15.1": { exports: { ".": "./x.js" } }, "0.16.0": { exports: wallet } },
     "@vet402/mcp-server": { "0.5.1": {}, [MCP_SERVER_VERSION]: { dependencies: { "@vet402/sdk": "^0.16.0" } } },
-    viem: { [VIEM_VERSION]: {} },
   };
   let npm;
   const registry = createServer((q, a) => {
@@ -1029,8 +1082,8 @@ test("the release check: it passes with the right packages on npm, and stops for
   t.after(() => registry.close());
   const home = realpathSync(mkdtempSync(join(tmpdir(), "vet402-release-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const check = (at = `http://127.0.0.1:${registry.address().port}/`) => new Promise((resolve) => {
-    const child = spawn(process.execPath, [join(HERE, "../scripts/check-release.mjs")], { env: { HOME: home, PATH: process.env.PATH, npm_config_registry: at, npm_config_cache: join(home, "npm"), npm_config_fetch_retries: "0", npm_config_update_notifier: "false", NODE_OPTIONS: `--import=${GUARD}`, VET402_TEST_CONNECTIONS: CONNECTIONS } });
+  const check = (at = `http://127.0.0.1:${registry.address().port}/`, args = [], more = {}) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [join(HERE, "../scripts/check-release.mjs"), ...args], { env: { ...more, HOME: home, PATH: process.env["PATH"], npm_config_registry: at, npm_config_cache: join(home, "npm"), npm_config_fetch_retries: "0", npm_config_update_notifier: "false", NODE_OPTIONS: `--import=${GUARD}`, VET402_TEST_CONNECTIONS: CONNECTIONS } });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));
@@ -1045,7 +1098,7 @@ test("the release check: it passes with the right packages on npm, and stops for
     [{ ...good, "@vet402/sdk": oldSdk }, /vet402 [\d.]+ needs @vet402\/sdk \^0\.16\.0, and npm has no such version/],
     [{ ...good, "@vet402/sdk": { "0.16.0": { exports: { ".": "./x.js" } } } }, /0\.16\.0 has no "\.\/wallet"/],
     [{ ...good, "@vet402/sdk": { ...good["@vet402/sdk"], "0.16.1": { exports: { ".": "./x.js" } } } }, /0\.16\.1 has no "\.\/wallet"/],
-    [{ ...good, "@vet402/mcp-server": oldServer }, /Publish @vet402\/mcp-server first/],
+    [{ ...good, "@vet402/mcp-server": oldServer }, /Publish vet402 with --tag next, then @vet402\/mcp-server, then move the tag latest/],
     [{ ...good, "@vet402/mcp-server": { [MCP_SERVER_VERSION]: { dependencies: { "@vet402/sdk": "^0.15.1" } } } }, /mcp-server [\d.]+ accepts @vet402\/sdk \^0\.15\.1, and 0\.15\.1 has no/],
     [{ "@vet402/sdk": good["@vet402/sdk"] }, /npm does not have it/],
   ];
@@ -1055,6 +1108,13 @@ test("the release check: it passes with the right packages on npm, and stops for
     assert.equal(r.code, 1, r.out);
     assert.match(r.out, why);
   }
+  // The first publish of vet402, under the tag next, comes before the server that depends on it.
+  const next = { npm_config_tag: "next" };
+  npm = { ...good, "@vet402/mcp-server": oldServer };
+  assert.equal((await check(undefined, [], next)).code, 0);
+  assert.equal((await check(undefined, ["--latest"], next)).code, 1);
+  npm = { ...good, "@vet402/sdk": oldSdk };
+  assert.equal((await check(undefined, [], next)).code, 1);
   const down = await check("http://127.0.0.1:9/");
   assert.equal(down.code, 1);
   assert.match(down.out, /gave no answer/);
@@ -1067,14 +1127,19 @@ test("the version that setup starts is the one in this repository, and the range
   assert.ok(sdk.exports["./wallet"]);
   assert.equal(own.dependencies["@vet402/sdk"], `^${sdk.version}`);
   assert.equal(server.dependencies["@vet402/sdk"], `^${sdk.version}`);
+  assert.equal(server.dependencies["vet402"], `^${own.version}`);
 });
 
 test("README: the wallet commands are written in the form that works in any folder", () => {
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
   assert.doesNotMatch(readme, /npx vet402 (?:setup|wallet)/);
+  assert.doesNotMatch(readme, /(?<!cd ~ && )npx -y vet402@latest wallet/);
   for (const text of [
+    "```bash\nnpx -y vet402@latest setup\n```\n\nRun it in your home folder, not inside a project you downloaded.",
+    "If the limits file is deleted, setup writes the first limits again. The 24-hour total uses this computer's clock.",
+    "To delete them, run `rm -r ~/.vet402/backup`.",
     "This wallet holds USDC on Base and pays sellers that accept it. Send USDC on the Base network and on no other. Start with 1 USDC, check that it arrives, and keep up to 5 USDC.",
-    'To take money out, run "npx -y vet402@latest wallet backup" and enter the 12 words in a wallet app that supports Base. Send the USDC from there. That app needs a little ETH on Base for the network fee. vet402 has no command that sends money out.',
+    'To take money out, enter the recovery words in a wallet app that supports Base and send the USDC from there. To see the words, run `cd ~ && npx -y vet402@latest wallet backup`. That app needs a little ETH on Base for the network fee. vet402 has no command that sends money out.',
   ]) assert.ok(readme.includes(text), text);
 });
 
@@ -1090,12 +1155,72 @@ test("commands without a wallet start without the wallet files", (t) => {
   assert.equal(spawnSync(process.execPath, [join(dir, "dist/cli.js"), "wallet", "backup"]).status, 3);
 });
 
-test("the pinned viem is the one that the MCP server is tested with", () => {
-  const lock = JSON.parse(readFileSync(join(HERE, "../../mcp-server/package-lock.json"), "utf8"));
-  assert.equal(lock.packages["node_modules/viem"].version, VIEM_VERSION);
-  const own = JSON.parse(readFileSync(join(HERE, "../package-lock.json"), "utf8"));
-  const sdk = JSON.parse(readFileSync(join(HERE, "../../sdk/package-lock.json"), "utf8"));
-  assert.equal(own.packages["node_modules/viem"].version, sdk.packages["node_modules/viem"].version);
+test("viem is a dependency of the two packages that sign, in the version their tests use", () => {
+  for (const p of ["mcp-server", "vet402"]) {
+    const pkg = JSON.parse(readFileSync(join(HERE, "../..", p, "package.json"), "utf8"));
+    const lock = JSON.parse(readFileSync(join(HERE, "../..", p, "package-lock.json"), "utf8"));
+    assert.equal(pkg.dependencies.viem, `^${lock.packages["node_modules/viem"].version}`);
+  }
+});
+
+test("npm-shrinkwrap.json: made from what npm has, and a release without it or with another hash stops", unix, async (t) => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "vet402-shrinkwrap-")));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const hashOf = (s) => `sha512-${createHash("sha512").update(s).digest("base64")}`;
+  let sdkHash, seen;
+  const registry = createServer((q, a) => {
+    const name = decodeURIComponent(q.url.slice(1).split("?")[0]);
+    const known = { "@vet402/sdk": { "0.16.0": { dependencies: { deep: "^1.0.0" } } }, deep: { "1.0.0": {}, "1.0.1": {} } }[name];
+    if (!known) return a.writeHead(404).end("{}");
+    const reads = (seen[name] = (seen[name] ?? 0) + 1);
+    a.setHeader("content-type", "application/json");
+    const at = `http://127.0.0.1:${registry.address().port}`;
+    a.end(JSON.stringify({ name, "dist-tags": { latest: Object.keys(known).at(-1) }, versions: Object.fromEntries(Object.entries(known).map(([v, m]) => [v, { name, version: v, ...m, dist: { tarball: `${at}/${name}/-/${v}.tgz`, ...(name === "deep" ? { integrity: hashOf(v) } : sdkHash(reads)) } }])) }));
+  });
+  await new Promise((done) => registry.listen(0, "127.0.0.1", done));
+  t.after(() => registry.close());
+  const script = join(HERE, "../../../scripts/npm-shrinkwrap.mjs");
+  const file = join(base, "pkg/npm-shrinkwrap.json");
+  mkdirSync(join(base, "pkg"));
+  const make = (dependencies, args = ["--make", dirname(file)], more = {}) => new Promise((resolve) => {
+    seen = {};
+    writeFileSync(join(base, "pkg/package.json"), JSON.stringify({ name: "x", version: "1.0.0", dependencies, devDependencies: { nowhere: "1" } }));
+    const child = spawn(process.execPath, [script, ...args], { cwd: dirname(file), env: { HOME: base, PATH: `${dirname(process.execPath)}:${process.env["PATH"]}`, npm_config_registry: `http://127.0.0.1:${registry.address().port}/`, npm_config_cache: join(base, `npm-${Math.random()}`), npm_config_fetch_retries: "0", npm_config_update_notifier: "false", NODE_OPTIONS: `--import=${GUARD}`, VET402_TEST_CONNECTIONS: CONNECTIONS, ...more } });
+    let err = "";
+    child.stderr.on("data", (d) => (err += d));
+    child.on("close", (code) => resolve({ code, err }));
+  });
+  sdkHash = () => ({ integrity: hashOf("sdk") });
+  const ok = await make({ "@vet402/sdk": "^0.16.0" });
+  assert.equal(ok.code, 0, ok.err);
+  const { packages } = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(Object.entries(packages).slice(1).map(([k, p]) => [k, p.version, p.integrity]), [["node_modules/@vet402/sdk", "0.16.0", hashOf("sdk")], ["node_modules/deep", "1.0.1", hashOf("1.0.1")]]);
+  const wrong = [
+    [{ "@vet402/sdk": "^0.17.0" }, sdkHash, /ETARGET|No matching version/],
+    [{ "@vet402/sdk": "^0.16.0" }, () => ({ shasum: "0".repeat(40) }), /has no address or hash/],
+    [{ "@vet402/sdk": "^0.16.0" }, (reads) => ({ integrity: hashOf(`sdk ${reads}`) }), /is not the one on npm/],
+  ];
+  for (const [dependencies, answer, why] of wrong) {
+    sdkHash = answer;
+    const r = await make(dependencies);
+    assert.equal(r.code, 1, String(why));
+    assert.match(r.err, why);
+    assert.ok(!existsSync(file));
+  }
+  // From prepack: a plain npm pack makes nothing, and a publish takes the public registry and no other.
+  sdkHash = () => ({ integrity: hashOf("sdk") });
+  assert.equal((await make({ "@vet402/sdk": "^0.16.0" }, [], { npm_command: "pack" })).code, 0);
+  assert.ok(!existsSync(file));
+  const other = await make({ "@vet402/sdk": "^0.16.0" }, [], { npm_command: "publish" });
+  assert.equal(other.code, 1);
+  assert.match(other.err, /and not https:\/\/registry\.npmjs\.org\//);
+  writeFileSync(file, "{}");
+  assert.equal((await make({}, ["--remove"], { npm_command: "publish" })).code, 0);
+  assert.ok(!existsSync(file));
+  for (const p of ["mcp-server", "vet402"]) {
+    const pkg = JSON.parse(readFileSync(join(HERE, "../..", p, "package.json"), "utf8"));
+    assert.deepEqual([pkg.scripts.prepack, pkg.scripts.postpack, pkg.files.includes("npm-shrinkwrap.json")], ["node ../../scripts/npm-shrinkwrap.mjs", "node ../../scripts/npm-shrinkwrap.mjs --remove", true]);
+  }
 });
 
 test("the public wording rules hold for everything that was printed above", () => {

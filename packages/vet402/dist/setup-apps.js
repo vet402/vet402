@@ -16,7 +16,12 @@ import { isDeepStrictEqual } from "node:util";
 export const SERVER_NAME = "vet402-wallet";
 /** The server is started at fixed versions. A newer server arrives when the user runs a newer setup. */
 export const MCP_SERVER_VERSION = "0.6.0";
-export const VIEM_VERSION = "2.58.13";
+/**
+ * npx takes settings, packages and programs from the folder it runs in, and an app starts it in the open project. So the
+ * entry goes to an empty folder of setup first. The server still learns where the app started it.
+ */
+const START = 'export VET402_START_DIR="$PWD" && cd "$1" && shift && exec "$@"';
+export const npxFolder = (rulesFile) => join(dirname(rulesFile), "npx");
 const WALLET_ENV = "VET402_WALLET_FILE";
 const KEY_NAMES = ["VOUCH_PAYER_PRIVATE_KEY", "VOUCH_SOLANA_PAYER_SECRET_KEY"];
 export const APP_NAMES = {
@@ -66,7 +71,7 @@ export function findProgram(name, path, skip) {
     }
     return null;
 }
-/** The command an app runs: npx by its absolute path, fixed versions, and the places of the files. No key and no words. */
+/** The command an app runs: npx by its absolute path in its own folder, a fixed version, and the places of the files. No key and no words. */
 export function serverEntry(paths, env, execPath = process.execPath) {
     // npx puts its own cache folders on the PATH, and fnm makes a folder for each shell. Both go away.
     const passing = /[\\/](?:node_modules|_npx|fnm_multishells)(?:[\\/]|$)/;
@@ -74,10 +79,11 @@ export function serverEntry(paths, env, execPath = process.execPath) {
     const npx = findProgram("npx", search, passing);
     if (!npx)
         return null;
+    const folder = npxFolder(paths.rulesFile);
     const node = findProgram("node", [dirname(npx), search].join(delimiter), passing) ?? execPath;
     return {
-        command: npx,
-        args: ["-y", "-p", `viem@${VIEM_VERSION}`, "-p", `@vet402/mcp-server@${MCP_SERVER_VERSION}`, "vet402-mcp"],
+        command: "/bin/sh",
+        args: ["-c", START, "vet402", folder, npx, "--prefix", folder, "--script-shell", "/bin/sh", "-y", "-p", `@vet402/mcp-server@${MCP_SERVER_VERSION}`, "vet402-mcp"],
         env: {
             [WALLET_ENV]: paths.keyFile,
             VET402_SPEND_RULES: paths.rulesFile,

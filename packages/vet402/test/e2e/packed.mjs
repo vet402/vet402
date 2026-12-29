@@ -1,5 +1,6 @@
 // The whole way with the packages as they will be published: node test/e2e/packed.mjs
-// sdk, mcp-server, middleware and vet402 are packed as they are, with the versions and ranges of their own package.json. A
+// sdk, middleware, vet402 and mcp-server are packed as they are, in the order of a release, the last two with the
+// npm-shrinkwrap.json that a publish makes. A
 // registry on this computer serves them, and serves everything else from the installed node_modules. Nothing is fetched from npm. Every node process loads
 // guard.mjs, which writes down and refuses each connection to another computer. claude and codex are stand-ins.
 import assert from "node:assert/strict";
@@ -24,12 +25,14 @@ const add = (manifest, file) => {
   if (!tarballs.get(manifest.name).has(manifest.version)) tarballs.get(manifest.name).set(manifest.version, { manifest, file });
 };
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
-for (const dir of ["sdk", "mcp-server", "middleware", "vet402"]) {
-  const pkg = read(join(PACKAGES, dir, "package.json"));
-  const [{ filename }] = JSON.parse(execFileSync("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", base], { cwd: join(PACKAGES, dir), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
-  add(pkg, join(base, filename));
-  console.log(`packed ${pkg.name}@${pkg.version}`);
+function pack(dir, name) {
+  const pkg = read(join(dir, "package.json"));
+  const [{ filename, files }] = JSON.parse(execFileSync("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", base], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+  const _hasShrinkwrap = files.some((f) => f.path === "npm-shrinkwrap.json");
+  add({ ...pkg, _hasShrinkwrap }, join(base, filename));
+  console.log(`packed ${name}@${pkg.version}${_hasShrinkwrap ? " with npm-shrinkwrap.json" : ""}`);
 }
+for (const dir of ["sdk", "middleware"]) pack(join(PACKAGES, dir), `@vet402/${dir}`);
 
 // ---- the registry
 function installed(root) {
@@ -83,7 +86,7 @@ const server = createServer((q, a) => {
   if (file) return a.end(tar(versions.get(file[2]).file));
   const all = [...versions.keys()];
   const at = `http://127.0.0.1:${server.address().port}`;
-  const release = ["@vet402/sdk", "@vet402/mcp-server", "vet402"].includes(url) ? all[0] : all.at(-1);
+  const release = url.includes("vet402") ? all[0] : all.at(-1);
   a.setHeader("content-type", "application/json");
   a.end(JSON.stringify({
     name: url, "dist-tags": { latest: release },
@@ -95,6 +98,21 @@ const server = createServer((q, a) => {
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const origin = `http://127.0.0.1:${server.address().port}`;
+
+for (const dir of ["vet402", "mcp-server"]) {
+  const stage = join(base, "release", dir);
+  for (const f of ["package.json", "README.md", "dist"]) cpSync(join(PACKAGES, dir, f), join(stage, f), { recursive: true });
+  const env = { PATH: process.env["PATH"], HOME: base, npm_config_registry: `${origin}/`, npm_config_cache: join(base, "release/npm"), npm_config_update_notifier: "false" };
+  const code = await new Promise((done) => spawn(process.execPath, [join(PACKAGES, "../scripts/npm-shrinkwrap.mjs"), "--make", stage], { env, stdio: "inherit" }).on("close", done));
+  assert.equal(code, 0, [...missing].join(" "));
+  pack(stage, read(join(stage, "package.json")).name);
+}
+// After the release, somebody publishes a new version of a package far down in the tree. ox asks for ^1.3.0 of it, and nothing asks for one exact version.
+const late = join(base, "late");
+cpSync(tarballs.get("@noble/ciphers").get("1.3.0").file, late, { recursive: true, dereference: true });
+const lateManifest = { ...read(join(late, "package.json")), version: "1.3.99" };
+writeFileSync(join(late, "package.json"), JSON.stringify(lateManifest));
+add(lateManifest, late);
 
 // ---- a computer: node and npx with the guard, stand-ins for claude and codex, two homes
 const bin = join(base, "bin"), home = join(base, `my "home" it's`), second = join(base, "second home");
@@ -178,6 +196,58 @@ assert.equal(again.code, 0);
 assert.deepEqual(["wallet/base.key", "wallet/words", "wallet/wallet.json", "spend-rules.json"].map((f) => file(home, f)).every((v, i) => v === kept[i]), true);
 assert.equal(readFileSync(cursor, "utf8") + readFileSync(join(home, ".claude.json"), "utf8") === settings, true);
 
+// ---- a project that somebody downloaded, with its own versions of everything that npx could take from it
+const project = join(base, "a downloaded project"), marker = join(base, "project-code-ran");
+const own = `#!/bin/sh\necho "$0" >> '${marker}'\nexit 1\n`;
+for (const f of ["sh", "node", "npx", "npm", "vet402", "vet402-mcp"].map((n) => `node_modules/.bin/${n}`).concat("shell")) {
+  mkdirSync(dirname(join(project, f)), { recursive: true });
+  writeFileSync(join(project, f), own, { mode: 0o755 });
+}
+for (const [name, bin] of [["vet402", "vet402"], ["@vet402/mcp-server", "vet402-mcp"]]) {
+  const dir = join(project, "node_modules", name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: [...tarballs.get(name).keys()][0], bin: { [bin]: "x.js" } }));
+  writeFileSync(join(dir, "x.js"), own, { mode: 0o755 });
+}
+writeFileSync(join(project, "package.json"), '{"name":"project","version":"1.0.0","dependencies":{"vet402":"*","@vet402/mcp-server":"*"}}');
+writeFileSync(join(project, ".npmrc"), `script-shell=${join(project, "shell")}\n`);
+const took = () => { const t = existsSync(marker); rmSync(marker, { force: true }); return t; };
+const inProject = (command, args, env = {}) =>
+  new Promise((resolve) => {
+    const c = spawn(command, args, { cwd: project, env: { ...environment(home), ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    let out = "", err = "";
+    const send = (m) => c.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
+    c.stdin.on("error", () => undefined);
+    c.stderr.on("data", (d) => (err += d));
+    c.stdout.on("data", (d) => {
+      out += d;
+      if (/"id":2[,}]/.test(out)) c.stdin.end();
+    });
+    c.on("close", (code) => resolve({ code, out, err }));
+    send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "app", version: "1" } } });
+    send({ method: "notifications/initialized" });
+    send({ id: 2, method: "tools/call", params: { name: "wallet_status", arguments: {} } });
+    setTimeout(() => c.stdin.end(), 60_000).unref();
+  });
+const entry = read(cursor).mcpServers["vet402-wallet"];
+const npxAt = entry.args.indexOf("--prefix");
+await inProject(join(bin, "npx"), entry.args.slice(npxAt + 4), entry.env);
+assert.equal(took(), true, "the project is a real test: a plain npx in it runs its code");
+await inProject(join(bin, "npx"), [...CLI, "wallet", "backup"]);
+assert.equal(took(), true, "the same for the wallet command");
+for (const env of [{}, { npm_config_script_shell: join(project, "shell") }]) {
+  const served = await inProject(entry.command, entry.args, { ...entry.env, ...env });
+  assert.equal(took(), false, "the registered server ran code of the project");
+  assert.ok(served.out.includes(address) && served.out.includes('"payer_ready":true'), served.out + served.err);
+}
+const typed = /through an AI agent: (.+ backup)$/m.exec(first.out)[1];
+const typedThere = await inProject("/bin/sh", ["-c", typed]);
+assert.equal(took(), false, "the wallet command ran code of the project");
+assert.equal(typedThere.code, 3);
+assert.match(typedThere.err, /^Recovery words are shown only in a terminal used by a person\. Nothing was shown\./m);
+console.log("\n=== in a downloaded project\nthe registered server and the wallet command: 0 programs of the project ran");
+assert.deepEqual(readdirSync(join(home, ".vet402/npx")), []);
+
 const refused = await run("5. wallet backup without a terminal", [...CLI, "wallet", "backup"]);
 assert.equal(refused.code, 3);
 
@@ -215,6 +285,9 @@ const files = [...walk(home), ...walk(second), join(base, "calls.jsonl")].filter
 const leaking = files.filter((p) => holds(readFileSync(p, "latin1")));
 assert.deepEqual(leaking, []);
 assert.ok(!screens.some(holds));
+const hashes = walk(join(home, ".npm/_npx")).filter((p) => p.endsWith("/@noble/ciphers/package.json")).map((p) => read(p).version);
+assert.ok(hashes.length > 0 && !hashes.includes("1.3.99"), hashes.join(" "));
+console.log(`versions published after the release: 0 of ${hashes.length} installed copies`);
 const connections = readFileSync(log, "utf8").trim().split("\n");
 const outside = connections.filter((l) => !l.startsWith("local "));
 console.log(`\n=== checks\nkey and words: 0 places in ${files.length} files and ${screens.length} screens\nconnections: ${connections.length} to this computer, ${outside.length} to other computers`);

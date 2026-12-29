@@ -1,7 +1,7 @@
 export declare const SERVER_NAME = "vet402-wallet";
 /** The server is started at fixed versions. A newer server arrives when the user runs a newer setup. */
 export declare const MCP_SERVER_VERSION = "0.6.0";
-export declare const VIEM_VERSION = "2.58.13";
+export declare const npxFolder: (rulesFile: string) => string;
 export type ServerEntry = {
     command: string;
     args: string[];
@@ -49,7 +49,7 @@ export declare const APP_IDS: AppId[];
 export declare function kindOf(path: string): "none" | "link" | "file" | "folder" | "other";
 /** The first program of that name in the absolute folders of a PATH. */
 export declare function findProgram(name: string, path: string, skip?: RegExp): string | null;
-/** The command an app runs: npx by its absolute path, fixed versions, and the places of the files. No key and no words. */
+/** The command an app runs: npx by its absolute path in its own folder, a fixed version, and the places of the files. No key and no words. */
 export declare function serverEntry(paths: {
     keyFile: string;
     rulesFile: string;

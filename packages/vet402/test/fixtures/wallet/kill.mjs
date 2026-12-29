@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 
-const at = Number(process.env.KILL_AT);
+const at = Number(process.env["KILL_AT"]);
 let count = 0;
 let armed = false;
 const die = () => {

@@ -30,7 +30,7 @@ export const VIEM_INSTALL_HINT = "The viem library must be installed next to thi
 export const SOLANA_INSTALL_HINT = "The @solana/web3.js library must be installed next to this server. With npx, start it as `npx -y -p @solana/web3.js -p @vet402/mcp-server vet402-mcp`. " +
     "With a global install, run `npm install -g @solana/web3.js`. From a clone, run `npm install @solana/web3.js` in packages/mcp-server.";
 const NOT_SIGNED = "This call signed nothing.";
-const RESTORE = "To restore the wallet, run: npx -y vet402@latest wallet restore";
+const RESTORE = "To restore the wallet, run: cd ~ && npx -y vet402@latest wallet restore";
 const WALLET_FILE_PROBLEMS = {
     wallet_file_missing: `The wallet file named in ${WALLET_FILE_ENV} was not found. ${NOT_SIGNED} The value must be a full path. ${RESTORE}`,
     wallet_file_unsafe: `The wallet file named in ${WALLET_FILE_ENV} was not read. ${NOT_SIGNED} ` +

@@ -6,7 +6,7 @@
  * (`ledgerRowsToSpendRecords`, `usdCapToMicros`, `loadSpendRulesFile`), so the figures match what a payment would meet.
  */
 import { CHAIN_PROFILES } from "./chain-profile.js";
-import { INITIALIZED_MARKER, LEDGER_BASENAME } from "./file-spend-ledger.js";
+import { foreignSpendLock, INITIALIZED_MARKER, LEDGER_BASENAME } from "./file-spend-ledger.js";
 import { DEFAULT_PAYMENT_RPC_URLS } from "./payment-guard.js";
 import { rpcCaller } from "./safe-pay-journal.js";
 import { DAY_MS, emptySpendLedgerFile, HOUR_MS, ledgerRowsToSpendRecords, parseSpendLedgerFile, usdCapToMicros, } from "./spend-ledger.js";
@@ -17,7 +17,8 @@ const BALANCE_OF_SELECTOR = "0x70a08231";
 const PROTECT_TOOL = "protect_pay";
 const SUGGESTED_MAX_MICROS = 20000000n;
 export const WALLET_ABOVE_SUGGESTED_NOTE = "This wallet holds more than suggested. Move the rest to a wallet that AI agents cannot reach.";
-const RULES_EXPIRED_NOTE = "The spending rules have expired. No payment is signed until the owner renews them.";
+export const RULES_EXPIRED_NOTE = "The spending rules have expired. No payment is signed until the owner renews them.";
+const LEDGER_BUSY_NOTE = "Another computer or program holds the payment record, so no payment is signed now.";
 /** Micro-dollars as a decimal with 2 to 6 places. Exact, never rounded. */
 function decimal(micros) {
     const digits = micros.toString().padStart(7, "0");
@@ -93,7 +94,9 @@ async function readLedger(dir) {
     if (ledger === null)
         return unreadable;
     const writable = await access(dir, constants.W_OK).then(() => true, () => false);
-    return { ledger, problem: writable ? null : "spend_ledger_unwritable" };
+    if (!writable)
+        return { ledger, problem: "spend_ledger_unwritable" };
+    return { ledger, problem: (await foreignSpendLock(dir)) ? "spend_ledger_busy" : null };
 }
 /** Whether the spend rules count this row's money at all: a payment on a main network that was not released. */
 function isMainnetPayment(row, nowMs) {
@@ -152,6 +155,8 @@ export async function readWalletStatusForAddress(address, input) {
         problems.push("spend_ledger_off");
     else if (ledgerRead.problem !== null)
         problems.push(ledgerRead.problem);
+    if (ledgerRead?.problem === "spend_ledger_busy")
+        notes.push(LEDGER_BUSY_NOTE);
     const ledger = ledgerRead?.ledger ?? null;
     let rules = null;
     if (rulesRead === null)
@@ -163,6 +168,9 @@ export async function readWalletStatusForAddress(address, input) {
     }
     else
         problems.push(rulesRead.code);
+    if (rules !== null && input.perPaymentCeilingUsd !== undefined) {
+        rules = { ...rules, maxPerTxUsd: Math.min(rules.maxPerTxUsd ?? input.perPaymentCeilingUsd, input.perPaymentCeilingUsd) };
+    }
     let limits = { per_payment_usd: null, per_24h_usd: null };
     let canSpend = null;
     let used = null;
@@ -261,7 +269,9 @@ export function formatWalletStatus(status) {
         limitsLine(status),
         status.used_24h_usd === null ? `Used: ${UNREAD}` : `Used        $${status.used_24h_usd} in the last 24 hours`,
         status.can_spend_usd === null
-            ? "Can spend: not known, because it needs the balance, the limits and the amount used."
+            ? status.problems.includes("spend_ledger_busy")
+                ? "Can spend: nothing can be paid now, see below."
+                : "Can spend: not known, because it needs the balance, the limits and the amount used."
             : canSpendLine(status.can_spend_usd, status.limits.per_payment_usd),
         unconfirmedLine(status.unconfirmed),
         "Add funds   Send USDC on Base only to the address above.",

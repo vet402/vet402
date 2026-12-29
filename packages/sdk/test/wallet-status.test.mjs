@@ -3,7 +3,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { createFileSpendLedger } from "@vet402/sdk";
@@ -161,6 +161,41 @@ test("a ledger that could not be read makes used, can_spend and unconfirmed null
   }
 });
 
+test("a lock that no payment here takes over: nothing can be spent now, as for a payment", async () => {
+  const lock = (p) => join(p.spendDir, "ledger.lock");
+  const held = (host, pid) => (p) => writeFileSync(lock(p), JSON.stringify({ pid, hostname: host, token: "t" }), { mode: 0o600 });
+  const cases = [
+    ["another computer", held("another-computer", 1), true],
+    ["not a lock", (p) => writeFileSync(lock(p), "x"), true],
+    ["a folder", (p) => mkdirSync(lock(p)), true],
+    ["a process of this computer that ended", held(hostname(), 2_147_483_646), false],
+  ];
+  for (const [label, put, stops] of cases) {
+    const p = home({ rows: [row()] });
+    put(p);
+    const s = await status(p);
+    assert.deepEqual([s.can_spend_usd, s.problems], stops ? [null, ["spend_ledger_busy"]] : ["1.90", []], label);
+    assert.equal(s.used_24h_usd, "0.10", label);
+    if (stops) {
+      assert.match(formatWalletStatus(s), /^Can spend: nothing can be paid now, see below\.$/m);
+      assert.ok(formatWalletStatus(s).endsWith("Another computer or program holds the payment record, so no payment is signed now."));
+    }
+    const ledger = createFileSpendLedger({ dir: p.spendDir, rulesPath: p.rulesFile, rulesEnforced: true, testing: { lockWaitMs: 200 } });
+    assert.equal((await ledger.reservePayment(reserve(1n))).ok, !stops, `${label}: a payment`);
+  }
+});
+
+test("another limit per payment counts when it is the lower one", async () => {
+  const read = async (rules, ceiling) => {
+    const p = home({ rows: [], rules });
+    return (await readWalletStatusForAddress(ADDRESS, { rulesPath: p.rulesFile, spendDir: p.spendDir, fetch: rpc(), nowMs: () => NOW, perPaymentCeilingUsd: ceiling })).limits.per_payment_usd;
+  };
+  assert.equal(await read({ maxPerTxUsd: 0.5, maxPerDayUsd: 2 }, undefined), "0.50");
+  assert.equal(await read({ maxPerTxUsd: 0.5, maxPerDayUsd: 2 }, 0.2), "0.20");
+  assert.equal(await read({ maxPerTxUsd: 0.5, maxPerDayUsd: 2 }, 1), "0.50");
+  assert.equal(await read({ maxPerDayUsd: 2 }, 1), "1.00");
+});
+
 test("rules that could not be read make the limits and can_spend null", async () => {
   const cases = {
     spend_rules_missing: (p) => rmSync(p.rulesFile),
@@ -210,7 +245,7 @@ test("reading changes nothing, creates nothing, and does not wait for the lock",
     const base = join(p.dir, "..", "..");
     if (rows !== undefined) {
       // A live lock of this very process: a payment would wait for it.
-      writeFileSync(join(p.spendDir, "ledger.lock"), JSON.stringify({ pid: process.pid, hostname: "h", token: "t" }), { mode: 0o600 });
+      writeFileSync(join(p.spendDir, "ledger.lock"), JSON.stringify({ pid: process.pid, hostname: hostname(), token: "t" }), { mode: 0o600 });
     }
     const before = snapshot(base);
     const s = await status(p);

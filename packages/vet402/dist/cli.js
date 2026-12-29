@@ -4,7 +4,7 @@
 // npx vet402 audit <path> [--live <url>] [--json]   static scan of local seller code (no network unless --live or --advisories)
 // npx vet402 init [--yes | --dry-run] [--file <path>] [--remove] | --mcp   leave a note for AI agents in this project (no network)
 // npx -y vet402@latest setup [--yes | --dry-run] [--app <name>] [--per-payment <usd>] [--per-day <usd>] | --remove   a wallet with limits for the AI apps on this computer
-// npx -y vet402@latest wallet [--json] | backup | restore   balance, limits and recovery of that wallet
+// cd ~ && npx -y vet402@latest wallet [--json] | backup | restore   balance, limits and recovery of that wallet
 //   lint exit: 0 pass, 1 fail, 2 unverified, 3 usage error
 //   audit exit: 0 no high findings, 1 high or (with --advisories) a published advisory, 3 usage error
 //   check: Exit code: 0 ALLOW, 1 BLOCK, 2 WARN or UNKNOWN, 3 usage or network error.

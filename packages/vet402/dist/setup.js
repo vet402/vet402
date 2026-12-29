@@ -1,5 +1,5 @@
 // npx -y vet402@latest setup: a wallet on this computer, spending limits, and the MCP server registered in the AI apps.
-// npx -y vet402@latest wallet: what the wallet holds and what it may still spend.
+// cd ~ && npx -y vet402@latest wallet: what the wallet holds and what it may still spend.
 // The key and the recovery words are made and read in other files. Nothing in this file opens them.
 // Each step can be cut off and run again: a finished step is recognised and left alone.
 import { spawn } from "node:child_process";
@@ -9,9 +9,9 @@ import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { printable } from "./init-note.js";
-import { APP_IDS, APP_NAMES, SERVER_NAME, byHand, changeApp, childEnv, detectApps, keysInSettings, kindOf, peek, serverEntry, shellWord, sweep, writeWhole, } from "./setup-apps.js";
+import { APP_IDS, APP_NAMES, SERVER_NAME, byHand, changeApp, childEnv, detectApps, keysInSettings, kindOf, npxFolder, peek, serverEntry, shellWord, sweep, writeWhole, } from "./setup-apps.js";
 const SETUP = "npx -y vet402@latest setup";
-const WALLET = "npx -y vet402@latest wallet";
+const WALLET = "cd ~ && npx -y vet402@latest wallet";
 export const SETUP_USAGE = `usage: ${SETUP} [--yes | --dry-run] [--app <name>] [--per-payment <usd>] [--per-day <usd>]\n` +
     `       ${SETUP} --remove [--yes | --dry-run] [--app <name>]\n       apps: ${APP_IDS.join(", ")}`;
 export const WALLET_USAGE = `usage: ${WALLET} [--json]\n       ${WALLET} backup\n       ${WALLET} restore`;
@@ -83,6 +83,18 @@ function assertRoot(root) {
         throw new Error("~/.vet402 is a link or a file. Setup needs a folder there.");
     if (process.getuid && statSync(root).uid !== process.getuid())
         throw new Error("~/.vet402 belongs to another user.");
+}
+/** The folder the server entry runs npx in: this user's, closed to others, and with nothing that npx would read. */
+function prepareNpxFolder(dir) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (kindOf(dir) !== "folder")
+        throw new Error("~/.vet402/npx is a link or a file. Setup needs a folder there.");
+    if (process.getuid && statSync(dir).uid !== process.getuid())
+        throw new Error("~/.vet402/npx belongs to another user.");
+    chmodSync(dir, 0o700);
+    const extra = [".npmrc", "node_modules", "package.json"].find((name) => kindOf(join(dir, name)) !== "none");
+    if (extra)
+        throw new Error(`~/.vet402/npx/${extra} was not made by setup. Move it away, then run setup again.`);
 }
 function pidAlive(pid) {
     try {
@@ -294,7 +306,7 @@ function judge(result, address) {
         return no("The server read a different wallet.");
     if (status.payer_ready !== true) {
         const [reason, fix] = [status.reason, status.how_to_fix].map((v) => (typeof v === "string" ? printable(v) : ""));
-        return no(`The server started and cannot pay yet${reason && ` (${reason})`}.${fix && ` ${fix}`}`);
+        return { ok: false, why: `The server started and cannot pay yet${reason && ` (${reason})`}.${fix && ` ${fix}`}`, limits: reason === "spend_rules_expired" || reason === "spend_rules_zero" };
     }
     return typeof status.address === "string" ? { ok: true } : no("The server started and could not read the wallet.");
 }
@@ -478,6 +490,7 @@ export async function runSetup(argv, out, err, deps = {}) {
         if (answer !== null)
             return answer;
         begin(root);
+        prepareNpxFolder(npxFolder(paths.rulesFile));
         for (const name of [basename(paths.rulesFile), basename(record)])
             sweep(root, name);
         await step("locked");
@@ -528,7 +541,9 @@ export async function runSetup(argv, out, err, deps = {}) {
         say("\nNext:");
         if (!check.ok) {
             say("  1. Do not send money to this wallet yet.");
-            say(`  2. Run setup again. It goes on from here: ${again}`);
+            if (check.limits)
+                say("  2. Change the limits in ~/.vet402/spend-rules.json. Do this yourself, not through an AI agent.");
+            say(`  ${check.limits ? 3 : 2}. Run setup again. It goes on from here: ${again}`);
             return 3;
         }
         const next = [
@@ -558,7 +573,7 @@ export async function runSetup(argv, out, err, deps = {}) {
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
 const ADD_MONEY = `Add money: send USDC on the Base network to the full address above.
      In your exchange or wallet, choose "Base" as the network. Do not choose Ethereum or another network.
-     Send 1 USDC first. Run "${WALLET}" to see it arrive. Then add more, up to 5 USDC in total.
+     Send 1 USDC first, then add more, up to 5 USDC in total. To see it arrive, run: ${WALLET}
      No ETH is needed to pay. Tokens sent on another network do not show up here and may be lost.`;
 function nodeIsOld(deps, err) {
     const version = deps.nodeVersion ?? process.versions.node;
@@ -606,7 +621,7 @@ function explain(ctx, app, r, remove, say) {
     if (hint)
         say(hint);
 }
-// ---------------------------------------------------------------- npx -y vet402@latest wallet
+// ---------------------------------------------------------------- cd ~ && npx -y vet402@latest wallet
 const NO_WALLET = `No wallet on this computer. To create one, run: ${SETUP}`;
 const MOVE_AWAY = `Move the folder ~/.vet402/wallet to another place, keep it, and then run: ${WALLET} restore`;
 const KEY_FILE_FIXES = {
@@ -618,7 +633,7 @@ const KEY_FILE_FIXES = {
 const INFO_FIX = `~/.vet402/wallet/wallet.json is missing or cannot be read. ${MOVE_AWAY}`;
 const FOLDER_FIX = "~/.vet402/wallet must be a folder that only your user can write to, and wallet.json in it a regular file with permission 600. " +
     "To set the permissions, run: chmod 700 ~/.vet402/wallet && chmod 600 ~/.vet402/wallet/wallet.json";
-const TAKE_OUT = `To take money out, run "${WALLET} backup" and enter the recovery words in a wallet app that supports Base. Send the USDC from there.`;
+const TAKE_OUT = `To take money out, enter the recovery words in a wallet app that supports Base and send the USDC from there. To see the words, run: ${WALLET} backup`;
 /** Exit code of the status: 0 read, 2 a part could not be read, 3 no wallet, usage or file error. Backup and restore: 2 the person stopped. */
 export async function runWallet(argv, out, err, deps = {}) {
     const [sub, ...rest] = argv;

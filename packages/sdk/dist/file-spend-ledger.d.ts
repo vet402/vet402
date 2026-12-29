@@ -35,4 +35,6 @@ export type CreateFileSpendLedgerOptions = {
     hostname?: string;
     testing?: FileSpendLedgerTesting;
 };
+/** True when the lock in this folder is one that no payment on this computer takes over. Reading only. */
+export declare function foreignSpendLock(dir: string): Promise<boolean>;
 export declare function createFileSpendLedger(options: CreateFileSpendLedgerOptions): SpendLedger;

@@ -23,6 +23,14 @@ test("runAuditSellerCode scans fixtures without fetch", async () => {
   }
 });
 
+test("a relative path starts where the app started the server", async () => {
+  const [parent, name] = [fileURLToPath(new URL("../../vet402/test/fixtures/", import.meta.url)), "audit"];
+  const wanted = (await runAuditSellerCode({ path: FIXTURES })).result.findings.length;
+  assert.equal((await runAuditSellerCode({ path: name, startDir: parent })).result.findings.length, wanted);
+  assert.equal((await runAuditSellerCode({ path: FIXTURES, startDir: "/nowhere" })).result.findings.length, wanted);
+  assert.match(readFileSync(new URL("../src/index.ts", import.meta.url), "utf8"), /startDir: process\.env\[START_DIR_ENV\]/);
+});
+
 test("index.ts registers audit_seller_code", () => {
   const src = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   assert.match(src, /"audit_seller_code"/);

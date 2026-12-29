@@ -25,7 +25,9 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "test": "npm run build && node --test 'test/*.test.mjs'",
-    "prepublishOnly": "node scripts/check-release.mjs"
+    "prepublishOnly": "node scripts/check-release.mjs",
+    "prepack": "node ../../scripts/npm-shrinkwrap.mjs",
+    "postpack": "node ../../scripts/npm-shrinkwrap.mjs --remove"
   },
   "dependencies": {
     "@vet402/middleware": "^0.5.4",
@@ -69,6 +71,7 @@
   ],
   "files": [
     "dist",
+    "npm-shrinkwrap.json",
     "README.md"
   ],
   "publishConfig": {

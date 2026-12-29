@@ -60,6 +60,8 @@ Exit code 0 written, nothing to change or `--dry-run`, 2 not written because nob
 npx -y vet402@latest setup
 ```
 
+Run it in your home folder, not inside a project you downloaded.
+
 `setup` creates a small wallet on this computer, sets spending limits, and adds the MCP server `vet402-wallet` to the AI apps it finds. It shows the plan, asks once, and then starts the server to check that it can read the wallet. Nothing is signed or paid.
 
 This is a small spending wallet, like cash in a pocket. The limits apply to payments made through vet402 tools. They do not stop a program that reads the key file. The most you can lose is what is in the wallet. Suggested balance: up to 5 USDC.
@@ -68,7 +70,7 @@ This wallet holds USDC on Base and pays sellers that accept it. Send USDC on the
 
 - **Systems:** macOS and Linux, WSL included. Inside WSL it reaches the apps in WSL, and an app on the Windows side stays as it is. Native Windows is not supported yet.
 - **Key:** it stays in `~/.vet402/wallet`, in files with access for your user alone. vet402 does not receive it and cannot recover it. Programs that run as your user, including AI agents, can read it.
-- **Limits:** $0.50 per payment and $2.00 per 24 hours, counted from the time of each payment. `--per-payment` takes up to 1 and `--per-day` up to 10. An amount above the first limits needs a person who answers the question in a terminal. The limits are in `~/.vet402/spend-rules.json`, and a second `setup` does not change them.
+- **Limits:** $0.50 per payment and $2.00 per 24 hours, counted from the time of each payment. `--per-payment` takes up to 1 and `--per-day` up to 10. An amount above the first limits needs a person who answers the question in a terminal. The limits are in `~/.vet402/spend-rules.json`, and a second `setup` does not change them. If the limits file is deleted, setup writes the first limits again. The 24-hour total uses this computer's clock.
 - **Above a limit:** a payment link for approval can be offered, up to $5. That payment comes from another wallet and is not counted in these limits.
 - **Network:** `setup` downloads the server from npm, starts it once and reads the balance from a public Base RPC.
 - **Without a terminal,** as when an agent runs it: the plan is printed, nothing is written and the exit code is 2. The agent shows you the plan, and runs `npx -y vet402@latest setup --yes` once you agree. `--dry-run` prints the plan as well.
@@ -82,7 +84,7 @@ This wallet holds USDC on Base and pays sellers that accept it. Send USDC on the
 | Claude Desktop | macOS: one entry in `~/Library/Application Support/Claude/claude_desktop_config.json`. Linux: in `~/.config/Claude/claude_desktop_config.json` |
 | VS Code | `--app vscode` prints the text to paste |
 
-`--app <name>` picks the apps: `claude-code`, `codex`, `cursor`, `claude-desktop`, `vscode`. A copy of the old settings goes to `~/.vet402/backup` first. A settings file that is a link, has no write permission or has comments is left as it is, and the text to paste is printed. The entry holds the places of the files and the fixed version of the server. It holds no key.
+`--app <name>` picks the apps: `claude-code`, `codex`, `cursor`, `claude-desktop`, `vscode`. A copy of the old settings goes to `~/.vet402/backup` first. Those copies can hold keys that were in your settings. To delete them, run `rm -r ~/.vet402/backup`. After that, `--remove` takes out the entry and does not bring back the old bytes. A settings file that is a link, has no write permission or has comments is left as it is, and the text to paste is printed. The entry holds the places of the files and the fixed version of the server. It holds no key.
 
 When an app already has a wallet key in its settings (`VOUCH_PAYER_PRIVATE_KEY`), `setup` names the app, changes nothing and exits with 3. No wallet is created and no limits are set. When an app has a server under another name that uses this wallet, `setup` says so and adds nothing there.
 
@@ -93,17 +95,17 @@ Exit code 0 done, nothing to change or `--dry-run`, 2 not written because nobody
 ## Balance and recovery
 
 ```bash
-npx -y vet402@latest wallet
+cd ~ && npx -y vet402@latest wallet
 ```
 
 Shows the address, the balance on Base, the limits, what was used in the last 24 hours, what can be spent now, and payments that are not confirmed yet. `--json` prints the same as JSON. When the balance cannot be read, it says so and shows no number. An unconfirmed payment may be paid or returned, so it is shown apart from what was used. Exit code 0 read, 2 a part could not be read, 3 no wallet, usage or file error.
 
 The balance comes from a public Base RPC. Its operator can see your address and IP address. `VET402_PAYMENT_RPC_URL` names another one.
 
-- `npx -y vet402@latest wallet backup` shows the recovery words in a terminal used by a person, and refuses anywhere else. Use a window that no AI agent can read, and write the words on paper.
-- `npx -y vet402@latest wallet restore` puts the wallet on another computer from the 12 or 24 words, or from a key that starts with `0x`. What you type is not shown, and words are not taken as arguments. A different wallet that is already there stays as it is. The 24-hour total starts again there.
+- `cd ~ && npx -y vet402@latest wallet backup` shows the recovery words in a terminal used by a person, and refuses anywhere else. Use a window that no AI agent can read, and write the words on paper.
+- `cd ~ && npx -y vet402@latest wallet restore` puts the wallet on another computer from the 12 or 24 words, or from a key that starts with `0x`. What you type is not shown, and words are not taken as arguments. A different wallet that is already there stays as it is. The 24-hour total starts again there.
 
-To take money out, run "npx -y vet402@latest wallet backup" and enter the 12 words in a wallet app that supports Base. Send the USDC from there. That app needs a little ETH on Base for the network fee. vet402 has no command that sends money out. From then on that app holds the key of this wallet too, so anyone who can use the app can spend from it.
+To take money out, enter the recovery words in a wallet app that supports Base and send the USDC from there. To see the words, run `cd ~ && npx -y vet402@latest wallet backup`. That app needs a little ETH on Base for the network fee. vet402 has no command that sends money out. From then on that app holds the key of this wallet too, so anyone who can use the app can spend from it.
 
 ## Seller: lint your own URL in CI
 

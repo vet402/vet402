@@ -30,11 +30,14 @@ export type WalletStatusSources = {
     rulesOptional?: boolean;
     /** Null when the spend ledger is turned off. */
     spendDir: string | null;
+    /** Another limit per payment that holds next to the rules, such as the one in the env of the MCP server. The lower one counts. */
+    perPaymentCeilingUsd?: number;
     rpcUrl?: string;
     fetch?: typeof fetch;
     nowMs?: () => number;
 };
 export declare const WALLET_ABOVE_SUGGESTED_NOTE = "This wallet holds more than suggested. Move the rest to a wallet that AI agents cannot reach.";
+export declare const RULES_EXPIRED_NOTE = "The spending rules have expired. No payment is signed until the owner renews them.";
 /** The status for an address whose key was already read. {@link readWalletStatus} reads the key file first. */
 export declare function readWalletStatusForAddress(address: `0x${string}`, input: WalletStatusSources): Promise<WalletStatus>;
 /**

@@ -84,6 +84,11 @@ function readLockPayload(fs, path) {
         return errnoCode(error) === "ENOENT" ? "absent" : null;
     }
 }
+/** True when the lock in this folder is one that no payment on this computer takes over. Reading only. */
+export async function foreignSpendLock(dir) {
+    const row = readLockPayload(await import("node:fs"), `${dir}/${LOCK_BASENAME}`);
+    return row !== "absent" && (row === null || row.hostname !== hostname());
+}
 export function createFileSpendLedger(options) {
     const dir = options.dir;
     if (typeof dir !== "string" || dir.trim() === "")

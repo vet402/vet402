@@ -3,7 +3,8 @@
 ## 0.2.0
 
 - `npx -y vet402@latest setup` creates a small wallet on this computer, sets spending limits ($0.50 per payment and $2.00 per 24 hours) and adds the MCP server `vet402-wallet` to Claude Code, Codex, Cursor and Claude Desktop. It shows the plan and writes after a yes in the terminal, or with `--yes`. Then it starts the server and reads the wallet with it. Nothing is signed. `--dry-run`, `--app`, `--per-payment`, `--per-day` and `--remove` are described in the README. It pays with USDC on Base only. Programs that run as your user, including AI agents, can read the key. Native Windows is not supported.
-- `npx -y vet402@latest wallet` shows the balance, the limits and what can be spent now. `wallet backup` and `wallet restore` handle the recovery words in a terminal.
+- `cd ~ && npx -y vet402@latest wallet` shows the balance, the limits and what can be spent now. `wallet backup` and `wallet restore` handle the recovery words in a terminal.
+- The package comes with `npm-shrinkwrap.json`, so `npx` installs the dependency versions of the release.
 - `vet402/buyer` uses `@vet402/sdk` 0.16.0. See its CHANGELOG.
 
 ## 0.1.13

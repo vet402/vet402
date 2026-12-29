@@ -36,7 +36,7 @@ test("package.json declares the three entry points with types", () => {
     assert.ok(pkg.exports[k].types, k);
     assert.ok(pkg.exports[k].import, k);
   }
-  assert.deepEqual(pkg.files, ["dist", "README.md"]);
+  assert.deepEqual(pkg.files, ["dist", "npm-shrinkwrap.json", "README.md"]);
 });
 
 test("README leads with the buyer question sentence", () => {

@@ -169,14 +169,15 @@ server.tool("audit_seller_code", [
     "Optional live_url adds the unpaid lint probe (one request to that URL only).",
     "exit_code in the JSON is 1 when any high severity static finding is present.",
 ].join("\n"), {
-    path: z.string().max(4096).describe("Directory root to scan (absolute or relative to the server cwd)"),
+    path: z.string().max(4096).describe("Directory root to scan (absolute, or relative to the folder the server was started in)"),
     live_url: z.string().max(2048).optional().describe("Optional https URL for npx vet402 lint in the same report"),
 }, async ({ path, live_url }) => {
     try {
-        const { runAuditSellerCode } = await import("./audit-seller-code.js");
+        const { runAuditSellerCode, START_DIR_ENV } = await import("./audit-seller-code.js");
         const { lint: sellerLint } = live_url ? await import("vet402") : { lint: undefined };
         const out = await runAuditSellerCode({
             path,
+            startDir: process.env[START_DIR_ENV],
             liveUrl: live_url,
             lint: sellerLint ? (opts) => sellerLint({ url: opts.url }) : undefined,
         });
