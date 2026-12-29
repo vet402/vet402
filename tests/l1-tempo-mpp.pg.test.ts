@@ -110,13 +110,13 @@ if (!TEST_DB) {
 
     /** 402 → 支払い付きリトライは 200。どの URL にどのヘッダで来たかを記録する。 */
     const wall = (opts: { tempoAmount?: string } = {}) => {
-      const seen: { url: string; paid: boolean; authorization: string | null; x402: boolean; body: string | null }[] = [];
+      const seen: { url: string; paid: boolean; authorization: string | null; x402: boolean; body: string | null; acceptPayment: string | null }[] = [];
       const fetchImpl = async (url: string, init?: RequestInit) => {
         const headers = new Headers(init?.headers);
         const authorization = headers.get("authorization");
         const x402 = headers.has("PAYMENT-SIGNATURE") || headers.has("X-PAYMENT");
         const paid = x402 || (authorization?.startsWith("Payment ") ?? false);
-        seen.push({ url, paid, authorization, x402, body: typeof init?.body === "string" ? init.body : null });
+        seen.push({ url, paid, authorization, x402, body: typeof init?.body === "string" ? init.body : null, acceptPayment: headers.get("accept-payment") });
         const isTempo = url.includes("fal.mpp.tempo.example");
         if (!paid) {
           return isTempo
@@ -215,6 +215,7 @@ if (!TEST_DB) {
         assert.match(p.authorization ?? "", /^Payment [A-Za-z0-9_-]+$/);
         assert.equal(p.x402, false, "no x402 payment header on an MPP wall");
         assert.equal(p.body, "{}", "no declared schema → {}");
+        assert.equal(p.acceptPayment, "tempo/charge", "same headers as the unpaid request, plus the payment");
       }
       assert.equal(summary.settled, 3, `settled ${summary.settled} (2 Tempo + 1 Base)`);
       assert.equal((await ledgerFor("https://fal.mpp.tempo.example/model/2"))[0]?.status, "settle_claimed");

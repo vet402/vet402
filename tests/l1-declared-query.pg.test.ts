@@ -6,8 +6,9 @@
 //     署名する accept の network が無ければ（未設定・空・別チェーンだけ・大小違い・旧 boolean）、
 //     402 が queryParams を宣言していても支払い付き要求の URL はカタログの URL のまま。
 //     行の raw_response_meta に requestQuery を書かない。
-//  2. 許可リストにあれば、宣言を支払い付き要求の URL にだけ足す。無払いの要求はカタログの
-//     URL のまま（宣言はその 402 を読んで初めて手に入る）。行に requestQuery（ラベル）と
+//  2. 許可リストにあれば、宣言を支払い付き要求の URL に足す。最初の無払いの要求はカタログの
+//     URL のまま（宣言はその 402 を読んで初めて手に入る）。払う要求と同じ URL で、もう 1 回だけ無払いで
+//     402 を読む（2026-12-29・tests/l1-same-request.pg.test.ts）。行に requestQuery（ラベル）と
 //     requestQuerySha256（足したクエリ文字列の SHA-256）を残す。
 //  3. 署名するもの（額・宛先・封筒の resource.url）は許可リストで変わらない。
 //  （Tempo は許可リストに載せても対象外: tests/l1-tempo-mpp.pg.test.ts）
@@ -178,18 +179,17 @@ if (!TEST_DB) {
       delete process.env.OBSERVATORY_L1_DECLARED_QUERY_ENABLED;
     });
 
-    await t.test("許可リストにある network: 支払い付き要求にだけ宣言のクエリが付く。署名するものは変わらない", async () => {
+    await t.test("許可リストにある network: カタログの URL → 払う要求と同じ URL（無払い）→ 支払い付きの順。署名するものは変わらない", async () => {
       process.env.OBSERVATORY_L1_DECLARED_QUERY_NETWORKS = "xrpl:0, eip155:8453";
       await seed();
       const w = wall();
       await runL1Batch({ limit: 10, fetchImpl: w.fetchImpl, getPayerUsdcBalance: FUNDED });
       const s1 = w.seen.filter((s) => s.url.includes("seller1"));
-      assert.equal(s1.length, 2);
-      assert.equal(s1[0].paid, false);
+      assert.deepEqual(s1.map((s) => s.paid), [false, false, true]);
       assert.equal(s1[0].url, "https://seller1.example/api", "無払いの要求は宣言を読む前なのでカタログの URL");
-      assert.equal(s1[1].paid, true);
       assert.equal(s1[1].url, "https://seller1.example/api?exchange=NYSE&at=2026-12-25T14%3A30%3A00Z");
-      assert.deepEqual(signedShape(s1[1]), offShape, "額・宛先・封筒の resource は許可リストで変わらない");
+      assert.equal(s1[2].url, s1[1].url, "402 を読んだ URL と払う URL は同じ");
+      assert.deepEqual(signedShape(s1[2]), offShape, "額・宛先・封筒の resource は許可リストで変わらない");
 
       const [row1] = await rowsFor("https://seller1.example/api");
       assert.equal(row1.status, "settle_claimed");
