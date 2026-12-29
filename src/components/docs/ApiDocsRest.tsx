@@ -474,7 +474,8 @@ app.use("/api/paid", createExpressGate({
         <p className="text-[0.8125rem] text-brand">
           <code>@vet402/mcp-server</code> runs on your machine. With a payer key configured,{" "}
           <LocalToolNames names={LOCAL_MCP_PAYING_TOOLS} /> can sign and pay when checks pass. The client launches it
-          with <code>npx</code>.{" "}
+          with <code>npx</code> from your home folder. On Windows, run <code>npm install -g @vet402/mcp-server</code> and
+          use <code>vet402-mcp</code> as the command, without args.{" "}
           Add this to the client config (
           <code>~/Library/Application Support/Claude/claude_desktop_config.json</code> on macOS,{" "}
           <code>%APPDATA%\Claude\claude_desktop_config.json</code> on Windows) and restart:
@@ -484,8 +485,8 @@ app.use("/api/paid", createExpressGate({
           code={`{
   "mcpServers": {
     "vouch-trust": {
-      "command": "npx",
-      "args": ["-y", "@vet402/mcp-server"],
+      "command": "/bin/sh",
+      "args": ["-c", "cd ~ && exec npx -y @vet402/mcp-server"],
       "env": {
         "VOUCH_API_KEY": "vouch_live_your_key_here"
       }
