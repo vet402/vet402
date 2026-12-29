@@ -53,7 +53,7 @@ const ID = "00000000-0000-4000-8000-000000000001";
 const PAGES: [string, string][] = [
   ["/", "/index.md"],
   ["/docs", "/docs/md/index"],
-  ...DOCS_MD_PAGES.filter((p) => p !== "index" && p !== "sdk").map((p): [string, string] => [`/docs/${p}`, `/docs/md/${p}`]),
+  ...DOCS_MD_PAGES.filter((p) => p !== "index" && !p.startsWith("sdk")).map((p): [string, string] => [`/docs/${p}`, `/docs/md/${p}`]),
   ...PAGES_WITH_MD.map((p): [string, string] => [p, `${MD_ROUTE_PREFIX}${p}`]),
   ...X402_ERRORS.map((e): [string, string] => [x402ErrorPath(e.slug), `${MD_ROUTE_PREFIX}${x402ErrorPath(e.slug)}`]),
   [STILL_402_PATH, `${MD_ROUTE_PREFIX}${STILL_402_PATH}`],
@@ -140,6 +140,8 @@ test("/docs/sdk: 道具には sdk.md と同じ文字、ほかの相手は支払�
     assert.equal(res.status, 307, ua);
     assert.equal(res.headers.get("location"), "https://vet402.com/docs/safe-pay?ref=x");
   }
+  assert.equal(target(await go("/docs/sdk-program", "curl/8.7.1", "*/*")), "/docs/md/sdk-program");
+  assert.equal((await go("/docs/sdk-program", PAGE_READERS[0]!, "*/*")).headers.get("location"), "https://vet402.com/docs/safe-pay");
 });
 
 test(".md だけが在って頁の無い住所は、全部が行き先を持つ", () => {
