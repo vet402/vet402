@@ -124,11 +124,20 @@ export async function fetchL0AccuracyInput(): Promise<L0AccuracyInput> {
 }
 
 /**
+ * vet402 の購入処理が完了しなかった行（SQL・2026-12-29）。買う要求を払わずに送り、402 が返らなかった・条件が変わった行は、
+ * 処理が最後まで動いて買わないと決めた行なので数えない。同じ要求に答えが無かった行（paid_request_unpaid_error）は従来どおり数える。
+ */
+const OWN_RUN_NOT_COMPLETED_SQL =
+  "(status = 'in_flight' OR (status = 'request_error' AND NOT coalesce(raw_response_meta->>'phase' = 'unpaid_same_request'" +
+  " AND raw_response_meta->>'reason' IN ('paid_request_no_402', 'paid_request_terms_changed'), false)))";
+
+/**
  * 直近 7 日の L1 の件数（2026-09-29 敵対的監査 4 周目）。
  * 「vet402 側の失敗 0.2%」と export.csv の保留率（約 24%）と /sellers の「vet402's side」が
  * 同じ名前で別の数に見えていた。分子と分母を出して、どれが何を数えているかを書けるようにする。
  *   attempts        x402_l1_purchases の全行（status を問わない）＝ l1_probe_error_rate_pct の分母
- *   request_errors  そのうち request_error / in_flight（vet402 の購入処理が完了しなかった）＝ 分子
+ *   request_errors  そのうち request_error / in_flight（vet402 の購入処理が完了しなかった）＝ 分子。買う要求を払わずに送った答えが
+ *                   同じ条件の 402 でなかった行（OWN_RUN_NOT_COMPLETED_SQL）は、処理は終わっているので入れない
  *   signed          そのうち署名した行（settled / settle_failed / delivered_no_receipt /
  *                   settle_claimed_unverifiable / settle_claimed / settle_claim_refuted）
  *   held            signed のうち held_reason が付いた行（export.csv の held_reason。売り手の失敗に数えない）
@@ -196,13 +205,13 @@ export async function fetchSloSnapshot(): Promise<SloSnapshot> {
       SELECT
         -- L1 の社側失敗率: request_error / budget_denied / in_flight 残骸を試行数で割る（7 日）
         (SELECT CASE WHEN count(*) < 10 THEN NULL ELSE
-           round(100.0 * count(*) FILTER (WHERE status IN ('request_error', 'in_flight')) / count(*), 1) END
+           round(100.0 * count(*) FILTER (WHERE ${sql.raw(OWN_RUN_NOT_COMPLETED_SQL)}) / count(*), 1) END
          FROM x402_l1_purchases WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))} AND attempted_at > now() - interval '7 days') AS l1_err,
         -- 2026-09-29: 上の率の分子・分母と、同じ 7 日の署名行・保留行（export.csv の held_reason）。
         (SELECT count(*)::int FROM x402_l1_purchases WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))} AND attempted_at > now() - interval '7 days') AS l1_attempts_7d,
         (SELECT count(*)::int FROM x402_l1_purchases
           WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
-            AND attempted_at > now() - interval '7 days' AND status IN ('request_error', 'in_flight')) AS l1_errors_7d,
+            AND attempted_at > now() - interval '7 days' AND ${sql.raw(OWN_RUN_NOT_COMPLETED_SQL)}) AS l1_errors_7d,
         (SELECT count(*)::int FROM x402_l1_purchases
           WHERE ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
             AND attempted_at > now() - interval '7 days' AND status IN (${sql.raw(SIGNED_STATUSES_SQL)})) AS l1_signed_7d,

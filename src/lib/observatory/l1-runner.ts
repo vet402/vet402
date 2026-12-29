@@ -7243,8 +7243,9 @@ async function purchaseOne(input: {
       // 再計算の取り決め 5 条は declared-input.ts の DeclaredRequestUrl。文字列も 402 の宣言も保存しないので、
       // 出来るのは照合（2 行が同じ要求か・402 を取り直して同じ文字列になるか）まで。
       ...(paidRequestUrl ? { requestQuery: paidRequestUrl.source } : {}),
-      // 払った条件を、買う要求と同じ要求の 402 から読み直した行の印（2026-12-29）。最初から同じ要求だった行には付けない。
-      ...(paidRequestDiffers ? { termsReadOnPaidRequest: true } : {}),
+      // 払った条件を、買う要求と同じ要求の 402 から読んだ行の印（2026-12-29）。宣言の本文が最初の要求と同じ（`{}` など）で読み直さなかった
+      // 行にも付ける。付けないと、resourceFromOtherRequestSql がこの日より後の行まで vet402 の側に置く。宣言を足さない行には付けない。
+      ...(paidRequestDiffers || paidRequestBody?.source === "declared" || paidRequestUrl?.source === "declared" ? { termsReadOnPaidRequest: true } : {}),
       ...(paidRequestUrl?.query != null
         ? { requestQuerySha256: createHash("sha256").update(paidRequestUrl.query, "utf8").digest("hex") }
         : {}),

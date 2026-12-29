@@ -16,6 +16,7 @@ import {
   deliveredHttpOnlyPredicate,
   deliveredPredicate,
 } from "@/lib/observatory/delivery";
+import { envelopeDiffersFromChallengeSql } from "@/lib/observatory/envelope-mismatch-sql";
 import { resourceFromOtherRequestSql } from "@/lib/sellers/payment-shape-classification";
 import { L1_WINDOW_DAYS } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
@@ -93,7 +94,7 @@ const PURCHASE_INPUT_COLUMNS = sql`
                CASE WHEN jsonb_typeof(raw_response_meta->'requestBody') = 'string' THEN to_jsonb(left(raw_response_meta->>'requestBody', 16)) ELSE 'true'::jsonb END END,
              'requestQuery', raw_response_meta->'requestQuery',
              'bodyHead', CASE WHEN status = 'settled' AND http_status_paid IN (400, 422) THEN left(raw_response_meta->>'bodyHead', 500) END,
-             'resourceFromOtherRequest', CASE WHEN ${sql.raw(resourceFromOtherRequestSql("p"))} THEN 'true'::jsonb END,
+             'resourceFromOtherRequest', CASE WHEN ${sql.raw(resourceFromOtherRequestSql("p"))} OR ${sql.raw(envelopeDiffersFromChallengeSql("p"))} THEN 'true'::jsonb END,
              'asyncDelivered', CASE WHEN ${sql.raw(asyncMetaDeliveredSql())} THEN 'true'::jsonb END,
              ${sql.raw(asyncFinalMetaPairsSql())})) END AS request_meta,
            amount_units, p.payer, left(p.auth_nonce, 80) AS auth_nonce,
@@ -360,7 +361,7 @@ export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL): SQL {
                CASE WHEN jsonb_typeof(w.raw_response_meta->'requestBody') = 'string' THEN to_jsonb(left(w.raw_response_meta->>'requestBody', 16)) ELSE 'true'::jsonb END END,
              'requestQuery', w.raw_response_meta->'requestQuery',
              'bodyHead', CASE WHEN w.status = 'settled' AND w.http_status_paid IN (400, 422) THEN left(w.raw_response_meta->>'bodyHead', 500) END,
-             'resourceFromOtherRequest', CASE WHEN ${sql.raw(resourceFromOtherRequestSql("w"))} THEN 'true'::jsonb END,
+             'resourceFromOtherRequest', w.meta_min->'resourceFromOtherRequest',
              'asyncDelivered', CASE WHEN ${sql.raw(asyncMetaDeliveredSql("w"))} THEN 'true'::jsonb END,
              ${sql.raw(asyncFinalMetaPairsSql("w"))})) END AS request_meta,
            w.amount_units, w.payer, w.pay_to, w.asset,

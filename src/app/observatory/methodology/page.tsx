@@ -663,8 +663,8 @@ export default async function ObservatoryMethodologyPage() {
           {(L1_LONG_WAIT_PAID_TIMEOUT_MS / 1000).toString()} seconds for the paid answer. A listing goes on that list
           only after its seller said, in a dispute or a re-test request, that its answer takes longer than{" "}
           {(L1_REQUEST_TIMEOUT_MS / 1000).toString()} seconds. The list is checked in at{" "}
-          <code>src/lib/observatory/l1-long-wait-sellers.ts</code>. The unpaid request on that run still waits{" "}
-          {(L1_REQUEST_TIMEOUT_MS / 1000).toString()} seconds. A transfer that lands later is found by vet402&apos;s index of on-chain
+          <code>src/lib/observatory/l1-long-wait-sellers.ts</code>. The unpaid requests on that run still wait{" "}
+          {(L1_REQUEST_TIMEOUT_MS / 1000).toString()} seconds in total. A transfer that lands later is found by vet402&apos;s index of on-chain
           settlements if it falls between {LATE_SETTLEMENT_BACKDATE_MINUTES.toString()} minutes
           before and {LATE_SETTLEMENT_WINDOW_MINUTES.toString()} minutes after the attempt. On Stellar the
           on-chain read for late settlement looks from fifteen seconds before the attempt, using the ledger

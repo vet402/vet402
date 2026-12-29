@@ -307,7 +307,7 @@ const BASE_FIX_MODES: readonly FixMode[] = [
   {
     key: "vet402_error",
     title: "vet402's own run did not finish",
-    what: "vet402's request did not complete on its side (its run was cut off, or a step failed inside vet402).",
+    what: "vet402's run ended before a payment result: the run was cut off, a step failed, a request vet402 sent got no answer, or the request vet402 was about to pay for did not get a 402 with the same terms when sent without a payment.",
     fix: NOTHING_FOR_SELLER,
     side: "vet402",
     effort: 1,
@@ -1320,7 +1320,7 @@ export const STATUS_GLOSS: Readonly<Record<string, string>> = {
   budget_denied: "vet402's budget for the day was used up, so nothing was paid",
   halted: "vet402's operator had halted spending, so nothing was paid",
   payto_operator_self: "the 402 named vet402's own address, so nothing was paid",
-  request_error: "vet402's own run failed before it finished",
+  request_error: "vet402's own run ended before it finished the purchase",
   in_flight: "vet402's run was cut off before it recorded a result",
 };
 

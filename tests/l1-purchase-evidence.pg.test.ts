@@ -611,6 +611,8 @@ if (!TEST_DB) {
         "src/lib/observatory/answer-check/cron.ts",
         // J1/B4: baseline shape query reads challenge_402 + declared_schema for judges only.
         "src/lib/observatory/answer-check/baseline-fetch.ts",
+        // Compares the two columns in SQL and returns one boolean. The readers get the boolean, no value from either column.
+        "src/lib/observatory/envelope-mismatch-sql.ts",
       ]);
       const files: string[] = [];
       const walk = (dir: string) => {

@@ -71,6 +71,10 @@ if (!TEST_DB) {
       accepts: (req: Req, last: Terms) => boolean;
       spentToday?: string;
       noDeclaration?: boolean;
+      /** 宣言の本文（既定は BODY）。 */
+      body?: Record<string, unknown>;
+      /** 支払い付きの要求を断る時の error の語。 */
+      refusal?: string;
     };
 
     async function run(shop: Shop, options: { slowFirstMs?: number; timeoutMs?: number } = {}) {
@@ -80,7 +84,7 @@ if (!TEST_DB) {
         scheme: "exact", network: net, amount: x.amount ?? "3000", asset: net === ARBITRUM ? ARBITRUM_USDC : BASE_USDC, payTo: x.payTo ?? PAY_A, maxTimeoutSeconds: 300,
         extra: { name: "USD Coin", version: "2", ...(x.quoteId ? { quoteId: x.quoteId } : {}) },
       });
-      const input = { type: "http", method: shop.method, ...(shop.noDeclaration ? {} : shop.method === "GET" ? { queryParams: QUERY } : { body: BODY }) };
+      const input = { type: "http", method: shop.method, ...(shop.noDeclaration ? {} : shop.method === "GET" ? { queryParams: QUERY } : { body: shop.body ?? BODY }) };
       const wall = (x: Terms) =>
         x.status !== undefined
           ? new Response("{}", { status: x.status, headers: { "content-type": "application/json" } })
@@ -126,7 +130,7 @@ if (!TEST_DB) {
           last = shop.terms(req, unpaidN);
           return wall(last);
         }
-        if (!shop.accepts(req, last)) return new Response(JSON.stringify({ error: "refused" }), { status: 402, headers: { "content-type": "application/json" } });
+        if (!shop.accepts(req, last)) return new Response(JSON.stringify({ error: shop.refusal ?? "refused" }), { status: 402, headers: { "content-type": "application/json" } });
         return new Response(JSON.stringify({ ok: true }), {
           status: 200,
           headers: {
@@ -259,11 +263,80 @@ if (!TEST_DB) {
       assert.deepEqual([r.rows[0].status, r.rows[0].phase, r.rows[0].reason], ["request_error", "unpaid_same_request", "paid_request_no_402"]);
     });
 
+    await t.test("2 本目が 402 でない行: vet402 の失敗率も売り手の失敗も増やさず、冷却には数える。答えの無い行は失敗率に入る", async () => {
+      const { fetchSloSnapshot } = await import("@/lib/scoring/l0-accuracy");
+      const { readAllBaseRows } = await import("@/lib/sellers/reader");
+      const { classifySellerRow } = await import("@/lib/sellers/fix-modes");
+      const errors = async () => (await fetchSloSnapshot()).l1_7d!;
+      await run({ method: "GET", terms: (_q, n) => (n === 1 ? {} : { status: 503 }), accepts: () => true });
+      assert.deepEqual([(await errors()).attempts, (await errors()).request_errors], [1, 0]);
+      const [row] = await readAllBaseRows(db);
+      const c = classifySellerRow(row);
+      assert.deepEqual([c.mode?.side, c.confirmedSeller], ["vet402", false]);
+      const id = String(row.endpointId);
+      const again = async () => {
+        let asked = 0;
+        await runL1Batch({ limit: 5, fetchImpl: async () => ((asked += 1), new Response("{}", { status: 503 })), getPayerUsdcBalance: async () => 1_000_000_000n });
+        return asked;
+      };
+      // 同じ行が 3 日続いた出品は、店へ 1 本も送らない。
+      await db.execute(sql`UPDATE x402_l1_purchases SET attempted_at = now() - interval '2 days' WHERE endpoint_id = ${id}::uuid`);
+      for (const days of [3, 4]) {
+        await db.execute(sql`INSERT INTO x402_l1_purchases (endpoint_id, attempted_at, status, spent_units, raw_response_meta)
+          SELECT endpoint_id, now() - make_interval(days => ${days}), status, '0', raw_response_meta FROM x402_l1_purchases WHERE endpoint_id = ${id}::uuid LIMIT 1`);
+      }
+      assert.equal(await again(), 0);
+      // 2 回だけなら、間隔の窓（20 日前へずらす）を過ぎれば買いに行く。3 回なら同じ日付でも行かない。
+      await db.execute(sql`UPDATE x402_l1_purchases SET attempted_at = attempted_at - interval '20 days'`);
+      assert.equal(await again(), 0);
+      await db.execute(sql`DELETE FROM x402_l1_purchases WHERE attempted_at = (SELECT min(attempted_at) FROM x402_l1_purchases)`);
+      assert.ok((await again()) > 0);
+      await db.execute(sql`DELETE FROM x402_l1_purchases`);
+      for (const days of [2, 3, 4]) {
+        await db.execute(sql`INSERT INTO x402_l1_purchases (endpoint_id, attempted_at, status, spent_units, raw_response_meta)
+          VALUES (${id}::uuid, now() - make_interval(days => ${days}), 'request_error', '0', '{"phase":"unpaid_same_request","reason":"paid_request_no_402"}'::jsonb)`);
+      }
+      assert.equal((await errors()).request_errors, 0);
+      // 条件が変わった行も同じ。通信が切れた行と、ほかの phase の request_error は今までどおり数える。
+      const setMeta = (meta: Record<string, string>) => db.execute(sql`UPDATE x402_l1_purchases SET raw_response_meta = ${JSON.stringify(meta)}::jsonb`);
+      await setMeta({ phase: "unpaid_same_request", reason: "paid_request_terms_changed" });
+      assert.equal((await errors()).request_errors, 0);
+      await setMeta({ phase: "unpaid_same_request", reason: "paid_request_unpaid_error" });
+      assert.equal((await errors()).request_errors, 3);
+      await setMeta({ phase: "unpaid", reason: "paid_request_no_402" });
+      assert.equal((await errors()).request_errors, 3);
+      await db.execute(sql`UPDATE x402_l1_purchases SET raw_response_meta = NULL`);
+      assert.equal((await errors()).request_errors, 3);
+      await db.execute(sql`UPDATE x402_l1_purchases SET status = 'in_flight'`);
+      assert.equal((await errors()).request_errors, 3);
+      // 公開する率（10 行から出る）も同じ数え方。
+      await db.execute(sql`INSERT INTO x402_l1_purchases (endpoint_id, attempted_at, status, spent_units)
+        SELECT ${id}::uuid, now() - interval '1 day', 'settled', '0' FROM generate_series(1, 9)`);
+      assert.equal((await fetchSloSnapshot()).l1_probe_error_rate_pct, 25);
+      await db.execute(sql`UPDATE x402_l1_purchases SET status = 'request_error', raw_response_meta = '{"phase":"unpaid_same_request","reason":"paid_request_no_402"}'::jsonb WHERE status = 'in_flight'`);
+      assert.equal((await fetchSloSnapshot()).l1_probe_error_rate_pct, 0);
+    });
+
     await t.test("2 本の無払いの要求の待ちは合計で timeoutMs", async () => {
       const r = await run({ method: "GET", terms: () => ({}), accepts: () => true }, { slowFirstMs: 1200, timeoutMs: 2000 });
       notSigned(r);
       assert.equal(r.rows[0].reason, "paid_request_unpaid_error");
       assert.ok(r.elapsedMs < 3000, `${r.elapsedMs}ms`);
+    });
+
+    await t.test("この日より後の行は、店が resource_mismatch と答えても resourceFromOtherRequestSql の印が付かない", async () => {
+      const { resourceFromOtherRequestSql } = await import("@/lib/sellers/payment-shape-classification");
+      const marked = async () => {
+        const raw = await db.execute(sql.raw(`SELECT id FROM x402_l1_purchases WHERE ${resourceFromOtherRequestSql()}`));
+        return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])).length;
+      };
+      // 宣言の本文が最初の要求と同じ `{}`（読み直さない）と、違う本文（読み直す）の両方。
+      for (const [body, unpaid] of [[{}, 1], [BODY, 2]] as const) {
+        const r = await run({ method: "POST", body, refusal: "resource_mismatch", terms: () => ({}), accepts: () => false });
+        assert.equal(r.unpaid.length, unpaid);
+        assert.deepEqual([r.rows[0].status, r.rows[0].http_status_paid, r.rows[0].reread], ["settle_failed", 402, true]);
+        assert.equal(await marked(), 0);
+      }
     });
 
     await t.test("要求が変わらない購入は、無払い 1 本のまま", async () => {
