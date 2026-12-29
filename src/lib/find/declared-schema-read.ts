@@ -51,7 +51,7 @@ export function listingDetailSql(ids: readonly string[], windowDays: number, wit
     SELECT e.id::text AS id,
            d.declared_schema AS declared_schema,
            d.declared_input AS declared_input,
-           ${withTerms ? sql`jsonb_build_object('network', e.network, 'asset', e.price_asset, 'amount', e.price_amount, 'pay_to', e.pay_to, 'raw_accepts', e.raw_accepts)` : sql`NULL::jsonb`} AS terms,
+           ${withTerms ? sql`jsonb_build_object('network', e.network, 'asset', e.price_asset, 'amount', e.price_amount, 'pay_to', e.pay_to, 'raw_accepts', e.raw_accepts, 'last_seen', to_char(e.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))` : sql`NULL::jsonb`} AS terms,
            w.delivered_by_network AS delivered_by_network,
            to_char(w.last_delivered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_delivered_at
     FROM x402_endpoints e

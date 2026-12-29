@@ -24,6 +24,7 @@ import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/othe
 import { byCloseness, isCloseListing, otherMethodNextStep, readCloseListings, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
 import { listedPriceOf, listedTermsOf } from "@/lib/answer-summary/listed-terms";
 import { notDeliveredOf } from "@/lib/answer-summary/attempts";
+import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 import type { L1PurchaseRead } from "./reads";
 import { canonicalUrl } from "@/lib/ids/canonical";
@@ -1001,7 +1002,12 @@ export async function checkSellerBundle(
     : false;
   const facts = decision.facts as SellerFacts;
   const vt = decision.verified_terms;
-  const flagged = (decision.pay_to_flags ?? []).length > 0;
+  // 確かめた条件が無い答えだけ、目録の条件を添える。名指しの網があれば、その網の条件。
+  const listedTerms = vt ? null : listedTermsOf((await details)?.get(resource.observatory_id)?.terms, input.network);
+  // 目録の別の網の受取先は decide が見ていないので、答えに載せる前に同じ名簿で見る。
+  const known = new Set((decision.pay_to_flags ?? []).map((f) => f.pay_to));
+  const payToFlags = [...(decision.pay_to_flags ?? []), ...payToFlagsOf([listedTerms?.pay_to]).filter((f) => !known.has(f.pay_to))];
+  const flagged = payToFlags.length > 0;
   // 名指しの網の額を比べられない時は、記録の網が何でも「合えば払う」と言わない（要約と同じ決まり）。
   const nextTerms = vt && input.network && amountUnreadable(input.network) ? { network: input.network } : vt ?? null;
   let funnelProtectAmountUsd: number | null | undefined = undefined;
@@ -1040,8 +1046,6 @@ export async function checkSellerBundle(
     declarationHash: facts?.l2?.declaration_hash ?? null,
     network: input.network,
   });
-  // 確かめた条件が無い答えだけ、目録の条件を添える。名指しの網があれば、その網の条件。
-  const listedTerms = vt ? null : listedTermsOf((await details)?.get(resource.observatory_id)?.terms, input.network);
   const deliveryCounts = {
     paid_attempts: facts.l1.n_attempts,
     delivered: facts.l1.n_delivered,
@@ -1097,7 +1101,7 @@ export async function checkSellerBundle(
       purchase_id: v.purchase_id,
       verified_at: v.verified_at,
     })),
-    pay_to_flags: (decision.pay_to_flags ?? []).map((f) => ({
+    pay_to_flags: payToFlags.map((f) => ({
       pay_to: f.pay_to,
       list: f.list,
       entry_id: f.entry_id,

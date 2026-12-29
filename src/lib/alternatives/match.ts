@@ -54,11 +54,24 @@ const wordsOf = (url: string): Set<string> => {
   return new Set([...pathWords(url), ...host].map(foldUseToken));
 };
 
+/** 仕事でなく、答えの形や渡し方を言う語。候補にだけあっても別の仕事とみなさない（invoice と invoice.pdf）。 */
+const FORM_WORDS = new Set(["pdf", "csv", "auto", "tracker", "latest"]);
+/** それだけでは、何についての仕事か分からない動作の語。 */
+const BARE_WORDS = new Set([
+  "search", "fetch", "read", "list", "check", "verify", "extract", "scrape", "parse", "text", "data", "web", "watch", "generate", "detect", "merge", "run", "call", "create", "validate",
+  "analyze", "score",
+]);
+
 /**
  * check の候補に出してよいか。sameUseAs は最後の 1 語（quote）だけで合うので、為替の quote に株の quote が並んだ。
- * 候補の経路に、聞かれた URL のどこにも無い語（stock）があれば、別の仕事とみなす。
+ *   - 候補の経路に、聞かれた URL のどこにも無い語（stock）があれば、別の仕事とみなす。
+ *   - 候補の経路が動作の語だけ（/fetch、/search）で、聞かれた経路に候補が言わない物の名（video）があれば、同じ仕事とは言えない。
  */
 export function sameJobPath(subjectUrl: string, candidateUrl: string): boolean {
   const has = wordsOf(subjectUrl);
-  return pathWords(candidateUrl).every((w) => has.has(foldUseToken(w)));
+  const words = pathWords(candidateUrl).map(foldUseToken);
+  if (!words.every((w) => has.has(w) || FORM_WORDS.has(w))) return false;
+  if (!words.every((w) => BARE_WORDS.has(w))) return true;
+  const said = wordsOf(candidateUrl);
+  return pathWords(subjectUrl).map(foldUseToken).every((w) => BARE_WORDS.has(w) || FORM_WORDS.has(w) || said.has(w));
 }

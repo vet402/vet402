@@ -105,7 +105,7 @@ const CLOSE_LEAD = "Did you mean this URL?";
 export const RELATED_UNCHANGED = "It does not change the answer for the URL you asked about.";
 export const isCloseListing = (row: Pick<RelatedListing, "about">): boolean => row.about.startsWith(CLOSE_LEAD);
 /** 記録の無い URL の next に置く。売り手の URL は写さない。 */
-export const CLOSE_PATH_NEXT = "Did you mean the first URL in related_listings? Its path is close to yours.";
+export const CLOSE_PATH_NEXT = "Did you mean the first URL in related_listings? Its path is close to yours. It is a different listing, so open its check_url before you pay it.";
 
 function toRelated(relation: RelatedRelation, row: RelatedCandidate, delivery: LastDelivery | null, closest = false): RelatedListing | null {
   const method = row.method.toUpperCase();

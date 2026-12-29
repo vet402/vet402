@@ -216,7 +216,7 @@ function withFields1229(scene: string, mouth: unknown): unknown {
   const body = m.presign.body;
   return {
     ...m,
-    check_x402_seller: { ...withAfter(m.check_x402_seller, "verified_terms", { listed_terms: { ...LISTED_TERMS_1229, ...(scene === "no_pay_to" ? { pay_to: null } : {}) } }), alternatives: judged(m.check_x402_seller.alternatives) },
+    check_x402_seller: { ...withAfter(m.check_x402_seller, "verified_terms", { listed_terms: { ...LISTED_TERMS_1229, ...(scene === "no_pay_to" ? { pay_to: null } : {}), last_seen: new Date().toISOString().slice(0, 10) } }), alternatives: judged(m.check_x402_seller.alternatives) },
     presign: { ...m.presign, body: "alternatives" in body ? { ...body, alternatives: judged(body.alternatives) } : body },
   };
 }

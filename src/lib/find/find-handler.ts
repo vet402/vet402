@@ -140,7 +140,11 @@ function parseFindLimit(searchParams: URLSearchParams): number | null | "invalid
 }
 
 /** 組み直した呼び出しが、この口の検査を通るか（400 の call に使う）。 */
-function acceptsFindQuery(query: URLSearchParams): boolean {
+function acceptsFindQuery(sent: URLSearchParams): boolean {
+  // network は本体と同じに pay_network へ直してから見る。見ないと、断られる network を call に入れて返す。
+  const alias = withNetworkAlias(sent);
+  if ("conflict" in alias) return false;
+  const query = alias.params;
   const url = query.get("url");
   const q = query.get("q");
   if ((url === null) === (q === null)) return false;

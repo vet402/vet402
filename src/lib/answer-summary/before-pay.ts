@@ -6,7 +6,7 @@
 //   BLOCK・名簿の印・最新の支払いが失敗                               → do_not_pay
 //   記録なし・判定なし・その網の掲載なし                              → ask_user（良い印でも悪い印でもない）
 //   WARN で、比べる相手（verified_terms）がある                       → compare_first（受取先が違えば do_not_pay）
-//   WARN で、比べる相手が無い                                         → ask_user（比べろと言っても比べる物が無い）
+//   WARN か ALLOW で、比べる相手が無い                                → ask_user（比べろと言うと、確かめていない listed_terms と比べて払う）
 //   ALLOW で、4 つの条件が比べられない・その網で届いた購入が無い      → ask_user（offer_not_checked。違うとは言わない）
 //   ALLOW で、条件が 4 つそろわない・額が高い・資産が違う             → compare_first
 //   その網で確かめた受取先と違う受取先                                → do_not_pay
@@ -109,7 +109,7 @@ function strengthText(d: BeforePayInput["delivery"]): string {
   const { paid_attempts: n, delivered, settled_not_delivered: unusable, window_days: days } = d;
   const rest = unjudgedAttempts(n, delivered, unusable);
   if (n === 0) {
-    const last = d.last_attempt_at ? ` The last one was on ${d.last_attempt_at.slice(0, 10)}.` : "";
+    const last = d.last_attempt_at ? ` Its last attempt of any kind, paid or not, was on ${d.last_attempt_at.slice(0, 10)}.` : "";
     return ` This record shows no paid attempt here in the last ${days} days.${last}`;
   }
   // 支払いが動いて使える答えが無かった試しがある時は、判定の数え方（売り手の側の失敗）の文を残す。
@@ -270,7 +270,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     return { answer: `Do not pay this offer. The pay_to you sent is not the recipient listed for this URL. ${allow}`, do: "do_not_pay", next: "Do not pay this offer. Its recipient is not the one in the listing vet402 has for this URL." };
   }
   if (input.verified_terms === null) {
-    return { answer: `${HOLD_LEAD} ${allow}`, do: "compare_first", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
+    return { answer: `${ASK_LEAD} ${allow}`, do: "ask_user", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
   }
   if (amountUnreadable(sent.network) || amountUnreadable(input.verified_terms.network)) {
     return { answer: `${HOLD_LEAD} ${allow}`, do: "compare_first", next: `The amount of a 402 on Hedera or XRPL cannot be compared with this record. ${HOLD}` };

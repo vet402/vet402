@@ -67,7 +67,7 @@ export function unsafeTargetAnswer(url: string): { reason: "not_a_public_name" |
   }
   return {
     reason: "name_not_reachable",
-    message: "vet402 could not reach this host at a public address. The name does not resolve, or it or a redirect leads to an address that is not public. vet402 does not say which. Check the spelling of the host first.",
+    message: "vet402 could not reach this host at a public address. The name does not resolve, or it or a redirect leads to an address that is not public, or a redirect left https or did not end. vet402 does not say which. Check the spelling of the host first.",
   };
 }
 

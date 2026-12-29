@@ -17,6 +17,8 @@ import { rowGaps } from "@/lib/find/terms";
 import { isClosePath } from "@/lib/resolve/close-path";
 import { CLOSE_PATH_NEXT, isCloseListing } from "@/lib/resolve/related-listings";
 import { NO_EXACT_MATCH, withNotFound } from "@/lib/resolve/lookup";
+import { checkSeller } from "@/lib/mcp/tools";
+import { SDN_SNAPSHOT } from "@/lib/payto-flags/ofac-sdn";
 
 delete process.env.DATABASE_URL;
 process.env.PROXY_HEADER_SOURCE = "generic";
@@ -54,7 +56,50 @@ test("目録の条件: 売り手の文は写さず、額を読めない網では
   assert.equal("amount_decimal" in hedera, false);
 });
 
+test("目録の条件: 主の列にだけある受取先・値段でない額・ほかの提示・見た日を落とさない", () => {
+  const TEMPO = "eip155:4217", USDCE = "0x20c000000000000000000000b9537d11c60e8b50";
+  const tempo = listedTermsOf({ ...stored(TEMPO, USDCE, [{ network: TEMPO, asset: USDCE, amount: "1000", scheme: "mpp:charge" }]), last_seen: "2026-11-01" }, TEMPO)!;
+  assert.deepEqual([tempo.pay_to, tempo.scheme, tempo.last_seen, "more_offers" in tempo], [PAYEE, "mpp:charge", "2026-11-01", false]);
+  const otherAmount = listedTermsOf(stored(TEMPO, USDCE, [{ network: TEMPO, asset: USDCE, amount: "9000" }]), TEMPO)!;
+  assert.equal(otherAmount.pay_to, null, "額の違う提示に、主の列の受取先を付けない");
+  const upto = stored(BASE, BASE_USDC, [{ network: BASE, asset: BASE_USDC, amount: "100000", payTo: PAYEE, scheme: "upto" }]);
+  assert.equal(listedTermsOf(upto)!.scheme, "upto");
+  assert.equal(listedPriceOf(upto), null, "上限を値段として出さない");
+  const offers = ["5000", "15000"].map((amount) => ({ network: BASE, asset: BASE_USDC, amount, payTo: PAYEE, scheme: "exact" }));
+  assert.equal(listedTermsOf(stored(BASE, BASE_USDC, offers))!.more_offers, true);
+});
+
+test("目録の別の網の受取先も、答えに載せる前に制裁の名簿で見る", async () => {
+  const listedOnSdn = JSON.stringify(SDN_SNAPSHOT).match(/0x[0-9a-fA-F]{40}/)![0];
+  const url = "https://seller.example/v1/quote", id = "00000000-0000-4000-8000-0000000000a9";
+  const deps = {
+    now: () => new Date("2026-12-29T00:00:00.000Z"), omitManualListOnCheck: true, l1Purchases: async () => [],
+    resolve: async () => ({ resource: { observatory_id: id, canonical_url: url, method: "GET", payee_id: null }, endpoints: [] }),
+    decide: async () => ({
+      recommendation: "WARN", reason_codes: ["l1_not_attempted"], reasons: [], verified_terms: null, verified_pay_to_by_network: [], pay_to_flags: [], scoredAt: "2026-12-29T00:00:00.000Z",
+      facts: { l0: { status: "pass" }, l1: { n_attempts: 0, n_delivered: 0, n_settled: 0, last_attempt_at: null }, l2: { status: "undeclared" }, payees: [] },
+      freshness: { l0: null, l1: null, l2: null }, spending_halted: false, evidence_age: null, rules_version: "x",
+    }),
+    listingDetails: async () => new Map([[id, { declared: null, deliveredByNetwork: {}, terms: stored(BASE, BASE_USDC, [{ network: CELO, asset: CELO_USDC, amount: "1000", payTo: listedOnSdn }]) }]]),
+  } as unknown as Parameters<typeof checkSeller>[0];
+  const out = await checkSeller(deps, { url, network: CELO });
+  assert.equal((out as { listed_terms?: { pay_to: string } }).listed_terms!.pay_to, listedOnSdn);
+  assert.equal(out.pay_to_flags.length, 1);
+  assert.equal(beforePaySummary(out as never, { mouth: "rest" }).do, "do_not_pay");
+});
+
 // ---- 要約 ----
+test("ALLOW でも比べる条件が無い時は ask_user。確かめていない listed_terms と比べて払わせない", () => {
+  const s = beforePaySummary(warn({ recommendation: "ALLOW", reason_codes: ["l1_delivered"], delivery: { paid_attempts: 2, delivered: 2, settled_not_delivered: 0, window_days: 30 } }), { mouth: "rest" });
+  assert.equal(s.do, "ask_user");
+  assert.match(s.answer, /^Ask the person first\. Past purchases: ALLOW\./);
+});
+
+test("払っていない試しの日を、払った試しの日と言わない", () => {
+  const s = beforePaySummary(warn({ reason_codes: ["l1_not_attempted"], delivery: { paid_attempts: 0, delivered: 0, settled_not_delivered: 0, window_days: 30, last_attempt_at: "2026-12-28T00:00:00.000Z" } }), { mouth: "rest" });
+  assert.match(s.answer, /no paid attempt here in the last 30 days\. Its last attempt of any kind, paid or not, was on 2026-12-28\./);
+});
+
 test("WARN で比べる条件が無い時は ask_user。条件がある時は今までどおり compare_first", () => {
   const s = beforePaySummary(warn(), { sent: { network: CELO }, mouth: "rest" });
   assert.equal(s.do, "ask_user");
@@ -93,7 +138,7 @@ test("l1_stale: 1 度も届いていない時だけ、届いた記録が無い�
   const stale = { reason_codes: ["l1_stale"], delivery: { paid_attempts: 0, delivered: 0, settled_not_delivered: 0, window_days: 30, last_attempt_at: "2026-11-02T00:00:00.000Z" } };
   const never = beforePaySummary(warn({ ...stale, evidence_age: { last_delivered_at: null } }), { mouth: "rest" });
   assert.match(never.next, /Here l1_stale means the last paid attempt is old\./);
-  assert.match(never.answer, /no paid attempt here in the last 30 days\. The last one was on 2026-11-02\./);
+  assert.match(never.answer, /no paid attempt here in the last 30 days\. Its last attempt of any kind, paid or not, was on 2026-11-02\./);
   const once = beforePaySummary(warn({ ...stale, evidence_age: { last_delivered_at: "2026-10-01T00:00:00.000Z" } }), { mouth: "rest" });
   assert.doesNotMatch(once.next, /no delivery on record/);
 });
@@ -111,6 +156,12 @@ test("候補: 聞かれた URL に無い語が経路にある掲載は、別の�
   assert.equal(sameJobPath(fx, "https://a.example/v1/quote"), true);
   assert.equal(sameJobPath(fx, "https://a.example/fx/quote"), true);
   assert.equal(sameJobPath(fx, "https://a.example/stock/quote"), false);
+  const invoice = "https://a.example/v1/invoice";
+  assert.equal(sameJobPath(invoice, "https://b.example/v1/invoice.pdf"), true, "形だけの違いは同じ仕事");
+  const video = "https://a.example/douyin/fetch_user_videos";
+  assert.equal(sameJobPath(video, "https://proxy.example/fetch"), false, "動作の語だけの候補は、どの問いにも合ってしまう");
+  assert.equal(sameJobPath("https://a.example/twitter/users/search", "https://music.example/api/search"), false);
+  assert.equal(sameJobPath("https://a.example/search", "https://b.example/v1/search"), true);
 });
 
 test("近い path: 語が 1 つ抜けた・1 字違う物だけ", () => {
@@ -118,6 +169,9 @@ test("近い path: 語が 1 つ抜けた・1 字違う物だけ", () => {
   assert.equal(isClosePath(asked, "https://a.example/apis/v2/reddit/post/comments"), true);
   assert.equal(isClosePath("https://a.example/searchx", "https://a.example/search"), true);
   assert.equal(isClosePath(asked, "https://a.example/apis/v2/tikhub/users"), false);
+  // 別の仕事を「この URL の事か」と勧めない。
+  for (const [a, b] of [["/api/v1/delete/user", "/api/v1/create/user"], ["/v1/chat/completions/qwen", "/v1/chat/completions/gpt"], ["/v1/wallet/send", "/v1/wallet/seed"]]) assert.equal(isClosePath(`https://a.example${a}`, `https://a.example${b}`), false, `${a} ${b}`);
+  assert.equal(isClosePath("https://a.example/v1/quote", "https://a.example/v1/quotes"), true);
 });
 
 test("記録が無く、近い path の掲載がある時は、next がそこを先に言う", () => {
@@ -205,7 +259,7 @@ test("diagnose: 断る理由は URL の字面で決まる物だけを分け、�
   // 答えは URL だけから決まる: 名前が無い時と、内側を指す時を、答えから見分けられない（内側の名前の有無を調べる道具にしない）。
   assert.equal(unsafeTargetAnswer.length, 1);
   const { reason, message } = unsafeTargetAnswer("https://intra.example.com/");
-  assert.match(message, /The name does not resolve, or it or a redirect leads to an address that is not public\. vet402 does not say which\./);
+  assert.match(message, /The name does not resolve, or it or a redirect leads to an address that is not public, or a redirect left https or did not end\. vet402 does not say which\./);
   assert.doesNotMatch(`${reason} ${message}`, /intra|\d+\.\d+/);
   const res = await handleDiagnose(new Request(`https://vet402.com/api/v1/diagnose?url=${encodeURIComponent("https://10.0.0.5/x")}`), {
     fetchImpl: async () => {

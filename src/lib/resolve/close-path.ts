@@ -16,17 +16,20 @@ function wordsOf(url: string): string[] | null {
   } catch {
     // 読めない綴りは、そのまま比べる。
   }
-  return path.toLowerCase().split(/[/\-_.\s]+/).filter(Boolean).slice(0, MAX_WORDS);
+  const all = path.toLowerCase().split(/[/\-_.\s]+/).filter(Boolean);
+  // api と版は、どの経路にもあるので数えない（/api/v1/create/user と /api/v1/delete/user を近いと言わない）。
+  const words = all.filter((w) => !/^(?:apis?|v\d+)$/.test(w));
+  return (words.length > 0 ? words : all).slice(0, MAX_WORDS);
 }
 
-/** 1 字の足し・抜け・違い・隣どうしの入れ替わりまで。短い語（v1 と v2 など）は同じ綴りだけ。 */
+/** 1 字の足し・抜け・隣どうしの入れ替わりまで。1 字の違いは 6 字以上の語だけ（send と seed は別の語）。短い語は同じ綴りだけ。 */
 function sameWord(a: string, b: string): boolean {
   if (a === b) return true;
   if (Math.min(a.length, b.length) < 4 || Math.abs(a.length - b.length) > 1) return false;
   let i = 0;
   while (i < a.length && a[i] === b[i]) i++;
   const [ra, rb] = [a.slice(i), b.slice(i)];
-  return ra.slice(1) === rb || ra === rb.slice(1) || ra.slice(1) === rb.slice(1) || (ra[0] === rb[1] && ra[1] === rb[0] && ra.slice(2) === rb.slice(2));
+  return ra.slice(1) === rb || ra === rb.slice(1) || (a.length >= 6 && ra.slice(1) === rb.slice(1)) || (ra[0] === rb[1] && ra[1] === rb[0] && ra.slice(2) === rb.slice(2));
 }
 
 /** 0〜1。同じ並びで共通する語の割合。どちらかに語が無ければ 0。 */

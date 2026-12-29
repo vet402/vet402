@@ -942,7 +942,7 @@ export const relatedListingSchema = z
 
 /** 目録の条件。 */
 const listedTermsSchema = z
-  .object({ about: z.string(), network: z.string(), asset: z.string().nullable(), amount: z.string().nullable(), asset_symbol: z.string().optional(), amount_decimal: z.string().optional(), pay_to: z.string().nullable() })
+  .object({ about: z.string(), network: z.string(), asset: z.string().nullable(), amount: z.string().nullable(), asset_symbol: z.string().optional(), amount_decimal: z.string().optional(), pay_to: z.string().nullable(), scheme: z.string().optional(), more_offers: z.literal(true).optional(), last_seen: z.string().optional() })
   .strict();
 
 /** ほかの財布の支払い。find の行と check の答えが同じ形で返す。 */

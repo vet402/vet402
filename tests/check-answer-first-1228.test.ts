@@ -81,7 +81,7 @@ function actionOf(text: string): "do_not_pay" | "compare" | "hold" {
 function contradictions(b: Body): string[] {
   const { do: act, next, answer } = b.summary;
   const out: string[] = [];
-  const nothingToCompare = b.recommendation === "WARN" && b.verified_terms === null;
+  const nothingToCompare = (b.recommendation === "WARN" || b.recommendation === "ALLOW") && b.verified_terms === null;
   if (act === "ask_user" && b.recommendation && !nothingToCompare) out.push("判定があるのに ask_user");
   if (act === "compare_first" && nothingToCompare) out.push("比べる物が無いのに compare_first");
   if (act === "pay") out.push("REST は 402 を読まないので pay と言えない");
@@ -124,7 +124,7 @@ test("性質: 判定 × 理由の全部 × 記録で、summary と recommendatio
       }
     }
   }
-  assert.deepEqual([...seen].sort(), ["ALLOW/compare_first", "BLOCK/do_not_pay", "WARN/ask_user", "WARN/compare_first", "WARN/do_not_pay"]);
+  assert.deepEqual([...seen].sort(), ["ALLOW/ask_user", "ALLOW/compare_first", "BLOCK/do_not_pay", "WARN/ask_user", "WARN/compare_first", "WARN/do_not_pay"]);
 });
 
 /** 受け付ける網の綴りの全部（正準の名前ごと）。数え漏れを防ぐため、絞り込みの表から取る。 */
@@ -245,7 +245,7 @@ test("食い違いの検査は、要約だけが違う答えを見つける", as
   ] as const) assert.notDeepEqual(contradictions({ ...b, summary: s as AnswerSummary }), []);
 });
 
-test("ask_user は記録が無い時と、比べる記録が無い時（WARN と、条件を送った ALLOW）だけ: 判定・名簿・受取先の違いは、記録なしの印が重なっても ask_user に落ちない", () => {
+test("ask_user は記録が無い時と、比べる記録が無い時（WARN と ALLOW）だけ: 判定・名簿・受取先の違いは、記録なしの印が重なっても ask_user に落ちない", () => {
   const vt = terms(BASE);
   const wrong = { network: BASE, pay_to: "0x2222222222222222222222222222222222222222", asset: vt.asset, amount: vt.amount };
   for (const recommendation of ["ALLOW", "WARN", "BLOCK", null] as const) {
@@ -265,9 +265,9 @@ test("ask_user は記録が無い時と、比べる記録が無い時（WARN と
                   { sent, mouth: "rest" },
                 ).do;
                 const at = [recommendation, not_in_catalog, network_unmatched, pay_to_flags.length, verified_terms !== null, code, sent !== undefined].join("/");
-                if (recommendation === "WARN" && verified_terms === null) assert.notEqual(got, "compare_first", at);
+                if (verified_terms === null) assert.notEqual(got, "compare_first", at);
                 const warnStops = recommendation === "WARN" && (got === "do_not_pay") && (code === "l1_latest_failed" || sent !== undefined);
-                const nothingToCompare = verified_terms === null && (recommendation === "WARN" ? !warnStops : recommendation === "ALLOW" && sent !== undefined);
+                const nothingToCompare = verified_terms === null && (recommendation === "WARN" ? !warnStops : recommendation === "ALLOW");
                 assert.equal(got === "ask_user", (recommendation === null || nothingToCompare) && pay_to_flags.length === 0, `${at} → ${got}`);
                 if (recommendation === "BLOCK" || pay_to_flags.length > 0) assert.equal(got, "do_not_pay", at);
               }

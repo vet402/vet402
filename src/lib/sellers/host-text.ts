@@ -4,8 +4,10 @@
 // 入口: sellerHostText、SELLER_TEXT_LISTINGS。
 // ============================================================
 import { paymentChainLabel } from "@/lib/observatory/chains";
+import { purchaseShownAsWithdrawn, WITHDRAWN_FROM_CATALOG } from "@/lib/observatory/l0-verdict";
 import { SITE_URL } from "@/lib/site-url";
 import { shownSellerUrl } from "@/lib/short-url/seller-url";
+import { ATTRIBUTION_UNDER_REVIEW } from "./fix-modes";
 import type { OtherChainListing, SellerListing, SellerPageData, ShownRow } from "./board";
 
 export const SELLER_TEXT_LISTINGS = 5;
@@ -16,19 +18,21 @@ function resultText(row: ShownRow | null): string {
   if (!row) return "not tried yet";
   const on = `on ${day(row.facts.attemptedAt)}${row.facts.network ? `, ${paymentChainLabel(row.facts.network)}` : ""}`;
   if (row.bucket === "delivered") return `delivered ${on}`;
+  // 頁と同じ: 照合を待つ行は、届いたとも失敗とも言わない。
+  if (row.bucket === "pending") return `payment still being checked on the chain, so neither delivered nor failed yet (${on})`;
   if (!row.mode) return `not delivered ${on}`;
   return `${row.mode.title} (${on}). ${row.mode.fix}`;
 }
 
-function listingLine(url: string, method: string | null, endpointId: string, row: ShownRow | null): string {
+function listingLine(url: string, method: string | null, endpointId: string, row: ShownRow | null, withdrawn = false): string {
   const shown = shownSellerUrl(url);
   const name = shown ? `${method ? `${method.toUpperCase()} ` : ""}${shown}` : "A listing whose URL is not shown here";
-  return `- ${name}: ${resultText(row)}\n  Record: ${SITE_URL}/observatory/e/${endpointId}`;
+  return `- ${name}: ${withdrawn ? WITHDRAWN_FROM_CATALOG : resultText(row)}\n  Record: ${SITE_URL}/observatory/e/${endpointId}`;
 }
 
 const GROUPS = [
   ["delivered", "delivered"],
-  ["seller", "failed on the seller's side"],
+  ["seller", `failed on the seller's side (${ATTRIBUTION_UNDER_REVIEW})`],
   ["vet402", "failed on vet402's side"],
   ["unsorted", "failed, side not sorted"],
   ["pending", "waiting for the chain"],
@@ -45,7 +49,7 @@ export function sellerHostText(host: string, data: Exclude<SellerPageData, { kin
     ? base.listings.slice(0, SELLER_TEXT_LISTINGS).map((l: SellerListing) => listingLine(l.resourceUrl, l.method, l.endpointId, l.latest))
     : (data as { other: { listings: OtherChainListing[] } }).other.listings
         .slice(0, SELLER_TEXT_LISTINGS)
-        .map((l) => listingLine(`https://${l.resourceKey}`, l.latest.facts.method, l.endpointId, l.latest));
+        .map((l) => listingLine(`https://${l.resourceKey}`, l.latest.facts.method, l.endpointId, l.latest, purchaseShownAsWithdrawn(l.catalogStatus, l.latest.facts.status)));
   const counts = base
     ? `Latest attempt of each Base listing: ${GROUPS.filter(([key]) => base.summary[key] > 0).map(([key, label]) => `${base.summary[key]} ${label}`).join(", ")}.\n`
     : "vet402 bought from these listings on chains other than Base.\n";

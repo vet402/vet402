@@ -4687,7 +4687,7 @@ paths:
                   - $ref: "#/components/schemas/QueryErrorResponse"
                   - type: object
                     properties:
-                      reason: { type: string, enum: [not_a_public_name, name_not_reachable], description: "With unsafe_target. not_a_public_name is read from the URL alone. name_not_reachable: the name does not resolve, or leads to an address that is not public." }
+                      reason: { type: string, enum: [not_a_public_name, name_not_reachable], description: "With unsafe_target. not_a_public_name is read from the URL alone. name_not_reachable: the name does not resolve, or it or a redirect leads to an address that is not public or leaves https." }
                       message: { type: string }
         "429": { description: Rate limited }
         "503": { description: Rate limit store unavailable }
@@ -12810,7 +12810,8 @@ components:
           description: >-
             Present when verified_terms is null. The seller's own listing for the network you asked about, which
             vet402 has not confirmed with a purchase. The live 402 decides. It has about, network, asset, amount in base units, and pay_to, plus asset_symbol
-            and amount_decimal when vet402 knows the asset.
+            and amount_decimal when vet402 knows the asset. scheme is there when it is no exact offer (the amount of upto is a cap).
+            more_offers: the listing has other terms on this chain. last_seen: the day the catalog last had them.
         verified_pay_to_by_network:
           type: array
           items: { $ref: "#/components/schemas/VerifiedPayTo" }
@@ -14839,7 +14840,7 @@ components:
         do:
           type: string
           enum: [pay, compare_first, ask_user, do_not_pay, do_not_pay_again, do_not_pay_again_yet, find_your_hash]
-          description: pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by, or says WARN and has no delivered purchase to compare the 402 with. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase in vet402's public record and payer is not the wallet that paid it.
+          description: pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by, or has no terms of a delivered purchase to compare the 402 with. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase in vet402's public record and payer is not the wallet that paid it.
         next: { type: string }
         money:
           type: object

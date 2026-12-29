@@ -1118,7 +1118,7 @@
             "type": "string"
           },
           "do": {
-            "description": "pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by, or says WARN and has no delivered purchase to compare the 402 with. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase in vet402's public record and payer is not the wallet that paid it.",
+            "description": "pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by, or has no terms of a delivered purchase to compare the 402 with. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase in vet402's public record and payer is not the wallet that paid it.",
             "enum": [
               "pay",
               "compare_first",
@@ -1928,7 +1928,7 @@
             "type": "array"
           },
           "listed_terms": {
-            "description": "Present when verified_terms is null. The seller's own listing for the network you asked about, which vet402 has not confirmed with a purchase. The live 402 decides. It has about, network, asset, amount in base units, and pay_to, plus asset_symbol and amount_decimal when vet402 knows the asset.",
+            "description": "Present when verified_terms is null. The seller's own listing for the network you asked about, which vet402 has not confirmed with a purchase. The live 402 decides. It has about, network, asset, amount in base units, and pay_to, plus asset_symbol and amount_decimal when vet402 knows the asset. scheme is there when it is no exact offer (the amount of upto is a cap). more_offers: the listing has other terms on this chain. last_seen: the day the catalog last had them.",
             "type": "object"
           },
           "listing_sources": {
@@ -11823,7 +11823,7 @@
                           "type": "string"
                         },
                         "reason": {
-                          "description": "With unsafe_target. not_a_public_name is read from the URL alone. name_not_reachable: the name does not resolve, or leads to an address that is not public.",
+                          "description": "With unsafe_target. not_a_public_name is read from the URL alone. name_not_reachable: the name does not resolve, or it or a redirect leads to an address that is not public or leaves https.",
                           "enum": [
                             "not_a_public_name",
                             "name_not_reachable"
