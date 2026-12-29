@@ -206,6 +206,52 @@ test("header and body fail when the body holds one offer or one resource the hea
   assert.equal(one(swapped, "header_body"), "fail");
 });
 
+test("header and body fail when an offer in the body cannot be read one way", () => {
+  const rows = [
+    [accept(), null],
+    [accept(), "exact"],
+    [accept({ maxAmountRequired: "99000000" })],
+    [accept({ amount: 99000000, maxAmountRequired: "1000" })],
+  ];
+  for (const accepts of rows) {
+    const body = judge(challenge(accepts), { headers: headerOf(challenge(TWO())) });
+    assert.equal(one(body, "header_body"), "fail", JSON.stringify(accepts));
+    assert.equal(body.verdict, "BLOCK");
+  }
+  const twice = judge(challenge([accept({ maxAmountRequired: "1000" })]), { headers: headerOf(challenge(TWO())) });
+  assert.equal(one(twice, "header_body"), "pass");
+});
+
+test("an offer with the same resource URL is the one the body is compared with", () => {
+  const [low, high] = [`${SELLER}?t=a`, `${SELLER}?t=b`];
+  const header = challenge([accept({ resource: low }), accept({ resource: high, amount: "99000000" })], { resource: { url: low } });
+  const status = (offer: Record<string, unknown>) => one(judge(challenge([offer], { resource: undefined }), { requestedUrl: low, headers: headerOf(header) }), "header_body");
+  assert.equal(status(accept({ resource: low })), "pass");
+  assert.equal(status(accept({ resource: low, amount: "99000000" })), "fail");
+});
+
+test("header and body pass when both name the same resource that is not a URL", () => {
+  const same = challenge([accept()], { resource: { url: "weather" } });
+  assert.equal(one(judge(same, { headers: headerOf(same) }), "header_body"), "pass");
+});
+
+test("a recipient account named only in the header is read too", async () => {
+  const stellar = { scheme: "exact", network: "stellar:pubnet", amount: "10000", asset: STELLAR_ASSET, payTo: STELLAR_PAY };
+  const read: string[] = [];
+  await diagnoseLive({
+    url: SELLER,
+    dbPresent: false,
+    resolve: async () => [{ address: "93.184.216.34", family: 4 }],
+    fetchImpl: (async (input: string | URL | Request) => {
+      const url = String(input instanceof Request ? input.url : input);
+      read.push(url);
+      if (url === SELLER) return new Response(challenge([accept()]), { status: 402, headers: headerOf(challenge([accept(), stellar])) });
+      return new Response("{}", { status: 404 });
+    }) as never,
+  });
+  assert.ok(read.some((url) => url !== SELLER), read.join(" "));
+});
+
 test("the approval payment still asks for the same offers in the header and the body", () => {
   const pay = (accepts: unknown[]) =>
     challengeAcceptsForPay({ httpStatus: 402, headers: headerOf(challenge(TWO())), bodyText: challenge(accepts), requestedUrl: SELLER });

@@ -38,7 +38,7 @@ import {
   type CheckStatus,
   type Verdict,
 } from "./copy";
-import { bodyOffersInHeader, challengeFinger, decodeHeader, parseChallengeText, resourceGap, resourceUrls, sameResource, type ParsedAccept, type ParsedChallenge, type ResourceGap } from "./parse";
+import { bodyOffersInHeader, bodyOffersUnclear, challengeFinger, decodeHeader, parseChallengeText, resourceGap, resourceUrls, sameResource, type ParsedAccept, type ParsedChallenge, type ResourceGap } from "./parse";
 import type { Readiness } from "./readiness";
 
 export type RecommendedAccept = {
@@ -168,7 +168,7 @@ function testnetStatus(accepts: ParsedAccept[]): CheckStatus {
   return "warn";
 }
 
-function headerChallenge(headers: Headers): { present: boolean; parsed: ParsedChallenge | null } {
+export function headerChallenge(headers: Headers): { present: boolean; parsed: ParsedChallenge | null } {
   const raw = headers.get("payment-required");
   if (raw === null || raw.trim() === "") return { present: false, parsed: null };
   const text = decodeHeader(raw);
@@ -453,7 +453,8 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
 
   const body = parseChallengeText(input.bodyText);
   const header = headerChallenge(input.headers);
-  const headerStatus = headerBodyStatus(input.bodyText, body, header, bodyOffersInHeader);
+  const headerStatus =
+    header.present && bodyOffersUnclear(body) ? "fail" : headerBodyStatus(input.bodyText, body, header, bodyOffersInHeader);
   // When the PAYMENT-REQUIRED header agrees with the body, judge the header: a seller serving both versions
   // spells the body in v1 (network "base") and the header in v2 (CAIP-2), and a v2 client pays from the header.
   const headerAgrees = headerStatus === "pass" && header.parsed?.versionOk === true && (header.parsed.accepts.length ?? 0) > 0;

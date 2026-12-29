@@ -22,6 +22,8 @@ export type ParsedChallenge = {
   versionOk: boolean;
   accepts: ParsedAccept[];
   topResource: string | null;
+  /** accepts に、提示として読めない行（null・文字列など）があった。 */
+  unreadAccept?: true;
 };
 
 export function decodeHeader(value: string): string | null {
@@ -89,7 +91,7 @@ export function parseChallengeText(text: string): ParsedChallenge | null {
   const accepts: ParsedAccept[] = [];
   for (let i = 0; i < acceptsRaw.length; i += 1) {
     const row = readAccept(acceptsRaw[i], i, root.x402Version === 1 ? 1 : 2);
-    if (!row) return { versionOk: false, accepts: [], topResource: readResource(root.resource) };
+    if (!row) return { versionOk: false, accepts: [], topResource: readResource(root.resource), unreadAccept: true };
     accepts.push(row);
   }
   return {
@@ -155,22 +157,36 @@ function normUrl(value: string): string {
 }
 
 /** ヘッダと本文が同じ挑戦か。表記ゆれ（0x の大文字、既知の網の別名）は同じと見る。 */
+/** 本文の accept に、読めない行か、2 つの額の欄（amount と maxAmountRequired）の食い違いがあるか。 */
+export function bodyOffersUnclear(body: ParsedChallenge | null): boolean {
+  if (!body) return false;
+  if (body.unreadAccept) return true;
+  return body.accepts.some(({ asWritten: row }) => {
+    if (row?.amount === undefined || row.maxAmountRequired === undefined) return false;
+    return String(row.amount) !== String(row.maxAmountRequired);
+  });
+}
+
 /**
  * 本文の提示が全部ヘッダにもあるか。本文は一部だけを載せてよく、順番も問わない。
  * resource を書いていない本文は、ヘッダと食い違ってはいないので通す。クエリだけの違いも通す（resource_url の行と同じ扱い）。
+ * ただし同じ URL の提示がヘッダにあれば、その提示とだけ比べる（クエリごとに額が違う売り手のため）。
  */
 export function bodyOffersInHeader(body: ParsedChallenge, header: ParsedChallenge): boolean {
-  const sameUrl = (a: string, b: string) => ["none", "query"].includes(resourceGap(a, b));
+  const exact = (a: string, b: string) => a === b || resourceGap(a, b) === "none";
+  const near = (a: string, b: string) => exact(a, b) || resourceGap(a, b) === "query";
   const inHeader = resourceUrls(header);
-  if (!resourceUrls(body).every((url) => inHeader.some((other) => sameUrl(url, other)))) return false;
+  if (!resourceUrls(body).every((url) => inHeader.some((other) => near(url, other)))) return false;
   const terms = (accept: ParsedAccept) =>
     JSON.stringify([accept.scheme.toLowerCase(), accept.amount, normToken(accept.asset), normNetwork(accept.network), normToken(accept.payTo)]);
+  const offers = header.accepts.map((accept) => ({ terms: terms(accept), url: accept.resource ?? header.topResource }));
   return body.accepts.every((accept) => {
     const url = accept.resource ?? body.topResource;
-    return header.accepts.some((other) => {
-      const otherUrl = other.resource ?? header.topResource;
-      return terms(accept) === terms(other) && (!url || (otherUrl !== null && sameUrl(url, otherUrl)));
-    });
+    const own = terms(accept);
+    if (!url) return offers.some((offer) => offer.terms === own);
+    const same = offers.filter((offer) => offer.url !== null && exact(url, offer.url));
+    const pool = same.length > 0 ? same : offers.filter((offer) => offer.url !== null && near(url, offer.url));
+    return pool.some((offer) => offer.terms === own);
   });
 }
 

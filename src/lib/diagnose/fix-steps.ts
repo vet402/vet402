@@ -9,7 +9,7 @@ export const FIX_STEPS: Record<CheckId, Partial<Record<"fail" | "warn" | "info",
     fail: "Return x402Version 1 or 2 with at least one accept in the x402 challenge.",
   },
   header_body: {
-    fail: "Send the same scheme, amount, asset, network, payTo, and resource in the Payment-Required header and the response body.",
+    fail: "Put every offer in the response body into the Payment-Required header too, with the same scheme, amount, asset, network, payTo, and resource.",
   },
   resource_url: {
     warn: "Add a resource URL so the client can see what it would pay for.",

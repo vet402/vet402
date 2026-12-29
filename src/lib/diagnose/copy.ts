@@ -70,7 +70,7 @@ const FIX: Record<CheckId, Partial<Record<CheckStatus, string>>> = {
   },
   header_body: {
     pass: "vet402 found the header and the body agree, or only one of them was sent. The body may list fewer offers than the header.",
-    fail: "vet402 found the header and the body disagree. Send the same scheme, amount, asset, network, payTo, and resource in both.",
+    fail: "vet402 found the header and the body disagree. Every offer in the body must also be in the header, with the same scheme, amount, asset, network, payTo, and resource.",
   },
   resource_url: {
     pass: "vet402 found the resource URL matches the URL you asked about.",
