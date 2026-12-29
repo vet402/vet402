@@ -24,7 +24,7 @@ import {
   type CallFilterActive,
 } from "./call-filter";
 import { deliveredOn, listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
-import { shownCheck, shownOthers, checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
+import { paidShownCheck, shownCheck, shownOthers, checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
 import { fewerThanLimit, FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import {
   parsePayWith,
@@ -533,8 +533,9 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             delivered_rate_pct: pct1(s.delivered30d, judged),
             last_paid_test_at: s.lastAttemptAt,
             ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
+            ...(options.shortRule && detail?.lastDeliveredNetwork ? { last_delivered_network: detail.lastDeliveredNetwork } : {}),
             record_url: recordUrlOf(s.observatoryId),
-            ...(picked ? { check: shownCheck(picked.checks.get(s.observatoryId)!) } : {}),
+            ...(picked ? { check: (options.shortRule ? shownCheck : paidShownCheck)(picked.checks.get(s.observatoryId)!) } : {}),
             ...(options.shortRule ? shownOthers(picked?.checks.get(s.observatoryId)) : {}),
             ...(options.shortRule && basis === "q" ? { match: rowMatches[i]!, ...matchNote(rowMatches[i]!, queryTerms), ...rowGaps(input, unread, rowMatches[i]!, queryTerms, s.url) } : {}),
             rank: i + 1,

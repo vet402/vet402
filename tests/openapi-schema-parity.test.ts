@@ -124,20 +124,22 @@ const SURFACES: Surface[] = [
       "l0_sibling_reading_note",
       // 2026-12-26: network で名指しされたチェーンに出品が無い 200 だけが持つ（SDK 0.15.0 が読む）。
       "network_unmatched",
+      // 2026-12-30: network で名指しした網と違う網に、もっと新しい配達がある 200 だけが持つ。
+      "other_network_delivery",
     ],
     pendingImpl: {
       "packages/sdk/src/index.ts": {
-        fields: ["l1_basis", "reasons", "evidence_age", "refunds", "pay_to_flags", "l1_result_unseen", "l0_sibling_reading_note"],
+        fields: ["l1_basis", "reasons", "evidence_age", "refunds", "pay_to_flags", "l1_result_unseen", "l0_sibling_reading_note", "other_network_delivery"],
         why: "SDK は凍結中（2026-09-29）。応答の未知のキーは型に無いだけで実行時はそのまま透過する（reason_codes も文字列のまま通す）。凍結が解けたら型に足してこの例外を消す。inputShapeHash は 2026-12-06 に SDK 0.10.9 の型へ足した。",
       },
       "packages/mcp-server/src/api-client.ts": {
-        fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network", "pay_to_flags", "l1_result_unseen", "l0_sibling_reading_note"],
+        fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network", "pay_to_flags", "l1_result_unseen", "l0_sibling_reading_note", "other_network_delivery"],
         why: "2026-09-29.2 の判定規則の変更は src/lib/decision の担当範囲で、MCP の型は別担当。実行時は応答をそのまま受ける。型に足したらこの例外を消す。",
       },
     },
     internalImpl: {
       "src/lib/decision/decide.ts": {
-        fields: ["catalog_pay_to"],
+        fields: ["catalog_pay_to", "terms_by_network"],
         why: "decide() の戻りだけ。REST/MCP/SDK の公開応答は presentDecision が除外する。protect 登録照合の内部材料。",
       },
     },

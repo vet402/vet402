@@ -376,13 +376,10 @@ paths:
 
         **Message form changed 2026-09-05 (S-6).** Every signed message now
         opens with `vet402.com — <purpose>` and carries a `domain: vet402.com`
-        line, so the wallet's signing view shows which site is asking; the
-        `issued` line states its own `(valid 10 minutes)`; and the last line
-        says what the signature does and that it moves no funds. Signatures
-        over the pre-2026-09-05 form are still accepted until
-        **2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);
-        after that they are refused with `signature_message_legacy_expired`
-        rather than a bare `signature_mismatch`. Always fetch the current
+        line. The `issued` line states its own `(valid 10 minutes)`, and the last
+        line says what the signature does and that it moves no funds. The form
+        before that is refused since 2026-09-21 with
+        `signature_message_legacy_expired`. Always fetch the current
         message from the GET preview instead of building it locally.
       security: []
       parameters:
@@ -1179,13 +1176,10 @@ paths:
 
         **Message form changed 2026-09-05 (S-6).** Every signed message now
         opens with `vet402.com — <purpose>` and carries a `domain: vet402.com`
-        line, so the wallet's signing view shows which site is asking; the
-        `issued` line states its own `(valid 10 minutes)`; and the last line
-        says what the signature does and that it moves no funds. Signatures
-        over the pre-2026-09-05 form are still accepted until
-        **2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);
-        after that they are refused with `signature_message_legacy_expired`
-        rather than a bare `signature_mismatch`. Always fetch the current
+        line. The `issued` line states its own `(valid 10 minutes)`, and the last
+        line says what the signature does and that it moves no funds. The form
+        before that is refused since 2026-09-21 with
+        `signature_message_legacy_expired`. Always fetch the current
         message from the GET preview instead of building it locally.
         v0 contributions are NEVER folded into published verdicts — the public
         register remains computed from vet402's own probes until the weighted
@@ -3321,6 +3315,7 @@ paths:
         - `price_unverified` (ask): vet402 could not compare the amount, or the asset is not the one on record.
         - `evidence_unavailable` (ask): the offer could not be read and shows no other difference, or the record has no terms to compare it with.
         - `resource_uncatalogued` (ask): vet402 has no listing for this URL, so terms_match is null.
+        With `network`, the answer is about the offers on that chain, and an offer on another chain does not make it ALLOW.
         `offer_mismatch` is for a stop word, for a chain where vet402 has a delivery to another payTo, or for another asset on
         the chain of the record. `offer_not_checked` is for the rest: vet402 has not compared the offer, and that is no sign
         against the seller.
@@ -3492,6 +3487,7 @@ paths:
                       that already says not to pay or to hold the payment is kept.
                   spending_halted: { type: boolean, nullable: true, description: "true: vet402's own test purchases are paused, or it could not read that. No sign against the seller." }
                   verified_terms: { type: object, nullable: true }
+                  other_network_delivery: { $ref: "#/components/schemas/OtherNetworkDelivery" }
                   verified_pay_to_by_network: { type: array, items: { type: object } }
                   x402_version: { type: integer, enum: [1, 2], nullable: true }
                   accepts:
@@ -3697,6 +3693,7 @@ paths:
                             recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
                             reason_codes: { type: array, items: { type: string } }
                             verified_terms: { type: object, nullable: true }
+                            other_network_delivery: { $ref: "#/components/schemas/OtherNetworkDelivery" }
                             verified_pay_to_by_network: { type: array, items: { type: object } }
                             evidence_age: { type: object, nullable: true }
                             rules_version: { type: string }
@@ -4234,7 +4231,7 @@ paths:
                   searched_as:
                     type: array
                     items: { type: string }
-                    description: The uses vet402 searched for when q names them in other words. Email verification is read as email check.
+                    description: Uses searched when q names them in other words. Email verification is read as email check.
                   searched_as_note: { type: string }
                   more_sellers_note: { type: string }
                   more_sellers_urls: { type: array, items: { type: string }, description: The next sellers without a verdict. }
@@ -4312,9 +4309,10 @@ paths:
                           description: delivered_30d per chain, as CAIP-2 ids. Left out when it could not be read.
                         paid_attempts_30d: { type: integer }
                         result_unseen_30d: { type: integer, description: "Settled paid requests whose result vet402 did not see. They answered 202 Accepted or gave no HTTP answer. Out of the delivered-rate denominator since rate_formula v1.1-wilson95." }
-                        delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent with one decimal." }
+                        delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent." }
                         last_paid_test_at: { type: string, format: date-time, nullable: true }
                         last_delivered_at: { type: string, format: date-time, description: "The newest delivered paid test in the 30 days. Left out when it could not be read." }
+                        last_delivered_network: { type: string }
                         record_url: { type: string, format: uri }
                         check:
                           type: object
@@ -4322,6 +4320,7 @@ paths:
                           required: [recommendation, reason_codes, checked_at]
                           properties:
                             recommendation: { type: string, nullable: true, enum: [ALLOW, WARN] }
+                            newest_delivery_network: { type: string, nullable: true }
                             reason_codes:
                               type: array
                               items: { type: string }
@@ -7823,13 +7822,10 @@ paths:
 
         **Message form changed 2026-09-05 (S-6).** Every signed message now
         opens with `vet402.com — <purpose>` and carries a `domain: vet402.com`
-        line, so the wallet's signing view shows which site is asking; the
-        `issued` line states its own `(valid 10 minutes)`; and the last line
-        says what the signature does and that it moves no funds. Signatures
-        over the pre-2026-09-05 form are still accepted until
-        **2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);
-        after that they are refused with `signature_message_legacy_expired`
-        rather than a bare `signature_mismatch`. Always fetch the current
+        line. The `issued` line states its own `(valid 10 minutes)`, and the last
+        line says what the signature does and that it moves no funds. The form
+        before that is refused since 2026-09-21 with
+        `signature_message_legacy_expired`. Always fetch the current
         message from the GET preview instead of building it locally.
       security: []
       requestBody:
@@ -9212,13 +9208,10 @@ paths:
 
         **Message form changed 2026-09-05 (S-6).** Every signed message now
         opens with `vet402.com — <purpose>` and carries a `domain: vet402.com`
-        line, so the wallet's signing view shows which site is asking; the
-        `issued` line states its own `(valid 10 minutes)`; and the last line
-        says what the signature does and that it moves no funds. Signatures
-        over the pre-2026-09-05 form are still accepted until
-        **2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);
-        after that they are refused with `signature_message_legacy_expired`
-        rather than a bare `signature_mismatch`. Always fetch the current
+        line. The `issued` line states its own `(valid 10 minutes)`, and the last
+        line says what the signature does and that it moves no funds. The form
+        before that is refused since 2026-09-21 with
+        `signature_message_legacy_expired`. Always fetch the current
         message from the GET preview instead of building it locally.
       parameters:
         - name: wallet
@@ -9526,13 +9519,10 @@ paths:
 
         **Message form changed 2026-09-05 (S-6).** Every signed message now
         opens with `vet402.com — <purpose>` and carries a `domain: vet402.com`
-        line, so the wallet's signing view shows which site is asking; the
-        `issued` line states its own `(valid 10 minutes)`; and the last line
-        says what the signature does and that it moves no funds. Signatures
-        over the pre-2026-09-05 form are still accepted until
-        **2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);
-        after that they are refused with `signature_message_legacy_expired`
-        rather than a bare `signature_mismatch`. Always fetch the current
+        line. The `issued` line states its own `(valid 10 minutes)`, and the last
+        line says what the signature does and that it moves no funds. The form
+        before that is refused since 2026-09-21 with
+        `signature_message_legacy_expired`. Always fetch the current
         message from the GET preview instead of building it locally.
       security: []
       parameters:
@@ -12789,6 +12779,7 @@ components:
           type: object
           nullable: true
           description: "pay_to, amount, decimals, asset, network and scheme of the last delivered purchase. amount is in vet402's 6-decimal unit. Multiply amount by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the amount in a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user. asset_symbol and amount_decimal give the same amount as a name and a decimal number, for assets vet402 can name."
+        other_network_delivery: { $ref: "#/components/schemas/OtherNetworkDelivery" }
         listed_terms:
           type: object
           description: >-
@@ -13063,7 +13054,7 @@ components:
 
     EvidenceAge:
       type: object
-      description: Age of the last delivery from paid tests, its tier and its recommendation cap.
+      description: Age of the last delivery from paid tests.
       required:
         [
           last_delivered_at,
@@ -13091,7 +13082,7 @@ components:
           type: string
           enum: [ALLOW, WARN]
           description: The highest recommendation this age allows, which is no verdict by itself.
-        waived_by_caller: { type: boolean, description: true when the caller asked vet402 to decide without a delivered purchase. }
+        waived_by_caller: { type: boolean, description: true when the caller asked to decide without a delivered purchase. }
         fresh_within_days: { type: integer, description: "Days a delivery reads as fresh (7)." }
         stale_after_days: { type: integer, description: "Days after which a delivery is stale and caps at WARN (30)." }
         awaiting_confirmation:
@@ -13187,6 +13178,19 @@ components:
             amount_usd was compared with the default limit.
         spending_limit_note: { type: string, description: Present with spending_limit. How to set a limit. }
         ignored_query: { $ref: "#/components/schemas/IgnoredQuery" }
+
+    OtherNetworkDelivery:
+      type: object
+      description: >-
+        Since 2026-12-30. You named a network or a listing id, and the newest delivery was on another network.
+        verified_terms then holds the last purchase on your network from the last 30 days, or null.
+      required: [network, network_name, delivered_at, record_url, note]
+      properties:
+        network: { type: string }
+        network_name: { type: string }
+        delivered_at: { type: string, format: date-time }
+        record_url: { type: string, nullable: true }
+        note: { type: string }
 
     DecisionResult:
       type: object
@@ -13509,6 +13513,7 @@ components:
             scheme: { type: string, enum: [exact, charge], description: "exact for x402, charge for MPP (Tempo)." }
             protocol: { type: string, enum: [x402, mpp] }
             verified_at: { type: string, format: date-time, description: "When that purchase was made (ISO 8601 UTC)." }
+        other_network_delivery: { $ref: "#/components/schemas/OtherNetworkDelivery" }
         verified_pay_to_by_network:
           type: array
           items: { $ref: "#/components/schemas/VerifiedPayTo" }

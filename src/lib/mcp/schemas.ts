@@ -382,6 +382,11 @@ export const verifiedTermsSchema = z
   })
   .strict();
 
+/** 聞かれた網と違う網の、もっと新しい配達（network-terms.ts）。 */
+export const otherNetworkDeliverySchema = z
+  .object({ network: z.string(), network_name: z.string(), delivered_at: z.string(), record_url: z.string().nullable(), note: z.string() })
+  .strict();
+
 export const verifiedPayToSchema = z
   .object({
     network: z.string().describe("CAIP-2, e.g. eip155:8453."),
@@ -999,6 +1004,9 @@ export const checkSellerOutput = z
         "Since 2026-12-24.2. When this listing has no L0 probe of its own and the decision used a sibling listing's L0, one English sentence says so. Otherwise null.",
       ),
     verified_terms: verifiedTermsSchema.nullable(),
+    other_network_delivery: otherNetworkDeliverySchema
+      .optional()
+      .describe("Present when you named a network or a listing id and the newest delivery was on another network. verified_terms then holds the last purchase on your network from the last 30 days, or null. This row never holds terms to pay on."),
     listed_terms: listedTermsSchema
       .optional()
       .describe("Present when verified_terms is null and the seller's listing has terms for the network you asked about. The listing says them, and vet402 has not confirmed them with a purchase. The live 402 decides."),
@@ -1364,12 +1372,13 @@ export const findSellersOutput = z
           capability_tags_reason: z.literal("capability_tags_unavailable").optional(),
           last_attempt_at: z.string().nullable(),
           last_delivered_at: z.string().optional().describe("The newest delivered paid test in the 30 days. Left out when it could not be read."),
+          last_delivered_network: z.string().optional().describe("The chain of that delivery."),
           record_url: z.string(),
           check: z
-            .object({ recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable(), reason_codes: z.array(z.string()), checked_at: z.string().nullable() })
+            .object({ recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable(), newest_delivery_network: z.string().nullable().optional(), reason_codes: z.array(z.string()), checked_at: z.string().nullable() })
             .strict()
             .optional()
-            .describe("The check_x402_seller verdict for this row. Rows with WARN come after rows with ALLOW."),
+            .describe("The check_x402_seller verdict for this row. newest_delivery_network is the chain of its newest delivery. Rows with WARN come after rows with ALLOW."),
           others_30d: others30dOut.optional(),
           call_with: callWithOut
             .optional()

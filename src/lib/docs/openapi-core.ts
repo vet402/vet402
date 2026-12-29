@@ -41,7 +41,7 @@ export const CORE_ROUTES: Readonly<Record<string, { method: "get" | "post"; abou
   "/api/v1/resolve": {
     method: "get",
     depth: 1,
-    about: "Looks up a URL, domain, address, payee_id or transaction hash and returns the ids vet402 uses for it, such as resource.observatory_id and resource.resource_id. No recommendation.",
+    about: "Looks up a URL, domain, address, payee_id or transaction hash and returns its vet402 ids, such as resource.resource_id. No recommendation.",
   },
   "/api/v1/decision": {
     method: "get",

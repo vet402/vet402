@@ -19,6 +19,10 @@ export type VerdictCardData = {
   checkedUrl: string;
   asOf: string | null;
   lastDeliveredAt: string | null;
+  /** 出品の id か網を指定した答えで、最後の配達が別の網の時だけ、その網の名前。 */
+  lastDeliveredElsewhere?: string | null;
+  /** その時に、この答えが聞かれた網の名前（条件か目録から）。 */
+  askedNetwork?: string | null;
   paidAttempts: number | null;
   delivered: number | null;
   windowDays: number | null;
@@ -186,6 +190,12 @@ export function verdictCardDataFromCheck(check: CheckJson, checkedUrl: string, c
     checkedUrl: check.canonical_url ?? checkedUrl,
     asOf: check.as_of ?? null,
     lastDeliveredAt: check.evidence_age?.last_delivered_at ?? null,
+    ...(check.other_network_delivery
+      ? {
+          lastDeliveredElsewhere: check.other_network_delivery.network_name,
+          askedNetwork: check.verified_terms || check.listed_terms ? publicChainLabel((check.verified_terms ?? check.listed_terms)!.network) : null,
+        }
+      : {}),
     paidAttempts: check.delivery?.paid_attempts ?? null,
     delivered: check.delivery?.delivered ?? null,
     windowDays: check.delivery?.window_days ?? null,
@@ -214,9 +224,9 @@ export function formatVerdictTimestamp(iso: string | null): string {
 
 /** "Last delivered paid test" value: the time, or which of the two empty states applies. */
 export function lastDeliveredLabel(
-  data: Pick<VerdictCardData, "lastDeliveredAt" | "paidAttempts"> & Partial<Pick<VerdictCardData, "awaitingConfirmation">>,
+  data: Pick<VerdictCardData, "lastDeliveredAt" | "paidAttempts"> & Partial<Pick<VerdictCardData, "awaitingConfirmation" | "lastDeliveredElsewhere">>,
 ): string {
-  if (data.lastDeliveredAt) return fmtUtc(data.lastDeliveredAt);
+  if (data.lastDeliveredAt) return `${fmtUtc(data.lastDeliveredAt)}${data.lastDeliveredElsewhere ? ` on ${data.lastDeliveredElsewhere}` : ""}`;
   if ((data.awaitingConfirmation ?? 0) > 0) return "Awaiting confirmation on chain";
   return (data.paidAttempts ?? 0) === 0 ? "No paid test yet" : "No delivered paid test yet";
 }

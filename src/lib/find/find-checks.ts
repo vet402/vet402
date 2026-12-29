@@ -10,6 +10,8 @@ import { othersOf, type Others30d } from "@/lib/answer-summary/others";
 import { decide, type DecisionResult } from "@/lib/decision/decide";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { applyManualListAfterCache, decidePayerWithManualList, listWalletsForCatalogSeller, ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { withNetworkCap } from "@/lib/answer-summary/network-cap";
+import { recordNetworkOf, scopeToNetwork } from "@/lib/decision/network-terms";
 import type { SellerFacts } from "@/lib/decision/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { resolveForRoute } from "@/lib/resolve/lookup";
@@ -21,10 +23,12 @@ const MAX_ROUNDS = 3;
 const NEXT_NAMED = 2;
 
 /** others は判定の facts から写した値で、check の欄には出さない（shownCheck が外す）。 */
-export type FindCheck = { recommendation: "ALLOW" | "WARN" | "BLOCK" | null; reason_codes: string[]; checked_at: string | null; others?: Others30d | null };
+export type FindCheck = { recommendation: "ALLOW" | "WARN" | "BLOCK" | null; reason_codes: string[]; checked_at: string | null; others?: Others30d | null; newest_delivery_network?: string | null };
 
 /** 行に載せる check の欄。 */
 export const shownCheck = ({ others: _others, ...check }: FindCheck): Omit<FindCheck, "others"> => check;
+/** 有料の find の形は変えない（網の欄を出さない）。 */
+export const paidShownCheck = ({ newest_delivery_network: _network, ...check }: FindCheck) => shownCheck(check);
 /** 行に載せる、ほかの財布の数。無料の答えだけ。 */
 export const shownOthers = (c: FindCheck | undefined): { others_30d?: Others30d } => (c?.others ? { others_30d: c.others } : {});
 type Row = Pick<FindListing, "observatoryId" | "url" | "method" | "network">;
@@ -87,7 +91,7 @@ export async function shareRead(key: string, read: () => Promise<FindCheck>, ms:
   return started;
 }
 
-const answerOf = (d: DecisionResult): FindCheck => ({ recommendation: d.recommendation, reason_codes: [...d.reason_codes], checked_at: d.scoredAt, others: othersOf(d.facts) });
+const answerOf = (d: DecisionResult): FindCheck => ({ recommendation: d.recommendation, newest_delivery_network: recordNetworkOf(d), reason_codes: [...d.reason_codes], checked_at: d.scoredAt, others: othersOf(d.facts) });
 
 /** 読めない時は投げる（判定を見ていない相手を、見たように薦めない）。 */
 export const checkFindRows: FindRowsChecker = async (rows) => {
@@ -132,7 +136,9 @@ export const checkFindRows: FindRowsChecker = async (rows) => {
         reason_codes: final.reason_codes,
         delivery: { delivered: l1.n_delivered, paid_attempts: l1.n_attempts, result_unseen: final.l1_result_unseen ?? 0 },
       });
-      return { ...answerOf(final), ...(adjusted ? { recommendation: adjusted.recommendation, reason_codes: adjusted.reason_codes } : {}) };
+      const said = { ...answerOf(final), ...(adjusted ? { recommendation: adjusted.recommendation, reason_codes: adjusted.reason_codes } : {}) };
+      const { recommendation, reason_codes } = withNetworkCap({ ...said, reasons: [] }, scopeToNetwork(final, row.network), row.network);
+      return { ...said, recommendation, reason_codes };
     })]),
   );
   return new Map(answers);

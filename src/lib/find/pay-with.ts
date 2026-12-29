@@ -391,10 +391,13 @@ export async function rankPayable(
     leftOut = countLeftOut(payablePool, payableKeysBefore, records, schemaFor, plainGet.callFilter.maxMicros, plainGet.callFilter.call !== null);
     rankInput = filterPayablePoolForCall(payablePool, records, schemaFor, plainGet.callFilter.maxMicros, plainGet.callFilter.call !== null);
   }
-  const payRanked =
+  const ranked =
     rankInput.length === 0
       ? []
       : rankFindAlternatives(rankInput, excludeUrl, RANK_ALL, job, protectRanking).alternatives;
+  // その網と資産で届いた実績のある行を先に。中の順は今までの順位のまま（2026-12-30: 実績 0 の行が 1 位だった）。
+  const deliveredHere = (s: FindListing) => (records.get(s.observatoryId)?.deliveredOnAsset30d ?? 0) > 0;
+  const payRanked = [...ranked.filter(deliveredHere), ...ranked.filter((s) => !deliveredHere(s))];
   return {
     alternatives: payRanked.slice(0, Math.max(0, cap)),
     records: new Map(records),
@@ -449,4 +452,4 @@ export function payWithSummary(pw: PayWith, payable: number, notPayable: number)
 export const PAY_WITH_RULE =
   "pay_network and pay_asset name an asset the caller already holds. pay_network is a CAIP-2 id or a published slug such as base or solana. pay_asset is the asset id on that chain, or one of the symbols USDC, EURC and RLUSD where vet402 knows its id on that chain. Where vet402 has seen the same asset under two ids on a chain, such as the Stellar USDC contract and USDC with its issuer, either id matches both. For each use word, vet402 reads up to " +
   PAY_WITH_POOL_SIZE +
-  " listings that meet the delivered bar and matches the 402 accepts of each. A listing is kept when one entry in its 402 accepts names that chain and that asset, and left out otherwise. EVM addresses match without case. Other asset ids match exactly. not_payable counts the listings that fit the job and meet the delivered bar but do not accept that asset on that chain. accept is the first matching entry, as the seller published it, and amount is in the base units of that asset. verdict reads the vet402 paid tests in the last 30 days on that chain with that asset. delivered_with_this_asset means at least one of them delivered. paid_with_this_asset_not_delivered means vet402 paid with it and none delivered. delivered_with_other_payment_only means the delivered record comes from other chains or assets. last_delivered_on_asset_tx_url links the latest delivered payment with that asset. vet402 reads records and makes no payment.";
+  " listings that meet the delivered bar and matches the 402 accepts of each. A listing is kept when one entry in its 402 accepts names that chain and that asset, and left out otherwise. EVM addresses match without case. Other asset ids match exactly. not_payable counts the listings that fit the job and meet the delivered bar but do not accept that asset on that chain. accept is the first matching entry, as the seller published it, and amount is in the base units of that asset. verdict reads the vet402 paid tests in the last 30 days on that chain with that asset. delivered_with_this_asset means at least one of them delivered. paid_with_this_asset_not_delivered means vet402 paid with it and none delivered. delivered_with_other_payment_only means the delivered record comes from other chains or assets. Rows that delivered with that asset on that chain come first. last_delivered_on_asset_tx_url links the latest delivered payment with that asset. vet402 reads records and makes no payment.";

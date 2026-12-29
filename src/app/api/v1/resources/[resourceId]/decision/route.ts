@@ -41,6 +41,8 @@ import { filterListedAlternatives } from "@/lib/api/check-seller-manual-list";
 import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
 import { errorBody } from "@/lib/api/error-body";
 import { ignoredQuery } from "@/lib/api/ignored-query";
+import { withNetworkCap } from "@/lib/answer-summary/network-cap";
+import { evidenceAgeOnNetwork, scopeToNetwork } from "@/lib/decision/network-terms";
 import { DECISION_QUERY, payLead, spendingLimitLead, suggestDecisionQuery } from "@/lib/decision/pay-lead";
 
 export { DECISION_KEYLESS_LIMIT };
@@ -365,7 +367,7 @@ async function executeResourceDecisionGet(
       }
     }
     // inputShapeHash: a decision stored before 2026-12-06 has no key. null, never missing.
-    const body: DecisionResult = { ...result, alternatives, inputShapeHash: result.inputShapeHash ?? null };
+    const body: DecisionResult = { ...onNamedNetwork(result), alternatives, inputShapeHash: result.inputShapeHash ?? null };
     return NextResponse.json(
       withLead(await attachVerdictReceipt(withCallerPolicy(body), decisionReceiptSignInput(body, {
         resourceId,
@@ -379,6 +381,21 @@ async function executeResourceDecisionGet(
 
   const networkParsed = parseListingNetworkQuery(params.get("network"));
   if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
+
+  /**
+   * 網を名指しした問いには、その網の購入の条件だけを渡す。保存するのは絞る前の判定（名簿の照合が全部の受取先を見る）。
+   * 前の形で保存した判定の再送も、ここを通るので別の網の条件は出ない。
+   */
+  const onNamedNetwork = (result: DecisionResult): DecisionResult => {
+    const named = networkParsed.pickOpts.network;
+    if (!named || result.role !== "payer") return result;
+    const scope = scopeToNetwork(result, named);
+    return withNetworkCap(
+      { ...result, evidence_age: evidenceAgeOnNetwork(result.evidence_age, scope.other), verified_terms: scope.terms, ...(scope.other ? { other_network_delivery: scope.other } : {}) },
+      scope,
+      named,
+    );
+  };
 
   const idemKey = request.headers.get("idempotency-key");
   const idemParts = { resourceId, role: roleRaw, payerId, callerPolicy, allowWithoutL1, callerDialect: dialectRaw };

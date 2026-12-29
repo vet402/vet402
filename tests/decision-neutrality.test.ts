@@ -385,7 +385,7 @@ const NETWORK_LINES: readonly NetworkLine[] = [
   { file: SELLER_FACTS, line: "coalesce(method, 'GET') AS method, pay_to, network, payee_id, declared_schema,", kind: "shape", why: "SQL column list of the listing" },
   // 2026-12-16: 同じ resource_id の兄弟行の購入を読む。network は等しいかだけを見る（どの鎖でも同じ規則・分岐なし）。
   { file: SELLER_FACTS, line: "WHERE s.resource_id = x402_endpoints.resource_id AND s.network = x402_endpoints.network", kind: "shape", why: "reads purchases of sibling listings with the same resource_id, network and pay_to; equality only, the same on every network" },
-  { file: SELLER_FACTS, line: "SELECT tx_hash, pay_to, asset, amount_units, network, attempted_at::text AS attempted_at,", kind: "shape", why: "SQL column list for verified_terms" },
+  { file: SELLER_FACTS, line: "SELECT tx_hash, pay_to, asset, amount_units, network, attempted_at, endpoint_id, is_mpp FROM (", kind: "shape", why: "SQL column list for verified_terms" },
   { file: SELLER_FACTS, line: "(raw_response_meta->>'protocol' = 'mpp' OR network = ${TEMPO_MAINNET_NETWORK}) AS is_mpp", kind: "shown", why: "labels verified_terms as mpp/charge" },
   { file: SELLER_FACTS, line: "AND pay_to IS NOT NULL AND asset IS NOT NULL AND amount_units IS NOT NULL AND network IS NOT NULL", kind: "shape", why: "verified_terms needs every column" },
   { file: SELLER_FACTS, line: "SELECT tx_hash, pay_to, network, attempted_at FROM (", kind: "shown", why: "SQL for verified_pay_to_by_network" },
@@ -547,6 +547,23 @@ const NETWORK_LINES: readonly NetworkLine[] = [
     kind: "shape",
     why: "L2 sibling read includes cross-network listings",
   },
+  // seller-facts.ts and decide.ts: the last delivery per network, for an answer about a named network (2026-12-30).
+  // The verdict does not read it. verified_terms is still the newest row over every network.
+  { file: SELLER_FACTS, line: 'import { networkTermsOf, type NetworkTerms } from "./network-terms";', kind: "carry", why: "import" },
+  { file: SELLER_FACTS, line: "termsByNetwork?: NetworkTerms[];", kind: "shown", why: "result type" },
+  { file: SELLER_FACTS, line: "SELECT DISTINCT ON (network)", kind: "shown", why: "the last delivery per network" },
+  { file: SELLER_FACTS, line: "tx_hash, pay_to, asset, amount_units, network, attempted_at::text AS attempted_at, attempted_at AS attempted_ts,", kind: "shown", why: "terms of that delivery" },
+  { file: SELLER_FACTS, line: "ORDER BY network, attempted_at DESC", kind: "shown", why: "order that DISTINCT ON needs" },
+  { file: SELLER_FACTS, line: "const termsByNetwork = networkTermsOf(rowsOf<Record<string, unknown>>(verifiedTermsRows), (r) => ({", kind: "shown", why: "reads those rows" },
+  { file: SELLER_FACTS, line: "termsByNetwork,", kind: "shown", why: "returns them" },
+  { file: DECIDE, line: 'import type { NetworkTerms, OtherNetworkDelivery } from "./network-terms";', kind: "carry", why: "import" },
+  { file: DECIDE, line: "terms_by_network?: NetworkTerms[];", kind: "shown", why: "internal field. presentDecision removes it" },
+  { file: DECIDE, line: "other_network_delivery?: OtherNetworkDelivery;", kind: "shown", why: "response type. The /decision route sets it, and decide() never does" },
+  { file: DECIDE, line: "const { catalog_pay_to: _catalog, terms_by_network: _byNetwork, ...withoutCatalog } = result;", kind: "shown", why: "removes the internal field from the response" },
+  { file: DECIDE, line: "void _byNetwork;", kind: "carry", why: "unused name" },
+  { file: DECIDE, line: "termsByNetwork?: NetworkTerms[];", kind: "shown", why: "input type" },
+  { file: DECIDE, line: "...(input.termsByNetwork?.length ? { terms_by_network: input.termsByNetwork } : {}),", kind: "shown", why: "copies the internal field, before recommendation" },
+  { file: DECIDE, line: "termsByNetwork: loaded.termsByNetwork,", kind: "shown", why: "passes the internal field through" },
   // decide.ts
   { file: DECIDE, line: "verified_pay_to_by_network: VerifiedPayTo[];", kind: "shown", why: "response type" },
   { file: DECIDE, line: "verifiedPayToByNetwork?: VerifiedPayTo[];", kind: "shown", why: "input type" },

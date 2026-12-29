@@ -31,18 +31,22 @@ function listedPayeesOn(decision: TermsDecision, network: string): string[] {
   });
 }
 
-function sdkMatch(decision: TermsDecision, accept: TermsAccept, amount: bigint): TermsMismatchReason[] | null {
+/** other_network_delivery がある記録は、条件が無くても別の網では届いている（network-terms.ts）。 */
+type LedgerDecision = TermsDecision & { other_network_delivery?: unknown };
+
+function sdkMatch(decision: LedgerDecision, accept: TermsAccept, amount: bigint): TermsMismatchReason[] | null {
   if (!decision.verified_terms) {
     // 条件の記録が無くても、その網で確かめた受取先があれば、それと先に比べる。
     const verified = (Array.isArray(decision.verified_pay_to_by_network) ? decision.verified_pay_to_by_network : []).filter((v) => canonicalNetworkId(v.network) === accept.network);
     if (verified.length > 0) return [verified.some((v) => payeeMatchesDeclared(v.pay_to, accept.payTo, accept.network)) ? "price_unverified" : "payee_unverified_on_rail"];
+    if (decision.other_network_delivery && Array.isArray(decision.verified_pay_to_by_network) && decision.verified_pay_to_by_network.length > 0) return ["payee_unverified_on_rail"];
   }
   const read = decision.verified_terms ? decision : { ...decision, facts: { payees: listedPayeesOn(decision, accept.network) } };
   return matchDeclaredPayTerms(read, { ...accept, amount: amount.toString() }, { network: accept.network }, true);
 }
 
 /** SDK が比べない Stellar の額を、方式と合わせて見る。受取先は確かめ済み。比べられなければ null でなく理由を返す。 */
-function stellarMatch(decision: TermsDecision, accept: TermsAccept, offer: TokenAmount): TermsMismatchReason[] | null {
+function stellarMatch(decision: LedgerDecision, accept: TermsAccept, offer: TokenAmount): TermsMismatchReason[] | null {
   const vt = decision.verified_terms as Record<string, unknown> | null | undefined;
   const comparable =
     vt && vt.network === accept.network && typeof vt.asset === "string" && typeof vt.amount === "string" &&
@@ -54,7 +58,7 @@ function stellarMatch(decision: TermsDecision, accept: TermsAccept, offer: Token
 }
 
 /** null は全部が合う（額は同じか安い）。accept.network は CAIP-2 にそろえてから渡す。 */
-export function matchTermsInLedgerUnits(decision: TermsDecision, accept: TermsAccept): TermsMismatchReason[] | null {
+export function matchTermsInLedgerUnits(decision: LedgerDecision, accept: TermsAccept): TermsMismatchReason[] | null {
   const offer = offerAmountOf(accept.network, accept.asset, accept.amount);
   if (offer === null || offer.units === 0n) {
     // 額のほかの食い違い（受取先・資産・方式）は、比べられない額でもそのまま言う。
@@ -84,7 +88,7 @@ export function readOffer(raw: unknown): ReadOffer {
 const NOT_ABOUT_AMOUNT: readonly TermsMismatchReason[] = ["payee_mismatch", "payee_unverified_on_rail", "chain_or_asset_mismatch"];
 
 /** 額の読める offer も読めない offer も、同じ記録と比べる。読めない offer は合うとは言わず、受取先・資産・方式の違いだけを言う。 */
-export function matchOffer(decision: TermsDecision, offer: ReadOffer): TermsMismatchReason[] | null {
+export function matchOffer(decision: LedgerDecision, offer: ReadOffer): TermsMismatchReason[] | null {
   if (offer.accept) return matchTermsInLedgerUnits(decision, offer.accept);
   const { scheme, network, asset, payTo } = offer.names;
   if (!network || !payTo) return ["evidence_unavailable"];

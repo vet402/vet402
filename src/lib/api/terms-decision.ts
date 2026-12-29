@@ -48,12 +48,13 @@ export async function termsDecisionForCheckOutput(
   out: CheckSellerOutput,
   cacheTiming: CheckSellerCacheTiming = {},
   network?: string,
-): Promise<TermsDecision | null> {
+): Promise<(TermsDecision & { other_network_delivery?: unknown }) | null> {
   if (out.not_in_catalog) return null;
   const payees = out.verified_terms ? [] : await catalogPayeesForTerms(deps, url, method, cacheTiming, network);
   return {
     verified_terms: out.verified_terms,
     verified_pay_to_by_network: out.verified_pay_to_by_network,
+    ...(out.other_network_delivery ? { other_network_delivery: out.other_network_delivery } : {}),
     facts: { payees },
   };
 }

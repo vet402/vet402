@@ -51,11 +51,11 @@ export const TERMS_MISMATCH_STRUCTURED_NEXT_ACTION: NextActionV1Out = {
 /** 比べていない時の、機械が読む次の一手。人が決めるまで払わないのは同じ。 */
 export const OFFER_NOT_CHECKED_STRUCTURED_NEXT_ACTION: NextActionV1Out = { ...TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, reason_code: OFFER_NOT_CHECKED };
 
-type Verdict = { recommendation: Recommendation | null; reason_codes: string[] };
+type Verdict = { recommendation: Recommendation | null; reason_codes: string[]; listing_recommendation?: Recommendation | null };
 
 /** fit が null は、条件が足りず比べていない時（判定はそのまま）。 */
 export function withOfferVerdict<T extends Verdict>(out: T, fit: OfferFit | null): T & { listing_recommendation: Recommendation | null } {
-  if (fit === null || fit === "match" || out.recommendation !== "ALLOW") return { ...out, listing_recommendation: out.recommendation };
+  if (fit === null || fit === "match" || out.recommendation !== "ALLOW") return { ...out, listing_recommendation: out.listing_recommendation ?? out.recommendation };
   return { ...out, recommendation: "WARN", listing_recommendation: "ALLOW", reason_codes: [...out.reason_codes, fit === "mismatch" ? OFFER_MISMATCH : OFFER_NOT_CHECKED] };
 }
 

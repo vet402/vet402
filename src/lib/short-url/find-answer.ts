@@ -21,6 +21,7 @@ export type FindRow = {
   delivered_30d: number;
   paid_attempts_30d: number;
   last_delivered_at?: string;
+  last_delivered_network?: string;
   last_paid_test_at: string | null;
   record_url: string;
   check?: { recommendation: "ALLOW" | "WARN" | "BLOCK" | null };
@@ -104,7 +105,7 @@ function rowLines(r: FindRow, rank: number): string[] {
   const chain = r.network === null ? "a network the listing does not name" : isKnownNetworkFilterInput(r.network) ? publicChainLabel(r.network) : "a network vet402 has no name for";
   const price = r.price_usd === null ? `No USD price listed, on ${chain}` : `${usd(r.price_usd)} on ${chain}`;
   const last = day(r.last_delivered_at);
-  const when = last ? `Last delivered ${last}` : `Last paid test ${day(r.last_paid_test_at) ?? "not known"}`;
+  const when = last ? `Last delivered ${last}${r.last_delivered_network ? ` on ${isKnownNetworkFilterInput(r.last_delivered_network) ? publicChainLabel(r.last_delivered_network) : "a network vet402 has no name for"}` : ""}` : `Last paid test ${day(r.last_paid_test_at) ?? "not known"}`;
   const check = checkUrlOf(url, method, r.network);
   return [
     `${rank}. ${method ?? "Method not known,"} ${url ?? "address not shown here, see url in the JSON"}`,

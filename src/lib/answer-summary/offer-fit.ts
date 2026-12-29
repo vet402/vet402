@@ -15,6 +15,8 @@ export type OfferRow = { network: string | null; asset: string | null; reason_co
 export type OfferRecord = {
   verified_terms: { network: string; asset: string } | null;
   verified_pay_to_by_network: readonly { network: string }[];
+  /** ある時、条件が null なのは聞かれた網の条件だけが無いから（network-terms.ts）。 */
+  other_network_delivery?: unknown;
 };
 
 const CLEAR = new Set(["payee_mismatch", "price_above_declared", "chain_or_asset_mismatch"]);
@@ -44,7 +46,7 @@ function notCheckedReason(row: OfferRow, rec: OfferRecord): string {
   if (amountUnreadable(row.network)) return "it cannot compare amounts on Hedera or XRPL";
   if (row.reason_codes.includes("payee_unverified_on_rail")) return "it has no delivered purchase on that network";
   if (!row.network || !row.asset) return "it could not read the offer";
-  if (rec.verified_terms === null) return "it has no terms on record to compare";
+  if (rec.verified_terms === null) return rec.other_network_delivery ? "it cannot compare the price" : "it has no terms on record to compare";
   if (amountUnreadable(rec.verified_terms.network)) return "it cannot compare amounts on Hedera or XRPL";
   return row.reason_codes.includes("evidence_unavailable") ? "it could not read the offer" : "it cannot compare the price";
 }

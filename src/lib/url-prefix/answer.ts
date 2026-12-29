@@ -68,8 +68,8 @@ function paidTestsLine(d: VerdictCardData, unusable: number): string {
 function priceLine(d: VerdictCardData): string {
   const t = d.terms;
   // 届いた購入があっても、受取先や資産を確かめられない記録（XRPL など）では条件が無い。
-  if (!t || !ADDRESS_RE.test(t.payTo)) return "Price: not known from this record. The 402 from the seller states it.";
-  return `Price: ${t.amount} on ${t.network}, paid to ${t.payTo} (the last delivered purchase)`;
+  if (!t || !ADDRESS_RE.test(t.payTo)) return `Price: not known ${d.lastDeliveredElsewhere && d.askedNetwork ? `for ${d.askedNetwork}` : "from this record"}. The 402 from the seller states it.`;
+  return `Price: ${t.amount} on ${t.network}, paid to ${t.payTo} (the last delivered purchase${d.lastDeliveredElsewhere ? ` on ${t.network}` : ""})`;
 }
 
 /** 402 と並べる値を、402 と同じ綴りで 1 行に。読めない値がある時と、402 が整数の額でない網では出さない。 */

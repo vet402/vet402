@@ -366,6 +366,8 @@ export function pickListingForQueryUrl<
   const methods = method ? [method.toUpperCase()] : ["GET", "POST"];
   let best: { row: R; size: number; methodRank: number } | null = null;
   for (const row of rows) {
+    // 名指しの網に掲載中の行だけ（クエリの無い問いと同じ）。別の網の掲載の判定を、聞かれた網の答えにしない。
+    if (pickOpts.network && !pickPrimaryListing([row], pickOpts)) continue;
     if (!row.resource_id || !SHA256_HEX_RE.test(row.resource_id)) continue;
     const methodRank = methods.indexOf(row.method.toUpperCase());
     if (methodRank < 0) continue;
