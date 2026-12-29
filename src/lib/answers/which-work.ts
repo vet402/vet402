@@ -21,7 +21,7 @@ const repeatText = (r: TrackRecord) => {
 };
 const groupsOf = (r: TrackRecord) => [r.afterContentCameBack, r.afterNoContent, r.noPreviousPayment];
 
-const LOOKUP = "To see the record of one URL before you pay, put `https://vet402.com/` in front of it and open that. It needs no key. For a URL with a `?`, call `GET https://vet402.com/api/v1/check?url=<the URL, encoded>`.";
+const LOOKUP = "To see the record of one URL before you pay, put `https://vet402.com/` in front of it and open that. It needs no key. For a URL with a `?` or a second `//`, call `GET https://vet402.com/api/v1/check?url=<the URL, encoded>`.";
 const URL_FIRST = "Check the record of the exact URL, because it differs from one URL to the next.";
 
 /** 検索に出す説明。読めた時だけ率を入れる。 */
