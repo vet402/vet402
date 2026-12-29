@@ -265,7 +265,7 @@ export async function readPurchaseForEvidencePack(
   const raw = await db.execute(sql`
     SELECT e.resource_key,
            e.id::text AS observatory_endpoint_id,
-           pu.l2_schema,
+           pu.l2_schema, pu.spent_units, pu.latency_ms,
            (${sql.raw(heldReasonSql("pu"))}) AS held_reason,
            (${sql.raw(requestBodyKindSql("pu"))}) AS request_body,
            (${sql.raw(requestBodySha256Sql("pu"))}) AS request_body_sha256,
