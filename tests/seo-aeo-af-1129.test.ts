@@ -142,6 +142,21 @@ export const SCORE_PROSE_LINE_ALLOWLIST: ReadonlyArray<{
     lineIncludes: "were deprecated in September 2026",
     reason: "llms-full opens with score API deprecation and decision migration",
   },
+  {
+    rel: "src/lib/docs/api-endpoints-data.tsx",
+    lineIncludes: "It has no 0 to 100 rating and no user reviews.",
+    reason: "denial: the paid check answer has no such rating",
+  },
+  {
+    rel: "src/lib/paid-check/bazaar.ts",
+    lineIncludes: "It has no 0 to 100 rating and no user reviews.",
+    reason: "denial: the paid check answer has no such rating",
+  },
+  {
+    rel: "src/lib/x402/seller-reputation-sections.ts",
+    lineIncludes: "None of them returns a 0 to 100 score.",
+    reason: "denial: the seller check answers have no score",
+  },
 ];
 
 const PRE_FIX_MISLEADING_COPY: ReadonlyArray<{ label: string; line: string }> = [

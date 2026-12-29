@@ -14,6 +14,7 @@ import { GET as RWA_BASE_GET } from "../src/app/api/v1/rwa/paid/base/facts/[addr
 import { GET as RWA_4663_GET } from "../src/app/api/v1/rwa/paid/facts/[address]/route";
 import { GET as WELL_KNOWN_GET } from "../src/app/.well-known/x402/route";
 import { paidCheckBazaarInfo, paidCheckBazaarSchema, paidCheckDiscovery } from "@/lib/paid-check/bazaar";
+import { paidFindDiscovery } from "@/lib/paid-find/bazaar";
 import { mergePayload } from "@/lib/x402/cdp-facilitator";
 import type { BasePaymentPayload } from "@/lib/x402/base-usdc";
 import { ANCHOR_OPERATOR, RWA_PAY_TO } from "../packages/rwa/addresses";
@@ -174,7 +175,7 @@ test("paid/check 402 carries extensions.bazaar whose info validates against its 
   assert.equal(/each .* tx linked/i.test(body.resource.description), false, "no overclaim");
   assert.equal(
     body.resource.description,
-    "Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.",
+    "Did this x402 seller deliver when vet402 paid it? Check a seller's reputation and reliability before payment. The answer is an endpoint delivery record from purchases vet402 made with its own money, transaction linked where one exists, with ALLOW, WARN or BLOCK. It has no 0 to 100 rating and no user reviews. No cap per day, unlike the free check. 0.002 USDC per check on Base, no account. Not charged when vet402 has no record of the URL.",
   );
   const openapi = readFileSync("docs/openapi.yaml", "utf8");
   const docs = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
@@ -185,6 +186,18 @@ test("paid/check 402 carries extensions.bazaar whose info validates against its 
   // PAYMENT-REQUIRED header is the same document as the body.
   const hdr = JSON.parse(Buffer.from(res.headers.get("PAYMENT-REQUIRED")!, "base64").toString("utf8"));
   assert.deepEqual(hdr, body);
+});
+
+test("both paid listings fit the catalog limits and name nothing the answer does not have", () => {
+  for (const d of [paidCheckDiscovery("https://vet402.com/api/v1/paid/check"), paidFindDiscovery("https://vet402.com/api/v1/paid/find")]) {
+    const r = d.resource;
+    assert.ok(r.description.length <= 500, `${r.url}: ${r.description.length} characters`);
+    assert.match(r.serviceName, /^[\x20-\x7e]{1,32}$/);
+    assert.ok(r.tags.length <= 5 && r.tags.every((t) => /^[\x20-\x7e]{1,32}$/.test(t)));
+    // The answers carry no score, no rating and no fraud detection. The one sentence that says so is taken out first.
+    const words = [r.serviceName, r.description, ...r.tags].join(" ").replace("no 0 to 100 rating", "");
+    assert.doesNotMatch(words, /\b(scores?|ratings?|scams?|fraud)\b/i);
+  }
 });
 
 // ---- 3: payer resource replaced ----
