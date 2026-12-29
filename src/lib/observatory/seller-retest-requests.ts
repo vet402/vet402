@@ -55,12 +55,13 @@ export function notSellerRetestRequestSourceOnlySql(): SQL {
 }
 
 /**
- * L0 の coverage の回だけ: レーン写し 3 種（evm / keeta / delivery）は候補から外す。
- * seller_retest_request は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。
+ * L0 の coverage の回だけ: レーン写しのうち evm / keeta は候補から外す。
+ * seller_retest_request と vet402_delivery_ledger は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。
+ * delivery_ledger は 2026-12-29 から。払わない確認の行が無いと、届き続けている出品も l0_unverified_not_probed の WARN のままになる。
  * c1・c2・all と公開掲載数は notSellerRetestRequestSourceSql() のまま。
  */
 export function l0CoverageTierSourceSql(): SQL {
-  return sql`e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE} AND (e.source <> ${SELLER_RETEST_REQUEST_SOURCE} OR ppe.endpoint_id IS NOT NULL)`;
+  return sql`e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND ((e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE}) OR ppe.endpoint_id IS NOT NULL)`;
 }
 
 /** 依頼表から id で 1 件。無ければ undefined（L0 は誤った形で叩かない）。 */
