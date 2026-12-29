@@ -5,6 +5,7 @@
 // ============================================================
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { resourceId } from "@/lib/ids/canonical";
 import { parseL2Detail } from "@/lib/decision/purchase-input";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -270,8 +271,9 @@ test("支払う前の答え: l2_example_mismatch の WARN は、欠けたキー�
   // 比べる条件の記録がある時と無い時で、答えの分かれ道が違う（before-pay.ts の WARN の 2 つ）。
   const terms = { pay_to: "0x" + "a".repeat(40), asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "1000", decimals: 6, network: "eip155:8453", scheme: "exact", verified_at: "2026-12-29T00:00:00.000Z" };
   const next = (codes: string[], verified_terms: unknown) =>
-    beforePaySummary({ recommendation: "WARN", reason_codes: codes, verified_terms, reasons: [], delivery: null, verified_pay_to_by_network: [], pay_to_flags: [], not_in_catalog: false } as never).next;
-  const step = "Read facts.l2.missing_keys in the decision and check that your agent can work without those keys.";
+    beforePaySummary({ canonical_url: "https://a.example/x", method: "GET", recommendation: "WARN", reason_codes: codes, verified_terms, reasons: [], delivery: null, verified_pay_to_by_network: [], pay_to_flags: [], not_in_catalog: false } as never).next;
+  // 名前は check の答えに無い。読める URL を文に書く（掲載の URL か method が無い時だけ URL なし）。
+  const step = `Read facts.l2.missing_keys at GET https://vet402.com/api/v1/resources/${resourceId("GET", "https://a.example/x")}/decision?role=payer and check that your agent can work without those keys.`;
   for (const t of [null, terms]) {
     const said = next(["l2_mismatch", "l2_example_mismatch"], t);
     assert.ok(said.includes(step), said);
