@@ -511,7 +511,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         basis,
         input,
         query_terms: queryTerms,
-        ...(options.shortRule && basis === "q" ? searchedAs(input, queryTerms) : {}),
+        ...(options.shortRule && basis === "q" ? searchedAs(input, queryTerms, rankedList.length > 0) : {}),
         ...(unused.length > 0 && !phraseJob ? { words_not_used: unused, ...(options.shortRule && rankedList.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}) } : {}),
         alternatives: rankedList.map((s, i) => {
           const judged = findJudgedAttempts(s);

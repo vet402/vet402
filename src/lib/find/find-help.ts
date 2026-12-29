@@ -42,6 +42,10 @@ export const FIND_HOW_TO_USE =
   ` ${OTHERS_NOTE}` +
   " delivered_30d counts every chain. To check a row first, send its url, call_with.method and network to /api/v1/check. The id in record_url is no resource_id.";
 
+/** 語を減らせば探し直せる 0 件の言い方。合わなかったのは語の全部で、片方の仕事の売り手がいないとは言わない。 */
+export const NONE_FITS_ALL_WORDS =
+  "vet402 found no listing that fits all of these words together and delivered at least 80% of its paid tests in the last 30 days.";
+
 export type NoMatch = { reason: "no_use_read" | "no_delivered_seller" | "none_within_filters" | "blocked_by_check"; message: string; closest_jobs: string[] };
 
 /** 候補 0 件の理由と、次にできる事。売り手が無い時は無いと言う。 */
@@ -66,6 +70,13 @@ export function noMatchOf(input: { q: string | null; terms: readonly string[]; f
   }
   if (input.filtered) {
     return { reason: "none_within_filters", message: `No seller for this job passed the filters sent. Raise max_usd or leave a filter out to see the others.${next}`, closest_jobs };
+  }
+  if (again.length > 0) {
+    return {
+      reason: "no_delivered_seller",
+      message: `${NONE_FITS_ALL_WORDS}${next} If you hold a seller URL, send it to https://vet402.com/api/v1/check.`,
+      closest_jobs,
+    };
   }
   return {
     reason: "no_delivered_seller",

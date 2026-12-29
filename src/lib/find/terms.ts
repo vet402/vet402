@@ -256,9 +256,10 @@ export function searchAgainOf(q: string): string[] {
 /**
  * 送られた言い方に無い用途の名で探した時だけ、その名を言う（email verification → email check）。
  * 仕事が 2 つある文では、どちらを探した一覧かと、もう片方の探し方を言う。
+ * 0 件の時（listed=false）は言わない。語の全部に合う掲載が無いだけで、片方の仕事なら売り手がいることがある（weather and news）。
  */
-export function searchedAs(input: string, terms: readonly string[]): { searched_as?: string[]; searched_as_note?: string } {
-  const split = splitJobsOf(input);
+export function searchedAs(input: string, terms: readonly string[], listed = true): { searched_as?: string[]; searched_as_note?: string } {
+  const split = listed ? splitJobsOf(input) : null;
   if (split) return { searched_as: split.searched, searched_as_note: splitJobsText(split) };
   const said = ` ${input.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
   const other = terms.filter((t) => !said.includes(` ${t} `));

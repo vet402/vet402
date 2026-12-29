@@ -6,7 +6,8 @@
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import type { CallWith } from "@/lib/find/call-with";
 import type { RequiredInput } from "@/lib/find/declared-call";
-import { splitJobsOf, splitJobsText } from "@/lib/find/terms";
+import { NONE_FITS_ALL_WORDS } from "@/lib/find/find-help";
+import { searchAgainOf, splitJobsOf, splitJobsText } from "@/lib/find/terms";
 import { KNOWN_JOBS } from "@/lib/find/topics";
 import { hasInstructionText } from "@/lib/find/seller-text";
 import { canonicalNetworkId, isKnownNetworkFilterInput, publicChainLabel } from "@/lib/observatory/chains";
@@ -139,8 +140,9 @@ export function shortFindText(body: FindJson, words: string, dropped: boolean): 
   const unused = body.words_not_used?.length ? "vet402 did not use some of your words. See words_not_used in the JSON." : null;
   if (rows.length === 0) {
     const near = body.no_match?.closest_jobs ?? [];
+    const allWords = body.no_match?.reason === "no_delivered_seller" && searchAgainOf(words).length > 0 ? NONE_FITS_ALL_WORDS : null;
     return `${[
-      `NO SELLER FOUND. ${NO_MATCH[body.no_match?.reason ?? ""] ?? "vet402 has no seller to list for these words."}`,
+      `NO SELLER FOUND. ${allWords ?? NO_MATCH[body.no_match?.reason ?? ""] ?? "vet402 has no seller to list for these words."}`,
       near.length > 0 ? `Near this job: ${near.slice(0, 5).map(shortFind).join(" ")}` : `Jobs vet402 knows: ${KNOWN_JOBS.join(", ")}`,
       `Use one of those after ${SITE_URL}/find/ or ask your user.`,
       ...(unused ? [unused] : []),

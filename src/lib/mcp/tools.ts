@@ -1773,7 +1773,7 @@ export async function findSellers(
   const fitted = fitBudget<FindSellersOutput>(
     shedCallWith({
       query: shown,
-      ...(phraseJob ? {} : searchedAs(shown, job.terms)),
+      ...(phraseJob ? {} : searchedAs(shown, job.terms, sellers.length > 0)),
       ...(phraseJob || unused.length === 0 ? {} : { words_not_used: unused }),
       ...(!phraseJob && unused.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
       sellers,

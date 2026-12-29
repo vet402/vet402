@@ -66,10 +66,12 @@ test("画像を作る仕事と文字起こしは、道に別の仕事の語が�
 
 test("仕事が 2 つある文: どちらを探した一覧かと、もう片方の探し方を言う。1 つの文では言わない", () => {
   const q = "generate image and transcribe audio";
-  assert.deepEqual(searchedAs(q, termsOfJob(q)), {
+  assert.deepEqual(searchedAs(q, termsOfJob(q), true), {
     searched_as: ["transcription"],
     searched_as_note: 'Your words name more than one job, and this answer is for "transcription". For the rest, search again with "image generation" alone.',
   });
+  // 0 件の時は「この答えは〜の一覧」と言わない。
+  assert.deepEqual(searchedAs("weather and news", termsOfJob("weather and news"), false), {});
   for (const [text, want] of [
     ["transcribe audio, generate an image", [["image generation"], ["transcription"]]], ["translate and transcribe", [["translate"], ["transcription"]]], ["weather and news", [["news"], ["weather"]]],
   ] as const) assert.deepEqual(splitJobsOf(text), { searched: want[0], others: want[1] }, text);
@@ -85,6 +87,12 @@ test("0 件の時は、次に打つ言葉を言う。有料の答えの文は前
   assert.equal(data.closest_jobs[0], "image generation");
   assert.match(data.message, / Search again with "image generation" alone\./);
   assert.match(none("weather and news").message, / Search again with "news" or "weather" alone\./);
+  assert.match(none("weather and news").message, /^vet402 found no listing that fits all of these words together /);
+  assert.match(none("image generation").message, /^vet402 read the use in query_terms and has no seller for it /);
+  const empty = (q: string) => shortFindText({ alternatives: [], no_match: none(q) } as Any, q, false);
+  assert.match(empty("weather and news"), /^NO SELLER FOUND\. vet402 found no listing that fits all of these words together /);
+  assert.match(empty("image generation"), /^NO SELLER FOUND\. vet402 knows this job and has no seller for it /);
+  assert.match(none("weather and news", false).message, /^vet402 read the use in query_terms and has no seller for it /);
   assert.doesNotMatch(none("image generation").message, /Search again/);
   assert.doesNotMatch(none("make an image from weather data", false).message, /Search again/);
   assert.ok(!none("make an image from weather data", false).closest_jobs.includes("image generation"));
