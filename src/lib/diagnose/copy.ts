@@ -50,7 +50,17 @@ export const DIAGNOSE_ALLOW_DOC =
 /** 答えの先頭に置く: 何を調べた答えか。verdict の語は判定の口と同じなので、値より先に読めるようにする。 */
 export const DIAGNOSE_WHAT_THIS_CHECKED =
   "The format of one unpaid 402 response. ALLOW here means the format passed. WARN means vet402 could read an offer, and format.why names what to look at. " +
-  "BLOCK means vet402 found no offer it can recommend, and format.why names the reason. None of the three is a verdict that this URL is safe to pay.";
+  "BLOCK means vet402 found no offer it can recommend, and format.why names the reason. None of the three is a verdict on the seller, so GET /api/v1/check can say something else, and none means that this URL is safe to pay.";
+
+/**
+ * 記録の判定が読めた時の payment_record。この答えの verdict（402 の形だけ）と食い違って見えるので、記録の語を先に言う。
+ * recommendation が null は、掲載はあるが判定が無い時。
+ */
+export function diagnoseRecordVerdictText(recommendation: "ALLOW" | "WARN" | "BLOCK" | null, checkUrl: string): string {
+  const word = recommendation ?? "NO VERDICT";
+  const then = recommendation === "BLOCK" ? " A 402 that passes this test does not clear that BLOCK." : "";
+  return `${word} on the purchase record. The verdict below reads the format of the 402 and nothing else, so the two can differ.${then} The reasons are at ${checkUrl}`;
+}
 
 /** 購入の記録は読んでいないことと、その読み先。 */
 export function diagnosePaymentRecordText(catalog: { listed: boolean; check_url: string | null } | null): string {
@@ -121,6 +131,15 @@ const FIX: Record<CheckId, Partial<Record<CheckStatus, string>>> = {
     fail: "vet402 found the recipient account inactive or missing a trust line. Activate the account and open the trust line before asking for payment.",
   },
 };
+
+/** 402 でなかった応答。払いたい人が先に確かめるのは URL なので、売り手向けの直し方より前に置く。 */
+export function not402Text(status: number | null, method: string): { fix: string; how_to_fix: string } {
+  const seller = "If you run this seller, return HTTP 402 with an x402 challenge to an unpaid request.";
+  if (status === 404 || status === 410) return { fix: `This path answered HTTP ${status}, so vet402 found nothing to pay for here. Check the URL first. ${seller}`, how_to_fix: "Check the URL, and send the method the seller expects." };
+  if (status === 405) return { fix: `This path answered HTTP 405 to ${method}. Send another method first. ${seller}`, how_to_fix: `Send method=${method === "POST" ? "GET" : "POST"} instead.` };
+  if (status === null) return { fix: `vet402 got no HTTP answer from this URL. Check the URL, then try again later. ${seller}`, how_to_fix: "Check the URL, then try again later." };
+  return { fix: `vet402 received HTTP ${status}, and no 402. ${seller}`, how_to_fix: "Return HTTP 402 with an x402 challenge to an unpaid request." };
+}
 
 /** 402 の resource がクエリだけ違う時。仕様は一致を求めておらず、公式のクライアントは値を写すだけなので、止めずに言う。 */
 export const RESOURCE_QUERY_FIX =

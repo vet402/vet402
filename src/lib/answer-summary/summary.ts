@@ -24,8 +24,19 @@ export type SummaryDo = (typeof SUMMARY_DO)[number];
 /** 払った後の答えが返す値の全部。afterPaySummary の型がこれなので、足し忘れは tsc が止める。 */
 export const AFTER_PAY_DO = ["do_not_pay_again", "do_not_pay_again_yet", "find_your_hash"] as const satisfies readonly SummaryDo[];
 export type AfterPayDo = (typeof AFTER_PAY_DO)[number];
-/** 払い直しの決まり。値を並べると、値を足した時に漏れるので、並べずに言う。入口・docs・openapi・llms.txt・MCP・after-payment 頁が同じ文を使う。 */
-export const AFTER_PAY_DO_RULE = "Do not pay again on any value of summary.do.";
+/**
+ * 払い直しの決まりはこの 1 つだけ。値を並べると、値を足した時に漏れるので、並べずに言う。入口・docs・openapi・llms.txt・MCP・after-payment 頁が同じ文を使う。
+ * 「どの値でも払い直すな」と「期限が切れたら署名し直してよい」を別々に書くと、読み手には 2 つの決まりに見える。
+ */
+export const AFTER_PAY_DO_RULE = "Whatever summary.do says, pay again only after your signed payment has expired and a later finalized block shows it unused.";
+
+/** その時刻がどれだけ前か。人の支払いか、さっきの自分の支払いかを見分けるため。読めない・未来の時刻なら null。 */
+export function agoText(at: string | null, now: string): string | null {
+  const s = at === null ? Number.NaN : (Date.parse(now) - Date.parse(at)) / 1000;
+  if (!(s >= 0)) return null;
+  const [n, unit] = s < 60 ? [0, ""] : s < 3600 ? [Math.floor(s / 60), "minute"] : s < 172_800 ? [Math.floor(s / 3600), "hour"] : [Math.floor(s / 86_400), "day"];
+  return n === 0 ? "less than a minute ago" : `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+}
 
 /** not_checked = 支払いを読む答えではない（払う前）。unknown = 読もうとしたが言えない。 */
 export const SUMMARY_MOVED = ["yes", "no", "unknown", "not_checked"] as const;

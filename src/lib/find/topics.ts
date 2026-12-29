@@ -286,6 +286,47 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
   "describes": "iban",
   "not_path": []
  },
+ "image generation": {
+  "ask": [
+   "image_generation",
+   "image_generator",
+   "image_creation",
+   "text_to_image",
+   "picture_generation",
+   "generate_image",
+   "generate_images",
+   "generate_an_image",
+   "generate_picture",
+   "generate_pictures",
+   "generate_a_picture",
+   "create_image",
+   "create_images",
+   "create_an_image",
+   "create_picture",
+   "create_pictures",
+   "create_a_picture",
+   "make_image",
+   "make_images",
+   "make_an_image",
+   "make_picture",
+   "make_pictures",
+   "make_a_picture"
+  ],
+  "path": [
+   "generate_image",
+   "image_generate",
+   "images_generations",
+   "image_generation",
+   "text_to_image",
+   "imagine_image",
+   "generate"
+  ],
+  "describes": "generat(e|es|ing|ion|or).{0,80}(image|picture)|(image|picture)s? generat|image model|text.?to.?image",
+  "not_path": [
+   "styles",
+   "video"
+  ]
+ },
  "instagram": {
   "ask": [
    "instagram"
@@ -591,6 +632,30 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
   "describes": "honeypot|rug\\b|rug.?pull|token risk|token safety|token structural risk",
   "not_path": []
  },
+ "transcription": {
+  "ask": [
+   "transcription",
+   "transcriptions",
+   "transcribe",
+   "transcribing",
+   "audio_transcription",
+   "transcribe_audio",
+   "audio_to_text",
+   "video_to_text"
+  ],
+  "path": [
+   "transcript",
+   "transcripts",
+   "transcription",
+   "transcriptions",
+   "transcribe"
+  ],
+  "describes": "transcri(pt|be|ption)|speech.?to.?text",
+  "not_path": [
+   "earnings",
+   "summary"
+  ]
+ },
  "tweet": {
   "ask": [
    "twitter",
@@ -686,6 +751,7 @@ export const KNOWN_JOBS: readonly string[] = [
   "holiday",
   "iban",
   "image",
+  "image generation",
   "instagram",
   "ip address",
   "jobs",
@@ -710,6 +776,7 @@ export const KNOWN_JOBS: readonly string[] = [
   "time zone",
   "token price",
   "token risk",
+  "transcription",
   "translate",
   "tweet",
   "vat",

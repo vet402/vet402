@@ -90,7 +90,7 @@ function DocTable({ data }: { data: DocTableData }) {
 }
 
 const PLAN_CALL = `# ${MCP_TOOL_DAILY_NOTE}
-curl -s https://vet402.com/mcp -H 'content-type: application/json' \\
+curl -sL https://vet402.com/mcp -H 'content-type: application/json' \\
   -H 'accept: application/json, text/event-stream' \\
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"safe_pay_plan","arguments":{"url":"https://api.example.com/v1/quote"}}}'`;
 
@@ -121,8 +121,16 @@ export default function SafePayDocsPage() {
         <section id="function" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">In your pay function</h2>
           <p className="text-[0.8125rem] text-brand">
-            <code className="text-brand-deep">npm install @vet402/sdk@0.15.0 viem</code>. Replace the call that pays with
-            safePay. Pass the payer&apos;s signer and the most the job may spend.
+            <code className="text-brand-deep">npm install @vet402/sdk@0.16.0 viem</code>. Replace the call that pays with
+            safePay. Program:{" "}
+            <a href="https://vet402.com/docs/sdk-program.md" className="underline">
+              sdk-program.md
+            </a>
+            . Python:{" "}
+            <a href="https://vet402.com/docs/python.md" className="underline">
+              python.md
+            </a>
+            .
           </p>
           <p className="text-[0.8125rem] text-brand">{FALLBACK_NOTE}</p>
           <CodeBlock label="safePay in a runtime's pay function" code={PAY_FUNCTION} />
@@ -132,7 +140,7 @@ export default function SafePayDocsPage() {
           <h2 className="sec-head">As a fetch wrapper</h2>
           <p className="text-[0.8125rem] text-brand">
             wrapFetchWithSafePay(fetch, account, options) takes your signer, where @x402/fetch takes a client. It resolves with
-            the answer when one arrived and throws SafePayError with the full result otherwise. To keep @x402/fetch, add the
+            the answer, or throws SafePayError with the full result. To keep @x402/fetch, add the
             hooks under WARN, no record and no answer.
           </p>
           <CodeBlock label="wrapFetchWithSafePay" code={FETCH_WRAPPER} />
@@ -164,7 +172,7 @@ export default function SafePayDocsPage() {
             ))}
           </ol>
           <p className="text-[0.8125rem] text-brand">
-            pay and payOrRefuse make the same comparison. payOrRefuse reads the decision first and the 402 after it.
+            pay and payOrRefuse compare the same. payOrRefuse reads the decision before the 402.
           </p>
           <DocTable data={TERMS_COMPARED} />
         </section>

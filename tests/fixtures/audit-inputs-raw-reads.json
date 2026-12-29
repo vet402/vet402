@@ -80,6 +80,8 @@
   "src/lib/dashboard/client.ts": 1,
   "src/lib/docs/safe-pay-page-text.ts": 1,
   "src/lib/find/find-handler.ts": 1,
+  "src/lib/front-door/python-page.ts": 1,
+  "src/lib/front-door/sdk-program-page.ts": 1,
   "src/lib/keyless-daily/gate.ts": 1,
   "src/lib/keyless-daily/overage-payment.ts": 3,
   "src/lib/kpi/x402-revenue-reader.ts": 2,

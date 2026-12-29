@@ -1,15 +1,16 @@
 # vet402
 
 To check a URL before paying: curl -sL 'https://vet402.com/https://api.exa.ai/search', or open that address, with your URL at the end.
-For a URL with a ? or a second //, for a method other than the one in the answer, or to read fields: GET https://vet402.com/api/v1/check?url=<encoded URL>&method=<yours>, in a shell curl -sG 'https://vet402.com/api/v1/check' --data-urlencode 'url=https://api.exa.ai/search' (keep the single quotes, write a single quote in the URL as %27, add -d method=<yours>).
+For a URL with a ? or a second //, for a method other than the one in the answer, or to read fields: GET https://vet402.com/api/v1/check?url=<encoded URL>&method=<yours>, in a shell curl -sLG 'https://vet402.com/api/v1/check' --data-urlencode 'url=https://api.exa.ai/search' (keep the single quotes, write a single quote in the URL as %27, add -d method=<yours>).
 The first word of the text is the verdict. ALLOW: pay when you send its Method and recipient, asset, network and amount match the 402 you hold. WARN: hold and ask your user. BLOCK: do not pay.
 To find a seller for a job: GET https://vet402.com/api/v1/find?q=<job in 3 to 80 characters>. Check the one you pick before you pay. As text: https://vet402.com/find/weather
-To check a payment when you hold its transaction hash: POST https://vet402.com/api/v1/after-pay with JSON {"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xYOUR_WALLET","url":"https://api.exa.ai/search"}. Do not pay again on any value of summary.do. As text: https://vet402.com/tx/<network>/<transaction hash>
-In the text answer: A first word of ALLOW means the same as ALLOW above: match the 402 before you pay. The amount in its "In the 402" line is already in the units of the 402, so use it as is. Pay only when you send the method in its Method line. Without an "In the 402" line, or when its Next line says hold, hold the payment and ask your user. When Next says do not pay, do not pay. CHECK THE FULL URL means the verdict in that line is for a shorter address, so send the full URL to /api/v1/check. Do not pay on it.
+To check a payment when you hold its transaction hash: POST https://vet402.com/api/v1/after-pay with JSON {"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xYOUR_WALLET","url":"https://api.exa.ai/search"}. Up to 20 a minute, with content-type: application/json. Whatever summary.do says, pay again only after your signed payment has expired and a later finalized block shows it unused. As text: https://vet402.com/tx/<network>/<transaction hash>
+After find: call the url of the one you pick once without paying to get its 402, then check it with its method and network. For a budget add &max_usd=0.05&pay_network=base to find, and &limit=5 for more sellers.
+In the text answer: A first word of ALLOW means the same as ALLOW above: match the 402 before you pay. The amount in its "In the 402" line is already in the units of the 402, so use it as is. A lower amount in the 402 passes. Pay only when you send the method in its Method line. Without an "In the 402" line, or when its Next line says hold, hold the payment and ask your user. When Next says do not pay, do not pay. CHECK THE FULL URL means the verdict in that line is for a shorter address, so send the full URL to /api/v1/check. Do not pay on it.
 JSON: on ALLOW, recipient, asset, network and amount must match verified_terms (a lower amount passes). On WARN, read reason_codes. NO RECORD (not_in_catalog true) or a null recommendation means: Unknown, neither good nor bad. Pay only if your user allows sellers without a record, and stay within the limit they set. Otherwise ask them, or pick a seller that has a record. NOT CHECKED (a status other than 200): the URL was not checked, do not pay on it. A 402 from vet402.com is about vet402's own free limit, and the seller's 402 is separate. A 429 for the minute limit clears after a minute. Past the first 1,000, use a free key. The amount in verified_terms has 6 decimals: multiply by 10^12 on BNB Chain and by 10 on Stellar before comparing. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user. A find result is no clearance to pay.
 Free range: Without a key, the first 1,000 calls per IP each UTC day are free on /api/v1/check and /api/v1/decision together, up to 60 a minute. Past it, /api/v1/check answers 402 or 429: get a free key, or on 402 pay 0.002 USDC on Base per call. /api/v1/find is free up to 60 calls a minute per IP. Find, presign and after-pay have no per-day count.
 OpenAPI for check, find, after-pay, resolve, decision and track-record (small): https://vet402.com/openapi-core.json
-One short page with examples: https://vet402.com/index.md. API routes: https://vet402.com/docs/api.md. Pay from code: https://vet402.com/docs/sdk.md
+One short page with examples: https://vet402.com/index.md. API routes: https://vet402.com/docs/api.md. Pay from code: https://vet402.com/docs/sdk.md (Node), https://vet402.com/docs/python.md
 
 > Independent verification of the x402 agent-payment economy. vet402 buys from x402 endpoints, re-reads each payment on-chain, records what came back, checks it against the seller's output declaration when there is one, and publishes the results. It also scores payee wallets on Base, so an x402 API provider or a spending agent can check a counterparty before a payment settles. x402 is an HTTP 402 payment protocol for AI agents. An AI agent pays an x402 API with a stablecoin by answering HTTP 402, often in USDC.
 
@@ -60,6 +61,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 
 ## Check a seller before paying
 
+- [For sellers](https://vet402.com/docs/sellers.md): read your record, test your 402, ask for a free re-measure, dispute a record.
 - [Seller CI (unpaid L0 lint)](https://github.com/vet402/vet402/blob/main/docs/seller-ci.md): `npx vet402 lint <url>` in GitHub Actions. One unpaid probe of the seller's own URL. No payment, no call to vet402.com, no write to the public ledger, and no change to the public score. vet402 does not charge sellers for lint.
 - [x402 seller reputation API](https://vet402.com/x402/seller-reputation-api): key-less GET /api/v1/check and decision fields (ALLOW, WARN, BLOCK) from real purchases. Without a key, the first 1,000 calls per IP each UTC day are free.
 - [x402 trust score](https://vet402.com/x402/trust-score): vet402 deprecated its 0 to 100 score in September 2026. It publishes delivery facts and an ALLOW, WARN or BLOCK recommendation instead.
@@ -141,6 +143,8 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 - https://vet402.com/docs.md: the docs index. Each docs page has a text version at its address plus .md
 - https://vet402.com/docs/api.md: every public API route, one line each, from the OpenAPI file
 - https://vet402.com/docs/sdk.md: pay an x402 URL from code with safePay in @vet402/sdk
+- https://vet402.com/docs/sdk-program.md: a complete TypeScript program that checks, pays inside a limit and saves the answer
+- https://vet402.com/docs/python.md: a Python file that checks each 402 with vet402 before the official x402 package signs
 
 ## Pro
 
@@ -152,7 +156,7 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 
 - https://vet402.com/.well-known/api-catalog: RFC 9727 linkset for public API endpoints and OpenAPI
 - OpenAPI 3.1 for the core routes: check, presign, find, after-pay, resolve, decision, track-record (about 7,000 tokens): https://vet402.com/openapi-core.json
-- OpenAPI 3.1, every public route: https://vet402.com/openapi.json (about 140,000 tokens, do not load into a model) and https://vet402.com/openapi.yaml (about 170,000 tokens, do not load into a model)
+- OpenAPI 3.1, every public route: https://vet402.com/openapi.json (about 140,000 tokens, do not load into a model) and https://vet402.com/openapi.yaml (about 190,000 tokens, do not load into a model)
 - Protect bridge (for the Protect service only, with its own Bearer key): GET /api/v1/protect-bridge/trust and POST /api/v1/protect-bridge/outcomes.
 
 

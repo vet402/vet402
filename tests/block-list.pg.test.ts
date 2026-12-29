@@ -1291,7 +1291,7 @@ if (!TEST_DB) {
     const altPay = "0x0000000000000000000000000000000000000a11";
     const keptPay = "0x0000000000000000000000000000000000000a77";
     const solPay = "5rB4P9yhYT4BfWKvdy2Duhv6XUwnpqBTe6aJ1uXf35Tg";
-    const altUrl = "https://block-list-alt.example/only-alt";
+    const altUrl = "https://block-list-alt.example/v1/weather";
     const keptUrl = "https://block-list-kept.example/weather";
     const solUrl = "https://block-list-sol.example/weather";
     await seedListing(db);

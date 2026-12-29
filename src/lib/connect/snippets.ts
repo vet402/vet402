@@ -58,7 +58,7 @@ const keylessCheck = beforePaySnippets(SAMPLE_URL);
 /** REST check on /connect (same one-liner as /memo before-pay snippets). */
 export const CONNECT_KEYLESS_CHECK_CURL =
   keylessCheck.find((s) => s.id === "curl")?.code ??
-  `curl -s 'https://vet402.com/api/v1/check?url=${encodeURIComponent(SAMPLE_URL)}'`;
+  `curl -sL 'https://vet402.com/api/v1/check?url=${encodeURIComponent(SAMPLE_URL)}'`;
 
 /** SDK check on /connect (same call pattern as /memo). */
 export const CONNECT_KEYLESS_SDK =
@@ -66,8 +66,8 @@ export const CONNECT_KEYLESS_SDK =
 
 export const CONNECT_PASTE_HREF = "https://vet402.com/#lp-paste-url";
 
-/** The first `vet402` whose payOrRefuse returns the answer and paymentState. An older one would pay and lose the answer, so the install names it. */
-export const VET402_PAY_VERSION = "0.1.12";
+/** The `vet402` version the install names. From 0.1.12 on, payOrRefuse returns the answer and paymentState. An older one would pay and lose the answer. */
+export const VET402_PAY_VERSION = "0.2.0";
 
 export const CONNECT_MCP: ConnectStack = {
   stack: "MCP",
@@ -83,8 +83,8 @@ const BUY: ConnectStack[] = [
     intro:
       `Look up the URL, then read the decision for its resource_id. Needs jq. Works without a key at ${KEYLESS_LIMITS}. When RESOURCE_ID is null, vet402 has no record of the URL.`,
     code: [
-      `RESOURCE_ID=$(curl -s --get --data-urlencode 'q=${SAMPLE_URL}' 'https://vet402.com/api/v1/resolve' | jq -r .resource.resource_id)`,
-      `curl -s 'https://vet402.com/api/v1/resources/'"$RESOURCE_ID"'/decision?role=payer'`,
+      `RESOURCE_ID=$(curl -sLG --data-urlencode 'q=${SAMPLE_URL}' 'https://vet402.com/api/v1/resolve' | jq -r .resource.resource_id)`,
+      `curl -sL 'https://vet402.com/api/v1/resources/'"$RESOURCE_ID"'/decision?role=payer'`,
     ].join("\n"),
     packages: [],
   },

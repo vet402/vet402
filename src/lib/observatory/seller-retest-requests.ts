@@ -1596,6 +1596,64 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     amountUnits: "10000",
     sendDeclaredQuery: false,
   },
+  // vet402 が選んだ Celo の4件（2026-12-30・売り手の申し込みではない）。1件1回、合計 111500（0.1115 USDC）。
+  // 402 は 2026-12-30 に未払いで読んだ。どれも Celo USDC の exact が1つあり（extra.name "USDC" / version "2"）、払うのはそれだけ。
+  //   Anon: days は任意なので付けない（目録の URL と同じ）。宣言の例（days=2）も送らない。
+  //   Vigía: x402 v1・network は "celo"。本文は売り手の README の形で、宛先に Celo の USDC の契約を渡す（契約あての送金を見分けるか）。
+  //   Penny: 売り手の頁の例（USDT から NGN へ 100）。402 には Base の accept もあるが、payTo が違い、払うのは Celo。
+  //   Open Rails: 2026-11-12 の行と同じ URL・payTo・額。新しい id で1回。
+  {
+    id: "anon-2026-12-30-celo-index-report",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-30",
+    sellerDomain: "anon.sterntalerapp.xyz",
+    url: "https://anon.sterntalerapp.xyz/v1/index/report",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xA137b7886F13B9903564B7B9236d12a7A7732E0f",
+    expiresOn: "2027-01-06",
+    amountUnits: "100000",
+    sendDeclaredQuery: false,
+  },
+  {
+    id: "vigia-2026-12-30-celo-check",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-30",
+    sellerDomain: "vigia-celo.netlify.app",
+    url: "https://vigia-celo.netlify.app/api/check",
+    method: "POST",
+    body: '{"input":"0xcebA9300f2b948710d2653dD7B07f33A8B32118C","network":"mainnet"}',
+    network: CELO_CAIP2,
+    payTo: "0xA92fa55fA1a1E70334B6351Bc6457BEA6C8aeda2",
+    expiresOn: "2027-01-06",
+    amountUnits: "10000",
+  },
+  {
+    id: "penny-2026-12-30-celo-quote",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-30",
+    sellerDomain: "penny-celo-fx.netlify.app",
+    url: "https://penny-celo-fx.netlify.app/api/quote?from=USDT&to=NGN&amount=100",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xC766D0De525d2e39c1b21D2062E57D47cA4d2127",
+    expiresOn: "2027-01-06",
+    amountUnits: "1000",
+    sendDeclaredQuery: false,
+  },
+  {
+    id: "open-rails-2026-12-30-celo-block",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-30",
+    sellerDomain: "open-rails-data-agent.shablony-pro.workers.dev",
+    url: "https://open-rails-data-agent.shablony-pro.workers.dev/celo/block",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0x5a8DbD4788584f9C4B59eB64087a1A18fc2f7952",
+    expiresOn: "2027-01-06",
+    amountUnits: "500",
+    sendDeclaredQuery: false,
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */

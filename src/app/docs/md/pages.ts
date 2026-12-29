@@ -1,5 +1,5 @@
 // ============================================================
-// /docs/<頁>.md の中身（2026-12-28）。api は openapi から、sdk は短い案内から、ほかは HTML の頁の木から作る。
+// /docs/<頁>.md の中身（2026-12-28）。api は openapi から、sdk と sellers は短い案内から、ほかは HTML の頁の木から作る。
 // 新しい docs の頁を足したら DOCS_MD_PAGES とここに 1 行ずつ足す（足し忘れは tests/front-door-1228.test.ts が落とす）。
 // 入口: renderDocsMarkdown。
 // ============================================================
@@ -14,9 +14,12 @@ import { SITE_URL } from "@/lib/site-url";
 import { renderApiMarkdown } from "@/lib/front-door/api-page";
 import { treeToMarkdown } from "./tree";
 import type { DocsMdPage } from "@/lib/front-door/paths";
+import { renderPythonMarkdown } from "@/lib/front-door/python-page";
 import { renderSdkMarkdown } from "@/lib/front-door/sdk-page";
+import { renderSdkProgramMarkdown } from "@/lib/front-door/sdk-program-page";
+import { renderSellersDocMarkdown } from "@/lib/front-door/sellers-doc-page";
 
-const PAGES: Record<Exclude<DocsMdPage, "api" | "sdk">, () => ReactNode | Promise<ReactNode>> = {
+const PAGES: Record<Exclude<DocsMdPage, "api" | "sdk" | "sdk-program" | "python" | "sellers">, () => ReactNode | Promise<ReactNode>> = {
   index: DocsIndexPage,
   mcp: McpDocsPage,
   "safe-pay": SafePayDocsPage,
@@ -28,6 +31,9 @@ const PAGES: Record<Exclude<DocsMdPage, "api" | "sdk">, () => ReactNode | Promis
 export async function renderDocsMarkdown(page: DocsMdPage): Promise<string> {
   if (page === "api") return renderApiMarkdown();
   if (page === "sdk") return renderSdkMarkdown();
+  if (page === "sdk-program") return renderSdkProgramMarkdown();
+  if (page === "python") return renderPythonMarkdown();
+  if (page === "sellers") return renderSellersDocMarkdown();
   const body = await treeToMarkdown(await PAGES[page]());
   return page === "index" ? `${body}\nAdd .md to a page above for its text, for example ${SITE_URL}/docs/mcp.md. Pay from code: ${SITE_URL}/docs/sdk.md\n` : body;
 }

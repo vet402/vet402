@@ -1,6 +1,6 @@
 // /connect#celo: one screen from npm install to a Celo x402 payment that vet402 checks first.
 // The page and tests/connect-celo-guard.test.ts read these strings.
-// The keyless hook line matches @vet402/sdk 0.11.0. The keyed hook line needs @vet402/sdk 0.14.0 for apiKey (packages/sdk/src/before-payment.ts).
+// The hook lines and what the page says about them match @vet402/sdk 0.16.0 (packages/sdk/src/before-payment.ts).
 // Monthly count comes from BILLING_PLANS, the same source /signup reads.
 import { FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT } from "@/lib/billing/seller-watch-limits";
 import { BILLING_PLANS } from "@/lib/billing/plans";
@@ -17,11 +17,11 @@ export const CONNECT_CELO_STEPS = [
   "To read a seller's record in your own app, get a free key and call GET /api/v1/decision.",
 ] as const;
 
-export const CONNECT_CELO_INSTALL = "npm install @vet402/sdk @x402/fetch @x402/evm viem";
+export const CONNECT_CELO_SDK_VERSION = "0.16.0";
+
+export const CONNECT_CELO_INSTALL = `npm install @vet402/sdk@${CONNECT_CELO_SDK_VERSION} @x402/fetch @x402/evm viem`;
 
 export const CONNECT_CELO_HOOK_LINE = "client.onBeforePaymentCreation(vet402BeforePaymentHook());";
-
-export const CONNECT_CELO_SDK_KEYED_VERSION = "0.14.0";
 
 export const CONNECT_CELO_HOOK_LINE_KEYED =
   'client.onBeforePaymentCreation(vet402BeforePaymentHook({ apiKey: process.env["VET402_API_KEY"] }));';
@@ -37,10 +37,10 @@ ${CONNECT_CELO_HOOK_LINE}
 export const payFetch = wrapFetchWithPayment(fetch, client);`;
 
 export const CONNECT_CELO_STOPS =
-  "The payment stops before signing when the verdict is BLOCK, or when vet402 reports that the payTo, amount, or asset of the chosen option does not match its record. That includes price_unverified, when vet402 cannot compare the amount, evidence_unavailable, when vet402 has no delivered terms to compare with, and payee_unverified_on_rail, when vet402 has not seen that payTo deliver on this network. The error names the reason code. The hook checks the option your client chose, by network, asset, amount and payTo. It also stops when it cannot find that option in vet402's answer.";
+  "The payment stops before signing when the verdict is BLOCK, or when vet402 reports that the payTo, amount, or asset of the chosen option does not match its record. That includes price_unverified, when vet402 cannot compare the amount, evidence_unavailable, when vet402 has no delivered terms to compare with, and payee_unverified_on_rail, when vet402 has not seen that payTo deliver on this network. The error names the reason code. The hook checks the option your client chose, by network, asset, amount and payTo. It also stops when it cannot find that option in vet402's answer. It also stops when vet402 answers for the URL and cannot read the payment terms.";
 
 export const CONNECT_CELO_PASSES =
-  "The payment goes ahead when the verdict is ALLOW or WARN and the terms match. The hook has no setting that holds a WARN. To hold one until a person decides, call GET /api/v1/check first and pay only on ALLOW. It also goes ahead when vet402 has no record of the URL, or answers with an error. vet402 looks the seller up by the resource URL in the 402, which the seller writes. When that URL differs from the URL vet402 paid, vet402 may have no record of it. Pass onUnknown: \"refuse\" or onLookupError: \"refuse\" to stop in those cases. The hook does not ask vet402 when the resource URL is not http or https, cannot be parsed, or points to a local or private host or to vet402.com. The payment then goes ahead even with onUnknown: \"refuse\" or onLookupError: \"refuse\".";
+  "The payment goes ahead when the verdict is ALLOW or WARN and the terms match. The hook has no setting that holds a WARN. To hold one until a person decides, call GET /api/v1/check first and pay only on ALLOW. It also goes ahead when vet402 has no record of the URL, or does not answer. vet402 looks the seller up by the resource URL in the 402, which the seller writes. When that URL differs from the URL vet402 paid, vet402 may have no record of it. Pass onUnknown: \"refuse\" to stop when there is no record, and onLookupError: \"refuse\" to stop when vet402 does not answer. The hook does not ask vet402 when the resource URL is missing, is not https, cannot be parsed, or points to a local or private host or to vet402.com. The payment then goes ahead by default. Pass onUnknown: \"refuse\" to stop it.";
 
 export const CONNECT_CELO_MONTHLY = `A free key includes ${BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month.`;
 
@@ -52,7 +52,7 @@ export const CONNECT_CELO_KEYED_HEADING = "Use a key on the server";
 export const CONNECT_CELO_KEYED_STEPS = [
   "Get a free API key",
   "Put the secret in a server environment variable named VET402_API_KEY.",
-  `Use @vet402/sdk ${CONNECT_CELO_SDK_KEYED_VERSION} or later and replace the hook line above with this one.`,
+  `Use @vet402/sdk ${CONNECT_CELO_SDK_VERSION} or later and replace the hook line above with this one.`,
 ] as const;
 
 /** One-line change against CONNECT_CELO_CODE above; the connect page shows this snippet beside the keyless sample. */

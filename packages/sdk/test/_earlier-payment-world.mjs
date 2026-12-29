@@ -58,6 +58,8 @@ export function earlierPaymentWorld({ rail = "evm", amount = "10000", verdict = 
     /** Every read of vet402: `{ url, authorization }`. */
     api: [],
     amount,
+    /** USDC units the wallet holds. Undefined: the balance cannot be read. "none": Solana without a token account. "slow": no answer. */
+    balance: undefined,
     signs: 0,
     rpc: [],
     sent: [],
@@ -88,6 +90,13 @@ export function earlierPaymentWorld({ rail = "evm", amount = "10000", verdict = 
     },
   };
   const evmRpc = ({ method, params, id }) => {
+    const reads = method === "eth_call" && params[0].data.startsWith("0x70a08231");
+    if (w.balance !== undefined && (reads || method === "eth_chainId")) {
+      if (w.balance === "slow") return new Promise(() => {});
+      if (!reads) return json(200, { jsonrpc: "2.0", id, result: w.chainId ?? "0x2105" });
+      w.balanceOf = { token: params[0].to, owner: `0x${params[0].data.slice(-40)}` };
+      return json(200, { jsonrpc: "2.0", id, result: `0x${BigInt(w.balance).toString(16).padStart(64, "0")}` });
+    }
     if (w.chain === "broken") return json(502, {});
     let result = null;
     if (method === "eth_getBlockByNumber") {
@@ -105,6 +114,14 @@ export function earlierPaymentWorld({ rail = "evm", amount = "10000", verdict = 
   const solRpc = ({ method, params, id }) => {
     const answer = (result) => json(200, { jsonrpc: "2.0", id, result });
     if (method === "getLatestBlockhash") return answer({ context: { slot: SIGNED_SLOT }, value: { blockhash: BLOCKHASH, lastValidBlockHeight: LAST_VALID } });
+    if (w.balance !== undefined && method === "getGenesisHash") return answer(w.sol.genesis);
+    if (w.balance !== undefined && method === "getAccountInfo") {
+      if (w.balance === "slow") return new Promise(() => {});
+      w.tokenAccount = params[0];
+      const data = Buffer.alloc(165);
+      if (w.balance !== "none") data.writeBigUInt64LE(BigInt(w.balance), 64);
+      return answer({ context: { slot: 1 }, value: w.balance === "none" ? null : { data: [data.toString("base64"), "base64"], owner: "" } });
+    }
     if (w.chain === "broken") return json(502, {});
     const height = w.chain === "expired" || w.chain === "used" ? LAST_VALID + 1 : LAST_VALID - 10;
     if (method === "getEpochInfo") return answer({ absoluteSlot: height + 10, blockHeight: height });

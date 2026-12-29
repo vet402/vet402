@@ -15,7 +15,7 @@ export function checkParamHint(params: URLSearchParams, example: string = CHECK_
   if (has(params, "url") || !(others(params, ["url", "method", "network"]) || params.has("url"))) return null;
   return {
     expected: "url",
-    hint: "This route takes the x402 URL in the query parameter named url. Send it URL-encoded. In a shell: curl -sG with --data-urlencode 'url=<your URL>', in single quotes, a single quote in the URL written as %27.",
+    hint: "This route takes the x402 URL in the query parameter named url. Send it URL-encoded. In a shell: curl -sLG with --data-urlencode 'url=<your URL>', in single quotes, a single quote in the URL written as %27.",
     example,
   };
 }

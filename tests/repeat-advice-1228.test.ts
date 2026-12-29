@@ -1,4 +1,4 @@
-// 支払いの後の「次にする事」の文を、公開中の @vet402/sdk で動かす表。
+// 支払いの後の「次にする事」の文を、頁が名指しする版の @vet402/sdk（packages/sdk）で動かす表。
 // 組: 前の支払いの状態 × idempotencyKey × paymentJournal × 起動し直し × 経った時間 × 払った売り手 × 呼び方（safePay か、仕事ごとに包んだ fetch）。どの助言も、払うのは合わせて 1 回。
 // 文は頁を描いて拾い、tests/repeat-advice-1228.json に種類つきで全部載っている事を見る。新しい文は、種類を決めて載せるまで通らない。
 import "./helpers/css-module-stub";
@@ -13,10 +13,12 @@ import { renderDocsMarkdown } from "@/app/docs/md/pages";
 import * as Mcp from "@/lib/docs/mcp-page-text";
 import * as D from "@/lib/docs/safe-pay-details";
 import { renderSdkMarkdown } from "@/lib/front-door/sdk-page";
+import { renderSdkProgramMarkdown } from "@/lib/front-door/sdk-program-page";
 import { renderAgentPaymentSafetyMarkdown } from "@/lib/markdown/public-pages";
 import { X402_ERRORS } from "@/lib/x402-errors/catalog";
 import { renderX402ErrorMarkdown, renderX402ErrorsMarkdown } from "@/lib/x402-errors/markdown";
 import { renderStill402Markdown } from "@/lib/x402-errors/still-402";
+import { linkModules, SDK_DIR } from "./helpers/released-sdk";
 import { createOfficialWorld, SELLER } from "./_official-x402-seller.mjs";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -30,10 +32,10 @@ const root = mkdtempSync(join(tmpdir(), "vet402-sdk-"));
 let first: typeof Sdk;
 let restarted: typeof Sdk;
 before(async () => {
-  symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+  linkModules(root);
   const load = async (name: string) => {
     mkdirSync(join(root, name));
-    for (const part of ["dist", "package.json"]) cpSync(join("node_modules/@vet402/sdk", part), join(root, name, part), { recursive: true });
+    for (const part of ["dist", "package.json"]) cpSync(join(SDK_DIR, part), join(root, name, part), { recursive: true });
     return (await import(pathToFileURL(join(root, name, "dist/index.js")).href)) as typeof Sdk;
   };
   first = await load("first");
@@ -199,7 +201,7 @@ const WORDS =
   /\b(again|repeat\w*|retr(?:y|ies)|same call|later|twice|(?:an)?other sellers?|safe to|sign (?:a|one|the) new|new payment|second (?:one|payment|call|purchase)|pay for|before you (?:sign|pay|call)|not_paid|may_have_paid|top up|add funds)\b/i;
 async function sentences(): Promise<string[]> {
   const pages = [
-    renderSdkMarkdown(), await renderDocsMarkdown("safe-pay"), renderAgentPaymentSafetyMarkdown(), JSON.stringify(Mcp, null, 1), D.MCP_TOOLS_NOTE, readFileSync("public/llms.txt", "utf8"),
+    renderSdkMarkdown(), renderSdkProgramMarkdown(), await renderDocsMarkdown("safe-pay"), renderAgentPaymentSafetyMarkdown(), JSON.stringify(Mcp, null, 1), D.MCP_TOOLS_NOTE, readFileSync("public/llms.txt", "utf8"),
     renderX402ErrorsMarkdown(), ...X402_ERRORS.map((e) => renderX402ErrorMarkdown(e, null)), renderStill402Markdown(null),
   ];
   const parts = pages.join("\n").split("\n").flatMap((l) => l.split(" | ")).flatMap((l) => l.split(/(?<=[.?!:])\s+(?=[A-Z`"])/));

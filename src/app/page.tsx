@@ -92,18 +92,20 @@ export const viewport: Viewport = {
 const sans = Geist({ subsets: ["latin"], variable: "--font-lp-sans", display: "swap" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-lp-mono", display: "swap" });
 
+// 2026-12-30: the five answer pages had no link from the home page. They took the places of Connect, How verdicts work,
+// Integrity, Paying wallets and Updates, which this page links elsewhere, so the footer keeps its 12 links.
 const FOOT_LINKS = [
-  { label: "Connect", href: "/connect" },
-  { label: "How verdicts work", href: "/how-verdicts-work" },
-  { label: "Integrity", href: "/integrity" },
+  { label: "Check an x402 API", href: "/x402/check-a-seller" },
+  { label: "Is an x402 API legit?", href: "/blog/how-to-check-an-x402-api-before-paying" },
+  { label: "Which x402 APIs work?", href: "/blog/which-x402-apis-actually-work" },
+  { label: "x402 paid, no response", href: "/blog/x402-paid-but-no-response" },
+  { label: "402 after payment", href: "/errors/x402-keeps-returning-402-after-payment" },
   { label: "Decisions", href: "/decisions" },
   { label: "Trust", href: "/trust" },
   { label: "Reliability", href: "/reliability" },
-  { label: "Paying wallets", href: "/wallets" },
   { label: "Records", href: "/observatory" },
   { label: "Docs", href: "/docs/api" },
   { label: "Blog", href: "/blog" },
-  { label: "Updates", href: "/updates" },
   { label: "Who uses vet402", href: "/integrations" },
 ] as const;
 /** What a reader has to be able to find before paying: who runs this, on what terms, and how to reach them. */

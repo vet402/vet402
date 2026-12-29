@@ -843,7 +843,7 @@ claims:
     verified_at: 2026-12-20
   - id: privacy_funnel_events_one_row_per_mcp_call
     surface: src/app/legal/privacy/page.tsx
-    quote: "at https://vet402.com/mcp, vet402 stores one row per call with the UTC day, the tool name and when it happened. The caller is stored only as"
+    quote: "header, vet402 stores one row per call with the UTC day, the tool name and when it happened. The caller is stored only as"
     means: "MCP の check_x402_seller・find_x402_sellers・safe_pay_plan 呼び出しごとに funnel_events へ UTC 日・tool_name・occurred_at と caller_hash（その UTC 日と有効 API 鍵 id または Mcp-Session-Id の HMAC-SHA256。生鍵・セッション文字列・IP は保存しない）を 1 行書く（src/lib/kpi/funnel-events.ts）"
     check: null
     why_unverifiable: "保存の約束で公開 GET では確かめられない。tests/funnel-events-privacy.test.ts がプライバシー頁の記述と実装（3 道具・HMAC・caller_hash）を固定する"
@@ -2026,7 +2026,7 @@ claims:
     verified_at: 2026-09-19
   - id: api_requests_next_daily_probe_run
     surface: src/app/api/v1/observatory/requests/route.ts
-    quote: "Queued. The next daily probe run measures queued endpoints first; results publish through the normal gate."
+    quote: "Queued. The next probe run reads the 402 of queued listings first. It buys nothing."
     means: "申請したエンドポイントは次の L0 走行で先に測る。走行そのものは日次（vercel.json の /api/cron/l0-probe は 10:30 UTC 毎日）で、1 回の走行がカタログ全件を測るという意味ではない"
     check: null
     why_unverifiable: "2026-09-19 独立レビュー W5: 以前は coverage7d.measuredLast7d > 0 を当てていたが、それは「7 日のうちに測定があった」しか見ておらず、**申請した endpoint を先に測るか**を検査していない。順序は src/lib/observatory/probe-runner.ts の候補並べ替えが決め、tests/observatory-requests.test.ts が守る"

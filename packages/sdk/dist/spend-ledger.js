@@ -5,6 +5,7 @@
  * Rolling windows match {@link evaluateSpendRules} in spend-rules.ts.
  */
 import { profileForCaip2 } from "./chain-profile.js";
+import { balanceShortfall } from "./wallet-balance.js";
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import { evaluateSpendRules, } from "./spend-rules.js";
 import { ledgerRowMatchesPaymentMark } from "./payment-mark.js";
@@ -28,6 +29,7 @@ export const SPEND_LEDGER_FAILURES = [
     "previous_payment_pending",
     "previous_payment_settled",
     "approval_pending",
+    "payer_insufficient_balance",
 ];
 const ROW_STRING_FIELDS = [
     "id",
@@ -87,6 +89,8 @@ export class SpendLedgerRefusal extends Error {
     rulesActive;
     /** When {@link SpendLedgerRefusal.code} is `spend_rule_refused` and {@link spendRule} is `max_per_tx`. */
     spendRuleCapUsd;
+    /** Set when {@link SpendLedgerRefusal.code} is `payer_insufficient_balance`. */
+    shortfall;
     constructor(code, opts) {
         super(code);
         this.name = "SpendLedgerRefusal";
@@ -101,6 +105,8 @@ export class SpendLedgerRefusal extends Error {
             this.pendingRow = opts.pendingRow;
         if (opts?.rulesActive !== undefined)
             this.rulesActive = opts.rulesActive;
+        if (opts?.shortfall !== undefined)
+            this.shortfall = opts.shortfall;
     }
 }
 function isPlainObject(value) {
@@ -498,12 +504,8 @@ function keysForCollision(row) {
     return [...new Set(keys)];
 }
 export function pendingCollisionRefusalCode(collision, allowRepeatPayment) {
-    if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
+    if (collision.state === "settled" && !allowRepeatPayment)
         return "previous_payment_settled";
-    }
-    if (collision.state === "settled" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {
-        return "previous_payment_settled";
-    }
     return "previous_payment_pending";
 }
 function rowMatchesFindBuyJob(row, jobKey, nowMs) {
@@ -567,14 +569,39 @@ export function findDeliveredJobKeyBlock(rows, jobKey, nowMs) {
     }
     return null;
 }
-export function findPendingCollision(rows, requestKey, jobKeys, nowMs, allowRepeatPayment = false, findBuy) {
+/** The rows of {@link SpendLedger.listFinishedPayments}: settled, and not holding their request any more. */
+export function finishedPaymentsOnLedger(rows, nowMs) {
+    return rows
+        .filter((row) => row.kind !== "approval_hold" && row.state === "settled" && !isSpendRowPending(row, nowMs))
+        .map((row) => row.id);
+}
+/** Take this first in a paying call, before anything that waits. Never throws. */
+export async function spendLedgerCallStart(ledger) {
+    const atMs = Date.now();
+    try {
+        const listed = await ledger.listFinishedPayments?.();
+        return { atMs, finishedIds: listed?.ok === true ? listed.ids : null };
+    }
+    catch {
+        return { atMs, finishedIds: null };
+    }
+}
+/** Ids and not times: a clock that is set back, or two events in one millisecond, change nothing. */
+function settledDuringCall(row, start) {
+    if (start === undefined || row.kind === "approval_hold" || row.state !== "settled")
+        return false;
+    return start.finishedIds === null ? row.updatedAt >= start.atMs : !start.finishedIds.includes(row.id);
+}
+export function findPendingCollision(rows, requestKey, jobKeys, nowMs, allowRepeatPayment = false, findBuy, callStart) {
     const probe = new Set([requestKey, ...jobKeys]);
     for (const row of rows) {
-        if (!isSpendRowPending(row, nowMs))
+        const during = settledDuringCall(row, callStart);
+        if (!during && !isSpendRowPending(row, nowMs))
             continue;
         if (allowRepeatPayment && row.state === "settled")
             continue;
-        if (findBuy !== undefined
+        if (!during
+            && findBuy !== undefined
             && row.jobKeys.includes(findBuy.jobKey)
             && row.state === "settled"
             && findBuy.quoteIssuedAtMs !== undefined
@@ -749,6 +776,30 @@ function reserveFieldsValid(input) {
         return false;
     return true;
 }
+/** How long a signed Solana payment counts as open here. Its blockhash is good for 150 blocks. */
+const SVM_OPEN_MS = 120_000;
+/** Reading the balance and waiting for the lock take less. A later time comes from a clock that ran ahead, not from this call. */
+const SETTLED_SINCE_MS = 60_000;
+/**
+ * What earlier payments of the same wallet can still take out of a balance that was read at `readAtMs`. Counting them
+ * stops a second payment that the wallet cannot cover. A payment that is counted although the balance already shows it
+ * costs one more call, and an expired one is not counted.
+ */
+function heldFromBalance(rows, input, readAtMs) {
+    let held = 0n;
+    for (const row of rows) {
+        if (row.kind === "approval_hold" || row.network !== input.network)
+            continue;
+        if (!ledgerSamePayee(row.payer, input.payer) || !ledgerSamePayee(row.asset, input.asset))
+            continue;
+        const endsAt = row.evm === null ? row.at + SVM_OPEN_MS : Number(row.evm.validBefore) * 1000;
+        const open = (row.state === "reserved" || row.state === "unknown") && row.sent !== false && input.nowMs < endsAt;
+        const settledSince = row.state === "settled" && row.updatedAt >= readAtMs && row.updatedAt < readAtMs + SETTLED_SINCE_MS;
+        if (open || settledSince)
+            held += parseMicrosString(row.amountMicros) ?? 0n;
+    }
+    return held;
+}
 export function reservePaymentOnLedger(ledger, input) {
     const amountMicros = parseMicrosString(input.amountMicros);
     if (amountMicros === null || !reserveFieldsValid(input)) {
@@ -767,7 +818,7 @@ export function reservePaymentOnLedger(ledger, input) {
             };
         }
     }
-    const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat, input.findBuy);
+    const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat, input.findBuy, input.callStart);
     if (collision !== null) {
         if (collision.kind === "approval_hold" && isApprovalHoldActive(collision, input.nowMs)) {
             return { ok: false, refusal: new SpendLedgerRefusal("approval_pending", { pendingRow: collision }) };
@@ -791,6 +842,11 @@ export function reservePaymentOnLedger(ledger, input) {
     }
     else if (input.rulesEnforced) {
         return { ok: false, refusal: new SpendLedgerRefusal("spend_rules_missing") };
+    }
+    if (input.payerBalance !== undefined) {
+        const shortfall = balanceShortfall({ network: input.network, asset: input.asset, address: input.payer, amountMicros }, input.payerBalance.micros, heldFromBalance(base.rows, input, input.payerBalance.readAtMs));
+        if (shortfall !== null)
+            return { ok: false, refusal: new SpendLedgerRefusal("payer_insufficient_balance", { shortfall }) };
     }
     const id = crypto.randomUUID();
     const row = {

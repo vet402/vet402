@@ -26,7 +26,7 @@ export const SAFE_PAY_KEEPS: readonly string[] = [
   "The key stays with the payer. safePay takes an account with signTypedData, and vet402 does not receive it.",
   "vet402 holds no funds. Money moves from the payer's wallet to the seller.",
   "vet402 stores no receipt and sends nothing to the seller.",
-  "After a payment on Base, the SDK sends vet402 the payee, transaction, amount, network, URL with its query, and authorization nonce (POST /api/v1/payments/x402). With an apiKey, vet402 checks the report against the transaction on Base. A report that passes is kept, except the nonce, next to the id of that key. One that does not pass is refused and not stored. Without an apiKey the route answers 401 and stores none of it. 0.15.0 has no option that turns this off. To stop it, pass a fetch that answers that one POST itself with a 403. The payment and its result stay the same.",
+  "After a payment on Base, the SDK sends vet402 the payee, transaction, amount, network, URL with its query, and authorization nonce (POST /api/v1/payments/x402). With an apiKey, vet402 checks the report against the transaction on Base. A report that passes is kept, except the nonce, next to the id of that key. One that does not pass is refused and not stored. Without an apiKey the route answers 401 and stores none of it. No option turns this off. To stop it, pass a fetch that answers that POST with a 403. Payment and result stay the same.",
 ];
 
 /** Run as written by tests/connect-snippet-runs-1223.test.ts against an official x402 seller. */
@@ -34,7 +34,7 @@ export const PAY_FUNCTION = `import { createFilePaymentJournal, safePay, type Sa
 
 // The one place your runtime pays an x402 URL for a user or an agent.
 // account is the payer's own signer (any object with address and signTypedData).
-const paymentJournal = createFilePaymentJournal("./payments");
+const paymentJournal = createFilePaymentJournal("/home/me/payments");
 
 export async function payX402(
   job: { url: string; init?: RequestInit; maxUsd: number; idempotencyKey: string },
@@ -68,7 +68,7 @@ export async function payX402(
 /** Run as written by the same test. */
 export const FETCH_WRAPPER = `import { createFilePaymentJournal, wrapFetchWithSafePay, SafePayError } from "@vet402/sdk";
 
-const paymentJournal = createFilePaymentJournal("./payments");
+const paymentJournal = createFilePaymentJournal("/home/me/payments");
 // Its options are fixed when you wrap, so idempotencyKey cannot be passed per call. Make one wrapper per job.
 const fetchForJob = (idempotencyKey: string) =>
   wrapFetchWithSafePay(fetch, account, {
@@ -92,7 +92,7 @@ try {
 export const BEFORE_PAY_SIGNATURE =
   "vet402BeforePay({ method, network, refuseWarn, onLookupError }) returns ({ resource, signal }) => Promise<void>, and throws Vet402BeforePayRefused to stop. With these options a payment needs ALLOW and matching terms.";
 
-/** 公開中の @vet402/sdk 0.15.0 と @x402/fetch 2.35.0 で、書いたまま動かした（2026-12-29）。試験は同じ x402Client を @x402/core から使う。 */
+/** @vet402/sdk 0.16.0 と @x402/fetch の形で、書いたまま動かす。試験は同じ x402Client を @x402/core から使う。 */
 export const X402_FETCH_HOOKS = `import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm";
 import { vet402BeforePay, vet402BeforePaymentHook } from "@vet402/sdk"; // add
@@ -108,7 +108,7 @@ const res = await wrapFetchWithPayment(fetch, client)(url);`;
 /** Repeat protection across processes. Run as written by the same test. */
 export const SAFE_PAY_ACROSS_PROCESSES = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
 
-// One file per request in ./payments. A worker that restarts reads it before it signs.
-const paymentJournal = createFilePaymentJournal("./payments");
-// idempotencyKey is your name for this job. With it, the payment is remembered with no time limit.
+// Absolute path: a run started in another folder does not find records under a relative one.
+const paymentJournal = createFilePaymentJournal("/home/me/payments");
+// idempotencyKey is your name for this job.
 const result = await safePay(url, init, { account, maxUsd: 0.05, idempotencyKey: "quote-1234", paymentJournal });`;

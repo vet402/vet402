@@ -11,6 +11,8 @@ import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { answerSummarySchema, type AnswerSummary } from "@/lib/answer-summary/summary";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { handleCheck } from "@/lib/api/check-handler";
+import { CHECK_NO_RECORD_NOTE } from "@/lib/api/check-answer-notes";
+import { OUTPUT_TEXT } from "@/lib/mcp/text";
 import { blockOutputWithoutDecide } from "@/lib/api/check-seller-manual-list";
 import { REASON_CODES } from "@/lib/decision/reason-codes";
 import { canonicalNetworkId, networkFilterIds } from "@/lib/observatory/chains";
@@ -79,7 +81,9 @@ function actionOf(text: string): "do_not_pay" | "compare" | "hold" {
 function contradictions(b: Body): string[] {
   const { do: act, next, answer } = b.summary;
   const out: string[] = [];
-  if (act === "ask_user" && b.recommendation) out.push("判定があるのに ask_user");
+  const nothingToCompare = (b.recommendation === "WARN" || b.recommendation === "ALLOW") && b.verified_terms === null;
+  if (act === "ask_user" && b.recommendation && !nothingToCompare) out.push("判定があるのに ask_user");
+  if (act === "compare_first" && nothingToCompare) out.push("比べる物が無いのに compare_first");
   if (act === "pay") out.push("REST は 402 を読まないので pay と言えない");
   const flagged = (b.pay_to_flags as unknown[]).length > 0;
   if (flagged && act !== "do_not_pay") out.push("受取先の印");
@@ -95,7 +99,7 @@ function contradictions(b: Body): string[] {
   if ((want === "do_not_pay") !== (act === "do_not_pay")) out.push(`do=${act} next_action=${want}`);
   if ((want === "do_not_pay") !== /^Do not pay/.test(next)) out.push("next の先頭");
   if (want === "hold" && !/Hold the payment and ask the person/.test(next)) out.push("人へ聞くと言わない");
-  if (want === "compare" && !/has not compared the 402 you hold\. If you hold none, call the URL once without paying to get it\. Pay only when its payTo, asset, amount and network match verified_terms .*curl -sL -X POST .*\/api\/v1\/check\/presign.* If they differ, do not pay\.$/.test(next)) out.push("402 を比べる条件が無い");
+  if (want === "compare" && !/has not compared the 402 you hold\. If you hold none, call the URL once without paying to get it\. Pay only when its payTo, asset and network match verified_terms, its amount is the same or lower, and it is under your own limit\. .*curl -sL -X POST .*\/api\/v1\/check\/presign.* If they differ, do not pay\.$/.test(next)) out.push("402 を比べる条件が無い");
   if (want !== "compare" && /Pay only when/.test(next)) out.push("止める答えで払い方を言う");
   if (b.recommendation === "BLOCK" && act !== "do_not_pay") out.push("BLOCK");
   if ((b.reason_codes as string[]).includes("l1_latest_failed") && b.recommendation === "WARN" && act !== "do_not_pay") out.push("最新の失敗");
@@ -120,7 +124,7 @@ test("性質: 判定 × 理由の全部 × 記録で、summary と recommendatio
       }
     }
   }
-  assert.deepEqual([...seen].sort(), ["ALLOW/compare_first", "BLOCK/do_not_pay", "WARN/compare_first", "WARN/do_not_pay"]);
+  assert.deepEqual([...seen].sort(), ["ALLOW/ask_user", "ALLOW/compare_first", "BLOCK/do_not_pay", "WARN/ask_user", "WARN/compare_first", "WARN/do_not_pay"]);
 });
 
 /** 受け付ける網の綴りの全部（正準の名前ごと）。数え漏れを防ぐため、絞り込みの表から取る。 */
@@ -241,7 +245,7 @@ test("食い違いの検査は、要約だけが違う答えを見つける", as
   ] as const) assert.notDeepEqual(contradictions({ ...b, summary: s as AnswerSummary }), []);
 });
 
-test("ask_user は記録が無い時と、送られた条件を比べる記録が無い ALLOW だけ: 判定・名簿・受取先の違いは、記録なしの印が重なっても ask_user に落ちない", () => {
+test("ask_user は記録が無い時と、比べる記録が無い時（WARN と ALLOW）だけ: 判定・名簿・受取先の違いは、記録なしの印が重なっても ask_user に落ちない", () => {
   const vt = terms(BASE);
   const wrong = { network: BASE, pay_to: "0x2222222222222222222222222222222222222222", asset: vt.asset, amount: vt.amount };
   for (const recommendation of ["ALLOW", "WARN", "BLOCK", null] as const) {
@@ -261,7 +265,9 @@ test("ask_user は記録が無い時と、送られた条件を比べる記録�
                   { sent, mouth: "rest" },
                 ).do;
                 const at = [recommendation, not_in_catalog, network_unmatched, pay_to_flags.length, verified_terms !== null, code, sent !== undefined].join("/");
-                const nothingToCompare = recommendation === "ALLOW" && verified_terms === null && sent !== undefined;
+                if (verified_terms === null) assert.notEqual(got, "compare_first", at);
+                const warnStops = recommendation === "WARN" && (got === "do_not_pay") && (code === "l1_latest_failed" || sent !== undefined);
+                const nothingToCompare = verified_terms === null && (recommendation === "WARN" ? !warnStops : recommendation === "ALLOW");
                 assert.equal(got === "ask_user", (recommendation === null || nothingToCompare) && pay_to_flags.length === 0, `${at} → ${got}`);
                 if (recommendation === "BLOCK" || pay_to_flags.length > 0) assert.equal(got, "do_not_pay", at);
               }
@@ -311,6 +317,16 @@ test("足すのは先頭の 2 欄と、読み方の欄（how_to_read、verified_
     old.verified_pay_to_by_network = recipients.map(({ network_name: _name, ...row }) => row) as never;
     assert.doesNotMatch(JSON.stringify(paid), /network_name/);
     assert.equal("how_to_read" in paid || "asset_symbol" in ((paid as { verified_terms?: object | null }).verified_terms ?? {}), false);
+    // 記録の無い URL の note だけは、先頭の summary がもう言っている文を外した決まった短い文。
+    if (s.listed === false) {
+      assert.deepEqual([old.note, paid.note], [CHECK_NO_RECORD_NOTE, OUTPUT_TEXT.notInCatalog]);
+      old.note = paid.note as never;
+    }
+    // ALLOW の next_action だけは、無料の答えでは額が低くてもよいと言う。ほかの判定の文は同じ。
+    if (s.rec === "ALLOW" && s.listed !== false) {
+      assert.match(paid.next_action!, /network, and amount\. /);
+      old.next_action = (old.next_action as unknown as string).replace("and amount (or lower).", "and amount.") as never;
+    }
     assert.equal(JSON.stringify(old), JSON.stringify(paid));
   }
 });

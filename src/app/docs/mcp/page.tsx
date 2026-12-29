@@ -25,6 +25,7 @@ import {
   MCP_DOCS_FEED_INTRO,
   MCP_DOCS_FEED_STALENESS,
   MCP_DOCS_INTRO,
+  mcpDocsTwoUrls,
   MCP_DOCS_PRIVACY,
   MCP_DOCS_PAYMENT_APPROVAL,
 } from "@/lib/docs/mcp-page-text";
@@ -37,6 +38,8 @@ import {
   mcpBucketCapPhrase,
 } from "@/lib/mcp/public-limits";
 import { mcpToolList, toolDetail } from "@/lib/mcp/tool-list";
+import { FULL_ENTRY, PAY_ENTRY } from "@/lib/mcp/entries";
+import { toolsListChars } from "@/lib/mcp/entry-handler";
 import { DEFAULT_GATEWAY_RATE_PER_MIN } from "@/app/api/mcp/route";
 import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
 import { APPROVE_GET_PER_MIN, APPROVE_REQUEST_PER_MIN } from "@/lib/approve/rate-limit";
@@ -80,6 +83,10 @@ const FEED_FIELDS = MCP_DOCS_FEED_FIELDS;
 
 export default async function McpDocsPage() {
   const tools = mcpToolList();
+  const twoUrls = mcpDocsTwoUrls(
+    { tools: tools.length, chars: await toolsListChars(FULL_ENTRY) },
+    { names: mcpToolList(PAY_ENTRY).map((t) => t.name), chars: await toolsListChars(PAY_ENTRY) },
+  );
   const hasGateway = tools.some((t) => t.name === "gateway_pay_plan");
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   // 2026-11-30 AI citation (Q5): the answer sentence under the title, FAQPage, and the ledger counts with their read time.
@@ -165,6 +172,7 @@ export default async function McpDocsPage() {
           <p className="text-[0.8125rem] text-brand">
             Any MCP client that speaks Streamable HTTP can use the same URL.
           </p>
+          <p className="text-[0.8125rem] text-brand">{twoUrls}</p>
           <p className="text-[0.8125rem] text-brand">{MCP_READ_ONLY_LINE}</p>
           <p className="text-[0.8125rem] text-brand">{MCP_TOOLS_NOTE}</p>
           <ol className="list-decimal space-y-1 pl-5 text-[0.8125rem] text-brand">
@@ -296,7 +304,7 @@ export default async function McpDocsPage() {
           </p>
           <CodeBlock
             label="Example curl"
-            code={`curl -s '${SITE_URL}/api/v1/delivery/sellers.json?listed_in=bazaar&min_delivered=1'`}
+            code={`curl -sL '${SITE_URL}/api/v1/delivery/sellers.json?listed_in=bazaar&min_delivered=1'`}
           />
             </div>
           </details>

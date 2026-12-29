@@ -10,7 +10,7 @@ import { FIND_RULE, handleFind, type FindDeps } from "@/lib/find/find-handler";
 import { deliveredByNetworkOf, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
 import type { FindListing } from "@/lib/find/reads";
 import { cutAtWord, redactSellerInstructions, sanitizeSellerText, sellerNote, SELLER_TEXT_MAX_CHARS } from "@/lib/find/seller-text";
-import { closestJobsOf, jobOf, phraseJobOf, unreadWordsOf, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
+import { closestJobsOf, jobOf, phraseJobOf, unreadWordsOf, WORDS_NOT_USED, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
 import { nextAfterFind } from "@/lib/discovery/next-action";
 import { CALL_WITH_NOTE } from "@/lib/find/call-with";
 import { findQueryForm } from "@/lib/find/find-help";
@@ -381,7 +381,7 @@ test("find: a guessed name is refused with the right one, and is not read as it"
   const { status, body } = await find("q=weather&max_price=0.01&chain=base", [listing(URL_)]);
   assert.equal(status, 400);
   assert.equal(body.error, "invalid_query");
-  assert.deepEqual(body.not_read, [{ name: "max_price", did_you_mean: "max_usd" }, { name: "chain", did_you_mean: "pay_network" }]);
+  assert.deepEqual(body.not_read, [{ name: "max_price", did_you_mean: "max_usd" }, { name: "chain", did_you_mean: "network" }]);
   assert.equal("call" in body, false, "a guess is named, not sent for the caller");
   assert.match(String(body.message), /max_usd=0\.01&pay_network=eip155:8453/);
   const odd = await find("q=weather&zzz=1", [listing(URL_)]);
@@ -437,7 +437,7 @@ test("MCP find: the rows carry call_with and the output schema accepts them", as
   assert.equal(findSellersOutput.safeParse(out).success, true);
   assert.deepEqual([out.sellers[0]!.call_with!.ready, out.sellers[0]!.call_with!.ready_with_your_values], [false, true]);
   assert.deepEqual(out.sellers[0]!.delivered_by_network, { [BASE]: 4, "eip155:42161": 1 });
-  assert.deepEqual([out.words_not_used, out.words_not_used_note], [["osaka"], WORDS_NOT_USED_NOTE]);
+  assert.deepEqual([out.words_not_used, out.words_not_used_note], [["osaka"], WORDS_NOT_USED]);
   assert.ok(Object.keys(out).indexOf("words_not_used_note") < Object.keys(out).indexOf("sellers"));
   const none = await findSellers(mcp([]), { query: "token holders" });
   assertFindSellersOk(none);
@@ -476,6 +476,8 @@ test("MCP find: a long answer drops call_with on lower rows before it drops a se
   assert.equal(out.truncated, false);
   assert.ok(out.sellers[0]!.call_with);
   assert.equal(out.sellers[5]!.call_with, undefined);
+  // call_with の無い行は、無い理由を持つ。
+  for (const r of out.sellers) assert.equal(r.call_with_omitted, r.call_with ? undefined : "answer_too_long");
   assert.ok(Buffer.byteLength(JSON.stringify(out)) <= MAX_STRUCTURED_BYTES);
 });
 

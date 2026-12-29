@@ -1,6 +1,6 @@
 // ============================================================
 // /docs/safe-pay の、お金の判断に要る細部の表（2026-12-28）。/docs/safe-pay.md は同じ頁の木から作るので、ここが両方の元になる。
-// 1 行ずつ、公開中の @vet402/sdk 0.15.0 を動かして確かめる（tests/sdk-docs-facts-1228.test.ts）。版を上げたら先にその試験を回す。
+// 1 行ずつ、@vet402/sdk 0.16.0 を動かして確かめる（tests/sdk-docs-facts-1228.test.ts）。版を上げたら先にその試験を回す。
 // ============================================================
 
 export type DocTableData = { label: string; head: readonly string[]; rows: readonly (readonly string[])[] };
@@ -107,7 +107,7 @@ export const JOURNAL_FAILURES: DocTableData = {
   ],
 };
 
-/** 0.15.0 の型にある欄（tests/ai-entry-2-1228.test.ts が型と照合する）。 */
+/** 0.16.0 の型にある欄（tests/ai-entry-2-1228.test.ts が型と照合する）。 */
 export const SAFE_PAY_OPTIONS: DocTableData = {
   label: "Options of safePay",
   head: ["Option (default)", "What it does"],
@@ -119,17 +119,18 @@ export const SAFE_PAY_OPTIONS: DocTableData = {
     ["allowWarn (false)", "Pays a WARN seller with at least one delivery on record"],
     ["allowUnknown (false)", "Pays a URL with no record by the rule of payOrRefuse above"],
     ["idempotencyKey, paymentJournal, allowRepeatPayment (false)", "See Across restarts"],
-    ["spendLedger", "A payment record shared by your calls, with the limits below"],
-    ["apiKey, apiUrl, fetch", "Your vet402 key, the API address and the fetch to use"],
+    ["spendLedger", "Payments shared by your calls, with the limits below"],
+    ["checkBalance (false)", "Signs nothing when short of USDC"],
+    ["apiKey, apiUrl, fetch", "Your vet402 key, API address and fetch"],
     ["requestTimeoutMs (10000), checkTimeoutMs (5000)", "Limits on an unpaid read and on each vet402 read"],
-    ["paidResponseTimeoutMs, responseBodyTimeoutMs (120000 each), maxResponseBytes (104857600)", "Limits on the paid answer: its headers, its body, its size"],
+    ["paidResponseTimeoutMs, responseBodyTimeoutMs (120000 each), maxResponseBytes (104857600)", "Limits on the paid answer's headers, body and size"],
     ["confirmations (0), confirmationTimeoutMs (120000)", "Blocks to wait for after settlement. Needs rpcUrl"],
     ["receiptStore, decisionStore", "JSONL files for receipts and decisions"],
     ["onUndelivered", "Called with refundRequest"],
   ],
 };
 export const OPTIONS_NOTES: readonly string[] = [
-  'For a limit over 24 hours, pass spendLedger: createFileSpendLedger({ dir: "./spend", rulesPath: "./spend-rules.json", rulesEnforced: true }) in each call. The file holds {"version":1,"rules":{"maxPerDayUsd":5}}, writable by you alone. Past the limit the call is refused with spend_rule_refused, and nothing is signed.',
+  'For a limit over 24 hours, pass spendLedger: createFileSpendLedger({ dir: "/home/me/spend", rulesPath: "/home/me/spend-rules.json", rulesEnforced: true }) in each call. The file holds {"version":1,"rules":{"maxPerDayUsd":5}}, writable by you alone. Past the limit the call is refused with spend_rule_refused, and nothing is signed.',
   "No option sets the oldest record you accept. To set one, read verified_terms.verified_at from GET /api/v1/check first.",
 ];
 

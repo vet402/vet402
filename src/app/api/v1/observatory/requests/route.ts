@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
         ok: true,
         id: result.id,
         deduped: result.deduped,
-        note: "Queued. The next daily probe run measures queued endpoints first; results publish through the normal gate.",
+        note: "Queued. The next probe run reads the 402 of queued listings first. It buys nothing. For a paid re-measure: https://vet402.com/sellers/plan#free-remeasure",
       },
       { status: result.deduped ? 200 : 201, headers: perCaller },
     );

@@ -5,6 +5,7 @@
  * Rolling windows match {@link evaluateSpendRules} in spend-rules.ts.
  */
 import { profileForCaip2 } from "./chain-profile.js";
+import { balanceShortfall, type BalanceShortfall, type PayerBalance } from "./wallet-balance.js";
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import {
   evaluateSpendRules,
@@ -36,6 +37,7 @@ export const SPEND_LEDGER_FAILURES = [
   "previous_payment_pending",
   "previous_payment_settled",
   "approval_pending",
+  "payer_insufficient_balance",
 ] as const;
 
 export type SpendLedgerFailureCode = (typeof SPEND_LEDGER_FAILURES)[number];
@@ -153,6 +155,8 @@ export class SpendLedgerRefusal extends Error {
   readonly rulesActive?: boolean;
   /** When {@link SpendLedgerRefusal.code} is `spend_rule_refused` and {@link spendRule} is `max_per_tx`. */
   readonly spendRuleCapUsd?: number;
+  /** Set when {@link SpendLedgerRefusal.code} is `payer_insufficient_balance`. */
+  readonly shortfall?: BalanceShortfall;
 
   constructor(
     code: SpendLedgerFailureCode,
@@ -162,6 +166,7 @@ export class SpendLedgerRefusal extends Error {
       busyFiles?: string[];
       pendingRow?: SpendLedgerRow;
       rulesActive?: boolean;
+      shortfall?: BalanceShortfall;
     },
   ) {
     super(code);
@@ -172,6 +177,7 @@ export class SpendLedgerRefusal extends Error {
     if (opts?.busyFiles !== undefined) this.busyFiles = opts.busyFiles;
     if (opts?.pendingRow !== undefined) this.pendingRow = opts.pendingRow;
     if (opts?.rulesActive !== undefined) this.rulesActive = opts.rulesActive;
+    if (opts?.shortfall !== undefined) this.shortfall = opts.shortfall;
   }
 }
 
@@ -539,12 +545,7 @@ export function pendingCollisionRefusalCode(
   collision: SpendLedgerRow,
   allowRepeatPayment: boolean,
 ): "previous_payment_pending" | "previous_payment_settled" {
-  if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
-    return "previous_payment_settled";
-  }
-  if (collision.state === "settled" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {
-    return "previous_payment_settled";
-  }
+  if (collision.state === "settled" && !allowRepeatPayment) return "previous_payment_settled";
   return "previous_payment_pending";
 }
 
@@ -614,6 +615,40 @@ export function findDeliveredJobKeyBlock(
   return null;
 }
 
+/**
+ * What the ledger held when a paying call started. A payment that was finished by then does not hold the call. One that
+ * finishes later ran at the same time, so it counts as this purchase.
+ */
+export type SpendLedgerCallStart = {
+  atMs: number;
+  /** Ids of the payments that were finished. Null when the ledger could not say, and then `atMs` is compared. */
+  finishedIds: readonly string[] | null;
+};
+
+/** The rows of {@link SpendLedger.listFinishedPayments}: settled, and not holding their request any more. */
+export function finishedPaymentsOnLedger(rows: readonly SpendLedgerRow[], nowMs: number): string[] {
+  return rows
+    .filter((row) => row.kind !== "approval_hold" && row.state === "settled" && !isSpendRowPending(row, nowMs))
+    .map((row) => row.id);
+}
+
+/** Take this first in a paying call, before anything that waits. Never throws. */
+export async function spendLedgerCallStart(ledger: SpendLedger): Promise<SpendLedgerCallStart> {
+  const atMs = Date.now();
+  try {
+    const listed = await ledger.listFinishedPayments?.();
+    return { atMs, finishedIds: listed?.ok === true ? listed.ids : null };
+  } catch {
+    return { atMs, finishedIds: null };
+  }
+}
+
+/** Ids and not times: a clock that is set back, or two events in one millisecond, change nothing. */
+function settledDuringCall(row: SpendLedgerRow, start: SpendLedgerCallStart | undefined): boolean {
+  if (start === undefined || row.kind === "approval_hold" || row.state !== "settled") return false;
+  return start.finishedIds === null ? row.updatedAt >= start.atMs : !start.finishedIds.includes(row.id);
+}
+
 export function findPendingCollision(
   rows: SpendLedgerRow[],
   requestKey: string,
@@ -621,13 +656,16 @@ export function findPendingCollision(
   nowMs: number,
   allowRepeatPayment = false,
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number },
+  callStart?: SpendLedgerCallStart,
 ): SpendLedgerRow | null {
   const probe = new Set([requestKey, ...jobKeys]);
   for (const row of rows) {
-    if (!isSpendRowPending(row, nowMs)) continue;
+    const during = settledDuringCall(row, callStart);
+    if (!during && !isSpendRowPending(row, nowMs)) continue;
     if (allowRepeatPayment && row.state === "settled") continue;
     if (
-      findBuy !== undefined
+      !during
+      && findBuy !== undefined
       && row.jobKeys.includes(findBuy.jobKey)
       && row.state === "settled"
       && findBuy.quoteIssuedAtMs !== undefined
@@ -666,6 +704,10 @@ export type ReservePaymentInput = {
   rulesEnforced: boolean;
   allowRepeatPayment?: boolean;
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
+  /** From {@link spendLedgerCallStart}. Without it, a payment that finished during the call does not hold it. */
+  callStart?: SpendLedgerCallStart;
+  /** What the wallet holds, when the caller read it. A ledger that does not know this field reserves as before. */
+  payerBalance?: PayerBalance;
 };
 
 export type ReservePaymentResult =
@@ -828,6 +870,29 @@ function reserveFieldsValid(input: ReservePaymentInput): boolean {
   return true;
 }
 
+/** How long a signed Solana payment counts as open here. Its blockhash is good for 150 blocks. */
+const SVM_OPEN_MS = 120_000;
+/** Reading the balance and waiting for the lock take less. A later time comes from a clock that ran ahead, not from this call. */
+const SETTLED_SINCE_MS = 60_000;
+
+/**
+ * What earlier payments of the same wallet can still take out of a balance that was read at `readAtMs`. Counting them
+ * stops a second payment that the wallet cannot cover. A payment that is counted although the balance already shows it
+ * costs one more call, and an expired one is not counted.
+ */
+function heldFromBalance(rows: SpendLedgerRow[], input: ReservePaymentInput, readAtMs: number): bigint {
+  let held = 0n;
+  for (const row of rows) {
+    if (row.kind === "approval_hold" || row.network !== input.network) continue;
+    if (!ledgerSamePayee(row.payer, input.payer) || !ledgerSamePayee(row.asset, input.asset)) continue;
+    const endsAt = row.evm === null ? row.at + SVM_OPEN_MS : Number(row.evm.validBefore) * 1000;
+    const open = (row.state === "reserved" || row.state === "unknown") && row.sent !== false && input.nowMs < endsAt;
+    const settledSince = row.state === "settled" && row.updatedAt >= readAtMs && row.updatedAt < readAtMs + SETTLED_SINCE_MS;
+    if (open || settledSince) held += parseMicrosString(row.amountMicros) ?? 0n;
+  }
+  return held;
+}
+
 export function reservePaymentOnLedger(
   ledger: SpendLedgerFile,
   input: ReservePaymentInput,
@@ -861,6 +926,7 @@ export function reservePaymentOnLedger(
     input.nowMs,
     allowRepeat,
     input.findBuy,
+    input.callStart,
   );
   if (collision !== null) {
     if (collision.kind === "approval_hold" && isApprovalHoldActive(collision, input.nowMs)) {
@@ -886,6 +952,14 @@ export function reservePaymentOnLedger(
     }
   } else if (input.rulesEnforced) {
     return { ok: false, refusal: new SpendLedgerRefusal("spend_rules_missing") };
+  }
+  if (input.payerBalance !== undefined) {
+    const shortfall = balanceShortfall(
+      { network: input.network, asset: input.asset, address: input.payer, amountMicros },
+      input.payerBalance.micros,
+      heldFromBalance(base.rows, input, input.payerBalance.readAtMs),
+    );
+    if (shortfall !== null) return { ok: false, refusal: new SpendLedgerRefusal("payer_insufficient_balance", { shortfall }) };
   }
 
   const id = crypto.randomUUID();
@@ -1200,4 +1274,9 @@ export type SpendLedger = {
    * Without this method a call that stops before it signs says "may_have_paid", because it cannot look.
    */
   listOpenPayments?(): Promise<{ ok: true; rows: SpendLedgerRow[] } | { ok: false }>;
+  /**
+   * Ids of the settled payments that do not hold their request any more. Reads only, and does not wait for a writer.
+   * Without this method {@link spendLedgerCallStart} has only the time to compare.
+   */
+  listFinishedPayments?(): Promise<{ ok: true; ids: string[] } | { ok: false }>;
 };

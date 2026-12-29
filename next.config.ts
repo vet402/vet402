@@ -102,6 +102,8 @@ const nextConfig: NextConfig = {
       { source: "/ai.txt", destination: "/llms.txt" },
       // 2026-10-28: MCP の入口の公開 URL（https://vet402.com/mcp）。実体は src/app/api/mcp/route.ts。
       { source: "/mcp", destination: "/api/mcp" },
+      // 2026-12-29: 道具を 3 つに絞った入口。実体は src/app/api/mcp/pay/route.ts。
+      { source: "/mcp/pay", destination: "/api/mcp/pay" },
       // 2026-12-05: MCP Server Card（SEP-2127）。<streamable-http-url>/server-card が推奨の場所。実体は src/app/api/mcp/server-card/route.ts。
       { source: "/mcp/server-card", destination: "/api/mcp/server-card" },
       // 2026-12-28: 失敗の辞典の .md 版。実体は src/app/errors/md/[slug]/route.ts。
@@ -131,6 +133,8 @@ const nextConfig: NextConfig = {
       // 正典は /observatory/methodology。短い方を打った読者を正典へ送る。
       { source: "/methodology", destination: "/observatory/methodology", permanent: false },
       { source: "/verify", destination: "/payee", permanent: false },
+      // 売り手が推測して打つ道。道具には短い文字、ブラウザは /docs/sellers から /sellers へ進む。
+      { source: "/for-sellers", destination: "/docs/sellers", permanent: false },
       // /check is not its own page by design (f57e91d1, 2026-11-21): the seller check lives in one place, the
       // home paste field, and the nav, FAQ, About and Observatory all link there. A trial user on 2026-12-07 read
       // the jump as odd mostly because the delivered-share table under the field showed white on the dark theme

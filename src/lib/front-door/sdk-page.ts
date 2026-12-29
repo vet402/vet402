@@ -10,8 +10,8 @@ import { SITE_URL } from "@/lib/site-url";
 /** tests/sdk-docs-facts-1228.test.ts が、公開中の package の型で検査し、答えの届き方ごとに動かす。 */
 export const SDK_PAGE_EXAMPLE = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
 
-// Create once, not per call
-const paymentJournal = createFilePaymentJournal("./payments");
+// Create once. Absolute, so other folders find it
+const paymentJournal = createFilePaymentJournal("/home/me/payments");
 const result = await safePay("https://api.example.com/v1/quote", undefined, {
   account,
   maxUsd: 0.05,
@@ -24,9 +24,9 @@ if (done && result.response) handle(result.response);
 else report(result.status, result.reasonCodes, result.paymentState);`;
 
 export function renderSdkMarkdown(): string {
-  return `# @vet402/sdk: pay an x402 URL after a check
+  return `# @vet402/sdk: pay an x402 URL
 
-\`npm install @vet402/sdk viem\` (Node 20+, ESM).
+\`npm install @vet402/sdk viem\` (Node 20+, ESM). Program: ${SITE_URL}/docs/sdk-program.md Python: /docs/python.md
 
 \`\`\`
 ${SDK_PAGE_EXAMPLE}
@@ -34,11 +34,11 @@ ${SDK_PAGE_EXAMPLE}
 
 ## Checks
 
-\`safePay\` looks for an earlier payment of this job, reads the seller's 402, reads vet402's decision, then reads the 402 again. It signs on ALLOW when payTo, network, USDC contract and amount match the last delivered purchase. A lower amount passes. On WARN, BLOCK, NO RECORD or NOT CHECKED nothing is signed for that seller. It pays USDC on Base or \`base-sepolia\`. \`payOrRefuse\` also pays on Solana. The journal is not used there, so a call after a restart can pay twice.
+\`safePay\` looks for an earlier payment, reads the seller's 402, reads vet402's decision, then reads the 402 again. It signs on ALLOW when payTo, network, USDC contract and amount match the last delivered purchase (a lower amount passes). On WARN, BLOCK, NO RECORD or NOT CHECKED nothing is signed for that seller. It pays USDC on Base or \`base-sepolia\`. \`payOrRefuse\` also pays on Solana. The journal is not used there, so a call after a restart can pay twice.
 
 ## fallback
 
-\`"same-use"\` is the default. After a WARN, a BLOCK, no record or no 402, it may pay one of up to two other sellers with the same input shape, inside \`maxUsd\`. \`"off"\` lists them in \`result.alternatives\`.
+\`"same-use"\` (default): on WARN, BLOCK, no record or no 402, may pay one of up to two other sellers with the same input shape, inside \`maxUsd\`. \`"off"\` lists them in \`alternatives\`.
 
 ## result
 
@@ -49,12 +49,12 @@ ${SDK_PAGE_EXAMPLE}
 
 ## Retries
 
-Use one \`idempotencyKey\` per purchase and keep the \`createFilePaymentJournal\` folder. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can. One worker per job.
+Use one \`idempotencyKey\` per purchase. Keep the \`createFilePaymentJournal\` folder. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can. One worker per job.
 
 ## Free calls
 
-\`status\` is \`degraded\` with \`keyless_daily_limit\` in \`reasonCodes\`, and nothing is signed. Pass \`apiKey\` (${SITE_URL}/signup). One free call per seller it checks. ${freeRangeSentence()}
+At the limit nothing is signed (\`degraded\`, \`keyless_daily_limit\`). Pass \`apiKey\` (/signup). One free call per seller it checks. ${freeRangeSentence()}
 
-More: ${SITE_URL}/docs/safe-pay.md
+More: /docs/safe-pay.md
 `;
 }

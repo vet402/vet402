@@ -103,6 +103,29 @@ function httpsUrl(v) {
         return null;
     }
 }
+/**
+ * The reason codes that can stand next to `l0_fail` and are no BLOCK reason themselves: facts, and WARN reasons.
+ * vet402's table is at https://vet402.com/docs/api#reason-codes. A code that is not here counts as a BLOCK reason.
+ */
+const NOT_A_BLOCK_REASON = new Set([
+    "l1_delivered", "l1_not_attempted", "l1_stale", "l1_inconclusive", "l1_never_delivered", "l1_latest_failed",
+    "l1_empty_2xx_settlement_unknown", "l1_paid_result_unseen", "l1_not_counted_vet402_side", "l1_not_counted_held",
+    "l1_not_counted_no_charge", "l1_not_counted_unproven", "l1_not_counted_unconfirmed", "l1_waived_by_operator",
+    "seller_refunded_failures", "l2_conform", "l2_conform_no_required_keys", "l2_conform_binary_media", "l2_undeclared",
+    "l2_not_checked", "l2_mismatch_unexplained", "offer_drifting", "payto_changed_unverified", "payto_changed_declared",
+    "dialect_mismatch", "data_thin",
+]);
+/**
+ * Whether a BLOCK of one chain's listing counts for a payment on another chain. `l0_fail` compares the 402 with the
+ * listing of its own chain, and a seller that moved to another chain has it on the old listing. So a BLOCK whose only
+ * BLOCK reason is `l0_fail` does not count. Any other BLOCK does, also one without reasons.
+ */
+function blocksOtherChains(body) {
+    if (body?.recommendation !== "BLOCK")
+        return false;
+    const codes = Array.isArray(body.reason_codes) ? body.reason_codes : [];
+    return !codes.includes("l0_fail") || codes.some((code) => code !== "l0_fail" && !NOT_A_BLOCK_REASON.has(code));
+}
 export function createFacilitatorGate(config) {
     if (!config.apiUrl || !config.apiKey)
         throw new Error("vet402 facilitator gate: apiUrl and apiKey are required");
@@ -139,18 +162,29 @@ export function createFacilitatorGate(config) {
     async function compute(requirements, resource, network, key) {
         const t0 = now();
         const base = { resource, recommendation: null, notInCatalog: false, payToVerified: null, payToReason: network === null ? "network_unknown" : null };
-        const params = new URLSearchParams({ url: resource });
-        if (network)
-            params.set("network", network);
-        let body;
-        try {
-            const answer = await withDeadline((async () => {
+        const read = (onNetwork, ms) => {
+            const params = new URLSearchParams({ url: resource });
+            if (onNetwork)
+                params.set("network", onNetwork);
+            return withDeadline((async () => {
                 const res = await fetchFn(`${apiUrl}/check?${params.toString()}`, {
                     headers: { Authorization: `Bearer ${config.apiKey}`, Accept: "application/json" },
-                    signal: AbortSignal.timeout(timeoutMs),
+                    signal: AbortSignal.timeout(ms),
                 });
                 return res.ok ? { ok: true, body: (await res.json()) } : { ok: false, status: res.status };
-            })(), timeoutMs);
+            })(), ms);
+        };
+        let body;
+        try {
+            let answer = await read(network, timeoutMs);
+            // No verdict for this chain. A BLOCK of the same URL on another chain can still count (blocksOtherChains). Both reads share timeoutMs.
+            const noVerdictHere = answer.ok ? answer.body?.network_unmatched === true : answer.status === 400;
+            const msLeft = Math.floor(timeoutMs - (now() - t0));
+            if (network !== null && noVerdictHere && msLeft > 0) {
+                const anyChain = await read(null, msLeft).catch(() => null);
+                if (anyChain?.ok && blocksOtherChains(anyChain.body))
+                    answer = anyChain;
+            }
             if (!answer.ok) {
                 return { ...base, outcome: "unreadable", reason: `vet402_http_${answer.status}`, latencyMs: now() - t0 };
             }

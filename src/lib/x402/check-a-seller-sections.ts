@@ -15,7 +15,7 @@ export const CHECK_SELLER_SECTIONS = {
   },
   bazaarDelivery: {
     title: "Check an x402 Bazaar seller before paying",
-    body: `For a CDP Bazaar listing, copy the item resource URL from the catalog. curl -sSG '${SITE_URL}/api/v1/delivery/by-resource' --data-urlencode 'url=https://api.exa.ai/search' (your URL inside the single quotes, a single quote in it written as %27) returns the delivery field vet402 attaches to that resource, from the same snapshot as GET /api/v1/delivery/sellers.json. It needs no API key. Then read GET /api/v1/check?url= with the same URL for the ALLOW, WARN, or BLOCK decision from vet402 purchases.`,
+    body: `For a CDP Bazaar listing, copy the item resource URL from the catalog. curl -sLG '${SITE_URL}/api/v1/delivery/by-resource' --data-urlencode 'url=https://api.exa.ai/search' (your URL inside the single quotes, a single quote in it written as %27) returns the delivery field vet402 attaches to that resource, from the same snapshot as GET /api/v1/delivery/sellers.json. It needs no API key. Then read GET /api/v1/check?url= with the same URL for the ALLOW, WARN, or BLOCK decision from vet402 purchases.`,
   },
   readDecision: {
     title: "Read the decision",

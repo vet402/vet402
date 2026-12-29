@@ -194,6 +194,34 @@ function offerOnAnotherNetwork1229(m: Mouth1228): Mouth1228 {
  * One presign sentence also gained "Tell your user." Nothing recorded is dropped.
  */
 function withFields1228(scene: string, mouth: unknown): unknown {
+  return withFields1229(scene, withFieldsBefore1229(scene, mouth));
+}
+
+/** The listing's own terms, on answers without a delivered purchase. no_pay_to has a listing without a recipient. */
+const LISTED_TERMS_1229 = {
+  "about": "The seller's listing, unconfirmed by vet402. The live 402 decides.",
+  "network": "eip155:8453",
+  "asset": null,
+  "amount": "1000",
+  "pay_to": "0x0000000000000000000000000000000000000abc"
+};
+
+/** Fields added on 2026-12-29: listed_terms, and the verdict on each alternative. The verdict of the answer and its reason codes are compared as recorded. */
+function withFields1229(scene: string, mouth: unknown): unknown {
+  if (typeof mouth !== "object" || mouth === null || !("presign" in mouth)) return mouth;
+  const m = mouth as Mouth1228;
+  if (!["base", "alternatives", "solana_sibling", "no_pay_to"].includes(scene)) return mouth;
+  if (m.check_x402_seller.verified_terms !== null) throw new Error("listed_terms belongs to answers without verified_terms");
+  const judged = (rows: unknown) => (rows as object[]).map((row) => ({ ...row, recommendation: "ALLOW" }));
+  const body = m.presign.body;
+  return {
+    ...m,
+    check_x402_seller: { ...withAfter(m.check_x402_seller, "verified_terms", { listed_terms: { ...LISTED_TERMS_1229, ...(scene === "no_pay_to" ? { pay_to: null } : {}), last_seen: new Date().toISOString().slice(0, 10) } }), alternatives: judged(m.check_x402_seller.alternatives) },
+    presign: { ...m.presign, body: "alternatives" in body ? { ...body, alternatives: judged(body.alternatives) } : body },
+  };
+}
+
+function withFieldsBefore1229(scene: string, mouth: unknown): unknown {
   if (typeof mouth !== "object" || mouth === null || !("presign" in mouth)) return mouth;
   const m = scene === "network_unmatched" ? offerOnAnotherNetwork1229(mouth as Mouth1228) : (mouth as Mouth1228);
   const listed = scene !== "not_in_catalog";

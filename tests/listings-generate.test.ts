@@ -50,8 +50,21 @@ test("mcp server.json points at vet402 org repository", () => {
     repository?: { url?: string };
     name?: string;
   };
-  assert.equal(doc.name, "com.vet402/vet402");
+  assert.equal(doc.name, "com.vet402/x402-seller-check");
   assert.match(doc.repository?.url ?? "", /github\.com\/vet402\/vet402/);
+});
+
+// 登録所の検証（POST /v0.1/validate）が 422 で落とす形を、手元で先に落とす。欄と上限は 2025-12-11 の schema の Repository と ServerDetail。
+test("mcp server.json keeps to the registry schema: repository fields and the 100 character limits", () => {
+  const doc = JSON.parse(readFileSync(join(ROOT, "data/listings/mcp/server.json"), "utf8")) as {
+    title: string;
+    description: string;
+    repository: Record<string, string>;
+  };
+  assert.deepEqual(Object.keys(doc.repository).sort(), ["source", "subfolder", "url"]);
+  assert.equal(doc.repository.subfolder, "src/lib/mcp");
+  assert.ok(doc.title.length >= 1 && doc.title.length <= 100, `title ${doc.title.length}`);
+  assert.ok(doc.description.length >= 1 && doc.description.length <= 100, `description ${doc.description.length}`);
 });
 
 test("bazaar declaration includes CDP bazaar info copied from payment terms", () => {

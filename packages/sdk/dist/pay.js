@@ -17,6 +17,7 @@
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { DEFAULT_API_URL, DEFAULT_REQUEST_TIMEOUT_MS } from "./index.js";
 import { decodeChallenge, DEFAULT_MAX_PER_TX_USD, firstProtocolEligibleAmountMicros, payOrRefuse, } from "./pay-or-refuse.js";
+import { spendLedgerCallStart } from "./spend-ledger.js";
 import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment } from "./payment-guard.js";
 import { assertAnswerLimits } from "./paid-answer.js";
 import { assertSellerRequest, readChallengeHeader } from "./seller-request.js";
@@ -182,6 +183,7 @@ export async function pay(url, init, options) {
         throw new Error("invalid_url: the seller URL must use https");
     if (!options || options.account === undefined || options.account === null)
         throw new Error("invalid_payer: pass account");
+    const callStart = options.callStart ?? (options.spendLedger === undefined ? undefined : await spendLedgerCallStart(options.spendLedger));
     const maxUsd = options.maxUsd ?? DEFAULT_MAX_PER_TX_USD;
     if (typeof maxUsd !== "number" || !Number.isFinite(maxUsd) || maxUsd <= 0)
         throw new Error("invalid_max_usd: pass a positive number");
@@ -527,6 +529,8 @@ export async function pay(url, init, options) {
             ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
             ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
             ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+            ...(callStart === undefined ? {} : { callStart }),
+            ...(options.checkBalance === true ? { checkBalance: true } : {}),
             ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
             ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
             ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
@@ -561,6 +565,7 @@ export async function pay(url, init, options) {
         ...(decision.spend_ledger_busy_files !== undefined
             ? { spend_ledger_busy_files: decision.spend_ledger_busy_files }
             : {}),
+        ...(decision.balance_shortfall !== undefined ? { balance_shortfall: decision.balance_shortfall } : {}),
         ...(result.challenge !== null
             ? {
                 x402_accept: {

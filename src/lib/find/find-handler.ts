@@ -9,6 +9,7 @@ import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { listingPriceUsd } from "@/lib/find/price-usd";
 import { sellerDescription } from "@/lib/find/seller-text";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
+import { withNetworkAlias } from "./network-alias";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type FindListing } from "@/lib/find/reads";
 import { pct1 } from "@/lib/util/pct";
@@ -16,6 +17,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
 import { FIND_LIMIT_MAX, FIND_MAX_ALTERNATIVES, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower, WILSON_MEANING } from "./rank";
 import {
+  type LeftOutCounts,
   parseCallFilter,
   payAssetForMaxUsd,
   emptyLeftOut,
@@ -23,7 +25,7 @@ import {
 } from "./call-filter";
 import { deliveredOn, listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
 import { shownCheck, shownOthers, checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
-import { FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
+import { fewerThanLimit, FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import {
   parsePayWith,
   rankPayable,
@@ -39,7 +41,7 @@ import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor, callWithUnreadable, namedUnmarked, withoutChoiceTotals } from "./call-with";
 import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
-import { jobOf, jobOfPath, matchNote, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
+import { jobOf, jobOfPath, matchNote, rowGaps, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
 
 import {
   allowedFindQueryKeys,
@@ -139,7 +141,11 @@ function parseFindLimit(searchParams: URLSearchParams): number | null | "invalid
 }
 
 /** 組み直した呼び出しが、この口の検査を通るか（400 の call に使う）。 */
-function acceptsFindQuery(query: URLSearchParams): boolean {
+function acceptsFindQuery(sent: URLSearchParams): boolean {
+  // network は本体と同じに pay_network へ直してから見る。見ないと、断られる network を call に入れて返す。
+  const alias = withNetworkAlias(sent);
+  if ("conflict" in alias) return false;
+  const query = alias.params;
   const url = query.get("url");
   const q = query.get("q");
   if ((url === null) === (q === null)) return false;
@@ -213,6 +219,11 @@ async function prepareFindListings(
 export async function handleFind(request: Request, deps: FindDeps, options: FindHandlerOptions = {}): Promise<Response> {
   const url = new URL(request.url);
   const baseHeaders: Record<string, string> = {};
+  if (options.completeUrl) {
+    const alias = withNetworkAlias(url.searchParams);
+    if ("conflict" in alias) return json(request, 400, { error: "invalid_query", expected: "network", message: alias.conflict, allowed: freeFindQueryKeys(new URL(request.url).searchParams), documentation: FIND_DOCS }, baseHeaders);
+    url.search = alias.params.toString();
+  }
 
   const limit = options.allowLimit ? parseFindLimit(url.searchParams) : null;
   if (limit === "invalid") {
@@ -365,7 +376,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         ...(unread.length > 0 ? { words_not_used: unread } : {}),
         ...(readJob.terms.length === 0 ? { known_jobs: [...KNOWN_JOBS] } : {}),
         alternatives: [],
-        no_match: noMatchOf({ q: basis === "q" ? input : null, terms: readJob.terms, filtered: payWith !== null || discovery.options.filterActive }),
+        no_match: noMatchOf({ again: options.shortRule === true, q: basis === "q" ? input : null, terms: readJob.terms, filtered: payWith !== null || discovery.options.filterActive }),
         ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
@@ -438,6 +449,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
     let payWithTop: Record<string, unknown> = {};
     let callFilterTop: Record<string, unknown> = emptyCallFilter;
+    let left: { notPayable?: number; leftOut?: LeftOutCounts } = {};
     if (payWith) {
       const reader: PayWithReader =
         deps.payWithRecords ??
@@ -477,6 +489,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       payRecords = out.records;
       ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
       payWithTop = { pay_with: payWithSummary(payWith, out.payable, out.notPayable) };
+      left = { notPayable: out.notPayable, ...(callFilter ? { leftOut: out.leftOut } : {}) };
       if (callFilter) {
         callFilterTop = { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: out.leftOut, ...(options.shortRule ? { kept: out.kept } : {}) };
       }
@@ -498,7 +511,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         basis,
         input,
         query_terms: queryTerms,
-        ...(options.shortRule && basis === "q" ? searchedAs(input, queryTerms) : {}),
+        ...(options.shortRule && basis === "q" ? searchedAs(input, queryTerms, rankedList.length > 0) : {}),
         ...(unused.length > 0 && !phraseJob ? { words_not_used: unused, ...(options.shortRule && rankedList.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}) } : {}),
         alternatives: rankedList.map((s, i) => {
           const judged = findJudgedAttempts(s);
@@ -523,7 +536,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             record_url: recordUrlOf(s.observatoryId),
             ...(picked ? { check: shownCheck(picked.checks.get(s.observatoryId)!) } : {}),
             ...(options.shortRule ? shownOthers(picked?.checks.get(s.observatoryId)) : {}),
-            ...(options.shortRule && basis === "q" ? { match: rowMatches[i]!, ...matchNote(rowMatches[i]!, queryTerms) } : {}),
+            ...(options.shortRule && basis === "q" ? { match: rowMatches[i]!, ...matchNote(rowMatches[i]!, queryTerms), ...rowGaps(input, unread, rowMatches[i]!, queryTerms, s.url) } : {}),
             rank: i + 1,
             next: i + 1 < rankedList.length ? i + 2 : null,
             call_with: details === null ? callWithUnreadable(s) : options.shortRule ? namedUnmarked(callWithFor(s, detail?.declared)) : withoutChoiceTotals(callWithFor(s, detail?.declared)),
@@ -541,9 +554,10 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         }),
         ...(rankedList.length > 0
           ? { how_to_use: FIND_HOW_TO_USE }
-          : { no_match: noMatchOf({ q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
+          : { no_match: noMatchOf({ again: options.shortRule === true, q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
         ...excludedBlock,
         ...(options.shortRule && picked && rankedList.length > 0 ? moreSellers(picked.more, picked.next) : {}),
+        ...(options.shortRule && picked ? fewerThanLimit({ shown: rankedList.length, limit: cap, blocked: picked.excludedBlock, more: picked.more, ...left }) : {}),
         ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
