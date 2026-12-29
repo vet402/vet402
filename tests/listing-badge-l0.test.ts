@@ -19,7 +19,7 @@ test("L0 offer badge: pass, fail, unverified use offer checked and L0 words", ()
     assert.match(b.label, /^offer checked · not bought · L0 /);
     assert.equal(b.label, `offer checked · not bought · L0 ${word}`);
     assert.doesNotMatch(b.label, /settled|delivered/);
-    assert.match(b.aria, /no recorded paid attempts/);
+    assert.match(b.aria, /shows no paid attempts now/);
     assert.match(b.aria, new RegExp(`published L0 word is ${word}`));
     assert.doesNotMatch(b.aria, /latest free L0 probe/i);
   }

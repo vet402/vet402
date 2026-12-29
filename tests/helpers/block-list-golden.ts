@@ -104,7 +104,7 @@ const TERMS_NOTE_1228: readonly (readonly [recorded: string, now: string])[] = [
   [" It does not change recommendation.", " When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or offer_not_checked when vet402 could not compare any of them, and listing_recommendation keeps the verdict on the record."],
   ["An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.", "An accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference."],
 ];
-const NOT_PAID_YET_1228 = "vet402 has no paid test of this listing on record. Hold the payment until a person decides, or pick a seller with a record.";
+const NOT_PAID_YET_1228 = "vet402 shows no paid test of this listing now. Hold the payment until a person decides, or pick a seller with a record.";
 /** The next step of a WARN, reworded on 2026-12-28 to the instruction of /index.md: hold and ask. */
 const GENERAL_WARN_1228 = "Treat this as uncertain. The record is old or incomplete. Hold the payment until a person decides, or pick another URL.";
 const GENERAL_WARN = "Treat this as uncertain. The record is old or incomplete. Pay only under your own ceiling, or pick another URL.";
@@ -147,7 +147,7 @@ const EVIDENCE_AGE_NONE_1228 = {
   "awaiting_confirmation": 0,
   "awaiting_confirmation_since_last_delivery": 0,
   "newest_awaiting_confirmation_at": null,
-  "text": "No paid test by vet402 has returned content from this URL so far."
+  "text": "vet402 shows no paid test that returned content from this URL now."
 };
 const PRESIGN_NO_MATCH_1229 = "Do not pay this offer before your user decides. It does not match the record. accepts[].reason_codes says what differs.";
 /** The recorded offer has no word for a difference: the record has no terms to compare it with. */

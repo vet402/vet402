@@ -42,7 +42,7 @@ export function offersFit(rows: readonly OfferRow[], rec: OfferRecord): OfferFit
 
 function notCheckedReason(row: OfferRow, rec: OfferRecord): string {
   if (amountUnreadable(row.network)) return "it cannot compare amounts on Hedera or XRPL";
-  if (row.reason_codes.includes("payee_unverified_on_rail")) return "it has no delivered purchase on that network";
+  if (row.reason_codes.includes("payee_unverified_on_rail")) return "it shows no delivered purchase on that network now";
   if (!row.network || !row.asset) return "it could not read the offer";
   if (rec.verified_terms === null) return "it has no terms on record to compare";
   if (amountUnreadable(rec.verified_terms.network)) return "it cannot compare amounts on Hedera or XRPL";

@@ -6,9 +6,12 @@ import { OTHERS_NOTE } from "@/lib/answer-summary/others";
 import { callWithFromDeclaration, namedUnmarked } from "@/lib/find/call-with";
 import { handleFind, type FindDeps } from "@/lib/find/find-handler";
 import type { PayWithRecord } from "@/lib/find/pay-with";
+import { fitInputFirst, inputNote } from "@/lib/find/input-fit";
+import { listingMatchesUse } from "@/lib/find/fit";
 import type { FindListing } from "@/lib/find/reads";
 import { jobOf, matchWordsOf } from "@/lib/find/terms";
 import { findSellers } from "@/lib/mcp/tools";
+import { templateNext } from "@/lib/resolve/related-listings";
 
 const SOL = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const SOL_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -105,7 +108,7 @@ test("243・252: 割合の隣に何回中何回か、値段が入力で変わる
   const b = await find("transcribe audio file", deps([row("audio.example/v1/transcribe", "Transcribe audio. $0.01 per minute", { delivered30d: 1, paidAttempts30d: 1 })]));
   const r = b.alternatives[0]!;
   assert.equal(r.delivered_rate, "1 of 1");
-  assert.match(String(r.price_note), /The amount in the live 402 is the price\.$/);
+  assert.match(String(r.price_note), /The live 402 has the price\.$/);
   assert.equal((await find("transcribe audio file", deps([SPEECH[1]!]))).alternatives[0]!.price_note, undefined);
 });
 
@@ -115,7 +118,7 @@ test("249・257: 候補が足りない時、まだ払っていない掲載を分
   const findUntested = async () => rows;
   const b = await find("transcribe audio file", deps([SPEECH[1]!], { findUntested }));
   assert.equal(b.untested!.length, 3);
-  assert.match(String(b.untested_note), /no record of whether they deliver\. Check one before you pay it\.$/);
+  assert.match(String(b.untested_note), /^4 listings fit these words and show no paid test now\. untested shows 3\. This answer cannot say whether they deliver\. Check one before you pay it\.$/);
   const checkRows = async (r: readonly { observatoryId: string }[]) => new Map(r.map((x) => [x.observatoryId, { recommendation: x.observatoryId.startsWith("new1.") ? "BLOCK" : "ALLOW", reasonCodes: [] }]));
   const screened = await find("transcribe audio file", deps([SPEECH[1]!], { findUntested, checkRows: checkRows as never }));
   assert.ok(screened.untested!.length > 0 && !screened.untested!.some((s) => s.url.includes("new1.")), JSON.stringify(screened.untested));
@@ -128,6 +131,8 @@ test("249・257: 候補が足りない時、まだ払っていない掲載を分
   assert.deepEqual(await hosts("&pay_network=solana&max_usd=0.05"), ["new3"]);
   assert.deepEqual(await hosts("&pay_network=base&pay_asset=USDC"), ["new1", "new2"]);
   assert.match(String((await find("transcribe audio file", deps([], none), "&pay_network=base&max_usd=0.05")).untested_note), /The network and price are from the listing\./);
+  const two = await find("transcribe audio file", deps([SPEECH[1]!], { findUntested: async () => rows.slice(0, 2) }));
+  assert.equal(two.untested_note, "vet402 shows no paid test of these listings now, so this answer cannot say whether they deliver. Check one before you pay it.");
   const down = await find("transcribe audio file", deps([SPEECH[1]!], { findUntested: async () => { throw new Error("db"); } }));
   assert.equal(down.alternatives.length, 1);
 });
@@ -184,4 +189,57 @@ test("262: 判定の要約の next に、ホストの無い道を書かない", 
     paths += (text.match(/https:\/\/vet402\.com\/api\/v1\//g) ?? []).length;
   }
   assert.ok(paths > 0);
+});
+
+// ---- 用途の広い語・入力の種類・網の別名・型の案内 ----
+test("271: scan と quick だけの道は、説明がトークンの点検の物だけ", () => {
+  const at = (url: string, description: string) => listingMatchesUse({ url: `https://${url}`, description }, "token risk");
+  for (const [url, d] of [
+    ["gl1tchbased.xyz/api/x402/quick", "Quick token check: a compact, low-cost token safety and rug check for one Solana or EVM token."],
+    ["gl1tchbased.xyz/api/x402/scan", "Token safety and rug check for one Solana or EVM token. Returns a verdict from CLEAN to RUG-SHAPED."],
+    ["agentrisk.dev/scan", "Pre-trade token risk check on Base for AI agents and autonomous trading bots. Detects honeypots, rug pulls."],
+    ["api.endpointrecord.com/scan", "Token safety check on Base before buying: honeypot, rug pull and scam detection."],
+    ["hexscan.xyz/scan", "Is this token safe to buy? Honeypot detection, rug-pull and scam check for any ERC-20 token contract."],
+    ["onchaincheck.dev/token/quick", "Quick rug check for a token on Base, Ethereum or Solana."],
+    ["api.youraitools.co/tokenverdict/v1/quick", "Token safety report API for Base (honeypot, tax and liquidity check)."],
+  ] as const) assert.ok(at(url, d), url);
+  for (const [url, d] of [
+    ["api.sys84.org/scan/tokens", "Base pool market shortlist. Not token safety or verified trading alpha. A honeypot token may be listed."],
+    ["api.agentstools.dev/mcp/scan", "Static security scan of an MCP manifest or tool list. Detects tool poisoning and post-approval rug-pull drift."],
+    ["x.example/x402scan/v1/scan", "Pre-payment trust check of any x402 endpoint, so an agent can filter unknown (honeypot) endpoints before spending."],
+    ["seenly.example/api/mcp-scan", "Scan a live remote MCP server. Catches silent changes (MCP rug pulls)."],
+    ["kb.example/smart-contract-quick-audit-checklist", "A 20-minute smart contract red-flag checklist: proxy admin, honeypot signs, oracles."],
+  ] as const) assert.ok(!at(url, d), url);
+  // 道が用途を名指す時は、今までどおり説明の式だけ。
+  assert.ok(at("x.example/v1/token-risk", "Checks a contract for honeypot signs"));
+});
+
+test("237・248: 会社の住所と YouTube の問いでは、並びも注も変えない", async () => {
+  for (const [q, pool] of [
+    ["company address sanctions screening", SANCTIONS],
+    ["sanctions check by business address", SANCTIONS],
+    ["transcribe video audio", SPEECH],
+    ["transcribe audio from a video file", SPEECH],
+  ] as const) {
+    const a = (await find(q, deps([...pool]))).alternatives;
+    assert.deepEqual(a.map((r) => r.url), pool.map((r) => r.url), q);
+    for (const r of a) assert.doesNotMatch(r.match_note ?? "", /does not say that it takes/, q);
+  }
+  for (const q of ["transcribe youtube audio", "youtube video voice to text"]) {
+    assert.deepEqual(fitInputFirst(q, SPEECH), SPEECH, q);
+    for (const r of SPEECH) assert.equal(inputNote(q, r), null, q);
+  }
+  for (const q of ["crypto address sanctions", "sanctions check for 0x6246eee0355dd7a93c888fe59e1151388a0cc5a1", "sanctions for a solana address"])
+    assert.ok((await find(q, deps([...SANCTIONS]))).alternatives[0]!.url.includes("wallets.example"), q);
+});
+
+test("267: 別名の網（bsc）でも、上限だけで 200", async () => {
+  const b = await find("weather", deps([], { payWithRecords: async () => new Map() }), "&pay_network=bsc&max_usd=0.05");
+  assert.equal((b.pay_with as { network: string }).network, "eip155:56");
+});
+
+test("274: 型の判定が無い時は、判定があるとは言わない", () => {
+  assert.match(templateNext({ recommendation: "WARN" }), /with recommendation as the verdict on the pattern\. /);
+  assert.doesNotMatch(templateNext({}), /recommendation/);
+  assert.match(templateNext({}), /no verdict on your URL\. Open its check_url before you pay\.$/);
 });

@@ -361,7 +361,7 @@ test("Hedera と XRPL: 比べろと言わず、人に聞かせる。届いた記
   assert.doesNotMatch(x.answer, /no delivered purchase/);
   assert.match(x.next, /pay only if they agree/);
   assert.match(beforePaySummary({ ...xrpl, recommendation: "WARN" }).next, /Hold the payment and ask the person/);
-  assert.match(beforePaySummary({ ...xrpl, delivery: null }).answer, /no delivered purchase of this listing on record/);
+  assert.match(beforePaySummary({ ...xrpl, delivery: null }).answer, /shows no delivered purchase of this listing now/);
 });
 
 test("1 つの答えの中で、summary と next_action が逆を言わない。text だけでも次に引く先が分かる", async () => {

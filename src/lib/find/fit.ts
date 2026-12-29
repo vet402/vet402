@@ -89,8 +89,13 @@ export function listingMatchesUse(listing: { url: string; description: string | 
   const topic = USE_TOPICS[useKey];
   if (!topic || !listing.description) return false;
   const tokens = pathTokens(listing.url);
-  if (!hasPhrase(tokens, topic.path) || hasPhrase(tokens, topic.not_path)) return false;
-  return DESCRIBES.get(useKey)!.test(listing.description.replace(/"[^"]*"/g, " "));
+  if (hasPhrase(tokens, topic.not_path)) return false;
+  const said = listing.description.replace(/"[^"]*"/g, " ");
+  if (!hasPhrase(tokens, topic.path)) {
+    const broad = topic.broad;
+    if (!broad || !hasPhrase(tokens, broad.path) || !broad.says.test(said) || broad.unless.test(said)) return false;
+  }
+  return DESCRIBES.get(useKey)!.test(said);
 }
 
 /** 句（用途が読めない文）が、道か、引用符の外の説明に、その並びのままあるか。 */

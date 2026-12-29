@@ -65,7 +65,7 @@ export default async function CatalogsPage() {
           </li>
           <li>
             <strong>Offer checked · not bought:</strong> for example &quot;offer checked · not bought · L0 pass&quot;, when
-            the listing is in the catalog, vet402 has run a free L0 probe, and there are no paid attempts yet. The L0
+            the listing is in the catalog, vet402 has run a free L0 probe, and the record shows no paid attempts now. The L0
             word is the published probe result (<code>pass</code>, <code>fail</code>, <code>unverified</code>, or{" "}
             <code>withdrawn</code>).
           </li>

@@ -484,7 +484,7 @@
    "l0_unverified_no_recent_probe": "vet402 probed this listing before but not in the last 30 days, so this answer does not rest on a recent probe.",
    "l0_unverified_<cause>": "vet402 could not measure a valid HTTP 402 from this URL, and the code names the cause such as not_probed, tls or path_template.",
    "l1_delivered": "vet402 recorded a non-empty 2xx other than 202 Accepted on a paid test within the 30 day window.",
-   "l1_not_attempted": "vet402 has not signed a paid attempt against this URL.",
+   "l1_not_attempted": "vet402 shows no paid attempt against this URL now.",
    "l1_stale": "The last delivery vet402 recorded is older than 30 days or the last signed attempt falls outside the window.",
    "l1_inconclusive": "vet402 signed paid attempts in the window but none count toward delivery or a seller-side failure.",
    "l1_never_delivered": "Counted failures sit in the window and no delivery appears on record at any age.",

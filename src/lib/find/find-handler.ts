@@ -92,7 +92,7 @@ export type FindDeps = {
   listingDetails?: ListingDetailReader;
   /** check と同じ判定。省略時は db がある時だけ checkFindRows（本番は必ず通る）。 */
   checkRows?: FindRowsChecker;
-  /** vet402 がまだ払っていない掲載の読み手。無料の口だけが渡す。無ければ untested を載せない。 */
+  /** 公開の有料試験が見えない掲載の読み手。無料の口だけが渡す。無ければ untested を載せない。 */
   findUntested?: (like: string, ctx?: FindAlternativesReadContext) => Promise<FoundListing[]>;
   /** 判定の読みの上限（試験だけが変える）。 */
   checkDeadlineMs?: number;
@@ -224,7 +224,7 @@ async function prepareFindListings(
   return { listings: pool, protectMeta };
 }
 
-/** vet402 がまだ払っていない掲載。MCP の untested と同じ読み方で、候補が頼んだ数に足りない時だけ（249・257）。読めなくても検索の答えは返す。 */
+/** 公開の有料試験が見えない掲載。MCP の untested と同じ読み方で、候補が頼んだ数に足りない時だけ（249・257）。読めなくても検索の答えは返す。 */
 async function untestedOf(deps: FindDeps, checker: FindRowsChecker | null, input: string, job: ParsedJob, likes: string[], pathRegex: string | undefined, pay: { payWith: PayWith; maxUsd: string | null } | null): Promise<Record<string, unknown>> {
   if (!deps.findUntested) return {};
   try {
@@ -236,8 +236,8 @@ async function untestedOf(deps: FindDeps, checker: FindRowsChecker | null, input
     const shown = rows.filter((s) => checks?.get(s.observatoryId)?.recommendation !== "BLOCK");
     if (shown.length === 0) return {};
     return {
-      untested: shown.map((s) => ({ url: s.url, seller_description: sellerDescription(s.description), text_source: "seller" as const, price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network), network: s.network, record_url: recordUrlOf(s.observatoryId) })),
-      untested_note: `${pathRegex && fit.length > shown.length ? `${fit.length} listings fit these words and have no paid test from vet402. untested shows ${shown.length}.` : "vet402 has not paid these listings."} It has no record of whether they deliver. ${pay ? "The network and price are from the listing. " : ""}Check one before you pay it.`,
+      untested: shown.map((s) => ({ url: s.url, seller_description: sellerDescription(s.description, FREE_DESCRIPTION_CHARS), text_source: "seller" as const, price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network), network: s.network, record_url: recordUrlOf(s.observatoryId) })),
+      untested_note: `${pathRegex && fit.length > shown.length ? `${fit.length} listings fit these words and show no paid test now. untested shows ${shown.length}. This answer cannot say whether they deliver.` : "vet402 shows no paid test of these listings now, so this answer cannot say whether they deliver."}${pay ? " The network and price are from the listing." : ""} Check one before you pay it.`,
     };
   } catch (error) {
     logServerErrorSafe("find_untested", error);
@@ -245,8 +245,10 @@ async function untestedOf(deps: FindDeps, checker: FindRowsChecker | null, input
   }
 }
 const UNTESTED_SHOWN = 3;
+/** 無料の答えに載せる売り手の説明の長さ。既定の件数の答えを 2,000 トークン以下に収める。並び・注・判定は元の説明の全部を読む。 */
+export const FREE_DESCRIPTION_CHARS = 240;
 
-/** 掲載に書いてある網・資産・値段が、送られた条件に入るか。払っていないので、402 とは照合していない（untested_note が言う）。 */
+/** 掲載に書いてある網・資産・値段が、送られた条件に入るか。402 とは照合していない（untested_note が言う）。 */
 function listedWithin(s: FoundListing, { payWith, maxUsd }: { payWith: PayWith; maxUsd: string | null }): boolean {
   const asset = payWith.network.startsWith("eip155:") ? s.priceAsset?.toLowerCase() : s.priceAsset;
   if (!s.network || !asset || canonicalNetworkId(s.network) !== payWith.network || !payWith.assets.includes(asset)) return false;
@@ -574,7 +576,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
           const detail = details?.get(s.observatoryId);
           const base = {
             url: s.url,
-            seller_description: sellerDescription(s.description),
+            seller_description: options.shortRule ? sellerDescription(s.description, FREE_DESCRIPTION_CHARS) : sellerDescription(s.description),
             text_source: "seller" as const,
             // 払う網を名指しした時は、その網の 402 の額（掲載の先頭の網の額と違うことがある）。
             price_usd: options.shortRule && payRecords && payWith ? payWithPriceUsd(payRecords.get(s.observatoryId)!, payWith) : listingPriceUsd(s.priceAmount, s.priceAsset, s.network),

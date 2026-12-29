@@ -82,6 +82,8 @@ if (!TEST_DB) {
     await add("https://air.example/v1/flights/DAL100");
     const b = await check("https://air.example/v1/flights/DAL100");
     assert.deepEqual((b.related_listings ?? []).map((r) => r.url), ["https://air.example/v1/flights/UAL123"]);
+    await add("https://air.example/v1/flights/SWA5", { buys: [{}] });
+    assert.equal((await check("https://air.example/v1/flights/DAL100")).related_listings!.length, 1);
     // 自分の記録がある URL には足さない。
     assert.equal((await check("https://air.example/v1/flights/UAL123")).related_listings?.length ?? 0, 0);
   });
@@ -134,5 +136,30 @@ if (!TEST_DB) {
     const b = (await res.json()) as { alternatives: { url: string }[]; untested?: { url: string }[] };
     assert.deepEqual(b.alternatives.map((a) => a.url), ["https://paid.example/v1/transcribe"]);
     assert.deepEqual(b.untested?.map((a) => a.url), ["https://fresh.example/v1/transcribe"]);
+  });
+
+  test("公開前の購入の有無は、どの口の答えからも読み取れない", async () => {
+    await wipe();
+    const text = { description: "Transcribe audio to text" };
+    await add("https://aaa.example/v1/transcribe", text);
+    await add("https://bbb.example/v1/transcribe", { ...text, buys: [{ blind: true }, { blind: true, ok: false }] });
+    const { GET: findGET } = await import("@/app/api/v1/find/route");
+    const { GET: textGET } = await import("@/app/check/text/route");
+    const { POST: mcpPOST } = await import("@/app/api/mcp/route");
+    const ip = (n: number) => ({ "x-forwarded-for": `198.51.100.${n}`, "x-real-ip": `198.51.100.${n}` });
+    const f = await (await findGET(new NextRequest("https://vet402.com/api/v1/find?q=transcribe%20audio", { headers: ip(20) }))).json();
+    const m = await (await mcpPOST(new NextRequest("https://vet402.com/api/mcp", { method: "POST", headers: { ...ip(21), "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "find_x402_sellers", arguments: { query: "transcribe audio" } } }) }))).text();
+    const mcpRows = (JSON.parse(m.split("\n").find((l) => l.startsWith("data: "))!.slice(6)) as { result: { structuredContent: { untested: { url: string }[] } } }).result.structuredContent;
+    assert.equal(f.untested.length, 2);
+    assert.equal(mcpRows.untested.length, 2);
+    /** 掲載ごとに違って当たり前の物（住所・番号・受取先・時刻）を伏せて比べる。 */
+    const plain = (v: unknown) => JSON.stringify(v).replace(/(?:aaa|bbb)\.example/g, "H").replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "ID").replace(/0x[0-9a-f]{40,64}/g, "HEX").replace(/[0-9a-f]{64}/g, "HASH").replace(/\d{4}-\d\d-\d\d[T ][0-9:.]+Z?/g, "T").replace(/"(?:signature|keyId)":"[^"]*"/g, "");
+    const pair = (rows: { url: string }[]) => ["aaa", "bbb"].map((h) => plain(rows.find((r) => r.url.includes(h))));
+    for (const [a, b] of [pair(f.untested), pair(mcpRows.untested)]) assert.equal(a, b);
+    const checked = await Promise.all(["aaa", "bbb"].map((h) => check(`https://${h}.example/v1/transcribe`)));
+    assert.equal(plain(checked[0]), plain(checked[1]));
+    const pages = await Promise.all(["aaa", "bbb"].map(async (h, i) => (await textGET(new NextRequest("https://vet402.com/check/text", { headers: { ...ip(22 + i), "x-vet402-check-target": `https://${h}.example/v1/transcribe` } }))).text()));
+    assert.equal(plain(pages[0]), plain(pages[1]));
+    for (const said of [JSON.stringify(f), m, JSON.stringify(checked), pages.join()]) assert.doesNotMatch(said, /has not paid|has no record|has not signed|so far|never paid|not paid yet/i);
   });
 }

@@ -309,10 +309,10 @@ test("確認待ちの欄を外しても判定と l1_basis は同じ（判定は�
   assert.deepEqual(l1BasisOf(facts, options), basis);
 });
 
-test("配達の数が読めない時も、確認待ちがあれば「No paid test yet」と書かない", () => {
+test("配達の数が読めない時も、確認待ちがあれば「No paid test shown now」と書かない", () => {
   const base = { paidAttempts: null, delivered: null, windowDays: null };
   assert.equal(deliveredCallsLabel({ ...base, awaitingConfirmation: 1 }), "1 awaiting confirmation");
-  assert.equal(deliveredCallsLabel({ ...base, awaitingConfirmation: 0 }), "No paid test yet");
+  assert.equal(deliveredCallsLabel({ ...base, awaitingConfirmation: 0 }), "No paid test shown now");
 });
 
 test("前の配達より新しい確認待ちが2件なら、文もカードも2件と書く", () => {

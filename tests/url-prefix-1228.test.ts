@@ -266,7 +266,7 @@ test("捨てた時: 1行目で断り、次にする事の最初に完全な URL 
   }
   const none = urlPrefixAnswerText(check(NONE), "https://a.example/x", true).split("\n");
   assert.equal(none[0], "CHECK THE FULL URL. vet402 has no record for the address without the part that was dropped. It did not look up the full URL.");
-  assert.doesNotMatch(none.join("\n"), /not paid it|No paid test yet/);
+  assert.doesNotMatch(none.join("\n"), /not paid it|No paid test shown now/);
   assert.ok(none.find((l) => l.startsWith("Next: "))!.startsWith(`Next: ${URL_PREFIX_FULL_URL_NEXT} `));
   // 確かめ方は、送る前に鍵・ログイン・個人の文字列を外すことを先に言う
   assert.match(URL_PREFIX_FULL_URL_NEXT, /^To check the full URL, first take out any key, login or personal text\. Then /);

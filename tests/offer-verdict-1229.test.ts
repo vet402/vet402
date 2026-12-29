@@ -205,7 +205,7 @@ const NINE: [name: string, accept: typeof good, record: object, fit: "match" | "
   ["額が高い", bad.amount, {}, "mismatch"],
   ["同じ網で資産が違う", bad.asset, {}, "mismatch"],
   ["ほかの網で、確かめた受取先が別にある", onPolygon, { verified_pay_to_by_network: [at(BASE, PAY_TO), at(POLYGON, OTHER)] }, "mismatch"],
-  ["届いた購入の無い網", onPolygon, {}, "not_checked", "it has no delivered purchase on that network"],
+  ["届いた購入の無い網", onPolygon, {}, "not_checked", "it shows no delivered purchase on that network now"],
   ["Hedera の額", { ...good, network: "hedera:mainnet", asset: "0.0.0", payTo: "0.0.5" }, HEDERA, "not_checked", "it cannot compare amounts on Hedera or XRPL"],
   ["条件の記録が無い", good, { verified_terms: null, verified_pay_to_by_network: [] }, "not_checked", "it has no terms on record to compare"],
   ["額を比べられない", { ...onPolygon, asset: OTHER }, { verified_pay_to_by_network: [at(BASE, PAY_TO), at(POLYGON, PAY_TO)] }, "not_checked", "it cannot compare the price"],
@@ -398,7 +398,7 @@ test("複数の offer: 1 つでも合えば合う。違う物が 1 つでもあ�
   assert.match(other.summary, /^Do not pay any of the 2 offers/);
   assert.equal((await presign("ALLOW", [unseen, good])).recommendation, "ALLOW");
   const none = await presign("ALLOW", [unseen, { ...unseen, network: "eip155:10" }]);
-  assert.equal(none.summary, "Ask your user before you pay any of the 2 offers in this 402. vet402 has not checked them: it has no delivered purchase on that network. Past purchases: ALLOW.");
+  assert.equal(none.summary, "Ask your user before you pay any of the 2 offers in this 402. vet402 has not checked them: it shows no delivered purchase on that network now. Past purchases: ALLOW.");
   const warn = await presign("WARN", [unseen]);
   assert.match(warn.summary, /^Ask your user before you pay this offer\. .* vet402 answers WARN for this URL\.$/);
   assert.deepEqual([warn.recommendation, warn.reason_codes], ["WARN", ["l0_pass"]]);

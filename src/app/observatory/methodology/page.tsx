@@ -1041,8 +1041,8 @@ export default async function ObservatoryMethodologyPage() {
           evidence.
         </p>
         <p className="doc-p">
-          <strong>l1_not_attempted</strong>, vet402 has not signed a paid attempt against that
-          resource, so what it sells is unverified rather than refuted. Since 2026-09-05 the
+          <strong>l1_not_attempted</strong>, vet402 shows no paid attempt against that
+          resource now, so what it sells is unverified rather than refuted. Since 2026-09-05 the
           runner can be stopped mid-batch by a runtime spending halt, and while that halt is
           on, nothing new is signed. So a decision document carries{" "}
           <code>spending_halted</code> beside its facts, and{" "}
