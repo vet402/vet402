@@ -43,7 +43,7 @@ export declare function answerKind(input: {
     reasonCodes: readonly string[];
     contentTypeMismatch?: boolean;
 }): AnswerKind;
-/** When an earlier payment's answer never reached the MCP caller (stdio ack missing). */
+/** The earlier payment went through and the seller answered, but the answer did not reach the caller of this server. */
 export declare function answerNotDeliveredSummary(url: string, savedPath?: string | null): string;
 /** The wallet was asked and gave an error, so this server holds no signature. */
 export declare const WALLET_ERROR_SUMMARY = "Not paid by this server. The wallet returned an error, so no signature reached this SDK. If your signer can submit on its own, check the chain before calling again.";

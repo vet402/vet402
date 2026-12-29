@@ -1,3 +1,4 @@
+import type { BalanceShortfall } from "./wallet-balance.js";
 import { type PayOptions, type PayStatus } from "./pay.js";
 import { type PaymentState } from "./payment-guard.js";
 import { type SafePayDelivery } from "./safe-pay-delivery.js";
@@ -138,6 +139,8 @@ export type SafePayResult = {
     spend_rule?: string;
     spend_rule_cap_usd?: number;
     spend_ledger_busy_files?: string[];
+    /** Set with `payer_insufficient_balance`: what the wallet holds and what the payment needs. */
+    balance_shortfall?: BalanceShortfall;
     x402_accept?: {
         network: string;
         amount: string;

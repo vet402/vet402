@@ -57,7 +57,7 @@ if (existsSync(answer)) {
 export function renderSdkProgramMarkdown(): string {
   return `# Buy one x402 answer and save it
 
-1. \`npm install @vet402/sdk@0.15.0 viem tsx\` (Node 20+)
+1. \`npm install @vet402/sdk@0.16.0 viem tsx\` (Node 20+)
 2. Save the code as \`buy.mts\` and set \`url\`, \`init\`, \`maxUsd\` and \`job\`.
 3. Put the key of a wallet with USDC on Base in \`BUYER_PRIVATE_KEY\`, then run \`npx tsx buy.mts\`.
 

@@ -21,8 +21,10 @@
  * `maxCandidates` is how many rows may be tried. Defaults are 1 USD and 2 rows.
  */
 import { DEFAULT_API_URL } from "./index.js";
+import { BALANCE_UNCHECKED } from "./wallet-balance.js";
 import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
+import { spendLedgerCallStart } from "./spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { profileForCaip2 } from "./chain-profile.js";
 import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, reportLedgerJob } from "./payment-guard.js";
@@ -320,6 +322,7 @@ export async function findAndPay(source, init, options) {
 async function findAndPayOnce(source, init, options) {
     const query = readSource(source);
     const { maxMicros, maxCandidates, checkTimeoutMs } = validate(options);
+    const callStart = options.callStart ?? (options.spendLedger === undefined ? undefined : await spendLedgerCallStart(options.spendLedger));
     const fetchFn = options.fetch ?? globalThis.fetch;
     const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
     const params = new URLSearchParams();
@@ -394,6 +397,8 @@ async function findAndPayOnce(source, init, options) {
             // A store the caller made is a fresh job, so what this process remembers for other jobs does not hold it.
             ...(options.signatureStore === undefined ? {} : { journalScope: options.signatureStore }),
             ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+            ...(callStart === undefined ? {} : { callStart }),
+            ...(options.checkBalance === true ? { checkBalance: true } : {}),
             ...(jobKeyHex === null ? {} : { jobKeys: [jobKeyHex] }),
             fetch: fetchFn,
             checkTimeoutMs,
@@ -438,6 +443,8 @@ async function findAndPayOnce(source, init, options) {
             const bodyArrived = result.delivery?.delivered === true && result.response !== null;
             if (signed && spentMicros >= maxMicros)
                 extra.push("budget_exhausted");
+            if (bodyArrived && result.reasonCodes.includes(BALANCE_UNCHECKED) && result.status === "paid")
+                extra.push(BALANCE_UNCHECKED);
             if (bodyArrived && (result.status === "no_payment_required" || result.status === "paid" || signed)) {
                 if (signed)
                     remember(store, key, job, url, result, result.status === "paid" ? "paid" : "unknown", authorization);
@@ -493,6 +500,10 @@ async function findAndPayOnce(source, init, options) {
                 };
                 store.put(job, record);
                 return held(record, undelivered, spentMicros, [...result.reasonCodes, ...extra]);
+            }
+            // The wallet cannot cover this row. Whether to add money or to buy something cheaper is for the owner to say.
+            if (result.balance_shortfall !== undefined) {
+                return { ...blank("refused", [...result.reasonCodes, ...extra]), balance_shortfall: result.balance_shortfall };
             }
             for (const word of VET402_LIMIT_CODES)
                 if (result.reasonCodes.includes(word))

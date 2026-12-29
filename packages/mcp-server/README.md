@@ -2,6 +2,8 @@
 
 Check an x402 seller before your agent pays: read vet402 purchase records and an ALLOW, WARN, or BLOCK recommendation from vet402's own paid purchases.
 
+To verify an x402 seller and read its reputation before paying, call `check_x402_seller` on the hosted server or `check_resource_decision` on the local one.
+
 MCP tools for Claude Desktop, Cursor, or any MCP client. Published on npm. Use the hosted server at https://vet402.com/mcp or launch locally with npx.
 
 ## Answer pages
@@ -56,8 +58,8 @@ minute for `find_x402_sellers` and 30 per minute for `check_my_x402_endpoint`.
 
 ## Tools
 
-Eleven tools. `check_resource_decision`, `pay_if_trusted`, `safe_pay`, `find_and_pay`, `diagnose_x402_url`, and
-`audit_seller_code` work with no API key. The `/decision` route answers key-less at 60 requests a minute per IP.
+Twelve tools. `check_resource_decision`, `pay_if_trusted`, `safe_pay`, `find_and_pay`, `diagnose_x402_url`,
+`wallet_status`, and `audit_seller_code` work with no API key. The `/decision` route answers key-less at 60 requests a minute per IP.
 Their `/decision` calls count toward the same 100 free calls per IP each UTC day (`/resolve` is not counted); set `VOUCH_API_KEY` to leave that daily limit.
 `diagnose_x402_url` reads one unpaid 402 and does not pay. `audit_seller_code` scans seller source on this machine only and never uploads it to vet402.com. The
 other five (`check_agent_trust`, `check_wallet_trust`, `check_payee_trust`,
@@ -76,7 +78,8 @@ the API answers `missing_api_key`.
 | `find_and_pay` | **0.4.x (2026-12-25).** Lists sellers with vet402 find from plain words (`q`) or a starting https URL. Default `mode` is `quote` (zero signatures). Pass `mode=buy` for at most one signature per call and include `quote_id` from a prior quote. The same job is bought a second time only with a new `quote_id`, and only after the first payment went through or the chain shows that it expired unused. When an earlier payment stops a buy, `payment_state` and `summary` describe that payment and `previous_payment` holds its record. Saved quotes live under `~/.vet402/spend/quotes/`. Buy requires a working spend ledger on this server. `max_usd` is capped like `safe_pay` and counts toward the same session total. POST sellers are out of scope: hold the URL and use `safe_pay` |
 | `check_resource_decision` | Pre-payment decision for one x402 *resource* (`resourceId` = sha256 hex from `/api/v1/resolve?q=<url>`). It also takes `url` (the URL that answers 402) and resolves it through `/api/v1/resolve`. A URL or id that is not in vet402's catalog comes back as `decision: REFUSE`, `not_in_catalog: true`, `refuse_reasons: ["resource_uncatalogued"]` with up to 5 catalogued endpoints on the same host. Pass `method` as GET or POST. The default is GET. Pass `network` (CAIP-2, or a name such as `base` or `solana`) to read the listing on the chain you will pay on. Without it vet402 reads the Base listing first. `decision_network` repeats it. Returns `decision` (`ALLOW_PAY` \| `REFUSE`), `safe_to_pay`, `refuse_reasons`, and the full `measurement` body (L0 to L2 facts, `reason_codes`, `freshness`, `evidence`, `rules_version`). `role=payee` + `payer` asks the seller-side question instead. It also takes your own policy (`amountUsd`, `maxPerTxUsd` default 1, `minL1Deliveries`, `requireVet402Allow` default true) and returns `measurement.caller_policy` in the SDK's words. The `maxPerTxUsd` you pass is capped by `VOUCH_MAX_PER_TX_USD` (default 1) |
 | `diagnose_x402_url` | Read one unpaid 402 for an https URL before anyone pays. No key and no wallet. Pass `method` as GET or POST (default GET). vet402 fetches once and returns ALLOW, WARN, or BLOCK, the cheapest payable accept, and one fix line per check. This tool does not pay and does not sign. |
-| `audit_seller_code` | Static audit of seller x402 integration source on this machine. Pass `path` as an absolute path (directory root). Reads files under `path` only. Optional `live_url` adds the unpaid `npx vet402 lint` probe against that URL. Returns JSON with `findings` and `exit_code` 1 when any high-severity static finding is present. Not on the hosted stream at vet402.com/mcp |
+| `wallet_status` | Read the wallet this server pays with. Returns the Base address, the USDC balance, the spending limits, the amount used in the last 24 hours, what can be spent now, and payments that are not confirmed yet. A value that could not be read is `null` with a code in `problems`, never 0. When the server cannot pay, `payer_ready` is `false`, and `reason` and `how_to_fix` say why and what to do. It signs nothing and changes no file. The balance is read from the RPC in `VET402_PAYMENT_RPC_URL`, or a public one, so the operator of that RPC sees the address |
+| `audit_seller_code` | Static audit of seller x402 integration source on this machine. Pass `path` (directory root), best as an absolute path. A relative `path` starts at the folder in `VET402_START_DIR`. When that is not set, it starts at the folder the server runs in, which is your home folder with `cd ~`. Reads files under `path` only. Optional `live_url` adds the unpaid `npx vet402 lint` probe against that URL. Returns JSON with `findings` and `exit_code` 1 when any high-severity static finding is present. Not on the hosted stream at vet402.com/mcp |
 
 When spend rules are not active and the spend ledger file cannot be used, `pay_if_trusted` still signs. The response adds `spend_ledger_unreadable`, `spend_ledger_unwritable`, or `spend_ledger_busy` to `decision.reason_codes`. When spend rules are active, the same failure stops the payment before a signature. If the ledger shows that spend rules were used, the payment stops. `find_and_pay` with `mode` `buy` still requires a working spend ledger.
 
@@ -107,7 +110,7 @@ five score and attest tools answer `missing_api_key`. To use every tool that nee
   "mcpServers": {
     "vouch": {
       "command": "/bin/sh",
-      "args": ["-c", "cd ~ && exec npx -y @vet402/mcp-server"],
+      "args": ["-c", "export VET402_START_DIR=\"$PWD\" && cd ~ && exec npx -y -p @vet402/mcp-server@0.6.0 vet402-mcp"],
       "env": {
         "VOUCH_API_URL": "https://vet402.com/api/v1",
         "VOUCH_API_KEY": "vouch_live_your_key_here"
@@ -119,17 +122,15 @@ five score and attest tools answer `missing_api_key`. To use every tool that nee
 
 ## Setup for paying
 
-Paying needs one more library next to the server. Use these arguments and add `VOUCH_PAYER_PRIVATE_KEY` to `env`:
-
-```json
-"args": ["-c", "cd ~ && exec npx -y -p viem -p @vet402/mcp-server@0.5.0 vet402-mcp"]
-```
-
-Keep the `cd ~`: the server then starts in your home folder and not in the project that is open in the app. On Windows, run `npm install -g @vet402/mcp-server@0.5.0 viem` and use `"command": "vet402-mcp"` without `args`.
+From 0.6.0 the server comes with `viem`, the library that signs. Keep `command` and `args` as above and add `VOUCH_PAYER_PRIVATE_KEY` to `env`. On macOS and Linux keep the `cd ~` part: it starts the server in your home folder. On Windows, run `npm install -g @vet402/mcp-server@0.6.0` and use `"command": "vet402-mcp"` without `args`.
 
 The version is named because the payment behavior differs by version. 0.5.0 waits until the tool result has been sent before it marks the answer as delivered, and does not sign the same request again until then. With `allow_repeat_payment: true` it still signs again on purpose, once the earlier payment finished or can no longer settle. Versions before 0.4.0 pay without returning the whole answer.
 
-For a Solana payee, write `-p @solana/web3.js` before `-p @vet402/mcp-server@0.5.0` in `args`. With a global install, run `npm install -g @vet402/mcp-server@0.5.0 viem @solana/web3.js`.
+Instead of the key itself, `env` can name a wallet file. Set `VET402_WALLET_FILE` to the full path of a file that holds the key as one line, `0x` and 64 hex digits. The file must be a regular file of your user with the permissions 600 or 400. Name the limits file and the spend folder in the same block with `VET402_SPEND_RULES` and `VET402_SPEND_DIR`. A limits file that is named there and goes missing stops every payment.
+
+This is a small spending wallet, like cash in a pocket. The limits apply to payments made through vet402 tools. They do not stop a program that reads the key file. The most you can lose is what is in the wallet. Suggested balance: up to 5 USDC.
+
+For a Solana payee, write `-p @solana/web3.js` before `-p @vet402/mcp-server@0.6.0` in `args`. With a global install, run `npm install -g @vet402/mcp-server@0.6.0 @solana/web3.js`.
 
 ## Setup — Cursor
 
@@ -140,7 +141,7 @@ Same block in `~/.cursor/mcp.json` (or a project-local `.cursor/mcp.json`):
   "mcpServers": {
     "vouch": {
       "command": "/bin/sh",
-      "args": ["-c", "cd ~ && exec npx -y @vet402/mcp-server"],
+      "args": ["-c", "export VET402_START_DIR=\"$PWD\" && cd ~ && exec npx -y -p @vet402/mcp-server@0.6.0 vet402-mcp"],
       "env": {
         "VOUCH_API_URL": "https://vet402.com/api/v1",
         "VOUCH_API_KEY": "vouch_live_your_key_here"
@@ -167,6 +168,7 @@ A `serverInfo` line comes back on stdout. The package also installs a
 | `VET402_API_KEY` | — | API key for vet402 (preferred name). When set, it overrides `VOUCH_API_KEY` for the same value. |
 | `VOUCH_API_KEY` | — | Older name for the same key. Optional since 2026-09-07: `check_resource_decision` and `pay_if_trusted` read `/decision` key-less (60/min per IP, then 429 `rate_limited`). When the free calls of the day are used up, the tools refuse with `keyless_daily_limit` and sign nothing. Set a key, or call again after 00:00 UTC. The score and attest tools still need one (the API answers `missing_api_key`). [Create one here](https://vet402.com/dashboard/keys). |
 | `VOUCH_API_URL` | `https://vet402.com/api/v1` | API base URL. Override only to point at another deployment. |
+| `VET402_WALLET_FILE` | — | Full path of the wallet file that pays on Base, in place of `VOUCH_PAYER_PRIVATE_KEY`. A file that is missing, open to others, a link, or broken is refused with `wallet_file_missing`, `wallet_file_unsafe` or `wallet_file_invalid`, and with `wallet_address_mismatch` when the `wallet.json` next to it names another address. If `VOUCH_PAYER_PRIVATE_KEY` is also set and does not name the same wallet, the tools refuse with `payer_conflict`. Nothing is signed in these cases. A wallet file that this variable does not name is not used. |
 | `VOUCH_SOLANA_PAYER_SECRET_KEY` | — | Solana payer for `pay_if_trusted` when `payee` is a base58 address (2026-09-15). `solana-keygen` JSON array or base64 of the 64-byte secret key. Needs `SOLANA_RPC_URL` and `@solana/web3.js` installed next to the server; without them a base58 payee refuses with `payer_not_configured`. The Base payer (`VOUCH_PAYER_PRIVATE_KEY`) is never used for a Solana payee, or the reverse. Never commit or print a real value. |
 | `SOLANA_RPC_URL` | — | Solana RPC the payer reads one `getLatestBlockhash` from, only after an `ALLOW` (2026-09-15). An earlier Solana payment whose result was unclear is also looked up here. Use an RPC with full history: one that no longer holds the block of that payment leaves it at `may_have_paid`. |
 | `GRAPH_API_KEY` | — | Graph Gateway key for `pay_if_trusted` when `policy.evidence.source` is `"subgraph"` or `"both"`. Read from env only — never from tool input, so it never enters the model's context. Without it such a call refuses with `graph_key_not_configured` before reading anything (2026-09-06). |
@@ -193,6 +195,7 @@ When `VET402_SPEND_RULES` applies and a payment hits a daily total, hourly count
 - `payment_state` is what happened to the money. `paid` means it moved. `may_have_paid` means it moved or can still move, or that the records of earlier payments could not be read. `not_paid` means it did not move. When the seller sends no usable receipt, the server reads USDC on the payment chain before it answers.
 - `response` is what was bought: `status`, `content_type`, `body_preview`, `total_bytes` and `sha256`. Text comes back up to `max_content_chars` (default 20,000, at most 200,000). A longer answer, and anything that is not text, is saved whole to a file only you can read, named in `saved_to`. The content is the seller's and vet402 does not check it.
 - When spend rules or the ledger stop payment, the SDK may set `spend_rule`, `spend_rule_cap_usd`, and `spend_ledger_busy_files`. `pay_if_trusted` carries them on `decision_record`. `safe_pay` carries them on the top-level result. Each field is omitted when it does not apply.
+- Before the wallet signs, `safe_pay`, `pay_if_trusted` and `find_and_pay` read its USDC balance on the payment chain. When it is below what the payment needs, nothing is signed and the reason is `payer_insufficient_balance`. `balance_shortfall` has the wallet address, the chain, the balance, the amount needed, and `held_usdc`, the part that earlier unfinished payments can still take. Add USDC and make the same call again. There is no waiting time. A balance that cannot be read within 3 seconds does not stop the payment. The result then has `balance_unchecked`.
 
 Both tools take `body` and `headers` for the seller.
 
@@ -215,7 +218,7 @@ The 24-hour and hourly totals of the spend rules start at zero in the new folder
 
 `pay_if_trusted` takes optional `onUnresolved`: `uncatalogued` (default, judge like any seller outside the catalogue) or `refuse` (stop on a shared host when the URL matches no listing).
 
-Requests to the vet402 API carry `User-Agent: vet402-mcp/<version>` (unreleased, lands with 0.3.1), so
+Requests to the vet402 API carry `User-Agent: vet402-mcp/<version>`, so
 vet402 can count calls per client version. Sellers are not sent it.
 
 > **0.1.0 defaults `VOUCH_API_URL` to `http://localhost:3000/api/v1`** — a

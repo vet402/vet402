@@ -81,7 +81,7 @@
  */
 import { type CallerPolicy } from "./api-client.js";
 import { type PaidContent, type ToolPaymentState } from "./paid-content.js";
-import type { PayDecisionRecord, PayEvidencePolicy, PayPolicy, SpendLedger, SvmPayerAccount } from "@vet402/sdk";
+import type { PayDecisionRecord, PayEvidencePolicy, PayPolicy, SpendLedger, SpendLedgerCallStart, SvmPayerAccount } from "@vet402/sdk";
 import type { MaxPerTxUsdResolution } from "./ceiling.js";
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
 export declare const SOLANA_PAYEE_RE: RegExp;
@@ -196,6 +196,8 @@ export type PayIfTrustedInput = {
     holdUntilAcknowledged?: boolean;
     /** Shared spend ledger (both payment tools use the same instance). */
     spendLedger?: SpendLedger;
+    /** What the spend ledger held when the tool call started. */
+    callStart?: SpendLedgerCallStart;
     /** For spend-rule refusal summaries (which ceiling stopped). */
     ceilingResolution?: MaxPerTxUsdResolution;
     /** Infra notices when there is no live ledger (e.g. DIR=off peek). */

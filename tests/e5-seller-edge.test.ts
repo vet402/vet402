@@ -402,7 +402,8 @@ test("[fix] E5: seller README section follows the public English rules and does 
   assert.match(section, /withLambdaEdgeSellerEdge/);
   assert.match(section, /does not settle/);
   assert.match(section, /does not receive/);
-  assert.match(section, /Not yet published to npm/);
+  // On npm since @vet402/middleware 0.5.3 (its /seller entry exports createSellerEdge, checked 2026-12-28).
+  assert.doesNotMatch(section, /not yet published/i);
 });
 
 test("[fix] E5: Express one liner withholds a fake payment and proves a real one", async () => {

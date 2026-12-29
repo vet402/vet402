@@ -125,6 +125,8 @@ export type SvmSignedInfo = {
     messageB64: string;
     lastValidBlockHeight: number | null;
     signedSlot: number | null;
+    /** The token account the payment leaves from. */
+    tokenAccount: string;
 };
 export declare function executeSvmPayment(args: {
     account: SvmPayerAccount;

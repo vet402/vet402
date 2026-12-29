@@ -38,12 +38,16 @@ import {
   type FinishPaymentInput,
   type ReservePaymentRuleContext,
   type SpendLedger,
+  type SpendLedgerCallStart,
   type SpendLedgerEvmFacts,
   type SpendLedgerRow,
   type SpendLedgerRowState,
   type SpendLedgerSvmFacts,
 } from "./spend-ledger.js";
 import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
+import {
+  BALANCE_CHECK_MS, BALANCE_UNCHECKED, balanceShortfall, isGenesisOf, readUsdcBalance, type BalanceSource, type PayerBalance,
+} from "./wallet-balance.js";
 import { waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 
 export { SpendLedgerRefusal };
@@ -115,6 +119,7 @@ export type SpendLedgerGuardFacts = {
   tool: string | null;
   intent: ReservePaymentRuleContext;
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
+  callStart?: SpendLedgerCallStart;
 };
 
 const live = new Map<string, LiveRow>();
@@ -236,11 +241,6 @@ function svmMessageB64(transactionB64: string): string | null {
   let binary = "";
   for (const b of bytes.subarray(from)) binary += String.fromCharCode(b);
   return btoa(binary);
-}
-
-/** A CAIP-2 Solana name carries the first 32 characters of the genesis hash of its chain. */
-function isGenesisOf(genesis: unknown, network: string): boolean {
-  return typeof genesis === "string" && genesis.length > 32 && `solana:${genesis.slice(0, 32)}` === network;
 }
 
 /**
@@ -369,9 +369,18 @@ export type EarlierPayment =
       ledgerCodes?: string[];
     };
 
-function settledDetail(record: SafePayJournalRecord | null): string {
-  if (record?.answerPending === true) return "journal_authorization_used:answer_not_delivered";
-  return "journal_authorization_used";
+/**
+ * An earlier payment that went through is open in one of two ways. The seller gave no complete answer: no extra code.
+ * The seller answered and the answer did not reach the caller: this code, on every path that stops for that payment.
+ */
+export const ANSWER_NOT_DELIVERED = "answer_not_delivered";
+
+export function answerNotDeliveredCodes(record: { answerPending?: boolean } | null | undefined): (typeof ANSWER_NOT_DELIVERED)[] {
+  return record?.answerPending === true ? [ANSWER_NOT_DELIVERED] : [];
+}
+
+export function settledDetail(record: { answerPending?: boolean } | null): string {
+  return ["journal_authorization_used", ...answerNotDeliveredCodes(record)].join(":");
 }
 
 export type GuardContext = {
@@ -391,6 +400,8 @@ export type GuardContext = {
   holdUntilAcknowledged?: boolean;
   spendLedger: SpendLedger | null;
   ledgerFacts: SpendLedgerGuardFacts | null;
+  /** Read the balance of the wallet right before it is asked to sign, and refuse a payment that it cannot cover. */
+  checkBalance?: boolean;
 };
 
 /** The context of a call that stopped early, with what its key on the spend ledger is made of. */
@@ -422,20 +433,23 @@ export function forgetPayment(ctx: Pick<GuardContext, "key" | "journal" | "scope
   if (live.get(key)?.inFlight === false) live.delete(key);
 }
 
-/** Looks at one earlier payment. Never signs, never reserves. */
-export async function readEarlierPayment(ctx: GuardContext): Promise<EarlierPayment> {
+/**
+ * Looks at one earlier payment. Never signs, never reserves. With `peek` a payment that the caller chose to repeat stays
+ * remembered: a call that is refused later must leave it as it was.
+ */
+export async function readEarlierPayment(ctx: GuardContext, peek = false): Promise<EarlierPayment> {
   await waitBeforeReadingPaymentStores();
   const own = memoryKey(ctx);
   const alias = aliases.get(own);
   if (alias !== undefined && !live.has(own)) {
     const row = live.get(alias);
     if (row === undefined) aliases.delete(own);
-    else return readRow(ctx, alias);
+    else return readRow(ctx, alias, peek);
   }
-  return readRow(ctx, own);
+  return readRow(ctx, own, peek);
 }
 
-async function readRow(ctx: GuardContext, memory: string): Promise<EarlierPayment> {
+async function readRow(ctx: GuardContext, memory: string, peek = false): Promise<EarlierPayment> {
   const row = live.get(memory);
   if (row !== undefined && Date.now() - row.atMs > KEEP_MS && !row.inFlight) live.delete(memory);
   else if (row !== undefined) {
@@ -444,20 +458,20 @@ async function readRow(ctx: GuardContext, memory: string): Promise<EarlierPaymen
       if (!ctx.allowRepeatPayment) {
         return { ok: false, reason: "previous_payment_settled", detail: settledDetail(row.record), record: row.record };
       }
-      live.delete(memory);
+      if (!peek) live.delete(memory);
       return { ok: true, clearedExpired: false };
     }
     const check =
       row.svm !== null ? await checkSvmPayment(row.svm, ctx.fetch)
       : row.record !== null ? await checkEvmPayment({ record: row.record, profile: ctx.profile, rpcUrl: ctx.rpcUrl, fetch: ctx.fetch })
       : ({ kind: "unverified", reason: "journal_record_invalid" } as const);
-    if (live.get(memory) !== row) return readRow(ctx, memory);
+    if (live.get(memory) !== row) return readRow(ctx, memory, peek);
     if (check.kind === "used") {
       row.settled = true;
       if (row.record !== null && check.txHash !== null) row.record = { ...row.record, txHash: check.txHash };
     }
     const seen = judge(check, row.record, ctx, row.svm !== null ? row.svm.signedAtMs + 180_000 : null);
-    if (seen.ok) live.delete(memory);
+    if (seen.ok && !(peek && !seen.clearedExpired)) live.delete(memory);
     const outcome = ledgerOutcomeOf(check);
     if (outcome !== null) await correctLedgerRow(row, outcome);
     return seen;
@@ -513,7 +527,7 @@ export type PaymentClaim = {
   /** Writes the record. Called before the wallet signs. Throws when the journal cannot be written. */
   signingEvm(record: Omit<SafePayJournalRecord, "idempotencyKey" | "recordedAt" | "state" | "txHash" | "delivered">): Promise<void>;
   /** Reserves on the spend ledger, then records Solana facts. Called immediately before the wallet signs. */
-  signingSvm(info: Omit<SvmLive, "signedAtMs">): Promise<void>;
+  signingSvm(info: Omit<SvmLive, "signedAtMs">, pays: { tokenAccount: string; asset: string; amount: string }): Promise<void>;
   signedSvm(info: Omit<SvmLive, "signedAtMs">): void;
   /** Nothing was signed: take back the claim and the record, and leave what was known before this call. */
   release(): Promise<void>;
@@ -621,6 +635,7 @@ export function journalRecordFromSpendLedgerRow(
     txHash: row.txHash,
     ...(row.delivered === null || row.delivered === undefined ? {} : { delivered: row.delivered }),
     ...(row.answerPending === true ? { answerPending: true } : {}),
+    ...(row.answerSavedPath === undefined ? {} : { answerSavedPath: row.answerSavedPath }),
   };
 }
 
@@ -706,6 +721,7 @@ async function reserveOnSpendLedger(
   ctx: GuardContext,
   liveRow: LiveRow,
   railFacts: { evm: SpendLedgerEvmFacts | null; svm: SpendLedgerSvmFacts | null },
+  payerBalance: PayerBalance | null,
 ): Promise<string | null> {
   const facts = ctx.ledgerFacts;
   const ledger = ctx.spendLedger;
@@ -731,6 +747,8 @@ async function reserveOnSpendLedger(
     intent: facts.intent,
     allowRepeatPayment: ctx.allowRepeatPayment,
     ...(facts.findBuy === undefined ? {} : { findBuy: facts.findBuy }),
+    ...(facts.callStart === undefined ? {} : { callStart: facts.callStart }),
+    ...(payerBalance === null ? {} : { payerBalance }),
   };
   const reconcileExpired = (row: SpendLedgerRow) => chainOutcomeForPendingRow(ctx, row);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -756,9 +774,29 @@ async function reserveOnSpendLedger(
   throw new SpendLedgerRefusal("previous_payment_pending");
 }
 
+/** Null when the caller did not ask for the check, or the balance could not be read. The payment then goes on, and the result says so. */
+async function readPayerBalance(ctx: GuardContext, row: LiveRow, source: BalanceSource, rpcUrl: string | null): Promise<PayerBalance | null> {
+  if (ctx.checkBalance !== true) return null;
+  const readAtMs = Date.now();
+  const micros = rpcUrl === null ? null : await readUsdcBalance(source, rpcUrl, ctx.fetch, BALANCE_CHECK_MS);
+  if (micros !== null) return { micros, readAtMs };
+  row.ledgerNotices.push(BALANCE_UNCHECKED);
+  return null;
+}
+
+/** For a payment that no spend ledger compared with the balance. The shared ledger refuses before it adds a row. */
+function refuseShortBalance(pays: { network: string; asset: string; payer: string; amount: string }, balance: PayerBalance | null): void {
+  if (balance === null) return;
+  const { network, asset, payer, amount } = pays;
+  const shortfall = balanceShortfall({ network, asset, address: payer, amountMicros: BigInt(amount) }, balance.micros, 0n);
+  if (shortfall !== null) throw new SpendLedgerRefusal("payer_insufficient_balance", { shortfall });
+}
+
 /** Checks the earlier payment and takes the request in one step, so two calls cannot both sign. */
 export async function claimPayment(ctx: GuardContext): Promise<{ earlier: EarlierPayment; claim: PaymentClaim | null }> {
-  const before = live.get(memoryKey(ctx));
+  const own = memoryKey(ctx);
+  const beforeKey = live.has(own) ? own : aliases.get(own) ?? own;
+  const before = live.get(beforeKey);
   const earlier = await readEarlierPayment(ctx);
   if (!earlier.ok) return { earlier, claim: null };
   // No await between this check and the set below.
@@ -779,7 +817,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
 
   const memoryRelease = (): void => {
     if (live.get(memoryKey(ctx)) === row) live.delete(memoryKey(ctx));
-    if (before !== undefined && before.settled && !live.has(memoryKey(ctx))) live.set(memoryKey(ctx), before);
+    if (before !== undefined && !live.has(beforeKey)) live.set(beforeKey, before);
   };
 
   const save = async (patch: Partial<SafePayJournalRecord>): Promise<void> => {
@@ -796,14 +834,17 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
   let replaced: SafePayJournalRecord | null = null;
   const claim: PaymentClaim = {
     signingEvm: async (input) => {
+      const { chainId, asset, payer } = input;
+      const balance = await readPayerBalance(ctx, row, { chainId, asset, address: payer }, ctx.rpcUrl);
       if (ctx.spendLedger !== null && ctx.ledgerFacts !== null) {
         const evm: SpendLedgerEvmFacts = {
           nonce: input.nonce,
           validAfter: input.validAfter,
           validBefore: input.validBefore,
         };
-        row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm, svm: null });
+        row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm, svm: null }, balance);
       }
+      refuseShortBalance(input, balance);
       const record: SafePayJournalRecord = {
         ...input, idempotencyKey: ctx.key, recordedAt: new Date().toISOString(), state: "signing", txHash: null,
       };
@@ -819,7 +860,8 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
       }
       row.record = record;
     },
-    signingSvm: async (info) => {
+    signingSvm: async (info, pays) => {
+      const balance = await readPayerBalance(ctx, row, { solanaNetwork: info.network, tokenAccount: pays.tokenAccount }, info.rpcUrl);
       if (ctx.spendLedger !== null && ctx.ledgerFacts !== null) {
         const svm: SpendLedgerSvmFacts = {
           memo: info.memo,
@@ -827,8 +869,9 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
           lastValidBlockHeight: info.lastValidBlockHeight,
           signedSlot: info.signedSlot,
         };
-        row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm: null, svm });
+        row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm: null, svm }, balance);
       }
+      refuseShortBalance({ ...pays, network: info.network, payer: info.payer }, balance);
     },
     signedSvm: (info) => {
       row.svm = { ...info, signedAtMs: Date.now() };
@@ -978,7 +1021,7 @@ async function readLedgerPayments(
     const profile = profileForCaip2(row.network) ?? ctx.profile;
     const record = journalRecordFromSpendLedgerRow(row, profile);
     const settled = (txHash: string | null): EarlierPayment => ({
-      ok: false, reason: "previous_payment_settled", detail: settledDetail(record), ledgerCodes: ["previous_payment_settled", settledDetail(record)],
+      ok: false, reason: "previous_payment_settled", detail: settledDetail(row), ledgerCodes: ["previous_payment_settled", settledDetail(row)],
       record: record === null || txHash === null ? record : { ...record, txHash },
     });
     if (row.state === "settled") return settled(null);

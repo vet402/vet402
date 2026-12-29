@@ -81,4 +81,4 @@ export const LP_PLUGINS = [
   { name: "GOAT", repo: "vet402-goat" },
   { name: "Solana Agent Kit", repo: "vet402-solana-agent-kit" },
 ] as const;
-export const LP_PACKAGES = "Hosted MCP (14 tools, never signs a payment) · @vet402/mcp-server 0.5.0 · @vet402/sdk 0.15.0 · vet402 CLI 0.1.12";
+export const LP_PACKAGES = "Hosted MCP (14 tools, never signs a payment) · @vet402/mcp-server 0.6.0 · @vet402/sdk 0.16.0 · vet402 CLI 0.2.0";

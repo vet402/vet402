@@ -23,7 +23,7 @@ name: skill-live
 # 鍵も本番アクセスも要らずに、上記の腐りだけを捕まえる。CI で毎日、かつ `npm test` からも走る。
 #
 # Secrets. 09-08 時点で `needs` 付きは 2 本（`pay_if_trusted` の evidence 行を出す本）。
-# 09-11 から 2 本は viem を --no-save で入れ、資金の無い鍵をその場で生成する（THROWAWAY_KEY を env から取らない）。
+# 09-11 から 2 本は資金の無い鍵をその場で生成する（THROWAWAY_KEY を env から取らない）。
 # needs は VOUCH_API_KEY,GRAPH_API_KEY。**VOUCH_API_KEY はこの workflow に渡さない**——
 # 払う経路に近い本を無人で回さない、という 09-08 以前からの線をそのまま引く。よってこの 2 本は CI では
 # 常に skip で、鍵を持つ人が手元で walk したときに検査される（09-11 実測: GRAPH 鍵だけでも両方 true・署名 0）。GRAPH_API_KEY は env へ通す（未登録なら空 = 未設定）。
