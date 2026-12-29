@@ -26,7 +26,7 @@ export const AEO_CHECK_RESPONSE_EXAMPLE = `{
 const EXAMPLE_COM = "https://example.com/paid";
 
 export function aeoCheckCurlForUrl(httpsUrl: string): string {
-  return `curl -sS '${SITE_URL}/api/v1/check?url=${encodeURIComponent(httpsUrl).replace(/'/g, "%27")}'`;
+  return `curl -sL '${SITE_URL}/api/v1/check?url=${encodeURIComponent(httpsUrl).replace(/'/g, "%27")}'`;
 }
 
 export const AEO_CHECK_CURL_EXAMPLE_COM = aeoCheckCurlForUrl(EXAMPLE_COM);

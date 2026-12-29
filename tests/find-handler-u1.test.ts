@@ -291,7 +291,7 @@ test("snippets match vet402 export, check route, and MCP connect line", () => {
   const ts = snippets.find((s) => s.id === "ts")!;
   assert.equal(ts.code, `import { check } from "vet402"; const r = await check(${JSON.stringify(SAMPLE)});`);
   const curl = snippets.find((s) => s.id === "curl")!;
-  assert.match(curl.code, /^curl -s "https:\/\/vet402\.com\/api\/v1\/check\?url=/);
+  assert.match(curl.code, /^curl -sL "https:\/\/vet402\.com\/api\/v1\/check\?url=/);
   const mcp = snippets.find((s) => s.id === "mcp")!;
   assert.equal(mcp.code, BEFORE_PAY_MCP_LINE);
 });

@@ -48,7 +48,7 @@ test("入口の presign の 1 本: 売り手の 402 に何が書いてあって�
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  for (const text of [renderEntryMarkdown(), renderSdkMarkdown()]) assert.match(text, /A lower amount passes\./);
+  for (const text of [renderEntryMarkdown(), renderSdkMarkdown()]) assert.match(text, /\(a lower amount passes\)/);
   assert.match(readFileSync("public/llms.txt", "utf8"), /match verified_terms \(a lower amount passes\)/);
 });
 

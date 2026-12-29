@@ -45,7 +45,7 @@ test("掲載と違う受取先: 見つかれば答えがそう言い、ホスト
   assert.deepEqual(JSON.parse(answerText("check_after_payment", out as never)).payee.paid_to_listed_on, hosts);
   assert.match(shortTxText(out, { network: BASE, transaction: TX }, null, false), /Other current listings name that address, on a\.example, b\.example and other hosts\./);
   // 売り手に送る文には、ほかの売り手の名前を入れない。次の手も変えない。
-  assert.doesNotMatch(out.refund_basis.summary, /a\.example/);
+  assert.doesNotMatch(out.refund_basis.summary!, /a\.example/);
   const none = await run({ hosts: async () => null });
   assert.equal(none.out.summary.next, out.summary.next);
   assert.equal(none.out.summary.do, "do_not_pay_again");

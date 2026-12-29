@@ -131,7 +131,7 @@ const TERMS = "Compare money.to and money.amount with the payTo and amount in th
 const ASSET = `Do not pay again. Compare payment.asset with the asset in the 402 you accepted. ${UNSEEN}${NO_402}`;
 const OPEN = "Do not pay again yet. Open payment.explorer. vet402 does not read transfers of other assets here.";
 const WITHOUT_PAYER = "Do not pay again yet. Open payment.explorer. Transfers from other wallets can be in it, and asking again without payer reads them.";
-const FAILED = "Do not pay again yet. The signed payment may still be usable until it expires. Sign a new one after it has expired and the chain shows it was not used.";
+const FAILED = "Do not pay again yet. The signed payment may still be usable until it expires. Sign a new one only after it has expired and a later finalized block shows it unused.";
 const EXPLORER = "Do not pay again yet. Look the transaction up in an explorer of that network.";
 const names = (what: string, chain: string, price = "") => `${what} moved on ${chain} to a recipient this listing names${price ? `, and the amount equals the ${price} of vet402's last delivered purchase here` : ""}.`;
 const OTHER_ASSET = ", in an asset the listing does not name or writes differently";
@@ -294,7 +294,7 @@ for (const [group, scenes] of [["場面", SCENES], ["時間切れ", LATE]] as co
       assert.deepEqual([s.money.amount, s.money.to, s.money.amount_vs_last_price], [amount, to, vs ?? "not_compared"]);
       if (more?.tests) assert.equal(s.record.tests, more.tests);
       if (more?.grounds) assert.deepEqual(out.refund_basis.grounds, more.grounds);
-      if (more?.refund) assert.match(out.refund_basis.summary, more.refund);
+      if (more?.refund) assert.match(out.refund_basis.summary!, more.refund);
       if (more?.lastPrice !== undefined) assert.equal(s.record.last_price, more.lastPrice);
       if (s.money.amount === null) assert.equal(out.null_reasons["summary.money.amount"], out.payment.status === "confirmed" ? "could_not_tell" : out.payment.status === "unsupported_network" ? "not_looked_up" : "none_found");
       assert.doesNotMatch(JSON.stringify(s), /PAY AGAIN OK|seller\.example/);

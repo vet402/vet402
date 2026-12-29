@@ -8,6 +8,7 @@ import { AFTER_PAY_UNREAD_SUMMARY } from "@/lib/after-pay/summary";
 import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { TEMPO_CHAIN_ID } from "@/lib/observatory/mpp-payer";
 import { EVM_PAY_CHAINS } from "@/lib/observatory/x402-payer";
+import { agoText } from "@/lib/answer-summary/summary";
 import { SITE_URL } from "@/lib/site-url";
 import { isWellFormedSettlementTx } from "@/lib/validation/settlement-tx";
 import { shownSellerUrl } from "./seller-url";
@@ -21,11 +22,12 @@ const lead = (d: string) =>
 function paidLine(r: AfterPayResult): string | null {
   const m = r.summary.money;
   if (m.moved !== "yes") return null;
+  const ago = agoText(m.at, r.as_of);
   const parts = [
     m.amount ?? "an amount vet402 cannot name",
     ...(m.network ? [`on ${publicChainLabel(m.network)}`] : []),
     ...(m.to && ADDRESS_RE.test(m.to) ? [`to ${m.to}`] : []),
-    ...(m.at ? [`at ${m.at}`] : []),
+    ...(m.at ? [`at ${m.at}${ago ? ` (${ago})` : ""}, the time of the block`] : []),
   ];
   return `Paid (money.amount, money.to): ${parts.join(" ")}`;
 }
@@ -45,7 +47,7 @@ export function shortTxText(r: AfterPayResult, input: { network: string; transac
     r.delivery.record_url ? `Record: ${r.delivery.record_url}` : null,
     `Next: ${r.summary.next}`,
     r.payment.explorer ? `Explorer (payment.explorer): ${r.payment.explorer}` : null,
-    `JSON, with refund_basis.summary: curl -s ${AFTER_PAY_URL} -H 'content-type: application/json' -d '${JSON.stringify(input)}'`,
+    `JSON${r.refund_basis.summary === null ? "" : ", with refund_basis.summary"}: curl -sL ${AFTER_PAY_URL} -H 'content-type: application/json' -d '${JSON.stringify(input)}'`,
     'To compare with the URL you paid, add "url" with that URL to the JSON body.',
     dropped ? "The query string was not read." : null,
   ]

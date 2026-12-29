@@ -20,7 +20,7 @@ export function beforePaySnippets(url: string): BeforePaySnippet[] {
     {
       id: "curl",
       label: "curl",
-      code: `curl -s "https://vet402.com/api/v1/check?url=${curlQueryEncode(url)}"`,
+      code: `curl -sL "https://vet402.com/api/v1/check?url=${curlQueryEncode(url)}"`,
     },
     {
       id: "mcp",

@@ -1,7 +1,7 @@
 // 払う前の答えの先頭が、判定の下にある試しの数を言う（2026-12-28・台帳 69）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { beforePaySummary, type BeforePayInput } from "@/lib/answer-summary/before-pay";
+import { beforePaySummary, NOT_TESTED, type BeforePayInput } from "@/lib/answer-summary/before-pay";
 import { FIND_RULE } from "@/lib/find/find-handler";
 import { wilsonLower, WILSON_MEANING } from "@/lib/find/rank";
 import { TOOL_TEXT } from "@/lib/mcp/text";
@@ -11,7 +11,13 @@ const input = (n: number, delivered: number, over: Partial<BeforePayInput> = {})
   recommendation: "ALLOW", not_in_catalog: false, reason_codes: [], reasons: [], pay_to_flags: [], verified_pay_to_by_network: [],
   verified_terms: TERMS, delivery: { paid_attempts: n, delivered, settled_not_delivered: n - delivered, window_days: 30 }, ...over,
 });
-const said = (i: BeforePayInput) => beforePaySummary(i, { mouth: "rest" }).answer;
+// ALLOW の文の最後は、中身の正しさは試していないという 1 文。数の文はその前で終わる。
+const said = (i: BeforePayInput) => {
+  const { answer } = beforePaySummary(i, { mouth: "rest" });
+  if (i.recommendation !== "ALLOW") return answer;
+  assert.ok(answer.endsWith(` ${NOT_TESTED}`), answer);
+  return answer.slice(0, -NOT_TESTED.length - 1);
+};
 
 test("先頭の文は、何回払って何回届いたか・期間・最後に届いた日を言う", () => {
   assert.equal(said(input(1, 1)), "Compare the 402 first. Past purchases: ALLOW. Its last delivered purchase here was 0.007 USDC on Base on 2026-11-28. Its one paid attempt here in the last 30 days delivered.");
