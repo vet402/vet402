@@ -3,6 +3,9 @@
 # dependencies
 /node_modules
 **/node_modules
+
+# made while publishing, see scripts/npm-shrinkwrap.mjs
+/packages/*/npm-shrinkwrap.json
 /.pnp
 .pnp.*
 .yarn/*

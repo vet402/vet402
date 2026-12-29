@@ -24,7 +24,7 @@
 import { CHAIN_PROFILES, type ChainProfile } from "./chain-profile.js";
 import { type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
 import { type SellerRequest, type SellerRequestBody } from "./seller-request.js";
-import { SpendLedgerRefusal, type ReservePaymentRuleContext, type SpendLedger, type SpendLedgerRow } from "./spend-ledger.js";
+import { SpendLedgerRefusal, type ReservePaymentRuleContext, type SpendLedger, type SpendLedgerCallStart, type SpendLedgerRow } from "./spend-ledger.js";
 export { SpendLedgerRefusal };
 /**
  * "paid": the money moved. "may_have_paid": a signed payment exists and may have settled or may still settle.
@@ -77,6 +77,7 @@ export type SpendLedgerGuardFacts = {
         jobKey: string;
         quoteIssuedAtMs?: number;
     };
+    callStart?: SpendLedgerCallStart;
 };
 export type PaymentCheck = {
     kind: "used";
@@ -150,6 +151,17 @@ export type EarlierPayment = {
     /** Set when the spend ledger told: what a paying function adds to its reason codes. */
     ledgerCodes?: string[];
 };
+/**
+ * An earlier payment that went through is open in one of two ways. The seller gave no complete answer: no extra code.
+ * The seller answered and the answer did not reach the caller: this code, on every path that stops for that payment.
+ */
+export declare const ANSWER_NOT_DELIVERED = "answer_not_delivered";
+export declare function answerNotDeliveredCodes(record: {
+    answerPending?: boolean;
+} | null | undefined): (typeof ANSWER_NOT_DELIVERED)[];
+export declare function settledDetail(record: {
+    answerPending?: boolean;
+} | null): string;
 export type GuardContext = {
     key: string;
     profile: ChainProfile;
@@ -167,6 +179,8 @@ export type GuardContext = {
     holdUntilAcknowledged?: boolean;
     spendLedger: SpendLedger | null;
     ledgerFacts: SpendLedgerGuardFacts | null;
+    /** Read the balance of the wallet right before it is asked to sign, and refuse a payment that it cannot cover. */
+    checkBalance?: boolean;
 };
 /** The context of a call that stopped early, with what its key on the spend ledger is made of. */
 export type EarlyStopContext = GuardContext & {
@@ -178,13 +192,20 @@ export declare function isUnsigned(stored: unknown): boolean;
 export declare function linkRequest(ctx: Pick<GuardContext, "key" | "journal" | "scope">, paidKey: string): void;
 /** Drops what this process remembers, once the caller's own journal has settled the question. An in-flight payment stays. */
 export declare function forgetPayment(ctx: Pick<GuardContext, "key" | "journal" | "scope">): void;
-/** Looks at one earlier payment. Never signs, never reserves. */
-export declare function readEarlierPayment(ctx: GuardContext): Promise<EarlierPayment>;
+/**
+ * Looks at one earlier payment. Never signs, never reserves. With `peek` a payment that the caller chose to repeat stays
+ * remembered: a call that is refused later must leave it as it was.
+ */
+export declare function readEarlierPayment(ctx: GuardContext, peek?: boolean): Promise<EarlierPayment>;
 export type PaymentClaim = {
     /** Writes the record. Called before the wallet signs. Throws when the journal cannot be written. */
     signingEvm(record: Omit<SafePayJournalRecord, "idempotencyKey" | "recordedAt" | "state" | "txHash" | "delivered">): Promise<void>;
     /** Reserves on the spend ledger, then records Solana facts. Called immediately before the wallet signs. */
-    signingSvm(info: Omit<SvmLive, "signedAtMs">): Promise<void>;
+    signingSvm(info: Omit<SvmLive, "signedAtMs">, pays: {
+        tokenAccount: string;
+        asset: string;
+        amount: string;
+    }): Promise<void>;
     signedSvm(info: Omit<SvmLive, "signedAtMs">): void;
     /** Nothing was signed: take back the claim and the record, and leave what was known before this call. */
     release(): Promise<void>;

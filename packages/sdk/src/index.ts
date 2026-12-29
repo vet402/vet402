@@ -125,7 +125,9 @@ export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file-spend-ledger.js";
 export {
   SpendLedgerRefusal,
+  spendLedgerCallStart,
   type SpendLedger,
+  type SpendLedgerCallStart,
   type SpendLedgerRow,
   type SpendLedgerFailureCode,
   type ApprovalHoldInput,
@@ -1178,6 +1180,7 @@ export {
   type Vet402BeforePaymentDecision,
   type Vet402PaymentPolicy,
 } from "./before-payment.js";
+export { vet402BeforeSign, type Vet402HttpClient, type Vet402SigningClient } from "./before-sign.js";
 export {
   installVet402Guard,
   maybeInstallVet402GuardFromEnv,
@@ -1187,3 +1190,4 @@ export {
 
 import { maybeInstallVet402GuardFromEnv } from "./vet402-guard.js";
 maybeInstallVet402GuardFromEnv();
+export { BALANCE_CHECK_MS, BALANCE_UNCHECKED, type BalanceShortfall, type PayerBalance } from "./wallet-balance.js";

@@ -10,7 +10,7 @@ import { FIND_RULE, handleFind, type FindDeps } from "@/lib/find/find-handler";
 import { deliveredByNetworkOf, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
 import type { FindListing } from "@/lib/find/reads";
 import { cutAtWord, redactSellerInstructions, sanitizeSellerText, sellerNote, SELLER_TEXT_MAX_CHARS } from "@/lib/find/seller-text";
-import { closestJobsOf, jobOf, phraseJobOf, unreadWordsOf, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
+import { closestJobsOf, jobOf, phraseJobOf, unreadWordsOf, WORDS_NOT_USED, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
 import { nextAfterFind } from "@/lib/discovery/next-action";
 import { CALL_WITH_NOTE } from "@/lib/find/call-with";
 import { findQueryForm } from "@/lib/find/find-help";
@@ -437,7 +437,7 @@ test("MCP find: the rows carry call_with and the output schema accepts them", as
   assert.equal(findSellersOutput.safeParse(out).success, true);
   assert.deepEqual([out.sellers[0]!.call_with!.ready, out.sellers[0]!.call_with!.ready_with_your_values], [false, true]);
   assert.deepEqual(out.sellers[0]!.delivered_by_network, { [BASE]: 4, "eip155:42161": 1 });
-  assert.deepEqual([out.words_not_used, out.words_not_used_note], [["osaka"], WORDS_NOT_USED_NOTE]);
+  assert.deepEqual([out.words_not_used, out.words_not_used_note], [["osaka"], WORDS_NOT_USED]);
   assert.ok(Object.keys(out).indexOf("words_not_used_note") < Object.keys(out).indexOf("sellers"));
   const none = await findSellers(mcp([]), { query: "token holders" });
   assertFindSellersOk(none);

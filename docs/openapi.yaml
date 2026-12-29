@@ -2767,12 +2767,10 @@ paths:
       tags: [MCP]
       summary: Hosted MCP server (Streamable HTTP, stateless). Public URL https://vet402.com/mcp
       description: |
-        Since 2026-10-28. A Model Context Protocol server over Streamable HTTP.
-        `https://vet402.com/mcp` is rewritten to this path. Key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with the /check page). `GET /api/v1/check` and the decision routes have their own count of 1,000. Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
-        and `2026-07-28` (stateless, `server/discover`) from the same URL and
-        keeps no session. The body is a single JSON-RPC 2.0 message.
+        Since 2026-10-28. Key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with the /check page). `GET /api/v1/check` and the decision routes have their own count of 1,000. Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
+        and `2026-07-28` (stateless, `server/discover`) from the same URL. `initialize` returns an `Mcp-Session-Id` that is used only for counting. CORS is open to every origin, without credentials.
 
-        Tools (each with an `outputSchema`. `readOnlyHint` is true except on
+        Tools (`readOnlyHint` is true except on
         `request_payment_approval` and `get_payment_approval`, and
         `destructiveHint` is false except on `get_payment_approval`, which
         clears the signed header once it has returned it):
@@ -2783,8 +2781,7 @@ paths:
         Wilson ranking as GET /api/v1/find), `check_payment_proof` (chain read
         of a payment), `check_8004_agent` (ERC-8004 feedback proof
         re-read, same JSON as GET /api/v1/erc8004/check),
-        `check_after_payment` (chain read of a payment your wallet sent, same
-        read as POST /api/v1/after-pay), `check_nearai_attestation` (the latest
+        `check_after_payment` (chain read of a payment your wallet sent), `check_nearai_attestation` (the latest
         NEAR AI attestation snapshot vet402 verified), `check_concordium_agent`
         (CIS-8004 badge and vet402 verdict of a Concordium testnet agent),
         `get_purchase_receipts` (signed receipts of purchases vet402 made),
@@ -2793,20 +2790,17 @@ paths:
         sellers it could pay), `request_payment_approval` (opens a payment
         request of up to 5 USDC for a human to sign), `get_payment_approval`
         (its status and, once, the signed header), and `check_github_repo`
-        (x402 findings for one public GitHub repository). `as_of` and
-        `method_url` are in a result when that tool's `outputSchema` lists them. `check_x402_seller` and
-        `check_my_x402_endpoint` also carry `record_url` at the top level, and
-        `find_x402_sellers` carries it per row. Each result is
-        returned in full as `structuredContent`, with a text block that holds one line of JSON.
-        For `find_x402_sellers`, `check_x402_seller`, `check_after_payment`, `check_my_x402_endpoint` and
-        `gateway_pay_plan` that line is a short form with the same field names. For the other tools it is the
-        same JSON. In the short form, `more` says where the full answer is. `outputSchema` in `tools/list` names
-        the top-level fields. The fields inside them are on the matching REST routes in this file. The answer of
+        (x402 findings for one public GitHub repository).
+        `structuredContent` holds the full result, and a text block holds one line of JSON. For `find_x402_sellers`,
+        `check_x402_seller`, `check_after_payment`, `check_my_x402_endpoint` and `gateway_pay_plan` that line is a short form
+        with the same field names, and `more` says where the full answer is. For the other tools it is the same JSON.
+        `outputSchema` in `tools/list` names the top-level fields. The fields inside them are on the matching REST routes
+        in this file. `find_x402_sellers` has `record_url` per row. The answer of
         `check_payment_proof` starts with `note` when `status` is `not_found` or `ambiguous` is true.
 
         `check_x402_seller` takes the optional `network`, `pay_to`, `asset` and `amount` of the 402 the caller
         holds. Its `summary` comes first and has the shape of `summary` in `POST /api/v1/after-pay`: `do` is
-        `pay`, `compare_first` or `do_not_pay`, and `next` says how. `pay` needs an ALLOW decision, a recipient
+        `pay`, `compare_first`, `ask_user` or `do_not_pay`, and `next` says how. `pay` needs an ALLOW decision, a recipient
         and asset vet402 has a delivered purchase for, and an amount that is the same or lower. The amount is
         compared after both are put in the same unit. `summary` changes no verdict.
 
@@ -2816,26 +2810,20 @@ paths:
         `request_payment_approval` creates nothing when a call has any argument it does not have, and answers isError with `invalid_arguments`,
         `unknown`, `did_you_mean` and `allowed`.
 
-        Limits: 120 requests per minute per IP, 30 per
-        minute per IP for `find_x402_sellers` and
-        30 per minute per IP for `check_my_x402_endpoint`,
-        20 per minute per IP for `check_payment_proof`
-        (shared with POST /api/v1/payment-proof), 10 per minute per IP for
-        `request_payment_approval`, 30 per minute per IP for `get_payment_approval`,
-        30 per minute per IP for `check_8004_agent` (shared with GET /api/v1/erc8004/check),
-        15 per minute per IP for `gateway_pay_plan`,
-        and 6 per minute per IP for `check_github_repo`, each on top of the first. The
-        request body is capped at 64 KB and JSON-RPC batches are refused.
+        Limits per minute per IP: 120 requests, and on top of that 30 for `find_x402_sellers`, 30 for `check_my_x402_endpoint`,
+        20 for `check_payment_proof` (shared with POST /api/v1/payment-proof), 20 for `check_after_payment` (shared with POST /api/v1/after-pay), 10 for `request_payment_approval`,
+        30 for `get_payment_approval`, 30 for `check_8004_agent` (shared with GET /api/v1/erc8004/check),
+        15 for `gateway_pay_plan` and 6 for `check_github_repo`.
         Most tools read vet402's own database. The tools that also send outbound
         requests include `check_8004_agent`, which reads the public ERC-8004 registry over RPC
         and the feedback's public https feedbackURI (no redirects, 256 KB cap),
-        `check_payment_proof` and `check_after_payment`, which read the transaction over the
-        RPC of its chain, `check_concordium_agent`, which reads vet402-concordium.fly.dev,
+        `check_payment_proof` and `check_after_payment`, which read the chain,
+        `check_concordium_agent`, which reads vet402-concordium.fly.dev,
         `request_payment_approval`, which requests the x402 URL to read its payment terms,
         `get_payment_approval`, which reads USDC on Base when the signed header is no longer held,
         `check_github_repo`, which downloads one public repository from github.com and
         codeload.github.com and sends the x402 package names and versions to api.osv.dev, and
-        `gateway_pay_plan` (in tools/list when it is on), which sends the
+        `gateway_pay_plan`, which sends the
         wallet address to the Circle Gateway API at gateway-api.circle.com.
         Calls are counted per client kind and UTC day in `client_usage_daily`
         (routes `mcp:initialize`, `mcp:check_x402_seller`,
@@ -2881,14 +2869,6 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        "403":
-          description: |
-            `forbidden`. The request carries an `Origin` header that is not
-            vet402.com. Requests without `Origin` (server to server) pass.
-            No CORS headers are sent.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "413":
           description: "The body is larger than 64 KB (JSON-RPC error, `error.message` is `request_too_large`)."
           content:
@@ -2915,8 +2895,7 @@ paths:
       tags: [MCP]
       summary: Not served (stateless server, no SSE stream)
       description: |
-        A client that asks for text/html is sent to /docs/mcp with a 303. Any other GET answers 405,
-        because this server opens no SSE stream. Send POST with JSON-RPC.
+        A client that asks for text/html is sent to /docs/mcp with a 303.
       security: []
       responses:
         "405":
@@ -2930,17 +2909,43 @@ paths:
       operationId: mcpEntryDelete
       tags: [MCP]
       summary: Not served (no session to end)
-      description: |
-        Answers 405. The server is stateless and keeps no session to end. Send POST with JSON-RPC.
+      description: Answers 405.
       security: []
       responses:
         "405":
-          description: "DELETE is not served. `Allow: POST`."
+          description: "`Allow: POST`."
         "503":
           description: "`mcp_disabled`."
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/mcp/pay:
+    post:
+      operationId: mcpPayEntry
+      tags: [MCP]
+      summary: Hosted MCP server with three tools and short answers. Public URL https://vet402.com/mcp/pay
+      description: |
+        Since 2026-12-30. The same server as `POST /api/mcp`, with three tools in `tools/list`:
+        `find_x402_sellers`, `check_x402_seller` and `check_after_payment`. Names, arguments, verdicts, reasons,
+        `summary` and status codes are the same as there, and calls to either URL count toward the same limits,
+        with 20 for `check_after_payment` per minute per IP (shared with POST /api/v1/after-pay).
+        `structuredContent` and the text block hold the same short form, and `more` says how to get the full answer over REST when REST has it.
+        A tool that is at `https://vet402.com/mcp` and not here answers a JSON-RPC error that names that URL.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jsonrpc, method]
+              additionalProperties: true
+      responses:
+        "200":
+          description: A JSON-RPC 2.0 response, as `application/json` or `text/event-stream`.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
   /api/mcp/server-card:
     get:
       operationId: mcpServerCard
@@ -2950,11 +2955,9 @@ paths:
         Since 2026-12-05. Static metadata for the hosted MCP server, for
         discovery before a client connects: name, version, title, docs,
         repository, icon and the Streamable HTTP endpoint with the protocol
-        revisions it accepts. `https://vet402.com/mcp/server-card` is rewritten
-        to this path. The same card is also served at
+        revisions it accepts. The same card is also served at
         `/.well-known/mcp/server-card.json`, and `/.well-known/ai-catalog.json`
-        links to it. Tools are not listed in the card. Read them with
-        `tools/list` on the MCP endpoint. Media type
+        links to it. The card lists no tools. Read them with `tools/list`. Media type
         `application/mcp-server-card+json`. CORS open, `Cache-Control: public,
         max-age=3600`, `ETag` with `If-None-Match` answered by 304.
       security: []

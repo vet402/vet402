@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { LEGAL_REVISION_DAY } from "@/lib/legal/document-dates";
 
 /** The day the current text was approved. The revision day cannot be older. */
-const TEXT_APPROVED = "2026-12-28";
+const TEXT_APPROVED = "2026-12-30";
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export function legalDay(): string {

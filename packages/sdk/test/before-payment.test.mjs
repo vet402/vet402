@@ -114,7 +114,13 @@ test("onUnknown and onLookupError follow the caller, and a local URL is not look
     paymentRequired: { ...challenge(), resource: { url: "http://127.0.0.1/pay" } },
     selectedRequirements: { payTo: PAY_TO },
   });
-  assert.equal(skipped, undefined);
+  assert.equal(skipped.abort, true);
+  assert.match(skipped.reason, /url_not_looked_up/);
+  const passed = await vet402BeforePaymentHook({ apiBase: API, fetch: local.fetchImpl })({
+    paymentRequired: { ...challenge(), resource: { url: "http://127.0.0.1/pay" } },
+    selectedRequirements: { payTo: PAY_TO },
+  });
+  assert.equal(passed, undefined);
   assert.equal(local.calls.length, 0);
 });
 
@@ -802,7 +808,11 @@ test("hook-option: a chain vet402 does not read follows onUnknown, other 400s fo
   const run = (error, options) =>
     vet402BeforePaymentHook({
       apiBase: API,
-      fetch: async () => new Response(JSON.stringify({ error }), { status: 400, headers: { "content-type": "application/json" } }),
+      // vet402 answers invalid_network only to a read that names a network.
+      fetch: async (url) =>
+        error === "invalid_network" && new URL(url).searchParams.get("network") === null
+          ? Response.json({ recommendation: "ALLOW", reason_codes: [], accepts: [] })
+          : new Response(JSON.stringify({ error }), { status: 400, headers: { "content-type": "application/json" } }),
       ...options,
     })({ paymentRequired: challenge(), selectedRequirements: { payTo: PAY_TO, network: "eip155:999999" } });
   const refused = await run("invalid_network", { onUnknown: "refuse", onLookupError: "allow" });

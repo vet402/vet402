@@ -1,6 +1,6 @@
 // ============================================================
 // 道具の答えの text（content）。本文の全部は structuredContent にあり、text は同じ事を短くした JSON 1 行（2026-12-28 F21）。
-// 入口: answerText。短くするのは、本文が長い 5 つの道具だけ。ほかの道具（承認・レシート・コードの確認など）は、
+// 入口: answerText と、絞った入口（/mcp/pay）の structuredContent にもする compactAnswer。短くするのは、本文が長い 5 つの道具だけ。ほかの道具（承認・レシート・コードの確認など）は、
 // 本文そのものが答えなので、text だけを読む客にも全部を渡す。
 // 決まり: 欄の名前と場所は structuredContent と同じにする（next の文が指す欄を、text でも引ける）。
 // ============================================================
@@ -116,6 +116,83 @@ const SHORT: Record<string, (out: Json) => Json> = {
     ...pick(o, ["fees_status", "notes"]),
   }),
 };
+
+/** MORE の「全文は structuredContent にある」は、structuredContent も短い /mcp/pay では正しくない。REST だけを指す文にする。 */
+const compactMore = (text: string): string =>
+  text
+    .replace(/^The full answer is in structuredContent and at /, "This is a short form. The full answer: ")
+    .replace(/^The full answer is in structuredContent\. The full record without summary: /, "This is a short form. The full record, which does not compare the pay_to, asset and amount you sent: ")
+    .replace(/^The full answer is in structuredContent\. The same ranking: /, "This is a short form. The full rows: ")
+    .replace(/^The full answer is in structuredContent\./, "This is a short form.");
+
+/** compactAnswer が出しうる最上位の欄（tests/mcp-pay-entry-1229.test.ts が、実際に出る欄と一致すると確かめる）。 */
+export const COMPACT_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  check_x402_seller: [
+    "summary", "canonical_url", "recommendation", "listing_recommendation", "reason_codes", "reasons", "verified_terms", "listed_terms", "note", "record_url", "as_of", "call_with",
+    "not_in_catalog", "network_unmatched", "delivered_on_network", "other_methods", "alternatives", "verified_pay_to_by_network", "pay_to_flags",
+    "next_action", "diagnose_url", "same_resource_listings", "related_listings", "more",
+  ],
+  check_after_payment: ["summary", "payment", "payee", "delivery", "refund_basis", "as_of", "more"],
+  find_x402_sellers: [
+    "note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "no_match", "excluded_block",
+    "sellers", "untested", "more_sellers", "more_sellers_note", "more_sellers_urls", "fewer_than_limit", "next_action", "truncated", "truncated_fields", "more",
+  ],
+};
+
+/**
+ * /mcp/pay では structuredContent も短いので、文が指す call_with の欄をここで戻す。足りない入力の名前・置く所・型・選べる値と、
+ * ready_with_your_values の印が無いと、入力の欠けた要求に払ってしまう。
+ */
+const payCall = (row: Json, full: Json | undefined): Json => {
+  const call = full?.call_with as Json | undefined;
+  if (!row.call_with || !call) return row;
+  const declared = call.declared as Json | undefined;
+  const inputs = (from: unknown) => rows(from, ["in", "name", "type", "one_of", "one_of_total"], Infinity);
+  return {
+    ...row,
+    call_with: {
+      ...(row.call_with as Json),
+      ...pick(call, ["ready_with_your_values"]),
+      ...(declared && call.ready !== true
+        ? { declared: { ...shortDeclared(declared), required: inputs(declared.required), ...(declared.unmarked ? { unmarked: inputs(declared.unmarked) } : {}) } }
+        : {}),
+    },
+  };
+};
+
+/**
+ * 絞った入口（/mcp/pay）の答え。structuredContent と text の両方がこれになる。Claude Code・Codex・VS Code は
+ * structuredContent がある時それだけを model に渡すので、text を短くしただけでは文脈は減らない（2026-12-29）。
+ * text の短い形に、買う前後の判断に要る欄（ALLOW の時の理由、別の網の配達と BLOCK、届いた網、未購入の出品の説明、配達の記録）を足す。
+ */
+export function compactAnswer(tool: string, out: Json, args: Json = {}): Json {
+  const short = SHORT[tool]!(out);
+  if (tool === "check_x402_seller") {
+    Object.assign(short, payCall(pick(short, ["call_with"]), out));
+    // ALLOW の要約は、別の網の記録が related_listings にあると言う。pay の答えでも、その欄を置く。
+    const said = out.summary as Json | undefined;
+    if (!short.related_listings && (out.related_listings as unknown[] | undefined)?.length && /\brelated_listings\b/.test(`${str(said?.answer)} ${str(said?.next)}`))
+      short.related_listings = rows(out.related_listings, ["about", "url", "recommendation", "check_url"], 3);
+    if (out.recommendation === "ALLOW") short.reasons = rows(out.reasons, ["code", "text", "effect"], Infinity);
+    if (out.delivered_on_network) short.delivered_on_network = out.delivered_on_network;
+    // 別の網の BLOCK は related_listings に出ないので、ALLOW と WARN の答えでも落とさない。
+    const blocked = ((out.same_resource_listings ?? []) as Json[]).filter((r) => r.recommendation === "BLOCK");
+    if (blocked.length > 0 && !short.same_resource_listings) short.same_resource_listings = blocked;
+  }
+  if (tool === "find_x402_sellers") {
+    // network は掲載の網。届いた網が違うことがある。未購入の出品は、何を売るかを読んでから選ぶ。
+    const full = (out.sellers ?? []) as Json[];
+    short.sellers = (short.sellers as Json[]).map((r, i) => ({ ...payCall(r, full[i]), ...pick(full[i], ["delivered_by_network", "result_unseen_30d"]) }));
+    short.untested = rows(out.untested, ["url", "price_usd", "network", "seller_description", "seller_description_untrusted"], 10);
+  }
+  // refund_basis.about が delivery と、vet402 自身の購入では payment.from を指す。
+  if (tool === "check_after_payment") short.payment = { ...(short.payment as Json), ...pick(out.payment, ["from"]) };
+  if (tool === "check_after_payment") short.delivery = pick(out.delivery, ["status", "network", "paid_attempts_30d", "delivered_30d", "settled_not_delivered_30d", "record_url"]);
+  // 次の一手が、この入口に無い道具を指す時は出さない（summary.next は残る）。
+  const next = short.next_action as Json | undefined;
+  if (typeof next?.mcp_tool === "string" && !(next.mcp_tool in COMPACT_FIELDS)) delete short.next_action;
+  return { ...pick(out, ["ignored_arguments", "ignored_note"]), ...short, more: compactMore(MORE[tool]!(out, args)) };
+}
 
 /** 使わなかった引数の印は、どの道具でも先頭に置く。 */
 export function answerText(tool: string, out: Json, args: Json = {}): string {

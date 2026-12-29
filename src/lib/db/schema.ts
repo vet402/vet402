@@ -2613,7 +2613,7 @@ export const protectDeclarationRegistrations = pgTable(
   ],
 );
 
-/** MCP funnel events (caller_hash + tool + time only). Purged after 35 days. SQL: scripts/sql/2026-12-18-protect-outcomes.sql */
+/** MCP funnel events (caller_hash + tool + time only). A tool_name with a slash is a step of a connection (src/lib/kpi/mcp-steps.ts). Purged after 35 days. SQL: scripts/sql/2026-12-18-protect-outcomes.sql */
 export const funnelEvents = pgTable(
   "funnel_events",
   {
