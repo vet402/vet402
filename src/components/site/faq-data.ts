@@ -155,7 +155,7 @@ export const FAQS: FaqItem[] = [
       `How vet402 checks a listed route: the unpaid L0 check of a POST route sends {} as the body. ` +
       `If that unpaid POST gets 400 or 422 with neither a WWW-Authenticate nor a PAYMENT-REQUIRED header, L0 records it as unverified, not as a failure. ` +
       `On a GET route, a 400 or 422 is an L0 fail. Tempo routes, which are measured as MPP, are the exception. ` +
-      `L1 buys from a route whose latest L0 check passed. When the unpaid request of L1 does not get a 402, L1 records no_402. ` +
+      `L1 buys from a route whose latest L0 check passed. When the first unpaid request of L1 does not get a 402, L1 records no_402. When the second one, sent with the declared body or query, does not get a 402, L1 records request_error and pays nothing. ` +
       `For the paid POST, L1 reads extensions.bazaar.info.input.body from the same document as the payment terms: the PAYMENT-REQUIRED header when it parses as a payment challenge, and otherwise the response body. ` +
       `When that value is a JSON object or array of ${DECLARED_BODY_MAX_BYTES / 1024} KB or less as encoded JSON, L1 sends it as the body. Otherwise L1 sends {}. ` +
       `CDP's guide to getting listed: ${CDP_GET_DISCOVERED_URL}`,

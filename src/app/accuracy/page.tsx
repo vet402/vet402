@@ -413,7 +413,8 @@ export default async function AccuracyPage() {
             {slo.l1_7d.request_errors.toLocaleString("en-US")} of{" "}
             {slo.l1_7d.attempts.toLocaleString("en-US")} L1 attempts in the past 168 hours to {sloAt}, any
             status, ended with vet402&apos;s own purchase run not completing (<code>request_error</code> or an
-            unfinished <code>in_flight</code>); those rows are not in the ledger export. (2) Held rows: of the{" "}
+            unfinished <code>in_flight</code>); those rows are not in the ledger export, and a <code>request_error</code>{" "}
+            where the seller answered the second unpaid request without a 402 on the same terms is left out of this count. (2) Held rows: of the{" "}
             {slo.l1_7d.signed.toLocaleString("en-US")} attempts in the same 168 hours where vet402 signed a payment,{" "}
             {slo.l1_7d.held.toLocaleString("en-US")} (
             {formatPct1(slo.l1_7d.held, slo.l1_7d.signed)}) carry a{" "}

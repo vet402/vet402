@@ -155,6 +155,8 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 - https://vet402.com/docs/sdk.md: pay an x402 URL from code with safePay in @vet402/sdk
 - https://vet402.com/docs/sdk-program.md: a complete TypeScript program that checks, pays inside a limit and saves the answer
 - https://vet402.com/docs/python.md: a Python file that checks each 402 with vet402 before the official x402 package signs
+- https://vet402.com/docs/langchain.md: a LangChain (TypeScript) tool that checks a seller with vet402, pays x402 once per task and saves the answer
+- https://vet402.com/docs/langchain-test.md: a test of that tool with no wallet and no money
 
 ## Pro
 

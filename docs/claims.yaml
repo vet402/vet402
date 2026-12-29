@@ -1891,13 +1891,13 @@ claims:
     check: null
     why_unverifiable: "CSV の行ごとの値で、カナリアの式（JSON の `path op literal`）で当てられない。分類は tests/export-request-query.test.ts、SQL と JS の一致と export の実出力は tests/export-request-body.pg.test.ts が実 DB で固定し、空セルの列挙が openapi と methodology で逐語に揃っていることは tests/export-request-body.test.ts が当てる"
     verified_at: 2026-09-21
-  - id: methodology_paid_query_does_not_move_the_payment
+  - id: methodology_terms_read_on_paid_request
     surface: src/app/observatory/methodology/page.tsx
-    quote: "payment envelope, come from the catalog and are unchanged"
-    means: "宣言クエリで差し替えるのは支払い付き要求の URL だけ。無払いの要求は掲載 URL のまま、署名する額と宛先、封筒の resource.url はカタログの値のまま"
+    quote: "vet402 now sends the same request once without a payment"
+    means: "払う要求の URL か本文が最初の無払いの要求と違う時、払う要求と同じ要求を支払いなしで 1 回だけ送り、返った 402 の条件と resource.url を使う。値段・資産・網・受取先は署名の前にもう一度照合する"
     check: null
-    why_unverifiable: "署名の中身は公開 GET に出ない。tests/l1-declared-query.pg.test.ts の 2 本目が、無払いの要求が掲載 URL のままであること・署名の形（額・宛先・封筒の resource）が許可リストの有無で変わらないこと・amount_units と pay_to が動かないことを実 DB で固定する"
-    verified_at: 2026-09-21
+    why_unverifiable: "要求の順と署名の中身は公開 GET に出ない。tests/l1-same-request.pg.test.ts（要求の順・同じ要求であること・条件が変われば署名 0）と tests/l1-same-request-lanes.pg.test.ts（ほかの網の resource.url）が実 DB で固定する"
+    verified_at: 2026-12-29
   # --- 2026-09-07 呼び手の policy（/decision の caller_policy・WINDOW_PLAN §16.3）---
   - id: caller_policy_never_rewrites_recommendation_never_lifts_block
     surface: src/app/observatory/methodology/page.tsx
