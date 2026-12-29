@@ -106,8 +106,8 @@ five score and attest tools answer `missing_api_key`. To use every tool that nee
 {
   "mcpServers": {
     "vouch": {
-      "command": "npx",
-      "args": ["-y", "@vet402/mcp-server"],
+      "command": "/bin/sh",
+      "args": ["-c", "cd ~ && exec npx -y @vet402/mcp-server"],
       "env": {
         "VOUCH_API_URL": "https://vet402.com/api/v1",
         "VOUCH_API_KEY": "vouch_live_your_key_here"
@@ -119,15 +119,17 @@ five score and attest tools answer `missing_api_key`. To use every tool that nee
 
 ## Setup for paying
 
-Paying needs one more library next to the server. With npx, use these arguments and add `VOUCH_PAYER_PRIVATE_KEY` to `env`:
+Paying needs one more library next to the server. Use these arguments and add `VOUCH_PAYER_PRIVATE_KEY` to `env`:
 
 ```json
-"args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.5.0", "vet402-mcp"]
+"args": ["-c", "cd ~ && exec npx -y -p viem -p @vet402/mcp-server@0.5.0 vet402-mcp"]
 ```
+
+Keep the `cd ~`: the server then starts in your home folder and not in the project that is open in the app. On Windows, run `npm install -g @vet402/mcp-server@0.5.0 viem` and use `"command": "vet402-mcp"` without `args`.
 
 The version is named because the payment behavior differs by version. 0.5.0 waits until the tool result has been sent before it marks the answer as delivered, and does not sign the same request again until then. With `allow_repeat_payment: true` it still signs again on purpose, once the earlier payment finished or can no longer settle. Versions before 0.4.0 pay without returning the whole answer.
 
-For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.5.0 viem`.
+For a Solana payee, write `-p @solana/web3.js` before `-p @vet402/mcp-server@0.5.0` in `args`. With a global install, run `npm install -g @vet402/mcp-server@0.5.0 viem`.
 
 ## Setup — Cursor
 
@@ -137,8 +139,8 @@ Same block in `~/.cursor/mcp.json` (or a project-local `.cursor/mcp.json`):
 {
   "mcpServers": {
     "vouch": {
-      "command": "npx",
-      "args": ["-y", "@vet402/mcp-server"],
+      "command": "/bin/sh",
+      "args": ["-c", "cd ~ && exec npx -y @vet402/mcp-server"],
       "env": {
         "VOUCH_API_URL": "https://vet402.com/api/v1",
         "VOUCH_API_KEY": "vouch_live_your_key_here"
@@ -152,11 +154,11 @@ Confirm it starts before wiring it into a client:
 
 ```bash
 echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' \
-  | npx -y @vet402/mcp-server
+  | (cd ~ && npx -y @vet402/mcp-server)
 ```
 
 A `serverInfo` line comes back on stdout. The package also installs a
-`vet402-mcp` binary, if you prefer `npx -p @vet402/mcp-server vet402-mcp`.
+`vet402-mcp` binary, if you prefer `cd ~ && npx -p @vet402/mcp-server vet402-mcp`.
 
 ## Environment
 
