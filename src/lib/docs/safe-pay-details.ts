@@ -17,7 +17,7 @@ export const SAFE_PAY_ORDER: readonly string[] = [
   "Write the payment to paymentJournal.",
   "Ask your wallet to sign, and send the request with the payment.",
   "Read the answer to its end, and confirm the settlement on chain when the seller sent no usable receipt.",
-  "Ask your wallet to sign the safePay receipt. That signature moves no money.",
+  "Ask your wallet to sign the safePay receipt.",
 ];
 
 export const TERMS_COMPARED: DocTableData = {
@@ -65,10 +65,11 @@ export const REASON_CODES: DocTableData = {
   label: "Reason codes that are easy to misread",
   head: ["In reasonCodes", "What it means"],
   rows: [
-    ["evidence_unavailable, refused", "NO RECORD of this URL"],
+    ["evidence_unavailable, refused, recommendation null", "NO RECORD of this URL"],
+    ["evidence_unavailable, refused, recommendation ALLOW", "The seller's second 402, or a part of vet402's evidence, could not be read"],
     ["evidence_unavailable, degraded", "NOT CHECKED: vet402 could not be read"],
     ["payee_recommendation_not_allow, payee_recommendation_block", "vet402's verdict on the seller's URL: WARN, BLOCK"],
-    ["price_above_ceiling", "Above maxUsd. Compared before the verdict is read, so recommendation is null"],
+    ["price_above_ceiling", "Above maxUsd. When the first 402 is above it, the verdict is not read and recommendation is null"],
     ["settle_failed", "The seller did not confirm the payment. The money may have moved: read paymentState"],
   ],
 };
@@ -145,7 +146,7 @@ export const SAFE_PAY_OPTIONS: DocTableData = {
   ],
 };
 export const OPTIONS_NOTES: readonly string[] = [
-  'For a limit over 24 hours, pass spendLedger: createFileSpendLedger({ dir: "/home/me/spend", rulesPath: "/home/me/spend-rules.json", rulesEnforced: true }) in each call. The file holds {"version":1,"rules":{"maxPerDayUsd":5}}, writable by you alone. Past the limit the call is refused with spend_rule_refused, and nothing is signed.',
+  'For a limit over 24 hours, pass spendLedger: createFileSpendLedger({ dir: "/home/me/spend", rulesPath: "/home/me/spend-rules.json", rulesEnforced: true }) in each call. The file holds {"version":1,"rules":{"maxPerDayUsd":5}}, writable by you alone. Past the limit the call is refused with spend_rule_refused.',
   "No option sets the oldest record you accept. To set one, read verified_terms.verified_at from GET /api/v1/check first.",
 ];
 

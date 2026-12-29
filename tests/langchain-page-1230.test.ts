@@ -1,11 +1,11 @@
-// /docs/langchain の道具と /docs/langchain-test.md の試験（2026-12-30）。頁に載る文字列を取り出し、公開中の @vet402/sdk（vendor の tgz）で動かす。
+// /docs/langchain の道具と /docs/langchain-test.md の試験（2026-12-30）。頁に載る文字列を取り出し、公開中の @vet402/sdkの、頁が名指しする版（packages/sdk。npm に出した物と同じ）で動かす。
 // @langchain/core はこのリポに無いので、道具を包む tool() だけを同じ形の小さい物に替える。外へは何も出ない。
 // 本物の langchain で動かした文字と同じかは TESTED_SHA256 で見る。
 import "./helpers/css-module-stub";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -14,17 +14,18 @@ import { pathToFileURL } from "node:url";
 import type * as Sdk from "@vet402/sdk";
 import { renderDocsMarkdown } from "@/app/docs/md/pages";
 import { LANGCHAIN_AGENT, LANGCHAIN_BEFORE_USE, LANGCHAIN_INSTALL, LANGCHAIN_RESULTS, LANGCHAIN_TEST, LANGCHAIN_TOOL } from "@/lib/docs/langchain-page-text";
-import { MEMORY_JOURNAL_NOTE, REASON_CODES } from "@/lib/docs/safe-pay-details";
+import { MEMORY_JOURNAL_NOTE, OPTIONS_NOTES, REASON_CODES } from "@/lib/docs/safe-pay-details";
+import { linkModules, loadSdk, SDK_DIR } from "./helpers/released-sdk";
 import { createOfficialWorld, SELLER } from "./_official-x402-seller.mjs";
 
 /**
  * 3 つのコードを変えたら、使い捨てのフォルダで次を通してから、出た値に替える。
  *   npm init -y && npm pkg set type=module && <LANGCHAIN_INSTALL> && npm i -D typescript @types/node
  *   頁から pay-tool.ts・agent.ts・pay-tool.test.ts を取り出し、npx tsx --test pay-tool.test.ts と
- *   npx tsc --noEmit --strict --target es2022 --module nodenext --types node を通す。
- *   agent.ts は @langchain/core/testing の fakeModel を model にして、createAgent から taskId が道具まで届く事も見る。
+ *   npx tsc --noEmit --strict --skipLibCheck --target es2022 --module nodenext --types node を通す。
+ *   agent.ts は、model の行だけを @langchain/core/testing の fakeModel に替えて動かし、taskId が道具まで届く事も見る。
  */
-const TESTED_SHA256 = "b9f83c5e821707eb860856f95bda6ace2cf2d8868de36872e43db414644b0619";
+const TESTED_SHA256 = "361e655092d28d8d787fbc18577c781165e20db08f80434361bb5044907b3ef9";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -42,12 +43,11 @@ async function loadTool(): Promise<Any> {
 }
 
 before(async () => {
-  sdk = await import("@vet402/sdk");
+  sdk = await loadSdk();
+  linkModules(root);
   const modules = join(root, "node_modules");
   const core = join(modules, "@langchain", "core");
   mkdirSync(core, { recursive: true });
-  mkdirSync(join(modules, "@vet402"));
-  for (const name of ["@vet402/sdk", "viem", "zod"]) symlinkSync(resolve("node_modules", name), join(modules, name));
   writeFileSync(join(root, "package.json"), '{"type":"module"}');
   writeFileSync(join(core, "package.json"), '{"name":"@langchain/core","type":"module","exports":{"./tools":"./tools.js"}}');
   writeFileSync(join(core, "tools.js"), "export const tool = (run, fields) => ({ ...fields, invoke: async (input, config) => run(fields.schema.parse(input), config) });");
@@ -69,6 +69,7 @@ test("the code on the pages is the code that ran with the langchain packages fro
   const blocks = (md: string) => [...md.matchAll(/```(?:ts)?\n([\s\S]*?)\n```/g)].map((m) => m[1]!);
   assert.deepEqual(blocks(page), [LANGCHAIN_INSTALL, LANGCHAIN_TOOL, LANGCHAIN_AGENT]);
   assert.deepEqual(blocks(testPage), [LANGCHAIN_TEST]);
+  assert.match(LANGCHAIN_INSTALL, new RegExp(` @vet402/sdk@${(JSON.parse(readFileSync(join(SDK_DIR, "package.json"), "utf8")).version as string).replace(/\.\d+$/, "")} `));
   assert.equal(createHash("sha256").update([LANGCHAIN_TOOL, LANGCHAIN_AGENT, LANGCHAIN_TEST].join("\0")).digest("hex"), TESTED_SHA256);
 });
 
@@ -82,7 +83,7 @@ test("the test on the page passes as written, next to the tool", () => {
   const env = { PATH: process.env.PATH, HOME: root, TMPDIR: tmpdir() } as unknown as NodeJS.ProcessEnv;
   const r = spawnSync(process.execPath, ["--import", tsx, "--test", "--test-reporter=tap", join(dir, "pay-tool.test.ts")], { cwd: dir, env, encoding: "utf8" });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^# pass 8$/m);
+  assert.match(r.stdout, /^# pass 9$/m);
 });
 
 test("one payment for parallel calls, a repeat, a restart, and another input of the same task", async () => {
@@ -96,6 +97,9 @@ test("one payment for parallel calls, a repeat, a restart, and another input of 
   assert.equal(w.seen.seller.length + w.seen.api.length, calls, "the saved answer needs no call");
   const other = await restarted("t1", { body: '{"q":1}' });
   assert.deepEqual([other.status, other.paymentState], ["already_paid", "paid"]);
+  // 頁は、答えの無い時に dir の記録から支払いを探せると言う。
+  const record = JSON.parse(readFileSync(join(dir, readdirSync(dir).find((n) => /^[0-9a-f]{64}\.json$/.test(n))!), "utf8"));
+  for (const k of ["payer", "payTo", "amount", "nonce"]) assert.ok(record[k] && LANGCHAIN_RESULTS.rows.at(-1)![2]!.includes(k), k);
   assert.match(other.txHash, /^0x[0-9a-f]{64}$/);
   assert.equal(w.moved(), PRICE);
   assert.equal((await restarted("t2", { body: '{"q":1}' })).status, "answered");
@@ -149,6 +153,35 @@ test("no taskId, a relative dir, or an http URL: nothing is signed", async () =>
   assert.equal(w.seen.authorizations.length, 0);
 });
 
+test("a wallet short of USDC signs nothing, and a rules file is what sets a limit over 24 hours", async () => {
+  const poor = await setup({ world: { buyerBalance: 9_999n } });
+  const got = await poor.call("t");
+  assert.deepEqual([got.status, got.paymentState, got.reasonCodes.at(-1), poor.w.seen.authorizations.length], ["refused", "not_paid", "payer_insufficient_balance", 0]);
+  const dir = mkdtempSync(join(root, "spend-"));
+  const rulesPath = join(dir, "rules.json");
+  writeFileSync(rulesPath, '{"version":1,"rules":{"maxPerDayUsd":0.015}}', { mode: 0o600 });
+  const second = async (ledger: Any) => {
+    const { w, call } = await setup({ options: { spendLedger: sdk.createFileSpendLedger(ledger) } });
+    await call("a");
+    return [((await call("b")).reasonCodes ?? []).includes("spend_rule_refused"), w.moved()];
+  };
+  assert.deepEqual(await second({ dir: join(dir, "with"), rulesPath, rulesEnforced: true }), [true, PRICE]);
+  assert.deepEqual(await second({ dir: join(dir, "without") }), [false, 2n * PRICE]);
+  const note = LANGCHAIN_BEFORE_USE.find((t) => t.startsWith("maxUsd is for one task"))!;
+  assert.match(note, /with a rules file.*Without the rules file it sets no limit\. The code is under Options in \/docs\/safe-pay\./);
+  assert.match(OPTIONS_NOTES[0]!, /createFileSpendLedger\(\{ dir: .*rulesPath: .*rulesEnforced: true \}\)/);
+});
+
+test("a call that throws does not block the next call of the same task", async () => {
+  const { w, dir, call } = await setup();
+  rmSync(dir, { recursive: true, force: true });
+  writeFileSync(dir, "not a folder");
+  await assert.rejects(call("t"), /EEXIST|ENOTDIR/);
+  rmSync(dir);
+  assert.equal((await call("t")).status, "answered");
+  assert.equal(w.moved(), PRICE);
+});
+
 test("an answer is still returned when it cannot be saved, and long text is marked", async () => {
   const errors: unknown[][] = [];
   const real = console.error;
@@ -166,17 +199,28 @@ test("an answer is still returned when it cannot be saved, and long text is mark
 });
 
 test("each row of the reason code table holds in the published package", async () => {
-  const row = (start: string) => REASON_CODES.rows.find((r) => r[0]!.startsWith(start))!.join(" ");
-  const run = async (o: { world?: Any; api?: () => Response; maxUsd?: number; path?: string } = {}) => {
+  const row = (start: string) => {
+    const found = REASON_CODES.rows.filter((r) => r[0]!.startsWith(start));
+    assert.equal(found.length, 1, start);
+    return found[0]!.join(" ");
+  };
+  const run = async (o: { world?: Any; api?: () => Response; seller?: (nth: number, next: () => Promise<Response>) => Promise<Response>; maxUsd?: number; path?: string } = {}) => {
     const w: Any = createOfficialWorld(o.world ?? {});
-    const fetch = (async (i: Any, init: Any) => (o.api && String(i?.url ?? i).startsWith("https://vet402.com/") ? o.api() : w.fetch(i, init))) as typeof globalThis.fetch;
+    let calls = 0;
+    const fetch = (async (i: Any, init: Any) => (o.api && String(i?.url ?? i).startsWith("https://vet402.com/") ? o.api() : o.seller && String(i?.url ?? i).startsWith(SELLER) ? o.seller(++calls, () => w.fetch(i, init)) : w.fetch(i, init))) as typeof globalThis.fetch;
     const r = await sdk.safePay(`${SELLER}${o.path ?? "/v2/quote"}`, undefined, { account: w.buyer, maxUsd: o.maxUsd ?? 0.05, fallback: "off", fetch, chainCheckMs: 100, paymentJournal: sdk.createMemoryPaymentJournal() });
-    return { status: r.status, money: r.paymentState, codes: r.reasonCodes, verdict: r.attempts[0]!.recommendation, asked: w.seen.api.length };
+    return { status: r.status, money: r.paymentState, codes: r.reasonCodes, verdict: r.attempts[0]!.recommendation, asked: w.seen.api.length, signed: w.seen.authorizations.length };
   };
   let step = 0;
   const none = await run({ api: () => (step++ === 0 ? Response.json({ resource: null }) : Response.json({ error: "not_found", host_known: false }, { status: 404 })) });
-  assert.deepEqual([none.status, none.codes], ["refused", ["resource_uncatalogued", "evidence_unavailable"]]);
-  assert.match(row("evidence_unavailable, refused"), /NO RECORD/);
+  assert.deepEqual([none.status, none.codes, none.verdict], ["refused", ["resource_uncatalogued", "evidence_unavailable"], null]);
+  assert.match(row("evidence_unavailable, refused, recommendation null"), /NO RECORD/);
+  // 2 回目の 402 が読めない: 売り手が落ちる、番号が変わる、402 の中身が壊れている。
+  for (const second of [async () => { throw new TypeError("reset"); }, async () => new Response("no", { status: 500 }), async () => new Response(null, { status: 402, headers: { "payment-required": "%%%" } })]) {
+    const r = await run({ seller: (nth, next) => (nth === 1 ? next() : second()) });
+    assert.deepEqual([r.status, r.money, r.verdict, r.codes.at(-1), r.signed], ["refused", "not_paid", "ALLOW", "evidence_unavailable", 0]);
+  }
+  assert.match(row("evidence_unavailable, refused, recommendation ALLOW"), /second 402, or a part of vet402's evidence, could not be read/);
   const down = await run({ api: () => new Response("{}", { status: 500 }) });
   assert.deepEqual([down.status, down.codes], ["degraded", ["evidence_unavailable"]]);
   assert.match(row("evidence_unavailable, degraded"), /NOT CHECKED/);
@@ -187,7 +231,18 @@ test("each row of the reason code table holds in the published package", async (
   }
   const high = await run({ maxUsd: 0.005 });
   assert.deepEqual([high.verdict, high.codes, high.asked], [null, ["price_above_ceiling"], 0]);
-  assert.match(row("price_above_ceiling"), /before the verdict is read, so recommendation is null/);
+  assert.match(row("price_above_ceiling"), /When the first 402 is above it, the verdict is not read and recommendation is null/);
+  // 1 回目は上限の中、2 回目が上限の上: 判定は読んだ後。
+  const later = await run({
+    seller: async (nth, next) => {
+      const res = await next();
+      if (nth === 1) return res;
+      const terms = JSON.parse(Buffer.from(res.headers.get("payment-required")!, "base64").toString());
+      terms.accepts[0].amount = "60000";
+      return new Response(null, { status: 402, headers: { "payment-required": Buffer.from(JSON.stringify(terms)).toString("base64") } });
+    },
+  });
+  assert.deepEqual([later.status, later.verdict, later.codes.includes("price_above_ceiling"), later.signed], ["refused", "ALLOW", true, 0]);
   assert.ok((await run({ path: "/v2/late" })).codes.includes("settle_failed"));
   assert.match(row("settle_failed"), /may have moved/);
   assert.match(MEMORY_JOURNAL_NOTE, /createMemoryPaymentJournal\(\)/);

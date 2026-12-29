@@ -262,14 +262,14 @@ export default function SafePayDocsPage() {
         <section id="plan" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Plan without the SDK</h2>
           <p className="text-[0.8125rem] text-brand">
-            In another language, read the plan and sign with your own code. The hosted MCP tool
+            The hosted MCP tool
             safe_pay_plan returns the payee, the price of the last delivered purchase as suggested_max_usd, and each
             alternative with same_input_shape and pay_automatically. GET /api/v1/check returns the same alternatives
             and inputShapeHash.
           </p>
           <CodeBlock label="safe_pay_plan" code={PLAN_CALL} />
           <p className="text-[0.8125rem] text-brand">
-            A plan can have a protect block. Its fields:{" "}
+            Fields of its protect block, when present:{" "}
             <a href="https://vet402.com/schemas/safe_pay_protect.v1.json" className="underline">
               safe_pay_protect.v1.json
             </a>

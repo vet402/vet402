@@ -50,7 +50,7 @@ export default function LangchainDocsPage() {
         <section id="install" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Install</h2>
           <CodeBlock label="Install" code={LANGCHAIN_INSTALL} />
-          <p className={P}>Node 20 or later, with &quot;type&quot;: &quot;module&quot; in package.json.</p>
+          <p className={P}>Node 20+, with &quot;type&quot;: &quot;module&quot; in package.json. For tsc, add typescript and @types/node, with skipLibCheck.</p>
         </section>
 
         <section id="tool" className="scroll-mt-32 space-y-3">
@@ -62,8 +62,8 @@ export default function LangchainDocsPage() {
           <h2 className="sec-head">Give it to the agent</h2>
           <CodeBlock label="agent.ts" code={LANGCHAIN_AGENT} />
           <p className={P}>
-            Your app sets taskId. One taskId buys one answer: use a new one for each purchase, and the same one when you
-            run a task again.
+            Set BUYER_PRIVATE_KEY and ANTHROPIC_API_KEY, then run npx tsx agent.ts. Your app sets taskId. One taskId buys one answer. Use a new one for
+            each purchase and the same one to run a task again.
           </p>
         </section>
 
@@ -73,8 +73,7 @@ export default function LangchainDocsPage() {
             <a href="https://vet402.com/docs/langchain-test.md" className="underline">
               pay-tool.test.ts
             </a>{" "}
-            runs the tool with a signer that has no key: repeated and parallel calls, a cut answer, WARN, BLOCK, NO RECORD,
-            vet402 down, another recipient, and a price above maxUsd.
+            runs it with a signer that has no key.
           </p>
         </section>
 
@@ -106,7 +105,7 @@ export default function LangchainDocsPage() {
             </table>
           </TableScroll>
           <p className={P}>
-            Reason codes and options:{" "}
+            Reason codes:{" "}
             <a href="/docs/safe-pay" className="underline">
               /docs/safe-pay
             </a>
