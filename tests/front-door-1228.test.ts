@@ -197,7 +197,7 @@ test("Accept で選ばれた文字は共有のキャッシュに残さない。�
 // ---- docs の .md ----
 test("docs の頁と .md の一覧が 1 対 1（足し忘れ・消し忘れを落とす）", () => {
   const pages = readdirSync("src/app/docs").filter((n) => statSync(join("src/app/docs", n)).isDirectory() && readdirSync(join("src/app/docs", n)).includes("page.tsx"));
-  assert.deepEqual([...DOCS_MD_PAGES].sort(), [...pages, "index", "sdk", "sdk-program"].sort());
+  assert.deepEqual([...DOCS_MD_PAGES].sort(), [...pages, "index", "sdk", "sdk-program", "sellers"].sort());
   for (const p of ["src/app/docs/page.tsx", ...pages.map((n) => `src/app/docs/${n}/page.tsx`)]) assert.match(read(p), /\n {2}markdown: true,\n/, p);
 });
 

@@ -131,6 +131,8 @@ const nextConfig: NextConfig = {
       // 正典は /observatory/methodology。短い方を打った読者を正典へ送る。
       { source: "/methodology", destination: "/observatory/methodology", permanent: false },
       { source: "/verify", destination: "/payee", permanent: false },
+      // 売り手が推測して打つ道。道具には短い文字、ブラウザは /docs/sellers から /sellers へ進む。
+      { source: "/for-sellers", destination: "/docs/sellers", permanent: false },
       // /check is not its own page by design (f57e91d1, 2026-11-21): the seller check lives in one place, the
       // home paste field, and the nav, FAQ, About and Observatory all link there. A trial user on 2026-12-07 read
       // the jump as odd mostly because the delivered-share table under the field showed white on the dark theme

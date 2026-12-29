@@ -21,7 +21,12 @@ import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/a
 import { usageChainOf } from "@/lib/api/decision-usage";
 import { withNetworkUnmatchedNext } from "@/lib/answer-summary/network-unmatched";
 import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/other-methods";
-import { otherMethodNextStep, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
+import { byCloseness, isCloseListing, otherMethodNextStep, readCloseListings, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
+import { listedPriceOf, listedTermsOf } from "@/lib/answer-summary/listed-terms";
+import { notDeliveredOf } from "@/lib/answer-summary/attempts";
+import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
+import { canonicalNetworkId } from "@/lib/observatory/chains";
+import type { L1PurchaseRead } from "./reads";
 import { canonicalUrl } from "@/lib/ids/canonical";
 import { pinnedListingMatches } from "@/lib/answer/identify";
 import type { SellerFacts } from "@/lib/decision/types";
@@ -299,7 +304,7 @@ export type McpDeps = {
   /** check 系 tool が endpoint の network を集計へ渡す（URL・IP は渡さない）。 */
   captureUsageNetwork?: (network: string) => void;
   decide: typeof decideFn;
-  l1Purchases: (endpointId: string) => Promise<L1PurchaseOut[]>;
+  l1Purchases: (endpointId: string) => Promise<L1PurchaseRead[]>;
   sellerPage: SellerPageLoaders;
   hostExtras: (host: string) => Promise<HostExtras>;
   /** 直近30日・全網の受けそこね。省略時は lost_sales_30d を null にする（読んで 0 件、とは書かない）。 */
@@ -513,13 +518,22 @@ async function alternativesForCheck(
     observatoryId: string;
     canonicalUrl: string;
     declarationHash: string | null;
+    /** 呼び手が払う網。名指しがある時は、その網の掲載だけを候補にする。 */
+    network?: string;
   },
 ): Promise<AlternativesForCheckBundle> {
   const empty: AlternativesForCheckBundle = { alternatives: [], alternativeListWallets: [] };
   // ALLOW (and anything not WARN/BLOCK) never reads the index. Any failure answers [] (the verdict still goes out).
   if (!wantsVerdictAlternatives(subject.recommendation) || !deps.verdictAlternativesIndex) return empty;
   try {
-    const index = await deps.verdictAlternativesIndex();
+    const whole = await deps.verdictAlternativesIndex();
+    const { sameJobPath } = await import("@/lib/alternatives/match");
+    const wanted = subject.network ? canonicalNetworkId(subject.network) : null;
+    // 払えない網の掲載と、仕事の違う掲載は、上位 3 件を選ぶ前に外す。
+    const index = deps.sdkAlternatives ? whole : whole && {
+      ...whole,
+      rows: whole.rows.filter((row) => (wanted === null || (row.network !== null && canonicalNetworkId(row.network) === wanted)) && sameJobPath(subject.canonicalUrl, row.resourceUrl)),
+    };
     const altSubject = {
       recommendation: subject.recommendation,
       observatoryId: subject.observatoryId,
@@ -532,8 +546,14 @@ async function alternativesForCheck(
     const picks = deps.verdictAlternativesGate
       ? await settledVerdictAlternativePicksOf(altSubject, index, deps.verdictAlternativesGate, ALTERNATIVE_CONFIRM_BUDGET_MS)
       : verdictAlternativePicksOf(altSubject, index);
+    // 値段が読めなくても候補は出す。
+    const details = picks.length > 0 ? await listingDetailsOrEmpty(deps.listingDetails ?? null, picks.map((pick) => pick.endpointId)) : null;
     return {
-      alternatives: picks.map((pick) => pick.alternative),
+      alternatives: picks.map((pick) => {
+        const price = listedPriceOf(details?.get(pick.endpointId)?.terms, pick.alternative.network);
+        // 候補は、check と同じ判定で ALLOW と確かめた物だけ（confirm.ts）。
+        return { ...pick.alternative, ...(deps.verdictAlternativesGate ? { recommendation: "ALLOW" as const } : {}), ...(price ? { listed_price: price } : {}) };
+      }),
       alternativeListWallets: alternativeListWalletsFromPicks(
         picks.map((pick) => ({
           resourceUrl: pick.alternative.resourceUrl,
@@ -636,7 +656,7 @@ async function relatedAfterDecision(
     if (s.status === "rejected") logServerErrorSafe("check_related_decide", s.reason);
     const decision = s.status === "fulfilled" ? s.value : null;
     if (!decision || decision.recommendation === "BLOCK") return;
-    pack.related.push(row);
+    pack.related.push(isCloseListing(row) && decision.recommendation ? { ...row, recommendation: decision.recommendation } : row);
     for (const wallet of listWalletsForCatalogSeller({ payee_id: null }, decision, decision)) {
       pack.siblingWallets.push({ record_url: row.record_url, wallet });
     }
@@ -840,7 +860,7 @@ export async function checkSellerBundle(
     missTiming: miss,
   } satisfies DecideRequest & { observatoryId: string };
   let decision: Awaited<ReturnType<typeof decideFn>> = null;
-  let purchases: L1PurchaseOut[] = [];
+  let purchases: L1PurchaseRead[] = [];
   let details: Promise<Map<string, ListingDetail> | null> = Promise.resolve(new Map());
   let sameResource: Promise<SameResourcePack> = Promise.resolve({ listings: [], siblingWallets: [], related: [] });
   if (resource) {
@@ -878,7 +898,17 @@ export async function checkSellerBundle(
       endpoints = (await deps.resolve(input.url, method ? { method } : {})).endpoints;
     }
     const host = hostnameOf(input.url);
-    const onHost = (endpoints ?? []).filter((e) => host !== null && hostnameOf(e.canonical_url) === host);
+    // 掲載の多いホストでは、新しい順の一覧に近い経路の掲載が入らないので、別に引いて足す。読めなければ一覧だけ。
+    const closeRows = resource ? [] : await (deps.closeListings ?? readCloseListings)(input.url).catch((error: unknown) => (logServerErrorSafe("check_close_listings", error), []));
+    const listed = (endpoints ?? []).filter((e) => host !== null && hostnameOf(e.canonical_url) === host);
+    const known = new Set(listed.map((e) => e.observatory_id));
+    const onHost = byCloseness(
+      input.url,
+      [
+        ...listed.map((e) => ({ observatory_id: e.observatory_id, url: e.canonical_url, method: e.method, catalog_status: e.catalog_status, network: null as string | null })),
+        ...closeRows.filter((e) => !known.has(e.observatory_id) && hostnameOf(e.url) === host).map((e) => ({ observatory_id: e.observatory_id, url: e.url, method: e.method, catalog_status: "listed" as const, network: null as string | null })),
+      ],
+    );
     const same = onHost.slice(0, 5);
     const near = await relatedAfterDecision(
       deps,
@@ -889,7 +919,7 @@ export async function checkSellerBundle(
             { url: input.url, method },
             onHost
               .filter((e) => e.catalog_status === "listed")
-              .map((e) => ({ observatory_id: e.observatory_id, url: e.canonical_url, method: e.method, network: null })),
+              .map(({ observatory_id, url, method: m, network }) => ({ observatory_id, url, method: m, network })),
           ),
     );
     const related = near.related;
@@ -919,7 +949,7 @@ export async function checkSellerBundle(
           freshness: null,
           l1_purchases: [],
           same_host_listings: same.map((e) => ({
-            url: e.canonical_url,
+            url: e.url,
             method: e.method,
             catalog_status: e.catalog_status,
             record_url: recordUrlOf(e.observatory_id),
@@ -972,7 +1002,12 @@ export async function checkSellerBundle(
     : false;
   const facts = decision.facts as SellerFacts;
   const vt = decision.verified_terms;
-  const flagged = (decision.pay_to_flags ?? []).length > 0;
+  // 確かめた条件が無い答えだけ、目録の条件を添える。名指しの網があれば、その網の条件。
+  const listedTerms = vt ? null : listedTermsOf((await details)?.get(resource.observatory_id)?.terms, input.network);
+  // 目録の別の網の受取先は decide が見ていないので、答えに載せる前に同じ名簿で見る。
+  const known = new Set((decision.pay_to_flags ?? []).map((f) => f.pay_to));
+  const payToFlags = [...(decision.pay_to_flags ?? []), ...payToFlagsOf([listedTerms?.pay_to]).filter((f) => !known.has(f.pay_to))];
+  const flagged = payToFlags.length > 0;
   // 名指しの網の額を比べられない時は、記録の網が何でも「合えば払う」と言わない（要約と同じ決まり）。
   const nextTerms = vt && input.network && amountUnreadable(input.network) ? { network: input.network } : vt ?? null;
   let funnelProtectAmountUsd: number | null | undefined = undefined;
@@ -1009,7 +1044,15 @@ export async function checkSellerBundle(
     observatoryId: resource.observatory_id,
     canonicalUrl: resource.canonical_url,
     declarationHash: facts?.l2?.declaration_hash ?? null,
+    network: input.network,
   });
+  const deliveryCounts = {
+    paid_attempts: facts.l1.n_attempts,
+    delivered: facts.l1.n_delivered,
+    settled_not_delivered: decision.l1_basis?.n_paid_undelivered ?? 0,
+    window_days: L1_WINDOW_DAYS,
+  };
+  const notDelivered = notDeliveredOf(purchases, deliveryCounts, now);
   const out = {
     evidence_age: decision.evidence_age ?? null,
     canonical_url: resource.canonical_url,
@@ -1033,6 +1076,7 @@ export async function checkSellerBundle(
       result_unseen: decision.l1_result_unseen ?? 0,
       last_attempt_at: facts.l1.last_attempt_at,
       window_days: L1_WINDOW_DAYS,
+      ...(notDelivered ? { not_delivered: notDelivered } : {}),
     },
     l0_status: facts.l0.status,
     l0_sibling_reading_note: decision.l0_sibling_reading_note ?? null,
@@ -1049,6 +1093,7 @@ export async function checkSellerBundle(
           verified_at: vt.verified_at,
         }
       : null,
+    ...(listedTerms ? { listed_terms: listedTerms } : {}),
     // 2026-11-22: 広げて返さず 1 欄ずつ写す（schemas の strict と同じ欄だけ）。
     verified_pay_to_by_network: (decision.verified_pay_to_by_network ?? []).map((v) => ({
       network: v.network,
@@ -1056,7 +1101,7 @@ export async function checkSellerBundle(
       purchase_id: v.purchase_id,
       verified_at: v.verified_at,
     })),
-    pay_to_flags: (decision.pay_to_flags ?? []).map((f) => ({
+    pay_to_flags: payToFlags.map((f) => ({
       pay_to: f.pay_to,
       list: f.list,
       entry_id: f.entry_id,
@@ -1924,7 +1969,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         const compared: BeforePayInput = { ...seller, facts: listed ? { ...(listed.facts as object) } : undefined };
         const summary = beforePaySummary(compared, { otherMethods, sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
-        return ok({ summary, ...withSentOfferVerdict(withReadableTerms(seller), sentOfferFit(compared, sent), summary.next), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
+        return ok({ summary, ...withSentOfferVerdict(withReadableTerms(seller, url), sentOfferFit(compared, sent), summary.next), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
       }),
   );
   server.registerTool(
@@ -2222,8 +2267,8 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
           : undefined;
         const planDeps: CheckSellerDeps =
           sellerRegistration !== undefined
-            ? { ...deps, sellerProtectRegistrationForRequest: sellerRegistration }
-            : deps;
+            ? { ...deps, sdkAlternatives: true, sellerProtectRegistrationForRequest: sellerRegistration }
+            : { ...deps, sdkAlternatives: true };
         const checkInput = { url, method: args.method };
         const neutral = await checkSellerBundle(planDeps, checkInput);
         const catalogPayTo = neutral.catalogPayTo;

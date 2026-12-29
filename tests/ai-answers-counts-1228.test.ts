@@ -139,7 +139,7 @@ test("答えの文で試行の数を差し込む所は、上で見た所だけ",
   }
   assert.deepEqual(found, {
     "answer-summary/summary.ts": 2, // paidAttemptsText と testCountsText
-    "answer-summary/before-pay.ts": 2, // summary.answer と record.tests
+    "answer-summary/before-pay.ts": 3, // 届かなかった試しの答えの番号を言う文と、 summary.answer と record.tests
     "after-pay/summary.ts": 1, // record.tests（/tx も同じ値）
     "after-pay/check.ts": 2, // refund_basis.summary（網だけの数・網をまたぐ数）
     "url-prefix/answer.ts": 1,

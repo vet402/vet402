@@ -78,7 +78,7 @@ const shortCall = (row: Json): Json => {
 
 const SHORT: Record<string, (out: Json) => Json> = {
   check_x402_seller: (o) => ({
-    ...pick(o, ["summary", "canonical_url", "recommendation", "listing_recommendation", "reason_codes", "verified_terms", "record_url", "as_of"]),
+    ...pick(o, ["summary", "canonical_url", "recommendation", "listing_recommendation", "reason_codes", "verified_terms", ...(o.listed_terms ? ["listed_terms"] : []), ...(o.note && o.recommendation ? ["note"] : []), "record_url", "as_of"]),
     ...shortCall(pick(o, ["call_with"])),
     ...(o.recommendation !== "ALLOW" ? pick(o, ["not_in_catalog", "network_unmatched", "other_methods", "reasons", "alternatives"]) : {}),
     ...((o.summary as Json | undefined)?.do !== "pay" ? pick(o, ["verified_pay_to_by_network"]) : {}),
@@ -88,7 +88,7 @@ const SHORT: Record<string, (out: Json) => Json> = {
     ...((o.same_resource_listings as unknown[] | undefined)?.length && o.recommendation === null ? pick(o, ["same_resource_listings"]) : {}),
     // 払わない・比べる時の、次に引く先。about が、別の出品の記録だと最初に言う。
     ...((o.related_listings as unknown[] | undefined)?.length && (o.summary as Json | undefined)?.do !== "pay"
-      ? { related_listings: rows(o.related_listings, ["about", "url", "check_url"], 3) }
+      ? { related_listings: rows(o.related_listings, ["about", "url", "recommendation", "check_url"], 3) }
       : {}),
   }),
   check_after_payment: (o) => ({

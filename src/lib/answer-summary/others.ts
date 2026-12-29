@@ -15,7 +15,7 @@ const count = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${
 
 export function othersText(o: Others30d): string {
   return o.payments === 0
-    ? "vet402 saw no payment to this listing from others in 30 days. Some chains are not indexed, so that is no proof of no buyers."
+    ? "No payment from others seen in 30 days on indexed chains. That is no proof of no buyers."
     : `${count(o.payments, "payment")} to this listing from ${count(o.wallets, "wallet")} in 30 days, without vet402, measuring services and wallets tied to the seller.`;
 }
 

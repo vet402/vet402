@@ -1118,7 +1118,7 @@
             "type": "string"
           },
           "do": {
-            "description": "pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase in vet402's public record and payer is not the wallet that paid it.",
+            "description": "pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by, or has no terms of a delivered purchase to compare the 402 with. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase in vet402's public record and payer is not the wallet that paid it.",
             "enum": [
               "pay",
               "compare_first",
@@ -1839,7 +1839,7 @@
             "type": "string"
           },
           "alternatives": {
-            "description": "Since 2026-11-29. Up to three alternatives when recommendation is WARN or BLOCK. Empty for ALLOW, outside the catalog, or when no confirmed match exists yet (a new server instance fills the list within a few minutes).",
+            "description": "Since 2026-11-29. Up to three alternatives when recommendation is WARN or BLOCK. With network, each one is listed on that network. Rows of the free check also have recommendation and listed_price, the seller's own price. Empty for ALLOW, outside the catalog, or when no confirmed match exists yet (a new server instance fills the list within a few minutes).",
             "items": {
               "$ref": "#/components/schemas/VerdictAlternative"
             },
@@ -1876,7 +1876,7 @@
             "nullable": true
           },
           "delivery": {
-            "description": "vet402's own paid attempts in window_days, with paid_attempts, delivered, settled_not_delivered, result_unseen and last_attempt_at. result_unseen (since rules 2026-12-08.1) is DecisionResult.l1_result_unseen: paid attempts whose result vet402 did not see. A delivered rate is delivered over paid_attempts minus result_unseen.",
+            "description": "vet402's own paid attempts in window_days, with paid_attempts, delivered, settled_not_delivered, result_unseen and last_attempt_at. On MCP, not_delivered groups the attempts that did not deliver by status and by the HTTP status of the answer (count, status, http_status). It does not say who caused them. result_unseen (since rules 2026-12-08.1) is DecisionResult.l1_result_unseen: paid attempts whose result vet402 did not see. A delivered rate is delivered over paid_attempts minus result_unseen.",
             "nullable": true,
             "type": "object"
           },
@@ -1926,6 +1926,10 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "listed_terms": {
+            "description": "Present when verified_terms is null. The seller's own listing for the network you asked about, which vet402 has not confirmed with a purchase. The live 402 decides. It has about, network, asset, amount in base units, and pay_to, plus asset_symbol and amount_decimal when vet402 knows the asset. scheme is there when it is no exact offer (the amount of upto is a cap). more_offers: the listing has other terms on this chain. last_seen: the day the catalog last had them.",
+            "type": "object"
           },
           "listing_sources": {
             "items": {
@@ -2017,7 +2021,7 @@
             "type": "string"
           },
           "related_listings": {
-            "description": "Up to three records of different listings near this URL. Since 2026-12-28. about opens each row and says that the record belongs to a different listing. They do not change recommendation. A listing that vet402 answers BLOCK for is left out. Empty when there is none, or when vet402 could not read them.",
+            "description": "Up to three records of different listings near this URL. Since 2026-12-28. about opens each row and says that the record belongs to a different listing. They do not change recommendation. A listing that vet402 answers BLOCK for is left out. Empty when there is none, or when vet402 could not read them. recommendation is on a row whose path is close to the URL you sent.",
             "items": {
               "properties": {
                 "about": {
@@ -2038,11 +2042,18 @@
                   "nullable": true,
                   "type": "string"
                 },
+                "recommendation": {
+                  "enum": [
+                    "ALLOW",
+                    "WARN"
+                  ],
+                  "type": "string"
+                },
                 "record_url": {
                   "type": "string"
                 },
                 "relation": {
-                  "description": "other_network is the same URL and method on another network. other_method is the same URL with another method. path_template is a path pattern, such as /v1/tokens/:id, that this URL fits. same_host is another URL on the same host.",
+                  "description": "other_network is the same URL and method on another network, other_method the same URL with another method, path_template a path pattern, such as /v1/tokens/:id, that this URL fits, and same_host another URL on the host.",
                   "enum": [
                     "other_network",
                     "other_method",
@@ -3321,7 +3332,6 @@
         "type": "object"
       },
       "EndpointRef": {
-        "description": "A record from the resolve family.",
         "properties": {
           "canonical_url": {
             "format": "uri",
@@ -5595,7 +5605,7 @@
         "type": "string"
       },
       "ResolveResult": {
-        "description": "`query.kind` says how `q` was read; the optional keys follow from it — url → resource + endpoints, domain → endpoints, address / payee_id → endpoints + payees, tx → settlement (+ resource when attributed). Measurement identifiers only, never a recommendation.",
+        "description": "`query.kind` says how `q` was read; the optional keys follow from it — url → resource + endpoints, domain → endpoints, address / payee_id → endpoints + payees, tx → settlement (+ resource when attributed). exact_match false means the url has no listing, and endpoints lists others on its host. Measurement identifiers only, never a recommendation.",
         "properties": {
           "disclaimer": {
             "type": "string"
@@ -5605,6 +5615,12 @@
               "$ref": "#/components/schemas/EndpointRef"
             },
             "type": "array"
+          },
+          "exact_match": {
+            "enum": [
+              false
+            ],
+            "type": "boolean"
           },
           "method_fallback": {
             "description": "Since 2026-12-16. Present only on `GET /api/v1/resolve` with a `method` and a URL `q`, when no row exists for that method and the same canonical URL is listed under another method. `resource` stays absent. When several other-method rows exist, the row is picked in a fixed order: listed first, then the earliest first seen, then the row id. When `resource` is absent and `method_fallback` is present, the catalog lists this URL under another method only. Do not use that listing's decision as is for a payment with the requested method (for example a POST payment). `/api/v1/check`, presign and the MCP tools do not use this key.",
@@ -5629,7 +5645,7 @@
             "type": "object"
           },
           "not_found": {
-            "description": "Present when a url, domain, address or payee_id was not found. `endpoints` is then an empty array. `reason` is `not_in_catalog`: the catalog is read from public x402 discovery listings, so an endpoint missing from it has not been measured, which is not a finding about it. `next` links to the API reference. `listing_sources` names each source vet402 reads listings from, with the UTC times its syncs start (the field was added on 2026-10-21). A CDP Bazaar sync that stops early adds the pages it read and not the rest. The Circle x402 discovery is read on the same run as the MPP directory. There is no application or fee. `documentation` links to the FAQ section on why an endpoint is not listed and how a listing gets into the CDP Bazaar and the Circle x402 discovery.",
+            "description": "Present when a url, domain, address or payee_id was not found. `endpoints` is then an empty array. `reason` is `not_in_catalog`: the catalog is read from public x402 discovery listings, so an endpoint missing from it has not been measured, which is not a finding about it. `next` links to the API reference. `listing_sources` names each source vet402 reads listings from, with the UTC times its syncs start. A CDP Bazaar sync that stops early adds the pages it read and not the rest. The Circle x402 discovery is read on the same run as the MPP directory. There is no application or fee. `documentation` links to the FAQ section on why an endpoint is not listed and how a listing gets into the CDP Bazaar and the Circle x402 discovery.",
             "properties": {
               "documentation": {
                 "example": "https://vet402.com/faq#not-listed",
@@ -5700,6 +5716,9 @@
             ],
             "type": "object"
           },
+          "note": {
+            "type": "string"
+          },
           "payees": {
             "items": {
               "$ref": "#/components/schemas/PayeeRef"
@@ -5736,7 +5755,7 @@
             "$ref": "#/components/schemas/SettlementRef"
           },
           "settlement_not_found": {
-            "description": "Present only when `query.kind` is `tx` and no settlement was found. Raw settlement rows are kept for a 7-day window; older days are folded into daily (payee, payer) aggregates, so census counts stay exact while individual receipts are no longer stored. Absence of a settlement therefore does not mean the transaction never happened.",
+            "description": "Present only when `query.kind` is `tx` and no settlement was found. Raw settlement rows are kept for a 7-day window, and older days are folded into daily (payee, payer) aggregates. Absence of a settlement does not mean the transaction never happened.",
             "properties": {
               "note": {
                 "type": "string"
@@ -6451,7 +6470,7 @@
         "type": "object"
       },
       "SettlementRef": {
-        "description": "One indexed settlement, with its attribution and wash flag.",
+        "description": "One indexed settlement.",
         "properties": {
           "amount": {
             "description": "Smallest units, as a decimal string.",
@@ -6957,11 +6976,11 @@
         "description": "A listing from another seller for the same use. The full payer decision said ALLOW for it in the last 5 minutes, and vet402 bought from it with delivery in the last 30 days. One listing per seller host, and the checked seller's host is never listed. Ranked by delivered count, then last delivery time, then URL. No facilitator, chain, wallet or price term goes into the order.",
         "properties": {
           "deliveredCount": {
-            "description": "Delivered vet402 purchases in the rolling 30-day window.",
+            "description": "Delivered purchases in 30 days.",
             "type": "integer"
           },
           "host": {
-            "description": "Seller host (same rule as /sellers).",
+            "description": "Seller host.",
             "type": "string"
           },
           "inputShapeHash": {
@@ -6970,17 +6989,16 @@
             "type": "string"
           },
           "lastDeliveredAt": {
-            "description": "Timestamp of the latest delivered purchase in the window (UTC).",
+            "description": "The latest of them.",
             "format": "date-time",
             "type": "string"
           },
           "network": {
-            "description": "Primary catalog network (CAIP-2 when known).",
             "nullable": true,
             "type": "string"
           },
           "resourceUrl": {
-            "description": "https catalog URL of the listing.",
+            "description": "The listing's URL.",
             "type": "string"
           }
         },
@@ -9896,7 +9914,7 @@
     },
     "/api/v1/check": {
       "get": {
-        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame record (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`). `summary` comes first: `answer`, `do` and `next`.\nThis route does not read the payTo, asset or amount of a 402, so an ALLOW gives `do: compare_first`.\nA WARN never clears a payment: `next` says to hold it and ask the person, or `do` is `do_not_pay`.\nNo record gives `do: ask_user`. It is no sign for or against the seller, so your user decides.\nPay only when the 402 you hold matches `verified_terms`. `do: pay` comes from the MCP tool, which reads them.\nA 400, a 503 and a 429 `rate_limited` carry a `summary` that says the URL was not checked. The 402\n`keyless_daily_limit` has no `summary`. It is the price of one vet402 check, and the 402 of the seller is separate.\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 1,000 calls per IP each UTC day are free on `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`, counted together. The /check page and the MCP tools except check_x402_seller have a separate count of 100. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\nEach 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in\n`host_lookup_daily`, with no IP address, URL path, query or API key.\n`url` is an https URL (up to 2048 characters), like MCP `check_x402_seller`. Without\n`https://`, a domain name and path such as `api.exa.ai/search` is read as https, and the\nanswer names the https URL. `http://`, localhost, an IP address, a port without `https://`,\nan internationalized domain name (non-ASCII or `xn--`) without `https://`, `user:pass@host` and `//host`\nare 400 `invalid_url`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`, `not_read` (the names it did not read) and, when it asks for the\nsame thing, `call` (the request with the names it reads). A spending limit such as `max_usd` is not\nread here. `GET /api/v1/resources/{resourceId}/decision` reads\n`max_per_tx_usd` with `amount_usd`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen receipt signing is on, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nit is off, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed. An invalid Bearer key is treated as keyless: the\naccount block list does not apply and the response carries\n`x-vet402-key: invalid`. Only a valid key applies the account block\nlist, which can return BLOCK. A request that sends an Authorization\nheader gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402\nchecked and refused), `ignored` (not a Bearer key) or `unchecked` (the\nkey store could not be read). An invalid key is not a 401 here: the\nanswer is still returned, and the 200 body carries `api_key` with\n`status: \"invalid\"`, `used: false`, a `message` and links to manage or\nget a key. Keyed routes such as `GET /api/v1/decision` answer 401\n`invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
+        "description": "Key-less REST twin of the hosted MCP tool `check_x402_seller`. Returns the\nsame record (`recommendation`, `delivery`, the five\nlatest purchases with explorer links, `verified_terms`,\n`verified_pay_to_by_network`, `listing_sources`). `summary` comes first: `answer`, `do` and `next`.\nThis route does not read the payTo, asset or amount of a 402, so an ALLOW gives `do: compare_first`.\nA WARN never clears a payment: `next` says to hold it and ask the person, or `do` is `do_not_pay`. With no `verified_terms` to compare, `do` is `ask_user`.\nNo record gives `do: ask_user`. It is no sign for or against the seller, so your user decides.\nPay only when the 402 you hold matches `verified_terms`. `do: pay` comes from the MCP tool, which reads them.\nA 400, a 503 and a 429 `rate_limited` carry a `summary` that says the URL was not checked. The 402\n`keyless_daily_limit` has no `summary`. It is the price of one vet402 check, and the 402 of the seller is separate.\nUses the same cached readers as `POST /mcp` tools/call. Counts against the\nsame per-IP rate limit as `GET /api/v1/resolve`.\nWithout an API key, the first 1,000 calls per IP each UTC day are free on `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`, counted together. The /check page and the MCP tools except check_x402_seller have a separate count of 100. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.\nAfter that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.\nResponses are not shared\nacross callers (`Cache-Control: private, no-store`) because\n`RateLimit-Remaining` is per IP.\nEach 200 answer adds 1 to a count per UTC day, host name of `url` and caller kind in\n`host_lookup_daily`, with no IP address, URL path, query or API key.\n`url` is an https URL (up to 2048 characters), like MCP `check_x402_seller`. Without\n`https://`, a domain name and path such as `api.exa.ai/search` is read as https, and the\nanswer names the https URL. `http://`, localhost, an IP address, a port without `https://`,\nan internationalized domain name (non-ASCII or `xn--`) without `https://`, `user:pass@host` and `//host`\nare 400 `invalid_url`.\nOptional `method` is an HTTP method name (1–10 letters), like `/resolve`.\nOptional `network` is a CAIP-2 id or a published slug (`base`, `solana`).\nWhen several catalog listings share the same URL and method (siblings), vet402\npicks one primary listing: if `network` is set, the primary is the first-listed\n**active** row on that chain (`status = 'active'`, then oldest `first_seen_at`,\nthen `id`). If that chain has no active listing, `recommendation` is null,\n`network_unmatched` is true, and the other listings are in `same_resource_listings`.\nWhen `network` is omitted, the primary prefers an **active** listing on the SDK\ndefault chain (Base, `eip155:8453`) before the same pick order across all siblings.\nA pinned `endpoint` id (keyless `GET /api/v1/check` only) always answers that listing,\nregardless of `network`.\nNo query parameters other than `url`, `method`, `network`, and (keyless check\nonly) `endpoint`; duplicates or unknown names are 400 `invalid_query` with\n`allowed`, `not_read` (the names it did not read) and, when it asks for the\nsame thing, `call` (the request with the names it reads). A spending limit such as `max_usd` is not\nread here. `GET /api/v1/resources/{resourceId}/decision` reads\n`max_per_tx_usd` with `amount_usd`. Bad `url` is 400 `invalid_url`; bad `method` is 400\n`invalid_method`; bad `network` is 400 `invalid_network`. Store read errors\nare 503 `temporarily_unavailable` (`Cache-Control: no-store`).\nWhen receipt signing is on, the body also carries receipt\n(input_sha256, verdict, as_of, signer, signature). POST\n/api/v1/receipts/verify checks that signature with no API key. When\nit is off, receipt is omitted and the rest of the body\nstays as it is.\nNo API key is needed. An invalid Bearer key is treated as keyless: the\naccount block list does not apply and the response carries\n`x-vet402-key: invalid`. Only a valid key applies the account block\nlist, which can return BLOCK. A request that sends an Authorization\nheader gets `x-vet402-key` back: `valid`, `invalid` (a Bearer key vet402\nchecked and refused), `ignored` (not a Bearer key) or `unchecked` (the\nkey store could not be read). An invalid key is not a 401 here: the\nanswer is still returned, and the 200 body carries `api_key` with\n`status: \"invalid\"`, `used: false`, a `message` and links to manage or\nget a key. Keyed routes such as `GET /api/v1/decision` answer 401\n`invalid_api_key` for the same key.\nA request with no Authorization header gets no `x-vet402-key`, and its\n200 body carries `api_key` with `get` and `adds` (where a free key helps).\n",
         "operationId": "checkX402Seller",
         "parameters": [
           {
@@ -11636,7 +11654,7 @@
     },
     "/api/v1/diagnose": {
       "get": {
-        "description": "Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once\nthrough its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest\npayable accept, and one fix line per check. verdict is about the format\nof the 402. ALLOW reads the 402 only and\nmeans its format passed. It is not a verdict that the URL is safe to\npay. what_this_checked and payment_record open the answer\nand say so. For the purchase record, use GET /api/v1/check. method is GET or POST.\nsigning_params warns when an EIP-3009 exact offer on an EVM chain has no\nusable maxTimeoutSeconds, extra.name, or extra.version.\n20 requests a minute per IP, and 6 a minute per seller host, counted across callers. The fetch stops at 10 seconds and 64 KB.\nPrivate addresses are refused with unsafe_target. A completed read may\nbe cached for 60 seconds. A failed live read is not stored. A listed\nURL also points at GET /api/v1/check. This route does not pay.\n",
+        "description": "Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once\nthrough its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest\npayable accept, and one fix line per check. verdict is about the format\nof the 402. ALLOW reads the 402 only and\nmeans its format passed. It is not a verdict that the URL is safe to\npay. what_this_checked and payment_record open the answer\nand say so. For the purchase record, use GET /api/v1/check. method is GET or POST.\nsigning_params warns when an EIP-3009 exact offer on an EVM chain has no\nusable maxTimeoutSeconds, extra.name, or extra.version.\n20 requests a minute per IP, and 6 a minute per seller host, counted across callers. The fetch stops at 10 seconds and 64 KB.\nAddresses that are not public are refused with unsafe_target, and reason and message say more. A completed read may\nbe cached for 60 seconds. A failed live read is not stored. A listed\nURL also points at GET /api/v1/check. This route does not pay.\n",
         "operationId": "diagnoseX402Url",
         "parameters": [
           {
@@ -11738,6 +11756,13 @@
                       },
                       "type": "array"
                     },
+                    "offers_by_network": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "The cheapest offer that passes these checks on each chain, such as 0.01 USDC. Present when network was not sent and offers on two or more chains pass.",
+                      "type": "object"
+                    },
                     "payment_record": {
                       "description": "Says that the purchase record was not read for this answer, and where to read it.",
                       "type": "string"
@@ -11788,7 +11813,27 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QueryErrorResponse"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/QueryErrorResponse"
+                    },
+                    {
+                      "properties": {
+                        "message": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "description": "With unsafe_target. not_a_public_name is read from the URL alone. name_not_reachable: the name does not resolve, or it or a redirect leads to an address that is not public or leaves https.",
+                          "enum": [
+                            "not_a_public_name",
+                            "name_not_reachable"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
@@ -12256,7 +12301,7 @@
     },
     "/api/v1/find": {
       "get": {
-        "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a job in plain words. Returns up to three sellers that passed the delivery rule, or up to\n`limit` (1 to 10) when it is sent.\nThe handler keeps listings that fit the job and orders them by that fit, then by the\nWilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only\nstore read per use word aggregates paid attempts, applies the 80% delivered cutoff,\nmatches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool\nbefore that ranking. A job that names a listed use, such as news or exchange rate, takes one\nread instead, on the URL path, of up to 500 listings. MCP `find_x402_sellers`\nuses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the\ntool `limit`). Exactly one of `url` or `q` is required. Unknown or\nduplicate query names are 400 `invalid_query` with `allowed` and `not_read`, whose `did_you_mean` names the parameter to send for\na common guess such as `max_price` or `network`. Each alternative carries `call_with`: how to call that\nseller, built from its catalog entry when vet402 holds no example of its own. When no seller comes back,\n`no_match` says why. Bad `url` is 400\n`invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are\n503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same\ncache headers as `GET /api/v1/check`. `https://vet402.com/find/weather` returns the same\nfirst three sellers as plain text, with the job after `/find/`, and uses the same per-minute limit. Listings with no vet402 paid test in the window do not\nappear as alternatives.\n",
+        "description": "Key-less REST read of alternative listings for the same use as a pasted https URL\nor a job in plain words. Returns up to three sellers that passed the delivery rule, or up to\n`limit` (1 to 10) when it is sent.\nThe handler keeps listings that fit the job and orders them by that fit, then by the\nWilson 95% lower bound, then by deliveries, then by the latest paid test. One find-only\nstore read per use word aggregates paid attempts, applies the 80% delivered cutoff,\nmatches that use word on those listings, orders by Wilson lower bound, and LIMITs the pool\nbefore that ranking. A job that names a listed use, such as news or exchange rate, takes one\nread instead, on the URL path, of up to 500 listings. MCP `find_x402_sellers`\nuses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the\ntool `limit`). Exactly one of `url` or `q` is required. Unknown or\nduplicate query names are 400 `invalid_query` with `allowed` and `not_read`, whose `did_you_mean` names the parameter to send for\na common guess such as `max_price`. Each alternative carries `call_with`: how to call that\nseller, built from its catalog entry when vet402 holds no example of its own. When no seller comes back,\n`no_match` says why. Bad `url` is 400\n`invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are\n503 `temporarily_unavailable` (`Cache-Control: no-store`). Successful reads use the same\ncache headers as `GET /api/v1/check`. `https://vet402.com/find/weather` returns the same\nfirst three sellers as plain text, with the job after `/find/`, and uses the same per-minute limit. Listings with no vet402 paid test in the window do not\nappear as alternatives.\n",
         "operationId": "findX402Alternatives",
         "parameters": [
           {
@@ -12327,6 +12372,16 @@
             "description": "A chain you hold an asset on, as a CAIP-2 id or a slug such as base. Send it together with pay_asset. For each use word the handler reads up to 500\ncandidates that meet the delivered bar, then leaves out listings whose 402 does not accept that\nasset on that chain. Each listing kept carries a pay_with object. One of the two alone, or an\nunknown chain, is 400 invalid_pay_with with reason.\n",
             "in": "query",
             "name": "pay_network",
+            "required": false,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Another name for pay_network. Without pay_asset, vet402 takes the first asset it knows on that chain, and pay_with names it.\n",
+            "in": "query",
+            "name": "network",
             "required": false,
             "schema": {
               "maxLength": 128,
@@ -12606,7 +12661,7 @@
                             "type": "string"
                           },
                           "match": {
-                            "description": "Words of q in the URL path or description of this row. Not on GET /api/v1/paid/find.",
+                            "description": "Words of q in the URL path or description of this row. not_matched has words of q that are in neither. url_adds has words the URL joins to a word of your job, such as leetspeak in leetspeak-translator. Not on GET /api/v1/paid/find.",
                             "items": {
                               "type": "string"
                             },
@@ -12623,6 +12678,12 @@
                             "description": "The rank to call when this seller does not deliver. Null on the last.",
                             "nullable": true,
                             "type": "integer"
+                          },
+                          "not_matched": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
                           },
                           "others_30d": {
                             "description": "On-chain payments to this listing from other wallets. Payments by vet402, by measuring services and by wallets tied to the seller are left out. Some chains are not indexed, so 0 is no proof of no buyers. Not on GET /api/v1/paid/find.",
@@ -12751,6 +12812,12 @@
                             "format": "uri",
                             "type": "string"
                           },
+                          "url_adds": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
                           "wilson_lower_bound": {
                             "description": "Present on each alternative when the Protect ranking filters are on (off by default), including plain find with no discovery filter.",
                             "type": "number"
@@ -12789,7 +12856,7 @@
                       "type": "string"
                     },
                     "checked_not_shown": {
-                      "description": "Checked listings, not BLOCK, that did not fit within the limit. A WARN listing moves behind the ALLOW ones, so it can be counted here while a lower ranked ALLOW listing is shown.",
+                      "description": "Checked listings that did not fit the limit.",
                       "properties": {
                         "allow": {
                           "type": "integer"
@@ -12809,7 +12876,7 @@
                       "type": "object"
                     },
                     "excluded_block": {
-                      "description": "Listings left out because GET /api/v1/check answers BLOCK for them. Counts the candidates vet402 checked for this answer (the first ones up to the limit, 3 more when one of them is not ALLOW, and up to two more reads when a BLOCK row leaves the top). Another method or network of the same URL can still be in alternatives.",
+                      "description": "Listings left out for a BLOCK. Counts the candidates vet402 checked for this answer.",
                       "type": "integer"
                     },
                     "how_to_use": {
@@ -22555,7 +22622,7 @@
                 }
               }
             },
-            "description": "Counts by previous result, one vote shares, the changed pairs, scope and limits"
+            "description": "Counts, shares, scope and limits"
           },
           "429": {
             "description": "Rate limited"

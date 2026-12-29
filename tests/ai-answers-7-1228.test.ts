@@ -55,7 +55,7 @@ test("答えの 1 文目は do と同じ事を言い、判定の語より先に�
     ["compare_first", {}, {}],
     ["compare_first", {}, { ...same, amount: "9000" }],
     ["compare_first", {}, same, true],
-    ["compare_first", { verified_terms: null, verified_pay_to_by_network: [] }, {}],
+    ["ask_user", { verified_terms: null, verified_pay_to_by_network: [] }, {}],
     ["compare_first", { verified_terms: { ...TERMS, network: "hedera:mainnet" } }, {}],
     ["compare_first", { recommendation: "WARN" }, {}],
     ["do_not_pay", { recommendation: "WARN", reason_codes: ["l1_latest_failed"] }, {}],

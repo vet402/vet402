@@ -17,20 +17,38 @@ export function originToCheckUrl(origin: string): string | null {
 
 export type TrustQuery = { origin: string; payTo?: string | null; chain?: string };
 
-export async function buildSignedTrustScoreView(
-  query: TrustQuery,
+type CheckSellerOutput = Awaited<ReturnType<typeof checkSeller>>;
+export type OriginTrustRead = { chain: string; seller: CheckSellerOutput; verdict: TrustScoreViewUnsigned["verdict"] };
+
+/** The verdict of an origin: check on its root URL with GET. null when the origin is not a URL or the read failed. */
+export async function readOriginTrust(
+  query: Pick<TrustQuery, "origin" | "chain">,
   deps: CheckSellerDeps,
-): Promise<TrustScoreViewUnsigned | null> {
+): Promise<OriginTrustRead | null> {
   const url = originToCheckUrl(query.origin);
   if (!url) return null;
   const chain = query.chain?.trim() || "eip155:8453";
-  const now = new Date();
-  let seller;
+  let seller: CheckSellerOutput;
   try {
     seller = await checkSeller(deps, { url, method: "GET", network: chain });
   } catch {
     return null;
   }
+  if (seller.not_in_catalog) return { chain, seller, verdict: "UNKNOWN" };
+  const recommendation = seller.recommendation ?? "WARN";
+  const verdict =
+    recommendation === "ALLOW" || recommendation === "WARN" || recommendation === "BLOCK" ? recommendation : "UNKNOWN";
+  return { chain, seller, verdict };
+}
+
+export async function buildSignedTrustScoreView(
+  query: TrustQuery,
+  deps: CheckSellerDeps,
+): Promise<TrustScoreViewUnsigned | null> {
+  const now = new Date();
+  const read = await readOriginTrust(query, deps);
+  if (!read) return null;
+  const { chain, seller, verdict } = read;
   const asOf = now.toISOString();
   const ttlSeconds = Math.min(BRIDGE.trustTtlMaxSeconds, 600);
   const payTo = query.payTo?.trim().toLowerCase() ?? null;
@@ -41,7 +59,7 @@ export async function buildSignedTrustScoreView(
       origin: query.origin.trim(),
       payTo: payTo && /^0x[0-9a-f]{40}$/.test(payTo) ? payTo : null,
       chain,
-      verdict: "UNKNOWN",
+      verdict,
       score: null,
       evidence: { settled: 0, delivered: 0, notDelivered: 0, resultUnseen: 0, inconclusive4xx: 0 },
       asOf,
@@ -55,11 +73,6 @@ export async function buildSignedTrustScoreView(
   const delivered = delivery?.delivered ?? 0;
   const settledNotDelivered = delivery?.settled_not_delivered ?? 0;
   const resultUnseen = delivery?.result_unseen ?? 0;
-  const recommendation = seller.recommendation ?? "WARN";
-  const verdict =
-    recommendation === "ALLOW" || recommendation === "WARN" || recommendation === "BLOCK"
-      ? recommendation
-      : "UNKNOWN";
 
   const judged = findJudgedAttempts({ paidAttempts30d: attempts, resultUnseen30d: resultUnseen });
   const score =

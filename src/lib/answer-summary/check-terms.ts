@@ -45,14 +45,25 @@ function refundsRead(refunds: Refunds | null | undefined, network: string | null
   return read.includes(canonicalNetworkId(network)) ? {} : { refunds: null, refunds_not_read: "network" };
 }
 
-/** 元の答えは共有の控えに載るので、書き換えずに写しを返す。記録の無い答えには、読み方の説明を足さない。 */
-export function withReadableTerms<T extends { recommendation: string | null; verified_terms: Terms | null; refunds?: Refunds | null; l1_purchases?: { network: string | null }[]; verified_pay_to_by_network?: { network: string }[] }>(
+/** 送られた URL のクエリが、答えた掲載の URL に無い時だけ言う。 */
+export const QUERY_NOT_JUDGED = "The query you sent is not part of canonical_url. The verdict is about that listing, whatever the query.";
+
+function queryNote(asked: string | undefined, listed: string | null | undefined): { note?: string } {
+  if (!asked || !listed || !URL.canParse(asked) || !URL.canParse(listed)) return {};
+  const { search } = new URL(asked);
+  return search !== "" && new URL(listed).search !== search ? { note: QUERY_NOT_JUDGED } : {};
+}
+
+/** 元の答えは共有の控えに載るので、書き換えずに写しを返す。asked は聞かれた URL。記録の無い答えには、読み方の説明を足さない。 */
+export function withReadableTerms<T extends { recommendation: string | null; canonical_url?: string | null; note?: string | null; verified_terms: Terms | null; listed_terms?: { network: string } | null; refunds?: Refunds | null; l1_purchases?: { network: string | null }[]; verified_pay_to_by_network?: { network: string }[] }>(
   out: T,
+  asked?: string,
 ): T & { how_to_read?: string; refunds_not_read?: "network" } {
   return {
     ...(out.recommendation === null ? {} : { how_to_read: CHECK_HOW_TO_READ + (/[1-9]/.test(out.refunds?.paid_units ?? "") ? PAID_UNITS_TEXT : "") + ("receipt" in out ? RECEIPT_TEXT : "") }),
     ...out,
-    ...refundsRead(out.refunds, out.verified_terms?.network ?? out.l1_purchases?.[0]?.network),
+    ...(out.recommendation !== null && !out.note ? queryNote(asked, out.canonical_url) : {}),
+    ...refundsRead(out.refunds, out.verified_terms?.network ?? out.l1_purchases?.[0]?.network ?? out.listed_terms?.network),
     ...(out.verified_terms ? { verified_terms: readable(out.verified_terms) } : {}),
     ...(out.verified_pay_to_by_network ? { verified_pay_to_by_network: out.verified_pay_to_by_network.map(named) } : {}),
   };

@@ -14,8 +14,8 @@ import { ACCEPTS_HTML_PATTERN } from "./accept";
 export const ENTRY_PATH = "/index.md";
 export const ENTRY_ALIASES = ["/index.html.md", "/AGENTS.md", "/skill.md"] as const;
 
-/** /docs/<page>.md で読める頁。index は /docs.md。sdk と sdk-program は文字だけの頁で HTML 版は無い。 */
-export const DOCS_MD_PAGES = ["index", "api", "mcp", "safe-pay", "receipts", "after-payment", "catalogs", "sdk", "sdk-program"] as const;
+/** /docs/<page>.md で読める頁。index は /docs.md。sdk・sdk-program・sellers は文字だけの頁で HTML 版は無い。 */
+export const DOCS_MD_PAGES = ["index", "api", "mcp", "safe-pay", "receipts", "after-payment", "catalogs", "sdk", "sdk-program", "sellers"] as const;
 export type DocsMdPage = (typeof DOCS_MD_PAGES)[number];
 
 /** Accept で選ばれた答えだと route に伝える印。付いていたら no-store で返す（同じ URL に HTML もあるため）。 */
@@ -37,6 +37,9 @@ export const MD_ROUTE_PREFIX = "/md";
 const ERROR_PAGE = /^\/errors\/[a-z0-9-]+$/;
 const RECORD_PAGE = /^\/observatory\/e\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+/** 売り手の頁（ホスト名は点を含む。/sellers/plan などの固定の頁は当たらない）。 */
+const SELLER_HOST_PAGE = /^\/sellers\/[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i;
+
 /** 記録の頁の文字の道。名指しの /observatory/e/<id>.md は id の形を見ずに渡し、違う形は route が 404 を返す。 */
 export function namedRecordMarkdownPath(pathname: string): string | null {
   const id = /^\/observatory\/e\/([^/]+)\.md$/.exec(pathname)?.[1];
@@ -44,7 +47,7 @@ export function namedRecordMarkdownPath(pathname: string): string | null {
 }
 
 /** .md だけが在り、同じ住所の頁が無い物と、人のブラウザを送る頁。道具には .md と同じ文字を返す。 */
-export const TEXT_ONLY_PAGES: Readonly<Record<string, string>> = { "/docs/sdk": "/docs/safe-pay", "/docs/sdk-program": "/docs/safe-pay" };
+export const TEXT_ONLY_PAGES: Readonly<Record<string, string>> = { "/docs/sdk": "/docs/safe-pay", "/docs/sdk-program": "/docs/safe-pay", "/docs/sellers": "/sellers" };
 
 /**
  * 文字だけの版が無い公開の頁。`<頁>.md` には、同じ住所から .md を取れば頁が開くと案内する（src/proxy.ts）。
@@ -83,9 +86,10 @@ export function isMdOfPageWithoutMd(pathname: string): boolean {
 
 /** 文字で読みたい相手（Accept の名指しか、道具の User-Agent）に返す文字の道。無ければ null。 */
 export function markdownPathFor(pathname: string): string | null {
+  if (isMdOfPageWithoutMd(pathname)) return null;
   if (pathname === "/") return ENTRY_PATH;
   if (pathname === "/docs") return "/docs/md/index";
-  if ((PAGES_WITH_MD as readonly string[]).includes(pathname) || ANSWER_PATHS.includes(pathname) || ERROR_PAGE.test(pathname) || RECORD_PAGE.test(pathname)) return `${MD_ROUTE_PREFIX}${pathname}`;
+  if ((PAGES_WITH_MD as readonly string[]).includes(pathname) || ANSWER_PATHS.includes(pathname) || ERROR_PAGE.test(pathname) || RECORD_PAGE.test(pathname) || SELLER_HOST_PAGE.test(pathname)) return `${MD_ROUTE_PREFIX}${pathname}`;
   const page = /^\/docs\/([a-z-]+)$/.exec(pathname)?.[1];
   return page && page !== "index" && (DOCS_MD_PAGES as readonly string[]).includes(page) ? `/docs/md/${page}` : null;
 }
