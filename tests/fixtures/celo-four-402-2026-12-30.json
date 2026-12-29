@@ -1,0 +1,361 @@
+{
+ "anon-2026-12-30-celo-index-report": {
+  "x402Version": 2,
+  "error": "Payment required",
+  "resource": {
+   "url": "https://anon.sterntalerapp.xyz/v1/index/report",
+   "description": "Celo x402 Index: measured economic report of the Celo x402 economy (volume, payers, sellers, concentration, gas, payment-circuit share, independent demand). Aggregates only. Optional days=0.25..30.",
+   "mimeType": "application/json"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "100000",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xA137b7886F13B9903564B7B9236d12a7A7732E0f",
+    "maxTimeoutSeconds": 60,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "100000",
+    "asset": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+    "payTo": "0xA137b7886F13B9903564B7B9236d12a7A7732E0f",
+    "maxTimeoutSeconds": 60,
+    "extra": {
+     "name": "Tether USD",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "100000",
+    "asset": "0xD2ab3C9A02DBBAB236BfEC45D1d755DF4267F771",
+    "payTo": "0xA137b7886F13B9903564B7B9236d12a7A7732E0f",
+    "maxTimeoutSeconds": 60,
+    "extra": {
+     "name": "Tether America USD",
+     "version": "1"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "info": {
+     "input": {
+      "type": "http",
+      "queryParams": {
+       "days": "2"
+      },
+      "method": "GET"
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "version": "0.1.0",
+       "totals": {
+        "settlements": 7490,
+        "gmvUsd": 26476
+       },
+       "circuit": {
+        "gmvShare": 0.99
+       }
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "properties": {
+      "input": {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "properties": {
+          "days": {
+           "type": "string",
+           "pattern": "^\\d{1,2}(\\.\\d{1,2})?$"
+          }
+         }
+        }
+       },
+       "required": [
+        "type",
+        "method"
+       ],
+       "additionalProperties": false
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object"
+        }
+       },
+       "required": [
+        "type"
+       ]
+      }
+     },
+     "required": [
+      "input"
+     ]
+    }
+   }
+  }
+ },
+ "vigia-2026-12-30-celo-check": {
+  "x402Version": 1,
+  "error": "X-PAYMENT header is required",
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "celo",
+    "maxAmountRequired": "10000",
+    "resource": "/api/check",
+    "description": "Vigía pre-signing check",
+    "mimeType": "application/json",
+    "payTo": "0xA92fa55fA1a1E70334B6351Bc6457BEA6C8aeda2",
+    "maxTimeoutSeconds": 60,
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "celo",
+    "maxAmountRequired": "10000",
+    "resource": "/api/check",
+    "description": "Vigía pre-signing check",
+    "mimeType": "application/json",
+    "payTo": "0xA92fa55fA1a1E70334B6351Bc6457BEA6C8aeda2",
+    "maxTimeoutSeconds": 60,
+    "asset": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+    "extra": {
+     "name": "Tether USD",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "celo",
+    "maxAmountRequired": "10000",
+    "resource": "/api/check",
+    "description": "Vigía pre-signing check",
+    "mimeType": "application/json",
+    "payTo": "0xA92fa55fA1a1E70334B6351Bc6457BEA6C8aeda2",
+    "maxTimeoutSeconds": 60,
+    "asset": "0xD2ab3C9A02DBBAB236BfEC45D1d755DF4267F771",
+    "extra": {
+     "name": "Tether America USD",
+     "version": "1"
+    }
+   }
+  ]
+ },
+ "penny-2026-12-30-celo-quote": {
+  "x402Version": 2,
+  "error": "Payment required",
+  "resource": {
+   "url": "https://penny-celo-fx.netlify.app/api/quote?from=USDT&to=NGN&amount=100",
+   "description": "Live FX quote between two currencies (stablecoins, local fiat stablecoins, CELO) from the Textile tickers feed. Query: from, to, amount.",
+   "mimeType": "application/json"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1000",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xC766D0De525d2e39c1b21D2062E57D47cA4d2127",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "amount": "1000",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0x455F7c3D91bD41B72060A23df0a291a1f9E88c35",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1000",
+    "asset": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+    "payTo": "0xC766D0De525d2e39c1b21D2062E57D47cA4d2127",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "Tether USD",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "2000000000000000000",
+    "asset": "0x0DC4F92879B7670e5f4e4e6e3c801D229129D90D",
+    "payTo": "0xC766D0De525d2e39c1b21D2062E57D47cA4d2127",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "Peso Argentino",
+     "version": "1",
+     "assetTransferMethod": "permit2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "6000000000000000",
+    "asset": "0xD76f5Faf6888e24D9F04Bf92a0c8B921FE4390e0",
+    "payTo": "0xC766D0De525d2e39c1b21D2062E57D47cA4d2127",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "Real Brasileño",
+     "version": "1",
+     "assetTransferMethod": "permit2"
+    }
+   }
+  ],
+  "extensions": {
+   "eip2612GasSponsoring": {
+    "info": {
+     "description": "The facilitator sponsors the EIP-2612 permit to Permit2.",
+     "version": "1"
+    }
+   }
+  }
+ },
+ "open-rails-2026-12-30-celo-block": {
+  "x402Version": 2,
+  "error": "PAYMENT-SIGNATURE header is required",
+  "resource": {
+   "url": "https://open-rails-data-agent.shablony-pro.workers.dev/celo/block",
+   "description": "Latest Celo block number via eth_blockNumber.",
+   "mimeType": "application/json",
+   "serviceName": "open-rails-data-agent",
+   "tags": [
+    "celo",
+    "data",
+    "x402"
+   ],
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "network": {
+      "type": "string",
+      "enum": [
+       "mainnet",
+       "sepolia"
+      ]
+     }
+    }
+   },
+   "outputSchema": {
+    "type": "object"
+   }
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "500",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0x5a8DbD4788584f9C4B59eB64087a1A18fc2f7952",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "500",
+    "asset": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+    "payTo": "0x5a8DbD4788584f9C4B59eB64087a1A18fc2f7952",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "Tether USD",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "500",
+    "asset": "0xD2ab3C9A02DBBAB236BfEC45D1d755DF4267F771",
+    "payTo": "0x5a8DbD4788584f9C4B59eB64087a1A18fc2f7952",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "Tether America USD",
+     "version": "1"
+    }
+   }
+  ],
+  "extensions": {
+   "builder-code": {
+    "info": {
+     "a": "celo_d77d36f60ddb"
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "properties": {
+      "a": {
+       "type": "string",
+       "pattern": "^[a-z0-9_]{1,32}$"
+      },
+      "w": {
+       "type": "string",
+       "pattern": "^[a-z0-9_]{1,32}$"
+      },
+      "s": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "array",
+         "items": {
+          "type": "string"
+         }
+        }
+       ]
+      }
+     }
+    }
+   }
+  }
+ }
+}
