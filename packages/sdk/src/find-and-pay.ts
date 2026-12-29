@@ -23,7 +23,7 @@
 import { DEFAULT_API_URL } from "./index.js";
 import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
-import type { SpendLedger } from "./spend-ledger.js";
+import { spendLedgerCallStart, type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayAttempt, type SafePayOptions, type SafePayResult } from "./safe-pay.js";
 import { profileForCaip2 } from "./chain-profile.js";
 import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, reportLedgerJob, type PaymentState } from "./payment-guard.js";
@@ -76,6 +76,8 @@ export type FindAndPayOptions = {
   maxResponseBytes?: number;
   responseBodyTimeoutMs?: number;
   spendLedger?: SpendLedger;
+  /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+  callStart?: SpendLedgerCallStart;
 };
 
 /**
@@ -472,6 +474,7 @@ async function findAndPayOnce(
 ): Promise<FindAndPayResult> {
   const query = readSource(source);
   const { maxMicros, maxCandidates, checkTimeoutMs } = validate(options);
+  const callStart = options.callStart ?? (options.spendLedger === undefined ? undefined : await spendLedgerCallStart(options.spendLedger));
   const fetchFn = options.fetch ?? globalThis.fetch;
   const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
   const params = new URLSearchParams();
@@ -543,6 +546,7 @@ async function findAndPayOnce(
     // A store the caller made is a fresh job, so what this process remembers for other jobs does not hold it.
     ...(options.signatureStore === undefined ? {} : { journalScope: options.signatureStore }),
     ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+    ...(callStart === undefined ? {} : { callStart }),
     ...(jobKeyHex === null ? {} : { jobKeys: [jobKeyHex] }),
     fetch: fetchFn,
     checkTimeoutMs,

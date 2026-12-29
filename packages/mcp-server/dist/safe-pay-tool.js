@@ -125,6 +125,7 @@ async function runSafePayToolCore(input, deps) {
             ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
             ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
             ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
+            ...(deps.callStart === undefined ? {} : { callStart: deps.callStart }),
             ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
             ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
         });

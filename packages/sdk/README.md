@@ -240,7 +240,7 @@ The answer is read to its end before the call returns, so the status describes w
 
 The defaults are 100 MiB and 120 seconds. Raise them for a seller with larger or slower answers.
 
-Two purchases of the same request that run at the same time count as one: the second stops with `previous_payment_pending`. To buy the same thing several times at once, give each purchase its own `idempotencyKey`.
+With a shared `spendLedger`, two purchases of the same request that run at the same time count as one, in one process or in several. One of them pays. The other stops with `previous_payment_pending`, or with `previous_payment_settled` when the payment finished after that call started. Without a ledger, a call is held while the earlier payment is still open. To buy the same thing several times at once, give each purchase its own `idempotencyKey`.
 
 Another process on the same machine can pay twice for the same URL when neither call names an `idempotencyKey` and neither uses a shared `paymentJournal` or spend ledger. The example under [Retrying the same job](#retrying-the-same-job-idempotencykey) is a working pattern: the same key on every retry and a journal that survives a restart.
 

@@ -68,7 +68,7 @@ import { CHAIN_PROFILES, profileFor, profileForCaip2 } from "./chain-profile.js"
 import { clientIdentityHeaders } from "./user-agent.js";
 import { assertSellerRequest, CLOCK_SKEW_NOTICE_SECONDS, clockSkewSeconds, readChallengeHeader, sellerErrorReason, sellerRequestInit, } from "./seller-request.js";
 import { answerNotDeliveredCodes, checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, claimPayment, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, spendLedgerRequestKey, } from "./payment-guard.js";
-import { ledgerTestnetForNetwork } from "./spend-ledger.js";
+import { ledgerTestnetForNetwork, spendLedgerCallStart } from "./spend-ledger.js";
 import { vet402LimitReasonCode } from "./vet402-limit.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer } from "./paid-answer.js";
 // ENSIP-29 の拒否語（Tokyo B6）。`ens-reasons.ts` は何も import しない語彙だけのモジュールなので静的 import でよい。
@@ -506,13 +506,14 @@ export function payerDecisionUrl(q) {
  * 1本の JSONL へ追記される（下の {@link appendDecision}）。
  */
 export async function payOrRefuse(input) {
+    const callStart = input.callStart ?? (input.spendLedger === undefined ? undefined : await spendLedgerCallStart(input.spendLedger));
     // 0x の経路の署名者欄は、内部では常に値を持つ（Solana の呼び手には触れたら throw する番兵を置く）。
     // 判定の中で `account` を「無いかもしれない値」として扱わないため——型の上でも EVM の経路は 1 行も変えない。
     const facts = {
         method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, svmLastValidBlockHeight: null, svmSignedSlot: null, settlement: null, responseStatus: null,
         sellerError: null, clockSkewSeconds: null, afterClaim: null,
     };
-    const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT }, facts).catch(async (error) => {
+    const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT, ...(callStart === undefined ? {} : { callStart }) }, facts).catch(async (error) => {
         // 署名の後に投げてはいけない。投げると、払ったかもしれない事が呼び手に伝わらず、上限にも数えられない。
         const signed = facts.authorization !== null || facts.svmBlockhash !== null;
         if (facts.afterClaim === null || !signed)
@@ -1280,6 +1281,7 @@ async function decideAndPay(input, facts) {
                 deliveryRate: deliveryRateOf(decision),
             },
             ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
+            ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
         };
     const guard = {
         key: requestKey,

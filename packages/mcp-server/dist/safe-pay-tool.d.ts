@@ -1,5 +1,5 @@
 import { type PaidContent, type ToolPaymentState } from "./paid-content.js";
-import type { SpendLedger } from "@vet402/sdk";
+import type { SpendLedger, SpendLedgerCallStart } from "@vet402/sdk";
 export declare const SAFE_PAY_BODY_PREVIEW_CHARS = 20000;
 /** JSON-RPC of the payment chain, read when it is unclear whether a payment went through. */
 export declare const PAYMENT_RPC_URL_ENV = "VET402_PAYMENT_RPC_URL";
@@ -40,6 +40,8 @@ export type SafePayToolDeps = {
     /** Where signed payments are remembered across restarts. Undefined keeps them in memory. */
     paymentJournal?: unknown;
     spendLedger?: SpendLedger;
+    /** What the spend ledger held when the tool call started. */
+    callStart?: SpendLedgerCallStart;
     additionalSpendReasonCodes?: string[];
     /** Set only by MCP stdio handlers in index.ts when the installed SDK supports ack. */
     holdUntilAcknowledged?: boolean;

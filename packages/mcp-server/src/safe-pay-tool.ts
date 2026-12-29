@@ -33,7 +33,7 @@ import {
 import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
-import type { SafePayJournal, SpendLedger } from "@vet402/sdk";
+import type { SafePayJournal, SpendLedger, SpendLedgerCallStart } from "@vet402/sdk";
 import { spendSummaryExtras } from "./spend-ledger-notes.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
@@ -103,6 +103,8 @@ export type SafePayToolDeps = {
   /** Where signed payments are remembered across restarts. Undefined keeps them in memory. */
   paymentJournal?: unknown;
   spendLedger?: SpendLedger;
+  /** What the spend ledger held when the tool call started. */
+  callStart?: SpendLedgerCallStart;
   additionalSpendReasonCodes?: string[];
   /** Set only by MCP stdio handlers in index.ts when the installed SDK supports ack. */
   holdUntilAcknowledged?: boolean;
@@ -253,6 +255,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       ...(deps.env[PAYMENT_RPC_URL_ENV] ? { rpcUrl: deps.env[PAYMENT_RPC_URL_ENV] } : {}),
       ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
       ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
+      ...(deps.callStart === undefined ? {} : { callStart: deps.callStart }),
       ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
       ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true as const } : {}),
     });

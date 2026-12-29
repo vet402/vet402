@@ -24,7 +24,7 @@
 import { CHAIN_PROFILES, type ChainProfile } from "./chain-profile.js";
 import { type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
 import { type SellerRequest, type SellerRequestBody } from "./seller-request.js";
-import { SpendLedgerRefusal, type ReservePaymentRuleContext, type SpendLedger, type SpendLedgerRow } from "./spend-ledger.js";
+import { SpendLedgerRefusal, type ReservePaymentRuleContext, type SpendLedger, type SpendLedgerCallStart, type SpendLedgerRow } from "./spend-ledger.js";
 export { SpendLedgerRefusal };
 /**
  * "paid": the money moved. "may_have_paid": a signed payment exists and may have settled or may still settle.
@@ -77,6 +77,7 @@ export type SpendLedgerGuardFacts = {
         jobKey: string;
         quoteIssuedAtMs?: number;
     };
+    callStart?: SpendLedgerCallStart;
 };
 export type PaymentCheck = {
     kind: "used";

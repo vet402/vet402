@@ -458,6 +458,7 @@ async function payIfTrustedCore(input, notes) {
             ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
             ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
             ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
+            ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
             ...(input.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
             maxResponseBytes: MAX_CONTENT_BYTES,
             responseBodyTimeoutMs: READ_LIMIT_MS,

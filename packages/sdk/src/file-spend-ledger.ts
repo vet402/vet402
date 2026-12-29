@@ -11,6 +11,7 @@ import {
   finishPaymentOnLedger,
   isMaxPerDaySpendRule,
   ledgerInfraShouldBlockWhenRulesOptional,
+  finishedPaymentsOnLedger,
   openPaymentsOnLedger,
   parseSpendLedgerFile,
   pickExpiredPendingForReconcile,
@@ -390,6 +391,20 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
     return readLedgerOrThrow();
   }
 
+  /** Null when the ledger cannot be read. */
+  async function readRowsWithoutLock(): Promise<SpendLedgerRow[] | null> {
+    await waitBeforeReadingPaymentStores();
+    try {
+      // No lock: the file is replaced in one step, so a read sees one whole version of it.
+      return (await readLedgerOrThrow()).rows;
+    } catch {
+      const { lstat } = await import("node:fs/promises");
+      // A file stands where a folder of this path would be, so there is no ledger.
+      const code = await lstat(ledgerPath).then(() => undefined, errnoCode);
+      return code === "ENOTDIR" ? [] : null;
+    }
+  }
+
   async function reconcileExpiredOutsideLock(nowMs: number, options: ReservePaymentOptions | undefined): Promise<boolean> {
     if (options?.reconcileExpiredPending === undefined) return false;
     const ledger0 = await readLedgerUnlocked();
@@ -565,16 +580,12 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
       }
     },
     listOpenPayments: async () => {
-      await waitBeforeReadingPaymentStores();
-      try {
-        // No lock: the file is replaced in one step, so a read sees one whole version of it.
-        return { ok: true as const, rows: openPaymentsOnLedger((await readLedgerOrThrow()).rows, clock()) };
-      } catch {
-        const { lstat } = await import("node:fs/promises");
-        // A file stands where a folder of this path would be, so there is no ledger.
-        const code = await lstat(ledgerPath).then(() => undefined, errnoCode);
-        return code === "ENOTDIR" ? { ok: true as const, rows: [] } : { ok: false as const };
-      }
+      const rows = await readRowsWithoutLock();
+      return rows === null ? { ok: false as const } : { ok: true as const, rows: openPaymentsOnLedger(rows, clock()) };
+    },
+    listFinishedPayments: async () => {
+      const rows = await readRowsWithoutLock();
+      return rows === null ? { ok: false as const } : { ok: true as const, ids: finishedPaymentsOnLedger(rows, clock()) };
     },
     recordAnswerSavedPath: async (input) => {
       try {

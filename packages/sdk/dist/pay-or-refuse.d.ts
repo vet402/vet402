@@ -4,7 +4,7 @@ import { type ChainProfile, type ChainProfileName } from "./chain-profile.js";
 import { type SellerRequestBody } from "./seller-request.js";
 import { spendLedgerRequestKey, type AskedPayment, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
-import { type SpendLedger } from "./spend-ledger.js";
+import { type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import { type AuthCaptureOptions, type AuthCaptureReceipt } from "./auth-capture.js";
 import type { EnsAttestationPolicy, EnsOfferCheck } from "./ens-attestation.js";
 import type { EnsReadClients } from "./ens-read.js";
@@ -401,6 +401,8 @@ export type PayOrRefuseBaseInput = {
     journalScope?: object;
     /** Shared spend ledger. When omitted, behavior matches builds without ledger support. */
     spendLedger?: SpendLedger;
+    /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+    callStart?: SpendLedgerCallStart;
     /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
     jobKeys?: string[];
     /**

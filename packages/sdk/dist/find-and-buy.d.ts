@@ -1,7 +1,7 @@
 import { type FindBuySource } from "./find-buy-job.js";
 import type { SafePayAttempt, SafePayCandidate, SafePayRefundRequest, SafePayResult } from "./safe-pay.js";
 import { createFindBuyQuoteStore, type FindBuyQuoteStore } from "./file-find-buy-quote-store.js";
-import { type SpendLedger } from "./spend-ledger.js";
+import { type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import type { SessionSpendReserve } from "./session-spend-reserve.js";
 import { type SafePayOptions } from "./safe-pay.js";
 import { type FindLeftOut } from "./find-buy-candidates.js";
@@ -60,6 +60,8 @@ export type FindAndBuyOptions = {
     account: SafePayOptions["account"];
     spendDir: string;
     spendLedger: SpendLedger;
+    /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+    callStart?: SpendLedgerCallStart;
     quoteId?: string;
     maxUsd?: number;
     maxPerTxCeilingUsd?: number;

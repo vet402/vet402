@@ -1,6 +1,7 @@
 import { type PaidContent, type ToolPaymentState } from "./paid-content.js";
 import { type SafePaySigner } from "./safe-pay-tool.js";
 import { type SpendLedgerSetup } from "./spend-ledger-env.js";
+import type { SpendLedgerCallStart } from "@vet402/sdk";
 export type FindAndPayMode = "quote" | "buy";
 /** Used by the tool and by the server handler. A call without `mode` never signs. */
 export declare const DEFAULT_FIND_AND_PAY_MODE: FindAndPayMode;
@@ -16,6 +17,8 @@ export type FindAndPayToolDeps = {
     env: Record<string, string | undefined>;
     signer: SafePaySigner | null;
     spendSetup: SpendLedgerSetup;
+    /** What the spend ledger held when the tool call started. */
+    callStart?: SpendLedgerCallStart;
     loadSdk?: () => Promise<Record<string, unknown>>;
     fetch?: typeof fetch;
     additionalSpendReasonCodes?: string[];

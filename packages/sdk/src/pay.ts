@@ -27,7 +27,7 @@ import {
   type PayReceipt,
   type PayerAccount,
 } from "./pay-or-refuse.js";
-import type { SpendLedger } from "./spend-ledger.js";
+import { spendLedgerCallStart, type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 import { assertAnswerLimits } from "./paid-answer.js";
@@ -114,6 +114,8 @@ export type PayOptions = {
   journalScope?: object;
   /** Optional shared spend ledger (see `createFileSpendLedger`). */
   spendLedger?: SpendLedger;
+  /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+  callStart?: SpendLedgerCallStart;
   /** Linked job keys for cross-URL pending checks (sha256 hex). */
   jobKeys?: string[];
   quotedAccept?: PayOrRefuseBaseInput["quotedAccept"];
@@ -296,6 +298,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
   const resource = String(url);
   if (new URL(resource).protocol !== "https:") throw new Error("invalid_url: the seller URL must use https");
   if (!options || options.account === undefined || options.account === null) throw new Error("invalid_payer: pass account");
+  const callStart = options.callStart ?? (options.spendLedger === undefined ? undefined : await spendLedgerCallStart(options.spendLedger));
   const maxUsd = options.maxUsd ?? DEFAULT_MAX_PER_TX_USD;
   if (typeof maxUsd !== "number" || !Number.isFinite(maxUsd) || maxUsd <= 0) throw new Error("invalid_max_usd: pass a positive number");
   const requestTimeoutMs = assertBoundedTimeoutMs(
@@ -637,6 +640,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
       ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
       ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+      ...(callStart === undefined ? {} : { callStart }),
       ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
       ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
       ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),

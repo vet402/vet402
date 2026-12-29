@@ -272,6 +272,7 @@ async function runFindAndPayToolCore(input, deps) {
         payResult = await buyFindAndBuy(source, {
             ...baseOpts,
             spendLedger: ledger,
+            ...(deps.callStart === undefined ? {} : { callStart: deps.callStart }),
             sessionSpend,
             ...(input.quoteId !== undefined ? { quoteId: input.quoteId } : {}),
             ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),

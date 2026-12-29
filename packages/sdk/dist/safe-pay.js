@@ -35,6 +35,7 @@
  * - With `confirmations` above 0, a paid call waits for that many blocks on the settlement transaction and
  *   reports it in `confirmation`. 0 (default) reads nothing from the chain.
  */
+import { spendLedgerCallStart } from "./spend-ledger.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_API_URL } from "./index.js";
@@ -372,6 +373,7 @@ export async function safePay(url, init, options) {
     if (new URL(original).protocol !== "https:")
         throw new Error("invalid_url: the seller URL must use https");
     const { maxMicros, maxAttempts, checkTimeoutMs, confirmations, confirmationTimeoutMs } = validateOptions(options);
+    const callStart = options.callStart ?? (options.spendLedger === undefined ? undefined : await spendLedgerCallStart(options.spendLedger));
     const fallback = options.fallback ?? "same-use";
     const onDegraded = options.onDegraded ?? "stop";
     const network = options.network ?? "base";
@@ -544,6 +546,7 @@ export async function safePay(url, init, options) {
             ...(memoryScope === null ? {} : { journalScope: memoryScope }),
             ...(payJournal === null ? {} : { paymentJournal: payJournal }),
             ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+            ...(callStart === undefined ? {} : { callStart }),
             ...(jobKeys === undefined ? {} : { jobKeys }),
             ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
             fetch: capturingFetch(baseFetch, apiBase, target, checkTimeoutMs, expect, cap),

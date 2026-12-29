@@ -1,4 +1,4 @@
-import type { SpendLedger } from "./spend-ledger.js";
+import { type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import { type SafePayOptions } from "./safe-pay.js";
 import { type PaymentState } from "./payment-guard.js";
 import type { SafePayJournalRecord } from "./safe-pay-journal.js";
@@ -48,6 +48,8 @@ export type FindAndPayOptions = {
     maxResponseBytes?: number;
     responseBodyTimeoutMs?: number;
     spendLedger?: SpendLedger;
+    /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+    callStart?: SpendLedgerCallStart;
 };
 /**
  * Why a remembered signature must not be signed again.

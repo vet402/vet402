@@ -19,7 +19,7 @@ export { findAndPay, createFindAndPaySignatureStore, DEFAULT_FIND_AND_PAY_MAX_CA
 export { quoteFindAndBuy, buyFindAndBuy, createFindBuyQuoteStore, createSessionSpendReserve, resolveMaxPerTxUsd, shouldTryNextFindBuyCandidate, } from "./find-and-buy.js";
 export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger } from "./file-spend-ledger.js";
-export { SpendLedgerRefusal, APPROVAL_HOLD_TTL_MS, approvalHoldExpiresAtMs, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
+export { SpendLedgerRefusal, spendLedgerCallStart, APPROVAL_HOLD_TTL_MS, approvalHoldExpiresAtMs, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
 export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, paymentRequestKey, } from "./payment-guard.js";
 export { acknowledgePayment, recordAnswerSavedPath, } from "./acknowledge-payment.js";
 export { isLocalHost } from "./local-host.js";

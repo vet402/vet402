@@ -16,7 +16,7 @@
  */
 import { type ChainProfileName } from "./chain-profile.js";
 import { type PayOrRefuseBaseInput, type PayReceipt, type PayerAccount } from "./pay-or-refuse.js";
-import type { SpendLedger } from "./spend-ledger.js";
+import { type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import { type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 /** Appended to `summary` on {@link PayResult} when vet402 answered `network_unmatched` (reason codes stay unchanged). */
@@ -80,6 +80,8 @@ export type PayOptions = {
     journalScope?: object;
     /** Optional shared spend ledger (see `createFileSpendLedger`). */
     spendLedger?: SpendLedger;
+    /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+    callStart?: SpendLedgerCallStart;
     /** Linked job keys for cross-URL pending checks (sha256 hex). */
     jobKeys?: string[];
     quotedAccept?: PayOrRefuseBaseInput["quotedAccept"];

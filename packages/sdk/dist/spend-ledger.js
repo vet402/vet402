@@ -498,12 +498,8 @@ function keysForCollision(row) {
     return [...new Set(keys)];
 }
 export function pendingCollisionRefusalCode(collision, allowRepeatPayment) {
-    if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
+    if (collision.state === "settled" && !allowRepeatPayment)
         return "previous_payment_settled";
-    }
-    if (collision.state === "settled" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {
-        return "previous_payment_settled";
-    }
     return "previous_payment_pending";
 }
 function rowMatchesFindBuyJob(row, jobKey, nowMs) {
@@ -567,14 +563,39 @@ export function findDeliveredJobKeyBlock(rows, jobKey, nowMs) {
     }
     return null;
 }
-export function findPendingCollision(rows, requestKey, jobKeys, nowMs, allowRepeatPayment = false, findBuy) {
+/** The rows of {@link SpendLedger.listFinishedPayments}: settled, and not holding their request any more. */
+export function finishedPaymentsOnLedger(rows, nowMs) {
+    return rows
+        .filter((row) => row.kind !== "approval_hold" && row.state === "settled" && !isSpendRowPending(row, nowMs))
+        .map((row) => row.id);
+}
+/** Take this first in a paying call, before anything that waits. Never throws. */
+export async function spendLedgerCallStart(ledger) {
+    const atMs = Date.now();
+    try {
+        const listed = await ledger.listFinishedPayments?.();
+        return { atMs, finishedIds: listed?.ok === true ? listed.ids : null };
+    }
+    catch {
+        return { atMs, finishedIds: null };
+    }
+}
+/** Ids and not times: a clock that is set back, or two events in one millisecond, change nothing. */
+function settledDuringCall(row, start) {
+    if (start === undefined || row.kind === "approval_hold" || row.state !== "settled")
+        return false;
+    return start.finishedIds === null ? row.updatedAt >= start.atMs : !start.finishedIds.includes(row.id);
+}
+export function findPendingCollision(rows, requestKey, jobKeys, nowMs, allowRepeatPayment = false, findBuy, callStart) {
     const probe = new Set([requestKey, ...jobKeys]);
     for (const row of rows) {
-        if (!isSpendRowPending(row, nowMs))
+        const during = settledDuringCall(row, callStart);
+        if (!during && !isSpendRowPending(row, nowMs))
             continue;
         if (allowRepeatPayment && row.state === "settled")
             continue;
-        if (findBuy !== undefined
+        if (!during
+            && findBuy !== undefined
             && row.jobKeys.includes(findBuy.jobKey)
             && row.state === "settled"
             && findBuy.quoteIssuedAtMs !== undefined
@@ -767,7 +788,7 @@ export function reservePaymentOnLedger(ledger, input) {
             };
         }
     }
-    const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat, input.findBuy);
+    const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat, input.findBuy, input.callStart);
     if (collision !== null) {
         if (collision.kind === "approval_hold" && isApprovalHoldActive(collision, input.nowMs)) {
             return { ok: false, refusal: new SpendLedgerRefusal("approval_pending", { pendingRow: collision }) };

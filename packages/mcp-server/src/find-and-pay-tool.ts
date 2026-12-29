@@ -22,7 +22,7 @@ import { mcpSessionSpendBridge } from "./session-spend-bridge.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { applyEarlierPayment } from "./earlier-payment.js";
 import { watchSignatures } from "./signature-watch.js";
-import type { SpendLedger } from "@vet402/sdk";
+import type { SpendLedger, SpendLedgerCallStart } from "@vet402/sdk";
 import { KEYLESS_DAILY_LIMIT_HINT } from "./pro-keyless-hint.js";
 
 export type FindAndPayMode = "quote" | "buy";
@@ -43,6 +43,8 @@ export type FindAndPayToolDeps = {
   env: Record<string, string | undefined>;
   signer: SafePaySigner | null;
   spendSetup: SpendLedgerSetup;
+  /** What the spend ledger held when the tool call started. */
+  callStart?: SpendLedgerCallStart;
   loadSdk?: () => Promise<Record<string, unknown>>;
   fetch?: typeof fetch;
   additionalSpendReasonCodes?: string[];
@@ -454,6 +456,7 @@ async function runFindAndPayToolCore(input: FindAndPayToolInput, deps: FindAndPa
     payResult = await buyFindAndBuy(source, {
       ...baseOpts,
       spendLedger: ledger,
+      ...(deps.callStart === undefined ? {} : { callStart: deps.callStart }),
       sessionSpend,
       ...(input.quoteId !== undefined ? { quoteId: input.quoteId } : {}),
       ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true as const } : {}),

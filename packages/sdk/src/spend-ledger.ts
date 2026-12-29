@@ -539,12 +539,7 @@ export function pendingCollisionRefusalCode(
   collision: SpendLedgerRow,
   allowRepeatPayment: boolean,
 ): "previous_payment_pending" | "previous_payment_settled" {
-  if (collision.state === "settled" && collision.delivered === false && !allowRepeatPayment) {
-    return "previous_payment_settled";
-  }
-  if (collision.state === "settled" && collision.delivered === true && collision.answerPending === true && !allowRepeatPayment) {
-    return "previous_payment_settled";
-  }
+  if (collision.state === "settled" && !allowRepeatPayment) return "previous_payment_settled";
   return "previous_payment_pending";
 }
 
@@ -614,6 +609,40 @@ export function findDeliveredJobKeyBlock(
   return null;
 }
 
+/**
+ * What the ledger held when a paying call started. A payment that was finished by then does not hold the call. One that
+ * finishes later ran at the same time, so it counts as this purchase.
+ */
+export type SpendLedgerCallStart = {
+  atMs: number;
+  /** Ids of the payments that were finished. Null when the ledger could not say, and then `atMs` is compared. */
+  finishedIds: readonly string[] | null;
+};
+
+/** The rows of {@link SpendLedger.listFinishedPayments}: settled, and not holding their request any more. */
+export function finishedPaymentsOnLedger(rows: readonly SpendLedgerRow[], nowMs: number): string[] {
+  return rows
+    .filter((row) => row.kind !== "approval_hold" && row.state === "settled" && !isSpendRowPending(row, nowMs))
+    .map((row) => row.id);
+}
+
+/** Take this first in a paying call, before anything that waits. Never throws. */
+export async function spendLedgerCallStart(ledger: SpendLedger): Promise<SpendLedgerCallStart> {
+  const atMs = Date.now();
+  try {
+    const listed = await ledger.listFinishedPayments?.();
+    return { atMs, finishedIds: listed?.ok === true ? listed.ids : null };
+  } catch {
+    return { atMs, finishedIds: null };
+  }
+}
+
+/** Ids and not times: a clock that is set back, or two events in one millisecond, change nothing. */
+function settledDuringCall(row: SpendLedgerRow, start: SpendLedgerCallStart | undefined): boolean {
+  if (start === undefined || row.kind === "approval_hold" || row.state !== "settled") return false;
+  return start.finishedIds === null ? row.updatedAt >= start.atMs : !start.finishedIds.includes(row.id);
+}
+
 export function findPendingCollision(
   rows: SpendLedgerRow[],
   requestKey: string,
@@ -621,13 +650,16 @@ export function findPendingCollision(
   nowMs: number,
   allowRepeatPayment = false,
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number },
+  callStart?: SpendLedgerCallStart,
 ): SpendLedgerRow | null {
   const probe = new Set([requestKey, ...jobKeys]);
   for (const row of rows) {
-    if (!isSpendRowPending(row, nowMs)) continue;
+    const during = settledDuringCall(row, callStart);
+    if (!during && !isSpendRowPending(row, nowMs)) continue;
     if (allowRepeatPayment && row.state === "settled") continue;
     if (
-      findBuy !== undefined
+      !during
+      && findBuy !== undefined
       && row.jobKeys.includes(findBuy.jobKey)
       && row.state === "settled"
       && findBuy.quoteIssuedAtMs !== undefined
@@ -666,6 +698,8 @@ export type ReservePaymentInput = {
   rulesEnforced: boolean;
   allowRepeatPayment?: boolean;
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
+  /** From {@link spendLedgerCallStart}. Without it, a payment that finished during the call does not hold it. */
+  callStart?: SpendLedgerCallStart;
 };
 
 export type ReservePaymentResult =
@@ -861,6 +895,7 @@ export function reservePaymentOnLedger(
     input.nowMs,
     allowRepeat,
     input.findBuy,
+    input.callStart,
   );
   if (collision !== null) {
     if (collision.kind === "approval_hold" && isApprovalHoldActive(collision, input.nowMs)) {
@@ -1200,4 +1235,9 @@ export type SpendLedger = {
    * Without this method a call that stops before it signs says "may_have_paid", because it cannot look.
    */
   listOpenPayments?(): Promise<{ ok: true; rows: SpendLedgerRow[] } | { ok: false }>;
+  /**
+   * Ids of the settled payments that do not hold their request any more. Reads only, and does not wait for a writer.
+   * Without this method {@link spendLedgerCallStart} has only the time to compare.
+   */
+  listFinishedPayments?(): Promise<{ ok: true; ids: string[] } | { ok: false }>;
 };

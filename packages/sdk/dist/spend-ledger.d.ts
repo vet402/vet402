@@ -122,10 +122,23 @@ export declare function pendingCollisionRefusalCode(collision: SpendLedgerRow, a
 export declare function findFindBuyJobBlock(rows: SpendLedgerRow[], jobKey: string, nowMs: number, quoteIssuedAtMs?: number): SpendLedgerRow | null;
 /** @deprecated Use {@link findFindBuyJobBlock}. Kept for older mutation id "delivered-job-block". */
 export declare function findDeliveredJobKeyBlock(rows: SpendLedgerRow[], jobKey: string, nowMs: number): SpendLedgerRow | null;
+/**
+ * What the ledger held when a paying call started. A payment that was finished by then does not hold the call. One that
+ * finishes later ran at the same time, so it counts as this purchase.
+ */
+export type SpendLedgerCallStart = {
+    atMs: number;
+    /** Ids of the payments that were finished. Null when the ledger could not say, and then `atMs` is compared. */
+    finishedIds: readonly string[] | null;
+};
+/** The rows of {@link SpendLedger.listFinishedPayments}: settled, and not holding their request any more. */
+export declare function finishedPaymentsOnLedger(rows: readonly SpendLedgerRow[], nowMs: number): string[];
+/** Take this first in a paying call, before anything that waits. Never throws. */
+export declare function spendLedgerCallStart(ledger: SpendLedger): Promise<SpendLedgerCallStart>;
 export declare function findPendingCollision(rows: SpendLedgerRow[], requestKey: string, jobKeys: string[], nowMs: number, allowRepeatPayment?: boolean, findBuy?: {
     jobKey: string;
     quoteIssuedAtMs?: number;
-}): SpendLedgerRow | null;
+}, callStart?: SpendLedgerCallStart): SpendLedgerRow | null;
 /** Caller context for spend rules. Amount for caps is always taken from {@link ReservePaymentInput.amountMicros}. */
 export type ReservePaymentRuleContext = Omit<SpendIntent, "amountUsd">;
 export type ReservePaymentInput = {
@@ -152,6 +165,8 @@ export type ReservePaymentInput = {
         jobKey: string;
         quoteIssuedAtMs?: number;
     };
+    /** From {@link spendLedgerCallStart}. Without it, a payment that finished during the call does not hold it. */
+    callStart?: SpendLedgerCallStart;
 };
 export type ReservePaymentResult = {
     ok: true;
@@ -288,6 +303,16 @@ export type SpendLedger = {
     listOpenPayments?(): Promise<{
         ok: true;
         rows: SpendLedgerRow[];
+    } | {
+        ok: false;
+    }>;
+    /**
+     * Ids of the settled payments that do not hold their request any more. Reads only, and does not wait for a writer.
+     * Without this method {@link spendLedgerCallStart} has only the time to compare.
+     */
+    listFinishedPayments?(): Promise<{
+        ok: true;
+        ids: string[];
     } | {
         ok: false;
     }>;

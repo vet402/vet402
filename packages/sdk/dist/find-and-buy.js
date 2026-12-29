@@ -9,7 +9,7 @@ import { readFindBuyQuoteLedger } from "./find-buy-ledger-gate.js";
 import { checkVet402Resource } from "./vet402-resource-check.js";
 import { probeSellerQuote402 } from "./find-buy-quote-probe.js";
 import { createFindBuyQuoteStore, QUOTE_TTL_MS, quoteMatchesJob, validateQuoteId, } from "./file-find-buy-quote-store.js";
-import { isSpendRowPending, parseSpendLedgerFile, SpendLedgerRefusal, } from "./spend-ledger.js";
+import { isSpendRowPending, parseSpendLedgerFile, SpendLedgerRefusal, spendLedgerCallStart, } from "./spend-ledger.js";
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
@@ -683,6 +683,7 @@ export async function buyFindAndBuy(source, options) {
     };
 }
 async function buyOnce(source, options) {
+    const callStart = options.callStart ?? (await spendLedgerCallStart(options.spendLedger));
     let norm;
     try {
         norm = normalizeFindBuySource(source);
@@ -792,6 +793,7 @@ async function buyOnce(source, options) {
         fetch: fetchFn,
         checkTimeoutMs,
         spendLedger: options.spendLedger,
+        callStart,
         ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
         jobKeys: [jobKey],
         network: "base",

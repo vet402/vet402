@@ -95,7 +95,7 @@ import {
   type SpendLedgerGuardFacts,
 } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
-import { ledgerTestnetForNetwork, type SpendLedger, type SpendLedgerRow } from "./spend-ledger.js";
+import { ledgerTestnetForNetwork, spendLedgerCallStart, type SpendLedger, type SpendLedgerCallStart, type SpendLedgerRow } from "./spend-ledger.js";
 import { vet402LimitReasonCode } from "./vet402-limit.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer, type AnswerReading, type PaidAnswer } from "./paid-answer.js";
 // ENSIP-29 の拒否語（Tokyo B6）。`ens-reasons.ts` は何も import しない語彙だけのモジュールなので静的 import でよい。
@@ -585,6 +585,8 @@ export type PayOrRefuseBaseInput = {
   journalScope?: object;
   /** Shared spend ledger. When omitted, behavior matches builds without ledger support. */
   spendLedger?: SpendLedger;
+  /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+  callStart?: SpendLedgerCallStart;
   /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
   jobKeys?: string[];
   /**
@@ -1112,13 +1114,14 @@ export function payerDecisionUrl(q: {
  * 1本の JSONL へ追記される（下の {@link appendDecision}）。
  */
 export async function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseResult> {
+  const callStart = input.callStart ?? (input.spendLedger === undefined ? undefined : await spendLedgerCallStart(input.spendLedger));
   // 0x の経路の署名者欄は、内部では常に値を持つ（Solana の呼び手には触れたら throw する番兵を置く）。
   // 判定の中で `account` を「無いかもしれない値」として扱わないため——型の上でも EVM の経路は 1 行も変えない。
   const facts: ReceiptFacts = {
     method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, svmLastValidBlockHeight: null, svmSignedSlot: null, settlement: null, responseStatus: null,
     sellerError: null, clockSkewSeconds: null, afterClaim: null,
   };
-  const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT }, facts).catch(async (error: unknown) => {
+  const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT, ...(callStart === undefined ? {} : { callStart }) }, facts).catch(async (error: unknown) => {
     // 署名の後に投げてはいけない。投げると、払ったかもしれない事が呼び手に伝わらず、上限にも数えられない。
     const signed = facts.authorization !== null || facts.svmBlockhash !== null;
     if (facts.afterClaim === null || !signed) throw error;
@@ -1978,6 +1981,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
             deliveryRate: deliveryRateOf(decision),
           },
           ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
+          ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
         };
   const guard: GuardContext = {
     key: requestKey,

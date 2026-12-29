@@ -106,6 +106,7 @@ import type {
   PayPolicy,
   PayRefuseReason,
   SpendLedger,
+  SpendLedgerCallStart,
   SvmPayerAccount,
 } from "@vet402/sdk";
 import { spendSummaryExtras } from "./spend-ledger-notes.js";
@@ -262,6 +263,8 @@ export type PayIfTrustedInput = {
   holdUntilAcknowledged?: boolean;
   /** Shared spend ledger (both payment tools use the same instance). */
   spendLedger?: SpendLedger;
+  /** What the spend ledger held when the tool call started. */
+  callStart?: SpendLedgerCallStart;
   /** For spend-rule refusal summaries (which ceiling stopped). */
   ceilingResolution?: MaxPerTxUsdResolution;
   /** Infra notices when there is no live ledger (e.g. DIR=off peek). */
@@ -718,6 +721,7 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
     ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
+    ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
     ...(input.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true as const } : {}),
     maxResponseBytes: MAX_CONTENT_BYTES,
     responseBodyTimeoutMs: READ_LIMIT_MS,

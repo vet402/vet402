@@ -13,7 +13,7 @@ import { MAX_CONTENT_CHARS, PAID_CONTENT_DIR_ENV } from "./paid-content.js";
 import { paymentJournalFromEnv, PAYMENT_JOURNAL_ENV } from "./payment-journal.js";
 import { approvalLinkFeatureEnabled, enrichEarlyRefusalPayload, enrichToolPayloadWithApproval, readSellerOffer } from "./approval-request.js";
 import { BASE_MAINNET_NETWORK, refusedOnlyByCeiling, SOLANA_MAINNET_NETWORK, SOLANA_PAYEE_RE } from "./pay-if-trusted.js";
-import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup, spendLedgerForLookup } from "./spend-ledger-env.js";
+import { formatSpendEnvMisconfigNotices, getSpendLedgerSetup, paymentCallStart, spendLedgerForLookup } from "./spend-ledger-env.js";
 import { spendLedgerEarlyRefusal, spendLedgerPeekNoticeReasonCodes } from "./spend-ledger-notes.js";
 import { PAYMENT_RPC_URL_ENV, paymentNonceFromSdkResult, runSafePayTool, SAFE_PAY_BODY_PREVIEW_CHARS } from "./safe-pay-tool.js";
 import { dropPaymentAck, installPaymentAckOnStdioTransport, paymentNonceFromPayIfTrusted, answerAckPersistFieldsFromResponse, planPaymentAckAfterTool, } from "./payment-answer-ack.js";
@@ -513,6 +513,9 @@ async function main() {
             // (KEYLESS_DECISION_PER_MINUTE per IP). Unset or blank → no Authorization header; the server's
             // own 401/429 words come back through the usual failure shape.
             // D-2: VET402_API_KEY wins. VOUCH_API_KEY stays as the fallback.
+            // First, before the wallet is read: what the ledger holds now decides which payments are earlier ones.
+            const spendSetup = await getSpendLedgerSetup(process.env);
+            const started = await paymentCallStart(spendSetup);
             const apiKey = resolveMcpBearerApiKey(process.env);
             const { signer, problem: payerProblem } = await resolveEvmPayer(process.env);
             // Solana の署名者（base58 の payee 用）。鍵と RPC は env だけから。ツール入力には存在しない。
@@ -531,7 +534,6 @@ async function main() {
             const effectivePolicy = mergePolicyFromEnv(envPolicy, policy);
             assertMcpPayPolicy(effectivePolicy);
             const cap = sessionCapUsd(process.env.VOUCH_SESSION_MAX_USD);
-            const spendSetup = await getSpendLedgerSetup(process.env);
             if (wantsPayment) {
                 const early = spendLedgerEarlyRefusal(spendSetup);
                 if (early !== null) {
@@ -617,6 +619,7 @@ async function main() {
                 svmPayerAddress: svmPayer?.signer.address ?? null,
                 allowRepeatPayment: allow_repeat_payment,
                 spendLedger: spendSetup.ledger,
+                ...started,
                 ceilingResolution: ceiling,
                 additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
                 // payer が無いなら payee と amount を渡さないが、resource は前の支払いの照会に使う。
@@ -713,6 +716,7 @@ async function main() {
     }, async ({ q, url, mode, quote_id, max_usd, max_content_chars }, extra) => {
         try {
             const spendSetup = await getSpendLedgerSetup(process.env);
+            const started = await paymentCallStart(spendSetup);
             const modeEffective = mode ?? DEFAULT_FIND_AND_PAY_MODE;
             if (modeEffective === "buy") {
                 const early = spendLedgerEarlyRefusal(spendSetup);
@@ -740,6 +744,7 @@ async function main() {
                 env: process.env,
                 signer,
                 spendSetup,
+                ...started,
                 fetch,
                 additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
                 ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true } : {}),
@@ -831,6 +836,7 @@ async function main() {
     }, async ({ url, method, body, contentType, headers, max_content_chars, allow_repeat_payment, maxUsd, fallback, maxAttempts }, extra) => {
         try {
             const spendSetup = await getSpendLedgerSetup(process.env);
+            const started = await paymentCallStart(spendSetup);
             const early = spendLedgerEarlyRefusal(spendSetup);
             if (early !== null) {
                 const earlier = await earlierForEarlyRefusal({ url, method, body, payer: (await resolveEvmPayer(process.env)).signer?.address });
@@ -853,6 +859,7 @@ async function main() {
                 fetch,
                 paymentJournal: paymentJournalFromEnv(process.env),
                 spendLedger: spendSetup.ledger,
+                ...started,
                 additionalSpendReasonCodes: spendLedgerPeekNoticeReasonCodes(spendSetup),
                 ...(holdUntilAcknowledged ? { holdUntilAcknowledged: true } : {}),
             });

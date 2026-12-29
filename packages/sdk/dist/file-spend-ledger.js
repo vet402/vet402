@@ -3,7 +3,7 @@
  */
 import { hostname } from "node:os";
 import { waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
-import { acknowledgeAnswerOnLedger, recordAnswerSavedPathOnLedger, emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, openPaymentsOnLedger, parseSpendLedgerFile, pickExpiredPendingForReconcile, beginApprovalHoldOnLedger, finalizeApprovalHoldOnLedger, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
+import { acknowledgeAnswerOnLedger, recordAnswerSavedPathOnLedger, emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, finishedPaymentsOnLedger, openPaymentsOnLedger, parseSpendLedgerFile, pickExpiredPendingForReconcile, beginApprovalHoldOnLedger, finalizeApprovalHoldOnLedger, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
 import { loadSpendRulesFile } from "./spend-rules-file.js";
 export const LEDGER_BASENAME = "ledger-v1.json";
 export const LOCK_BASENAME = "ledger.lock";
@@ -342,6 +342,20 @@ export function createFileSpendLedger(options) {
     async function readLedgerUnlocked() {
         return readLedgerOrThrow();
     }
+    /** Null when the ledger cannot be read. */
+    async function readRowsWithoutLock() {
+        await waitBeforeReadingPaymentStores();
+        try {
+            // No lock: the file is replaced in one step, so a read sees one whole version of it.
+            return (await readLedgerOrThrow()).rows;
+        }
+        catch {
+            const { lstat } = await import("node:fs/promises");
+            // A file stands where a folder of this path would be, so there is no ledger.
+            const code = await lstat(ledgerPath).then(() => undefined, errnoCode);
+            return code === "ENOTDIR" ? [] : null;
+        }
+    }
     async function reconcileExpiredOutsideLock(nowMs, options) {
         if (options?.reconcileExpiredPending === undefined)
             return false;
@@ -549,17 +563,12 @@ export function createFileSpendLedger(options) {
             }
         },
         listOpenPayments: async () => {
-            await waitBeforeReadingPaymentStores();
-            try {
-                // No lock: the file is replaced in one step, so a read sees one whole version of it.
-                return { ok: true, rows: openPaymentsOnLedger((await readLedgerOrThrow()).rows, clock()) };
-            }
-            catch {
-                const { lstat } = await import("node:fs/promises");
-                // A file stands where a folder of this path would be, so there is no ledger.
-                const code = await lstat(ledgerPath).then(() => undefined, errnoCode);
-                return code === "ENOTDIR" ? { ok: true, rows: [] } : { ok: false };
-            }
+            const rows = await readRowsWithoutLock();
+            return rows === null ? { ok: false } : { ok: true, rows: openPaymentsOnLedger(rows, clock()) };
+        },
+        listFinishedPayments: async () => {
+            const rows = await readRowsWithoutLock();
+            return rows === null ? { ok: false } : { ok: true, ids: finishedPaymentsOnLedger(rows, clock()) };
         },
         recordAnswerSavedPath: async (input) => {
             try {

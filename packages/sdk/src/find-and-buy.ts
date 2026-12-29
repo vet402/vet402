@@ -31,7 +31,9 @@ import {
   isSpendRowPending,
   parseSpendLedgerFile,
   SpendLedgerRefusal,
+  spendLedgerCallStart,
   type SpendLedger,
+  type SpendLedgerCallStart,
   type SpendLedgerRow,
 } from "./spend-ledger.js";
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
@@ -100,6 +102,8 @@ export type FindAndBuyOptions = {
   account: SafePayOptions["account"];
   spendDir: string;
   spendLedger: SpendLedger;
+  /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+  callStart?: SpendLedgerCallStart;
   quoteId?: string;
   maxUsd?: number;
   maxPerTxCeilingUsd?: number;
@@ -859,6 +863,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
 }
 
 async function buyOnce(source: FindBuySource, options: FindAndBuyOptions): Promise<FindAndBuyResult> {
+  const callStart = options.callStart ?? (await spendLedgerCallStart(options.spendLedger));
   let norm;
   try {
     norm = normalizeFindBuySource(source);
@@ -957,6 +962,7 @@ async function buyOnce(source: FindBuySource, options: FindAndBuyOptions): Promi
     fetch: fetchFn,
     checkTimeoutMs,
     spendLedger: options.spendLedger,
+    callStart,
     ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
     jobKeys: [jobKey],
     network: "base" as const,

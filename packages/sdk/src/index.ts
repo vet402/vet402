@@ -125,7 +125,9 @@ export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file-spend-ledger.js";
 export {
   SpendLedgerRefusal,
+  spendLedgerCallStart,
   type SpendLedger,
+  type SpendLedgerCallStart,
   type SpendLedgerRow,
   type SpendLedgerFailureCode,
   type ApprovalHoldInput,
