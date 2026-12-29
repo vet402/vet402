@@ -6,24 +6,29 @@
 // Payment terms (payTo, amount, network, facilitator) are not set here.
 // ============================================================
 
-export const PAID_CHECK_SERVICE_NAME = "vet402 seller check";
+export const PAID_CHECK_SERVICE_NAME = "vet402 seller reputation check";
 
 /** Bazaar keeps at most 5 tags of 32 ASCII chars each. */
 export const PAID_CHECK_TAGS = [
   "x402-seller-check",
   "verify-before-pay",
-  "delivery-evidence",
-  "test-purchase",
-  "trust",
+  "seller-reputation",
+  "endpoint-delivery-record",
+  "x402-trust",
 ] as const;
 
 /**
  * Reason to use first. No counts here: they would go stale in Bazaar, which keeps
  * the metadata of the payment that listed it. Not "each ... tx linked": some
  * settled purchases (Circle Gateway) have no per-purchase tx.
+ *
+ * Search words (2026-12-29): the CDP catalog search matches the meaning of the whole listing, so
+ * the words buyers type are here. Each word stands for a field of the answer. "reputation",
+ * "reliability" and "delivery record" are `delivery`, `history` and the purchases. The answer has no
+ * score and no fraud detection, so neither word is used.
  */
 export const PAID_CHECK_DESCRIPTION =
-  "Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.";
+  "Did this x402 seller deliver when vet402 paid it? Check an x402 seller before payment: its reputation and reliability as an endpoint delivery record, built from purchases vet402 made with its own money, transaction linked where one exists. ALLOW, WARN or BLOCK before your agent pays. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.";
 
 export const PAID_CHECK_ICON_URL = "https://vet402.com/icon.png";
 

@@ -141,7 +141,7 @@ test("402 carries this route's Bazaar doc and resource metadata, and the same te
   assert.deepEqual(body.accepts, [paymentRequirements({ amount: "2000", payTo: BASE_PAYTO })]);
   assert.equal(body.extensions.bazaar.info.input.method, "GET");
   assert.ok("url" in body.extensions.bazaar.info.input.queryParams);
-  assert.equal(body.resource.serviceName, "vet402 seller check");
+  assert.equal(body.resource.serviceName, "vet402 seller reputation check");
   assert.ok(!body.resource.description.includes("RWA"));
 });
 
