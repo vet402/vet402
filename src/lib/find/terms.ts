@@ -666,5 +666,6 @@ export function wordsInNoRow(unread: readonly string[], matches: readonly (reado
 }
 
 /** 使わなかった語がある時に、候補より前で言う。候補がその語まで満たすとは限らない。 */
-export const WORDS_NOT_USED_NOTE =
-  "vet402 did not filter by the words in words_not_used, so a seller below may not cover them. match on a row lists your words in its URL path or description.";
+export const WORDS_NOT_USED = "vet402 did not filter by the words in words_not_used, so a seller below may not cover them.";
+/** REST の行だけが match を持つ。MCP は WORDS_NOT_USED を使う。 */
+export const WORDS_NOT_USED_NOTE = `${WORDS_NOT_USED} match on a row lists your words in its URL path or description.`;
