@@ -117,12 +117,15 @@
 //     自身の L0 があれば自身だけ（失敗・窓外のみでも）。兄弟の fail・期限切れは選別せずそのまま。
 //   2026-12-27.2（掲載の payTo）: 今の掲載の payTo が、同じ網で配達を確かめた購入のどの payTo とも違うとき WARN・
 //     payto_changed_unverified（payto-change.ts）。別の網の配達は数えず、その網で配達が無い掲載は比べない。
+//   2026-12-30.1（402 の見本のキー）: 欠けたキーが 402 の見本にあるだけで、schema の required が無いとき、
+//     l2_example_mismatch を添えて WARN（BLOCK にしない）。見本は必須の印ではない。必須の印のあるキーが 1 つでも欠けて
+//     いれば BLOCK のまま（l2-check.ts missingKeysOnlyInExample）。版の門は rules-version.ts の l2ExampleMismatchAt。
 //   BLOCK if l0 = fail ∨ paid_undelivered_seller_side_since_delivery ≥ 2
-//            ∨ (l2 = mismatch ∧ missing_keys ≠ ∅) ∨ wash_dominated ∨ operator_blacklist
+//            ∨ (l2 = mismatch ∧ missing_keys ≠ ∅ ∧ 見本だけのキーでない) ∨ wash_dominated ∨ operator_blacklist
 //   WARN  if l0 = unverified ∨ L1 の証拠なし／古い（オプトイン無し）∨ 結論なし（l1_inconclusive）
 //            ∨ 未配達（conclusive ≥ 1）∨ paid_undelivered_since_delivery ≥ 1 ∨ 最新の数えた試行が失敗
 //            ∨ settlement_unknown_since_delivery ≥ 1（決済が未確定）∨ paid_result_unseen_since_delivery ≥ 1 ∨ l2 = not_checked
-//            ∨ (l2 = mismatch ∧ missing_keys = ∅) ∨ drifting ∨ thin ∨ 呼び手方言と不一致
+//            ∨ (l2 = mismatch ∧ (missing_keys = ∅ ∨ 見本だけのキー)) ∨ drifting ∨ thin ∨ 呼び手方言と不一致
 //   ALLOW if l0 = pass ∧ (n_delivered ≥ 1 ∨ L1 なし ALLOW をオプトイン) ∧ l2 ≠ mismatch ∧ ¬BLOCK ∧ ¬WARN
 //
 //   L1 の主語は 5 つで排他（2026-09-29.2 で l1_stale を足した）:
@@ -212,6 +215,8 @@ export type PayerOptions = {
   l2ConformNoRequiredKeys?: boolean;
   /** 2026-12-24.3: conform かつバイナリ宣言の種類照合（l2_conform_binary_media）。 */
   l2ConformBinaryMedia?: boolean;
+  /** 2026-12-30.1: 欠けたキーが 402 の見本にあるだけで、必須の印が無い（seller-facts.ts）。渡す側が発効の後の時刻だけ true にする（rules-version.ts l2ExampleMismatchAt）。 */
+  l2ExampleMismatch?: boolean;
   /** 2026-11-30: L0 の連続する pass で payTo が変わり、新しい payTo に配達実績が無い。 */
   paytoChange?: PaytoChangeSignals | null;
 };
@@ -315,7 +320,10 @@ export const L1_PAID_RESULT_UNSEEN = "l1_paid_result_unseen";
 /** 2026-09-29.3: l2 = mismatch だが、記録に欠けたキーが無い（何が違ったかを示せない）。WARN・BLOCK にしない。 */
 export const L2_MISMATCH_UNEXPLAINED = "l2_mismatch_unexplained";
 
-/** l2 = mismatch で、欠けたキーを記録している（BLOCK の根拠になる不一致）。 */
+/** 2026-12-30.1: l2 = mismatch で、欠けたキーが 402 の見本にあるだけ（必須の印が無い）。WARN・BLOCK にしない。 */
+export const L2_EXAMPLE_MISMATCH = "l2_example_mismatch";
+
+/** l2 = mismatch で、欠けたキーを記録している（L2_EXAMPLE_MISMATCH でなければ BLOCK の根拠になる不一致）。 */
 export function l2MismatchExplained(f: SellerFacts): boolean {
   return f.l2.status === "mismatch" && Array.isArray(f.l2.missing_keys) && f.l2.missing_keys.length > 0;
 }
@@ -442,6 +450,8 @@ export function decidePayer(f: SellerFacts, o: PayerOptions = {}): Decision {
   const l2Explained = l2MismatchExplained(f);
   const l2Unexplained = f.l2.status === "mismatch" && !l2Explained;
   if (l2Unexplained) r.push(L2_MISMATCH_UNEXPLAINED);
+  const l2ExampleOnly = l2Explained && o.l2ExampleMismatch === true;
+  if (l2ExampleOnly) r.push(L2_EXAMPLE_MISMATCH);
   if (f.offer_stability === "drifting") r.push("offer_drifting");
   if (o.paytoChange?.unverified) r.push("payto_changed_unverified");
   if (o.paytoChange?.declared) r.push("payto_changed_declared");
@@ -467,7 +477,7 @@ export function decidePayer(f: SellerFacts, o: PayerOptions = {}): Decision {
   const block =
     f.l0.status === "fail" ||
     paidUndeliveredSeller >= L1_PAID_UNDELIVERED_BLOCK ||
-    l2Explained ||
+    (l2Explained && !l2ExampleOnly) ||
     f.wash_dominated ||
     !!o.operatorBlacklist;
   if (block) return { recommendation: "BLOCK", reason_codes: r };
@@ -483,6 +493,7 @@ export function decidePayer(f: SellerFacts, o: PayerOptions = {}): Decision {
     settlementUnknown >= 1 ||
     latestFailed ||
     l2Unexplained ||
+    l2ExampleOnly ||
     // 2026-09-29 監査 7 周目: 宣言はあるが直近の配達を照合できていない（上限超え・切れた本文・配達なし）。
     f.l2.status === "not_checked" ||
     (v.staleDelivery && !o.allowWithoutL1) ||
@@ -514,7 +525,7 @@ export function blockReasonCodes(
       case "l1_paid_not_delivered":
         return basis === null || basis.n_paid_undelivered_seller_side_since_last_delivery >= L1_PAID_UNDELIVERED_BLOCK;
       case "l2_mismatch":
-        return !codes.includes(L2_MISMATCH_UNEXPLAINED);
+        return !codes.includes(L2_MISMATCH_UNEXPLAINED) && !codes.includes(L2_EXAMPLE_MISMATCH);
       default:
         return false;
     }

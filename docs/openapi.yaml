@@ -13106,12 +13106,12 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-27.2. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-30.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
         it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).
-      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
+      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_example_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
       x-vet402-patterns: ["^l0_unverified_[a-z0-9_]{1,40}$", "^(settlements|funder_index|erc8004)_unavailable$"]
 
     IgnoredQuery:
@@ -13230,7 +13230,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-27.2 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-30.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -13382,7 +13382,13 @@ components:
             l0_unverified_<cause>; unverified is not a failure. L2:
             l2_mismatch is a BLOCK when the evidence names missing keys
             (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained
-            and a WARN. L2 reads the latest delivery at any age, so a
+            and a WARN. An output example in the seller's 402 shows one
+            answer and is not a required mark. Since rules 2026-12-30.1,
+            when each missing key comes from the example and neither the
+            seller's 402 nor the catalog marks it as required, the answer is
+            a WARN with l2_example_mismatch. When a missing key is marked as
+            required in either place, or vet402 cannot tell, the answer
+            stays a BLOCK. L2 reads the latest delivery at any age, so a
             mismatch holds until a later delivery replaces it. A listing
             that declares an output schema but whose latest delivery vet402
             has not checked against it (no delivery, a body over 256 KiB or
@@ -14180,10 +14186,11 @@ components:
           nullable: true
           enum: [missing_keys, unexplained]
           description: >-
-            Since 2026-09-29.3, L2 mismatch rows only. missing_keys — the
-            declared required keys named in missing_keys were absent (a
-            BLOCK). unexplained — no missing key on record, so vet402 cannot say
-            what differed (reason code l2_mismatch_unexplained, a WARN).
+            Since 2026-09-29.3, L2 mismatch rows only. missing_keys means the
+            declared keys named in missing_keys were absent. That is a BLOCK,
+            or a WARN when reason code l2_example_mismatch is present.
+            unexplained means no missing key is on record, so vet402 cannot
+            say what differed (reason code l2_mismatch_unexplained, a WARN).
         content_type:
           type: string
           nullable: true

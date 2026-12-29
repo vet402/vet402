@@ -54,6 +54,8 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
   l2_not_checked:
     "An output declaration exists for this URL but vet402 has not checked a delivered body against it.",
   l2_mismatch: "The latest delivered body did not match the output declaration for this URL.",
+  l2_example_mismatch:
+    "Each missing key comes from the output example of the seller's 402, and neither that 402 nor the catalog marks it as required.",
   l2_mismatch_unexplained:
     "A mismatch is on record without named missing keys, so vet402 cannot say what differed.",
   offer_drifting: "The price, asset, or payTo changed three or more times within 24 hours.",
