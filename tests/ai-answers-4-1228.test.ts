@@ -83,7 +83,7 @@ test("payer を渡されていない時: 送り主が自分の財布かを、次
   assert.match(out.refund_basis.about, /An empty grounds list means/);
 });
 
-const accept = (over: object = {}) => ({ scheme: "exact", network: BASE, amount: "2000", asset: USDC, payTo: SELLER, maxTimeoutSeconds: 60, ...over });
+const accept = (over: object = {}) => ({ scheme: "exact", network: BASE, amount: "2000", asset: USDC, payTo: SELLER, maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" }, ...over });
 const diagnose = (called: string, resource: string | null, accepts = [accept()]) => {
   const input = { requestedUrl: called, method: "GET" as const, httpStatus: 402, headers: new Headers(), bodyText: JSON.stringify({ x402Version: 2, ...(resource ? { resource: { url: resource } } : {}), accepts }), now: new Date(0), catalog: { listed: true, check_url: "https://vet402.com/api/v1/check?url=x" } };
   return { body: judgeChallenge(input), payable: challengeAcceptsForPay(input) };

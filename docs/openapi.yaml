@@ -4617,6 +4617,8 @@ paths:
         means its format passed. It is not a verdict that the URL is safe to
         pay. what_this_checked and payment_record open the answer
         and say so. For the purchase record, use GET /api/v1/check. method is GET or POST.
+        signing_params warns when an EIP-3009 exact offer on an EVM chain has no
+        usable maxTimeoutSeconds, extra.name, or extra.version.
         20 requests a minute per IP, and 6 a minute per seller host, counted across callers. The fetch stops at 10 seconds and 64 KB.
         Private addresses are refused with unsafe_target. A completed read may
         be cached for 60 seconds. A failed live read is not stored. A listed
