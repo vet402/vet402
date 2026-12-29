@@ -164,7 +164,9 @@ if (answer !== "publish") {
 
 for (const { dir, pkg } of manifests) {
   console.log(`\n── publishing ${pkg.name}@${pkg.version} ──`);
-  run("npm", ["publish", "--access", "public", ...(pkg.name === "vet402" ? ["--tag", "next"] : [])], path.join(ROOT, dir));
+  // The release needs prepublishOnly (check-release.mjs) and prepack (npm-shrinkwrap.json). The .npmrc at the root turns
+  // scripts off, and `npm run` hands that down.
+  run("npm", ["publish", "--ignore-scripts=false", "--access", "public", ...(pkg.name === "vet402" ? ["--tag", "next"] : [])], path.join(ROOT, dir));
   await untilOnNpm(`${pkg.name}@${pkg.version}`);
 }
 

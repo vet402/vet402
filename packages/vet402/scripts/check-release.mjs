@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { MCP_SERVER_VERSION } from "../dist/setup-apps.js";
 
 const WALLET = "./wallet";
+const REPEAT = "The scripts of the package did not run. Raise the version and publish again without ignore-scripts.";
 const first = process.env.npm_config_tag === "next" && !process.argv.includes("--latest");
 const own = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
@@ -35,10 +36,18 @@ function sdkHasWallet(who, range) {
 
 try {
   sdkHasWallet(`vet402 ${own.version}`, own.dependencies["@vet402/sdk"]);
-  const [server] = view(`@vet402/mcp-server@${MCP_SERVER_VERSION}`, "dependencies");
+  const [server] = view(`@vet402/mcp-server@${MCP_SERVER_VERSION}`, "dependencies", "_hasShrinkwrap");
   if (!server) {
     if (!first) problems.push(`setup starts @vet402/mcp-server ${MCP_SERVER_VERSION}, and npm does not have it. Publish vet402 with --tag next, then @vet402/mcp-server, then move the tag latest.`);
-  } else sdkHasWallet(`@vet402/mcp-server ${MCP_SERVER_VERSION}`, server.dependencies?.["@vet402/sdk"]);
+  } else {
+    sdkHasWallet(`@vet402/mcp-server ${MCP_SERVER_VERSION}`, server.dependencies?.["@vet402/sdk"]);
+    if (server._hasShrinkwrap !== true) problems.push(`@vet402/mcp-server ${MCP_SERVER_VERSION} is on npm without npm-shrinkwrap.json. ${REPEAT}`);
+  }
+  if (process.argv.includes("--latest")) {
+    const [published] = view(`vet402@${own.version}`, "_hasShrinkwrap");
+    if (!published) problems.push(`npm does not have vet402 ${own.version}.`);
+    else if (published._hasShrinkwrap !== true) problems.push(`vet402 ${own.version} is on npm without npm-shrinkwrap.json. ${REPEAT}`);
+  }
 } catch (e) {
   problems.push(e.message);
 }

@@ -102,6 +102,20 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 for (const dir of ["vet402", "mcp-server"]) {
   const stage = join(base, "release", dir);
   for (const f of ["package.json", "README.md", "dist"]) cpSync(join(PACKAGES, dir, f), join(stage, f), { recursive: true });
+}
+// package-lock.json with the addresses and hashes of this registry
+for (const dir of ["sdk", "middleware", "vet402", "mcp-server"]) {
+  const stage = join(base, "release", dir);
+  mkdirSync(stage, { recursive: true });
+  const lock = read(join(PACKAGES, dir, "package-lock.json"));
+  for (const [place, p] of Object.entries(lock.packages)) {
+    const name = place.slice(place.lastIndexOf("node_modules/") + "node_modules/".length), known = tarballs.get(name)?.get(p.version);
+    if (known && p.resolved && !p.link) Object.assign(p, { resolved: `${origin}/${name}/-/${p.version}.tgz`, integrity: `sha512-${createHash("sha512").update(tar(known.file)).digest("base64")}` });
+  }
+  writeFileSync(join(stage, "package-lock.json"), JSON.stringify(lock));
+}
+for (const dir of ["vet402", "mcp-server"]) {
+  const stage = join(base, "release", dir);
   const env = { PATH: process.env["PATH"], HOME: base, npm_config_registry: `${origin}/`, npm_config_cache: join(base, "release/npm"), npm_config_update_notifier: "false" };
   const code = await new Promise((done) => spawn(process.execPath, [join(PACKAGES, "../scripts/npm-shrinkwrap.mjs"), "--make", stage], { env, stdio: "inherit" }).on("close", done));
   assert.equal(code, 0, [...missing].join(" "));
@@ -232,9 +246,9 @@ const inProject = (command, args, env = {}) =>
 const entry = read(cursor).mcpServers["vet402-wallet"];
 const npxAt = entry.args.indexOf("--prefix");
 await inProject(join(bin, "npx"), entry.args.slice(npxAt + 4), entry.env);
-assert.equal(took(), true, "a plain npx takes the versions of the folder");
+assert.equal(took(), true, "the other versions of the folder can be started");
 await inProject(join(bin, "npx"), [...CLI, "wallet", "backup"]);
-assert.equal(took(), true, "the same for the wallet command");
+assert.equal(took(), true, "and the one for the wallet command");
 for (const env of [{}, { npm_config_script_shell: join(project, "shell") }]) {
   const served = await inProject(entry.command, entry.args, { ...entry.env, ...env });
   assert.equal(took(), false, "the registered server is the released one");
@@ -248,7 +262,15 @@ assert.match(typedThere.err, /^Recovery words are shown only in a terminal used 
 const typedSetup = await inProject("/bin/sh", ["-c", /Once they agree, run: (.+)$/m.exec(plan.out)[1].replace(" --yes", " --dry-run")]);
 assert.equal(took(), false, "the setup command is the released one");
 assert.match(typedSetup.out, /^This will:$/m);
-console.log("\n=== started in another folder\nthe registered server, the wallet command and the setup command: the released versions ran");
+const readme = readFileSync(join(PACKAGES, "mcp-server/README.md"), "utf8");
+const blocks = [...readme.matchAll(/```json\n(\{\n  "mcpServers"[^]*?)```/g)].map((m) => Object.values(JSON.parse(m[1]).mcpServers)[0]);
+assert.equal(blocks.length, 2);
+for (const b of blocks) {
+  const there = await inProject(b.command, b.args, { VET402_WALLET_FILE: entry.env.VET402_WALLET_FILE });
+  assert.equal(took(), false, "the server of the README is the released one");
+  assert.ok(there.out.includes(address), there.out + there.err);
+}
+console.log("\n=== started in another folder\nthe registered server, the server of the README, the wallet command and the setup command: the released versions ran");
 assert.deepEqual(readdirSync(join(home, ".vet402/npx")), []);
 
 const refused = await run("5. wallet backup without a terminal", [...CLI, "wallet", "backup"]);

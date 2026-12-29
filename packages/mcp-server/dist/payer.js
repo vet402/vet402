@@ -25,9 +25,9 @@ export const PAYER_KEY_ENV = "VOUCH_PAYER_PRIVATE_KEY";
  * How to add the one optional library a payer needs, for each way this server is started. An `npx` user has no
  * packages/mcp-server directory to run npm in.
  */
-export const VIEM_INSTALL_HINT = "The viem library must be installed next to this server. With npx, start it as `npx -y -p viem -p @vet402/mcp-server vet402-mcp`. " +
+export const VIEM_INSTALL_HINT = "The viem library must be installed next to this server. With npx, start it as `/bin/sh -c \"cd ~ && exec npx -y -p viem -p @vet402/mcp-server vet402-mcp\"`. " +
     "With a global install, run `npm install -g viem`. From a clone, run `npm install viem` in packages/mcp-server.";
-export const SOLANA_INSTALL_HINT = "The @solana/web3.js library must be installed next to this server. With npx, start it as `npx -y -p @solana/web3.js -p @vet402/mcp-server vet402-mcp`. " +
+export const SOLANA_INSTALL_HINT = "The @solana/web3.js library must be installed next to this server. With npx, start it as `/bin/sh -c \"cd ~ && exec npx -y -p @solana/web3.js -p @vet402/mcp-server vet402-mcp\"`. " +
     "With a global install, run `npm install -g @solana/web3.js`. From a clone, run `npm install @solana/web3.js` in packages/mcp-server.";
 const NOT_SIGNED = "This call signed nothing.";
 const RESTORE = "To restore the wallet, run: cd ~ && npx -y vet402@latest wallet restore";

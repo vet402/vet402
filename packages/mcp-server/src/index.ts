@@ -233,7 +233,7 @@ server.tool(
     "exit_code in the JSON is 1 when any high severity static finding is present.",
   ].join("\n"),
   {
-    path: z.string().max(4096).describe("Directory root to scan (absolute, or relative to the folder the server was started in)"),
+    path: z.string().max(4096).describe("Directory root to scan. An absolute path is best. A relative path starts at the folder in VET402_START_DIR. When that is not set, it starts at the folder this server runs in, which is the home folder when the server was started with cd ~"),
     live_url: z.string().max(2048).optional().describe("Optional https URL for npx vet402 lint in the same report"),
   },
   async ({ path, live_url }) => {

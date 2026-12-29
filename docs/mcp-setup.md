@@ -19,7 +19,7 @@ There is nothing to clone or build — your MCP client launches it with `npx`.
 | `find_and_pay` | List sellers with vet402 find from `q` or a starting https URL, then quote without signing or buy with at most one signature. Saved quotes live under `~/.vet402/spend/quotes/` when the spend directory is available; otherwise quote returns a probe only with no `quote_id`. Buy needs the spend ledger. Shares the session cap with `safe_pay` and `pay_if_trusted` |
 | `check_resource_decision` | Pre-payment decision for one x402 resource — `ALLOW_PAY` / `REFUSE` with the L0–L2 facts that produced it (0.2.0). Takes `amountUsd` / `maxPerTxUsd` / `minL1Deliveries` / `requireVet402Allow` and returns the server-applied `caller_policy` (2026-09-07). Pass `method` as GET or POST. `diagnose_at` uses that method when the URL is not in the catalog. The default is GET. |
 | `diagnose_x402_url` | Read one unpaid 402 for an https URL before anyone pays. No key and no wallet. Pass `method` as GET or POST (default GET). vet402 fetches once and returns ALLOW, WARN, or BLOCK with one fix line per check. ALLOW means the format of the 402 passed. It is not a verdict that the URL is safe to pay. This tool does not pay and does not sign. |
-| `audit_seller_code` | Local stdio server only: static audit of seller x402 source on this machine (`path` root). Reads files under `path` only. Optional `live_url` adds the unpaid lint probe. The hosted stream at vet402.com/mcp does not expose this tool. No API key |
+| `audit_seller_code` | Local stdio server only: static audit of seller x402 source on this machine (`path` root). A relative `path` starts at the folder in `VET402_START_DIR`. When that is not set, it starts at the folder the server runs in, which is your home folder with `cd ~`. Reads files under `path` only. Optional `live_url` adds the unpaid lint probe. The hosted stream at vet402.com/mcp does not expose this tool. No API key |
 
 The full description of each tool, including how to read a `check_payee_trust` result, is in the
 [package README](../packages/mcp-server/README.md#tools).
@@ -38,8 +38,8 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json`
 {
   "mcpServers": {
     "vouch": {
-      "command": "npx",
-      "args": ["-y", "@vet402/mcp-server"],
+      "command": "/bin/sh",
+      "args": ["-c", "export VET402_START_DIR=\"$PWD\" && cd ~ && exec npx -y -p @vet402/mcp-server@0.6.0 vet402-mcp"],
       "env": {
         "VOUCH_API_URL": "https://vet402.com/api/v1",
         "VOUCH_API_KEY": "vouch_live_..."
@@ -48,6 +48,8 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json`
   }
 }
 ```
+
+This block is for macOS and Linux. Keep the `cd ~` part: it starts the server in your home folder. On Windows, run `npm install -g @vet402/mcp-server@0.6.0` and use `"command": "vet402-mcp"` without `args`.
 
 ## Cursor
 
@@ -70,7 +72,7 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json`
 
 ```bash
 echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' \
-  | VOUCH_API_KEY=vouch_live_... npx -y @vet402/mcp-server
+  | (cd ~ && VOUCH_API_KEY=vouch_live_... npx -y @vet402/mcp-server)
 ```
 
 A `serverInfo` line on stdout means the server starts and speaks MCP.
@@ -127,7 +129,7 @@ After an answer arrives, another call for the same URL can sign again as a new p
 | `missing_api_key` | A score or attest tool was called without `VOUCH_API_KEY` — the `env` block is missing the key, or the client did not pass it through (`/decision` tools work key-less) |
 | `invalid_api_key` | Use a database-backed key, not `DEV_API_KEY` in production |
 | Connection refused | `VOUCH_API_URL` points at localhost — set it to `https://vet402.com/api/v1`, or start the local API |
-| MCP server not listed | Restart the client; verify the JSON parses and `npx -y @vet402/mcp-server` runs standalone |
+| MCP server not listed | Restart the client; verify the JSON parses and `cd ~ && npx -y @vet402/mcp-server` runs standalone |
 | Tools return errors | Verify `VOUCH_API_URL` includes `/api/v1` and has no trailing slash |
 
 ## Use cases

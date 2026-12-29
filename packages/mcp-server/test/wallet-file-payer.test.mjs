@@ -232,7 +232,7 @@ test("wallet_status without a usable wallet says why and what to do, and reads n
     const w = wallet();
     const bad = wallet({ content: "junk" });
     for (const [env, reason, fix] of [
-      [{}, "payer_not_configured", /npx -y vet402@latest setup/],
+      [{}, "payer_not_configured", /cd ~ && npx -y vet402@latest setup/],
       [{ VOUCH_PAYER_PRIVATE_KEY: "0x12" }, "payer_not_configured", /VOUCH_PAYER_PRIVATE_KEY is set/],
       [{ VET402_WALLET_FILE: bad.keyFile }, "wallet_file_invalid", /run: cd ~ && npx -y vet402@latest wallet restore/],
       [{ ...w.env, VOUCH_PAYER_PRIVATE_KEY: OTHER }, "payer_conflict", /Remove one of the two/],

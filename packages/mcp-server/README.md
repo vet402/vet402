@@ -79,7 +79,7 @@ the API answers `missing_api_key`.
 | `check_resource_decision` | Pre-payment decision for one x402 *resource* (`resourceId` = sha256 hex from `/api/v1/resolve?q=<url>`). It also takes `url` (the URL that answers 402) and resolves it through `/api/v1/resolve`. A URL or id that is not in vet402's catalog comes back as `decision: REFUSE`, `not_in_catalog: true`, `refuse_reasons: ["resource_uncatalogued"]` with up to 5 catalogued endpoints on the same host. Pass `method` as GET or POST. The default is GET. Pass `network` (CAIP-2, or a name such as `base` or `solana`) to read the listing on the chain you will pay on. Without it vet402 reads the Base listing first. `decision_network` repeats it. Returns `decision` (`ALLOW_PAY` \| `REFUSE`), `safe_to_pay`, `refuse_reasons`, and the full `measurement` body (L0 to L2 facts, `reason_codes`, `freshness`, `evidence`, `rules_version`). `role=payee` + `payer` asks the seller-side question instead. It also takes your own policy (`amountUsd`, `maxPerTxUsd` default 1, `minL1Deliveries`, `requireVet402Allow` default true) and returns `measurement.caller_policy` in the SDK's words. The `maxPerTxUsd` you pass is capped by `VOUCH_MAX_PER_TX_USD` (default 1) |
 | `diagnose_x402_url` | Read one unpaid 402 for an https URL before anyone pays. No key and no wallet. Pass `method` as GET or POST (default GET). vet402 fetches once and returns ALLOW, WARN, or BLOCK, the cheapest payable accept, and one fix line per check. This tool does not pay and does not sign. |
 | `wallet_status` | Read the wallet this server pays with. Returns the Base address, the USDC balance, the spending limits, the amount used in the last 24 hours, what can be spent now, and payments that are not confirmed yet. A value that could not be read is `null` with a code in `problems`, never 0. When the server cannot pay, `payer_ready` is `false`, and `reason` and `how_to_fix` say why and what to do. It signs nothing and changes no file. The balance is read from the RPC in `VET402_PAYMENT_RPC_URL`, or a public one, so the operator of that RPC sees the address |
-| `audit_seller_code` | Static audit of seller x402 integration source on this machine. Pass `path` (directory root). Reads files under `path` only. Optional `live_url` adds the unpaid `npx vet402 lint` probe against that URL. Returns JSON with `findings` and `exit_code` 1 when any high-severity static finding is present. Not on the hosted stream at vet402.com/mcp |
+| `audit_seller_code` | Static audit of seller x402 integration source on this machine. Pass `path` (directory root). A relative `path` starts at the folder in `VET402_START_DIR`. When that is not set, it starts at the folder the server runs in, which is your home folder with `cd ~`. Reads files under `path` only. Optional `live_url` adds the unpaid `npx vet402 lint` probe against that URL. Returns JSON with `findings` and `exit_code` 1 when any high-severity static finding is present. Not on the hosted stream at vet402.com/mcp |
 
 When spend rules are not active and the spend ledger file cannot be used, `pay_if_trusted` still signs. The response adds `spend_ledger_unreadable`, `spend_ledger_unwritable`, or `spend_ledger_busy` to `decision.reason_codes`. When spend rules are active, the same failure stops the payment before a signature. If the ledger shows that spend rules were used, the payment stops. `find_and_pay` with `mode` `buy` still requires a working spend ledger.
 
@@ -109,8 +109,8 @@ five score and attest tools answer `missing_api_key`. To use every tool that nee
 {
   "mcpServers": {
     "vouch": {
-      "command": "npx",
-      "args": ["-y", "@vet402/mcp-server"],
+      "command": "/bin/sh",
+      "args": ["-c", "export VET402_START_DIR=\"$PWD\" && cd ~ && exec npx -y -p @vet402/mcp-server@0.6.0 vet402-mcp"],
       "env": {
         "VOUCH_API_URL": "https://vet402.com/api/v1",
         "VOUCH_API_KEY": "vouch_live_your_key_here"
@@ -122,11 +122,7 @@ five score and attest tools answer `missing_api_key`. To use every tool that nee
 
 ## Setup for paying
 
-From 0.6.0 the server comes with `viem`, the library that signs. With npx, use these arguments and add `VOUCH_PAYER_PRIVATE_KEY` to `env`:
-
-```json
-"args": ["-y", "-p", "@vet402/mcp-server@0.6.0", "vet402-mcp"]
-```
+From 0.6.0 the server comes with `viem`, the library that signs. Keep `command` and `args` as above and add `VOUCH_PAYER_PRIVATE_KEY` to `env`. On macOS and Linux keep the `cd ~` part: it starts the server in your home folder. On Windows, run `npm install -g @vet402/mcp-server@0.6.0` and use `"command": "vet402-mcp"` without `args`.
 
 The version is named because the payment behavior differs by version. 0.5.0 waits until the tool result has been sent before it marks the answer as delivered, and does not sign the same request again until then. With `allow_repeat_payment: true` it still signs again on purpose, once the earlier payment finished or can no longer settle. Versions before 0.4.0 pay without returning the whole answer.
 
@@ -134,7 +130,7 @@ Instead of the key itself, `env` can name a wallet file. Set `VET402_WALLET_FILE
 
 This is a small spending wallet, like cash in a pocket. The limits apply to payments made through vet402 tools. They do not stop a program that reads the key file. The most you can lose is what is in the wallet. Suggested balance: up to 5 USDC.
 
-For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.6.0`.
+For a Solana payee, write `-p @solana/web3.js` before `-p @vet402/mcp-server@0.6.0` in `args`. With a global install, run `npm install -g @vet402/mcp-server@0.6.0 @solana/web3.js`.
 
 ## Setup — Cursor
 
@@ -144,8 +140,8 @@ Same block in `~/.cursor/mcp.json` (or a project-local `.cursor/mcp.json`):
 {
   "mcpServers": {
     "vouch": {
-      "command": "npx",
-      "args": ["-y", "@vet402/mcp-server"],
+      "command": "/bin/sh",
+      "args": ["-c", "export VET402_START_DIR=\"$PWD\" && cd ~ && exec npx -y -p @vet402/mcp-server@0.6.0 vet402-mcp"],
       "env": {
         "VOUCH_API_URL": "https://vet402.com/api/v1",
         "VOUCH_API_KEY": "vouch_live_your_key_here"
@@ -159,11 +155,11 @@ Confirm it starts before wiring it into a client:
 
 ```bash
 echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' \
-  | npx -y @vet402/mcp-server
+  | (cd ~ && npx -y @vet402/mcp-server)
 ```
 
 A `serverInfo` line comes back on stdout. The package also installs a
-`vet402-mcp` binary, if you prefer `npx -p @vet402/mcp-server vet402-mcp`.
+`vet402-mcp` binary, if you prefer `cd ~ && npx -p @vet402/mcp-server vet402-mcp`.
 
 ## Environment
 

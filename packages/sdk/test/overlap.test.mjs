@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buyFindAndBuy, createFindAndPaySignatureStore, findAndPay, pay, payChecked, payOrRefuse, quoteFindAndBuy, safePay, spendLedgerCallStart } from "../dist/index.js";
 import { createFileSpendLedger } from "../dist/file-spend-ledger.js";
+import { finishedPaymentsOnLedger } from "../dist/spend-ledger.js";
 import { earlierPaymentWorld, ledgerRows, tempFolder, URL_A } from "./_earlier-payment-world.mjs";
 
 const JOB = { q: "data" };
@@ -167,6 +168,12 @@ test("a ledger that cannot list its finished payments is compared by time, and t
   await new Promise((r) => setTimeout(r, 5));
   const next = await by.payOrRefuse({ spendLedger: old() });
   assert.deepEqual([next.status, w.signs], ["paid", 2], codes(next));
+});
+
+test("only a payment that is settled counts as finished when a call starts", () => {
+  const now = Date.now(), row = { kind: "pay", at: now, updatedAt: now, sent: false, delivered: true };
+  const rows = [{ ...row, id: "paid", state: "settled" }, { ...row, id: "signed only", state: "unknown" }];
+  assert.deepEqual(finishedPaymentsOnLedger(rows, now), ["paid"]);
 });
 
 test("safePay: a payment that finished while the call was reading its record holds it", async (t) => {

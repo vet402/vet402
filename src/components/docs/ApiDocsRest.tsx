@@ -484,8 +484,8 @@ app.use("/api/paid", createExpressGate({
           code={`{
   "mcpServers": {
     "vouch-trust": {
-      "command": "npx",
-      "args": ["-y", "@vet402/mcp-server"],
+      "command": "/bin/sh",
+      "args": ["-c", "cd ~ && exec npx -y @vet402/mcp-server"],
       "env": {
         "VOUCH_API_KEY": "vouch_live_your_key_here"
       }

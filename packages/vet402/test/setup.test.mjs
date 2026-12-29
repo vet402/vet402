@@ -1065,10 +1065,13 @@ test("wallet: more money than suggested comes with the way to take it out", unix
 test("the release check: it passes with the right packages on npm, and stops for each one that is missing or too old", unix, async (t) => {
   const own = JSON.parse(readFileSync(join(HERE, "../package.json"), "utf8"));
   assert.equal(own.scripts.prepublishOnly, "node scripts/check-release.mjs");
+  // The release turns scripts on, which the root .npmrc turns off.
+  assert.match(readFileSync(join(HERE, "../../../scripts/release-packages.mjs"), "utf8"), /run\("npm", \["publish", "--ignore-scripts=false", /);
   const wallet = { ".": "./x.js", "./wallet": "./w.js" };
   const good = {
     "@vet402/sdk": { "0.15.1": { exports: { ".": "./x.js" } }, "0.16.0": { exports: wallet } },
-    "@vet402/mcp-server": { "0.5.1": {}, [MCP_SERVER_VERSION]: { dependencies: { "@vet402/sdk": "^0.16.0" } } },
+    "@vet402/mcp-server": { "0.5.1": {}, [MCP_SERVER_VERSION]: { dependencies: { "@vet402/sdk": "^0.16.0" }, _hasShrinkwrap: true } },
+    vet402: { [own.version]: { _hasShrinkwrap: true } },
   };
   let npm;
   const registry = createServer((q, a) => {
@@ -1101,6 +1104,7 @@ test("the release check: it passes with the right packages on npm, and stops for
     [{ ...good, "@vet402/mcp-server": oldServer }, /Publish vet402 with --tag next, then @vet402\/mcp-server, then move the tag latest/],
     [{ ...good, "@vet402/mcp-server": { [MCP_SERVER_VERSION]: { dependencies: { "@vet402/sdk": "^0.15.1" } } } }, /mcp-server [\d.]+ accepts @vet402\/sdk \^0\.15\.1, and 0\.15\.1 has no/],
     [{ "@vet402/sdk": good["@vet402/sdk"] }, /npm does not have it/],
+    [{ ...good, "@vet402/mcp-server": { [MCP_SERVER_VERSION]: { dependencies: { "@vet402/sdk": "^0.16.0" } } } }, /mcp-server [\d.]+ is on npm without npm-shrinkwrap\.json/],
   ];
   for (const [state, why] of wrong) {
     npm = state;
@@ -1115,6 +1119,14 @@ test("the release check: it passes with the right packages on npm, and stops for
   assert.equal((await check(undefined, ["--latest"], next)).code, 1);
   npm = { ...good, "@vet402/sdk": oldSdk };
   assert.equal((await check(undefined, [], next)).code, 1);
+  npm = good;
+  assert.equal((await check(undefined, ["--latest"])).code, 0);
+  for (const [vet402, why] of [[{ [own.version]: {} }, /vet402 [\d.]+ is on npm without npm-shrinkwrap\.json/], [undefined, /npm does not have vet402/]]) {
+    npm = { ...good, vet402 };
+    const r = await check(undefined, ["--latest"]);
+    assert.equal(r.code, 1);
+    assert.match(r.out, why);
+  }
   const down = await check("http://127.0.0.1:9/");
   assert.equal(down.code, 1);
   assert.match(down.out, /gave no answer/);
@@ -1163,11 +1175,11 @@ test("viem is a dependency of the two packages that sign, in the version their t
   }
 });
 
-test("npm-shrinkwrap.json: made from what npm has, and a release without it or with another hash stops", unix, async (t) => {
+test("npm-shrinkwrap.json: made with the tested versions, and a release without it or with another hash stops", unix, async (t) => {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "vet402-shrinkwrap-")));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const hashOf = (s) => `sha512-${createHash("sha512").update(s).digest("base64")}`;
-  let sdkHash, seen;
+  let sdkHash, seen, locked = "1.0.0", holder = "sdk";
   const registry = createServer((q, a) => {
     const name = decodeURIComponent(q.url.slice(1).split("?")[0]);
     const known = { "@vet402/sdk": { "0.16.0": { dependencies: { deep: "^1.0.0" } } }, deep: { "1.0.0": {}, "1.0.1": {} } }[name];
@@ -1181,20 +1193,34 @@ test("npm-shrinkwrap.json: made from what npm has, and a release without it or w
   t.after(() => registry.close());
   const script = join(HERE, "../../../scripts/npm-shrinkwrap.mjs");
   const file = join(base, "pkg/npm-shrinkwrap.json");
-  mkdirSync(join(base, "pkg"));
+  for (const d of ["pkg", "sdk"]) mkdirSync(join(base, d));
   const make = (dependencies, args = ["--make", dirname(file)], more = {}) => new Promise((resolve) => {
     seen = {};
     writeFileSync(join(base, "pkg/package.json"), JSON.stringify({ name: "x", version: "1.0.0", dependencies, devDependencies: { nowhere: "1" } }));
+    const deep = { "node_modules/deep": { version: locked, resolved: `http://127.0.0.1:${registry.address().port}/deep/-/${locked}.tgz`, integrity: hashOf(locked) } };
+    const lock = (d, packages) => writeFileSync(join(base, d, "package-lock.json"), JSON.stringify({ lockfileVersion: 3, packages: { "": {}, ...packages, ...(holder === d ? deep : {}) } }));
+    lock("pkg", { "../sdk": { version: "0.16.0" }, "node_modules/@vet402/sdk": { resolved: "../sdk", link: true } });
+    lock("sdk", {});
     const child = spawn(process.execPath, [script, ...args], { cwd: dirname(file), env: { HOME: base, PATH: `${dirname(process.execPath)}:${process.env["PATH"]}`, npm_config_registry: `http://127.0.0.1:${registry.address().port}/`, npm_config_cache: join(base, `npm-${Math.random()}`), npm_config_fetch_retries: "0", npm_config_update_notifier: "false", NODE_OPTIONS: `--import=${GUARD}`, VET402_TEST_CONNECTIONS: CONNECTIONS, ...more } });
     let err = "";
     child.stderr.on("data", (d) => (err += d));
     child.on("close", (code) => resolve({ code, err }));
   });
   sdkHash = () => ({ integrity: hashOf("sdk") });
-  const ok = await make({ "@vet402/sdk": "^0.16.0" });
-  assert.equal(ok.code, 0, ok.err);
-  const { packages } = JSON.parse(readFileSync(file, "utf8"));
-  assert.deepEqual(Object.entries(packages).slice(1).map(([k, p]) => [k, p.version, p.integrity]), [["node_modules/@vet402/sdk", "0.16.0", hashOf("sdk")], ["node_modules/deep", "1.0.1", hashOf("1.0.1")]]);
+  for (holder of ["sdk", "pkg"]) {
+    const ok = await make({ "@vet402/sdk": "^0.16.0" });
+    assert.equal(ok.code, 0, ok.err);
+    const { packages } = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual(Object.entries(packages).slice(1).map(([k, p]) => [k, p.version, p.integrity]), [["node_modules/@vet402/sdk", "0.16.0", hashOf("sdk")], ["node_modules/deep", "1.0.0", hashOf("1.0.0")]]);
+  }
+  // A tested version that the ranges do not take any more, and a package that is in no package-lock.json.
+  for ([holder, locked] of [["sdk", "0.9.0"], ["pkg", "0.9.0"], ["none", "1.0.0"]]) {
+    const moved = await make({ "@vet402/sdk": "^0.16.0" });
+    assert.equal(moved.code, 1, holder);
+    assert.match(moved.err, /deep@1\.0\.1 is not the version in package-lock\.json/);
+    assert.ok(!existsSync(file));
+  }
+  [holder, locked] = ["sdk", "1.0.0"];
   const wrong = [
     [{ "@vet402/sdk": "^0.17.0" }, sdkHash, /ETARGET|No matching version/],
     [{ "@vet402/sdk": "^0.16.0" }, () => ({ shasum: "0".repeat(40) }), /has no address or hash/],
