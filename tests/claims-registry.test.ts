@@ -646,7 +646,7 @@ function publicSurfaces(): string[] {
   for (const f of ["entry", "api-page", "sdk-page", "sdk-program-page", "python-page", "sellers-doc-page", "not-found-text", "did-you-mean", "param-hint", "api-not-found"]) out.push(relative(ROOT, join(ROOT, `src/lib/front-door/${f}.ts`)));
   out.push(relative(ROOT, join(ROOT, "src/app/docs/md/pages.ts")));
   // 2026-12-28: /docs/safe-pay の文と表。
-  for (const f of ["safe-pay-page-text", "safe-pay-details"]) out.push(relative(ROOT, join(ROOT, `src/lib/docs/${f}.ts`)));
+  for (const f of ["safe-pay-page-text", "safe-pay-details", "langchain-page-text"]) out.push(relative(ROOT, join(ROOT, `src/lib/docs/${f}.ts`)));
   // 2026-12-29: /sellers/<host> の短い文字。
   out.push(relative(ROOT, join(ROOT, "src/lib/sellers/host-text.ts")));
   // 2026-12-29: BLOCK の理由・直し方・外れる条件（記録の頁・その .md・/sellers/<host> の文字）。

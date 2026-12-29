@@ -1,4 +1,5 @@
 // One ALLOW / WARN / BLOCK row each for the home page (eval item 9). BLOCK shows resource_id only.
+import { l2ExampleMismatchAt } from "@/lib/decision/rules-version";
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
@@ -104,6 +105,20 @@ async function recentProbesByEndpoint(db: NonNullable<ReturnType<typeof getDb>>,
   return out;
 }
 
+/** L2 = mismatch の購入がある出品だけ、目録の宣言の全体を読む（フィードの宣言は input の要約だけで、必須の印を持たない）。 */
+async function fullSchemaForMismatch(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  byEp: ReturnType<typeof groupFeedWindowRows>["byEp"],
+): Promise<Map<string, Record<string, unknown> | null>> {
+  const ids = [...byEp].filter(([, b]) => b.purchases.some((r) => r.l2_schema === "mismatch")).map(([id]) => id);
+  if (ids.length === 0) return new Map();
+  const raw = await db.execute(sql`
+    SELECT id::text AS id, declared_schema FROM x402_endpoints
+    WHERE id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})
+  `);
+  return new Map(rowsOf(raw).map((r) => [String(r.id), asRecord(r.declared_schema)]));
+}
+
 function decideForListing(
   probes: ProbeInput[],
   purchases: PurchaseInput[],
@@ -129,13 +144,15 @@ function decideForListing(
   };
   const l1Timeline = l1TimelineOf(factsInput);
   const l1NotCounted = l1NotCountedOf(factsInput);
-  const facts = assembleSellerFacts(factsInput, { l1Timeline });
+  const out: { l2ExampleMismatch?: boolean } = {};
+  const facts = assembleSellerFacts(factsInput, { l1Timeline, out });
   const options: PayerOptions = {
     allowWithoutL1: false,
     operatorBlacklist: false,
     dataDepth: "moderate",
     l1Timeline,
     l1NotCounted,
+    l2ExampleMismatch: l2ExampleMismatchAt(out.l2ExampleMismatch, new Date()),
   };
   return { ...decidePayer(facts, options), l1_basis: l1BasisOf(facts, options) };
 }
@@ -202,6 +219,7 @@ export async function readHomeVerdictSamples(
   const { byEp, sidesMap } = groupFeedWindowRows(flat);
   const endpointIds = [...byEp.keys()].sort();
   const probesMap = await recentProbesByEndpoint(db, endpointIds);
+  const fullSchema = await fullSchemaForMismatch(db, byEp);
   const want = new Set<Recommendation>(["ALLOW", "WARN", "BLOCK"]);
   const found = new Map<Recommendation, HomeVerdictSampleRow>();
   let confirmations = 0;
@@ -219,7 +237,7 @@ export async function readHomeVerdictSamples(
     const decision = decideForListing(
       probesMap.get(endpointId) ?? [],
       purchases,
-      asRecord(meta.declared_schema_min),
+      fullSchema.get(endpointId) ?? asRecord(meta.declared_schema_min),
       method,
       asRecord(meta.declared_input),
     );

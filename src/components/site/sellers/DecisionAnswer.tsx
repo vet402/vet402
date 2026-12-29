@@ -210,7 +210,7 @@ export function codeExplanation(code: string, a: Pick<Answer, "reasonCodes" | "b
   }
   if (code === "l1_never_delivered" && b?.nCounted != null) detail.push(plural(b.nCounted, "counted paid attempt", "counted paid attempts"));
   if (code === "l1_stale" && b?.daysSinceLastDelivery != null) detail.push(`last delivery ${Math.floor(b.daysSinceLastDelivery)} days ago`);
-  if (code === "l2_mismatch") {
+  if (code === "l2_mismatch" || code === "l2_example_mismatch") {
     const suffix = l2MismatchMissingKeysDetail(a.l2MissingKeys);
     if (suffix) detail.push(suffix);
   }

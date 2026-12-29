@@ -11,7 +11,7 @@ import {
   L1_WINDOW_DAYS,
 } from "@/lib/decision/rules";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
-import { ASYNC_FINAL_FAILURE_CONDITION_TEXT, VERDICT_DOCS } from "@/lib/decision/rules-text";
+import { ASYNC_FINAL_FAILURE_CONDITION_TEXT, L2_EXAMPLE_KEYS_CONDITION_TEXT, VERDICT_DOCS } from "@/lib/decision/rules-text";
 import { paymentGuardTableRows } from "@/lib/decision/warn-payment-guards";
 import { verdictTableRows } from "@/lib/decision/verdict-table";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
@@ -161,9 +161,13 @@ export default async function HowVerdictsWorkPage() {
           </h2>
           <p className="doc-p">
             L2 runs when the paid request in the same purchase answered 2xx other than 202 Accepted. A 202 Accepted whose result vet402 later fetched and found complete counts as delivered for L1 since rules 2026-12-08.2. Since rules 2026-12-09.1 that result counts only when it carries something other than status words (an answer such as {'{"status":"done"}'} alone does not), and L2 checks the body of that result, because the paid response body is only the 202 receipt. A 202 delivered before 2026-12-09.1 keeps no L2 reading. vet402 checks
-            whether the delivered body carries the keys the seller&apos;s output declaration marks as required. It does not
-            judge whether the values are correct. A listing with no declaration to check against reads undeclared. A body
-            vet402 has not yet compared against a declaration reads not checked.
+            whether the delivered body carries the keys the seller&apos;s output declaration marks as required. When the
+            seller&apos;s live 402 shows an output example and the catalog also declares an output, vet402 compares the
+            body with the top-level keys of that example. An example shows one answer and is not a required mark.
+            {" "}{L2_EXAMPLE_KEYS_CONDITION_TEXT} The names of the missing keys are
+            in <code>facts.l2.missing_keys</code>. vet402 does not judge whether the values are correct. A listing with
+            no declaration to check against reads undeclared. A body vet402 has not yet compared against a declaration
+            reads not checked.
           </p>
         </section>
 

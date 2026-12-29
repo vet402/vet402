@@ -4,7 +4,10 @@
   "On `may_have_paid`, repeat the same call later (Retries).",
   "On \"may_have_paid\" repeat this call later with the same idempotencyKey.",
   "Use a new idempotencyKey for each job, and the same one when you repeat it.",
-  "Repeat the same call later with the same idempotencyKey and the same paymentJournal."
+  "Repeat the same call later with the same idempotencyKey and the same paymentJournal.",
+  "Repeat this call later with the same input.\",",
+  "Use a new one for each purchase and the same one to run a task again.",
+  "Invoke again later with the same taskId."
  ],
  "other_seller": [
   "Try another seller on `not_paid`, unless an earlier call returned `may_have_paid`.",
@@ -12,7 +15,9 @@
   "  // Call again on \"not_paid\".",
   "Another seller is safe to try when no earlier call for the job ended in may_have_paid",
   "Register a matching network, or pick another seller.",
-  "Compare the networks in the error with the ones you registered, then register a match or pick another seller."
+  "Compare the networks in the error with the ones you registered, then register a match or pick another seller.",
+  "Try another seller, or tell the user the reasons.\",",
+  "The agent may try another seller in the same task"
  ],
  "stop": [
   "Do not pay again under a new `job`.",
@@ -91,9 +96,8 @@
   "\"not_paid\": nothing moved.",
   "    alternatives: result.paymentState === \"not_paid\" ? result.alternatives : [],",
   "After a payment is signed, no other seller is tried in that call, and the amount counts toward maxUsd.",
-  "When the seller sends no usable receipt, safePay reads USDC on the payment chain and answers in paymentState: paid, may_have_paid or not_paid.",
   "An empty answer has the reason answer_empty, and the same call pays nothing while that payment is remembered.",
-  "Read the 402 again and compare it with the decision (the table below).",
+  "Read the 402 again and compare it with the decision.",
   "After a whole answer, the same call",
   "Buys again",
   "When the chain shows that it expired unused, the same call may sign a new one.",
@@ -143,6 +147,20 @@
   "[How to check an x402 API before you pay](https://vet402.com/blog/how-to-check-an-x402-api-before-paying): read the 402 without paying, apply your own cap, look the URL up with GET /api/v1/check, and a Python script that stops unless the answer is ALLOW and the terms match.",
   "[x402 paid but no response](https://vet402.com/blog/x402-paid-but-no-response): what to check before you sign a second payment, with a transaction hash, without one, and on Solana.",
   "The journal is not used there, so a call after a restart can pay twice.",
-  "A second call with the same wallet, chain, method, URL and body signs nothing while the earlier payment is remembered and can still settle (authorization_pending) or settled without a whole answer (already_paid)."
+  "A second call with the same wallet, chain, method, URL and body signs nothing while the earlier payment is remembered and can still settle (authorization_pending) or settled without a whole answer (already_paid).",
+  "One tool file for LangChain in TypeScript. vet402 checks the seller before your wallet signs, and repeated calls of a task share one payment.",
+  "  not_paid:",
+  "  may_have_paid:",
+  "paymentState \"not_paid\"",
+  "paymentState \"may_have_paid\"",
+  "    signTypedData: async () => (seen.signed++, `0x${\"11\".repeat(65)}` as const), // no key, so it can move no money",
+  "`0x${\"ab\".repeat(32)}` }) };",
+  "      const zero = `0x${\"0\".repeat(64)}`; // the USDC balance",
+  "\"a\".repeat(64) } });",
+  "test(\"ALLOW pays one time, for repeated and parallel calls\", async () => {",
+  "test(\"an answer that is cut off is paid, and the next call does not pay again\", async () => {",
+  "  assert.notEqual((await call()).paymentState, \"not_paid\");",
+  "    assert.deepEqual([got.status, got.paymentState, got.reasonCodes.at(-1)], [status, \"not_paid\", reason]);",
+  "test(\"a saved answer that became empty is not paid for again\", async () => {"
  ]
 }

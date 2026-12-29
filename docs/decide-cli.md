@@ -6,7 +6,7 @@
 
 `role` is `payer` or `payee`. `facts` is `SellerFacts` or `BuyerFacts` from `src/lib/decision/types.ts`. Other fields are the arguments those functions take:
 
-- payer: `now`, `callerDialect`, `allowWithoutL1`, `operatorBlacklist`, `dataDepth`, `l1NotCounted`, `l0UnverifiedCause`, `l1Timeline`, `l2ConformNoRequiredKeys`
+- payer: `now`, `callerDialect`, `allowWithoutL1`, `operatorBlacklist`, `dataDepth`, `l1NotCounted`, `l0UnverifiedCause`, `l1Timeline`, `l2ConformNoRequiredKeys`, `l2ExampleMismatch`
 - payee: `now` (required, ISO-8601), `operatorBlacklist`
 
 Samples copied from the decision tests live in `fixtures/decide/`.

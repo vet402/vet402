@@ -6,10 +6,12 @@
 import type { ReactNode } from "react";
 import AfterPaymentPage from "@/app/docs/after-payment/page";
 import CatalogsPage from "@/app/docs/catalogs/page";
+import LangchainDocsPage from "@/app/docs/langchain/page";
 import McpDocsPage from "@/app/docs/mcp/page";
 import DocsIndexPage from "@/app/docs/page";
 import ReceiptsDocsPage from "@/app/docs/receipts/page";
 import SafePayDocsPage from "@/app/docs/safe-pay/page";
+import { renderLangchainTestMarkdown } from "@/lib/docs/langchain-page-text";
 import { SITE_URL } from "@/lib/site-url";
 import { renderApiMarkdown } from "@/lib/front-door/api-page";
 import { treeToMarkdown } from "./tree";
@@ -19,10 +21,11 @@ import { renderSdkMarkdown } from "@/lib/front-door/sdk-page";
 import { renderSdkProgramMarkdown } from "@/lib/front-door/sdk-program-page";
 import { renderSellersDocMarkdown } from "@/lib/front-door/sellers-doc-page";
 
-const PAGES: Record<Exclude<DocsMdPage, "api" | "sdk" | "sdk-program" | "python" | "sellers">, () => ReactNode | Promise<ReactNode>> = {
+const PAGES: Record<Exclude<DocsMdPage, "api" | "sdk" | "sdk-program" | "python" | "langchain-test" | "sellers">, () => ReactNode | Promise<ReactNode>> = {
   index: DocsIndexPage,
   mcp: McpDocsPage,
   "safe-pay": SafePayDocsPage,
+  langchain: LangchainDocsPage,
   receipts: ReceiptsDocsPage,
   "after-payment": AfterPaymentPage,
   catalogs: CatalogsPage,
@@ -33,6 +36,7 @@ export async function renderDocsMarkdown(page: DocsMdPage): Promise<string> {
   if (page === "sdk") return renderSdkMarkdown();
   if (page === "sdk-program") return renderSdkProgramMarkdown();
   if (page === "python") return renderPythonMarkdown();
+  if (page === "langchain-test") return renderLangchainTestMarkdown();
   if (page === "sellers") return renderSellersDocMarkdown();
   const body = await treeToMarkdown(await PAGES[page]());
   return page === "index" ? `${body}\nAdd .md to a page above for its text, for example ${SITE_URL}/docs/mcp.md. Pay from code: ${SITE_URL}/docs/sdk.md\n` : body;

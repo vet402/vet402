@@ -48,6 +48,7 @@ import {
   getUnverifiedBreakdownCached,
 } from "@/lib/observatory/cached-reads";
 import { METHODOLOGY_LAST_CHANGED, methodologyVersionLine } from "@/lib/observatory/methodology-document-version";
+import { L2_EXAMPLE_KEYS_CONDITION_TEXT } from "@/lib/decision/rules-text";
 import { OBSERVATORY_VOCABULARY, vocabularyJsonLd } from "@/lib/observatory/vocabulary";
 import MethodologyVocabularyFold from "@/components/observatory/MethodologyVocabularyFold";
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
@@ -1419,17 +1420,18 @@ export default async function ObservatoryMethodologyPage() {
           L2 runs only when the paid request in the same purchase answered <code>2xx</code> other than{" "}
           <code>202 Accepted</code>. It is
           a minimal structural check, not a full JSON-Schema validation: the response must parse
-          as JSON and carry the top-level keys the declaration vet402 uses marks as required.
+          as JSON and carry the top-level keys the declaration vet402 uses marks as required, or the
+          top-level keys of the output example when the 402 shows an example and the catalog also declares an output.
           vet402 uses the current 402 from the seller first and the catalog schema only when that
           402 declares no output. <strong>no_declaration</strong>: the listing&apos;s output schema gave
           vet402 nothing to check this response against (no schema, a schema with no required
           keys and no example properties, or example properties with a content type that
           is not JSON). An output example in the 402 (
           <code>extensions.bazaar.info.output.example</code>
-          ) counts as a declaration. When the catalog also declares an output, the example&apos;s top-level keys are required. When it does not, vet402 checks that the response is a JSON object or array, and the record page reads match (no required keys). It is never counted as a failed delivery.{" "}
+          ) counts as a declaration. When the catalog also declares an output, vet402 looks for each top-level key of the example in the response. When it does not, vet402 checks that the response is a JSON object or array, and the record page reads match (no required keys). An example shows one answer and is not a required mark. {L2_EXAMPLE_KEYS_CONDITION_TEXT} It is never counted as a failed delivery.{" "}
           <strong>match</strong>: the response parses and each key the declaration marks as required is
           present. <strong>match (no required keys)</strong>: the declaration vet402 used marks no key as required, so vet402 checked that the response is a JSON object or array, not which keys it carries. <strong>mismatch</strong>: the body does
-          not parse as JSON, is JSON but not an object or array, a required key is missing, or the
+          not parse as JSON, is JSON but not an object or array, a required key or a top-level key of the output example in the 402 is missing, or the
           content type is not JSON despite declared required keys. <strong>not_checked</strong>: the paid request did not answer{" "}
           <code>2xx</code> other than <code>202 Accepted</code>, so there was nothing to check. L2 does not verify that the values are
           correct or that the content is any good, that judgement is L3, and L3 is not built.

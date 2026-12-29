@@ -114,6 +114,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/docs/mcp`, lastModified: pageLastMod("src/app/docs/mcp/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.9 },
     { url: `${SITE_URL}/docs/receipts`, lastModified: pageLastMod("src/app/docs/receipts/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/docs/safe-pay`, lastModified: pageLastMod("src/app/docs/safe-pay/page.tsx", "2026-12-06"), changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/docs/langchain`, lastModified: pageLastMod("src/app/docs/langchain/page.tsx", "2026-12-30"), changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/docs/after-payment`, lastModified: pageLastMod("src/app/docs/after-payment/page.tsx", "2026-12-11"), changeFrequency: "monthly", priority: 0.7 },
     // 2026-12-28: 失敗の辞典。1 頁 1 エラー文（正典は src/lib/x402-errors/catalog.ts）。
     { url: `${SITE_URL}/errors`, lastModified: pageLastMod("src/app/errors/page.tsx", "2026-12-28"), changeFrequency: "monthly", priority: 0.8 },
