@@ -2,7 +2,7 @@
  * The UTC day the current revision of the three legal pages goes live. Change this one line when it ships on another
  * day. Every date below, the sitemap and the tests follow it.
  */
-export const LEGAL_REVISION_DAY = "2026-12-29";
+export const LEGAL_REVISION_DAY = "2026-12-30";
 
 const LEGAL_REVISION_DISPLAY = new Date(`${LEGAL_REVISION_DAY}T00:00:00Z`).toLocaleDateString("en-US", {
   year: "numeric",

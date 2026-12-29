@@ -166,7 +166,7 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 
 - https://vet402.com/.well-known/api-catalog: RFC 9727 linkset for public API endpoints and OpenAPI
 - OpenAPI 3.1 for the core routes: check, presign, find, after-pay, resolve, decision, track-record (about 7,000 tokens): https://vet402.com/openapi-core.json
-- OpenAPI 3.1, every public route: https://vet402.com/openapi.json (about 140,000 tokens, do not load into a model) and https://vet402.com/openapi.yaml (about 170,000 tokens, do not load into a model)
+- OpenAPI 3.1, every public route: https://vet402.com/openapi.json (about 140,000 tokens, do not load into a model) and https://vet402.com/openapi.yaml (about 190,000 tokens, do not load into a model)
 - Protect bridge (for the Protect service only, with its own Bearer key): GET /api/v1/protect-bridge/trust and POST /api/v1/protect-bridge/outcomes.
 
 

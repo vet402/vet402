@@ -5,7 +5,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { statSync } from "node:fs";
-import type { SpendLedger } from "@vet402/sdk";
+import type { SpendLedger, SpendLedgerCallStart } from "@vet402/sdk";
 
 export const SPEND_DIR_ENV = "VET402_SPEND_DIR";
 export const SPEND_RULES_ENV = "VET402_SPEND_RULES";
@@ -257,6 +257,13 @@ export async function spendLedgerSetupFromEnv(
     spendLedgerPeekUnreadable: false,
     spendLedgerPeekPayUnreadableNotice: false,
   };
+}
+
+/** Taken when a tool call starts, so a payment that finishes while the wallet is read counts as the same purchase. */
+export async function paymentCallStart(setup: SpendLedgerSetup): Promise<{ callStart?: SpendLedgerCallStart }> {
+  if (setup.ledger === undefined) return {};
+  const { spendLedgerCallStart } = (await import("@vet402/sdk")) as Partial<typeof import("@vet402/sdk")>;
+  return spendLedgerCallStart === undefined ? {} : { callStart: await spendLedgerCallStart(setup.ledger) };
 }
 
 export async function getSpendLedgerSetup(env: Record<string, string | undefined>): Promise<SpendLedgerSetup> {

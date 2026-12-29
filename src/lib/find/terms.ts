@@ -687,12 +687,13 @@ export function wordsInNoRow(unread: readonly string[], matches: readonly (reado
 }
 
 /** 使わなかった語がある時に、候補より前で言う。候補がその語まで満たすとは限らない。 */
-export const WORDS_NOT_USED_NOTE =
-  "vet402 did not filter by the words in words_not_used, so a seller below may not cover them. match on a row lists your words in its URL path or description.";
+export const WORDS_NOT_USED = "vet402 did not filter by the words in words_not_used, so a seller below may not cover them.";
+/** REST の行だけが match を持つ。MCP は WORDS_NOT_USED を使う。 */
+export const WORDS_NOT_USED_NOTE = `${WORDS_NOT_USED} match on a row lists your words in its URL path or description.`;
 
 /** 用途に読んだ語と、読まなかった語の扱い（239）。読まなかった語でも行に在る物は words_not_used に出ないので、ここで言う。 */
 export function queryTermsNote(terms: readonly string[], unread: readonly string[], unused: readonly string[]): { query_terms_note?: string } {
   const inRows = unread.filter((w) => !unused.includes(w));
   if (terms.length === 0 || inRows.length === 0) return {};
-  return { query_terms_note: `vet402 searched for ${terms.join(", ")}. It has no use named ${inRows.join(" or ")}, so ${inRows.length === 1 ? "that word" : "those words"} left no seller out. match on a row lists the words of yours it has.` };
+  return { query_terms_note: `vet402 searched for ${terms.join(", ")}. It has no use named ${inRows.join(" or ")}, so ${inRows.length === 1 ? "that word" : "those words"} left no seller out.` };
 }

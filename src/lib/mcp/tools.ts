@@ -51,7 +51,7 @@ import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
 } from "@/lib/find/find-discovery-query";
-import { jobOf, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
+import { jobOf, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED } from "@/lib/find/terms";
 import {
   rankPayable,
   parsePayWith,
@@ -122,6 +122,7 @@ import { amountUnreadable } from "@/lib/answer-summary/amount";
 import { beforePaySummary, sentOfferFit, type BeforePayInput } from "@/lib/answer-summary/before-pay";
 import { termsDecisionForCheckOutput } from "@/lib/api/terms-decision";
 import { withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
+import { FULL_ENTRY, type McpEntry } from "@/lib/mcp/entries";
 import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
 import { checkNearAiAttestation } from "./nearai";
@@ -1162,7 +1163,7 @@ export async function checkSellerBundle(
   const onHost = purchases.length === 0 && !decision.verified_terms
     ? await relatedAfterDecision(deps, await relatedDeliveredOnHost(deps, resource.canonical_url))
     : { related: [], siblingWallets: [] };
-  withRelatedListings(out, [...(await sameResource).related, ...onHost.related].slice(0, RELATED_LISTINGS_MAX));
+  withRelatedListings(out, [...(await sameResource).related, ...onHost.related.slice(0, 1)].slice(0, RELATED_LISTINGS_MAX));
   emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
   const { listWalletsForCatalogSeller } = await import("@/lib/decision/manual-list-enforce");
   const listWallets = listWalletsForCatalogSeller(resource, decision, out);
@@ -1649,7 +1650,7 @@ export async function findSellers(
   // 条件の前に候補が 1 つも無い時は、条件のせいとは言わない（GET /api/v1/find と同じ filteredOut）。
   let fitCount = 0;
   const otherFilters = input.protect_supported === true || (input.capability_tags?.length ?? 0) > 0;
-  const noMatch = () => ({ no_match: noMatchOf({ again: true, q: shown, terms: readJob.terms, filtered: filteredOut({ payWith: payWith !== null, fit: fitCount, otherFilters }) }) });
+  const noMatch = () => ({ no_match: noMatchOf({ again: true, mcp: true, q: shown, terms: readJob.terms, filtered: filteredOut({ payWith: payWith !== null, fit: fitCount, otherFilters }) }) });
   const unreadAnswer = (asOf: string): FindSellersOutput => ({ ...emptyBase(asOf, shown), ...wordsNotUsed, known_jobs: [...KNOWN_JOBS], ...noMatch() });
   if (job.terms.length === 0) return unreadAnswer((deps.now?.() ?? new Date()).toISOString());
   const { likes, pathRegex } = readPlanOfJob(job);
@@ -1802,7 +1803,7 @@ export async function findSellers(
       query: shown,
       ...(phraseJob ? {} : searchedAs(shown, job.terms, sellers.length > 0)),
       ...(phraseJob || unused.length === 0 ? {} : { words_not_used: unused }),
-      ...(!phraseJob && unused.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
+      ...(!phraseJob && unused.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED } : {}),
       sellers,
       ...(picked && sellers.length > 0 ? moreSellers(picked.more, picked.next) : {}),
       ...fewer(chosenCount),
@@ -1810,7 +1811,7 @@ export async function findSellers(
       ...(sellers.length > 0
         ? {}
         : picked?.excludedBlock
-          ? { no_match: noMatchOf({ again: true, q: shown, terms: readJob.terms, filtered: false, blocked: picked.excludedBlock }) }
+          ? { no_match: noMatchOf({ again: true, mcp: true, q: shown, terms: readJob.terms, filtered: false, blocked: picked.excludedBlock }) }
           : phraseJob
             ? {}
             : noMatch()),
@@ -1958,8 +1959,8 @@ async function guarded(state: McpRequestState, tool: string, run: () => Promise<
   }
 }
 
-export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: McpRequestState): void {
-  const server = withToolContract(rawServer, state);
+export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: McpRequestState, entry: McpEntry = FULL_ENTRY): void {
+  const server = withToolContract(rawServer, state, entry);
   if (FIND_TOOL_ENABLED) {
     server.registerTool(
       TOOL_NAMES.findSellers,

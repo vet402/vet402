@@ -472,7 +472,8 @@ app.use("/api/paid", createExpressGate({
         </p>
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">Local @vet402/mcp-server (can sign and pay)</h3>
         <p className="text-[0.8125rem] text-brand">
-          <code>@vet402/mcp-server</code> runs on your machine. With a payer key configured,{" "}
+          <code>@vet402/mcp-server</code> runs on your machine. With a wallet in its env (<code>VOUCH_PAYER_PRIVATE_KEY</code> or{" "}
+          <code>VET402_WALLET_FILE</code>),{" "}
           <LocalToolNames names={LOCAL_MCP_PAYING_TOOLS} /> can sign and pay when checks pass. The client launches it
           with <code>npx</code> from your home folder. On Windows, run <code>npm install -g @vet402/mcp-server</code> and
           use <code>vet402-mcp</code> as the command, without args.{" "}
@@ -496,7 +497,7 @@ app.use("/api/paid", createExpressGate({
         />
         {/* 道具の名前と数は local-mcp-tools.ts。packages/mcp-server/src/index.ts の登録と一致することを試験が固定する。 */}
         <p className="text-[0.8125rem] text-brand">
-          The server has {LOCAL_MCP_TOOLS.length} tools. These can sign and pay when a payer key is configured:{" "}
+          The server has {LOCAL_MCP_TOOLS.length} tools. These can sign and pay when a wallet is configured:{" "}
           <LocalToolNames names={LOCAL_MCP_PAYING_TOOLS} />. These read and do not sign:{" "}
           <LocalToolNames names={LOCAL_MCP_READING_TOOLS} />. These need an API key from <code>/dashboard/keys</code> and
           answer <code>missing_api_key</code> without one: <LocalToolNames names={LOCAL_MCP_KEYED_TOOLS} />.{" "}

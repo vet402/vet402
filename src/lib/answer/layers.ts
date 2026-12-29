@@ -49,6 +49,7 @@ export const LAYER_ROWS = {
   l2_undeclared: r("l2", "not_applicable"),
   l2_not_checked: r("l2", "unverified"),
   l2_mismatch: r("l2", "fail"),
+  l2_example_mismatch: r("l2", "fail"),
   l2_mismatch_unexplained: r("l2", "fail"),
   offer_drifting: r("terms", "by_effect"),
   payto_changed_unverified: r("terms", "by_effect"),

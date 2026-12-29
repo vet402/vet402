@@ -15,6 +15,7 @@
  * Default: only ALLOW pays. WARN needs allowWarn. A URL vet402 has no record of needs allowUnknown.
  */
 import { CHAIN_PROFILES, type ChainProfileName } from "./chain-profile.js";
+import type { BalanceShortfall } from "./wallet-balance.js";
 import { DEFAULT_API_URL, DEFAULT_REQUEST_TIMEOUT_MS } from "./index.js";
 import {
   decodeChallenge,
@@ -27,7 +28,7 @@ import {
   type PayReceipt,
   type PayerAccount,
 } from "./pay-or-refuse.js";
-import type { SpendLedger } from "./spend-ledger.js";
+import { spendLedgerCallStart, type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 import { assertAnswerLimits } from "./paid-answer.js";
@@ -114,6 +115,16 @@ export type PayOptions = {
   journalScope?: object;
   /** Optional shared spend ledger (see `createFileSpendLedger`). */
   spendLedger?: SpendLedger;
+  /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+  callStart?: SpendLedgerCallStart;
+  /**
+   * Reads the USDC balance of the wallet right before it is asked to sign. When it is below the price, or below the price
+   * plus what earlier payments on `spendLedger` can still take, nothing is signed and nothing is reserved: the reason code
+   * is `payer_insufficient_balance`, and `balance_shortfall` has the figures. The same call can be made again right after
+   * USDC was added. A balance that cannot be read in 3 seconds does not stop the payment, and `balance_unchecked` is among
+   * the reason codes. Default false.
+   */
+  checkBalance?: boolean;
   /** Linked job keys for cross-URL pending checks (sha256 hex). */
   jobKeys?: string[];
   quotedAccept?: PayOrRefuseBaseInput["quotedAccept"];
@@ -152,6 +163,8 @@ export type PayResult = {
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
+  /** Set with `payer_insufficient_balance`: what the wallet holds and what the payment needs. */
+  balance_shortfall?: BalanceShortfall;
   /** Pinned 402 accept when the seller was read before a refusal. */
   x402_accept?: { network: string; amount: string; payTo: string; asset: string };
   approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
@@ -296,6 +309,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
   const resource = String(url);
   if (new URL(resource).protocol !== "https:") throw new Error("invalid_url: the seller URL must use https");
   if (!options || options.account === undefined || options.account === null) throw new Error("invalid_payer: pass account");
+  const callStart = options.callStart ?? (options.spendLedger === undefined ? undefined : await spendLedgerCallStart(options.spendLedger));
   const maxUsd = options.maxUsd ?? DEFAULT_MAX_PER_TX_USD;
   if (typeof maxUsd !== "number" || !Number.isFinite(maxUsd) || maxUsd <= 0) throw new Error("invalid_max_usd: pass a positive number");
   const requestTimeoutMs = assertBoundedTimeoutMs(
@@ -637,6 +651,8 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       ...(options.apiUrl === undefined ? {} : { apiUrl: options.apiUrl }),
       ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
       ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+      ...(callStart === undefined ? {} : { callStart }),
+      ...(options.checkBalance === true ? { checkBalance: true } : {}),
       ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
       ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
       ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
@@ -670,6 +686,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     ...(decision.spend_ledger_busy_files !== undefined
       ? { spend_ledger_busy_files: decision.spend_ledger_busy_files }
       : {}),
+    ...(decision.balance_shortfall !== undefined ? { balance_shortfall: decision.balance_shortfall } : {}),
     ...(result.challenge !== null
       ? {
           x402_accept: {

@@ -113,6 +113,8 @@ vet402 timeout (150 ms), network error or non-200 is `outcome: "unreadable"`
 and never refuses (`failMode: "closed"` is an explicit opt-in). Under
 `observe` your verify and settle never wait for vet402; under `enforce` the
 lookup runs alongside your own verify and is cut at `timeoutMs`.
+When vet402 has no verdict for the chain of the payment, a `BLOCK` of the same
+URL on another chain is the result, unless its only BLOCK reason is `l0_fail`. Any other verdict of another chain is not used.
 
 `mode: "enforce"` refuses only `BLOCK` by default (`blockOn` to change). A
 refused verify becomes `{ isValid: false, invalidReason: "vet402_blocked" }`;
@@ -265,5 +267,3 @@ A 4xx hold is not scored as a seller miss.
 An external `replay` store passed into `createSellerEdge` must implement `addIfAbsent` for atomic reservation. Without it, `createSellerEdge` throws at startup (pass `allowUnsafeReplayStore: true` only in tests).
 
 vet402 publishes that overhead sentence on `GET /api/v1/observatory/state` as `sellerEdgeOverhead.statement`.
-
-Not yet published to npm.

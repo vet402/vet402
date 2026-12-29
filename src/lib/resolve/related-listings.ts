@@ -110,7 +110,7 @@ export const CLOSE_PATH_NEXT = "Did you mean the first URL in related_listings? 
 /** 記録の無い URL が、掲載の経路の型に当てはまる時。答えと next に置く（一覧の欄だけでは、記録が在ると気付かれない）。 */
 export const isTemplateListing = (row: Pick<RelatedListing, "relation">): boolean => row.relation === "path_template";
 export const TEMPLATE_ANSWER = "It lists a path pattern this URL fits, in related_listings.";
-export const TEMPLATE_NEXT = "The record of the pattern is in related_listings, with recommendation as the verdict on the pattern. vet402 may have paid it with another value in the path, so it is no verdict on your URL. Open its check_url before you pay.";
+export const templateNext = (row: Pick<RelatedListing, "recommendation">): string => `The record of the pattern is in related_listings${row.recommendation ? ", with recommendation as the verdict on the pattern" : ""}. vet402 may have paid it with another value in the path, so it is no verdict on your URL. Open its check_url before you pay.`;
 
 function toRelated(relation: RelatedRelation, row: RelatedCandidate, delivery: LastDelivery | null, closest = false): RelatedListing | null {
   const method = row.method.toUpperCase();

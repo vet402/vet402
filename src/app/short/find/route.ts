@@ -7,6 +7,7 @@ import { GET as findGet } from "@/app/api/v1/find/route";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS, requestsPerMinute } from "@/lib/api/keyless-limits";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { publicReadOptionsResponse } from "@/lib/api/public-read-cors";
+import { recordEntryCall } from "@/lib/kpi/entry-counts";
 import { SHORT_FIND_UNAVAILABLE_TEXT, findJsonUrl, shortFindLimitText, shortFindText, type FindJson } from "@/lib/short-url/find-answer";
 import { SHORT_URL_DROPPED_HEADER, SHORT_URL_TARGET_HEADER } from "@/lib/short-url/proxy";
 import { shortUrlRefusalText } from "@/lib/short-url/refusal";
@@ -30,6 +31,8 @@ export async function GET(request: NextRequest): Promise<Response> {
   if (res.status === 400) return shortText(400, shortUrlRefusalText("find_words"), res.headers);
   const body = res.status === 200 ? await shortBody(res) : null;
   if (!body || !Array.isArray(body.alternatives)) return shortText(503, SHORT_FIND_UNAVAILABLE_TEXT, res.headers, { "Retry-After": "30" });
+  // rest:find は /api/v1/find と合わせた数なので、この道の分だけ別に数える。HTML の頁ではないので、頁の閲覧の信号は来ない。
+  recordEntryCall(request.headers, "url:find");
   return shortText(200, shortFindText(body as unknown as FindJson, target.words, dropped), res.headers);
 }
 

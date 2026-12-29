@@ -50,7 +50,8 @@ export default function DashboardIntegrationsPage() {
       <section className="dash-card space-y-3">
         <h3 className="text-[1.0625rem] font-semibold">MCP</h3>
         <p className="text-[0.8125rem] text-zinc-700">
-          Agent runtimes can check a URL before paying: <code>check_resource_decision</code>. With a payer key set,{" "}
+          Agent runtimes can check a URL before paying: <code>check_resource_decision</code>. With <code>VOUCH_PAYER_PRIVATE_KEY</code> or{" "}
+          <code>VET402_WALLET_FILE</code> set,{" "}
           <code>safe_pay</code>, <code>find_and_pay</code> and <code>pay_if_trusted</code> can pay.
         </p>
         <p className="text-[0.8125rem] text-zinc-700">

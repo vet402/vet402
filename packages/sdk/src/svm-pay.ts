@@ -284,6 +284,8 @@ export type SvmSignedInfo = {
   messageB64: string;
   lastValidBlockHeight: number | null;
   signedSlot: number | null;
+  /** The token account the payment leaves from. */
+  tokenAccount: string;
 };
 
 export async function executeSvmPayment(args: {
@@ -316,6 +318,7 @@ export async function executeSvmPayment(args: {
   const signingInfo: SvmSignedInfo = {
     memo, recentBlockhash, payer: payerAddress,
     messageB64: toBase64(messageBytes), lastValidBlockHeight: latest.lastValidBlockHeight, signedSlot: latest.slot,
+    tokenAccount: createSplTokenLite(web3).getAssociatedTokenAddressSync(new web3.PublicKey(accept.asset), new web3.PublicKey(payerAddress)).toBase58(),
   };
   await args.onSigning?.(signingInfo);
 

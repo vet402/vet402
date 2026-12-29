@@ -5,6 +5,7 @@ import { readFindUntested } from "@/lib/mcp/reads";
 import { FIND_MIN_DELIVERED_RATE, FIND_WINDOW_DAYS } from "@/lib/find/rank";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
 import { recordClientUsage } from "@/lib/api/client-usage";
+import { recordRefusedResponse } from "@/lib/kpi/entry-counts";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { getDb } from "@/lib/db/client";
 import { freeFindQueryKeys } from "@/lib/find/find-discovery-query";
@@ -21,6 +22,12 @@ export const maxDuration = 30;
 const FIND_MIN_DELIVERED_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
 
 export async function GET(request: NextRequest) {
+  const res = await answerFind(request);
+  recordRefusedResponse(request.headers, "rest:find", res);
+  return res;
+}
+
+async function answerFind(request: NextRequest): Promise<Response> {
   const gate = await publicRateLimit(request, "find", RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS);
   if (!gate.ok) {
     const headers = new Headers(gate.response.headers);

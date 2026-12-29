@@ -17,12 +17,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveSpendDirectory, type SpendLedgerSetup } from "./spend-ledger-env.js";
-import { spendSummaryExtras } from "./spend-ledger-notes.js";
+import { balanceShortfallSummary, spendSummaryExtras } from "./spend-ledger-notes.js";
 import { mcpSessionSpendBridge } from "./session-spend-bridge.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { applyEarlierPayment } from "./earlier-payment.js";
 import { watchSignatures } from "./signature-watch.js";
-import type { SpendLedger } from "@vet402/sdk";
+import type { BalanceShortfall, SpendLedger, SpendLedgerCallStart } from "@vet402/sdk";
 import { KEYLESS_DAILY_LIMIT_HINT } from "./pro-keyless-hint.js";
 
 export type FindAndPayMode = "quote" | "buy";
@@ -43,6 +43,8 @@ export type FindAndPayToolDeps = {
   env: Record<string, string | undefined>;
   signer: SafePaySigner | null;
   spendSetup: SpendLedgerSetup;
+  /** What the spend ledger held when the tool call started. */
+  callStart?: SpendLedgerCallStart;
   loadSdk?: () => Promise<Record<string, unknown>>;
   fetch?: typeof fetch;
   additionalSpendReasonCodes?: string[];
@@ -84,6 +86,8 @@ export type FindAndPayToolOutput = {
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
+  /** Set when the wallet holds less than this payment needs. Nothing was signed. */
+  balance_shortfall?: BalanceShortfall;
   x402_accept?: Record<string, unknown>;
   approval_hold_facts?: Record<string, unknown>;
   left_out?: Record<string, number>;
@@ -130,6 +134,8 @@ type SdkBuyResult = {
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
+  /** Set when the wallet holds less than this payment needs. Nothing was signed. */
+  balance_shortfall?: BalanceShortfall;
   x402_accept?: Record<string, unknown>;
   approval_hold_facts?: Record<string, unknown>;
   protectRefund?: SdkProtectRefund;
@@ -303,6 +309,8 @@ function buySummary(
       ? "The seller answered without asking for a payment."
       : result.reasonCodes.includes("wallet_did_not_sign") && result.paymentState === "not_paid"
         ? WALLET_ERROR_SUMMARY
+      : result.balance_shortfall !== undefined
+        ? balanceShortfallSummary(result.balance_shortfall)
       : moneySummary({
           state: result.paymentState,
           answer: result.response ? "arrived" : "none",
@@ -454,6 +462,8 @@ async function runFindAndPayToolCore(input: FindAndPayToolInput, deps: FindAndPa
     payResult = await buyFindAndBuy(source, {
       ...baseOpts,
       spendLedger: ledger,
+      ...(deps.callStart === undefined ? {} : { callStart: deps.callStart }),
+      checkBalance: true,
       sessionSpend,
       ...(input.quoteId !== undefined ? { quoteId: input.quoteId } : {}),
       ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true as const } : {}),
@@ -516,6 +526,7 @@ async function runFindAndPayToolCore(input: FindAndPayToolInput, deps: FindAndPa
       ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
       ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
       ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
+      ...(payResult!.balance_shortfall !== undefined ? { balance_shortfall: payResult!.balance_shortfall } : {}),
       ...(payResult!.x402_accept !== undefined ? { x402_accept: payResult!.x402_accept } : {}),
       ...(payResult!.approval_hold_facts !== undefined ? { approval_hold_facts: payResult!.approval_hold_facts } : {}),
       ...leftOutField,

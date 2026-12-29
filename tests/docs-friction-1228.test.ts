@@ -168,7 +168,7 @@ test("F18: 案内に書いた全体の大きさが実物と 10% 以内", async (
   const n = tokens(await jsonRoute().text());
   assert.ok(Math.abs(n - 140_000) < 14_000, `${n}`);
   const y = tokens(servedOpenApiText());
-  assert.ok(Math.abs(y - 170_000) < 17_000, `yaml ${y}`);
+  assert.ok(Math.abs(y - 190_000) < 19_000, `yaml ${y}`);
 });
 
 test("F09: 額の単位を、台帳の倍率と同じ数で書く", () => {

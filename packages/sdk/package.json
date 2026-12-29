@@ -1,6 +1,6 @@
 {
   "name": "@vet402/sdk",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -16,6 +16,10 @@
     "./ens": {
       "types": "./dist/ens.d.ts",
       "default": "./dist/ens.js"
+    },
+    "./wallet": {
+      "types": "./dist/wallet.d.ts",
+      "import": "./dist/wallet.js"
     }
   },
   "scripts": {
@@ -59,7 +63,7 @@
   "overrides": {
     "jayson": "^5.0.0"
   },
-  "description": "Independent checks for x402 sellers. Read a measured decision before a payment, or let payOrRefuse pay on a supported chain only after every check passes.",
+  "description": "Check an x402 seller before paying: independent trust and reputation records. payOrRefuse pays on a supported chain only after every check passes.",
   "license": "MIT",
   "author": "vet402",
   "homepage": "https://vet402.com",
@@ -82,7 +86,16 @@
     "solana",
     "onchain",
     "sdk",
-    "vet402"
+    "vet402",
+    "reputation",
+    "seller-reputation",
+    "trust",
+    "guard",
+    "payment-guard",
+    "verify",
+    "verify-seller",
+    "check-before-paying",
+    "x402-seller"
   ],
   "files": [
     "dist",

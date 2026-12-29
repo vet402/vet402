@@ -20,7 +20,7 @@ import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
 import { payableAssetsOnNetwork } from "@/lib/find/payable-assets";
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
-import { CLOSE_PATH_NEXT, isCloseListing, isTemplateListing, otherMethodNextStep, TEMPLATE_ANSWER, TEMPLATE_NEXT, type RelatedListing } from "@/lib/resolve/related-listings";
+import { CLOSE_PATH_NEXT, isCloseListing, isTemplateListing, otherMethodNextStep, TEMPLATE_ANSWER, templateNext, type RelatedListing } from "@/lib/resolve/related-listings";
 import { matchOffer, readOffer } from "@/lib/api/terms-in-ledger-units";
 import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "./amount";
 import { otherMethodAnswer, otherMethodCheckNext, type OtherMethodVerdict } from "./other-methods";
@@ -70,6 +70,8 @@ export type BeforePayOptions = {
 
 const TERMS = ["network", "pay_to", "asset", "amount"] as const;
 const HOLD = "Hold the payment and ask the person.";
+/** l2_example_mismatch の WARN: 欠けたキー無しで使えるかを呼び手が決める。 */
+const EXAMPLE_KEYS_STEP = "Read facts.l2.missing_keys in the decision and check that your agent can work without those keys.";
 /** 402 をまだ受け取っていない人の 1 手。 */
 const GET_402 = "If you hold none, call the URL once without paying to get it.";
 /** REST の ALLOW。402 をまだ比べていない時の次の 1 手。 */
@@ -92,7 +94,7 @@ function lastText(input: BeforePayInput): string {
     // XRPL は、届いた購入があっても verified_terms が null（資産の発行者が台帳に無い）。「届いた記録が無い」とは言わない。
     return (input.delivery?.delivered ?? 0) > 0
       ? "vet402 has delivered purchases of this listing, and no terms of them to compare a 402 with."
-      : "vet402 has no delivered purchase of this listing on record.";
+      : "vet402 shows no delivered purchase of this listing now.";
   }
   const price = ledgerAmountOf(vt.network, vt.asset, vt.amount);
   return `Its last delivered purchase here was ${price ? `${amountText(price)} ` : ""}on ${publicChainLabel(vt.network)} on ${vt.verified_at.slice(0, 10)}.`;
@@ -234,7 +236,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     if (others.length > 0) return { answer: otherMethodAnswer(others, ASK_LEAD, opts.asked?.method ?? null), do: "ask_user", next: otherMethodCheckNext(others, NO_RECORD_STEP) };
     const close = otherMethod === null && input.related_listings?.[0] && isCloseListing(input.related_listings[0]) ? CLOSE_PATH_NEXT : null;
     const template = otherMethod === null && input.related_listings?.[0] && isTemplateListing(input.related_listings[0]);
-    return { answer: `${ASK_LEAD} vet402 has no record of this URL, so it cannot say whether it delivers.${template ? ` ${TEMPLATE_ANSWER}` : ""}`, do: "ask_user", next: `${template ? `${TEMPLATE_NEXT} ` : ""}${close ? `${close} ` : ""}${NO_RECORD_STEP} ${otherMethod ?? LIVE}` };
+    return { answer: `${ASK_LEAD} vet402 has no record of this URL, so it cannot say whether it delivers.${template ? ` ${TEMPLATE_ANSWER}` : ""}`, do: "ask_user", next: `${template ? `${templateNext(input.related_listings![0]!)} ` : ""}${close ? `${close} ` : ""}${NO_RECORD_STEP} ${otherMethod ?? LIVE}` };
   }
   if (input.recommendation === null) {
     // 届いた購入か、別の網の BLOCK が同じ答えの中にある時は、それを言う。
@@ -246,7 +248,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   }
   if (recipientUnseen(input, sent)) {
     return {
-      answer: `Do not pay this offer. vet402 has no delivered purchase to the pay_to you sent on that network. ${pastPurchases(input.recommendation)}`,
+      answer: `Do not pay this offer. vet402 shows no delivered purchase to the pay_to you sent on that network. ${pastPurchases(input.recommendation)}`,
       do: "do_not_pay",
       next: "Do not pay this offer. verified_pay_to_by_network lists the recipients vet402 paid and saw content come back from.",
     };
@@ -255,17 +257,18 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     if (input.reason_codes.includes("l1_latest_failed")) {
       return { answer: `${STOP_LEAD} vet402 says WARN. Its latest paid call to this seller failed. ${lastText(input)}${strength}`, do: "do_not_pay", next: "Do not pay until a newer delivery is on record, or pick another seller." };
     }
+    const exampleKeysStep = input.reason_codes.includes("l2_example_mismatch") ? `${EXAMPLE_KEYS_STEP} ` : "";
     if (input.verified_terms === null) {
       return {
         answer: `${ASK_LEAD} vet402 says WARN. ${lastText(input)}${strength}`,
         do: "ask_user",
-        next: `${HOLD} reasons says why.${staleText(input)} ${anotherSeller(input, sent)}`,
+        next: `${HOLD} reasons says why.${staleText(input)} ${exampleKeysStep}${anotherSeller(input, sent)}`,
       };
     }
     return {
       answer: `${HOLD_LEAD} vet402 says WARN. ${lastText(input)}${strength}`,
       do: "ask_user",
-      next: `Treat this as uncertain. reasons says why. ${HOLD} ${anotherSeller(input, sent)}`,
+      next: `Treat this as uncertain. reasons says why. ${exampleKeysStep}${HOLD} ${anotherSeller(input, sent)}`,
     };
   }
   const allow = `${pastPurchases("ALLOW")} ${lastText(input)}${strength} ${NOT_TESTED}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;

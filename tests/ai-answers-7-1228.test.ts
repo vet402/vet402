@@ -26,6 +26,7 @@ import { TIMED_OUT } from "@/lib/x402-errors/index-columns";
 import { renderX402ErrorsMarkdown } from "@/lib/x402-errors/markdown";
 import { matchesX402Error } from "@/lib/x402-errors/match";
 import { TIMED_OUT_TEXT } from "@/lib/x402-errors/shared-text";
+import { loadSdk } from "./helpers/released-sdk";
 import { createOfficialWorld, SELLER } from "./_official-x402-seller.mjs";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -275,7 +276,7 @@ const wrapFetchWithPayment = (doFetch: typeof fetch, client: CoreClient.x402Clie
 test("safe-pay の x402 client の例: 書いたまま動き、条件の合う ALLOW だけが署名に進む", async () => {
   assert.ok((await renderDocsMarkdown("safe-pay")).includes(X402_FETCH_HOOKS));
   assert.deepEqual([...X402_FETCH_HOOKS.matchAll(/from "([^"]+)"/g)].map((m) => m[1]), ["@x402/fetch", "@x402/evm", "@vet402/sdk"]);
-  const sdk: typeof Sdk = await import("@vet402/sdk");
+  const sdk: typeof Sdk = await loadSdk();
   const { x402Client } = require("@x402/core/client") as typeof CoreClient;
   const { ExactEvmScheme } = require("@x402/evm") as { ExactEvmScheme: typeof EvmScheme };
   const code = X402_FETCH_HOOKS.replace(/^import .*$/gm, "");

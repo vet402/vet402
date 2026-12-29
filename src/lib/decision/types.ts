@@ -223,7 +223,8 @@ export type Evidence = {
   missing_keys?: string[] | null;
   /**
    * 2026-09-29.3（L2・mismatch のときだけ）: 不一致の中身として記録してあるもの。
-   *   missing_keys  宣言の必須キーが応答に無かった（missing_keys に名前がある）。BLOCK の根拠になる
+   *   missing_keys  宣言の必須キーが応答に無かった（missing_keys に名前がある）。BLOCK の根拠になる。
+   *                 402 の見本にあるだけのキーなら WARN（l2_example_mismatch・2026-12-30.1）
    *   unexplained   記録に欠けたキーが無い（何が違ったかを示せない）。判定は WARN（l2_mismatch_unexplained）
    */
   mismatch_kind?: "missing_keys" | "unexplained" | null;

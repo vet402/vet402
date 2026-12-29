@@ -94,6 +94,19 @@ export const FIND_WORDS_RULES_ROW = { version: "2026-12-27.1", effectiveAtUtc: "
  */
 export const LISTED_PAYTO_RULES_ROW = { version: "2026-12-27.2", effectiveAtUtc: "2026-12-27T18:30:00.000Z" } as const;
 
+/**
+ * 2026-12-30.1  届いた答えに欠けたキーが、売り手の 402 の見本にあるだけで、必須の印（schema の required）が無いとき、
+ *               BLOCK でなく WARN（l2_example_mismatch）。必須の印のあるキーが 1 つでも欠けていれば今までどおり BLOCK。
+ *               見本と照合したと購入の行から分からない行は、今までどおりの読み方のまま。
+ * 発効の時刻はここ 1 か所で決める。
+ */
+export const L2_EXAMPLE_KEYS_RULES_ROW = { version: "2026-12-30.1", effectiveAtUtc: "2026-12-30T00:00:00.000Z" } as const;
+
+/** l2ExampleMismatch の材料を decidePayer に渡す前の版の門。発効より前の時刻で計算する答えには渡さない。 */
+export function l2ExampleMismatchAt(material: boolean | undefined, now: Date): boolean {
+  return material === true && now.getTime() >= Date.parse(L2_EXAMPLE_KEYS_RULES_ROW.effectiveAtUtc);
+}
+
 export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: string }[] = [
   { version: "2026-12-08.1", effectiveAtUtc: "2026-12-08T00:00:00.000Z" },
   ASYNC_RESULT_RULES_ROW,
@@ -107,6 +120,7 @@ export const LATER_RULES_ROWS: readonly { version: string; effectiveAtUtc: strin
   CROSS_NETWORK_PURCHASE_RULES_ROW,
   FIND_WORDS_RULES_ROW,
   LISTED_PAYTO_RULES_ROW,
+  L2_EXAMPLE_KEYS_RULES_ROW,
 ];
 
 /** 2026-12-08.2 の発効（ミリ秒）。取りに行って届いた 202 を数え始める時刻・cron が取りに行き始める時刻。 */

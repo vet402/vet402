@@ -1,6 +1,6 @@
 {
   "name": "vet402",
-  "version": "0.1.12",
+  "version": "0.2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -24,17 +24,21 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "test": "npm run build && node --test 'test/*.test.mjs'"
+    "test": "npm run build && node --test 'test/*.test.mjs'",
+    "prepublishOnly": "node scripts/check-release.mjs",
+    "prepack": "node ../../scripts/npm-shrinkwrap.mjs",
+    "postpack": "node ../../scripts/npm-shrinkwrap.mjs --remove"
   },
   "dependencies": {
-    "@vet402/middleware": "^0.5.2",
-    "@vet402/sdk": "^0.15.0"
+    "@vet402/middleware": "^0.5.4",
+    "@vet402/sdk": "^0.16.0",
+    "viem": "^2.58.10"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
     "typescript": "^7"
   },
-  "description": "Check x402 sellers and gate payments from one npm package: buyer checks, payOrRefuse, and seller middleware and lint.",
+  "description": "Verify an x402 seller before paying: check its reputation from real purchases. CLI, payOrRefuse for buyers, middleware and lint for sellers.",
   "license": "MIT",
   "author": "vet402",
   "homepage": "https://vet402.com/connect",
@@ -53,10 +57,21 @@
     "agent-to-agent",
     "buyer",
     "seller",
-    "sdk"
+    "sdk",
+    "seller-check",
+    "reputation",
+    "seller-reputation",
+    "trust",
+    "guard",
+    "payment-guard",
+    "verify",
+    "verify-seller",
+    "check-before-paying",
+    "x402-seller"
   ],
   "files": [
     "dist",
+    "npm-shrinkwrap.json",
     "README.md"
   ],
   "publishConfig": {
