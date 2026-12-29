@@ -135,7 +135,7 @@ test("確認待ち1件・配達なし: evidence_age とカードの全マス", (
   assert.equal(age.tier, "none");
   assert.match(age.text, /returned content/);
   assert.match(age.text, /awaiting confirmation on chain/);
-  assert.doesNotMatch(age.text, /has returned content from this URL so far/);
+  assert.doesNotMatch(age.text, /shows no paid test that returned content/);
 
   const card = verdictCardDataFromCheck(
     {
@@ -266,7 +266,7 @@ test("変異: 待ちの時に none delivered / has returned content so far を�
   };
   const age = evidenceAgeOf(basis, { reason_codes: ["l0_pass", "l1_inconclusive"] }, { in_window: 1, since_last_delivery: 1, newest_at: day(0) });
   assert.doesNotMatch(age.text, /none delivered/);
-  assert.doesNotMatch(age.text, /has returned content from this URL so far/);
+  assert.doesNotMatch(age.text, /shows no paid test that returned content/);
 });
 
 test("変異: 待ちを届いたと数える（delivered=true）と isAwaitingConfirmationRow が落ちる", () => {
