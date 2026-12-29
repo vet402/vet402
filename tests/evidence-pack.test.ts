@@ -10,6 +10,7 @@ import {
   klerosDescriptionForPack,
   parseEvidencePurchaseId,
 } from "@/lib/observatory/evidence-pack";
+import { EXPORT_CSV_COLUMNS } from "@/lib/observatory/export-columns";
 import {
   getResponseSigningJwks,
   parseVet402SignatureHeader,
@@ -336,5 +337,22 @@ if (!TEST_DB) {
     assert.equal(pack!.purchase_id, purchase.id);
     assert.equal(pack!.host, "evidence-pack.example/api");
     assert.equal(collectForbiddenKeys(pack).size, 0);
+    assert.equal(String(pack!.ledger.spent_units), "3000");
+    assert.equal(Number(pack!.ledger.latency_ms), 400);
+
+    // The pack and the CSV describe the same row, so every shared column has to agree.
+    const { readLedgerExportRows } = await import("@/lib/observatory/ledger-export");
+    const cell = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+    const csv = (await readLedgerExportRows(db, { kind: "rolling_days", days: 7 })).rows.find((r) => r.purchase_id === purchase.id);
+    assert.ok(csv);
+    assert.deepEqual(
+      Object.fromEntries(EXPORT_CSV_COLUMNS.map((k) => [k, cell(pack!.ledger[k])])),
+      Object.fromEntries(EXPORT_CSV_COLUMNS.map((k) => [k, cell((csv as Record<string, unknown>)[k])])),
+    );
+
+    // A value that was never recorded stays null.
+    const [bare] = await db.insert(schema.x402L1Purchases).values({ endpointId: endpoint.id, status: "settle_failed", amountUnits: "3000", payTo: "0xbb", payer: "0xcc" }).returning();
+    const barePack = await readPurchaseForEvidencePack(db, bare.id);
+    assert.equal(barePack!.ledger.latency_ms, null);
   });
 }
