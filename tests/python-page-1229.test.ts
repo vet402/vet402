@@ -125,6 +125,7 @@ const CASES: Case[] = [
   ["vet402 does not answer", { presign: () => new Promise((r) => setTimeout(() => r(new Response("{}")), 4_000).unref()), edit: [["timeout=15", "timeout=1"]] }, 0, 0, 0n, /^Refused\. .*Timeout/m],
   ["another recipient", { record: { payTo: OTHER } }, 0, 0, 0n, /^Refused\. Do not pay/m],
   ["price above MAX_UNITS", { edit: [["MAX_UNITS = 50_000", "MAX_UNITS = 9_999"]] }, 0, 0, 0n, /^Refused\. No offer .* inside MAX_UNITS/m],
+  ["price equal to MAX_UNITS", { edit: [["MAX_UNITS = 50_000", "MAX_UNITS = 10_000"]] }, 1, 1, 10_000n, /^$/],
   ["another token on Base", {
     seller: async (_u, paid, next) => (paid ? next() : withOffer(await next(), (o) => ({ ...o, accepts: [{ ...o.accepts[0], asset: OTHER }] }))),
   }, 0, 0, 0n, /^Refused\. No offer in USDC on Base/m],
@@ -191,5 +192,6 @@ test("the page carries the program that was run, the version that was run, and s
   const prose = PAGE.replace(/```[\s\S]*?```/g, "");
   assert.doesNotMatch(prose, /—|;|\b(?:we|our|us)\b/i);
   assert.doesNotMatch(prose, /pip install vet402|python-sdk/);
+  assert.match(prose, /`x402` refuses above 1 USDC until you call `set_spend_controls`/);
   for (const word of ["ALLOW", "WARN", "BLOCK", "NO RECORD", "NOT CHECKED", "Solana", "`requests`"]) assert.ok(prose.includes(word), word);
 });

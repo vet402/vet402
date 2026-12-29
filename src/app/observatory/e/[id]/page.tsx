@@ -21,7 +21,7 @@ import { explorerTxUrl, receiptNetwork, paymentChainLabel } from "@/lib/observat
 import RecordSubscribe from "@/components/site/RecordSubscribe";
 import { BlockFixSection } from "@/components/site/BlockFixSection";
 import { SellerVerdictCard } from "@/components/site/verdict/SellerVerdictCard";
-import { readBlockFixes } from "@/lib/observatory/block-fix-read";
+import { blockFixDeadline, readBlockFixes } from "@/lib/observatory/block-fix-read";
 import { readRecordPageCheck, siblingPurchaseListingIdFromCheck } from "@/lib/verdict/record-page-check";
 import { declaredUsdcAmount } from "@/lib/verdict/card-data";
 import { VerdictWord, ProbeTimeline, SettleGauge, type L0Verdict } from "@/components/site/Figures";
@@ -221,13 +221,14 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
     return n >= 0.01 ? `$${n.toFixed(2)}` : `$${n.toFixed(4).replace(/0+$/, "")}`;
   };
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const fixDeadline = blockFixDeadline();
   const initialCheck = await readRecordPageCheck(endpoint.resourceUrl, {
     observatoryId: endpoint.id,
     method: endpoint.method ?? undefined,
     // 2026-12-22 費用の第2段 P2: 本体で読んだ出品の行と分類をカードの読みへ渡す（同じ読みを 2 本省く・値は同じ）。
     prefetch: data.cardPrefetch,
   });
-  const blockFixes = await readBlockFixes(initialCheck, endpoint.id, probes[0]?.reasonDetail ?? null);
+  const blockFixes = await readBlockFixes(initialCheck, endpoint.id, fixDeadline, probes[0]?.reasonDetail ?? null);
   const purchaseRecordedUnderSiblingId =
     purchases.length === 0
       ? siblingPurchaseListingIdFromCheck(initialCheck, endpoint.id, endpoint.network ?? null)

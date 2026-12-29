@@ -87,10 +87,10 @@ if __name__ == "__main__":
 export function renderPythonMarkdown(): string {
   return `# Check an x402 seller before you pay, in Python
 
-The official \`x402\` package with async \`httpx\`. vet402 checks each 402 before a signature.
+The official \`x402\` package with async \`httpx\`. vet402 checks before a signature.
 
 1. Save as \`buy.py\`. Set \`URL\` and \`MAX_UNITS\`.
-2. Put the key of a wallet with USDC on Base in \`EVM_PRIVATE_KEY\`.
+2. Put a wallet key with USDC on Base in \`EVM_PRIVATE_KEY\`.
 3. Run \`uv run buy.py\`, or \`pip install "x402[evm,httpx]==${PYTHON_X402_VERSION}"\` and \`python buy.py\`.
 
 \`\`\`python
@@ -99,11 +99,12 @@ ${PYTHON_PROGRAM}
 
 It signs when vet402 answers ALLOW and an offer has the recipient, network and asset of the last delivered purchase, at that price or lower, inside \`MAX_UNITS\`.
 
-On WARN, BLOCK, NO RECORD, NOT CHECKED (no answer from vet402) or a version 1 402 it signs nothing and prints \`Refused.\` with the reason.
+On WARN, BLOCK, NO RECORD, NOT CHECKED (no answer from vet402) or a version 1 402 it signs nothing and prints \`Refused.\` and why.
 
-- vet402 receives the URL, the method and the offers, not your key, headers, body or signature. Do not use this when the URL holds a key.
+- vet402 receives the URL, the method and the offers, not your key, headers, body or signature. Not for a URL that holds a key.
 - Each run pays again. After an error other than \`Refused\`, the wallet may have paid. Check its transfers.
-- From sync \`httpx\` or \`requests\` code, call \`asyncio.run(buy("POST", url, json={...}))\`.
-- Base only. Solana is not covered.
+- From \`requests\` or sync code, call \`asyncio.run(buy("POST", url, json={...}))\`.
+- \`x402\` refuses above 1 USDC until you call \`set_spend_controls\`.
+- No Solana.
 `;
 }

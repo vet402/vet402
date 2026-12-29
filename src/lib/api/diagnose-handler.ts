@@ -30,12 +30,15 @@ export type DiagnoseDeps = Pick<DiagnoseLiveInput, "fetchImpl" | "resolve" | "no
 };
 
 /** check と同じ読み（60 秒のキャッシュ）。遅い時・読めない時は null。使われた網の数には入れない。 */
-const readRecordVerdict: NonNullable<DiagnoseDeps["recordVerdict"]> = async ({ url, method, network }) => {
+export async function readRecordVerdict(
+  { url, method, network }: Parameters<NonNullable<DiagnoseDeps["recordVerdict"]>>[0],
+  readCheck: typeof getCheckSellerCached = getCheckSellerCached,
+): Promise<{ recommendation: Verdict | null } | null> {
   const check = await readRecordPageCheck(url, {
-    reader: () => getCheckSellerCached({ ...mcpDeps(), captureUsageNetwork: () => {} }, { url, method, ...(network ? { network } : {}) }),
+    reader: () => readCheck({ ...mcpDeps(), captureUsageNetwork: () => {} }, { url, method, ...(network ? { network } : {}) }),
   });
   return check && !check.not_in_catalog ? { recommendation: check.recommendation } : null;
-};
+}
 
 export async function handleDiagnose(request: Request, { hostLimit = sellerHostRateLimit, recordVerdict = readRecordVerdict, ...deps }: DiagnoseDeps = {}): Promise<Response> {
   const url = new URL(request.url);

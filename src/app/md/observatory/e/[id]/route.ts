@@ -7,7 +7,7 @@ import { isDatabaseConfigured } from "@/lib/db/client";
 import { NOT_FOUND_TEXT } from "@/lib/front-door/not-found-text";
 import { asNegotiated } from "@/lib/front-door/text-response";
 import { renderRecordMarkdown } from "@/lib/markdown/record-page";
-import { readBlockFixes } from "@/lib/observatory/block-fix-read";
+import { blockFixDeadline, readBlockFixes } from "@/lib/observatory/block-fix-read";
 import { getRecordPageDataCached, type RecordPageData } from "@/lib/observatory/record-page-cached-reads";
 import { recordRowKey } from "@/lib/sellers/board";
 import { SITE_URL } from "@/lib/site-url";
@@ -37,6 +37,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   }
   if (!data) return answer(NOT_FOUND_TEXT, 404);
   const { detail, sides } = data;
+  const fixDeadline = blockFixDeadline();
   const check = await readRecordPageCheck(detail.endpoint.resourceUrl, {
     observatoryId: detail.endpoint.id,
     method: detail.endpoint.method ?? undefined,
@@ -46,7 +47,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const row = sides?.rows.get(recordRowKey(p.attemptedAt, p.status, p.txHash));
     return row ? `${sideWord(row)}${row.confirmedSeller ? ` (${UNDER_RECHECK})` : ""}` : null;
   });
-  return answer(renderRecordMarkdown({ detail, check, sideWords, blockFixes: await readBlockFixes(check, detail.endpoint.id, detail.probes[0]?.reasonDetail ?? null) }), 200, {
+  return answer(renderRecordMarkdown({ detail, check, sideWords, blockFixes: await readBlockFixes(check, detail.endpoint.id, fixDeadline, detail.probes[0]?.reasonDetail ?? null) }), 200, {
     "Content-Type": "text/markdown; charset=utf-8",
     Link: `<${SITE_URL}/observatory/e/${detail.endpoint.id}>; rel="canonical"`,
   });

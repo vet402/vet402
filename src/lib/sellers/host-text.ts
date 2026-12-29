@@ -52,7 +52,7 @@ function otherChainText(o: OtherChainAttempt): string {
 
 function resultText(row: ShownRow | null, other: OtherChainAttempt | null = null): string {
   const elsewhere = other ? otherChainText(other) : null;
-  if (!row) return elsewhere ? `${elsewhere}. Not tried on Base` : "not tried yet, on Base or another chain";
+  if (!row) return elsewhere ? `${elsewhere}. No paid try on Base on record` : "no paid try on record, on Base or another chain";
   return `${baseResultText(row)}${elsewhere ? ` Other chains: ${elsewhere}.` : ""}`;
 }
 
@@ -101,7 +101,7 @@ const GROUPS = [
   ["unsorted", "failed, side not sorted"],
   ["pending", "waiting for the chain"],
   ["notPaid", "vet402 did not pay"],
-  ["notTried", "not tried on Base"],
+  ["notTried", "with no paid try on Base on record"],
 ] as const;
 
 export function sellerHostText(host: string, data: PageData, verdicts: ReadonlyMap<string, ListingVerdict> | null = null): string {

@@ -2,7 +2,9 @@
 // BLOCK と出た掲載の売り手に、理由・直し方・何で外れるかを 1 か所で答える文（2026-12-29・純関数）。
 // 判定はここで作らない。/api/v1/check の reasons のうち BLOCK を決めた物（effect = sets_block）だけを読む。
 // 売り手が付けた鍵の名は、形を絞って配列にだけ出す（keyList）。文の中には混ぜない。
-// 外れる条件は判定の規則のとおり（src/lib/decision/rules-text.ts）: L2 は後の配達だけが置き換え、L0 は通ったプローブが置き換える。
+// 外れる条件は判定の規則のとおり（src/lib/decision/rules-text.ts）: L2 は後の配達が置き換え、L0 は通ったプローブが置き換える。
+// 理由の印の無い古い行だけは、判定が今の目録で読み直す（legacyL2SchemaOf）ので、宣言を変えるだけで外れる事がある。
+// 宣言は購入の後に変わりうるので、「この URL が今こう宣言している」とは書かず、「比べた宣言」と書く。
 // 入口: blockFixesOf、blockFixMarkdown、l2KeyReadingOf、probeDetailShown。
 // ============================================================
 import { catalogDeclarationHash, declaredOutputOf, legacyL2SchemaOf } from "@/lib/observatory/l2-check";
@@ -16,6 +18,8 @@ export type L2KeyReading = {
   arrived: string[] | null;
   /** 答えが JSON の配列だった。鍵は最上位で探すので、配列には 1 つも無い。 */
   answerWasList: boolean;
+  /** 理由の印の無い古い行。判定は今の目録で読み直す（Content-Type が JSON の行だけ。legacyL2SchemaOf と同じ）。 */
+  readAgain: boolean;
 };
 
 export type BlockFix = {
@@ -55,7 +59,7 @@ export function l2KeyReadingOf(row: { attemptedAt: Date; l2: unknown; bodyHead: 
   const hash = catalogDeclarationHash(row.declaredSchema);
   const catalog = hash !== null && hash === l2.declarationHash ? declaredOutputOf(row.declaredSchema).requiredKeys : null;
   const declared = answerWasList ? missing : catalog && missing.every((k) => catalog.includes(k)) ? catalog : null;
-  return { attemptedAt: row.attemptedAt.toISOString(), missing, declared, arrived: declared ? declared.filter((k) => !missing.includes(k)) : null, answerWasList };
+  return { attemptedAt: row.attemptedAt.toISOString(), missing, declared, arrived: declared ? declared.filter((k) => !missing.includes(k)) : null, answerWasList, readAgain: !l2.reason && (row.contentType?.includes("json") ?? false) };
 }
 
 const PRICE_DETAIL = /^Declared (\d{1,40}|any amount) of ([\w.…]{1,60}|any asset); the 402 offered (\d{1,40} of [\w.…]{1,60}(?:, \d{1,40} of [\w.…]{1,60}){0,7})\.$/;
@@ -72,10 +76,15 @@ const REMEASURE = `Ask for a free re-measure at ${FREE_REMEASURE_URL}. A person 
 const STILL_WARN = "Other reasons on the record can still keep the verdict at WARN.";
 
 function mismatchFix(keys: L2KeyReading | null): Omit<BlockFix, "code"> {
-  const clears = `This reason stays until vet402 pays again and the new answer fits the output you declare then. A change on your side alone does not clear it, and a purchase that brings no answer leaves it in place. ${STILL_WARN} ${REMEASURE}`;
+  const alone = !keys
+    ? ""
+    : keys.readAgain
+      ? " vet402 reads this older purchase against the output in the catalog entry now, so a changed entry can clear it without a new purchase."
+      : " A change on your side alone does not clear it.";
+  const clears = `This reason clears when vet402 pays again and the new answer fits the output you declare then.${alone} A purchase that brings no answer leaves it in place. ${STILL_WARN} ${REMEASURE}`;
   if (!keys) {
     return {
-      reason: "vet402 paid and an answer arrived, but it lacked output keys that this URL declares. The names are not on this page.",
+      reason: "vet402 paid and an answer arrived, but it lacked output keys that the declaration vet402 compared it with requires. The names are not on this page.",
       keys: [],
       fix: `Read facts.l2.missing_keys at ${SITE_URL}/api/v1/resources/<resource id>/decision. Return those keys at the top level of the answer, or take them out of the output you declare.`,
       clears,
@@ -90,14 +99,14 @@ function mismatchFix(keys: L2KeyReading | null): Omit<BlockFix, "code"> {
   ];
   if (keys.answerWasList) {
     return {
-      reason: `vet402 paid on ${day} and an answer arrived. It was a JSON list, and this URL declares one JSON object with ${n} ${n === 1 ? "key" : "keys"}. vet402 looks for the keys at the top level, and a list has none there. The items inside the list were not compared.`,
+      reason: `vet402 paid on ${day} and an answer arrived. It was a JSON list, and the declaration vet402 compared it with requires ${n} ${n === 1 ? "key" : "keys"}. vet402 looks for the keys at the top level, and a list has none there. The items inside the list were not compared.`,
       keys: lists,
       fix: "Declare the output as a list, in the 402 and in the catalog entry. Or answer with one JSON object that has these keys at the top level.",
       clears,
     };
   }
   return {
-    reason: `vet402 paid on ${day} and an answer arrived without ${n} output ${n === 1 ? "key" : "keys"} that this URL declares.`,
+    reason: `vet402 paid on ${day} and an answer arrived without ${n} output ${n === 1 ? "key" : "keys"} that the declaration vet402 compared it with requires.`,
     keys: lists,
     fix: "Return each missing key at the top level of the answer. null counts as present. Or take the key out of the output you declare, in the 402 and in the catalog entry.",
     clears,
@@ -117,7 +126,7 @@ function otherFix(r: Reason, endpointId: string, probeDetail: string | null): Om
     return {
       reason: `${r.text} vet402 counted two or more of these after the last delivery.`,
       keys: [],
-      fix: "Answer the paid request with HTTP 2xx and the content in the body.",
+      fix: "Answer the paid request with HTTP 200 and the content in the body. A 202 Accepted does not count as a delivery by itself.",
       clears: `A newer paid test that delivers clears this reason. ${STILL_WARN} ${REMEASURE}`,
     };
   }
