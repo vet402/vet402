@@ -179,6 +179,8 @@ export type GuardContext = {
     holdUntilAcknowledged?: boolean;
     spendLedger: SpendLedger | null;
     ledgerFacts: SpendLedgerGuardFacts | null;
+    /** Read the balance of the wallet right before it is asked to sign, and refuse a payment that it cannot cover. */
+    checkBalance?: boolean;
 };
 /** The context of a call that stopped early, with what its key on the spend ledger is made of. */
 export type EarlyStopContext = GuardContext & {
@@ -196,7 +198,11 @@ export type PaymentClaim = {
     /** Writes the record. Called before the wallet signs. Throws when the journal cannot be written. */
     signingEvm(record: Omit<SafePayJournalRecord, "idempotencyKey" | "recordedAt" | "state" | "txHash" | "delivered">): Promise<void>;
     /** Reserves on the spend ledger, then records Solana facts. Called immediately before the wallet signs. */
-    signingSvm(info: Omit<SvmLive, "signedAtMs">): Promise<void>;
+    signingSvm(info: Omit<SvmLive, "signedAtMs">, pays: {
+        tokenAccount: string;
+        asset: string;
+        amount: string;
+    }): Promise<void>;
     signedSvm(info: Omit<SvmLive, "signedAtMs">): void;
     /** Nothing was signed: take back the claim and the record, and leave what was known before this call. */
     release(): Promise<void>;

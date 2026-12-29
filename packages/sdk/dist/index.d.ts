@@ -779,3 +779,4 @@ export { vet402BeforePay, Vet402BeforePayRefused, BEFORE_PAY_MESSAGE_MAX, type V
 export { vet402BeforePaymentHook, vet402OnPaymentRequested, type Vet402BeforePaymentHookOptions, type Vet402BeforePaymentContext, type Vet402BeforePaymentDecision, type Vet402PaymentPolicy, } from "./before-payment.js";
 export { vet402BeforeSign, type Vet402HttpClient, type Vet402SigningClient } from "./before-sign.js";
 export { installVet402Guard, maybeInstallVet402GuardFromEnv, isVet402GuardEnabled, Vet402GuardBlockedError, } from "./vet402-guard.js";
+export { BALANCE_CHECK_MS, BALANCE_UNCHECKED, type BalanceShortfall, type PayerBalance } from "./wallet-balance.js";

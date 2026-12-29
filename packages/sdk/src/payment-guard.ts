@@ -45,6 +45,9 @@ import {
   type SpendLedgerSvmFacts,
 } from "./spend-ledger.js";
 import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
+import {
+  BALANCE_CHECK_MS, BALANCE_UNCHECKED, balanceShortfall, isGenesisOf, readUsdcBalance, type BalanceSource, type PayerBalance,
+} from "./wallet-balance.js";
 import { waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 
 export { SpendLedgerRefusal };
@@ -240,11 +243,6 @@ function svmMessageB64(transactionB64: string): string | null {
   return btoa(binary);
 }
 
-/** A CAIP-2 Solana name carries the first 32 characters of the genesis hash of its chain. */
-function isGenesisOf(genesis: unknown, network: string): boolean {
-  return typeof genesis === "string" && genesis.length > 32 && `solana:${genesis.slice(0, 32)}` === network;
-}
-
 /**
  * Reads whether a signed Solana transaction landed.
  *
@@ -402,6 +400,8 @@ export type GuardContext = {
   holdUntilAcknowledged?: boolean;
   spendLedger: SpendLedger | null;
   ledgerFacts: SpendLedgerGuardFacts | null;
+  /** Read the balance of the wallet right before it is asked to sign, and refuse a payment that it cannot cover. */
+  checkBalance?: boolean;
 };
 
 /** The context of a call that stopped early, with what its key on the spend ledger is made of. */
@@ -524,7 +524,7 @@ export type PaymentClaim = {
   /** Writes the record. Called before the wallet signs. Throws when the journal cannot be written. */
   signingEvm(record: Omit<SafePayJournalRecord, "idempotencyKey" | "recordedAt" | "state" | "txHash" | "delivered">): Promise<void>;
   /** Reserves on the spend ledger, then records Solana facts. Called immediately before the wallet signs. */
-  signingSvm(info: Omit<SvmLive, "signedAtMs">): Promise<void>;
+  signingSvm(info: Omit<SvmLive, "signedAtMs">, pays: { tokenAccount: string; asset: string; amount: string }): Promise<void>;
   signedSvm(info: Omit<SvmLive, "signedAtMs">): void;
   /** Nothing was signed: take back the claim and the record, and leave what was known before this call. */
   release(): Promise<void>;
@@ -718,6 +718,7 @@ async function reserveOnSpendLedger(
   ctx: GuardContext,
   liveRow: LiveRow,
   railFacts: { evm: SpendLedgerEvmFacts | null; svm: SpendLedgerSvmFacts | null },
+  payerBalance: PayerBalance | null,
 ): Promise<string | null> {
   const facts = ctx.ledgerFacts;
   const ledger = ctx.spendLedger;
@@ -744,6 +745,7 @@ async function reserveOnSpendLedger(
     allowRepeatPayment: ctx.allowRepeatPayment,
     ...(facts.findBuy === undefined ? {} : { findBuy: facts.findBuy }),
     ...(facts.callStart === undefined ? {} : { callStart: facts.callStart }),
+    ...(payerBalance === null ? {} : { payerBalance }),
   };
   const reconcileExpired = (row: SpendLedgerRow) => chainOutcomeForPendingRow(ctx, row);
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -767,6 +769,24 @@ async function reserveOnSpendLedger(
     throw reserved.refusal;
   }
   throw new SpendLedgerRefusal("previous_payment_pending");
+}
+
+/** Null when the caller did not ask for the check, or the balance could not be read. The payment then goes on, and the result says so. */
+async function readPayerBalance(ctx: GuardContext, row: LiveRow, source: BalanceSource, rpcUrl: string | null): Promise<PayerBalance | null> {
+  if (ctx.checkBalance !== true) return null;
+  const readAtMs = Date.now();
+  const micros = rpcUrl === null ? null : await readUsdcBalance(source, rpcUrl, ctx.fetch, BALANCE_CHECK_MS);
+  if (micros !== null) return { micros, readAtMs };
+  row.ledgerNotices.push(BALANCE_UNCHECKED);
+  return null;
+}
+
+/** For a payment that no spend ledger compared with the balance. The shared ledger refuses before it adds a row. */
+function refuseShortBalance(pays: { network: string; asset: string; payer: string; amount: string }, balance: PayerBalance | null): void {
+  if (balance === null) return;
+  const { network, asset, payer, amount } = pays;
+  const shortfall = balanceShortfall({ network, asset, address: payer, amountMicros: BigInt(amount) }, balance.micros, 0n);
+  if (shortfall !== null) throw new SpendLedgerRefusal("payer_insufficient_balance", { shortfall });
 }
 
 /** Checks the earlier payment and takes the request in one step, so two calls cannot both sign. */
@@ -809,14 +829,17 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
   let replaced: SafePayJournalRecord | null = null;
   const claim: PaymentClaim = {
     signingEvm: async (input) => {
+      const { chainId, asset, payer } = input;
+      const balance = await readPayerBalance(ctx, row, { chainId, asset, address: payer }, ctx.rpcUrl);
       if (ctx.spendLedger !== null && ctx.ledgerFacts !== null) {
         const evm: SpendLedgerEvmFacts = {
           nonce: input.nonce,
           validAfter: input.validAfter,
           validBefore: input.validBefore,
         };
-        row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm, svm: null });
+        row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm, svm: null }, balance);
       }
+      refuseShortBalance(input, balance);
       const record: SafePayJournalRecord = {
         ...input, idempotencyKey: ctx.key, recordedAt: new Date().toISOString(), state: "signing", txHash: null,
       };
@@ -832,7 +855,8 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
       }
       row.record = record;
     },
-    signingSvm: async (info) => {
+    signingSvm: async (info, pays) => {
+      const balance = await readPayerBalance(ctx, row, { solanaNetwork: info.network, tokenAccount: pays.tokenAccount }, info.rpcUrl);
       if (ctx.spendLedger !== null && ctx.ledgerFacts !== null) {
         const svm: SpendLedgerSvmFacts = {
           memo: info.memo,
@@ -840,8 +864,9 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
           lastValidBlockHeight: info.lastValidBlockHeight,
           signedSlot: info.signedSlot,
         };
-        row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm: null, svm });
+        row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm: null, svm }, balance);
       }
+      refuseShortBalance({ ...pays, network: info.network, payer: info.payer }, balance);
     },
     signedSvm: (info) => {
       row.svm = { ...info, signedAtMs: Date.now() };

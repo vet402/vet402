@@ -5,6 +5,7 @@
 - New entry `@vet402/sdk/wallet` to read a wallet file on this computer. `readWalletKeyFile` refuses a file that is missing, a link, open to others, or broken. `readWalletStatus` returns the USDC balance on Base, the spending limits, the amount used in the last 24 hours, what can be spent now, and the payments that are not confirmed yet. It signs nothing, takes no lock and changes no file. A value that could not be read is `null`, never 0. `formatWalletStatus` writes the same figures as text.
 - A request that overlaps the same payment on the shared ledger now stops with `previous_payment_settled`. `allowRepeatPayment: true` pays, as before.
 - New for that rule: `spendLedgerCallStart(ledger)` and the option `callStart`, for a caller that does other work before it calls a paying function. A `SpendLedger` of your own can add the optional `listFinishedPayments()`. Without it the times of the two calls are compared.
+- New option `checkBalance` on `payOrRefuse`, `pay`, `safePay`, `findAndPay` and `buyFindAndBuy`: a wallet that holds less USDC than the payment needs is not asked to sign, and the same call goes through right after USDC was added. The reason code is `payer_insufficient_balance`, a new value of `PAY_REFUSE_REASONS`, and `balance_shortfall` has the figures. Default off.
 
 ## 0.15.1
 

@@ -1,3 +1,4 @@
+import type { BalanceShortfall } from "./wallet-balance.js";
 import type { DecisionResult, PayeeScoreResult } from "./index.js";
 import type { Eip3009Authorization, PayerAccount, X402Accept, X402Settlement } from "./x402-pay.js";
 import { type ChainProfile, type ChainProfileName } from "./chain-profile.js";
@@ -105,7 +106,7 @@ export declare const DEFAULT_MAX_PER_TX_USD = 1;
  *    $1 の 402 を上限内だからと払うのは、上限は守っても名乗りを破っている。サーバの
  *    `caller_policy` は 402 を見ないのでこの語を出せない（SDK だけの語・parity テストが固定）
  */
-export declare const PAY_REFUSE_REASONS: readonly ["price_above_ceiling", "price_above_declared", "payee_mismatch", "chain_or_asset_mismatch", "evidence_unavailable", "payee_recommendation_block", "payee_recommendation_not_allow", "insufficient_delivery_evidence", "insufficient_subgraph_evidence", "resource_uncatalogued", "resource_unresolved_host_known", "decision_stale", "subgraph_evidence_unavailable", "no_eligible_accept", "allowed_by_caller_policy", "insufficient_chain_evidence", "chain_evidence_unavailable", "ens_name_unresolved", "ens_offer_missing", "ens_offer_malformed", "ens_offer_mismatch", "ens_attestation_missing", "ens_attestation_malformed", "ens_attestation_signer_mismatch", "ens_attestation_stale", "ens_attester_unresolved", "ens_attester_unpinned", "ens_attester_anchor_changed", "ens_record_changed_after_attestation", "ens_evidence_unavailable", "insufficient_ens_attestations", "vet402_unreachable", "payee_unverified_on_rail", "price_unverified", "previous_payment_pending", "previous_payment_settled", "answer_not_delivered", "journal_unreadable", "spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused", "approval_pending", "quote_stale", "quote_exceeded", "quote_expired", "quote_job_mismatch"];
+export declare const PAY_REFUSE_REASONS: readonly ["price_above_ceiling", "price_above_declared", "payee_mismatch", "chain_or_asset_mismatch", "evidence_unavailable", "payee_recommendation_block", "payee_recommendation_not_allow", "insufficient_delivery_evidence", "insufficient_subgraph_evidence", "resource_uncatalogued", "resource_unresolved_host_known", "decision_stale", "subgraph_evidence_unavailable", "no_eligible_accept", "allowed_by_caller_policy", "insufficient_chain_evidence", "chain_evidence_unavailable", "ens_name_unresolved", "ens_offer_missing", "ens_offer_malformed", "ens_offer_mismatch", "ens_attestation_missing", "ens_attestation_malformed", "ens_attestation_signer_mismatch", "ens_attestation_stale", "ens_attester_unresolved", "ens_attester_unpinned", "ens_attester_anchor_changed", "ens_record_changed_after_attestation", "ens_evidence_unavailable", "insufficient_ens_attestations", "vet402_unreachable", "payee_unverified_on_rail", "price_unverified", "previous_payment_pending", "previous_payment_settled", "answer_not_delivered", "journal_unreadable", "spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused", "approval_pending", "payer_insufficient_balance", "quote_stale", "quote_exceeded", "quote_expired", "quote_job_mismatch"];
 export type PayRefuseReason = (typeof PAY_REFUSE_REASONS)[number];
 /** 証拠源。`payOrRefuse` の判定が「誰の台帳を読んだか」を機械可読で残す。 */
 export type PayEvidenceSource = "vet402" | "subgraph" | "chain" | "ens";
@@ -403,6 +404,14 @@ export type PayOrRefuseBaseInput = {
     spendLedger?: SpendLedger;
     /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
     callStart?: SpendLedgerCallStart;
+    /**
+     * Reads the USDC balance of the wallet right before it is asked to sign. When it is below the price, or below the price
+     * plus what earlier payments on `spendLedger` can still take, nothing is signed and nothing is reserved: the reason code
+     * is `payer_insufficient_balance`, and `balance_shortfall` has the figures. The same call can be made again right after
+     * USDC was added. A balance that cannot be read in 3 seconds does not stop the payment, and `balance_unchecked` is among
+     * the reason codes. Default false.
+     */
+    checkBalance?: boolean;
     /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
     jobKeys?: string[];
     /**
@@ -506,6 +515,8 @@ export type PayDecisionRecord = {
     spend_rule_cap_usd?: number;
     /** Lock paths the operator may remove when the ledger was busy. */
     spend_ledger_busy_files?: string[];
+    /** Set with `payer_insufficient_balance`: what the wallet holds and what the payment needs. */
+    balance_shortfall?: BalanceShortfall;
 };
 export type PayOrRefuseResult = {
     /** "refused" は署名前に止まったこと。"failed" は署名後に settle が失敗したこと。 */

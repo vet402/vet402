@@ -1,3 +1,4 @@
+import { type BalanceShortfall, type PayerBalance } from "./wallet-balance.js";
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import { type SpendIntent, type SpendRecord, type SpendRuleRefusal, type SpendRules } from "./spend-rules.js";
 export declare const LEDGER_VERSION: 1;
@@ -6,7 +7,7 @@ export declare const HOUR_MS: number;
 export declare const PRUNE_AFTER_MS: number;
 /** Hold row lifetime while an approval link may be in flight (15 min approval + 10 min signing). */
 export declare const APPROVAL_HOLD_TTL_MS: number;
-export declare const SPEND_LEDGER_FAILURES: readonly ["spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused", "previous_payment_pending", "previous_payment_settled", "approval_pending"];
+export declare const SPEND_LEDGER_FAILURES: readonly ["spend_ledger_unreadable", "spend_ledger_unwritable", "spend_ledger_busy", "spend_rules_unreadable", "spend_rules_invalid", "spend_rules_missing", "spend_rule_refused", "previous_payment_pending", "previous_payment_settled", "approval_pending", "payer_insufficient_balance"];
 export type SpendLedgerFailureCode = (typeof SPEND_LEDGER_FAILURES)[number];
 export type SpendLedgerRowState = "reserved" | "settled" | "unknown" | "released";
 export type SpendLedgerEvmFacts = {
@@ -71,12 +72,15 @@ export declare class SpendLedgerRefusal extends Error {
     readonly rulesActive?: boolean;
     /** When {@link SpendLedgerRefusal.code} is `spend_rule_refused` and {@link spendRule} is `max_per_tx`. */
     readonly spendRuleCapUsd?: number;
+    /** Set when {@link SpendLedgerRefusal.code} is `payer_insufficient_balance`. */
+    readonly shortfall?: BalanceShortfall;
     constructor(code: SpendLedgerFailureCode, opts?: {
         spendRule?: SpendRuleRefusal;
         spendRuleCapUsd?: number;
         busyFiles?: string[];
         pendingRow?: SpendLedgerRow;
         rulesActive?: boolean;
+        shortfall?: BalanceShortfall;
     });
 }
 /**
@@ -167,6 +171,8 @@ export type ReservePaymentInput = {
     };
     /** From {@link spendLedgerCallStart}. Without it, a payment that finished during the call does not hold it. */
     callStart?: SpendLedgerCallStart;
+    /** What the wallet holds, when the caller read it. A ledger that does not know this field reserves as before. */
+    payerBalance?: PayerBalance;
 };
 export type ReservePaymentResult = {
     ok: true;

@@ -131,6 +131,7 @@ function safePayFieldsForFindBuy(url, result) {
         ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
         ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
         ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+        ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
         ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
         ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
@@ -328,6 +329,7 @@ export function resolveFindBuyPayFinish(input) {
             ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
             ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
             ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+            ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
             ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
             ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
         };
@@ -448,6 +450,9 @@ export function shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReservat
     if (result.status === "no_payment_required")
         return false;
     if (result.status === "authorization_pending" || result.status === "already_paid")
+        return false;
+    // The wallet cannot cover it. Whether to add money or to buy something cheaper is for the owner to say.
+    if (result.balance_shortfall !== undefined)
         return false;
     if (result.status === "refused")
         return true;
@@ -794,6 +799,7 @@ async function buyOnce(source, options) {
         checkTimeoutMs,
         spendLedger: options.spendLedger,
         callStart,
+        ...(options.checkBalance === true ? { checkBalance: true } : {}),
         ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
         jobKeys: [jobKey],
         network: "base",
@@ -984,6 +990,7 @@ async function buyOnce(source, options) {
                 ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
                 ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
                 ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+                ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
                 ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
                 ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
             };

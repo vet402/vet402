@@ -33,8 +33,8 @@ import {
 import { applyEarlierPayment } from "./earlier-payment.js";
 import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
-import type { SafePayJournal, SpendLedger, SpendLedgerCallStart } from "@vet402/sdk";
-import { spendSummaryExtras } from "./spend-ledger-notes.js";
+import type { BalanceShortfall, SafePayJournal, SpendLedger, SpendLedgerCallStart } from "@vet402/sdk";
+import { balanceShortfallSummary, spendSummaryExtras } from "./spend-ledger-notes.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { resolveMaxPerTxUsd, ceilingNotes, MAX_PER_TX_USD_ENV } from "./ceiling.js";
 
@@ -87,6 +87,8 @@ type SdkSafePayResult = {
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
+  /** Set when the wallet holds less than this payment needs. Nothing was signed. */
+  balance_shortfall?: BalanceShortfall;
   x402_accept?: { network: string; amount: string; payTo: string; asset: string };
   approval_hold_facts?: Record<string, unknown>;
 };
@@ -132,6 +134,8 @@ export type SafePayToolOutput = {
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
+  /** Set when the wallet holds less than this payment needs. Nothing was signed. */
+  balance_shortfall?: BalanceShortfall;
   x402_accept?: { network: string; amount: string; payTo: string; asset: string };
   approval_hold_facts?: Record<string, unknown>;
 };
@@ -256,6 +260,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       ...(deps.paymentJournal ? { paymentJournal: deps.paymentJournal } : {}),
       ...(deps.spendLedger === undefined ? {} : { spendLedger: deps.spendLedger }),
       ...(deps.callStart === undefined ? {} : { callStart: deps.callStart }),
+      checkBalance: true,
       ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
       ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true as const } : {}),
     });
@@ -295,6 +300,8 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
     const summaryLead =
       result.status === "no_payment_required"
         ? "The seller answered without asking for a payment."
+        : result.balance_shortfall !== undefined
+          ? balanceShortfallSummary(result.balance_shortfall)
         : undelivered && result.status === "already_paid"
           ? answerNotDeliveredSummary(urlForSummary, prevSaved ?? content?.saved_to)
           : moneySummary({
@@ -341,6 +348,7 @@ async function runSafePayToolCore(input: SafePayToolInput, deps: SafePayToolDeps
       ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
       ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
       ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
+      ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
       ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
       ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };

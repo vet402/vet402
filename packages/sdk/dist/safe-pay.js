@@ -352,6 +352,7 @@ function spendFieldsFromPay(result) {
         ...(result.spend_ledger_busy_files !== undefined
             ? { spend_ledger_busy_files: result.spend_ledger_busy_files }
             : {}),
+        ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
         ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
         ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
@@ -595,6 +596,7 @@ export async function safePay(url, init, options) {
     const stoppedByVerdict = first.result.status === "refused" &&
         !first.result.signed &&
         !first.cap.degraded &&
+        first.result.balance_shortfall === undefined &&
         (first.cap.noRecord || firstRec === "WARN" || firstRec === "BLOCK");
     // The seller sent no 402 (an error status, or no answer), so pay() stopped before it asked vet402.
     // Nothing was signed, which is checked here before any alternative is considered.
@@ -687,6 +689,9 @@ export async function safePay(url, init, options) {
                 status = "degraded";
                 break;
             }
+            // The wallet cannot cover it. Whether to add money or to buy something cheaper is for the owner to say.
+            if (r.result.balance_shortfall !== undefined)
+                break;
             // Refused with nothing signed: safe to try the next one.
         }
         for (const { c } of queue)

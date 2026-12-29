@@ -530,6 +530,7 @@ export async function pay(url, init, options) {
             ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
             ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
             ...(callStart === undefined ? {} : { callStart }),
+            ...(options.checkBalance === true ? { checkBalance: true } : {}),
             ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
             ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),
             ...(options.findBuy === undefined ? {} : { findBuy: options.findBuy }),
@@ -564,6 +565,7 @@ export async function pay(url, init, options) {
         ...(decision.spend_ledger_busy_files !== undefined
             ? { spend_ledger_busy_files: decision.spend_ledger_busy_files }
             : {}),
+        ...(decision.balance_shortfall !== undefined ? { balance_shortfall: decision.balance_shortfall } : {}),
         ...(result.challenge !== null
             ? {
                 x402_accept: {

@@ -36,6 +36,7 @@
  *   reports it in `confirmation`. 0 (default) reads nothing from the chain.
  */
 import { spendLedgerCallStart } from "./spend-ledger.js";
+import type { BalanceShortfall } from "./wallet-balance.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_API_URL } from "./index.js";
@@ -212,6 +213,8 @@ export type SafePayResult = {
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
+  /** Set with `payer_insufficient_balance`: what the wallet holds and what the payment needs. */
+  balance_shortfall?: BalanceShortfall;
   x402_accept?: { network: string; amount: string; payTo: string; asset: string };
   approval_hold_facts?: import("./spend-ledger.js").ApprovalHoldInput;
 };
@@ -540,7 +543,7 @@ function spendFieldsFromPay(
   result: PayResult | null | undefined,
 ): Pick<
   SafePayResult,
-  "spend_rule" | "spend_rule_cap_usd" | "spend_ledger_busy_files" | "x402_accept" | "approval_hold_facts"
+  "spend_rule" | "spend_rule_cap_usd" | "spend_ledger_busy_files" | "balance_shortfall" | "x402_accept" | "approval_hold_facts"
 > {
   if (result === null || result === undefined) return {};
   return {
@@ -549,6 +552,7 @@ function spendFieldsFromPay(
     ...(result.spend_ledger_busy_files !== undefined
       ? { spend_ledger_busy_files: result.spend_ledger_busy_files }
       : {}),
+    ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
     ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
     ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
   };
@@ -799,6 +803,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
     first.result.status === "refused" &&
     !first.result.signed &&
     !first.cap.degraded &&
+    first.result.balance_shortfall === undefined &&
     (first.cap.noRecord || firstRec === "WARN" || firstRec === "BLOCK");
   // The seller sent no 402 (an error status, or no answer), so pay() stopped before it asked vet402.
   // Nothing was signed, which is checked here before any alternative is considered.
@@ -889,6 +894,8 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
         status = "degraded";
         break;
       }
+      // The wallet cannot cover it. Whether to add money or to buy something cheaper is for the owner to say.
+      if (r.result.balance_shortfall !== undefined) break;
       // Refused with nothing signed: safe to try the next one.
     }
     for (const { c } of queue) skipped.push({ ...c, notPaidBecause: "not_tried" });

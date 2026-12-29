@@ -49,6 +49,7 @@
  * 叩いていた。その形のまま 09-08 に実支払いをすれば、金は動かず理由も残らなかった。
  */
 import { usdToMicrosFloor } from "./usd-micros.js";
+import type { BalanceShortfall } from "./wallet-balance.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { hostFromUrl, primaryReasonCode, recordVet402SpanAttributes } from "./vet402-otel.js";
 import type { DecisionResult, SellerFacts, PayeeScoreResult } from "./index.js";
@@ -267,6 +268,8 @@ export const PAY_REFUSE_REASONS = [
   "spend_rules_missing",
   "spend_rule_refused",
   "approval_pending",
+  //  - `payer_insufficient_balance` … 財布の残高が足りない（`checkBalance: true` の時だけ読む）。署名も台帳の予約もしない
+  "payer_insufficient_balance",
   "quote_stale",
   "quote_exceeded",
   "quote_expired",
@@ -587,6 +590,14 @@ export type PayOrRefuseBaseInput = {
   spendLedger?: SpendLedger;
   /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
   callStart?: SpendLedgerCallStart;
+  /**
+   * Reads the USDC balance of the wallet right before it is asked to sign. When it is below the price, or below the price
+   * plus what earlier payments on `spendLedger` can still take, nothing is signed and nothing is reserved: the reason code
+   * is `payer_insufficient_balance`, and `balance_shortfall` has the figures. The same call can be made again right after
+   * USDC was added. A balance that cannot be read in 3 seconds does not stop the payment, and `balance_unchecked` is among
+   * the reason codes. Default false.
+   */
+  checkBalance?: boolean;
   /** Linked job keys (sha256 hex). Used by `safePay` / `findAndPay` for cross-seller pending checks. */
   jobKeys?: string[];
   /**
@@ -677,6 +688,8 @@ export type PayDecisionRecord = {
   spend_rule_cap_usd?: number;
   /** Lock paths the operator may remove when the ledger was busy. */
   spend_ledger_busy_files?: string[];
+  /** Set with `payer_insufficient_balance`: what the wallet holds and what the payment needs. */
+  balance_shortfall?: BalanceShortfall;
 };
 
 /**
@@ -1996,6 +2009,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     holdUntilAcknowledged: input.holdUntilAcknowledged === true,
     spendLedger,
     ledgerFacts,
+    checkBalance: input.checkBalance === true,
   };
   const { earlier, claim } = await claimPayment(guard);
   if (!earlier.ok || claim === null) {
@@ -2107,7 +2121,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
       fetch: fetchFn,
       onSigning: async (info) => {
         const signing = svmFacts(info, svm.rpcUrl);
-        await claim.signingSvm(signing);
+        await claim.signingSvm(signing, { tokenAccount: info.tokenAccount, asset: accept.asset, amount: accept.amount });
         input.onWalletAsked?.({ evm: null, svm: { ...signing, signedAtMs: Date.now() } });
       },
       onSigned: (info) => {
@@ -2484,6 +2498,7 @@ function ledgerRefusalDecisionExtras(refusal: SpendLedgerRefusal): Partial<PayDe
   if (refusal.spendRule !== undefined) extras.spend_rule = refusal.spendRule;
   if (refusal.spendRuleCapUsd !== undefined) extras.spend_rule_cap_usd = refusal.spendRuleCapUsd;
   if (refusal.busyFiles !== undefined) extras.spend_ledger_busy_files = refusal.busyFiles;
+  if (refusal.shortfall !== undefined) extras.balance_shortfall = refusal.shortfall;
   return extras;
 }
 

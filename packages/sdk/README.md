@@ -242,6 +242,8 @@ The defaults are 100 MiB and 120 seconds. Raise them for a seller with larger or
 
 With a shared `spendLedger`, two purchases of the same request that run at the same time count as one, in one process or in several. One of them pays. The other stops with `previous_payment_pending`, or with `previous_payment_settled` when the payment finished after that call started. Without a ledger, a call is held while the earlier payment is still open. To buy the same thing several times at once, give each purchase its own `idempotencyKey`.
 
+With `checkBalance: true`, `payOrRefuse`, `pay`, `safePay`, `findAndPay` and `buyFindAndBuy` read the USDC balance of the wallet right before it signs. When the balance is below the price, nothing is signed and nothing is reserved on the ledger. The reason code is `payer_insufficient_balance`, and `balance_shortfall` has the wallet address, the chain, the balance, the amount needed and `held_usdc`: what earlier unfinished payments on the shared `spendLedger` can still take. `payOrRefuse` has it on `decision`. No other seller is tried. After USDC was added, the same call goes through without a wait. A balance that cannot be read within 3 seconds does not stop the payment, and `balance_unchecked` is among the reason codes.
+
 Another process on the same machine can pay twice for the same URL when neither call names an `idempotencyKey` and neither uses a shared `paymentJournal` or spend ledger. The example under [Retrying the same job](#retrying-the-same-job-idempotencykey) is a working pattern: the same key on every retry and a journal that survives a restart.
 
 What this covers:

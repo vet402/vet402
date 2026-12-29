@@ -110,7 +110,7 @@ test("M2 Solana の ALLOW → PAID・Solana の署名者 1・EVM 0", async () =>
   assert.equal(r.safe_to_pay, true);
   assert.equal(w.svmSigns().length, 1);
   assert.deepEqual(w.evmSigns(), []);
-  assert.equal(h.rpcCalls(), 1);
+  assert.equal(h.rpcCalls(), 3, "blockhash 1・残高の確かめ 2（網と口座）");
   assert.equal(h.paid.length, 1);
   assert.equal(r.attested, false, "Solana では attest しない");
   assert.match(r.nonce, /^[0-9a-f]{32}$/);

@@ -5,6 +5,7 @@
  * Rolling windows match {@link evaluateSpendRules} in spend-rules.ts.
  */
 import { profileForCaip2 } from "./chain-profile.js";
+import { balanceShortfall } from "./wallet-balance.js";
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import { evaluateSpendRules, } from "./spend-rules.js";
 import { ledgerRowMatchesPaymentMark } from "./payment-mark.js";
@@ -28,6 +29,7 @@ export const SPEND_LEDGER_FAILURES = [
     "previous_payment_pending",
     "previous_payment_settled",
     "approval_pending",
+    "payer_insufficient_balance",
 ];
 const ROW_STRING_FIELDS = [
     "id",
@@ -87,6 +89,8 @@ export class SpendLedgerRefusal extends Error {
     rulesActive;
     /** When {@link SpendLedgerRefusal.code} is `spend_rule_refused` and {@link spendRule} is `max_per_tx`. */
     spendRuleCapUsd;
+    /** Set when {@link SpendLedgerRefusal.code} is `payer_insufficient_balance`. */
+    shortfall;
     constructor(code, opts) {
         super(code);
         this.name = "SpendLedgerRefusal";
@@ -101,6 +105,8 @@ export class SpendLedgerRefusal extends Error {
             this.pendingRow = opts.pendingRow;
         if (opts?.rulesActive !== undefined)
             this.rulesActive = opts.rulesActive;
+        if (opts?.shortfall !== undefined)
+            this.shortfall = opts.shortfall;
     }
 }
 function isPlainObject(value) {
@@ -770,6 +776,28 @@ function reserveFieldsValid(input) {
         return false;
     return true;
 }
+/** How long a signed Solana payment counts as open here. Its blockhash is good for 150 blocks. */
+const SVM_OPEN_MS = 120_000;
+/**
+ * What earlier payments of the same wallet can still take out of a balance that was read at `readAtMs`. Counting them
+ * stops a second payment that the wallet cannot cover. A payment that is counted although the balance already shows it
+ * costs one more call, and an expired one is not counted.
+ */
+function heldFromBalance(rows, input, readAtMs) {
+    let held = 0n;
+    for (const row of rows) {
+        if (row.kind === "approval_hold" || row.network !== input.network)
+            continue;
+        if (!ledgerSamePayee(row.payer, input.payer) || !ledgerSamePayee(row.asset, input.asset))
+            continue;
+        const endsAt = row.evm === null ? row.at + SVM_OPEN_MS : Number(row.evm.validBefore) * 1000;
+        const open = (row.state === "reserved" || row.state === "unknown") && row.sent !== false && input.nowMs < endsAt;
+        const settledSince = row.state === "settled" && row.updatedAt >= readAtMs;
+        if (open || settledSince)
+            held += parseMicrosString(row.amountMicros) ?? 0n;
+    }
+    return held;
+}
 export function reservePaymentOnLedger(ledger, input) {
     const amountMicros = parseMicrosString(input.amountMicros);
     if (amountMicros === null || !reserveFieldsValid(input)) {
@@ -812,6 +840,11 @@ export function reservePaymentOnLedger(ledger, input) {
     }
     else if (input.rulesEnforced) {
         return { ok: false, refusal: new SpendLedgerRefusal("spend_rules_missing") };
+    }
+    if (input.payerBalance !== undefined) {
+        const shortfall = balanceShortfall({ network: input.network, asset: input.asset, address: input.payer, amountMicros }, input.payerBalance.micros, heldFromBalance(base.rows, input, input.payerBalance.readAtMs));
+        if (shortfall !== null)
+            return { ok: false, refusal: new SpendLedgerRefusal("payer_insufficient_balance", { shortfall }) };
     }
     const id = crypto.randomUUID();
     const row = {

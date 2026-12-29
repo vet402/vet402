@@ -116,7 +116,8 @@ const SAME_JOB = { name: "find_and_pay", arguments: { q: FIND_Q, mode: "buy" } }
 const answerOf = ({ payload: p }) => ({
   status: p.status, payment_state: p.payment_state, spent_usd: p.spent_usd, reason_codes: p.reason_codes, next_action: p.next_action,
 });
-const BOUGHT = { status: "paid", payment_state: "paid", spent_usd: 0.01, reason_codes: [], next_action: "use_response" };
+// The RPC of this world answers no balance, so the result says that it was not checked.
+const BOUGHT = { status: "paid", payment_state: "paid", spent_usd: 0.01, reason_codes: ["balance_unchecked"], next_action: "use_response" };
 
 serialTest("§10 A stdio: the same job after the answer arrived is not signed again", async () => {
   const { env } = spendEnv();

@@ -205,6 +205,8 @@ export const PAY_REFUSE_REASONS = [
     "spend_rules_missing",
     "spend_rule_refused",
     "approval_pending",
+    //  - `payer_insufficient_balance` … 財布の残高が足りない（`checkBalance: true` の時だけ読む）。署名も台帳の予約もしない
+    "payer_insufficient_balance",
     "quote_stale",
     "quote_exceeded",
     "quote_expired",
@@ -1296,6 +1298,7 @@ async function decideAndPay(input, facts) {
         holdUntilAcknowledged: input.holdUntilAcknowledged === true,
         spendLedger,
         ledgerFacts,
+        checkBalance: input.checkBalance === true,
     };
     const { earlier, claim } = await claimPayment(guard);
     if (!earlier.ok || claim === null) {
@@ -1403,7 +1406,7 @@ async function decideAndPay(input, facts) {
             fetch: fetchFn,
             onSigning: async (info) => {
                 const signing = svmFacts(info, svm.rpcUrl);
-                await claim.signingSvm(signing);
+                await claim.signingSvm(signing, { tokenAccount: info.tokenAccount, asset: accept.asset, amount: accept.amount });
                 input.onWalletAsked?.({ evm: null, svm: { ...signing, signedAtMs: Date.now() } });
             },
             onSigned: (info) => {
@@ -1754,6 +1757,8 @@ function ledgerRefusalDecisionExtras(refusal) {
         extras.spend_rule_cap_usd = refusal.spendRuleCapUsd;
     if (refusal.busyFiles !== undefined)
         extras.spend_ledger_busy_files = refusal.busyFiles;
+    if (refusal.shortfall !== undefined)
+        extras.balance_shortfall = refusal.shortfall;
     return extras;
 }
 function approvalHoldFactsFromGuard(ledgerFacts) {

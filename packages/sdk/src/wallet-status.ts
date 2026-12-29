@@ -8,7 +8,6 @@
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { foreignSpendLock, INITIALIZED_MARKER, LEDGER_BASENAME } from "./file-spend-ledger.js";
 import { DEFAULT_PAYMENT_RPC_URLS } from "./payment-guard.js";
-import { rpcCaller } from "./safe-pay-journal.js";
 import {
   DAY_MS,
   emptySpendLedgerFile,
@@ -21,6 +20,7 @@ import {
 } from "./spend-ledger.js";
 import { loadSpendRulesFile } from "./spend-rules-file.js";
 import type { SpendRules } from "./spend-rules.js";
+import { microsToDecimal as decimal, readUsdcBalance } from "./wallet-balance.js";
 import { readWalletKeyFile, WalletFileError } from "./wallet-file.js";
 
 export type WalletRail = {
@@ -57,7 +57,6 @@ export type WalletStatusSources = {
 };
 
 const RPC_TIMEOUT_MS = 10_000;
-const BALANCE_OF_SELECTOR = "0x70a08231";
 const PROTECT_TOOL = "protect_pay";
 const SUGGESTED_MAX_MICROS = 5_000_000n;
 
@@ -67,32 +66,8 @@ export const RULES_EXPIRED_NOTE = "The spending rules have expired. No payment i
 
 const LEDGER_BUSY_NOTE = "Another computer or program holds the payment record, so no payment is signed now.";
 
-/** Micro-dollars as a decimal with 2 to 6 places. Exact, never rounded. */
-function decimal(micros: bigint): string {
-  const digits = micros.toString().padStart(7, "0");
-  const fraction = digits.slice(-6).replace(/0{1,4}$/, "");
-  return `${digits.slice(0, -6)}.${fraction}`;
-}
-
 function least(...values: bigint[]): bigint {
   return values.reduce((a, b) => (b < a ? b : a));
-}
-
-async function readBalance(address: string, rpcUrl: string, fetchFn: typeof fetch): Promise<bigint | null> {
-  const base = CHAIN_PROFILES.base;
-  const rpc = rpcCaller(fetchFn, rpcUrl, RPC_TIMEOUT_MS);
-  try {
-    const data = `${BALANCE_OF_SELECTOR}${address.slice(2).toLowerCase().padStart(64, "0")}`;
-    const [chainId, balance] = await Promise.all([
-      rpc("eth_chainId", []),
-      rpc("eth_call", [{ to: base.asset, data }, "latest"]),
-    ]);
-    if (typeof chainId !== "string" || !/^0x[0-9a-fA-F]+$/.test(chainId) || BigInt(chainId) !== BigInt(base.chainId)) return null;
-    if (typeof balance !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(balance)) return null;
-    return BigInt(balance);
-  } catch {
-    return null;
-  }
 }
 
 type LedgerRead = { ledger: SpendLedgerFile | null; problem: "spend_ledger_unreadable" | "spend_ledger_unwritable" | "spend_ledger_busy" | null };
@@ -190,7 +165,10 @@ export async function readWalletStatusForAddress(address: `0x${string}`, input: 
   const notes: string[] = [];
 
   const [balance, ledgerRead, rulesRead] = await Promise.all([
-    readBalance(address, input.rpcUrl ?? DEFAULT_PAYMENT_RPC_URLS.base, input.fetch ?? fetch),
+    readUsdcBalance(
+      { chainId: CHAIN_PROFILES.base.chainId, asset: CHAIN_PROFILES.base.asset, address },
+      input.rpcUrl ?? DEFAULT_PAYMENT_RPC_URLS.base, input.fetch ?? fetch, RPC_TIMEOUT_MS,
+    ),
     input.spendDir === null ? null : readLedger(input.spendDir),
     input.rulesPath === null ? null : loadSpendRulesFile(input.rulesPath),
   ]);

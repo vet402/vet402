@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveSpendDirectory } from "./spend-ledger-env.js";
-import { spendSummaryExtras } from "./spend-ledger-notes.js";
+import { balanceShortfallSummary, spendSummaryExtras } from "./spend-ledger-notes.js";
 import { mcpSessionSpendBridge } from "./session-spend-bridge.js";
 import { VIEM_INSTALL_HINT } from "./payer.js";
 import { applyEarlierPayment } from "./earlier-payment.js";
@@ -150,15 +150,17 @@ function buySummary(result, maxUsd, signedUsd, notes, spendExtra) {
         ? "The seller answered without asking for a payment."
         : result.reasonCodes.includes("wallet_did_not_sign") && result.paymentState === "not_paid"
             ? WALLET_ERROR_SUMMARY
-            : moneySummary({
-                state: result.paymentState,
-                answer: result.response ? "arrived" : "none",
-                url: result.finalUrl ?? (earlier && typeof paidUrl === "string" && paidUrl !== "" ? paidUrl : "this job"),
-                earlier,
-                status: result.status,
-                reasonCodes: result.reasonCodes,
-                previousPayment: result.previousPayment,
-            });
+            : result.balance_shortfall !== undefined
+                ? balanceShortfallSummary(result.balance_shortfall)
+                : moneySummary({
+                    state: result.paymentState,
+                    answer: result.response ? "arrived" : "none",
+                    url: result.finalUrl ?? (earlier && typeof paidUrl === "string" && paidUrl !== "" ? paidUrl : "this job"),
+                    earlier,
+                    status: result.status,
+                    reasonCodes: result.reasonCodes,
+                    previousPayment: result.previousPayment,
+                });
     return [answer, `Signed ${signedUsd} USD of ${maxUsd} USD.`, ...notes, ...spendExtra].filter(Boolean).join(" ");
 }
 export async function runFindAndPayTool(input, deps) {
@@ -273,6 +275,7 @@ async function runFindAndPayToolCore(input, deps) {
             ...baseOpts,
             spendLedger: ledger,
             ...(deps.callStart === undefined ? {} : { callStart: deps.callStart }),
+            checkBalance: true,
             sessionSpend,
             ...(input.quoteId !== undefined ? { quoteId: input.quoteId } : {}),
             ...(deps.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
@@ -332,6 +335,7 @@ async function runFindAndPayToolCore(input, deps) {
             ...(spendRule !== undefined ? { spend_rule: spendRule } : {}),
             ...(spendRuleCapUsd !== undefined ? { spend_rule_cap_usd: spendRuleCapUsd } : {}),
             ...(busyFiles !== undefined ? { spend_ledger_busy_files: busyFiles } : {}),
+            ...(payResult.balance_shortfall !== undefined ? { balance_shortfall: payResult.balance_shortfall } : {}),
             ...(payResult.x402_accept !== undefined ? { x402_accept: payResult.x402_accept } : {}),
             ...(payResult.approval_hold_facts !== undefined ? { approval_hold_facts: payResult.approval_hold_facts } : {}),
             ...leftOutField,

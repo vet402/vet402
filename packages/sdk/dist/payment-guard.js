@@ -26,6 +26,7 @@ import { AUTHORIZATION_USED_TOPIC, checkJournalRecord, HOLD_UNNAMED_MS, recordIs
 import { sellerBodyBytes } from "./seller-request.js";
 import { SpendLedgerRefusal, } from "./spend-ledger.js";
 import { SOLANA_MAINNET_NETWORK } from "./terms-match.js";
+import { BALANCE_CHECK_MS, BALANCE_UNCHECKED, balanceShortfall, isGenesisOf, readUsdcBalance, } from "./wallet-balance.js";
 import { waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
 export { SpendLedgerRefusal };
 /** Public JSON-RPC endpoints of the chain operator, read only after a payment whose result is unclear. */
@@ -140,10 +141,6 @@ function svmMessageB64(transactionB64) {
     for (const b of bytes.subarray(from))
         binary += String.fromCharCode(b);
     return btoa(binary);
-}
-/** A CAIP-2 Solana name carries the first 32 characters of the genesis hash of its chain. */
-function isGenesisOf(genesis, network) {
-    return typeof genesis === "string" && genesis.length > 32 && `solana:${genesis.slice(0, 32)}` === network;
 }
 /**
  * Reads whether a signed Solana transaction landed.
@@ -529,7 +526,7 @@ function ledgerInfraBlocksSigning(refusal) {
         return true;
     return refusal.rulesActive !== false;
 }
-async function reserveOnSpendLedger(ctx, liveRow, railFacts) {
+async function reserveOnSpendLedger(ctx, liveRow, railFacts, payerBalance) {
     const facts = ctx.ledgerFacts;
     const ledger = ctx.spendLedger;
     if (facts === null || ledger === null) {
@@ -555,6 +552,7 @@ async function reserveOnSpendLedger(ctx, liveRow, railFacts) {
         allowRepeatPayment: ctx.allowRepeatPayment,
         ...(facts.findBuy === undefined ? {} : { findBuy: facts.findBuy }),
         ...(facts.callStart === undefined ? {} : { callStart: facts.callStart }),
+        ...(payerBalance === null ? {} : { payerBalance }),
     };
     const reconcileExpired = (row) => chainOutcomeForPendingRow(ctx, row);
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -576,6 +574,26 @@ async function reserveOnSpendLedger(ctx, liveRow, railFacts) {
         throw reserved.refusal;
     }
     throw new SpendLedgerRefusal("previous_payment_pending");
+}
+/** Null when the caller did not ask for the check, or the balance could not be read. The payment then goes on, and the result says so. */
+async function readPayerBalance(ctx, row, source, rpcUrl) {
+    if (ctx.checkBalance !== true)
+        return null;
+    const readAtMs = Date.now();
+    const micros = rpcUrl === null ? null : await readUsdcBalance(source, rpcUrl, ctx.fetch, BALANCE_CHECK_MS);
+    if (micros !== null)
+        return { micros, readAtMs };
+    row.ledgerNotices.push(BALANCE_UNCHECKED);
+    return null;
+}
+/** For a payment that no spend ledger compared with the balance. The shared ledger refuses before it adds a row. */
+function refuseShortBalance(pays, balance) {
+    if (balance === null)
+        return;
+    const { network, asset, payer, amount } = pays;
+    const shortfall = balanceShortfall({ network, asset, address: payer, amountMicros: BigInt(amount) }, balance.micros, 0n);
+    if (shortfall !== null)
+        throw new SpendLedgerRefusal("payer_insufficient_balance", { shortfall });
 }
 /** Checks the earlier payment and takes the request in one step, so two calls cannot both sign. */
 export async function claimPayment(ctx) {
@@ -623,14 +641,17 @@ export async function claimPayment(ctx) {
     let replaced = null;
     const claim = {
         signingEvm: async (input) => {
+            const { chainId, asset, payer } = input;
+            const balance = await readPayerBalance(ctx, row, { chainId, asset, address: payer }, ctx.rpcUrl);
             if (ctx.spendLedger !== null && ctx.ledgerFacts !== null) {
                 const evm = {
                     nonce: input.nonce,
                     validAfter: input.validAfter,
                     validBefore: input.validBefore,
                 };
-                row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm, svm: null });
+                row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm, svm: null }, balance);
             }
+            refuseShortBalance(input, balance);
             const record = {
                 ...input, idempotencyKey: ctx.key, recordedAt: new Date().toISOString(), state: "signing", txHash: null,
             };
@@ -648,7 +669,8 @@ export async function claimPayment(ctx) {
             }
             row.record = record;
         },
-        signingSvm: async (info) => {
+        signingSvm: async (info, pays) => {
+            const balance = await readPayerBalance(ctx, row, { solanaNetwork: info.network, tokenAccount: pays.tokenAccount }, info.rpcUrl);
             if (ctx.spendLedger !== null && ctx.ledgerFacts !== null) {
                 const svm = {
                     memo: info.memo,
@@ -656,8 +678,9 @@ export async function claimPayment(ctx) {
                     lastValidBlockHeight: info.lastValidBlockHeight,
                     signedSlot: info.signedSlot,
                 };
-                row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm: null, svm });
+                row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm: null, svm }, balance);
             }
+            refuseShortBalance({ ...pays, network: info.network, payer: info.payer }, balance);
         },
         signedSvm: (info) => {
             row.svm = { ...info, signedAtMs: Date.now() };

@@ -341,3 +341,4 @@ export { vet402BeforeSign } from "./before-sign.js";
 export { installVet402Guard, maybeInstallVet402GuardFromEnv, isVet402GuardEnabled, Vet402GuardBlockedError, } from "./vet402-guard.js";
 import { maybeInstallVet402GuardFromEnv } from "./vet402-guard.js";
 maybeInstallVet402GuardFromEnv();
+export { BALANCE_CHECK_MS, BALANCE_UNCHECKED } from "./wallet-balance.js";

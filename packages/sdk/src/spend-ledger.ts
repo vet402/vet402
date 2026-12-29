@@ -5,6 +5,7 @@
  * Rolling windows match {@link evaluateSpendRules} in spend-rules.ts.
  */
 import { profileForCaip2 } from "./chain-profile.js";
+import { balanceShortfall, type BalanceShortfall, type PayerBalance } from "./wallet-balance.js";
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import {
   evaluateSpendRules,
@@ -36,6 +37,7 @@ export const SPEND_LEDGER_FAILURES = [
   "previous_payment_pending",
   "previous_payment_settled",
   "approval_pending",
+  "payer_insufficient_balance",
 ] as const;
 
 export type SpendLedgerFailureCode = (typeof SPEND_LEDGER_FAILURES)[number];
@@ -153,6 +155,8 @@ export class SpendLedgerRefusal extends Error {
   readonly rulesActive?: boolean;
   /** When {@link SpendLedgerRefusal.code} is `spend_rule_refused` and {@link spendRule} is `max_per_tx`. */
   readonly spendRuleCapUsd?: number;
+  /** Set when {@link SpendLedgerRefusal.code} is `payer_insufficient_balance`. */
+  readonly shortfall?: BalanceShortfall;
 
   constructor(
     code: SpendLedgerFailureCode,
@@ -162,6 +166,7 @@ export class SpendLedgerRefusal extends Error {
       busyFiles?: string[];
       pendingRow?: SpendLedgerRow;
       rulesActive?: boolean;
+      shortfall?: BalanceShortfall;
     },
   ) {
     super(code);
@@ -172,6 +177,7 @@ export class SpendLedgerRefusal extends Error {
     if (opts?.busyFiles !== undefined) this.busyFiles = opts.busyFiles;
     if (opts?.pendingRow !== undefined) this.pendingRow = opts.pendingRow;
     if (opts?.rulesActive !== undefined) this.rulesActive = opts.rulesActive;
+    if (opts?.shortfall !== undefined) this.shortfall = opts.shortfall;
   }
 }
 
@@ -700,6 +706,8 @@ export type ReservePaymentInput = {
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
   /** From {@link spendLedgerCallStart}. Without it, a payment that finished during the call does not hold it. */
   callStart?: SpendLedgerCallStart;
+  /** What the wallet holds, when the caller read it. A ledger that does not know this field reserves as before. */
+  payerBalance?: PayerBalance;
 };
 
 export type ReservePaymentResult =
@@ -862,6 +870,27 @@ function reserveFieldsValid(input: ReservePaymentInput): boolean {
   return true;
 }
 
+/** How long a signed Solana payment counts as open here. Its blockhash is good for 150 blocks. */
+const SVM_OPEN_MS = 120_000;
+
+/**
+ * What earlier payments of the same wallet can still take out of a balance that was read at `readAtMs`. Counting them
+ * stops a second payment that the wallet cannot cover. A payment that is counted although the balance already shows it
+ * costs one more call, and an expired one is not counted.
+ */
+function heldFromBalance(rows: SpendLedgerRow[], input: ReservePaymentInput, readAtMs: number): bigint {
+  let held = 0n;
+  for (const row of rows) {
+    if (row.kind === "approval_hold" || row.network !== input.network) continue;
+    if (!ledgerSamePayee(row.payer, input.payer) || !ledgerSamePayee(row.asset, input.asset)) continue;
+    const endsAt = row.evm === null ? row.at + SVM_OPEN_MS : Number(row.evm.validBefore) * 1000;
+    const open = (row.state === "reserved" || row.state === "unknown") && row.sent !== false && input.nowMs < endsAt;
+    const settledSince = row.state === "settled" && row.updatedAt >= readAtMs;
+    if (open || settledSince) held += parseMicrosString(row.amountMicros) ?? 0n;
+  }
+  return held;
+}
+
 export function reservePaymentOnLedger(
   ledger: SpendLedgerFile,
   input: ReservePaymentInput,
@@ -921,6 +950,14 @@ export function reservePaymentOnLedger(
     }
   } else if (input.rulesEnforced) {
     return { ok: false, refusal: new SpendLedgerRefusal("spend_rules_missing") };
+  }
+  if (input.payerBalance !== undefined) {
+    const shortfall = balanceShortfall(
+      { network: input.network, asset: input.asset, address: input.payer, amountMicros },
+      input.payerBalance.micros,
+      heldFromBalance(base.rows, input, input.payerBalance.readAtMs),
+    );
+    if (shortfall !== null) return { ok: false, refusal: new SpendLedgerRefusal("payer_insufficient_balance", { shortfall }) };
   }
 
   const id = crypto.randomUUID();

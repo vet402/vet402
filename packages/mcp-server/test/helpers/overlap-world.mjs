@@ -1,6 +1,6 @@
 // Loaded with --import into a real server process: one seller, vet402 and the chain are answered inside this process.
 // The wallet file can be held back, which stands for a slow start of one call.
-import { appendFileSync, existsSync, promises, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, promises, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { syncBuiltinESMExports } from "node:module";
@@ -12,7 +12,10 @@ const dir = homedir();
 const settings = new URL(import.meta.url).searchParams;
 const name = settings.get("name");
 const w = Object.assign(earlierPaymentWorld(), { seller: "ok" });
+// The USDC units of the wallet, when the test wrote them. "slow" does not answer.
+const balanceFile = join(dir, "balance");
 globalThis.fetch = async (input, init = {}) => {
+  if (existsSync(balanceFile)) w.balance = readFileSync(balanceFile, "utf8");
   if (settings.get("slow") === "1") await wait(5 + Math.random() * 25);
   const paid = String(input) === URL_A ? new Headers(init.headers).get("payment-signature") : null;
   if (paid !== null) {

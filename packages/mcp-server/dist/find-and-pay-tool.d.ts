@@ -1,7 +1,7 @@
 import { type PaidContent, type ToolPaymentState } from "./paid-content.js";
 import { type SafePaySigner } from "./safe-pay-tool.js";
 import { type SpendLedgerSetup } from "./spend-ledger-env.js";
-import type { SpendLedgerCallStart } from "@vet402/sdk";
+import type { BalanceShortfall, SpendLedgerCallStart } from "@vet402/sdk";
 export type FindAndPayMode = "quote" | "buy";
 /** Used by the tool and by the server handler. A call without `mode` never signs. */
 export declare const DEFAULT_FIND_AND_PAY_MODE: FindAndPayMode;
@@ -52,6 +52,8 @@ export type FindAndPayToolOutput = {
     spend_rule?: string;
     spend_rule_cap_usd?: number;
     spend_ledger_busy_files?: string[];
+    /** Set when the wallet holds less than this payment needs. Nothing was signed. */
+    balance_shortfall?: BalanceShortfall;
     x402_accept?: Record<string, unknown>;
     approval_hold_facts?: Record<string, unknown>;
     left_out?: Record<string, number>;

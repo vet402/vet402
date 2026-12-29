@@ -21,6 +21,7 @@
  * `maxCandidates` is how many rows may be tried. Defaults are 1 USD and 2 rows.
  */
 import { DEFAULT_API_URL } from "./index.js";
+import { BALANCE_UNCHECKED } from "./wallet-balance.js";
 import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
 import { spendLedgerCallStart } from "./spend-ledger.js";
@@ -397,6 +398,7 @@ async function findAndPayOnce(source, init, options) {
             ...(options.signatureStore === undefined ? {} : { journalScope: options.signatureStore }),
             ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
             ...(callStart === undefined ? {} : { callStart }),
+            ...(options.checkBalance === true ? { checkBalance: true } : {}),
             ...(jobKeyHex === null ? {} : { jobKeys: [jobKeyHex] }),
             fetch: fetchFn,
             checkTimeoutMs,
@@ -441,6 +443,8 @@ async function findAndPayOnce(source, init, options) {
             const bodyArrived = result.delivery?.delivered === true && result.response !== null;
             if (signed && spentMicros >= maxMicros)
                 extra.push("budget_exhausted");
+            if (bodyArrived && result.reasonCodes.includes(BALANCE_UNCHECKED) && result.status === "paid")
+                extra.push(BALANCE_UNCHECKED);
             if (bodyArrived && (result.status === "no_payment_required" || result.status === "paid" || signed)) {
                 if (signed)
                     remember(store, key, job, url, result, result.status === "paid" ? "paid" : "unknown", authorization);
@@ -496,6 +500,10 @@ async function findAndPayOnce(source, init, options) {
                 };
                 store.put(job, record);
                 return held(record, undelivered, spentMicros, [...result.reasonCodes, ...extra]);
+            }
+            // The wallet cannot cover this row. Whether to add money or to buy something cheaper is for the owner to say.
+            if (result.balance_shortfall !== undefined) {
+                return { ...blank("refused", [...result.reasonCodes, ...extra]), balance_shortfall: result.balance_shortfall };
             }
             for (const word of VET402_LIMIT_CODES)
                 if (result.reasonCodes.includes(word))

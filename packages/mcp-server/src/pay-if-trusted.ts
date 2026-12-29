@@ -109,7 +109,7 @@ import type {
   SpendLedgerCallStart,
   SvmPayerAccount,
 } from "@vet402/sdk";
-import { spendSummaryExtras } from "./spend-ledger-notes.js";
+import { balanceShortfallSummary, spendSummaryExtras } from "./spend-ledger-notes.js";
 import type { MaxPerTxUsdResolution } from "./ceiling.js";
 
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
@@ -722,6 +722,7 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
     ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
     ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
+    checkBalance: true,
     ...(input.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true as const } : {}),
     maxResponseBytes: MAX_CONTENT_BYTES,
     responseBodyTimeoutMs: READ_LIMIT_MS,
@@ -776,7 +777,9 @@ async function payIfTrustedCore(input: PayIfTrustedInput, notes: string[]): Prom
     // 前の支払いのために断った時は、その支払いの印を残す。
     if (authKey !== null && state === "not_paid") clearLiveAuthorization(authKey);
     const summary =
-      state === "not_paid"
+      paid.decision?.balance_shortfall !== undefined
+        ? balanceShortfallSummary(paid.decision.balance_shortfall)
+        : state === "not_paid"
         ? `Do not pay: ${reasons.join(", ") || "the payment gate refused"}.`
         : moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused", reasonCodes: reasons, previousPayment: paid.previousPayment });
     return {

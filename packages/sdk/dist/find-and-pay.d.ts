@@ -1,3 +1,4 @@
+import { type BalanceShortfall } from "./wallet-balance.js";
 import { type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import { type SafePayOptions } from "./safe-pay.js";
 import { type PaymentState } from "./payment-guard.js";
@@ -50,6 +51,14 @@ export type FindAndPayOptions = {
     spendLedger?: SpendLedger;
     /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
     callStart?: SpendLedgerCallStart;
+    /**
+     * Reads the USDC balance of the wallet right before it is asked to sign. When it is below the price, or below the price
+     * plus what earlier payments on `spendLedger` can still take, nothing is signed and nothing is reserved: the reason code
+     * is `payer_insufficient_balance`, and `balance_shortfall` has the figures. The same call can be made again right after
+     * USDC was added. A balance that cannot be read in 3 seconds does not stop the payment, and `balance_unchecked` is among
+     * the reason codes. Default false.
+     */
+    checkBalance?: boolean;
 };
 /**
  * Why a remembered signature must not be signed again.
@@ -129,5 +138,7 @@ export type FindAndPayResult = {
     evidence: FindAndPayEvidence | null;
     /** What happened to the money: "paid", "may_have_paid" or "not_paid". An earlier payment that stopped the walk counts. */
     paymentState: PaymentState;
+    /** Set with `payer_insufficient_balance`: what the wallet holds and what the payment needs. No other row was tried. */
+    balance_shortfall?: BalanceShortfall;
 };
 export declare function findAndPay(source: FindAndPaySource, init: RequestInit | undefined, options: FindAndPayOptions): Promise<FindAndPayResult>;
