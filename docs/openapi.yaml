@@ -4082,11 +4082,10 @@ paths:
           required: false
           schema: { type: string, pattern: '^\d{1,6}(\.\d{1,6})?$' }
           description: |
-            The most to pay for one call in dollars, a positive decimal, sent with pay_network. pay_asset can be
-            left out and is then the dollar asset of that chain, mostly USDC, unless call is sent. vet402 compares
-            it to the accept amount in the decimals of that asset, without floating point. An asset vet402 cannot
-            read as dollars, and XRPL, are reason max_usd_needs_usdc, and message names a call that works.
-            GET /api/v1/paid/find takes USDC on Base, Arc, Celo, Arbitrum One or Avalanche C-Chain here.
+            The most to pay for one call in dollars, a positive decimal, sent with pay_network. Without pay_asset
+            it is the dollar asset of that chain, mostly USDC, unless call is sent. An asset vet402 cannot read as
+            dollars, and XRPL, are reason max_usd_needs_usdc, and message names a call that works.
+            GET /api/v1/paid/find takes USDC on Base, Arc, Celo, Arbitrum One or Avalanche here.
             A value outside the pattern, or zero, is reason invalid_max_usd. Both are 400 invalid_call_filter.
       responses:
         "200":
@@ -4313,7 +4312,7 @@ paths:
                         price_usd:
                           type: number
                           nullable: true
-                          description: Listed price in USD. With pay_network, the price on that chain. null when the asset is not a USD stablecoin or vet402 does not know its decimals.
+                          description: Listed price in USD. With pay_network, the price on that chain. null when vet402 cannot read the asset as dollars.
                         price_note: { type: string }
                         network: { type: string, nullable: true }
                         delivered_on_pay_network_30d: { type: integer, description: "Delivered paid tests on the chain in pay_network. Present with pay_network." }
@@ -4341,7 +4340,7 @@ paths:
                             checked_at: { type: string, format: date-time, nullable: true }
                         others_30d:
                           type: object
-                          description: Payments to this one listing from other wallets. Payments by vet402, by measuring services and by wallets tied to the seller are left out. Some chains are not indexed, so 0 is no proof of no buyers. Not on GET /api/v1/paid/find.
+                          description: Payments to this one listing from other wallets. vet402, measuring services and wallets tied to the seller are left out. Some chains are not indexed, so 0 is no proof of no buyers. Not on GET /api/v1/paid/find.
                           required: [payments, wallets]
                           properties:
                             payments: { type: integer }
@@ -4411,7 +4410,7 @@ paths:
                   fewer_than_limit: { type: string, description: Why fewer rows than limit came back. }
                   pay_with:
                     type: object
-                    description: Present with pay_network. payable counts listings that fit the job, meet the delivered bar and accept that asset. not_payable counts the ones that fit the job and meet the delivered bar but do not accept that asset on that chain.
+                    description: Present with pay_network. Listings that fit the job and meet the delivered bar. payable accept that asset on that chain, and not_payable do not.
                     required: [network, asset, symbol, payable, not_payable, rule]
                     properties:
                       network: { type: string }
@@ -14846,7 +14845,7 @@ components:
         do:
           type: string
           enum: [pay, compare_first, ask_user, do_not_pay, do_not_pay_again, do_not_pay_again_yet, find_your_hash]
-          description: pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means a person decides, as the verdict is WARN, the amount is higher or not comparable, or there is no record or no terms to compare with. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase in vet402's public record and payer is not the wallet that paid it.
+          description: pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means a person decides (a WARN, a higher or unreadable amount, no record, or no terms to compare). do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase by vet402 and payer did not pay it.
         next: { type: string }
         money:
           type: object
