@@ -74,7 +74,7 @@ Whether the package was never published or renamed is **unconfirmed** without ow
 
 | Registry name | Status | `repository.url` | Notes |
 | --- | --- | --- | --- |
-| com.vet402/vet402 | active (latest 1.0.2) | https://github.com/kzmttkc/vet402-plugin | Hosted remote `https://vet402.com/mcp` |
+| `vet402` under `com.vet402` (the name before `com.vet402/x402-seller-check`) | active (latest 1.0.2) | https://github.com/kzmttkc/vet402-plugin | Hosted remote `https://vet402.com/mcp` |
 | io.github.kzmttkc/vet402-check | active (0.2.0) | https://github.com/kzmttkc/vet402-delivery | stdio npm `@vet402/check` |
 
 `vet402/vet402-delivery` exists on the org; registry row still points at `kzmttkc/vet402-delivery`.
@@ -110,9 +110,10 @@ The generator and CI use no personal credentials. Run in this order after review
 
 ### MCP Registry
 
-1. Sign in at the official MCP Registry publisher UI (ed25519 key in `public/.well-known/mcp-registry-auth`).
-2. Publish an update to `com.vet402/vet402` with `repository.url` = `https://github.com/vet402/vet402`, `directory` = `packages/mcp-server` (match `data/listings/mcp/server.json`).
-3. For `io.github.kzmttkc/vet402-check`, either repoint to `vet402/vet402-delivery` or deprecate if superseded by hosted MCP.
+1. Sign in with `mcp-publisher login http --domain vet402.com` (the public half of the ed25519 key is in `public/.well-known/mcp-registry-auth`).
+2. Publish `data/listings/mcp/server.json` as `com.vet402/x402-seller-check` (`repository.url` = `https://github.com/vet402/vet402`, `subfolder` = `packages/mcp-server`). The registry search reads names only, so the name carries `x402`.
+3. Right after that, set every version of the previous `com.vet402` name to `deprecated` with a message that names `com.vet402/x402-seller-check`, so one name stays active.
+4. For `io.github.kzmttkc/vet402-check`, either repoint to `vet402/vet402-delivery` or deprecate if superseded by hosted MCP.
 
 ### pay.sh / x402.org / Bazaar
 

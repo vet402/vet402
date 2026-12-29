@@ -58,7 +58,7 @@ External listings still need owner approval (C4). Automate preparation only insi
 | Destination | Upstream | Notes |
 | --- | --- | --- |
 | pay.sh | `solana-foundation/pay-skills` | `providers/vet402/rwa-facts/` |
-| MCP registry | MCP Registry API | `com.vet402/vet402` - `repository.url` must be `vet402/vet402` |
+| MCP registry | MCP Registry API | `com.vet402/x402-seller-check` - `repository.url` must be `vet402/vet402` |
 | x402.org | `x402-foundation/x402` (site tree) | `partners-data/vet402/metadata.json` |
 | Bazaar | n/a | declaration shipped on the live 402; this repo only validates JSON |
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "description": "Before your agent pays an x402 URL, see what vet402 recorded when it paid that seller and whether the response came back.",
+  "description": "Before you pay an x402 URL, check what vet402 recorded when it paid: did the response come back?",
   "icons": [
     {
       "mimeType": "image/png",
@@ -10,7 +10,7 @@
       "src": "https://vet402.com/brand/icon-512.png"
     }
   ],
-  "name": "com.vet402/vet402",
+  "name": "com.vet402/x402-seller-check",
   "remotes": [
     {
       "type": "streamable-http",
@@ -18,11 +18,11 @@
     }
   ],
   "repository": {
-    "directory": "packages/mcp-server",
     "source": "github",
+    "subfolder": "packages/mcp-server",
     "url": "https://github.com/vet402/vet402"
   },
-  "title": "vet402",
+  "title": "vet402 x402 seller check",
   "version": "1.0.2",
   "websiteUrl": "https://vet402.com/docs/mcp"
 }

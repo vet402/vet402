@@ -68,16 +68,17 @@ info:
       service_url: https://vet402.com
       operationId: getRwaFactsPaidBase
     mcp:
-      registryName: com.vet402/vet402
+      registryName: com.vet402/x402-seller-check
       # Version of the hosted remote in the MCP registry (latest published: 1.0.2). Not the npm package version.
       serverVersion: 1.0.2
-      title: vet402
+      title: vet402 x402 seller check
+      # The MCP registry rejects a description over 100 characters.
       description: >-
-        Before your agent pays an x402 URL, see what vet402 recorded when it paid that
-        seller and whether the response came back.
+        Before you pay an x402 URL, check what vet402 recorded when it paid: did the
+        response come back?
       repository:
         url: https://github.com/vet402/vet402
-        directory: packages/mcp-server
+        subfolder: packages/mcp-server
       websiteUrl: https://vet402.com/docs/mcp
       remote:
         type: streamable-http
