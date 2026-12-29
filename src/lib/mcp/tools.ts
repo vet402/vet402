@@ -51,7 +51,7 @@ import {
   mcpFindDiscoveryBlendEnabled,
   mcpFindDiscoveryFilterActive,
 } from "@/lib/find/find-discovery-query";
-import { jobOf, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED_NOTE } from "@/lib/find/terms";
+import { jobOf, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED } from "@/lib/find/terms";
 import {
   rankPayable,
   parsePayWith,
@@ -1625,7 +1625,7 @@ export async function findSellers(
   const job = phraseJob ?? readJob;
   const unread = unreadWordsOf(shown, readJob);
   const wordsNotUsed = unread.length > 0 ? { words_not_used: unread } : {};
-  const noMatch = { no_match: noMatchOf({ again: true, q: shown, terms: readJob.terms, filtered: payWith !== null || input.protect_supported === true || (input.capability_tags?.length ?? 0) > 0 }) };
+  const noMatch = { no_match: noMatchOf({ again: true, mcp: true, q: shown, terms: readJob.terms, filtered: payWith !== null || input.protect_supported === true || (input.capability_tags?.length ?? 0) > 0 }) };
   const unreadAnswer = (asOf: string): FindSellersOutput => ({ ...emptyBase(asOf, shown), ...wordsNotUsed, known_jobs: [...KNOWN_JOBS], ...noMatch });
   if (job.terms.length === 0) return unreadAnswer((deps.now?.() ?? new Date()).toISOString());
   const { likes, pathRegex } = readPlanOfJob(job);
@@ -1776,7 +1776,7 @@ export async function findSellers(
       query: shown,
       ...(phraseJob ? {} : searchedAs(shown, job.terms, sellers.length > 0)),
       ...(phraseJob || unused.length === 0 ? {} : { words_not_used: unused }),
-      ...(!phraseJob && unused.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
+      ...(!phraseJob && unused.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED } : {}),
       sellers,
       ...(picked && sellers.length > 0 ? moreSellers(picked.more, picked.next) : {}),
       ...fewer(chosenCount),
@@ -1784,7 +1784,7 @@ export async function findSellers(
       ...(sellers.length > 0
         ? {}
         : picked?.excludedBlock
-          ? { no_match: noMatchOf({ again: true, q: shown, terms: readJob.terms, filtered: false, blocked: picked.excludedBlock }) }
+          ? { no_match: noMatchOf({ again: true, mcp: true, q: shown, terms: readJob.terms, filtered: false, blocked: picked.excludedBlock }) }
           : phraseJob
             ? {}
             : noMatch),

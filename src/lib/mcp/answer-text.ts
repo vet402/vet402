@@ -140,6 +140,27 @@ export const COMPACT_FIELDS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
+ * /mcp/pay では structuredContent も短いので、文が指す call_with の欄をここで戻す。足りない入力の名前・置く所・型・選べる値と、
+ * ready_with_your_values の印が無いと、入力の欠けた要求に払ってしまう。
+ */
+const payCall = (row: Json, full: Json | undefined): Json => {
+  const call = full?.call_with as Json | undefined;
+  if (!row.call_with || !call) return row;
+  const declared = call.declared as Json | undefined;
+  const inputs = (from: unknown) => rows(from, ["in", "name", "type", "one_of", "one_of_total"], Infinity);
+  return {
+    ...row,
+    call_with: {
+      ...(row.call_with as Json),
+      ...pick(call, ["ready_with_your_values"]),
+      ...(declared && call.ready !== true
+        ? { declared: { ...shortDeclared(declared), required: inputs(declared.required), ...(declared.unmarked ? { unmarked: inputs(declared.unmarked) } : {}) } }
+        : {}),
+    },
+  };
+};
+
+/**
  * 絞った入口（/mcp/pay）の答え。structuredContent と text の両方がこれになる。Claude Code・Codex・VS Code は
  * structuredContent がある時それだけを model に渡すので、text を短くしただけでは文脈は減らない（2026-12-29）。
  * text の短い形に、買う前後の判断に要る欄（ALLOW の時の理由、別の網の配達と BLOCK、届いた網、未購入の出品の説明、配達の記録）を足す。
@@ -147,6 +168,11 @@ export const COMPACT_FIELDS: Readonly<Record<string, readonly string[]>> = {
 export function compactAnswer(tool: string, out: Json, args: Json = {}): Json {
   const short = SHORT[tool]!(out);
   if (tool === "check_x402_seller") {
+    Object.assign(short, payCall(pick(short, ["call_with"]), out));
+    // ALLOW の要約は、別の網の記録が related_listings にあると言う。pay の答えでも、その欄を置く。
+    const said = out.summary as Json | undefined;
+    if (!short.related_listings && (out.related_listings as unknown[] | undefined)?.length && /\brelated_listings\b/.test(`${str(said?.answer)} ${str(said?.next)}`))
+      short.related_listings = rows(out.related_listings, ["about", "url", "recommendation", "check_url"], 3);
     if (out.recommendation === "ALLOW") short.reasons = rows(out.reasons, ["code", "text", "effect"], Infinity);
     if (out.delivered_on_network) short.delivered_on_network = out.delivered_on_network;
     // 別の網の BLOCK は related_listings に出ないので、ALLOW と WARN の答えでも落とさない。
@@ -156,10 +182,11 @@ export function compactAnswer(tool: string, out: Json, args: Json = {}): Json {
   if (tool === "find_x402_sellers") {
     // network は掲載の網。届いた網が違うことがある。未購入の出品は、何を売るかを読んでから選ぶ。
     const full = (out.sellers ?? []) as Json[];
-    short.sellers = (short.sellers as Json[]).map((r, i) => ({ ...r, ...pick(full[i], ["delivered_by_network", "result_unseen_30d"]) }));
+    short.sellers = (short.sellers as Json[]).map((r, i) => ({ ...payCall(r, full[i]), ...pick(full[i], ["delivered_by_network", "result_unseen_30d"]) }));
     short.untested = rows(out.untested, ["url", "price_usd", "network", "seller_description", "seller_description_untrusted"], 10);
   }
-  // refund_basis.about が delivery を指す。
+  // refund_basis.about が delivery と、vet402 自身の購入では payment.from を指す。
+  if (tool === "check_after_payment") short.payment = { ...(short.payment as Json), ...pick(out.payment, ["from"]) };
   if (tool === "check_after_payment") short.delivery = pick(out.delivery, ["status", "network", "paid_attempts_30d", "delivered_30d", "settled_not_delivered_30d", "record_url"]);
   // 次の一手が、この入口に無い道具を指す時は出さない（summary.next は残る）。
   const next = short.next_action as Json | undefined;
