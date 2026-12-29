@@ -41,6 +41,9 @@ export const FIX_STEPS: Record<CheckId, Partial<Record<"fail" | "warn" | "info",
     info: "Use exact, upto, batch-settlement, or auth-capture if vet402 should treat the accept as payable.",
     fail: "Set scheme to exact, upto, batch-settlement, or auth-capture.",
   },
+  signing_params: {
+    warn: 'Add the missing fields to each EIP-3009 exact offer, for example "maxTimeoutSeconds": 60, "extra": { "name": "USD Coin", "version": "2" } for USDC on Base, and for another token use the EIP-712 name and version of that token contract.',
+  },
   account_readiness: {
     fail: "Activate the recipient account and open the trust line before asking for payment.",
   },
