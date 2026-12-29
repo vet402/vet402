@@ -45,11 +45,11 @@ test("Base USDC without extra.name and extra.version: warn, the offer and both f
   assert.match(body.accept_note!, /signing_params found missing or unusable signing fields on the recommended_accept offer/);
 });
 
-test("maxTimeoutSeconds missing, 0, negative, a string, null or a fraction: warn", () => {
-  for (const value of [undefined, 0, -5, "60", null, 1.5]) {
+test("maxTimeoutSeconds missing, 0, negative, a string, null, a fraction or too large: warn", () => {
+  for (const value of [undefined, 0, -5, "60", null, 1.5, 1e21]) {
     const check = signing(judge([offer({ maxTimeoutSeconds: value })]))!;
     assert.equal(check.status, "warn", String(value));
-    assert.match(check.fix, value === undefined ? /Offer 1 on Base has no maxTimeoutSeconds\./ : /Offer 1 on Base has a maxTimeoutSeconds that is not a positive whole number\./);
+    assert.match(check.fix, value === undefined ? /Offer 1 on Base has no maxTimeoutSeconds\./ : /Offer 1 on Base has a maxTimeoutSeconds that is not a usable positive whole number\./);
   }
 });
 
@@ -57,12 +57,13 @@ test("one missing field or one unusable field is enough, and it is named", () =>
   assert.match(signing(judge([offer({ extra: { version: "2" } })]))!.fix, /has no extra\.name\./);
   assert.match(signing(judge([offer({ extra: { name: "USD Coin", version: "" } })]))!.fix, /has no extra\.version\./);
   assert.match(signing(judge([offer({ extra: { name: "USD Coin", version: 2 } })]))!.fix, /has no usable text in extra\.version\./);
+  assert.match(signing(judge([offer({ extra: { name: 0, version: "2" } })]))!.fix, /has no extra\.name\..*stops before it signs/);
   assert.match(signing(judge([offer({ extra: { name: " ", version: "2" } })]))!.fix, /has no usable text in extra\.name\./);
 });
 
-test("all three fields: pass and ALLOW, on v1 and v2, with assetTransferMethod unset, null or eip3009", () => {
+test("all three fields: pass and ALLOW, on v1 and v2, with assetTransferMethod unset, null, eip3009 or a spelling the client signs as EIP-3009", () => {
   for (const version of [1, 2]) {
-    for (const method of [undefined, null, "eip3009"]) {
+    for (const method of [undefined, null, "eip3009", "EIP3009", ""]) {
       const body = judge([offer({ extra: { ...NAMES, assetTransferMethod: method } })], {}, version);
       assert.equal(signing(body)?.status, "pass");
       assert.equal(body.verdict, "ALLOW");
@@ -77,6 +78,7 @@ test("Permit2, other transfer methods, upto and Solana offers are not judged", (
   for (const row of [
     offer({ ...bare, extra: { assetTransferMethod: "permit2" } }),
     offer({ ...bare, extra: { assetTransferMethod: "erc7710" } }),
+    offer({ ...bare, extra: { assetTransferMethod: "transaction-proof" } }),
     offer({ ...bare, extra: undefined, scheme: "upto" }),
     offer({ ...bare, ...SOL }),
   ]) {
@@ -136,7 +138,8 @@ test("pass agrees with what the x402 reference client can sign, on v1 and v2", a
   const types = { TransferWithAuthorization: [["from", "address"], ["to", "address"], ["value", "uint256"], ["validAfter", "uint256"], ["validBefore", "uint256"], ["nonce", "bytes32"]].map(([name, type]) => ({ name: name!, type: type! })) };
   const variants: object[] = [
     {}, { extra: undefined }, { extra: { version: "2" } }, { extra: { name: "USD Coin" } }, { extra: { name: "USD Coin", version: "" } }, { extra: { name: "USD Coin", version: " " } }, { extra: { name: "USD Coin", version: 2 } },
-    { maxTimeoutSeconds: undefined }, { maxTimeoutSeconds: null }, { maxTimeoutSeconds: 0 }, { maxTimeoutSeconds: -5 }, { maxTimeoutSeconds: "60" }, { maxTimeoutSeconds: 1.5 }, { maxTimeoutSeconds: 3600 },
+    { maxTimeoutSeconds: undefined }, { maxTimeoutSeconds: null }, { maxTimeoutSeconds: 0 }, { maxTimeoutSeconds: -5 }, { maxTimeoutSeconds: "60" }, { maxTimeoutSeconds: 1.5 }, { maxTimeoutSeconds: 1e21 }, { maxTimeoutSeconds: 3600 },
+    { extra: { name: 0, version: "2" } }, { extra: { ...NAMES, assetTransferMethod: "EIP3009" } }, { extra: { assetTransferMethod: "EIP3009" } },
   ];
   for (const version of [1, 2]) {
     for (const over of variants) {
