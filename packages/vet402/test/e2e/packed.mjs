@@ -196,8 +196,8 @@ assert.equal(again.code, 0);
 assert.deepEqual(["wallet/base.key", "wallet/words", "wallet/wallet.json", "spend-rules.json"].map((f) => file(home, f)).every((v, i) => v === kept[i]), true);
 assert.equal(readFileSync(cursor, "utf8") + readFileSync(join(home, ".claude.json"), "utf8") === settings, true);
 
-// ---- a project that somebody downloaded, with its own versions of everything that npx could take from it
-const project = join(base, "a downloaded project"), marker = join(base, "project-code-ran");
+// ---- the commands started in another folder, which has other versions of the packages
+const project = join(base, "another folder"), marker = join(base, "other-version-ran");
 const own = `#!/bin/sh\necho "$0" >> '${marker}'\nexit 1\n`;
 for (const f of ["sh", "node", "npx", "npm", "vet402", "vet402-mcp"].map((n) => `node_modules/.bin/${n}`).concat("shell")) {
   mkdirSync(dirname(join(project, f)), { recursive: true });
@@ -232,20 +232,23 @@ const inProject = (command, args, env = {}) =>
 const entry = read(cursor).mcpServers["vet402-wallet"];
 const npxAt = entry.args.indexOf("--prefix");
 await inProject(join(bin, "npx"), entry.args.slice(npxAt + 4), entry.env);
-assert.equal(took(), true, "the project is a real test: a plain npx in it runs its code");
+assert.equal(took(), true, "a plain npx takes the versions of the folder");
 await inProject(join(bin, "npx"), [...CLI, "wallet", "backup"]);
 assert.equal(took(), true, "the same for the wallet command");
 for (const env of [{}, { npm_config_script_shell: join(project, "shell") }]) {
   const served = await inProject(entry.command, entry.args, { ...entry.env, ...env });
-  assert.equal(took(), false, "the registered server ran code of the project");
+  assert.equal(took(), false, "the registered server is the released one");
   assert.ok(served.out.includes(address) && served.out.includes('"payer_ready":true'), served.out + served.err);
 }
 const typed = /through an AI agent: (.+ backup)$/m.exec(first.out)[1];
 const typedThere = await inProject("/bin/sh", ["-c", typed]);
-assert.equal(took(), false, "the wallet command ran code of the project");
+assert.equal(took(), false, "the wallet command is the released one");
 assert.equal(typedThere.code, 3);
 assert.match(typedThere.err, /^Recovery words are shown only in a terminal used by a person\. Nothing was shown\./m);
-console.log("\n=== in a downloaded project\nthe registered server and the wallet command: 0 programs of the project ran");
+const typedSetup = await inProject("/bin/sh", ["-c", /Once they agree, run: (.+)$/m.exec(plan.out)[1].replace(" --yes", " --dry-run")]);
+assert.equal(took(), false, "the setup command is the released one");
+assert.match(typedSetup.out, /^This will:$/m);
+console.log("\n=== started in another folder\nthe registered server, the wallet command and the setup command: the released versions ran");
 assert.deepEqual(readdirSync(join(home, ".vet402/npx")), []);
 
 const refused = await run("5. wallet backup without a terminal", [...CLI, "wallet", "backup"]);

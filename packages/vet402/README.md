@@ -5,7 +5,7 @@ Check an x402 seller before your agent pays: read vet402 purchase records and an
 To verify an x402 seller and read its reputation before paying, run `npx vet402 check <url>`: no key, no wallet, nothing is paid.
 
 - **Your code already pays with `@x402/fetch` or `@x402/axios`:** add `vet402BeforeSign` from `vet402/buyer`, which asks vet402 before the wallet signs. Use it with a fetch that does not follow redirects.
-- **You want your AI app to pay x402 sellers from a small wallet with limits:** run `npx -y vet402@latest setup`.
+- **You want your AI app to pay x402 sellers from a small wallet with limits:** run `cd ~ && npx -y vet402@latest setup`.
 - **A coding agent works in your project:** run `npx vet402 init`, which leaves a note after you agree, so that its next conversations check an x402 URL before paying.
 
 This one npm package covers buyer checks and seller-side x402 middleware. The buyer side is
@@ -57,10 +57,10 @@ Exit code 0 written, nothing to change or `--dry-run`, 2 not written because nob
 ## Set up a wallet for your AI apps
 
 ```bash
-npx -y vet402@latest setup
+cd ~ && npx -y vet402@latest setup
 ```
 
-Run it in your home folder, not inside a project you downloaded.
+Keep the `cd ~` part. npx reads settings and programs from the folder it runs in, and a project you downloaded can bring its own.
 
 `setup` creates a small wallet on this computer, sets spending limits, and adds the MCP server `vet402-wallet` to the AI apps it finds. It shows the plan, asks once, and then starts the server to check that it can read the wallet. Nothing is signed or paid.
 
@@ -73,7 +73,7 @@ This wallet holds USDC on Base and pays sellers that accept it. Send USDC on the
 - **Limits:** $0.50 per payment and $2.00 per 24 hours, counted from the time of each payment. `--per-payment` takes up to 1 and `--per-day` up to 10. An amount above the first limits needs a person who answers the question in a terminal. The limits are in `~/.vet402/spend-rules.json`, and a second `setup` does not change them. If the limits file is deleted, setup writes the first limits again. The 24-hour total uses this computer's clock.
 - **Above a limit:** a payment link for approval can be offered, up to $5. That payment comes from another wallet and is not counted in these limits.
 - **Network:** `setup` downloads the server from npm, starts it once and reads the balance from a public Base RPC.
-- **Without a terminal,** as when an agent runs it: the plan is printed, nothing is written and the exit code is 2. The agent shows you the plan, and runs `npx -y vet402@latest setup --yes` once you agree. `--dry-run` prints the plan as well.
+- **Without a terminal,** as when an agent runs it: the plan is printed, nothing is written and the exit code is 2. The agent shows you the plan, and runs `cd ~ && npx -y vet402@latest setup --yes` once you agree. `--dry-run` prints the plan as well.
 - **Running it again** keeps the wallet, the limits and your other settings. A run that was cut off goes on from there.
 
 | App | How `setup` adds the server |
@@ -86,9 +86,9 @@ This wallet holds USDC on Base and pays sellers that accept it. Send USDC on the
 
 `--app <name>` picks the apps: `claude-code`, `codex`, `cursor`, `claude-desktop`, `vscode`. A copy of the old settings goes to `~/.vet402/backup` first. Those copies can hold keys that were in your settings. To delete them, run `rm -r ~/.vet402/backup`. After that, `--remove` takes out the entry and does not bring back the old bytes. A settings file that is a link, has no write permission or has comments is left as it is, and the text to paste is printed. The entry holds the places of the files and the fixed version of the server. It holds no key.
 
-When an app already has a wallet key in its settings (`VOUCH_PAYER_PRIVATE_KEY`), `setup` names the app, changes nothing and exits with 3. No wallet is created and no limits are set. When an app has a server under another name that uses this wallet, `setup` says so and adds nothing there.
+When an app already has a wallet key in its settings (`VOUCH_PAYER_PRIVATE_KEY`), `setup` names the app, changes nothing and exits with 3. Save a copy of that key before you remove it from the settings. If you delete the key without a copy, the money in that wallet is lost. No wallet is created and no limits are set. When an app has a server under another name that uses this wallet, `setup` says so and adds nothing there.
 
-`npx -y vet402@latest setup --remove` takes the entry out of the apps. A settings file that nobody changed since `setup` gets its old bytes back, and one that `setup` made is deleted. An entry that you changed by hand stays. The wallet is not deleted.
+`cd ~ && npx -y vet402@latest setup --remove` takes the entry out of the apps. A settings file that nobody changed since `setup` gets its old bytes back, and one that `setup` made is deleted. An entry that you changed by hand stays. The wallet is not deleted.
 
 Exit code 0 done, nothing to change or `--dry-run`, 2 not written because nobody agreed, 3 refused, usage error or not finished. 3 also means that no app can use the wallet yet, or that an app already has a wallet key in its settings.
 
@@ -98,7 +98,7 @@ Exit code 0 done, nothing to change or `--dry-run`, 2 not written because nobody
 cd ~ && npx -y vet402@latest wallet
 ```
 
-Shows the address, the balance on Base, the limits, what was used in the last 24 hours, what can be spent now, and payments that are not confirmed yet. `--json` prints the same as JSON. When the balance cannot be read, it says so and shows no number. An unconfirmed payment may be paid or returned, so it is shown apart from what was used. Exit code 0 read, 2 a part could not be read, 3 no wallet, usage or file error.
+Shows the address, the balance on Base, the limits, what was used in the last 24 hours, what can be spent now, payments that are not confirmed yet, and how to take money out. `--json` prints the same as JSON. When the balance cannot be read, it says so and shows no number. An unconfirmed payment may be paid or returned, so it is shown apart from what was used. Exit code 0 read, 2 a part could not be read, 3 no wallet, usage or file error.
 
 The balance comes from a public Base RPC. Its operator can see your address and IP address. `VET402_PAYMENT_RPC_URL` names another one.
 

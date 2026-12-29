@@ -15,7 +15,7 @@ import { readWalletKeyFile, WalletFileError } from "./wallet-file.js";
 const RPC_TIMEOUT_MS = 10_000;
 const BALANCE_OF_SELECTOR = "0x70a08231";
 const PROTECT_TOOL = "protect_pay";
-const SUGGESTED_MAX_MICROS = 20000000n;
+const SUGGESTED_MAX_MICROS = 5000000n;
 export const WALLET_ABOVE_SUGGESTED_NOTE = "This wallet holds more than suggested. Move the rest to a wallet that AI agents cannot reach.";
 export const RULES_EXPIRED_NOTE = "The spending rules have expired. No payment is signed until the owner renews them.";
 const LEDGER_BUSY_NOTE = "Another computer or program holds the payment record, so no payment is signed now.";

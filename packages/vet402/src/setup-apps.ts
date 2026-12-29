@@ -36,8 +36,7 @@ export const SERVER_NAME = "vet402-wallet";
 /** The server is started at fixed versions. A newer server arrives when the user runs a newer setup. */
 export const MCP_SERVER_VERSION = "0.6.0";
 /**
- * npx takes settings, packages and programs from the folder it runs in, and an app starts it in the open project. So the
- * entry goes to an empty folder of setup first. The server still learns where the app started it.
+ * The entry runs npx in ~/.vet402/npx. VET402_START_DIR tells the server where the app started it.
  */
 const START = 'export VET402_START_DIR="$PWD" && cd "$1" && shift && exec "$@"';
 export const npxFolder = (rulesFile: string) => join(dirname(rulesFile), "npx");
@@ -670,6 +669,6 @@ export function byHand(ctx: AppContext, app: AppId | null, remove = false): { wh
   return {
     where: `Add this to ${file}`,
     text: JSON.stringify({ mcpServers: { [SERVER_NAME]: { type: "stdio", command, args, env } } }, null, 2),
-    hint: `If the file already has "mcpServers", add only the "${SERVER_NAME}" part inside it.`,
+    hint: `If the file is not there, create it. If the file already has "mcpServers", add only the "${SERVER_NAME}" part inside it.`,
   };
 }

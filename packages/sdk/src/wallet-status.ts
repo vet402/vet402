@@ -59,7 +59,7 @@ export type WalletStatusSources = {
 const RPC_TIMEOUT_MS = 10_000;
 const BALANCE_OF_SELECTOR = "0x70a08231";
 const PROTECT_TOOL = "protect_pay";
-const SUGGESTED_MAX_MICROS = 20_000_000n;
+const SUGGESTED_MAX_MICROS = 5_000_000n;
 
 export const WALLET_ABOVE_SUGGESTED_NOTE =
   "This wallet holds more than suggested. Move the rest to a wallet that AI agents cannot reach.";

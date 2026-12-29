@@ -220,10 +220,10 @@ test("rules that could not be read make the limits and can_spend null", async ()
   assert.equal(off.can_spend_usd, null);
 });
 
-test("above 20 USDC the note of the design is added, at 20 it is not", async () => {
+test("above 5 USDC, the amount that setup and the README name, the note is added, at 5 it is not", async () => {
   const p = home({ rows: [] });
-  assert.deepEqual((await status(p, { fetch: rpc({ balance: 20_000_000n }) })).notes, []);
-  assert.deepEqual((await status(p, { fetch: rpc({ balance: 20_000_001n }) })).notes, [
+  assert.deepEqual((await status(p, { fetch: rpc({ balance: 5_000_000n }) })).notes, []);
+  assert.deepEqual((await status(p, { fetch: rpc({ balance: 5_000_001n }) })).notes, [
     "This wallet holds more than suggested. Move the rest to a wallet that AI agents cannot reach.",
   ]);
 });

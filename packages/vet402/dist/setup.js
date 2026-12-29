@@ -1,4 +1,4 @@
-// npx -y vet402@latest setup: a wallet on this computer, spending limits, and the MCP server registered in the AI apps.
+// cd ~ && npx -y vet402@latest setup: a wallet on this computer, spending limits, and the MCP server registered in the AI apps.
 // cd ~ && npx -y vet402@latest wallet: what the wallet holds and what it may still spend.
 // The key and the recovery words are made and read in other files. Nothing in this file opens them.
 // Each step can be cut off and run again: a finished step is recognised and left alone.
@@ -10,7 +10,8 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { printable } from "./init-note.js";
 import { APP_IDS, APP_NAMES, SERVER_NAME, byHand, changeApp, childEnv, detectApps, keysInSettings, kindOf, npxFolder, peek, serverEntry, shellWord, sweep, writeWhole, } from "./setup-apps.js";
-const SETUP = "npx -y vet402@latest setup";
+// Both commands start in the home folder, also in every sentence that a user copies.
+const SETUP = "cd ~ && npx -y vet402@latest setup";
 const WALLET = "cd ~ && npx -y vet402@latest wallet";
 export const SETUP_USAGE = `usage: ${SETUP} [--yes | --dry-run] [--app <name>] [--per-payment <usd>] [--per-day <usd>]\n` +
     `       ${SETUP} --remove [--yes | --dry-run] [--app <name>]\n       apps: ${APP_IDS.join(", ")}`;
@@ -84,7 +85,7 @@ function assertRoot(root) {
     if (process.getuid && statSync(root).uid !== process.getuid())
         throw new Error("~/.vet402 belongs to another user.");
 }
-/** The folder the server entry runs npx in: this user's, closed to others, and with nothing that npx would read. */
+/** The folder the server entry runs npx in: this user's, closed to others, and empty. */
 function prepareNpxFolder(dir) {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (kindOf(dir) !== "folder")
@@ -365,11 +366,14 @@ export async function runSetup(argv, out, err, deps = {}) {
     let giveBack;
     let stopCheck;
     let writing = false;
+    let stopping = false;
     let hasWallet = () => false;
     const again = `${SETUP}${interactive ? "" : " --yes"}${repeat(flags)}`;
     const onSignal = (signal) => {
-        for (const s of SIGNALS)
-            process.removeListener(s, onSignal);
+        // npm passes a signal on, so it can arrive twice. The second one must not cut off the message.
+        if (stopping)
+            return;
+        stopping = true;
         stopCheck?.();
         try {
             giveBack?.();
@@ -379,6 +383,8 @@ export async function runSetup(argv, out, err, deps = {}) {
         }
         const what = flags.remove ? "Your wallet was not deleted. Run setup again to finish" : hasWallet() ? "Your wallet was saved. Run setup again to finish" : "No wallet was created. To start over, run";
         err.write(`\nStopped. ${what}: ${again}\n`);
+        for (const s of SIGNALS)
+            process.removeListener(s, onSignal);
         process.kill(process.pid, signal);
     };
     const begin = (root) => {
@@ -421,7 +427,7 @@ export async function runSetup(argv, out, err, deps = {}) {
             const apps = flags.apps.length > 0 ? flags.apps : APP_IDS.filter((a) => peek(ctx, a) === "there");
             if (apps.length === 0) {
                 say(`No app has the server "${SERVER_NAME}". Nothing was changed.`);
-                say("Your wallet was not deleted.");
+                say(NOT_DELETED);
                 return 0;
             }
             say(`vet402 setup --remove\n\nThis will remove the server "${SERVER_NAME}" from: ${names(apps)}`);
@@ -440,14 +446,15 @@ export async function runSetup(argv, out, err, deps = {}) {
                 if (r.state === "by_hand" || r.state === "failed" || r.state === "edited")
                     explain(ctx, app, r, true, say);
             }
-            say("Your wallet was not deleted.");
+            say(NOT_DELETED);
             return results.every(([, r]) => r.state === "removed" || r.state === "absent") ? 0 : 3;
         }
         const keys = keysInSettings(ctx);
         if (keys.length > 0) {
             const settings = keys.map((k) => k.key);
             say(`An app on this computer already has a wallet key in its settings (${[...new Set(settings)].join(", ")}). Setup changed nothing: no wallet was created and no limits were set. ` +
-                "To use a new wallet with limits, remove that key from the app settings and run setup again.");
+                "To use a new wallet with limits, first save a copy of that key in your password manager or on paper. If you delete the key without a copy, the money in that wallet is lost. " +
+                "Then remove the key from the app settings and run setup again. Do this yourself, not through an AI agent.");
             for (const k of keys)
                 say(`  ${APP_NAMES[k.app]}: ${printable(k.path.startsWith(`${home}/`) ? `~${k.path.slice(home.length)}` : k.path)}`);
             return 3;
@@ -623,7 +630,7 @@ function explain(ctx, app, r, remove, say) {
 }
 // ---------------------------------------------------------------- cd ~ && npx -y vet402@latest wallet
 const NO_WALLET = `No wallet on this computer. To create one, run: ${SETUP}`;
-const MOVE_AWAY = `Move the folder ~/.vet402/wallet to another place, keep it, and then run: ${WALLET} restore`;
+const MOVE_AWAY = `Move the folder ~/.vet402/wallet to another place, keep it, and then run: ${WALLET} restore\nIt asks for your recovery words. If you did not write them down, they are in the file "words" in that folder. A wallet made from a key has no words: enter the key from the file "base.key" there. Do this yourself, not through an AI agent.`;
 const KEY_FILE_FIXES = {
     wallet_file_missing: `The key file ~/.vet402/wallet/base.key is missing. ${MOVE_AWAY}`,
     wallet_file_unsafe: "~/.vet402/wallet/base.key must be a regular file of your user, not a link, with permission 600. To set the permission, run: chmod 600 ~/.vet402/wallet/base.key",
@@ -633,7 +640,9 @@ const KEY_FILE_FIXES = {
 const INFO_FIX = `~/.vet402/wallet/wallet.json is missing or cannot be read. ${MOVE_AWAY}`;
 const FOLDER_FIX = "~/.vet402/wallet must be a folder that only your user can write to, and wallet.json in it a regular file with permission 600. " +
     "To set the permissions, run: chmod 700 ~/.vet402/wallet && chmod 600 ~/.vet402/wallet/wallet.json";
-const TAKE_OUT = `To take money out, enter the recovery words in a wallet app that supports Base and send the USDC from there. To see the words, run: ${WALLET} backup`;
+const TAKE_OUT = "Take out    Enter the recovery words, or the key you imported, in a wallet app that supports Base and send the USDC from there.\n" +
+    `            That app needs a little ETH on Base for the network fee. To see the words, run: ${WALLET} backup`;
+const NOT_DELETED = `Your wallet was not deleted. Money in it stays there. To see the balance and how to take money out, run: ${WALLET}`;
 /** Exit code of the status: 0 read, 2 a part could not be read, 3 no wallet, usage or file error. Backup and restore: 2 the person stopped. */
 export async function runWallet(argv, out, err, deps = {}) {
     const [sub, ...rest] = argv;
@@ -673,7 +682,7 @@ export async function runWallet(argv, out, err, deps = {}) {
             return 3;
         }
         out.write(json ? `${JSON.stringify(status, null, 2)}\n` : `${reader.formatWalletStatus(status).trimEnd()}\n`);
-        if (!json && status.notes.includes(reader.WALLET_ABOVE_SUGGESTED_NOTE))
+        if (!json && Number(status.rails[0]?.balance ?? 0) > 0)
             out.write(`${TAKE_OUT}\n`);
         return status.problems.length > 0 || status.rails.some((r) => r.balance === null) ? 2 : 0;
     }

@@ -1,4 +1,4 @@
-// npx -y vet402@latest setup and wallet. Each test has its own home folder and its own stand-ins for claude, codex and npx.
+// cd ~ && npx -y vet402@latest setup and wallet. Each test has its own home folder and its own stand-ins for claude, codex and npx.
 // The home of the person who runs the tests is not read or written.
 import { after, test } from "node:test";
 import fs from "node:fs";
@@ -204,9 +204,9 @@ test("2. without --yes and without a terminal, and with --dry-run, not one byte 
   const before = hash(c.home);
   const asked = c.run(["setup"]);
   assert.equal(asked.code, 2);
-  assert.ok(asked.out.endsWith("\nNothing was written. Show this plan to your user. Once they agree, run: npx -y vet402@latest setup --yes\n"));
+  assert.ok(asked.out.endsWith("\nNothing was written. Show this plan to your user. Once they agree, run: cd ~ && npx -y vet402@latest setup --yes\n"));
   const flagged = c.run(["setup", "--app", "cursor", "--per-payment", "0.25", "--per-day=1"]);
-  assert.ok(flagged.out.endsWith("run: npx -y vet402@latest setup --yes --app cursor --per-payment 0.25 --per-day 1\n"));
+  assert.ok(flagged.out.endsWith("run: cd ~ && npx -y vet402@latest setup --yes --app cursor --per-payment 0.25 --per-day 1\n"));
   const dry = c.run(["setup", "--dry-run"]);
   assert.equal(dry.code, 0);
   assert.ok(dry.out.endsWith("\nDry run. Nothing was written.\n"));
@@ -242,7 +242,7 @@ test("2. lower limits are allowed without a terminal. Unknown flags are a usage 
   for (const argv of [["--force"], ["--app"], ["--yes", "--dry-run"], ["--remove", "--per-day", "1"], ["--yes=1"], ["--per-day", "1", "--per-day", "2"]]) {
     const r = c.run(["setup", ...argv]);
     assert.equal(r.code, 3, String(argv));
-    assert.match(r.err, /^usage: npx -y vet402@latest setup/);
+    assert.match(r.err, /^usage: cd ~ && npx -y vet402@latest setup/);
   }
   assert.equal(c.run(["setup", "--yes", "--per-payment", "0.10", "--per-day", "0.30"]).code, 0);
   assert.deepEqual(c.json(".vet402/spend-rules.json").rules, { maxPerTxUsd: 0.1, maxPerDayUsd: 0.3 });
@@ -420,7 +420,7 @@ test("5. a file that setup does not edit keeps its bytes, and the text to paste 
     assert.equal(c.text(".cursor/mcp.json"), text);
     assert.match(r.out, /Cursor: add it by hand, see below\./);
     assert.ok(r.out.includes(`Cursor: ${why} Add this to ~/.cursor/mcp.json:\n`), r.out);
-    assert.ok(r.out.includes('\n}\nIf the file already has "mcpServers", add only the "vet402-wallet" part inside it.\n'));
+    assert.ok(r.out.includes('\n}\nIf the file is not there, create it. If the file already has "mcpServers", add only the "vet402-wallet" part inside it.\n'));
     const pasted = JSON.parse(/^\{\n[^]*?\n\}$/m.exec(r.out)[0]);
     assert.equal(pasted.mcpServers["vet402-wallet"].env.VET402_WALLET_FILE, join(c.home, ".vet402/wallet/base.key"));
   }
@@ -516,7 +516,7 @@ test("limits that stop every payment: not ready, and what the person changes", u
     assert.equal(r.code, 3);
     assert.doesNotMatch(r.out, /Wallet ready/);
     assert.ok(r.out.includes(`(${reason})`));
-    assert.ok(r.out.endsWith("  2. Change the limits in ~/.vet402/spend-rules.json. Do this yourself, not through an AI agent.\n  3. Run setup again. It goes on from here: npx -y vet402@latest setup --yes\n"), r.out);
+    assert.ok(r.out.endsWith("  2. Change the limits in ~/.vet402/spend-rules.json. Do this yourself, not through an AI agent.\n  3. Run setup again. It goes on from here: cd ~ && npx -y vet402@latest setup --yes\n"), r.out);
   }
 });
 
@@ -577,7 +577,7 @@ test("6. a server that already has a payer key in its settings: nothing is made"
     const c = computer(t, { files: { [file]: body } });
     const before = hash(c.home);
     const r = c.run(["setup", "--yes"]);
-    assert.equal(r.out, `An app on this computer already has a wallet key in its settings (VOUCH_PAYER_PRIVATE_KEY). Setup changed nothing: no wallet was created and no limits were set. To use a new wallet with limits, remove that key from the app settings and run setup again.\n  ${app[file]}: ~/${file}\n`);
+    assert.equal(r.out, `An app on this computer already has a wallet key in its settings (VOUCH_PAYER_PRIVATE_KEY). Setup changed nothing: no wallet was created and no limits were set. To use a new wallet with limits, first save a copy of that key in your password manager or on paper. If you delete the key without a copy, the money in that wallet is lost. Then remove the key from the app settings and run setup again. Do this yourself, not through an AI agent.\n  ${app[file]}: ~/${file}\n`);
     assert.equal(r.code, 3);
     assert.equal(hash(c.home), before);
   }
@@ -599,13 +599,13 @@ test("7. --remove takes out the entry of setup and leaves the wallet, the limits
   assert.equal(hash(c.home), before);
   const r = c.run(["setup", "--remove", "--yes"]);
   assert.equal(r.code, 0, r.out + r.err);
-  assert.ok(r.out.endsWith("Claude Code: removed.\nCodex: removed.\nCursor: removed.\nYour wallet was not deleted.\n"));
+  assert.ok(r.out.endsWith("Claude Code: removed.\nCodex: removed.\nCursor: removed.\nYour wallet was not deleted. Money in it stays there. To see the balance and how to take money out, run: cd ~ && npx -y vet402@latest wallet\n"));
   assert.equal(c.text(".cursor/mcp.json"), text);
   assert.deepEqual(c.json(".claude.json"), { mcpServers: {} });
   assert.deepEqual(kept.map(c.text), contents);
   const again = c.run(["setup", "--remove", "--yes"]);
   assert.equal(again.code, 0);
-  assert.match(again.out, /Nothing was changed\.\nYour wallet was not deleted\.\n$/);
+  assert.match(again.out, /Nothing was changed\.\nYour wallet was not deleted\. .+ vet402@latest wallet\n$/);
 });
 
 test("7. --remove keeps an entry that was changed by hand and says so", unix, (t) => {
@@ -623,7 +623,7 @@ test("7. --remove keeps an entry that was changed by hand and says so", unix, (t
     const r = c.run(["setup", "--remove", "--yes"]);
     assert.equal(r.code, 3, what);
     assert.equal(r.out.match(/is not the entry that setup wrote, so it was not removed/g).length, 3, r.out);
-    assert.match(r.out, /Your wallet was not deleted\.\n$/);
+    assert.match(r.out, /Your wallet was not deleted\. .+ vet402@latest wallet\n$/);
     assert.deepEqual(files.map(c.text), before, what);
   }
 });
@@ -645,7 +645,7 @@ test("8. a server that fails the check: no word of ready, the reason, and the ne
     assert.doesNotMatch(r.out, /Wallet ready|Send up to/, mode);
     assert.match(r.out, /^Not ready yet\./m);
     assert.ok(r.out.includes(`  Check     ${text} Nothing was signed.\n`), r.out);
-    assert.match(r.out, /1\. Do not send money to this wallet yet\.\n  2\. Run setup again\. It goes on from here: npx -y vet402@latest setup --yes\n$/);
+    assert.match(r.out, /1\. Do not send money to this wallet yet\.\n  2\. Run setup again\. It goes on from here: cd ~ && npx -y vet402@latest setup --yes\n$/);
     c.mode("");
     assert.match(c.run(["setup", "--yes"]).out, /^Wallet ready\.$/m);
   }
@@ -710,7 +710,7 @@ test("wallet: the status as text and as JSON, and a balance that cannot be read 
   const c = computer(t, { files: CURSOR });
   const missing = c.run(["wallet"]);
   assert.equal(missing.code, 3);
-  assert.equal(missing.err, "No wallet on this computer. To create one, run: npx -y vet402@latest setup\n");
+  assert.equal(missing.err, "No wallet on this computer. To create one, run: cd ~ && npx -y vet402@latest setup\n");
   assert.equal(JSON.parse(c.run(["wallet", "--json"]).out).error, "wallet_file_missing");
   c.run(["setup", "--yes"]);
   const rpc = createServer((q, a) => {
@@ -825,7 +825,7 @@ test("the address is on the screen before the server is started", unix, async (t
 });
 
 test("Ctrl-C: the lock is given back, and the screen says what is there and how to go on", unix, (t) => {
-  const cases = [["locked", "No wallet was created. To start over, run: npx -y vet402@latest setup --yes"], ["limits", "Your wallet was saved. Run setup again to finish: npx -y vet402@latest setup --yes"], ["check", "Your wallet was saved. Run setup again to finish: npx -y vet402@latest setup --yes"]];
+  const cases = [["locked", "No wallet was created. To start over, run: cd ~ && npx -y vet402@latest setup --yes"], ["limits", "Your wallet was saved. Run setup again to finish: cd ~ && npx -y vet402@latest setup --yes"], ["check", "Your wallet was saved. Run setup again to finish: cd ~ && npx -y vet402@latest setup --yes"]];
   for (const [at, text] of cases) {
     const c = computer(t, { files: CURSOR });
     const r = c.run(["setup", "--yes"], { STOP_AT: at });
@@ -835,7 +835,7 @@ test("Ctrl-C: the lock is given back, and the screen says what is there and how 
     assert.ok(!c.has(".vet402/setup.lock"));
     assert.equal(c.run(["setup", "--yes"]).code, 0);
     const removing = c.run(["setup", "--remove", "--yes"], { STOP_AT: "remove" });
-    assert.equal(removing.err, "\nStopped. Your wallet was not deleted. Run setup again to finish: npx -y vet402@latest setup --yes --remove\n");
+    assert.equal(removing.err, "\nStopped. Your wallet was not deleted. Run setup again to finish: cd ~ && npx -y vet402@latest setup --yes --remove\n");
   }
 });
 
@@ -846,7 +846,7 @@ test("Ctrl-C in a real terminal while the server is checked: the words without -
   const r = JSON.parse(spawnSync("python3", [join(HERE, "fixtures/wallet/terminal.py")], { encoding: "utf8", input: JSON.stringify(job) }).stdout);
   const out = Buffer.from(r.output, "base64").toString("utf8");
   assert.equal(r.code, -2, out);
-  assert.ok(out.endsWith("\r\nStopped. Your wallet was saved. Run setup again to finish: npx -y vet402@latest setup\r\n"), out);
+  assert.ok(out.endsWith("\r\nStopped. Your wallet was saved. Run setup again to finish: cd ~ && npx -y vet402@latest setup\r\n"), out);
   const left = spawnSync("ps", ["-axo", "command="], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.includes(join(c.bin, "npx")));
   assert.deepEqual(left, []);
 });
@@ -872,11 +872,11 @@ test("an unknown app: its name and the names that work, and nothing that looks l
 test("a wallet that cannot be used: what repairs it, and the wallet stays", unix, (t) => {
   const REFUSED = "vet402: The wallet in ~/.vet402/wallet could not be read. It was not changed.\nSetup stopped. Running it again will not fix this. ";
   const UNSAFE = "vet402: The files in ~/.vet402/wallet must be regular files of your user with permission 600. They were not changed.\n";
-  const again = "Then run setup again: npx -y vet402@latest setup --yes\n";
+  const again = "Then run setup again: cd ~ && npx -y vet402@latest setup --yes\n";
   const at = (c, f) => join(c.home, ".vet402/wallet", f);
   const cases = [
     [(c) => writeFileSync(at(c, "base.key"), "nothing\n"), `${REFUSED}To see what to repair, run: cd ~ && npx -y vet402@latest wallet\n`],
-    [(c) => rmSync(at(c, "wallet.json")), `${REFUSED}~/.vet402/wallet/wallet.json is missing or cannot be read. Move the folder ~/.vet402/wallet to another place, keep it, and then run: cd ~ && npx -y vet402@latest wallet restore\n`],
+    [(c) => rmSync(at(c, "wallet.json")), `${REFUSED}~/.vet402/wallet/wallet.json is missing or cannot be read. Move the folder ~/.vet402/wallet to another place, keep it, and then run: cd ~ && npx -y vet402@latest wallet restore\nIt asks for your recovery words. If you did not write them down, they are in the file "words" in that folder. A wallet made from a key has no words: enter the key from the file "base.key" there. Do this yourself, not through an AI agent.\n`],
     [(c) => chmodSync(at(c, "base.key"), 0o644), `${UNSAFE}~/.vet402/wallet/base.key must be a regular file of your user, not a link, with permission 600. To set the permission, run: chmod 600 ~/.vet402/wallet/base.key\n${again}`],
     [(c) => chmodSync(at(c, "wallet.json"), 0o644), `${UNSAFE}~/.vet402/wallet must be a folder that only your user can write to, and wallet.json in it a regular file with permission 600. To set the permissions, run: chmod 700 ~/.vet402/wallet && chmod 600 ~/.vet402/wallet/wallet.json\n${again}`],
   ];
@@ -1052,14 +1052,14 @@ test("wallet: more money than suggested comes with the way to take it out", unix
     let body = "";
     q.on("data", (d) => (body += d)).on("end", () => {
       const m = JSON.parse(body);
-      a.end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: m.method === "eth_chainId" ? "0x2105" : `0x${(20_000_001).toString(16).padStart(64, "0")}` }));
+      a.end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: m.method === "eth_chainId" ? "0x2105" : `0x${(5_000_001).toString(16).padStart(64, "0")}` }));
     });
   });
   await new Promise((done) => rpc.listen(0, "127.0.0.1", done));
   t.after(() => rpc.close());
   const r = await c.start(["wallet"], { VET402_PAYMENT_RPC_URL: `http://127.0.0.1:${rpc.address().port}` });
   assert.match(r.out, /^Can spend   \$2\.00 now, up to \$0\.50 per payment$/m);
-  assert.ok(r.out.endsWith('This wallet holds more than suggested. Move the rest to a wallet that AI agents cannot reach.\nTo take money out, enter the recovery words in a wallet app that supports Base and send the USDC from there. To see the words, run: cd ~ && npx -y vet402@latest wallet backup\n'), r.out);
+  assert.ok(r.out.endsWith('This wallet holds more than suggested. Move the rest to a wallet that AI agents cannot reach.\nTake out    Enter the recovery words, or the key you imported, in a wallet app that supports Base and send the USDC from there.\n            That app needs a little ETH on Base for the network fee. To see the words, run: cd ~ && npx -y vet402@latest wallet backup\n'), r.out);
 });
 
 test("the release check: it passes with the right packages on npm, and stops for each one that is missing or too old", unix, async (t) => {
@@ -1133,9 +1133,9 @@ test("the version that setup starts is the one in this repository, and the range
 test("README: the wallet commands are written in the form that works in any folder", () => {
   const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
   assert.doesNotMatch(readme, /npx vet402 (?:setup|wallet)/);
-  assert.doesNotMatch(readme, /(?<!cd ~ && )npx -y vet402@latest wallet/);
+  assert.doesNotMatch(readme, /(?<!cd ~ && )npx -y vet402@latest (?:setup|wallet)/);
   for (const text of [
-    "```bash\nnpx -y vet402@latest setup\n```\n\nRun it in your home folder, not inside a project you downloaded.",
+    "```bash\ncd ~ && npx -y vet402@latest setup\n```\n\nKeep the `cd ~` part. npx reads settings and programs from the folder it runs in, and a project you downloaded can bring its own.",
     "If the limits file is deleted, setup writes the first limits again. The 24-hour total uses this computer's clock.",
     "To delete them, run `rm -r ~/.vet402/backup`.",
     "This wallet holds USDC on Base and pays sellers that accept it. Send USDC on the Base network and on no other. Start with 1 USDC, check that it arrives, and keep up to 5 USDC.",
@@ -1225,6 +1225,7 @@ test("npm-shrinkwrap.json: made from what npm has, and a release without it or w
 
 test("the public wording rules hold for everything that was printed above", () => {
   assert.ok(SCREENS.length > 100);
+  for (const s of SCREENS) assert.doesNotMatch(s, /(?<!cd ~ && )npx -y vet402@latest/, s);
   for (const s of SCREENS) assert.doesNotMatch(s, /\b(?:we|our|us|guarantee\w*|safe|secure)\b|\u2014|;/i, s);
 });
 

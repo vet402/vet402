@@ -60,7 +60,7 @@ const READY: Readiness = { payer_ready: true, reason: null, how_to_fix: null };
 const notReady = (reason: string, how_to_fix: string): Readiness => ({ payer_ready: false, reason, how_to_fix });
 
 const NO_WALLET_FIX =
-  "This server has no wallet, so it cannot pay. To create one with spending limits, run: npx -y vet402@latest setup. " +
+  "This server has no wallet, so it cannot pay. To create one with spending limits, run: cd ~ && npx -y vet402@latest setup. " +
   `To use a wallet file you have, set ${WALLET_FILE_ENV} to its full path in this server's env block.`;
 const ENV_KEY_FIX = `${PAYER_KEY_ENV} is set, but no wallet could be made from it. It must be 0x and 64 hex digits. ${VIEM_INSTALL_HINT}`;
 

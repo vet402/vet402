@@ -3,7 +3,7 @@ import { clearDrafts, findWallet, installWallet, readWords, WINDOWS, writeFailed
 import { personTerminal, withTerminal, type Terminal, type WalletIo } from "./wallet-terminal.js";
 import { parseSecret } from "./wallet-words.js";
 
-const SETUP = "npx -y vet402@latest setup";
+const SETUP = "cd ~ && npx -y vet402@latest setup";
 const BACKUP_REFUSED = "Recovery words are shown only in a terminal used by a person. Nothing was shown. Ask your user to open a terminal window and run: cd ~ && npx -y vet402@latest wallet backup";
 const RESTORE_REFUSED = "Recovery words are entered only in a terminal used by a person. Nothing was written. Ask your user to open a terminal window and run: cd ~ && npx -y vet402@latest wallet restore";
 const CAUTION =
@@ -74,7 +74,7 @@ export function walletRestore(home: string, io: WalletIo): Promise<number> {
     const typed = await withTerminal(tty, async (session): Promise<{ text: string } | Outcome> => {
       const before = await findWallet(home);
       if (before.state === "refused") return { code: 3, err: before.message };
-      session.write("Enter 12 or 24 recovery words, or a key that starts with 0x.\nWhat you type is not shown. Press Enter at the end: ");
+      session.write("Use the words of a small wallet only. They are saved on this computer, and programs that run as your user, including AI agents, can read them.\n\nEnter 12 or 24 recovery words, or a key that starts with 0x.\nWhat you type is not shown. Press Enter at the end: ");
       const text = await session.readLine({ echo: false });
       await session.drain();
       return text === null ? { code: 2, err: "Nothing was written." } : { text };
@@ -103,7 +103,7 @@ export function walletRestore(home: string, io: WalletIo): Promise<number> {
     if (found.info.address === secret.address) return { code: 0, out: `Wallet found. Address ${secret.address} was kept.` };
     return {
       code: 3,
-      err: `Another wallet is already here. Its address is ${found.info.address}. It was not changed, and nothing was written.`,
+      err: `Another wallet is already here. Its address is ${found.info.address}. It was not changed, and nothing was written.\nTo use the other wallet, move the folder ~/.vet402/wallet to another place, keep it, and run this again. Money in the wallet that is here now stays at its address.`,
     };
   });
 }
