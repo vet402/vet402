@@ -155,6 +155,25 @@ function normUrl(value: string): string {
 }
 
 /** ヘッダと本文が同じ挑戦か。表記ゆれ（0x の大文字、既知の網の別名）は同じと見る。 */
+/**
+ * 本文の提示が全部ヘッダにもあるか。本文は一部だけを載せてよく、順番も問わない。
+ * resource を書いていない本文は、ヘッダと食い違ってはいないので通す。クエリだけの違いも通す（resource_url の行と同じ扱い）。
+ */
+export function bodyOffersInHeader(body: ParsedChallenge, header: ParsedChallenge): boolean {
+  const sameUrl = (a: string, b: string) => ["none", "query"].includes(resourceGap(a, b));
+  const inHeader = resourceUrls(header);
+  if (!resourceUrls(body).every((url) => inHeader.some((other) => sameUrl(url, other)))) return false;
+  const terms = (accept: ParsedAccept) =>
+    JSON.stringify([accept.scheme.toLowerCase(), accept.amount, normToken(accept.asset), normNetwork(accept.network), normToken(accept.payTo)]);
+  return body.accepts.every((accept) => {
+    const url = accept.resource ?? body.topResource;
+    return header.accepts.some((other) => {
+      const otherUrl = other.resource ?? header.topResource;
+      return terms(accept) === terms(other) && (!url || (otherUrl !== null && sameUrl(url, otherUrl)));
+    });
+  });
+}
+
 export function challengeFinger(challenge: ParsedChallenge): string {
   return JSON.stringify({
     // v2 names the resource once at the top, v1 on each accept; compare the set and fall back to the top one.

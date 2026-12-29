@@ -7,6 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { handleDiagnose } from "@/lib/api/diagnose-handler";
 import { DIAGNOSE_BODY_CAP_BYTES, diagnoseLive, judgeChallenge, type DiagnoseBody, type JudgeInput } from "@/lib/diagnose/diagnose";
+import { challengeAcceptsForPay } from "@/lib/diagnose/judge";
 import { CHECK_IDS, VERDICTS, publicEnglishFaults } from "@/lib/diagnose/copy";
 import { XRPL_RPC_URL_DEFAULT } from "@/lib/observatory/xrpl402-payer";
 import { BASE_USDC, ARC_USDC, CELO_USDC, ARBITRUM_USDC, AVALANCHE_USDC } from "@/lib/observatory/x402-payer";
@@ -158,6 +159,58 @@ test("header and body pass when the body carries only an error message", () => {
   assert.equal(one(body, "header_body"), "pass");
   assert.notEqual(body.verdict, "BLOCK");
   assert.notEqual(body.recommended_accept, null);
+});
+
+const headerOf = (text: string) => new Headers({ "payment-required": Buffer.from(text).toString("base64") });
+const PAY_2 = "0x2222222222222222222222222222222222222222";
+const TWO = () => [accept(), accept({ network: "eip155:42161", asset: ARBITRUM_USDC })];
+
+test("header and body pass when the body lists some of the header's offers, in any order (issue 439)", () => {
+  for (const accepts of [[accept()], [TWO()[1]], TWO().reverse()]) {
+    const body = judge(challenge(accepts), { headers: headerOf(challenge(TWO())) });
+    assert.equal(one(body, "header_body"), "pass");
+    assert.equal(body.verdict, "ALLOW");
+    assert.notEqual(body.recommended_accept, null);
+  }
+});
+
+test("header and body pass when a shorter body leaves the resource out", () => {
+  const bodyText = JSON.stringify({ x402Version: 2, accepts: [accept()] });
+  const body = judge(bodyText, { headers: headerOf(challenge(TWO())) });
+  assert.equal(one(body, "header_body"), "pass");
+  assert.equal(one(body, "resource_url"), "pass");
+  assert.equal(body.verdict, "ALLOW");
+});
+
+test("header and body pass when only the query string of the resource differs", () => {
+  const url = `${SELLER}?pool=1`;
+  const body = judge(challenge([accept({ resource: SELLER })], { resource: undefined }), { requestedUrl: url, headers: headerOf(challenge(TWO(), { resource: { url } })) });
+  assert.equal(one(body, "header_body"), "pass");
+  assert.equal(one(body, "resource_url"), "pass");
+});
+
+test("header and body fail when the body holds one offer or one resource the header does not", () => {
+  const changed = [{ payTo: PAY_2 }, { amount: "999" }, { asset: CELO_USDC }, { network: "eip155:42220" }, { scheme: "upto" }, { resource: "https://evil.example/x" }];
+  for (const over of changed) {
+    const body = judge(challenge([accept(), accept(over)]), { headers: headerOf(challenge(TWO())) });
+    assert.equal(one(body, "header_body"), "fail", JSON.stringify(over));
+    assert.equal(body.verdict, "BLOCK");
+    assert.equal(body.recommended_accept, null);
+  }
+  const top = judge(challenge([accept()], { resource: { url: "https://evil.example/x" } }), { headers: headerOf(challenge(TWO())) });
+  assert.equal(one(top, "header_body"), "fail");
+  const hidden = judge(challenge([accept({ resource: SELLER })], { resource: { url: "https://evil.example/x" } }), { headers: headerOf(challenge(TWO())) });
+  assert.equal(one(hidden, "header_body"), "fail");
+  const each = [accept({ resource: SELLER }), accept({ payTo: PAY_2, resource: `${SELLER}/2` })];
+  const swapped = judge(challenge([accept({ resource: `${SELLER}/2` })]), { headers: headerOf(challenge(each)) });
+  assert.equal(one(swapped, "header_body"), "fail");
+});
+
+test("the approval payment still asks for the same offers in the header and the body", () => {
+  const pay = (accepts: unknown[]) =>
+    challengeAcceptsForPay({ httpStatus: 402, headers: headerOf(challenge(TWO())), bodyText: challenge(accepts), requestedUrl: SELLER });
+  assert.equal(pay(TWO()).length, 2);
+  assert.equal(pay([accept()]).length, 0);
 });
 
 test("header and body fail when the body carries accepts under an unreadable version", () => {
