@@ -19,7 +19,9 @@ import { SITE_URL } from "@/lib/site-url";
 import { getRecordPageDataCached } from "@/lib/observatory/record-page-cached-reads";
 import { explorerTxUrl, receiptNetwork, paymentChainLabel } from "@/lib/observatory/chains";
 import RecordSubscribe from "@/components/site/RecordSubscribe";
+import { BlockFixSection } from "@/components/site/BlockFixSection";
 import { SellerVerdictCard } from "@/components/site/verdict/SellerVerdictCard";
+import { readBlockFixes } from "@/lib/observatory/block-fix-read";
 import { readRecordPageCheck, siblingPurchaseListingIdFromCheck } from "@/lib/verdict/record-page-check";
 import { declaredUsdcAmount } from "@/lib/verdict/card-data";
 import { VerdictWord, ProbeTimeline, SettleGauge, type L0Verdict } from "@/components/site/Figures";
@@ -225,6 +227,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
     // 2026-12-22 費用の第2段 P2: 本体で読んだ出品の行と分類をカードの読みへ渡す（同じ読みを 2 本省く・値は同じ）。
     prefetch: data.cardPrefetch,
   });
+  const blockFixes = await readBlockFixes(initialCheck, endpoint.id, probes[0]?.reasonDetail ?? null);
   const purchaseRecordedUnderSiblingId =
     purchases.length === 0
       ? siblingPurchaseListingIdFromCheck(initialCheck, endpoint.id, endpoint.network ?? null)
@@ -300,6 +303,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
             />
           </div>
         ) : null}
+        <BlockFixSection fixes={blockFixes} />
         {showWithdrawn && <p className="doc-p">{withdrawnFromCatalogSentence()}</p>}
         {endpoint.isOperatorEndpoint && (
           <p className="mt-4 border border-brand-line bg-brand-wash px-4 py-3 text-[0.8125rem] text-brand-lift">

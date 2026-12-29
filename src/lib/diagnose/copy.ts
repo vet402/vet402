@@ -52,6 +52,16 @@ export const DIAGNOSE_WHAT_THIS_CHECKED =
   "The format of one unpaid 402 response. ALLOW here means the format passed. WARN means vet402 could read an offer, and format.why names what to look at. " +
   "BLOCK means vet402 found no offer it can recommend, and format.why names the reason. None of the three is a verdict on the seller, so GET /api/v1/check can say something else, and none means that this URL is safe to pay.";
 
+/**
+ * 記録の判定が読めた時の payment_record。この答えの verdict（402 の形だけ）と食い違って見えるので、記録の語を先に言う。
+ * recommendation が null は、掲載はあるが判定が無い時。
+ */
+export function diagnoseRecordVerdictText(recommendation: "ALLOW" | "WARN" | "BLOCK" | null, checkUrl: string): string {
+  const word = recommendation ?? "NO VERDICT";
+  const then = recommendation === "BLOCK" ? " A 402 that passes this test does not clear that BLOCK." : "";
+  return `${word} on the purchase record. The verdict below reads the format of the 402 and nothing else, so the two can differ.${then} The reasons are at ${checkUrl}`;
+}
+
 /** 購入の記録は読んでいないことと、その読み先。 */
 export function diagnosePaymentRecordText(catalog: { listed: boolean; check_url: string | null } | null): string {
   if (catalog?.check_url) return `Not read for this answer. The verdict there is about past purchases, so it can differ from this one. What happened when vet402 paid is at ${catalog.check_url}`;
