@@ -328,7 +328,7 @@ const SLO_ROW_SPEC: readonly { key: SloMetricKey; label: string; direction: "max
     // 2026-09-29 敵対的監査 4 周目: 「failed on vet402's side」は /sellers の「vet402's side」列（最新の試行・全期間・
     // 要求の形や残高不足も含む）と同じ名前で別の数だった。何を数えるかを名前にする。
     label:
-      "L1 attempts in the last 7 days whose purchase run did not complete inside vet402 (status request_error, or in_flight left unfinished), out of every L1 attempt in those 7 days",
+      "L1 attempts in the last 7 days whose purchase run did not complete inside vet402 (in_flight left unfinished, or status request_error except where the seller answered the second unpaid request without a 402 on the same terms), out of every L1 attempt in those 7 days",
     direction: "max",
   },
   {

@@ -324,6 +324,31 @@ if (!TEST_DB) {
       assert.ok(r.elapsedMs < 3000, `${r.elapsedMs}ms`);
     });
 
+    await t.test("同じ要求で 402 を読んでも支払いが断られた行: 公開の文は、宣言を運ばなかったのは最初の無払いの要求だけと書く", async () => {
+      const { readAllBaseRows } = await import("@/lib/sellers/reader");
+      const { classifySellerRow } = await import("@/lib/sellers/fix-modes");
+      const { readSellerBoard, readSellerDetail } = await import("@/lib/sellers/reader");
+      const { resolveSellerPage } = await import("@/lib/sellers/board");
+      const { sellerHostText } = await import("@/lib/sellers/host-text");
+      for (const method of ["GET", "POST"] as const) {
+        const r = await run({ method, terms: () => ({}), accepts: () => false });
+        sameRequest(r);
+        await db.execute(sql`UPDATE x402_l1_purchases SET attempted_at = attempted_at - interval '3 days'`);
+        const mode = classifySellerRow((await readAllBaseRows(db))[0]).mode;
+        assert.equal(mode?.key, "refused_changed_request");
+        const data = await resolveSellerPage("shop.example", {
+          board: () => readSellerBoard(db),
+          detail: (host: string) => readSellerDetail(db, host),
+          purchasedHosts: async () => [],
+          otherChains: async () => null,
+        });
+        assert.ok(data.kind !== "none");
+        const text = sellerHostText("shop.example", data);
+        assert.match(text, /and the first unpaid request did not\./);
+        assert.doesNotMatch(`${mode?.title} ${mode?.what} ${text}`, /(?:the|its) unpaid (?:one|request)\b/);
+      }
+    });
+
     await t.test("この日より後の行は、店が resource_mismatch と答えても resourceFromOtherRequestSql の印が付かない", async () => {
       const { resourceFromOtherRequestSql } = await import("@/lib/sellers/payment-shape-classification");
       const marked = async () => {

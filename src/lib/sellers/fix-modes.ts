@@ -434,7 +434,7 @@ const BASE_FIX_MODES: readonly FixMode[] = [
   },
   {
     key: "refused_changed_request",
-    title: "A signed payment got 402 again, on a request that differed from the unpaid one",
+    title: "A signed payment got 402 again, on a request that differed from the first unpaid one",
     what: "vet402 sent the paid request with the body or query the listing declares, which its first unpaid request did not carry. The seller answered 402 again (for example \"No matching payment requirements\"). This page does not count the row as the seller's fault.",
     fix: NOT_COUNTED,
     side: "unsorted",

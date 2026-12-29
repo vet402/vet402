@@ -39,7 +39,7 @@ function detailText(f: SellerRowFacts, mode: string): string {
   if (mode === "refused_changed_request") {
     const parts = [...(requestBodyKindOf(f.meta) === "declared" ? ["body"] : []), ...(f.meta?.requestQuery === "declared" ? ["query"] : [])];
     if (parts.length === 0) return "";
-    return ` The paid request carried the ${parts.join(" and the ")} that the listing declares, and the unpaid request did not.`;
+    return ` The paid request carried the ${parts.join(" and the ")} that the listing declares, and the first unpaid request did not.`;
   }
   return "";
 }
