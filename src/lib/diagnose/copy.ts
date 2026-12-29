@@ -13,6 +13,7 @@ export const CHECK_IDS = [
   "testnet_only",
   "solana_fee_payer",
   "scheme",
+  "signing_params",
   "account_readiness",
 ] as const;
 
@@ -31,6 +32,7 @@ export const CHECK_LABELS: Record<CheckId, string> = {
   testnet_only: "Mainnet option",
   solana_fee_payer: "Solana feePayer",
   scheme: "Scheme",
+  signing_params: "Signing fields",
   account_readiness: "Account readiness",
 };
 
@@ -110,6 +112,10 @@ const FIX: Record<CheckId, Partial<Record<CheckStatus, string>>> = {
     info: "vet402 can read this scheme but does not treat it as payable. Use exact, upto, batch-settlement, or auth-capture.",
     fail: "vet402 found an accept with no scheme. Set scheme to exact, upto, batch-settlement, or auth-capture.",
   },
+  signing_params: {
+    pass: "vet402 found maxTimeoutSeconds, extra.name, and extra.version on the EIP-3009 exact offers. It did not compare the name and version with the token contract.",
+    warn: "vet402 found an EIP-3009 exact offer with signing fields that are missing or unusable.",
+  },
   account_readiness: {
     pass: "vet402 read the recipient account on a public RPC and found it ready to receive.",
     fail: "vet402 found the recipient account inactive or missing a trust line. Activate the account and open the trust line before asking for payment.",
@@ -124,6 +130,7 @@ export const RESOURCE_QUERY_STEP = "Set the resource URL to the URL the client c
 export const SKIP_NOT_402 = "vet402 skipped this check because the response was not HTTP 402.";
 export const SKIP_UNREADABLE = "vet402 skipped this check because the 402 was not a readable x402 challenge.";
 export const SKIP_SOLANA = "vet402 found no Solana accept to check.";
+export const SKIP_SIGNING = "vet402 found no EIP-3009 exact offer on an EVM chain to check.";
 export const SKIP_READINESS = "vet402 found no XRPL or Stellar mainnet account to check.";
 export const SKIP_READINESS_UNREAD = "vet402 could not read the recipient account from a public RPC.";
 export const SKIP_CATALOG = "vet402 could not read the catalog, so this response does not say whether the URL is listed.";

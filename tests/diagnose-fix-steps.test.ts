@@ -22,7 +22,7 @@ function challenge(accepts: unknown[]): string {
 }
 
 function accept(over: Record<string, unknown> = {}): Record<string, unknown> {
-  return { scheme: "exact", network: "eip155:8453", amount: "1000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: PAY, ...over };
+  return { scheme: "exact", network: "eip155:8453", amount: "1000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: PAY, maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" }, ...over };
 }
 
 function judge(body: string, over: Partial<JudgeInput> = {}): DiagnoseBody {
