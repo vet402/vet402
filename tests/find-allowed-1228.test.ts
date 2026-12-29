@@ -14,10 +14,10 @@ const FREE = { allowLimit: true, completeUrl: true, shortRule: true } as const;
 const deps = { db: null, findAlternatives: async () => ({ fetchedAt: "2026-12-28T00:00:00.000Z", listings: [] }), payWithRecords: async () => new Map(), declaredSchemas: async () => new Map() } as unknown as FindDeps;
 const ask = (query: string) => handleFind(new Request(`https://vet402.com/api/v1/find?${query}`), deps, FREE);
 const allowedOf = async (query: string) => ((await (await ask(query)).json()) as { allowed: string[] }).allowed;
-const LIST = ["url", "q", "pay_network", "pay_asset", "call", "max_usd", "limit", "explain"];
+const LIST = ["url", "q", "pay_network", "pay_asset", "call", "max_usd", "network", "limit", "explain"];
 
 test("allowed は、どの 400 でも同じ全部の名前を言う", async () => {
-  for (const q of ["q=weather&nope=1", "q=ab", "limit=3", "url=https://a.example/x&q=weather", "q=weather&network=base", "q=weather&q=news"]) assert.deepEqual(await allowedOf(q), LIST, q);
+  for (const q of ["q=weather&nope=1", "q=ab", "limit=3", "url=https://a.example/x&q=weather", "q=weather&network=base&pay_network=solana", "q=weather&q=news"]) assert.deepEqual(await allowedOf(q), LIST, q);
   // 名前の間違いだけを送った時の答え（route が先に返す）も同じ。
   const res = await GET(new NextRequest("https://vet402.com/api/v1/find?query=weather"));
   assert.equal(res.status, 400);

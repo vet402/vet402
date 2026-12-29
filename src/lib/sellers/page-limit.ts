@@ -86,8 +86,8 @@ li{margin:.5rem 0}
 `;
 }
 
-/** 通ってよければ null、上限なら 429（枠の判定不能なら 503）の HTML 頁。 */
-export async function sellersRateLimitResponse(request: Request): Promise<NextResponse | null> {
+/** 通ってよければ null、上限なら 429（枠の判定不能なら 503）の HTML 頁。asText の時は文字。 */
+export async function sellersRateLimitResponse(request: Request, asText = false): Promise<NextResponse | null> {
   const prefetch = isPrefetchRequest(request);
   const ip = getClientIp(request) ?? "unknown";
   const limit = prefetch ? SELLERS_PREFETCH_RL_LIMIT : SELLERS_RL_LIMIT;
@@ -98,6 +98,15 @@ export async function sellersRateLimitResponse(request: Request): Promise<NextRe
   );
   if (limited.allowed) return null;
   const wait = limited.retryAfter ?? 60;
+  if (asText) {
+    const why = limited.unavailable
+      ? "vet402 could not read its request counter just now."
+      : `This network has opened seller pages more than ${limit} times in the last minute.`;
+    return new NextResponse(`${why} Try again in ${wait} seconds.\n`, {
+      status: limited.unavailable ? 503 : 429,
+      headers: { ...ipRateLimitHeaders(limited), "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
   let path = "/sellers";
   try {
     path = new URL(request.url).pathname;

@@ -3,12 +3,16 @@ import { NextResponse } from "next/server";
 import { errorBody } from "@/lib/api/error-body";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
+import { getCheckSellerCached } from "@/lib/api/check-seller-cache";
 import { withNoindex } from "@/lib/api/public-read-robots";
-import { UNSAFE_TARGET_FIX } from "@/lib/diagnose/fix-steps";
+import { diagnoseRecordVerdictText, type Verdict } from "@/lib/diagnose/copy";
+import { UNSAFE_TARGET_FIX, unsafeTargetAnswer } from "@/lib/diagnose/fix-steps";
 import { diagnoseLive, type DiagnoseBody, type DiagnoseLiveInput } from "@/lib/diagnose/diagnose";
 import { SELLER_HOST_LIMIT, sellerHostRateLimit, type SellerHostLimit } from "@/lib/diagnose/host-limit";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
+import { mcpDeps } from "@/lib/mcp/deps";
 import { ABSOLUTE_URL_ERROR } from "@/lib/mcp/text";
+import { readRecordPageCheck } from "@/lib/verdict/record-page-check";
 
 const ALLOWED_QUERY = ["url", "method", "network"] as const;
 
@@ -19,9 +23,24 @@ function json(status: number, body: object, cache: string): Response {
   });
 }
 
-export type DiagnoseDeps = Pick<DiagnoseLiveInput, "fetchImpl" | "resolve" | "now" | "dbPresent" | "catalogLookup" | "timeoutMs"> & { hostLimit?: SellerHostLimit };
+export type DiagnoseDeps = Pick<DiagnoseLiveInput, "fetchImpl" | "resolve" | "now" | "dbPresent" | "catalogLookup" | "timeoutMs"> & {
+  hostLimit?: SellerHostLimit;
+  /** 掲載のある URL の、購入の記録の判定（GET /api/v1/check の recommendation）。読めない時と掲載が無い時は null。 */
+  recordVerdict?: (q: { url: string; method: "GET" | "POST"; network?: string }) => Promise<{ recommendation: Verdict | null } | null>;
+};
 
-export async function handleDiagnose(request: Request, { hostLimit = sellerHostRateLimit, ...deps }: DiagnoseDeps = {}): Promise<Response> {
+/** check と同じ読み（60 秒のキャッシュ）。遅い時・読めない時は null。使われた網の数には入れない。 */
+export async function readRecordVerdict(
+  { url, method, network }: Parameters<NonNullable<DiagnoseDeps["recordVerdict"]>>[0],
+  readCheck: typeof getCheckSellerCached = getCheckSellerCached,
+): Promise<{ recommendation: Verdict | null } | null> {
+  const check = await readRecordPageCheck(url, {
+    reader: () => readCheck({ ...mcpDeps(), captureUsageNetwork: () => {} }, { url, method, ...(network ? { network } : {}) }),
+  });
+  return check && !check.not_in_catalog ? { recommendation: check.recommendation } : null;
+}
+
+export async function handleDiagnose(request: Request, { hostLimit = sellerHostRateLimit, recordVerdict = readRecordVerdict, ...deps }: DiagnoseDeps = {}): Promise<Response> {
   const url = new URL(request.url);
   const badQuery = rejectUnknownQuery(url.searchParams, [...ALLOWED_QUERY], {}, {
     path: "/api/v1/diagnose",
@@ -73,7 +92,10 @@ export async function handleDiagnose(request: Request, { hostLimit = sellerHostR
   }
 
   const out = await diagnoseLive({ url: urlRaw, method, ...(network ? { network } : {}), ...deps });
-  if (!out.ok) return json(400, { error: "unsafe_target", how_to_fix: UNSAFE_TARGET_FIX }, "no-store");
+  if (!out.ok) return json(400, { error: "unsafe_target", ...unsafeTargetAnswer(urlRaw), how_to_fix: UNSAFE_TARGET_FIX }, "no-store");
   const cache = out.body.http_status === null ? "no-store" : "public, max-age=60, s-maxage=60";
-  return json(200, out.body satisfies DiagnoseBody, cache);
+  const target = out.body.catalog?.check_url;
+  const onRecord = target ? await recordVerdict({ url: urlRaw, method, ...(network ? { network } : {}) }) : null;
+  const body = target && onRecord ? { ...out.body, payment_record: diagnoseRecordVerdictText(onRecord.recommendation, target) } : out.body;
+  return json(200, body satisfies DiagnoseBody, cache);
 }

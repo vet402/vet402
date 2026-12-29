@@ -539,8 +539,12 @@ if (!TEST_DB) {
     // resolve の数え（応答の後に書く）が比べる行に混ざらないよう、書き終わりを待つ。
     await new Promise((r) => setTimeout(r, 400));
     const ua = { "user-agent": "l1-audit5-client/1.0" };
-    const snapshot = async () => {
+    const snapshot = async (callersWanted: number) => {
+      // 数えは応答の後に書く。決まった時間でなく、週の呼び手の行が書かれるまで待つ（書かれなければ落ちる）。resources の入口は数えない。
+      const callers = async () => Number(rows(await d.execute(sql`SELECT count(*)::int AS c FROM keyless_caller_days`))[0].c);
+      for (let i = 0; i < 100 && (await callers()) < callersWanted; i++) await new Promise((r) => setTimeout(r, 100));
       await new Promise((r) => setTimeout(r, 400));
+      assert.equal(await callers(), callersWanted, "週の呼び手の行数");
       const u = rows(await d.execute(sql`SELECT client, route, count::int AS c FROM client_usage_daily ORDER BY client, route`)).map((r) => `${r.client}:${r.route}=${r.c}`);
       const n = rows(await d.execute(sql`SELECT * FROM client_usage_daily_network`)).map((r) => JSON.stringify(Object.fromEntries(Object.entries(r).filter(([k]) => !/day|_at$/.test(k))))).sort();
       const w = rows(await d.execute(sql`SELECT count(*)::int AS c FROM keyless_caller_days`))[0].c;
@@ -560,14 +564,15 @@ if (!TEST_DB) {
       await burnFree(ip, 10);
       const under = await call(ip);
       assert.equal(under.status, 200, `${name} under`);
-      const underSnap = await snapshot();
+      const callersWanted = name === "resources" ? 0 : 1;
+      const underSnap = await snapshot(callersWanted);
       await clear();
       await burnFree(ip, 1000);
       const past = await call(ip);
       assert.equal(past.status, 200, `${name} past`);
       const pastBody = (await past.json()) as Record<string, unknown>;
       assert.match(String(pastBody.get_key_url), /\/signup\?ref=/, `${name}: past-limit no-record 200 carries get_key_url`);
-      const pastSnap = await snapshot();
+      const pastSnap = await snapshot(callersWanted);
       assert.equal(pastSnap, underSnap, `${name}: usage must match`);
       out.push(`${name}: ${underSnap}`);
     }

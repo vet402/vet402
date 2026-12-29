@@ -34,7 +34,7 @@ export const PAY_FUNCTION = `import { createFilePaymentJournal, safePay, type Sa
 
 // The one place your runtime pays an x402 URL for a user or an agent.
 // account is the payer's own signer (any object with address and signTypedData).
-const paymentJournal = createFilePaymentJournal("./payments");
+const paymentJournal = createFilePaymentJournal("/home/me/payments");
 
 export async function payX402(
   job: { url: string; init?: RequestInit; maxUsd: number; idempotencyKey: string },
@@ -68,7 +68,7 @@ export async function payX402(
 /** Run as written by the same test. */
 export const FETCH_WRAPPER = `import { createFilePaymentJournal, wrapFetchWithSafePay, SafePayError } from "@vet402/sdk";
 
-const paymentJournal = createFilePaymentJournal("./payments");
+const paymentJournal = createFilePaymentJournal("/home/me/payments");
 // Its options are fixed when you wrap, so idempotencyKey cannot be passed per call. Make one wrapper per job.
 const fetchForJob = (idempotencyKey: string) =>
   wrapFetchWithSafePay(fetch, account, {
@@ -108,7 +108,7 @@ const res = await wrapFetchWithPayment(fetch, client)(url);`;
 /** Repeat protection across processes. Run as written by the same test. */
 export const SAFE_PAY_ACROSS_PROCESSES = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
 
-// One file per request in ./payments. A worker that restarts reads it before it signs.
-const paymentJournal = createFilePaymentJournal("./payments");
-// idempotencyKey is your name for this job. With it, the payment is remembered with no time limit.
+// Absolute path: a run started in another folder does not find records under a relative one.
+const paymentJournal = createFilePaymentJournal("/home/me/payments");
+// idempotencyKey is your name for this job.
 const result = await safePay(url, init, { account, maxUsd: 0.05, idempotencyKey: "quote-1234", paymentJournal });`;

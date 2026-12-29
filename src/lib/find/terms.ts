@@ -580,6 +580,25 @@ export function matchWordsOf(q: string, listing: { url: string; description: str
   return [...new Set(queryTokens(q))].filter((t) => !FILLER.has(t) && t.length >= 2 && t.length <= 30 && has.has(foldToken(t))).slice(0, MAX_UNREAD);
 }
 
+const PLAIN_WORD = /^[a-z]{3,20}$/;
+
+/**
+ * 順位は変えずに、行ごとの食い違いを言う。
+ *   not_matched  絞り込みに使わなかった語のうち、この行の道と説明に無い語（web search の web）。
+ *   url_adds     用途の語とハイフンで 1 つの名になっている、頼まれていない語（translate に対する leetspeak-translator の leetspeak）。
+ */
+export function rowGaps(q: string, unread: readonly string[], match: readonly string[], terms: readonly string[], url: string): { not_matched?: string[]; url_adds?: string[] } {
+  const missing = unread.filter((w) => !match.includes(w));
+  const asked = new Set(queryTokens(q).map(foldToken));
+  const parts = URL.canParse(url) ? [...new URL(url).hostname.toLowerCase().split("."), ...new URL(url).pathname.toLowerCase().split("/")] : [];
+  const uses = new Set(terms.flatMap((t) => t.split(" ")).map(foldToken));
+  const adds = parts.flatMap((part) => {
+    const words = part.split(/[-_]/).filter(Boolean);
+    return words.length > 1 && words.some((w) => uses.has(foldToken(w))) ? words.filter((w) => PLAIN_WORD.test(w) && !uses.has(foldToken(w)) && !asked.has(foldToken(w)) && !STOP.has(w) && !FILLER.has(w)) : [];
+  });
+  return { ...(missing.length > 0 ? { not_matched: missing } : {}), ...(adds.length > 0 ? { url_adds: [...new Set(adds)].slice(0, 5) } : {}) };
+}
+
 /** 用途に読まなかった語のうち、下のどの行の道と説明にも無い語。行にある語は、その行の match が言う。 */
 export function wordsInNoRow(unread: readonly string[], matches: readonly (readonly string[])[]): string[] {
   const inRows = new Set(matches.flat());

@@ -12,7 +12,7 @@ import type { RelatedListingReaders } from "@/lib/resolve/related-listings";
 import type { AlternativeGate } from "@/lib/alternatives/confirm";
 import type { VerdictAlternativesIndex } from "@/lib/alternatives/types";
 import type { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
-import type { CheckSellerOutput, DeliveredOnNetwork, L1PurchaseOut } from "./schemas";
+import type { CheckSellerOutput, DeliveredOnNetwork } from "./schemas";
 
 /** ① check_x402_seller が読む読み手だけ（tests の最小 fake deps 用）。 */
 export type CheckSellerDeps = RelatedListingReaders & {
@@ -22,9 +22,11 @@ export type CheckSellerDeps = RelatedListingReaders & {
   decide: typeof decideFn;
   /** 売り手の宣言（call_with の材料）。無い・読めないときは call_with を付けずに答える。 */
   listingDetails?: import("@/lib/find/declared-schema-read").ListingDetailReader;
-  l1Purchases: (endpointId: string) => Promise<L1PurchaseOut[]>;
+  l1Purchases: (endpointId: string) => Promise<import("./reads").L1PurchaseRead[]>;
   verdictAlternativesIndex?: () => Promise<VerdictAlternativesIndex | null>;
   verdictAlternativesGate?: AlternativeGate;
+  /** safe_pay_plan だけ。SDK の safePay が読む候補（decision の答え）と同じ選び方のまま返す。 */
+  sdkAlternatives?: boolean;
   endpointById?: (observatoryId: string) => Promise<{ ref: EndpointRef; network: string | null } | null>;
   sameResourceListings?: (
     resourceIdHex: string,

@@ -381,7 +381,7 @@ test("find: a guessed name is refused with the right one, and is not read as it"
   const { status, body } = await find("q=weather&max_price=0.01&chain=base", [listing(URL_)]);
   assert.equal(status, 400);
   assert.equal(body.error, "invalid_query");
-  assert.deepEqual(body.not_read, [{ name: "max_price", did_you_mean: "max_usd" }, { name: "chain", did_you_mean: "pay_network" }]);
+  assert.deepEqual(body.not_read, [{ name: "max_price", did_you_mean: "max_usd" }, { name: "chain", did_you_mean: "network" }]);
   assert.equal("call" in body, false, "a guess is named, not sent for the caller");
   assert.match(String(body.message), /max_usd=0\.01&pay_network=eip155:8453/);
   const odd = await find("q=weather&zzz=1", [listing(URL_)]);

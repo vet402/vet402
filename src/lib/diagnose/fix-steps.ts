@@ -1,4 +1,5 @@
 // 診断の直し方（英語1文）と再点検リンク。主語は vet402。we / our / us、セミコロン、ダッシュは置かない。
+import { isPublicUnicastIp } from "@/lib/net/public-address";
 import { CHECK_IDS, fixFor, type CheckId, type CheckStatus } from "./copy";
 
 export const FIX_STEPS: Record<CheckId, Partial<Record<"fail" | "warn" | "info", string>>> = {
@@ -41,6 +42,9 @@ export const FIX_STEPS: Record<CheckId, Partial<Record<"fail" | "warn" | "info",
     info: "Use exact, upto, batch-settlement, or auth-capture if vet402 should treat the accept as payable.",
     fail: "Set scheme to exact, upto, batch-settlement, or auth-capture.",
   },
+  signing_params: {
+    warn: 'Add the missing fields to each EIP-3009 exact offer, for example "maxTimeoutSeconds": 60, "extra": { "name": "USD Coin", "version": "2" } for USDC on Base, and for another token use the EIP-712 name and version of that token contract.',
+  },
   account_readiness: {
     fail: "Activate the recipient account and open the trust line before asking for payment.",
   },
@@ -48,6 +52,24 @@ export const FIX_STEPS: Record<CheckId, Partial<Record<"fail" | "warn" | "info",
 
 export const UNSAFE_TARGET_FIX =
   "Use a public HTTPS URL on the open internet as the diagnose target and do not send vet402 to private or non-public destinations.";
+
+const NAME_NOT_PUBLIC = /^(?:[^.]+|.*\.(?:localhost|local|internal|intranet|lan|home|corp|test|invalid))\.?$/i;
+
+/**
+ * 読みに行かなかった理由。分けるのは、URL の字面だけで決まる物だけ。
+ * 名前を引いた結果（無い・内側を指す）は分けずに 1 つで言う: 分けると、内側の名前があるかを外から調べられる。住所も出さない。
+ */
+export function unsafeTargetAnswer(url: string): { reason: "not_a_public_name" | "name_not_reachable"; message: string } {
+  const host = URL.canParse(url) ? new URL(url).hostname.replace(/^\[|\]$/g, "") : "";
+  const literal = /^[\d.]+$/.test(host) || host.includes(":");
+  if (literal ? !isPublicUnicastIp(host) : NAME_NOT_PUBLIC.test(host)) {
+    return { reason: "not_a_public_name", message: "The host in this URL is an address or a name that is not on the public internet. vet402 sent nothing." };
+  }
+  return {
+    reason: "name_not_reachable",
+    message: "vet402 could not reach this host at a public address. The name does not resolve, or it or a redirect leads to an address that is not public, or a redirect left https or did not end. vet402 does not say which. Check the spelling of the host first.",
+  };
+}
 
 const NON_PASS: CheckStatus[] = ["fail", "warn", "info"];
 

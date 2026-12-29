@@ -22,6 +22,8 @@ export type VerdictAlternativesSubject = {
 export type VerdictAlternativePick = {
   alternative: VerdictAlternative;
   payTo: string | null;
+  /** 目録の条件を読む時の出品の id。答えには出さない。 */
+  endpointId: string;
 };
 
 /** Only WARN and BLOCK carry alternatives. Callers skip the index read otherwise. */
@@ -71,6 +73,7 @@ function picksFromRanked(
     return ranked.slice(0, VERDICT_ALTERNATIVES_MAX).map((row) => ({
       alternative: toVerdictAlternative(row),
       payTo: row.payTo ?? null,
+      endpointId: row.endpointId,
     }));
   }
 
@@ -79,7 +82,7 @@ function picksFromRanked(
   for (const row of ranked) {
     if (out.length >= VERDICT_ALTERNATIVES_MAX) break;
     if (gate.isConfirmed(row)) {
-      out.push({ alternative: toVerdictAlternative(row), payTo: row.payTo ?? null });
+      out.push({ alternative: toVerdictAlternative(row), payTo: row.payTo ?? null, endpointId: row.endpointId });
     } else unconfirmed.push(row);
   }
   if (unconfirmed.length > 0) gate.request(unconfirmed);

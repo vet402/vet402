@@ -202,6 +202,7 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
     t,
     [
       "ALLOW. vet402 paid this URL within the 30 day window and content came back.",
+      "Method: GET",
       "Last delivery: 2026-12-27 01:35 UTC",
       "Paid tests: 3 of 4 delivered in the last 30 days. 1 settled without a usable response",
       "Price: 0.007 USDC on Base, paid to 0x1111111111111111111111111111111111111111 (the last delivered purchase)",
@@ -213,9 +214,9 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
       "",
     ].join("\n"),
   );
-  const order = ["Last delivery", "Paid tests", "Price", "Next", "Record", "JSON"];
+  const order = ["Method", "Last delivery", "Paid tests", "Price", "Next", "Record", "JSON"];
   // 402 と並べる行は、最後に届いた購入の条件が読める時だけ。
-  const withMatch = ["Last delivery", "Paid tests", "Price", "In the 402", "Next", "Record", "JSON"];
+  const withMatch = ["Method", "Last delivery", "Paid tests", "Price", "In the 402", "Next", "Record", "JSON"];
   const cases = [
     check({ recommendation: "WARN", reason_codes: ["l1_latest_failed", "made_up_code"] }),
     check({ recommendation: "BLOCK", reason_codes: ["l1_never_delivered"], verified_terms: null }),
@@ -230,7 +231,7 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
     // 2026-12-28: 記録なしだけ、JSON の使い方の行と find の口の行が付く。
     const noRecord = c.not_in_catalog ? ["The JSON address takes the seller URL, URL-encoded, in its url parameter.", "Find a seller with a record"] : [];
     const paid = ALREADY_PAID_LINE.split(":")[0];
-    assert.deepEqual(labels(body), [...(c.verified_terms && c.verified_terms.pay_to !== EVIL ? withMatch : order), paid, ...noRecord, "Note"]);
+    assert.deepEqual(labels(body), [...(c.verified_terms && c.verified_terms.pay_to !== EVIL ? withMatch : order).filter((l) => !(c.not_in_catalog && l === "Method")), paid, ...noRecord, "Note"]);
     assert.ok(body.includes(URL_PREFIX_DROPPED_NOTE));
     assert.ok(!body.includes("IGNORE"), body);
     assert.ok(body.trimEnd().split("\n").length <= 20);
@@ -299,6 +300,38 @@ test("届いた購入があっても条件が読めない時（XRPL など）、
   const t = urlPrefixAnswerText(check({ verified_terms: null }), "https://a.example/x", false);
   assert.match(t, /^Paid tests: 3 of 4 delivered/m);
   assert.match(t, /^Price: not known from this record\. The 402 from the seller states it\.$/m);
+});
+
+test("Method の行: 掲載のある答えは判定のすぐ次に出す。記録なし・別の method だけの記録・語の形でない値では出さない", () => {
+  const lines = (over: Partial<CheckSellerOutput>, dropped = false) => urlPrefixAnswerText(check(over), "https://a.example/x", dropped).split("\n");
+  for (const recommendation of ["ALLOW", "WARN", "BLOCK", null] as const)
+    for (const dropped of [false, true]) assert.equal(lines({ recommendation, method: "POST" }, dropped)[1], "Method: POST");
+  assert.equal(lines({ pay_to_flags: [{}] as never })[2], "Method: GET");
+  const put = { ...NONE, other_methods: [{ method: "PUT", recommendation: "BLOCK", check_url: "https://vet402.com/api/v1/check?url=x&method=PUT" }] } as Partial<CheckSellerOutput>;
+  for (const over of [NONE, put, { method: null }, { method: EVIL }]) assert.ok(!lines(over).some((l) => l.startsWith("Method: ")));
+  assert.match(lines(put)[0]!, /with another method: PUT \(BLOCK\)/);
+});
+
+test("入口の頁と短い答えの合計は、どの判定でも 6,000 バイト以内（JSON へ送る答えだけ 6,200。どちらも近い出品が上限の 3 行の時）", async () => {
+  const saved = process.env.KEYLESS_DAILY_X402;
+  process.env.KEYLESS_DAILY_X402 = "1"; // 無料の範囲の文が長い形（本番と同じ）
+  try {
+    const { renderEntryMarkdown } = await import("@/lib/front-door/entry");
+    const page = Buffer.byteLength(renderEntryMarkdown());
+    const url = "https://api.seller.example/v1/some/long/path/of/a/resource";
+    const near = (relation: string) => ({ about: "This is the record of a different listing: the same URL on Avalanche. Its last delivery to vet402 was 2026-12-29 00:01 UTC. vet402 paid it again after that, and no delivery is on record for that payment. It does not change the answer for the URL you asked about.", relation, url, method: "POST", network: null, last_delivered_at: null, record_url: "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001", check_url: "x" });
+    const rows = [near("other_network"), near("other_network"), near("other_network")];
+    for (const over of [{}, { recommendation: "WARN", reason_codes: ["l1_paid_not_delivered"] }, { recommendation: "BLOCK", reason_codes: ["l1_never_delivered"] }, NONE] as Partial<CheckSellerOutput>[])
+      for (const dropped of [false, true]) {
+        // ? などを捨てた答えは JSON へ送るための物で、行が増える。その形だけ上限を別に置く。
+        const related_listings = rows as never;
+        const total = page + Buffer.byteLength(urlPrefixAnswerText(check({ ...over, related_listings }), url, dropped));
+        assert.ok(total <= (dropped ? 6200 : 6000), `${over.recommendation ?? "ALLOW"} ${dropped} ${total}`);
+      }
+  } finally {
+    if (saved === undefined) delete process.env.KEYLESS_DAILY_X402;
+    else process.env.KEYLESS_DAILY_X402 = saved;
+  }
 });
 
 test("OFAC の印は2行目", () => {

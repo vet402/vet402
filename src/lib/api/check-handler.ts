@@ -235,7 +235,7 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     const lead = route
       ? { summary: beforePaySummary(out, { otherMethods, sent: { network: networkRaw?.trim() || undefined }, mouth: "rest", asked: { url: urlRaw, method: out.method ?? method, listed: out.canonical_url } }), already_paid: ALREADY_PAID_LINE }
       : {};
-    const answer = route ? { ...lead, ...withNetworkUnmatchedNext(withOtherMethods(withShortNotes(withReadableTerms(withoutOthers(withReceipt))), otherMethods), networkRaw?.trim()) } : withPaidShape(withReceipt);
+    const answer = route ? { ...lead, ...withNetworkUnmatchedNext(withOtherMethods(withShortNotes(withReadableTerms(withoutOthers(withReceipt), urlRaw)), otherMethods), networkRaw?.trim()) } : withPaidShape(withReceipt);
     const body = invalidKey
       ? { ...answer, api_key: CHECK_INVALID_KEY_NOTICE }
       : options.keyHint

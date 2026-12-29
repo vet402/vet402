@@ -143,7 +143,7 @@ test("/find の文字: 見本の値の行は、自分の値でと言う", () => 
   assert.match(sendLine(namedUnmarked(holiday, NOW)), /^Send: query country, after, with your own values\. The JSON has an example for each$/);
 });
 
-test("払った後の例は、どの面でも payer を渡す。入口は 1,000 トークンの中で、見出しが無い時の手と、払い直してよい条件を言う", () => {
+test("払った後の例は、どの面でも payer を渡す。入口は 1,050 トークンの中で、見出しが無い時の手と、払い直してよい条件を言う", () => {
   const llms = readFileSync("public/llms.txt", "utf8");
   for (const text of [renderEntryMarkdown(), AFTER_PAY_EXAMPLE_BODY, renderApiMarkdown(), llms]) assert.match(text, /"transaction":"0xTRANSACTION_HASH","payer":"0x\w*WALLET","url":/);
   assert.match(renderEntryMarkdown(), /No header: base64 the 402 body\./);

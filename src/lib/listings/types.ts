@@ -20,7 +20,8 @@ export type Vet402ListingsConfig = {
     serverVersion: string;
     title: string;
     description: string;
-    repository: { url: string; directory: string };
+    /** subfolder は MCP レジストリの server.json の欄の名前（npm の directory とは別。directory だと登録所が 422 で落とす）。 */
+    repository: { url: string; subfolder: string };
     websiteUrl: string;
     remote: { type: string; url: string };
     icon: { src: string; mimeType: string; sizes: string[] };

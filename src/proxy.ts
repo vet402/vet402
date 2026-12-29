@@ -45,7 +45,11 @@ export async function proxy(request: NextRequest) {
     const wantsText = prefersMarkdown(request.headers.get("accept")) || isToolRead(request.headers);
     const markdownPath = namedRecordMarkdownPath(path) ?? (wantsText ? markdownPathFor(path) : null);
     if (markdownPath) {
-      const limited = isRecordPagePath(path) ? await recordPageRateLimitResponse(request, true) : null;
+      const limited = isRecordPagePath(path)
+        ? await recordPageRateLimitResponse(request, true)
+        : isSellersPath(path)
+          ? await sellersRateLimitResponse(request, true)
+          : null;
       if (limited) return limited;
       const to = request.nextUrl.clone();
       to.pathname = markdownPath;

@@ -249,7 +249,7 @@ Another process on the same machine can pay twice for the same URL when neither 
 What this covers:
 
 - Calls in one process, for 24 hours, with no setup.
-- Calls in other processes when you pass `paymentJournal` with storage that outlives the process. `createFilePaymentJournal("./payments")` keeps one owner-only file per request in that directory. Without a journal a restarted process knows nothing about the earlier payment and can pay again.
+- Calls in other processes when you pass `paymentJournal` with storage that outlives the process. `createFilePaymentJournal("/home/me/payments")` keeps one owner-only file per request in that directory. Pass an absolute path, because a run started in another folder does not find records under a relative one. Without a journal a restarted process knows nothing about the earlier payment and can pay again.
 - `allowRepeatPayment: true` also buys again after a paid answer that was never acknowledged (`holdUntilAcknowledged`). It still signs nothing while an earlier payment can settle.
 - When you use a file journal alone, two processes that start the same request at the same instant can both sign. Pass a spend ledger (`spendLedger` / `createFileSpendLedger`) so only one reservation can succeed.
 - When spend rules are not active and the spend ledger file cannot be used, the payment still goes ahead and the reason (`spend_ledger_unreadable`, `spend_ledger_unwritable` or `spend_ledger_busy`) is added to `decision.reason_codes`. When spend rules are active, the same failure stops the payment before a signature. If the ledger shows that spend rules were used, the payment stops.

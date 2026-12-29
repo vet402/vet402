@@ -50,6 +50,8 @@ const EXEMPT_FETCH: Readonly<Record<string, string>> = {
   "src/lib/connect/snippets.ts": "ドキュメント用サンプル文字列（実行しない）。",
   "src/lib/docs/safe-pay-page-text.ts": "相手: Circle 公開ドキュメント。",
   "src/lib/find/find-handler.ts": "相手: vet402 自サービス（badQuery 再読）。",
+  "src/lib/front-door/python-page.ts": "ドキュメント用サンプル文字列（サーバーでは実行しない）。",
+  "src/lib/front-door/sdk-program-page.ts": "ドキュメント用サンプル文字列（サーバーでは実行しない。本文の上限は safePay の maxResponseBytes）。",
   "src/lib/gateway/api.ts": "gatewayRead + readBodyCapped 256KiB（別実装・同等）。",
   "src/lib/keyless-daily/gate.ts": "相手: vet402 自サービス（日次 gate 応答）。",
   "src/lib/keyless-daily/overage-payment.ts": "相手: vet402 自サービス（超過決済応答）。",
