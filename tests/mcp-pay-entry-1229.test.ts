@@ -480,7 +480,7 @@ function missingFields(tool: keyof typeof SCHEMAS, answer: Json): string[] {
     for (const m of t.matchAll(/(?<![\w./-])[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b/g))
       if (!known.has(m[0]) && !ARGUMENTS.has(m[0]) && !keys.has(m[0]) && !texts.includes(m[0]) && m[0] !== code && !PAY_ENTRY.tools!.has(m[0])) out.add(m[0]);
     const word = "([a-z][a-z0-9]*)";
-    for (const re of [`\\b(?:in|see|follow|read|under) ${word}(?=[.,;:)]|$)`, `(?:^|[.;,:] )${word} (?:lists?|names?|has|holds?|means|says|shows|counts|is true|is false|on a row)\\b`])
+    for (const re of [`\\b(?:in|see|follow|read|under) ${word}(?=[.,;:)]|$)`, `(?:^|[.;,:] (?:and )?)${word} (?:lists?|names?|has|holds?|means|says|shows|counts|is true|is false|on a row)\\b`])
       for (const m of t.matchAll(new RegExp(re, "g"))) if ((known.has(m[1]!) || REST_ONLY.has(m[1]!)) && !keys.has(m[1]!)) out.add(m[1]!);
   }
   return [...out].sort();
@@ -512,6 +512,28 @@ test("総ざらい: /mcp/pay の文が名指す欄は、同じ答えの中に全
     decide: () => deps().decide({} as never),
     lastDeliveries: async () => [{ observatory_id: SIBLING, network: SOLANA, last_delivered_at: "2026-12-20T00:00:00.000Z" }],
   } as unknown as McpDeps;
+  /** 名指しの網に掲載が無い。別の網の判定は rec、その網で届いた購入は delivered。 */
+  const unmatched = (rec: string, delivered: Json | null) =>
+    ({
+      ...base,
+      resolve: async (url: string, opts: { network?: string } = {}) => (opts.network ? { resource: null, endpoints: [] } : base.resolve(url, opts as never)),
+      decide: async () => ({ ...(await (deps().decide as unknown as (r: unknown) => Promise<Json>)({})), recommendation: rec }),
+      deliveredOnNetwork: async () => delivered,
+    }) as unknown as McpDeps;
+  const otherMethod = {
+    ...deps({ verdict: "BLOCK" }),
+    resolve: async (_url: string, opts: { method?: string } = {}) => ({ resource: opts.method === "POST" ? { observatory_id: "00000000-0000-0000-0000-000000000001", canonical_url: URL_A, method: "POST" } : null, endpoints: [] }),
+    nearListings: async () => [{ observatory_id: SIBLING, url: URL_A, method: "POST", network: BASE, resource_key: "seller.example/v1/weather" }],
+    closeListings: async () => [],
+    lastDeliveries: async () => [],
+  } as unknown as McpDeps;
+  const noTransfer = {
+    ...deps(),
+    afterPay: () => ({
+      ...deps().afterPay!()!,
+      proof: (input: never) => readPaymentProof(input, { readers: { evm: () => ({ getChainId: async () => 8453, getTransactionReceipt: async () => ({ status: "success", blockNumber: 1n, logs: [] }) }) as never } }),
+    }),
+  } as unknown as McpDeps;
   const PAYER = "0x2222222222222222222222222222222222222222";
   const own = (d: McpDeps): McpDeps => {
     const afterPay = d.afterPay!;
@@ -536,7 +558,9 @@ test("総ざらい: /mcp/pay の文が名指す欄は、同じ答えの中に全
     ["2 つのチェーン・pay", twoChains, CHECK, { url: URL_A, ...SENT }],
     ["2 つのチェーン・条件なし", twoChains, CHECK, { url: URL_A }],
     ["別の網が BLOCK", deps({ elsewhere: true }), CHECK, { url: URL_A, ...SENT }],
-    ["掲載の無い網", { ...deps({ elsewhere: true }), deliveredOnNetwork: async () => null } as unknown as McpDeps, CHECK, { url: URL_A, network: "celo" }],
+    ["掲載の無い網", unmatched("ALLOW", null), CHECK, { url: URL_A, network: "celo" }],
+    ["掲載の無い網・届いた・別の網が BLOCK", unmatched("BLOCK", { delivered_date: "2026-12-20", pay_to: PAYEE, tx_hash: TX, explorer_url: `https://celoscan.io/tx/${TX}`, record_url: `https://vet402.com/observatory/e/${SIBLING}` }), CHECK, { url: URL_A, network: "celo" }],
+    ["別の method だけ", otherMethod, CHECK, { url: URL_A, method: "GET" }],
     ["記録なし", deps({ known: false }), CHECK, { url: "https://nobody.example/x" }],
     ["BLOCK", deps({ verdict: "BLOCK" }), CHECK, { url: URL_A, ...SENT }],
     ["WARN", deps({ verdict: "WARN" }), CHECK, { url: URL_A, ...SENT }],
@@ -562,6 +586,8 @@ test("総ざらい: /mcp/pay の文が名指す欄は、同じ答えの中に全
     ["支払い後・URL なし", listedAt(PAYEE), AFTER, paid],
     ["支払い後・payer が違う", deps(), AFTER, { ...paid, payer: PAYEE }],
     ["支払い後・自社の購入", own(listedAt(PAYEE)), AFTER, paid],
+    ["支払い後・402 の今の条件", { ...listedAt(PAYER), afterPay: () => ({ ...listedAt(PAYER).afterPay!()!, asksNow: async () => ({ read_at: "2026-12-28T00:00:00.000Z", network: BASE, pay_to: PAYEE, asset: USDC, amount: "10000" }) }) } as unknown as McpDeps, AFTER, { ...paid, url: URL_A }],
+    ["支払い後・送金なし", noTransfer, AFTER, paid],
     ["支払い後・まだ見つからない", deps({ known: false }), AFTER, paid],
     ["支払い後・断り", deps(), AFTER, { network: BASE }],
     ["確認・断り", deps(), CHECK, { url: "http://seller.example/x" }],
