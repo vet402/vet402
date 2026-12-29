@@ -267,11 +267,17 @@ test("購入の行の読み取り: catalogRequired は形が崩れていれば n
 });
 
 test("支払う前の答え: l2_example_mismatch の WARN は、欠けたキーを読んで確かめる 1 手を書く", () => {
-  const next = (codes: string[]) =>
-    beforePaySummary({ recommendation: "WARN", reason_codes: codes, verified_terms: null, reasons: [], delivery: null, verified_pay_to_by_network: [], pay_to_flags: [], not_in_catalog: false } as never).next;
+  // 比べる条件の記録がある時と無い時で、答えの分かれ道が違う（before-pay.ts の WARN の 2 つ）。
+  const terms = { pay_to: "0x" + "a".repeat(40), asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "1000", decimals: 6, network: "eip155:8453", scheme: "exact", verified_at: "2026-12-29T00:00:00.000Z" };
+  const next = (codes: string[], verified_terms: unknown) =>
+    beforePaySummary({ recommendation: "WARN", reason_codes: codes, verified_terms, reasons: [], delivery: null, verified_pay_to_by_network: [], pay_to_flags: [], not_in_catalog: false } as never).next;
   const step = "Read facts.l2.missing_keys in the decision and check that your agent can work without those keys.";
-  assert.ok(next(["l2_mismatch", "l2_example_mismatch"]).includes(step));
-  assert.ok(!next(["l2_mismatch", "l2_mismatch_unexplained"]).includes(step));
+  for (const t of [null, terms]) {
+    const said = next(["l2_mismatch", "l2_example_mismatch"], t);
+    assert.ok(said.includes(step), said);
+    assert.match(said, /Another seller: GET \/api\/v1\/find/);
+    assert.ok(!next(["l2_mismatch", "l2_mismatch_unexplained"], t).includes(step));
+  }
 });
 
 test("理由の文はキーの名前を持たない（名前は facts.l2.missing_keys のデータ）・公開の文の書き方", () => {
