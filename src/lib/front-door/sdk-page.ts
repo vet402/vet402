@@ -10,7 +10,7 @@ import { SITE_URL } from "@/lib/site-url";
 /** tests/sdk-docs-facts-1228.test.ts が、公開中の package の型で検査し、答えの届き方ごとに動かす。 */
 export const SDK_PAGE_EXAMPLE = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
 
-// Create once. Absolute, so other folders find it
+// Create once, with an absolute path
 const paymentJournal = createFilePaymentJournal("/home/me/payments");
 const result = await safePay("https://api.example.com/v1/quote", undefined, {
   account,
@@ -49,11 +49,11 @@ ${SDK_PAGE_EXAMPLE}
 
 ## Retries
 
-One \`idempotencyKey\` per purchase. Keep the \`createFilePaymentJournal\` folder. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can. One worker per job.
+Use one \`idempotencyKey\` per purchase. Keep the \`createFilePaymentJournal\` folder. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can. One worker per job.
 
 ## Free calls
 
-At the limit nothing is signed (\`degraded\`, \`keyless_daily_limit\`). Pass \`apiKey\` (/signup). One call per seller it checks. ${freeRangeSentence()}
+At the limit nothing is signed (\`degraded\`, \`keyless_daily_limit\`). Pass \`apiKey\` (/signup). One free call per seller it checks. ${freeRangeSentence()}
 
 /docs/safe-pay.md
 `;
