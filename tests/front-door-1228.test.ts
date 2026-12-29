@@ -26,8 +26,10 @@ import { apiRoutesFromOpenApi, renderApiRoutesModule } from "@/lib/front-door/ap
 import { routeIsOff } from "@/lib/docs/off-routes";
 import { API_ROUTES } from "@/lib/front-door/api-routes.generated";
 import { didYouMean, safeApiPath } from "@/lib/front-door/did-you-mean";
-import { CHECK_EXAMPLE_URL, renderEntryMarkdown } from "@/lib/front-door/entry";
+import { CHECK_EXAMPLE_URL, CHECK_TEXT_CURL, renderEntryMarkdown } from "@/lib/front-door/entry";
 import { RecordsUnavailable, treeToMarkdown } from "@/app/docs/md/tree";
+import { NOT_FOUND_TEXT } from "@/lib/front-door/not-found-text";
+import { matchLine } from "@/lib/url-prefix/answer";
 import { checkParamHint, findParamHint } from "@/lib/front-door/param-hint";
 import { DOCS_MD_PAGES, ENTRY_ALIASES, ENTRY_PATH, markdownPathFor, NEGOTIATED_HEADER } from "@/lib/front-door/paths";
 import { renderSdkMarkdown } from "@/lib/front-door/sdk-page";
@@ -60,13 +62,36 @@ test("入口は 1,000 トークン以内で、check・頭に付ける形・find�
     freeRangeSentence(),
   ])
     assert.ok(md.includes(must), must);
-  // 最初の呼び方は、読み始めてすぐ（300 トークン以内）に出る
-  assert.ok(tokens(md.slice(0, md.indexOf(CHECK_CURL))) <= 300);
+  // 最初の呼び方は、読み始めてすぐ（60 トークン以内）に出る
+  assert.ok(tokens(md.slice(0, md.indexOf(CHECK_TEXT_CURL))) <= 60);
+});
+
+test("最初に勧める呼び方は短い文の答え。JSON は後ろで、入口と短い答えの合計は 6,000 バイト以内", () => {
+  assert.equal(CHECK_TEXT_CURL, "curl -sL 'https://vet402.com/https://api.exa.ai/search'");
+  const md = renderEntryMarkdown();
+  // 2026-12-29 の前の頁は 3,285 バイト。短い答えは、? を捨てた長い形でも 1,514 バイト（本番の実測）。
+  assert.ok(Buffer.byteLength(md) < 3285, String(Buffer.byteLength(md)));
+  for (const [n, t] of [["entry", md], ["llms", read("public/llms.txt")], ["404", NOT_FOUND_TEXT], ["api", renderApiMarkdown()]] as const) {
+    const [short, json] = [t.indexOf(CHECK_TEXT_CURL), t.indexOf("/api/v1/check")];
+    assert.ok(short >= 0 && json >= 0 && short < json, n);
+    // ? のある URL は短い形では調べられない。JSON へ送る文が要る。
+    assert.match(t, /URL with a \?|If it has a \?, use the JSON call\./, n);
+  }
+  // 見本と、語ごとの読み方が、呼び方のすぐ後・JSON の前に並ぶ
+  const at = [CHECK_TEXT_CURL, "Keep -L", "ALLOW. <reason>", "- ALLOW: ", "- WARN: ", "BLOCK: ", "- NO RECORD or NO VERDICT", "- NOT CHECKED or status other than 200: do not pay.", "- CHECK THE FULL URL: this is about a shorter address.", CHECK_CURL].map((w) => md.indexOf(w));
+  assert.ok(at.every((v, i) => v >= 0 && (i === 0 || v > at[i - 1]!)), at.join(","));
+});
+
+test("短い答えの額は 402 と同じ桁。入口と llms.txt は、そのまま比べると言う", () => {
+  const usd1 = "0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d";
+  assert.match(matchLine({ network: "eip155:56", asset: usd1, amount: "200000" })!, /^In the 402: eip155:56, asset \S+, amount 200000000000000000\./);
+  assert.equal(matchLine(null), null);
+  assert.match(read("public/llms.txt"), /The amount in its "In the 402" line is already in the units of the 402, so use it as is\. Without that line, or when its Next line says hold, hold the payment and ask your user\. When Next says do not pay, do not pay\./);
 });
 
 test("入口の答えの見本の行の名前は、頭に付ける形の本物の答えと同じ", () => {
   const src = read("src/lib/url-prefix/answer.ts");
-  for (const label of ["Last delivery: ", "Paid tests: ", "Price: ", "Next: ", "Record: ", "JSON: "]) {
+  for (const label of ["Last delivery: ", "Paid tests: ", "Price: ", "In the 402: ", "Next: ", "Record: ", "JSON: "]) {
     assert.ok(renderEntryMarkdown().includes(`\n${label}`), label);
     assert.ok(src.includes(label), `answer.ts: ${label}`);
   }
@@ -110,7 +135,7 @@ test("無料の範囲の 1 文は llms.txt・check-a-seller・入口・SDK の�
 
 test("llms.txt は題名のすぐ後の 300 トークンで check・頭に付ける形・find が使い始められる", () => {
   const t = read("public/llms.txt");
-  assert.equal(t.split("\n")[2], "To check a URL before paying: GET https://vet402.com/api/v1/check?url=<encoded URL>");
+  assert.equal(t.split("\n")[2], "To check a URL before paying: curl -sL 'https://vet402.com/https://api.exa.ai/search', or open that address, with your URL at the end. The answer is a few lines of text.");
   const head = t.slice(0, 990);
   for (const must of ["/https://api.exa.ai/search", "/api/v1/find?q=", "/api/v1/after-pay with JSON"]) assert.ok(head.includes(must), must);
 });
@@ -332,7 +357,8 @@ test("URL を差し込む curl の例は単一引用符だけ", () => {
   const files = ["src/app/docs", "src/components/docs", "src/lib/docs", "src/lib/front-door", "src/app/x402", "src/lib/x402", "src/lib/connect"].flatMap(walk);
   for (const f of [...files, "public/llms.txt", "README.md", "docs/quickstart.md", "src/lib/api/check-handler.ts"]) assert.deepEqual(unsafeCurls(read(f)), [], f);
   for (const text of [renderEntryMarkdown(), renderApiMarkdown(), renderSdkMarkdown()]) assert.deepEqual(unsafeCurls(text), []);
-  assert.match(renderEntryMarkdown(), /--data-urlencode 'url=[^']+'[\s\S]*%27/);
+  // 2026-12-29: 最初の呼び方が頭に付ける形になったので、注意もそのすぐ後（JSON の呼び方より前）に在る
+  assert.match(renderEntryMarkdown(), /^```\ncurl -sL 'https:\/\/vet402\.com\/https:[^']+'\n```\nKeep -L and the single quotes\. No API key in the URL\. Write ' as %27\.\n[\s\S]*--data-urlencode 'url=/m);
   assert.match(read("public/llms.txt").slice(0, 500), /--data-urlencode 'url=[^']+'.*%27/);
 });
 
@@ -400,10 +426,12 @@ test("robots: 頼みで読む物は勧めている口を読め、一括の巡回
 test("払ってよいのは ALLOW だけだと、入口と llms.txt の先頭の両方が言う", () => {
   const head = read("public/llms.txt").split("\n## ")[0]!;
   for (const [n, t] of [["entry", renderEntryMarkdown()], ["llms", head]] as const) {
-    for (const re of [/not_in_catalog/, /\bnull\b/, /NO RECORD/, /NOT CHECKED/, /CHECK THE FULL URL/, /first word of ALLOW means the same as ALLOW above: match the 402 before you pay\./, /A 429 for the minute limit clears after a minute/, /asset, network and amount/, /status other than 200/, /A 402 from vet402\.com is about vet402's own/, /no clearance to pay\./]) assert.match(t, re, `${n} ${re}`);
+    for (const re of [/not_in_catalog/, /\bnull\b/, /NO RECORD/, /NOT CHECKED/, /CHECK THE FULL URL/, /A 429 for the minute limit clears after a minute/, /asset, network and amount/, /status other than 200/, /A 402 from vet402\.com is about vet402's own/, /no clearance to pay\./]) assert.match(t, re, `${n} ${re}`);
     assert.ok(t.includes(NO_RECORD_STEP), n);
     assert.doesNotMatch(t, /fine to pay/i);
   }
+  // llms.txt は JSON の欄で ALLOW を言うので、短い答えの ALLOW も同じだと足す。入口は短い答えの ALLOW を直に言う（下の全文の固定）。
+  assert.match(head, /first word of ALLOW means the same as ALLOW above: match the 402 before you pay\./);
   // 1 語目の一覧が、頭に付ける形の実物の語と合う
   const answers = read("src/lib/url-prefix/answer.ts");
   for (const w of ["NO RECORD", "NO VERDICT", "NOT CHECKED", "CHECK THE FULL URL"]) {
@@ -413,8 +441,7 @@ test("払ってよいのは ALLOW だけだと、入口と llms.txt の先頭の
   assert.match(renderEntryMarkdown(), /Do not pay again on any value of `summary\.do`\. A failed payment can still settle\. Sign again only after it expired and a later finalized block shows it unused \(EVM: authorizationState false\)\./);
 });
 
-test("find を案内する所は、払う前の check も言う", async () => {
-  const { NOT_FOUND_TEXT } = await import("@/lib/front-door/not-found-text");
+test("find を案内する所は、払う前の check も言う", () => {
   assert.match(NOT_FOUND_TEXT, /find\?q=\S+ Check the one you pick before you pay\./);
   assert.match(renderApiMarkdown(), /find\?q=[^`]+`\. Check the one you pick before you pay\./);
   assert.match(didYouMean("/api/v1/search", "GET")!.about, /Check the one you pick with \/api\/v1\/check before you pay\./);
@@ -451,8 +478,11 @@ test("OPTIONS は accept を */* にして渡す（頁の 400 でなく、文字
 });
 
 test("入口の ALLOW の行は全文で固定する（倍率・asset・止まる網のどれかが変われば落ちる）", () => {
-  const line = renderEntryMarkdown().split("\n").find((l) => l.startsWith("- ALLOW:"));
-  assert.equal(line, "- ALLOW: pay when recipient, asset, network and amount in the 402 you hold match `verified_terms`. A lower amount passes. Its `amount` has 6 decimals: multiply by 10^12 on BNB Chain and by 10 on Stellar. Use it as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. On any other network, Hedera and XRPL included, or when `verified_terms` is null, hold the payment and ask your user. If they differ, do not pay.");
+  const lines = renderEntryMarkdown().split("\n").filter((l) => /^(?:- ALLOW:|On ALLOW)/.test(l));
+  assert.deepEqual(lines, [
+    "- ALLOW: pay when recipient, asset, network and amount match the 402 you hold. Use the amount as is. A lower amount passes. If they differ, do not pay. No `In the 402` line: hold and ask. `Next` says hold or do not pay: do that.",
+    "On ALLOW match `verified_terms`. `amount` has 6 decimals: times 10^12 on BNB Chain, times 10 on Stellar, as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. Hedera, XRPL, any other network or null `verified_terms`: hold and ask.",
+  ]);
 });
 
 test("ホームの curl: 貼った URL の単一引用符は %27 になる", async () => {
