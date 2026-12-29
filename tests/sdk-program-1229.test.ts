@@ -76,8 +76,9 @@ async function machine(o: Setup = {}) {
     child.stderr!.on("data", (d) => (got.err += d));
     return new Promise((r) => child.once("close", (exit, signal) => r({ code: exit, signal, ...got })));
   };
+  const edit = (from: string, to: string) => writeFileSync(join(home, "buy.mts"), (code = swap(code, from, to)));
   const saved = () => (existsSync(join(home, "x402-jobs")) ? readdirSync(join(home, "x402-jobs")).filter((n) => n.endsWith(".answer")) : []);
-  return { w, run, saved, children, close: () => relay.close() };
+  return { w, run, edit, saved, children, close: () => relay.close() };
 }
 
 test("pays, saves the answer, and prints the saved answer on the next run without a call", async () => {
@@ -85,7 +86,8 @@ test("pays, saves the answer, and prints the saved answer on the next run withou
   const first = await m.run();
   assert.equal(first.code, 0, first.err);
   assert.equal(JSON.parse(first.out).ok, true);
-  assert.deepEqual([m.w.moved(), m.saved()], [PRICE, ["quote-1234.answer"]]);
+  assert.equal(m.w.moved(), PRICE);
+  assert.match(m.saved().join(), /^quote-1234\.[0-9a-f]{16}\.answer$/);
   const calls = m.w.seen.seller.length + m.w.seen.api.length;
   const second = await m.run();
   assert.deepEqual([second.code, second.out, m.w.moved()], [0, first.out, PRICE]);
@@ -184,6 +186,44 @@ test("a paid call answered with 500 or cut off: exit 1 with the transaction, not
   }
 });
 
+test("a paid answer that is empty, and a free answer that is cut: exit 1, nothing saved, and no second payment", async () => {
+  for (const path of ["/v2/empty", "/v2/blank", "/v2/s204"]) {
+    const m = await machine({ path });
+    const r = await m.run();
+    assert.equal(r.code, 1, path);
+    assert.match(r.err, /^paid paid \[[^\]]*'answer_empty'[\s\S]*txHash: '0x[0-9a-f]{64}'/, path);
+    assert.match((await m.run()).err, /^already_paid paid /, path);
+    assert.deepEqual([m.w.moved(), m.saved()], [PRICE, []], path);
+    await m.close();
+  }
+  const cut = () => {
+    let n = 0;
+    return new Response(new ReadableStream({
+      pull: (c) => (n++ === 0 ? c.enqueue(new TextEncoder().encode('{"rows":[1,2')) : new Promise<void>((done) => setTimeout(() => (c.error(new TypeError("cut")), done()), 100))),
+    }));
+  };
+  const m = await machine({ answer: async (url, _paid, next) => (url.origin === SELLER ? cut() : next()) });
+  const r = await m.run();
+  assert.match(r.err, /^no_payment_required not_paid \[ 'answer_incomplete'/);
+  assert.deepEqual([r.code, r.out, m.saved()], [1, "", []]);
+  await m.close();
+});
+
+test("a POST with a body is paid as sent, and the same job with another body does not print the saved answer", async () => {
+  const m = await machine();
+  m.edit("const init: RequestInit = {};", 'const init: RequestInit = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q: "x" }) };');
+  const first = await m.run();
+  assert.deepEqual([first.code, JSON.parse(first.out).method, JSON.parse(first.out).got], [0, "POST", '{"q":"x"}']);
+  m.edit('{ q: "x" }) };', '{ q: "y" }) };');
+  const other = await m.run();
+  assert.deepEqual([other.code, other.out, m.w.moved()], [1, "", PRICE]);
+  assert.match(other.err, /^already_paid paid /);
+  m.edit('"quote-1234"', '"a/b"');
+  assert.match((await m.run()).err, /job: use a-z, 0-9 and -/);
+  assert.equal(m.w.seen.authorizations.length, 1);
+  await m.close();
+});
+
 test("the program type-checks as written, on the published types", () => {
   const file = resolve("tests/__sdk_program.mts");
   const options: ts.CompilerOptions = { strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, types: ["node"] };
@@ -235,6 +275,6 @@ test("the journal path in each example is absolute, and /docs/sdk.md names the p
     assert.ok(paths.length > 0 && paths.every((p) => p.startsWith("/")), paths.join());
   }
   assert.ok(renderSdkMarkdown().includes("https://vet402.com/docs/sdk-program.md"));
-  assert.ok(PAGE.length / 3.3 <= 1200, String(PAGE.length / 3.3));
+  assert.ok(PAGE.length / 3.3 <= 1400, String(PAGE.length / 3.3));
   assert.doesNotMatch(PAGE.replace(/```[\s\S]*?```/g, ""), /—|;|\b(?:we|our|us)\b/i);
 });

@@ -16,6 +16,7 @@
  ],
  "stop": [
   "Do not pay again under a new `job`.",
+  "Another user or `HOME`, or a deleted `dir`: finds no earlier payment and pays again.",
   "A repeat with another idempotencyKey, with one the first call did not have, or without the one it had does not find the earlier payment and can pay twice.",
   "Do not pay again.",
   "On \"paid\" do not pay again.",
