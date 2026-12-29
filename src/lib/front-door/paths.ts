@@ -14,8 +14,8 @@ import { ACCEPTS_HTML_PATTERN } from "./accept";
 export const ENTRY_PATH = "/index.md";
 export const ENTRY_ALIASES = ["/index.html.md", "/AGENTS.md", "/skill.md"] as const;
 
-/** /docs/<page>.md で読める頁。index は /docs.md。sdk は文字だけの頁で HTML 版は無い。 */
-export const DOCS_MD_PAGES = ["index", "api", "mcp", "safe-pay", "receipts", "after-payment", "catalogs", "sdk"] as const;
+/** /docs/<page>.md で読める頁。index は /docs.md。sdk と sdk-program は文字だけの頁で HTML 版は無い。 */
+export const DOCS_MD_PAGES = ["index", "api", "mcp", "safe-pay", "receipts", "after-payment", "catalogs", "sdk", "sdk-program"] as const;
 export type DocsMdPage = (typeof DOCS_MD_PAGES)[number];
 
 /** Accept で選ばれた答えだと route に伝える印。付いていたら no-store で返す（同じ URL に HTML もあるため）。 */
@@ -44,7 +44,7 @@ export function namedRecordMarkdownPath(pathname: string): string | null {
 }
 
 /** .md だけが在り、同じ住所の頁が無い物と、人のブラウザを送る頁。道具には .md と同じ文字を返す。 */
-export const TEXT_ONLY_PAGES: Readonly<Record<string, string>> = { "/docs/sdk": "/docs/safe-pay" };
+export const TEXT_ONLY_PAGES: Readonly<Record<string, string>> = { "/docs/sdk": "/docs/safe-pay", "/docs/sdk-program": "/docs/safe-pay" };
 
 /**
  * 文字だけの版が無い公開の頁。`<頁>.md` には、同じ住所から .md を取れば頁が開くと案内する（src/proxy.ts）。
