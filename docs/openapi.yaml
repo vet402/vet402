@@ -14552,10 +14552,9 @@ components:
           type: number
           nullable: true
           description: |
-            `l1_7d.request_errors` / `l1_7d.attempts`, in percent: L1 attempts
-            whose run did not complete inside vet402. Leaves out a
-            `request_error` where the second unpaid request got an answer
-            without a 402 on the same terms.
+            `l1_7d.request_errors` / `l1_7d.attempts`: L1 attempts
+            whose run did not complete inside vet402. Leaves out
+            rows whose second unpaid answer had no 402 on the same terms.
             Not the held share of the ledger export and not the "vet402's
             side" column of /sellers, which count different things.
         l1_7d:
@@ -14566,7 +14565,7 @@ components:
             same 7 days, so the three similar-sounding figures can be told
             apart. `attempts`: every L1 row attempted in the last 7 days, any
             status. `request_errors`: of those, `request_error` or
-            `in_flight`, minus rows left out above. `signed`: rows where vet402 signed
+            `in_flight`, minus those left out. `signed`: rows vet402 signed
             (settled, settle_failed, delivered_no_receipt,
             settle_claimed_unverifiable, settle_claimed, settle_claim_refuted).
             `held`: of the signed rows, those with a `held_reason` in the

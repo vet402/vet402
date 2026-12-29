@@ -6565,7 +6565,7 @@
             "type": "number"
           },
           "l1_7d": {
-            "description": "Counts behind `l1_probe_error_rate_pct`, and the held rows of the\nsame 7 days, so the three similar-sounding figures can be told\napart. `attempts`: every L1 row attempted in the last 7 days, any\nstatus. `request_errors`: of those, `request_error` or\n`in_flight`, minus rows left out above. `signed`: rows where vet402 signed\n(settled, settle_failed, delivered_no_receipt,\nsettle_claimed_unverifiable, settle_claimed, settle_claim_refuted).\n`held`: of the signed rows, those with a `held_reason` in the\nledger export. Since 2026-09-29.\n",
+            "description": "Counts behind `l1_probe_error_rate_pct`, and the held rows of the\nsame 7 days, so the three similar-sounding figures can be told\napart. `attempts`: every L1 row attempted in the last 7 days, any\nstatus. `request_errors`: of those, `request_error` or\n`in_flight`, minus those left out. `signed`: rows vet402 signed\n(settled, settle_failed, delivered_no_receipt,\nsettle_claimed_unverifiable, settle_claimed, settle_claim_refuted).\n`held`: of the signed rows, those with a `held_reason` in the\nledger export. Since 2026-09-29.\n",
             "nullable": true,
             "properties": {
               "attempts": {
@@ -6590,7 +6590,7 @@
             "type": "object"
           },
           "l1_probe_error_rate_pct": {
-            "description": "`l1_7d.request_errors` / `l1_7d.attempts`, in percent: L1 attempts\nwhose run did not complete inside vet402. Leaves out a\n`request_error` where the second unpaid request got an answer\nwithout a 402 on the same terms.\nNot the held share of the ledger export and not the \"vet402's\nside\" column of /sellers, which count different things.\n",
+            "description": "`l1_7d.request_errors` / `l1_7d.attempts`: L1 attempts\nwhose run did not complete inside vet402. Leaves out\nrows whose second unpaid answer had no 402 on the same terms.\nNot the held share of the ledger export and not the \"vet402's\nside\" column of /sellers, which count different things.\n",
             "nullable": true,
             "type": "number"
           },
