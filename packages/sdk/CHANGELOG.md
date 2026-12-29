@@ -1,5 +1,9 @@
 # @vet402/sdk
 
+## Unreleased
+
+- New entry `@vet402/sdk/wallet` to read a wallet file on this computer. `readWalletKeyFile` refuses a file that is missing, a link, open to others, or broken. `readWalletStatus` returns the USDC balance on Base, the spending limits, the amount used in the last 24 hours, what can be spent now, and the payments that are not confirmed yet. It signs nothing, takes no lock and changes no file. A value that could not be read is `null`, never 0. `formatWalletStatus` writes the same figures as text.
+
 ## 0.15.1
 
 - The package description, the keywords and the start of the README name what the package does in the words people search for.

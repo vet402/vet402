@@ -79,7 +79,7 @@ Neither means "they are bad".
 
 ## Install
 
-The stdio server `@vet402/mcp-server` in this repository exposes 11 tools. The hosted MCP
+The stdio server `@vet402/mcp-server` in this repository exposes 12 tools. The hosted MCP
 server exposes 14 tools (listed at https://vet402.com/docs/mcp). The 2026-09 submission
 counts are in [`docs/history/2026-09-submission.md`](./docs/history/2026-09-submission.md).
 **Building from the repo is the route this runbook walks, and the
@@ -210,7 +210,7 @@ no signature exists.
 ### 3. The MCP server over stdio, listing the tool
 
 ```bash
-# live: expect .[0].result.tools | map(.name) == ["check_agent_trust","check_wallet_trust","check_payee_trust","explain_trust_score","audit_seller_code","attest_x402_payment","check_resource_decision","diagnose_x402_url","pay_if_trusted","find_and_pay","safe_pay"]
+# live: expect .[0].result.tools | map(.name) == ["check_agent_trust","check_wallet_trust","check_payee_trust","explain_trust_score","audit_seller_code","attest_x402_payment","check_resource_decision","diagnose_x402_url","pay_if_trusted","find_and_pay","safe_pay","wallet_status"]
 cd packages/mcp-server && printf '%s\n%s\n%s\n' \
  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"judge","version":"0"}}}' \
  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
@@ -218,12 +218,12 @@ cd packages/mcp-server && printf '%s\n%s\n%s\n' \
  | VOUCH_API_KEY=dummy node dist/index.js | tail -1
 ```
 
-Returns eleven tools:
+Returns twelve tools:
 
 ```
 check_agent_trust, check_wallet_trust, check_payee_trust, explain_trust_score,
 audit_seller_code, attest_x402_payment, check_resource_decision, diagnose_x402_url,
-pay_if_trusted, find_and_pay, safe_pay
+pay_if_trusted, find_and_pay, safe_pay, wallet_status
 ```
 
 `pay_if_trusted` input schema: `resourceId, resource, payee, amountUsd, method, body, headers, max_content_chars, allow_repeat_payment, maxPerTxUsd, policy, onUnresolved`
@@ -878,5 +878,5 @@ Stated plainly, because a SKILL.md that oversells is worse than none.
 |---|---|
 | **Evidence policy on the MCP tool** | Since 2026-09-06: `policy.requireVet402Allow` and `policy.evidence` (`source`, `minSubgraphReceipts`, `minL1Deliveries`) are tool inputs; the Graph key comes from `GRAPH_API_KEY`. See **`pay_if_trusted` with The Graph evidence**. |
 | **The uncatalogued-seller path in MCP** | Since 2026-09-06: when `resource` is given, a `/decision` 404 is handed to `payOrRefuse`, which judges from the 402 `payTo`, the payee score for that address and the caller's evidence floors (I23). Without `resource` a 404 still refuses with `evidence_unavailable`. See **Paying a seller outside the catalogue — live**. |
-| **npm publish** | The stdio server `@vet402/mcp-server` in this repository exposes 11 tools. The hosted MCP server exposes 14 tools (listed at https://vet402.com/docs/mcp). The 2026-09 submission counts are in [`docs/history/2026-09-submission.md`](./docs/history/2026-09-submission.md). This runbook and the plugin still build from the repo. |
+| **npm publish** | The stdio server `@vet402/mcp-server` in this repository exposes 12 tools. The hosted MCP server exposes 14 tools (listed at https://vet402.com/docs/mcp). The 2026-09 submission counts are in [`docs/history/2026-09-submission.md`](./docs/history/2026-09-submission.md). This runbook and the plugin still build from the repo. |
 | **The hosted MCP gateway** | Two MCP surfaces, two roles. The Bazantic gateway (`https://2vjhqfgvw5dt5lja2zpjsjwrem.bazgateway.com/mcp`, Recipe `x402-payee-verification-via-vet402-gateway`) fronts vet402's REST API as **57 tools** (`tools/list`, measured 2026-09-06) — for discovery and key-free reads, use the hosted server at `https://vet402.com/mcp` (14 tools) or the REST API. `pay_if_trusted` is the one tool that holds a signer, and it is **only** in this package over stdio, not on the gateway. |

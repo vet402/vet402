@@ -569,12 +569,33 @@ const r = await payOrRefuse({
 ### The `./ens` subpath
 
 `@vet402/sdk/ens` exports the ENSIP-29 gate on its own: `checkEnsOffer`, `assertEnsAttestationPolicy`,
-`compareOfferToAccept`, the attestation codec and the ENS readers. It is the only entry that imports
-`viem`, so install `viem` to use it. The package root never loads it.
+`compareOfferToAccept`, the attestation codec and the ENS readers. It imports `viem` when it loads,
+so install `viem` to use it. The package root never loads it.
 
 ```ts
 import { checkEnsOffer } from "@vet402/sdk/ens"
 ```
+
+## The wallet on this computer
+
+`@vet402/sdk/wallet` reads a wallet file and reports what it holds and what can be spent now. It signs nothing and
+changes no file. Reading a key needs `viem`.
+
+```ts
+import { formatWalletStatus, readWalletStatus, walletPaths } from "@vet402/sdk/wallet";
+import { homedir } from "node:os";
+
+const { keyFile, rulesFile, spendDir } = walletPaths(homedir());
+const status = await readWalletStatus({ keyFile, rulesPath: rulesFile, spendDir });
+console.log(formatWalletStatus(status));
+```
+
+- The key file is one line, `0x` and 64 hex digits, with the permissions 600 or 400. Any other file is refused, and
+  `readWalletStatus` then throws a `WalletFileError` with a `reason` such as `wallet_file_unsafe`.
+- A value that could not be read is `null` with a code in `problems`. It does not mean zero.
+- `can_spend_usd` is the smaller of the balance and what the spending limits leave for the last 24 hours. Limits for one
+  seller, host or resource are not part of it.
+- The balance is read from `rpcUrl`, or from a public RPC of Base. The operator of that RPC sees the address.
 
 ## A `beforePay` hook (0.10.11)
 
