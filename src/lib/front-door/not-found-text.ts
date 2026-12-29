@@ -4,9 +4,9 @@ import { SHORT_FIND_EXAMPLE, SHORT_FIND_FORM, SHORT_TX_FORM } from "@/lib/short-
 import { CHECK_TEXT_CURL, FIND_EXAMPLE_URL } from "./entry";
 
 const WHERE_TO_GO = `Start here: ${SITE_URL}/index.md
-Check a URL before paying: ${CHECK_TEXT_CURL}
-As JSON, or for a URL with a ? or a second //: GET ${SITE_URL}/api/v1/check?url=<encoded URL>
-Find a seller for a job: GET ${FIND_EXAMPLE_URL} Check the one you pick before you pay.
+Check before paying: ${CHECK_TEXT_CURL}
+JSON, or for a URL with a ? or a second //: GET ${SITE_URL}/api/v1/check?url=<encoded URL>&method=<yours>
+Find a seller: GET ${FIND_EXAMPLE_URL} Check the one you pick before you pay.
 As text: ${SHORT_FIND_FORM}, like ${SHORT_FIND_EXAMPLE}
 After you paid: ${SHORT_TX_FORM}
 API routes: ${SITE_URL}/docs/api.md

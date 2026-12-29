@@ -78,6 +78,8 @@ test("最初に勧める呼び方は短い文の答え。JSON は後ろ。頁は
     // ? から後ろは捨てられ、2 つ目の // は 1 つに畳まれる。JSON へ送る文が要る。
     assert.match(t, n === "entry" ? /^Your URL goes last\. If it has a \? or a second \/\/, use the JSON call\.$/m : /for a URL with a \? or a second \/\//i, n);
   }
+  assert.match(read("public/llms.txt"), /ALLOW: pay when you send its Method and recipient, asset, network and amount match the 402 you hold\./);
+  for (const x of [read("public/llms.txt"), NOT_FOUND_TEXT, renderApiMarkdown()]) assert.match(x, /method=<yours>/);
   // 見本と、語ごとの読み方が、呼び方のすぐ後・JSON の前に並ぶ
   const at = [CHECK_TEXT_CURL, "Keep -L", "ALLOW. <reason>", "- ALLOW: ", "- WARN: ", "BLOCK: ", "- NO RECORD or NO VERDICT", "- NOT CHECKED or status other than 200: do not pay.", "- CHECK THE FULL URL: do not pay on it. Use the JSON call.", CHECK_CURL].map((w) => md.indexOf(w));
   assert.ok(at.every((v, i) => v >= 0 && (i === 0 || v > at[i - 1]!)), at.join(","));
@@ -482,7 +484,7 @@ test("OPTIONS は accept を */* にして渡す（頁の 400 でなく、文字
 test("入口の ALLOW の行は全文で固定する（倍率・asset・止まる網のどれかが変われば落ちる）", () => {
   const lines = renderEntryMarkdown().split("\n").filter((l) => /^(?:- ALLOW:|Add `-d method)/.test(l));
   assert.deepEqual(lines, [
-    "- ALLOW: pay when you send that `Method` and recipient, asset, network and amount match the 402 you hold. Use the `In the 402` amount as is. A lower amount passes. If they differ, do not pay. No `In the 402` line: hold and ask. Do what `Next` says.",
+    "- ALLOW: pay when you send that `Method` and recipient, asset, network and amount match the 402 you hold. Use the `In the 402` amount as is. A lower amount passes. If they differ, do not pay. No `Method` or `In the 402` line: hold and ask. Do what `Next` says.",
     "Add `-d method=<yours>`. On ALLOW match `verified_terms`. Its `amount` has 6 decimals: times 10^12 on BNB Chain, times 10 on Stellar, as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. Hedera, XRPL, any other network or null `verified_terms`: hold and ask.",
   ]);
 });

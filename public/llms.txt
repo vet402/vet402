@@ -1,7 +1,7 @@
 # vet402
 
 To check a URL before paying: curl -sL 'https://vet402.com/https://api.exa.ai/search', or open that address, with your URL at the end.
-For a URL with a ? or a second //, for a method other than the one in the answer, or to read fields: GET https://vet402.com/api/v1/check?url=<encoded URL>&method=<yours>, in a shell curl -sG 'https://vet402.com/api/v1/check' --data-urlencode 'url=https://api.exa.ai/search' (keep the single quotes, write a single quote in the URL as %27).
+For a URL with a ? or a second //, for a method other than the one in the answer, or to read fields: GET https://vet402.com/api/v1/check?url=<encoded URL>&method=<yours>, in a shell curl -sG 'https://vet402.com/api/v1/check' --data-urlencode 'url=https://api.exa.ai/search' (keep the single quotes, write a single quote in the URL as %27, add -d method=<yours>).
 The first word of the text is the verdict. ALLOW: pay when you send its Method and recipient, asset, network and amount match the 402 you hold. WARN: hold and ask your user. BLOCK: do not pay.
 To find a seller for a job: GET https://vet402.com/api/v1/find?q=<job in 3 to 80 characters>. Check the one you pick before you pay. As text: https://vet402.com/find/weather
 To check a payment when you hold its transaction hash: POST https://vet402.com/api/v1/after-pay with JSON {"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xYOUR_WALLET","url":"https://api.exa.ai/search"}. Do not pay again on any value of summary.do. As text: https://vet402.com/tx/<network>/<transaction hash>

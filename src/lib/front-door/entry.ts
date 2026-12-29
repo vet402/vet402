@@ -43,7 +43,7 @@ Next: <step>
 Record: <url>
 JSON: <url>
 \`\`\`
-- ALLOW: pay when you send that \`Method\` and recipient, asset, network and amount match the 402 you hold. Use the \`In the 402\` amount as is. A lower amount passes. If they differ, do not pay. No \`In the 402\` line: hold and ask. Do what \`Next\` says.
+- ALLOW: pay when you send that \`Method\` and recipient, asset, network and amount match the 402 you hold. Use the \`In the 402\` amount as is. A lower amount passes. If they differ, do not pay. No \`Method\` or \`In the 402\` line: hold and ask. Do what \`Next\` says.
 - WARN: hold, show your user the reason and record and ask (JSON: \`reason_codes\`, \`record_url\`). BLOCK: do not pay.
 - NO RECORD or NO VERDICT (JSON: \`recommendation\` null or \`not_in_catalog\` true): ${NO_RECORD_STEP}
 - NOT CHECKED or status other than 200: do not pay. A 402 from vet402.com is about vet402's own free limit. A 429 for the minute limit clears after a minute.
