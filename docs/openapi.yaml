@@ -95,7 +95,7 @@ info:
       name: vet402
       category: services-endpoints
       description: >-
-        Independent x402 verification API on Base: seller delivery checks, trust scores,
+        Independent x402 verification API on Base: seller delivery checks, ALLOW, WARN or BLOCK verdicts,
         and a paid RWA facts lane with CDP Bazaar discovery.
       logoUrl: /logos/vet402.png
       websiteUrl: https://vet402.com/docs/api
@@ -2967,7 +2967,7 @@ paths:
       tags: [Observatory]
       summary: "Use /api/v1/check to decide before paying. Use this only when you want no cap per day and will pay 0.002 USDC on Base: did this x402 seller deliver when vet402 paid it"
       description: |
-        Did this x402 seller deliver when vet402 paid it? ALLOW, WARN or BLOCK before your agent pays, from purchases vet402 made with its own money, transaction linked where one exists. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.
+        Did this x402 seller deliver when vet402 paid it? Check a seller's reputation and reliability before payment. The answer is an endpoint delivery record from purchases vet402 made with its own money, transaction linked where one exists, with ALLOW, WARN or BLOCK. It has no 0 to 100 rating and no user reviews. No cap per day, unlike the free check. 0.002 USDC per check on Base, no account. Not charged when vet402 has no record of the URL.
         Send your API key in the Authorization header to apply your own block list, the same way as GET /api/v1/check. This works when you pay with x402. A payment sent in the Authorization header (MPP) leaves no room for a key, so your own block list is not applied.
         The same fields as `GET /api/v1/check` for one seller URL, plus `history`
         (published verdict transitions and correction rows for that seller host,
@@ -4461,7 +4461,7 @@ paths:
       tags: [Observatory]
       summary: Which x402 API will actually deliver for this task
       description: |
-        Which x402 API will actually deliver for this task? Ask in plain words and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ranked by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC on Base. No account, no API key.
+        Which x402 API will actually deliver for this task? Ask in plain words, for example "which weather API delivers", and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ordered by fit and then by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC per search on Base. No account, no API key.
         The same document as `GET /api/v1/find` for one `q` or one `url`. `rule` holds the full
         ranking rule here, so there is no `explain` and no `rule_url`. Optional `pay_network`
         and `pay_asset` work as on `GET /api/v1/find`, and the payment is bound to the whole query string

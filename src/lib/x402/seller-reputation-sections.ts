@@ -19,7 +19,7 @@ export const SELLER_REPUTATION_API = {
     "Key-less GET /api/v1/check and GET /api/v1/resources/{resourceId}/decision return what vet402 recorded when it paid an x402 seller, with ALLOW, WARN, or BLOCK.",
   lead: [
     "An x402 seller reputation read is the JSON vet402 publishes from real purchases: recommendation, delivery counts, reason codes, verified_terms, and recent attempts.",
-    "vet402 does not sell a separate reputation product. The same records back GET /api/v1/check and the hosted MCP tool check_x402_seller.",
+    "The same records back the free GET /api/v1/check, the paid GET /api/v1/paid/check (0.002 USDC per check, no cap per day) and the hosted MCP tool check_x402_seller. None of them returns a 0 to 100 score.",
   ] as const,
   sections: {
     curl: {
