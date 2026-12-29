@@ -543,7 +543,7 @@ test("スイッチ off: 判定の数と理由の文が origin/main と同じ。�
   // 2026-12-30.1 で足した語も main の写しに無い。
   assert.equal(
     exampleKeys,
-    "Each missing key comes from the output example of the seller's 402 and has no required mark in the catalog, and an example is not a required mark.",
+    "Each missing key comes from the output example of the seller's 402, and neither that 402 nor the catalog marks it as required.",
   );
   const { payto_changed_unverified: _u, payto_changed_declared: _d, ...reasonTextOnMain } = expected.texts.reasonText;
   assert.deepEqual(reasonTextBefore, reasonTextOnMain);

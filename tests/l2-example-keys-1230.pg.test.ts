@@ -31,6 +31,8 @@ if (!TEST_DB) {
   const BEFORE = EFFECTIVE - 60_000;
   const HASH = "ab".repeat(32);
   const PAY = "0x00000000000000000000000000000000000000d1";
+  /** 公開面に出てはならない語（402 の節と見本の値に入れておく）。 */
+  const MARK = "l2ex-internal-mark";
   const SCHEMA = { properties: { output: { properties: { example: { required: ["id"], properties: { id: {}, name: {} } } } } } };
 
   const truncate = async () => {
@@ -41,7 +43,7 @@ if (!TEST_DB) {
   after(truncate);
 
   let seq = 0;
-  async function seed(missing: string[], opts: { exampleHash?: string | null; status?: string; path?: string; url?: string; key?: string } = {}) {
+  async function seed(missing: string[], opts: { exampleHash?: string | null; status?: string; path?: string; url?: string; key?: string; liveRequired?: unknown; evidence?: boolean } = {}) {
     const { getDb } = await import("@/lib/db/client");
     const schema = await import("@/lib/db/schema");
     const { resourceId } = await import("@/lib/ids/canonical");
@@ -78,6 +80,20 @@ if (!TEST_DB) {
         payTo: PAY,
         settlementVerifiedAt: at,
         l2Schema: "mismatch",
+        ...(opts.evidence === false
+          ? {}
+          : {
+              challenge402: {
+                document: {
+                  extensions: {
+                    bazaar: {
+                      info: { output: { example: { id: MARK, name: MARK } } },
+                      schema: { properties: { output: { properties: { example: { description: MARK, required: opts.liveRequired ?? ["id"], properties: { id: {}, name: {} } } } } } },
+                    },
+                  },
+                },
+              },
+            }),
         rawResponseMeta: {
           l2: {
             missing,
@@ -153,15 +169,19 @@ if (!TEST_DB) {
   test("入口が同じ結論: 見本だけのキーは WARN、必須・両方・hash の無い行は BLOCK", async (t) => {
     await truncate();
     t.mock.timers.enable({ apis: ["Date"], now: AFTER });
-    for (const [name, missing, exampleHash, want] of [
-      ["見本だけ", ["name"], HASH, "WARN"],
-      ["必須", ["id"], HASH, "BLOCK"],
-      ["両方", ["id", "name"], HASH, "BLOCK"],
-      ["hash なし", ["name"], null, "BLOCK"],
-      ["hash 不一致", ["name"], "ef".repeat(32), "BLOCK"],
+    for (const [name, missing, exampleHash, want, over] of [
+      ["見本だけ", ["name"], HASH, "WARN", {}],
+      ["必須", ["id"], HASH, "BLOCK", {}],
+      ["両方", ["id", "name"], HASH, "BLOCK", {}],
+      ["hash なし", ["name"], null, "BLOCK", {}],
+      ["hash 不一致", ["name"], "ef".repeat(32), "BLOCK", {}],
+      ["402 だけが必須と印している", ["name"], HASH, "BLOCK", { liveRequired: ["name"] }],
+      ["402 の記録が無い", ["name"], HASH, "BLOCK", { evidence: false }],
     ] as const) {
-      const { id, url } = await seed([...missing], { exampleHash });
+      const { id, url } = await seed([...missing], { exampleHash, ...over });
       const all = await entries(id, url);
+      // 公開面に出ない: 判定が読む 402 の節と見本は、どの入口の答えにも載らない。
+      for (const [entry, a] of Object.entries(all)) assert.ok(!/l2ex-internal-mark|live402Output|live_output_|catalogRequired/.test(JSON.stringify(a)), `${name} | ${entry}: 内部の材料が出ない`);
       for (const [entry, a] of Object.entries(all)) {
         assert.equal(a.recommendation, want, `${name} | ${entry} | ${a.reason_codes?.join(",")}`);
         assert.ok(a.reason_codes?.includes("l2_mismatch"), `${name} | ${entry}`);
@@ -207,5 +227,16 @@ if (!TEST_DB) {
     assert.equal(await readHomeVerdictSamples(async () => "WARN"), null);
     t.mock.timers.setTime(AFTER);
     assert.deepEqual((await readHomeVerdictSamples(async () => "WARN"))?.rows.map((r) => r.recommendation), ["WARN"]);
+  });
+
+  test("ホームの見本の行: 目録の必須の印も読み、判定と同じ語の候補にする", async (t) => {
+    await truncate();
+    await seed(["id"]);
+    const { readHomeVerdictSamples } = await import("@/lib/observatory/home-verdict-samples");
+    t.mock.timers.enable({ apis: ["Date"], now: AFTER });
+    assert.deepEqual((await readHomeVerdictSamples())?.rows.map((r) => r.recommendation), ["BLOCK"]);
+    await truncate();
+    await seed(["name"]);
+    assert.deepEqual((await readHomeVerdictSamples())?.rows.map((r) => r.recommendation), ["WARN"]);
   });
 }

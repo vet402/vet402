@@ -63,6 +63,8 @@ export type BeforePayOptions = {
 
 const TERMS = ["network", "pay_to", "asset", "amount"] as const;
 const HOLD = "Hold the payment and ask the person.";
+/** l2_example_mismatch の WARN: 欠けたキー無しで使えるかを呼び手が決める。 */
+const EXAMPLE_KEYS_STEP = "Read facts.l2.missing_keys in the decision and check that your agent can work without those keys.";
 /** 402 をまだ受け取っていない人の 1 手。 */
 const GET_402 = "If you hold none, call the URL once without paying to get it.";
 /** REST の ALLOW。402 をまだ比べていない時の次の 1 手。 */
@@ -219,7 +221,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     return {
       answer: `${HOLD_LEAD} vet402 says WARN. ${lastText(input)}${strength}`,
       do: "compare_first",
-      next: `Treat this as uncertain. reasons says why. ${HOLD} Another seller with a delivered record is the other way.`,
+      next: `Treat this as uncertain. reasons says why. ${input.reason_codes.includes("l2_example_mismatch") ? `${EXAMPLE_KEYS_STEP} ` : ""}${HOLD} Another seller with a delivered record is the other way.`,
     };
   }
   const allow = `${pastPurchases("ALLOW")} ${lastText(input)}${strength}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;

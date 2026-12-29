@@ -100,9 +100,13 @@ export const CROSS_NETWORK_PURCHASE_RULE_TEXT =
 export const LISTED_PAYTO_RULE_TEXT =
   `Since rules ${LISTED_PAYTO_RULES_ROW.version}, when this listing's pay_to differs from each pay_to that vet402 has a delivered purchase to on this listing's network, the decision carries payto_changed_unverified, a WARN, until a purchase delivers to the pay_to in use now. A delivery on another network does not count, and a listing with no delivery on its network is not compared this way. `;
 
+/** 2026-12-30.1 の条件。規則の文・/how-verdicts-work・測り方・用語集・記録頁が同じ 1 文を使う。 */
+export const L2_EXAMPLE_KEYS_CONDITION_TEXT =
+  `Since rules ${L2_EXAMPLE_KEYS_RULES_ROW.version}, when each missing key comes from the example and neither the seller's 402 nor the catalog marks it as required, the answer is a WARN with l2_example_mismatch. When a missing key is marked as required in either place, or vet402 cannot tell, the answer stays a BLOCK.`;
+
 /** 2026-12-30.1 で足す文。発効より前の版の文には入れない。 */
 export const L2_EXAMPLE_KEYS_RULE_TEXT =
-  `Since rules ${L2_EXAMPLE_KEYS_RULES_ROW.version}, when the purchase record shows that vet402 checked the body against the output example in the live 402, and this listing's catalog marks none of the missing keys as required, l2_mismatch comes with l2_example_mismatch and is a WARN. An example shows one answer and is not a required mark. When a missing key is one the catalog marks as required, l2_mismatch stays a BLOCK. `;
+  `An output example in the seller's 402 shows one answer and is not a required mark. ${L2_EXAMPLE_KEYS_CONDITION_TEXT} `;
 
 function rulesCoreText(rulesVersion: string): string {
   return (

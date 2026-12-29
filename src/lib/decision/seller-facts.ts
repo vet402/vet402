@@ -930,7 +930,7 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
     opts.out.l2ConformNoRequiredKeys = l2ConformNoRequiredKeys;
     opts.out.l2ConformBinaryMedia = l2ConformBinaryMedia;
     // 不一致を読むのはこの出品自身の配達だけ（兄弟は match のときだけ読む・pickL2Delivery）なので、目録もこの出品の物でよい。
-    opts.out.l2ExampleMismatch = missingKeysOnlyInExample(l2Detail, missingKeys, input.declaredSchema);
+    opts.out.l2ExampleMismatch = missingKeysOnlyInExample(l2Detail, missingKeys, input.declaredSchema, lastDelivered?.live402Output);
     opts.out.l2FromSibling = l2FromSibling;
     opts.out.l2SourceDelivery = l2FromSibling || staleMismatchOverride ? lastDelivered : null;
     opts.out.l0FromSibling = l0Pick.fromSibling;

@@ -48,6 +48,7 @@ import {
   getUnverifiedBreakdownCached,
 } from "@/lib/observatory/cached-reads";
 import { METHODOLOGY_LAST_CHANGED, methodologyVersionLine } from "@/lib/observatory/methodology-document-version";
+import { L2_EXAMPLE_KEYS_CONDITION_TEXT } from "@/lib/decision/rules-text";
 import { OBSERVATORY_VOCABULARY, vocabularyJsonLd } from "@/lib/observatory/vocabulary";
 import MethodologyVocabularyFold from "@/components/observatory/MethodologyVocabularyFold";
 import { MAX_PER_PURCHASE_UNITS } from "@/lib/observatory/x402-payer";
@@ -1425,7 +1426,7 @@ export default async function ObservatoryMethodologyPage() {
           keys and no example properties, or example properties with a content type that
           is not JSON). An output example in the 402 (
           <code>extensions.bazaar.info.output.example</code>
-          ) counts as a declaration. When the catalog also declares an output, vet402 looks for each top-level key of the example in the response. When it does not, vet402 checks that the response is a JSON object or array, and the record page reads match (no required keys). An example is not a required mark: a missing key that comes from the example and has no required mark in the catalog is a WARN in the decision, and a missing key the catalog marks as required is a BLOCK. It is never counted as a failed delivery.{" "}
+          ) counts as a declaration. When the catalog also declares an output, vet402 looks for each top-level key of the example in the response. When it does not, vet402 checks that the response is a JSON object or array, and the record page reads match (no required keys). An example shows one answer and is not a required mark. {L2_EXAMPLE_KEYS_CONDITION_TEXT} It is never counted as a failed delivery.{" "}
           <strong>match</strong>: the response parses and each key the declaration marks as required is
           present. <strong>match (no required keys)</strong>: the declaration vet402 used marks no key as required, so vet402 checked that the response is a JSON object or array, not which keys it carries. <strong>mismatch</strong>: the body does
           not parse as JSON, is JSON but not an object or array, a required key or a top-level key of the output example in the 402 is missing, or the

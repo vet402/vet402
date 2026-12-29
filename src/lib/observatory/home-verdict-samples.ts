@@ -105,6 +105,20 @@ async function recentProbesByEndpoint(db: NonNullable<ReturnType<typeof getDb>>,
   return out;
 }
 
+/** L2 = mismatch の購入がある出品だけ、目録の宣言の全体を読む（フィードの宣言は input の要約だけで、必須の印を持たない）。 */
+async function fullSchemaForMismatch(
+  db: NonNullable<ReturnType<typeof getDb>>,
+  byEp: ReturnType<typeof groupFeedWindowRows>["byEp"],
+): Promise<Map<string, Record<string, unknown> | null>> {
+  const ids = [...byEp].filter(([, b]) => b.purchases.some((r) => r.l2_schema === "mismatch")).map(([id]) => id);
+  if (ids.length === 0) return new Map();
+  const raw = await db.execute(sql`
+    SELECT id::text AS id, declared_schema FROM x402_endpoints
+    WHERE id IN (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})
+  `);
+  return new Map(rowsOf(raw).map((r) => [String(r.id), asRecord(r.declared_schema)]));
+}
+
 function decideForListing(
   probes: ProbeInput[],
   purchases: PurchaseInput[],
@@ -205,6 +219,7 @@ export async function readHomeVerdictSamples(
   const { byEp, sidesMap } = groupFeedWindowRows(flat);
   const endpointIds = [...byEp.keys()].sort();
   const probesMap = await recentProbesByEndpoint(db, endpointIds);
+  const fullSchema = await fullSchemaForMismatch(db, byEp);
   const want = new Set<Recommendation>(["ALLOW", "WARN", "BLOCK"]);
   const found = new Map<Recommendation, HomeVerdictSampleRow>();
   let confirmations = 0;
@@ -222,7 +237,7 @@ export async function readHomeVerdictSamples(
     const decision = decideForListing(
       probesMap.get(endpointId) ?? [],
       purchases,
-      asRecord(meta.declared_schema_min),
+      fullSchema.get(endpointId) ?? asRecord(meta.declared_schema_min),
       method,
       asRecord(meta.declared_input),
     );

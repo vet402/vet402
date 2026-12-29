@@ -110,6 +110,8 @@ if (!TEST_DB) {
                to_char(attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at_utc,
                CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN left(raw_response_meta->>'contentType', 60) END AS content_type,
                raw_response_meta->'l2' AS l2_detail,
+               CASE WHEN l2_schema = 'mismatch' THEN challenge_402 #> '{document,extensions,bazaar,schema,properties,output,properties,example}' END AS live_output_node,
+               CASE WHEN l2_schema = 'mismatch' THEN challenge_402 #> '{document,extensions,bazaar,info,output,example}' END AS live_output_example,
                CASE WHEN l2_schema = 'mismatch' AND jsonb_typeof(raw_response_meta) = 'object' THEN left(raw_response_meta->>'bodyHead', 500) END AS body_head,
                CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN jsonb_strip_nulls(jsonb_build_object(
                  'requestBody', CASE WHEN raw_response_meta ? 'requestBody' THEN

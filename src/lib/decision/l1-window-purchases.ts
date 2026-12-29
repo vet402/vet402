@@ -57,6 +57,9 @@ export function purchaseInputFromL1WindowRow(
     txHash: r.tx_hash === null || r.tx_hash === undefined ? null : String(r.tx_hash),
     network: r.network === null || r.network === undefined ? null : String(r.network),
     l2Detail: parseL2Detail(r.l2_detail),
+    ...(r.live_output_example !== null && r.live_output_example !== undefined
+      ? { live402Output: { outputNode: r.live_output_node ?? null, example: r.live_output_example } }
+      : {}),
     bodyHead: typeof r.body_head === "string" ? r.body_head : null,
     requestMeta:
       typeof r.request_meta === "object" && r.request_meta !== null && !Array.isArray(r.request_meta)
@@ -86,6 +89,8 @@ const PURCHASE_INPUT_COLUMNS = sql`
            to_char(attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at_utc,
            CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN left(raw_response_meta->>'contentType', 60) END AS content_type,
            raw_response_meta->'l2' AS l2_detail,
+           CASE WHEN l2_schema = 'mismatch' THEN challenge_402 #> '{document,extensions,bazaar,schema,properties,output,properties,example}' END AS live_output_node,
+           CASE WHEN l2_schema = 'mismatch' THEN challenge_402 #> '{document,extensions,bazaar,info,output,example}' END AS live_output_example,
            CASE WHEN l2_schema = 'mismatch' AND jsonb_typeof(raw_response_meta) = 'object' THEN left(raw_response_meta->>'bodyHead', 500) END AS body_head,
            CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN jsonb_strip_nulls(jsonb_build_object(
              'requestBody', CASE WHEN raw_response_meta ? 'requestBody' THEN
@@ -351,7 +356,7 @@ export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL): SQL {
            w.l2_schema, w.tx_hash, w.network,
            to_char(w.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at_utc,
            CASE WHEN jsonb_typeof(w.raw_response_meta) = 'object' THEN left(w.raw_response_meta->>'contentType', 60) END AS content_type,
-           w.raw_response_meta->'l2' AS l2_detail,
+           w.raw_response_meta->'l2' AS l2_detail, w.live_output_node, w.live_output_example,
            CASE WHEN w.l2_schema = 'mismatch' AND jsonb_typeof(w.raw_response_meta) = 'object' THEN left(w.raw_response_meta->>'bodyHead', 500) END AS body_head,
            CASE WHEN jsonb_typeof(w.raw_response_meta) = 'object' THEN jsonb_strip_nulls(jsonb_build_object(
              'requestBody', CASE WHEN w.raw_response_meta ? 'requestBody' THEN
@@ -374,6 +379,8 @@ export function l1WindowPurchasesFeedJoinSql(activeEpSubquery: SQL): SQL {
              pu.l2_schema, pu.tx_hash, pu.network, pu.amount_units,
              pu.payer, pu.pay_to, pu.asset, pu.auth_nonce,
              pu.settlement_verified, pu.raw_response_meta, pu.raw_settlement,
+             CASE WHEN pu.l2_schema = 'mismatch' THEN pu.challenge_402 #> '{document,extensions,bazaar,schema,properties,output,properties,example}' END AS live_output_node,
+             CASE WHEN pu.l2_schema = 'mismatch' THEN pu.challenge_402 #> '{document,extensions,bazaar,info,output,example}' END AS live_output_example,
              pu.blind_until, -- asyncFinalMetaPairsSql("w") が盲検の行に印を付けないために読む
              ${feedL1WindowClassifyColumnsSql},
              row_number() OVER (PARTITION BY pu.endpoint_id ORDER BY pu.attempted_at DESC, pu.id DESC) AS rn

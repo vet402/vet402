@@ -263,15 +263,15 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN_OR_BLOCK",
     meaning: "The latest delivered body did not match the output declaration for this URL.",
-    forPayer: "A BLOCK when the evidence names the missing keys (mismatch_kind missing_keys), or a WARN when l2_example_mismatch is next to it; otherwise l2_mismatch_unexplained and a WARN.",
+    forPayer: "A BLOCK when the evidence names the missing keys (mismatch_kind missing_keys). A WARN when l2_example_mismatch or l2_mismatch_unexplained is next to it.",
     sellerCanFix: "yes",
   },
   {
     code: "l2_example_mismatch",
     role: "payer",
     effect: "WARN",
-    meaning: "Each missing key appears in the output example of the seller's 402, and the catalog does not mark it as required. An example shows one answer and is not a required mark.",
-    forPayer: "Not a BLOCK. The delivered body differs from the example: read the names in facts.l2.missing_keys and check that your agent can work without those keys.",
+    meaning: "Each missing key comes from the output example of the seller's 402, and neither that 402 nor the catalog marks it as required. An example shows one answer and is not a required mark.",
+    forPayer: "Not a BLOCK. The delivered body differs from the example. Read the names in facts.l2.missing_keys and check that your agent can work without those keys.",
     sellerCanFix: "yes",
   },
   {

@@ -32,8 +32,8 @@ test("規則 2026-12-30.1 の発効の後に書き出しても、静的な面は
   for (const f of renderAll(ROOT, at)) {
     assert.equal(f.current === f.expected, true, `${f.path} が ${at.toISOString()} の正典と食い違う（STALE）`);
   }
-  assert.match(read("public/llms-full-prose.txt"), /Rules 2026-12-30\.1 /);
-  assert.match(read("public/llms-full-prose.txt"), /An example shows one answer and is not a required mark\./);
+  assert.match(read("public/llms-full-prose.txt"), new RegExp(`Rules ${L2_EXAMPLE_KEYS_RULES_ROW.version.replace(/\./g, "\\.")} `));
+  assert.match(read("public/llms-full-prose.txt"), /shows one answer and is not a required mark\./);
   assert.match(read("public/llms-full-prose.txt"), /Since rules 2026-12-27\.2, when this listing's pay_to differs/);
   assert.match(read("public/llms-full-prose.txt"), /sibling listing with the same resource, pay_to and network/);
   assert.match(read("public/llms-full-prose.txt"), /no L0 probe of its own/);

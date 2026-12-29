@@ -5,18 +5,20 @@
 // ============================================================
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { parseL2Detail } from "@/lib/decision/purchase-input";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { buildDecision } from "@/lib/decision/decide";
 import { blockReasonCodes, decidePayer, type L1Timeline } from "@/lib/decision/rules";
 import { judge } from "@/lib/answer/judge";
+import { beforePaySummary } from "@/lib/answer-summary/before-pay";
 import { explainReasons } from "@/lib/decision/reason-explain";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import { decisionRulesTextAt, L2_EXAMPLE_KEYS_RULE_TEXT } from "@/lib/decision/rules-text";
 import { l2ExampleMismatchAt, L2_EXAMPLE_KEYS_RULES_ROW, LISTED_PAYTO_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
 import { assembleSellerFacts, type AssembleSellerFactsOpts, type PurchaseInput, type SellerFactsInput } from "@/lib/decision/seller-facts";
 import { runDecisionRegressionInput } from "@/lib/research-dataset/decision-regression";
-import { checkL2Detailed, missingKeysOnlyInExample } from "@/lib/observatory/l2-check";
+import { catalogRequiredMarks, checkL2Detailed, missingKeysOnlyInExample } from "@/lib/observatory/l2-check";
 
 const EFFECTIVE = Date.parse(L2_EXAMPLE_KEYS_RULES_ROW.effectiveAtUtc);
 const AFTER = new Date(EFFECTIVE);
@@ -29,8 +31,11 @@ const catalog = (required: string[]) => ({
 });
 const EXAMPLE = { id: 1, name: "a", total: 2 };
 
+/** 402 の schema の出力の節（live_output_node で読む所）。 */
+const liveNode = (required?: unknown) => ({ type: "object", properties: { id: {}, name: {}, total: {} }, ...(required === undefined ? {} : { required }) });
+
 /** 本物の照合（checkL2Detailed）が書く記録から、購入の行を作る。 */
-function bought(schema: unknown, body: string, example: Record<string, unknown> | null, over: Record<string, unknown> = {}): PurchaseInput {
+function bought(schema: unknown, body: string, example: Record<string, unknown> | null, over: Record<string, unknown> = {}, node: unknown = liveNode(["id"])): PurchaseInput {
   const d = checkL2Detailed(schema, body, "application/json", null, example);
   return {
     attemptedAt: BOUGHT,
@@ -50,6 +55,7 @@ function bought(schema: unknown, body: string, example: Record<string, unknown> 
       ...over,
     },
     contentType: "application/json",
+    ...(example ? { live402Output: { outputNode: node, example } } : {}),
   } as unknown as PurchaseInput;
 }
 
@@ -91,7 +97,7 @@ test("見本だけのキーの欠け: WARN・l2_example_mismatch。欠けたキ�
   const v = judge(built, { mode: "throw" });
   assert.equal(v.decision.recommendation, "WARN");
   const text = built.reasons.find((r) => r.code === "l2_example_mismatch")!;
-  assert.match(text.text, /an example is not a required mark\. \(2 declared keys are missing, named in facts\.l2\.missing_keys\)$/);
+  assert.match(text.text, /neither that 402 nor the catalog marks it as required\. \(2 declared keys are missing, named in facts\.l2\.missing_keys\)$/);
   assert.equal(text.effect, "caps_at_warn");
   assert.equal(built.reasons.find((r) => r.code === "l2_mismatch")!.effect, "caps_at_warn");
   assert.equal(built.rules_version, L2_EXAMPLE_KEYS_RULES_ROW.version);
@@ -168,13 +174,98 @@ test("ほかの BLOCK の理由は残る・不一致でない行に材料だけ�
   assert.ok(!unexplained.d.reason_codes.includes("l2_example_mismatch"));
 });
 
-test("見分けの関数: 欠けたキーが無ければ false・目録が無ければ見本だけと読む", () => {
-  const same = { declarationHash: "h", liveOutputExample: { exampleHash: "h" } } as never;
-  assert.equal(missingKeysOnlyInExample(same, [], catalog([])), false);
-  assert.equal(missingKeysOnlyInExample(same, null, catalog([])), false);
-  assert.equal(missingKeysOnlyInExample(null, ["id"], catalog([])), false);
-  assert.equal(missingKeysOnlyInExample(same, ["name"], catalog(["id"])), true);
-  assert.equal(missingKeysOnlyInExample(same, ["name", "id"], catalog(["id"])), false);
+const same = { declarationHash: "h", liveOutputExample: { exampleHash: "h" } };
+const live = (outputNode: unknown, example: unknown = EXAMPLE) => ({ outputNode, example });
+
+test("見分けの関数: 必須の印が目録にも 402 にも無い時だけ true・欠けたキーが無ければ false", () => {
+  const f = missingKeysOnlyInExample;
+  assert.equal(f(same, ["name"], catalog(["id"]), live(liveNode(["id"]))), true);
+  assert.equal(f(same, ["name"], catalog(["id"]), live(liveNode())), true, "402 の節に required が無い");
+  assert.equal(f(same, ["name"], catalog(["id"]), live(null)), true, "402 に schema の節が無い");
+  assert.equal(f(same, [], catalog([]), live(null)), false);
+  assert.equal(f(same, null, catalog([]), live(null)), false);
+  assert.equal(f(null, ["id"], catalog([]), live(null)), false);
+  assert.equal(f(same, ["name", "id"], catalog(["id"]), live(null)), false);
+  assert.equal(f(same, ["name", "id"], catalog([]), live(liveNode(["id"]))), false);
+});
+
+/** 目録の example の節を丸ごと差し替える。 */
+const catalogNode = (node: unknown) => ({ properties: { output: { properties: { example: node } } } });
+const props = { properties: { id: {}, name: {}, total: {} } };
+
+test("必須の印を読み切れない・402 だけが必須と印している時は BLOCK のまま", () => {
+  // 402 は必須と印し、目録は印していない（2026-12-29 の本番に 1 件ある形）。
+  const detail = { detail: "x", total: 1 };
+  const only402 = answer(
+    catalogNode({ properties: { detail: {}, total: {} } }),
+    bought(catalogNode({ properties: { detail: {}, total: {} } }), '{"total":1}', detail, {}, { type: "object", required: ["detail"], properties: { detail: {} } }),
+    AFTER,
+  );
+  assert.deepEqual(only402.facts.l2.missing_keys, ["detail"]);
+  assert.equal(only402.d.recommendation, "BLOCK", "402 だけが必須と印している");
+
+  const undecided: [string, unknown, unknown][] = [
+    ["目録の必須のキーが見本に無い", catalogNode({ ...props, required: ["other"] }), liveNode()],
+    ["目録の必須のキーと大文字小文字が違う", catalogNode({ ...props, required: ["Name"] }), liveNode()],
+    ["目録の required が文字列", catalogNode({ ...props, required: "name" }), liveNode()],
+    ["目録の required に文字列でない物", catalogNode({ ...props, required: ["id", 1] }), liveNode()],
+    ["目録が無い", null, liveNode()],
+    ["目録の出力の節が空", catalogNode({}), liveNode()],
+    ["目録に出力の宣言が無い", { properties: { input: {} } }, liveNode()],
+    ["402 の必須のキーが見本に無い", catalog(["id"]), liveNode(["other"])],
+    ["402 の必須のキーと大文字小文字が違う", catalog(["id"]), liveNode(["Name"])],
+    ["402 の required が文字列", catalog(["id"]), liveNode("name")],
+    ["402 の節がオブジェクトでない", catalog(["id"]), ["name"]],
+    ...["$ref", "allOf", "anyOf", "oneOf", "if"].flatMap((k): [string, unknown, unknown][] => [
+      [`目録の ${k}`, catalogNode({ ...props, [k]: k === "$ref" ? "#/x" : [{ required: ["name"] }] }), liveNode()],
+      [`402 の ${k}`, catalog(["id"]), { ...liveNode(), [k]: k === "$ref" ? "#/x" : [{ required: ["name"] }] }],
+    ]),
+  ];
+  for (const [name, schema, node] of undecided) {
+    const { d, facts } = answer(schema, bought(catalog(["id"]), '{"id":1}', EXAMPLE, {}, node), AFTER);
+    assert.deepEqual(facts.l2.missing_keys, ["name", "total"], name);
+    assert.equal(d.recommendation, "BLOCK", name);
+    assert.ok(!d.reason_codes.includes("l2_example_mismatch"), name);
+  }
+});
+
+test("402 の見本の記録が無い・欠けたキーが見本に無い行は BLOCK のまま", () => {
+  for (const l of [undefined, null, live(liveNode(), null), live(liveNode(), "x"), live(liveNode(), { id: 1 })]) {
+    assert.equal(missingKeysOnlyInExample(same, ["name"], catalog(["id"]), l), false, JSON.stringify(l));
+  }
+});
+
+test("購入の時の目録の必須の印があればそれを読み、無ければ今の目録を読む", () => {
+  const at = (required: string[]) => catalogRequiredMarks(catalog(required));
+  assert.deepEqual(at(["id"]), ["id"]);
+  assert.deepEqual(catalogRequiredMarks(catalogNode(props)), []);
+  assert.equal(catalogRequiredMarks(null), null);
+  assert.equal(catalogRequiredMarks(catalogNode({ ...props, $ref: "#/x" })), null);
+  const p = (marks: unknown) => bought(catalog(["id"]), '{"id":1}', EXAMPLE, marks === undefined ? {} : { catalogRequired: marks }, liveNode());
+  for (const now of [catalog([]), catalogNode({ ...props, required: "name" }), null]) {
+    assert.equal(answer(now, p(at(["id", "name"])), AFTER).d.recommendation, "BLOCK", JSON.stringify(now));
+    assert.equal(answer(now, p(null), AFTER).d.recommendation, "BLOCK", JSON.stringify(now));
+    assert.equal(answer(now, p(at(["id"])), AFTER).d.recommendation, "WARN", JSON.stringify(now));
+  }
+  assert.equal(answer(catalog(["id", "name"]), p(undefined), AFTER).d.recommendation, "BLOCK");
+  assert.equal(answer(catalog(["id"]), p(undefined), AFTER).d.recommendation, "WARN");
+});
+
+test("購入の行の読み取り: catalogRequired は形が崩れていれば null・無ければ欄を作らない", () => {
+  const row = (extra: object) => parseL2Detail({ responseHash: "r", missing: ["name"], ...extra })!;
+  assert.deepEqual(row({ catalogRequired: ["id"] }).catalogRequired, ["id"]);
+  assert.equal(row({ catalogRequired: null }).catalogRequired, null);
+  assert.equal(row({ catalogRequired: "name" }).catalogRequired, null);
+  assert.equal(row({ catalogRequired: [1] }).catalogRequired, null);
+  assert.ok(!("catalogRequired" in row({})));
+});
+
+test("支払う前の答え: l2_example_mismatch の WARN は、欠けたキーを読んで確かめる 1 手を書く", () => {
+  const next = (codes: string[]) =>
+    beforePaySummary({ recommendation: "WARN", reason_codes: codes, verified_terms: null, reasons: [], delivery: null, verified_pay_to_by_network: [], pay_to_flags: [], not_in_catalog: false } as never).next;
+  const step = "Read facts.l2.missing_keys in the decision and check that your agent can work without those keys.";
+  assert.ok(next(["l2_mismatch", "l2_example_mismatch"]).includes(step));
+  assert.ok(!next(["l2_mismatch", "l2_mismatch_unexplained"]).includes(step));
 });
 
 test("理由の文はキーの名前を持たない（名前は facts.l2.missing_keys のデータ）・公開の文の書き方", () => {

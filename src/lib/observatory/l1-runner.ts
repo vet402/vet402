@@ -291,6 +291,7 @@ import {
   L1_BODY_OVER_CAP_REASON,
   L1_PAID_BODY_CAP_BYTES,
   binaryMediaTypeFromCatalog,
+  catalogRequiredMarks,
   checkL2Detailed as checkL2DetailedImpl,
   checkL2WithBinaryDeclaration,
   legacyL2SchemaOf,
@@ -6906,6 +6907,8 @@ async function purchaseOne(input: {
         reason: l2Schema === "no_declaration" && binaryOnly && d.status !== "match" ? d.reason : d.status === "mismatch" ? d.reason : l2Schema === "match" ? null : d.reason,
         ...declSrc,
         ...(d.binary ? { binary: d.binary } : {}),
+        // 目録は後から変わるので、照合した時の必須の印を残す（判定の missingKeysOnlyInExample が読む）。
+        ...(d.status === "mismatch" && d.missing.length > 0 ? { catalogRequired: catalogRequiredMarks(candidate.declaredSchema) } : {}),
       };
       if (liveOutputExample) {
         // 影は購入の記録を落とさない（点検 3 周目 低）。l2_schema は上の d のまま。

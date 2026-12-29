@@ -74,6 +74,8 @@ export type L2Detail = {
   reason: L2Reason | L2BinaryReason | null;
   declarationSource?: Exclude<L2DeclarationSource, null>;
   liveOutputExample?: { exampleHash: string | null } | null;
+  /** 2026-12-30: 購入の時の目録の必須の印（catalogRequiredMarks）。欠けたキーを記録した mismatch の行だけ。null は読み切れない。 */
+  catalogRequired?: string[] | null;
   binary?: {
     declaredMediaType: string;
     detectedKind: string | null;
@@ -89,25 +91,52 @@ export function catalogDeclaresOutput(declaredSchema: unknown): boolean {
   return requiredKeys.length > 0 || exampleProps !== null;
 }
 
+/** 必須の印を required だけでは読み切れない schema の語。 */
+const REQUIRED_MARK_COMBINATORS = ["$ref", "allOf", "anyOf", "oneOf", "if"] as const;
+
+/** 出力の schema の 1 節から必須の印を読む。読み切れない形（参照・組み合わせ・配列でない required）は null。 */
+function requiredMarksOf(node: unknown): string[] | null {
+  const plain = asPlain(node);
+  if (!plain || REQUIRED_MARK_COMBINATORS.some((k) => k in plain)) return null;
+  if (plain.required === undefined) return [];
+  if (!Array.isArray(plain.required) || !plain.required.every((k): k is string => typeof k === "string")) return null;
+  return plain.required;
+}
+
 /**
- * 2026-12-30.1: 欠けたキーが 402 の見本にあるだけで、必須の印が無いか。両方がそろう時だけ true。
- *   1. 購入の行の記録で、照合に使った宣言が 402 の見本（declarationHash が exampleHash と同じ）。
- *      見本が JSON Schema の文書のときは properties を宣言に使うので、2 つの hash は一致しない。
- *   2. 欠けたキーのどれにも、目録の schema の required が無い。見本を宣言に使った行でも、目録は同じキーを
- *      必須と印していることがある（2026-12-29 の本番で、hash が一致した 51 掲載のうち 12）。hash だけでは決めない。
- * hash の記録が無い行・欠けたキーの無い行は false（今までの読み方のまま）。
+ * 目録が出力に付けた必須の印。出力の宣言が無い・読み切れない時は null。
+ * 購入の時に raw_response_meta.l2.catalogRequired へ残す（l1-runner）。目録は後から変わる。
+ */
+export function catalogRequiredMarks(catalogDeclaredSchema: unknown): string[] | null {
+  if (!catalogDeclaresOutput(catalogDeclaredSchema)) return null;
+  const output = asPlain(asPlain(asPlain(catalogDeclaredSchema)?.properties)?.output);
+  return requiredMarksOf(asPlain(output?.properties)?.example);
+}
+
+/**
+ * 2026-12-30.1: 欠けたキーが全部 402 の見本にあり、どこにも必須の印が無いか。全部がそろう時だけ true。
+ *   1. 照合に使った宣言が 402 の見本（declarationHash が exampleHash と同じ）で、欠けたキーが全部その見本にある。
+ *   2. 目録の必須の印に欠けたキーが無い。購入の時の記録（catalogRequired）があればそれを、無ければ今の目録を読む。
+ *   3. 購入の時の 402 の schema の必須の印にも無い（その節が無い 402 は、印が無いと読む）。
+ *   4. どちらの必須のキーも見本にある。見本に無い必須のキーは照合で見ていないので、欠けたかどうか分からない。
+ * 分からない時は false（今までの読み方のまま）。
  */
 export function missingKeysOnlyInExample(
-  l2Detail: Pick<L2Detail, "declarationHash" | "liveOutputExample"> | null | undefined,
+  l2Detail: Pick<L2Detail, "declarationHash" | "liveOutputExample" | "catalogRequired"> | null | undefined,
   missingKeys: readonly string[] | null | undefined,
   catalogDeclaredSchema: unknown,
+  live402: { outputNode: unknown; example: unknown } | null | undefined,
 ): boolean {
   if (!missingKeys || missingKeys.length === 0) return false;
   const declHash = l2Detail?.declarationHash ?? null;
   const exampleHash = l2Detail?.liveOutputExample?.exampleHash ?? null;
   if (!declHash || declHash !== exampleHash) return false;
-  const { requiredKeys } = declaredOutputOf(catalogDeclaredSchema);
-  return !missingKeys.some((k) => requiredKeys.includes(k));
+  const example = asPlain(live402?.example);
+  if (!example || !missingKeys.every((k) => Object.hasOwn(example, k))) return false;
+  const catalog = l2Detail?.catalogRequired === undefined ? catalogRequiredMarks(catalogDeclaredSchema) : l2Detail.catalogRequired;
+  const live = live402?.outputNode == null ? [] : requiredMarksOf(live402.outputNode);
+  if (!catalog || !live) return false;
+  return [...catalog, ...live].every((k) => !missingKeys.includes(k) && Object.hasOwn(example, k));
 }
 
 export type L2RequiredKeys = "none" | "some" | "unknown";

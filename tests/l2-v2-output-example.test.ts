@@ -11,6 +11,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { L2_EXAMPLE_KEYS_CONDITION_TEXT } from "@/lib/decision/rules-text";
 import {
   checkL2Detailed,
   declaredOutputOf,
@@ -288,8 +289,11 @@ test("公開の no_declaration は 402 の見本を宣言として書いてあ�
   assert.ok(method.includes(sentence));
   assert.ok(method.includes("extensions.bazaar.info.output.example"));
   assert.ok(vocab.includes(checked));
-  const inDecision = "An example is not a required mark: a missing key that comes from the example and has no required mark in the catalog is a WARN in the decision, and a missing key the catalog marks as required is a BLOCK";
-  for (const face of [endpoint, method, vocab]) assert.ok(face.includes(inDecision));
+  // 見分けの条件は 1 か所（rules-text.ts）の文を 3 つの面が埋め込む。
+  const inDecision = L2_EXAMPLE_KEYS_CONDITION_TEXT;
+  for (const face of [endpoint, method, vocab]) {
+    assert.match(face, /An example shows one answer and is not a required mark\. \$?\{L2_EXAMPLE_KEYS_CONDITION_TEXT\}/);
+  }
   assert.ok(method.includes("It is never counted as a failed delivery."));
   assert.equal(endpoint.includes("is not checked yet"), false);
   assert.equal(method.includes("is not checked yet"), false);

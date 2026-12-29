@@ -18,6 +18,7 @@
 // 散文（§1–§7）と矛盾させない: 矛盾したら散文が正しい方ではなく、
 // 両方を直す。tests/observatory-vocabulary.test.ts が両者の対応を検査する。
 // ============================================================
+import { L2_EXAMPLE_KEYS_CONDITION_TEXT } from "@/lib/decision/rules-text";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH } from "@/lib/observatory/l0-probe";
 import {
   EIP3009_CHAINS_TEXT,
@@ -178,7 +179,7 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "no_declaration",
     group: "l2",
     definition:
-      "no_declaration means the listing's output schema gave vet402 nothing to check the response against: no schema, a schema with no required keys and no example properties, or example properties and a response whose content type is not JSON. An output example in the 402 (extensions.bazaar.info.output.example) counts as a declaration. When the catalog also declares an output, vet402 looks for each top-level key of the example in the response. When it does not, vet402 checks that the response is a JSON object or array, and the record page reads match (no required keys). An example is not a required mark: a missing key that comes from the example and has no required mark in the catalog is a WARN in the decision, and a missing key the catalog marks as required is a BLOCK. It is never counted as a failed delivery.",
+      `no_declaration means the listing's output schema gave vet402 nothing to check the response against: no schema, a schema with no required keys and no example properties, or example properties and a response whose content type is not JSON. An output example in the 402 (extensions.bazaar.info.output.example) counts as a declaration. When the catalog also declares an output, vet402 looks for each top-level key of the example in the response. When it does not, vet402 checks that the response is a JSON object or array, and the record page reads match (no required keys). An example shows one answer and is not a required mark. ${L2_EXAMPLE_KEYS_CONDITION_TEXT} It is never counted as a failed delivery.`,
   },
   {
     term: "not_checked",
