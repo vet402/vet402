@@ -1,5 +1,5 @@
-// npx vet402 setup: a wallet on this computer, spending limits, and the MCP server registered in the AI apps.
-// npx vet402 wallet: what the wallet holds and what it may still spend.
+// npx -y vet402@latest setup: a wallet on this computer, spending limits, and the MCP server registered in the AI apps.
+// npx -y vet402@latest wallet: what the wallet holds and what it may still spend.
 // The key and the recovery words are made and read in other files. Nothing in this file opens them.
 // Each step can be cut off and run again: a finished step is recognised and left alone.
 import { spawn } from "node:child_process";
@@ -9,10 +9,12 @@ import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { printable } from "./init-note.js";
-import { APP_IDS, APP_NAMES, SERVER_NAME, byHand, changeApp, childEnv, detectApps, hasKeyInSettings, kindOf, peek, serverEntry, shellWord, sweep, writeWhole, } from "./setup-apps.js";
-export const SETUP_USAGE = "usage: npx -y vet402@latest setup [--yes | --dry-run] [--app <name>] [--per-payment <usd>] [--per-day <usd>]\n" +
-    `       npx -y vet402@latest setup --remove [--yes | --dry-run] [--app <name>]\n       apps: ${APP_IDS.join(", ")}`;
-export const WALLET_USAGE = "usage: npx vet402 wallet [--json]\n       npx vet402 wallet backup\n       npx vet402 wallet restore";
+import { APP_IDS, APP_NAMES, SERVER_NAME, byHand, changeApp, childEnv, detectApps, keysInSettings, kindOf, peek, serverEntry, shellWord, sweep, writeWhole, } from "./setup-apps.js";
+const SETUP = "npx -y vet402@latest setup";
+const WALLET = "npx -y vet402@latest wallet";
+export const SETUP_USAGE = `usage: ${SETUP} [--yes | --dry-run] [--app <name>] [--per-payment <usd>] [--per-day <usd>]\n` +
+    `       ${SETUP} --remove [--yes | --dry-run] [--app <name>]\n       apps: ${APP_IDS.join(", ")}`;
+export const WALLET_USAGE = `usage: ${WALLET} [--json]\n       ${WALLET} backup\n       ${WALLET} restore`;
 const FIRST_LIMITS = { perPayment: "0.50", perDay: "2.00" };
 const TOP_LIMITS = { perPayment: 1, perDay: 10 };
 const LOCK_OLD_MS = 15 * 60_000;
@@ -20,6 +22,9 @@ const CHECK_TIMEOUT_MS = 180_000;
 // Both are loaded when a command needs them. The other commands start without viem and work with an older @vet402/sdk.
 const loadReader = () => import("@vet402/sdk/wallet");
 const loadMaker = () => import("./wallet-cli.js");
+/** What was typed, when it looks like the name of an app. Anything else, such as a key put there by mistake, is not repeated. */
+const typedName = (v) => (/^[a-z][a-z0-9 ._-]{0,23}$/i.test(v) ? `: ${v}` : "");
+/** null: not a use of this command. A text: what is wrong with it. */
 function parseFlags(argv) {
     const f = { yes: false, dryRun: false, remove: false, help: false, apps: [] };
     for (let i = 0; i < argv.length; i++) {
@@ -31,7 +36,7 @@ function parseFlags(argv) {
             if (name === "--app") {
                 const app = APP_IDS.find((id) => id === v);
                 if (!app)
-                    return null;
+                    return `Unknown app${typedName(v)}. Choose one of: ${APP_IDS.join(", ")}`;
                 if (!f.apps.includes(app))
                     f.apps.push(app);
             }
@@ -165,18 +170,44 @@ function readLimits(path) {
     throw new Error("the limits file ~/.vet402/spend-rules.json cannot be read. Repair it or move it away, then run setup again.");
 }
 const showLimits = (l) => `${l.perPayment === null ? "" : `$${l.perPayment} per payment, `}$${l.perDay} per 24 hours`;
-/** The entries that setup wrote. With them an older entry of setup can be told from one that the user changed. */
+/** What setup wrote. With it an older entry of setup can be told from one that the user changed. */
 function readWritten(path) {
     try {
         const v = JSON.parse(readFileSync(path, "utf8"));
-        return Array.isArray(v.entries) ? v.entries : [];
+        return { entries: Array.isArray(v.entries) ? v.entries : [], files: typeof v.files === "object" && v.files !== null ? v.files : {} };
     }
     catch {
-        return [];
+        return { entries: [], files: {} };
     }
 }
+// ---------------------------------------------------------------- what stops setup
+const CANNOT_WRITE = "Setup cannot write to your home folder. Check that your user owns it and can write there, then run setup again.";
+const isPermission = (e) => ["EACCES", "EPERM", "EROFS"].includes(e?.code ?? "");
+/** An error that comes with its own next step. */
+class Stopped extends Error {
+    next;
+    constructor(message, next) {
+        super(message);
+        this.next = next;
+    }
+}
+/** Why a wallet that is there cannot be used, and what repairs it. */
+async function walletRefused(w, reader, keyFile, command) {
+    if (w.reason === "cannot_write")
+        return new Error(CANNOT_WRITE);
+    if (w.reason === "write_failed" || w.reason === "windows")
+        return new Error(w.message);
+    const again = `Then run setup again: ${command}`;
+    const same = "Setup stopped. Running it again will not fix this.";
+    if (w.reason === "place")
+        return new Stopped(w.message, same);
+    const key = await reader.readWalletKeyFile(keyFile);
+    if (w.reason === "unsafe")
+        return new Stopped(w.message, `${key.ok ? FOLDER_FIX : KEY_FILE_FIXES[key.reason]}\n${again}`);
+    return new Stopped(w.message, key.ok ? `${same} ${INFO_FIX}` : `${same} To see what to repair, run: ${WALLET}`);
+}
 /** Runs the registered command itself and calls wallet_status, a tool that reads and signs nothing. */
-export function checkServer(entry, home, env, address, timeoutMs) {
+export function checkServer(entry, home, env, address, timeoutMs, onStart) {
     return new Promise((resolve) => {
         const child = spawn(entry.command, entry.args, {
             cwd: home,
@@ -196,6 +227,7 @@ export function checkServer(entry, home, env, address, timeoutMs) {
                 // Already gone.
             }
         };
+        onStart?.(() => stopGroup("SIGKILL"));
         const finish = (result) => {
             if (done)
                 return;
@@ -280,6 +312,8 @@ function askInTerminal(question) {
 }
 const names = (apps) => apps.map((a) => APP_NAMES[a]).join(", ");
 function appLine(app, r) {
+    if (r.state === "other_name")
+        return `${APP_NAMES[app]}: already has this server under the name "${printable(r.name).slice(0, 40)}", nothing was added.`;
     const text = {
         added: "added",
         updated: "updated",
@@ -295,8 +329,8 @@ function appLine(app, r) {
 /** Exit code: 0 done, nothing to change or --dry-run. 2 not written because nobody agreed. 3 refused, usage error, or not finished. */
 export async function runSetup(argv, out, err, deps = {}) {
     const flags = parseFlags(argv);
-    if (!flags) {
-        err.write(`${SETUP_USAGE}\n`);
+    if (flags === null || typeof flags === "string") {
+        err.write(`${flags ?? SETUP_USAGE}\n`);
         return 3;
     }
     if (flags.help) {
@@ -309,11 +343,41 @@ export async function runSetup(argv, out, err, deps = {}) {
         err.write("Native Windows is not supported yet. Use WSL. Nothing was written.\n");
         return 3;
     }
+    if (nodeIsOld(deps, err))
+        return 3;
     const env = deps.env ?? process.env;
     const interactive = deps.interactive ?? (process.stdin.isTTY === true && process.stdout.isTTY === true);
     const step = async (name) => deps.step?.(name);
-    let started = false;
+    /** Something of this run is on the disk, so "Nothing was written" would be wrong. */
+    let wrote = false;
     let giveBack;
+    let stopCheck;
+    let writing = false;
+    let hasWallet = () => false;
+    const again = `${SETUP}${interactive ? "" : " --yes"}${repeat(flags)}`;
+    const onSignal = (signal) => {
+        for (const s of SIGNALS)
+            process.removeListener(s, onSignal);
+        stopCheck?.();
+        try {
+            giveBack?.();
+        }
+        catch {
+            // The next setup takes the lock of a stopped one over.
+        }
+        const what = flags.remove ? "Your wallet was not deleted. Run setup again to finish" : hasWallet() ? "Your wallet was saved. Run setup again to finish" : "No wallet was created. To start over, run";
+        err.write(`\nStopped. ${what}: ${again}\n`);
+        process.kill(process.pid, signal);
+    };
+    const begin = (root) => {
+        writing = true;
+        for (const s of SIGNALS)
+            process.on(s, onSignal);
+        mkdirSync(root, { recursive: true, mode: 0o700 });
+        assertRoot(root);
+        giveBack = takeLock(root);
+        chmodSync(root, 0o700);
+    };
     try {
         const home = deps.home ?? homedir();
         // Apps expand ${...} in their settings, and a line break would end a line of them.
@@ -321,14 +385,25 @@ export async function runSetup(argv, out, err, deps = {}) {
             throw new Error("the path of the home folder has characters that AI apps read in their own way.");
         if (process.getuid && statSync(home).uid !== process.getuid())
             throw new Error("run setup as the user who owns the home folder.");
-        const paths = (await loadReader()).walletPaths(home);
+        const reader = await loadReader();
+        const paths = reader.walletPaths(home);
+        hasWallet = () => kindOf(paths.dir) !== "none";
         const root = dirname(paths.rulesFile);
         assertRoot(root);
         const entry = deps.entry ?? serverEntry(paths, env);
         if (!entry)
             throw new Error("npx was not found next to node. Install Node.js with npm.");
         const record = join(root, "setup.json");
-        const ctx = { home, platform, env, entry, written: readWritten(record), backupDir: join(root, "backup") };
+        const written = readWritten(record);
+        const saveWritten = () => writeWhole(record, `${JSON.stringify({ version: 1, ...written }, null, 2)}\n`, { replace: true, mode: 0o600 });
+        const remember = (app, file) => {
+            if (file === undefined)
+                delete written.files[app];
+            else
+                written.files[app] = file;
+            saveWritten();
+        };
+        const ctx = { home, platform, env, entry, written: written.entries, files: written.files, remember, backupDir: join(root, "backup") };
         const agreed = (question) => consent(flags, interactive, question, say, deps.ask ?? askInTerminal);
         if (flags.remove) {
             const apps = flags.apps.length > 0 ? flags.apps : APP_IDS.filter((a) => peek(ctx, a) === "there");
@@ -342,9 +417,9 @@ export async function runSetup(argv, out, err, deps = {}) {
             const answer = await agreed("Remove it? [y/N] ");
             if (answer !== null)
                 return answer;
-            started = true;
-            mkdirSync(root, { recursive: true, mode: 0o700 });
-            giveBack = takeLock(root);
+            begin(root);
+            wrote = true;
+            await step("remove");
             const results = [];
             for (const app of apps)
                 results.push([app, await changeApp(ctx, app, true)]);
@@ -356,9 +431,14 @@ export async function runSetup(argv, out, err, deps = {}) {
             say("Your wallet was not deleted.");
             return results.every(([, r]) => r.state === "removed" || r.state === "absent") ? 0 : 3;
         }
-        if (hasKeyInSettings(ctx)) {
-            say("Your existing wallet setup was found and not changed.");
-            return 0;
+        const keys = keysInSettings(ctx);
+        if (keys.length > 0) {
+            const settings = keys.map((k) => k.key);
+            say(`An app on this computer already has a wallet key in its settings (${[...new Set(settings)].join(", ")}). Setup changed nothing: no wallet was created and no limits were set. ` +
+                "To use a new wallet with limits, remove that key from the app settings and run setup again.");
+            for (const k of keys)
+                say(`  ${APP_NAMES[k.app]}: ${printable(k.path.startsWith(`${home}/`) ? `~${k.path.slice(home.length)}` : k.path)}`);
+            return 3;
         }
         const wanted = {
             perPayment: flags.perPayment === undefined ? FIRST_LIMITS.perPayment : readUsd(flags.perPayment, "--per-payment", TOP_LIMITS.perPayment),
@@ -385,27 +465,26 @@ export async function runSetup(argv, out, err, deps = {}) {
             const lines = [
                 pick("not_there") && `Add the server "${SERVER_NAME}" to: ${pick("not_there")}`,
                 pick("there") && `Keep the server "${SERVER_NAME}" in: ${pick("there")}`,
+                pick("other_name") && `Add nothing to: ${pick("other_name")}. This wallet is already there under another server name.`,
                 pick("by_hand") && `Print the settings of the server "${SERVER_NAME}" for: ${pick("by_hand")}`,
             ].filter(Boolean);
             lines.forEach((line, i) => say(`${i === 0 ? "  3. " : "     "}${line}`));
         }
+        say("  4. Download the server from npm, start it once and read the balance from a public Base RPC. The RPC operator can see the address. Nothing is signed.");
         say("The key stays on this computer. vet402 never receives it and cannot recover it.");
         say("Programs that run as your user, including AI agents, can read the key and spend without these limits.");
         say("Keep only a small amount in this wallet.\n");
         const answer = await agreed("Set this up? [y/N] ");
         if (answer !== null)
             return answer;
-        started = true;
-        mkdirSync(root, { recursive: true, mode: 0o700 });
-        assertRoot(root);
-        chmodSync(root, 0o700);
-        giveBack = takeLock(root);
+        begin(root);
         for (const name of [basename(paths.rulesFile), basename(record)])
             sweep(root, name);
         await step("locked");
         const wallet = await (deps.maker ?? (await loadMaker())).createWallet(home);
         if (wallet.status === "refused")
-            throw new Error(wallet.message);
+            throw await walletRefused(wallet, reader, paths.keyFile, again);
+        wrote = true;
         if (wallet.status === "kept")
             say(`Wallet found. Address ${wallet.address} was kept.`);
         await step("wallet");
@@ -418,19 +497,22 @@ export async function runSetup(argv, out, err, deps = {}) {
         const limits = readLimits(paths.rulesFile) ?? wanted;
         await step("limits");
         // Written before the apps, so that an entry is known as setup's own also after a stop in between.
-        const entries = [entry, ...ctx.written.filter((e) => JSON.stringify(e) !== JSON.stringify(entry))];
-        writeWhole(record, `${JSON.stringify({ version: 1, entries }, null, 2)}\n`, { replace: true, mode: 0o600 });
+        written.entries = [entry, ...written.entries.filter((e) => JSON.stringify(e) !== JSON.stringify(entry))];
+        saveWritten();
         const results = [];
         for (const app of apps) {
             results.push([app, await changeApp(ctx, app, false)]);
             await step(`app:${app}`);
         }
-        if (interactive)
-            say("Starting the server once to check it. The first start downloads it and can take a few minutes.\n");
+        // The address comes first: an agent may cut this command off while npm downloads the server.
+        say(`Wallet saved. Address ${wallet.address}. Checking the server now. This can take up to 3 minutes. If this command is cut off, run it again.\n`);
         await step("check");
-        const check = await checkServer(entry, home, env, wallet.address, deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+        const check = await checkServer(entry, home, env, wallet.address, deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS, (stop) => (stopCheck = stop));
+        stopCheck = undefined;
         const appsOk = results.every(([, r]) => r.state !== "failed" && r.state !== "edited");
-        say(!check.ok ? "Not ready yet. The wallet was saved, and the server did not pass the check." : appsOk ? "Wallet ready." : "The wallet works. An app is not set up yet.");
+        // An entry that the user changed may work. Everything else that is not there does not.
+        const noApp = results.every(([, r]) => r.state === "failed" || r.state === "by_hand");
+        say(!check.ok ? "Not ready yet. The wallet was saved, and the server did not pass the check." : noApp ? "The wallet works. No app can use it yet." : appsOk ? "Wallet ready." : "The wallet works. An app is not set up yet.");
         say(`  Address   ${wallet.address}`);
         say("  Network   Base. Send USDC on Base only.");
         say(`  Limits    ${showLimits(limits)}`);
@@ -446,22 +528,44 @@ export async function runSetup(argv, out, err, deps = {}) {
         say("\nNext:");
         if (!check.ok) {
             say("  1. Do not send money to this wallet yet.");
-            say(`  2. Run setup again. It goes on from here: npx -y vet402@latest setup${repeat(flags)}`);
+            say(`  2. Run setup again. It goes on from here: ${again}`);
             return 3;
         }
-        say("  1. Save your recovery words: npx vet402 wallet backup");
-        say("  2. Send up to 5 USDC on Base to the address above.");
-        say('  3. Restart your app and ask: "Use vet402 to get a quote for a weather API. Do not buy."');
-        return appsOk ? 0 : 3;
+        const next = [
+            ...(noApp ? ["Add the server to your app with the text above. Then restart the app."] : []),
+            `Save your recovery words. Do this yourself, not through an AI agent: ${WALLET} backup`,
+            ADD_MONEY,
+            `${noApp ? "Ask your app" : "Restart your app and ask"}: "Use vet402 to get a quote for a weather API. Do not buy."`,
+        ];
+        next.forEach((line, i) => say(`  ${i + 1}. ${line}`));
+        return appsOk && !noApp ? 0 : 3;
     }
     catch (e) {
-        err.write(`vet402: ${printable(e instanceof Error ? e.message : String(e))}\n`);
-        err.write(started ? "Setup did not finish. What is done stays, and running setup again goes on from there.\n" : "Nothing was written.\n");
+        const cannotWrite = writing && isPermission(e);
+        err.write(`vet402: ${cannotWrite ? CANNOT_WRITE : printable(e instanceof Error ? e.message : String(e))}\n`);
+        if (e instanceof Stopped)
+            err.write(`${e.next}\n`);
+        else
+            err.write(wrote ? `Setup did not finish. What is done stays, and running setup again goes on from there: ${again}\n` : "Nothing was written.\n");
         return 3;
     }
     finally {
+        for (const s of SIGNALS)
+            process.removeListener(s, onSignal);
         giveBack?.();
     }
+}
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
+const ADD_MONEY = `Add money: send USDC on the Base network to the full address above.
+     In your exchange or wallet, choose "Base" as the network. Do not choose Ethereum or another network.
+     Send 1 USDC first. Run "${WALLET}" to see it arrive. Then add more, up to 5 USDC in total.
+     No ETH is needed to pay. Tokens sent on another network do not show up here and may be lost.`;
+function nodeIsOld(deps, err) {
+    const version = deps.nodeVersion ?? process.versions.node;
+    if (Number.parseInt(version, 10) >= 20)
+        return false;
+    err.write(`Node.js 20 or newer is needed. This is ${version}. Nothing was written.\n`);
+    return true;
 }
 /** The flags to repeat in the next command, in the order of the usage line. */
 function repeat(f) {
@@ -483,7 +587,7 @@ async function consent(flags, interactive, question, say, ask) {
     if (flags.yes)
         return null;
     if (!interactive) {
-        say(`Nothing was written. Show this plan to your user. Once they agree, run: npx -y vet402@latest setup --yes${repeat(flags)}`);
+        say(`Nothing was written. Show this plan to your user. Once they agree, run: ${SETUP} --yes${repeat(flags)}`);
         return 2;
     }
     if (/^y(es)?$/i.test((await ask(question)).trim()))
@@ -497,18 +601,24 @@ function explain(ctx, app, r, remove, say) {
         say(`\n${name}"${SERVER_NAME}" there is not the entry that setup wrote, so it was not ${remove ? "removed" : "changed"}. ${remove ? "Delete it by hand if you do not need it." : "Delete it by hand and run setup again to use this wallet."}`);
         return;
     }
-    const { where, text } = byHand(ctx, app, remove);
-    say(`\n${name}${r && "why" in r ? `its settings were not changed, ${printable(r.why)}. ` : ""}${where}:\n${text.split("\n").map(printable).join("\n")}`);
+    const { where, text, hint } = byHand(ctx, app, remove);
+    say(`\n${name}${r && "why" in r ? `${printable(r.why)} ` : ""}${where}:\n${text.split("\n").map(printable).join("\n")}`);
+    if (hint)
+        say(hint);
 }
-// ---------------------------------------------------------------- npx vet402 wallet
-const NO_WALLET = "No wallet on this computer. To create one, run: npx -y vet402@latest setup";
-const MOVE_AWAY = "Move the folder ~/.vet402/wallet to another place, keep it, and then run: npx vet402 wallet restore";
+// ---------------------------------------------------------------- npx -y vet402@latest wallet
+const NO_WALLET = `No wallet on this computer. To create one, run: ${SETUP}`;
+const MOVE_AWAY = `Move the folder ~/.vet402/wallet to another place, keep it, and then run: ${WALLET} restore`;
 const KEY_FILE_FIXES = {
     wallet_file_missing: `The key file ~/.vet402/wallet/base.key is missing. ${MOVE_AWAY}`,
     wallet_file_unsafe: "~/.vet402/wallet/base.key must be a regular file of your user, not a link, with permission 600. To set the permission, run: chmod 600 ~/.vet402/wallet/base.key",
     wallet_file_invalid: `~/.vet402/wallet/base.key does not hold one key. ${MOVE_AWAY}`,
     wallet_address_mismatch: `The key and ~/.vet402/wallet/wallet.json name different addresses. ${MOVE_AWAY}`,
 };
+const INFO_FIX = `~/.vet402/wallet/wallet.json is missing or cannot be read. ${MOVE_AWAY}`;
+const FOLDER_FIX = "~/.vet402/wallet must be a folder that only your user can write to, and wallet.json in it a regular file with permission 600. " +
+    "To set the permissions, run: chmod 700 ~/.vet402/wallet && chmod 600 ~/.vet402/wallet/wallet.json";
+const TAKE_OUT = `To take money out, run "${WALLET} backup" and enter the recovery words in a wallet app that supports Base. Send the USDC from there.`;
 /** Exit code of the status: 0 read, 2 a part could not be read, 3 no wallet, usage or file error. Backup and restore: 2 the person stopped. */
 export async function runWallet(argv, out, err, deps = {}) {
     const [sub, ...rest] = argv;
@@ -519,6 +629,8 @@ export async function runWallet(argv, out, err, deps = {}) {
         err.write(`${WALLET_USAGE}\n`);
         return 3;
     }
+    if (nodeIsOld(deps, err))
+        return 3;
     try {
         const home = deps.home ?? homedir();
         const env = deps.env ?? process.env;
@@ -546,6 +658,8 @@ export async function runWallet(argv, out, err, deps = {}) {
             return 3;
         }
         out.write(json ? `${JSON.stringify(status, null, 2)}\n` : `${reader.formatWalletStatus(status).trimEnd()}\n`);
+        if (!json && status.notes.includes(reader.WALLET_ABOVE_SUGGESTED_NOTE))
+            out.write(`${TAKE_OUT}\n`);
         return status.problems.length > 0 || status.rails.some((r) => r.balance === null) ? 2 : 0;
     }
     catch (e) {

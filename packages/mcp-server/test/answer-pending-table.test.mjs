@@ -235,7 +235,7 @@ function unpackPacked() {
     execFileSync("mv", [join(u, "package"), join(vetDir, name)]);
   }
   const mcpCwd = join(stage, "node_modules", "@vet402", "mcp-server");
-  // Packed package.json declares ^0.15.1 (not on npm in CI). Resolve the sibling unpacked SDK like a fresh install with a local tarball first.
+  // Packed package.json declares ^0.16.0 (not on npm in CI). Resolve the sibling unpacked SDK like a fresh install with a local tarball first.
   execFileSync("npm", ["install", join(stage, sdkTgz), "--omit=dev"], {
     cwd: mcpCwd,
     stdio: "ignore",

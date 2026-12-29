@@ -1,10 +1,10 @@
-// npx vet402 wallet backup | restore. Exit code: 0 done or nothing to do, 2 the person stopped, 3 refused or failed.
+// npx -y vet402@latest wallet backup | restore. Exit code: 0 done or nothing to do, 2 the person stopped, 3 refused or failed.
 import { clearDrafts, findWallet, installWallet, readWords, WINDOWS, writeFailed } from "./wallet-store.js";
 import { personTerminal, withTerminal } from "./wallet-terminal.js";
 import { parseSecret } from "./wallet-words.js";
 const SETUP = "npx -y vet402@latest setup";
-const BACKUP_REFUSED = "Recovery words are shown only in a terminal used by a person. Nothing was shown.";
-const RESTORE_REFUSED = "Recovery words are entered only in a terminal used by a person. Nothing was written.";
+const BACKUP_REFUSED = "Recovery words are shown only in a terminal used by a person. Nothing was shown. Ask your user to open a terminal window and run: npx -y vet402@latest wallet backup";
+const RESTORE_REFUSED = "Recovery words are entered only in a terminal used by a person. Nothing was written. Ask your user to open a terminal window and run: npx -y vet402@latest wallet restore";
 const CAUTION = "Use a terminal window that no AI agent can read. Write the words on paper. Anyone who has them can spend the money.";
 /** One place that writes the result, so a failure can never print what it was working on. */
 async function finish(io, failed, run) {

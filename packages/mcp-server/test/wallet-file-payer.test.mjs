@@ -217,7 +217,7 @@ test("wallet_status: the figures, the schema, and nothing written", async () => 
       problems: [], notes: [],
     });
     assert.deepEqual(Object.keys(tool.outputSchema.properties).sort(), Object.keys(result.structuredContent).sort());
-    assert.match(result.content[0].text, /^Can spend   \$2\.00 now$/m);
+    assert.match(result.content[0].text, /^Can spend   \$2\.00 now, up to \$0\.50 per payment$/m);
     assert.deepEqual([...rpc.seen].sort(), ["eth_call", "eth_chainId"]);
     assert.equal(existsSync(w.spendDir), false, "the spend folder is not created");
     noSecret(all, w);
@@ -234,7 +234,7 @@ test("wallet_status without a usable wallet says why and what to do, and reads n
     for (const [env, reason, fix] of [
       [{}, "payer_not_configured", /npx -y vet402@latest setup/],
       [{ VOUCH_PAYER_PRIVATE_KEY: "0x12" }, "payer_not_configured", /VOUCH_PAYER_PRIVATE_KEY is set/],
-      [{ VET402_WALLET_FILE: bad.keyFile }, "wallet_file_invalid", /npx vet402 wallet restore/],
+      [{ VET402_WALLET_FILE: bad.keyFile }, "wallet_file_invalid", /run: npx -y vet402@latest wallet restore/],
       [{ ...w.env, VOUCH_PAYER_PRIVATE_KEY: OTHER }, "payer_conflict", /Remove one of the two/],
     ]) {
       const { result, all } = await statusOverMcp({ ...env, VET402_PAYMENT_RPC_URL: rpc.url }, w.home);

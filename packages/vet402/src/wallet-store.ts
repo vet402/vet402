@@ -25,8 +25,10 @@ type Origin = "generated" | "restored_words" | "imported_key";
 /** The same shape as WalletInfoFile of @vet402/sdk/wallet. */
 type WalletInfo = { version: 1; address: Address; createdAt: string; origin: Origin };
 
-export type FoundWallet = { state: "none" } | { state: "ready"; info: WalletInfo } | { state: "refused"; message: string };
-export type CreateWalletResult = { status: "created" | "kept"; address: Address } | { status: "refused"; message: string };
+/** unsafe: permissions, a link or another owner of a file in the wallet folder. damaged: its content. place: the folder itself. */
+export type WalletRefusal = "unsafe" | "damaged" | "place" | "cannot_write" | "write_failed" | "windows";
+export type FoundWallet = { state: "none" } | { state: "ready"; info: WalletInfo } | { state: "refused"; message: string; reason: WalletRefusal };
+export type CreateWalletResult = { status: "created" | "kept"; address: Address } | { status: "refused"; message: string; reason: WalletRefusal };
 
 export const WINDOWS = "Native Windows is not supported yet. Use WSL. Nothing was written.";
 const DAMAGED = "The wallet in ~/.vet402/wallet could not be read. It was not changed.";
@@ -87,7 +89,7 @@ function parseInfo(text: string): WalletInfo | null {
 }
 
 async function readFolder(dir: string): Promise<FoundWallet> {
-  const refused = (message: string): FoundWallet => ({ state: "refused", message });
+  const refused = (message: string): FoundWallet => ({ state: "refused", message, reason: message === UNSAFE ? "unsafe" : "damaged" });
   try {
     if ((lstatSync(dir).mode & 0o022) !== 0) return refused(UNSAFE);
     const key = readPrivate(join(dir, "base.key"));
@@ -104,15 +106,15 @@ async function readFolder(dir: string): Promise<FoundWallet> {
 
 /** The wallet of this home. A link in the place of ~/.vet402 or of the wallet folder is refused. */
 export async function findWallet(home: string): Promise<FoundWallet> {
-  if (!isAbsolute(home)) return { state: "refused", message: "The home folder is not known. Nothing was written." };
+  if (!isAbsolute(home)) return { state: "refused", message: "The home folder is not known. Nothing was written.", reason: "place" };
   try {
     for (const [path, shown] of [[root(home), "~/.vet402"], [walletDir(home), "~/.vet402/wallet"]]) {
       const problem = folderProblem(path, shown);
       if (problem === "missing") return { state: "none" };
-      if (problem) return { state: "refused", message: problem };
+      if (problem) return { state: "refused", message: problem, reason: "place" };
     }
   } catch {
-    return { state: "refused", message: DAMAGED };
+    return { state: "refused", message: DAMAGED, reason: "damaged" };
   }
   return readFolder(walletDir(home));
 }
@@ -233,7 +235,7 @@ export async function installWallet(home: string, secret: Secret, origin: Origin
 
 /** Creates the wallet once. A wallet that exists is kept, and one that cannot be read is refused and left as it is. */
 export async function createWallet(home: string): Promise<CreateWalletResult> {
-  if (process.platform === "win32") return { status: "refused", message: WINDOWS };
+  if (process.platform === "win32") return { status: "refused", message: WINDOWS, reason: "windows" };
   try {
     let found = await findWallet(home);
     if (found.state === "none") {
@@ -243,8 +245,8 @@ export async function createWallet(home: string): Promise<CreateWalletResult> {
       found = await findWallet(home);
     } else if (found.state === "ready") clearDrafts(home);
     if (found.state === "ready") return { status: "kept", address: found.info.address };
-    return { status: "refused", message: found.state === "refused" ? found.message : DAMAGED };
+    return found.state === "refused" ? { status: "refused", message: found.message, reason: found.reason } : { status: "refused", message: DAMAGED, reason: "damaged" };
   } catch (e) {
-    return { status: "refused", message: writeFailed(e) };
+    return { status: "refused", message: writeFailed(e), reason: ["EACCES", "EPERM", "EROFS"].includes(errno(e)) ? "cannot_write" : "write_failed" };
   }
 }

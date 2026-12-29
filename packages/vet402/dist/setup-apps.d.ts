@@ -17,9 +17,26 @@ export type AppContext = {
     /** Entries that setup wrote earlier on this computer. */
     written: ServerEntry[];
     backupDir: string;
+    /** What setup did to the settings file of an app, so that --remove can bring back the old bytes. */
+    files: Partial<Record<AppId, FileRecord>>;
+    /** Saves that. Called before the settings file changes. */
+    remember: (app: AppId, record: FileRecord | undefined) => void;
+};
+/** before: the copy of the file from before setup. null: there was no file, so setup made it. */
+export type FileRecord = {
+    path: string;
+    wrote: string;
+    before: {
+        copy: string;
+        sha256: string;
+    } | null;
+    madeFolder: boolean;
 };
 export type AppResult = {
     state: "added" | "updated" | "already" | "removed" | "absent" | "edited";
+} | {
+    state: "other_name";
+    name: string;
 } | {
     state: "by_hand";
     why: string;
@@ -42,7 +59,10 @@ export declare function serverEntry(paths: {
 export declare function withServer(text: string, value: Record<string, unknown>): string | null;
 /** The same text without the server. null when it is not there or the text is not plain JSON. */
 export declare function withoutServer(text: string): string | null;
-/** A complete temporary file, then one step into place: a crash leaves the old file or the new one. */
+/**
+ * A complete temporary file, then one step into place: a crash leaves the old file or the new one.
+ * onlyIf is asked right before that step. When it says no, nothing is replaced and the answer is false.
+ */
 export declare function writeWhole(path: string, data: string | Buffer, how: {
     replace: boolean;
     mode: number;
@@ -50,21 +70,27 @@ export declare function writeWhole(path: string, data: string | Buffer, how: {
         uid: number;
         gid: number;
     };
-}): void;
+    onlyIf?: () => boolean;
+}): boolean;
 /** Removes the temporary files that a killed setup left for this name. The caller holds the lock. */
 export declare function sweep(dir: string, name: string): void;
 /** Installed: the command is on the PATH, or the settings folder that the app makes when it first runs is there. */
 export declare function detectApps(ctx: AppContext): AppId[];
 /** Only the text of the settings is read here, so this is allowed before the user agrees. No app is started. */
-export declare function peek(ctx: AppContext, app: AppId): "there" | "not_there" | "by_hand";
-/** Does an app already start a server with a payer key in its settings? The value is not read out. */
-export declare function hasKeyInSettings(ctx: AppContext): boolean;
+export declare function peek(ctx: AppContext, app: AppId): "there" | "other_name" | "not_there" | "by_hand";
+/** The apps that already start a server with a payer key in its settings, and the name of that setting. The value is not read out. */
+export declare function keysInSettings(ctx: AppContext): {
+    app: AppId;
+    path: string;
+    key: string;
+}[];
 /** What a child gets from the environment. Keys, tokens and everything unknown stay here. */
 export declare function childEnv(env: Record<string, string | undefined>, home: string, more?: string[]): Record<string, string>;
 export declare function changeApp(ctx: AppContext, app: AppId, remove: boolean): Promise<AppResult>;
 export declare const shellWord: (s: string) => string;
-/** Where the entry goes and what to paste there. */
+/** Where the entry goes, what to paste there, and a hint about a file that has servers already. */
 export declare function byHand(ctx: AppContext, app: AppId | null, remove?: boolean): {
     where: string;
     text: string;
+    hint?: string;
 };

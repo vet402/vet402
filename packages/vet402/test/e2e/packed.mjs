@@ -1,6 +1,6 @@
 // The whole way with the packages as they will be published: node test/e2e/packed.mjs
-// sdk, mcp-server and vet402 are packed from copies that carry the versions of the release. A registry on this computer serves
-// them, and serves everything else from the installed node_modules. Nothing is fetched from npm. Every node process loads
+// sdk, mcp-server, middleware and vet402 are packed as they are, with the versions and ranges of their own package.json. A
+// registry on this computer serves them, and serves everything else from the installed node_modules. Nothing is fetched from npm. Every node process loads
 // guard.mjs, which writes down and refuses each connection to another computer. claude and codex are stand-ins.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -10,11 +10,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MCP_SERVER_VERSION } from "../../dist/setup-apps.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGES = join(HERE, "../../..");
-const RELEASE = { sdk: "0.16.0", "mcp-server": MCP_SERVER_VERSION, vet402: "0.2.0", middleware: null };
 const base = realpathSync(mkdtempSync(join(tmpdir(), "vet402-e2e-")));
 const log = join(base, "connections");
 process.on("exit", () => rmSync(base, { recursive: true, force: true }));
@@ -26,15 +24,9 @@ const add = (manifest, file) => {
   if (!tarballs.get(manifest.name).has(manifest.version)) tarballs.get(manifest.name).set(manifest.version, { manifest, file });
 };
 const read = (path) => JSON.parse(readFileSync(path, "utf8"));
-for (const [dir, version] of Object.entries(RELEASE)) {
-  const copy = join(base, "release", dir);
-  cpSync(join(PACKAGES, dir), copy, { recursive: true, filter: (p) => !p.slice(PACKAGES.length).includes("/node_modules") });
-  const pkg = read(join(copy, "package.json"));
-  if (version) pkg.version = version;
-  for (const [name, dep] of [["@vet402/sdk", "sdk"], ["vet402", "vet402"]]) if (pkg.dependencies?.[name]) pkg.dependencies[name] = `^${RELEASE[dep]}`;
-  delete pkg.scripts;
-  writeFileSync(join(copy, "package.json"), JSON.stringify(pkg));
-  const [{ filename }] = JSON.parse(execFileSync("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", base], { cwd: copy, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+for (const dir of ["sdk", "mcp-server", "middleware", "vet402"]) {
+  const pkg = read(join(PACKAGES, dir, "package.json"));
+  const [{ filename }] = JSON.parse(execFileSync("npm", ["pack", "--json", "--ignore-scripts", "--pack-destination", base], { cwd: join(PACKAGES, dir), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
   add(pkg, join(base, filename));
   console.log(`packed ${pkg.name}@${pkg.version}`);
 }
@@ -116,6 +108,7 @@ const guard = fileURLToPath(new URL("../fixtures/setup/guard.mjs", import.meta.u
 // Set in the wrapper, because setup gives a child no variable that it does not know.
 script("node", `export VET402_TEST_CONNECTIONS='${log}' VET402_PAYMENT_RPC_URL='${origin}/rpc' VOUCH_API_URL='http://127.0.0.1:9' VET402_APPROVAL_MCP_URL='http://127.0.0.1:9/mcp'\nexec '${process.execPath}' --import 'file://${guard}' "$@"`);
 script("npx", `exec '${bin}/node' '${npx}' "$@"`);
+script("npm", `exec '${bin}/node' '${join(dirname(npx), "npm-cli.js")}' "$@"`);
 for (const n of ["claude", "codex"]) {
   copyFileSync(join(HERE, "../fixtures/setup/program.mjs"), join(bin, n));
   chmodSync(join(bin, n), 0o755);
@@ -160,6 +153,8 @@ const secret = () => [file(home, "wallet/base.key").trim().slice(2), ...file(hom
 const holds = (text) => secret().some((s) => text.toLowerCase().includes(s.toLowerCase()));
 
 const CLI = ["-y", "vet402@latest"];
+const ready = await run("0. the check before publishing vet402, with sdk and mcp-server on this registry", [join(PACKAGES, "vet402/scripts/check-release.mjs")], { tool: "node" });
+assert.equal(ready.code, 0);
 const plan = await run("1. an agent runs setup without --yes", [...CLI, "setup"]);
 assert.equal(plan.code, 2, [...missing].join(" "));
 assert.ok(!existsSync(join(home, ".vet402")) && readFileSync(cursor, "utf8") === old);
@@ -168,11 +163,13 @@ const first = await run("2. setup --yes", [...CLI, "setup", "--yes"]);
 assert.equal(first.code, 0, [...missing].join(" "));
 const address = JSON.parse(file(home, "wallet/wallet.json")).address;
 assert.match(first.out, /^Wallet ready\.$/m);
+assert.ok(first.out.indexOf(`Wallet saved. Address ${address}.`) < first.out.indexOf("Wallet ready."));
 assert.ok(first.out.includes(address));
 
 const status = await run("3. wallet", [...CLI, "wallet"]);
 assert.equal(status.code, 0);
 assert.match(status.out, /Balance     3\.42 USDC/);
+assert.match(status.out, /Can spend   \$2\.00 now, up to \$0\.50 per payment/);
 
 const kept = ["wallet/base.key", "wallet/words", "wallet/wallet.json", "spend-rules.json"].map((f) => file(home, f));
 const settings = readFileSync(cursor, "utf8") + readFileSync(join(home, ".claude.json"), "utf8");
@@ -194,6 +191,23 @@ const removed = await run("7. setup --remove --yes", [...CLI, "setup", "--remove
 assert.equal(removed.code, 0);
 assert.equal(readFileSync(cursor, "utf8"), old);
 assert.ok(existsSync(join(home, ".vet402/wallet/base.key")) && existsSync(join(home, ".vet402/spend-rules.json")));
+
+const third = join(base, "third home"), fourth = join(base, "fourth home");
+for (const h of [third, fourth]) {
+  mkdirSync(h);
+  copyFileSync(join(home, ".npmrc"), join(h, ".npmrc"));
+}
+const none = await run("8. another computer: only an app that setup does not edit", [...CLI, "setup", "--yes", "--app", "vscode"], { h: third });
+assert.equal(none.code, 3);
+assert.match(none.out, /^The wallet works\. No app can use it yet\.$/m);
+tarballs.delete("@vet402/mcp-server");
+rmSync(join(fourth, ".npm"), { recursive: true, force: true });
+const absent = await run("9. another computer: npm does not have the server", [...CLI, "setup", "--yes"], { h: fourth });
+assert.equal(absent.code, 3);
+assert.match(absent.out, /^Not ready yet\.[^]*npm did not find the server package\./m);
+writeFileSync(join(fourth, ".vet402/wallet/base.key"), "nothing\n");
+const damaged = await run("10. the key file is damaged", [...CLI, "setup", "--yes"], { h: fourth });
+assert.equal(damaged.code, 3);
 
 // ---- what must not be anywhere
 const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.isFile() ? [join(dir, e.name)] : []));

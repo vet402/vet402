@@ -125,7 +125,7 @@ five score and attest tools answer `missing_api_key`. To use every tool that nee
 Paying needs one more library next to the server. With npx, use these arguments and add `VOUCH_PAYER_PRIVATE_KEY` to `env`:
 
 ```json
-"args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.5.1", "vet402-mcp"]
+"args": ["-y", "-p", "viem", "-p", "@vet402/mcp-server@0.6.0", "vet402-mcp"]
 ```
 
 The version is named because the payment behavior differs by version. 0.5.0 waits until the tool result has been sent before it marks the answer as delivered, and does not sign the same request again until then. With `allow_repeat_payment: true` it still signs again on purpose, once the earlier payment finished or can no longer settle. Versions before 0.4.0 pay without returning the whole answer.
@@ -134,7 +134,7 @@ Instead of the key itself, `env` can name a wallet file. Set `VET402_WALLET_FILE
 
 This is a small spending wallet, like cash in a pocket. The limits apply to payments made through vet402 tools. They do not stop a program that reads the key file. The most you can lose is what is in the wallet. Suggested balance: up to 5 USDC.
 
-For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.5.1 viem`.
+For a Solana payee, add `"-p", "@solana/web3.js"` in the same way. With a global install, run `npm install -g @vet402/mcp-server@0.6.0 viem`.
 
 ## Setup — Cursor
 

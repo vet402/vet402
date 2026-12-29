@@ -3,19 +3,21 @@
 //   Claude Code     https://code.claude.com/docs/en/mcp        claude mcp add --env K=V --scope user --transport stdio <name> -- <command>
 //   Codex           https://learn.chatgpt.com/docs/extend/mcp  codex mcp add <name> --env K=V -- <command>
 //   Cursor          https://cursor.com/docs/mcp                ~/.cursor/mcp.json
-//   Claude Desktop  https://modelcontextprotocol.io/docs/develop/connect-local-servers   claude_desktop_config.json
+//                   That address now leads to https://docs.grok.com/build/agents-window/mcp, which names the same file.
+//   Claude Desktop  https://modelcontextprotocol.io/docs/develop/connect-local-servers   claude_desktop_config.json, macOS and Linux
 //   VS Code         https://code.visualstudio.com/docs/copilot/reference/mcp-configuration   ~/.copilot/mcp-config.json
 // An app with a command line is asked to add the server itself. For the others one entry is added to the JSON file,
 // and a file that cannot be edited without a risk is left alone and the text to paste is printed.
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { accessSync, chmodSync, chownSync, closeSync, constants, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { accessSync, chmodSync, chownSync, closeSync, constants, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync, } from "node:fs";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 export const SERVER_NAME = "vet402-wallet";
 /** The server is started at fixed versions. A newer server arrives when the user runs a newer setup. */
 export const MCP_SERVER_VERSION = "0.6.0";
 export const VIEM_VERSION = "2.58.13";
+const WALLET_ENV = "VET402_WALLET_FILE";
 const KEY_NAMES = ["VOUCH_PAYER_PRIVATE_KEY", "VOUCH_SOLANA_PAYER_SECRET_KEY"];
 export const APP_NAMES = {
     "claude-code": "Claude Code",
@@ -77,7 +79,7 @@ export function serverEntry(paths, env, execPath = process.execPath) {
         command: npx,
         args: ["-y", "-p", `viem@${VIEM_VERSION}`, "-p", `@vet402/mcp-server@${MCP_SERVER_VERSION}`, "vet402-mcp"],
         env: {
-            VET402_WALLET_FILE: paths.keyFile,
+            [WALLET_ENV]: paths.keyFile,
             VET402_SPEND_RULES: paths.rulesFile,
             VET402_SPEND_DIR: paths.spendDir,
             PATH: [...new Set([dirname(node), dirname(npx), "/usr/local/bin", "/usr/bin", "/bin"])].join(":"),
@@ -206,7 +208,10 @@ export function withoutServer(text) {
     return isDeepStrictEqual(JSON.parse(after), wanted) ? after : null;
 }
 // ---------------------------------------------------------------- files
-/** A complete temporary file, then one step into place: a crash leaves the old file or the new one. */
+/**
+ * A complete temporary file, then one step into place: a crash leaves the old file or the new one.
+ * onlyIf is asked right before that step. When it says no, nothing is replaced and the answer is false.
+ */
 export function writeWhole(path, data, how) {
     const tmp = join(dirname(path), `.${basename(path)}.vet402-${randomBytes(6).toString("hex")}.tmp`);
     const fd = openSync(tmp, "wx", 0o600);
@@ -224,11 +229,14 @@ export function writeWhole(path, data, how) {
                 chownSync(tmp, how.owner.uid, how.owner.gid);
         }
         chmodSync(tmp, how.mode);
+        if (how.onlyIf && !how.onlyIf())
+            return false;
         // A link fails when the name is taken, so a file made in the meantime is kept.
         if (how.replace)
             renameSync(tmp, path);
         else
             linkSync(tmp, path);
+        return true;
     }
     finally {
         try {
@@ -260,13 +268,14 @@ export function sweep(dir, name) {
         }
     }
 }
-function backUp(ctx, app, path) {
-    if (kindOf(path) === "none")
-        return;
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+/** Keeps a private copy of these settings. Returns its name. */
+function backUp(ctx, app, path, data) {
     mkdirSync(ctx.backupDir, { recursive: true, mode: 0o700 });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     const name = `${stamp}-${randomBytes(3).toString("hex")}-${app}-${basename(path).replace(/^\./, "")}`;
-    writeWhole(join(ctx.backupDir, name), readFileSync(path), { replace: false, mode: 0o600 });
+    writeWhole(join(ctx.backupDir, name), data, { replace: false, mode: 0o600 });
+    return name;
 }
 /** null: not UTF-8. A byte order mark stays, so that JSON.parse refuses it. */
 function readText(path) {
@@ -296,13 +305,41 @@ function toFound(raw) {
 const isCurrent = (ctx, f) => f !== null && f !== "other" && !f.off && isDeepStrictEqual(f.entry, ctx.entry);
 /** Exactly what setup wrote, now or earlier. An entry with any other change belongs to the user. */
 const isOurs = (ctx, f) => f !== null && f !== "other" && !f.off && !f.extras && [ctx.entry, ...ctx.written].some((e) => isDeepStrictEqual(e, f.entry));
+/** Another name under which these servers already hold this wallet. A second server with it would do the same work twice. */
+function otherName(ctx, servers) {
+    if (!isObject(servers))
+        return null;
+    const same = (s) => isObject(s) && isObject(s["env"]) && s["env"][WALLET_ENV] === ctx.entry.env[WALLET_ENV] && s["disabled"] !== true && s["enabled"] !== false;
+    return Object.keys(servers).find((name) => name !== SERVER_NAME && same(servers[name])) ?? null;
+}
+/** The same for config.toml, read line by line. */
+function otherNameInToml(ctx, text) {
+    const place = ctx.entry.env[WALLET_ENV];
+    const [found, off] = [new Set(), new Set()];
+    let table = null;
+    for (const line of text.split("\n").map((l) => l.trim())) {
+        if (line.startsWith("#"))
+            continue;
+        if (line.startsWith("[")) {
+            const m = /^\[\s*mcp_servers\s*\.\s*(?:"([^"]+)"|'([^']+)'|([\w-]+))/.exec(line);
+            table = m ? (m[1] ?? m[2] ?? m[3]) : null;
+        }
+        else if (table === null)
+            continue;
+        else if (/^enabled\s*=\s*false\b/.test(line))
+            off.add(table);
+        else if (place && line.includes(WALLET_ENV) && [place, JSON.stringify(place).slice(1, -1)].some((p) => line.includes(p)))
+            found.add(table);
+    }
+    return [...found].find((name) => name !== SERVER_NAME && !off.has(name)) ?? null;
+}
+const desktopFolder = (ctx) => (ctx.platform === "darwin" ? ["Library", "Application Support", "Claude"] : [".config", "Claude"]);
 function jsonSpot(ctx, app) {
     const { command, args, env } = ctx.entry;
     if (app === "cursor")
         return { path: join(ctx.home, ".cursor", "mcp.json"), value: { type: "stdio", command, args, env } };
-    if (app === "claude-desktop" && ctx.platform === "darwin") {
-        return { path: join(ctx.home, "Library", "Application Support", "Claude", "claude_desktop_config.json"), value: { command, args, env } };
-    }
+    if (app === "claude-desktop")
+        return { path: join(ctx.home, ...desktopFolder(ctx), "claude_desktop_config.json"), value: { command, args, env } };
     return null;
 }
 const claudeFile = (ctx) => join(ctx.env["CLAUDE_CONFIG_DIR"]?.trim() || ctx.home, ".claude.json");
@@ -313,12 +350,11 @@ function cliOf(ctx, app) {
 }
 /** Installed: the command is on the PATH, or the settings folder that the app makes when it first runs is there. */
 export function detectApps(ctx) {
-    const desktop = ctx.platform === "darwin" ? ["Library", "Application Support", "Claude"] : [".config", "Claude"];
     const there = {
         "claude-code": cliOf(ctx, "claude-code") !== null,
         codex: cliOf(ctx, "codex") !== null,
         cursor: isFolder(join(ctx.home, ".cursor")),
-        "claude-desktop": isFolder(join(ctx.home, ...desktop)),
+        "claude-desktop": isFolder(join(ctx.home, ...desktopFolder(ctx))),
         vscode: false, // It keeps servers in more than one place, so it is served on request: --app vscode
     };
     return APP_IDS.filter((id) => there[id]);
@@ -328,38 +364,51 @@ export function peek(ctx, app) {
     const path = app === "codex" ? codexFile(ctx) : app === "claude-code" ? claudeFile(ctx) : jsonSpot(ctx, app)?.path;
     if (path === undefined)
         return "by_hand";
-    const text = kindOf(path) === "none" ? "" : (readText(path) ?? "");
+    const kind = kindOf(path);
+    const text = kind === "none" ? "" : (readText(path) ?? "");
+    const parsed = app === "codex" ? null : parseSettings(text);
     const there = app === "codex"
         ? /^\s*\[\s*mcp_servers\s*\.\s*["']?vet402-wallet["']?\s*[\].]/m.test(text)
-        : parseSettings(text)?.servers?.members.some((m) => m.key === SERVER_NAME);
+        : parsed?.servers?.members.some((m) => m.key === SERVER_NAME);
     if (there)
         return "there";
-    return (app === "codex" || app === "claude-code") && cliOf(ctx, app) === null ? "by_hand" : "not_there";
+    if ((app === "codex" ? otherNameInToml(ctx, text) : otherName(ctx, parsed?.value["mcpServers"])) !== null)
+        return "other_name";
+    if (app === "codex" || app === "claude-code")
+        return cliOf(ctx, app) === null ? "by_hand" : "not_there";
+    return kind === "link" || (kind !== "none" && parsed === null) ? "by_hand" : "not_there";
 }
-/** Does an app already start a server with a payer key in its settings? The value is not read out. */
-export function hasKeyInSettings(ctx) {
-    const named = (server) => isObject(server) && isObject(server["env"]) && KEY_NAMES.some((n) => n in server["env"]);
-    const search = (v) => isObject(v) &&
-        ((isObject(v["mcpServers"]) && Object.values(v["mcpServers"]).some(named)) ||
-            (isObject(v["projects"]) && Object.values(v["projects"]).some(search)));
-    for (const path of [claudeFile(ctx), jsonSpot(ctx, "cursor")?.path, jsonSpot(ctx, "claude-desktop")?.path]) {
+/** The apps that already start a server with a payer key in its settings, and the name of that setting. The value is not read out. */
+export function keysInSettings(ctx) {
+    const search = (v, key) => {
+        const holds = (server) => isObject(server) && isObject(server["env"]) && key in server["env"];
+        return (isObject(v) &&
+            ((isObject(v["mcpServers"]) && Object.values(v["mcpServers"]).some(holds)) ||
+                (isObject(v["projects"]) && Object.values(v["projects"]).some((p) => search(p, key)))));
+    };
+    const places = [
+        ["claude-code", claudeFile(ctx)],
+        ["codex", codexFile(ctx)],
+        ["cursor", jsonSpot(ctx, "cursor")?.path],
+        ["claude-desktop", jsonSpot(ctx, "claude-desktop")?.path],
+    ];
+    return places.flatMap(([app, path]) => {
         if (path === undefined || kindOf(path) === "none")
-            continue;
+            return [];
         const text = readText(path) ?? "";
-        try {
-            if (search(JSON.parse(text)))
-                return true;
+        let holds = (key) => text.split("\n").some((l) => !l.trimStart().startsWith("#") && l.includes(key));
+        if (app !== "codex") {
+            try {
+                const v = JSON.parse(text);
+                holds = (key) => search(v, key);
+            }
+            catch {
+                // Not plain JSON: its text is searched.
+            }
         }
-        catch {
-            if (KEY_NAMES.some((n) => text.includes(n)))
-                return true;
-        }
-    }
-    const toml = codexFile(ctx);
-    if (kindOf(toml) === "none")
-        return false;
-    const lines = (readText(toml) ?? "").split("\n").filter((l) => !l.trimStart().startsWith("#"));
-    return lines.some((l) => KEY_NAMES.some((n) => l.includes(n)));
+        const key = KEY_NAMES.find(holds);
+        return key === undefined ? [] : [{ app, path, key }];
+    });
 }
 // ---------------------------------------------------------------- apps with a command line
 /** What a child gets from the environment. Keys, tokens and everything unknown stay here. */
@@ -423,21 +472,29 @@ async function changeCli(ctx, app, remove) {
     const cli = cliOf(ctx, app);
     const command = app === "codex" ? "codex" : "claude";
     if (!cli)
-        return { state: "by_hand", why: `the ${command} command was not found` };
+        return { state: "by_hand", why: `The ${command} command was not found.` };
     const now = await readCli(ctx, app, cli);
     if (now === "unreadable")
-        return { state: "failed", why: "its settings could not be read" };
+        return { state: "failed", why: "Its settings could not be read." };
     if (now === null && remove)
         return { state: "absent" };
     if (!remove && isCurrent(ctx, now))
         return { state: "already" };
     if (now !== null && !isOurs(ctx, now))
         return { state: "edited" };
-    backUp(ctx, app, app === "codex" ? codexFile(ctx) : claudeFile(ctx));
+    const settings = app === "codex" ? codexFile(ctx) : claudeFile(ctx);
+    if (now === null) {
+        const text = kindOf(settings) === "none" ? "" : (readText(settings) ?? "");
+        const name = app === "codex" ? otherNameInToml(ctx, text) : otherName(ctx, parseSettings(text)?.value["mcpServers"]);
+        if (name !== null)
+            return { state: "other_name", name };
+    }
+    if (kindOf(settings) !== "none")
+        backUp(ctx, app, settings, readFileSync(settings));
     if (now !== null) {
         await run(ctx, cli, cliRemoveArgs(app));
         if ((await readCli(ctx, app, cli)) !== null)
-            return { state: "failed", why: `${command} did not remove the old entry` };
+            return { state: "failed", why: `The ${command} command did not remove the old entry.` };
         if (remove)
             return { state: "removed" };
     }
@@ -445,24 +502,45 @@ async function changeCli(ctx, app, remove) {
     // The answer of the command is not enough: the entry is read back.
     const after = await readCli(ctx, app, cli);
     if (after === "unreadable" || !isCurrent(ctx, after)) {
-        return { state: "failed", why: r.code === 0 ? "the new entry was not found afterwards" : `${command} did not add the entry` };
+        return { state: "failed", why: r.code === 0 ? "The new entry was not found afterwards." : `The ${command} command did not add the entry.` };
     }
     return { state: now === null ? "added" : "updated" };
 }
 // ---------------------------------------------------------------- apps with a JSON file
+const BY_HAND = {
+    link: "Setup did not change the file, because it is a link.",
+    kind: "Setup did not change the file, because it is not a regular file.",
+    readOnly: "Setup did not change the file, because it is read-only.",
+    json: "Setup did not change the file, because it has comments or is not valid JSON.",
+};
+const CHANGED = "The file changed at the same time. Run setup again.";
+/** The bytes from before setup, when the file is still exactly what setup wrote. undefined: not known. null: there was no file. */
+function originalOf(ctx, record, path, text) {
+    if (!record || record.path !== path || record.wrote !== sha256(text))
+        return undefined;
+    if (record.before === null)
+        return null;
+    try {
+        const old = readText(join(ctx.backupDir, basename(record.before.copy)));
+        return old !== null && sha256(old) === record.before.sha256 ? old : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
 function changeJson(ctx, spot, app, remove) {
     const { path, value } = spot;
     const dir = dirname(path);
     const dirKind = kindOf(dir);
     const kind = kindOf(path);
     if (dirKind === "link" || kind === "link")
-        return { state: "by_hand", why: "it is a link" };
+        return { state: "by_hand", why: BY_HAND.link };
     if (kind === "none" && remove)
         return { state: "absent" };
     if (dirKind === "none")
         mkdirSync(dir, { recursive: true, mode: 0o700 });
     else if (dirKind !== "folder" || kind === "folder" || kind === "other")
-        return { state: "by_hand", why: "it is not a regular file" };
+        return { state: "by_hand", why: BY_HAND.kind };
     const st = kind === "file" ? statSync(path) : null;
     try {
         accessSync(dir, constants.W_OK);
@@ -470,27 +548,31 @@ function changeJson(ctx, spot, app, remove) {
             accessSync(path, constants.R_OK | constants.W_OK);
     }
     catch {
-        return { state: "by_hand", why: "it is read-only" };
+        return { state: "by_hand", why: BY_HAND.readOnly };
     }
     if (st && (st.mode & 0o222) === 0)
-        return { state: "by_hand", why: "it is read-only" };
+        return { state: "by_hand", why: BY_HAND.readOnly };
     sweep(dir, basename(path));
+    /** Read back from the disk: another program may have written its own version right after. */
+    const entryNow = () => (kindOf(path) === "none" ? null : toFound(parseSettings(readText(path) ?? "")?.value["mcpServers"]?.[SERVER_NAME]));
     if (!st) {
+        const made = `${JSON.stringify({ mcpServers: { [SERVER_NAME]: value } }, null, 2)}\n`;
+        ctx.remember(app, { path, wrote: sha256(made), before: null, madeFolder: dirKind === "none" });
         try {
-            writeWhole(path, `${JSON.stringify({ mcpServers: { [SERVER_NAME]: value } }, null, 2)}\n`, { replace: false, mode: 0o600 });
-            return { state: "added" };
+            writeWhole(path, made, { replace: false, mode: 0o600 });
         }
         catch (e) {
             if (isErrno(e, "EEXIST"))
-                return { state: "failed", why: "it changed at the same time" };
+                return { state: "failed", why: CHANGED };
             throw e;
         }
+        return isCurrent(ctx, entryNow()) ? { state: "added" } : { state: "failed", why: CHANGED };
     }
     const text = readText(path);
     const parsed = text === null ? null : parseSettings(text);
     // JSON.parse refuses comments too. A file with comments is left to its owner.
     if (text === null || parsed === null)
-        return { state: "by_hand", why: "it is not plain JSON" };
+        return { state: "by_hand", why: BY_HAND.json };
     const now = toFound(parsed.value["mcpServers"]?.[SERVER_NAME]);
     if (now === null && remove)
         return { state: "absent" };
@@ -498,14 +580,44 @@ function changeJson(ctx, spot, app, remove) {
         return { state: "already" };
     if (now !== null && !isOurs(ctx, now))
         return { state: "edited" };
-    const without = now === null ? text : withoutServer(text);
+    const other = now === null ? otherName(ctx, parsed.value["mcpServers"]) : null;
+    if (other !== null)
+        return { state: "other_name", name: other };
+    const unchanged = () => kindOf(path) === "file" && readText(path) === text;
+    const record = ctx.files[app];
+    const original = originalOf(ctx, record, path, text);
+    if (remove && original === null) {
+        // Setup made this file and nobody wrote to it since.
+        backUp(ctx, app, path, text);
+        if (!unchanged())
+            return { state: "failed", why: CHANGED };
+        unlinkSync(path);
+        if (record?.madeFolder) {
+            try {
+                rmdirSync(dir);
+            }
+            catch {
+                // Something else is in it now.
+            }
+        }
+        return { state: "removed" };
+    }
+    const without = now === null ? text : remove && typeof original === "string" ? original : withoutServer(text);
     const after = remove || without === null ? without : withServer(without, value);
     if (after === null)
-        return { state: "by_hand", why: "it is not plain JSON" };
-    backUp(ctx, app, path);
-    if (readText(path) !== text)
-        return { state: "failed", why: "it changed at the same time" };
-    writeWhole(path, after, { replace: true, mode: st.mode & 0o7777, owner: { uid: st.uid, gid: st.gid } });
+        return { state: "by_hand", why: BY_HAND.json };
+    const copy = backUp(ctx, app, path, text);
+    if (!remove) {
+        // An update keeps what is known about the file from before the first setup.
+        const before = now === null ? { copy, sha256: sha256(text) } : original === undefined ? undefined : record?.before;
+        ctx.remember(app, before === undefined ? undefined : { path, wrote: sha256(after), before, madeFolder: now !== null && record?.madeFolder === true });
+    }
+    if (!writeWhole(path, after, { replace: true, mode: st.mode & 0o7777, owner: { uid: st.uid, gid: st.gid }, onlyIf: unchanged })) {
+        return { state: "failed", why: CHANGED };
+    }
+    const found = entryNow();
+    if (remove ? found !== null : !isCurrent(ctx, found))
+        return { state: "failed", why: CHANGED };
     return { state: remove ? "removed" : now === null ? "added" : "updated" };
 }
 export async function changeApp(ctx, app, remove) {
@@ -513,15 +625,15 @@ export async function changeApp(ctx, app, remove) {
         if (app === "claude-code" || app === "codex")
             return await changeCli(ctx, app, remove);
         const spot = jsonSpot(ctx, app);
-        return spot ? changeJson(ctx, spot, app, remove) : { state: "by_hand", why: "setup does not write its settings" };
+        return spot ? changeJson(ctx, spot, app, remove) : { state: "by_hand", why: `Setup does not edit ${APP_NAMES[app]} settings.` };
     }
     catch (e) {
-        return { state: "failed", why: e.code ?? "an unknown error" };
+        return { state: "failed", why: `The change stopped with an error (${e.code ?? "unknown"}).` };
     }
 }
 // ---------------------------------------------------------------- text to paste
 export const shellWord = (s) => (/^[\w./:=@-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
-/** Where the entry goes and what to paste there. */
+/** Where the entry goes, what to paste there, and a hint about a file that has servers already. */
 export function byHand(ctx, app, remove = false) {
     if (app === "claude-code" || app === "codex") {
         const args = remove ? cliRemoveArgs(app) : cliAddArgs(ctx, app);
@@ -530,11 +642,15 @@ export function byHand(ctx, app, remove = false) {
     const file = {
         vscode: "~/.copilot/mcp-config.json",
         cursor: "~/.cursor/mcp.json",
-        "claude-desktop": "claude_desktop_config.json (in Claude Desktop: Settings, Developer, Edit Config)",
+        "claude-desktop": `~/${desktopFolder(ctx).join("/")}/claude_desktop_config.json (in Claude Desktop: Settings, Developer, Edit Config)`,
         any: "the MCP settings of your app",
     }[app ?? "any"];
     if (remove)
         return { where: `Delete this entry from ${file}`, text: `"${SERVER_NAME}"` };
     const { command, args, env } = ctx.entry;
-    return { where: `Add this to ${file}`, text: JSON.stringify({ mcpServers: { [SERVER_NAME]: { type: "stdio", command, args, env } } }, null, 2) };
+    return {
+        where: `Add this to ${file}`,
+        text: JSON.stringify({ mcpServers: { [SERVER_NAME]: { type: "stdio", command, args, env } } }, null, 2),
+        hint: `If the file already has "mcpServers", add only the "${SERVER_NAME}" part inside it.`,
+    };
 }

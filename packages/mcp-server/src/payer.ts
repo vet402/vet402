@@ -39,7 +39,7 @@ export type PayerProblem = { reason: string; summary: string };
 export type EvmPayer = { signer: PayIfTrustedSigner | null; problem: PayerProblem | null };
 
 const NOT_SIGNED = "This call signed nothing.";
-const RESTORE = "To restore the wallet, run: npx vet402 wallet restore";
+const RESTORE = "To restore the wallet, run: npx -y vet402@latest wallet restore";
 const WALLET_FILE_PROBLEMS: Record<string, string> = {
   wallet_file_missing: `The wallet file named in ${WALLET_FILE_ENV} was not found. ${NOT_SIGNED} The value must be a full path. ${RESTORE}`,
   wallet_file_unsafe:

@@ -1,6 +1,6 @@
 {
   "name": "vet402",
-  "version": "0.1.13",
+  "version": "0.2.0",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -24,11 +24,12 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "test": "npm run build && node --test 'test/*.test.mjs'"
+    "test": "npm run build && node --test 'test/*.test.mjs'",
+    "prepublishOnly": "node scripts/check-release.mjs"
   },
   "dependencies": {
     "@vet402/middleware": "^0.5.4",
-    "@vet402/sdk": "^0.15.1",
+    "@vet402/sdk": "^0.16.0",
     "viem": "^2.58.10"
   },
   "devDependencies": {

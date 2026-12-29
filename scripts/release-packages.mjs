@@ -31,8 +31,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// vet402 must publish before @vet402/mcp-server (mcp-server depends on the vet402 package on npm).
-const PACKAGES = ["packages/sdk", "packages/middleware", "packages/vet402", "packages/mcp-server"];
+// vet402 publishes last: `vet402 setup` starts a fixed version of @vet402/mcp-server, which npm must have by then.
+// @vet402/mcp-server also takes the vet402 that is on npm already (its range names both minor versions).
+const PACKAGES = ["packages/sdk", "packages/middleware", "packages/mcp-server", "packages/vet402"];
 const DRY_RUN_ONLY = process.argv.includes("--dry-run");
 
 const run = (cmd, args, cwd) =>
@@ -93,6 +94,19 @@ const manifests = PACKAGES.map((dir) => {
   return { dir, pkg };
 });
 
+/** The next package can depend on this one, and npm shows a new version after a delay. */
+async function untilOnNpm(spec) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      if (capture("npm", ["view", spec, "version", "--prefer-online"], ROOT).trim() !== "") return;
+    } catch {
+      // Not there yet.
+    }
+    await new Promise((done) => setTimeout(done, 5_000));
+  }
+  fail(`${spec} was published and npm does not show it after 5 minutes. Check it, then publish the rest by hand in the same order.`);
+}
+
 const scope = manifests[0].pkg.name.split("/")[0];
 console.log(`\nnpm user : ${whoami}`);
 console.log(`scope    : ${scope}`);
@@ -124,7 +138,8 @@ run("npm", ["test"], path.join(ROOT, "packages/vet402"));
 // ---- 4. dry run ------------------------------------------------------------
 for (const { dir } of manifests) {
   console.log(`\n── npm publish --dry-run: ${dir} ──`);
-  run("npm", ["publish", "--dry-run", "--access", "public"], path.join(ROOT, dir));
+  // Without scripts: packages/vet402/scripts/check-release.mjs looks at npm, where the first packages are not yet.
+  run("npm", ["publish", "--dry-run", "--ignore-scripts", "--access", "public"], path.join(ROOT, dir));
 }
 
 if (DRY_RUN_ONLY) {
@@ -150,10 +165,11 @@ if (answer !== "publish") {
 for (const { dir, pkg } of manifests) {
   console.log(`\n── publishing ${pkg.name}@${pkg.version} ──`);
   run("npm", ["publish", "--access", "public"], path.join(ROOT, dir));
+  await untilOnNpm(`${pkg.name}@${pkg.version}`);
 }
 
 console.log(
-  `\n✓ published.\n\n  npm view ${manifests[0].pkg.name}\n  npx ${manifests[1].pkg.name.split("/")[1] === "mcp-server" ? manifests[1].pkg.name : ""}\n\n` +
+  `\n✓ published.\n\n  npm view ${manifests[0].pkg.name}\n  npx vet402\n\n` +
     "Next: the ecosystem lists (awesome-agentic-commerce, awesome-x402,\n" +
     "awesome-x402-servers, awesome-erc8004) — those PRs are outbound and need\n" +
     "approval before they are opened.\n",

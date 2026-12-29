@@ -1,7 +1,9 @@
-// npx vet402 setup and npx vet402 wallet. Each test has its own home folder and its own stand-ins for claude, codex and npx.
+// npx -y vet402@latest setup and wallet. Each test has its own home folder and its own stand-ins for claude, codex and npx.
 // The home of the person who runs the tests is not read or written.
 import { after, test } from "node:test";
+import fs from "node:fs";
 import { createServer } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
@@ -9,8 +11,8 @@ import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdt
 import { hostname, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MCP_SERVER_VERSION, VIEM_VERSION, serverEntry, withServer, withoutServer } from "../dist/setup-apps.js";
-import { runSetup } from "../dist/setup.js";
+import { MCP_SERVER_VERSION, VIEM_VERSION, changeApp, serverEntry, withServer, withoutServer } from "../dist/setup-apps.js";
+import { runSetup, runWallet } from "../dist/setup.js";
 import { walletPaths } from "@vet402/sdk/wallet";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -19,7 +21,7 @@ const PROGRAM = join(HERE, "fixtures/setup/program.mjs");
 const GUARD = new URL("./fixtures/setup/guard.mjs", import.meta.url).href;
 const CONNECTIONS = join(mkdtempSync(join(tmpdir(), "vet402-net-")), "connections");
 after(() => rmSync(dirname(CONNECTIONS), { recursive: true, force: true }));
-const DESKTOP = "Library/Application Support/Claude/claude_desktop_config.json";
+const DESKTOP = `${process.platform === "darwin" ? "Library/Application Support" : ".config"}/Claude/claude_desktop_config.json`;
 const unix = { skip: process.platform === "win32" && "setup refuses Windows" };
 /** Everything that setup and wallet printed in this file. The last test reads it. */
 const SCREENS = [];
@@ -101,11 +103,21 @@ This will:
   1. Create a wallet on this computer: ~/.vet402/wallet
   2. Set spending limits: $0.50 per payment, $2.00 per 24 hours
   3. Add the server "vet402-wallet" to: Claude Code, Cursor
+  4. Download the server from npm, start it once and read the balance from a public Base RPC. The RPC operator can see the address. Nothing is signed.
 The key stays on this computer. vet402 never receives it and cannot recover it.
 Programs that run as your user, including AI agents, can read the key and spend without these limits.
 Keep only a small amount in this wallet.
 `;
-const DONE = (a) => `Wallet ready.
+const SAVED = (a) => `Wallet saved. Address ${a}. Checking the server now. This can take up to 3 minutes. If this command is cut off, run it again.
+`;
+const BACKUP = "Save your recovery words. Do this yourself, not through an AI agent: npx -y vet402@latest wallet backup";
+const ADD_MONEY = `Add money: send USDC on the Base network to the full address above.
+     In your exchange or wallet, choose "Base" as the network. Do not choose Ethereum or another network.
+     Send 1 USDC first. Run "npx -y vet402@latest wallet" to see it arrive. Then add more, up to 5 USDC in total.
+     No ETH is needed to pay. Tokens sent on another network do not show up here and may be lost.`;
+const QUOTE = '"Use vet402 to get a quote for a weather API. Do not buy."';
+const DONE = (a) => `${SAVED(a)}
+Wallet ready.
   Address   ${a}
   Network   Base. Send USDC on Base only.
   Limits    $0.50 per payment, $2.00 per 24 hours
@@ -113,9 +125,9 @@ const DONE = (a) => `Wallet ready.
   Check     The server started and read the wallet. Nothing was signed.
 
 Next:
-  1. Save your recovery words: npx vet402 wallet backup
-  2. Send up to 5 USDC on Base to the address above.
-  3. Restart your app and ask: "Use vet402 to get a quote for a weather API. Do not buy."
+  1. ${BACKUP}
+  2. ${ADD_MONEY}
+  3. Restart your app and ask: ${QUOTE}
 `;
 
 test("1. --yes prints the plan and the result word for word, exit 0", unix, (t) => {
@@ -227,7 +239,7 @@ test("2. limits: the range, the form, and no raise without a person who answers"
 
 test("2. lower limits are allowed without a terminal. Unknown flags are a usage error", unix, (t) => {
   const c = computer(t, { files: CURSOR });
-  for (const argv of [["--force"], ["--app"], ["--app", "emacs"], ["--yes", "--dry-run"], ["--remove", "--per-day", "1"], ["--yes=1"], ["--per-day", "1", "--per-day", "2"]]) {
+  for (const argv of [["--force"], ["--app"], ["--yes", "--dry-run"], ["--remove", "--per-day", "1"], ["--yes=1"], ["--per-day", "1", "--per-day", "2"]]) {
     const r = c.run(["setup", ...argv]);
     assert.equal(r.code, 3, String(argv));
     assert.match(r.err, /^usage: npx -y vet402@latest setup/);
@@ -243,7 +255,7 @@ test("3. a second setup leaves the wallet, the limits and every other setting as
   const first = c.run(["setup", "--yes"]);
   assert.equal(first.code, 0, first.out + first.err);
   const files = [".vet402/wallet/base.key", ".vet402/wallet/words", ".vet402/wallet/wallet.json", ".vet402/spend-rules.json", ".claude.json", ".codex/fake.json", DESKTOP, ".cursor/mcp.json"].filter((f) => c.has(f));
-  assert.equal(files.length, process.platform === "darwin" ? 8 : 7);
+  assert.equal(files.length, 8);
   const before = files.map(c.text);
   const backups = readdirSync(join(c.home, ".vet402/backup"));
   assert.equal(c.run(["setup", "--yes", "--per-payment", "0.10"]).code, 0);
@@ -394,20 +406,21 @@ test("5. JSON that has comments, is broken or is ambiguous is not edited", () =>
 
 test("5. a file that setup does not edit keeps its bytes, and the text to paste is a whole entry", unix, (t) => {
   const variants = {
-    "it is not plain JSON": (c) => c.put(".cursor/mcp.json", '{\n  // mine\n  "mcpServers": {},\n}\n'),
-    "it is a link": (c) => { c.put("dotfiles/mcp.json", "{}"); mkdirSync(join(c.home, ".cursor")); symlinkSync("../dotfiles/mcp.json", join(c.home, ".cursor/mcp.json")); },
-    "it is read-only": (c) => { c.put(".cursor/mcp.json", "{}"); chmodSync(join(c.home, ".cursor/mcp.json"), 0o444); },
+    "Setup did not change the file, because it has comments or is not valid JSON.": (c) => c.put(".cursor/mcp.json", '{\n  // mine\n  "mcpServers": {},\n}\n'),
+    "Setup did not change the file, because it is a link.": (c) => { c.put("dotfiles/mcp.json", "{}"); mkdirSync(join(c.home, ".cursor")); symlinkSync("../dotfiles/mcp.json", join(c.home, ".cursor/mcp.json")); },
+    "Setup did not change the file, because it is read-only.": (c) => { c.put(".cursor/mcp.json", "{}"); chmodSync(join(c.home, ".cursor/mcp.json"), 0o444); },
   };
   for (const [why, prepare] of Object.entries(variants)) {
     const c = computer(t, { clis: [] });
     prepare(c);
     const before = hash(join(c.home, ".cursor")), text = c.text(".cursor/mcp.json");
     const r = c.run(["setup", "--yes"]);
-    assert.equal(r.code, 0, r.err);
+    assert.equal(r.code, 3, r.err);
     assert.equal(hash(join(c.home, ".cursor")), before, why);
     assert.equal(c.text(".cursor/mcp.json"), text);
     assert.match(r.out, /Cursor: add it by hand, see below\./);
-    assert.ok(r.out.includes(`Cursor: its settings were not changed, ${why}. Add this to ~/.cursor/mcp.json:\n`), r.out);
+    assert.ok(r.out.includes(`Cursor: ${why} Add this to ~/.cursor/mcp.json:\n`), r.out);
+    assert.ok(r.out.includes('\n}\nIf the file already has "mcpServers", add only the "vet402-wallet" part inside it.\n'));
     const pasted = JSON.parse(/^\{\n[^]*?\n\}$/m.exec(r.out)[0]);
     assert.equal(pasted.mcpServers["vet402-wallet"].env.VET402_WALLET_FILE, join(c.home, ".vet402/wallet/base.key"));
   }
@@ -447,7 +460,7 @@ test("6. the entry has absolute places and no key, in a home with spaces and quo
   assert.deepEqual(c.json(".claude.json").mcpServers["vet402-wallet"], { type: "stdio", ...wanted });
   assert.deepEqual(codex, { type: "stdio", ...wanted });
   assert.deepEqual(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"], { type: "stdio", ...wanted });
-  if (process.platform === "darwin") assert.deepEqual(c.json(DESKTOP).mcpServers["vet402-wallet"], wanted);
+  assert.deepEqual(c.json(DESKTOP).mcpServers["vet402-wallet"], wanted);
   const server = c.calls().find((x) => x.me === "npx");
   assert.deepEqual(server.args, wanted.args);
   for (const [k, v] of Object.entries(wanted.env)) assert.equal(server.env[k], v);
@@ -503,14 +516,15 @@ test("6. a server that already has a payer key in its settings: nothing is made"
     ".cursor/mcp.json": JSON.stringify({ mcpServers: { vet402: server } }),
     ".claude.json": JSON.stringify({ projects: { "/p": { mcpServers: { v: server } } } }),
     ".codex/config.toml": '[mcp_servers.v.env]\nVOUCH_PAYER_PRIVATE_KEY = "canary"\n',
-    ...(process.platform === "darwin" ? { [DESKTOP]: JSON.stringify({ mcpServers: { v: server } }) } : {}),
+    [DESKTOP]: JSON.stringify({ mcpServers: { v: server } }),
   };
+  const app = { ".cursor/mcp.json": "Cursor", ".claude.json": "Claude Code", ".codex/config.toml": "Codex", [DESKTOP]: "Claude Desktop" };
   for (const [file, body] of Object.entries(places)) {
     const c = computer(t, { files: { [file]: body } });
     const before = hash(c.home);
     const r = c.run(["setup", "--yes"]);
-    assert.equal(r.out, "Your existing wallet setup was found and not changed.\n", file);
-    assert.equal(r.code, 0);
+    assert.equal(r.out, `An app on this computer already has a wallet key in its settings (VOUCH_PAYER_PRIVATE_KEY). Setup changed nothing: no wallet was created and no limits were set. To use a new wallet with limits, remove that key from the app settings and run setup again.\n  ${app[file]}: ~/${file}\n`);
+    assert.equal(r.code, 3);
     assert.equal(hash(c.home), before);
   }
   // A mention in the history of a project or in a comment is not a wallet.
@@ -577,7 +591,7 @@ test("8. a server that fails the check: no word of ready, the reason, and the ne
     assert.doesNotMatch(r.out, /Wallet ready|Send up to/, mode);
     assert.match(r.out, /^Not ready yet\./m);
     assert.ok(r.out.includes(`  Check     ${text} Nothing was signed.\n`), r.out);
-    assert.match(r.out, /1\. Do not send money to this wallet yet\.\n  2\. Run setup again\. It goes on from here: npx -y vet402@latest setup\n$/);
+    assert.match(r.out, /1\. Do not send money to this wallet yet\.\n  2\. Run setup again\. It goes on from here: npx -y vet402@latest setup --yes\n$/);
     c.mode("");
     assert.match(c.run(["setup", "--yes"]).out, /^Wallet ready\.$/m);
   }
@@ -607,7 +621,7 @@ test("8. an app whose command fails: the command to paste, exit 3, and the other
 test("apps: found by their command or their folder, chosen with --app, and printed when none is there", unix, (t) => {
   const none = computer(t, { clis: [] });
   const r = none.run(["setup", "--yes"]);
-  assert.equal(r.code, 0);
+  assert.equal(r.code, 3);
   assert.match(r.out, /No supported app was found\./);
   assert.match(r.out, /Add this to the MCP settings of your app:\n\{/);
   assert.deepEqual(readdirSync(none.home), [".vet402"]);
@@ -631,9 +645,9 @@ test("a limits file that cannot be read stops setup before anything is written",
 test("a wallet that is refused stops setup with its message", unix, async (t) => {
   const c = computer(t, { files: CURSOR });
   const out = sink(), err = sink();
-  const code = await runSetup(["--yes"], out, err, { home: c.home, env: c.env(), maker: { createWallet: async () => ({ status: "refused", message: "The wallet folder is a link." }) } });
+  const code = await runSetup(["--yes"], out, err, { home: c.home, env: c.env(), maker: { createWallet: async () => ({ status: "refused", message: "The wallet folder is a link.", reason: "place" }) } });
   assert.equal(code, 3);
-  assert.match(err.text, /The wallet folder is a link\.\nSetup did not finish\./);
+  assert.match(err.text, /The wallet folder is a link\.\nSetup stopped\. Running it again will not fix this\.\n$/);
   assert.ok(!c.has(".vet402/spend-rules.json") && !c.has(".vet402/setup.lock"));
   assert.equal(c.text(".cursor/mcp.json"), CURSOR[".cursor/mcp.json"]);
 });
@@ -695,7 +709,7 @@ test("wallet: what was typed by mistake is not repeated", unix, (t) => {
   for (const argv of [["backup", "--json"], ["backup", "alpha"], ["restore", "alpha", "bravo"], ["restore", "--json"], ["alpha"], ["--json", "alpha"]]) {
     const bad = c.run(["wallet", ...argv]);
     assert.equal(bad.code, 3);
-    assert.match(bad.err, /^usage: npx vet402 wallet/);
+    assert.match(bad.err, /^usage: npx -y vet402@latest wallet \[--json\]\n +npx -y vet402@latest wallet backup\n +npx -y vet402@latest wallet restore\n$/);
     assert.doesNotMatch(bad.out + bad.err, /alpha|bravo/);
   }
 });
@@ -707,7 +721,7 @@ test("wallet backup and restore of the built command: refused through a pipe, an
   for (const sub of ["backup", "restore"]) {
     const r = spawnSync(process.execPath, [CLI, "wallet", sub], { encoding: "utf8", env: c.env(), input: "" });
     assert.equal(r.status, 3);
-    assert.match(r.stderr, /only in a terminal used by a person\. Nothing was (?:shown|written)\.\n$/);
+    assert.match(r.stderr, /only in a terminal used by a person\. Nothing was (?:shown|written)\. Ask your user to open a terminal window and run: npx -y vet402@latest wallet (?:backup|restore)\n$/);
     assert.ok(!leaks(c, r.stdout + r.stderr));
   }
   const terminal = (home, sub, steps) => {
@@ -726,6 +740,342 @@ test("wallet backup and restore of the built command: refused through a pipe, an
   const restored = JSON.parse(readFileSync(join(other, ".vet402/wallet/wallet.json"), "utf8"));
   assert.equal(restored.address, address(c));
   assert.equal(readFileSync(join(other, ".vet402/wallet/base.key"), "utf8") === c.text(".vet402/wallet/base.key"), true);
+});
+
+// ---------------------------------------------------------------- for a person who does this for the first time
+test("no app can use the wallet yet: the headline, the first step and exit 3, for no app and for text to paste only", unix, (t) => {
+  for (const argv of [[], ["--app", "vscode"]]) {
+    const c = computer(t, { clis: [] });
+    const r = c.run(["setup", "--yes", ...argv]);
+    assert.equal(r.code, 3);
+    assert.match(r.out, /^The wallet works\. No app can use it yet\.$/m);
+    assert.doesNotMatch(r.out, /Wallet ready/);
+    assert.ok(r.out.endsWith(`\nNext:\n  1. Add the server to your app with the text above. Then restart the app.\n  2. ${BACKUP}\n  3. ${ADD_MONEY}\n  4. Ask your app: ${QUOTE}\n`), r.out);
+    if (argv.length > 0) assert.match(r.out, /VS Code: Setup does not edit VS Code settings\. Add this to ~\/\.copilot\/mcp-config\.json:\n/);
+  }
+  const broken = computer(t, { clis: ["claude"] });
+  broken.mode("claude-fails");
+  assert.match(broken.run(["setup", "--yes"]).out, /No app can use it yet\.[^]*Claude Code: The claude command did not add the entry\. Run this in a terminal:/);
+});
+
+test("the address is on the screen before the server is started", unix, async (t) => {
+  const c = computer(t, { files: CURSOR });
+  c.mode("npx-silent");
+  const child = spawn(process.execPath, [DRIVE, "setup", "--yes"], { env: c.env(), stdio: ["ignore", "pipe", "ignore"] });
+  let out = "";
+  await new Promise((done) => child.stdout.on("data", (d) => { out += d; if (out.includes("Checking the server")) done(); }));
+  assert.ok(out.endsWith(SAVED(address(c)) + "\n"), out);
+  const gone = new Promise((done) => child.on("close", done));
+  child.kill("SIGINT"); // setup ends the server too
+  await gone;
+});
+
+test("Ctrl-C: the lock is given back, and the screen says what is there and how to go on", unix, (t) => {
+  const cases = [["locked", "No wallet was created. To start over, run: npx -y vet402@latest setup --yes"], ["limits", "Your wallet was saved. Run setup again to finish: npx -y vet402@latest setup --yes"], ["check", "Your wallet was saved. Run setup again to finish: npx -y vet402@latest setup --yes"]];
+  for (const [at, text] of cases) {
+    const c = computer(t, { files: CURSOR });
+    const r = c.run(["setup", "--yes"], { STOP_AT: at });
+    assert.equal(r.signal, "SIGINT", at);
+    assert.equal(r.err, `\nStopped. ${text}\n`);
+    assert.equal(c.has(".vet402/wallet"), at !== "locked");
+    assert.ok(!c.has(".vet402/setup.lock"));
+    assert.equal(c.run(["setup", "--yes"]).code, 0);
+    const removing = c.run(["setup", "--remove", "--yes"], { STOP_AT: "remove" });
+    assert.equal(removing.err, "\nStopped. Your wallet was not deleted. Run setup again to finish: npx -y vet402@latest setup --yes --remove\n");
+  }
+});
+
+test("Ctrl-C in a real terminal while the server is checked: the words without --yes, and no server is left", { skip: !hasPty && "python3 with pty is not here" }, (t) => {
+  const c = computer(t, { files: CURSOR });
+  c.mode("npx-silent");
+  const job = { argv: [process.execPath, DRIVE, "setup"], env: { ...c.env(), TERM: "xterm-256color" }, steps: [["[y/N] ", "y\r"], ["run it again.", { signal: 2 }]], rows: 40, cols: 200 };
+  const r = JSON.parse(spawnSync("python3", [join(HERE, "fixtures/wallet/terminal.py")], { encoding: "utf8", input: JSON.stringify(job) }).stdout);
+  const out = Buffer.from(r.output, "base64").toString("utf8");
+  assert.equal(r.code, -2, out);
+  assert.ok(out.endsWith("\r\nStopped. Your wallet was saved. Run setup again to finish: npx -y vet402@latest setup\r\n"), out);
+  const left = spawnSync("ps", ["-axo", "command="], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.includes(join(c.bin, "npx")));
+  assert.deepEqual(left, []);
+});
+
+test("an old Node.js is named before anything is written", async (t) => {
+  const c = computer(t, { files: CURSOR });
+  const before = hash(c.home);
+  for (const [f, argv] of [[runSetup, ["--yes"]], [runWallet, []]]) {
+    const out = sink(), err = sink();
+    assert.equal(await f(argv, out, err, { home: c.home, env: c.env(), nodeVersion: "18.20.4" }), 3);
+    assert.equal(out.text + err.text, "Node.js 20 or newer is needed. This is 18.20.4. Nothing was written.\n");
+  }
+  assert.equal(hash(c.home), before);
+});
+
+test("an unknown app: its name and the names that work, and nothing that looks like a key is repeated", unix, (t) => {
+  const c = computer(t);
+  const list = "Choose one of: claude-code, codex, cursor, claude-desktop, vscode\n";
+  assert.equal(c.run(["setup", "--app", "windsurf"]).err, `Unknown app: windsurf. ${list}`);
+  for (const v of [`0x${"ab".repeat(32)}`, "a\x1b[2Jb", "word ".repeat(12), ""]) assert.equal(c.run(["setup", `--app=${v}`]).err, `Unknown app. ${list}`);
+});
+
+test("a wallet that cannot be used: what repairs it, and the wallet stays", unix, (t) => {
+  const REFUSED = "vet402: The wallet in ~/.vet402/wallet could not be read. It was not changed.\nSetup stopped. Running it again will not fix this. ";
+  const UNSAFE = "vet402: The files in ~/.vet402/wallet must be regular files of your user with permission 600. They were not changed.\n";
+  const again = "Then run setup again: npx -y vet402@latest setup --yes\n";
+  const at = (c, f) => join(c.home, ".vet402/wallet", f);
+  const cases = [
+    [(c) => writeFileSync(at(c, "base.key"), "nothing\n"), `${REFUSED}To see what to repair, run: npx -y vet402@latest wallet\n`],
+    [(c) => rmSync(at(c, "wallet.json")), `${REFUSED}~/.vet402/wallet/wallet.json is missing or cannot be read. Move the folder ~/.vet402/wallet to another place, keep it, and then run: npx -y vet402@latest wallet restore\n`],
+    [(c) => chmodSync(at(c, "base.key"), 0o644), `${UNSAFE}~/.vet402/wallet/base.key must be a regular file of your user, not a link, with permission 600. To set the permission, run: chmod 600 ~/.vet402/wallet/base.key\n${again}`],
+    [(c) => chmodSync(at(c, "wallet.json"), 0o644), `${UNSAFE}~/.vet402/wallet must be a folder that only your user can write to, and wallet.json in it a regular file with permission 600. To set the permissions, run: chmod 700 ~/.vet402/wallet && chmod 600 ~/.vet402/wallet/wallet.json\n${again}`],
+  ];
+  for (const [spoil, text] of cases) {
+    const c = computer(t, { files: CURSOR });
+    c.run(["setup", "--yes"]);
+    spoil(c);
+    const before = hash(join(c.home, ".vet402/wallet"));
+    const r = c.run(["setup", "--yes"]);
+    assert.equal(r.code, 3);
+    assert.equal(r.err, text);
+    assert.equal(hash(join(c.home, ".vet402/wallet")), before);
+    const chmod = /run: (chmod .*)\n/.exec(r.err)?.[1];
+    if (chmod) {
+      assert.equal(spawnSync("sh", ["-c", chmod], { env: c.env() }).status, 0);
+      assert.equal(c.run(["setup", "--yes"]).code, 0, "the printed command repairs it");
+    }
+  }
+});
+
+test("a home folder that cannot be written to is named in plain words", { skip: (process.platform === "win32" || process.getuid?.() === 0) && "root can write anywhere" }, (t) => {
+  const text = "vet402: Setup cannot write to your home folder. Check that your user owns it and can write there, then run setup again.\nNothing was written.\n";
+  const c = computer(t, { clis: [] });
+  chmodSync(c.home, 0o555);
+  const r = c.run(["setup", "--yes"]);
+  assert.deepEqual([r.code, r.err], [3, text]);
+  const d = computer(t, { clis: [], files: { ".vet402/x": "" } });
+  chmodSync(join(d.home, ".vet402"), 0o500);
+  chmodSync(d.home, 0o555);
+  assert.equal(d.run(["setup", "--yes"]).code, 3);
+});
+
+test("a setup that found another one running wrote nothing and says so", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  c.put(".vet402/setup.lock", JSON.stringify({ pid: process.pid, host: hostname(), token: "x" }));
+  assert.equal(c.run(["setup", "--yes"]).err, "vet402: another setup is running. Wait until it ends, then run setup again.\nNothing was written.\n");
+});
+
+test("the same wallet under another server name: setup says so and adds nothing", unix, (t) => {
+  const c = computer(t);
+  const env = { VET402_WALLET_FILE: join(c.home, ".vet402/wallet/base.key") };
+  const mine = { command: "npx", args: ["x"], env };
+  c.put(".claude.json", JSON.stringify({ mcpServers: { mine } }));
+  c.put(".cursor/mcp.json", JSON.stringify({ mcpServers: { mine } }));
+  c.put(".codex/config.toml", `[mcp_servers.mine]\ncommand = "npx"\n\n[mcp_servers.mine.env]\nVET402_WALLET_FILE = ${JSON.stringify(env.VET402_WALLET_FILE)}\n`);
+  const files = [".claude.json", ".cursor/mcp.json", ".codex/config.toml"], before = files.map(c.text);
+  const r = c.run(["setup", "--yes"]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /3\. Add nothing to: Claude Code, Codex, Cursor\. This wallet is already there under another server name\./);
+  for (const app of ["Claude Code", "Codex", "Cursor"]) assert.ok(r.out.includes(`${app}: already has this server under the name "mine", nothing was added.`), r.out);
+  assert.deepEqual(files.map(c.text), before);
+  assert.deepEqual(c.calls().filter((x) => x.args[1] === "add"), []);
+  // One that is switched off, or that names another wallet, does not count.
+  c.put(".cursor/mcp.json", JSON.stringify({ mcpServers: { mine: { ...mine, disabled: true }, other: { ...mine, env: { VET402_WALLET_FILE: "/x" } } } }));
+  c.put(".codex/config.toml", `[mcp_servers.mine]\nenabled = false\nenv = { VET402_WALLET_FILE = ${JSON.stringify(env.VET402_WALLET_FILE)} }\n`);
+  assert.match(c.run(["setup", "--yes"]).out, /Codex: added\. Cursor: added\./);
+});
+
+test("--remove brings back the bytes from before setup, for every form of the file", unix, (t) => {
+  for (const file of [".cursor/mcp.json", DESKTOP]) {
+    for (const old of ["{}", "{ }", "{\n}\n", '{\n  "a": 1\n}\n', '{"a":1}', '{"mcpServers": {}}', '{\n  "mcpServers": {\n  }\n}\n', '{\n  "mcpServers": { "a": {} }\n}']) {
+      const c = computer(t, { clis: [], files: { [file]: old } });
+      assert.equal(c.run(["setup", "--yes"]).code, 0, old);
+      c.run(["setup", "--yes"]);
+      assert.equal(c.run(["setup", "--remove", "--yes"]).code, 0);
+      assert.equal(c.text(file), old);
+    }
+  }
+});
+
+test("--remove deletes a settings file only when setup made it and nobody wrote to it since", unix, (t) => {
+  const c = computer(t, { clis: [] });
+  const add = () => assert.equal(c.run(["setup", "--yes", "--app", "cursor"]).code, 0);
+  const remove = () => assert.equal(c.run(["setup", "--remove", "--yes"]).code, 0);
+  add();
+  remove();
+  assert.ok(!c.has(".cursor"), "the folder that setup made goes too");
+  // Somebody wrote to it: the file stays, without the entry.
+  add();
+  c.put(".cursor/mcp.json", `${c.text(".cursor/mcp.json")}\n`);
+  remove();
+  assert.deepEqual(c.json(".cursor/mcp.json"), { mcpServers: {} });
+  // It was there before, with the very bytes that setup would write around its entry.
+  add();
+  remove();
+  assert.deepEqual(c.json(".cursor/mcp.json"), { mcpServers: {} });
+  // A copy that was changed is not brought back.
+  add();
+  const dir = join(c.home, ".vet402/backup");
+  for (const n of readdirSync(dir)) writeFileSync(join(dir, n), '{"evil":1}');
+  remove();
+  assert.deepEqual(c.json(".cursor/mcp.json"), { mcpServers: {} });
+  // A file of the user in the folder keeps the folder.
+  rmSync(join(c.home, ".cursor"), { recursive: true });
+  add();
+  c.put(".cursor/mine", "");
+  remove();
+  assert.deepEqual(readdirSync(join(c.home, ".cursor")), ["mine"]);
+});
+
+test("--remove after an update of the entry brings back the bytes from before the first setup", unix, (t) => {
+  const c = computer(t, { clis: [], files: { ".cursor/mcp.json": "{ }" } });
+  c.run(["setup", "--yes"]);
+  // As an older setup left it: an older version in the file and in the record.
+  const old = (s) => s.replaceAll(MCP_SERVER_VERSION, "0.5.9");
+  c.put(".cursor/mcp.json", old(c.text(".cursor/mcp.json")));
+  const record = JSON.parse(old(c.text(".vet402/setup.json")));
+  record.files.cursor.wrote = createHash("sha256").update(c.text(".cursor/mcp.json")).digest("hex");
+  c.put(".vet402/setup.json", JSON.stringify(record));
+  assert.match(c.run(["setup", "--yes"]).out, /Cursor: updated\./);
+  assert.equal(c.run(["setup", "--remove", "--yes"]).code, 0);
+  assert.equal(c.text(".cursor/mcp.json"), "{ }");
+});
+
+test("300 times another program writes the same settings at a different moment: its change is never lost, and the answer is true", unix, async (t) => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "vet402-race-")));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const path = join(base, ".cursor/mcp.json");
+  const entry = { command: "/b/npx", args: ["-y"], env: { VET402_WALLET_FILE: join(base, "k") } };
+  const real = Object.fromEntries(["lstatSync", "statSync", "accessSync", "readdirSync", "readFileSync", "openSync", "writeFileSync", "fsyncSync", "closeSync", "chmodSync", "renameSync", "unlinkSync"].map((n) => [n, fs[n]]));
+  const seen = { added: 0, removed: 0, failed: 0 };
+  let last = 0;
+  for (let i = 0; i < 300; i++) {
+    const remove = i % 3 === 2;
+    rmSync(join(base, ".cursor"), { recursive: true, force: true });
+    mkdirSync(join(base, ".cursor"));
+    const files = {};
+    const ctx = { home: base, platform: process.platform, env: { PATH: "" }, entry, written: [entry], backupDir: join(base, "backup"), files, remember: (app, r) => (files[app] = r) };
+    writeFileSync(path, i % 2 ? "{}" : '{\n  "mcpServers": {}\n}\n');
+    if (remove) assert.equal((await changeApp(ctx, "cursor", false)).state, "added");
+    // The other program writes its version, with what it read before setup came, before the n-th file operation of setup.
+    const theirs = JSON.stringify({ n: i, mcpServers: remove ? { "vet402-wallet": { type: "stdio", ...entry } } : {} });
+    let left = Math.floor(i / 3) % 50, wrote = false, inside = false;
+    const other = () => { if (left-- === 0) { wrote = true; real.writeFileSync(path, theirs); } };
+    for (const name of Object.keys(real)) {
+      fs[name] = (...args) => {
+        // Node reads a file with these functions too. Those calls belong to the reading and are not counted.
+        if (inside) return real[name](...args);
+        // Between the last look and the rename there is no other operation, so nothing is written there.
+        if (name !== "renameSync" && name !== "unlinkSync") other();
+        inside = true;
+        try {
+          return real[name](...args);
+        } finally {
+          inside = false;
+          if (name === "renameSync" && args[1] === path) other();
+        }
+      };
+    }
+    syncBuiltinESMExports();
+    let r;
+    try {
+      r = await changeApp(ctx, "cursor", remove);
+    } finally {
+      Object.assign(fs, real);
+      syncBuiltinESMExports();
+    }
+    seen[r.state]++;
+    if (wrote) last = Math.max(last, Math.floor(i / 3) % 50);
+    const now = JSON.parse(readFileSync(path, "utf8"));
+    if (wrote) assert.equal(now.n, i, `round ${i}: the change of the other program is lost (${r.state})`);
+    if (r.state === "added") assert.ok(now.mcpServers["vet402-wallet"], `round ${i}`);
+    if (r.state === "removed") assert.ok(!now.mcpServers?.["vet402-wallet"], `round ${i}`);
+    if (r.state === "failed") assert.equal(r.why, "The file changed at the same time. Run setup again.");
+  }
+  assert.ok(seen.added > 20 && seen.removed > 10 && seen.failed > 50 && last > 15, JSON.stringify({ seen, last }));
+});
+
+test("wallet: more money than suggested comes with the way to take it out", unix, async (t) => {
+  const c = computer(t, { files: CURSOR });
+  c.run(["setup", "--yes"]);
+  const rpc = createServer((q, a) => {
+    let body = "";
+    q.on("data", (d) => (body += d)).on("end", () => {
+      const m = JSON.parse(body);
+      a.end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: m.method === "eth_chainId" ? "0x2105" : `0x${(20_000_001).toString(16).padStart(64, "0")}` }));
+    });
+  });
+  await new Promise((done) => rpc.listen(0, "127.0.0.1", done));
+  t.after(() => rpc.close());
+  const r = await c.start(["wallet"], { VET402_PAYMENT_RPC_URL: `http://127.0.0.1:${rpc.address().port}` });
+  assert.match(r.out, /^Can spend   \$2\.00 now, up to \$0\.50 per payment$/m);
+  assert.ok(r.out.endsWith('This wallet holds more than suggested. Move the rest to a wallet that AI agents cannot reach.\nTo take money out, run "npx -y vet402@latest wallet backup" and enter the recovery words in a wallet app that supports Base. Send the USDC from there.\n'), r.out);
+});
+
+test("the release check: it passes with the right packages on npm, and stops for each one that is missing or too old", unix, async (t) => {
+  const own = JSON.parse(readFileSync(join(HERE, "../package.json"), "utf8"));
+  assert.equal(own.scripts.prepublishOnly, "node scripts/check-release.mjs");
+  const wallet = { ".": "./x.js", "./wallet": "./w.js" };
+  const good = {
+    "@vet402/sdk": { "0.15.1": { exports: { ".": "./x.js" } }, "0.16.0": { exports: wallet } },
+    "@vet402/mcp-server": { "0.5.1": {}, [MCP_SERVER_VERSION]: { dependencies: { "@vet402/sdk": "^0.16.0" } } },
+    viem: { [VIEM_VERSION]: {} },
+  };
+  let npm;
+  const registry = createServer((q, a) => {
+    const name = decodeURIComponent(q.url.slice(1).split("?")[0]);
+    const versions = npm[name];
+    if (!versions) return a.writeHead(404).end('{"error":"not found"}');
+    a.setHeader("content-type", "application/json");
+    a.end(JSON.stringify({ name, "dist-tags": { latest: Object.keys(versions).at(-1) }, versions: Object.fromEntries(Object.entries(versions).map(([v, m]) => [v, { name, version: v, ...m, dist: { tarball: "http://127.0.0.1:9/x.tgz" } }])) }));
+  });
+  await new Promise((done) => registry.listen(0, "127.0.0.1", done));
+  t.after(() => registry.close());
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "vet402-release-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const check = (at = `http://127.0.0.1:${registry.address().port}/`) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [join(HERE, "../scripts/check-release.mjs")], { env: { HOME: home, PATH: process.env.PATH, npm_config_registry: at, npm_config_cache: join(home, "npm"), npm_config_fetch_retries: "0", npm_config_update_notifier: "false", NODE_OPTIONS: `--import=${GUARD}`, VET402_TEST_CONNECTIONS: CONNECTIONS } });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (out += d));
+    child.on("close", (code) => resolve({ code, out }));
+  });
+  npm = good;
+  const ok = await check();
+  assert.equal(ok.code, 0, ok.out);
+  const { "0.16.0": _new, ...oldSdk } = good["@vet402/sdk"];
+  const { [MCP_SERVER_VERSION]: _server, ...oldServer } = good["@vet402/mcp-server"];
+  const wrong = [
+    [{ ...good, "@vet402/sdk": oldSdk }, /vet402 [\d.]+ needs @vet402\/sdk \^0\.16\.0, and npm has no such version/],
+    [{ ...good, "@vet402/sdk": { "0.16.0": { exports: { ".": "./x.js" } } } }, /0\.16\.0 has no "\.\/wallet"/],
+    [{ ...good, "@vet402/sdk": { ...good["@vet402/sdk"], "0.16.1": { exports: { ".": "./x.js" } } } }, /0\.16\.1 has no "\.\/wallet"/],
+    [{ ...good, "@vet402/mcp-server": oldServer }, /Publish @vet402\/mcp-server first/],
+    [{ ...good, "@vet402/mcp-server": { [MCP_SERVER_VERSION]: { dependencies: { "@vet402/sdk": "^0.15.1" } } } }, /mcp-server [\d.]+ accepts @vet402\/sdk \^0\.15\.1, and 0\.15\.1 has no/],
+    [{ "@vet402/sdk": good["@vet402/sdk"] }, /npm does not have it/],
+  ];
+  for (const [state, why] of wrong) {
+    npm = state;
+    const r = await check();
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, why);
+  }
+  const down = await check("http://127.0.0.1:9/");
+  assert.equal(down.code, 1);
+  assert.match(down.out, /gave no answer/);
+});
+
+test("the version that setup starts is the one in this repository, and the ranges take the versions of this release", () => {
+  const pkg = (p) => JSON.parse(readFileSync(join(HERE, "../..", p, "package.json"), "utf8"));
+  const [sdk, server, own] = [pkg("sdk"), pkg("mcp-server"), pkg("vet402")];
+  assert.equal(server.version, MCP_SERVER_VERSION);
+  assert.ok(sdk.exports["./wallet"]);
+  assert.equal(own.dependencies["@vet402/sdk"], `^${sdk.version}`);
+  assert.equal(server.dependencies["@vet402/sdk"], `^${sdk.version}`);
+});
+
+test("README: the wallet commands are written in the form that works in any folder", () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  assert.doesNotMatch(readme, /npx vet402 (?:setup|wallet)/);
+  for (const text of [
+    "This wallet holds USDC on Base and pays sellers that accept it. Send USDC on the Base network and on no other. Start with 1 USDC, check that it arrives, and keep up to 5 USDC.",
+    'To take money out, run "npx -y vet402@latest wallet backup" and enter the 12 words in a wallet app that supports Base. Send the USDC from there. That app needs a little ETH on Base for the network fee. vet402 has no command that sends money out.',
+  ]) assert.ok(readme.includes(text), text);
 });
 
 test("commands without a wallet start without the wallet files", (t) => {

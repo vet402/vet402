@@ -31,7 +31,7 @@ async function resourceIdFromUrl(method, url) {
 }
 const server = new McpServer({
     name: "vouch-trust",
-    version: "0.5.1",
+    version: "0.6.0",
 });
 /**
  * 2026-08-23 監査: MCP は判定を**型で**返す。

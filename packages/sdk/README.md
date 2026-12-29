@@ -17,7 +17,7 @@ TypeScript, Node 20+, ESM, one runtime dependency (`@x402/evm`).
 - https://vet402.com/observatory
 
 ```bash
-npm install @vet402/sdk@0.15.1
+npm install @vet402/sdk@0.16.0
 ```
 
 ### Check a seller before paying (no key)

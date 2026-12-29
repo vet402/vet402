@@ -63,7 +63,7 @@ function parseInfo(text) {
     }
 }
 async function readFolder(dir) {
-    const refused = (message) => ({ state: "refused", message });
+    const refused = (message) => ({ state: "refused", message, reason: message === UNSAFE ? "unsafe" : "damaged" });
     try {
         if ((lstatSync(dir).mode & 0o022) !== 0)
             return refused(UNSAFE);
@@ -84,18 +84,18 @@ async function readFolder(dir) {
 /** The wallet of this home. A link in the place of ~/.vet402 or of the wallet folder is refused. */
 export async function findWallet(home) {
     if (!isAbsolute(home))
-        return { state: "refused", message: "The home folder is not known. Nothing was written." };
+        return { state: "refused", message: "The home folder is not known. Nothing was written.", reason: "place" };
     try {
         for (const [path, shown] of [[root(home), "~/.vet402"], [walletDir(home), "~/.vet402/wallet"]]) {
             const problem = folderProblem(path, shown);
             if (problem === "missing")
                 return { state: "none" };
             if (problem)
-                return { state: "refused", message: problem };
+                return { state: "refused", message: problem, reason: "place" };
         }
     }
     catch {
-        return { state: "refused", message: DAMAGED };
+        return { state: "refused", message: DAMAGED, reason: "damaged" };
     }
     return readFolder(walletDir(home));
 }
@@ -228,7 +228,7 @@ export async function installWallet(home, secret, origin) {
 /** Creates the wallet once. A wallet that exists is kept, and one that cannot be read is refused and left as it is. */
 export async function createWallet(home) {
     if (process.platform === "win32")
-        return { status: "refused", message: WINDOWS };
+        return { status: "refused", message: WINDOWS, reason: "windows" };
     try {
         let found = await findWallet(home);
         if (found.state === "none") {
@@ -242,9 +242,9 @@ export async function createWallet(home) {
             clearDrafts(home);
         if (found.state === "ready")
             return { status: "kept", address: found.info.address };
-        return { status: "refused", message: found.state === "refused" ? found.message : DAMAGED };
+        return found.state === "refused" ? { status: "refused", message: found.message, reason: found.reason } : { status: "refused", message: DAMAGED, reason: "damaged" };
     }
     catch (e) {
-        return { status: "refused", message: writeFailed(e) };
+        return { status: "refused", message: writeFailed(e), reason: ["EACCES", "EPERM", "EROFS"].includes(errno(e)) ? "cannot_write" : "write_failed" };
     }
 }

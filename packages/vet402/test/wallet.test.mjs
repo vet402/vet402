@@ -1,4 +1,4 @@
-// The wallet of npx vet402 wallet: creating it once, showing and restoring the words, and no key or word anywhere else.
+// The wallet of npx -y vet402@latest wallet: creating it once, showing and restoring the words, and no key or word anywhere else.
 // Each test has its own home folder. The keys are made here and thrown away. Failures print names of places, no secrets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -21,7 +21,7 @@ const FIXTURE = (name) => fileURLToPath(new URL(`./fixtures/wallet/${name}`, imp
 const TEST_WORDS = "test test test test test test test test test test test junk";
 const TEST_ADDRESS = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
 const TEST_KEY = `0x${Buffer.from(mnemonicToAccount(TEST_WORDS).getHdKey().privateKey).toString("hex")}`;
-const REFUSED = "Recovery words are shown only in a terminal used by a person. Nothing was shown.\n";
+const REFUSED = "Recovery words are shown only in a terminal used by a person. Nothing was shown. Ask your user to open a terminal window and run: npx -y vet402@latest wallet backup\n";
 const posix = { skip: process.platform === "win32" };
 
 function folder(t) {
@@ -323,7 +323,7 @@ test("Windows: nothing is written", posix, (t) => {
   const home = folder(t);
   const text = "Native Windows is not supported yet. Use WSL. Nothing was written.";
   const env = { TEST_PLATFORM: "win32" };
-  assert.deepEqual(JSON.parse(pipe("create", home, { env }).out), { status: "refused", message: text });
+  assert.deepEqual(JSON.parse(pipe("create", home, { env }).out), { status: "refused", message: text, reason: "windows" });
   for (const command of ["backup", "restore"]) {
     const r = pipe(command, home, { env });
     assert.deepEqual([r.code, r.out, r.err], [3, "", `${text}\n`]);
@@ -457,7 +457,7 @@ test("backup: a signal or a closed window while the words are shown erases them 
 
 test("restore: refused without a terminal, and Ctrl-C or a signal leaves nothing behind", posix, async (t) => {
   const home = folder(t);
-  const refused = "Recovery words are entered only in a terminal used by a person. Nothing was written.\n";
+  const refused = "Recovery words are entered only in a terminal used by a person. Nothing was written. Ask your user to open a terminal window and run: npx -y vet402@latest wallet restore\n";
   const r = pipe("restore", home, { input: `${TEST_WORDS}\n` });
   assert.deepEqual([r.code, r.out, r.err], [3, "", refused]);
   assert.equal(terminal("restore", home, [], { env: { CLAUDECODE: "1" } }).output, refused.replace("\n", "\r\n"));

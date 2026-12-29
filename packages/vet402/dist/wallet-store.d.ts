@@ -8,6 +8,8 @@ type WalletInfo = {
     createdAt: string;
     origin: Origin;
 };
+/** unsafe: permissions, a link or another owner of a file in the wallet folder. damaged: its content. place: the folder itself. */
+export type WalletRefusal = "unsafe" | "damaged" | "place" | "cannot_write" | "write_failed" | "windows";
 export type FoundWallet = {
     state: "none";
 } | {
@@ -16,6 +18,7 @@ export type FoundWallet = {
 } | {
     state: "refused";
     message: string;
+    reason: WalletRefusal;
 };
 export type CreateWalletResult = {
     status: "created" | "kept";
@@ -23,6 +26,7 @@ export type CreateWalletResult = {
 } | {
     status: "refused";
     message: string;
+    reason: WalletRefusal;
 };
 export declare const WINDOWS = "Native Windows is not supported yet. Use WSL. Nothing was written.";
 /** Only the code of a file error is shown. */

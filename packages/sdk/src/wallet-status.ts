@@ -295,6 +295,11 @@ function unconfirmedLine(open: WalletStatus["unconfirmed"]): string {
     : `Unconfirmed $${open.usd} in ${open.count} payments${protect}. Each may be paid or returned.`;
 }
 
+/** One payment can take less than what is left, so the limit of a payment is named next to it. */
+function canSpendLine(now: string, perPayment: string | null): string {
+  return `Can spend   $${now} now${perPayment !== null && Number(perPayment) < Number(now) ? `, up to $${perPayment} per payment` : ""}`;
+}
+
 /** The status as plain text, the same for the command line and the MCP tool. */
 export function formatWalletStatus(status: WalletStatus): string {
   const balance = status.rails[0]?.balance ?? null;
@@ -305,7 +310,7 @@ export function formatWalletStatus(status: WalletStatus): string {
     status.used_24h_usd === null ? `Used: ${UNREAD}` : `Used        $${status.used_24h_usd} in the last 24 hours`,
     status.can_spend_usd === null
       ? "Can spend: not known, because it needs the balance, the limits and the amount used."
-      : `Can spend   $${status.can_spend_usd} now`,
+      : canSpendLine(status.can_spend_usd, status.limits.per_payment_usd),
     unconfirmedLine(status.unconfirmed),
     "Add funds   Send USDC on Base only to the address above.",
     ...status.notes,
