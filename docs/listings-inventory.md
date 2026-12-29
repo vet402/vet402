@@ -111,7 +111,7 @@ The generator and CI use no personal credentials. Run in this order after review
 ### MCP Registry
 
 1. Sign in with `mcp-publisher login http --domain vet402.com` (the public half of the ed25519 key is in `public/.well-known/mcp-registry-auth`).
-2. Publish `data/listings/mcp/server.json` as `com.vet402/x402-seller-check` (`repository.url` = `https://github.com/vet402/vet402`, `subfolder` = `packages/mcp-server`). The registry search reads names only, so the name carries `x402`.
+2. Publish `data/listings/mcp/server.json` as `com.vet402/x402-seller-check` (`repository.url` = `https://github.com/vet402/vet402`, `subfolder` = `src/lib/mcp`). The registry search reads names only, so the name carries `x402`.
 3. Right after that, set every version of the previous `com.vet402` name to `deprecated` with a message that names `com.vet402/x402-seller-check`, so one name stays active.
 4. For `io.github.kzmttkc/vet402-check`, either repoint to `vet402/vet402-delivery` or deprecate if superseded by hosted MCP.
 

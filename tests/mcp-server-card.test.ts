@@ -27,7 +27,7 @@ test("カードは schema.ts の必須欄と字数の上限を満たし、/mcp �
   const registry = JSON.parse(readFileSync(join(process.cwd(), "data/listings/mcp/server.json"), "utf8"));
   assert.equal(card.name, registry.name);
   assert.deepEqual(card.repository, registry.repository);
-  assert.equal(card.repository.subfolder, "packages/mcp-server");
+  assert.equal(card.repository.subfolder, "src/lib/mcp");
   assert.equal(card.remotes[0].url, registry.remotes[0].url);
   assert.equal(SERVER_CARD_VERSION, MCP_SERVER_INFO.version);
   assert.equal(card.remotes[0].type, "streamable-http");

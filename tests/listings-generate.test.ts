@@ -62,7 +62,7 @@ test("mcp server.json keeps to the registry schema: repository fields and the 10
     repository: Record<string, string>;
   };
   assert.deepEqual(Object.keys(doc.repository).sort(), ["source", "subfolder", "url"]);
-  assert.equal(doc.repository.subfolder, "packages/mcp-server");
+  assert.equal(doc.repository.subfolder, "src/lib/mcp");
   assert.ok(doc.title.length >= 1 && doc.title.length <= 100, `title ${doc.title.length}`);
   assert.ok(doc.description.length >= 1 && doc.description.length <= 100, `description ${doc.description.length}`);
 });

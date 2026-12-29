@@ -7366,7 +7366,7 @@
           "url": "https://vet402.com/mcp"
         },
         "repository": {
-          "subfolder": "packages/mcp-server",
+          "subfolder": "src/lib/mcp",
           "url": "https://github.com/vet402/vet402"
         },
         "serverVersion": "1.0.2",

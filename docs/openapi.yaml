@@ -69,7 +69,7 @@ info:
       operationId: getRwaFactsPaidBase
     mcp:
       registryName: com.vet402/x402-seller-check
-      # Version of the hosted remote in the MCP registry (latest published: 1.0.2). Not the npm package version.
+      # Version of the hosted remote, the same as in initialize. 1.0.2 is published under the previous registry name only. Not the npm package version.
       serverVersion: 1.0.2
       title: vet402 x402 seller check
       # The MCP registry rejects a description over 100 characters.
@@ -78,7 +78,7 @@ info:
         response come back?
       repository:
         url: https://github.com/vet402/vet402
-        subfolder: packages/mcp-server
+        subfolder: src/lib/mcp
       websiteUrl: https://vet402.com/docs/mcp
       remote:
         type: streamable-http
