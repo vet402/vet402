@@ -32,6 +32,7 @@ import {
   SKIP_NOT_402,
   SKIP_READINESS,
   SKIP_READINESS_UNREAD,
+  SKIP_SIGNING,
   SKIP_SOLANA,
   SKIP_UNREADABLE,
   type CheckId,
@@ -40,6 +41,7 @@ import {
 } from "./copy";
 import { bodyOffersInHeader, bodyOffersUnclear, challengeFinger, decodeHeader, parseChallengeText, resourceGap, resourceUrls, sameResource, type ParsedAccept, type ParsedChallenge, type ResourceGap } from "./parse";
 import type { Readiness } from "./readiness";
+import { lacksSigningParams, offerLabel, signingWarnText, signsEip3009 } from "./signing";
 
 export type RecommendedAccept = {
   scheme: string;
@@ -384,7 +386,7 @@ function catalogRow(catalog: DiagnoseCatalog | null): NotChecked[] {
 type Offers = Partial<Record<CheckId, string[]>>;
 
 function offersFailing(accepts: ParsedAccept[], status: (a: ParsedAccept) => CheckStatus): string[] {
-  return accepts.flatMap((a) => (status(a) === "pass" ? [] : [`offer ${a.index + 1}${isKnownMainnet(a.network) ? ` on ${publicChainLabel(canonicalNetwork(a.network))}` : ""}`]));
+  return accepts.flatMap((a) => (status(a) === "pass" ? [] : [offerLabel(a)]));
 }
 
 function formatWhy(checks: DiagnoseCheck[], notChecked: NotChecked[], offers: Offers, purchaseNote: string | null): string[] {
@@ -400,7 +402,10 @@ function formatWhy(checks: DiagnoseCheck[], notChecked: NotChecked[], offers: Of
   ];
 }
 
-type OffersShown = { recommended: RecommendedAccept | null; quoted: QuotedAccept | null };
+/** unsigned: 見せる推奨の提示に、署名の欄の不足がある（signing_params）。 */
+type OffersShown = { recommended: RecommendedAccept | null; quoted: QuotedAccept | null; unsigned?: boolean };
+
+const UNSIGNED_NOTE = " signing_params found missing or unusable signing fields on the recommended_accept offer, so read that check before you build a payment from it.";
 
 function bodyOf(
   input: JudgeInput,
@@ -412,11 +417,15 @@ function bodyOf(
   shown: OffersShown = { recommended, quoted },
 ): DiagnoseBody {
   const purchase_note = purchaseNoteOf(quoted, recommended);
-  const dirty = checks.some((check) => check.status !== "pass") || notChecked.some((item) => item.id === "account_readiness" && item.reason === SKIP_READINESS_UNREAD);
+  const unread = notChecked.some((item) => item.id === "account_readiness" && item.reason === SKIP_READINESS_UNREAD);
+  const dirty = checks.some((check) => check.status !== "pass") || unread;
+  // signing_params は知らせるだけで BLOCK の理由にしない。買わない資産の提示（WARN）でも同じ。
+  const dirtyForReadOnly = checks.some((check) => check.status !== "pass" && check.id !== "signing_params") || unread;
   const readOnlyPinned =
-    recommended === null && quoted !== null && purchase_note !== null && !dirty;
+    recommended === null && quoted !== null && purchase_note !== null && !dirtyForReadOnly;
   const verdict: Verdict =
     recommended !== null ? (dirty ? "WARN" : "ALLOW") : readOnlyPinned ? "WARN" : "BLOCK";
+  const note = input.network ? networkNoteOf(input.network, shown, checks) : acceptNoteOf(quoted, recommended, checks);
   const retest =
     verdict === "ALLOW" ? null : retestFor(input.requestedUrl, input.method);
   return {
@@ -424,7 +433,7 @@ function bodyOf(
     payment_record: diagnosePaymentRecordText(input.catalog),
     verdict,
     format: { result: verdict === "ALLOW" ? "PASS" : "FIX", why: formatWhy(checks, notChecked, offers, purchase_note) },
-    accept_note: input.network ? networkNoteOf(input.network, shown, checks) : acceptNoteOf(quoted, recommended, checks),
+    accept_note: shown.unsigned && note ? note + UNSIGNED_NOTE : note,
     recommended_accept: shown.recommended,
     quoted_accept: shown.quoted,
     purchase_note,
@@ -496,7 +505,14 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
   const quotedAccepts = conflict ? [] : accepts.filter((accept) => assetStatus(accept) === "pass");
   const quoted = quote(quotedAccepts);
   const onNetwork = (accept: ParsedAccept) => !input.network || canonicalNetwork(accept.network) === input.network;
-  const shown = { recommended: recommend(candidates.filter(onNetwork)), quoted: quote(quotedAccepts.filter(onNetwork)) };
+  const shownCandidates = candidates.filter(onNetwork);
+  const picked = pickPinnedAccept(shownCandidates, true);
+  const shown: OffersShown = {
+    recommended: recommend(shownCandidates),
+    quoted: quote(quotedAccepts.filter(onNetwork)),
+    unsigned: picked !== null && lacksSigningParams(picked.accept),
+  };
+  const signing = accepts.filter(signsEip3009);
 
   const checks: DiagnoseCheck[] = [
     row("returns_402", "pass"),
@@ -513,6 +529,9 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
   const notChecked: NotChecked[] = [];
   if (solana.length === 0) notChecked.push({ id: "solana_fee_payer", reason: SKIP_SOLANA });
   else checks.push(row("solana_fee_payer", worst(solana.map(solanaStatus))));
+  if (signing.length === 0) notChecked.push({ id: "signing_params", reason: SKIP_SIGNING });
+  else if (!signing.some(lacksSigningParams)) checks.push(row("signing_params", "pass"));
+  else checks.push({ ...row("signing_params", "warn"), fix: signingWarnText(signing, candidates) });
   if (readinessKind === "na") notChecked.push({ id: "account_readiness", reason: SKIP_READINESS });
   else if (readinessKind === "unread") notChecked.push({ id: "account_readiness", reason: SKIP_READINESS_UNREAD });
   else checks.push(row("account_readiness", readinessKind));
@@ -527,6 +546,7 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
     testnet_only: offersFailing(accepts, (a) => passed(!isKnownTestnet(a.network))),
     scheme: offersFailing(accepts, schemeStatus),
     solana_fee_payer: offersFailing(solana, solanaStatus),
+    signing_params: offersFailing(signing, (a) => (lacksSigningParams(a) ? "warn" : "pass")),
     account_readiness: offersFailing(readinessTargets, (a) => passed(!["inactive", "no_trustline"].includes(input.readiness?.[a.payTo] ?? ""))),
   }, shown);
 }
