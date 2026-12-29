@@ -79,6 +79,7 @@ import { GATEWAY_NOT_CHARGED_EXPIRED } from "@/lib/observatory/arc-gateway-words
 import {
   paymentEnvelopeJudgementOnRow,
   paymentResourceDeclaredUnusableOnRow,
+  resourceFromOtherRequestOnRow,
 } from "@/lib/sellers/payment-shape-classification";
 
 /** not_bought = vet402 が署名しなかった行（L1 の結果ではない・2026-09-29）。 */
@@ -434,7 +435,7 @@ const BASE_FIX_MODES: readonly FixMode[] = [
   {
     key: "refused_changed_request",
     title: "A signed payment got 402 again, on a request that differed from the unpaid one",
-    what: "vet402 took the payment terms from the 402 to its unpaid request, then sent the paid request with the body or query the listing declares, which the unpaid request did not carry. The seller answered 402 again (for example \"No matching payment requirements\"). The terms for the paid request may not be the ones vet402 paid, so this page does not count the row as the seller's fault.",
+    what: "vet402 sent the paid request with the body or query the listing declares, which its first unpaid request did not carry. The seller answered 402 again (for example \"No matching payment requirements\"). This page does not count the row as the seller's fault.",
     fix: NOT_COUNTED,
     side: "unsorted",
     effort: 3,
@@ -936,6 +937,7 @@ export function modeKeyBeforeSellerEnvelopeOutlet(r: SellerRowFacts, held: HeldR
   // Unpaid signed rows that are not HTTP 200 or 5xx use payment_envelope_shape on mismatch.
   if (ev.signed && !paymentDepositedOnRow(r) && r.httpStatusPaid !== 200) {
     if (!(r.httpStatusPaid !== null && r.httpStatusPaid >= 500)) {
+      if (resourceFromOtherRequestOnRow(r.meta)) return "payment_envelope_shape";
       if (paymentEnvelopeJudgementOnRow(r.meta) === "mismatch") {
         if (paymentResourceDeclaredUnusableOnRow(r.meta)) {
           return "other";
