@@ -4194,7 +4194,8 @@ export async function runL1Batch(
         // network を書いた予約（Celo・2026-11-27）はそのレーンの候補として買う（下の laneChain）。
         candidates = promotePinnedPurchaseCandidates(candidates, pinTargets, (c, t) => ({
           ...c,
-          laneChain: pinnedLaneChainOf(t.entry) ?? c.laneChain,
+          // network を書かない予約は Base の出品なら Base で買う（別のチェーンの枠の印を持ち越さない・2026-12-29）。
+          laneChain: pinnedLaneChainOf(t.entry) ?? (c.network === BASE_CAIP2 || c.network === "base" ? null : c.laneChain),
           pinnedNetwork: t.entry.network ?? null,
           selection: PINNED_PURCHASE_SELECTION,
           pinnedPurchaseMeta: pinnedPurchaseMetaOf(t.entry),

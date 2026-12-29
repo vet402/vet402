@@ -38,6 +38,8 @@ function accept(over: Record<string, unknown> = {}): Record<string, unknown> {
     amount: "1000",
     asset: BASE_USDC,
     payTo: PAY,
+    maxTimeoutSeconds: 60,
+    extra: { name: "USD Coin", version: "2" },
     ...over,
   };
 }
@@ -131,7 +133,7 @@ test("x402_shape fail on a 402 that is not v1 or v2", () => {
 test("x402 v1 body with maxAmountRequired passes the shape check", () => {
   const raw = JSON.stringify({
     x402Version: 1,
-    accepts: [{ scheme: "exact", network: "eip155:8453", maxAmountRequired: "1000", asset: BASE_USDC, payTo: PAY, resource: SELLER }],
+    accepts: [{ scheme: "exact", network: "eip155:8453", maxAmountRequired: "1000", asset: BASE_USDC, payTo: PAY, resource: SELLER, maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } }],
   });
   const body = judge(raw);
   assert.equal(one(body, "x402_shape"), "pass");
