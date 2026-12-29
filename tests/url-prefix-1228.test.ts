@@ -207,7 +207,7 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
       "Paid tests: 3 of 4 delivered in the last 30 days. 1 settled without a usable response",
       "Price: 0.007 USDC on Base, paid to 0x1111111111111111111111111111111111111111 (the last delivered purchase)",
       "In the 402: eip155:8453, asset 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913, amount 7000. Those purchases may have used other query values.",
-      "Next: Pay only if what you are about to send matches this record: same recipient, token, network, and amount. Payment can still fail after you pay.",
+      "Next: Pay only if what you are about to send matches this record: same recipient, token, network, and amount (or lower). Payment can still fail after you pay.",
       "Record: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
       "JSON: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fx",
       "Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay",

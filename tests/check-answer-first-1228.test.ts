@@ -99,7 +99,7 @@ function contradictions(b: Body): string[] {
   if ((want === "do_not_pay") !== (act === "do_not_pay")) out.push(`do=${act} next_action=${want}`);
   if ((want === "do_not_pay") !== /^Do not pay/.test(next)) out.push("next の先頭");
   if (want === "hold" && !/Hold the payment and ask the person/.test(next)) out.push("人へ聞くと言わない");
-  if (want === "compare" && !/has not compared the 402 you hold\. If you hold none, call the URL once without paying to get it\. Pay only when its payTo, asset, amount and network match verified_terms .*curl -sL -X POST .*\/api\/v1\/check\/presign.* If they differ, do not pay\.$/.test(next)) out.push("402 を比べる条件が無い");
+  if (want === "compare" && !/has not compared the 402 you hold\. If you hold none, call the URL once without paying to get it\. Pay only when its payTo, asset and network match verified_terms, its amount is the same or lower, and it is under your own limit\. .*curl -sL -X POST .*\/api\/v1\/check\/presign.* If they differ, do not pay\.$/.test(next)) out.push("402 を比べる条件が無い");
   if (want !== "compare" && /Pay only when/.test(next)) out.push("止める答えで払い方を言う");
   if (b.recommendation === "BLOCK" && act !== "do_not_pay") out.push("BLOCK");
   if ((b.reason_codes as string[]).includes("l1_latest_failed") && b.recommendation === "WARN" && act !== "do_not_pay") out.push("最新の失敗");
@@ -321,6 +321,11 @@ test("足すのは先頭の 2 欄と、読み方の欄（how_to_read、verified_
     if (s.listed === false) {
       assert.deepEqual([old.note, paid.note], [CHECK_NO_RECORD_NOTE, OUTPUT_TEXT.notInCatalog]);
       old.note = paid.note as never;
+    }
+    // ALLOW の next_action だけは、無料の答えでは額が低くてもよいと言う。ほかの判定の文は同じ。
+    if (s.rec === "ALLOW" && s.listed !== false) {
+      assert.match(paid.next_action!, /network, and amount\. /);
+      old.next_action = (old.next_action as unknown as string).replace("and amount (or lower).", "and amount.") as never;
     }
     assert.equal(JSON.stringify(old), JSON.stringify(paid));
   }

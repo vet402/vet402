@@ -72,13 +72,15 @@ const HOLD = "Hold the payment and ask the person.";
 const GET_402 = "If you hold none, call the URL once without paying to get it.";
 /** REST の ALLOW。402 をまだ比べていない時の次の 1 手。 */
 const restCompare = (call: string): string =>
-  `This answer has not compared the 402 you hold. ${GET_402} Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. ` +
+  `This answer has not compared the 402 you hold. ${GET_402} Pay only when its payTo, asset and network match verified_terms, its amount is the same or lower, and it is under your own limit. ` +
   `To have vet402 compare them: \`${call}\` ${PRESIGN_CALL_HOW} If they differ, do not pay.`;
 const LIVE = "GET /api/v1/diagnose reads the live 402. GET /api/v1/find looks for a seller with a record.";
 /** answer の出だしは do と同じ事を言う（判定の語は過去の購入の話なので、その後に置く）。1 行目だけ読む人が、判定の語を許可と読まないため。 */
 const STOP_LEAD = "Do not pay.";
 const HOLD_LEAD = "Hold this payment.";
 const ASK_LEAD = "Ask the person first.";
+/** ALLOW の時だけ。届いた事と、中身が正しい事は別。 */
+export const NOT_TESTED = "The answer's correctness was not tested.";
 const pastPurchases = (recommendation: string): string => `Past purchases: ${recommendation}.`;
 const AFTER = "After paying, check the transaction with check_after_payment or POST /api/v1/after-pay.";
 
@@ -263,7 +265,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       next: `Treat this as uncertain. reasons says why. ${HOLD} ${anotherSeller(input, sent)}`,
     };
   }
-  const allow = `${pastPurchases("ALLOW")} ${lastText(input)}${strength}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
+  const allow = `${pastPurchases("ALLOW")} ${lastText(input)}${strength} ${NOT_TESTED}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
   const row = sentOfferRow(input, sent);
   if (row && offerFit(row, input) === "not_checked") return { answer: `${offerNotCheckedText([row], input)} ${allow}`, do: "ask_user", next: OFFER_NOT_CHECKED_NEXT };
   if (input.verified_terms === null && row?.reason_codes.includes("payee_mismatch")) {
@@ -283,7 +285,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       next:
         opts.mouth === "rest"
           ? restCompare(presignCall({ url: opts.asked?.url, method: opts.asked?.method, network: canonicalNetworkId(sent.network ?? input.verified_terms.network), asked: sent.network !== undefined }))
-          : `Compare the payTo, asset, amount and network of the 402 you hold with verified_terms, or call again with ${missing.join(", ")} from that 402. ${GET_402}`,
+          : `Compare the payTo, asset, amount and network of the 402 you hold with verified_terms (a lower amount passes), or call again with ${missing.join(", ")} from that 402. ${GET_402}`,
     };
   }
   const why = mismatchOf(input, sent);

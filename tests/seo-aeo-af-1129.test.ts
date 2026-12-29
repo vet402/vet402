@@ -281,7 +281,7 @@ test("check-a-seller names Bazaar and by-resource curl", () => {
   assert.match(page, /bazaarDelivery/);
   assert.match(CHECK_SELLER_SECTIONS.bazaarDelivery.title, /Check an x402 Bazaar seller before paying/);
   assert.match(CHECK_SELLER_SECTIONS.bazaarDelivery.body, /\/api\/v1\/delivery\/by-resource/);
-  assert.match(CHECK_SELLER_SECTIONS.bazaarDelivery.body, /curl -sS/);
+  assert.match(CHECK_SELLER_SECTIONS.bazaarDelivery.body, /curl -sLG/);
 });
 
 test("llms.txt lists refunds and check-a-seller with updated blurbs", () => {

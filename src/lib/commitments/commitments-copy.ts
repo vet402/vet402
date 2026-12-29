@@ -22,7 +22,7 @@ export function commitmentsVerifySteps(hash: string, txHash: string | null): Com
   return [
     {
       text: "Download the canonical JSON and hash it. The output is the fingerprint.",
-      command: `curl -s '${COMMITMENTS_CANONICAL_URL}' | shasum -a 256`,
+      command: `curl -sL '${COMMITMENTS_CANONICAL_URL}' | shasum -a 256`,
     },
     {
       text: `Compare it with the current fingerprint, ${hash}. To rebuild the bytes yourself, take the JSON from ${COMMITMENTS_API_PATH} (field canonicalJson) or from src/lib/commitments/commitments-canon.ts in the repository, serialize it with RFC 8785 (JCS) as UTF-8, and hash it with sha256.`,

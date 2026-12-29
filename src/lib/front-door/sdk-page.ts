@@ -26,7 +26,7 @@ else report(result.status, result.reasonCodes, result.paymentState);`;
 export function renderSdkMarkdown(): string {
   return `# @vet402/sdk: pay an x402 URL
 
-\`npm install @vet402/sdk viem\` (Node 20+, ESM). Program: ${SITE_URL}/docs/sdk-program.md
+\`npm install @vet402/sdk viem\` (Node 20+, ESM). Program: ${SITE_URL}/docs/sdk-program.md Python: /docs/python.md
 
 \`\`\`
 ${SDK_PAGE_EXAMPLE}
@@ -34,7 +34,7 @@ ${SDK_PAGE_EXAMPLE}
 
 ## Checks
 
-\`safePay\` looks for an earlier payment, reads the seller's 402, reads vet402's decision, then reads the 402 again. It signs on ALLOW when payTo, network, USDC contract and amount match the last delivered purchase. A lower amount passes. On WARN, BLOCK, NO RECORD or NOT CHECKED nothing is signed for that seller. It pays USDC on Base or \`base-sepolia\`. \`payOrRefuse\` also pays on Solana. The journal is not used there, so a call after a restart can pay twice.
+\`safePay\` looks for an earlier payment, reads the seller's 402, reads vet402's decision, then reads the 402 again. It signs on ALLOW when payTo, network, USDC contract and amount match the last delivered purchase (a lower amount passes). On WARN, BLOCK, NO RECORD or NOT CHECKED nothing is signed for that seller. It pays USDC on Base or \`base-sepolia\`. \`payOrRefuse\` also pays on Solana. The journal is not used there, so a call after a restart can pay twice.
 
 ## fallback
 
@@ -53,8 +53,8 @@ Use one \`idempotencyKey\` per purchase. Keep the \`createFilePaymentJournal\` f
 
 ## Free calls
 
-At the limit nothing is signed (\`degraded\`, \`keyless_daily_limit\`). Pass \`apiKey\` (${SITE_URL}/signup). One free call per seller it checks. ${freeRangeSentence()}
+At the limit nothing is signed (\`degraded\`, \`keyless_daily_limit\`). Pass \`apiKey\` (/signup). One free call per seller it checks. ${freeRangeSentence()}
 
-More: ${SITE_URL}/docs/safe-pay.md
+More: /docs/safe-pay.md
 `;
 }

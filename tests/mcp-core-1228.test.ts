@@ -303,7 +303,7 @@ test("お金の断りと、鍵なしの回数が、説明に残っている", ()
   assert.match(TOOL_TEXT.check_after_payment.description, /Does not pay, sign or refund/);
   assert.match(TOOL_TEXT.check_payment_proof.description, /not_found means not found yet\. Read it again later and do not pay again on it\..*ambiguous true.*Does not pay or sign\./);
   assert.match(TOOL_TEXT.get_payment_approval.description, /once.*does not relay/);
-  assert.match(SERVER_INSTRUCTIONS, /check_x402_seller on its URL, then follow summary\. Pay with your own wallet only when the 402 you hold matches the record and is under your own limit\./);
+  assert.match(SERVER_INSTRUCTIONS, /find_x402_sellers to pick a seller, call its URL once without paying to get its 402, check_x402_seller with network, pay_to, asset and amount from that 402, then follow summary\. Pay with your own wallet only when the 402 you hold matches the record \(a lower amount is fine\) and is under your own limit\./);
   assert.match(SERVER_INSTRUCTIONS, /count toward the free calls/);
 });
 
