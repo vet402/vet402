@@ -90,11 +90,44 @@ const PREZENTI_M3_CELO_PINNED_PURCHASES: readonly PinnedPurchase[] = [
 
 // 2026-11-25: Prezenti M2 usebuy の 4 予約は目的が無くなったので外した（オーナー 14:58「現時点では外部開発者を巻き込まない。M2 の直接の打診は行わない」）。出品は operator の通常の巡回で測る。
 
-/** 正典リスト（版管理）。FactGate → Prezenti M3 の Celo → pay.sh delivery（presign-gate-2611）の予約。 */
+// 2026-12-29: Coinbase の公開の検索を8つの用途で引き、30日の呼び出しの多い順に4件ずつ見た時、Base の購入がまだ無かった出品。
+// 並びだけを先にする。1口1件で、予算・売り手の上限・署名・受取先の照合は通常の購入と同じ。結果は良くても悪くてもそのまま出る。
+const POPULAR_LISTING_PINNED_PURCHASES: readonly PinnedPurchase[] = (
+  [
+    ["https://agent-data-tools.revmesh2074.workers.dev/weather/forecast", "GET"],
+    ["https://agent-data-tools.revmesh2074.workers.dev/weather", "GET"],
+    ["https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/weather-forecast", "GET"],
+    ["https://api.agentsearchhq.com/x402/v1/news-search", "POST"],
+    ["https://agent-data-tools.revmesh2074.workers.dev/weather/current", "GET"],
+    ["https://1gateway.dev/v1/crypto/price", "GET"],
+    ["https://402.com.tr/api/x402/token-risk", "GET"],
+    ["https://agent-data-tools.revmesh2074.workers.dev/news", "GET"],
+    ["https://api.agentsearchhq.com/x402/v1/scrape", "POST"],
+    ["https://web.cyberwarex.com/search", "GET"],
+    ["https://agentsvc.io/api/v1/proxy/web-search", "POST"],
+    ["https://agent402.tools/api/image-gen-premium", "POST"],
+    ["https://richteg.com/v1/weather/forecast", "GET"],
+    ["https://richteg.com/v1/crypto/token/price", "GET"],
+    ["https://pennyfact-api.pennyfactdata.workers.dev/v1/web/markdown", "GET"],
+  ] as const
+).map(([url, method]) => ({
+  url,
+  method,
+  from: "2026-12-29T08:00:00.000Z",
+  to: "2027-01-05T23:59:59.999Z",
+  reason: "popular-listings-2612",
+  requestedBy: "vet402: most-called listings in the Coinbase catalog with no Base purchase yet",
+  // 2026-12-26 19:44 JST オーナー承認（今の購入の予算と上限の中で順番を変える）。
+  approvedAt: "2026-12-26T10:44:00.000Z",
+  maxPurchases: 1,
+}));
+
+/** 正典リスト（版管理）。FactGate → Prezenti M3 の Celo → pay.sh delivery（presign-gate-2611）→ よく呼ばれる未購入の出品（popular-listings-2612）の予約。 */
 export const PINNED_PURCHASES: readonly PinnedPurchase[] = [
   ...FACTGATE_PINNED_PURCHASES,
   ...PREZENTI_M3_CELO_PINNED_PURCHASES,
   ...PAYSH_PINNED_PURCHASES,
+  ...POPULAR_LISTING_PINNED_PURCHASES,
 ];
 
 function parseUtcMs(iso: string): number {

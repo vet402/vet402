@@ -321,3 +321,15 @@ test("l1-runner puts network pins on their lane and drops shadowed lane candidat
   assert.match(src, /laneChain: pinnedLaneChainOf\(t\.entry\) \?\? c\.laneChain/);
   assert.match(src, /dropLaneCandidatesShadowedByNetworkPins\(candidates, now\(\)/);
 });
+
+test("popular-listings-2612: 15 listings, one purchase each, on the main network, closed before the FactGate window", () => {
+  const rows = PINNED_PURCHASES.filter((p) => p.reason === "popular-listings-2612");
+  assert.equal(rows.length, 15);
+  assert.equal(new Set(rows.map((p) => `${p.method} ${p.url}`)).size, 15);
+  for (const p of rows) {
+    assert.equal(p.maxPurchases, 1);
+    assert.equal(p.network, undefined);
+    assert.equal(pinnedWindowActive(p, Date.parse("2026-12-29T12:00:00.000Z")), true);
+    assert.equal(pinnedWindowActive(p, Date.parse("2027-01-06T00:00:00.000Z")), false);
+  }
+});
