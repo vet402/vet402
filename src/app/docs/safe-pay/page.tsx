@@ -123,7 +123,7 @@ export default function SafePayDocsPage() {
         <section id="function" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">In your pay function</h2>
           <p className="text-[0.8125rem] text-brand">
-            <code className="text-brand-deep">npm install @vet402/sdk@0.15.0 viem</code>. Replace the call that pays with
+            <code className="text-brand-deep">npm install @vet402/sdk@0.16.0 viem</code>. Replace the call that pays with
             safePay. Program:{" "}
             <a href="https://vet402.com/docs/sdk-program.md" className="underline">
               sdk-program.md

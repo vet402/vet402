@@ -7,7 +7,7 @@ const index = readFileSync("packages/mcp-server/src/index.ts", "utf8");
 
 /** Each server.tool(...) block: the name and the source up to the next registration. */
 function registrations(): { name: string; body: string }[] {
-  const starts = [...index.matchAll(/server\.tool\(\s*"([a-z0-9_]+)"/g)];
+  const starts = [...index.matchAll(/server\.(?:tool|registerTool)\(\s*"([a-z0-9_]+)"/g)];
   return starts.map((m, i) => ({ name: m[1]!, body: index.slice(m.index!, starts[i + 1]?.index ?? index.length) }));
 }
 

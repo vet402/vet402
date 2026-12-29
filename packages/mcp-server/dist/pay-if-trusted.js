@@ -90,7 +90,7 @@ import { JOURNAL_UNWRITABLE, paymentJournalNote } from "./payment-journal.js";
 import { watchSignatures } from "./signature-watch.js";
 import { SOLANA_LIVE_AUTH_SECONDS, clearLiveAuthorization, clearPendingAuthorization, hasLiveAuthorization, liveAuthorization, markPendingAuthorization, rememberLiveAuthorization, } from "./pending-payment.js";
 import { createMcpBoundedFetch } from "./mcp-bounded-fetch.js";
-import { spendSummaryExtras } from "./spend-ledger-notes.js";
+import { balanceShortfallSummary, spendSummaryExtras } from "./spend-ledger-notes.js";
 /** Solana の base58 アドレス。SDK の `payOrRefuse` がレールを決めるのと同じ形（0x でなければこれ）。 */
 export const SOLANA_PAYEE_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 export const BASE_MAINNET_NETWORK = "eip155:8453";
@@ -458,6 +458,8 @@ async function payIfTrustedCore(input, notes) {
             ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
             ...(input.allowRepeatPayment === true ? { allowRepeatPayment: true } : {}),
             ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
+            ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
+            checkBalance: true,
             ...(input.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
             maxResponseBytes: MAX_CONTENT_BYTES,
             responseBodyTimeoutMs: READ_LIMIT_MS,
@@ -515,9 +517,11 @@ async function payIfTrustedCore(input, notes) {
         // 前の支払いのために断った時は、その支払いの印を残す。
         if (authKey !== null && state === "not_paid")
             clearLiveAuthorization(authKey);
-        const summary = state === "not_paid"
-            ? `Do not pay: ${reasons.join(", ") || "the payment gate refused"}.`
-            : moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused", reasonCodes: reasons, previousPayment: paid.previousPayment });
+        const summary = paid.decision?.balance_shortfall !== undefined
+            ? balanceShortfallSummary(paid.decision.balance_shortfall)
+            : state === "not_paid"
+                ? `Do not pay: ${reasons.join(", ") || "the payment gate refused"}.`
+                : moneySummary({ state, answer: "none", url: resource, earlier: true, status: "refused", reasonCodes: reasons, previousPayment: paid.previousPayment });
         return {
             ...refuse(m, merged, summary),
             payment_state: state,

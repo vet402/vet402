@@ -1,7 +1,8 @@
+import type { BalanceShortfall } from "./wallet-balance.js";
 import { type FindBuySource } from "./find-buy-job.js";
 import type { SafePayAttempt, SafePayCandidate, SafePayRefundRequest, SafePayResult } from "./safe-pay.js";
 import { createFindBuyQuoteStore, type FindBuyQuoteStore } from "./file-find-buy-quote-store.js";
-import { type SpendLedger } from "./spend-ledger.js";
+import { type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import type { SessionSpendReserve } from "./session-spend-reserve.js";
 import { type SafePayOptions } from "./safe-pay.js";
 import { type FindLeftOut } from "./find-buy-candidates.js";
@@ -60,6 +61,16 @@ export type FindAndBuyOptions = {
     account: SafePayOptions["account"];
     spendDir: string;
     spendLedger: SpendLedger;
+    /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+    callStart?: SpendLedgerCallStart;
+    /**
+     * Reads the USDC balance of the wallet right before it is asked to sign. When it is below the price, or below the price
+     * plus what earlier payments on `spendLedger` can still take, nothing is signed and nothing is reserved: the reason code
+     * is `payer_insufficient_balance`, and `balance_shortfall` has the figures. The same call can be made again right after
+     * USDC was added. A balance that cannot be read in 3 seconds does not stop the payment, and `balance_unchecked` is among
+     * the reason codes. Default false.
+     */
+    checkBalance?: boolean;
     quoteId?: string;
     maxUsd?: number;
     maxPerTxCeilingUsd?: number;
@@ -91,6 +102,8 @@ export type FindAndBuyResult = {
     spend_rule?: string;
     spend_rule_cap_usd?: number;
     spend_ledger_busy_files?: string[];
+    /** Set with `payer_insufficient_balance`: what the wallet holds and what the payment needs. */
+    balance_shortfall?: BalanceShortfall;
     x402_accept?: SafePayResult["x402_accept"];
     approval_hold_facts?: SafePayResult["approval_hold_facts"];
     protectRefund?: FindAndBuyQuoteResult["protectRefund"];

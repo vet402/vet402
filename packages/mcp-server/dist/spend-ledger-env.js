@@ -209,6 +209,13 @@ export async function spendLedgerSetupFromEnv(env, recordOnly) {
         spendLedgerPeekPayUnreadableNotice: false,
     };
 }
+/** Taken when a tool call starts, so a payment that finishes while the wallet is read counts as the same purchase. */
+export async function paymentCallStart(setup) {
+    if (setup.ledger === undefined)
+        return {};
+    const { spendLedgerCallStart } = (await import("@vet402/sdk"));
+    return spendLedgerCallStart === undefined ? {} : { callStart: await spendLedgerCallStart(setup.ledger) };
+}
 export async function getSpendLedgerSetup(env) {
     return spendLedgerSetupFromEnv(env, false);
 }

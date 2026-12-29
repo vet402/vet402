@@ -16,6 +16,7 @@ WITH ordered AS (
          lag(tool_name) OVER (PARTITION BY day, caller_hash ORDER BY occurred_at) AS prev_tool
   FROM funnel_events
   WHERE day >= (now() AT TIME ZONE 'utc')::date - 29
+    AND position('/' in tool_name) = 0
 ),
 pairs AS (
   SELECT count(*) FILTER (
@@ -33,6 +34,7 @@ WITH ordered AS (
          lag(tool_name) OVER (PARTITION BY day, caller_hash ORDER BY occurred_at) AS prev_tool
   FROM funnel_events
   WHERE day >= (now() AT TIME ZONE 'utc')::date - 29
+    AND position('/' in tool_name) = 0
 ),
 pairs AS (
   SELECT count(*) FILTER (WHERE prev_tool = 'safe_pay_plan' AND tool_name = 'protect_pay')::numeric AS protect_after_plan,

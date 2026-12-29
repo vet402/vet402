@@ -28,8 +28,8 @@
 //   env が無いときと同じく実行せず skip と数える。
 //   なぜ module を足したか（2026-09-10）: `pay_if_trusted` の evidence 系 2 本は、鍵を 3 本とも渡しても
 //   `packages/mcp-server` に viem が無ければ `payer_not_configured` で止まり、The Graph を一度も読まない
-//   （`resolvePayer()` は鍵と viem の**両方**が揃ったときだけ署名者を返す）。viem は意図的に依存ではないので
-//   `npm ci` では入らない。この計器は env しか見ていなかったため、THROWAWAY_KEY を持たない CI では
+//   （当時、viem は mcp-server の依存でなく `npm ci` では入らなかった。0.6.0 からは依存に入っている）。
+//   この計器は env しか見ていなかったため、THROWAWAY_KEY を持たない CI では
 //   その 2 本が skip となり、欠陥は緑のまま通っていた（鍵を持つ人の手元では、逆に本番が壊れたかのような
 //   赤が出る——CI の issue 本文は「本番に合わせて SKILL.md を直せ」と言う。どちらの顔も誤り）。
 //   **緑を出している計器ほど、何を見ていないかを確かめる。**
@@ -175,8 +175,7 @@ export function lintJsonRpcLines(blocks) {
 /**
  * needs の 1 項目が満たされているか。env 変数は env に在るか、`module:<指定子>@<ディレクトリ>` は
  * そのディレクトリから指定子が **実際に解決できるか**（`package.json` の記載ではなく node の解決）。
- * 記載を見ると嘘をつく: viem は `packages/mcp-server/package.json` に**書かれていない**のが正しい状態で、
- * それでも解決できることが要る。
+ * 記載があっても、入れていなければ解決できない。
  * @returns {string|null} 満たされていなければ表に出す短い理由、満たされていれば null
  */
 export function unmetNeed(need, root) {

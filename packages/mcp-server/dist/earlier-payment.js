@@ -45,7 +45,7 @@ export function paymentStateFromEarlierReport(earlier, url) {
         payment_state: state,
         summary: moneySummary({
             state, answer: "none", url, earlier: true, status: "refused",
-            reasonCodes: unread === null ? [] : [unread], previousPayment: earlier.previousPayment,
+            reasonCodes: [...(earlier.reasonCodes ?? []), ...(unread === null ? [] : [unread])], previousPayment: earlier.previousPayment,
         }),
     };
 }

@@ -4,6 +4,7 @@
 // 読むだけ・無料・鍵なし。tool は src/lib/mcp/tools.ts（① check_x402_seller・③ check_my_x402_endpoint・
 // ② find_x402_sellers）。版は 2025-06-18（initialize あり）と 2026-07-28（ステートレス・server/discover）の 2 つを
 // mcp-handler（@modelcontextprotocol/server の stateless 経路）が受ける。セッションは持たない。
+// 2026-12-30: initialize の答えに乱数の Mcp-Session-Id を付ける（src/lib/kpi/mcp-steps.ts）。数えるためだけの印で、サーバーは覚えず、答えも変えない。
 //
 // 守り（§2.3）:
 //   - MCP_ENABLED=false なら全部の要求に 503 mcp_disabled
@@ -49,6 +50,7 @@ import { withToolNameHint } from "@/lib/mcp/tool-name-hint";
 import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import { keylessDailyMcpGate, resolveCallerKey, resolveValidApiKeyId } from "@/lib/keyless-daily/gate";
 import { scheduleFunnelEvent } from "@/lib/kpi/funnel-events";
+import { MCP_SESSION_HEADER, issueMcpSessionId, recordMcpStep } from "@/lib/kpi/mcp-steps";
 import { recordKeyedClientUsageAfterAuth } from "@/lib/api/client-usage-keyed";
 import { keyedRequestResult, markKeyedRequest } from "@/lib/api/keyed-request";
 import { keylessDailyEnabled } from "@/lib/keyless-daily/config";
@@ -239,7 +241,10 @@ async function handlePost(request: NextRequest): Promise<Response> {
   const tool = rpc?.method === "tools/call" ? rpc.params?.name : undefined;
 
   const gate = await publicRateLimit(request, "mcp", mcpBucketLimit(), mcpBucketWindowMs());
-  if (!gate.ok) return rateLimitedOrUnavailable(gate.response, id, tool, "mcp");
+  if (!gate.ok) {
+    recordMcpStep(request, rpc, { stopped: gate.response.status === 429 ? "minute_limit" : "unavailable" });
+    return rateLimitedOrUnavailable(gate.response, id, tool, "mcp");
+  }
   // 重い 2 本は、全体の枠に加えて別の低い枠を持つ（② は LIKE の全件走査、③ はホストごとの出品の走査）。
   const extra =
     tool === TOOL_NAMES.checkPayment
@@ -267,7 +272,10 @@ async function handlePost(request: NextRequest): Promise<Response> {
                 : null;
   if (extra) {
     const more = await publicRateLimit(request, extra.bucket, extra.limit, 60_000);
-    if (!more.ok) return rateLimitedOrUnavailable(more.response, id, tool, extra.bucket);
+    if (!more.ok) {
+      recordMcpStep(request, rpc, { stopped: more.response.status === 429 ? "minute_limit" : "unavailable" });
+      return rateLimitedOrUnavailable(more.response, id, tool, extra.bucket);
+    }
   }
 
   const knownKey = keyedRequestResult(request);
@@ -287,6 +295,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
   if (typeof tool === "string" && keylessDailyEnabled()) {
     const dailyBlocked = await keylessDailyMcpGate(request, tool, { hasValidKey: apiKeyId !== undefined });
     if (dailyBlocked) {
+      recordMcpStep(request, rpc, { stopped: "daily_limit" });
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(gate.headers)) headers[k] = v;
       return NextResponse.json(
@@ -327,8 +336,10 @@ async function handlePost(request: NextRequest): Promise<Response> {
     forward.delete("content-length");
     res = await handler(new Request(request.url, { method: "POST", headers: forward, body: text }));
     body = await res.text();
+    if (state.unavailable) recordMcpStep(request, rpc, { stopped: "unavailable" });
   } catch (error) {
     logServerErrorSafe("mcp.handler", error);
+    recordMcpStep(request, rpc, { stopped: "unavailable" });
     return unavailable();
   }
   if (state.unavailable) return unavailable();
@@ -340,6 +351,9 @@ async function handlePost(request: NextRequest): Promise<Response> {
   for (const [k, v] of Object.entries(gate.headers)) headers.set(k, v);
   if (res.status === 200 && rpc && !Array.isArray(rpc)) countUsage(request, rpc, ct ?? "", body, state);
   if (res.status === 200) recordMcpHostLookup(request.headers, rpc, ct ?? "", body);
+  const session = issueMcpSessionId(request, rpc, ct ?? "", body);
+  if (session) headers.set(MCP_SESSION_HEADER, session);
+  recordMcpStep(request, rpc, { contentType: ct ?? "", body }, session);
   return new Response(body, { status: res.status, headers });
 }
 

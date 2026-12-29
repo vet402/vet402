@@ -160,20 +160,19 @@ await new Promise((resolve) => {
     }
     resolve();
   }, 90_000);
+  // Stop the server once every record of the undelivered answer says where the answer was saved.
   const waitSign = setInterval(() => {
-    if (signs.length >= 1) {
+    if (signs.length >= 1 && savedPathIsOnEveryRecord()) {
       clearInterval(waitSign);
-      setTimeout(() => {
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          /* */
-        }
-        child.once("close", () => {
-          clearTimeout(hardStop);
-          resolve();
-        });
-      }, 500);
+      child.once("close", () => {
+        clearTimeout(hardStop);
+        resolve();
+      });
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        /* */
+      }
     }
   }, 25);
 });
@@ -191,6 +190,19 @@ function journalRow() {
     /* */
   }
   return null;
+}
+
+function ledgerRows() {
+  try {
+    return JSON.parse(readFileSync(join(spendDir, "ledger-v1.json"), "utf8")).rows ?? [];
+  } catch {
+    return [];
+  }
+}
+
+function savedPathIsOnEveryRecord() {
+  const open = [journalRow(), ...(spendDir === "" ? [] : ledgerRows())].filter((r) => r?.answerPending === true);
+  return open.length > 0 && open.every((r) => typeof r.answerSavedPath === "string");
 }
 
 function answerSavedPathFromStores() {

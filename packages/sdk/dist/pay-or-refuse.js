@@ -67,8 +67,8 @@ import { CHAIN_PROFILES, profileFor, profileForCaip2 } from "./chain-profile.js"
 // **売り手への要求には使わない**（402 の取得と支払いつきの再送は今までの形のまま）。
 import { clientIdentityHeaders } from "./user-agent.js";
 import { assertSellerRequest, CLOCK_SKEW_NOTICE_SECONDS, clockSkewSeconds, readChallengeHeader, sellerErrorReason, sellerRequestInit, } from "./seller-request.js";
-import { checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, claimPayment, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, spendLedgerRequestKey, } from "./payment-guard.js";
-import { ledgerTestnetForNetwork } from "./spend-ledger.js";
+import { answerNotDeliveredCodes, checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, claimPayment, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, spendLedgerRequestKey, } from "./payment-guard.js";
+import { ledgerTestnetForNetwork, spendLedgerCallStart } from "./spend-ledger.js";
 import { vet402LimitReasonCode } from "./vet402-limit.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer } from "./paid-answer.js";
 // ENSIP-29 の拒否語（Tokyo B6）。`ens-reasons.ts` は何も import しない語彙だけのモジュールなので静的 import でよい。
@@ -193,6 +193,8 @@ export const PAY_REFUSE_REASONS = [
     //  - `previous_payment_settled` … 前の署名で払い終えている（`allowRepeatPayment: true` でもう一度買う）
     "previous_payment_pending",
     "previous_payment_settled",
+    //  - `answer_not_delivered` … `previous_payment_settled` に添える。売り手は答えたが、答えが呼び手に届いていない。無ければ売り手が答えていない
+    "answer_not_delivered",
     /** 控え（paymentJournal）を読めない。前の支払いがあるかどうか分からないので署名しない。`previous_payment_pending` に添える。 */
     "journal_unreadable",
     "spend_ledger_unreadable",
@@ -203,6 +205,8 @@ export const PAY_REFUSE_REASONS = [
     "spend_rules_missing",
     "spend_rule_refused",
     "approval_pending",
+    //  - `payer_insufficient_balance` … 財布の残高が足りない（`checkBalance: true` の時だけ読む）。署名も台帳の予約もしない
+    "payer_insufficient_balance",
     "quote_stale",
     "quote_exceeded",
     "quote_expired",
@@ -504,13 +508,14 @@ export function payerDecisionUrl(q) {
  * 1本の JSONL へ追記される（下の {@link appendDecision}）。
  */
 export async function payOrRefuse(input) {
+    const callStart = input.callStart ?? (input.spendLedger === undefined ? undefined : await spendLedgerCallStart(input.spendLedger));
     // 0x の経路の署名者欄は、内部では常に値を持つ（Solana の呼び手には触れたら throw する番兵を置く）。
     // 判定の中で `account` を「無いかもしれない値」として扱わないため——型の上でも EVM の経路は 1 行も変えない。
     const facts = {
         method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, svmLastValidBlockHeight: null, svmSignedSlot: null, settlement: null, responseStatus: null,
         sellerError: null, clockSkewSeconds: null, afterClaim: null,
     };
-    const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT }, facts).catch(async (error) => {
+    const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT, ...(callStart === undefined ? {} : { callStart }) }, facts).catch(async (error) => {
         // 署名の後に投げてはいけない。投げると、払ったかもしれない事が呼び手に伝わらず、上限にも数えられない。
         const signed = facts.authorization !== null || facts.svmBlockhash !== null;
         if (facts.afterClaim === null || !signed)
@@ -1278,6 +1283,7 @@ async function decideAndPay(input, facts) {
                 deliveryRate: deliveryRateOf(decision),
             },
             ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
+            ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
         };
     const guard = {
         key: requestKey,
@@ -1292,13 +1298,14 @@ async function decideAndPay(input, facts) {
         holdUntilAcknowledged: input.holdUntilAcknowledged === true,
         spendLedger,
         ledgerFacts,
+        checkBalance: input.checkBalance === true,
     };
     const { earlier, claim } = await claimPayment(guard);
     if (!earlier.ok || claim === null) {
         const stop = earlier.ok ? "previous_payment_pending" : earlier.reason;
         return {
             // 控えを読めない時は、前の支払いがあるとは言えない。その語も添える。
-            ...refuse([...pathReasons, stop, ...(!earlier.ok && earlier.detail === "journal_unreadable" ? ["journal_unreadable"] : [])], "local_policy", decision, payeeScore, accept),
+            ...refuse([...pathReasons, stop, ...(!earlier.ok && earlier.detail === "journal_unreadable" ? ["journal_unreadable"] : []), ...(stop === "previous_payment_settled" && !earlier.ok ? answerNotDeliveredCodes(earlier.record) : [])], "local_policy", decision, payeeScore, accept),
             paymentState: stop === "previous_payment_settled" ? "paid" : "may_have_paid",
             previousPayment: earlier.ok ? null : earlier.record,
         };
@@ -1399,7 +1406,7 @@ async function decideAndPay(input, facts) {
             fetch: fetchFn,
             onSigning: async (info) => {
                 const signing = svmFacts(info, svm.rpcUrl);
-                await claim.signingSvm(signing);
+                await claim.signingSvm(signing, { tokenAccount: info.tokenAccount, asset: accept.asset, amount: accept.amount });
                 input.onWalletAsked?.({ evm: null, svm: { ...signing, signedAtMs: Date.now() } });
             },
             onSigned: (info) => {
@@ -1750,6 +1757,8 @@ function ledgerRefusalDecisionExtras(refusal) {
         extras.spend_rule_cap_usd = refusal.spendRuleCapUsd;
     if (refusal.busyFiles !== undefined)
         extras.spend_ledger_busy_files = refusal.busyFiles;
+    if (refusal.shortfall !== undefined)
+        extras.balance_shortfall = refusal.shortfall;
     return extras;
 }
 function approvalHoldFactsFromGuard(ledgerFacts) {
@@ -1804,7 +1813,9 @@ function spendLedgerRefuseReasons(refusal) {
         return ["spend_rule_refused"];
     }
     const allowed = new Set(PAY_REFUSE_REASONS);
-    return allowed.has(refusal.code) ? [refusal.code] : ["spend_ledger_unreadable"];
+    if (!allowed.has(refusal.code))
+        return ["spend_ledger_unreadable"];
+    return [refusal.code, ...(refusal.code === "previous_payment_settled" ? answerNotDeliveredCodes(refusal.pendingRow) : [])];
 }
 /** 署名の前に書く控え。署名そのものは載せない。 */
 function journalRecordOf(authorization, accept, profile, resource) {
@@ -2108,7 +2119,7 @@ function assertChainReaders(rail, primary, cross, profile) {
     if (rail !== "evm") {
         throw new Error("invalid_evidence_policy: evidence.minChainReceipts counts USDC receipts on an EVM chain; a base58 (Solana) payee cannot use it.");
     }
-    // 当面は testnet だけ（2026-09-25 Takeshi 決定）。payTo 宛ての USDC 受領は売り手が自分で作れるので、
+    // 当面は testnet だけ（2026-09-25 決定）。payTo 宛ての USDC 受領は売り手が自分で作れるので、
     // 本番 Base で vet402 の判定を外す床としては弱い。Tokyo の後で広げるかを決める。
     if (profile.name !== "base-sepolia") {
         throw new Error(`invalid_evidence_policy: evidence.minChainReceipts is limited to network "base-sepolia" for now, got "${profile.name}". ` +

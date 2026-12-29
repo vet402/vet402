@@ -1,4 +1,4 @@
-// SDK の文書（/docs/sdk.md・/docs/safe-pay・/x402/agent-payment-safety）の文を、公開中の @vet402/sdk（vendor の tgz）で 1 つずつ確かめる。
+// SDK の文書（/docs/sdk.md・/docs/safe-pay・/x402/agent-payment-safety）の文を、頁が名指しする版の @vet402/sdk（packages/sdk）で 1 つずつ確かめる。
 // 売り手・署名の検査・残高は公式の x402 の部品（tests/_official-x402-seller.mjs）。外へは何も出ない。
 import "./helpers/css-module-stub";
 import assert from "node:assert/strict";
@@ -12,13 +12,14 @@ import * as D from "@/lib/docs/safe-pay-details";
 import { FETCH_WRAPPER, PAY_FUNCTION, SAFE_PAY_ACROSS_PROCESSES, SAFE_PAY_KEEPS, SAFE_PAY_RULES } from "@/lib/docs/safe-pay-page-text";
 import { renderSdkMarkdown, SDK_PAGE_EXAMPLE } from "@/lib/front-door/sdk-page";
 import { AGENT_PAYMENT_SAFETY_PAGE, AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE } from "@/lib/x402/agent-payment-safety-sections";
+import { loadSdk, SDK_DIR, SDK_TYPES } from "./helpers/released-sdk";
 import { createOfficialWorld, SELLER } from "./_official-x402-seller.mjs";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
 let sdkPackage: typeof Sdk;
 before(async () => {
-  sdkPackage = await import("@vet402/sdk");
+  sdkPackage = await loadSdk();
 });
 const safePay: typeof Sdk.safePay = (...a) => sdkPackage.safePay(...a);
 const PRICE = 10_000n;
@@ -330,7 +331,7 @@ const EXAMPLES: [string, string, string][] = [
   ["/docs/safe-pay journal", SAFE_PAY_ACROSS_PROCESSES, "declare const account: import('viem').LocalAccount; declare const url: string; declare const init: RequestInit | undefined;"],
 ];
 
-test("例は、公開中の package の型で strict の検査を通る", () => {
+test("例は、頁が名指しする版の型で strict の検査を通る", () => {
   const files = new Map(
     EXAMPLES.map(([, code, given], i) => {
       const imports = code.match(/^import .*;$/gm)!.join("\n");
@@ -340,7 +341,7 @@ test("例は、公開中の package の型で strict の検査を通る", () => 
   );
   const options: ts.CompilerOptions = {
     strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
-    lib: ["lib.es2022.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"], types: [],
+    lib: ["lib.es2022.d.ts", "lib.dom.d.ts", "lib.dom.iterable.d.ts"], types: [], paths: SDK_TYPES,
   };
   const host = ts.createCompilerHost(options);
   const { readFile, fileExists, getSourceFile } = host;
@@ -350,8 +351,8 @@ test("例は、公開中の package の型で strict の検査を通る", () => 
   const program = ts.createProgram([...files.keys()], options, host);
   const problems = ts.getPreEmitDiagnostics(program).map((d) => `${d.file?.fileName.split("/").pop()}: ${ts.flattenDiagnosticMessageText(d.messageText, " ")}`);
   assert.deepEqual(problems, []);
-  const sdk = program.getSourceFiles().map((f) => f.fileName).filter((f) => f.includes("@vet402/sdk"));
-  assert.ok(sdk.length > 0 && sdk.every((f) => f.startsWith(join(resolve("node_modules"), "@vet402/sdk/"))), "公開中の版の型を読む");
+  const sdk = program.getSourceFiles().map((f) => f.fileName).filter((f) => /@vet402\/sdk|packages\/sdk\/dist/.test(f));
+  assert.ok(sdk.length > 0 && sdk.every((f) => f.startsWith(join(SDK_DIR, "dist/"))), "頁が名指しする版の型を読む");
 });
 
 test("/docs/sdk.md の例は、途中で切れた答えを受け取らない", async () => {
@@ -379,7 +380,7 @@ test("どの package か: 名前・道具・版が実物と同じ", () => {
     assert.ok(!hosted.includes(`"${tool}"`), `${tool} は hosted の道具でない`);
   }
   for (const tool of ["check_x402_seller", "safe_pay_plan"]) assert.ok(hosted.includes(`"${tool}"`) && text.includes(tool));
-  assert.equal(JSON.parse(readFileSync("node_modules/@vet402/sdk/package.json", "utf8")).version, "0.15.0");
+  assert.equal(JSON.parse(readFileSync(join(SDK_DIR, "package.json"), "utf8")).version, "0.16.0");
 });
 
 test("4 つの頁が同じ事を言う", () => {

@@ -1,21 +1,3 @@
-/**
- * Resolve a resource, read vet402's payer decision, and pay with `payOrRefuse`
- * only when the caller's own spend rules allow it. The rules see the payments
- * this process has already recorded in the local decision store — the same
- * JSONL file `appendDecision` writes — including a pending line written before
- * the signature. vet402 does not hold the limit.
- *
- * Calls on one store are exclusive from the read through that pending write:
- * an in-process queue, plus a `<store>.lock` file taken with `openSync(path, "wx")`.
- * A lock whose owner pid is alive stays, however old its timestamp is. A dead
- * pid is reclaimed by renaming the lock aside, reading it again, and deleting
- * it only when that pid is still dead. The payment runs after the lock is
- * released. A settled or failed line is appended after the pending line, and
- * the pending id is closed so that spend is not counted twice.
- *
- * `payOrRefuse` is called as it stands. This file does not sign anything itself
- * and does not touch `account` / `svm` until that call.
- */
 import { type PayRefuseReason } from "./pay-or-refuse.js";
 import type { PayerAccount, PayReceipt, SvmPayOptions } from "./pay-or-refuse.js";
 import { type PaymentState } from "./payment-guard.js";
@@ -66,6 +48,8 @@ export type PayCheckedInput = {
     maxResponseBytes?: number;
     responseBodyTimeoutMs?: number;
     spendLedger?: import("./spend-ledger.js").SpendLedger;
+    /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+    callStart?: import("./spend-ledger.js").SpendLedgerCallStart;
     /**
      * Where the record of a signed payment is kept for retries from another process that pass no `idempotencyKey`.
      * With `idempotencyKey`, `store` already does that.
