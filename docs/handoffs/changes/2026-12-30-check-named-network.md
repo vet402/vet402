@@ -6,14 +6,18 @@
 - presign: 網を指定したら、別の網の offer が合っても ALLOW にしない。指定が無くても、買った事のある網の offer はその網の条件と比べ、払ってよい offer の番号を先頭で言う。
 - find: `pay_network`・`pay_asset` を指定した時、その網と資産で届いた行を先に並べる。行に `last_delivered_network`、`check.newest_delivery_network` を足した（有料の find の形は変えない）。
 - **なぜ**: 1つの 402 が2つの網を出し、片方の出品の行にもう片方の網の購入が付いている。判定は別の網の配達も証拠に数える（規則 2026-12-25.1。変えていない）が、答えの層が網を当てずに最新の1件を条件として出していた。
-- **影響**: 本番で、最新の配達が出品と別の網の出品は 1,434 件（2026-12-30）。判定（ALLOW・WARN・BLOCK）は変えない。指定の無い check の答えも変えない。
+- **影響**: 本番で、最新の配達が出品と別の網の出品は 1,434 件（2026-12-30）。網の指定の無い check の判定と条件は変えない。
+- 指定の無い presign も、offer をその網の条件と比べる。その網の掲載が ALLOW でない時と、受取先に制裁の印がある時は「合う」と言わない。
+- `/api/v1/resolve?network=` は、その網に掲載が無くても別の網の掲載があれば `resource` に返す。続けて聞く decision が `network_unmatched` と答えるので、SDK 0.16.0 の `vet402BeforePay({ network, onLookupError: "refuse" })` が止まる。0.15.0 の `vet402BeforePay` は網を送らないので、この口では止められない。
+- 聞いた網の配達が 30 日より古い店は、SDK の `payOrRefuse` で price_unverified の拒否に変わる。
 
-### 規則の版の案（まだ入れていない。オーナーの決定待ち）
+### 規則 2026-12-30.2（発効 2026-12-30T01:00:00Z = JST 10:00）
 
-旗 `VET402_NAMED_NETWORK_CAP=on` で動く。既定は切。入れる時は、旗を外して版 `2026-12-30.1` の行を `rules-version.ts` に足す。
+網を名指しした問いで、その網の配達が 30 日の中に無く、最後の配達が別の網の物だった時、ALLOW を WARN にして `network_not_delivered` を付ける。`listing_recommendation` に記録の判定を残す。
 
-> 2026-12-30.1: When you name a network and vet402 has no delivered purchase of that listing on it in the last 30 days, an ALLOW is given as WARN with the reason code network_not_delivered. listing_recommendation keeps the verdict on the record. BLOCK, NO RECORD and NOT CHECKED do not change. An answer that names no network does not change.
-
-- 効くのは `network` を渡した問いだけ（出品の id だけの問い・記録の頁には効かない）。上がる変化は無い。
-- 2026-12-30 に本番の公開の口で数えた、下がる出品: 64 件（ホスト 30）。候補 100 件の残りは BLOCK 33、WARN 3。
-- 版を入れる時に一緒に要る物: `reason-codes.ts` と openapi への `network_not_delivered` の登録、`reason-text.ts` の文、規則の頁の文。
+- 下げるのは答えを組み立てる所（`answer-summary/network-cap.ts`）。効くかどうかは、答えの `scoredAt` で決まる（`rules_version` と同じ時刻）。旗は無い。
+- 効かない問い: 網を名指ししない問い、出品の id だけの問い、`allow_without_l1=true` の decision、記録の頁、`pay_network` の無い find（無料・有料とも）。上がる変化は無い。
+- find は `pay_network` の網で判定し、その網で届いた行を判定の語より先に並べる。
+- WARN になった答えにも、渡した offer の食い違い（`offer_mismatch`・`offer_not_checked`）を足す。
+- 新しい理由の語を足す時は、`packages/sdk/src/before-payment.ts` と `packages/middleware/src/facilitator.ts` の `NOT_A_BLOCK_REASON`（src と dist）にも足す。
+- 2026-12-30 に本番の公開の口で、候補 100 件を自分の網の名前で聞いた: ALLOW は 66 件（ホスト 30）で、発効の後は WARN になる。残りは BLOCK 31、WARN 3。

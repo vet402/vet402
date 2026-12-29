@@ -310,6 +310,14 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     sellerCanFix: "yes",
   },
   {
+    code: "network_not_delivered",
+    role: "payer",
+    effect: "WARN",
+    meaning: "You named a network, vet402 has no delivered purchase of this listing on it in the last 30 days, and the last delivery was on another network.",
+    forPayer: "Ask a person before you pay on that network. listing_recommendation is the verdict on the record, and other_network_delivery names the other network.",
+    sellerCanFix: "partly",
+  },
+  {
     code: "wash_dominated",
     role: "payer",
     effect: "BLOCK",

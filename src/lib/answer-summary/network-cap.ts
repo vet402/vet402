@@ -1,22 +1,24 @@
 // ============================================================
-// 網を名指しした問いで、その網の配達が 30 日の中に無い時、ALLOW を WARN に下げる（2026-12-30・旗の中。既定は切）。
-// 入口: withNetworkCap、networkCapOn。
+// 網を名指しした問いで、その網の配達が 30 日の中に無い時、ALLOW を WARN に下げる（規則 2026-12-30.2）。
+// 入口: withNetworkCap。
 //
-// 判定の値が変わるので、規則の版を上げる時に一緒に入れる。旗は VET402_NAMED_NETWORK_CAP=on。版の文の案は
-// docs/handoffs/changes/2026-12-30-check-named-network.md。切の間も、条件は出さず do は ask_user（before-pay.ts）。
+// 効くかどうかは、その判定を計算した時刻（scoredAt）で決める。答えに刻む rules_version と同じ時刻なので、
+// 発効の前に作って控えから返す答えは、前の版の言葉のまま。
 //   - 下げるのは ALLOW → WARN だけ。上げる道は無い。元の判定は listing_recommendation に残す。
-//   - 出品の id だけの問いと、網の無い問いには効かない。
+//   - 別の網に配達がある時だけ効く。網ごとの購入が読めなかった答え（前の形で保存した判定）は、無いと言えないので下げない。
+//     出品の id だけの問いと、網の無い問いには効かない。
 // ============================================================
 import type { Recommendation } from "@/lib/decision/rules";
 import type { NetworkScope } from "@/lib/decision/network-terms";
 import type { ReasonExplanation } from "@/lib/decision/reason-explain";
+import { REASON_TEXT } from "@/lib/decision/reason-text";
+import { NAMED_NETWORK_RULES_ROW } from "@/lib/decision/rules-version";
 
 export const NETWORK_NOT_DELIVERED = "network_not_delivered";
-export const networkCapOn = (): boolean => process.env.VET402_NAMED_NETWORK_CAP === "on";
 
 export const NETWORK_NOT_DELIVERED_REASON: ReasonExplanation = {
   code: NETWORK_NOT_DELIVERED,
-  text: "vet402 has no delivered purchase on the network you named in the last 30 days. Its deliveries were on another network. listing_recommendation is the verdict on the record.",
+  text: REASON_TEXT[NETWORK_NOT_DELIVERED]!,
   effect: "caps_at_warn",
   max_recommendation: "WARN",
   evidence_status: "none",
@@ -25,9 +27,9 @@ export const NETWORK_NOT_DELIVERED_REASON: ReasonExplanation = {
 
 type Verdict = { recommendation: Recommendation | null; reason_codes: string[]; reasons: ReasonExplanation[] };
 
-/** 渡された out は控えと共有しうるので、書き換えずに写す。 */
-export function withNetworkCap<T extends Verdict>(out: T, scope: NetworkScope, namedNetwork: string | null | undefined): T & { listing_recommendation?: Recommendation | null } {
-  if (!networkCapOn() || !namedNetwork || scope.other === null || scope.deliveredHere || out.recommendation !== "ALLOW") return out;
+/** 渡された out は控えと共有しうるので、書き換えずに写す。scoredAt は判定を計算した時刻。 */
+export function withNetworkCap<T extends Verdict>(out: T, scope: NetworkScope, namedNetwork: string | null | undefined, scoredAt: string): T & { listing_recommendation?: Recommendation | null } {
+  if (Date.parse(scoredAt) < Date.parse(NAMED_NETWORK_RULES_ROW.effectiveAtUtc) || !namedNetwork || scope.other === null || scope.deliveredHere !== false || out.recommendation !== "ALLOW") return out;
   return {
     ...out,
     recommendation: "WARN",

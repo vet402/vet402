@@ -1,16 +1,22 @@
-// 網を指定した問いの条件の選び方・presign の先頭・旗の中の WARN・検索の行（2026-12-30）。DB なし。
+// 網を指定した問いの条件の選び方・presign の先頭・規則 2026-12-30.2・検索の行（2026-12-30）。DB なし。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scopeToNetwork, recordNetworkOf, networkTermsOf, type NetworkTerms } from "@/lib/decision/network-terms";
-import { withNetworkCap, NETWORK_NOT_DELIVERED } from "@/lib/answer-summary/network-cap";
-import { withOfferVerdict } from "@/lib/answer-summary/offer-verdict";
+import { withNetworkCap, NETWORK_NOT_DELIVERED, NETWORK_NOT_DELIVERED_REASON } from "@/lib/answer-summary/network-cap";
+import { beforePaySummary } from "@/lib/answer-summary/before-pay";
+import { OFFER_MISMATCH, OFFER_NOT_CHECKED, withOfferVerdict, withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
+import { NAMED_NETWORK_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
+import { REASON_CODES } from "@/lib/decision/reason-codes";
+import { FIND_HOW_TO_USE, FIND_HOW_TO_USE_PAY } from "@/lib/find/find-help";
+import { vet402BeforePaymentHook } from "../packages/sdk/src/before-payment";
+import { withVet402 } from "../packages/middleware/src/facilitator";
 import { presentDecision } from "@/lib/decision/decide";
 import { presignSummary, presignNextActionAfterTermsCheck, PRESIGN_RAIL_NOTE } from "@/lib/api/presign-handler";
 import { shortFindText } from "@/lib/short-url/find-answer";
 import { shortPurchases } from "@/lib/api/check-answer-notes";
 import { pickListingForQueryUrl } from "@/lib/resolve/lookup";
-import { rankPayable, type PayWithRecord } from "@/lib/find/pay-with";
-import { paidShownCheck, shownCheck } from "@/lib/find/find-checks";
+import { payPickOf, rankPayable, type PayWithRecord } from "@/lib/find/pay-with";
+import { paidShownCheck, pickChecked, shownCheck } from "@/lib/find/find-checks";
 
 const BASE = "eip155:8453";
 const CELO = "eip155:42220";
@@ -76,28 +82,85 @@ test("内部の欄は配らない。検索の行の網は最新の配達の網�
   assert.equal("newest_delivery_network" in paidShownCheck(c), false);
 });
 
-test("旗の中の WARN: 切なら同じ物を返す。入なら、名指しの網に配達の無い ALLOW だけを下げる", () => {
+const AT = Date.parse(NAMED_NETWORK_RULES_ROW.effectiveAtUtc);
+const [BEFORE, AFTER] = [new Date(AT - 1).toISOString(), new Date(AT).toISOString()];
+
+test("規則 2026-12-30.2: 発効の時刻に計算した答えから、名指しの網に配達の無い ALLOW だけを下げる", () => {
   const out = { recommendation: "ALLOW" as const, reason_codes: ["l1_delivered"], reasons: [] };
   const none = scopeToNetwork(decisionOf([row(BASE, "2026-12-28T00:00:00.000Z")]), CELO);
   const both = scopeToNetwork(decisionOf([row(BASE, "2026-12-28T00:00:00.000Z"), row(CELO, "2026-12-21T00:00:00.000Z")]), CELO);
   const same = scopeToNetwork(decisionOf([row(BASE, "2026-12-28T00:00:00.000Z")]), BASE);
-  const saved = process.env.VET402_NAMED_NETWORK_CAP;
-  try {
-    delete process.env.VET402_NAMED_NETWORK_CAP;
-    assert.equal(withNetworkCap(out, none, CELO), out);
-    process.env.VET402_NAMED_NETWORK_CAP = "on";
-    const said = withNetworkCap(out, none, CELO);
-    assert.deepEqual([said.recommendation, said.listing_recommendation, said.reason_codes], ["WARN", "ALLOW", ["l1_delivered", NETWORK_NOT_DELIVERED]]);
-    assert.deepEqual(out.reason_codes, ["l1_delivered"], "渡した物を書き換えない");
-    assert.equal(withOfferVerdict(said, "not_checked").listing_recommendation, "ALLOW", "presign を通っても元の判定が残る");
-    assert.equal(withNetworkCap(out, both, CELO), out);
-    assert.equal(withNetworkCap(out, same, BASE), out);
-    assert.equal(withNetworkCap(out, none, undefined), out);
-    for (const recommendation of ["WARN", "BLOCK", null] as const) assert.equal(withNetworkCap({ ...out, recommendation }, none, CELO).recommendation, recommendation);
-  } finally {
-    if (saved === undefined) delete process.env.VET402_NAMED_NETWORK_CAP;
-    else process.env.VET402_NAMED_NETWORK_CAP = saved;
+  const nothing = scopeToNetwork(decisionOf([]), CELO);
+  const unread = scopeToNetwork(decisionOf(undefined, null, terms(BASE, "0x1", "2026-12-28T00:00:00.000Z")), CELO);
+  assert.deepEqual([rulesVersionAt(new Date(BEFORE)), rulesVersionAt(new Date(AFTER))], ["2026-12-30.1", "2026-12-30.2"]);
+  assert.equal(withNetworkCap(out, none, CELO, BEFORE), out);
+  const said = withNetworkCap(out, none, CELO, AFTER);
+  assert.deepEqual([said.recommendation, said.listing_recommendation, said.reason_codes, said.reasons.map((r: { code: string }) => r.code)[0]], ["WARN", "ALLOW", ["l1_delivered", NETWORK_NOT_DELIVERED], NETWORK_NOT_DELIVERED]);
+  assert.deepEqual(out.reason_codes, ["l1_delivered"], "渡した物を書き換えない");
+  for (const [scope, net] of [[both, CELO], [same, BASE], [none, undefined], [none, null], [unread, CELO], [nothing, CELO]] as const) assert.equal(withNetworkCap(out, scope, net, AFTER), out);
+  for (const recommendation of ["WARN", "BLOCK", null] as const) assert.equal(withNetworkCap({ ...out, recommendation }, none, CELO, AFTER).recommendation, recommendation);
+});
+
+test("網の決まりで WARN になった答えにも、渡した offer の食い違いを足す。ほかの WARN と BLOCK には足さない", () => {
+  const capped = { recommendation: "WARN" as const, listing_recommendation: "ALLOW" as const, reason_codes: ["l0_pass", NETWORK_NOT_DELIVERED], reasons: [NETWORK_NOT_DELIVERED_REASON], next_action: { action_kind: "x" } };
+  for (const [fit, code, word] of [["mismatch", OFFER_MISMATCH, "terms_mismatch"], ["not_checked", OFFER_NOT_CHECKED, OFFER_NOT_CHECKED]] as const) {
+    assert.deepEqual(withOfferVerdict(capped, fit).reason_codes, ["l0_pass", NETWORK_NOT_DELIVERED, code]);
+    const said = withSentOfferVerdict(capped, fit, "NEXT");
+    assert.deepEqual([said.recommendation, said.listing_recommendation, said.reasons.map((r) => r.code)], ["WARN", "ALLOW", [NETWORK_NOT_DELIVERED, code]]);
+    assert.deepEqual([(said.next_action as { action_kind: string }).action_kind, (said.next_action as unknown as { reason_code: string }).reason_code], ["abort", word]);
   }
+  assert.equal(withOfferVerdict(capped, null).listing_recommendation, "ALLOW", "offer を比べない時も、記録の判定を WARN で上書きしない");
+  for (const other of [{ ...capped, reason_codes: ["l1_stale"] }, { ...capped, recommendation: "BLOCK" as const }]) assert.deepEqual(withSentOfferVerdict(other, "mismatch", "NEXT").reason_codes, other.reason_codes);
+});
+
+test("要約: 網の決まりの WARN でも、受取先が違う offer は「払わない」と言う", () => {
+  const said = (pay_to: string, over: object = {}) => beforePaySummary({
+    recommendation: "WARN", reason_codes: ["l0_pass", NETWORK_NOT_DELIVERED], not_in_catalog: false, pay_to_flags: [], verified_terms: null, verified_pay_to_by_network: [], delivery: null,
+    other_network_delivery: { network: BASE, network_name: "Base", delivered_at: NOW, record_url: null, note: "NOTE." }, facts: { payees: [`${CELO}:0x${"1".repeat(40)}`] }, ...over,
+  } as never, { sent: { network: CELO, pay_to, asset: "0xa", amount: "1" } });
+  const wrong = said(`0x${"2".repeat(40)}`);
+  assert.deepEqual([wrong.do, wrong.answer.startsWith("Do not pay this offer.")], ["do_not_pay", true], wrong.answer);
+  assert.match(wrong.answer, /vet402 says WARN\./);
+  assert.equal(said(`0x${"1".repeat(40)}`).do, "ask_user");
+  assert.equal(said(`0x${"2".repeat(40)}`, { reason_codes: ["l1_stale"] }).do, "ask_user", "ほかの WARN の文は変えない");
+});
+
+test("l0_fail と並んだ時の止める力: network_not_delivered を足しても、どの理由の組でも弱まらない", async () => {
+  const codes = REASON_CODES.filter((c) => c.pattern === undefined && c.code !== "l0_fail" && c.code !== NETWORK_NOT_DELIVERED).map((c) => c.code);
+  const stops = async (reason_codes: string[]) => {
+    const fetch = (async (input: string | URL | Request) => new URL(String(input)).searchParams.get("network") === null ? Response.json({ recommendation: "BLOCK", reason_codes, accepts: [] }) : Response.json({ error: "invalid_network" }, { status: 400 })) as typeof globalThis.fetch;
+    const accept = { scheme: "exact", network: BASE, amount: "1", asset: "0xa", payTo: "0x1" };
+    const hook = await vet402BeforePaymentHook({ fetch })({ paymentRequired: { x402Version: 2, resource: { url: "https://a.example/p" }, accepts: [accept] }, selectedRequirements: accept as never });
+    const facilitator = { verify: async () => ({ isValid: true }), settle: async () => ({ success: true }) };
+    const verified = await withVet402(facilitator, { apiUrl: "https://vet402.test/api/v1", apiKey: "test", mode: "enforce", fetch, timeoutMs: 5000 }).verify({}, { resource: "https://a.example/p", payTo: "0x1", network: BASE });
+    return [hook?.abort === true, !verified.isValid];
+  };
+  let [runs, stopped] = [0, 0];
+  for (const first of ["", ...codes]) for (const second of ["", ...codes.slice(codes.indexOf(first) + 1)]) {
+    const without = ["l0_fail", first, second].filter((c) => c !== "");
+    const before = await stops(without);
+    assert.deepEqual(await stops([...without, NETWORK_NOT_DELIVERED]), before, without.join());
+    runs++;
+    if (before[0]) stopped++;
+  }
+  console.log(`l0_fail with 0 to 2 other codes: ${runs} sets, ${stopped} stop, the same with network_not_delivered`);
+  assert.ok(runs > 700 && stopped > 0 && stopped < runs);
+  const block = { recommendation: "BLOCK" as const, reason_codes: ["l0_fail"], reasons: [] };
+  assert.equal(withNetworkCap(block, scopeToNetwork(decisionOf([row(BASE, "2026-12-28T00:00:00.000Z")]), CELO), CELO, AFTER), block, "BLOCK には付かないので、サーバーの答えでは並ばない");
+});
+
+test("検索: 払う網を名指しした時だけ、その網を判定に渡し、その網で届いた行を判定の語より先に並べる", async () => {
+  const rows = ["a", "b", "c", "d"].map((observatoryId) => ({ observatoryId, url: `https://${observatoryId}.example`, resourceKey: observatoryId }) as never);
+  const verdict: Record<string, "ALLOW" | "WARN"> = { a: "WARN", b: "ALLOW", c: "ALLOW", d: "WARN" };
+  const asked: (string | null | undefined)[] = [];
+  const check = async (batch: readonly { observatoryId: string }[], net?: string | null) => (asked.push(net), new Map(batch.map((r) => [r.observatoryId, { recommendation: verdict[r.observatoryId]!, reason_codes: [], checked_at: null }])));
+  const order = async (pay: Parameters<typeof pickChecked>[3]) => (await pickChecked(() => rows, 4, check, pay)).rows.map((r) => r.observatoryId).join("");
+  assert.equal(await order(null), "bcad");
+  assert.deepEqual([...new Set(asked.splice(0))], [null]);
+  assert.equal(await order({ network: CELO, deliveredHere: (r) => ["a", "c"].includes(r.observatoryId) }), "cabd");
+  assert.deepEqual([...new Set(asked)], [CELO]);
+  assert.equal(payPickOf(null, null), null);
+  assert.ok(FIND_HOW_TO_USE_PAY !== FIND_HOW_TO_USE && FIND_HOW_TO_USE_PAY.includes("pay_with.network as network to /api/v1/check"));
 });
 
 const offer = (index: number, network: string, ok: boolean, code = "payee_unverified_on_rail") => ({ index, readable: true, scheme: "exact", network, asset: "0xa", amount: "1", pay_to: "0x1", terms_match: ok, reason_codes: ok ? [] : [code] });
@@ -150,4 +213,6 @@ test("/find/<語>: 最後の配達の網を言う。網を読めない答えで�
   const row = { url: "https://a.example/weather", price_usd: 0.0065, network: BASE, delivered_30d: 2, paid_attempts_30d: 2, last_delivered_at: "2026-12-04T00:00:00.000Z", last_paid_test_at: null, record_url: "https://vet402.com/observatory/e/1", check: { recommendation: "ALLOW" as const }, call_with: { method: "GET", url: "https://a.example/weather", source: "catalog", ready: true } as never };
   assert.match(shortFindText({ alternatives: [{ ...row, last_delivered_network: CELO }] }, "weather", false), /\$0\.0065 on Base\. Last delivered 2026-12-04 on Celo\./);
   assert.match(shortFindText({ alternatives: [row] }, "weather", false), /Last delivered 2026-12-04\. 2 of 2/);
+  assert.match(shortFindText({ alternatives: [row] }, "weather", false), /Check before you pay: \S+&network=eip155%3A8453\n/);
+  assert.match(shortFindText({ alternatives: [row], pay_with: { network: CELO } }, "weather", false), /Check before you pay: \S+&network=eip155%3A42220\n/);
 });

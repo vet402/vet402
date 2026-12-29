@@ -3297,7 +3297,7 @@ paths:
         For a POST URL put "method":"POST" there. Each accept has scheme, network, amount (maxAmountRequired in x402 v1), asset and payTo.
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
-        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are.
+        listing_recommendation is the verdict on the record. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are. A WARN with network_not_delivered whose listing_recommendation is ALLOW gets the offer code too.
         The verdict, `verified_terms`, `verified_pay_to_by_network` and `rules_version`
         come from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide
         block list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is
@@ -3563,8 +3563,8 @@ paths:
         the same comparison as `accepts[]` of `POST /api/v1/check/presign`.
         An entry states a whole offer when it has `payment_requirements`, or the five fields `pay_to`, `amount`, `asset`,
         `network` and `scheme`. For those entries,
-        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are.
-        Other entries have no `listing_recommendation`, and their `recommendation` is the verdict on the record.
+        listing_recommendation is the verdict on the record. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are. A WARN with network_not_delivered whose listing_recommendation is ALLOW gets the offer code too.
+        Other entries have no `listing_recommendation`, and their `recommendation` is the verdict on the record, unless `reason_codes` has network_not_delivered.
         When an API key is present, each element's declared pay_to or payment_requirements.payTo
         is checked against that key's manual list the same way as `POST /api/v1/check/presign`.
         Duplicate `url`, `method` and listing network tuples are read once. Billing counts
@@ -4312,7 +4312,7 @@ paths:
                           description: delivered_30d per chain, as CAIP-2 ids. Left out when it could not be read.
                         paid_attempts_30d: { type: integer }
                         result_unseen_30d: { type: integer, description: "Settled paid requests whose result vet402 did not see. They answered 202 Accepted or gave no HTTP answer. Out of the delivered-rate denominator since rate_formula v1.1-wilson95." }
-                        delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent." }
+                        delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent with one decimal." }
                         last_paid_test_at: { type: string, format: date-time, nullable: true }
                         last_delivered_at: { type: string, format: date-time, description: "The newest delivered paid test in the 30 days. Left out when it could not be read." }
                         last_delivered_network: { type: string }
@@ -6680,9 +6680,9 @@ paths:
           description: |
             Optional CAIP-2 or published slug. When several listings share the same
             URL and method, chooses the active row on that chain, the same way as
-            `GET /api/v1/check`. If that chain has no active listing, the resource is
-            omitted (the decision route then answers recommendation null and
-            network_unmatched true). Omitting `network` prefers active Base before
+            `GET /api/v1/check`. If that chain has no active listing and another chain
+            has one, `resource` is that other listing. Call the decision route with the
+            same `network`: it answers recommendation null and network_unmatched true. Omitting `network` prefers active Base before
             the pick order. Invalid values are 400 `invalid_network`.
       responses:
         "200":
@@ -12782,6 +12782,7 @@ components:
           type: object
           nullable: true
           description: "pay_to, amount, decimals, asset, network and scheme of the last delivered purchase. amount is in vet402's 6-decimal unit. Multiply amount by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the amount in a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user. asset_symbol and amount_decimal give the same amount as a name and a decimal number, for assets vet402 can name."
+        listing_recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
         other_network_delivery: { $ref: "#/components/schemas/OtherNetworkDelivery" }
         listed_terms:
           type: object
@@ -13106,12 +13107,12 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-30.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-30.2. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
         it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).
-      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_example_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
+      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_example_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, network_not_delivered, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
       x-vet402-patterns: ["^l0_unverified_[a-z0-9_]{1,40}$", "^(settlements|funder_index|erc8004)_unavailable$"]
 
     IgnoredQuery:
@@ -13230,7 +13231,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-30.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-30.2 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -13361,10 +13362,17 @@ components:
             payto_changed_unverified, a WARN, until a purchase delivers to
             the pay_to in use now. A delivery on another network does not
             count, and a listing with no delivery on its network is not
-            compared this way. A failure where no money moved is at most a
-            WARN (l1_never_delivered when nothing was ever delivered). When
-            no result came back and it is not yet known whether money moved
-            (an empty 2xx with no settlement linked, a receipt still
+            compared this way. Since rules 2026-12-30.2, when you name a
+            network, vet402 has no delivered purchase of the listing on it
+            in the last 30 days, and the last delivery was on another
+            network, an ALLOW is given as a WARN with network_not_delivered,
+            and listing_recommendation keeps the verdict on the record. In a
+            seller search the network you name is pay_network. A request
+            that names no network, or that passes allow_without_l1=true, is
+            not changed this way. A failure where no money moved is at most
+            a WARN (l1_never_delivered when nothing was ever delivered).
+            When no result came back and it is not yet known whether money
+            moved (an empty 2xx with no settlement linked, a receipt still
             awaiting on-chain verification, or a signed attempt that failed
             less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes
             it a WARN, never an ALLOW, until it settles. l1_latest_failed
@@ -13522,6 +13530,7 @@ components:
             scheme: { type: string, enum: [exact, charge], description: "exact for x402, charge for MPP (Tempo)." }
             protocol: { type: string, enum: [x402, mpp] }
             verified_at: { type: string, format: date-time, description: "When that purchase was made (ISO 8601 UTC)." }
+        listing_recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
         other_network_delivery: { $ref: "#/components/schemas/OtherNetworkDelivery" }
         verified_pay_to_by_network:
           type: array

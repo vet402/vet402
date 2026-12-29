@@ -715,6 +715,22 @@ export async function resolveForRoute(
   return { result: withNotFound(raw.out), usageNetwork: raw.usageNetwork };
 }
 
+/**
+ * GET /api/v1/resolve だけが使う（2026-12-30）。名指しの網に掲載が無い URL でも、別の網の掲載があればその resource_id を返す。
+ * 返さないと、公開済みの SDK（vet402BeforePay など）は「載っていない URL」と読み、断らずに払う。返せば、続けて聞く
+ * decision?network= が network_unmatched と答え、onLookupError: "refuse" の SDK は止まる。
+ */
+export async function resolveForRouteAnyNetwork(
+  q: string,
+  opts: ResolveOpts = {},
+): Promise<{ result: ResolveResult; usageNetwork?: string }> {
+  const first = await resolveForRoute(q, opts);
+  if (!opts.network || first.result.query.kind !== "url" || first.result.resource) return first;
+  const { network: _network, ...anyNetwork } = opts;
+  const second = await resolveForRoute(q, anyNetwork);
+  return second.result.resource ? second : first;
+}
+
 type ResolveRaw = { out: ResolveResult; usageNetwork?: string };
 
 async function resolveRaw(q: string, opts: ResolveOpts): Promise<ResolveRaw> {

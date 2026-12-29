@@ -63,6 +63,8 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
     "The payTo of this listing differs from the one vet402 saw before, and vet402 has no delivered purchase to the payTo in use now on that network.",
   payto_changed_declared:
     "The new payTo of this listing is a signed verified payee wallet, a registration not tied to this seller, so payto_changed_unverified stays.",
+  network_not_delivered:
+    "vet402 has no delivered purchase on the network you named in the last 30 days, and the last delivery was on another network.",
   wash_dominated:
     "Real payments are 10 percent or less of at least 10 settlements to this seller from payers other than vet402 and listed measurement services in the 30 day window.",
   dialect_mismatch: "The HTTP 402 speaks a different x402 version than the caller_dialect you sent.",

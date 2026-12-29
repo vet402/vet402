@@ -22,6 +22,7 @@ import {
   CROSS_NETWORK_PURCHASE_RULES_ROW,
   LISTED_PAYTO_RULES_ROW,
   L2_EXAMPLE_KEYS_RULES_ROW,
+  NAMED_NETWORK_RULES_ROW,
   L2_BINARY_DECLARATION_RULES_ROW,
   L2_SIBLING_DELIVERY_RULES_ROW,
   rulesVersionAt,
@@ -108,6 +109,10 @@ export const L2_EXAMPLE_KEYS_CONDITION_TEXT =
 export const L2_EXAMPLE_KEYS_RULE_TEXT =
   `An output example in the seller's 402 shows one answer and is not a required mark. ${L2_EXAMPLE_KEYS_CONDITION_TEXT} `;
 
+/** 2026-12-30.2 で足す文。発効より前の版の文には入れない。 */
+export const NAMED_NETWORK_RULE_TEXT =
+  `Since rules ${NAMED_NETWORK_RULES_ROW.version}, when you name a network, vet402 has no delivered purchase of the listing on it in the last ${L1_FRESH_DAYS} days, and the last delivery was on another network, an ALLOW is given as a WARN with network_not_delivered, and listing_recommendation keeps the verdict on the record. In a seller search the network you name is pay_network. A request that names no network, or that passes allow_without_l1=true, is not changed this way. `;
+
 function rulesCoreText(rulesVersion: string): string {
   return (
   `Rules ${rulesVersion} (rules_version). ${PURCHASE_CLASSIFICATION_TEXT} ` +
@@ -122,6 +127,7 @@ function rulesCoreText(rulesVersion: string): string {
   (ruleRowIn(rulesVersion, L2_BINARY_DECLARATION_RULES_ROW) ? L2_BINARY_DECLARATION_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, CROSS_NETWORK_PURCHASE_RULES_ROW) ? CROSS_NETWORK_PURCHASE_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, LISTED_PAYTO_RULES_ROW) ? LISTED_PAYTO_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, NAMED_NETWORK_RULES_ROW) ? NAMED_NETWORK_RULE_TEXT : "") +
   "A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). " +
   `When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than ${LATE_LINK_PENDING_MINUTES} minutes ago), ` +
   "l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. " +

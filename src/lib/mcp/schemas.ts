@@ -963,7 +963,7 @@ export const checkSellerOutput = z
     method: z.string().nullable(),
     not_in_catalog: z.boolean(),
     recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable(),
-    listing_recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable().optional().describe("The verdict on the record. recommendation is WARN in place of ALLOW when the terms you sent differ from it (offer_mismatch in reason_codes) or vet402 could not compare them (offer_not_checked)."),
+    listing_recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable().optional().describe("The verdict on the record. recommendation is WARN in place of ALLOW when the terms you sent differ from it (offer_mismatch in reason_codes) or vet402 could not compare them (offer_not_checked), or when the network you named has no delivery in the last 30 days and another one has (network_not_delivered)."),
     network_unmatched: z
       .boolean()
       .optional()

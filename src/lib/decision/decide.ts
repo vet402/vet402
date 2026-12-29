@@ -114,6 +114,8 @@ export type DecisionResult = {
   terms_by_network?: NetworkTerms[];
   /** 2026-12-30: 網を名指しした問いで、もっと新しい配達が別の網にある時だけ（/decision の route が付ける）。 */
   other_network_delivery?: OtherNetworkDelivery;
+  /** 記録の判定。網を名指しした問いで、その網の配達が無い ALLOW を WARN にして出した時だけ載る（2026-12-30.2）。 */
+  listing_recommendation?: Recommendation | null;
   /**
    * 2026-11-22: vet402 が払って配達を確かめた受取先を網ごとに（role=payer・(network, pay_to) ごとに最新・新しい順・最大 10）。
    * 受け取った 402 の network と payTo の組がここに無ければ、その網の受取先は vet402 が確かめていない。

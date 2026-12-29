@@ -376,7 +376,8 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       await Promise.all(
         bought.map(async (network) => {
           const own = await getCheckSellerCached({ ...listDeps, captureUsageNetwork: undefined }, { url, method: parsed.method ?? undefined, network }).catch(() => null);
-          return [network, own?.verified_terms ?? null] as const;
+          // その網の掲載が ALLOW で受取先に制裁の印が無い時だけ、その条件と合う offer を「合う」と言う。
+          return [network, own && own.recommendation === "ALLOW" && (own.pay_to_flags ?? []).length === 0 ? own.verified_terms : null] as const;
         }),
       ),
     );

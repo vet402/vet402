@@ -26,8 +26,8 @@ export type OtherNetworkDelivery = {
   note: string;
 };
 
-/** deliveredHere は、聞かれた網で 30 日の中に届いているか（条件を出さない網でも true）。 */
-export type NetworkScope = { terms: VerifiedTerms | null; other: OtherNetworkDelivery | null; deliveredHere: boolean };
+/** deliveredHere は、聞かれた網で 30 日の中に届いているか（条件を出さない網でも true）。網ごとの購入が読めない答えでは null（無いとは言えない）。 */
+export type NetworkScope = { terms: VerifiedTerms | null; other: OtherNetworkDelivery | null; deliveredHere: boolean | null };
 
 /** 聞かれた網の最後の配達を条件として使う日数。判定の窓と同じ。 */
 export const NETWORK_TERMS_MAX_AGE_DAYS = 30;
@@ -81,7 +81,7 @@ export function scopeToNetwork(d: Scoped, asked: string | null | undefined): Net
     : `${own ? "A newer one" : "Its last delivered purchase"} was on ${there} on ${day(newest.delivered_at)}.`;
   return {
     terms,
-    deliveredHere: fresh,
+    deliveredHere: rows ? fresh : null,
     other: {
       network: newest.network,
       network_name: there,

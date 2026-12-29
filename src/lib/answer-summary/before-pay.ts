@@ -24,7 +24,7 @@ import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "./a
 import { otherMethodAnswer, otherMethodCheckNext, type OtherMethodVerdict } from "./other-methods";
 import { networkUnmatchedText, type NetworkUnmatchedInput } from "./network-unmatched";
 import { networkHasVerifiedPayee, offerFit, offerNotCheckedText, type OfferFit, type OfferRow } from "./offer-fit";
-import { OFFER_NOT_CHECKED_NEXT } from "./offer-verdict";
+import { OFFER_NOT_CHECKED_NEXT, takesOfferReason } from "./offer-verdict";
 import { othersText, type Others30d } from "./others";
 import { PRESIGN_CALL_HOW, presignCall } from "./presign-call";
 import { notDeliveredText, type NotDelivered } from "./attempts";
@@ -257,7 +257,10 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       next: "Do not pay this offer. verified_pay_to_by_network lists the recipients vet402 paid and saw content come back from.",
     };
   }
-  if (input.recommendation === "WARN") {
+  // 記録の判定は ALLOW で、聞かれた網で届いていない事だけで WARN になった答えは、ALLOW と同じ順で offer の食い違いを言う。
+  const networkCapped = input.recommendation === "WARN" && input.verified_terms === null && takesOfferReason(input);
+  const verdictWords = networkCapped ? "vet402 says WARN." : pastPurchases("ALLOW");
+  if (input.recommendation === "WARN" && !networkCapped) {
     if (input.reason_codes.includes("l1_latest_failed")) {
       return { answer: `${STOP_LEAD} vet402 says WARN. Its latest paid call to this seller failed. ${lastText(input)}${strength}`, do: "do_not_pay", next: "Do not pay until a newer delivery is on record, or pick another seller." };
     }
@@ -278,14 +281,14 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
   // 聞かれた網の条件が無い時は、その事を判定の語より先に言う。
   const noneHere = input.verified_terms === null && input.other_network_delivery !== undefined;
   const rest = `${strength} ${NOT_TESTED}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
-  const allow = `${pastPurchases("ALLOW")} ${lastText(input)}${rest}`;
+  const allow = `${verdictWords} ${lastText(input)}${rest}`;
   const row = sentOfferRow(input, sent);
   if (row && offerFit(row, input) === "not_checked") return { answer: `${offerNotCheckedText([row], input)} ${allow}`, do: "ask_user", next: OFFER_NOT_CHECKED_NEXT };
   if (input.verified_terms === null && row?.reason_codes.includes("payee_mismatch")) {
     return { answer: `Do not pay this offer. The pay_to you sent is not the recipient listed for this URL. ${allow}`, do: "do_not_pay", next: "Do not pay this offer. Its recipient is not the one in the listing vet402 has for this URL." };
   }
   if (input.verified_terms === null) {
-    return { answer: `${ASK_LEAD} ${noneHere ? `${lastText(input)} ${pastPurchases("ALLOW")}${rest}` : allow}`, do: "ask_user", next: noneHere ? `${COMPARE_NONE} ${HOLD}` : `There are no terms on record to compare the 402 with. ${HOLD}` };
+    return { answer: `${ASK_LEAD} ${noneHere ? `${lastText(input)} ${verdictWords}${rest}` : allow}`, do: "ask_user", next: noneHere ? `${COMPARE_NONE} ${HOLD}${networkCapped ? ` ${anotherSeller(input, sent)}` : ""}` : `There are no terms on record to compare the 402 with. ${HOLD}` };
   }
   if (amountUnreadable(sent.network) || amountUnreadable(input.verified_terms.network)) {
     return { answer: `${HOLD_LEAD} ${allow}`, do: "compare_first", next: `The amount of a 402 on Hedera or XRPL cannot be compared with this record. ${HOLD}` };

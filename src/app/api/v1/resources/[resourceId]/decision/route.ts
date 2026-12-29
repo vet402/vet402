@@ -343,14 +343,16 @@ async function executeResourceDecisionGet(
   const jsonDecision = async (result: DecisionResult): Promise<NextResponse> => {
     // F19: alternatives never break the decision; any failure answers []. Unconfirmed candidates are decided
     // for at most ALTERNATIVE_CONFIRM_BUDGET_MS (2026-12-07: the first answer used to be [] every time).
+    // 候補は、呼び手に見せる判定で引く（聞かれた網で届いていない ALLOW は WARN として出る）。
+    const shown = onNamedNetwork(result);
     let alternatives: DecisionResult["alternatives"] = [];
-    if (roleRaw === "payer" && wantsVerdictAlternatives(result.recommendation)) {
+    if (roleRaw === "payer" && wantsVerdictAlternatives(shown.recommendation)) {
       try {
         const facts = result.facts as SellerFacts | undefined;
         const index = await getVerdictAlternativesIndexCached(getDb());
         const picks = await settledVerdictAlternativePicksOf(
           {
-            recommendation: result.recommendation,
+            recommendation: shown.recommendation,
             observatoryId: result.subject?.observatory_id ?? null,
             resourceUrl: result.subject?.canonical_url ?? "",
             declarationHash: facts?.l2?.declaration_hash ?? null,
@@ -374,7 +376,7 @@ async function executeResourceDecisionGet(
       }
     }
     // inputShapeHash: a decision stored before 2026-12-06 has no key. null, never missing.
-    const body: DecisionResult = { ...onNamedNetwork(result), alternatives, inputShapeHash: result.inputShapeHash ?? null };
+    const body: DecisionResult = { ...shown, alternatives, inputShapeHash: result.inputShapeHash ?? null };
     return NextResponse.json(
       withLead(await attachVerdictReceipt(withCallerPolicy(body), decisionReceiptSignInput(body, {
         resourceId,
@@ -397,11 +399,9 @@ async function executeResourceDecisionGet(
     const named = networkParsed.pickOpts.network;
     if (!named || result.role !== "payer") return result;
     const scope = scopeToNetwork(result, named);
-    return withNetworkCap(
-      { ...result, evidence_age: evidenceAgeOnNetwork(result.evidence_age, scope.other), verified_terms: scope.terms, ...(scope.other ? { other_network_delivery: scope.other } : {}) },
-      scope,
-      named,
-    );
+    const own = { ...result, evidence_age: evidenceAgeOnNetwork(result.evidence_age, scope.other), verified_terms: scope.terms, ...(scope.other ? { other_network_delivery: scope.other } : {}) };
+    // allow_without_l1=true は「配達の記録が無くても判定する」という呼び手の指定なので、その網の配達が無い事では下げない。
+    return allowWithoutL1 ? own : withNetworkCap(own, scope, named, result.scoredAt);
   };
 
   const idemKey = request.headers.get("idempotency-key");

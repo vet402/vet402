@@ -32,8 +32,8 @@ export const paidShownCheck = ({ newest_delivery_network: _network, ...check }: 
 /** 行に載せる、ほかの財布の数。無料の答えだけ。 */
 export const shownOthers = (c: FindCheck | undefined): { others_30d?: Others30d } => (c?.others ? { others_30d: c.others } : {});
 type Row = Pick<FindListing, "observatoryId" | "url" | "method" | "network">;
-/** 出品の id → check の答え。 */
-export type FindRowsChecker = (rows: readonly Row[]) => Promise<Map<string, FindCheck>>;
+/** 出品の id → check の答え。payNetwork は、呼び手が払うと名指しした網（pay_network）。 */
+export type FindRowsChecker = (rows: readonly Row[], payNetwork?: string | null) => Promise<Map<string, FindCheck>>;
 
 const NO_ANSWER: FindCheck = { recommendation: null, reason_codes: [], checked_at: null };
 
@@ -94,7 +94,7 @@ export async function shareRead(key: string, read: () => Promise<FindCheck>, ms:
 const answerOf = (d: DecisionResult): FindCheck => ({ recommendation: d.recommendation, newest_delivery_network: recordNetworkOf(d), reason_codes: [...d.reason_codes], checked_at: d.scoredAt, others: othersOf(d.facts) });
 
 /** 読めない時は投げる（判定を見ていない相手を、見たように薦めない）。 */
-export const checkFindRows: FindRowsChecker = async (rows) => {
+export const checkFindRows: FindRowsChecker = async (rows, payNetwork = null) => {
   const session = new ManualListLookupSession();
   const decideListing = (observatoryId: string, payeeId: string | null) =>
     decidePayerWithManualList(
@@ -103,7 +103,7 @@ export const checkFindRows: FindRowsChecker = async (rows) => {
       { apiKeyId: undefined, resource: { payee_id: payeeId }, session },
     );
   const answers = await Promise.all(
-    rows.map(async (row): Promise<[string, FindCheck]> => [row.observatoryId, await shareRead(JSON.stringify([row.observatoryId, row.url, row.method ?? null, row.network ?? null]), async () => {
+    rows.map(async (row): Promise<[string, FindCheck]> => [row.observatoryId, await shareRead(JSON.stringify([row.observatoryId, row.url, row.method ?? null, row.network ?? null, payNetwork]), async () => {
       // 行の id の判定は、URL の解決と並べて先に読む。check が選ぶ出品が別の id の時だけ、その id で読み直す。
       const [{ result }, ofRow] = await Promise.all([
         resolveForRoute(row.url, {
@@ -137,7 +137,7 @@ export const checkFindRows: FindRowsChecker = async (rows) => {
         delivery: { delivered: l1.n_delivered, paid_attempts: l1.n_attempts, result_unseen: final.l1_result_unseen ?? 0 },
       });
       const said = { ...answerOf(final), ...(adjusted ? { recommendation: adjusted.recommendation, reason_codes: adjusted.reason_codes } : {}) };
-      const { recommendation, reason_codes } = withNetworkCap({ ...said, reasons: [] }, scopeToNetwork(final, row.network), row.network);
+      const { recommendation, reason_codes } = withNetworkCap({ ...said, reasons: [] }, scopeToNetwork(final, payNetwork), payNetwork, final.scoredAt);
       return { ...said, recommendation, reason_codes };
     })]),
   );
@@ -148,13 +148,19 @@ export type PickedRows = { rows: FindListing[]; checks: Map<string, FindCheck>; 
 /** BLOCK の出品を除いた候補の順位。同じ URL は 1 行に畳むので、除いた後に付け直すと、別の method・網の健全な出品が代わりに出る。 */
 export type RankWithout = (blocked: ReadonlySet<string>) => Promise<readonly FindListing[]> | readonly FindListing[];
 
-/** 上位 cap 件が全部 BLOCK でなくなるまで（MAX_ROUNDS 回まで）判定し、ALLOW の後ろに WARN と答えの無い物を置く。判定していない行は返さない。 */
-export async function pickChecked(rankWithout: RankWithout, cap: number, check: FindRowsChecker): Promise<PickedRows> {
+/** 払う網を名指しした探し方。deliveredHere は、その網（と資産）で届いた記録のある行。 */
+export type PayPick = { network: string; deliveredHere: (row: FindListing) => boolean };
+
+/**
+ * 上位 cap 件が全部 BLOCK でなくなるまで（MAX_ROUNDS 回まで）判定し、ALLOW の後ろに WARN と答えの無い物を置く。判定していない行は返さない。
+ * 払う網の名指しがある時は、その網で届いた行を判定の語より先に並べる。
+ */
+export async function pickChecked(rankWithout: RankWithout, cap: number, check: FindRowsChecker, pay: PayPick | null = null): Promise<PickedRows> {
   const checks = new Map<string, FindCheck>();
   const blocked = new Set<string>();
   const allowed = (r: FindListing) => checks.get(r.observatoryId)?.recommendation === "ALLOW";
   const read = async (batch: readonly FindListing[]) => {
-    const answers = await check(batch);
+    const answers = await check(batch, pay?.network ?? null);
     for (const row of batch) {
       const answer = answers.get(row.observatoryId) ?? NO_ANSWER;
       checks.set(row.observatoryId, answer);
@@ -178,7 +184,8 @@ export async function pickChecked(rankWithout: RankWithout, cap: number, check: 
     if (blocked.size > before) ranked = await rankWithout(blocked);
   }
   const kept = ranked.filter((r) => checks.has(r.observatoryId));
-  const ordered = [...kept.filter(allowed), ...kept.filter((r) => !allowed(r))];
+  const place = (r: FindListing) => (pay && !pay.deliveredHere(r) ? 2 : 0) + (allowed(r) ? 0 : 1);
+  const ordered = [0, 1, 2, 3].flatMap((n) => kept.filter((r) => place(r) === n));
   // 判定して BLOCK でなかったのに、件数の上限で載らなかった物。WARN が後ろに回って落ちた事も分かるように数える。
   const left = (want: FindCheck["recommendation"]) => ordered.slice(cap).filter((r) => checks.get(r.observatoryId)!.recommendation === want).length;
   const shown = new Set(ordered.slice(0, cap).map((r) => r.observatoryId));

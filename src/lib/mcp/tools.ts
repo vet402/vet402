@@ -55,6 +55,7 @@ import {
 } from "@/lib/find/find-discovery-query";
 import { jobOf, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED } from "@/lib/find/terms";
 import {
+  payPickOf,
   rankPayable,
   parsePayWith,
   payWithPublicFields,
@@ -122,7 +123,7 @@ import { withReadableTerms } from "@/lib/answer-summary/check-terms";
 import { amountUnreadable } from "@/lib/answer-summary/amount";
 import { beforePaySummary, sentOfferFit, type BeforePayInput } from "@/lib/answer-summary/before-pay";
 import { termsDecisionForCheckOutput } from "@/lib/api/terms-decision";
-import { withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
+import { takesOfferReason, withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { FULL_ENTRY, type McpEntry } from "@/lib/mcp/entries";
 import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
@@ -1049,8 +1050,9 @@ export async function checkSellerBundle(
       ...fields,
       amountUsd: funnelProtectAmountUsd,
     });
+  // 候補は、呼び手に見せる判定（聞かれた網で届いていなければ WARN）で引く。
   const altBundle = await alternativesForCheck(deps, {
-    recommendation: decision.recommendation,
+    recommendation: withNetworkCap(decision, scope, input.network, decision.scoredAt).recommendation,
     observatoryId: resource.observatory_id,
     canonicalUrl: resource.canonical_url,
     declarationHash: facts?.l2?.declaration_hash ?? null,
@@ -1193,7 +1195,7 @@ export async function checkSellerBundle(
     );
     withProtect = { ...out, protect_evidence: adjusted.protect_evidence } as unknown as CheckSellerOutput;
   }
-  const capped = withNetworkCap(withProtect, scope, input.network);
+  const capped = withNetworkCap(withProtect, scope, input.network, decision.scoredAt);
   if (capped !== withProtect) {
     withProtect = {
       ...capped,
@@ -1746,7 +1748,7 @@ export async function findSellers(
   const untestedRead = payWith ? [] : pathRegex ? untestedPool.slice(0, FIND_UNTESTED_MAX) : untestedPool;
   // 売り手の候補と、未購入の出品の両方を、check と同じ判定に通す（どちらも BLOCK は出さない）。
   const [picked, untestedChecks] = deps.checkFindRows
-    ? await readChecks(() => Promise.all([pickChecked(rankWithout, limit, deps.checkFindRows!), deps.checkFindRows!(untestedRead)]))
+    ? await readChecks(() => Promise.all([pickChecked(rankWithout, limit, deps.checkFindRows!, payPickOf(payWith, payRecords)), deps.checkFindRows!(untestedRead)]))
     : [null, null];
   const chosen = picked ? picked.rows : ranked!.alternatives;
   const untested = untestedRead.filter((s) => untestedChecks?.get(s.observatoryId)?.recommendation !== "BLOCK");
@@ -1831,7 +1833,7 @@ export async function findSellers(
               query: shown,
               topSellerUrl: sellers[0]?.url ?? null,
               topSellerMethod: chosen[0]?.method?.toUpperCase() ?? null,
-              topSellerNetwork: chosen[0]?.network ?? null,
+              topSellerNetwork: payWith?.network ?? chosen[0]?.network ?? null,
             }),
           }
         : {}),
@@ -2008,7 +2010,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         const otherMethods = await otherMethodVerdicts(read, deps, { url, method: args.method?.toUpperCase() ?? null, network: parsedNet.pickOpts.network }, (input) => checkSeller({ ...deps, captureUsageNetwork: undefined }, input));
         const seller = withNetworkUnmatchedNext(withOtherMethods(read, otherMethods), sent.network);
         // 条件の記録が無い ALLOW だけ、掲載の受取先も読む（presign・batch と同じ比べ方。答えには出さない）。読めない時は比べていない扱いにして、主の答えを返す。
-        const listed = sent.network && sent.pay_to && read.recommendation === "ALLOW" && read.verified_terms === null ? await termsDecisionForCheckOutput(deps, url, args.method?.toUpperCase() ?? null, read, {}, parsedNet.pickOpts.network).catch(() => null) : null;
+        const listed = sent.network && sent.pay_to && takesOfferReason(read) && read.verified_terms === null ? await termsDecisionForCheckOutput(deps, url, args.method?.toUpperCase() ?? null, read, {}, parsedNet.pickOpts.network).catch(() => null) : null;
         const compared: BeforePayInput = { ...seller, facts: listed ? { ...(listed.facts as object) } : undefined };
         const summary = beforePaySummary(compared, { otherMethods, sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
