@@ -78,7 +78,7 @@ test("a timeout is named, not flattened into request_failed", () => {
 
 // ---------------- structural tool contract ----------------
 
-/** Every `server.tool(name, description, schema, handler)` call in index.ts. */
+/** Every `server.tool(name, description, schema, handler)` and `server.registerTool(name, config, handler)` call in index.ts. */
 function registeredTools() {
   const file = join(PKG, "src/index.ts");
   const sf = ts.createSourceFile(
@@ -92,9 +92,10 @@ function registeredTools() {
     if (
       ts.isCallExpression(node) &&
       ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.getText(sf) === "tool"
+      ["tool", "registerTool"].includes(node.expression.name.getText(sf))
     ) {
-      const [nameArg, descriptionArg, , handlerArg] = node.arguments;
+      const [nameArg, descriptionArg] = node.arguments;
+      const handlerArg = node.arguments[node.expression.name.getText(sf) === "tool" ? 3 : 2];
       tools.push({
         name: nameArg && ts.isStringLiteralLike(nameArg) ? nameArg.text : null,
         // The description may be a string literal or a joined array of them;
@@ -127,6 +128,8 @@ test("the AST actually found the tools (no vacuous pass)", () => {
     "pay_if_trusted",
     // SAFE_PAY A4 (2026-12-06): safePay from @vet402/sdk with the wallet in this server's own env
     "safe_pay",
+    // S9 (2026-12-29): the balance, the limits and what is not confirmed yet. Reads only
+    "wallet_status",
   ]);
 });
 

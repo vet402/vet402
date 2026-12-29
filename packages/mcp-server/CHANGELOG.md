@@ -1,5 +1,10 @@
 # @vet402/mcp-server
 
+## Unreleased
+
+- New tool `wallet_status`: the Base address, the USDC balance, the spending limits, the amount used in the last 24 hours, what can be spent now, and the payments that are not confirmed yet. It signs nothing and changes no file. When the server cannot pay, it says why and what to do.
+- `VET402_WALLET_FILE` names a wallet file to pay with, in place of `VOUCH_PAYER_PRIVATE_KEY`. A file that is missing, a link, open to others, or broken is refused, and so are two settings that name different wallets (`payer_conflict`). Without this variable nothing changes.
+
 ## 0.5.1
 
 - The package description, the keywords and the start of the README name what the package does in the words people search for.

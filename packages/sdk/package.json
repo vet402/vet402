@@ -16,6 +16,10 @@
     "./ens": {
       "types": "./dist/ens.d.ts",
       "default": "./dist/ens.js"
+    },
+    "./wallet": {
+      "types": "./dist/wallet.d.ts",
+      "import": "./dist/wallet.js"
     }
   },
   "scripts": {
