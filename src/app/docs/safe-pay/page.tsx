@@ -122,7 +122,11 @@ export default function SafePayDocsPage() {
           <h2 className="sec-head">In your pay function</h2>
           <p className="text-[0.8125rem] text-brand">
             <code className="text-brand-deep">npm install @vet402/sdk@0.15.0 viem</code>. Replace the call that pays with
-            safePay. Pass the payer&apos;s signer and the most the job may spend.
+            safePay. Complete program:{" "}
+            <a href="https://vet402.com/docs/sdk-program.md" className="underline">
+              sdk-program.md
+            </a>
+            .
           </p>
           <p className="text-[0.8125rem] text-brand">{FALLBACK_NOTE}</p>
           <CodeBlock label="safePay in a runtime's pay function" code={PAY_FUNCTION} />
