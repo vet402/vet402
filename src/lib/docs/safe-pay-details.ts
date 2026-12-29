@@ -13,7 +13,7 @@ export const SAFE_PAY_ORDER: readonly string[] = [
   "Look for an earlier payment of the same request, in memory or in paymentJournal. When one is open or settled without a whole answer, stop here.",
   "Call the seller without a payment and read its 402.",
   "Read vet402's decision for the URL.",
-  "Read the 402 again and compare it with the decision (the table below).",
+  "Read the 402 again and compare it with the decision.",
   "Write the payment to paymentJournal.",
   "Ask your wallet to sign, and send the request with the payment.",
   "Read the answer to its end, and confirm the settlement on chain when the seller sent no usable receipt.",
@@ -60,6 +60,21 @@ export const VERDICT_BY_FUNCTION: DocTableData = {
   ],
 };
 
+/** 読み違えやすい理由の符号（tests/langchain-page-1230.test.ts が、公開中の package を動かして確かめる）。 */
+export const REASON_CODES: DocTableData = {
+  label: "Reason codes that are easy to misread",
+  head: ["In reasonCodes", "What it means"],
+  rows: [
+    ["evidence_unavailable, refused", "NO RECORD of this URL"],
+    ["evidence_unavailable, degraded", "NOT CHECKED: vet402 could not be read"],
+    ["payee_recommendation_not_allow, payee_recommendation_block", "vet402's verdict on the seller's URL: WARN, BLOCK"],
+    ["price_above_ceiling", "Above maxUsd. Compared before the verdict is read, so recommendation is null"],
+    ["settle_failed", "The seller did not confirm the payment. The money may have moved: read paymentState"],
+  ],
+};
+export const MEMORY_JOURNAL_NOTE =
+  "In a test, use createMemoryPaymentJournal(). It lasts until the process ends.";
+
 /** 名前と記録のどちらかが欠けると、前の支払いを見つけられずにもう 1 度払う（tests/sdk-docs-facts-1228.test.ts）。 */
 export const REPEAT_SAFELY =
   "Repeat the same call later with the same idempotencyKey and the same paymentJournal. It reads the chain before it signs. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can pay twice. In those two cases run the authorization check at https://vet402.com/errors/settle-unconfirmed first, and call after it says EXPIRED UNUSED";
@@ -68,7 +83,7 @@ export const STATUS_AND_MONEY: DocTableData = {
   label: "status and paymentState together",
   head: ["status", "paymentState", "What happened", "Next"],
   rows: [
-    ["paid", "paid", "The money moved and a 2xx answer arrived whole. reasonCodes has answer_empty when it had no content", "Use response. delivery.delivered says whether it has the content type the seller declared"],
+    ["paid", "paid", "The money moved and a 2xx answer arrived whole. reasonCodes has answer_empty when it had no content", "Use response"],
     ["failed", "paid", "The money moved. The answer broke off, was an error, or did not come. response holds what arrived", "Do not pay again. Send refundRequest to the seller"],
     ["failed", "may_have_paid", "A payment was signed and its settlement is not known yet", REPEAT_SAFELY],
     ["authorization_pending", "may_have_paid", "An earlier payment for this request can still settle. Nothing new was signed", REPEAT_SAFELY],
@@ -158,4 +173,4 @@ export const PACKAGES: DocTableData = {
   ],
 };
 export const MCP_TOOLS_NOTE =
-  "find_and_pay and safe_pay are tools of the local package @vet402/mcp-server. The hosted server at https://vet402.com/mcp does not have them, holds no wallet and does not pay. find_and_pay quotes first and signs nothing until you call it with mode=buy and the quote_id.";
+  "find_and_pay and safe_pay are in the local @vet402/mcp-server. The hosted server does not have them, holds no wallet and does not pay. find_and_pay quotes first and signs nothing until you call it with mode=buy and the quote_id.";

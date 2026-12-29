@@ -18,11 +18,13 @@ import {
 import {
   FALLBACK_NOTE,
   JOURNAL_FAILURES,
+  MEMORY_JOURNAL_NOTE,
   MCP_TOOLS_NOTE,
   NETWORKS,
   NETWORKS_NOTE,
   OPTIONS_NOTES,
   PACKAGES,
+  REASON_CODES,
   REPEAT_MEMORY,
   REPEAT_NOTES,
   SAFE_PAY_OPTIONS,
@@ -130,6 +132,10 @@ export default function SafePayDocsPage() {
             <a href="https://vet402.com/docs/python.md" className="underline">
               python.md
             </a>
+            .{" "}
+            <a href="/docs/langchain" className="underline">
+              LangChain
+            </a>
             .
           </p>
           <p className="text-[0.8125rem] text-brand">{FALLBACK_NOTE}</p>
@@ -187,8 +193,7 @@ export default function SafePayDocsPage() {
         <section id="repeat" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Across restarts and servers</h2>
           <p className="text-[0.8125rem] text-brand">
-            Without a journal, a restarted process does not know about a payment whose answer was lost. createFilePaymentJournal
-            keeps that record on disk, with no key and no signature in it. Servers on different machines need storage they
+            createFilePaymentJournal keeps the record of a payment on disk, with no key and no signature in it. Servers on different machines need storage they
             share: any object with get and put works for paying. Tools that look up an earlier payment by its
             URL, without the method and body, also need list.
           </p>
@@ -200,16 +205,18 @@ export default function SafePayDocsPage() {
             ))}
           </ul>
           <DocTable data={JOURNAL_FAILURES} />
+          <p className="text-[0.8125rem] text-brand">{MEMORY_JOURNAL_NOTE}</p>
         </section>
 
         <section id="result" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Read the result</h2>
           <p className="text-[0.8125rem] text-brand">
-            Two fields use the word paid. status is about the whole job: the money moved and the answer arrived.
-            paymentState is about the money. Decide what to do with response from status, because response can hold a part
-            of an answer or an error page.
+            Read status and paymentState first, then reasonCodes. status is about the whole job: the money moved and the
+            answer arrived. paymentState is about the money. Decide from status what to do with response: it can be part of an
+            answer or an error page.
           </p>
           <DocTable data={STATUS_AND_MONEY} />
+          <DocTable data={REASON_CODES} />
           <ul className="list-disc space-y-1 pl-5 text-[0.8125rem] text-brand">
             <li>
               <code className="text-brand-deep">attempts</code>: each URL tried, vet402&apos;s verdict, whether it was
@@ -225,7 +232,7 @@ export default function SafePayDocsPage() {
             </li>
             <li>
               <code className="text-brand-deep">refundRequest</code>: when a signed payment did not deliver, a ready text
-              and the evidence for the seller. The runtime sends it, or passes it to its user.
+              and the evidence for the seller.
             </li>
           </ul>
         </section>
@@ -255,7 +262,7 @@ export default function SafePayDocsPage() {
         <section id="plan" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Plan without the SDK</h2>
           <p className="text-[0.8125rem] text-brand">
-            A runtime in another language can read the same plan and sign with its own code. The hosted MCP tool
+            In another language, read the plan and sign with your own code. The hosted MCP tool
             safe_pay_plan returns the payee, the price of the last delivered purchase as suggested_max_usd, and each
             alternative with same_input_shape and pay_automatically. GET /api/v1/check returns the same alternatives
             and inputShapeHash.

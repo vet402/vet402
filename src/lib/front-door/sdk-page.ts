@@ -24,9 +24,9 @@ if (done && result.response) handle(result.response);
 else report(result.status, result.reasonCodes, result.paymentState);`;
 
 export function renderSdkMarkdown(): string {
-  return `# @vet402/sdk: pay an x402 URL
+  return `# @vet402/sdk: pay x402 URLs
 
-\`npm install @vet402/sdk viem\` (Node 20+, ESM). Program: ${SITE_URL}/docs/sdk-program.md Python: /docs/python.md
+\`npm install @vet402/sdk viem\` (Node 20+ ESM). Program: ${SITE_URL}/docs/sdk-program.md Python: /docs/python.md LangChain: /docs/langchain.md
 
 \`\`\`
 ${SDK_PAGE_EXAMPLE}
@@ -49,12 +49,12 @@ ${SDK_PAGE_EXAMPLE}
 
 ## Retries
 
-Use one \`idempotencyKey\` per purchase. Keep the \`createFilePaymentJournal\` folder. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can. One worker per job.
+One \`idempotencyKey\` per purchase. Keep the \`createFilePaymentJournal\` folder. Without the journal, a call after a restart can pay twice. Without the key, a call after 24 hours can. One worker per job.
 
 ## Free calls
 
-At the limit nothing is signed (\`degraded\`, \`keyless_daily_limit\`). Pass \`apiKey\` (/signup). One free call per seller it checks. ${freeRangeSentence()}
+At the limit nothing is signed (\`degraded\`, \`keyless_daily_limit\`). Pass \`apiKey\` (/signup). One call per seller it checks. ${freeRangeSentence()}
 
-More: /docs/safe-pay.md
+/docs/safe-pay.md
 `;
 }
