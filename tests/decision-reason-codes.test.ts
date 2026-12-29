@@ -26,7 +26,7 @@ import {
   type SellerRowView,
 } from "@/lib/decision/seller-facts";
 import { decidePayer, decidePayee, L2_MISMATCH_UNEXPLAINED, type PayerOptions } from "@/lib/decision/rules";
-import { rulesVersionAt } from "@/lib/decision/rules-version";
+import { L2_EXAMPLE_KEYS_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
 import { REASON_CODES, FIXED_REASON_CODES, reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import type { BuyerFacts, SellerFacts } from "@/lib/decision/types";
 
@@ -110,7 +110,9 @@ test("版: Integrity 1.3 は 2026-12-05 より前 2026-11-30.1、以後 2026-12-
   assert.equal(rulesVersionAt(new Date("2026-12-24T14:00:00.000Z")), "2026-12-24.3");
   assert.equal(rulesVersionAt(new Date("2026-12-25T10:59:59.999Z")), "2026-12-24.3");
   assert.equal(rulesVersionAt(new Date("2026-12-25T11:00:00.000Z")), "2026-12-25.1");
-  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-27.2");
+  assert.equal(rulesVersionAt(new Date("2026-12-27T18:30:00.000Z")), "2026-12-27.2");
+  assert.equal(rulesVersionAt(new Date(Date.parse(L2_EXAMPLE_KEYS_RULES_ROW.effectiveAtUtc) - 1)), "2026-12-27.2");
+  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), "2026-12-30.1");
 });
 
 // ------------------------------------------------------------------
@@ -359,6 +361,8 @@ test("rules.ts（payer）が出しうる語は全部、表にある", () => {
               { allowWithoutL1: true, operatorBlacklist: true, dataDepth: "thin" as const, callerDialect: "v1" as const },
               { l1Timeline: { n_counted: 2, n_paid_undelivered: 1, n_paid_undelivered_since_delivery: 1, latest_counted: { at: daysAgo(1), delivered: false }, last_delivered_at: daysAgo(40), last_signed_attempt_at: daysAgo(40) } },
               { l1Timeline: { n_counted: 2, n_paid_undelivered: 2, n_paid_undelivered_since_delivery: 2, n_paid_undelivered_seller_side_since_delivery: 2, latest_counted: { at: daysAgo(1), delivered: false }, last_delivered_at: null, last_signed_attempt_at: daysAgo(1) } },
+              // 2026-12-30.1: 欠けたキーが 402 の見本にあるだけ。
+              { l2ExampleMismatch: true, now: new Date(L2_EXAMPLE_KEYS_RULES_ROW.effectiveAtUtc) },
               // 2026-12-08.1: お金が動いて結果を見届けていない（202・応答なし）。
               { l1Timeline: { n_counted: 1, n_paid_undelivered: 0, n_paid_undelivered_since_delivery: 0, n_paid_result_unseen_since_delivery: 1, latest_counted: { at: daysAgo(2), delivered: true }, last_delivered_at: daysAgo(2), last_signed_attempt_at: daysAgo(1) } },
             ]) {

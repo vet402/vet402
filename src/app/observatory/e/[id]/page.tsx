@@ -104,10 +104,10 @@ const TIER_GLOSS = {
 
 const L2_GLOSS: Readonly<Record<string, string>> = {
   not_checked: "not checked: the paid request did not answer 200, so there was no response to check against the listing's output schema",
-  no_declaration: "the listing's output schema gave vet402 nothing to check this response against (no schema, a schema with no required keys and no example properties, or example properties with a content type that is not JSON). An output example in the 402 (extensions.bazaar.info.output.example) counts as a declaration. When the catalog also declares an output, the example's top-level keys are required. When it does not, vet402 checks that the response is a JSON object or array, and the record page reads match (no required keys)",
+  no_declaration: "the listing's output schema gave vet402 nothing to check this response against (no schema, a schema with no required keys and no example properties, or example properties with a content type that is not JSON). An output example in the 402 (extensions.bazaar.info.output.example) counts as a declaration. When the catalog also declares an output, vet402 looks for each top-level key of the example in the response. When it does not, vet402 checks that the response is a JSON object or array, and the record page reads match (no required keys). An example is not a required mark: a missing key that comes from the example and has no required mark in the catalog is a WARN in the decision, and a missing key the catalog marks as required is a BLOCK",
   match: "the response parsed as JSON and had each key the declaration marks as required",
   "match (no required keys)": L2_MATCH_NO_REQUIRED_KEYS_GLOSS,
-  mismatch: "the content type was not JSON although the listing marks required keys, or the body read in full did not parse as JSON, was JSON but not an object or array, or lacked a key the listing marks as required",
+  mismatch: "the content type was not JSON although the listing marks required keys, or the body read in full did not parse as JSON, was JSON but not an object or array, or lacked a key the listing marks as required or a top-level key of the output example in the 402",
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

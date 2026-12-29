@@ -266,7 +266,7 @@ function evidenceForCode(
     return [{ kind: "record", id: null, url: recordUrl(observatoryId) }];
   }
 
-  if (code === "l2_conform" || code === "l2_conform_no_required_keys" || code === "l2_conform_binary_media" || code === "l2_mismatch" || code === "l2_mismatch_unexplained") {
+  if (code === "l2_conform" || code === "l2_conform_no_required_keys" || code === "l2_conform_binary_media" || code === "l2_mismatch" || code === "l2_example_mismatch" || code === "l2_mismatch_unexplained") {
     if (!l2PurchaseId) {
       return [{ kind: "record", id: null, url: purchasesUrl(observatoryId) }];
     }
@@ -336,7 +336,7 @@ export function explainReasons(input: {
         ? L2_CONFORM_BINARY_READING_TEXT
         : (reasonTextOf(code) ?? MISSING_TEXT);
     let text = l0Cause ? l0FailTextOf(l0Cause) : withAsyncResultNote(code, baseText);
-    if (code === "l2_mismatch") {
+    if (code === "l2_mismatch" || code === "l2_example_mismatch") {
       const detail = l2MismatchMissingKeysCount(input.l2?.missing_keys ?? null);
       if (detail) text = `${text} (${detail}, named in facts.l2.missing_keys)`;
     }

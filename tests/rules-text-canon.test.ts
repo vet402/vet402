@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderAll } from "../scripts/gen-rules-text";
 import { decisionRulesTextAt, publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
-import { rulesVersionAt } from "@/lib/decision/rules-version";
+import { L2_EXAMPLE_KEYS_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES } from "@/lib/sellers/fix-modes";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import { SELLER_EXPORT_COLUMN_NOTES } from "@/lib/sellers/export";
@@ -27,12 +27,14 @@ test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は
   }
 });
 
-test("規則 2026-12-27.2 の発効の後に書き出しても、静的な面は今の正典と一致する（L0・L2 兄弟・別チェーン購入の文を含む）", () => {
-  const at = new Date("2026-12-27T19:00:00.000Z");
+test("規則 2026-12-30.1 の発効の後に書き出しても、静的な面は今の正典と一致する（L0・L2 兄弟・別チェーン購入の文を含む）", () => {
+  const at = new Date(Date.parse(L2_EXAMPLE_KEYS_RULES_ROW.effectiveAtUtc) + 1_800_000);
   for (const f of renderAll(ROOT, at)) {
     assert.equal(f.current === f.expected, true, `${f.path} が ${at.toISOString()} の正典と食い違う（STALE）`);
   }
-  assert.match(read("public/llms-full-prose.txt"), /Rules 2026-12-27\.2 /);
+  assert.match(read("public/llms-full-prose.txt"), /Rules 2026-12-30\.1 /);
+  assert.match(read("public/llms-full-prose.txt"), /An example shows one answer and is not a required mark\./);
+  assert.match(read("public/llms-full-prose.txt"), /Since rules 2026-12-27\.2, when this listing's pay_to differs/);
   assert.match(read("public/llms-full-prose.txt"), /sibling listing with the same resource, pay_to and network/);
   assert.match(read("public/llms-full-prose.txt"), /no L0 probe of its own/);
   assert.match(read("public/llms-full-prose.txt"), /contentMediaType such as image\/png/);

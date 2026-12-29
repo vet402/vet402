@@ -1,4 +1,5 @@
 // One ALLOW / WARN / BLOCK row each for the home page (eval item 9). BLOCK shows resource_id only.
+import { l2ExampleMismatchAt } from "@/lib/decision/rules-version";
 import { unstable_cache } from "next/cache";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
@@ -129,13 +130,15 @@ function decideForListing(
   };
   const l1Timeline = l1TimelineOf(factsInput);
   const l1NotCounted = l1NotCountedOf(factsInput);
-  const facts = assembleSellerFacts(factsInput, { l1Timeline });
+  const out: { l2ExampleMismatch?: boolean } = {};
+  const facts = assembleSellerFacts(factsInput, { l1Timeline, out });
   const options: PayerOptions = {
     allowWithoutL1: false,
     operatorBlacklist: false,
     dataDepth: "moderate",
     l1Timeline,
     l1NotCounted,
+    l2ExampleMismatch: l2ExampleMismatchAt(out.l2ExampleMismatch, new Date()),
   };
   return { ...decidePayer(facts, options), l1_basis: l1BasisOf(facts, options) };
 }

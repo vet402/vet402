@@ -45,6 +45,7 @@ import {
   l2IsUnexplainedMismatchRow,
   l2ReadingOf,
   l2RequiredKeysOf,
+  missingKeysOnlyInExample,
   type L2ReadingContext,
 } from "@/lib/observatory/l2-check";
 import { purchaseId as toPurchaseId } from "@/lib/ids/canonical";
@@ -712,6 +713,8 @@ export type AssembleSellerFactsOpts = {
   out?: {
     l2ConformNoRequiredKeys?: boolean;
     l2ConformBinaryMedia?: boolean;
+    /** 2026-12-30.1: 欠けたキーが 402 の見本にあるだけ（l2_example_mismatch 用）。 */
+    l2ExampleMismatch?: boolean;
     l2FromSibling?: boolean;
     l2SourceDelivery?: PurchaseInput | null;
     l0FromSibling?: boolean;
@@ -926,6 +929,8 @@ export function assembleSellerFacts(input: SellerFactsInput, opts?: AssembleSell
   if (opts?.out) {
     opts.out.l2ConformNoRequiredKeys = l2ConformNoRequiredKeys;
     opts.out.l2ConformBinaryMedia = l2ConformBinaryMedia;
+    // 不一致を読むのはこの出品自身の配達だけ（兄弟は match のときだけ読む・pickL2Delivery）なので、目録もこの出品の物でよい。
+    opts.out.l2ExampleMismatch = missingKeysOnlyInExample(l2Detail, missingKeys, input.declaredSchema);
     opts.out.l2FromSibling = l2FromSibling;
     opts.out.l2SourceDelivery = l2FromSibling || staleMismatchOverride ? lastDelivered : null;
     opts.out.l0FromSibling = l0Pick.fromSibling;
@@ -1029,6 +1034,8 @@ export type SellerFactsLoaded = {
   /** 2026-11-13: conform かつ必須キー 0 の宣言（判定の l2_conform_no_required_keys）。公開 facts には載せない。 */
   l2ConformNoRequiredKeys?: boolean;
   l2ConformBinaryMedia?: boolean;
+  /** 2026-12-30.1: 欠けたキーが 402 の見本にあるだけ（判定の l2_example_mismatch）。公開 facts には載せない。 */
+  l2ExampleMismatch?: boolean;
   /** 2026-11-30: L0 の連続 pass で payTo が変わったときの信号（判定へ渡す）。 */
   paytoChange?: PaytoChangeSignals;
   /** 2026-12-06 (SAFE_PAY A2): sha256 of the declared input shape (alternatives/input-shape.ts). null without a readable input. */
@@ -1690,6 +1697,8 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
   const assembleOut: {
     l2ConformNoRequiredKeys?: boolean;
     l2ConformBinaryMedia?: boolean;
+    /** 2026-12-30.1: 欠けたキーが 402 の見本にあるだけ（l2_example_mismatch 用）。 */
+    l2ExampleMismatch?: boolean;
     l2FromSibling?: boolean;
     l2SourceDelivery?: PurchaseInput | null;
     l0FromSibling?: boolean;
@@ -1701,6 +1710,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     facts,
     l2ConformNoRequiredKeys: assembleOut.l2ConformNoRequiredKeys,
     l2ConformBinaryMedia: assembleOut.l2ConformBinaryMedia,
+    l2ExampleMismatch: assembleOut.l2ExampleMismatch,
     l0FromSibling: assembleOut.l0FromSibling === true,
     l0SiblingEndpointId: assembleOut.l0SiblingEndpointId ?? null,
     lastAttempt,

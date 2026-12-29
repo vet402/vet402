@@ -278,7 +278,7 @@ test("l1-runner は x402 の 402 を判定に渡し、影では l2_schema を決
 test("公開の no_declaration は 402 の見本を宣言として書いてあり、禁止の語法が無い", () => {
   const sentence =
     "gave vet402 nothing to check this response against (no schema, a schema with no required keys and no example properties, or example properties with a content type that is not JSON). An output example in the 402";
-  const checked = "counts as a declaration. When the catalog also declares an output, the example's top-level keys are required.";
+  const checked = "counts as a declaration. When the catalog also declares an output, vet402 looks for each top-level key of the example in the response.";
   const squash = (s: string) => s.replace(/\s+/g, " ");
   const endpoint = squash(readFileSync("src/app/observatory/e/[id]/page.tsx", "utf8"));
   const method = squash(readFileSync("src/app/observatory/methodology/page.tsx", "utf8"));
@@ -288,13 +288,15 @@ test("公開の no_declaration は 402 の見本を宣言として書いてあ�
   assert.ok(method.includes(sentence));
   assert.ok(method.includes("extensions.bazaar.info.output.example"));
   assert.ok(vocab.includes(checked));
+  const inDecision = "An example is not a required mark: a missing key that comes from the example and has no required mark in the catalog is a WARN in the decision, and a missing key the catalog marks as required is a BLOCK";
+  for (const face of [endpoint, method, vocab]) assert.ok(face.includes(inDecision));
   assert.ok(method.includes("It is never counted as a failed delivery."));
   assert.equal(endpoint.includes("is not checked yet"), false);
   assert.equal(method.includes("is not checked yet"), false);
   assert.equal(vocab.includes("is not checked yet"), false);
   assert.equal(endpoint.includes("the listing declares no output schema to check the response against"), false);
   assert.equal(method.includes("output schema; never counted as a failure."), false);
-  for (const prose of [sentence, checked, "It is never counted as a failed delivery.", "When it does not, vet402 checks that the response is a JSON object or array"]) {
+  for (const prose of [sentence, checked, inDecision, "It is never counted as a failed delivery.", "When it does not, vet402 checks that the response is a JSON object or array"]) {
     assert.equal(/\b(we|our|us)\b/i.test(prose), false, prose);
     assert.equal(prose.includes(";"), false, prose);
     assert.equal(prose.includes("—") || prose.includes("–") || prose.includes("--"), false, prose);

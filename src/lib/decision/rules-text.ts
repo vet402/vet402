@@ -21,6 +21,7 @@ import {
   L0_SIBLING_PROBE_RULES_ROW,
   CROSS_NETWORK_PURCHASE_RULES_ROW,
   LISTED_PAYTO_RULES_ROW,
+  L2_EXAMPLE_KEYS_RULES_ROW,
   L2_BINARY_DECLARATION_RULES_ROW,
   L2_SIBLING_DELIVERY_RULES_ROW,
   rulesVersionAt,
@@ -99,6 +100,10 @@ export const CROSS_NETWORK_PURCHASE_RULE_TEXT =
 export const LISTED_PAYTO_RULE_TEXT =
   `Since rules ${LISTED_PAYTO_RULES_ROW.version}, when this listing's pay_to differs from each pay_to that vet402 has a delivered purchase to on this listing's network, the decision carries payto_changed_unverified, a WARN, until a purchase delivers to the pay_to in use now. A delivery on another network does not count, and a listing with no delivery on its network is not compared this way. `;
 
+/** 2026-12-30.1 で足す文。発効より前の版の文には入れない。 */
+export const L2_EXAMPLE_KEYS_RULE_TEXT =
+  `Since rules ${L2_EXAMPLE_KEYS_RULES_ROW.version}, when the purchase record shows that vet402 checked the body against the output example in the live 402, and this listing's catalog marks none of the missing keys as required, l2_mismatch comes with l2_example_mismatch and is a WARN. An example shows one answer and is not a required mark. When a missing key is one the catalog marks as required, l2_mismatch stays a BLOCK. `;
+
 function rulesCoreText(rulesVersion: string): string {
   return (
   `Rules ${rulesVersion} (rules_version). ${PURCHASE_CLASSIFICATION_TEXT} ` +
@@ -121,7 +126,7 @@ function rulesCoreText(rulesVersion: string): string {
   "l1_basis carries the counts, the last attempt, signed attempt and delivery, and the days since each. " +
   "L0: l0_fail (two measured failures in a row) is a BLOCK. l0_unverified (not probed yet, no probe in the last 30 days, a URL with a path parameter vet402 cannot fill, a probe that could not complete, or one failure so far) is a WARN with degraded: true, " +
   "next to l0_unverified_<cause>; unverified is not a failure. " +
-  `L2: l2_mismatch is a BLOCK when the evidence names missing keys (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained and a WARN. L2 reads the latest delivery at any age, so a mismatch holds until a later delivery replaces it. A listing that declares an output schema but whose latest delivery vet402 has not checked against it (no delivery, a body over ${KIB} KiB or cut off) is l2_not_checked, a WARN; l2_undeclared means neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against. l2_conform_no_required_keys next to l2_conform means the declaration marks no key as required, so vet402 checked that the body is a JSON object or array, not which keys it carries. ` +
+  `L2: l2_mismatch is a BLOCK when the evidence names missing keys (mismatch_kind missing_keys), otherwise l2_mismatch_unexplained and a WARN. ${ruleRowIn(rulesVersion, L2_EXAMPLE_KEYS_RULES_ROW) ? L2_EXAMPLE_KEYS_RULE_TEXT : ""}L2 reads the latest delivery at any age, so a mismatch holds until a later delivery replaces it. A listing that declares an output schema but whose latest delivery vet402 has not checked against it (no delivery, a body over ${KIB} KiB or cut off) is l2_not_checked, a WARN; l2_undeclared means neither the catalog nor the purchase row of the latest delivery gives an output declaration to check against. l2_conform_no_required_keys next to l2_conform means the declaration marks no key as required, so vet402 checked that the body is a JSON object or array, not which keys it carries. ` +
   "verified_terms.amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. " +
   "Every code, its effect and whether the seller can fix it: https://vet402.com/docs/api#reason-codes."
   );
@@ -149,7 +154,7 @@ export const VERDICT_WARN_PREFIX =
 /** 判定の 3 語の説明（/docs/api#verdicts の箇条書き）。 */
 export const VERDICT_DOCS: Readonly<Record<"BLOCK" | "WARN" | "ALLOW", string>> = {
   BLOCK:
-    `The record shows a reason not to pay: the L0 probe failed twice in a row (l0_fail), money moved without delivery ${TWO} or more times on the seller's side (l1_paid_not_delivered), the body lacks declared keys, wash volume, or your own block list.`,
+    `The record shows a reason not to pay: the L0 probe failed twice in a row (l0_fail), money moved without delivery ${TWO} or more times on the seller's side (l1_paid_not_delivered), the body lacks declared keys (l2_mismatch without l2_example_mismatch), wash volume, or your own block list.`,
   WARN: `${VERDICT_WARN_PREFIX} ${VERDICT_WARN_PAYMENT_GUARDS_SENTENCE}`,
   ALLOW: `Needs a passing L0 probe, a delivery within ${L1_FRESH_DAYS} days, and no BLOCK or WARN reason. Compare the 402 you get with verified_terms before you pay.`,
 };

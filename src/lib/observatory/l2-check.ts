@@ -89,6 +89,27 @@ export function catalogDeclaresOutput(declaredSchema: unknown): boolean {
   return requiredKeys.length > 0 || exampleProps !== null;
 }
 
+/**
+ * 2026-12-30.1: 欠けたキーが 402 の見本にあるだけで、必須の印が無いか。両方がそろう時だけ true。
+ *   1. 購入の行の記録で、照合に使った宣言が 402 の見本（declarationHash が exampleHash と同じ）。
+ *      見本が JSON Schema の文書のときは properties を宣言に使うので、2 つの hash は一致しない。
+ *   2. 欠けたキーのどれにも、目録の schema の required が無い。見本を宣言に使った行でも、目録は同じキーを
+ *      必須と印していることがある（2026-12-29 の本番で、hash が一致した 51 掲載のうち 12）。hash だけでは決めない。
+ * hash の記録が無い行・欠けたキーの無い行は false（今までの読み方のまま）。
+ */
+export function missingKeysOnlyInExample(
+  l2Detail: Pick<L2Detail, "declarationHash" | "liveOutputExample"> | null | undefined,
+  missingKeys: readonly string[] | null | undefined,
+  catalogDeclaredSchema: unknown,
+): boolean {
+  if (!missingKeys || missingKeys.length === 0) return false;
+  const declHash = l2Detail?.declarationHash ?? null;
+  const exampleHash = l2Detail?.liveOutputExample?.exampleHash ?? null;
+  if (!declHash || declHash !== exampleHash) return false;
+  const { requiredKeys } = declaredOutputOf(catalogDeclaredSchema);
+  return !missingKeys.some((k) => requiredKeys.includes(k));
+}
+
 export type L2RequiredKeys = "none" | "some" | "unknown";
 
 export function catalogDeclarationHash(declaredSchema: unknown): string | null {
