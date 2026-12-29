@@ -15,9 +15,10 @@ import { renderApiMarkdown } from "@/lib/front-door/api-page";
 import { treeToMarkdown } from "./tree";
 import type { DocsMdPage } from "@/lib/front-door/paths";
 import { renderSdkMarkdown } from "@/lib/front-door/sdk-page";
+import { renderSdkProgramMarkdown } from "@/lib/front-door/sdk-program-page";
 import { renderSellersDocMarkdown } from "@/lib/front-door/sellers-doc-page";
 
-const PAGES: Record<Exclude<DocsMdPage, "api" | "sdk" | "sellers">, () => ReactNode | Promise<ReactNode>> = {
+const PAGES: Record<Exclude<DocsMdPage, "api" | "sdk" | "sdk-program" | "sellers">, () => ReactNode | Promise<ReactNode>> = {
   index: DocsIndexPage,
   mcp: McpDocsPage,
   "safe-pay": SafePayDocsPage,
@@ -29,6 +30,7 @@ const PAGES: Record<Exclude<DocsMdPage, "api" | "sdk" | "sellers">, () => ReactN
 export async function renderDocsMarkdown(page: DocsMdPage): Promise<string> {
   if (page === "api") return renderApiMarkdown();
   if (page === "sdk") return renderSdkMarkdown();
+  if (page === "sdk-program") return renderSdkProgramMarkdown();
   if (page === "sellers") return renderSellersDocMarkdown();
   const body = await treeToMarkdown(await PAGES[page]());
   return page === "index" ? `${body}\nAdd .md to a page above for its text, for example ${SITE_URL}/docs/mcp.md. Pay from code: ${SITE_URL}/docs/sdk.md\n` : body;

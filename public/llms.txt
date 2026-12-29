@@ -142,6 +142,7 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 - https://vet402.com/docs.md: the docs index. Each docs page has a text version at its address plus .md
 - https://vet402.com/docs/api.md: every public API route, one line each, from the OpenAPI file
 - https://vet402.com/docs/sdk.md: pay an x402 URL from code with safePay in @vet402/sdk
+- https://vet402.com/docs/sdk-program.md: a complete TypeScript program that checks, pays inside a limit and saves the answer
 
 ## Pro
 

@@ -129,7 +129,7 @@ export const SAFE_PAY_OPTIONS: DocTableData = {
   ],
 };
 export const OPTIONS_NOTES: readonly string[] = [
-  'For a limit over 24 hours, pass spendLedger: createFileSpendLedger({ dir: "./spend", rulesPath: "./spend-rules.json", rulesEnforced: true }) in each call. The file holds {"version":1,"rules":{"maxPerDayUsd":5}}, writable by you alone. Past the limit the call is refused with spend_rule_refused, and nothing is signed.',
+  'For a limit over 24 hours, pass spendLedger: createFileSpendLedger({ dir: "/home/me/spend", rulesPath: "/home/me/spend-rules.json", rulesEnforced: true }) in each call. The file holds {"version":1,"rules":{"maxPerDayUsd":5}}, writable by you alone. Past the limit the call is refused with spend_rule_refused, and nothing is signed.',
   "No option sets the oldest record you accept. To set one, read verified_terms.verified_at from GET /api/v1/check first.",
 ];
 

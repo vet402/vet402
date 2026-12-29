@@ -13,6 +13,7 @@ import { renderDocsMarkdown } from "@/app/docs/md/pages";
 import * as Mcp from "@/lib/docs/mcp-page-text";
 import * as D from "@/lib/docs/safe-pay-details";
 import { renderSdkMarkdown } from "@/lib/front-door/sdk-page";
+import { renderSdkProgramMarkdown } from "@/lib/front-door/sdk-program-page";
 import { renderAgentPaymentSafetyMarkdown } from "@/lib/markdown/public-pages";
 import { X402_ERRORS } from "@/lib/x402-errors/catalog";
 import { renderX402ErrorMarkdown, renderX402ErrorsMarkdown } from "@/lib/x402-errors/markdown";
@@ -199,7 +200,7 @@ const WORDS =
   /\b(again|repeat\w*|retr(?:y|ies)|same call|later|twice|(?:an)?other sellers?|safe to|sign (?:a|one|the) new|new payment|second (?:one|payment|call|purchase)|pay for|before you (?:sign|pay|call)|not_paid|may_have_paid|top up|add funds)\b/i;
 async function sentences(): Promise<string[]> {
   const pages = [
-    renderSdkMarkdown(), await renderDocsMarkdown("safe-pay"), renderAgentPaymentSafetyMarkdown(), JSON.stringify(Mcp, null, 1), D.MCP_TOOLS_NOTE, readFileSync("public/llms.txt", "utf8"),
+    renderSdkMarkdown(), renderSdkProgramMarkdown(), await renderDocsMarkdown("safe-pay"), renderAgentPaymentSafetyMarkdown(), JSON.stringify(Mcp, null, 1), D.MCP_TOOLS_NOTE, readFileSync("public/llms.txt", "utf8"),
     renderX402ErrorsMarkdown(), ...X402_ERRORS.map((e) => renderX402ErrorMarkdown(e, null)), renderStill402Markdown(null),
   ];
   const parts = pages.join("\n").split("\n").flatMap((l) => l.split(" | ")).flatMap((l) => l.split(/(?<=[.?!:])\s+(?=[A-Z`"])/));
