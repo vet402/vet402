@@ -30,9 +30,9 @@ export function endpointHasL0Probe(probeVerdictsNewestFirst: readonly string[]):
 export function endpointL0OfferBadge(input: L0OfferBadgeInput): ReceiptBadge {
   const word = input.publishedWord;
   const sublabel = provenanceLine(input.subject, input.measuredOn);
-  const label = `offer checked · not bought · L0 ${word}`;
+  const label = `offer checked · no paid test shown · L0 ${word}`;
   const aria =
-    `vet402: this catalog listing has no recorded paid attempts. The published L0 word is ${word}. ` +
+    `vet402: this catalog listing shows no paid attempts now. The published L0 word is ${word}. ` +
     `This is not a paid receipt badge. ${MEASUREMENT_FOOTER}.${sublabel ? ` (${sublabel})` : ""}`;
   return { label, sublabel, color: GREY, aria };
 }

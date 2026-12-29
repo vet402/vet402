@@ -87,7 +87,7 @@ Exit code 0 means PASS. Pass the body you will send, because the price can depen
 | A copy of a known API at another address | `STOP vet402 says NO RECORD` |
 | The known URL with a new recipient | `STOP no offer matches the record within the cap` |
 | A price over your limit | The same |
-| A seller with a bad or old record, or one vet402 has not bought from | `STOP vet402 says BLOCK` or `WARN`, with the reasons |
+| A seller with a bad or old record, or one vet402 shows no purchase from | `STOP vet402 says BLOCK` or `WARN`, with the reasons |
 | vet402 is down, or you are over its limit per minute | `STOP`, with NOT CHECKED or no answer |
 
 `ALLOW` alone passes. You can let a person approve a `WARN` or a NO RECORD. Leave `BLOCK` and NOT CHECKED as a stop.

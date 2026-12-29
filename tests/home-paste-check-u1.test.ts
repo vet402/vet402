@@ -442,7 +442,7 @@ test("no last_delivered_at hides attempt dates and shows delivered copy", async 
   const text = dom.window.document.body.textContent ?? "";
   assert.doesNotMatch(text, /2026-11-01 09:00 UTC/);
   assert.doesNotMatch(text, /2026-11-01 09:30 UTC/);
-  assert.match(text, /No delivered paid test yet/);
+  assert.match(text, /No delivered paid test shown now/);
   unmount();
 });
 

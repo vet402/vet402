@@ -936,7 +936,7 @@ export const relatedListingSchema = z
     last_delivered_at: z.string().nullable(),
     record_url: z.string(),
     check_url: z.string(),
-    recommendation: z.enum(["ALLOW", "WARN"]).optional().describe("Only on a listing whose path is close to the URL you sent. The verdict on that listing."),
+    recommendation: z.enum(["ALLOW", "WARN"]).optional().describe("Only on a close path or a path pattern. The verdict on that listing."),
   })
   .strict();
 

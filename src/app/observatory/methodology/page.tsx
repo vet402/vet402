@@ -451,7 +451,7 @@ export default async function ObservatoryMethodologyPage() {
           vet402 carries no credential of the seller&apos;s. What JSON body a <code>POST</code> expects
           is a different matter: a listing that carries the Bazaar discovery extension declares it
           as <code>extensions.bazaar.info.input.body</code>, and the same declaration rides on the{" "}
-          <code>402</code> the endpoint answers vet402&apos;s unpaid request with. Since 2026-09-17, when that
+          <code>402</code> the endpoint answers vet402&apos;s first unpaid request with. Since 2026-09-17, when that
           402 declares a JSON object or array of at most 16&nbsp;KB, the paid <code>POST</code>{" "}
           sends that body as declared, without editing it, and only to the seller&apos;s own
           origin (a redirect that would carry it to another origin is not followed; the row keeps
@@ -567,8 +567,8 @@ export default async function ObservatoryMethodologyPage() {
           {(L1_CELO_PAID_TIMEOUT_MS / 1000).toString()} seconds, since {L1_CELO_PAID_TIMEOUT_SINCE}, because some Celo facilitators answer only after the on-chain receipt. A paid request on XRPL waits{" "}
           {(L1_XRPL_PAID_TIMEOUT_MS / 1000).toString()} seconds, since {L1_XRPL_PAID_TIMEOUT_SINCE}, because some sellers answer only after the ledger settlement is confirmed. A purchase made on the long-wait run (see below) waits{" "}
           {(L1_LONG_WAIT_PAID_TIMEOUT_MS / 1000).toString()} seconds for the paid answer. The rule uses the wait recorded on the row. A signed payment refused with <code>402</code> on a paid request that
-          carried the declared body or query (which the unpaid request did not) is not sorted either,
-          because the terms for that request may differ from the ones vet402 paid. The seller page shows,
+          carried the declared body or query (which the first unpaid request did not) is not sorted either.
+          The seller page shows,
           for each row, the terms vet402 signed or the options the <code>402</code> offered, the input it
           sent, and the listing&apos;s <code>maxTimeoutSeconds</code>.
         </p>
@@ -664,8 +664,8 @@ export default async function ObservatoryMethodologyPage() {
           {(L1_LONG_WAIT_PAID_TIMEOUT_MS / 1000).toString()} seconds for the paid answer. A listing goes on that list
           only after its seller said, in a dispute or a re-test request, that its answer takes longer than{" "}
           {(L1_REQUEST_TIMEOUT_MS / 1000).toString()} seconds. The list is checked in at{" "}
-          <code>src/lib/observatory/l1-long-wait-sellers.ts</code>. The unpaid request on that run still waits{" "}
-          {(L1_REQUEST_TIMEOUT_MS / 1000).toString()} seconds. A transfer that lands later is found by vet402&apos;s index of on-chain
+          <code>src/lib/observatory/l1-long-wait-sellers.ts</code>. The unpaid requests on that run still wait{" "}
+          {(L1_REQUEST_TIMEOUT_MS / 1000).toString()} seconds in total. A transfer that lands later is found by vet402&apos;s index of on-chain
           settlements if it falls between {LATE_SETTLEMENT_BACKDATE_MINUTES.toString()} minutes
           before and {LATE_SETTLEMENT_WINDOW_MINUTES.toString()} minutes after the attempt. On Stellar the
           on-chain read for late settlement looks from fifteen seconds before the attempt, using the ledger
@@ -738,11 +738,12 @@ export default async function ObservatoryMethodologyPage() {
           carry one hash. It is not a way of hiding the query, the names and values are the
           seller&apos;s own, and the <code>402</code> that answered vet402&apos;s unpaid request is where they
           were read from. The row does not carry the string; that <code>402</code> is where to read
-          it. The unpaid request
-          goes to the URL the catalog lists, because the declaration arrives with the{" "}
-          <code>402</code> that answers it, and the amount and the recipient vet402 sign, and the{" "}
-          <code>resource.url</code> inside the payment envelope, come from the catalog and are
-          unchanged.
+          it. The first unpaid
+          request goes to the URL the catalog lists, because the declaration arrives with the{" "}
+          <code>402</code> that answers it. When the request vet402 is about to pay for
+          differs from that first one, vet402 now sends the same request once without a payment, reads the terms
+          and the <code>resource.url</code> from the <code>402</code> that answers it, and checks the price,
+          the asset, the network and the recipient again before it signs.
         </p>
 
         <h2 className="sec-head">
@@ -810,7 +811,8 @@ export default async function ObservatoryMethodologyPage() {
           (30-day payer and call counts reported by the catalog). Endpoints with no purchase row of any
           status go before endpoints vet402 has attempted before; within each group, ties on demand go to
           the one that has waited longest (no row yet: earliest in the catalog; attempted before: longest
-          since vet402&apos;s last attempt of any status), then the lower internal id. Each purchase sends an unpaid request first to
+          since vet402&apos;s last attempt of any status), then the lower internal id. Each purchase sends one unpaid request, or two when
+          the declared body or query changes the request, to
           read the <code>402</code> challenge,
           then select a payment option and refuse to proceed unless every one of these holds:
           scheme <code>exact</code>, a network whose payer lane is switched on for that run (Base
@@ -1041,8 +1043,8 @@ export default async function ObservatoryMethodologyPage() {
           evidence.
         </p>
         <p className="doc-p">
-          <strong>l1_not_attempted</strong>, vet402 has not signed a paid attempt against that
-          resource, so what it sells is unverified rather than refuted. Since 2026-09-05 the
+          <strong>l1_not_attempted</strong>, vet402 shows no paid attempt against that
+          resource now, so what it sells is unverified rather than refuted. Since 2026-09-05 the
           runner can be stopped mid-batch by a runtime spending halt, and while that halt is
           on, nothing new is signed. So a decision document carries{" "}
           <code>spending_halted</code> beside its facts, and{" "}

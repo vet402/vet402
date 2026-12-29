@@ -42,7 +42,7 @@ export async function payX402(
   const result = await safePay(job.url, job.init, {
     account,
     maxUsd: job.maxUsd,
-    fallback: "same-use", // the default: may pay another seller with the same input shape. "off" pays job.url or nobody.
+    fallback: "off", // job.url or nobody. "same-use" is the default: it may pay another seller with the same input shape.
     idempotencyKey: job.idempotencyKey,
     paymentJournal,
   });

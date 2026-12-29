@@ -82,7 +82,6 @@ function contradictions(b: Body): string[] {
   const { do: act, next, answer } = b.summary;
   const out: string[] = [];
   const nothingToCompare = (b.recommendation === "WARN" || b.recommendation === "ALLOW") && b.verified_terms === null;
-  if (act === "ask_user" && b.recommendation && !nothingToCompare) out.push("判定があるのに ask_user");
   if (act === "compare_first" && nothingToCompare) out.push("比べる物が無いのに compare_first");
   if (act === "pay") out.push("REST は 402 を読まないので pay と言えない");
   const flagged = (b.pay_to_flags as unknown[]).length > 0;
@@ -98,6 +97,8 @@ function contradictions(b: Body): string[] {
   const want = actionOf(b.next_action!);
   if ((want === "do_not_pay") !== (act === "do_not_pay")) out.push(`do=${act} next_action=${want}`);
   if ((want === "do_not_pay") !== /^Do not pay/.test(next)) out.push("next の先頭");
+  // 2026-12-30: 「人に聞け」と言う答えの do は、比べる条件が有っても無くても ask_user。
+  if ((act === "ask_user") !== (want === "hold")) out.push(`do=${act} なのに next_action=${want}`);
   if (want === "hold" && !/Hold the payment and ask the person/.test(next)) out.push("人へ聞くと言わない");
   if (want === "compare" && !/has not compared the 402 you hold\. If you hold none, call the URL once without paying to get it\. Pay only when its payTo, asset and network match verified_terms, its amount is the same or lower, and it is under your own limit\. .*curl -sL -X POST .*\/api\/v1\/check\/presign.* If they differ, do not pay\.$/.test(next)) out.push("402 を比べる条件が無い");
   if (want !== "compare" && /Pay only when/.test(next)) out.push("止める答えで払い方を言う");
@@ -124,7 +125,7 @@ test("性質: 判定 × 理由の全部 × 記録で、summary と recommendatio
       }
     }
   }
-  assert.deepEqual([...seen].sort(), ["ALLOW/ask_user", "ALLOW/compare_first", "BLOCK/do_not_pay", "WARN/ask_user", "WARN/compare_first", "WARN/do_not_pay"]);
+  assert.deepEqual([...seen].sort(), ["ALLOW/ask_user", "ALLOW/compare_first", "BLOCK/do_not_pay", "WARN/ask_user", "WARN/do_not_pay"]);
 });
 
 /** 受け付ける網の綴りの全部（正準の名前ごと）。数え漏れを防ぐため、絞り込みの表から取る。 */
@@ -245,7 +246,7 @@ test("食い違いの検査は、要約だけが違う答えを見つける", as
   ] as const) assert.notDeepEqual(contradictions({ ...b, summary: s as AnswerSummary }), []);
 });
 
-test("ask_user は記録が無い時と、比べる記録が無い時（WARN と ALLOW）だけ: 判定・名簿・受取先の違いは、記録なしの印が重なっても ask_user に落ちない", () => {
+test("ask_user は記録が無い時・WARN・比べる記録が無い ALLOW だけ: 判定・名簿・受取先の違いは、記録なしの印が重なっても ask_user に落ちない", () => {
   const vt = terms(BASE);
   const wrong = { network: BASE, pay_to: "0x2222222222222222222222222222222222222222", asset: vt.asset, amount: vt.amount };
   for (const recommendation of ["ALLOW", "WARN", "BLOCK", null] as const) {
@@ -267,8 +268,8 @@ test("ask_user は記録が無い時と、比べる記録が無い時（WARN と
                 const at = [recommendation, not_in_catalog, network_unmatched, pay_to_flags.length, verified_terms !== null, code, sent !== undefined].join("/");
                 if (verified_terms === null) assert.notEqual(got, "compare_first", at);
                 const warnStops = recommendation === "WARN" && (got === "do_not_pay") && (code === "l1_latest_failed" || sent !== undefined);
-                const nothingToCompare = verified_terms === null && (recommendation === "WARN" ? !warnStops : recommendation === "ALLOW");
-                assert.equal(got === "ask_user", (recommendation === null || nothingToCompare) && pay_to_flags.length === 0, `${at} → ${got}`);
+                const asks = recommendation === "WARN" ? !warnStops : recommendation === "ALLOW" && verified_terms === null;
+                assert.equal(got === "ask_user", (recommendation === null || asks) && pay_to_flags.length === 0, `${at} → ${got}`);
                 if (recommendation === "BLOCK" || pay_to_flags.length > 0) assert.equal(got, "do_not_pay", at);
               }
             }

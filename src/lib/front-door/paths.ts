@@ -29,7 +29,7 @@ export const NOT_FOUND_PAGE_PATH = "/not-found/page";
  * （名指しの .md の route は組み立ての時に作られて共有のキャッシュに載るため、そこへは直に送らない）。
  */
 export const PAGES_WITH_MD = [
-  "/erc-8004", "/errors", "/integrity", "/observatory/methodology", "/track-record", "/x402/agent-payment-safety", "/x402/check-a-seller",
+  "/connect", "/erc-8004", "/errors", "/integrity", "/observatory/methodology", "/track-record", "/x402/agent-payment-safety", "/x402/check-a-seller",
   "/x402/glossary", "/x402/seller-reputation-api", "/x402/statistics", "/x402/trust-score",
 ] as const;
 export type PageWithMd = (typeof PAGES_WITH_MD)[number];
@@ -54,7 +54,7 @@ export const TEXT_ONLY_PAGES: Readonly<Record<string, string>> = { "/docs/sdk": 
  * tests/ai-entry-1228.test.ts が src/app の頁を全部数え、どの頁もこの表か、上の表か、理由つきの除外に入ると確かめる。
  */
 export const PAGES_WITHOUT_MD: readonly string[] = [
-  "/about", "/accuracy", "/blog", "/check", "/commitments", "/commitments/aggregator-tier", "/connect", "/connect/trade-dispute", "/corrections",
+  "/about", "/accuracy", "/blog", "/check", "/commitments", "/commitments/aggregator-tier", "/connect/trade-dispute", "/corrections",
   "/data/risk", "/decisions", "/demo", "/ethonline", "/faq", "/for/agent-developers", "/for/operators", "/for/wallets", "/how-verdicts-work",
   "/impact", "/integrations", "/ja", "/leaderboard", "/legal/notice", "/legal/privacy", "/legal/terms", "/live", "/memo", "/observatory",
   "/observatory/erc8004", "/observatory/glossary", "/observatory/nearai", "/observatory/state", "/operations", "/operator-log", "/partners",

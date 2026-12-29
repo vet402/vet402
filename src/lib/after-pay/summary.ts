@@ -6,7 +6,8 @@
 //   vet402 自身の公開の購入       → find_your_hash（呼び手の支払いの話ではない。自分の番号を確かめるまで払い直さない）
 //   失敗・未着・読めない・言えない → do_not_pay_again_yet（失敗した取引の署名も、期限までは別の取引で通りうる）
 //
-// 売り手の URL・呼び手の網の名前は文に写さない。ほかの掲載のホスト名だけは、形を確かめた payee.paid_to_listed_on の値を書く（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
+// お金が動いた答えは「額・網・時刻」から始める（本物の支払いかを聞く人が、1 文目で分かるように）。払い直しの注意は do と next に残る。
+// 売り手の URL・呼び手の網の名前は文に写さない。vet402 自身が買った URL だけは、shownSellerUrl を通した 1 語として書く。ほかの掲載のホスト名だけは、形を確かめた payee.paid_to_listed_on の値を書く（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
 import { amountText, offerAmountOf } from "@/lib/answer-summary/amount";
 import { agoText, testCountsText, type AfterPayDo, type AfterPaymentSummary, type NullReason } from "@/lib/answer-summary/summary";
 import { publicChainLabel } from "@/lib/observatory/chains";
@@ -45,7 +46,7 @@ export type SummaryContext = {
   /** refund_basis.grounds に、支払いを争う理由が 1 つでもあるか。 */
   hasGrounds: boolean;
   /** この取引が vet402 自身の公開の購入なら、その事実。そうでない時と、言えない時は null。 */
-  own: { payer: string; on: string; delivered: boolean; url: "this" | "another" | "not_compared" } | null;
+  own: { payer: string; on: string; delivered: boolean; url: "this" | "another" | "not_compared"; bought: string | null } | null;
 };
 
 const COMPARE_402 = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
@@ -85,7 +86,7 @@ const noResponse = (c: { hasGrounds: boolean }): string =>
     : "refund_basis lists no reason to dispute this payment. If no usable response reached you, send the seller your request and the response you got, with refund_basis.summary.";
 
 /** 事実（Fact）を文にする。場面を足す時は facts.ts に事実を足し、ここで読みの結果を推測しない。 */
-function said(f: AfterPayFacts, chain: string, solana: boolean, ended: string): Said {
+function said(f: AfterPayFacts, chain: string, solana: boolean, ended: string, paidAt: string | null): Said {
   switch (f.payment.is) {
     case "out_of_scope":
       return yet("vet402 does not read this network, so it cannot say whether money moved.", "unknown", "Look the transaction up in an explorer of that network.");
@@ -138,11 +139,12 @@ function said(f: AfterPayFacts, chain: string, solana: boolean, ended: string): 
         "Check that the transaction hash and the payer address are yours.",
       );
     case "moved":
-      return movedText(f, chain, ended);
+      return movedText(f, chain, ended, paidAt);
   }
 }
 
-function movedText(f: AfterPayFacts, chain: string, ended: string): Said {
+function movedText(f: AfterPayFacts, chainName: string, ended: string, paidAt: string | null): Said {
+  const chain = `${chainName}${paidAt ? ` at ${paidAt}` : ""}`;
   const what =
     f.amount.is === "read" ? amountText(f.amount.value)
     : f.amount.is === "out_of_scope" ? "A payment (raw amount in payment.amount)"
@@ -212,11 +214,11 @@ function asksNowText(c: SummaryContext, moved: Said["moved"]): string {
   return `${asks}${sameTo ? "" : ` This transaction paid ${c.payment.to}, so it may be a payment to another seller.`} The terms can change over time and differ per request.`;
 }
 
-function ownText(own: NonNullable<SummaryContext["own"]>, ago: string | null): Said {
+function ownText(own: NonNullable<SummaryContext["own"]>, ago: string | null, moved: string): Said {
   const came = own.delivered ? "content came back" : "vet402 does not count it as delivered";
   return {
     answer:
-      `This transaction is vet402's own purchase of ${OWN_URL[own.url]} on ${own.on}${ago ? ` (${ago})` : ""}, and ${came}. ` +
+      `${moved} This transaction is vet402's own purchase of ${OWN_URL[own.url]}${own.bought ? ` (${own.bought})` : ""} on ${own.on}${ago ? ` (${ago})` : ""}, and ${came}. ` +
       `Unless your wallet is ${own.payer}, it is not your payment and says nothing about yours.`,
     do: "find_your_hash",
     moved: "yes",
@@ -239,7 +241,7 @@ export function afterPaySummary(c: SummaryContext): AfterPaymentSummary {
   const f = factsOf(c);
   const chain = publicChainLabel(p.network);
   const paidAt = c.paidAt.state === "read" ? c.paidAt.value : null;
-  const s = c.own ? ownText(c.own, agoText(paidAt, c.asOf)) : said(f, chain, p.network.startsWith("solana:"), noResponse(c));
+  const s = c.own ? ownText(c.own, agoText(paidAt, c.asOf), `${f.amount.is === "read" ? amountText(f.amount.value) : "A payment"} moved on ${chain}${paidAt ? ` at ${paidAt}` : ""}.`) : said(f, chain, p.network.startsWith("solana:"), noResponse(c), paidAt);
   const last = c.last.state === "read" ? c.last.value : null;
   const live = c.own ? "" : asksNowText(c, s.moved);
   const no402 = live ? NO_402_ASKS_NOW : NO_402;

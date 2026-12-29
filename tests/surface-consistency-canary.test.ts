@@ -251,6 +251,8 @@ test("誰の側かの語: 照合待ちは not sorted の語でも pending", () =
   assert.equal(sideFromWords("not sorted: vet402 unproven"), "unsorted");
   assert.equal(sideFromWords("vet402's side"), "vet402");
   assert.equal(sideFromWords("—"), null);
+  for (const label of ["offer checked · not bought · L0 pass", "offer checked · no paid test shown · L0 pass"]) assert.equal(sideFromWords(label), "not_tried", label);
+  assert.equal(sideFromWords("not bought: vet402 did not pay"), "not_bought");
 });
 
 test("記録頁: fact-subrow の Whose side は Stage 行を含まない（2026-11-14 wave1 B1）", () => {

@@ -16,10 +16,10 @@ const ID = "3f2b8c1a-9d4e-4b7a-8c2d-1e5f6a7b8c9d";
 test("L0 offer badge: pass, fail, unverified use offer checked and L0 words", () => {
   for (const word of ["pass", "fail", "unverified"] as const) {
     const b = endpointL0OfferBadge({ publishedWord: word, subject: "api.example.com", measuredOn: "2026-12-01" });
-    assert.match(b.label, /^offer checked · not bought · L0 /);
-    assert.equal(b.label, `offer checked · not bought · L0 ${word}`);
+    assert.match(b.label, /^offer checked · no paid test shown · L0 /);
+    assert.equal(b.label, `offer checked · no paid test shown · L0 ${word}`);
     assert.doesNotMatch(b.label, /settled|delivered/);
-    assert.match(b.aria, /no recorded paid attempts/);
+    assert.match(b.aria, /shows no paid attempts now/);
     assert.match(b.aria, new RegExp(`published L0 word is ${word}`));
     assert.doesNotMatch(b.aria, /latest free L0 probe/i);
   }

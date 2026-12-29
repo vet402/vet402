@@ -150,7 +150,7 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "l1_not_attempted",
     group: "l1",
     definition:
-      "l1_not_attempted means vet402 has not signed a paid attempt against this resource, so what it sells is unverified rather than refuted. When the same decision document reports spending_halted true, the missing attempt reflects vet402's own spending halt rather than anything about the seller, and facts.l1.last_attempt_at says when vet402 last looked.",
+      "l1_not_attempted means vet402 shows no paid attempt against this resource now, so what it sells is unverified rather than refuted. When the same decision document reports spending_halted true, the missing attempt reflects vet402's own spending halt rather than anything about the seller, and facts.l1.last_attempt_at says when vet402 last looked.",
   },
   {
     // 2026-09-08: settled だが有料応答が 4xx の行を n_attempts に数えるようにした

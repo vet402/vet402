@@ -91,7 +91,7 @@
   "Retries",
   "Without the journal, a call after a restart can pay twice.",
   "The default is \"same-use\": when vet402 says WARN or BLOCK, or has no record, or the seller sends no 402, safePay may pay one of up to two other sellers with the same input shape, inside maxUsd.",
-  "\"same-use\", // the default: may pay another seller with the same input shape.",
+  "\"same-use\" is the default: it may pay another seller with the same input shape.",
   "\"may_have_paid\": not known yet.",
   "\"not_paid\": nothing moved.",
   "    alternatives: result.paymentState === \"not_paid\" ? result.alternatives : [],",

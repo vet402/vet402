@@ -330,7 +330,7 @@ export default function DecisionAnswer({
   if (noBasePurchase) {
     return (
       <span className="block text-brand-lift">
-        <strong>No paid test on Base yet.</strong> vet402 has not signed a paid attempt against this URL. That is not a
+        <strong>No paid test on Base shown now.</strong> vet402 shows no paid attempt against this URL now. That is not a
         seller-side failure on this page.{" "}
         <button type="button" onClick={() => void ask()} className={`${TAP} cursor-pointer`}>
           Read the decision API

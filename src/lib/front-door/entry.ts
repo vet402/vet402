@@ -62,18 +62,18 @@ Set "method", like "POST". In the URL write " as %22. Header with a ': stop. No 
 
 ## Find a seller
 \`${FIND_CURL}\`
-\`alternatives\` delivered in the last 30 days. This is no clearance to pay. Next, call the \`url\` once unpaid for its 402, then the JSON call with \`call_with.method\` and \`network\`. As text: ${SHORT_FIND_EXAMPLE}
+\`alternatives\` delivered in the last 30 days. This is no clearance to pay. Next, call the \`url\` once unpaid for its 402, then the JSON call with \`call_with.method\` and \`network\`. Text: ${SHORT_FIND_EXAMPLE}. Jobs: /find
 
 ## After you paid
 \`curl -sL ${SITE_URL}/api/v1/after-pay -H 'content-type: application/json' -d '{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xWALLET","url":"<URL>"}'\`
-20/min. As text: ${SITE_URL}/tx/<network>/<hash>. No hash: /docs/after-payment.md
+20/min. Text: ${SITE_URL}/tx/<network>/<hash>. No hash: /docs/after-payment.md
 Follow \`summary.next\`. Whatever \`summary.do\` says, pay again only after your signed payment has expired and a later finalized block shows it unused.
 
 ## Links
 ${freeRangeSentence()}
 MCP: ${SITE_URL}/mcp
 OpenAPI: ${SITE_URL}/openapi-core.json
-API routes: ${SITE_URL}/docs/api.md
+API: ${SITE_URL}/docs/api.md
 SDK: /docs/sdk.md (Node), /docs/python.md
 Run an x402 API? ${SITE_URL}/docs/sellers.md
 `;

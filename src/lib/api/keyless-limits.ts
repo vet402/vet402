@@ -3,6 +3,7 @@
 // 入口: DECISION_KEYLESS_LIMIT、DECISION_KEYLESS_LIMIT_SINCE、DECISION_KEYLESS_WINDOW_MS、RESOLVE_KEYLESS_LIMIT、RESOLVE_KEYLESS_WINDOW_MS、DIAGNOSE_KEYLESS_LIMIT、DIAGNOSE_KEYLESS_WINDOW_MS、PAYMENT_PROOF_KEYLESS_LIMIT、PAYMENT_PROOF_KEYLESS_WINDOW_MS、AFTER_PAY_KEYLESS_LIMIT、AFTER_PAY_KEYLESS_WINDOW_MS、PAYMENT_PROOF_RPC_TIMEOUT_MS、ほか 11 個。
 // ============================================================
 import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, KEYLESS_DAILY_MCP_LIMIT, keylessDailyEnabled, overagePriceAtomic, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { MCP_DEFAULT_PER_MIN, MCP_FIND_PER_MIN } from "@/lib/mcp/public-limits";
 /**
  * 鍵なし読み取りの回数。公開文はここの値から作る（2026-10-26）。
  *
@@ -153,6 +154,25 @@ export function freeRangeSentence(): string {
     ? `Without a key, the first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} calls per IP each UTC day are free on /api/v1/check and /api/v1/decision together, up to ${keylessResolvePerMinute()} a minute. Past it, /api/v1/check answers 402 or 429: get a free key, or on 402 pay ${overagePriceUsdcLabel()} USDC on Base per call.`
     : `Without a key, /api/v1/check is free up to ${keylessResolvePerMinute()} calls a minute per IP.`;
   return `${check} /api/v1/find is free up to ${keylessResolvePerMinute()} calls a minute per IP.${keylessDailyEnabled() ? " Find, presign and after-pay have no per-day count." : ""}`;
+}
+
+/**
+ * 鍵なしの枠の、口ごとの表（2026-12-30）。1,000 と 100 が同じ枠に見えたので、口と数え方を 1 行ずつ並べる。
+ * public/llms.txt と /connect.md が同じ文字を使い、tests/free-limits-table-1230.test.ts が照合する。
+ */
+export function freeLimitsTable(): string {
+  const day = (n: string) => (keylessDailyEnabled() ? n : "no per-day count");
+  const row = (...cells: (string | number)[]) => `| ${cells.join(" | ")} |`;
+  return [
+    row("Without a key, per IP", "Each UTC day", "Each minute"),
+    row("---", "---", "---"),
+    row("GET /api/v1/check and /api/v1/decision together", day(KEYLESS_DAILY_CHECK_LIMIT_LABEL), keylessResolvePerMinute()),
+    row("GET /api/v1/find", "no per-day count", keylessResolvePerMinute()),
+    row("POST /api/v1/check/presign", "no per-day count", keylessResolvePerMinute()),
+    row("POST /api/v1/after-pay", "no per-day count", keylessAfterPayPerMinute()),
+    row("MCP check_x402_seller", "no per-day count", MCP_DEFAULT_PER_MIN),
+    row("Other MCP tools together", day(String(KEYLESS_DAILY_MCP_LIMIT)), `${MCP_DEFAULT_PER_MIN}, fewer on some (find_x402_sellers ${MCP_FIND_PER_MIN})`),
+  ].join("\n");
 }
 
 export const KEYLESS_READ_STOP = "Keyless reads of /decision can be paused by the operator.";

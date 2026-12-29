@@ -2,6 +2,8 @@
 import type { FindListing } from "@/lib/find/reads";
 import type { PayWith, PayWithReason, PayWithRecord } from "@/lib/find/pay-with";
 import { usdcAssetForNetwork } from "@/lib/observatory/chains";
+import { dollarDecimals } from "@/lib/find/price-usd";
+import { dollarAssetsOn } from "@/lib/answer-summary/amount";
 import { plainGetOf, type PlainGetVerdict } from "@/lib/find/plain-get";
 
 export const CALL_FILTER_QUERY_KEYS = ["call", "max_usd"] as const;
@@ -21,6 +23,7 @@ export type CallFilterActive = {
   /** null: 値段だけで絞る（max_usd と pay_network）。 */
   call: typeof PLAIN_GET_CALL | null;
   maxUsd: string;
+  /** 上限。絞る資産の最小単位（6 桁の USDC なら 100 万分の 1 ドル）。 */
   maxMicros: bigint;
 };
 
@@ -50,16 +53,38 @@ export function maxUsdToMicros(raw: string): bigint | null {
   return micros;
 }
 
-/** max_usd は、その鎖の USDC（usdcAssetForNetwork の表にある 6 桁の物）だけ。記号で書いても番地で書いても同じ。 */
+/** 有料の find だけ: max_usd は、その鎖の USDC（usdcAssetForNetwork の表にある 6 桁の物）だけ。記号で書いても番地で書いても同じ。 */
 export function payWithSupportsMaxUsd(pw: PayWith): boolean {
   const usdc = usdcAssetForNetwork(pw.network);
   return usdc !== null && pw.assets.some((a) => a.toLowerCase() === usdc.toLowerCase());
 }
 
-/** max_usd は USDC の額なので、pay_asset を省いた時は USDC と読む（call を送った時は今までどおり 4 つとも要る）。 */
-export function payAssetForMaxUsd(searchParams: URLSearchParams): string | null {
+/** pay_asset を省いた時の資産。その網のドル建ての資産（多くは USDC）。 */
+export function defaultDollarAsset(network: string | null | undefined): string {
+  const first = network ? dollarAssetsOn(network)[0] : undefined;
+  return first && first.symbol !== "USDC" ? first.id : "USDC";
+}
+
+/** max_usd はドルの額なので、pay_asset を省いた時はその網のドル建ての資産と読む（call を送った時は今までどおり 4 つとも要る）。 */
+export function payAssetForMaxUsd(searchParams: URLSearchParams, anyDollar = false): string | null {
   const asset = searchParams.get("pay_asset");
-  return asset === null && searchParams.has("max_usd") && !searchParams.has("call") ? "USDC" : asset;
+  if (asset !== null || !searchParams.has("max_usd") || searchParams.has("call")) return asset;
+  return anyDollar ? defaultDollarAsset(searchParams.get("pay_network")) : "USDC";
+}
+
+/**
+ * max_usd と比べられるドル建ての資産の桁。読めない資産（EURC・知らない番地）と、402 の額が小数の網（XRPL）は null。
+ * 6 桁と決めつけない: Stellar の USDC は 7 桁、BNB Chain の USD1 は 18 桁。
+ */
+export function maxUsdDecimalsOf(pw: PayWith): number | null {
+  const all = pw.assets.map((a) => dollarDecimals(pw.network, a));
+  const one = all[0] ?? null;
+  return one !== null && all.every((d) => d === one) ? one : null;
+}
+
+/** max_usd（100 万分の 1 ドル）を、その資産の最小単位にする。 */
+export function maxUnitsOf(maxMicros: bigint, decimals: number): bigint {
+  return decimals >= 6 ? maxMicros * 10n ** BigInt(decimals - 6) : maxMicros / 10n ** BigInt(6 - decimals);
 }
 
 /**
@@ -72,6 +97,8 @@ export function payAssetForMaxUsd(searchParams: URLSearchParams): string | null 
 export function parseCallFilter(
   searchParams: URLSearchParams,
   pay: { ok: true; value: PayWith | null } | { ok: false; reason: PayWithReason },
+  /** 無料の口だけ true。どの網のドル建ての資産でも受ける。有料の find が受ける物は変えない。 */
+  anyDollar = false,
 ): CallFilterParse {
   const call = searchParams.get("call");
   const maxUsd = searchParams.get("max_usd");
@@ -83,8 +110,9 @@ export function parseCallFilter(
   if (call !== null && call !== PLAIN_GET_CALL) return bad("invalid_call");
   const maxMicros = maxUsdToMicros(maxUsd);
   if (maxMicros === null) return bad("invalid_max_usd");
-  if (!payWithSupportsMaxUsd(pay.value)) return bad("max_usd_needs_usdc");
-  return { ok: true, value: { call: call === null ? null : PLAIN_GET_CALL, maxUsd, maxMicros } };
+  const decimals = anyDollar ? maxUsdDecimalsOf(pay.value) : payWithSupportsMaxUsd(pay.value) ? 6 : null;
+  if (decimals === null) return bad("max_usd_needs_usdc");
+  return { ok: true, value: { call: call === null ? null : PLAIN_GET_CALL, maxUsd, maxMicros: maxUnitsOf(maxMicros, decimals) } };
 }
 
 export type RowCallFilterReason = PlainGetVerdict | "bad_amount" | "over_max" | "keep";

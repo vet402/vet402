@@ -611,6 +611,8 @@ if (!TEST_DB) {
         "src/lib/observatory/answer-check/cron.ts",
         // J1/B4: baseline shape query reads challenge_402 + declared_schema for judges only.
         "src/lib/observatory/answer-check/baseline-fetch.ts",
+        // Compares the two columns in SQL and returns one boolean. The readers get the boolean, no value from either column.
+        "src/lib/observatory/envelope-mismatch-sql.ts",
         // 2026-12-30.1: 判定が欠けたキーの必須の印を見るために、402 の出力の schema の節と見本だけを SQL で読む。
         // 判定の中だけで使い、答えには出さない（l2-example-keys-1230.pg.test.ts「公開面に出ない」）。
         "src/lib/decision/l1-window-purchases.ts",

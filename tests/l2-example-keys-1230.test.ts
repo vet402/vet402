@@ -277,7 +277,7 @@ test("支払う前の答え: l2_example_mismatch の WARN は、欠けたキー�
   for (const t of [null, terms]) {
     const said = next(["l2_mismatch", "l2_example_mismatch"], t);
     assert.ok(said.includes(step), said);
-    assert.match(said, /Another seller: GET \/api\/v1\/find/);
+    assert.match(said, /Another seller: GET https:\/\/vet402\.com\/api\/v1\/find/);
     assert.ok(!next(["l2_mismatch", "l2_mismatch_unexplained"], t).includes(step));
   }
 });

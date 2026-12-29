@@ -15,7 +15,7 @@
           "awaiting_confirmation": 0,
           "awaiting_confirmation_since_last_delivery": 0,
           "newest_awaiting_confirmation_at": null,
-          "text": "No paid test by vet402 has returned content from this URL so far."
+          "text": "vet402 shows no paid test that returned content from this URL now."
         },
         "canonical_url": "https://block-list-check.example/weather",
         "method": "GET",
@@ -58,7 +58,7 @@
           },
           {
             "code": "l1_not_attempted",
-            "text": "vet402 has not signed a paid attempt against this URL.",
+            "text": "vet402 shows no paid attempt against this URL now.",
             "effect": "caps_at_warn",
             "max_recommendation": "WARN",
             "evidence_status": "none",
@@ -157,7 +157,7 @@
             "awaiting_confirmation": 0,
             "awaiting_confirmation_since_last_delivery": 0,
             "newest_awaiting_confirmation_at": null,
-            "text": "No paid test by vet402 has returned content from this URL so far."
+            "text": "vet402 shows no paid test that returned content from this URL now."
           },
           "canonical_url": "https://block-list-check.example/weather",
           "method": "GET",
@@ -200,7 +200,7 @@
             },
             {
               "code": "l1_not_attempted",
-              "text": "vet402 has not signed a paid attempt against this URL.",
+              "text": "vet402 shows no paid attempt against this URL now.",
               "effect": "caps_at_warn",
               "max_recommendation": "WARN",
               "evidence_status": "none",
@@ -292,7 +292,7 @@
                 "awaiting_confirmation": 0,
                 "awaiting_confirmation_since_last_delivery": 0,
                 "newest_awaiting_confirmation_at": null,
-                "text": "No paid test by vet402 has returned content from this URL so far."
+                "text": "vet402 shows no paid test that returned content from this URL now."
               },
               "rules_version": "2026-12-25.1",
               "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001"
@@ -363,7 +363,7 @@
           "awaiting_confirmation": 0,
           "awaiting_confirmation_since_last_delivery": 0,
           "newest_awaiting_confirmation_at": null,
-          "text": "No paid test by vet402 has returned content from this URL so far."
+          "text": "vet402 shows no paid test that returned content from this URL now."
         },
         "canonical_url": "https://block-list-check.example/weather",
         "method": "GET",
@@ -406,7 +406,7 @@
           },
           {
             "code": "l1_not_attempted",
-            "text": "vet402 has not signed a paid attempt against this URL.",
+            "text": "vet402 shows no paid attempt against this URL now.",
             "effect": "caps_at_warn",
             "max_recommendation": "WARN",
             "evidence_status": "none",
@@ -555,7 +555,7 @@
             "awaiting_confirmation": 0,
             "awaiting_confirmation_since_last_delivery": 0,
             "newest_awaiting_confirmation_at": null,
-            "text": "No paid test by vet402 has returned content from this URL so far."
+            "text": "vet402 shows no paid test that returned content from this URL now."
           },
           "canonical_url": "https://block-list-check.example/weather",
           "method": "GET",
@@ -598,7 +598,7 @@
             },
             {
               "code": "l1_not_attempted",
-              "text": "vet402 has not signed a paid attempt against this URL.",
+              "text": "vet402 shows no paid attempt against this URL now.",
               "effect": "caps_at_warn",
               "max_recommendation": "WARN",
               "evidence_status": "none",
@@ -712,7 +712,7 @@
                 "awaiting_confirmation": 0,
                 "awaiting_confirmation_since_last_delivery": 0,
                 "newest_awaiting_confirmation_at": null,
-                "text": "No paid test by vet402 has returned content from this URL so far."
+                "text": "vet402 shows no paid test that returned content from this URL now."
               },
               "rules_version": "2026-12-25.1",
               "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001"
@@ -805,7 +805,7 @@
           "awaiting_confirmation": 0,
           "awaiting_confirmation_since_last_delivery": 0,
           "newest_awaiting_confirmation_at": null,
-          "text": "No paid test by vet402 has returned content from this URL so far."
+          "text": "vet402 shows no paid test that returned content from this URL now."
         },
         "canonical_url": "https://block-list-pair.example/x",
         "method": "GET",
@@ -848,7 +848,7 @@
           },
           {
             "code": "l1_not_attempted",
-            "text": "vet402 has not signed a paid attempt against this URL.",
+            "text": "vet402 shows no paid attempt against this URL now.",
             "effect": "caps_at_warn",
             "max_recommendation": "WARN",
             "evidence_status": "none",
@@ -954,7 +954,7 @@
             "awaiting_confirmation": 0,
             "awaiting_confirmation_since_last_delivery": 0,
             "newest_awaiting_confirmation_at": null,
-            "text": "No paid test by vet402 has returned content from this URL so far."
+            "text": "vet402 shows no paid test that returned content from this URL now."
           },
           "canonical_url": "https://block-list-pair.example/x",
           "method": "GET",
@@ -997,7 +997,7 @@
             },
             {
               "code": "l1_not_attempted",
-              "text": "vet402 has not signed a paid attempt against this URL.",
+              "text": "vet402 shows no paid attempt against this URL now.",
               "effect": "caps_at_warn",
               "max_recommendation": "WARN",
               "evidence_status": "none",
@@ -1096,7 +1096,7 @@
                 "awaiting_confirmation": 0,
                 "awaiting_confirmation_since_last_delivery": 0,
                 "newest_awaiting_confirmation_at": null,
-                "text": "No paid test by vet402 has returned content from this URL so far."
+                "text": "vet402 shows no paid test that returned content from this URL now."
               },
               "rules_version": "2026-12-25.1",
               "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000002"
@@ -1524,7 +1524,7 @@
                 "awaiting_confirmation": 0,
                 "awaiting_confirmation_since_last_delivery": 0,
                 "newest_awaiting_confirmation_at": null,
-                "text": "No paid test by vet402 has returned content from this URL so far."
+                "text": "vet402 shows no paid test that returned content from this URL now."
               },
               "rules_version": "2026-12-25.1",
               "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000002",
@@ -1599,7 +1599,7 @@
           "awaiting_confirmation": 0,
           "awaiting_confirmation_since_last_delivery": 0,
           "newest_awaiting_confirmation_at": null,
-          "text": "No paid test by vet402 has returned content from this URL so far."
+          "text": "vet402 shows no paid test that returned content from this URL now."
         },
         "canonical_url": "https://block-list-nopay.example/x",
         "method": "GET",
@@ -1642,7 +1642,7 @@
           },
           {
             "code": "l1_not_attempted",
-            "text": "vet402 has not signed a paid attempt against this URL.",
+            "text": "vet402 shows no paid attempt against this URL now.",
             "effect": "caps_at_warn",
             "max_recommendation": "WARN",
             "evidence_status": "none",
@@ -1741,7 +1741,7 @@
             "awaiting_confirmation": 0,
             "awaiting_confirmation_since_last_delivery": 0,
             "newest_awaiting_confirmation_at": null,
-            "text": "No paid test by vet402 has returned content from this URL so far."
+            "text": "vet402 shows no paid test that returned content from this URL now."
           },
           "canonical_url": "https://block-list-nopay.example/x",
           "method": "GET",
@@ -1784,7 +1784,7 @@
             },
             {
               "code": "l1_not_attempted",
-              "text": "vet402 has not signed a paid attempt against this URL.",
+              "text": "vet402 shows no paid attempt against this URL now.",
               "effect": "caps_at_warn",
               "max_recommendation": "WARN",
               "evidence_status": "none",
@@ -1876,7 +1876,7 @@
                 "awaiting_confirmation": 0,
                 "awaiting_confirmation_since_last_delivery": 0,
                 "newest_awaiting_confirmation_at": null,
-                "text": "No paid test by vet402 has returned content from this URL so far."
+                "text": "vet402 shows no paid test that returned content from this URL now."
               },
               "rules_version": "2026-12-25.1",
               "record_url": "https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000004"
@@ -2320,7 +2320,7 @@
         "awaiting_confirmation": 0,
         "awaiting_confirmation_since_last_delivery": 0,
         "newest_awaiting_confirmation_at": null,
-        "text": "No paid test by vet402 has returned content from this URL so far."
+        "text": "vet402 shows no paid test that returned content from this URL now."
       },
       "subject": {
         "type": "resource",
@@ -2378,7 +2378,7 @@
         },
         {
           "code": "l1_not_attempted",
-          "text": "vet402 has not signed a paid attempt against this URL.",
+          "text": "vet402 shows no paid attempt against this URL now.",
           "effect": "caps_at_warn",
           "max_recommendation": "WARN",
           "evidence_status": "none",

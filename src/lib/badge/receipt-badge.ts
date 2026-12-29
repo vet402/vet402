@@ -165,7 +165,7 @@ export function endpointReceiptBadge(input: ReceiptBadgeInput): ReceiptBadge {
       label: "not yet measured",
       sublabel,
       color: GREY,
-      aria: `vet402: this endpoint has no recorded paid attempts yet. A fact about vet402 coverage, not about the endpoint. ${MEASUREMENT_FOOTER}.${sublabel ? ` (${sublabel})` : ""}`,
+      aria: `vet402: this endpoint shows no paid attempts now. A fact about vet402 coverage, not about the endpoint. ${MEASUREMENT_FOOTER}.${sublabel ? ` (${sublabel})` : ""}`,
     };
   }
 

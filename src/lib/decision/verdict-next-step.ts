@@ -24,7 +24,7 @@ export function verdictNextStep(
     }
     if (reasonCodes?.includes("l1_not_attempted")) {
       const probe = reasonCodes.includes("l0_pass") ? " An unpaid probe returned a valid 402." : "";
-      return `vet402 has no paid test of this listing on record.${probe} Hold the payment until a person decides, or pick a seller with a record.`;
+      return `vet402 shows no paid test of this listing now.${probe} Hold the payment until a person decides, or pick a seller with a record.`;
     }
     if (reasonCodes?.includes("l2_example_mismatch")) {
       return "The latest delivered body lacks keys that the seller's output example shows. Hold the payment until a person decides, or pick another URL.";
@@ -47,4 +47,4 @@ export const NO_RECORD_STEP =
 
 /** 人が読む画面（/check とホームの貼り付け欄）の文。 */
 export const NO_RECORD_NEXT =
-  "This is not a BLOCK. It means vet402 has not paid it yet." as const;
+  "This is not a BLOCK. It means vet402 shows no paid test of it now." as const;

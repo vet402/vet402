@@ -123,51 +123,51 @@ type Want = { answer: string; next: string; do: "do_not_pay_again" | "do_not_pay
 const SCENES: Record<string, [Scene, Want]> = {
   "受取先も額も記録と同じ": [
     { chain: pay(7000n) },
-    { answer: "0.007 USDC moved on Base to a recipient this listing names, and the amount equals the 0.007 USDC of vet402's last delivered purchase here.", next: CLOSE, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "same" },
+    { answer: "0.007 USDC moved on Base at 2026-12-26T00:08:22.000Z to a recipient this listing names, and the amount equals the 0.007 USDC of vet402's last delivered purchase here.", next: CLOSE, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "same" },
   ],
   "額が記録より少ない": [
     { chain: pay(3000n) },
-    { answer: `0.003 USDC moved on Base to a recipient this listing names, ${LOWER}`, next: `${COMPARE} ${UNSEEN}${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.003 USDC", to: SELLER, vs: "lower" },
+    { answer: `0.003 USDC moved on Base at 2026-12-26T00:08:22.000Z to a recipient this listing names, ${LOWER}`, next: `${COMPARE} ${UNSEEN}${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.003 USDC", to: SELLER, vs: "lower" },
   ],
   "額が記録より多い": [
     { chain: pay(1_070_000n) },
-    { answer: "1.07 USDC moved on Base to a recipient this listing names, and the amount is higher than the 0.007 USDC of vet402's last delivered purchase here.", next: `${COMPARE} ${UNSEEN}${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "1.07 USDC", to: SELLER, vs: "higher" },
+    { answer: "1.07 USDC moved on Base at 2026-12-26T00:08:22.000Z to a recipient this listing names, and the amount is higher than the 0.007 USDC of vet402's last delivered purchase here.", next: `${COMPARE} ${UNSEEN}${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "1.07 USDC", to: SELLER, vs: "higher" },
   ],
   "受取先が違い、額も少ない": [
     { chain: pay(3000n, STRANGER) },
-    { answer: `0.003 USDC moved on Base to an address this listing does not name now, ${LOWER}`, next: `${COMPARE} If they match, ask the seller of the URL you called for the response. If they differ, check that this hash is your payment, then send refund_basis.summary to the seller of the URL you called.${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.003 USDC", to: STRANGER, vs: "lower" },
+    { answer: `0.003 USDC moved on Base at 2026-12-26T00:08:22.000Z to an address this listing does not name now, ${LOWER}`, next: `${COMPARE} If they match, ask the seller of the URL you called for the response. If they differ, check that this hash is your payment, then send refund_basis.summary to the seller of the URL you called.${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.003 USDC", to: STRANGER, vs: "lower" },
   ],
   "掲載が払った網の受取先を持たない": [
     { chain: pay(3000n), accepts: [{ network: POLYGON, pay_to: SELLER, asset: null }], last: null, counts: null },
-    { answer: "0.003 USDC moved on Base, a network this listing names no recipient on now.", next: `${COMPARE} If they match, ask the seller of the URL you called for the response. If they differ, check that this hash is your payment, then send refund_basis.summary to the seller of the URL you called.${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.003 USDC", to: SELLER, vs: "not_compared" },
+    { answer: "0.003 USDC moved on Base at 2026-12-26T00:08:22.000Z, a network this listing names no recipient on now.", next: `${COMPARE} If they match, ask the seller of the URL you called for the response. If they differ, check that this hash is your payment, then send refund_basis.summary to the seller of the URL you called.${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.003 USDC", to: SELLER, vs: "not_compared" },
   ],
   "vet402 も払った前の受取先": [
     { chain: pay(7000n, EARLIER) },
-    { answer: "0.007 USDC moved on Base to an earlier recipient of this listing that vet402 also paid, and the amount equals the 0.007 USDC of vet402's last delivered purchase here.", next: CLOSE, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: EARLIER, vs: "same" },
+    { answer: "0.007 USDC moved on Base at 2026-12-26T00:08:22.000Z to an earlier recipient of this listing that vet402 also paid, and the amount equals the 0.007 USDC of vet402's last delivered purchase here.", next: CLOSE, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: EARLIER, vs: "same" },
   ],
   "別の資産": [
     { chain: pay(7000n, SELLER, { asset: EURC }) },
-    { answer: "0.007 EURC moved on Base to a recipient this listing names, in an asset the listing does not name or writes differently.", next: `Do not pay again. Compare payment.asset with the asset in the 402 you accepted. ${UNSEEN}${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.007 EURC", to: SELLER, vs: "not_compared" },
+    { answer: "0.007 EURC moved on Base at 2026-12-26T00:08:22.000Z to a recipient this listing names, in an asset the listing does not name or writes differently.", next: `Do not pay again. Compare payment.asset with the asset in the 402 you accepted. ${UNSEEN}${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.007 EURC", to: SELLER, vs: "not_compared" },
   ],
   "vet402 の記録が無い出品": [
     { chain: pay(7000n), last: null, counts: null },
-    { answer: "0.007 USDC moved on Base to a recipient this listing names.", next: CLOSE, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "not_compared" },
+    { answer: "0.007 USDC moved on Base at 2026-12-26T00:08:22.000Z to a recipient this listing names.", next: CLOSE, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "not_compared" },
   ],
   "掲載が無い": [
     { chain: pay(7000n), accepts: null },
-    { answer: "0.007 USDC moved on Base, and vet402 has no listing to compare it with.", next: `${COMPARE} ${UNSEEN}${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "not_compared" },
+    { answer: "0.007 USDC moved on Base at 2026-12-26T00:08:22.000Z, and vet402 has no listing to compare it with.", next: `${COMPARE} ${UNSEEN}${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "not_compared" },
   ],
   "掲載に受取先の宣言が無い": [
     { chain: pay(7000n), accepts: [] },
-    { answer: "0.007 USDC moved on Base, and this listing names no recipient to compare with. Also the amount equals the 0.007 USDC of vet402's last delivered purchase here.", next: `${COMPARE} ${UNSEEN}${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "same" },
+    { answer: "0.007 USDC moved on Base at 2026-12-26T00:08:22.000Z, and this listing names no recipient to compare with. Also the amount equals the 0.007 USDC of vet402's last delivered purchase here.", next: `${COMPARE} ${UNSEEN}${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "same" },
   ],
   "同じ受取先を複数の出品が掲げる": [
     { chain: pay(7000n), noUrl: true, extra: { listingsByPayee: async () => ["https://s.example/1", "https://s.example/2"].map((u, i) => listing(u, [{ network: BASE, pay_to: SELLER, asset: null }], `${OBS.slice(0, -1)}${i}`)) } },
-    { answer: "0.007 USDC moved on Base to a recipient that several listings name.", next: "Do not pay again. Ask again with url, the address you paid, to compare it with one listing.", do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "not_compared" },
+    { answer: "0.007 USDC moved on Base at 2026-12-26T00:08:22.000Z to a recipient that several listings name.", next: "Do not pay again. Ask again with url, the address you paid, to compare it with one listing.", do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "not_compared" },
   ],
   "同じ宛先への 2 本": [
     { chain: [...pay(3000n), ...pay(4000n)] },
-    { answer: "0.004 USDC, one of several transfers to one address, moved on Base to a recipient this listing names.", next: CLOSE, do: "do_not_pay_again", moved: "yes", amount: "0.004 USDC", to: SELLER, vs: "not_compared" },
+    { answer: "0.004 USDC, one of several transfers to one address, moved on Base at 2026-12-26T00:08:22.000Z to a recipient this listing names.", next: CLOSE, do: "do_not_pay_again", moved: "yes", amount: "0.004 USDC", to: SELLER, vs: "not_compared" },
   ],
   "宛先の違う 2 本": [
     { chain: [...pay(9000n), ...pay(1000n, FEE)] },
@@ -199,7 +199,7 @@ const SCENES: Record<string, [Scene, Want]> = {
   ],
   "掲載の読みが時間内に終わらない": [
     { chain: pay(7000n), extra: { listingsByUrl: hang, budgetMs: 60 } },
-    { answer: "0.007 USDC moved on Base, and vet402 did not finish comparing the recipient.", next: `${COMPARE} Ask again in 30 seconds for the comparison.${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "not_compared" },
+    { answer: "0.007 USDC moved on Base at 2026-12-26T00:08:22.000Z, and vet402 did not finish comparing the recipient.", next: `${COMPARE} Ask again in 30 seconds for the comparison.${NO_402}`, do: "do_not_pay_again", moved: "yes", amount: "0.007 USDC", to: SELLER, vs: "not_compared" },
   ],
 };
 

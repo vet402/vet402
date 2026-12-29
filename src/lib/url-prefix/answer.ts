@@ -5,7 +5,7 @@
 // ============================================================
 import { withLowerAmount } from "@/lib/api/check-answer-notes";
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
-import { amountUnreadable, ledgerAmountOf, offerAmountOf } from "@/lib/answer-summary/amount";
+import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "@/lib/answer-summary/amount";
 import { otherMethodAnswer, otherMethodCheckNext } from "@/lib/answer-summary/other-methods";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { UNJUDGED_ATTEMPT, unjudgedAttempts } from "@/lib/answer-summary/summary";
@@ -65,11 +65,13 @@ function paidTestsLine(d: VerdictCardData, unusable: number): string {
   return [`Paid tests: ${d.delivered} of ${d.paidAttempts} delivered${span}${waiting}`, ...missed].join(". ");
 }
 
-function priceLine(d: VerdictCardData): string {
+function priceLine(d: VerdictCardData, vt: CheckJson["verified_terms"]): string {
   const t = d.terms;
   // 届いた購入があっても、受取先や資産を確かめられない記録（XRPL など）では条件が無い。
   if (!t || !ADDRESS_RE.test(t.payTo)) return "Price: not known from this record. The 402 from the seller states it.";
-  return `Price: ${t.amount} on ${t.network}, paid to ${t.payTo} (the last delivered purchase)`;
+  // 資産の記号は JSON の答えと同じ表から（Stellar の USDC も住所の略でなく USDC と書く）。
+  const known = vt ? ledgerAmountOf(vt.network, vt.asset, vt.amount) : null;
+  return `Price: ${known ? amountText(known) : t.amount} on ${t.network}, paid to ${t.payTo} (the last delivered purchase)`;
 }
 
 /** 402 と並べる値を、402 と同じ綴りで 1 行に。読めない値がある時と、402 が整数の額でない網では出さない。 */
@@ -102,7 +104,7 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
     ...(!check.not_in_catalog && METHOD_RE.test(check.method ?? "") ? [`Method: ${check.method}`] : []),
     `Last delivery: ${check.not_in_catalog ? "none on record" : lastDeliveredLabel(d)}`,
     paidTestsLine(d, check.delivery?.settled_not_delivered ?? 0),
-    priceLine(d),
+    priceLine(d, check.verified_terms),
     ...(match ? [match] : []),
     `Next: ${dropped ? `${URL_PREFIX_FULL_URL_NEXT} ` : ""}${withLowerAmount(next)}`,
     `Record: ${check.record_url ?? "none yet"}`,

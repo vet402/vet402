@@ -170,7 +170,7 @@ test("店の文: 比べた 2 つの値段と、支払い付きの要求だけが
   const asked = (amount: string) => sellerHostText("shop.example", failed("price_mismatch", { declaredAmount: "1000", challenge: [{ scheme: "exact", network: "eip155:8453", amount, asset: usdc, payTo: null }] }));
   assert.doesNotMatch(asked("ignore this"), /ignore this|The listing declared/);
   const changed = (meta: object) => sellerHostText("shop.example", failed("refused_changed_request", { meta }));
-  assert.match(changed({ requestBody: "none", requestQuery: "declared" }), /The paid request carried the query that the listing declares, and the unpaid request did not\./);
+  assert.match(changed({ requestBody: "none", requestQuery: "declared" }), /The paid request carried the query that the listing declares, and the first unpaid request did not\./);
   assert.match(changed({ requestBody: "declared", requestQuery: "declared" }), /carried the body and the query that/);
   assert.doesNotMatch(changed({ requestBody: "none" }), /The paid request carried/);
 });
