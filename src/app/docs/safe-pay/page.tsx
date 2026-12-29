@@ -126,6 +126,10 @@ export default function SafePayDocsPage() {
             <a href="https://vet402.com/docs/sdk-program.md" className="underline">
               sdk-program.md
             </a>
+            . Python:{" "}
+            <a href="https://vet402.com/docs/python.md" className="underline">
+              python.md
+            </a>
             .
           </p>
           <p className="text-[0.8125rem] text-brand">{FALLBACK_NOTE}</p>
