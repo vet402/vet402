@@ -45,7 +45,7 @@ export const SERVER_INSTRUCTIONS =
 /** /mcp/pay の instructions。ここに無い道具の名前は出さない。 */
 export const PAY_ENTRY_INSTRUCTIONS =
   "vet402 pays x402 URLs and keeps what happened: whether money moved, whether content came back, and the transaction. " +
-  "The order: find_x402_sellers to pick a seller, check_x402_seller on its URL, then follow summary. Pay with your own wallet only when the 402 you hold matches the record and is under your own limit. After the payment: check_after_payment. " +
+  "The order: find_x402_sellers to pick a seller, call its URL once without paying to get its 402, check_x402_seller with network, pay_to, asset and amount from that 402, then follow summary. Pay with your own wallet only when the 402 you hold matches the record (a lower amount is fine) and is under your own limit. After the payment: check_after_payment. " +
   "Without a key, calls to tools other than check_x402_seller count toward the free calls of the IP for the UTC day, in one count with https://vet402.com/mcp. Start with summary when the answer has one: do says what to do and next says how. " +
   "Answers here are a short form, and more says where the full record is when the REST API has it. " +
   "https://vet402.com/mcp has these tools and others, such as asking a person to approve a payment. " +

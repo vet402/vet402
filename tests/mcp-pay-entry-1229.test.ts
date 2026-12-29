@@ -63,11 +63,12 @@ const SENT = { network: BASE, pay_to: PAYEE, asset: USDC, amount: "10000" };
 const TX = `0x${"ab".repeat(32)}`;
 const TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
-/** elsewhere: 同じ URL の Solana の出品は BLOCK で、Base の掲載に届いた購入は Polygon で払った物。未購入の出品も 1 つある。 */
-type Scene = { verdict?: "ALLOW" | "WARN" | "BLOCK"; known?: boolean; down?: boolean; elsewhere?: boolean };
+/** unbought: 届いた購入が無く、目録の条件だけがある。
+ *  elsewhere: 同じ URL の Solana の出品は BLOCK で、Base の掲載に届いた購入は Polygon で払った物。未購入の出品も 1 つある。 */
+type Scene = { verdict?: "ALLOW" | "WARN" | "BLOCK"; known?: boolean; down?: boolean; elsewhere?: boolean; unbought?: boolean };
 const SIBLING = "00000000-0000-4000-8000-000000000002";
 const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
-function deps({ verdict = "ALLOW", known = true, down = false, elsewhere = false }: Scene = {}): McpDeps {
+function deps({ verdict = "ALLOW", known = true, down = false, elsewhere = false, unbought = false }: Scene = {}): McpDeps {
   const broken = async () => { throw new Error("db down"); };
   const code = { ALLOW: "l1_delivered", WARN: "l1_stale", BLOCK: "l1_settled_no_delivery" }[verdict];
   const listing = {
@@ -82,8 +83,8 @@ function deps({ verdict = "ALLOW", known = true, down = false, elsewhere = false
       recommendation: req?.observatoryId === SIBLING ? "BLOCK" : verdict, reason_codes: [code],
       reasons: [{ code, text: `Reason text for ${code}.`, effect: { ALLOW: "none", WARN: "caps_at_warn", BLOCK: "sets_block" }[verdict], max_recommendation: verdict, evidence_status: "none", evidence: [] }],
       facts: { l0: { status: "pass", observed_at: null, dialect: null, fail_reason: null }, l1: { n_attempts: 2, n_delivered: 2, n_settled: 2, last_attempt_at: null }, l2: { status: "undeclared" }, payees: [PAYEE] },
-      rules_version: "test", verified_terms: { ...TERMS, purchase_id: "p1", protocol: "x402" },
-      verified_pay_to_by_network: [{ network: BASE, pay_to: PAYEE, verified_at: TERMS.verified_at, purchase_id: "p1" }],
+      rules_version: "test", verified_terms: unbought ? null : { ...TERMS, purchase_id: "p1", protocol: "x402" },
+      verified_pay_to_by_network: unbought ? [] : [{ network: BASE, pay_to: PAYEE, verified_at: TERMS.verified_at, purchase_id: "p1" }],
       scoredAt: "2026-12-28T00:00:00.000Z", freshness: { l0: null, l1: null, l2: null }, spending_halted: false, evidence_age: null,
     }),
     l1Purchases: async () => [],
@@ -97,6 +98,7 @@ function deps({ verdict = "ALLOW", known = true, down = false, elsewhere = false
           listingDetails: async (ids: readonly string[]) => new Map(ids.map((id) => [id, { declared: null, deliveredByNetwork: { "eip155:137": 9 }, lastDeliveredAt: null }])),
         }
       : {}),
+    ...(unbought ? { listingDetails: async (ids: readonly string[]) => new Map(ids.map((id) => [id, { declared: null, deliveredByNetwork: {}, lastDeliveredAt: null, terms: { network: BASE, asset: USDC, amount: "10000", pay_to: PAYEE, raw_accepts: null } }])) } : {}),
     afterPay: () => ({
       now: () => new Date("2026-12-28T00:00:00.000Z"),
       proof: (input: never) =>
@@ -142,9 +144,11 @@ test("instructions: この入口に無い道具の名前を出さず、上限と
   const [full, pay] = [(await send("/api/mcp", init)).json!.result as Json, (await send("/api/mcp/pay", init)).json!.result as Json];
   const { instructions: said, ...rest } = pay;
   const { instructions: _full, ...fullRest } = full;
-  void _full;
   assert.deepEqual(rest, fullRest);
   for (const t of mcpToolList()) if (!PAY_ENTRY.tools!.has(t.name)) assert.ok(!String(said).includes(t.name), t.name);
+  // 買う前後の順番は /mcp と同じ文（先に払わずに 402 を取り、その条件を渡して確かめる）。
+  const order = /The order: find_x402_sellers .*? is under your own limit\./.exec(String(_full))?.[0];
+  assert.ok(order && String(said).includes(order), String(said));
   assert.match(String(said), /count toward the free calls.*in one count with https:\/\/vet402\.com\/mcp\./);
 });
 
@@ -177,6 +181,21 @@ test("check_x402_seller: 判定・理由・次の一手が /mcp と同じで、�
     assert.match(String(p.more), /^This is a short form\. .*GET https:\/\/vet402\.com\/api\/v1\/check\?url=/, name);
     assert.match(String(p.more), /does not compare the pay_to, asset and amount you sent: GET /, name);
     assert.doesNotMatch(JSON.stringify(p), /structuredContent/, name);
+  }
+});
+
+test("check_x402_seller: 目録だけの条件（listed_terms）と、クエリの違いの note が付く答えも返す", async () => {
+  const cases: [string, Scene, Json, string][] = [
+    ["届いた購入が無い", { verdict: "WARN", unbought: true }, { url: URL_A, network: BASE }, "listed_terms"],
+    ["クエリつきの URL", {}, { url: `${URL_A}?city=tokyo` }, "note"],
+  ];
+  for (const [name, scene, args, field] of cases) {
+    setMcpDepsForTest(deps(scene));
+    const [full, pay] = [await call("/api/mcp", "check_x402_seller", args), await call("/api/mcp/pay", "check_x402_seller", args)];
+    assert.notEqual(pay.result?.isError, true, `${name}: ${JSON.stringify(pay.json)}`);
+    const [f, p] = [full.result!.structuredContent!, pay.result!.structuredContent!];
+    assert.ok(f[field], name);
+    assert.deepEqual([p[field], p.recommendation, p.summary], [f[field], f.recommendation, f.summary], name);
   }
 });
 

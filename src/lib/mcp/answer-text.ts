@@ -128,14 +128,14 @@ const compactMore = (text: string): string =>
 /** compactAnswer が出しうる最上位の欄（tests/mcp-pay-entry-1229.test.ts が、実際に出る欄と一致すると確かめる）。 */
 export const COMPACT_FIELDS: Readonly<Record<string, readonly string[]>> = {
   check_x402_seller: [
-    "summary", "canonical_url", "recommendation", "listing_recommendation", "reason_codes", "reasons", "verified_terms", "record_url", "as_of", "call_with",
+    "summary", "canonical_url", "recommendation", "listing_recommendation", "reason_codes", "reasons", "verified_terms", "listed_terms", "note", "record_url", "as_of", "call_with",
     "not_in_catalog", "network_unmatched", "delivered_on_network", "other_methods", "alternatives", "verified_pay_to_by_network", "pay_to_flags",
     "next_action", "diagnose_url", "same_resource_listings", "related_listings", "more",
   ],
   check_after_payment: ["summary", "payment", "payee", "delivery", "refund_basis", "as_of", "more"],
   find_x402_sellers: [
     "note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "no_match", "excluded_block",
-    "sellers", "untested", "more_sellers", "more_sellers_note", "more_sellers_urls", "next_action", "truncated", "more",
+    "sellers", "untested", "more_sellers", "more_sellers_note", "more_sellers_urls", "fewer_than_limit", "next_action", "truncated", "truncated_fields", "more",
   ],
 };
 
