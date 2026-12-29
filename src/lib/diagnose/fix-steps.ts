@@ -9,6 +9,7 @@ export const FIX_STEPS: Record<CheckId, Partial<Record<"fail" | "warn" | "info",
     fail: "Return x402Version 1 or 2 with at least one accept in the x402 challenge.",
   },
   header_body: {
+    warn: "Send a 402 body shorter than 64 KB.",
     fail: "Put every offer in the response body into the Payment-Required header too, with the same scheme, amount, asset, network, payTo, and resource.",
   },
   resource_url: {

@@ -130,6 +130,8 @@ export async function diagnoseLive(input: DiagnoseLiveInput): Promise<DiagnoseLi
       bodyText,
       catalog,
       readiness,
+      // 先頭の BOM（3 バイト）は文字列にする時に落ちる。
+      bodyCut: Buffer.byteLength(bodyText) >= DIAGNOSE_BODY_CAP_BYTES - 3,
     };
     return {
       ok: true,

@@ -108,6 +108,8 @@ export type JudgeInput = {
   now: Date;
   catalog: DiagnoseCatalog | null;
   readiness?: Record<string, Readiness>;
+  /** 本文が読む上限を超えて、途中までしか読めていない。 */
+  bodyCut?: boolean;
   /** 呼び手が払う網（CAIP-2）。2 つの提示の欄だけをその網に絞る。判定と検査は 402 の全部のまま。 */
   network?: string;
 };
@@ -453,8 +455,10 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
 
   const body = parseChallengeText(input.bodyText);
   const header = headerChallenge(input.headers);
-  const headerStatus =
+  const compared =
     header.present && bodyOffersUnclear(body) ? "fail" : headerBodyStatus(input.bodyText, body, header, bodyOffersInHeader);
+  // 途中までしか読めていない本文は、比べたことにしない。
+  const headerStatus = compared === "pass" && header.present && input.bodyCut ? "warn" : compared;
   // When the PAYMENT-REQUIRED header agrees with the body, judge the header: a seller serving both versions
   // spells the body in v1 (network "base") and the header in v2 (CAIP-2), and a v2 client pays from the header.
   const headerAgrees = headerStatus === "pass" && header.parsed?.versionOk === true && (header.parsed.accepts.length ?? 0) > 0;

@@ -252,6 +252,22 @@ test("a recipient account named only in the header is read too", async () => {
   assert.ok(read.some((url) => url !== SELLER), read.join(" "));
 });
 
+test("a body longer than the cap is a warning, not an agreement", async () => {
+  for (const [lead, expected] of [["", "warn"], ["\uFEFF", "warn"]] as const) {
+    const long = lead + challenge([accept({ payTo: PAY_2, extra: { note: "x".repeat(DIAGNOSE_BODY_CAP_BYTES) } })]);
+    const result = await diagnoseLive({
+      url: SELLER,
+      dbPresent: false,
+      resolve: async () => [{ address: "93.184.216.34", family: 4 }],
+      fetchImpl: (async () => new Response(long, { status: 402, headers: headerOf(challenge([accept()])) })) as never,
+    });
+    assert.ok(result.ok);
+    assert.equal(one(result.body, "header_body"), expected);
+    assert.equal(result.body.verdict, "WARN");
+    assert.equal(result.body.recommended_accept?.payTo, PAY);
+  }
+});
+
 test("the approval payment still asks for the same offers in the header and the body", () => {
   const pay = (accepts: unknown[]) =>
     challengeAcceptsForPay({ httpStatus: 402, headers: headerOf(challenge(TWO())), bodyText: challenge(accepts), requestedUrl: SELLER });
