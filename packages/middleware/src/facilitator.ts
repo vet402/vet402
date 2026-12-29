@@ -191,7 +191,7 @@ const NOT_A_BLOCK_REASON: ReadonlySet<unknown> = new Set([
   "l1_empty_2xx_settlement_unknown", "l1_paid_result_unseen", "l1_not_counted_vet402_side", "l1_not_counted_held",
   "l1_not_counted_no_charge", "l1_not_counted_unproven", "l1_not_counted_unconfirmed", "l1_waived_by_operator",
   "seller_refunded_failures", "l2_conform", "l2_conform_no_required_keys", "l2_conform_binary_media", "l2_undeclared",
-  "l2_not_checked", "l2_mismatch_unexplained", "offer_drifting", "payto_changed_unverified", "payto_changed_declared",
+  "l2_not_checked", "l2_example_mismatch", "l2_mismatch_unexplained", "offer_drifting", "payto_changed_unverified", "payto_changed_declared",
   "dialect_mismatch", "data_thin",
 ]);
 
