@@ -31,7 +31,7 @@ These paid routes accept cross-origin browser requests: they answer the prefligh
 # After x402 payment, you know the payer wallet
 PAYER=0x1234567890123456789012345678901234567890
 
-curl -s -H "Authorization: Bearer $VOUCH_API_KEY" \
+curl -sL -H "Authorization: Bearer $VOUCH_API_KEY" \
   "https://vet402.com/api/v1/wallets/${PAYER}/score" | jq .
 ```
 
@@ -113,7 +113,7 @@ Whitelisted wallets get score floor 80; WARN can be promoted to ALLOW.
 Before a batch job touches many agents:
 
 ```bash
-curl -X POST -H "Authorization: Bearer $VOUCH_API_KEY" \
+curl -sL -X POST -H "Authorization: Bearer $VOUCH_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"agents":[{"agentId":"1"},{"agentId":"2","wallet":"0x..."}]}' \
   https://vet402.com/api/v1/scores/batch
@@ -145,7 +145,7 @@ See [MCP setup](./mcp-setup.md).
 After x402 verifies payment, POST an attestation so settlement history counts in the score (the weights are at https://vet402.com/docs/api):
 
 ```bash
-curl -X POST https://vet402.com/api/v1/payments/x402 \
+curl -sL -X POST https://vet402.com/api/v1/payments/x402 \
   -H "Authorization: Bearer $VOUCH_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
