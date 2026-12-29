@@ -574,7 +574,8 @@ test("the spend rules file shown on the page is one the server accepts", async (
 test("the prompt an agent gets names the local server, asks before buying, and never asks for a key", async () => {
   const { AGENT_SETUP_PROMPT } = await import("@/lib/home/agent-prompt");
   const v = (JSON.parse(readFileSync("packages/mcp-server/package.json", "utf8")) as { version: string }).version;
-  assert.ok(AGENT_SETUP_PROMPT.includes(`npx -y -p viem -p @vet402/mcp-server@${v} vet402-mcp`));
+  assert.ok(AGENT_SETUP_PROMPT.includes(`cd ~ && exec npx -y -p viem -p @vet402/mcp-server@${v} vet402-mcp`));
+  assert.ok(AGENT_SETUP_PROMPT.includes(`npm install -g @vet402/mcp-server@${v} viem and use vet402-mcp`));
   assert.match(AGENT_SETUP_PROMPT, /Never ask me to paste a key in chat\./);
   assert.match(AGENT_SETUP_PROMPT, /buy only after I say yes/);
 });

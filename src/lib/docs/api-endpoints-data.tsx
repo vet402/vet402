@@ -1144,7 +1144,7 @@ allow:
   {
     method: "POST",
     path: "/api/v1/observatory/requests",
-    note: "Queue one listed endpoint for the next L0 run. Repeated requests for one endpoint stay one row. Key-less. 5 requests per minute per IP.",
+    note: "Queue one listed endpoint for the next L0 run, which reads the 402 and buys nothing. Repeated requests for one endpoint stay one row. Key-less. 5 requests per minute per IP.",
     request: `{ "endpointId": "<uuid>" }`,
     response: `HTTP 201 when queued. HTTP 200 when that endpoint was already queued.`,
   },

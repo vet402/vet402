@@ -5,9 +5,9 @@ import { markdownResponse } from "@/lib/markdown/response";
 import { resolveSellerPage, type SellerPageData } from "@/lib/sellers/board";
 import { getPurchasedHostsCached, getSellerBoardCached, getSellerDetailCached, getSellerOtherChainsCached } from "@/lib/sellers/cached";
 import { parseSellerHostParam } from "@/lib/sellers/host";
-import { sellerHostText } from "@/lib/sellers/host-text";
+import { SELLER_HOST_NOT_FOUND_TEXT, sellerHostText } from "@/lib/sellers/host-text";
+import { readListingVerdicts } from "@/lib/observatory/block-fix-read";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
-import { SITE_URL } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ hos
     return plain(503, "503. vet402 could not read its records just now. Try again in a minute.\n", { "Retry-After": "60" });
   }
   if (data.kind === "none") {
-    return plain(404, `404. vet402 has no listing or purchase for this host. To look up one URL: GET ${SITE_URL}/api/v1/check?url=<encoded URL>\nFor sellers: ${SITE_URL}/docs/sellers.md\n`);
+    return plain(404, SELLER_HOST_NOT_FOUND_TEXT);
   }
-  return asNegotiated(markdownResponse(sellerHostText(host, data), 0, `/sellers/${host}`));
+  return asNegotiated(markdownResponse(sellerHostText(host, data, await readListingVerdicts(data)), 0, `/sellers/${host}`));
 }
