@@ -84,6 +84,20 @@ test("find: 上限より少ない時だけ、減った理由を数で言う。RE
   assert.equal(mcp.fewer_than_limit, few.fewer_than_limit);
 });
 
+test("find（MCP）: 大きさの上限で行が減ったら、文の件数も載せた件数に合わせる", { skip }, async () => {
+  for (let i = 0; i < 10; i++) await add(`long-${i}.example`, [BASE, BASE, BASE]);
+  await db().execute(sql`UPDATE x402_endpoints SET description = ${"Weather forecast for a city. ".repeat(20)}, raw_accepts = jsonb_set(raw_accepts::jsonb, '{0,extra}', to_jsonb(repeat('x', 200))) WHERE canonical_url LIKE 'https://long-%'`);
+  invalidateDecisionCache();
+  const mcp = await findSellers(mcpDeps(), { query: "weather", max_usd: "0.05", pay_network: "base", limit: 10 } as never);
+  assert.ok(typeof mcp === "object" && "sellers" in mcp);
+  const shown = mcp.sellers.length;
+  assert.ok(shown > 0 && shown < 10 && mcp.truncated_fields?.includes("sellers"), `${shown}`);
+  assert.ok(mcp.fewer_than_limit?.startsWith(`limit is 10 and ${shown} `), mcp.fewer_than_limit);
+  assert.match(mcp.fewer_than_limit!, new RegExp(`${10 - shown} to keep this answer short`));
+  assert.ok(Buffer.byteLength(JSON.stringify(mcp), "utf8") <= 7_000);
+  assert.equal(findSellersOutput.safeParse(mcp).success, true);
+});
+
 test("check: 聞かれた網で届いた数は、その網で届いた購入の数。判定と理由は判定の関数の答えと同じで、有料の答えには無い", { skip }, async () => {
   for (const [network, want] of [[BASE, 2], [undefined, undefined]] as const) {
     const out = await checkSeller(mcpDeps(), { url: "https://mixed.example/weather", method: "GET", ...(network ? { network } : {}) });

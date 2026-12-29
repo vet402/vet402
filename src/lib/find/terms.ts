@@ -212,8 +212,54 @@ function foldToken(lower: string): string {
 const SEARCHED_AS_NOTE =
   "vet402 searched for the names in searched_as in place of your words. A seller can do a related job, so read its own description before you choose it.";
 
-/** 送られた言い方に無い用途の名で探した時だけ、その名を言う（email verification → email check）。 */
+const quoted = (names: readonly string[]) => names.map((n) => `"${n}"`).join(" or ");
+
+/** 仕事を分ける語と記号（generate image and transcribe audio）。 */
+const JOB_SEPARATOR = /\b(?:and|or|then|plus)\b|[,;&+]/i;
+/** これだけでは仕事にならない動作。もう 1 つの仕事として薦めない。 */
+const BARE_ACTIONS = new Set(["search", "convert", "draw", "generate"]);
+
+/**
+ * 1 つの文に仕事が 2 つ以上ある時、この答えが探した仕事と、探していない仕事。1 つの時と、片方も読めない時は null。
+ * 混ぜた一覧にしないのは、順位が 1 つの仕事への合い方で決まり、片方が limit の枠を使い切るため。
+ */
+export function splitJobsOf(q: string): { searched: string[]; others: string[] } | null {
+  // 変換は、元と先を並べても 1 つの仕事（convert pdf and docx to markdown）。
+  if (queryTokens(q).some((t) => foldToken(t) === "convert")) return null;
+  const main = jobOf(q);
+  const key = main.uses.find((u) => u.required)?.key;
+  const searched = key ? [key] : main.terms;
+  const names: string[] = [];
+  for (const part of q.split(JOB_SEPARATOR)) {
+    const job = jobOf(part);
+    if (queryTokens(part).some((t) => NEGATIONS.has(t)) || job.terms.every((t) => BARE_ACTIONS.has(t))) continue;
+    const name = job.uses.find((u) => u.required)?.key ?? job.terms.join(" ");
+    if (!names.includes(name)) names.push(name);
+  }
+  const own = key ?? main.terms.join(" ");
+  const others = names.filter((n) => n !== own).slice(0, 3);
+  return names.includes(own) && others.length > 0 ? { searched, others } : null;
+}
+
+export const splitJobsText = (s: { searched: readonly string[]; others: readonly string[] }): string =>
+  `Your words name more than one job, and this answer is for ${quoted([s.searched.join(" ")])}. For the rest, search again with ${quoted(s.others)} alone.`;
+
+/** 0 件だった文の、次に打つ言葉。別の仕事の名と、ほかの条件を外した用途の名。 */
+export function searchAgainOf(q: string): string[] {
+  const main = jobOf(q);
+  const key = main.uses.find((u) => u.required)?.key;
+  // 用途のほかに動作や対象も要った時だけ、用途だけの問いは今の問いより広い。
+  const wider = key && main.actions.length + main.objects.length > 0 ? [key] : [];
+  return [...new Set([...wider, ...(splitJobsOf(q)?.others ?? [])])];
+}
+
+/**
+ * 送られた言い方に無い用途の名で探した時だけ、その名を言う（email verification → email check）。
+ * 仕事が 2 つある文では、どちらを探した一覧かと、もう片方の探し方を言う。
+ */
 export function searchedAs(input: string, terms: readonly string[]): { searched_as?: string[]; searched_as_note?: string } {
+  const split = splitJobsOf(input);
+  if (split) return { searched_as: split.searched, searched_as_note: splitJobsText(split) };
   const said = ` ${input.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
   const other = terms.filter((t) => !said.includes(` ${t} `));
   return other.length > 0 ? { searched_as: other, searched_as_note: SEARCHED_AS_NOTE } : {};
@@ -550,6 +596,9 @@ export function legacyJobOfPath(url: string): Pick<ParsedJob, "terms" | "actions
   const j = rolesFromTokens(pathWords(url));
   return { terms: j.terms, actions: j.actions, objects: j.objects };
 }
+
+/** 0 件の時に言う、次に打つ言葉の文。 */
+export const searchAgainText = (names: readonly string[]): string => (names.length > 0 ? ` Search again with ${quoted(names)} alone.` : "");
 
 /** 仕事の文に住所が入っていれば、url= の答えと同じく、サイトと道だけを写す。 */
 export const redactFindInput = withoutUrlSecrets;

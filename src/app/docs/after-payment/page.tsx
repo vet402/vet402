@@ -110,8 +110,10 @@ export default async function AfterPaymentPage() {
         </p>
         <ol className="list-decimal space-y-3 pl-5">
           <li>
-            Run the check above and read <code>summary.money.moved</code>. On <code>yes</code> the money left your wallet,
-            and the seller at <code>summary.money.to</code> has it.
+            Run the check above and read <code>summary.money.moved</code> and <code>payment.from</code>. When moved is{" "}
+            <code>yes</code> and <code>payment.from</code> is your wallet, the money left your wallet for{" "}
+            <code>summary.money.to</code>. When <code>payment.from</code> is another wallet, it is not your payment, so find
+            your own transaction hash first.
           </li>
           <li>
             Send the seller <code>refund_basis.summary</code> with your request and the response you got. Ask whether it

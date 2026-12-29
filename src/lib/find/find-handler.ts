@@ -376,7 +376,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         ...(unread.length > 0 ? { words_not_used: unread } : {}),
         ...(readJob.terms.length === 0 ? { known_jobs: [...KNOWN_JOBS] } : {}),
         alternatives: [],
-        no_match: noMatchOf({ q: basis === "q" ? input : null, terms: readJob.terms, filtered: payWith !== null || discovery.options.filterActive }),
+        no_match: noMatchOf({ again: options.shortRule === true, q: basis === "q" ? input : null, terms: readJob.terms, filtered: payWith !== null || discovery.options.filterActive }),
         ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
@@ -554,7 +554,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         }),
         ...(rankedList.length > 0
           ? { how_to_use: FIND_HOW_TO_USE }
-          : { no_match: noMatchOf({ q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
+          : { no_match: noMatchOf({ again: options.shortRule === true, q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
         ...excludedBlock,
         ...(options.shortRule && picked && rankedList.length > 0 ? moreSellers(picked.more, picked.next) : {}),
         ...(options.shortRule && picked ? fewerThanLimit({ shown: rankedList.length, limit: cap, blocked: picked.excludedBlock, more: picked.more, ...left }) : {}),

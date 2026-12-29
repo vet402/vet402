@@ -1624,7 +1624,7 @@ export async function findSellers(
   const job = phraseJob ?? readJob;
   const unread = unreadWordsOf(shown, readJob);
   const wordsNotUsed = unread.length > 0 ? { words_not_used: unread } : {};
-  const noMatch = { no_match: noMatchOf({ q: shown, terms: readJob.terms, filtered: payWith !== null || input.protect_supported === true || (input.capability_tags?.length ?? 0) > 0 }) };
+  const noMatch = { no_match: noMatchOf({ again: true, q: shown, terms: readJob.terms, filtered: payWith !== null || input.protect_supported === true || (input.capability_tags?.length ?? 0) > 0 }) };
   const unreadAnswer = (asOf: string): FindSellersOutput => ({ ...emptyBase(asOf, shown), ...wordsNotUsed, known_jobs: [...KNOWN_JOBS], ...noMatch });
   if (job.terms.length === 0) return unreadAnswer((deps.now?.() ?? new Date()).toISOString());
   const { likes, pathRegex } = readPlanOfJob(job);
@@ -1768,7 +1768,9 @@ export async function findSellers(
 
   const sellers: FindSellersOutput["sellers"] = chosen.map(mapSeller);
   const unused = wordsInNoRow(unread, chosen.map((s) => matchWordsOf(shown, s)));
-  return fitBudget<FindSellersOutput>(
+  const chosenCount = sellers.length; // fitBudget は sellers をその場で縮めるので、先に数える
+  const fewer = (count: number) => (picked ? fewerThanLimit({ shown: count, limit, blocked: picked.excludedBlock, more: picked.more, cut: chosenCount - count, ...left }) : {});
+  const fitted = fitBudget<FindSellersOutput>(
     shedCallWith({
       query: shown,
       ...(phraseJob ? {} : searchedAs(shown, job.terms)),
@@ -1776,12 +1778,12 @@ export async function findSellers(
       ...(!phraseJob && unused.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
       sellers,
       ...(picked && sellers.length > 0 ? moreSellers(picked.more, picked.next) : {}),
-      ...(picked ? fewerThanLimit({ shown: sellers.length, limit, blocked: picked.excludedBlock, more: picked.more, ...left }) : {}),
+      ...fewer(chosenCount),
       ...excludedBlock,
       ...(sellers.length > 0
         ? {}
         : picked?.excludedBlock
-          ? { no_match: noMatchOf({ q: shown, terms: readJob.terms, filtered: false, blocked: picked.excludedBlock }) }
+          ? { no_match: noMatchOf({ again: true, q: shown, terms: readJob.terms, filtered: false, blocked: picked.excludedBlock }) }
           : phraseJob
             ? {}
             : noMatch),
@@ -1813,6 +1815,13 @@ export async function findSellers(
     }, { sellers: chosen.map((x) => x.description), untested: untested.map((x) => x.description) }),
     ["untested", "sellers"],
   );
+  // 大きさの上限で行が減ったら、載せた数と理由を数え直す（文が伸びてまた減ることがあるので、数が止まるまで）。
+  for (let said = chosenCount; fitted.sellers.length < said; ) {
+    said = fitted.sellers.length;
+    delete fitted.fewer_than_limit;
+    fitBudget(Object.assign(fitted, fewer(said)), ["untested", "sellers"]);
+  }
+  return fitted;
 }
 
 const ERC8004_INPUT_ERRORS = new Set<Erc8004CheckError>([

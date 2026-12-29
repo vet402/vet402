@@ -6,6 +6,7 @@
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import type { CallWith } from "@/lib/find/call-with";
 import type { RequiredInput } from "@/lib/find/declared-call";
+import { splitJobsOf, splitJobsText } from "@/lib/find/terms";
 import { KNOWN_JOBS } from "@/lib/find/topics";
 import { hasInstructionText } from "@/lib/find/seller-text";
 import { canonicalNetworkId, isKnownNetworkFilterInput, publicChainLabel } from "@/lib/observatory/chains";
@@ -147,8 +148,10 @@ export function shortFindText(body: FindJson, words: string, dropped: boolean): 
       `JSON: ${findJsonUrl(words)}`,
     ].join("\n")}\n`;
   }
+  const split = splitJobsOf(words);
   return `${[
     `${rows.length} ${rows.length === 1 ? "seller" : "sellers"} for this job, best first. Each delivered to vet402 in the last 30 days. This list is no clearance to pay.`,
+    ...(split ? [splitJobsText(split)] : []),
     ...(unused ? [`${unused} A seller below may not cover them, so read seller_description in the JSON before you choose one.`] : []),
     ...rows.flatMap((r, i) => rowLines(r, i + 1)),
     ...(rows.some((r) => r.delivered_30d < r.paid_attempts_30d) ? [FIND_COUNT_NOTE] : []),

@@ -38,6 +38,7 @@ const WITHHELD_AS = {
   link: "holds a link where none belongs",
   instruction: "reads like an instruction",
   long: "is too long",
+  deep: "is nested too deep",
   unreadable: "holds characters vet402 does not repeat",
 } as const;
 export type WithheldWhy = keyof typeof WITHHELD_AS;
@@ -216,7 +217,7 @@ const firstWhy = <T>(items: readonly T[], why: (item: T) => WithheldWhy | null):
 /** 値の全部の葉が whyNotString を通り、項目名が鍵の名でなく、全体が上限に収まれば null。そうでなければ、最初に当たった理由。 */
 function whyNotExample(name: string, value: unknown, depth = 0): WithheldWhy | null {
   if (SECRET_NAME.test(name)) return "key";
-  if (depth > MAX_DEPTH) return "long";
+  if (depth > MAX_DEPTH) return "deep";
   if (typeof value === "string") return whyNotString(name, value);
   if (typeof value === "number") return !Number.isFinite(value) ? "unreadable" : PHONE_NAME.test(name) && Math.abs(value) >= 1e7 ? "personal" : null;
   if (typeof value === "boolean") return null;

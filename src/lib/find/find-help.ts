@@ -3,7 +3,7 @@
 import { OTHERS_NOTE } from "@/lib/answer-summary/others";
 import { PAY_HEADER } from "@/lib/api/check-answer-notes";
 import type { LeftOutCounts } from "@/lib/find/call-filter";
-import { closestJobsOf } from "@/lib/find/terms";
+import { closestJobsOf, searchAgainOf, searchAgainText } from "@/lib/find/terms";
 
 /** よくある言い方 → 正しい名前。自動では読み替えない（別の意味で送った値で絞らないため）。 */
 const GUESSED: Readonly<Record<string, string>> = {
@@ -45,9 +45,11 @@ export const FIND_HOW_TO_USE =
 export type NoMatch = { reason: "no_use_read" | "no_delivered_seller" | "none_within_filters" | "blocked_by_check"; message: string; closest_jobs: string[] };
 
 /** 候補 0 件の理由と、次にできる事。売り手が無い時は無いと言う。 */
-export function noMatchOf(input: { q: string | null; terms: readonly string[]; filtered: boolean; blocked?: number }): NoMatch {
-  const closest_jobs = input.q === null ? [] : closestJobsOf(input.q, input.terms);
-  const next = closest_jobs.length > 0 ? " closest_jobs lists the uses vet402 reads that share a word with this job." : "";
+export function noMatchOf(input: { q: string | null; terms: readonly string[]; filtered: boolean; blocked?: number; /** 次に打つ言葉も言う（無料の答えだけ）。 */ again?: boolean }): NoMatch {
+  const again = input.again && input.q !== null ? searchAgainOf(input.q) : [];
+  const near = input.q === null ? [] : closestJobsOf(input.q, input.terms);
+  const closest_jobs = [...new Set([...again, ...near])].slice(0, 4);
+  const next = searchAgainText(again) + (near.length > 0 ? " closest_jobs lists the uses vet402 reads that share a word with this job." : "");
   if (input.blocked) {
     return {
       reason: "blocked_by_check",
@@ -72,7 +74,11 @@ export function noMatchOf(input: { q: string | null; terms: readonly string[]; f
   };
 }
 
-export type FewerInput = { shown: number; limit: number; blocked: number; more: boolean; notPayable?: number; leftOut?: LeftOutCounts | null };
+export type FewerInput = { shown: number; limit: number; blocked: number; more: boolean; notPayable?: number; leftOut?: LeftOutCounts | null; /** 選んだ後、答えの大きさの上限で外した行の数（MCP だけ）。 */ cut?: number };
+
+/** 探し方は URL と説明の語だけなので、ほかの売り手にその仕事ができないとは言わない。 */
+const NO_OTHER_FOUND =
+  "vet402 found no other listing for this search with at least 80% of its paid tests delivered in the last 30 days. It goes by the words in each URL and description, so a seller that does the job can be missing.";
 
 /** 上限より少ない件数を返した時の、減った理由の 1 文。上限どおりか 0 件の時は無い（0 件の理由は no_match が言う）。 */
 export function fewerThanLimit(i: FewerInput): { fewer_than_limit?: string } {
@@ -85,8 +91,9 @@ export function fewerThanLimit(i: FewerInput): { fewer_than_limit?: string } {
     ...(bad_amount ? [`${bad_amount} without a price vet402 can read`] : []),
     ...(otherCall ? [`${otherCall} that may need more than a plain GET`] : []),
     ...(i.blocked ? [`${i.blocked} that check answers BLOCK for`] : []),
+    ...(i.cut ? [`${i.cut} to keep this answer short`] : []),
     ...(i.more ? ["others that vet402 did not check for this answer"] : []),
   ];
-  const why = out.length > 0 ? `Left out: ${out.join(", ")}.` : "No other seller fits the job with at least 80% of its paid tests delivered in the last 30 days.";
+  const why = out.length > 0 ? `Left out: ${out.join(", ")}.` : NO_OTHER_FOUND;
   return { fewer_than_limit: `limit is ${i.limit} and ${i.shown} ${i.shown === 1 ? "is" : "are"} listed. ${why}` };
 }
