@@ -821,6 +821,12 @@ export interface RecordSides {
  */
 export const RECORD_INDEX_DELIVERED_WITHIN_DAYS = 30;
 
+/**
+ * 2026-12-30: sitemap-observatory.xml に載せるのは、公開の届いた購入が 2 回以上ある記録頁だけ。1 回だけの頁は購入の行も中身の検査も
+ * 1 回分しか無い。sitemap だけの決まりで、頁・リンク・noindex（recordPageNoindex）は変えない。
+ */
+export const RECORD_SITEMAP_MIN_DELIVERIES = 2;
+
 /** 2026-12-08 監査 r2 C: 記録頁の H1。resource_key は {host}{path}（例 api.example.com/v1/search）。 */
 export function recordPageHeading(resourceKey: string): string {
   return `Does ${resourceKey} deliver when paid?`;
