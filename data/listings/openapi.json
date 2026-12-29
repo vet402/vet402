@@ -7833,10 +7833,11 @@
     },
     "/api/mcp": {
       "delete": {
+        "description": "Answers 405.",
         "operationId": "mcpEntryDelete",
         "responses": {
           "405": {
-            "description": "DELETE is not served. `Allow: POST`."
+            "description": "`Allow: POST`."
           },
           "503": {
             "content": {

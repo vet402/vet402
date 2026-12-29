@@ -2910,10 +2910,11 @@ paths:
       operationId: mcpEntryDelete
       tags: [MCP]
       summary: Not served (no session to end)
+      description: Answers 405.
       security: []
       responses:
         "405":
-          description: "DELETE is not served. `Allow: POST`."
+          description: "`Allow: POST`."
         "503":
           description: "`mcp_disabled`."
           content:
