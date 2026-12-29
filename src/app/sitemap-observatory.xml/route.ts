@@ -26,8 +26,12 @@
 // ============================================================
 import { getSitemapEndpoints, SITEMAP_ENDPOINT_LIMIT } from "@/lib/observatory/reader";
 import { getDb } from "@/lib/db/client";
-import { readEndpointsWithUndeliveredL1, readEndpointsWithDeliveredL1 } from "@/lib/sellers/reader";
-import { RECORD_INDEX_DELIVERED_WITHIN_DAYS } from "@/lib/sellers/board";
+import {
+  readEndpointsWithUndeliveredL1,
+  readEndpointsWithDeliveredL1,
+  readEndpointsWithRepeatDeliveredL1,
+} from "@/lib/sellers/reader";
+import { RECORD_INDEX_DELIVERED_WITHIN_DAYS, RECORD_SITEMAP_MIN_DELIVERIES } from "@/lib/sellers/board";
 import { SITE_URL } from "@/lib/site-url";
 
 export const dynamic = "force-dynamic";
@@ -38,17 +42,21 @@ export async function GET() {
   const measured = await getSitemapEndpoints({ withL1Purchase: true });
   let undelivered: Set<string>;
   let delivered: Set<string>;
+  let repeated: Set<string>;
   try {
     const db = getDb();
     undelivered = db ? await readEndpointsWithUndeliveredL1(db) : new Set();
     // 2026-12-08 監査 r2 C: 記録頁の index と同じく、直近 RECORD_INDEX_DELIVERED_WITHIN_DAYS 日に届いた出品だけ。
     delivered = db ? await readEndpointsWithDeliveredL1(db, RECORD_INDEX_DELIVERED_WITHIN_DAYS) : new Set();
+    repeated = db ? await readEndpointsWithRepeatDeliveredL1(db, RECORD_SITEMAP_MIN_DELIVERIES) : new Set();
   } catch {
     return new Response("sitemap temporarily unavailable\n", { status: 503, headers: { "Retry-After": "600" } });
   }
   // 2026-11-12 SEO: L1 で届いた購入がある出品だけ（L0 のプローブだけの頁は 2 万件を超え、薄い頁にクロールを使わせる）。
   // 届かなかった行のある出品は従来どおり外す（記録頁が noindex）。
-  const endpoints = measured.filter((e) => delivered.has(e.id) && !undelivered.has(e.id));
+  const indexable = measured.filter((e) => delivered.has(e.id) && !undelivered.has(e.id));
+  // 2026-12-30: 公開の届いた購入が 1 回だけの記録頁は載せない（頁は残り、noindex にもしない）。
+  const endpoints = indexable.filter((e) => repeated.has(e.id));
   const urls = endpoints
     .map(
       (e) =>
@@ -67,7 +75,9 @@ export async function GET() {
       "x-vet402-rows": String(endpoints.length),
       // 上限は測定済みの読み（getSitemapEndpoints）に掛かるので、切れたかどうかも外す前の件数で見る。
       "x-vet402-truncated": String(measured.length >= SITEMAP_ENDPOINT_LIMIT),
-      "x-vet402-noindex-excluded": String(measured.length - endpoints.length),
+      "x-vet402-noindex-excluded": String(measured.length - indexable.length),
+      // index できるが、公開の届いた購入が 1 回だけなので載せなかった頁の数。
+      "x-vet402-thin-excluded": String(indexable.length - endpoints.length),
     },
   });
 }

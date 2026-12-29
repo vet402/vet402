@@ -224,8 +224,8 @@ for (const c of REAL) {
       assert.equal(out.delivery.record_url, `https://vet402.com/observatory/e/${c.observatoryId}`);
       assert.deepEqual(out.refund_basis.grounds, []);
       assert.equal(out.delivery.network, BASE);
-      assert.match(out.refund_basis.summary, new RegExp(`is the one payTo the vet402 catalog lists for GET ${c.url.replace(/[.?/]/g, "\\$&")}`));
-      assert.equal(/Request:/.test(out.refund_basis.summary), false, "no refund request without a ground");
+      assert.match(out.refund_basis.summary!, new RegExp(`is the one payTo the vet402 catalog lists for GET ${c.url.replace(/[.?/]/g, "\\$&")}`));
+      assert.equal(/Request:/.test(out.refund_basis.summary!), false, "no refund request without a ground");
     }
   });
 }
@@ -257,8 +257,8 @@ test("払い先が掲載と違う支払いは mismatch で、返金の根拠に 
   assert.equal(out.payee.listing?.declared_pay_to, `eip155:8453:${declared}`);
   assert.deepEqual(out.payee.declared_pay_tos, [`eip155:8453:${declared}`]);
   assert.deepEqual(out.refund_basis.grounds, ["paid_to_not_declared_pay_to"]);
-  assert.match(out.refund_basis.summary, /lists 1 payTo entry for GET .* across 1 listing row \(eip155:8453:0x2222.*\)\. It is not eip155:8453:0x3333/);
-  assert.match(out.refund_basis.summary, /^Request: this payment went to an address the listing does not name/m);
+  assert.match(out.refund_basis.summary!, /lists 1 payTo entry for GET .* across 1 listing row \(eip155:8453:0x2222.*\)\. It is not eip155:8453:0x3333/);
+  assert.match(out.refund_basis.summary!, /^Request: this payment went to an address the listing does not name/m);
 });
 
 test("行の代表（payee_id）が別チェーンでも、その行の accepts に払ったチェーン・受取先・資産があれば match", async () => {
@@ -316,8 +316,8 @@ test("受取先は合い資産だけが宣言と違えば payee_match_asset_unve
   assert.equal(out.payee.status, "payee_match_asset_unverified");
   assert.equal(out.payee.listing?.declared_pay_to, `${BASE}:${payee}`);
   assert.deepEqual(out.refund_basis.grounds, []);
-  assert.equal(/Request:/.test(out.refund_basis.summary), false);
-  assert.match(out.refund_basis.summary, /did not confirm the asset\. This is not counted as a wrong recipient\./);
+  assert.equal(/Request:/.test(out.refund_basis.summary!), false);
+  assert.match(out.refund_basis.summary!, /did not confirm the asset\. This is not counted as a wrong recipient\./);
   assert.equal(out.delivery.status, "delivered", "届いたかは受取先の合った行で読む");
 });
 
@@ -393,7 +393,7 @@ test("本番の Solana の支払い（api.exa.ai/search・tx 41CXf9Yc…）: url
     assert.equal(out.delivery.delivered_30d, 10);
     assert.equal(out.delivery.record_url, "https://vet402.com/observatory/e/8617f5f0-184b-4111-9c5d-4dd235bd9353");
     assert.deepEqual(out.refund_basis.grounds, []);
-    assert.equal(/Request:/.test(out.refund_basis.summary), false);
+    assert.equal(/Request:/.test(out.refund_basis.summary!), false);
   }
 });
 
@@ -410,8 +410,8 @@ test("届けていない売り手（vet402 の記録で settled_not_delivered �
   assert.equal(out.payee.status, "match");
   assert.equal(out.delivery.status, "not_delivered");
   assert.deepEqual(out.refund_basis.grounds, ["seller_not_delivering_in_vet402_record"]);
-  assert.match(out.refund_basis.summary, /Delivered with a non-empty 2xx: 0\. Paid without that: 1\./);
-  assert.match(out.refund_basis.summary, /^Request: vet402's own paid requests to this listing were settled without a usable response/m);
+  assert.match(out.refund_basis.summary!, /Delivered with a non-empty 2xx: 0\. Paid without that: 1\./);
+  assert.match(out.refund_basis.summary!, /^Request: vet402's own paid requests to this listing were settled without a usable response/m);
 });
 
 test("届けた回と届けなかった回が混ざる売り手は mixed", async () => {
@@ -438,7 +438,7 @@ test("掲載中の delivery 欄に記録が無い URL は no_record_in_active_li
   assert.equal(out.payee.status, "match");
   assert.equal(out.delivery.status, "no_record_in_active_listings");
   assert.match(out.delivery.note ?? "", /covers listings that are active in the catalog/);
-  assert.equal(/vet402 has no paid request/.test(out.refund_basis.summary), false);
+  assert.equal(/vet402 has no paid request/.test(out.refund_basis.summary!), false);
   assert.deepEqual(out.refund_basis.grounds, []);
 });
 
@@ -455,7 +455,7 @@ test("知らない tx は not_found で、掲載も delivery も読まない", a
   assert.equal(out.payee.status, "not_checked");
   assert.equal(out.delivery.status, "not_checked");
   assert.deepEqual(out.refund_basis.grounds, ["payment_not_found"]);
-  assert.match(out.refund_basis.summary, /was not found on eip155:8453 yet\. It may not be indexed yet\. Check again later\./);
+  assert.match(out.refund_basis.summary!, /was not found on eip155:8453 yet\. It may not be indexed yet\. Check again later\./);
   assert.deepEqual(calls, []);
 });
 
@@ -482,7 +482,7 @@ test("掲載に無い URL と受取先は no_listing", async () => {
 test("要約は英語の事実だけで、we/our・em ダッシュ・セミコロン区切りの誤用を含まない", async () => {
   const w = realWorld();
   const out = await check(w, { transaction: REAL[0]!.tx, url: REAL[0]!.url });
-  const s = out.refund_basis.summary;
+  const s = out.refund_basis.summary!;
   assert.equal(/\b(we|our|us)\b/i.test(s), false);
   assert.equal(/[—–]/.test(s), false);
   assert.match(s, /Checked by vet402 at 2026-12-08T06:00:00.000Z/);
@@ -757,7 +757,7 @@ test("本番の Stellar の支払い（search-and-cite・tx e4d63cad…）: 記�
   assert.equal(out.delivery.status, "delivered");
   assert.equal(out.delivery.delivered_30d, 1);
   assert.deepEqual(out.refund_basis.grounds, []);
-  assert.equal(/no paid request/.test(out.refund_basis.summary), false);
+  assert.equal(/no paid request/.test(out.refund_basis.summary!), false);
 });
 
 test("Base で払った人に、他のチェーンを含む件数を on eip155:8453 と書かない", async () => {
@@ -767,17 +767,17 @@ test("Base で払った人に、他のチェーンを含む件数を on eip155:8
   const out = await check(w, { transaction: c.tx, url: c.url });
   assert.equal(out.delivery.counts_scope, "all_chains");
   assert.deepEqual(out.delivery.purchase_networks, [BASE, XLM]);
-  assert.equal(/Delivery record on eip155:8453/.test(out.refund_basis.summary), false);
-  assert.match(out.refund_basis.summary, /paid requests to this listing itself, counted on any chain \(chains in this window: eip155:8453, stellar:pubnet\)/);
+  assert.equal(/Delivery record on eip155:8453/.test(out.refund_basis.summary!), false);
+  assert.match(out.refund_basis.summary!, /paid requests to this listing itself, counted on any chain \(chains in this window: eip155:8453, stellar:pubnet\)/);
   // 届いた記録だけの時は、売り手に送る文に配達の行を書かない。
   const deliveredOnly = await check(realWorld(), { transaction: c.tx, url: c.url });
   assert.equal(deliveredOnly.delivery.counts_scope, "paid_chain");
-  assert.doesNotMatch(deliveredOnly.refund_basis.summary, /Delivery record/);
+  assert.doesNotMatch(deliveredOnly.refund_basis.summary!, /Delivery record/);
   const missed = realWorld();
   missed.delivery.set(`${c.url}|${BASE}`, { field: field(5, 1, c.observatoryId, c.lastAt), purchase_networks: [BASE] });
   const only = await check(missed, { transaction: c.tx, url: c.url });
   assert.equal(only.delivery.counts_scope, "paid_chain");
-  assert.match(only.refund_basis.summary, /^Delivery record on eip155:8453: /m);
+  assert.match(only.refund_basis.summary!, /^Delivery record on eip155:8453: /m);
 });
 
 test("本物のフィード行（window に複数鎖）でも払った鎖の行の件数だけを paid_chain で返す", async () => {
@@ -822,7 +822,7 @@ test("本物のフィード行（window に複数鎖）でも払った鎖の行�
   assert.equal(out.delivery.counts_scope, "paid_chain");
   assert.deepEqual(out.delivery.purchase_networks, [BASE]);
   assert.equal(out.delivery.paid_attempts_30d, 3);
-  assert.match(out.refund_basis.summary, /^Delivery record on eip155:8453: /m);
+  assert.match(out.refund_basis.summary!, /^Delivery record on eip155:8453: /m);
 });
 
 test("HTTP: 網の名前が constructor や __proto__ でも、長すぎる取引は 400", async () => {

@@ -90,7 +90,7 @@ function DocTable({ data }: { data: DocTableData }) {
 }
 
 const PLAN_CALL = `# ${MCP_TOOL_DAILY_NOTE}
-curl -s https://vet402.com/mcp -H 'content-type: application/json' \\
+curl -sL https://vet402.com/mcp -H 'content-type: application/json' \\
   -H 'accept: application/json, text/event-stream' \\
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"safe_pay_plan","arguments":{"url":"https://api.example.com/v1/quote"}}}'`;
 

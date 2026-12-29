@@ -3,7 +3,7 @@
 // 購入行の公開列はクエリ文字列も本文も持たない（ハッシュだけ）。402 の応答そのものと、支払いヘッダの中身は、ここでは取らない。
 // 2026-12-28: どちらも無ければ、売り手の宣言から組み立てる（declared-call.ts）。source は seller_declared で、vet402 が送った入力ではない。
 // 見本の値の採否は declared-input-rules と同じ: スカラーだけ、型の名前（"string" など）は見本ではない。
-import { declaredCallOf, REQUIRED_NOT_MARKED, WITHHELD_WHY, type DeclaredCallSource, type RequiredInput } from "@/lib/find/declared-call";
+import { declaredCallOf, REQUIRED_NOT_MARKED, WITHHELD_WHY, withheldText, type DeclaredCallSource, type RequiredInput, type WithheldWhy } from "@/lib/find/declared-call";
 import type { FindListing, PaidRequestShape } from "@/lib/find/reads";
 import { isTypePlaceholder } from "@/lib/observatory/declared-input-rules";
 
@@ -23,8 +23,9 @@ export type CallWith = {
   url: string;
   /** 値と ready の読み方。無料の REST と MCP の答えだけが、値のすぐ前に持つ（namedUnmarked）。 */
   about?: string;
-  query: Record<string, string | number | boolean> | null;
-  body: unknown;
+  /** 無料の REST と MCP の答えは、値が無ければ query・body の欄ごと出さない。 */
+  query?: Record<string, string | number | boolean> | null;
+  body?: unknown;
   /** seller_declared: 売り手の宣言から組み立てた。vet402 が買った時の入力ではない。 */
   source: "purchase" | "catalog" | "seller_declared" | null;
   reason: string | null;
@@ -35,6 +36,8 @@ export type CallWith = {
   content_type?: string | null;
   /** 売り手の言葉だけが入る箱。 */
   declared?: { by: "seller"; required: RequiredInput[]; required_total?: number; optional: string[]; unmarked?: RequiredInput[] };
+  /** 見本を出さなかった理由の名。reason の文を作るためだけに持ち、どの答えにも欄として出さない。 */
+  withheld_why?: WithheldWhy;
 };
 
 /** 宣言を読めなかった時。「見本を保存していない」とは言わない。 */
@@ -157,6 +160,7 @@ export function callWithFromDeclaration(
       optional: call.optional,
       ...(call.unmarked ? { unmarked: call.unmarked } : {}),
     },
+    ...(call.withheld_why ? { withheld_why: call.withheld_why } : {}),
   };
 }
 
@@ -185,7 +189,9 @@ function namedReason<T extends Pick<CallWith, "reason" | "declared">>(c: T): T {
 
 const EXAMPLE_VALUES = "These are the seller's example values, so put in your own before you send.";
 const PURCHASE_VALUES = "vet402 sent these values when it paid, so put in your own.";
-const READY_MEANS = "ready is true when you can send this as it is, and false when a value is missing or vet402 cannot tell.";
+const READY_AS_IS = "ready is true: you can send this as it is.";
+const NO_SIGN = "It is no sign against the seller.";
+const READY_CANNOT_TELL = `ready is false because vet402 cannot tell what this request needs. ${NO_SIGN}`;
 const YOURS_MEANS = "ready_with_your_values means every required input is here.";
 
 /** 過ぎた日付の見本の代わりに置く印。 */
@@ -257,11 +263,31 @@ function defaultText(c: CallWith): string | null {
   return said.length > 0 ? `The seller marks ${said.slice(0, 5).join(", ")} as required, and its own description gives a default.` : null;
 }
 
+const MAX_FILL = 5;
+
+/** 送る前に入れる物の、名前と置く所。値がもうそろっている場所の入力は入れない。 */
+function toFill(c: CallWith): RequiredInput[] {
+  const query = asRecord(c.query);
+  const open = (c.declared?.required ?? []).filter((r) => (r.in === "query" ? !query || !Object.hasOwn(query, r.name) : r.in === "body" ? (c.body ?? null) === null : true));
+  return open.length > 0 ? open : (c.declared?.unmarked ?? []);
+}
+
+/** ready: false の読み方。入れる物が分かれば、その名前と場所を先に言う。 */
+function fillText(c: CallWith): string {
+  const fill = c.reason?.startsWith("declaration_unusable") ? [] : toFill(c);
+  if (fill.length === 0) return READY_CANNOT_TELL;
+  const more = fill.length - MAX_FILL;
+  const names = fill.slice(0, MAX_FILL).map((r) => `${r.name} (${r.in})`).join(", ") + (more > 0 ? ` and ${more} more in declared` : "");
+  // 必須の印が無い宣言で 2 つ以上ある時は、全部が要るとは言えない。
+  const choose = (c.declared?.required.length ?? 0) === 0 && fill.length > 1;
+  return `${choose ? "Fill in the ones you need" : "Fill in"} before you send: ${names}. ready is false until then. ${NO_SIGN}`;
+}
+
 /** 値と ready のすぐ前（query の前）に、その読み方を置いた写し。言う事が無ければそのまま。 */
 function aboutValues(c: CallWith): CallWith {
   const about = [
     ...(((c.query ?? null) === null && (c.body ?? null) === null) || (c.source === "seller_declared" && c.declared && c.ready === true) ? [] : [c.source === "purchase" ? PURCHASE_VALUES : EXAMPLE_VALUES]),
-    ...(c.ready === undefined ? [] : [c.ready_with_your_values ? YOURS_MEANS : READY_MEANS]),
+    ...(c.ready === undefined ? [] : [c.ready_with_your_values ? YOURS_MEANS : c.ready ? READY_AS_IS : fillText(c)]),
     ...(defaultText(c) ? [defaultText(c)!] : []),
   ].join(" ");
   if (!about) return c;
@@ -269,15 +295,37 @@ function aboutValues(c: CallWith): CallWith {
   return { method, url, about, ...rest };
 }
 
-/** 無料の REST と MCP の call_with。理由に入力の名前を書き、値が見本だと値の前で言い、見本のままでは ready にしない。元は書き換えない。 */
-export function namedUnmarked(c: CallWith, now: Date = new Date()): CallWith {
-  return aboutValues(namedReason(yourValues(c, now.toISOString().slice(0, 10))));
+const withoutWhy = ({ withheld_why: _why, ...r }: RequiredInput): RequiredInput => r;
+
+/** 見本を出さなかった理由を、当たった物だけにした写し。理由の名は欄に残さない。 */
+function namedWithheld(c: CallWith): CallWith {
+  const { withheld_why, ...rest } = c;
+  const items = [...(c.declared?.required ?? []), ...(c.declared?.unmarked ?? [])];
+  const why = [...(withheld_why ? [withheld_why] : []), ...items.flatMap((i) => (i.withheld_why ? [i.withheld_why] : []))];
+  return {
+    ...rest,
+    reason: c.reason?.replace(WITHHELD_WHY, withheldText(why)) ?? c.reason,
+    ...(c.declared ? { declared: { ...c.declared, required: c.declared.required.map(withoutWhy), ...(c.declared.unmarked ? { unmarked: c.declared.unmarked.map(withoutWhy) } : {}) } } : {}),
+  };
 }
 
-/** 有料の答えの call_with。形を変えないので、無料の答えだけの件数を外す。 */
-export function withoutChoiceTotals(c: CallWith): CallWith {
+/** 値の無い query と body を、欄ごと外した写し（query: null を「クエリは要らない」と読ませない）。 */
+function withoutEmptyValues(c: CallWith): CallWith {
+  const out = { ...c };
+  for (const k of ["query", "body"] as const) if ((out[k] ?? null) === null) delete out[k];
+  return out;
+}
+
+/** 無料の REST と MCP の call_with。理由に入力の名前を書き、値が見本だと値の前で言い、見本のままでは ready にしない。元は書き換えない。 */
+export function namedUnmarked(c: CallWith, now: Date = new Date()): CallWith {
+  return withoutEmptyValues(aboutValues(namedWithheld(namedReason(yourValues(c, now.toISOString().slice(0, 10))))));
+}
+
+/** 有料の答えの call_with。形を変えないので、無料の答えだけの件数と、理由の名を外す。 */
+export function withoutChoiceTotals(call: CallWith): CallWith {
+  const { withheld_why: _why, ...c } = call;
   if (!c.declared) return c;
-  const plain = ({ one_of_total: _t, ...r }: RequiredInput): RequiredInput => r;
+  const plain = ({ one_of_total: _t, withheld_why: _w, ...r }: RequiredInput): RequiredInput => r;
   return { ...c, declared: { ...c.declared, required: c.declared.required.map(plain), ...(c.declared.unmarked ? { unmarked: c.declared.unmarked.map(plain) } : {}) } };
 }
 

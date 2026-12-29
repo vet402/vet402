@@ -70,13 +70,13 @@ import {
   FIND_LIMIT_MAX,
 } from "@/lib/find/rank";
 import { othersOf } from "@/lib/answer-summary/others";
-import { CHECK_CALL_WITH_NOTE } from "@/lib/api/check-answer-notes";
+import { CHECK_CALL_WITH_NOTE, CHECK_CALL_WITH_NOTE_PAY, PAY_NEXT_ACTION, withLowerAmount } from "@/lib/api/check-answer-notes";
 import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaration, callWithoutSellerText, namedUnmarked, type CallWith } from "@/lib/find/call-with";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { deliveredOn, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
-import { maxUsdToMicros, payWithSupportsMaxUsd } from "@/lib/find/call-filter";
+import { maxUsdToMicros, payWithSupportsMaxUsd, type LeftOutCounts } from "@/lib/find/call-filter";
 import { shownCheck, shownOthers, checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
-import { noMatchOf } from "@/lib/find/find-help";
+import { fewerThanLimit, noMatchOf } from "@/lib/find/find-help";
 import { hasInstructionText, redactSellerInstructions, sanitizeSellerText, SELLER_DESCRIPTION_REDACTION, SELLER_TEXT_MAX_CHARS, SELLER_TEXT_SHORT_CHARS, sellerDescription } from "@/lib/find/seller-text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
@@ -408,7 +408,8 @@ export type McpRequestState = {
 export const MAX_STRUCTURED_BYTES = 7_000;
 
 /** 配列の末尾から落として上限に収める。落としたら truncated を立てる。 */
-export function fitBudget<T extends { truncated: boolean }>(out: T, arrays: (keyof T)[]): T {
+/** 大きさの上限に収まるまで行を外す。外した一覧の名は truncated_fields に入れる。 */
+export function fitBudget<T extends { truncated: boolean; truncated_fields?: string[] }>(out: T, arrays: (keyof T)[]): T {
   const size = () => Buffer.byteLength(JSON.stringify(out), "utf8");
   while (size() > MAX_STRUCTURED_BYTES) {
     let longest: keyof T | null = null;
@@ -423,6 +424,7 @@ export function fitBudget<T extends { truncated: boolean }>(out: T, arrays: (key
     if (!longest) break;
     (out[longest] as unknown[]).pop();
     out.truncated = true;
+    if (!out.truncated_fields?.includes(String(longest))) out.truncated_fields = [...(out.truncated_fields ?? []), String(longest)];
   }
   return out;
 }
@@ -453,7 +455,9 @@ function shedCallWith(out: FindSellersOutput, descriptions: { sellers: readonly 
     }
   }
   for (let i = out.sellers.length - 1; i > 0 && Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES; i--) {
+    if (!out.sellers[i]!.call_with) continue;
     delete out.sellers[i]!.call_with;
+    out.sellers[i]!.call_with_omitted = "answer_too_long";
   }
   return out;
 }
@@ -1053,6 +1057,8 @@ export async function checkSellerBundle(
     window_days: L1_WINDOW_DAYS,
   };
   const notDelivered = notDeliveredOf(purchases, deliveryCounts, now);
+  // 聞かれた網で届いた数。delivered は、この掲載で買った全部の網の合計。読めなければ欄ごと無い。
+  const byNetwork = input.network ? (await details)?.get(resource.observatory_id)?.deliveredByNetwork : undefined;
   const out = {
     evidence_age: decision.evidence_age ?? null,
     canonical_url: resource.canonical_url,
@@ -1076,6 +1082,7 @@ export async function checkSellerBundle(
       result_unseen: decision.l1_result_unseen ?? 0,
       last_attempt_at: facts.l1.last_attempt_at,
       window_days: L1_WINDOW_DAYS,
+      ...(byNetwork ? { delivered_on_asked_network: deliveredOn(byNetwork, input.network!) } : {}),
       ...(notDelivered ? { not_delivered: notDelivered } : {}),
     },
     l0_status: facts.l0.status,
@@ -1535,6 +1542,7 @@ function shrinkLostSaleListings(out: CheckEndpointOutput): void {
     if (!longest || longest.listings.length === 0) break;
     longest.listings.pop();
     out.truncated = true;
+    if (!out.truncated_fields?.includes("lost_sales_30d")) out.truncated_fields = [...(out.truncated_fields ?? []), "lost_sales_30d"];
   }
 }
 
@@ -1616,7 +1624,7 @@ export async function findSellers(
   const job = phraseJob ?? readJob;
   const unread = unreadWordsOf(shown, readJob);
   const wordsNotUsed = unread.length > 0 ? { words_not_used: unread } : {};
-  const noMatch = { no_match: noMatchOf({ q: shown, terms: readJob.terms, filtered: payWith !== null || input.protect_supported === true || (input.capability_tags?.length ?? 0) > 0 }) };
+  const noMatch = { no_match: noMatchOf({ again: true, q: shown, terms: readJob.terms, filtered: payWith !== null || input.protect_supported === true || (input.capability_tags?.length ?? 0) > 0 }) };
   const unreadAnswer = (asOf: string): FindSellersOutput => ({ ...emptyBase(asOf, shown), ...wordsNotUsed, known_jobs: [...KNOWN_JOBS], ...noMatch });
   if (job.terms.length === 0) return unreadAnswer((deps.now?.() ?? new Date()).toISOString());
   const { likes, pathRegex } = readPlanOfJob(job);
@@ -1670,6 +1678,7 @@ export async function findSellers(
     rankFindAlternatives(withoutBlocked(listings, blocked), null, readCap, job, protectRanking).alternatives;
   let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
   let payWithTop: Record<string, unknown> = {};
+  let left: { notPayable?: number; leftOut?: LeftOutCounts } = {};
   if (payWith) {
     const reader: PayWithReader =
       deps.payWithRecords ??
@@ -1688,6 +1697,7 @@ export async function findSellers(
         : (await rankPayable(withoutBlocked(listings, blocked), { ...payOpts, reader: async () => out.records })).alternatives;
     payRecords = out.records;
     ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
+    left = { notPayable: out.notPayable, ...(maxMicros === null ? {} : { leftOut: out.leftOut }) };
     payWithTop = {
       pay_with: payWithSummary(payWith, out.payable, out.notPayable),
       ...(maxMicros === null ? {} : { max_usd: maxUsd!, over_max_usd: out.leftOut.over_max }),
@@ -1758,19 +1768,22 @@ export async function findSellers(
 
   const sellers: FindSellersOutput["sellers"] = chosen.map(mapSeller);
   const unused = wordsInNoRow(unread, chosen.map((s) => matchWordsOf(shown, s)));
-  return fitBudget<FindSellersOutput>(
+  const chosenCount = sellers.length; // fitBudget は sellers をその場で縮めるので、先に数える
+  const fewer = (count: number) => (picked ? fewerThanLimit({ shown: count, limit, blocked: picked.excludedBlock, more: picked.more, cut: chosenCount - count, ...left }) : {});
+  const fitted = fitBudget<FindSellersOutput>(
     shedCallWith({
       query: shown,
-      ...(phraseJob ? {} : searchedAs(shown, job.terms)),
+      ...(phraseJob ? {} : searchedAs(shown, job.terms, sellers.length > 0)),
       ...(phraseJob || unused.length === 0 ? {} : { words_not_used: unused }),
       ...(!phraseJob && unused.length > 0 && sellers.length + untested.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}),
       sellers,
       ...(picked && sellers.length > 0 ? moreSellers(picked.more, picked.next) : {}),
+      ...fewer(chosenCount),
       ...excludedBlock,
       ...(sellers.length > 0
         ? {}
         : picked?.excludedBlock
-          ? { no_match: noMatchOf({ q: shown, terms: readJob.terms, filtered: false, blocked: picked.excludedBlock }) }
+          ? { no_match: noMatchOf({ again: true, q: shown, terms: readJob.terms, filtered: false, blocked: picked.excludedBlock }) }
           : phraseJob
             ? {}
             : noMatch),
@@ -1802,6 +1815,13 @@ export async function findSellers(
     }, { sellers: chosen.map((x) => x.description), untested: untested.map((x) => x.description) }),
     ["untested", "sellers"],
   );
+  // 大きさの上限で行が減ったら、載せた数と理由を数え直す（文が伸びてまた減ることがあるので、数が止まるまで）。
+  for (let said = chosenCount; fitted.sellers.length < said; ) {
+    said = fitted.sellers.length;
+    delete fitted.fewer_than_limit;
+    fitBudget(Object.assign(fitted, fewer(said)), ["untested", "sellers"]);
+  }
+  return fitted;
 }
 
 const ERC8004_INPUT_ERRORS = new Set<Erc8004CheckError>([
@@ -1969,7 +1989,15 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         const compared: BeforePayInput = { ...seller, facts: listed ? { ...(listed.facts as object) } : undefined };
         const summary = beforePaySummary(compared, { otherMethods, sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
-        return ok({ summary, ...withSentOfferVerdict(withReadableTerms(seller, url), sentOfferFit(compared, sent), summary.next), ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: CHECK_CALL_WITH_NOTE } as typeof callWith } : {}) });
+        const paying = summary.do === "pay";
+        const answer = { ...withSentOfferVerdict(withReadableTerms(seller, url), sentOfferFit(compared, sent), summary.next) };
+        return ok({
+          summary,
+          ...answer,
+          // 4 つの条件がもう合っている答えは、比べろと 2 度言わない。払った後の約束はしない文は残す。
+          next_action: paying && typeof answer.next_action === "string" ? PAY_NEXT_ACTION : withLowerAmount(answer.next_action),
+          ...(callWith ? { call_with: { ...namedUnmarked(callWith as CallWith), note: paying ? CHECK_CALL_WITH_NOTE_PAY : CHECK_CALL_WITH_NOTE } as typeof callWith } : {}),
+        });
       }),
   );
   server.registerTool(

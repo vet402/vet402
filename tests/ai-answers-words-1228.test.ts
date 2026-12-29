@@ -36,7 +36,7 @@ test("返金の根拠の文: 1 件は単数、ほかは複数", async () => {
   for (const attempts of [1, 2, 12]) {
     for (const [listings, payTos] of [[1, 1], [2, 1], [2, 3], [1, 2]] as const) {
       for (const to of [addr(1), addr(77)]) {
-        const text = (await afterPay({ listings, payTos, to, attempts, missed: 1 })).refund_basis.summary;
+        const text = (await afterPay({ listings, payTos, to, attempts, missed: 1 })).refund_basis.summary!;
         assert.doesNotMatch(text, /\b1 (?:paid requests|payTo entries|listing rows)\b|\b(?:[02-9]|\d\d+) (?:paid request|payTo entry|listing row)\b/, text);
         assert.match(text, new RegExp(`vet402 made ${attempts} paid request${attempts === 1 ? "" : "s"} to this listing itself`));
         assert.match(text, new RegExp(`across ${listings} listing row${listings === 1 ? "" : "s"}\\b`));

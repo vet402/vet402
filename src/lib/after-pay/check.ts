@@ -123,8 +123,8 @@ export type AfterPayResult = {
     /** grounds が空の時の意味。vet402 自身の購入なら、売り手へ送らないと言う。 */
     about: string;
     grounds: AfterPayGround[];
-    /** 売り手へそのまま送れる英語の要約。 */
-    summary: string;
+    /** 売り手へそのまま送れる英語の要約。vet402 自身の購入なら、呼び手が送る文は無いので null。 */
+    summary: string | null;
   };
   /** null の欄ごとに、無かったのか、見ていないのか。 */
   null_reasons: Record<string, NullReason>;
@@ -181,6 +181,8 @@ export type AfterPayDeps = {
   lastDelivered?: (q: { endpointIds: string[]; network: string }) => Promise<LastDelivered | null>;
   /** 網と取引から、vet402 自身の公開の購入を 1 行引く。公開の行が無ければ null（理由は区別しない）。 */
   ownPurchase?: (q: { network: string; tx: string }) => Promise<OwnPurchase | null>;
+  /** vet402 自身の購入でも英語の要約を返す（refund-basis は、その購入の事実を 1 枚の文にする口なので使う）。 */
+  ownSummaryToo?: true;
   /** 取引が入ったブロックの時刻（ISO 8601 UTC）。その網で読めなければ null。 */
   paidAt?: (payment: PaymentProof) => Promise<Looked<string>>;
   /** 始めてからこの時間が過ぎた読みは待たない。省略時は待ち続ける。 */
@@ -410,7 +412,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     deps.ownPurchase && payment.status === "confirmed"
       ? looked(deps.ownPurchase({ network: caipOf(payment.network), tx: payment.tx }).then((value) => ({ state: "read" as const, value })))
       : Promise.resolve({ state: "not_looked_up" });
-  const base = { payment, grounds, asOf, input, severalTransfers: several === true, transferUnread: unread === true, paidAt, own };
+  const base = { payment, grounds, asOf, input, severalTransfers: several === true, transferUnread: unread === true, paidAt, own, ownSummaryToo: deps.ownSummaryToo === true };
 
   if (payment.status !== "confirmed") {
     grounds.push(
@@ -603,6 +605,7 @@ type FinishParts = Parts & {
   elsewhere?: Looked<PayToHosts>;
   asksNow?: Looked<AsksNow>;
   own: Promise<Looked<OwnPurchase>>;
+  ownSummaryToo: boolean;
   /** 呼び手が送った URL の掲載の行。URL が無いか、読み終わらなかった時は null。 */
   urlEndpointIds?: (string | null)[] | null;
   unfinishedPayee?: boolean;
@@ -621,8 +624,8 @@ function ownOf(parts: FinishParts, own: Looked<OwnPurchase>): SummaryContext["ow
 }
 
 const REFUND_ABOUT =
-  "An empty grounds list means vet402 found no reason here to dispute this payment. It does not say that a usable response reached you. summary leaves out a record of deliveries alone, which is in delivery.";
-const REFUND_ABOUT_OWN = "This is vet402's own purchase, so do not send this text to a seller as yours.";
+  "An empty grounds list means vet402 found no reason here to dispute this payment. It does not say that a usable response reached you. summary leaves out a record of deliveries alone, which is in delivery. vet402 has no contact for the seller to give you.";
+const REFUND_ABOUT_OWN = "This is vet402's own purchase, so there is no text for you to send a seller. If the wallet in payment.from is yours, ask again with payer set to it.";
 
 async function finish(parts: FinishParts): Promise<AfterPayResult> {
   const [paidAt, last, ownRead] = await Promise.all([parts.paidAt, parts.last ?? ({ state: "not_looked_up" } as const), parts.own]);
@@ -640,6 +643,7 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
     elsewhere: parts.elsewhere ?? { state: "not_looked_up" },
     asksNow: parts.asksNow ?? { state: "not_looked_up" },
     paidAt,
+    asOf: parts.asOf,
     hasGrounds: parts.grounds.length > 0,
     own,
   };
@@ -650,7 +654,7 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
     payment: parts.payment,
     payee: parts.payee,
     delivery: parts.delivery,
-    refund_basis: { about: own ? REFUND_ABOUT_OWN : REFUND_ABOUT, grounds: parts.grounds, summary: refundSummary(parts) },
+    refund_basis: { about: own ? REFUND_ABOUT_OWN : REFUND_ABOUT, grounds: parts.grounds, summary: own && !parts.ownSummaryToo ? null : refundSummary(parts) },
     null_reasons: nullReasonsOf({ summary, payment: parts.payment, payee: parts.payee, delivery: parts.delivery }, context),
     as_of: parts.asOf,
     documentation: AFTER_PAY_DOCS,

@@ -926,6 +926,21 @@ export async function readEndpointsWithDeliveredL1(db: Db, withinDays?: number):
 }
 
 /**
+ * 2026-12-30: 公開の届いた購入が minDeliveries 回以上ある出品の集合（期間は問わない）。sitemap-observatory.xml が薄い記録の頁を
+ * 外すのに使う。数えるのは公開の行だけ（publicPurchaseVisible）。伏せた購入は、数にも、外した理由にも出ない。
+ */
+export async function readEndpointsWithRepeatDeliveredL1(db: Db, minDeliveries: number): Promise<Set<string>> {
+  const raw = await db.execute(sql`
+    SELECT pu.endpoint_id::text AS endpoint_id
+    FROM x402_l1_purchases pu
+    WHERE ${sql.raw(deliveredPredicate("pu"))}
+      AND ${sql.raw(publicPurchaseVisible("pu"))}
+    GROUP BY pu.endpoint_id
+    HAVING count(*) >= ${minDeliveries}::int`);
+  return new Set(rowsOf(raw).map((r) => String(r.endpoint_id)));
+}
+
+/**
  * その host が売り手の一覧に居るか（sellerHostIsListed と同じ集合）。
  * Base の active 出品か、公開の購入行が 1 件でもあるか。sellerHostResourceKeyWhere でその host だけに絞る。
  * 読めなければ投げる。呼び手は挿入しない。

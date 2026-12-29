@@ -169,7 +169,7 @@ const BANNED = /\b(we|our|us)\b|—|–|;|, not the\b/i;
 test("verify steps show the fingerprint, the hash command and the tx command", () => {
   const h = commitmentsHash();
   const pending = commitmentsVerifySteps(h, null);
-  assert.match(pending[0]!.command!, /^curl -s 'https:\/\/vet402\.com\/api\/v1\/commitments\?format=canonical' \| shasum -a 256$/);
+  assert.match(pending[0]!.command!, /^curl -sL 'https:\/\/vet402\.com\/api\/v1\/commitments\?format=canonical' \| shasum -a 256$/);
   assert.ok(pending[1]!.text.includes(h));
   assert.match(pending[2]!.text, /vet402-anchor:v1:<day>:<ledger root>:commitments:<fingerprint>/);
   const tx = `0x${"ab".repeat(32)}`;
