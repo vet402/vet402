@@ -15,7 +15,7 @@ import type { McpDeps } from "@/lib/mcp/tools";
 import { createOfficialWorld, relayWorld, NETWORK, SELLER, USDC } from "./_official-x402-seller.mjs";
 
 /** プログラムを変えたら、uv のある機械でこの試験を通してから、出た値に替える。 */
-const TESTED_SHA256 = "e38fd5fec45351b815735f4aed2580b57cd6a88a0231d001d5d4be3205a29e08";
+const TESTED_SHA256 = "a5b8d363364d90ea7c5b19d95b8d8cf3b28ee68d8842ad08e0d38d55a3f4c9f1";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -129,6 +129,13 @@ const CASES: Case[] = [
   ["another token on Base", {
     seller: async (_u, paid, next) => (paid ? next() : withOffer(await next(), (o) => ({ ...o, accepts: [{ ...o.accepts[0], asset: OTHER }] }))),
   }, 0, 0, 0n, /^Refused\. No offer in USDC on Base/m],
+  ...["-10000", "0", "0.5", "10_000", "１００００"].map((amount): Case => [`an amount of ${amount}`, {
+    seller: async (_u, paid, next) => (paid ? next() : withOffer(await next(), (o) => ({ ...o, accepts: [{ ...o.accepts[0], amount }] }))),
+    presign: async () => Response.json({ recommendation: "ALLOW", matching_accepts: [0], summary: "" }),
+  }, 0, 0, 0n, /^Refused\. No offer in USDC on Base/m]),
+  ["a seller that does not finish", {
+    seller: () => new Promise((r) => setTimeout(() => r(new Response("{}")), 6_000).unref()), edit: [["request), 120)", "request), 1)"]],
+  }, 0, 0, 0n, /TimeoutError/],
   ["ALLOW and no offer matches", { presign: async () => Response.json({ recommendation: "ALLOW", matching_accepts: [], summary: "none matches" }) }, 0, 0, 0n, /^Refused\. none matches/m],
   ["price above the record", { record: { amount: "9999" } }, 0, 0, 0n, /^Refused\. Do not pay/m],
   ["version 1 402 in the body", { path: "/v1/quote", edit: [WITH_V1] }, 0, 0, 0n, /^Refused\. The 402 is not x402 version 2/m],

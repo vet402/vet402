@@ -7,7 +7,7 @@ Call the URL once without paying and read the price, network and recipient in it
 This works on any x402 v2 seller and does not involve vet402. A seller that takes GET needs neither `-X POST` nor `-d`.
 
 ```bash
-curl -sL -D - -o /dev/null -X POST 'https://api.exa.ai/search' -H 'content-type: application/json' -d '{"query":"x402"}' \
+curl -s --max-time 20 -D - -o /dev/null -X POST 'https://api.exa.ai/search' -H 'content-type: application/json' -d '{"query":"x402"}' \
   | grep -i '^payment-required:' | cut -d' ' -f2 | tr -d '\r' | base64 -d | python3 -m json.tool
 ```
 

@@ -193,13 +193,13 @@ def answer():
 print(answer())`)}
 fi`;
 
-// 売り手の文は 1 行に畳み、制御文字と ASCII の外を見える字に変えて出す。
+// 売り手の返す転送は追わず、20 秒で切る。売り手の文は 1 行に畳み、制御文字と ASCII の外を見える字に変えて出す。
 export const READ_402 = `IFS= read -r SELLER <<'END_OF_SELLER'
 https://vet402.com/api/v1/billing/pro/keyless
 END_OF_SELLER
 METHOD=POST
 printf 'Terms written by the seller: '
-curl -sSL -D - -o /dev/null -X "$METHOD" --url "$SELLER" | LC_ALL=C grep -i '^payment-required:' | cut -d' ' -f2 | tr -d '\\r' \\
+curl -sS --max-time 20 -D - -o /dev/null -X "$METHOD" --url "$SELLER" | LC_ALL=C grep -i '^payment-required:' | cut -d' ' -f2 | tr -d '\\r' \\
   | base64 -d | LC_ALL=C tr -s ' \\t\\r\\n' ' ' | LC_ALL=C cat -v; echo`;
 
 /** 402 の本文に条件を置く売り手（v1）を読む。これだけで動くように、売り手の URL とメソッドをここでも受ける。 */
@@ -208,7 +208,7 @@ https://vet402.com/api/v1/billing/pro/keyless
 END_OF_SELLER
 METHOD=POST
 printf 'Body written by the seller: '
-curl -sSL -X "$METHOD" --url "$SELLER" | LC_ALL=C tr -s ' \\t\\r\\n' ' ' | LC_ALL=C cat -v; echo`;
+curl -sS --max-time 20 -X "$METHOD" --url "$SELLER" | LC_ALL=C tr -s ' \\t\\r\\n' ' ' | LC_ALL=C cat -v; echo`;
 
 export const BALANCE_CHECK = `${python(`WALLET=${SAMPLE_PAYER}`, `import json, os, re, urllib.request
 

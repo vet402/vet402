@@ -1,44 +1,74 @@
 // /blog/how-to-check-an-x402-api-before-paying の本文。見本の値は samples.ts から。
 import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
-import { READ_402_SCRIPT } from "./read-402";
+import { READ_402_BLOCKS, READ_402_SCRIPT, RPC_MAX_BLOCKS } from "./read-402";
 import { READ_402_SAMPLE as R, SELLER_SAMPLE as S } from "./samples";
 import { utcText, type AnswerBlock } from "./types";
 
-const READ_TERMS = `curl -sL -D - -o /dev/null -X ${R.method} '${R.url}' -H 'content-type: application/json' -d '{}' | grep -i '^payment-required:' | cut -d' ' -f2 | tr -d '\\r' | base64 -d | python3 -m json.tool`;
+const READ_TERMS = `curl -s --max-time 20 -D - -o /dev/null -X ${R.method} '${R.url}' -H 'content-type: application/json' -d '{}' | grep -i '^payment-required:' | cut -d' ' -f2 | tr -d '\\r' | base64 -d | python3 -m json.tool`;
 
+const count = (n: number) => n.toLocaleString("en-US");
 /** Base の USDC。Circle の一覧と同じ書き方。 */
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
 export const CHECK_SAMPLE_CURL = `curl -sL 'https://vet402.com/api/v1/check?url=${S.url}&method=${S.method}'`;
 
 /** 手順 1・3・4 の台本（python3 の標準の部品だけ）。払わない・署名しない。 */
-export const BEFORE_PAY_SCRIPT = `import base64, json, sys, urllib.error, urllib.parse, urllib.request
+export const BEFORE_PAY_SCRIPT = `import base64, json, os, re, sys, threading, urllib.error, urllib.parse, urllib.request
+from decimal import Decimal
 
-url, method, cap_usd = sys.argv[1], sys.argv[2], float(sys.argv[3])
+url, method, cap_usd = sys.argv[1], sys.argv[2], sys.argv[3]
 BASE, USDC = "eip155:8453", "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 
 def stop(why):
     sys.exit("STOP: " + why)
 
+def too_slow():
+    print("STOP: not finished after 60 seconds", file=sys.stderr, flush=True)
+    os._exit(1)
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):  # a redirect can point inside your own network
+        return None
+
+urllib.request.install_opener(urllib.request.build_opener(NoRedirect))
+timer = threading.Timer(60, too_slow)
+timer.daemon = True
+timer.start()
+
 def fetch(u, m="GET"):
     req = urllib.request.Request(u, data=b"{}" if m == "POST" else None, method=m,
         headers={"content-type": "application/json", "user-agent": "before-pay"})
     try:
-        r = urllib.request.urlopen(req, timeout=20)
-    except urllib.error.HTTPError as e:
-        r = e
-    if r.geturl() != u: stop("redirected")
-    return r.status, r.headers, r.read()
+        try:
+            r = urllib.request.urlopen(req, timeout=20)
+        except urllib.error.HTTPError as e:
+            r = e
+        if 300 <= r.status < 400: stop("redirected")
+        return r.status, r.headers, r.read(10_000_000)
+    except Exception as e:
+        stop("no answer: " + ascii(str(e)[:60]))
 
+def usdc_on_base(o):
+    return (isinstance(o, dict) and o.get("scheme") == "exact" and o.get("network") == BASE
+        and str(o.get("asset")).lower() == USDC)
+
+if not re.fullmatch("[0-9]{1,9}([.][0-9]{1,18})?", cap_usd): stop("the cap is not a number")
 if not url.startswith("https://"): stop("plain http")
 status, headers, body = fetch(url, method)
 if status != 402: stop(f"HTTP {status}, no payment request")
 raw = headers.get("payment-required")
-offers = json.loads(base64.b64decode(raw) if raw else body)["accepts"]
-offer = next((a for a in offers if a["scheme"] == "exact" and a["network"] == BASE
-    and a["asset"].lower() == USDC), None)
+if not raw: stop("no x402 v2 terms in the PAYMENT-REQUIRED header")
+try:
+    terms = json.loads(base64.b64decode(raw))
+    offer = next((o for o in terms["accepts"] if usdc_on_base(o)), None)
+except Exception:
+    stop("HTTP 402, but its terms cannot be read")
+if terms.get("x402Version") != 2: stop("the terms are not x402 v2")
 if not offer: stop("no exact USDC offer on Base")
-if int(offer["amount"]) > cap_usd * 1e6: stop("price above my cap")
+if not re.fullmatch("[1-9][0-9]{0,23}", str(offer.get("amount"))): stop("the amount is not a whole number of token units")
+if not re.fullmatch("0x[0-9a-fA-F]{40}", str(offer.get("payTo"))): stop("payTo is not an address")
+units = int(offer["amount"])
+if units > Decimal(cap_usd) * 10**6: stop("price above my cap")
 
 query = urllib.parse.urlencode({"url": url, "method": method, "network": BASE})
 status, _, body = fetch("https://vet402.com/api/v1/check?" + query)
@@ -51,8 +81,8 @@ if seen.get("network") != BASE or seen.get("asset", "").lower() != USDC:
     stop("no delivered USDC purchase on Base to compare")
 if seen.get("pay_to", "").lower() != offer["payTo"].lower():
     stop("payTo differs from the last delivered purchase")
-if int(offer["amount"]) > int(seen["amount"]): stop("price is above the last delivered purchase")
-print("PASS", offer["payTo"], int(offer["amount"]) / 1e6, "USDC")`;
+if units > int(seen["amount"]): stop("price is above the last delivered purchase")
+print("PASS", offer["payTo"], f"{Decimal(units) / 10**6:f}", "USDC")`;
 
 /** 台本が見本の売り手に出した行。 */
 export const BEFORE_PAY_PASS = `PASS ${S.payTo} ${S.priceUsd} USDC`;
@@ -60,7 +90,7 @@ export const BEFORE_PAY_PASS = `PASS ${S.payTo} ${S.priceUsd} USDC`;
 export const BEFORE_PAYING_BLOCKS: readonly AnswerBlock[] = [
   {
     kind: "p",
-    text: "Send one unpaid request to the URL and read the 402: it names the amount, the token, the network and the address that would be paid. Look that address up on chain, then ask `GET https://vet402.com/api/v1/check?url=<the x402 URL>`, which needs no key and shows what came back if vet402 has paid that URL. Sign only if it says `ALLOW`, its terms match the 402 and the price is under your own cap.",
+    text: "Send one unpaid request to the URL and read the 402: it names the amount, the token, the network and the address that would be paid. Pay only if the token and network are ones you know, the price is under a cap your signing code enforces, and the address has not changed since you last paid. A public record of past purchases, such as `GET https://vet402.com/api/v1/check?url=<the x402 URL>` (no key), adds whether content came back before, but no check can promise the next answer.",
   },
   { kind: "code", lang: "bash", label: "Read the terms in a 402", code: READ_TERMS },
   {
@@ -70,7 +100,7 @@ export const BEFORE_PAYING_BLOCKS: readonly AnswerBlock[] = [
   { kind: "h2", text: "1. Read four values in the 402" },
   {
     kind: "p",
-    text: `In x402 v2 the terms are base64 JSON in the \`PAYMENT-REQUIRED\` header. If the command prints a JSON error, there was no such header. Older v1 sellers put the terms in the body and call the price \`maxAmountRequired\`. Each entry in \`accepts\` is one way to pay. Read these in the entry your client will sign. The values shown are from the first entry on ${R.readAt.slice(0, 10)}:`,
+    text: `In x402 v2 the terms are base64 JSON in the \`PAYMENT-REQUIRED\` header. If the command prints an error, it found no readable header. Check the status code and the body. Older v1 sellers put the terms in the body and call the price \`maxAmountRequired\`. A 402 can carry v2 terms in the header and different v1 terms in the body. Read the one your client uses. Each entry in \`accepts\` is one way to pay. Read these in the entry your client will sign. The values shown are from the first entry on ${R.readAt.slice(0, 10)}:`,
   },
   {
     kind: "ul",
@@ -81,11 +111,10 @@ export const BEFORE_PAYING_BLOCKS: readonly AnswerBlock[] = [
       "`network`: the chain. `eip155:8453` is Base, which v1 sellers write as `base`.",
     ],
   },
-  { kind: "p", text: "Without a valid 402 there is nothing to sign." },
   { kind: "h2", text: "2. Look up the address on chain" },
   {
     kind: "p",
-    text: "USDC transfers on Base are public. This script reads the 402, then counts recent transfers to each address it names. It needs Python 3.9 or later, with no packages, no key and no wallet. It uses a public Base RPC and skips offers on other networks or in other tokens. Save it as `read_402.py`:",
+    text: `USDC transfers on Base are public. This script reads the 402, then counts recent transfers to each address it names. It covers the last ${count(READ_402_BLOCKS)} blocks, about 2.2 hours at 0.2 seconds per block (measured ${R.readAt.slice(0, 10)}). This RPC allows ${count(RPC_MAX_BLOCKS)} blocks per call. It needs Python 3.9 or later, with no packages, no key and no wallet, and skips offers on other networks or in other tokens. Save it as \`read_402.py\`:`,
   },
   { kind: "code", lang: "python", label: "read_402.py", code: READ_402_SCRIPT },
   { kind: "code", lang: "bash", label: "Run read_402.py", code: `python3 read_402.py ${R.url} ${R.method}` },
@@ -93,16 +122,17 @@ export const BEFORE_PAYING_BLOCKS: readonly AnswerBlock[] = [
   { kind: "code", lang: "text", label: "Output of read_402.py", code: R.output.join("\n") },
   {
     kind: "p",
-    text: "Several senders at the listed price suggest that other buyers use the address. They do not show that a buyer got an answer, and a seller can pay itself from several wallets. Zero is weak evidence too: the window is short and the seller may be new. Offers named `GatewayWalletBatched` settle in batches, so single payments do not show up here.",
+    text: "Several senders at the listed price show that the address receives payments of that size, and no more than that. They do not show that the seller is safe or that a buyer got an answer. A seller can pay itself from several wallets, and one address can collect for many sellers. Zero is weak evidence too: the window is short, the seller may be new, and a public RPC can miss transfers. Offers named `GatewayWalletBatched` settle in batches, so single payments do not show up here.",
   },
   { kind: "h2", text: "3. Apply your own limits" },
   {
     kind: "p",
-    text: "Set the cap in code, outside the prompt. Keep a total per day too, because many small payments can pass a per-call cap. Refuse plain `http` and any `asset` you do not know.",
+    text: "Put the cap in the code that signs. A script that ran earlier cannot stop a client that fetches new terms. Keep a total per day too, because many small payments can pass a per-call cap. Refuse plain `http` and any `asset` you do not know.",
   },
   { kind: "h2", text: "4. Look up what happened when vet402 paid" },
   { kind: "p", text: "vet402 buys from x402 sellers with its own money and publishes each result:" },
   { kind: "code", lang: "bash", label: "Check a URL with vet402", code: CHECK_SAMPLE_CURL },
+  { kind: "p", text: "If your URL contains &, percent-encode it as %26." },
   {
     kind: "p",
     text: `On ${utcText(S.checkedAt)} this answered \`${S.recommendation}\`, based on a purchase delivered on ${S.deliveredOn}. Your answer can differ: once the last delivery is more than 30 days old, the best answer is \`WARN\` with the reason code \`l1_stale\`, until vet402 buys there again.`,
@@ -127,7 +157,7 @@ export const BEFORE_PAYING_BLOCKS: readonly AnswerBlock[] = [
   { kind: "h2", text: "Steps 1, 3 and 4 as one script" },
   {
     kind: "p",
-    text: "Python 3, standard library, no key. It covers USDC on Base and stops on anything else. It sends unpaid requests and signs nothing. Your stored `payTo` and your total per day stay in your own code.",
+    text: "It covers x402 v2 offers in USDC on Base and stops on anything else. It sends unpaid requests and signs nothing. Your stored `payTo` and your total per day stay in your own code.",
   },
   { kind: "code", lang: "python", label: "before_pay.py", code: BEFORE_PAY_SCRIPT },
   { kind: "code", lang: "bash", label: "Run before_pay.py", code: `python3 before_pay.py ${S.url} ${S.method} ${S.capUsd}` },

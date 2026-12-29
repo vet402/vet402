@@ -52,7 +52,7 @@ const prose = (md: string) => md.replace(/```[\s\S]*?```/g, "");
 const first = (blocks: readonly AnswerBlock[]) => answerBlocksMarkdown(blocks.slice(0, 1));
 
 test("最初の段落だけで、署名してよい条件・もう一度署名してよい条件・調べ方が分かる", () => {
-  assert.match(first(BEFORE_PAYING_BLOCKS), /Sign only if it says `ALLOW`, its terms match the 402 and the price is under your own cap\./);
+  assert.match(first(BEFORE_PAYING_BLOCKS), /Pay only if the token and network are ones you know, the price is under a cap your signing code enforces, and the address has not changed since you last paid\./);
   assert.match(first(PAID_NO_RESPONSE_BLOCKS), /A `no` there does not clear you to sign again\. Sign again only after the chain shows that the signed payment expired unused\./);
   for (const r of [record, null]) assert.match(first(whichWorkBlocks(r)), /^Check the record of the exact URL.*api\/v1\/check\?url=/);
 });
@@ -155,7 +155,7 @@ const RECORD = {
 type Fake = { offers?: object[]; inBody?: boolean; sellerStatus?: number; check?: object; checkStatus?: number; url?: string; cap?: string };
 
 function runScript({ offers = [OFFER], inBody = false, sellerStatus = 402, check = RECORD, checkStatus = 200, url = "https://seller.example/a", cap = "0.01" }: Fake) {
-  const terms = JSON.stringify({ accepts: offers });
+  const terms = JSON.stringify({ x402Version: 2, accepts: offers });
   const fake = `import io, sys, urllib.request
 class R(io.BytesIO):
     def __init__(self, u, status, headers, body):
@@ -174,7 +174,6 @@ exec(sys.stdin.read())`;
 
 test("台本: ALLOW で条件が全部合った時だけ PASS を出す", () => {
   assert.equal(runScript({}), BEFORE_PAY_PASS);
-  assert.equal(runScript({ inBody: true }), BEFORE_PAY_PASS);
   const terms = RECORD.verified_terms;
   const stops: [Fake, RegExp][] = [
     [{ check: { ...RECORD, recommendation: "WARN", reason_codes: ["l1_stale"] } }, /^STOP: vet402 says WARN \['l1_stale'\]$/],
@@ -186,6 +185,7 @@ test("台本: ALLOW で条件が全部合った時だけ PASS を出す", () => 
     [{ checkStatus: 402 }, /^STOP: no record read, HTTP 402$/],
     [{ cap: ((AMOUNT - 1) / 1e6).toFixed(6) }, /^STOP: price above my cap$/],
     [{ sellerStatus: 200 }, /^STOP: HTTP 200/],
+    [{ inBody: true }, /^STOP: no x402 v2 terms in the PAYMENT-REQUIRED header$/],
     [{ url: "http://seller.example/a" }, /^STOP: plain http$/],
     [{ offers: [{ ...OFFER, network: "eip155:1" }] }, /^STOP: no exact USDC offer on Base$/],
     [{ offers: [{ ...OFFER, asset: `0x${"2".repeat(40)}` }] }, /^STOP: no exact USDC offer on Base$/],
@@ -214,7 +214,8 @@ test("売り手の URL を渡す curl は単一引用符で、-L が付く。ALL
   for (const [slug, blocks] of Object.entries(bodies)) {
     const md = answerBlocksMarkdown(blocks);
     for (const line of md.match(/^curl .*$/gm) ?? []) {
-      assert.match(line, /^curl -sL /, line);
+      // 自サイトの curl は転送を追う。売り手を読む curl は追わず、時間で切る。
+      assert.match(line, line.includes("vet402.com") ? /^curl -sL / : /^curl -s --max-time 20 (?!.*(?: -\w*L|--location))/, line);
       if (line.includes("/api/v1/check?")) assert.match(line, /'https:\/\/vet402\.com\/api\/v1\/check\?url=[^']+'$/, line);
     }
     if (slug !== PAID_NO_RESPONSE_SLUG) assert.match(md, /Hold the payment on `WARN` and do not pay on `BLOCK`\./, slug);

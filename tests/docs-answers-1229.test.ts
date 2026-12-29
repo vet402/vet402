@@ -83,3 +83,21 @@ test("gate.py asks with the body the buyer will send, and PASS names the asset, 
   for (const field of ["amount", "asset", "network", "pay_to"]) assert.ok(/print\(f"PASS.*/.exec(code)![0].includes(`offer['${field}']`), field);
   assert.match(script("monitor-x402-delivery.md"), /"pay_to": pay_to/);
 });
+
+test("gate.py: PASS inside the cap, and a stated stop for a redirect, an answer that does not end, an odd cap and an odd amount", () => {
+  const code = script("stop-agent-paying-broken-x402.md");
+  const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+  const answer = (amount: unknown) => ({ status: 200, body: JSON.stringify({ recommendation: "ALLOW", reason_codes: [], accepts: [{ index: 0, terms_match: true, scheme: "exact", network: "eip155:8453", asset: USDC, amount, pay_to: "0xabc" }] }) });
+  const run = (o: { seller?: object; amount?: unknown; cap?: string; code?: string } = {}) => {
+    const hosts = { "seller.example": { status: 402, body: "{}", headers: [["PAYMENT-REQUIRED", "e30="]], ...o.seller }, "vet402.com": answer("amount" in o ? o.amount : "7000") };
+    const r = spawnSync("python3", ["-I", "tests/_page-script-world.py", "https://seller.example/a", "POST", o.cap ?? "0.007"], { input: o.code ?? code, encoding: "utf8", timeout: 20_000, env: { ...process.env, WORLD: JSON.stringify({ hosts }) } });
+    const err = r.stderr.trim().split("\n");
+    return { said: (r.stdout + err.filter((l) => !l.startsWith("HIT ")).join("\n")).trim(), code: r.status, hosts: err.filter((l) => l.startsWith("HIT ")).map((l) => JSON.parse(l.slice(4)).host as string) };
+  };
+  assert.deepEqual(run(), { said: `PASS accepts[0] 7000 units of ${USDC} on eip155:8453 to 0xabc`, code: 0, hosts: ["seller.example", "vet402.com"] });
+  for (const status of [302, 307]) assert.deepEqual(run({ seller: { status, headers: [["Location", "https://inside.example/x"]] } }), { said: "STOP the seller redirected to another address", code: 1, hosts: ["seller.example"] });
+  assert.equal(code.split("threading.Timer(60,").length, 2);
+  assert.equal(run({ seller: { drip: true }, code: code.replace("threading.Timer(60,", "threading.Timer(1,") }).said, "STOP not finished after 60 seconds");
+  for (const cap of ["nan", "inf", "-1", "abc", ""]) assert.deepEqual(run({ cap }), { said: "STOP the cap is not a number", code: 1, hosts: [] }, cap);
+  for (const amount of ["7001", "-1", "0", "0.5", "7_0", null]) assert.equal(run({ amount }).said, "STOP no offer matches the record within the cap", String(amount));
+});

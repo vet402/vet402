@@ -7,7 +7,7 @@
 
 export const SELLER_SAMPLE = {
   /** この時刻に check を呼び、台本も通した。 */
-  checkedAt: "2026-12-29T22:50Z",
+  checkedAt: "2026-12-29T23:18Z",
   url: "https://api.exa.ai/search",
   method: "POST",
   /** 台本に渡す上限（USD）。 */
@@ -32,7 +32,7 @@ export const AFTER_PAY_SAMPLE = {
 
 /** read_402.py を実際に動かした時の出力。answers-refresh.ts は書き換えない。取り直す時は、頁の台本をそのまま動かして全部の欄を替える。 */
 export const READ_402_SAMPLE = {
-  readAt: "2026-12-29T22:50Z",
+  readAt: "2026-12-29T23:19Z",
   url: "https://api.exa.ai/search",
   method: "POST",
   /** 最初の offer の値。 */
@@ -40,14 +40,14 @@ export const READ_402_SAMPLE = {
   amountUsd: "0.007",
   payTo: "0x6d6E695b09861467c7d462f5AAF31cF3540B9192",
   output: [
-    "Offer 1: 0.007 USDC on Base to 0x6d6E695b09861467c7d462f5AAF31cF3540B9192, name 'USD Coin'",
+    "Offer 1 (header, scheme 'exact'): 0.007 USDC on Base to 0x6d6E695b09861467c7d462f5AAF31cF3540B9192, name 'USD Coin'",
     "Offer 2: SKIPPED, network 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp' is not Base",
-    "Offer 3: 0.007 USDC on Base to 0xB98eF29eb2be19Ae646A8FC0248255B90A332dbC, name 'GatewayWalletBatched'",
+    "Offer 3 (header, scheme 'exact'): 0.007 USDC on Base to 0xB98eF29eb2be19Ae646A8FC0248255B90A332dbC, name 'GatewayWalletBatched'",
     "Offer 4: SKIPPED, network 'eip155:480' is not Base",
     "Offer 5: SKIPPED, network 'eip155:5042' is not Base",
     "Offer 6: SKIPPED, network 'eip155:5042' is not Base",
-    "Offer 7: 0.007 USDC on Base to 0xB98eF29eb2be19Ae646A8FC0248255B90A332dbC, name 'USD Coin'",
-    "0x6d6e695b09861467c7d462f5aaf31cf3540b9192: 155 USDC transfers in over 2.2 hours, 79 at a price above, 6 senders",
-    "0xb98ef29eb2be19ae646a8fc0248255b90a332dbc: 0 USDC transfers in over 2.2 hours, 0 at a price above, 0 senders",
+    "Offer 7 (header, scheme 'exact'): 0.007 USDC on Base to 0xB98eF29eb2be19Ae646A8FC0248255B90A332dbC, name 'USD Coin'",
+    "0x6d6e695b09861467c7d462f5aaf31cf3540b9192: 182 USDC transfers in over 2.2 hours, 79 at a price above, from 4 senders",
+    "0xb98ef29eb2be19ae646a8fc0248255b90a332dbc: 0 USDC transfers in over 2.2 hours, 0 at a price above, from 0 senders",
   ],
 } as const;
