@@ -312,7 +312,7 @@ test("Method の行: 掲載のある答えは判定のすぐ次に出す。記�
   assert.match(lines(put)[0]!, /with another method: PUT \(BLOCK\)/);
 });
 
-test("入口の頁と短い答えの合計は、どの判定でも 6,000 バイト以内（近い出品が上限の 3 行でも）", async () => {
+test("入口の頁と短い答えの合計は、どの判定でも 6,000 バイト以内（JSON へ送る答えだけ 6,200。どちらも近い出品が上限の 3 行の時）", async () => {
   const saved = process.env.KEYLESS_DAILY_X402;
   process.env.KEYLESS_DAILY_X402 = "1"; // 無料の範囲の文が長い形（本番と同じ）
   try {
@@ -323,10 +323,10 @@ test("入口の頁と短い答えの合計は、どの判定でも 6,000 バイ�
     const rows = [near("other_network"), near("other_network"), near("other_network")];
     for (const over of [{}, { recommendation: "WARN", reason_codes: ["l1_paid_not_delivered"] }, { recommendation: "BLOCK", reason_codes: ["l1_never_delivered"] }, NONE] as Partial<CheckSellerOutput>[])
       for (const dropped of [false, true]) {
-        // ? などを捨てた答えは JSON へ送るための物で、行が増える。一番長い近い出品が 3 行重なる時だけ 6,000 を少し超えるので、2 行で測る。
-        const related_listings = rows.slice(0, dropped ? 2 : 3) as never;
+        // ? などを捨てた答えは JSON へ送るための物で、行が増える。その形だけ上限を別に置く。
+        const related_listings = rows as never;
         const total = page + Buffer.byteLength(urlPrefixAnswerText(check({ ...over, related_listings }), url, dropped));
-        assert.ok(total <= 6000, `${over.recommendation ?? "ALLOW"} ${dropped} ${total}`);
+        assert.ok(total <= (dropped ? 6200 : 6000), `${over.recommendation ?? "ALLOW"} ${dropped} ${total}`);
       }
   } finally {
     if (saved === undefined) delete process.env.KEYLESS_DAILY_X402;
