@@ -70,6 +70,10 @@ test("one-off purchases vet402 chose itself are not shown as seller requests", (
     "a-identity.xyz",
     "usemeet.website",
     "upswing-brlrail.upswing-labs.workers.dev",
+    "anon.sterntalerapp.xyz",
+    "vigia-celo.netlify.app",
+    "penny-celo-fx.netlify.app",
+    "open-rails-data-agent.shablony-pro.workers.dev",
   ]) {
     assert.deepEqual(publicRetestRequestsForHost(host), [], host);
   }
