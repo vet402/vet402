@@ -426,7 +426,8 @@ export default async function PrivacyPage() {
             <li>
               <strong>MCP tool funnel events</strong> (<code>funnel_events</code>, since 2026-12-18): when someone calls
               the MCP tools <code>check_x402_seller</code>, <code>find_x402_sellers</code> or <code>safe_pay_plan</code>{" "}
-              at https://vet402.com/mcp or https://vet402.com/mcp/pay, vet402 stores one row per call with the UTC day, the tool name and when it
+              at https://vet402.com/mcp or https://vet402.com/mcp/pay with a valid API key or an <code>Mcp-Session-Id</code> header,
+              vet402 stores one row per call with the UTC day, the tool name and when it
               happened. The caller is stored only as <code>caller_hash</code>, an HMAC-SHA256 digest of that UTC day
               together with either the internal id of a valid API key or the <code>Mcp-Session-Id</code> header (up to
               128 characters). The raw API key, the session id text and the IP address are not stored. vet402 uses these

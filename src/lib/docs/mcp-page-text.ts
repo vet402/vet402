@@ -16,6 +16,7 @@ export function mcpDocsTwoUrls(full: { tools: number; chars: number }, pay: { na
     `Two URLs reach this server. https://vet402.com/mcp lists ${full.tools} tools, and its tools/list result is ${n(full.chars)} characters of JSON. ` +
     `https://vet402.com/mcp/pay lists ${pay.names.length} of them (${pay.names.join(", ")}), and its tools/list result is ${n(pay.chars)} characters. ` +
     "The verdict, the reasons and the next step are the same at both. At /mcp/pay an answer is a short form, and more in that answer says where the full record is when the REST API has it. " +
+    "Use /mcp/pay for an agent that only finds sellers, checks them and checks its payments. Use /mcp for everything else, such as asking a person to approve a payment or checking your own endpoint. " +
     "Calls to either URL count toward the same limits."
   );
 }
