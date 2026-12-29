@@ -68,6 +68,8 @@ This block is for macOS and Linux. Keep the `cd ~` part: it starts the server in
    - `safe_pay`
    - `find_and_pay`
    - `diagnose_x402_url` (read one unpaid 402, no payment and no signature)
+   - `audit_seller_code`
+   - `wallet_status` (address, balance and limits of the wallet in the env, no payment and no signature)
 
 ## Verify before wiring it into a client
 
@@ -84,6 +86,7 @@ A `serverInfo` line on stdout means the server starts and speaks MCP.
 |---|---|---|
 | `VOUCH_API_KEY` | No for `check_resource_decision`, `pay_if_trusted`, and `diagnose_x402_url` (key-less `/decision` at 60/min per IP, and the unpaid 402 read). Yes for the score and attest tools | — |
 | `VOUCH_API_URL` | No | `https://vet402.com/api/v1` |
+| `VOUCH_PAYER_PRIVATE_KEY` or `VET402_WALLET_FILE` | Only to pay on Base with `pay_if_trusted`, `safe_pay` or `find_and_pay`. One is enough: the private key, or the full path of a wallet file with the permissions 600 or 400 | — (without either, a payment on Base refuses with `payer_not_configured`) |
 | `VOUCH_SOLANA_PAYER_SECRET_KEY` + `SOLANA_RPC_URL` | Only for `pay_if_trusted` with a base58 (Solana) `payee`; also `npm install @solana/web3.js` | — (such a call refuses with `payer_not_configured`; the Base payer is never used for a Solana payee) |
 | `GRAPH_API_KEY` | Only for `pay_if_trusted` with `policy.evidence.source` `"subgraph"` / `"both"` | — (such a call refuses with `graph_key_not_configured`; the key is never a tool input) |
 | `VET402_SPEND_DIR` | No | `~/.vet402/spend` (`off` disables the ledger; when spend rules are active, `off` also blocks signing). Values like `0`, `false`, or `none` refuse signing. With `off` here and `VET402_SPEND_RULES=off`, the server does not look at the default ledger. With `off` here, spend rules unset and no default spend-rules file, a default ledger that is corrupt, has another version or a wrong shape, or cannot be read because of file permissions or because its path is a folder does not stop the payment: each such call can sign, and its result names `spend_ledger_unreadable`, unless the ledger can be read and its bytes show `"rulesSeen": true`, which refuses signing. Any other failure to look at that file refuses signing. |

@@ -45,7 +45,7 @@ The suites it runs include the boundary-shape tests (`packages/sdk/test/_shapes.
 | 2. `packages/mcp-server` — `npm ci && npm run build` | depends on `@vet402/sdk` at the range in its `package.json`, which this repo's lockfile resolves to the local `../sdk`; `npm ci` here creates that link, so the SDK's `dist/` must already exist |
 | 3. `examples/ethonline-2026-demo` — nothing to install | imports `packages/sdk/dist` by relative path; `npm test` and all three commands run without an install |
 | 4. `examples/ethonline-2026-ab` — `npm ci` here | the harness's x402 bridge signer imports `viem`, which is now a direct dependency of this example (it was a root-borrowed peer until 2026-09-07) |
-| 5. `packages/mcp-server` — `npm install viem` | only the last two blocks need it (*`pay_if_trusted` with The Graph evidence*, *Paying a seller outside the catalogue — live*), and step 2 does **not** bring it: viem is deliberately not a dependency of this package, because an MCP server that can hold a private key should be something you opt into. Without it `resolvePayer()` returns `null` exactly as it does with no key, the server withholds `resource` / `payee` / `amountUsd` from the SDK, and both blocks stop at `payer_not_configured` **before** The Graph is read — reproduced on a fresh clone 2026-09-10. Since 2026-09-11 those two blocks run `npm install --no-save viem@2.56.3` themselves (package.json untouched). After `npm run judge-check` it is usually already resolvable: that script's root `npm ci` installs viem, and node finds it from `packages/mcp-server` through the parent directory (measured 2026-09-11). Skip this step and everything above still runs |
+| 5. nothing more to install | since `@vet402/mcp-server` 0.6.0 `viem`, the library that signs on Base, is a dependency of the package, so the `npm ci` of step 2 brings it. The last two blocks (*`pay_if_trusted` with The Graph evidence*, *Paying a seller outside the catalogue — live*) need a payer in the server's env, and they make one themselves: a fresh key with no funds |
 
 **Keys — which blocks need one, and where a free one comes from.**
 
@@ -54,7 +54,7 @@ The suites it runs include the boundary-shape tests (`packages/sdk/test/_shapes.
 | *(none)* | — | `npm run judge-check`, sections **1–3** below (tests, offline refusal, `tools/list`), section **4** (it deliberately uses a wrong key) | — |
 | `VOUCH_API_KEY` | **any judgement of an *uncatalogued* seller**. There the verdict comes from the **payee score**, which is a keyed read. The demo's `pay` (its payee is The Graph, uncatalogued) and `judge <url>` on an uncatalogued URL read `[ ? ] verdict not read` without it and flip to REFUSE (measured both ways, 2026-09-08). Also the payee-score and attest tools | catalogued sellers — their verdict comes from `/decision`, which answers key-less at 60/min per IP (`judge https://kronossignals.com/api/v1/price/btc` measured key-less 2026-09-08: `verdict ALLOW`, `verdict from decision`). The demo's `refuse` likewise (same WARN, same refusal). Key-less REST reads: `GET /api/v1/resolve?q=…` and the object reads listed in `README.md` → *Resolve, then decide*; the Bazantic MCP gateway (see **What is not built yet**) | free: <https://vet402.com/signup> (3,000 lookups/month, no card) → <https://vet402.com/dashboard/keys> |
 | `GRAPH_API_KEY` | the demo (all three commands read The Graph live) and any `policy.evidence.source: "subgraph" \| "both"` call | everything that reads vet402 only | free key from Subgraph Studio: <https://thegraph.com/studio> → *API Keys* |
-| `VOUCH_PAYER_PRIVATE_KEY` / `DEMO_PAYER_PRIVATE_KEY` | moving real money (`--live`) — **and the two `pay_if_trusted` blocks that show a subgraph evidence row** (*`pay_if_trusted` with The Graph evidence*, *Paying a seller outside the catalogue — live*). Those two do not sign: their floor of 10⁹ receipts cannot be met. They need a payer only because the server withholds `resource` / `payee` / `amountUsd` from the SDK when none is configured (`packages/mcp-server/src/index.ts`), so without it the call refuses at `payer_not_configured` before The Graph is read — the measured payer-less output is printed in that section. **A payer is the key *and* viem** (`resolvePayer()` needs both): see **Build order** step 5, and the one-line way to tell the two apart in that section | sections **1–4**, the demo's three commands, and every dry run — those load no signing module | the two blocks generate their own in the shell (`generatePrivateKey()`, no funds, never printed) and read it as `$THROWAWAY_KEY`; `--live` needs your own funded throwaway wallet on Base. **Nothing on this page signs or spends**, with or without it |
+| `VOUCH_PAYER_PRIVATE_KEY` or `VET402_WALLET_FILE` (MCP server) / `DEMO_PAYER_PRIVATE_KEY` (demo) | moving real money (`--live`) — **and the two `pay_if_trusted` blocks that show a subgraph evidence row** (*`pay_if_trusted` with The Graph evidence*, *Paying a seller outside the catalogue — live*). Those two do not sign: their floor of 10⁹ receipts cannot be met. They need a payer only because the server withholds `resource` / `payee` / `amountUsd` from the SDK when none is configured (`packages/mcp-server/src/index.ts`), so without it the call refuses at `payer_not_configured` before The Graph is read — the measured payer-less output is printed in that section. **One of the two is enough for the MCP server**: `VOUCH_PAYER_PRIVATE_KEY` holds the key, `VET402_WALLET_FILE` holds the full path of a wallet file. When both are set, they must name the same wallet | sections **1–4**, the demo's three commands, and every dry run — those load no signing module | the two blocks generate their own in the shell (`generatePrivateKey()`, no funds, never printed) and read it as `$THROWAWAY_KEY`; `--live` needs your own funded throwaway wallet on Base. **Nothing on this page signs or spends**, with or without it |
 
 Export keys in the shell, never in a file that gets committed. The demo rewrites the key inside
 the gateway URL to `<KEY>` on every line it prints (`examples/ethonline-2026-demo/src/emit.ts`), and
@@ -109,7 +109,7 @@ The MCP server takes no constructor arguments — **its env block is its options
         "VOUCH_API_KEY": "…",          // optional since 2026-09-07: check_resource_decision / pay_if_trusted read /decision key-less (60/min per IP); the score and attest tools still need one. https://vet402.com/dashboard/keys
         "VOUCH_TIMEOUT_MS": "10000"    // optional, default 10000
         // "VOUCH_MAX_PER_TX_USD": "1"      // optional, default 1 — the ceiling a tool call cannot raise
-        // "VOUCH_PAYER_PRIVATE_KEY": "0x…"  // optional — see "Actually paying"
+        // "VOUCH_PAYER_PRIVATE_KEY": "0x…"  // optional. Or "VET402_WALLET_FILE": "/full/path". See "Actually paying"
       }
     }
   }
@@ -292,14 +292,17 @@ Read two fields and nothing else:
 
 ## Actually paying
 
-**By default this server cannot move money, and that is deliberate.** Signing needs two things you
-must opt into:
+**By default this server cannot move money, and that is deliberate.** To sign on Base it needs a wallet
+that you name in the server's env block, with one of these two:
 
-1. `VOUCH_PAYER_PRIVATE_KEY` in the server's env block, and
-2. `npm i viem` inside `packages/mcp-server` (viem is *not* a dependency — an MCP server that holds
-   a private key should be a choice, not something you get by installing).
+- `VOUCH_PAYER_PRIVATE_KEY`: the private key, `0x` and 64 hex characters, or
+- `VET402_WALLET_FILE`: the full path of a wallet file with the permissions 600 or 400.
+  `cd ~ && npx -y vet402@latest setup` makes one.
 
-Without both, the tool reads `/decision` and applies the pre-payment checks (Graph-key presence,
+One is enough. When both are set they must name the same wallet, or the server uses neither and answers
+`payer_conflict`. `viem`, the library that signs, is a dependency of the package since 0.6.0.
+
+Without a wallet, the tool reads `/decision` and applies the pre-payment checks (Graph-key presence,
 degraded, the server's `caller_policy`, ALLOW), returns that decision, and refuses with
 `payer_not_configured` if you passed any of `resource` / `payee` / `amountUsd` — those three are
 dropped before the SDK is reached, so the evidence floors and The Graph read (both live inside the
@@ -607,7 +610,6 @@ Launch with the key in env (Claude Desktop / Cursor: the same `env` block as `VO
 ```bash
 # live: needs VOUCH_API_KEY,GRAPH_API_KEY expect .[0].result.content[0].text | fromjson | .decision == "REFUSE" and .signed == false and .nonce == null and ((.refuse_reasons | index("insufficient_subgraph_evidence")) != null) and ((.decision_record.evidence | map(.source) | index("subgraph")) != null)
 cd packages/mcp-server
-npm install --no-save --no-audit --no-fund viem@2.56.3 >/dev/null   # the payer's second half (Build order step 5); --no-save leaves package.json alone
 export THROWAWAY_KEY=$(node -e 'process.stdout.write(require("viem/accounts").generatePrivateKey())')   # a fresh key with no funds; the value is never printed
 printf '%s\n%s\n%s\n' \
  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"judge","version":"0"}}}' \
@@ -626,27 +628,23 @@ That `resourceId` is a catalogued seller vet402's engine rates **ALLOW**. The fl
 deliberately unmeetable, so the run reads the **live Gateway** and stops before a signature — a way
 to show the evidence row without moving money.
 
-**This block makes its own payer: viem, and a fresh key with no funds.** It still signs nothing. Measured 2026-09-11
+**This block makes its own payer: a fresh key with no funds.** It still signs nothing. Measured 2026-09-11
 on both `pay_if_trusted` blocks from a fresh checkout, with a preload that wraps `viem/accounts` and `fetch` to count calls,
 once with `GRAPH_API_KEY` only and once with `VOUCH_API_KEY` too: `signTypedData` was called **0** times and **0** requests
 carried a payment header. The requests were 2 GETs to vet402.com and 1 POST to The Graph. The same preload did catch a
 signature and a `PAYMENT-SIGNATURE` header in a control script, so a zero from it means zero.
 
-**This block needs a payer, and a payer is two things** — even though it never signs.
-`resolvePayer()` (`packages/mcp-server/src/index.ts`) returns a signer only when **both**
-`VOUCH_PAYER_PRIVATE_KEY` is set **and** `viem/accounts` resolves from `packages/mcp-server`
-(**Build order** step 5 — `npm ci` does not install it). Miss either one and the server does not
+**This block needs a payer**, even though it never signs. The server has one when
+`VOUCH_PAYER_PRIVATE_KEY` or `VET402_WALLET_FILE` in its env names a wallet it can read
+(`resolveEvmPayer()` in `packages/mcp-server/src/payer.ts`). Without one it does not
 forward `resource` / `payee` / `amountUsd` to the SDK, so the call stops one step earlier, at
-`payer_not_configured`, and never reads The Graph. On a fresh clone the missing one is usually viem.
+`payer_not_configured`, and never reads The Graph.
 
-**`payer_not_configured` does not say which** (one code covers both — post-window TODO, WINDOW_PLAN
-§*会期後に必ず直すもの* #10). Ask viem directly, from `packages/mcp-server`:
-`node -e 'require.resolve("viem/accounts")' && echo "viem ok"`. It prints `viem ok` (exit 0) when
-viem is fine — then the key is what is missing; a `MODULE_NOT_FOUND` throw means run **Build order**
-step 5. Measured on 2026-09-08 with `VOUCH_API_KEY` + `GRAPH_API_KEY` set and **no** payer key — the
-same block, verbatim (with the key set and viem absent it takes the same `signer === null` branch:
-reproduced 2026-09-10 on a fresh clone — `REFUSE`, no `insufficient_subgraph_evidence`, no
-`source: "subgraph"` evidence row; installing viem alone turned the same block green):
+**What `payer_not_configured` means here:** neither variable is set, or `VOUCH_PAYER_PRIVATE_KEY` is not
+`0x` and 64 hex characters. A wallet file that cannot be used has its own code: `wallet_file_missing`,
+`wallet_file_unsafe`, `wallet_file_invalid` or `wallet_address_mismatch`. The `summary` below also names viem,
+which `npm ci` installs since 0.6.0. Measured on 2026-09-08 with `VOUCH_API_KEY` + `GRAPH_API_KEY` set and
+**no** payer key, the same block, verbatim:
 
 ```json
 {
@@ -787,8 +785,7 @@ it reads The Graph live and stops before a signature (key values redacted; nothi
 ```bash
 # live: needs VOUCH_API_KEY,GRAPH_API_KEY expect .[0].result.content[0].text | fromjson | .decision == "REFUSE" and .refuse_reasons == ["resource_uncatalogued","insufficient_subgraph_evidence"] and .signed == false and .nonce == null
 cd packages/mcp-server
-npm install --no-save --no-audit --no-fund viem@2.56.3 >/dev/null   # same payer as the block above: viem + a fresh key with no funds
-export THROWAWAY_KEY=$(node -e 'process.stdout.write(require("viem/accounts").generatePrivateKey())')   # the value is never printed
+export THROWAWAY_KEY=$(node -e 'process.stdout.write(require("viem/accounts").generatePrivateKey())')   # same payer as the block above: a fresh key with no funds. The value is never printed
 printf '%s\n%s\n%s\n' \
  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"judge","version":"0"}}}' \
  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
@@ -798,11 +795,9 @@ printf '%s\n%s\n%s\n' \
 ```
 
 One line per JSON-RPC message, and no `2>/dev/null` — same reason as the block above. This block
-needs the same payer for the same reason, and a payer is the same two things: the key **and** viem
-in `packages/mcp-server` (**Build order** step 5). Miss either and the server withholds `resource` /
-`payee` / `amountUsd` from the SDK, so The Graph is never read and you get `payer_not_configured`.
-Same one-liner to tell them apart: `node -e 'require.resolve("viem/accounts")'` from
-`packages/mcp-server`. Measured on 2026-09-08 with `VOUCH_API_KEY` + `GRAPH_API_KEY` and **no** payer key — the same block, verbatim:
+needs the same payer for the same reason. Without `VOUCH_PAYER_PRIVATE_KEY` or `VET402_WALLET_FILE` the server
+withholds `resource` / `payee` / `amountUsd` from the SDK, so The Graph is never read and you get
+`payer_not_configured`. Measured on 2026-09-08 with `VOUCH_API_KEY` + `GRAPH_API_KEY` and **no** payer key — the same block, verbatim:
 `"refuse_reasons": ["evidence_unavailable", "payer_not_configured"]`, `"signed": false`,
 `"nonce": null`, `"decision_record": null`. (`evidence_unavailable` here is the 404 from the
 catalogue, which the SDK can only judge past when it is given the `resource` to read the 402 from.)

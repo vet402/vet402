@@ -107,7 +107,7 @@ export const JOURNAL_FAILURES: DocTableData = {
   ],
 };
 
-/** 0.15.0 の型にある欄（tests/ai-entry-2-1228.test.ts が型と照合する）。 */
+/** 0.16.0 の型にある欄（tests/ai-entry-2-1228.test.ts が型と照合する）。 */
 export const SAFE_PAY_OPTIONS: DocTableData = {
   label: "Options of safePay",
   head: ["Option (default)", "What it does"],

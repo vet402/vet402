@@ -31,7 +31,7 @@ skill is the path where the tool itself holds the signer.
 
 The server is `packages/mcp-server` **in this repository**, launched with `node` from the plugin's
 own checkout (`.claude-plugin/mcp.json` runs `${CLAUDE_PLUGIN_ROOT}/packages/mcp-server/dist/index.js`). `@vet402/mcp-server`
-on npm carries `pay_if_trusted` too (`tools/list` returns 11 tools since 0.4.0), but the plugin still starts the build from the clone, not the npm package, so what runs is the code
+on npm carries `pay_if_trusted` too (`tools/list` returns 12 tools since 0.6.0), but the plugin still starts the build from the clone, not the npm package, so what runs is the code
 in this commit. The 0.2.0 release that stood through the window (2026-08-24) returned 5 tools and
 had no `pay_if_trusted`. This plugin registers the server as `vet402`; without the plugin, add the
 block from `packages/mcp-server/README.md` to your client, pointing `command`/`args` at the same
@@ -181,7 +181,7 @@ fails if this table and those constants drift apart. Server `reason_codes` (for 
 | `resource_unresolved_host_known` | MCP only: `resource` matches no listing, but one seller has live listings on that exact host — it may be another spelling of a listed (possibly BLOCKed) URL | stop; resolve the URL with `/api/v1/resolve?q=<url>&method=<METHOD>` and pay the listed URL, never the unlisted spelling |
 | `resource_unresolved` | MCP only, with `onUnresolved: "refuse"`: `resource` is not listed and its host carries live listings from two or more sellers, so vet402 has no judgement for it (by default this is judged like an uncatalogued seller and only noted in `summary`) | decide from your own policy; drop `onUnresolved` to judge it by the 402's `payTo` and the payee score |
 | `resource_id_mismatch` | MCP only: `resource` is not a listed URL, but `resourceId` names a different listing | stop; pass the `resource_id` that `/api/v1/resolve` returns for the URL you pay |
-| `payer_not_configured` | MCP only: the server has no `VOUCH_PAYER_PRIVATE_KEY` (and `viem`) | the decision was still measured; to pay, configure the server (see Setup) |
+| `payer_not_configured` | MCP only: the server has no `VOUCH_PAYER_PRIVATE_KEY` or `VET402_WALLET_FILE` | the decision was still measured; to pay, configure the server (see Setup) |
 | `spend_ledger_unreadable` | only when you passed `spendLedger`: the ledger file is damaged or cannot be trusted. With spend rules, nothing was signed. Without rules, the payment goes on and this code is a notice | tell the person who owns that directory. Do not edit, replace or delete the ledger: it can hold a payment that is still open. The person can move the file aside under another name, and the 24 hour total then restarts at zero |
 | `spend_ledger_unwritable` | only when you passed `spendLedger`: a row could not be written. Check `signed`. When it is false, spend rules stopped the call before the wallet signed. When it is true, the payment was signed and only the record is behind | when `signed` is true, use the result as usual, do not pay another seller for the same job, and tell the person that the ledger directory cannot be written |
 | `spend_ledger_busy` | only when you passed `spendLedger`: another process holds the ledger lock. With spend rules, nothing was signed. Without rules, the payment goes on and this code is a notice | wait and call again. Do not delete the lock file |
@@ -262,7 +262,7 @@ Environment for the MCP server (all optional; the gate refuses loudly for whatev
 | `VOUCH_API_URL` | defaults to `https://vet402.com/api/v1` in the plugin manifest |
 | `VOUCH_API_KEY` | any judgement of an *uncatalogued* seller (payee score is a keyed read). Catalogued sellers answer key-less at 60 requests/min per IP, and the first 1,000 checks per IP each UTC day are free without a key. Free at <https://vet402.com/signup> |
 | `GRAPH_API_KEY` | `policy.evidence.source` = `subgraph` or `both` |
-| `VOUCH_PAYER_PRIVATE_KEY` | actually paying. Without it, every payment attempt refuses with `payer_not_configured`; the server cannot move money by default, on purpose |
+| `VOUCH_PAYER_PRIVATE_KEY` or `VET402_WALLET_FILE` | actually paying on Base. One is enough: the private key, or the full path of a wallet file with the permissions 600 or 400. When both are set they must name the same wallet. Without either, every payment attempt on Base refuses with `payer_not_configured`. The server cannot move money by default, on purpose |
 | `VOUCH_SOLANA_PAYER_SECRET_KEY` + `SOLANA_RPC_URL` | paying a base58 payee in Solana USDC |
 
 ## Where the code is
