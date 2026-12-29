@@ -1,0 +1,550 @@
+// npx vet402 setup: a wallet on this computer, spending limits, and the MCP server registered in the AI apps.
+// npx vet402 wallet: what the wallet holds and what it may still spend.
+// The key and the recovery words are made and read in other files. Nothing in this file opens them.
+// Each step can be cut off and run again: a finished step is recognised and left alone.
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { chmodSync, linkSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { createInterface } from "node:readline";
+import { printable } from "./init-note.js";
+import { APP_IDS, APP_NAMES, SERVER_NAME, byHand, changeApp, childEnv, detectApps, hasKeyInSettings, kindOf, peek, serverEntry, shellWord, sweep, writeWhole, } from "./setup-apps.js";
+export const SETUP_USAGE = "usage: npx -y vet402@latest setup [--yes | --dry-run] [--app <name>] [--per-payment <usd>] [--per-day <usd>]\n" +
+    `       npx -y vet402@latest setup --remove [--yes | --dry-run] [--app <name>]\n       apps: ${APP_IDS.join(", ")}`;
+export const WALLET_USAGE = "usage: npx vet402 wallet [--json]\n       npx vet402 wallet backup\n       npx vet402 wallet restore";
+const FIRST_LIMITS = { perPayment: "0.50", perDay: "2.00" };
+const TOP_LIMITS = { perPayment: 1, perDay: 10 };
+const LOCK_OLD_MS = 15 * 60_000;
+const CHECK_TIMEOUT_MS = 180_000;
+/** Loaded when a wallet command runs, so `check` and the others keep working with an older @vet402/sdk. */
+export async function loadWalletParts() {
+    const [sdk, own] = ["@vet402/sdk/wallet", "./wallet-cli.js"];
+    return { ...(await import(sdk)), ...(await import(own)) };
+}
+function parseFlags(argv) {
+    const f = { yes: false, dryRun: false, remove: false, help: false, apps: [] };
+    for (let i = 0; i < argv.length; i++) {
+        const [name, inline] = argv[i].startsWith("--") && argv[i].includes("=") ? [argv[i].slice(0, argv[i].indexOf("=")), argv[i].slice(argv[i].indexOf("=") + 1)] : [argv[i]];
+        if (name === "--app" || name === "--per-payment" || name === "--per-day") {
+            const v = inline ?? argv[++i];
+            if (v === undefined)
+                return null;
+            if (name === "--app") {
+                const app = APP_IDS.find((id) => id === v);
+                if (!app)
+                    return null;
+                if (!f.apps.includes(app))
+                    f.apps.push(app);
+            }
+            else if (name === "--per-payment" && f.perPayment === undefined)
+                f.perPayment = v;
+            else if (name === "--per-day" && f.perDay === undefined)
+                f.perDay = v;
+            else
+                return null;
+        }
+        else if (inline !== undefined)
+            return null;
+        else if (name === "--yes")
+            f.yes = true;
+        else if (name === "--dry-run")
+            f.dryRun = true;
+        else if (name === "--remove")
+            f.remove = true;
+        else if (name === "--help" || name === "-h")
+            f.help = true;
+        else
+            return null;
+    }
+    if (f.yes && f.dryRun)
+        return null;
+    if (f.remove && (f.perPayment !== undefined || f.perDay !== undefined))
+        return null;
+    return f;
+}
+/** Dollars and cents as they are typed. Signs, exponents and more decimals are refused, so the screen shows what is written. */
+function readUsd(raw, flag, top) {
+    if (!/^\d{1,3}(?:\.\d{1,2})?$/.test(raw) || Number(raw) <= 0 || Number(raw) > top) {
+        throw new Error(`${flag} takes an amount in dollars, more than 0 and up to ${top}, such as ${top === 1 ? "0.50" : "2.00"}.`);
+    }
+    return Number(raw).toFixed(2);
+}
+// ---------------------------------------------------------------- the folder, the lock, the limits
+/** ~/.vet402 is a real folder of this user, or it is not there yet. */
+function assertRoot(root) {
+    const kind = kindOf(root);
+    if (kind === "none")
+        return;
+    if (kind !== "folder")
+        throw new Error("~/.vet402 is a link or a file. Setup needs a folder there.");
+    if (process.getuid && statSync(root).uid !== process.getuid())
+        throw new Error("~/.vet402 belongs to another user.");
+}
+function pidAlive(pid) {
+    try {
+        process.kill(pid, 0);
+        return true;
+    }
+    catch (e) {
+        return e.code === "EPERM";
+    }
+}
+function readLock(path) {
+    try {
+        const raw = readFileSync(path, "utf8");
+        const old = Date.now() - statSync(path).mtimeMs > LOCK_OLD_MS;
+        let row = {};
+        try {
+            row = JSON.parse(raw);
+        }
+        catch {
+            // The file is put in place whole, so an unreadable one was not made by setup. It counts as old after a while.
+        }
+        return { raw, stale: old || (row.host === hostname() && typeof row.pid === "number" && !pidAlive(row.pid)) };
+    }
+    catch (e) {
+        if (e.code === "ENOENT")
+            return null;
+        throw e;
+    }
+}
+/** One setup at a time. The lock of a killed setup is taken over. Returns the way to give it back. */
+function takeLock(root) {
+    const path = join(root, "setup.lock");
+    const mine = JSON.stringify({ pid: process.pid, host: hostname(), token: randomBytes(8).toString("hex") });
+    for (let i = 0; i < 5; i++) {
+        try {
+            writeWhole(path, mine, { replace: false, mode: 0o600 });
+            return () => {
+                if (readLock(path)?.raw === mine)
+                    unlinkSync(path);
+            };
+        }
+        catch (e) {
+            if (e.code !== "EEXIST")
+                throw e;
+        }
+        const held = readLock(path);
+        if (held === null)
+            continue;
+        if (!held.stale)
+            break;
+        // Moved aside first and read again: if another setup took over in between, its lock goes back.
+        const aside = `${path}.${randomBytes(6).toString("hex")}.old`;
+        try {
+            renameSync(path, aside);
+        }
+        catch {
+            continue;
+        }
+        if (readFileSync(aside, "utf8") !== held.raw) {
+            try {
+                linkSync(aside, path);
+            }
+            catch {
+                // A third setup holds the name now.
+            }
+        }
+        unlinkSync(aside);
+    }
+    throw new Error("another setup is running. Wait until it ends, then run setup again.");
+}
+/** The limits in the file. null: there is no file. The server reads the file itself and is stricter. */
+function readLimits(path) {
+    if (kindOf(path) === "none")
+        return null;
+    const usd = (v) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v.toFixed(2) : null);
+    try {
+        const { version, rules } = JSON.parse(readFileSync(path, "utf8"));
+        const perDay = usd(rules["maxPerDayUsd"]);
+        if (version === 1 && perDay !== null)
+            return { perPayment: usd(rules["maxPerTxUsd"]), perDay };
+    }
+    catch {
+        // Reported below.
+    }
+    throw new Error("the limits file ~/.vet402/spend-rules.json cannot be read. Repair it or move it away, then run setup again.");
+}
+const showLimits = (l) => `${l.perPayment === null ? "" : `$${l.perPayment} per payment, `}$${l.perDay} per 24 hours`;
+/** The entries that setup wrote. With them an older entry of setup can be told from one that the user changed. */
+function readWritten(path) {
+    try {
+        const v = JSON.parse(readFileSync(path, "utf8"));
+        return Array.isArray(v.entries) ? v.entries : [];
+    }
+    catch {
+        return [];
+    }
+}
+/** Runs the registered command itself and calls wallet_status, a tool that reads and signs nothing. */
+export function checkServer(entry, home, env, expected, timeoutMs) {
+    return new Promise((resolve) => {
+        const child = spawn(entry.command, entry.args, {
+            cwd: home,
+            env: { ...childEnv(env, home), ...entry.env },
+            stdio: ["pipe", "pipe", "pipe"],
+            detached: true, // its own group, so that npx and the server below it end together
+        });
+        let buffer = "";
+        let errors = "";
+        let done = false;
+        const stopGroup = (signal) => {
+            try {
+                if (child.pid)
+                    process.kill(-child.pid, signal);
+            }
+            catch {
+                // Already gone.
+            }
+        };
+        const finish = (result) => {
+            if (done)
+                return;
+            done = true;
+            clearTimeout(timer);
+            child.stdin.end();
+            const late = setTimeout(() => stopGroup("SIGKILL"), 2_000);
+            const end = () => {
+                clearTimeout(late);
+                stopGroup("SIGKILL");
+                resolve(result);
+            };
+            if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined)
+                end();
+            else
+                child.once("exit", end);
+        };
+        const timer = setTimeout(() => finish({ ok: false, why: `The server did not answer within ${Math.round(timeoutMs / 1000)} seconds.` }), timeoutMs);
+        const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+        child.stdin.on("error", () => undefined);
+        child.on("error", () => finish({ ok: false, why: "The server command could not be started." }));
+        child.on("close", () => {
+            const why = /\bE404\b|\bETARGET\b/.test(errors)
+                ? "npm did not find the server package."
+                : /\b(?:ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET)\b/.test(errors)
+                    ? "npm could not reach the package registry."
+                    : "The server stopped before it answered.";
+            finish({ ok: false, why });
+        });
+        child.stderr.on("data", (d) => (errors = (errors + d).slice(-20_000)));
+        child.stdout.setEncoding("utf8");
+        child.stdout.on("data", (d) => {
+            buffer += d;
+            for (let nl = buffer.indexOf("\n"); nl !== -1; nl = buffer.indexOf("\n")) {
+                const line = buffer.slice(0, nl);
+                buffer = buffer.slice(nl + 1);
+                let m;
+                try {
+                    m = JSON.parse(line);
+                }
+                catch {
+                    continue;
+                }
+                if (m === null || typeof m !== "object" || m.method !== undefined)
+                    continue;
+                if (m.id === 1 && m.result) {
+                    send({ method: "notifications/initialized" });
+                    send({ id: 2, method: "tools/call", params: { name: "wallet_status", arguments: {} } });
+                }
+                else if (m.id === 1 || m.id === 2)
+                    finish(judge(m.result, expected));
+            }
+        });
+        send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "vet402-setup", version: "1" } } });
+    });
+}
+function judge(result, expected) {
+    const no = (why) => ({ ok: false, why });
+    if (!result || result["isError"] === true)
+        return no("The server started and could not read the wallet.");
+    let status = result["structuredContent"];
+    if (status === undefined) {
+        try {
+            status = JSON.parse(result["content"][0].text);
+        }
+        catch {
+            return no("The answer of the server could not be read.");
+        }
+    }
+    if (typeof status?.address !== "string")
+        return no("The server started and could not read the wallet.");
+    if (status.address.toLowerCase() !== expected.address.toLowerCase())
+        return no("The server read a different wallet.");
+    const perDay = status.limits?.per_24h_usd;
+    if (typeof perDay !== "string" || Number(perDay) !== Number(expected.perDay))
+        return no("The server started and could not read the spending limits.");
+    return { ok: true };
+}
+// ---------------------------------------------------------------- the command
+function askInTerminal(question) {
+    return new Promise((resolve) => {
+        const rl = createInterface({ input: process.stdin, output: process.stdout });
+        let answer = "";
+        rl.on("close", () => resolve(answer)); // Ctrl-C and Ctrl-D arrive here and count as no
+        rl.question(question, (a) => {
+            answer = a;
+            rl.close();
+        });
+    });
+}
+const names = (apps) => apps.map((a) => APP_NAMES[a]).join(", ");
+function appLine(app, r) {
+    const text = {
+        added: "added",
+        updated: "updated",
+        already: "already set up",
+        removed: "removed",
+        absent: "not there",
+        edited: `has other settings under "${SERVER_NAME}", not changed`,
+        by_hand: "add it by hand, see below",
+        failed: "not set up, see below",
+    }[r.state];
+    return `${APP_NAMES[app]}: ${text}.`;
+}
+/** Exit code: 0 done, nothing to change or --dry-run. 2 not written because nobody agreed. 3 refused, usage error, or not finished. */
+export async function runSetup(argv, out, err, deps = {}) {
+    const flags = parseFlags(argv);
+    if (!flags) {
+        err.write(`${SETUP_USAGE}\n`);
+        return 3;
+    }
+    if (flags.help) {
+        out.write(`${SETUP_USAGE}\n`);
+        return 0;
+    }
+    const say = (line) => out.write(`${line}\n`);
+    const platform = deps.platform ?? process.platform;
+    if (platform === "win32") {
+        err.write("Native Windows is not supported yet. Use WSL. Nothing was written.\n");
+        return 3;
+    }
+    const env = deps.env ?? process.env;
+    const interactive = deps.interactive ?? (process.stdin.isTTY === true && process.stdout.isTTY === true);
+    const step = async (name) => deps.step?.(name);
+    let started = false;
+    let giveBack;
+    try {
+        const home = deps.home ?? homedir();
+        // Apps expand ${...} in their settings, and a line break would end a line of them.
+        if (!isAbsolute(home) || /\$\{|[\x00-\x1f\x7f]/.test(home))
+            throw new Error("the path of the home folder has characters that AI apps read in their own way.");
+        if (process.getuid && statSync(home).uid !== process.getuid())
+            throw new Error("run setup as the user who owns the home folder.");
+        const parts = deps.parts ?? (await loadWalletParts());
+        const paths = parts.walletPaths(home);
+        const root = dirname(paths.rulesFile);
+        assertRoot(root);
+        const entry = deps.entry ?? serverEntry(paths, env);
+        if (!entry)
+            throw new Error("npx was not found next to node. Install Node.js with npm.");
+        const record = join(root, "setup.json");
+        const ctx = { home, platform, env, entry, written: readWritten(record), backupDir: join(root, "backup") };
+        const agreed = (question) => consent(flags, interactive, question, say, deps.ask ?? askInTerminal);
+        if (flags.remove) {
+            const apps = flags.apps.length > 0 ? flags.apps : APP_IDS.filter((a) => peek(ctx, a) === "there");
+            if (apps.length === 0) {
+                say(`No app has the server "${SERVER_NAME}". Nothing was changed.`);
+                say("Your wallet was not deleted.");
+                return 0;
+            }
+            say(`vet402 setup --remove\n\nThis will remove the server "${SERVER_NAME}" from: ${names(apps)}`);
+            say("The wallet, the limits and the payment records stay on this computer.\n");
+            const answer = await agreed("Remove it? [y/N] ");
+            if (answer !== null)
+                return answer;
+            started = true;
+            mkdirSync(root, { recursive: true, mode: 0o700 });
+            giveBack = takeLock(root);
+            const results = [];
+            for (const app of apps)
+                results.push([app, await changeApp(ctx, app, true)]);
+            for (const [app, r] of results) {
+                say(r.state === "by_hand" || r.state === "failed" ? `${APP_NAMES[app]}: not changed.` : appLine(app, r));
+                if (r.state === "by_hand" || r.state === "failed" || r.state === "edited")
+                    explain(ctx, app, r, true, say);
+            }
+            say("Your wallet was not deleted.");
+            return results.every(([, r]) => r.state === "removed" || r.state === "absent") ? 0 : 3;
+        }
+        if (hasKeyInSettings(ctx)) {
+            say("Your existing wallet setup was found and not changed.");
+            return 0;
+        }
+        const wanted = {
+            perPayment: flags.perPayment === undefined ? FIRST_LIMITS.perPayment : readUsd(flags.perPayment, "--per-payment", TOP_LIMITS.perPayment),
+            perDay: flags.perDay === undefined ? FIRST_LIMITS.perDay : readUsd(flags.perDay, "--per-day", TOP_LIMITS.perDay),
+        };
+        if (Number(wanted.perPayment) > Number(wanted.perDay))
+            throw new Error("--per-payment is more than --per-day.");
+        const raised = Number(wanted.perPayment) > Number(FIRST_LIMITS.perPayment) || Number(wanted.perDay) > Number(FIRST_LIMITS.perDay);
+        // --yes skips the question, so it does not count as a person who raises the limits.
+        if (raised && (!interactive || flags.yes)) {
+            throw new Error(`limits above ${showLimits(FIRST_LIMITS)} need a person who answers the question in a terminal. Run setup there without --yes.`);
+        }
+        const limitsBefore = readLimits(paths.rulesFile);
+        const walletBefore = kindOf(paths.dir) !== "none";
+        const apps = flags.apps.length > 0 ? flags.apps : detectApps(ctx);
+        const seen = apps.map((app) => [app, peek(ctx, app)]);
+        const pick = (what) => names(seen.filter(([, p]) => p === what).map(([app]) => app));
+        say("vet402 setup\n\nThis will:");
+        say(walletBefore ? "  1. Keep the wallet on this computer: ~/.vet402/wallet" : "  1. Create a wallet on this computer: ~/.vet402/wallet");
+        say(limitsBefore ? `  2. Keep the spending limits: ${showLimits(limitsBefore)}` : `  2. Set spending limits: ${showLimits(wanted)}`);
+        if (apps.length === 0)
+            say(`  3. Print the settings of the server "${SERVER_NAME}". No supported app was found.`);
+        else {
+            const lines = [
+                pick("not_there") && `Add the server "${SERVER_NAME}" to: ${pick("not_there")}`,
+                pick("there") && `Keep the server "${SERVER_NAME}" in: ${pick("there")}`,
+                pick("by_hand") && `Print the settings of the server "${SERVER_NAME}" for: ${pick("by_hand")}`,
+            ].filter(Boolean);
+            lines.forEach((line, i) => say(`${i === 0 ? "  3. " : "     "}${line}`));
+        }
+        say("The key stays on this computer. vet402 never receives it and cannot recover it.");
+        say("Programs that run as your user, including AI agents, can read the key and spend without these limits.");
+        say("Keep only a small amount in this wallet.\n");
+        const answer = await agreed("Set this up? [y/N] ");
+        if (answer !== null)
+            return answer;
+        started = true;
+        mkdirSync(root, { recursive: true, mode: 0o700 });
+        assertRoot(root);
+        chmodSync(root, 0o700);
+        giveBack = takeLock(root);
+        for (const name of [basename(paths.rulesFile), basename(record)])
+            sweep(root, name);
+        await step("locked");
+        const wallet = await parts.createWallet(home);
+        if (wallet.status === "refused")
+            throw new Error(wallet.message);
+        if (wallet.status === "kept")
+            say(`Wallet found. Address ${wallet.address} was kept.`);
+        await step("wallet");
+        if (kindOf(paths.rulesFile) === "none") {
+            const rules = { version: 1, rules: { maxPerTxUsd: Number(wanted.perPayment), maxPerDayUsd: Number(wanted.perDay) } };
+            writeWhole(paths.rulesFile, `${JSON.stringify(rules, null, 2)}\n`, { replace: false, mode: 0o600 });
+        }
+        else
+            say("Limits found. They were not changed.");
+        const limits = readLimits(paths.rulesFile) ?? wanted;
+        await step("limits");
+        // Written before the apps, so that an entry is known as setup's own also after a stop in between.
+        const entries = [entry, ...ctx.written.filter((e) => JSON.stringify(e) !== JSON.stringify(entry))];
+        writeWhole(record, `${JSON.stringify({ version: 1, entries }, null, 2)}\n`, { replace: true, mode: 0o600 });
+        const results = [];
+        for (const app of apps) {
+            results.push([app, await changeApp(ctx, app, false)]);
+            await step(`app:${app}`);
+        }
+        if (interactive)
+            say("Starting the server once to check it. The first start downloads it and can take a few minutes.\n");
+        await step("check");
+        const check = await checkServer(entry, home, env, { address: wallet.address, perDay: limits.perDay }, deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+        const appsOk = results.every(([, r]) => r.state !== "failed" && r.state !== "edited");
+        say(!check.ok ? "Not ready yet. The wallet was saved, and the server did not pass the check." : appsOk ? "Wallet ready." : "The wallet works. An app is not set up yet.");
+        say(`  Address   ${wallet.address}`);
+        say("  Network   Base. Send USDC on Base only.");
+        say(`  Limits    ${showLimits(limits)}`);
+        say(`  Apps      ${results.length === 0 ? "none found. Add the server by hand, see below." : results.map(([app, r]) => appLine(app, r)).join(" ")}`);
+        say(`  Check     ${check.ok ? "The server started and read the wallet. Nothing was signed." : `${check.why} Nothing was signed.`}`);
+        for (const [app, r] of results)
+            if (r.state === "by_hand" || r.state === "failed" || r.state === "edited")
+                explain(ctx, app, r, false, say);
+        if (results.length === 0)
+            explain(ctx, null, null, false, say);
+        if (env["VOUCH_PAYER_PRIVATE_KEY"])
+            say("\nVOUCH_PAYER_PRIVATE_KEY is set in this terminal. Unset it before you start an app from here, or the server finds two wallets.");
+        say("\nNext:");
+        if (!check.ok) {
+            say("  1. Do not send money to this wallet yet.");
+            say(`  2. Run setup again. It goes on from here: npx -y vet402@latest setup${repeat(flags)}`);
+            return 3;
+        }
+        say("  1. Save your recovery words: npx vet402 wallet backup");
+        say("  2. Send up to 5 USDC on Base to the address above.");
+        say('  3. Restart your app and ask: "Use vet402 to get a quote for a weather API. Do not buy."');
+        return appsOk ? 0 : 3;
+    }
+    catch (e) {
+        err.write(`vet402: ${printable(e instanceof Error ? e.message : String(e))}\n`);
+        err.write(started ? "Setup did not finish. What is done stays, and running setup again goes on from there.\n" : "Nothing was written.\n");
+        return 3;
+    }
+    finally {
+        giveBack?.();
+    }
+}
+/** The flags to repeat in the next command, in the order of the usage line. */
+function repeat(f) {
+    return [
+        ...(f.remove ? ["--remove"] : []),
+        ...f.apps.flatMap((a) => ["--app", a]),
+        ...(f.perPayment === undefined ? [] : ["--per-payment", f.perPayment]),
+        ...(f.perDay === undefined ? [] : ["--per-day", f.perDay]),
+    ]
+        .map((w) => ` ${shellWord(w)}`)
+        .join("");
+}
+/** null: go on. A number: stop with this exit code, nothing was written. */
+async function consent(flags, interactive, question, say, ask) {
+    if (flags.dryRun) {
+        say("Dry run. Nothing was written.");
+        return 0;
+    }
+    if (flags.yes)
+        return null;
+    if (!interactive) {
+        say(`Nothing was written. Show this plan to your user. Once they agree, run: npx -y vet402@latest setup --yes${repeat(flags)}`);
+        return 2;
+    }
+    if (/^y(es)?$/i.test((await ask(question)).trim()))
+        return null;
+    say("Nothing was written.");
+    return 2;
+}
+function explain(ctx, app, r, remove, say) {
+    const name = app === null ? "" : `${APP_NAMES[app]}: `;
+    if (r?.state === "edited") {
+        say(`\n${name}"${SERVER_NAME}" there is not the entry that setup wrote, so it was not ${remove ? "removed" : "changed"}. ${remove ? "Delete it by hand if you do not need it." : "Delete it by hand and run setup again to use this wallet."}`);
+        return;
+    }
+    const { where, text } = byHand(ctx, app, remove);
+    say(`\n${name}${r && "why" in r ? `its settings were not changed, ${printable(r.why)}. ` : ""}${where}:\n${text.split("\n").map(printable).join("\n")}`);
+}
+// ---------------------------------------------------------------- npx vet402 wallet
+/** Exit code of the status: 0 read, 2 a part could not be read, 3 no wallet, usage or file error. */
+export async function runWallet(argv, out, err, deps = {}) {
+    const [sub, ...rest] = argv;
+    const json = argv.length === 1 && sub === "--json";
+    const action = argv.length === 0 || json ? "status" : rest.length === 0 && (sub === "backup" || sub === "restore") ? sub : null;
+    if (action === null) {
+        // What was typed is not repeated: somebody may have put recovery words there.
+        err.write(`${WALLET_USAGE}\n`);
+        return 3;
+    }
+    try {
+        const home = deps.home ?? homedir();
+        const env = deps.env ?? process.env;
+        const parts = deps.parts ?? (await loadWalletParts());
+        if (action !== "status") {
+            const io = { in: process.stdin, out, err };
+            return await (action === "backup" ? parts.walletBackup(home, io) : parts.walletRestore(home, io));
+        }
+        const paths = parts.walletPaths(home);
+        if (kindOf(paths.keyFile) === "none") {
+            if (json)
+                out.write(`${JSON.stringify({ error: "wallet_file_missing" })}\n`);
+            else
+                err.write("No wallet on this computer. To create one, run: npx -y vet402@latest setup\n");
+            return 3;
+        }
+        const rpcUrl = env["VET402_PAYMENT_RPC_URL"]?.trim();
+        const status = await parts.readWalletStatus({ keyFile: paths.keyFile, rulesPath: paths.rulesFile, spendDir: paths.spendDir, ...(rpcUrl ? { rpcUrl } : {}) });
+        out.write(json ? `${JSON.stringify(status, null, 2)}\n` : `${parts.formatWalletStatus(status).trimEnd()}\n`);
+        return status.problems.length > 0 || status.rails.some((r) => r.balance === null) ? 2 : 0;
+    }
+    catch (e) {
+        err.write(`vet402: ${printable(e instanceof Error ? e.message : String(e))}\n`);
+        return 3;
+    }
+}

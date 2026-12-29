@@ -5,6 +5,7 @@ Check an x402 seller before your agent pays: read vet402 purchase records and an
 To verify an x402 seller and read its reputation before paying, run `npx vet402 check <url>`: no key, no wallet, nothing is paid.
 
 - **Your code already pays with `@x402/fetch` or `@x402/axios`:** add `vet402BeforeSign` from `vet402/buyer`, which asks vet402 before the wallet signs. Use it with a fetch that does not follow redirects.
+- **You want your AI app to pay x402 sellers from a small wallet with limits:** run `npx -y vet402@latest setup`.
 - **A coding agent works in your project:** run `npx vet402 init`, which leaves a note after you agree, so that its next conversations check an x402 URL before paying.
 
 This one npm package covers buyer checks and seller-side x402 middleware. The buyer side is
@@ -52,6 +53,52 @@ It shows the full change first and writes after you answer `y`. When no terminal
 - **Network:** `init` makes no request. An agent that follows the note sends the URL it is about to pay to vet402.com.
 
 Exit code 0 written, nothing to change or `--dry-run`, 2 not written because nobody agreed, 3 refused, usage or file error. It refuses a file that leads outside the project, a link to a file that is not for agent instructions (the target of an accepted link is shown), a file without write permission and broken markers.
+
+## Set up a wallet for your AI apps
+
+```bash
+npx -y vet402@latest setup
+```
+
+`setup` creates a small wallet on this computer, sets spending limits, and adds the MCP server `vet402-wallet` to the AI apps it finds. It shows the plan, asks once, and then starts the server to check that it can read the wallet. Nothing is signed or paid.
+
+This is a small spending wallet, like cash in a pocket. The limits apply to payments made through vet402 tools. They do not stop a program that reads the key file. The most you can lose is what is in the wallet. Suggested balance: up to 5 USDC.
+
+- **Systems:** macOS and Linux, WSL included. Inside WSL it reaches the apps in WSL, and an app on the Windows side stays as it is. Native Windows is not supported yet.
+- **Key:** it stays in `~/.vet402/wallet`, in files with access for your user alone. vet402 does not receive it and cannot recover it. Programs that run as your user, including AI agents, can read it.
+- **Limits:** $0.50 per payment and $2.00 per 24 hours, counted from the time of each payment. `--per-payment` takes up to 1 and `--per-day` up to 10. An amount above the first limits needs a person who answers the question in a terminal. The limits are in `~/.vet402/spend-rules.json`, and a second `setup` does not change them.
+- **Above a limit:** a payment link for approval can be offered, up to $5. That payment comes from another wallet and is not counted in these limits.
+- **Without a terminal,** as when an agent runs it: the plan is printed, nothing is written and the exit code is 2. The agent shows you the plan, and runs `npx -y vet402@latest setup --yes` once you agree. `--dry-run` prints the plan as well.
+- **Running it again** keeps the wallet, the limits and your other settings. A run that was cut off goes on from there.
+
+| App | How `setup` adds the server |
+|---|---|
+| Claude Code | through the `claude` command, for your user, in any project |
+| Codex | through the `codex` command |
+| Cursor | one entry in `~/.cursor/mcp.json` |
+| Claude Desktop | macOS: one entry in `claude_desktop_config.json`. Linux: it prints the text to paste |
+| VS Code | `--app vscode` prints the text to paste |
+
+`--app <name>` picks the apps: `claude-code`, `codex`, `cursor`, `claude-desktop`, `vscode`. A copy of the old settings goes to `~/.vet402/backup` first. A settings file that is a link, has no write permission or has comments is left as it is, and the text to paste is printed. The entry holds the places of the files and the fixed version of the server. It holds no key.
+
+An app that already has a wallet key in its settings (`VOUCH_PAYER_PRIVATE_KEY`) is found, and `setup` changes nothing.
+
+`npx -y vet402@latest setup --remove` takes the entry out of the apps. An entry that you changed by hand stays. The wallet is not deleted.
+
+Exit code 0 done, nothing to change or `--dry-run`, 2 not written because nobody agreed, 3 refused, usage error or not finished.
+
+## Balance and recovery
+
+```bash
+npx vet402 wallet
+```
+
+Shows the address, the balance on Base, the limits, what was used in the last 24 hours, what can be spent now, and payments that are not confirmed yet. `--json` prints the same as JSON. When the balance cannot be read, it says so and shows no number. An unconfirmed payment may be paid or returned, so it is shown apart from what was used. Exit code 0 read, 2 a part could not be read, 3 no wallet, usage or file error.
+
+The balance comes from a public Base RPC. Its operator can see your address and IP address. `VET402_PAYMENT_RPC_URL` names another one.
+
+- `npx vet402 wallet backup` shows the recovery words in a terminal used by a person, and refuses anywhere else. Use a window that no AI agent can read, and write the words on paper.
+- `npx vet402 wallet restore` puts the wallet on another computer from the words. The 24-hour total starts again there.
 
 ## Seller: lint your own URL in CI
 

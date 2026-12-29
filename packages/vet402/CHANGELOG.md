@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `npx -y vet402@latest setup` creates a small wallet on this computer, sets spending limits ($0.50 per payment and $2.00 per 24 hours) and adds the MCP server `vet402-wallet` to Claude Code, Codex, Cursor and Claude Desktop. It shows the plan and writes after a yes in the terminal, or with `--yes`. Then it starts the server and reads the wallet with it. Nothing is signed. `--dry-run`, `--app`, `--per-payment`, `--per-day` and `--remove` are described in the README. macOS and Linux.
+- `npx vet402 wallet` shows the balance, the limits and what can be spent now. `wallet backup` and `wallet restore` handle the recovery words in a terminal.
+
 ## 0.1.13
 
 - `npx vet402 init` leaves a note of six lines for AI agents in the instruction files of a project (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` or a Cursor rule): check an x402 URL before paying it. It shows the change and writes after a yes in the terminal, or with `--yes`. `--dry-run`, `--file`, `--remove` and `--mcp` are described in the README.
