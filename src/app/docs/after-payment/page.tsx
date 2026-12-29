@@ -75,7 +75,8 @@ export default async function AfterPaymentPage() {
             <code>not_found</code> means not found yet, so check again later.
           </li>
           <li>
-            <code>refund_basis.summary</code> is an English statement you can send the seller.{" "}
+            <code>refund_basis.summary</code> is an English statement you can send the seller. It is null when the
+            transaction is vet402&apos;s own purchase. vet402 has no contact for the seller to give you.{" "}
             <code>POST /api/v1/after-pay/refund-basis</code> returns a longer statement for the same body. vet402 does
             not refund the payment. The transfer went to the seller. Whether that seller can void or refund depends on
             the payment scheme. See{" "}
@@ -99,6 +100,29 @@ export default async function AfterPaymentPage() {
           network out, vet402 answers if the form of the id or its own index settles it. Otherwise it names the networks to
           try. The hash is part of the address, so it is in vet402&apos;s request logs. With POST it is in the body.
         </p>
+        <h2 id="empty-answer" className="sec-head scroll-mt-32">
+          The answer came back empty
+        </h2>
+        <p className="doc-p">
+          A paid call can answer 200 with an empty body, or with no results in it. The payment still went through.
+          vet402 counts a non-empty 2xx as delivered and does not judge the results, so a delivered record says nothing
+          about this.
+        </p>
+        <ol className="list-decimal space-y-3 pl-5">
+          <li>
+            Run the check above and read <code>summary.money.moved</code>. On <code>yes</code> the money left your wallet,
+            and the seller at <code>summary.money.to</code> has it.
+          </li>
+          <li>
+            Send the seller <code>refund_basis.summary</code> with your request and the response you got. Ask whether it
+            charges for an empty result, and ask for the result or a refund. Look for a contact on the seller&apos;s own site
+            or in its OpenAPI file.
+          </li>
+          <li>
+            Do not pay for the same request again to see whether it fills in. That is a second purchase, and it can come back
+            empty too.
+          </li>
+        </ol>
         <h2 id="timed-out" className="sec-head scroll-mt-32">
           Timed out, no hash
         </h2>

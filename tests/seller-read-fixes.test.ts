@@ -189,7 +189,7 @@ test("表5: after-pay・Base/Stellar・Base 払い → paid_chain と行の件�
   assert.equal(out.delivery.counts_scope, "paid_chain");
   assert.deepEqual(out.delivery.purchase_networks, [BASE]);
   assert.equal(out.delivery.paid_attempts_30d, 3);
-  assert.match(out.refund_basis.summary, /^Delivery record on eip155:8453: /m);
+  assert.match(out.refund_basis.summary!, /^Delivery record on eip155:8453: /m);
 });
 
 test("表6: after-pay・1鎖だけ → paid_chain（変わらない）", async () => {

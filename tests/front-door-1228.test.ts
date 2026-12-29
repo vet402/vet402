@@ -2,6 +2,7 @@
 import { CHECK_SELLER_STEPS } from "@/lib/x402/check-a-seller-sections";
 import { servedOpenApi } from "@/lib/docs/served-openapi";
 import { coreOpenApi } from "@/lib/docs/openapi-core";
+import { AFTER_PAY_DO_RULE } from "@/lib/answer-summary/summary";
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import "./helpers/css-module-stub";
 import assert from "node:assert/strict";
@@ -44,7 +45,7 @@ const tokens = (s: string) => Math.ceil(s.length / 3.3);
 const BROWSER = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
 const SECRET = "sk_live_9aB3xQ";
 
-const CHECK_CURL = "curl -sG 'https://vet402.com/api/v1/check' --data-urlencode 'url=https://api.exa.ai/search'";
+const CHECK_CURL = "curl -sLG 'https://vet402.com/api/v1/check' --data-urlencode 'url=https://api.exa.ai/search'";
 
 process.env.KEYLESS_DAILY_X402 = "1";
 
@@ -55,7 +56,7 @@ test("入口は 1,050 トークン以内で、check・頭に付ける形・find�
   for (const must of [
     CHECK_CURL,
     "https://vet402.com/https://api.exa.ai/search",
-    "curl -sG 'https://vet402.com/api/v1/find' --data-urlencode 'q=weather'",
+    "curl -sLG 'https://vet402.com/api/v1/find' --data-urlencode 'q=weather'",
     "https://vet402.com/api/v1/after-pay",
     "https://vet402.com/mcp",
     "https://vet402.com/docs/api.md",
@@ -89,7 +90,7 @@ test("短い答えの額は 402 と同じ桁。入口と llms.txt は、その�
   const usd1 = "0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d";
   assert.match(matchLine({ network: "eip155:56", asset: usd1, amount: "200000" })!, /^In the 402: eip155:56, asset \S+, amount 200000000000000000\./);
   assert.equal(matchLine(null), null);
-  assert.match(read("public/llms.txt"), /The amount in its "In the 402" line is already in the units of the 402, so use it as is\. Pay only when you send the method in its Method line\. Without an "In the 402" line, or when its Next line says hold, hold the payment and ask your user\. When Next says do not pay, do not pay\./);
+  assert.match(read("public/llms.txt"), /The amount in its "In the 402" line is already in the units of the 402, so use it as is\. A lower amount in the 402 passes\. Pay only when you send the method in its Method line\. Without an "In the 402" line, or when its Next line says hold, hold the payment and ask your user\. When Next says do not pay, do not pay\./);
   assert.match(read("public/llms.txt"), /send the full URL to \/api\/v1\/check\. Do not pay on it\./);
 });
 
@@ -442,7 +443,8 @@ test("払ってよいのは ALLOW だけだと、入口と llms.txt の先頭の
     assert.ok(answers.includes(w), w);
     assert.ok(renderEntryMarkdown().includes(w), w);
   }
-  assert.match(renderEntryMarkdown(), /Do not pay again on any value of `summary\.do`\. A failed payment can still settle\. Sign again only after it expired and a later finalized block shows it unused \(EVM: authorizationState false\)\./);
+  assert.match(renderEntryMarkdown(), /Whatever `summary\.do` says, pay again only after your signed payment has expired and a later finalized block shows it unused\./);
+  assert.ok(read("public/llms.txt").includes(AFTER_PAY_DO_RULE), "llms.txt に同じ1つの決まり");
 });
 
 test("find を案内する所は、払う前の check も言う", () => {
@@ -484,7 +486,7 @@ test("OPTIONS は accept を */* にして渡す（頁の 400 でなく、文字
 test("入口の ALLOW の行は全文で固定する（倍率・asset・止まる網のどれかが変われば落ちる）", () => {
   const lines = renderEntryMarkdown().split("\n").filter((l) => /^(?:- ALLOW:|Add `-d method)/.test(l));
   assert.deepEqual(lines, [
-    "- ALLOW: pay when you send that `Method` and recipient, asset, network and amount match the 402 you hold. Use the `In the 402` amount as is. A lower amount passes. If they differ, do not pay. No `Method` or `In the 402` line: hold and ask. Do what `Next` says.",
+    "- ALLOW: pay only when you send that `Method` and recipient, asset, network and amount match the 402 you hold (a lower amount passes). Use the `In the 402` amount as is. No `Method` or `In the 402` line: hold and ask. Do as `Next` says.",
     "Add `-d method=<yours>`. On ALLOW match `verified_terms`. Its `amount` has 6 decimals: times 10^12 on BNB Chain, times 10 on Stellar, as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. Hedera, XRPL, any other network or null `verified_terms`: hold and ask.",
   ]);
 });

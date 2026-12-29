@@ -8,6 +8,7 @@ import { offersFit } from "@/lib/answer-summary/offer-fit";
 import { OFFER_MISMATCH, OFFER_NOT_CHECKED, OFFER_NOT_CHECKED_NEXT, OFFER_VERDICT_NOTE, withOfferVerdict, withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
 import { handleCheckBatch } from "@/lib/api/check-batch-handler";
+import { PAY_NEXT_ACTION } from "@/lib/api/check-answer-notes";
 import { handlePresign, presignSummary } from "@/lib/api/presign-handler";
 import { matchDeclaredPayTerms } from "../packages/sdk/src/terms-match";
 import { REASON_CODES } from "@/lib/decision/reason-codes";
@@ -139,7 +140,8 @@ test("MCP check: 合わない条件で ALLOW が WARN になり、text も同じ
   const plain = (await mcpCheck("ALLOW", {})).full;
   for (const args of [{ network: BASE }, { pay_to: PAY_TO }, { network: BASE, pay_to: PAY_TO }, sent]) {
     const { full } = await mcpCheck("ALLOW", args);
-    assert.deepEqual([full.recommendation, full.listing_recommendation, full.reason_codes, full.next_action], ["ALLOW", "ALLOW", plain.reason_codes, plain.next_action], JSON.stringify(args));
+    assert.deepEqual([full.recommendation, full.listing_recommendation, full.reason_codes, full.next_action], ["ALLOW", "ALLOW", plain.reason_codes, args === sent ? PAY_NEXT_ACTION : plain.next_action], JSON.stringify(args));
+    assert.equal(full.summary.do === "pay", args === sent);
   }
   for (const verdict of ["WARN", "BLOCK"] as const) {
     const { full } = await mcpCheck(verdict, { ...sent, pay_to: OTHER });
