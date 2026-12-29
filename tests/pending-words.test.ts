@@ -190,7 +190,7 @@ test("HTTP 502 失敗は確認待ちに数えない", () => {
   fail.sellerView = { bucket: "seller", modeKey: "upstream_5xx", held: null, money: "moved", delivered: false };
   const { out } = decideWithPurchases([fail]);
   assert.equal(out.evidence_age?.awaiting_confirmation, 0);
-  assert.match(out.evidence_age?.text ?? "", /has returned content from this URL so far/);
+  assert.match(out.evidence_age?.text ?? "", /shows no paid test that returned content from this URL now/);
 });
 
 test("待ち無しの evidence_age は従来の awaiting 欄だけ 0", () => {
