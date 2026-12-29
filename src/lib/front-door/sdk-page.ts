@@ -26,7 +26,7 @@ else report(result.status, result.reasonCodes, result.paymentState);`;
 export function renderSdkMarkdown(): string {
   return `# @vet402/sdk: pay an x402 URL
 
-\`npm install @vet402/sdk viem\` (Node 20+, ESM). Program: ${SITE_URL}/docs/sdk-program.md Python: ${SITE_URL}/docs/python.md
+\`npm install @vet402/sdk viem\` (Node 20+, ESM). Program: ${SITE_URL}/docs/sdk-program.md Python: /docs/python.md
 
 \`\`\`
 ${SDK_PAGE_EXAMPLE}
@@ -42,7 +42,7 @@ ${SDK_PAGE_EXAMPLE}
 
 ## result
 
-- \`status\`: \`paid\`, \`refused\`, \`failed\`, \`degraded\`, \`already_paid\`, \`authorization_pending\` or \`no_payment_required\`. \`paid\` means the money moved and a 2xx came.
+- \`status\`: \`paid\`, \`refused\`, \`failed\`, \`degraded\`, \`already_paid\`, \`authorization_pending\` or \`no_payment_required\`. \`paid\` means the money moved and a 2xx answer came.
 - \`paymentState\`: \`paid\`, \`may_have_paid\` or \`not_paid\`. Try another seller on \`not_paid\`, unless an earlier call returned \`may_have_paid\`. On \`may_have_paid\`, repeat the same call later (Retries).
 - vet402 gets the transaction and URL.
 - \`response\` can be partial on \`failed\`, and empty on \`paid\` (\`answer_empty\`).
