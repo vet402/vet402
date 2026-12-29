@@ -69,8 +69,9 @@ const FIX: Record<CheckId, Partial<Record<CheckStatus, string>>> = {
     fail: "vet402 could not read an x402 v1 or v2 challenge. Return x402Version 1 or 2 and at least one accept.",
   },
   header_body: {
-    pass: "vet402 found the header and the body agree, or only one of them was sent.",
-    fail: "vet402 found the header and the body disagree. Send the same scheme, amount, asset, network, payTo, and resource in both.",
+    pass: "vet402 found the header and the body agree, or only one of them was sent. The body may list fewer offers than the header.",
+    warn: "vet402 could not read the whole body because it is longer than 64 KB, so it did not compare the body with the header.",
+    fail: "vet402 found the header and the body disagree. Every offer in the body must also be in the header, with the same scheme, amount, asset, network, payTo, and resource.",
   },
   resource_url: {
     pass: "vet402 found the resource URL matches the URL you asked about.",

@@ -38,7 +38,7 @@ import {
   type CheckStatus,
   type Verdict,
 } from "./copy";
-import { challengeFinger, decodeHeader, parseChallengeText, resourceGap, resourceUrls, sameResource, type ParsedAccept, type ParsedChallenge, type ResourceGap } from "./parse";
+import { bodyOffersInHeader, bodyOffersUnclear, challengeFinger, decodeHeader, parseChallengeText, resourceGap, resourceUrls, sameResource, type ParsedAccept, type ParsedChallenge, type ResourceGap } from "./parse";
 import type { Readiness } from "./readiness";
 
 export type RecommendedAccept = {
@@ -108,6 +108,8 @@ export type JudgeInput = {
   now: Date;
   catalog: DiagnoseCatalog | null;
   readiness?: Record<string, Readiness>;
+  /** 本文が読む上限を超えて、途中までしか読めていない。 */
+  bodyCut?: boolean;
   /** 呼び手が払う網（CAIP-2）。2 つの提示の欄だけをその網に絞る。判定と検査は 402 の全部のまま。 */
   network?: string;
 };
@@ -168,21 +170,29 @@ function testnetStatus(accepts: ParsedAccept[]): CheckStatus {
   return "warn";
 }
 
-function headerChallenge(headers: Headers): { present: boolean; parsed: ParsedChallenge | null } {
+export function headerChallenge(headers: Headers): { present: boolean; parsed: ParsedChallenge | null } {
   const raw = headers.get("payment-required");
   if (raw === null || raw.trim() === "") return { present: false, parsed: null };
   const text = decodeHeader(raw);
   return { present: true, parsed: text ? parseChallengeText(text) : null };
 }
 
-function headerBodyStatus(bodyText: string, body: ParsedChallenge | null, header: { present: boolean; parsed: ParsedChallenge | null }): CheckStatus {
+const sameFinger = (body: ParsedChallenge, header: ParsedChallenge) => challengeFinger(body) === challengeFinger(header);
+
+/** 支払いの道（challengeAcceptsForPay）は完全な一致だけを通す。診断の行は、本文がヘッダの提示の一部だけでも通す。 */
+function headerBodyStatus(
+  bodyText: string,
+  body: ParsedChallenge | null,
+  header: { present: boolean; parsed: ParsedChallenge | null },
+  agree: (body: ParsedChallenge, header: ParsedChallenge) => boolean,
+): CheckStatus {
   if (!header.present) return "pass";
   if (!header.parsed?.versionOk) return "fail";
   if (bodyText.trim() === "") return "pass";
   // A body with no accepts (for example {"error":"..."}) is not a second challenge to compare.
   if (!body || body.accepts.length === 0) return "pass";
   if (!body.versionOk) return "fail";
-  return challengeFinger(body) === challengeFinger(header.parsed) ? "pass" : "fail";
+  return agree(body, header.parsed) ? "pass" : "fail";
 }
 
 function resourceStatus(challenge: ParsedChallenge, requestedUrl: string): CheckStatus {
@@ -445,7 +455,10 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
 
   const body = parseChallengeText(input.bodyText);
   const header = headerChallenge(input.headers);
-  const headerStatus = headerBodyStatus(input.bodyText, body, header);
+  const compared =
+    header.present && bodyOffersUnclear(body) ? "fail" : headerBodyStatus(input.bodyText, body, header, bodyOffersInHeader);
+  // 途中までしか読めていない本文は、比べたことにしない。
+  const headerStatus = compared === "pass" && header.present && input.bodyCut ? "warn" : compared;
   // When the PAYMENT-REQUIRED header agrees with the body, judge the header: a seller serving both versions
   // spells the body in v1 (network "base") and the header in v2 (CAIP-2), and a v2 client pays from the header.
   const headerAgrees = headerStatus === "pass" && header.parsed?.versionOk === true && (header.parsed.accepts.length ?? 0) > 0;
@@ -525,7 +538,7 @@ export function challengeAcceptsForPay(
   if (input.httpStatus !== 402) return [];
   const body = parseChallengeText(input.bodyText);
   const header = headerChallenge(input.headers);
-  const headerStatus = headerBodyStatus(input.bodyText, body, header);
+  const headerStatus = headerBodyStatus(input.bodyText, body, header, sameFinger);
   const headerAgrees = headerStatus === "pass" && header.parsed?.versionOk === true && (header.parsed.accepts.length ?? 0) > 0;
   const chosen = headerAgrees ? header.parsed : body?.versionOk ? body : header.parsed?.versionOk ? header.parsed : null;
   if (!chosen) return [];
