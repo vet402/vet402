@@ -166,12 +166,12 @@ export function freeLimitsTable(): string {
   return [
     row("Without a key, per IP", "Each UTC day", "Each minute"),
     row("---", "---", "---"),
-    row("GET /api/v1/check and /api/v1/decision, counted together", day(KEYLESS_DAILY_CHECK_LIMIT_LABEL), keylessResolvePerMinute()),
+    row("GET /api/v1/check and /api/v1/decision together", day(KEYLESS_DAILY_CHECK_LIMIT_LABEL), keylessResolvePerMinute()),
     row("GET /api/v1/find", "no per-day count", keylessResolvePerMinute()),
     row("POST /api/v1/check/presign", "no per-day count", keylessResolvePerMinute()),
     row("POST /api/v1/after-pay", "no per-day count", keylessAfterPayPerMinute()),
     row("MCP check_x402_seller", "no per-day count", MCP_DEFAULT_PER_MIN),
-    row("Other MCP tools, counted together", day(String(KEYLESS_DAILY_MCP_LIMIT)), `${MCP_DEFAULT_PER_MIN}, and fewer on some tools (find_x402_sellers ${MCP_FIND_PER_MIN})`),
+    row("Other MCP tools together", day(String(KEYLESS_DAILY_MCP_LIMIT)), `${MCP_DEFAULT_PER_MIN}, fewer on some (find_x402_sellers ${MCP_FIND_PER_MIN})`),
   ].join("\n");
 }
 
