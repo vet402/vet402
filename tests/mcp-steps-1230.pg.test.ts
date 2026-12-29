@@ -112,12 +112,15 @@ if (!TEST_DB) {
       // 仕様どおり、新しい版の要求に付いた印は読まない
       await post({ ...list, params: meta("claude-code") }, { ...modern("tools/list"), "mcp-session-id": "ignored" });
       await post(call("check_x402_seller", { url: URL_ASKED }, meta("claude-code")), modern("tools/call", "check_x402_seller"));
+      // いちばん長い道具の名前。理由の語が切れない
+      await post(call("request_payment_approval", {}, meta("claude-code")), modern("tools/call", "request_payment_approval"));
       await post({ ...list, params: meta("kizuna-eval") }, modern("tools/list"));
       await post(init("mcp-registry-probe"));
       await post(list);
       assert.deepEqual((await steps()).filter((s) => s.s.includes("/")), []);
       assert.deepEqual((await totals()).filter((k) => k.startsWith("mcp_step")), [
         "mcp_step no_session/list/ok other 1",
+        "mcp_step no_session_version/fail/request_payment_approval/missing_x402_url claude 1",
         "mcp_step no_session_version/list/ok claude 1",
         "mcp_step no_session_version/list/ok self-monitor 1",
         "mcp_step no_session_version/ok/check_x402_seller claude 1",
@@ -159,6 +162,12 @@ if (!TEST_DB) {
         "entry_refused rest:check vet402-sdk/400/invalid_url 1",
         "entry_refused rest:find vet402-sdk/400/invalid_query 1",
       ]);
+      // 語の形でない error は other。そのまま残さない
+      await wipe();
+      const { recordEntryRefusal } = await import("@/lib/kpi/entry-counts");
+      for (const error of ["https://secret-seller.example/x", "Secret Words", 7, undefined]) recordEntryRefusal(new Headers({ "user-agent": "node" }), "rest:check", 400, { error });
+      await settle();
+      assert.deepEqual(await totals(), ["entry_refused rest:check other/400/other 4"]);
       // 旗が切なら何も足さない
       await wipe();
       delete process.env.ENTRY_STEPS_ENABLED;
@@ -167,7 +176,7 @@ if (!TEST_DB) {
       assert.deepEqual(await totals(), []);
     });
 
-    await t.test("a call stopped by the minute limit is a failure, a caller's first entry can be mcp, and /find/<words> is counted apart", async () => {
+    await t.test("a call stopped by the minute limit is a daily total and no row, a caller's first entry can be mcp, and /find/<words> is counted apart", async () => {
       await wipe();
       process.env.ENTRY_STEPS_ENABLED = "true";
       const { id } = await post(init("x"));
@@ -179,13 +188,17 @@ if (!TEST_DB) {
       } finally {
         delete process.env.MCP_RATE_PER_MIN;
       }
-      assert.deepEqual((await steps()).map((r) => r.s), ["check_x402_seller", "fail/check_x402_seller/minute_limit", "ok/check_x402_seller", "open/other"]);
+      assert.deepEqual((await steps()).map((r) => r.s), ["check_x402_seller", "ok/check_x402_seller", "open/other"]);
       const short = await import("@/app/short/find/route");
       const { SHORT_URL_TARGET_HEADER } = await import("@/lib/short-url/proxy");
       const res = await short.GET(new NextRequest("http://localhost:3000/find/weather", { headers: { "x-real-ip": SECRET_IP, "user-agent": "node", [SHORT_URL_TARGET_HEADER]: "/find/weather" } }));
       await settle();
       assert.equal(res.status, 200);
-      assert.deepEqual(await totals(), ["entry_call url:find other 1", "entry_first_call mcp/new other 1"]);
+      assert.deepEqual(await totals(), [
+        "entry_call url:find other 1",
+        "entry_first_call mcp/new other 1",
+        "mcp_step session/fail/check_x402_seller/minute_limit other 1",
+      ]);
     });
 
     await t.test("no input, session id, IP, user agent or client name is stored", async () => {

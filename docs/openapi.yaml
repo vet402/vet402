@@ -2767,10 +2767,9 @@ paths:
       tags: [MCP]
       summary: Hosted MCP server (Streamable HTTP, stateless). Public URL https://vet402.com/mcp
       description: |
-        Since 2026-10-28. A Model Context Protocol server over Streamable HTTP.
-        `https://vet402.com/mcp` is rewritten to this path. Key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with the /check page). `GET /api/v1/check` and the decision routes have their own count of 1,000. Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
+        Since 2026-10-28. `https://vet402.com/mcp` is rewritten to this path. Key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with the /check page). `GET /api/v1/check` and the decision routes have their own count of 1,000. Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
         and `2026-07-28` (stateless, `server/discover`) from the same URL and
-        keeps no session. The body is a single JSON-RPC 2.0 message.
+        keeps no session. `initialize` returns a random `Mcp-Session-Id` that is used only for counting. The body is a single JSON-RPC 2.0 message.
 
         Tools (each with an `outputSchema`. `readOnlyHint` is true except on
         `request_payment_approval` and `get_payment_approval`, and
@@ -2931,7 +2930,7 @@ paths:
       tags: [MCP]
       summary: Not served (no session to end)
       description: |
-        Answers 405. The server is stateless and keeps no session to end. Send POST with JSON-RPC.
+        Answers 405. The server keeps no session to end. Send POST with JSON-RPC.
       security: []
       responses:
         "405":

@@ -7,11 +7,12 @@
 //                     Claude Code 2.1.358 はこちら（server/discover → tools/list。2026-12-30 に実物で確認）。
 // サーバーは印を覚えない。知らない印・古い印・印なしでも答えは同じで、404 にしない。だから実体がいくつあっても同じに動く。
 //
-// 巡回と社内の確認（UA か clientInfo が kizuna- で始まる）には印を出さない。行を増やさず、数からも外れる。
+// 巡回と社内の確認（UA か clientInfo が kizuna- で始まるか、client-usage.ts の SELF_MONITOR_NAMES にある名前）には印を出さない。行を増やさず、数からも外れる。
 //
 // funnel_events の tool_name（道具の名前だけの今までの行とは、/ があるかで分かれる）:
 //   open/<client>（/mcp/pay は open.pay/<client>。鍵を送った接続は末尾に +key）
 //   list/ok ・ ok/<道具> ・ fail/<道具か list>/<理由の語>
+// 毎分の枠で断った要求だけは、印があっても日の合計（mcp_step の session/fail/<道具か list>/minute_limit）。
 // 旗: MCP_SESSION_ID_ENABLED=false で発行を止める。段の記録は ENTRY_STEPS_ENABLED=true の時だけ。
 // ============================================================
 import { randomUUID } from "node:crypto";
@@ -115,8 +116,10 @@ async function writeStep(request: Request, rpc: Rpc, result: McpStepResult, issu
   if (!step) return;
   const modern = isNoSessionVersion(request);
   const session = modern ? null : (issued ?? request.headers.get("mcp-session-id")?.trim());
-  if (!session) {
-    await countEntry("mcp_step", `${modern ? "no_session_version" : "no_session"}/${step === "open" ? entry : step}`, client);
+  // 毎分の枠で断った要求には接続ごとの行を作らない。印は呼び手が選べるので、枠の外で行が際限なく増える。
+  const overLimit = "stopped" in result && result.stopped === "minute_limit";
+  if (!session || overLimit) {
+    await countEntry("mcp_step", `${modern ? "no_session_version" : session ? "session" : "no_session"}/${step === "open" ? entry : step}`, client);
     return;
   }
   const db = getDb();

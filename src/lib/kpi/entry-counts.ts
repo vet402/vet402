@@ -16,7 +16,8 @@ import { logAndSwallowSafe } from "@/lib/util/log-safe";
 
 export type EntryEvent = "mcp_step" | "entry_refused" | "entry_first_call" | "entry_call";
 
-const MAX_CHARS = 64;
+/** いちばん長い path（no_session_version/fail/<道具>/<理由の語>）が切れない長さ。 */
+const MAX_CHARS = 96;
 /** 断りの答えの写しを読む上限。 */
 const REFUSAL_MAX_BYTES = 64 * 1024;
 /** vet402 自身が書いた error の語の形。外れた物は other にする。 */
