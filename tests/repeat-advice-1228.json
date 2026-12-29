@@ -37,8 +37,7 @@
   "Do not make a new id for a retry.",
   "Do not sign a second payment to test a header fix while the first authorization is open.",
   "Do not sign a second payment to test the fix while the first one is open.",
-  "Keep one signed payment per purchase, and leave the retry to a person or to code that has read the chain.",
-  "Do not pay again on any value of summary.do."
+  "Keep one signed payment per purchase, and leave the retry to a person or to code that has read the chain."
  ],
  "chain_first": [
   "A new run of the code above does not remember that payment, so run the authorization check at https://vet402.com/errors/settle-unconfirmed first, and pay again after it says EXPIRED UNUSED.",
@@ -75,7 +74,8 @@
   "If you did send a payment, that authorization can still settle until it expires, so check the chain before you sign again.",
   "Stop the retry loop, read the reason in the 402, and check on chain the payment you already signed before you sign another one.",
   "Then correct what the error names, such as the token balance, the signing domain or validBefore, and sign one new payment.",
-  "Then read the new price and payTo, and sign one new payment if you accept them."
+  "Then read the new price and payTo, and sign one new payment if you accept them.",
+  "Whatever summary.do says, pay again only after your signed payment has expired and a later finalized block shows it unused."
  ],
  "no_payment": [
   "`not_paid`: no money moved.",

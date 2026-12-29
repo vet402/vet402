@@ -16,8 +16,10 @@ import { originMainFindUrlOrder } from "./helpers/find-origin-main-legacy";
 import { searchLikePattern } from "@/lib/observatory/reader";
 
 const DESC_OVERRIDES: Record<string, string> = {
+  "image generation": "Generate an image from a text prompt.",
   "real estate": "Property and rental value data",
   summarize: "Summary of a page or PDF document",
+  transcription: "Transcribe audio to text.",
   "sec filing": "SEC filing and EDGAR search",
   "token risk": "Token honeypot and rug check",
   "stock price": "Stock price and share quote",
@@ -290,7 +292,7 @@ test("making, converting and collecting keep the use they are about", () => {
   assert.deepEqual(termsOfJob("scrape reddit"), ["reddit"]);
   assert.deepEqual(termsOfJob("make a phone call"), []);
   assert.deepEqual(termsOfJob("create a company"), []);
-  assert.deepEqual(termsOfJob("generate an image of a stock price"), ["generate", "image"]);
+  assert.deepEqual(termsOfJob("generate an image of a stock price"), ["image generation"]);
 });
 
 test("a verb right after a use is read as a noun, and one before it is not", () => {

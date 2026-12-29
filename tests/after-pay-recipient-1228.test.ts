@@ -114,8 +114,8 @@ test("宛先の違う送金が 2 本なら not_checked で、根拠も要求の�
     assert.equal(out.payee.paid_to, null);
     assert.equal(out.delivery.status, "not_checked");
     assert.deepEqual(out.refund_basis.grounds, []);
-    assert.doesNotMatch(out.refund_basis.summary, /^Request:/m);
-    assert.match(out.refund_basis.summary, /pays more than one recipient/);
+    assert.doesNotMatch(out.refund_basis.summary!, /^Request:/m);
+    assert.match(out.refund_basis.summary!, /pays more than one recipient/);
   }
   const d = deps(moves);
   const basis = await buildRefundBasis(
@@ -142,8 +142,8 @@ test("掲載の受取先が替わった後でも、vet402 の購入で着金を�
   assert.equal(out.payee.status, "past_payee_match");
   assert.deepEqual(out.payee.past_payments, { settled_payments: 2, last_settled_at: "2026-12-20T00:00:00Z" });
   assert.deepEqual(out.refund_basis.grounds, []);
-  assert.match(out.refund_basis.summary, /is not the recipient the vet402 catalog lists now/);
-  assert.doesNotMatch(out.refund_basis.summary, /^Request:/m);
+  assert.match(out.refund_basis.summary!, /is not the recipient the vet402 catalog lists now/);
+  assert.doesNotMatch(out.refund_basis.summary!, /^Request:/m);
 });
 
 test("記録に無い受取先への支払いは mismatch。文は今の掲載との違いだけを言う", async () => {
@@ -152,8 +152,8 @@ test("記録に無い受取先への支払いは mismatch。文は今の掲載�
   assert.equal(out.payee.status, "mismatch");
   assert.equal(out.payee.past_payments, null);
   assert.deepEqual(out.refund_basis.grounds, ["paid_to_not_declared_pay_to"]);
-  assert.match(out.refund_basis.summary, /an address the listing does not name now/);
-  assert.match(out.refund_basis.summary, /an earlier recipient of this API can be missing here/);
+  assert.match(out.refund_basis.summary!, /an address the listing does not name now/);
+  assert.match(out.refund_basis.summary!, /an earlier recipient of this API can be missing here/);
 });
 
 test("読む資産の送金が無い取引は、読む資産の名前と事実だけを書く", async () => {
@@ -162,8 +162,8 @@ test("読む資産の送金が無い取引は、読む資産の名前と事実�
     assert.equal(out.payment.to, null);
     assert.equal(out.payment.payer_found, null);
     assert.deepEqual(out.refund_basis.grounds, []);
-    assert.match(out.refund_basis.summary, /vet402 reads transfers of USDC and EURC\. It found none of them/);
-    assert.match(out.refund_basis.summary, /A transfer of another asset is not checked here/);
+    assert.match(out.refund_basis.summary!, /vet402 reads transfers of USDC and EURC\. It found none of them/);
+    assert.match(out.refund_basis.summary!, /A transfer of another asset is not checked here/);
   }
 });
 
@@ -178,8 +178,8 @@ test("payer_not_in_transaction は、読んだ送金の範囲で言える時だ�
 test("not_found は、まだ見つからないと書く", async () => {
   const out = await run(deps(null));
   assert.equal(out.payment.status, "not_found");
-  assert.match(out.refund_basis.summary, /not found on eip155:8453 yet\. It may not be indexed yet\. Check again later\./);
-  assert.doesNotMatch(out.refund_basis.summary, /no on-chain payment/i);
+  assert.match(out.refund_basis.summary!, /not found on eip155:8453 yet\. It may not be indexed yet\. Check again later\./);
+  assert.doesNotMatch(out.refund_basis.summary!, /no on-chain payment/i);
 });
 
 test("既定の読み方（ERC-8004 の照合と safepay の報告）は決済資産 1 つと従来の欄のまま", async () => {
@@ -260,14 +260,14 @@ test("Solana: 受け手が 2 人なら ambiguous、読まない mint を動か�
   const two = await runOn(net, sig, reader([[a, SOLANA_USDC_MINT, 100, 0], [b, SOLANA_USDC_MINT, 0, 90], [c, SOLANA_USDC_MINT, 0, 10]]), null);
   assert.equal(two.payment.ambiguous, true);
   assert.equal(two.payee.status, "not_checked");
-  assert.match(two.refund_basis.summary, /pays more than one recipient/);
-  assert.doesNotMatch(two.refund_basis.summary, /Pass payer/);
+  assert.match(two.refund_basis.summary!, /pays more than one recipient/);
+  assert.doesNotMatch(two.refund_basis.summary!, /Pass payer/);
   const one: Row[] = [[a, SOLANA_USDC_MINT, 100, 0], [b, SOLANA_USDC_MINT, 0, 100]];
   assert.equal((await runOn(net, sig, reader([...one, [c, "OtherMint", 9, 0]]), c)).payment.payer_found, null);
   const absent = await runOn(net, sig, reader(one), c);
   assert.equal(absent.payment.payer_found, false);
   assert.deepEqual(absent.refund_basis.grounds, ["payer_not_in_transaction"]);
-  assert.match((await run(deps([{ to: SELLER, amount: 9n }, { to: FEE, amount: 1n }]))).refund_basis.summary, /Pass payer to read the transfers from one wallet/);
+  assert.match((await run(deps([{ to: SELLER, amount: 9n }, { to: FEE, amount: 1n }]))).refund_basis.summary!, /Pass payer to read the transfers from one wallet/);
 });
 
 test("XRPL: 送り手でない payer は payer_found が false", async () => {

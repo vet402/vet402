@@ -187,7 +187,7 @@ const SCENES: Record<string, [Scene, Want]> = {
   ],
   "失敗した取引": [
     { chain: "failed" },
-    { answer: "This transaction failed on Base and moved no payment.", next: "Do not pay again yet. The signed payment may still be usable until it expires. Sign a new one after it has expired and the chain shows it was not used.", do: "do_not_pay_again_yet", moved: "no", amount: null, to: null, vs: "not_compared" },
+    { answer: "This transaction failed on Base and moved no payment.", next: "Do not pay again yet. The signed payment may still be usable until it expires. Sign a new one only after it has expired and a later finalized block shows it unused.", do: "do_not_pay_again_yet", moved: "no", amount: null, to: null, vs: "not_compared" },
   ],
   "見つからない・まだ確定していない": [
     { chain: "missing" },
@@ -280,7 +280,7 @@ test("時間の上限: 読み終わった分だけで答え、読み終わらな
   const slowPast = await run({ chain: pay(3000n, STRANGER), extra: { pastPayees: hang, budgetMs: 60 } });
   assert.equal(slowPast.payee.status, "not_checked");
   assert.deepEqual(slowPast.refund_basis.grounds, []);
-  assert.match(slowPast.refund_basis.summary, /the lookup did not finish, so the recipient was not compared/);
+  assert.match(slowPast.refund_basis.summary!, /the lookup did not finish, so the recipient was not compared/);
   assert.equal(slowPast.null_reasons["payee.past_payments"], "could_not_read");
   const busy = async () => { throw new AfterPayReadUnfinished("busy"); };
   for (const extra of [{ delivery: hang, budgetMs: 60 }, { delivery: busy }] as Partial<AfterPayDeps>[]) {

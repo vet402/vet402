@@ -53,7 +53,7 @@ export const JOB_VERBS = new Set([
 ]);
 
 /** 作る・変える・集める動作のうち、その用途そのものを指すとき（qr code を作る、currency を変える）。ほかの組では用途を外す。 */
-const MADE_USES = ["qr code", "screenshot", "speech", "summarize", "pdf", "markdown"];
+const MADE_USES = ["image generation", "qr code", "screenshot", "speech", "summarize", "pdf", "markdown"];
 const USES_OF_ACTION: Readonly<Record<string, readonly string[]>> = {
   create: MADE_USES,
   make: MADE_USES,
@@ -212,8 +212,55 @@ function foldToken(lower: string): string {
 const SEARCHED_AS_NOTE =
   "vet402 searched for the names in searched_as in place of your words. A seller can do a related job, so read its own description before you choose it.";
 
-/** 送られた言い方に無い用途の名で探した時だけ、その名を言う（email verification → email check）。 */
-export function searchedAs(input: string, terms: readonly string[]): { searched_as?: string[]; searched_as_note?: string } {
+const quoted = (names: readonly string[]) => names.map((n) => `"${n}"`).join(" or ");
+
+/** 仕事を分ける語と記号（generate image and transcribe audio）。 */
+const JOB_SEPARATOR = /\b(?:and|or|then|plus)\b|[,;&+]/i;
+/** これだけでは仕事にならない動作。もう 1 つの仕事として薦めない。 */
+const BARE_ACTIONS = new Set(["search", "convert", "draw", "generate"]);
+
+/**
+ * 1 つの文に仕事が 2 つ以上ある時、この答えが探した仕事と、探していない仕事。1 つの時と、片方も読めない時は null。
+ * 混ぜた一覧にしないのは、順位が 1 つの仕事への合い方で決まり、片方が limit の枠を使い切るため。
+ */
+export function splitJobsOf(q: string): { searched: string[]; others: string[] } | null {
+  // 変換は、元と先を並べても 1 つの仕事（convert pdf and docx to markdown）。
+  if (queryTokens(q).some((t) => foldToken(t) === "convert")) return null;
+  const main = jobOf(q);
+  const key = main.uses.find((u) => u.required)?.key;
+  const searched = key ? [key] : main.terms;
+  const names: string[] = [];
+  for (const part of q.split(JOB_SEPARATOR)) {
+    const job = jobOf(part);
+    if (queryTokens(part).some((t) => NEGATIONS.has(t)) || job.terms.every((t) => BARE_ACTIONS.has(t))) continue;
+    const name = job.uses.find((u) => u.required)?.key ?? job.terms.join(" ");
+    if (!names.includes(name)) names.push(name);
+  }
+  const own = key ?? main.terms.join(" ");
+  const others = names.filter((n) => n !== own).slice(0, 3);
+  return names.includes(own) && others.length > 0 ? { searched, others } : null;
+}
+
+export const splitJobsText = (s: { searched: readonly string[]; others: readonly string[] }): string =>
+  `Your words name more than one job, and this answer is for ${quoted([s.searched.join(" ")])}. For the rest, search again with ${quoted(s.others)} alone.`;
+
+/** 0 件だった文の、次に打つ言葉。別の仕事の名と、ほかの条件を外した用途の名。 */
+export function searchAgainOf(q: string): string[] {
+  const main = jobOf(q);
+  const key = main.uses.find((u) => u.required)?.key;
+  // 用途のほかに動作や対象も要った時だけ、用途だけの問いは今の問いより広い。
+  const wider = key && main.actions.length + main.objects.length > 0 ? [key] : [];
+  return [...new Set([...wider, ...(splitJobsOf(q)?.others ?? [])])];
+}
+
+/**
+ * 送られた言い方に無い用途の名で探した時だけ、その名を言う（email verification → email check）。
+ * 仕事が 2 つある文では、どちらを探した一覧かと、もう片方の探し方を言う。
+ * 0 件の時（listed=false）は言わない。語の全部に合う掲載が無いだけで、片方の仕事なら売り手がいることがある（weather and news）。
+ */
+export function searchedAs(input: string, terms: readonly string[], listed = true): { searched_as?: string[]; searched_as_note?: string } {
+  const split = listed ? splitJobsOf(input) : null;
+  if (split) return { searched_as: split.searched, searched_as_note: splitJobsText(split) };
   const said = ` ${input.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
   const other = terms.filter((t) => !said.includes(` ${t} `));
   return other.length > 0 ? { searched_as: other, searched_as_note: SEARCHED_AS_NOTE } : {};
@@ -287,6 +334,16 @@ function isReversed(tokens: string[], span: UseSpan): boolean {
     const back = [...ask.slice(at + 1), "to", ...ask.slice(0, at)];
     return tokens.some((_, i) => i <= span.start && i + back.length >= span.end && back.every((w, j) => tokens[i + j] === w));
   });
+}
+
+/**
+ * 絵の形で返る用途（qr code・screenshot）が文にあれば、画像を作る用途は読まない（qr code image generation は qr code）。
+ * 画像を作る用途のすぐ後ろの of は、絵に描く物を言う。描く物は探す用途ではない（an image of a stock price は株価を探していない）。
+ */
+function withoutImageSubject(tokens: string[], spans: UseSpan[]): UseSpan[] {
+  if (spans.some((s) => s.key === "qr code" || s.key === "screenshot")) return spans.filter((s) => s.key !== "image generation");
+  const image = spans.find((s) => s.key === "image generation" && tokens[s.end] === "of");
+  return image ? spans.filter((s) => s.start <= image.start) : spans;
 }
 
 function consumedOf(spans: UseSpan[]): Set<number> {
@@ -399,7 +456,7 @@ function mergeJob(
 function parseTokens(tokens: string[], loneWords: boolean): ParsedJob {
   const legacy = rolesFromTokens(tokens);
   const reserved = reservedTokenPriceIndices(tokens);
-  const spans = findUseSpans(tokens, reserved).filter((s) => !isNegated(tokens, s) && !isReversed(tokens, s));
+  const spans = withoutImageSubject(tokens, findUseSpans(tokens, reserved).filter((s) => !isNegated(tokens, s) && !isReversed(tokens, s)));
   if (spans.length === 0) {
     const onlySearch = legacy.objects.length === 0 && legacy.actions.every((a) => a === "search");
     const at = tokens.findIndex((t) => Object.prototype.hasOwnProperty.call(LONE_WORDS, t));
@@ -540,6 +597,9 @@ export function legacyJobOfPath(url: string): Pick<ParsedJob, "terms" | "actions
   const j = rolesFromTokens(pathWords(url));
   return { terms: j.terms, actions: j.actions, objects: j.objects };
 }
+
+/** 0 件の時に言う、次に打つ言葉の文。 */
+export const searchAgainText = (names: readonly string[]): string => (names.length > 0 ? ` Search again with ${quoted(names)} alone.` : "");
 
 /** 仕事の文に住所が入っていれば、url= の答えと同じく、サイトと道だけを写す。 */
 export const redactFindInput = withoutUrlSecrets;

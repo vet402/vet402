@@ -31,7 +31,7 @@ export type ForTypeSection = {
 const sample = HOME_PASTE_EXAMPLE_URL;
 const checkCurl =
   beforePaySnippets(sample).find((s) => s.id === "curl")?.code ??
-  `curl -s '${SITE_URL}/api/v1/check?url=${encodeURIComponent(sample).replace(/'/g, "%27")}'`;
+  `curl -sL '${SITE_URL}/api/v1/check?url=${encodeURIComponent(sample).replace(/'/g, "%27")}'`;
 const checkTs =
   beforePaySnippets(sample).find((s) => s.id === "ts")?.code ??
   `import { check } from "vet402"; const r = await check(${JSON.stringify(sample)});`;
@@ -111,6 +111,6 @@ export const FOR_TYPE_PAGES: Record<ForTypeSlug, ForTypePage> = {
     h1: "For operators",
     lead: "Read GET /api/v1/delivery/sellers.json to see which listings delivered in the last 30 days, per chain vet402 paid on.",
     codeLabel: "GET /api/v1/delivery/sellers.json",
-    code: `curl -s '${SITE_URL}/api/v1/delivery/sellers.json?min_delivered=1'`,
+    code: `curl -sL '${SITE_URL}/api/v1/delivery/sellers.json?min_delivered=1'`,
   },
 };

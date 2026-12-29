@@ -381,6 +381,29 @@ export default async function X402PillarPage() {
           </Link>
           .
         </p>
+        <p className="doc-p">Answers to common questions:</p>
+        <ul className="flex list-none flex-wrap gap-x-5">
+          <li>
+            <Link href="/blog/how-to-check-an-x402-api-before-paying" className="doc-link inline-flex min-h-11 items-center">
+              Is an x402 API legit?
+            </Link>
+          </li>
+          <li>
+            <Link href="/blog/which-x402-apis-actually-work" className="doc-link inline-flex min-h-11 items-center">
+              Which x402 APIs actually work?
+            </Link>
+          </li>
+          <li>
+            <Link href="/blog/x402-paid-but-no-response" className="doc-link inline-flex min-h-11 items-center">
+              x402 paid but no response
+            </Link>
+          </li>
+          <li>
+            <Link href="/errors/x402-keeps-returning-402-after-payment" className="doc-link inline-flex min-h-11 items-center">
+              x402 keeps returning 402 after payment
+            </Link>
+          </li>
+        </ul>
 
         <h2 className="sec-head mt-8">
           <span>x402 by chain</span>
