@@ -7,7 +7,7 @@
 export type AnswerBlock =
   | { kind: "h2" | "p"; text: string }
   | { kind: "ul" | "ol"; items: readonly string[] }
-  | { kind: "code"; lang: "bash" | "python" | "sh"; label: string; code: string }
+  | { kind: "code"; lang: "bash" | "python" | "sh" | "text"; label: string; code: string }
   | { kind: "table"; label: string; head: readonly string[]; rows: readonly (readonly string[])[]; numeric?: boolean };
 
 export type InlinePart = { kind: "text" | "code" | "url"; text: string };

@@ -11,6 +11,8 @@ export const WHICH_WORK_SLUG = "which-x402-apis-actually-work";
 
 /** 公開の日（UTC の日付）。変える所はここだけ。 */
 const PUBLISHED = "2026-12-29";
+/** 払う前の記事を書き直した日。 */
+const BEFORE_PAYING_UPDATED = "2026-12-30";
 const link = {
   before: { href: `/blog/${BEFORE_PAYING_SLUG}`, label: "how to check an x402 API before you pay" },
   paid: { href: `/blog/${PAID_NO_RESPONSE_SLUG}`, label: "x402 paid but no response" },
@@ -27,10 +29,10 @@ export const ANSWER_POSTS: BlogPost[] = [
     slug: BEFORE_PAYING_SLUG,
     title: "How do I check if an x402 API is legit before paying?",
     description:
-      "Read the 402 without paying, then see what vet402 got back from that URL. Sign on ALLOW with matching terms and a price under your cap. No key.",
+      "Read the 402 without paying, look up the payTo address on chain, then see what vet402 got back from that URL. Commands and Python scripts, no key.",
     seoTitle: "How to check an x402 API before you pay",
     publishedAt: PUBLISHED,
-    updatedAt: PUBLISHED,
+    updatedAt: BEFORE_PAYING_UPDATED,
     hasBlocks: true,
     body: [],
     related: [link.which, link.paid, link.safety],
