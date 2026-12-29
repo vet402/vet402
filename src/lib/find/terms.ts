@@ -53,7 +53,7 @@ export const JOB_VERBS = new Set([
 ]);
 
 /** 作る・変える・集める動作のうち、その用途そのものを指すとき（qr code を作る、currency を変える）。ほかの組では用途を外す。 */
-const MADE_USES = ["qr code", "screenshot", "speech", "summarize", "pdf", "markdown"];
+const MADE_USES = ["image generation", "qr code", "screenshot", "speech", "summarize", "pdf", "markdown"];
 const USES_OF_ACTION: Readonly<Record<string, readonly string[]>> = {
   create: MADE_USES,
   make: MADE_USES,
@@ -289,6 +289,16 @@ function isReversed(tokens: string[], span: UseSpan): boolean {
   });
 }
 
+/**
+ * 絵の形で返る用途（qr code・screenshot）が文にあれば、画像を作る用途は読まない（qr code image generation は qr code）。
+ * 画像を作る用途のすぐ後ろの of は、絵に描く物を言う。描く物は探す用途ではない（an image of a stock price は株価を探していない）。
+ */
+function withoutImageSubject(tokens: string[], spans: UseSpan[]): UseSpan[] {
+  if (spans.some((s) => s.key === "qr code" || s.key === "screenshot")) return spans.filter((s) => s.key !== "image generation");
+  const image = spans.find((s) => s.key === "image generation" && tokens[s.end] === "of");
+  return image ? spans.filter((s) => s.start <= image.start) : spans;
+}
+
 function consumedOf(spans: UseSpan[]): Set<number> {
   const out = new Set<number>();
   for (const s of spans) for (let i = s.start; i < s.end; i++) out.add(i);
@@ -399,7 +409,7 @@ function mergeJob(
 function parseTokens(tokens: string[], loneWords: boolean): ParsedJob {
   const legacy = rolesFromTokens(tokens);
   const reserved = reservedTokenPriceIndices(tokens);
-  const spans = findUseSpans(tokens, reserved).filter((s) => !isNegated(tokens, s) && !isReversed(tokens, s));
+  const spans = withoutImageSubject(tokens, findUseSpans(tokens, reserved).filter((s) => !isNegated(tokens, s) && !isReversed(tokens, s)));
   if (spans.length === 0) {
     const onlySearch = legacy.objects.length === 0 && legacy.actions.every((a) => a === "search");
     const at = tokens.findIndex((t) => Object.prototype.hasOwnProperty.call(LONE_WORDS, t));

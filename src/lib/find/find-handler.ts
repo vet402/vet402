@@ -17,6 +17,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
 import { FIND_LIMIT_MAX, FIND_MAX_ALTERNATIVES, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower, WILSON_MEANING } from "./rank";
 import {
+  type LeftOutCounts,
   parseCallFilter,
   payAssetForMaxUsd,
   emptyLeftOut,
@@ -24,7 +25,7 @@ import {
 } from "./call-filter";
 import { deliveredOn, listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
 import { shownCheck, shownOthers, checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
-import { FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
+import { fewerThanLimit, FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import {
   parsePayWith,
   rankPayable,
@@ -448,6 +449,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
     let payWithTop: Record<string, unknown> = {};
     let callFilterTop: Record<string, unknown> = emptyCallFilter;
+    let left: { notPayable?: number; leftOut?: LeftOutCounts } = {};
     if (payWith) {
       const reader: PayWithReader =
         deps.payWithRecords ??
@@ -487,6 +489,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       payRecords = out.records;
       ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
       payWithTop = { pay_with: payWithSummary(payWith, out.payable, out.notPayable) };
+      left = { notPayable: out.notPayable, ...(callFilter ? { leftOut: out.leftOut } : {}) };
       if (callFilter) {
         callFilterTop = { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: out.leftOut, ...(options.shortRule ? { kept: out.kept } : {}) };
       }
@@ -554,6 +557,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
           : { no_match: noMatchOf({ q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
         ...excludedBlock,
         ...(options.shortRule && picked && rankedList.length > 0 ? moreSellers(picked.more, picked.next) : {}),
+        ...(options.shortRule && picked ? fewerThanLimit({ shown: rankedList.length, limit: cap, blocked: picked.excludedBlock, more: picked.more, ...left }) : {}),
         ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,

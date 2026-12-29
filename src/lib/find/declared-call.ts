@@ -30,8 +30,22 @@ const MAX_VALUE_CHARS = 200;
 /** 並べた入力のどれが必須かを書かない宣言。無料の口は namedUnmarked が名前まで言う。 */
 export const REQUIRED_NOT_MARKED = "required_not_marked. The seller lists inputs and does not mark which are required.";
 
-/** 見本を写さない理由（example_withheld）。どれに当たったかは言わない。 */
+/** 見本を写さない理由（example_withheld）。有料の答えの文。無料の答えは withheldText が、当たった理由だけを言う。 */
 export const WITHHELD_WHY = "A withheld example looks like a key, personal data, a link or an instruction, or is too long.";
+const WITHHELD_AS = {
+  key: "looks like a key",
+  personal: "looks like personal data",
+  link: "holds a link where none belongs",
+  instruction: "reads like an instruction",
+  long: "is too long",
+  unreadable: "holds characters vet402 does not repeat",
+} as const;
+export type WithheldWhy = keyof typeof WITHHELD_AS;
+/** 当たった理由だけを言う文。見本の中身は書かない。 */
+export function withheldText(why: readonly WithheldWhy[]): string {
+  const said = [...new Set(why)].map((w) => WITHHELD_AS[w]);
+  return said.length === 0 ? WITHHELD_WHY : `The seller's example is left out because it ${said.join(" and ")}.`;
+}
 const MAX_DEPTH = 4;
 const MAX_NAMES = 64;
 /** 1 つの宣言で見る項目の数の上限（入れ子を掛け合わせた大きな宣言で遅くならないため）。 */
@@ -55,6 +69,8 @@ export type RequiredInput = {
   example?: unknown;
   /** 鍵や個人の情報に見える見本を出さなかった。 */
   example_withheld?: true;
+  /** 出さなかった理由の名。答えには欄として出さず、無料の答えの reason の文が使う。 */
+  withheld_why?: WithheldWhy;
 };
 
 export type DeclaredCall = {
@@ -69,6 +85,8 @@ export type DeclaredCall = {
   /** 項目を並べて、どれも必須と書かず、見本も無い宣言だけ。名前だけでは作れないので、型と説明を付ける。 */
   unmarked?: RequiredInput[];
   reason: string | null;
+  /** 要求の全体の見本を出さなかった理由の名。答えには欄として出さない。 */
+  withheld_why?: WithheldWhy;
 };
 
 type Rec = Record<string, unknown>;
@@ -164,38 +182,51 @@ const EMAIL = /[^\s@"'<>]+@([^\s@"'<>]+\.[^\s@"'<>]+)/;
 const EXAMPLE_MAIL_DOMAIN = /(^|\.)(example\.(com|org|net)|example|test|invalid|localhost)$/i;
 const URL_NAME = /(url|uri|link|href|domain|website|site|host|endpoint|image|img|photo|audio|video|file|media|source|src|page|resource|feed|repo)/i;
 
-/** 見本の文字列を出してよいか。鍵・個人の情報・指示・制御文字・長すぎる物・場違いなリンクは出さない。 */
-function safeString(name: string, v: string): boolean {
-  if (Array.from(v).length > MAX_VALUE_CHARS) return false;
-  if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(v)) return false;
+/** 見本の文字列を出さない理由。出してよければ null。鍵・個人の情報・指示・制御文字・長すぎる物・場違いなリンクは出さない。 */
+function whyNotString(name: string, v: string): WithheldWhy | null {
+  if (Array.from(v).length > MAX_VALUE_CHARS) return "long";
+  if (/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(v)) return "unreadable";
   // ログ用の伏せ字は URL を丸ごと伏せるので、:// を外してから鍵の形だけを見る（URL そのものは下で項目名と照らす）。
   const plain = v.replace(/:\/\//g, " ");
-  if (hasInstructionText(v) || KEY_SHAPE.test(v) || redactSecretsForLog(plain) !== plain) return false;
-  // 送金の指示に読める文（宛先のアドレス・金額と通貨が、文の中にある）。
-  if (/\s/.test(v) && (/0x[0-9a-fA-F]{40}/.test(v) || /\b\d+(?:\.\d+)?\s*(?:USDC|USDT|USD|ETH|SOL)\b/i.test(v))) return false;
+  if (hasInstructionText(v)) return "instruction";
   const mail = EMAIL.exec(v);
-  if (mail && !EXAMPLE_MAIL_DOMAIN.test(mail[1]!)) return false;
-  if (PHONE_NAME.test(name) && (v.match(/\d/g)?.length ?? 0) >= 8) return false;
+  const personalMail = mail !== null && !EXAMPLE_MAIL_DOMAIN.test(mail[1]!);
+  // メールの住所もログの伏せ字に当たるので、鍵より先に見る。
+  if (KEY_SHAPE.test(v) || redactSecretsForLog(plain) !== plain) return personalMail && !KEY_SHAPE.test(v) ? "personal" : "key";
+  // 送金の指示に読める文（宛先のアドレス・金額と通貨が、文の中にある）。
+  if (/\s/.test(v) && (/0x[0-9a-fA-F]{40}/.test(v) || /\b\d+(?:\.\d+)?\s*(?:USDC|USDT|USD|ETH|SOL)\b/i.test(v))) return "instruction";
+  if (personalMail) return "personal";
+  if (PHONE_NAME.test(name) && (v.match(/\d/g)?.length ?? 0) >= 8) return "personal";
   if (/[a-z][a-z0-9+.-]*:\/\//i.test(v)) {
-    if (!URL_NAME.test(name) || !URL.canParse(v)) return false;
+    if (!URL_NAME.test(name) || !URL.canParse(v)) return "link";
     const u = new URL(v);
-    if (!/^https?:$/.test(u.protocol) || u.username !== "" || u.password !== "") return false;
+    if (!/^https?:$/.test(u.protocol) || u.username !== "" || u.password !== "") return "link";
   }
-  return true;
+  return null;
 }
 
-/** 値の全部の葉が safeString を通り、項目名が鍵の名でなく、全体が上限に収まるか。 */
-function safeExample(name: string, value: unknown, depth = 0): boolean {
-  if (SECRET_NAME.test(name) || depth > MAX_DEPTH) return false;
-  if (typeof value === "string") return safeString(name, value);
-  if (typeof value === "number") return Number.isFinite(value) && !(PHONE_NAME.test(name) && Math.abs(value) >= 1e7);
-  if (typeof value === "boolean") return true;
-  if (Array.isArray(value)) return value.length <= MAX_NAMES && value.every((x) => safeExample(name, x, depth + 1));
+const firstWhy = <T>(items: readonly T[], why: (item: T) => WithheldWhy | null): WithheldWhy | null => {
+  for (const item of items) {
+    const w = why(item);
+    if (w) return w;
+  }
+  return null;
+};
+
+/** 値の全部の葉が whyNotString を通り、項目名が鍵の名でなく、全体が上限に収まれば null。そうでなければ、最初に当たった理由。 */
+function whyNotExample(name: string, value: unknown, depth = 0): WithheldWhy | null {
+  if (SECRET_NAME.test(name)) return "key";
+  if (depth > MAX_DEPTH) return "long";
+  if (typeof value === "string") return whyNotString(name, value);
+  if (typeof value === "number") return !Number.isFinite(value) ? "unreadable" : PHONE_NAME.test(name) && Math.abs(value) >= 1e7 ? "personal" : null;
+  if (typeof value === "boolean") return null;
+  if (Array.isArray(value)) return value.length > MAX_NAMES ? "long" : firstWhy(value, (x) => whyNotExample(name, x, depth + 1));
   const r = rec(value);
-  if (!r) return false;
+  if (!r) return "unreadable";
   const keys = Object.keys(r);
-  return keys.length <= MAX_NAMES && keys.every((k) => safeName(k) && safeExample(k, r[k], depth + 1));
+  return keys.length > MAX_NAMES ? "long" : firstWhy(keys, (k) => (safeName(k) ? whyNotExample(k, r[k], depth + 1) : "unreadable"));
 }
+const safeExample = (name: string, value: unknown): boolean => whyNotExample(name, value) === null;
 
 const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v) ?? "", "utf8");
 
@@ -407,7 +438,8 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") query.set(name, v);
   }
   const queryMissing = queryRequired.some((n) => !inUrl(n) && !query.has(n));
-  const queryWithheld = bytes([...query]) > MAX_EXAMPLE_BYTES || [...query].some(([k, v]) => !safeName(k) || !safeExample(k, v));
+  const queryWhy = bytes([...query]) > MAX_EXAMPLE_BYTES ? "long" : firstWhy([...query], ([k, v]) => (safeName(k) ? whyNotExample(k, v) : "unreadable"));
+  const queryWithheld = queryWhy !== null;
   const queryOk = !queryMissing && !queryWithheld;
 
   // 本文: 宣言全体の見本か、必須の項目の値がそろった物。
@@ -424,8 +456,9 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
       const field = rec(own(props, item.name));
       const v = sampleOf(item.name) ?? declaredValue(field);
       if (v === undefined || v === null) continue;
-      if (bytes(v) <= MAX_VALUE_CHARS && safeExample(item.name, v)) item.example = v;
-      else item.example_withheld = true;
+      const why = bytes(v) > MAX_VALUE_CHARS ? "long" : whyNotExample(item.name, v);
+      if (why === null) item.example = v;
+      else Object.assign(item, { example_withheld: true, withheld_why: why });
     }
   };
   if (!queryOk) annotate(q.inputs, queryProps, (n) => query.get(n));
@@ -521,6 +554,7 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
     optional: optional.filter((n) => !unmarked.some((u) => u.name === n)),
     ...(unmarked.length > 0 ? { unmarked } : {}),
     reason,
+    ...(queryWhy ? { withheld_why: queryWhy } : {}),
   };
 }
 
