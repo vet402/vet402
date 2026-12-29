@@ -122,9 +122,13 @@ export default function SafePayDocsPage() {
           <h2 className="sec-head">In your pay function</h2>
           <p className="text-[0.8125rem] text-brand">
             <code className="text-brand-deep">npm install @vet402/sdk@0.15.0 viem</code>. Replace the call that pays with
-            safePay. Complete program:{" "}
+            safePay. Program:{" "}
             <a href="https://vet402.com/docs/sdk-program.md" className="underline">
               sdk-program.md
+            </a>
+            . Python:{" "}
+            <a href="https://vet402.com/docs/python.md" className="underline">
+              python.md
             </a>
             .
           </p>
@@ -136,7 +140,7 @@ export default function SafePayDocsPage() {
           <h2 className="sec-head">As a fetch wrapper</h2>
           <p className="text-[0.8125rem] text-brand">
             wrapFetchWithSafePay(fetch, account, options) takes your signer, where @x402/fetch takes a client. It resolves with
-            the answer when one arrived and throws SafePayError with the full result otherwise. To keep @x402/fetch, add the
+            the answer, or throws SafePayError with the full result. To keep @x402/fetch, add the
             hooks under WARN, no record and no answer.
           </p>
           <CodeBlock label="wrapFetchWithSafePay" code={FETCH_WRAPPER} />
@@ -168,7 +172,7 @@ export default function SafePayDocsPage() {
             ))}
           </ol>
           <p className="text-[0.8125rem] text-brand">
-            pay and payOrRefuse make the same comparison. payOrRefuse reads the decision first and the 402 after it.
+            pay and payOrRefuse compare the same. payOrRefuse reads the decision before the 402.
           </p>
           <DocTable data={TERMS_COMPARED} />
         </section>
