@@ -2026,7 +2026,7 @@ claims:
     verified_at: 2026-09-19
   - id: api_requests_next_daily_probe_run
     surface: src/app/api/v1/observatory/requests/route.ts
-    quote: "Queued. The next daily probe run measures queued endpoints first; results publish through the normal gate."
+    quote: "Queued. The next probe run reads the 402 of queued listings first. It buys nothing."
     means: "申請したエンドポイントは次の L0 走行で先に測る。走行そのものは日次（vercel.json の /api/cron/l0-probe は 10:30 UTC 毎日）で、1 回の走行がカタログ全件を測るという意味ではない"
     check: null
     why_unverifiable: "2026-09-19 独立レビュー W5: 以前は coverage7d.measuredLast7d > 0 を当てていたが、それは「7 日のうちに測定があった」しか見ておらず、**申請した endpoint を先に測るか**を検査していない。順序は src/lib/observatory/probe-runner.ts の候補並べ替えが決め、tests/observatory-requests.test.ts が守る"

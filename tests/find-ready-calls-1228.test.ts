@@ -381,7 +381,7 @@ test("find: a guessed name is refused with the right one, and is not read as it"
   const { status, body } = await find("q=weather&max_price=0.01&chain=base", [listing(URL_)]);
   assert.equal(status, 400);
   assert.equal(body.error, "invalid_query");
-  assert.deepEqual(body.not_read, [{ name: "max_price", did_you_mean: "max_usd" }, { name: "chain", did_you_mean: "pay_network" }]);
+  assert.deepEqual(body.not_read, [{ name: "max_price", did_you_mean: "max_usd" }, { name: "chain", did_you_mean: "network" }]);
   assert.equal("call" in body, false, "a guess is named, not sent for the caller");
   assert.match(String(body.message), /max_usd=0\.01&pay_network=eip155:8453/);
   const odd = await find("q=weather&zzz=1", [listing(URL_)]);
@@ -476,6 +476,8 @@ test("MCP find: a long answer drops call_with on lower rows before it drops a se
   assert.equal(out.truncated, false);
   assert.ok(out.sellers[0]!.call_with);
   assert.equal(out.sellers[5]!.call_with, undefined);
+  // call_with の無い行は、無い理由を持つ。
+  for (const r of out.sellers) assert.equal(r.call_with_omitted, r.call_with ? undefined : "answer_too_long");
   assert.ok(Buffer.byteLength(JSON.stringify(out)) <= MAX_STRUCTURED_BYTES);
 });
 

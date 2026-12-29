@@ -304,7 +304,7 @@ export default async function McpDocsPage() {
           </p>
           <CodeBlock
             label="Example curl"
-            code={`curl -s '${SITE_URL}/api/v1/delivery/sellers.json?listed_in=bazaar&min_delivered=1'`}
+            code={`curl -sL '${SITE_URL}/api/v1/delivery/sellers.json?listed_in=bazaar&min_delivered=1'`}
           />
             </div>
           </details>

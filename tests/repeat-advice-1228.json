@@ -1,5 +1,6 @@
 {
  "repeat_safely": [
+  "`may_have_paid`: run the same file again later, with the same `job`.",
   "On `may_have_paid`, repeat the same call later (Retries).",
   "On \"may_have_paid\" repeat this call later with the same idempotencyKey.",
   "Use a new idempotencyKey for each job, and the same one when you repeat it.",
@@ -14,6 +15,8 @@
   "Compare the networks in the error with the ones you registered, then register a match or pick another seller."
  ],
  "stop": [
+  "Do not pay again under a new `job`.",
+  "Another user or `HOME`, or a deleted `dir`: finds no earlier payment and pays again.",
   "A repeat with another idempotencyKey, with one the first call did not have, or without the one it had does not find the earlier payment and can pay twice.",
   "Do not pay again.",
   "On \"paid\" do not pay again.",
@@ -34,8 +37,7 @@
   "Do not make a new id for a retry.",
   "Do not sign a second payment to test a header fix while the first authorization is open.",
   "Do not sign a second payment to test the fix while the first one is open.",
-  "Keep one signed payment per purchase, and leave the retry to a person or to code that has read the chain.",
-  "Do not pay again on any value of summary.do."
+  "Keep one signed payment per purchase, and leave the retry to a person or to code that has read the chain."
  ],
  "chain_first": [
   "A new run of the code above does not remember that payment, so run the authorization check at https://vet402.com/errors/settle-unconfirmed first, and pay again after it says EXPIRED UNUSED.",
@@ -72,11 +74,14 @@
   "If you did send a payment, that authorization can still settle until it expires, so check the chain before you sign again.",
   "Stop the retry loop, read the reason in the 402, and check on chain the payment you already signed before you sign another one.",
   "Then correct what the error names, such as the token balance, the signing domain or validBefore, and sign one new payment.",
-  "Then read the new price and payTo, and sign one new payment if you accept them."
+  "Then read the new price and payTo, and sign one new payment if you accept them.",
+  "Whatever summary.do says, pay again only after your signed payment has expired and a later finalized block shows it unused."
  ],
  "no_payment": [
-  "`safePay` looks for an earlier payment of this job, reads the seller's 402, reads vet402's decision, then reads the 402 again.",
-  "After a WARN, a BLOCK, no record or no 402, it may pay one of up to two other sellers with the same input shape, inside `maxUsd`.",
+  "`not_paid`: no money moved.",
+  "A 404, or another error status that is not 402, is refused with no_payment_request and not_paid. no_payment_required needs a 2xx answer to the call without a payment.",
+  "`safePay` looks for an earlier payment, reads the seller's 402, reads vet402's decision, then reads the 402 again.",
+  "`\"same-use\"` (default): on WARN, BLOCK, no record or no 402, may pay one of up to two other sellers with the same input shape, inside `maxUsd`.",
   "`paid`, `may_have_paid` or `not_paid`.",
   "Retries",
   "Without the journal, a call after a restart can pay twice.",

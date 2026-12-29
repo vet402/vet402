@@ -422,7 +422,7 @@ export type RefundBasisResult = {
 const CHECKED_LINE_RE = /^Checked by vet402 at /;
 
 export async function buildRefundBasis(input: AfterPayInput, deps: RefundBasisDeps): Promise<RefundBasisResult> {
-  const ap = await buildAfterPay(input, deps);
+  const ap = await buildAfterPay(input, { ...deps, ownSummaryToo: true });
   const p = ap.payment;
   let own: OwnPurchase | null = null;
   if (p.status === "confirmed") {
@@ -484,7 +484,7 @@ export async function buildRefundBasis(input: AfterPayInput, deps: RefundBasisDe
 
 /** after-pay の英語の要約に、この払いの判定の 1 行を先に置く。判定不能の行で「届かなかった」と書かない。 */
 export function refundStatement(ap: AfterPayResult, v: PaymentVerdictOf): string {
-  const body = ap.refund_basis.summary.split("\n").filter((l) => !CHECKED_LINE_RE.test(l));
+  const body = (ap.refund_basis.summary ?? "").split("\n").filter((l) => !CHECKED_LINE_RE.test(l));
   const head: string[] = [];
   const tail: string[] = [];
   if (ap.payment.status !== "confirmed") {

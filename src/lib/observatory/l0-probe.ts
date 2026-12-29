@@ -35,6 +35,8 @@ import { PATH_TEMPLATE_REASON, isPathTemplate } from "./path-template";
 import { MPP_DIRECTORY_SOURCE, TEMPO_MAINNET_CAIP2, mppChallengeToAccept, parseMppChallengesFromHeaders } from "./mpp-payer";
 import { OPERATOR_SOURCE, operatorExampleBody } from "./operator-listings";
 import { PAY_SKILLS_SOURCE, paySkillsExampleBody } from "./pay-skills-listings";
+import { parseSellerJson } from "./json-depth";
+import { PROTECT_EXTENSION, protectMarkOf, type ProtectMark } from "@/lib/protect-terms/l0-mark";
 
 /**
  * MPP の壁が支払いを求める**前に**要求の形を検証した（challenge 無しの 400/422）ときの理由語。
@@ -136,6 +138,8 @@ export type ProbeOptions = {
    * （meta.route = "recheck_same_egress"）。
    */
   recheck?: boolean;
+  /** raw_response_meta.protect を作る関数。試験だけが差し替える（投げてもプローブが続くことを確かめる）。 */
+  protectMark?: (document: unknown) => ProtectMark | null;
 };
 
 // SSRF (2026-08-15 audit). resourceUrl is third-party input: it is whatever a
@@ -179,6 +183,19 @@ function classifyNetworkError(
 }
 
 /**
+ * vet402-protect の拡張がある 402 だけ、その内容を短く控える。判定には使わない。
+ * 読めない・形が違う・組み立てが投げた時は控えないだけで、プローブはそのまま続ける。
+ */
+function protectMarkFrom(read: () => string | null, make: (document: unknown) => ProtectMark | null): ProtectMark | null {
+  try {
+    const text = read();
+    return text !== null && text.includes(PROTECT_EXTENSION) ? make(parseSellerJson(text)) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 402 の封筒を読む。§6.1「PAYMENT-REQUIRED または互換の支払い封筒がパース
  * できる」——ヘッダ（v2）とボディ（v1/v2）の両方を見る。旧実装はボディしか
  * 読まず、本番で 6,907 件の v2 の店を accepts_invalid と誤判定していた
@@ -189,14 +206,26 @@ function classifyNetworkError(
 function parseEnvelope(
   headers: Headers,
   bodyText: string,
-): { accepts: EnvelopeAccept[] | null; dialect: ProbeDialect; source: "header" | "body" | "both" | "none" } {
+  makeProtectMark: (document: unknown) => ProtectMark | null = protectMarkOf,
+): {
+  accepts: EnvelopeAccept[] | null;
+  dialect: ProbeDialect;
+  source: "header" | "body" | "both" | "none";
+  protect?: ProtectMark | null;
+} {
   const fromHeader = parseChallenge({ headers, bodyText: "" }, { lenient: true });
   const fromBody = bodyText ? parseChallenge({ headers: new Headers(), bodyText }, { lenient: true }) : null;
   const h = fromHeader && fromHeader.accepts.length > 0 ? fromHeader : null;
   const b = fromBody && fromBody.accepts.length > 0 ? fromBody : null;
-  if (h && b) return { accepts: h.accepts, dialect: "both", source: "both" };
-  if (h) return { accepts: h.accepts, dialect: "v2", source: "header" };
-  if (b) return { accepts: b.accepts, dialect: b.x402Version === 2 ? "v2" : "v1", source: "body" };
+  // 控えは、accepts を採った側の文書から作る（両方ある時はヘッダ）。
+  const protect = h
+    ? protectMarkFrom(() => Buffer.from(headers.get("PAYMENT-REQUIRED") ?? "", "base64").toString("utf8"), makeProtectMark)
+    : b
+      ? protectMarkFrom(() => bodyText, makeProtectMark)
+      : null;
+  if (h && b) return { accepts: h.accepts, dialect: "both", source: "both", protect };
+  if (h) return { accepts: h.accepts, dialect: "v2", source: "header", protect };
+  if (b) return { accepts: b.accepts, dialect: b.x402Version === 2 ? "v2" : "v1", source: "body", protect };
   return { accepts: null, dialect: "unpayable", source: "none" };
 }
 
@@ -524,7 +553,7 @@ export async function probeEndpoint(
             const x402 = parseEnvelope(response.headers, bodyText);
             return { ...x402, accepts: null, x402Envelope: x402.accepts !== null };
           })()
-        : parseEnvelope(response.headers, bodyText);
+        : parseEnvelope(response.headers, bodyText, options.protectMark);
   meta.dialect = envelope.dialect;
   meta.envelopeSource = envelope.source;
   if (mppChallenges.length > 0) {
@@ -586,6 +615,7 @@ export async function probeEndpoint(
     };
   }
   const dialect = envelope.dialect;
+  if ("protect" in envelope && envelope.protect) meta.protect = envelope.protect;
 
   // Cross-check the live challenge against the catalog declaration. The
   // challenge may carry several accepts; we look for ANY that matches. A

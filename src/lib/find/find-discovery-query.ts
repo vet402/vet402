@@ -36,7 +36,7 @@ export function allowedFindQueryKeys(searchParams: URLSearchParams): readonly st
  * 発見の絞り込み（protect_supported・capability_tags）は、使える時か、送られた時だけ入る。
  */
 export function freeFindQueryKeys(searchParams: URLSearchParams): string[] {
-  return [...new Set([...allowedFindQueryKeys(searchParams), ...PAY_WITH_QUERY_KEYS, ...CALL_FILTER_QUERY_KEYS, "limit", "explain"])];
+  return [...new Set([...allowedFindQueryKeys(searchParams), ...PAY_WITH_QUERY_KEYS, ...CALL_FILTER_QUERY_KEYS, "network", "limit", "explain"])];
 }
 
 export type FindDiscoveryOptions = {

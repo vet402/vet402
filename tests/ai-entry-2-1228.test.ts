@@ -48,7 +48,7 @@ test("入口の presign の 1 本: 売り手の 402 に何が書いてあって�
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  for (const text of [renderEntryMarkdown(), renderSdkMarkdown()]) assert.match(text, /A lower amount passes\./);
+  for (const text of [renderEntryMarkdown(), renderSdkMarkdown()]) assert.match(text, /\(a lower amount passes\)/);
   assert.match(readFileSync("public/llms.txt", "utf8"), /match verified_terms \(a lower amount passes\)/);
 });
 
@@ -91,7 +91,7 @@ test("1 日の上限: 頁の書き方のとおりに置くと、越える支払�
   const rules = /\{"version".*?\}\}/.exec(note)![0].replace(/"maxPerDayUsd":5/, '"maxPerDayUsd":0.02');
   const code = /createFileSpendLedger\((\{.*?\})\)/.exec(note)![1]!;
   const dir = mkdtempSync(join(tmpdir(), "vet402-day-"));
-  const options = JSON.parse(code.replace(/(\w+):/g, '"$1":').replaceAll("./", `${dir}/`)) as Any;
+  const options = JSON.parse(code.replace(/(\w+):/g, '"$1":').replaceAll("/home/me/", `${dir}/`)) as Any;
   try {
     const w: Any = createOfficialWorld();
     const buy = (n: number) => sdk.safePay(`${SELLER}/v2/q${n}`, undefined, { account: w.buyer, maxUsd: 0.05, fetch: w.fetch, fallback: "off", spendLedger: sdk.createFileSpendLedger(options) });

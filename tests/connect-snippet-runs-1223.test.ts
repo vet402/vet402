@@ -50,7 +50,7 @@ async function run(code: string, opts: { path?: string; payTo?: `0x${string}`; g
     ...imports,
     `export default async ({ ${names.join(", ")} }: any, console: any, process: any) => {`,
     // A sample that keeps payment records writes them to its own temporary directory.
-    body.replace(/^export /gm, "").replaceAll('"./payments"', JSON.stringify(mkdtempSync(join(tmpdir(), "vet402-journal-")))),
+    body.replace(/^export /gm, "").replaceAll('"/home/me/payments"', JSON.stringify(mkdtempSync(join(tmpdir(), "vet402-journal-")))),
     opts.after ?? "",
     `};`,
   ].join("\n");

@@ -5,7 +5,8 @@
 // do の決まり（上から順）:
 //   BLOCK・名簿の印・最新の支払いが失敗                               → do_not_pay
 //   記録なし・判定なし・その網の掲載なし                              → ask_user（良い印でも悪い印でもない）
-//   WARN                                                              → compare_first（受取先が違えば do_not_pay）
+//   WARN で、比べる相手（verified_terms）がある                       → compare_first（受取先が違えば do_not_pay）
+//   WARN か ALLOW で、比べる相手が無い                                → ask_user（比べろと言うと、確かめていない listed_terms と比べて払う）
 //   ALLOW で、4 つの条件が比べられない・その網で届いた購入が無い      → ask_user（offer_not_checked。違うとは言わない）
 //   ALLOW で、条件が 4 つそろわない・額が高い・資産が違う             → compare_first
 //   その網で確かめた受取先と違う受取先                                → do_not_pay
@@ -15,8 +16,9 @@
 // ============================================================
 import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
+import { payableAssetsOnNetwork } from "@/lib/find/pay-with";
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
-import { otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
+import { CLOSE_PATH_NEXT, isCloseListing, otherMethodNextStep, type RelatedListing } from "@/lib/resolve/related-listings";
 import { matchOffer, readOffer } from "@/lib/api/terms-in-ledger-units";
 import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "./amount";
 import { otherMethodAnswer, otherMethodCheckNext, type OtherMethodVerdict } from "./other-methods";
@@ -25,7 +27,8 @@ import { networkHasVerifiedPayee, offerFit, offerNotCheckedText, type OfferFit, 
 import { OFFER_NOT_CHECKED_NEXT } from "./offer-verdict";
 import { othersText, type Others30d } from "./others";
 import { PRESIGN_CALL_HOW, presignCall } from "./presign-call";
-import { amountVsLastPrice, MONEY_BEFORE_PAYING, testCountsText, UNJUDGED_ATTEMPT, unjudgedAttempts, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
+import { notDeliveredText, type NotDelivered } from "./attempts";
+import { amountVsLastPrice, MONEY_BEFORE_PAYING, paidAttemptsText, testCountsText, UNJUDGED_ATTEMPT, unjudgedAttempts, type AnswerSummary, type SummaryAmountVs, type SummaryDo } from "./summary";
 
 /** 402 に書かれた条件。amount は 402 のままの綴り（資産の最小単位）。 */
 export type SentTerms = { network?: string; pay_to?: string; asset?: string; amount?: string };
@@ -36,7 +39,9 @@ export type BeforePayInput = {
   network_unmatched?: boolean;
   reason_codes: readonly string[];
   reasons: readonly { text: string; effect: string }[];
-  delivery: { paid_attempts: number; delivered: number; settled_not_delivered: number; window_days: number } | null;
+  delivery: { paid_attempts: number; delivered: number; settled_not_delivered: number; window_days: number; last_attempt_at?: string | null; not_delivered?: readonly NotDelivered[] } | null;
+  evidence_age?: { last_delivered_at: string | null } | null;
+  alternatives?: readonly unknown[];
   verified_terms: { pay_to: string; asset: string; amount: string; decimals: number; network: string; scheme: string; verified_at: string } | null;
   verified_pay_to_by_network: readonly { network: string; pay_to: string }[];
   pay_to_flags: readonly unknown[];
@@ -67,13 +72,15 @@ const HOLD = "Hold the payment and ask the person.";
 const GET_402 = "If you hold none, call the URL once without paying to get it.";
 /** REST の ALLOW。402 をまだ比べていない時の次の 1 手。 */
 const restCompare = (call: string): string =>
-  `This answer has not compared the 402 you hold. ${GET_402} Pay only when its payTo, asset, amount and network match verified_terms and the amount is under your own limit. ` +
+  `This answer has not compared the 402 you hold. ${GET_402} Pay only when its payTo, asset and network match verified_terms, its amount is the same or lower, and it is under your own limit. ` +
   `To have vet402 compare them: \`${call}\` ${PRESIGN_CALL_HOW} If they differ, do not pay.`;
 const LIVE = "GET /api/v1/diagnose reads the live 402. GET /api/v1/find looks for a seller with a record.";
 /** answer の出だしは do と同じ事を言う（判定の語は過去の購入の話なので、その後に置く）。1 行目だけ読む人が、判定の語を許可と読まないため。 */
 const STOP_LEAD = "Do not pay.";
 const HOLD_LEAD = "Hold this payment.";
 const ASK_LEAD = "Ask the person first.";
+/** ALLOW の時だけ。届いた事と、中身が正しい事は別。 */
+export const NOT_TESTED = "The answer's correctness was not tested.";
 const pastPurchases = (recommendation: string): string => `Past purchases: ${recommendation}.`;
 const AFTER = "After paying, check the transaction with check_after_payment or POST /api/v1/after-pay.";
 
@@ -103,7 +110,13 @@ function strengthText(d: BeforePayInput["delivery"]): string {
   if (!d) return "";
   const { paid_attempts: n, delivered, settled_not_delivered: unusable, window_days: days } = d;
   const rest = unjudgedAttempts(n, delivered, unusable);
-  if (n === 0) return ` This record shows no paid attempt here in the last ${days} days.`;
+  if (n === 0) {
+    const last = d.last_attempt_at ? ` Its last attempt of any kind, paid or not, was on ${d.last_attempt_at.slice(0, 10)}.` : "";
+    return ` This record shows no paid attempt here in the last ${days} days.${last}`;
+  }
+  // 支払いが動いて使える答えが無かった試しがある時は、判定の数え方（売り手の側の失敗）の文を残す。
+  const facts = rest > 0 && unusable === 0 && d.not_delivered?.length ? d.not_delivered : null;
+  if (facts) return ` vet402 made ${paidAttemptsText(n)} here in the last ${days} days, and ${delivered} delivered. ${sentence(notDeliveredText(facts, n === 1))}`;
   if (n === 1) {
     const end = delivered === 1 ? "delivered" : unusable === 1 ? "settled without a usable response" : UNJUDGED_ATTEMPT;
     return ` Its one paid attempt here in the last ${days} days ${end}.`;
@@ -113,6 +126,28 @@ function strengthText(d: BeforePayInput["delivery"]): string {
     (unusable > 0 ? ` ${unusable} settled without a usable response.` : "") +
     (rest > 0 ? ` ${rest} ${UNJUDGED_ATTEMPT}.` : "")
   );
+}
+
+const sentence = (text: string): string => text[0]!.toUpperCase() + text.slice(1);
+
+/** l1_stale の理由の文は、届いた購入が古い時と、試しが古いだけの時の両方で同じ。1 度も届いていない時は、後の方だと言う。 */
+function staleText(input: BeforePayInput): string {
+  const never = input.verified_terms === null && !input.evidence_age?.last_delivered_at && (input.delivery?.delivered ?? 0) === 0;
+  return never && input.evidence_age && input.reason_codes.includes("l1_stale") ? " Here l1_stale means the last paid attempt is old." : "";
+}
+
+/** 代わりの売り手の探し方。候補が答えにある時はそこを、無い時は、頼まれた網で探す呼び出しを言う。 */
+function anotherSeller(input: BeforePayInput, sent: SentTerms): string {
+  if (input.alternatives?.length) return "alternatives lists other sellers with an ALLOW.";
+  const network = knownNetwork(sent.network);
+  const usdc = network && payableAssetsOnNetwork(network).some((a) => a.symbol === "USDC");
+  return `Another seller: GET /api/v1/find?q=<what you need>${usdc ? `&pay_network=${network}&pay_asset=USDC` : ""}`;
+}
+
+/** 文に写してよい網の id。呼び手の文字をそのまま写さない。 */
+function knownNetwork(sent: string | undefined): string | null {
+  const network = sent ? canonicalNetworkId(sent) : null;
+  return network !== null && /^(?:eip155:\d{1,12}|solana:[1-9A-HJ-NP-Za-km-z]{32}|stellar:[a-z]{1,16}|xrpl:\d{1,6})$/.test(network) ? network : null;
 }
 
 /** 掲載の URL に、聞かれたクエリが無い時。試した時の入力は、この問いと同じとは限らない。 */
@@ -195,7 +230,8 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     const otherMethod = otherMethodNextStep(input.related_listings);
     const others = opts.otherMethods ?? [];
     if (others.length > 0) return { answer: otherMethodAnswer(others, ASK_LEAD, opts.asked?.method ?? null), do: "ask_user", next: otherMethodCheckNext(others, NO_RECORD_STEP) };
-    return { answer: `${ASK_LEAD} vet402 has no record of this URL, so it cannot say whether it delivers.`, do: "ask_user", next: `${NO_RECORD_STEP} ${otherMethod ?? LIVE}` };
+    const close = otherMethod === null && input.related_listings?.[0] && isCloseListing(input.related_listings[0]) ? CLOSE_PATH_NEXT : null;
+    return { answer: `${ASK_LEAD} vet402 has no record of this URL, so it cannot say whether it delivers.`, do: "ask_user", next: `${close ? `${close} ` : ""}${NO_RECORD_STEP} ${otherMethod ?? LIVE}` };
   }
   if (input.recommendation === null) {
     // 届いた購入か、別の網の BLOCK が同じ答えの中にある時は、それを言う。
@@ -216,20 +252,27 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     if (input.reason_codes.includes("l1_latest_failed")) {
       return { answer: `${STOP_LEAD} vet402 says WARN. Its latest paid call to this seller failed. ${lastText(input)}${strength}`, do: "do_not_pay", next: "Do not pay until a newer delivery is on record, or pick another seller." };
     }
+    if (input.verified_terms === null) {
+      return {
+        answer: `${ASK_LEAD} vet402 says WARN. ${lastText(input)}${strength}`,
+        do: "ask_user",
+        next: `${HOLD} reasons says why.${staleText(input)} ${anotherSeller(input, sent)}`,
+      };
+    }
     return {
       answer: `${HOLD_LEAD} vet402 says WARN. ${lastText(input)}${strength}`,
       do: "compare_first",
-      next: `Treat this as uncertain. reasons says why. ${HOLD} Another seller with a delivered record is the other way.`,
+      next: `Treat this as uncertain. reasons says why. ${HOLD} ${anotherSeller(input, sent)}`,
     };
   }
-  const allow = `${pastPurchases("ALLOW")} ${lastText(input)}${strength}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
+  const allow = `${pastPurchases("ALLOW")} ${lastText(input)}${strength} ${NOT_TESTED}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
   const row = sentOfferRow(input, sent);
   if (row && offerFit(row, input) === "not_checked") return { answer: `${offerNotCheckedText([row], input)} ${allow}`, do: "ask_user", next: OFFER_NOT_CHECKED_NEXT };
   if (input.verified_terms === null && row?.reason_codes.includes("payee_mismatch")) {
     return { answer: `Do not pay this offer. The pay_to you sent is not the recipient listed for this URL. ${allow}`, do: "do_not_pay", next: "Do not pay this offer. Its recipient is not the one in the listing vet402 has for this URL." };
   }
   if (input.verified_terms === null) {
-    return { answer: `${HOLD_LEAD} ${allow}`, do: "compare_first", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
+    return { answer: `${ASK_LEAD} ${allow}`, do: "ask_user", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
   }
   if (amountUnreadable(sent.network) || amountUnreadable(input.verified_terms.network)) {
     return { answer: `${HOLD_LEAD} ${allow}`, do: "compare_first", next: `The amount of a 402 on Hedera or XRPL cannot be compared with this record. ${HOLD}` };
@@ -242,7 +285,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       next:
         opts.mouth === "rest"
           ? restCompare(presignCall({ url: opts.asked?.url, method: opts.asked?.method, network: canonicalNetworkId(sent.network ?? input.verified_terms.network), asked: sent.network !== undefined }))
-          : `Compare the payTo, asset, amount and network of the 402 you hold with verified_terms, or call again with ${missing.join(", ")} from that 402. ${GET_402}`,
+          : `Compare the payTo, asset, amount and network of the 402 you hold with verified_terms (a lower amount passes), or call again with ${missing.join(", ")} from that 402. ${GET_402}`,
     };
   }
   const why = mismatchOf(input, sent);
@@ -268,8 +311,7 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
   const vs = amountVs(input, sent);
   const d = decide(input, sent, opts, vs);
   const vt = input.verified_terms;
-  const network = sent.network ? canonicalNetworkId(sent.network) : null;
-  const known = network !== null && /^(?:eip155:\d{1,12}|solana:[1-9A-HJ-NP-Za-km-z]{32}|stellar:[a-z]{1,16}|xrpl:\d{1,6})$/.test(network) ? network : null;
+  const known = knownNetwork(sent.network);
   const offer = known ? offerAmountOf(known, sent.asset ?? null, sent.amount ?? null) : null;
   const last = vt ? ledgerAmountOf(vt.network, vt.asset, vt.amount) : null;
   const c = input.delivery;

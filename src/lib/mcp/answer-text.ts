@@ -78,7 +78,7 @@ const shortCall = (row: Json): Json => {
 
 const SHORT: Record<string, (out: Json) => Json> = {
   check_x402_seller: (o) => ({
-    ...pick(o, ["summary", "canonical_url", "recommendation", "listing_recommendation", "reason_codes", "verified_terms", "record_url", "as_of"]),
+    ...pick(o, ["summary", "canonical_url", "recommendation", "listing_recommendation", "reason_codes", "verified_terms", ...(o.listed_terms ? ["listed_terms"] : []), ...(o.note && o.recommendation ? ["note"] : []), "record_url", "as_of"]),
     ...shortCall(pick(o, ["call_with"])),
     ...(o.recommendation !== "ALLOW" ? pick(o, ["not_in_catalog", "network_unmatched", "other_methods", "reasons", "alternatives"]) : {}),
     ...((o.summary as Json | undefined)?.do !== "pay" ? pick(o, ["verified_pay_to_by_network"]) : {}),
@@ -88,7 +88,7 @@ const SHORT: Record<string, (out: Json) => Json> = {
     ...((o.same_resource_listings as unknown[] | undefined)?.length && o.recommendation === null ? pick(o, ["same_resource_listings"]) : {}),
     // 払わない・比べる時の、次に引く先。about が、別の出品の記録だと最初に言う。
     ...((o.related_listings as unknown[] | undefined)?.length && (o.summary as Json | undefined)?.do !== "pay"
-      ? { related_listings: rows(o.related_listings, ["about", "url", "check_url"], 3) }
+      ? { related_listings: rows(o.related_listings, ["about", "url", "recommendation", "check_url"], 3) }
       : {}),
   }),
   check_after_payment: (o) => ({
@@ -100,9 +100,9 @@ const SHORT: Record<string, (out: Json) => Json> = {
   }),
   find_x402_sellers: (o) => ({
     ...pick(o, ["note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "no_match", "excluded_block"]),
-    sellers: rows(o.sellers, ["url", "price_usd", "network", "delivered_on_pay_network_30d", "delivered_30d", "paid_attempts_30d", "seller_description", "seller_description_untrusted", "pay_with", "check", "call_with"], 10).map(shortCall),
+    sellers: rows(o.sellers, ["url", "price_usd", "network", "delivered_on_pay_network_30d", "delivered_30d", "paid_attempts_30d", "seller_description", "seller_description_untrusted", "pay_with", "check", "call_with", "call_with_omitted"], 10).map(shortCall),
     untested: rows(o.untested, ["url", "price_usd", "network"], 10),
-    ...pick(o, ["more_sellers", "more_sellers_note", "more_sellers_urls", "next_action", "truncated"]),
+    ...pick(o, ["more_sellers", "more_sellers_note", "more_sellers_urls", "fewer_than_limit", "next_action", "truncated", "truncated_fields"]),
   }),
   check_my_x402_endpoint: (o) => ({
     ...pick(o, ["host", "on_record", "l0", "l1", "l1_failure_modes"]),

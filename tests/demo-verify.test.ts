@@ -196,3 +196,20 @@ test("ROUTE: 未知の level は 400", async () => {
   const res = await POST(req);
   assert.equal(res.status, 400);
 });
+
+test("the demo answer does not carry the note L0 keeps about the vet402-protect extension", async () => {
+  const body = (extensions?: unknown) => JSON.stringify({ x402Version: 2, accepts: [{ scheme: "auth-capture", ...CATALOG_ACCEPT }], ...(extensions ? { extensions } : {}) });
+  const extension = { "vet402-protect": { message: { origin: "https://svc.example", declarationHash: `0x${"ab".repeat(32)}` } } };
+  const options = { fetchImpl: async () => new Response("{}", { status: 402, headers: { "payment-required": Buffer.from(body(extension)).toString("base64") } }) };
+  __setDbForTests(dbWithRows([endpointRow()]));
+  const { probeEndpoint } = await import("@/lib/observatory/l0-probe");
+  const row = endpointRow();
+  const raw = await probeEndpoint({ resourceUrl: row.resourceUrl, method: "GET", payTo: row.payTo, network: row.network, priceAmount: row.priceAmount, priceAsset: row.priceAsset }, options);
+  assert.ok(raw.rawResponseMeta?.protect, "the L0 row has the note");
+  const result = await runDemoL0(ENDPOINT_ID, options);
+  assert.ok(result.ok);
+  assert.equal(result.probe.verdict, "pass");
+  const { protect: _note, ...rest } = raw.rawResponseMeta ?? {};
+  void _note;
+  assert.deepEqual(result.probe.rawResponseMeta, rest);
+});

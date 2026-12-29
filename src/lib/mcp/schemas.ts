@@ -150,9 +150,9 @@ export const callWithOut = z
   .object({
     method: z.string().nullable(),
     url: z.string(),
-    about: z.string().optional().describe("How to read the values in query and body, and what ready means."),
-    query: z.record(z.string(), scalarOut).nullable(),
-    body: z.unknown(),
+    about: z.string().optional().describe("What to fill in and where, how to read the values in query and body, and what ready means."),
+    query: z.record(z.string(), scalarOut).nullable().optional().describe("Left out when there is no value for the query. about names what to fill in."),
+    body: z.unknown().optional(),
     source: z
       .enum(["purchase", "catalog", "seller_declared"])
       .nullable()
@@ -453,6 +453,8 @@ export const verdictAlternativeSchema = z
       .describe(
         "Since 2026-12-06. sha256 of this listing's input shape only (method, query and body field names, types, required). Equal to the checked listing's inputShapeHash means the same request fits both. null when the listing declares no readable input or no query/body field.",
       ),
+    recommendation: z.literal("ALLOW").optional().describe("The verdict on this listing's record."),
+    listed_price: z.string().optional().describe("The price in the seller's listing on this network. The live 402 decides."),
   })
   .strict();
 
@@ -934,7 +936,13 @@ export const relatedListingSchema = z
     last_delivered_at: z.string().nullable(),
     record_url: z.string(),
     check_url: z.string(),
+    recommendation: z.enum(["ALLOW", "WARN"]).optional().describe("Only on a listing whose path is close to the URL you sent. The verdict on that listing."),
   })
+  .strict();
+
+/** 目録の条件。 */
+const listedTermsSchema = z
+  .object({ about: z.string(), network: z.string(), asset: z.string().nullable(), amount: z.string().nullable(), asset_symbol: z.string().optional(), amount_decimal: z.string().optional(), pay_to: z.string().nullable(), scheme: z.string().optional(), more_offers: z.literal(true).optional(), last_seen: z.string().optional() })
   .strict();
 
 /** ほかの財布の支払い。find の行と check の答えが同じ形で返す。 */
@@ -974,6 +982,11 @@ export const checkSellerOutput = z
         result_unseen: z.number().int(),
         last_attempt_at: z.string().nullable(),
         window_days: z.number().int(),
+        delivered_on_asked_network: z.number().int().optional().describe("With network: how many of delivered were on that chain."),
+        not_delivered: z
+          .array(z.object({ status: z.string(), http_status: z.number().int().nullable(), count: z.number().int() }).strict())
+          .optional()
+          .describe("The attempts that did not deliver, grouped by settlement status and by the HTTP status of the answer to the paid request. It does not say who caused them. Absent when vet402 cannot match every counted attempt to one row."),
       })
       .strict()
       .nullable(),
@@ -986,6 +999,9 @@ export const checkSellerOutput = z
         "Since 2026-12-24.2. When this listing has no L0 probe of its own and the decision used a sibling listing's L0, one English sentence says so. Otherwise null.",
       ),
     verified_terms: verifiedTermsSchema.nullable(),
+    listed_terms: listedTermsSchema
+      .optional()
+      .describe("Present when verified_terms is null and the seller's listing has terms for the network you asked about. The listing says them, and vet402 has not confirmed them with a purchase. The live 402 decides."),
     verified_pay_to_by_network: z
       .array(verifiedPayToSchema)
       .describe(
@@ -1028,6 +1044,7 @@ export const checkSellerOutput = z
     method_url: z.string(),
     as_of: iso,
     truncated: z.boolean(),
+    truncated_fields: z.array(z.string()).optional().describe("With truncated true: the lists that lost rows to keep this answer short."),
     next_action: z.string().nullable(),
     rules_version: z.string(),
     alternatives: z
@@ -1272,6 +1289,7 @@ export const checkEndpointOutput = z
     method_url: z.string(),
     as_of: iso,
     truncated: z.boolean(),
+    truncated_fields: z.array(z.string()).optional().describe("With truncated true: the lists that lost rows to keep this answer short."),
     /** Signed seller_attestation.v1 for this host (spec P2-3). Omitted when SELLER_ATTESTATION_API_ENABLED is off. */
     seller_attestation: sellerAttestationV1.nullable().optional(),
     /** Present when the API is on but signing could not produce seller_attestation (same message as REST 503 body). */
@@ -1323,6 +1341,7 @@ export const findSellersOutput = z
       .strict()
       .optional()
       .describe("Sellers vet402 checked for this answer that were not BLOCK and did not fit within limit."),
+    fewer_than_limit: z.string().optional().describe("Why fewer sellers than limit are listed."),
     max_usd: z.string().optional(),
     over_max_usd: z.number().int().optional().describe("Sellers left out because they ask for more than max_usd."),
     sellers: z.array(
@@ -1355,6 +1374,7 @@ export const findSellersOutput = z
           call_with: callWithOut
             .optional()
             .describe("How to call this seller. Example values show the shape, so put in your own. Left out on lower rows when the answer would be too long. check_x402_seller returns it for one URL."),
+          call_with_omitted: z.literal("answer_too_long").optional().describe("Why call_with is not on this row. check_x402_seller returns it for one URL."),
           pay_with: payWithRowOut.optional(),
         })
         .strict(),
@@ -1375,6 +1395,7 @@ export const findSellersOutput = z
     rules_version: z.string(),
     as_of: iso,
     truncated: z.boolean(),
+    truncated_fields: z.array(z.string()).optional().describe("With truncated true: the lists that lost rows to keep this answer short."),
     pay_with: payWithSummaryOut.optional(),
     next_action: nextActionV1Schema.optional(),
   })
@@ -1519,7 +1540,7 @@ export const checkAfterPaymentOutput = z
         note: z.string().nullable(),
       })
       .strict(),
-    refund_basis: z.object({ about: z.string(), grounds: z.array(z.string()), summary: z.string() }).strict(),
+    refund_basis: z.object({ about: z.string(), grounds: z.array(z.string()), summary: z.string().nullable() }).strict(),
     null_reasons: z.record(z.string(), z.enum(NULL_REASONS)),
     as_of: iso,
     documentation: z.string(),

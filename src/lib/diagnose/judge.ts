@@ -26,6 +26,7 @@ import {
   DIAGNOSE_WHAT_THIS_CHECKED,
   diagnosePaymentRecordText,
   fixFor,
+  not402Text,
   RESOURCE_QUERY_FIX,
   RESOURCE_QUERY_STEP,
   SKIP_CATALOG,
@@ -86,6 +87,8 @@ export type DiagnoseBody = {
   recommended_accept: RecommendedAccept | null;
   /** 固定資産として読めた最安の accept（購入不可でも表示する）。 */
   quoted_accept: QuotedAccept | null;
+  /** network を送られず、推奨の検査を通る提示が 2 つ以上の網にある時だけ。網ごとの最安の額。 */
+  offers_by_network?: Record<string, string>;
   /** recommended_accept と quoted_accept の違いの説明。どちらも無ければ null。 */
   accept_note: string | null;
   /** 読めたが vet402 がまだ買わない資産・チェーンのときの公開英文。 */
@@ -267,6 +270,20 @@ function pickPinnedAccept(accepts: ParsedAccept[], purchasableOnly: boolean): { 
   return best;
 }
 
+const PICK_NETWORK_NOTE = " It may be on a chain you do not pay on. offers_by_network has the cheapest one on each chain. Send network to see one chain.";
+
+/** 推奨の検査を通る提示の、網ごとの最安の額。 */
+function cheapestByNetwork(accepts: ParsedAccept[]): Record<string, string> {
+  const networks = [...new Set(accepts.map((a) => canonicalNetwork(a.network)))];
+  return Object.fromEntries(
+    networks.flatMap((network) => {
+      const best = recommend(accepts.filter((a) => canonicalNetwork(a.network) === network));
+      const amount = best && offerAmountOf(best.network, best.asset, best.amount);
+      return amount ? [[network, amountText(amount)]] : [];
+    }),
+  );
+}
+
 function recommend(accepts: ParsedAccept[]): RecommendedAccept | null {
   const best = pickPinnedAccept(accepts, true);
   if (!best || best.pin.kind !== "usdc") return null;
@@ -403,7 +420,7 @@ function formatWhy(checks: DiagnoseCheck[], notChecked: NotChecked[], offers: Of
 }
 
 /** unsigned: 見せる推奨の提示に、署名の欄の不足がある（signing_params）。 */
-type OffersShown = { recommended: RecommendedAccept | null; quoted: QuotedAccept | null; unsigned?: boolean };
+type OffersShown = { recommended: RecommendedAccept | null; quoted: QuotedAccept | null; unsigned?: boolean; byNetwork?: Record<string, string> };
 
 const UNSIGNED_NOTE = " signing_params found missing or unusable signing fields on the recommended_accept offer, so read that check before you build a payment from it.";
 
@@ -426,6 +443,8 @@ function bodyOf(
   const verdict: Verdict =
     recommended !== null ? (dirty ? "WARN" : "ALLOW") : readOnlyPinned ? "WARN" : "BLOCK";
   const note = input.network ? networkNoteOf(input.network, shown, checks) : acceptNoteOf(quoted, recommended, checks);
+  const byNetwork = !input.network && recommended ? shown.byNetwork ?? {} : {};
+  const many = Object.keys(byNetwork).length > 1;
   const retest =
     verdict === "ALLOW" ? null : retestFor(input.requestedUrl, input.method);
   return {
@@ -433,7 +452,8 @@ function bodyOf(
     payment_record: diagnosePaymentRecordText(input.catalog),
     verdict,
     format: { result: verdict === "ALLOW" ? "PASS" : "FIX", why: formatWhy(checks, notChecked, offers, purchase_note) },
-    accept_note: shown.unsigned && note ? note + UNSIGNED_NOTE : note,
+    accept_note: note ? `${note}${many ? PICK_NETWORK_NOTE : ""}${shown.unsigned ? UNSIGNED_NOTE : ""}` : note,
+    ...(many ? { offers_by_network: byNetwork } : {}),
     recommended_accept: shown.recommended,
     quoted_accept: shown.quoted,
     purchase_note,
@@ -455,7 +475,7 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
   if (input.httpStatus !== 402) {
     return bodyOf(
       input,
-      [row("returns_402", "fail")],
+      [{ ...row("returns_402", "fail"), ...not402Text(input.httpStatus, input.method) }],
       [...skipped(AFTER_402, SKIP_NOT_402), ...catalogRow(input.catalog)],
       null,
       null,
@@ -511,6 +531,7 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
     recommended: recommend(shownCandidates),
     quoted: quote(quotedAccepts.filter(onNetwork)),
     unsigned: picked !== null && lacksSigningParams(picked.accept),
+    byNetwork: cheapestByNetwork(candidates),
   };
   const signing = accepts.filter(signsEip3009);
 

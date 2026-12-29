@@ -93,7 +93,8 @@ function yamlScalar(value: unknown): string {
 }
 
 /**
- * MCP レジストリ（com.vet402/vet402）に公開済みの最新版（2026-11-28 に registry.modelcontextprotocol.io で確認）。
+ * MCP レジストリに公開済みの最新版（2026-12-29 に registry.modelcontextprotocol.io で確認。改名前の登録の版で、
+ * com.vet402/x402-seller-check はまだ公開していない）。initialize の serverInfo.version も同じ版なので、改名しても下げない。
  * 下書きの版がこれより小さいと、再公開で版が下がるので生成を止める。公開したらこの値も上げる。
  */
 export const MCP_REGISTRY_PUBLISHED_LATEST = "1.0.2";
@@ -126,7 +127,7 @@ function mcpServerJson(spec: OpenApiRoot): Record<string, unknown> {
     name: cfg.registryName,
     title: cfg.title,
     description: cfg.description,
-    repository: { url: cfg.repository.url, source: "github", directory: cfg.repository.directory },
+    repository: { url: cfg.repository.url, source: "github", subfolder: cfg.repository.subfolder },
     version: mcpServerVersion(spec),
     websiteUrl: cfg.websiteUrl,
     icons: [cfg.icon],

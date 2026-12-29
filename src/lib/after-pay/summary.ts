@@ -8,7 +8,7 @@
 //
 // 売り手の URL・呼び手の網の名前は文に写さない。ほかの掲載のホスト名だけは、形を確かめた payee.paid_to_listed_on の値を書く（読まない網の名前は呼び手の文字そのものなので、money.network も null）。
 import { amountText, offerAmountOf } from "@/lib/answer-summary/amount";
-import { testCountsText, type AfterPayDo, type AfterPaymentSummary, type NullReason } from "@/lib/answer-summary/summary";
+import { agoText, testCountsText, type AfterPayDo, type AfterPaymentSummary, type NullReason } from "@/lib/answer-summary/summary";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import type { PaymentProof } from "@/lib/payment-proof/handle";
 import type { AfterPayResult, PayToHosts } from "./check";
@@ -40,6 +40,8 @@ export type SummaryContext = {
   /** 掲載の URL の 402 が今出している条件。払った時の 402 と同じとは限らない。 */
   asksNow: Looked<AsksNow>;
   paidAt: Looked<string>;
+  /** 答えの時刻（ISO 8601 UTC）。何時間前の支払いかを言うため。 */
+  asOf: string;
   /** refund_basis.grounds に、支払いを争う理由が 1 つでもあるか。 */
   hasGrounds: boolean;
   /** この取引が vet402 自身の公開の購入なら、その事実。そうでない時と、言えない時は null。 */
@@ -55,8 +57,8 @@ const NO_402_ASKS_NOW = "If you did not keep that 402, payee.asks_now has the cu
 const CHECK_HASH = "First check that this transaction hash is the payment you made to this URL.";
 const SEND_BASIS = "send refund_basis.summary to the seller of the URL you called";
 const OWN_URL = { this: "this URL", another: "a different URL from the one you sent", not_compared: "a URL in its catalog" } as const;
-const FIND_YOUR_HASH =
-  "Find your own transaction hash. It is in the PAYMENT-RESPONSE header of the answer you paid for, or in your wallet history. Send it here with the url you paid. Do not pay again until you have checked it.";
+const findYourHash = (payer: string): string =>
+  `If ${payer} is your wallet, do not pay again, and ask again with payer set to it to read this as your payment. If it is not, find your own transaction hash. It is in the PAYMENT-RESPONSE header of the answer you paid for, or in your wallet history. Send it here with the url you paid. Do not pay again until you have checked it.`;
 const UNSEEN = "vet402 did not see the response to your request.";
 /** 中身が空の結果（件数 0 など）でも、本文があれば vet402 の「届いた」に入る。中身の良し悪しは見ていない。 */
 const NO_RESULTS = "If it came back with no results in it, ask the seller whether it charges for that. vet402 counts a non-empty 2xx as delivered and does not judge the results.";
@@ -127,7 +129,7 @@ function said(f: AfterPayFacts, chain: string, solana: boolean, ended: string): 
       return yet(
         `This transaction failed on ${chain} and moved no payment.`,
         "no",
-        "The signed payment may still be usable until it expires. Sign a new one after it has expired and the chain shows it was not used.",
+        "The signed payment may still be usable until it expires. Sign a new one only after it has expired and a later finalized block shows it unused.",
       );
     case "not_from_payer":
       return yet(
@@ -210,15 +212,15 @@ function asksNowText(c: SummaryContext, moved: Said["moved"]): string {
   return `${asks}${sameTo ? "" : ` This transaction paid ${c.payment.to}, so it may be a payment to another seller.`} The terms can change over time and differ per request.`;
 }
 
-function ownText(own: NonNullable<SummaryContext["own"]>): Said {
+function ownText(own: NonNullable<SummaryContext["own"]>, ago: string | null): Said {
   const came = own.delivered ? "content came back" : "vet402 does not count it as delivered";
   return {
     answer:
-      `This transaction is vet402's own purchase of ${OWN_URL[own.url]} on ${own.on}, and ${came}. ` +
-      `Unless your wallet is ${own.payer}, it is not your payment and says nothing about yours. Find your own transaction hash and send that.`,
+      `This transaction is vet402's own purchase of ${OWN_URL[own.url]} on ${own.on}${ago ? ` (${ago})` : ""}, and ${came}. ` +
+      `Unless your wallet is ${own.payer}, it is not your payment and says nothing about yours.`,
     do: "find_your_hash",
     moved: "yes",
-    next: FIND_YOUR_HASH,
+    next: findYourHash(own.payer),
   };
 }
 
@@ -229,11 +231,15 @@ function senderFirst(c: SummaryContext, s: Said, checkHash: boolean): string {
   return `${checkHash ? `${CHECK_HASH} See` : "First see"} whether ${from} is your wallet. If it is not, this may be another wallet's payment, so look for your own transaction hash. `;
 }
 
+/** 同じ支払いでも、ブロックの時刻と vet402 の時計は数秒ずれる。並べて出す時だけ、どちらの時計かを言う。 */
+const TWO_CLOCKS = "at is the time of the block. record.last_delivered_at is from vet402's own clock, so for the same payment the two can differ by seconds.";
+
 export function afterPaySummary(c: SummaryContext): AfterPaymentSummary {
   const p = c.payment;
   const f = factsOf(c);
   const chain = publicChainLabel(p.network);
-  const s = c.own ? ownText(c.own) : said(f, chain, p.network.startsWith("solana:"), noResponse(c));
+  const paidAt = c.paidAt.state === "read" ? c.paidAt.value : null;
+  const s = c.own ? ownText(c.own, agoText(paidAt, c.asOf)) : said(f, chain, p.network.startsWith("solana:"), noResponse(c));
   const last = c.last.state === "read" ? c.last.value : null;
   const live = c.own ? "" : asksNowText(c, s.moved);
   const no402 = live ? NO_402_ASKS_NOW : NO_402;
@@ -244,11 +250,12 @@ export function afterPaySummary(c: SummaryContext): AfterPaymentSummary {
     do: s.do,
     next: s.next.includes("the 402 you accepted") ? `${first} ${no402}` : first,
     money: {
+      ...(paidAt && last ? { about: TWO_CLOCKS } : {}),
       moved: s.moved,
       amount: s.moved === "yes" && f.amount.is === "read" ? amountText(f.amount.value) : null,
       network: p.status === "unsupported_network" ? null : p.network,
       to: s.moved === "yes" && f.to.is === "read" ? f.to.value : null,
-      at: c.paidAt.state === "read" ? c.paidAt.value : null,
+      at: paidAt,
       // vet402 の購入を vet402 の最後の値段と比べても、呼び手の支払いの事は何も言わない。
       amount_vs_last_price: c.own ? "not_compared" : f.vsLastPrice,
     },

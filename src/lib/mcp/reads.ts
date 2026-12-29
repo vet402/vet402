@@ -1,7 +1,7 @@
 // ============================================================
 // MCP の入口が DB から読むもの（2026-10-28・読むだけ。支払い・プローブ・外への通信をしない）。
 //
-//   readL1Purchases        1 出品の最新 5 件。列は attempted_at・network・status・tx_hash の 4 つだけを名指しで読む
+//   readL1Purchases        1 出品の最新 5 件。列は attempted_at・network・status・tx_hash と、結果の http_status・delivered だけを名指しで読む
 //                          （auth_nonce・payer・raw_*・購入の証拠の 2 列は SELECT に無い）
 //   readHostExtras         1 ホストの出品（id・URL・network・status・source・last_seen）と、全出品から最新 5 件の購入
 //   readFindUntested       ② の未検査出品（vet402 が一度も払っていない掲載）
@@ -55,16 +55,20 @@ function toPurchase(r: Record<string, unknown>): L1PurchaseOut {
   };
 }
 
+/** 応答の HTTP と届いたかは、答えの l1_purchases には写さない（summary と delivery.not_delivered が言う）。 */
+export type L1PurchaseRead = L1PurchaseOut & { http_status?: number | null; delivered?: boolean };
+
 /** 1 出品の最新 5 件（x402_l1_purchases の endpoint_idx を使う）。 */
-export async function readL1Purchases(db: Db, endpointId: string): Promise<L1PurchaseOut[]> {
+export async function readL1Purchases(db: Db, endpointId: string): Promise<L1PurchaseRead[]> {
   const raw = await db.execute(sql`
-    SELECT to_char(pu.attempted_at AT TIME ZONE 'utc', ${ISO}) AS attempted_at, pu.network, pu.status, pu.tx_hash
+    SELECT to_char(pu.attempted_at AT TIME ZONE 'utc', ${ISO}) AS attempted_at, pu.network, pu.status, pu.tx_hash,
+           pu.http_status_paid AS http_status, coalesce((${DELIVERED}), false) AS delivered
     FROM x402_l1_purchases pu
     WHERE pu.endpoint_id = ${endpointId}::uuid
       AND ${sql.raw(publicPurchaseVisible("pu"))}
     ORDER BY pu.attempted_at DESC, pu.id DESC
     LIMIT ${L1_PURCHASES_SHOWN}`);
-  return rowsOf(raw).map(toPurchase);
+  return rowsOf(raw).map((r) => ({ ...toPurchase(r), http_status: r.http_status === null ? null : Number(r.http_status), delivered: r.delivered === true }));
 }
 
 export type HostListing = {

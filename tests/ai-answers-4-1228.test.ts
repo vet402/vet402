@@ -46,7 +46,7 @@ test("vet402 自身の公開の購入: 最初にそう言い、する事は自�
   const asked: unknown[] = [];
   const out = await afterPay({ own: async (q) => (asked.push(q), OWN) });
   assert.deepEqual(asked, [{ network: BASE, tx: TX }]);
-  assert.equal(out.summary.answer, `This transaction is vet402's own purchase of this URL on 2026-11-28, and content came back. Unless your wallet is ${PAYER}, it is not your payment and says nothing about yours. Find your own transaction hash and send that.`);
+  assert.equal(out.summary.answer, `This transaction is vet402's own purchase of this URL on 2026-11-28, and content came back. Unless your wallet is ${PAYER}, it is not your payment and says nothing about yours.`);
   assert.equal(out.summary.do, "find_your_hash");
   assert.ok((SUMMARY_DO as readonly string[]).includes("find_your_hash"));
   assert.match(out.summary.next, /PAYMENT-RESPONSE header.* Do not pay again until you have checked it\.$/);
@@ -152,7 +152,7 @@ test("call_with: 値が見本だという事と ready の意味を、値の前�
   assert.ok(keys.indexOf("about") < keys.indexOf("query"));
   assert.equal(said.about, "These are the seller's example values, so put in your own before you send. ready_with_your_values means every required input is here.");
   assert.equal("about" in plain, false);
-  assert.match(namedUnmarked({ ...plain, query: null, body: null }).about!, /^ready is true when you can send this as it is/);
+  assert.match(namedUnmarked({ ...plain, query: null, body: null }).about!, /^ready is true: you can send this as it is\./);
   assert.match(namedUnmarked({ ...plain, source: "purchase" }).about!, /^vet402 sent these values when it paid, so put in your own\./);
   const out = withShortNotes({ call_with: { ...plain, note: "x" } });
   assert.match(JSON.stringify(out), /"about":"These are the seller's example values/);
