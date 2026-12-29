@@ -210,6 +210,12 @@ test("必須の印を読み切れない・402 だけが必須と印している�
     ["目録の required が文字列", catalogNode({ ...props, required: "name" }), liveNode()],
     ["目録の required に文字列でない物", catalogNode({ ...props, required: ["id", 1] }), liveNode()],
     ["目録が無い", null, liveNode()],
+    ...["$ref", "allOf", "anyOf", "oneOf", "if"].map((k): [string, unknown, unknown] => [
+      `目録の 1 段上の ${k}`,
+      { properties: { output: { properties: { example: { ...props, required: ["id"] } }, [k]: k === "$ref" ? "#/x" : [{}] } } },
+      liveNode(),
+    ]),
+    ["402 の節を読み切れない（SQL の印）", catalog(["id"]), "unreadable"],
     ["目録の出力の節が空", catalogNode({}), liveNode()],
     ["目録に出力の宣言が無い", { properties: { input: {} } }, liveNode()],
     ["402 の必須のキーが見本に無い", catalog(["id"]), liveNode(["other"])],

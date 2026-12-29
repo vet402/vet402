@@ -110,7 +110,8 @@ function requiredMarksOf(node: unknown): string[] | null {
 export function catalogRequiredMarks(catalogDeclaredSchema: unknown): string[] | null {
   if (!catalogDeclaresOutput(catalogDeclaredSchema)) return null;
   const output = asPlain(asPlain(asPlain(catalogDeclaredSchema)?.properties)?.output);
-  return requiredMarksOf(asPlain(output?.properties)?.example);
+  if (!output || REQUIRED_MARK_COMBINATORS.some((k) => k in output)) return null;
+  return requiredMarksOf(asPlain(output.properties)?.example);
 }
 
 /**

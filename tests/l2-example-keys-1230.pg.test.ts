@@ -43,7 +43,7 @@ if (!TEST_DB) {
   after(truncate);
 
   let seq = 0;
-  async function seed(missing: string[], opts: { exampleHash?: string | null; status?: string; path?: string; url?: string; key?: string; liveRequired?: unknown; evidence?: boolean } = {}) {
+  async function seed(missing: string[], opts: { exampleHash?: string | null; status?: string; path?: string; url?: string; key?: string; liveRequired?: unknown; liveSchema?: unknown; evidence?: boolean } = {}) {
     const { getDb } = await import("@/lib/db/client");
     const schema = await import("@/lib/db/schema");
     const { resourceId } = await import("@/lib/ids/canonical");
@@ -88,7 +88,7 @@ if (!TEST_DB) {
                   extensions: {
                     bazaar: {
                       info: { output: { example: { id: MARK, name: MARK } } },
-                      schema: { properties: { output: { properties: { example: { description: MARK, required: opts.liveRequired ?? ["id"], properties: { id: {}, name: {} } } } } } },
+                      schema: opts.liveSchema ?? { properties: { output: { properties: { example: { description: MARK, required: opts.liveRequired ?? ["id"], properties: { id: {}, name: {} } } } } } },
                     },
                   },
                 },
@@ -176,6 +176,15 @@ if (!TEST_DB) {
       ["hash なし", ["name"], null, "BLOCK", {}],
       ["hash 不一致", ["name"], "ef".repeat(32), "BLOCK", {}],
       ["402 だけが必須と印している", ["name"], HASH, "BLOCK", { liveRequired: ["name"] }],
+      ...["$ref", "allOf", "anyOf", "oneOf", "if"].flatMap((k) => {
+        const mark = { [k]: k === "$ref" ? "#/x" : [{ required: ["name"] }] };
+        return [
+          [`402 の output の ${k}（節なし）`, ["name"], HASH, "BLOCK", { liveSchema: { properties: { output: mark } } }],
+          [`402 の output の ${k}（節あり）`, ["name"], HASH, "BLOCK", { liveSchema: { properties: { output: { ...mark, properties: { example: { required: ["id"] } } } } } }],
+          [`402 の schema の ${k}（節なし）`, ["name"], HASH, "BLOCK", { liveSchema: mark }],
+        ] as const;
+      }),
+      ["402 の schema に出力の節が無く、参照も組み合わせも無い", ["name"], HASH, "WARN", { liveSchema: { properties: { input: { type: "object" } } } }],
       ["402 の記録が無い", ["name"], HASH, "BLOCK", { evidence: false }],
     ] as const) {
       const { id, url } = await seed([...missing], { exampleHash, ...over });
