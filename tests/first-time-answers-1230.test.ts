@@ -243,3 +243,13 @@ test("274: 型の判定が無い時は、判定があるとは言わない", () 
   assert.doesNotMatch(templateNext({}), /recommendation/);
   assert.match(templateNext({}), /no verdict on your URL\. Open its check_url before you pay\.$/);
 });
+
+test("最初の答えの大きさ: 無料の説明は 240 字まで。語の一致は説明の全部を読み、有料の説明は前のまま", async () => {
+  const long = `${"Audio tools for calls and meetings with timestamps. ".repeat(8)}Podcast transcribe endpoint.`;
+  const pool = [row("long.example/v1/transcribe", long)];
+  const free = (await find("transcribe podcast", deps(pool))).alternatives[0]!;
+  assert.ok(String(free.seller_description).length <= 240, String(String(free.seller_description).length));
+  assert.ok(free.match.includes("podcast"));
+  const paid = (await (await handleFind(new Request("https://vet402.com/api/v1/paid/find?q=transcribe%20podcast"), deps(pool), {})).json()) as Body;
+  assert.ok(String(paid.alternatives[0]!.seller_description).length > 240);
+});

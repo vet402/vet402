@@ -138,7 +138,7 @@ if (!TEST_DB) {
     assert.deepEqual(b.untested?.map((a) => a.url), ["https://fresh.example/v1/transcribe"]);
   });
 
-  test("公開前の購入の有無は、どの口の答えからも読み取れない", async () => {
+  test("同じ中身の掲載 2 つは、find・MCP・check・文字の頁のどれでも同じ答えになる", async () => {
     await wipe();
     const text = { description: "Transcribe audio to text" };
     await add("https://aaa.example/v1/transcribe", text);
