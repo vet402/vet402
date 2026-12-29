@@ -42,31 +42,13 @@ const CHECK_TIMEOUT_MS = 180_000;
 
 // ---------------------------------------------------------------- the parts made elsewhere
 
-export type WalletPaths = { dir: string; keyFile: string; wordsFile: string; infoFile: string; rulesFile: string; spendDir: string };
-export type WalletStatus = {
-  address: `0x${string}`;
-  rails: { network: "eip155:8453"; asset: "USDC"; address: `0x${string}`; balance: string | null; balance_error: "rpc_unreadable" | null }[];
-  limits: { per_payment_usd: string | null; per_24h_usd: string | null };
-  used_24h_usd: string | null;
-  can_spend_usd: string | null;
-  unconfirmed: { count: number; usd: string; protect_count: number; older_than_24h_usd: string } | null;
-  problems: string[];
-  notes: string[];
-};
 /** From @vet402/sdk/wallet: the places of the files and what the wallet holds. */
-export type WalletReader = {
-  walletPaths(home: string): WalletPaths;
-  readWalletStatus(input: { keyFile: string; rulesPath: string; spendDir: string; rpcUrl?: string }): Promise<WalletStatus>;
-  formatWalletStatus(status: WalletStatus): string;
-};
+type WalletReader = Pick<typeof import("@vet402/sdk/wallet"), "walletPaths" | "readWalletStatus" | "formatWalletStatus">;
 /** From wallet-cli.ts: the wallet itself. */
 type WalletMaker = Pick<typeof import("./wallet-cli.js"), "createWallet" | "walletBackup" | "walletRestore">;
 
 // Both are loaded when a command needs them. The other commands start without viem and work with an older @vet402/sdk.
-async function loadReader(): Promise<WalletReader> {
-  const specifier = "@vet402/sdk/wallet";
-  return (await import(specifier)) as WalletReader;
-}
+const loadReader = (): Promise<WalletReader> => import("@vet402/sdk/wallet");
 const loadMaker = (): Promise<WalletMaker> => import("./wallet-cli.js");
 
 export type SetupDeps = {
@@ -76,7 +58,6 @@ export type SetupDeps = {
   /** true when a person can answer: input and output are both a terminal. */
   interactive?: boolean;
   ask?: (question: string) => Promise<string>;
-  reader?: WalletReader;
   maker?: WalletMaker;
   entry?: ServerEntry;
   checkTimeoutMs?: number;
@@ -198,7 +179,7 @@ type Limits = { perPayment: string | null; perDay: string };
 /** The limits in the file. null: there is no file. The server reads the file itself and is stricter. */
 function readLimits(path: string): Limits | null {
   if (kindOf(path) === "none") return null;
-  const usd = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v.toFixed(2) : null);
+  const usd = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? (Number(v.toFixed(2)) === v ? v.toFixed(2) : String(v)) : null);
   try {
     const { version, rules } = JSON.parse(readFileSync(path, "utf8")) as { version: unknown; rules: Record<string, unknown> };
     const perDay = usd(rules["maxPerDayUsd"]);
@@ -226,7 +207,7 @@ function readWritten(path: string): ServerEntry[] {
 type Check = { ok: true } | { ok: false; why: string };
 
 /** Runs the registered command itself and calls wallet_status, a tool that reads and signs nothing. */
-export function checkServer(entry: ServerEntry, home: string, env: Record<string, string | undefined>, expected: { address: string; perDay: string }, timeoutMs: number): Promise<Check> {
+export function checkServer(entry: ServerEntry, home: string, env: Record<string, string | undefined>, address: string, timeoutMs: number): Promise<Check> {
   return new Promise((resolve) => {
     const child = spawn(entry.command, entry.args, {
       cwd: home,
@@ -287,29 +268,24 @@ export function checkServer(entry: ServerEntry, home: string, env: Record<string
         if (m.id === 1 && m.result) {
           send({ method: "notifications/initialized" });
           send({ id: 2, method: "tools/call", params: { name: "wallet_status", arguments: {} } });
-        } else if (m.id === 1 || m.id === 2) finish(judge(m.result, expected));
+        } else if (m.id === 1 || m.id === 2) finish(judge(m.result, address));
       }
     });
     send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "vet402-setup", version: "1" } } });
   });
 }
 
-function judge(result: Record<string, unknown> | undefined, expected: { address: string; perDay: string }): Check {
+/** payer_ready does not look at the balance, so an RPC that cannot be read does not fail the check. */
+function judge(result: Record<string, unknown> | undefined, address: string): Check {
   const no = (why: string): Check => ({ ok: false, why });
-  if (!result || result["isError"] === true) return no("The server started and could not read the wallet.");
-  let status = result["structuredContent"] as Partial<WalletStatus> | undefined;
-  if (status === undefined) {
-    try {
-      status = JSON.parse((result["content"] as { text: string }[])[0].text) as Partial<WalletStatus>;
-    } catch {
-      return no("The answer of the server could not be read.");
-    }
+  const status = result?.["structuredContent"] as { payer_ready?: unknown; reason?: unknown; how_to_fix?: unknown; address?: unknown } | undefined;
+  if (!status || result?.["isError"] === true) return no("The server started and could not read the wallet.");
+  if (typeof status.address === "string" && status.address.toLowerCase() !== address.toLowerCase()) return no("The server read a different wallet.");
+  if (status.payer_ready !== true) {
+    const [reason, fix] = [status.reason, status.how_to_fix].map((v) => (typeof v === "string" ? printable(v) : ""));
+    return no(`The server started and cannot pay yet${reason && ` (${reason})`}.${fix && ` ${fix}`}`);
   }
-  if (typeof status?.address !== "string") return no("The server started and could not read the wallet.");
-  if (status.address.toLowerCase() !== expected.address.toLowerCase()) return no("The server read a different wallet.");
-  const perDay = status.limits?.per_24h_usd;
-  if (typeof perDay !== "string" || Number(perDay) !== Number(expected.perDay)) return no("The server started and could not read the spending limits.");
-  return { ok: true };
+  return typeof status.address === "string" ? { ok: true } : no("The server started and could not read the wallet.");
 }
 
 // ---------------------------------------------------------------- the command
@@ -369,7 +345,7 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     // Apps expand ${...} in their settings, and a line break would end a line of them.
     if (!isAbsolute(home) || /\$\{|[\x00-\x1f\x7f]/.test(home)) throw new Error("the path of the home folder has characters that AI apps read in their own way.");
     if (process.getuid && statSync(home).uid !== process.getuid()) throw new Error("run setup as the user who owns the home folder.");
-    const paths = (deps.reader ?? (await loadReader())).walletPaths(home);
+    const paths = (await loadReader()).walletPaths(home);
     const root = dirname(paths.rulesFile);
     assertRoot(root);
     const entry = deps.entry ?? serverEntry(paths, env);
@@ -471,7 +447,7 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
 
     if (interactive) say("Starting the server once to check it. The first start downloads it and can take a few minutes.\n");
     await step("check");
-    const check = await checkServer(entry, home, env, { address: wallet.address, perDay: limits.perDay }, deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
+    const check = await checkServer(entry, home, env, wallet.address, deps.checkTimeoutMs ?? CHECK_TIMEOUT_MS);
     const appsOk = results.every(([, r]) => r.state !== "failed" && r.state !== "edited");
 
     say(!check.ok ? "Not ready yet. The wallet was saved, and the server did not pass the check." : appsOk ? "Wallet ready." : "The wallet works. An app is not set up yet.");
@@ -542,6 +518,15 @@ function explain(ctx: AppContext, app: AppId | null, r: AppResult | null, remove
 
 // ---------------------------------------------------------------- npx vet402 wallet
 
+const NO_WALLET = "No wallet on this computer. To create one, run: npx -y vet402@latest setup";
+const MOVE_AWAY = "Move the folder ~/.vet402/wallet to another place, keep it, and then run: npx vet402 wallet restore";
+const KEY_FILE_FIXES: Record<string, string> = {
+  wallet_file_missing: `The key file ~/.vet402/wallet/base.key is missing. ${MOVE_AWAY}`,
+  wallet_file_unsafe: "~/.vet402/wallet/base.key must be a regular file of your user, not a link, with permission 600. To set the permission, run: chmod 600 ~/.vet402/wallet/base.key",
+  wallet_file_invalid: `~/.vet402/wallet/base.key does not hold one key. ${MOVE_AWAY}`,
+  wallet_address_mismatch: `The key and ~/.vet402/wallet/wallet.json name different addresses. ${MOVE_AWAY}`,
+};
+
 /** Exit code of the status: 0 read, 2 a part could not be read, 3 no wallet, usage or file error. Backup and restore: 2 the person stopped. */
 export async function runWallet(argv: string[], out: NodeJS.WritableStream, err: NodeJS.WritableStream, deps: SetupDeps = {}): Promise<number> {
   const [sub, ...rest] = argv;
@@ -560,15 +545,20 @@ export async function runWallet(argv: string[], out: NodeJS.WritableStream, err:
       const io = (await import("./wallet-terminal.js")).processWalletIo();
       return await (action === "backup" ? maker.walletBackup(home, io) : maker.walletRestore(home, io));
     }
-    const reader = deps.reader ?? (await loadReader());
+    const reader = await loadReader();
     const paths = reader.walletPaths(home);
-    if (kindOf(paths.keyFile) === "none") {
-      if (json) out.write(`${JSON.stringify({ error: "wallet_file_missing" })}\n`);
-      else err.write("No wallet on this computer. To create one, run: npx -y vet402@latest setup\n");
+    const rpcUrl = env["VET402_PAYMENT_RPC_URL"]?.trim();
+    let status;
+    try {
+      status = await reader.readWalletStatus({ keyFile: paths.keyFile, rulesPath: paths.rulesFile, spendDir: paths.spendDir, ...(rpcUrl ? { rpcUrl } : {}) });
+    } catch (e) {
+      const reason = (e as { reason?: unknown }).reason;
+      if (typeof reason !== "string") throw e;
+      const fix = reason === "wallet_file_missing" && kindOf(paths.dir) === "none" ? NO_WALLET : (KEY_FILE_FIXES[reason] ?? MOVE_AWAY);
+      if (json) out.write(`${JSON.stringify({ error: reason, how_to_fix: fix })}\n`);
+      else err.write(`${fix === NO_WALLET ? "" : `The wallet was not read (${reason}). The balance is not known, and this does not mean zero.\n`}${fix}\n`);
       return 3;
     }
-    const rpcUrl = env["VET402_PAYMENT_RPC_URL"]?.trim();
-    const status = await reader.readWalletStatus({ keyFile: paths.keyFile, rulesPath: paths.rulesFile, spendDir: paths.spendDir, ...(rpcUrl ? { rpcUrl } : {}) });
     out.write(json ? `${JSON.stringify(status, null, 2)}\n` : `${reader.formatWalletStatus(status).trimEnd()}\n`);
     return status.problems.length > 0 || status.rails.some((r) => r.balance === null) ? 2 : 0;
   } catch (e) {

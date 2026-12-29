@@ -1,6 +1,7 @@
 // npx vet402 setup and npx vet402 wallet. Each test has its own home folder and its own stand-ins for claude, codex and npx.
 // The home of the person who runs the tests is not read or written.
-import { test } from "node:test";
+import { after, test } from "node:test";
+import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
@@ -10,11 +11,14 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MCP_SERVER_VERSION, VIEM_VERSION, serverEntry, withServer, withoutServer } from "../dist/setup-apps.js";
 import { runSetup } from "../dist/setup.js";
-import * as reader from "./fixtures/setup/reader.mjs";
+import { walletPaths } from "@vet402/sdk/wallet";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DRIVE = join(HERE, "fixtures/setup/drive.mjs");
 const PROGRAM = join(HERE, "fixtures/setup/program.mjs");
+const GUARD = new URL("./fixtures/setup/guard.mjs", import.meta.url).href;
+const CONNECTIONS = join(mkdtempSync(join(tmpdir(), "vet402-net-")), "connections");
+after(() => rmSync(dirname(CONNECTIONS), { recursive: true, force: true }));
 const DESKTOP = "Library/Application Support/Claude/claude_desktop_config.json";
 const unix = { skip: process.platform === "win32" && "setup refuses Windows" };
 /** Everything that setup and wallet printed in this file. The last test reads it. */
@@ -42,7 +46,7 @@ function computer(t, { clis = ["claude", "codex"], files = {}, home: name = `my 
     writeFileSync(join(home, file), body);
   };
   for (const [file, body] of Object.entries(files)) put(file, body);
-  const env = (more = {}) => ({ HOME: home, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: base, ...more });
+  const env = (more = {}) => ({ HOME: home, PATH: `${bin}:/usr/bin:/bin`, TMPDIR: base, NODE_OPTIONS: `--import=${GUARD}`, VET402_TEST_CONNECTIONS: CONNECTIONS, VET402_PAYMENT_RPC_URL: "http://127.0.0.1:9", ...more });
   const finish = (r) => {
     SCREENS.push(r.stdout + r.stderr);
     return { code: r.status, signal: r.signal, out: r.stdout, err: r.stderr };
@@ -66,7 +70,7 @@ function computer(t, { clis = ["claude", "codex"], files = {}, home: name = `my 
     talk: async (argv, answer) => {
       const out = sink(), err = sink();
       let asked = "";
-      const code = await runSetup(argv, out, err, { home, env: env(), reader, interactive: true, ask: async (q) => { asked += q; return answer; } });
+      const code = await runSetup(argv, out, err, { home, env: env(), interactive: true, ask: async (q) => { asked += q; return answer; } });
       return { code, out: out.text, err: err.text, asked };
     },
   };
@@ -433,7 +437,7 @@ test("6. the entry has absolute places and no key, in a home with spaces and quo
   const c = computer(t, { files: { ...CURSOR, [DESKTOP]: "{}" } });
   const r = c.run(["setup", "--yes"]);
   assert.equal(r.code, 0, r.out + r.err);
-  const w = reader.walletPaths(c.home);
+  const w = walletPaths(c.home);
   const wanted = {
     command: join(c.bin, "npx"),
     args: ["-y", "-p", `viem@${VIEM_VERSION}`, "-p", `@vet402/mcp-server@${MCP_SERVER_VERSION}`, "vet402-mcp"],
@@ -465,8 +469,8 @@ test("6. npx is taken from a place that stays", unix, (t) => {
     chmodSync(join(c.base, d, "npx"), 0o755);
   }
   const path = [join(c.base, "_npx/1/node_modules/.bin"), join(c.base, "fnm_multishells/1/bin"), "relative/bin", c.bin].join(":");
-  assert.equal(serverEntry(reader.walletPaths(c.home), { PATH: path }).command, join(c.bin, "npx"));
-  assert.equal(serverEntry(reader.walletPaths(c.home), { PATH: "/nowhere" }, "/nowhere/node"), null);
+  assert.equal(serverEntry(walletPaths(c.home), { PATH: path }).command, join(c.bin, "npx"));
+  assert.equal(serverEntry(walletPaths(c.home), { PATH: "/nowhere" }, "/nowhere/node"), null);
 });
 
 /** Key and words in the forms in which they could leak. */
@@ -563,7 +567,7 @@ test("8. a server that fails the check: no word of ready, the reason, and the ne
     "npx-silent": "The server did not answer within 1 seconds.",
     "npx-error": "The server started and could not read the wallet.",
     "npx-other-wallet": "The server read a different wallet.",
-    "npx-no-limits": "The server started and could not read the spending limits.",
+    "npx-not-ready": "The server started and cannot pay yet (spend_rules_missing). The owner sets the spending limits.",
   };
   for (const [mode, text] of Object.entries(why)) {
     const c = computer(t, { files: CURSOR });
@@ -579,10 +583,8 @@ test("8. a server that fails the check: no word of ready, the reason, and the ne
   }
 });
 
-test("8. the check reads an answer that is only text, and leaves no server behind", unix, (t) => {
+test("8. the check leaves no server behind", unix, (t) => {
   const c = computer(t, { files: CURSOR });
-  c.mode("npx-text");
-  assert.equal(c.run(["setup", "--yes"]).code, 0);
   c.mode("npx-silent");
   c.run(["setup", "--yes"], { CHECK_MS: "500" });
   const left = spawnSync("ps", ["-axo", "command="], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.includes(join(c.bin, "npx")));
@@ -629,26 +631,67 @@ test("a limits file that cannot be read stops setup before anything is written",
 test("a wallet that is refused stops setup with its message", unix, async (t) => {
   const c = computer(t, { files: CURSOR });
   const out = sink(), err = sink();
-  const code = await runSetup(["--yes"], out, err, { home: c.home, env: c.env(), reader, maker: { createWallet: async () => ({ status: "refused", message: "The wallet folder is a link." }) } });
+  const code = await runSetup(["--yes"], out, err, { home: c.home, env: c.env(), maker: { createWallet: async () => ({ status: "refused", message: "The wallet folder is a link." }) } });
   assert.equal(code, 3);
   assert.match(err.text, /The wallet folder is a link\.\nSetup did not finish\./);
   assert.ok(!c.has(".vet402/spend-rules.json") && !c.has(".vet402/setup.lock"));
   assert.equal(c.text(".cursor/mcp.json"), CURSOR[".cursor/mcp.json"]);
 });
 
-test("wallet: status, --json, backup and restore. What was typed by mistake is not repeated", unix, (t) => {
+test("wallet: the status as text and as JSON, and a balance that cannot be read is not shown as zero", unix, async (t) => {
   const c = computer(t, { files: CURSOR });
   const missing = c.run(["wallet"]);
   assert.equal(missing.code, 3);
   assert.equal(missing.err, "No wallet on this computer. To create one, run: npx -y vet402@latest setup\n");
-  assert.deepEqual(JSON.parse(c.run(["wallet", "--json"]).out), { error: "wallet_file_missing" });
+  assert.equal(JSON.parse(c.run(["wallet", "--json"]).out).error, "wallet_file_missing");
   c.run(["setup", "--yes"]);
-  const w = reader.walletPaths(c.home);
-  assert.equal(c.run(["wallet"]).out, "Balance     3.42 USDC\n");
-  const r = c.run(["wallet", "--json"]);
-  assert.equal(r.code, 0);
-  assert.deepEqual(JSON.parse(r.out).notes, [w.keyFile, w.rulesFile, w.spendDir]);
-  assert.equal(c.run(["wallet"], { VET402_PAYMENT_RPC_URL: "bad" }).code, 2);
+  const rpc = createServer((q, a) => {
+    let body = "";
+    q.on("data", (d) => (body += d)).on("end", () => {
+      const m = JSON.parse(body);
+      a.setHeader("content-type", "application/json");
+      a.end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: m.method === "eth_chainId" ? "0x2105" : `0x${(3_420_000).toString(16).padStart(64, "0")}` }));
+    });
+  });
+  await new Promise((done) => rpc.listen(0, "127.0.0.1", done));
+  t.after(() => rpc.close());
+  const more = { VET402_PAYMENT_RPC_URL: `http://127.0.0.1:${rpc.address().port}` };
+  const text = await c.start(["wallet"], more);
+  assert.equal(text.code, 0, text.err);
+  assert.ok(text.out.startsWith(`Address     ${address(c)}   (Base, USDC)\nBalance     3.42 USDC\nLimits      $0.50 per payment, $2.00 per 24 hours\n`), text.out);
+  const json = await c.start(["wallet", "--json"], more);
+  assert.equal(JSON.parse(json.out).can_spend_usd, "2.00");
+  const unread = c.run(["wallet"]);
+  assert.equal(unread.code, 2);
+  assert.match(unread.out, /Balance: could not be read\. This does not mean zero\./);
+});
+
+test("wallet: a key file that is refused gives the reason and the way to repair it, and no number", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  c.run(["setup", "--yes"]);
+  const key = join(c.home, ".vet402/wallet/base.key"), text = c.text(".vet402/wallet/base.key");
+  const cases = {
+    wallet_file_unsafe: [() => chmodSync(key, 0o644), /chmod 600/],
+    wallet_file_invalid: [() => { chmodSync(key, 0o600); writeFileSync(key, "nothing\n"); }, /wallet restore/],
+    wallet_address_mismatch: [() => writeFileSync(key, `0x${createHash("sha256").update(text).digest("hex")}\n`), /wallet restore/],
+    wallet_file_missing: [() => rmSync(key), /wallet restore/],
+  };
+  for (const [reason, [spoil, fix]] of Object.entries(cases)) {
+    spoil();
+    const r = c.run(["wallet"]);
+    assert.equal(r.code, 3, reason);
+    assert.equal(r.out, "");
+    assert.ok(r.err.includes(`(${reason}). The balance is not known, and this does not mean zero.`), r.err);
+    assert.match(r.err, fix);
+    const json = c.run(["wallet", "--json"]);
+    assert.equal(json.code, 3);
+    assert.deepEqual(Object.keys(JSON.parse(json.out)), ["error", "how_to_fix"]);
+    assert.equal(JSON.parse(json.out).error, reason);
+  }
+});
+
+test("wallet: what was typed by mistake is not repeated", unix, (t) => {
+  const c = computer(t);
   for (const argv of [["backup", "--json"], ["backup", "alpha"], ["restore", "alpha", "bravo"], ["restore", "--json"], ["alpha"], ["--json", "alpha"]]) {
     const bad = c.run(["wallet", ...argv]);
     assert.equal(bad.code, 3);
@@ -708,4 +751,10 @@ test("the pinned viem is the one that the MCP server is tested with", () => {
 test("the public wording rules hold for everything that was printed above", () => {
   assert.ok(SCREENS.length > 100);
   for (const s of SCREENS) assert.doesNotMatch(s, /\b(?:we|our|us|guarantee\w*|safe|secure)\b|\u2014|;/i, s);
+});
+
+test("no process of this file asked for a connection to another computer", () => {
+  const seen = readFileSync(CONNECTIONS, "utf8").trim().split("\n");
+  assert.ok(seen.includes("local 127.0.0.1"), "the guard was loaded");
+  assert.deepEqual(seen.filter((l) => !l.startsWith("local ")), []);
 });

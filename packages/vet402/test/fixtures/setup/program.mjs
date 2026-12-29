@@ -88,16 +88,10 @@ if (me === "claude") {
       if (m.method === "initialize") reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fake", version: "0" } });
       if (m.method !== "tools/call") return;
       if (m.params.name !== "wallet_status" || mode === "npx-error") return reply({ isError: true, content: [{ type: "text", text: "no" }] });
-      let rules = null;
-      try {
-        rules = JSON.parse(readFileSync(process.env.VET402_SPEND_RULES, "utf8")).rules;
-      } catch {}
-      const status = {
-        address: mode === "npx-other-wallet" ? `0x${"1".repeat(40)}` : info.address,
-        rails: [],
-        limits: { per_payment_usd: rules && mode !== "npx-no-limits" ? String(rules.maxPerTxUsd) : null, per_24h_usd: rules && mode !== "npx-no-limits" ? String(rules.maxPerDayUsd) : null },
-      };
-      reply({ content: [{ type: "text", text: JSON.stringify(status) }], ...(mode === "npx-text" ? {} : { structuredContent: status }) });
+      const ready = mode !== "npx-not-ready" && existsSync(process.env.VET402_SPEND_RULES);
+      const why = ready ? { reason: null, how_to_fix: null } : { reason: "spend_rules_missing", how_to_fix: "The owner sets the spending limits." };
+      const address = mode === "npx-other-wallet" ? `0x${"1".repeat(40)}` : info.address;
+      reply({ content: [{ type: "text", text: "" }], structuredContent: { payer_ready: ready, ...why, address, problems: ["rpc_unreadable"] } });
     });
   }
 }

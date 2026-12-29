@@ -98,7 +98,10 @@ const outside = (output) => {
 const shownWords = (output) => tableWords(output.slice(output.indexOf(OPEN_SCREEN)));
 
 // ---- the scenarios of the leak search. The mutations below run through the same ones. ----
-const WRONG_WORDS = generateMnemonic(english).split(" ").reverse().join(" ");
+// The checksum of 12 words has 4 bits, so one order in 16 is right by chance. One that is wrong is taken.
+let WRONG_WORDS;
+do WRONG_WORDS = generateMnemonic(english).split(" ").reverse().join(" ");
+while ((await parseSecret(WRONG_WORDS)).ok);
 const SCENARIOS = {
   create(home, build) {
     const r = pipe("create", home, { build });
