@@ -14,7 +14,7 @@ import { authHash, authorizationKey, paymentKey, type Eip3009Authorization } fro
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import { createMemoryPaymentStore } from "@/lib/payments/core/store-memory";
 import { handlePaidFind } from "@/lib/paid-find/handler";
-import { PAID_FIND_DESCRIPTION, PAID_FIND_PRICE_ATOMIC } from "@/lib/paid-find/bazaar";
+import { PAID_FIND_DESCRIPTION, PAID_FIND_PRICE_ATOMIC, PAID_FIND_TAGS } from "@/lib/paid-find/bazaar";
 import { notePaidFindUsage } from "@/lib/paid-find/usage";
 import { GET } from "@/app/api/v1/paid/find/route";
 import { __setDbForTests } from "@/lib/db/client";
@@ -164,8 +164,10 @@ test("unsigned GET is 402 x402 v2 exact on Base USDC to the owner payTo", async 
   assert.equal(body.resource.description, PAID_FIND_DESCRIPTION);
   assert.equal(
     body.resource.description,
-    "Which x402 API will actually deliver for this task? Ask in plain words, for example which weather API delivers, and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ranked by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC on Base. No account, no API key.",
+    'Which x402 API will actually deliver for this task? Ask in plain words, for example "which weather API delivers", and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ordered by fit and then by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC per search on Base. No account, no API key.',
   );
+  assert.deepEqual(body.resource.tags, [...PAID_FIND_TAGS]);
+  assert.deepEqual([...PAID_FIND_TAGS], ["which-api-delivers", "job-to-api", "find-x402", "delivered-rate", "x402-discovery"]);
   const required = JSON.parse(Buffer.from(res.headers.get("PAYMENT-REQUIRED") ?? "", "base64").toString("utf8"));
   assert.equal(required.accepts[0].payTo, PAYTO);
   assert.equal(required.extensions.bazaar.info.input.method, "GET");
@@ -765,7 +767,8 @@ test("price stays 2000 and the answer cap stays the free find cap of 3", () => {
 test("openapi, docs, llms.txt, and well-known name the paid find route", () => {
   const openapi = readFileSync("docs/openapi.yaml", "utf8");
   assert.match(openapi, /\/api\/v1\/paid\/find:/);
-  assert.match(openapi, /Which x402 API will actually deliver for this task\? Ask in plain words, for example which weather API delivers, and get up to 3 APIs/);
+  assert.match(openapi, /Which x402 API will actually deliver for this task\? Ask in plain words, for example "which weather API delivers", and get up to 3 APIs/);
+  assert.ok(openapi.includes(PAID_FIND_DESCRIPTION));
   const docs = readFileSync("src/lib/docs/api-endpoints-data.tsx", "utf8");
   assert.match(docs, /\/api\/v1\/paid\/find\?q=/);
   assert.ok(docs.includes(PAID_FIND_DESCRIPTION));

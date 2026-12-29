@@ -11,7 +11,7 @@ import { routeUrlOnly } from "@/lib/paid-check/bazaar";
 export const PAID_FIND_PRICE_ATOMIC = "2000";
 export const PAID_FIND_SERVICE_NAME = "vet402 find an API";
 export const PAID_FIND_DESCRIPTION =
-  "Which x402 API will actually deliver for this task? Ask in plain words, for example which weather API delivers, and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ranked by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC on Base. No account, no API key.";
+  'Which x402 API will actually deliver for this task? Ask in plain words, for example "which weather API delivers", and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ordered by fit and then by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC per search on Base. No account, no API key.';
 
 export const PAID_FIND_TAGS = ["which-api-delivers", "job-to-api", "find-x402", "delivered-rate", "x402-discovery"] as const;
 

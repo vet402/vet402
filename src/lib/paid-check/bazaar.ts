@@ -23,12 +23,12 @@ export const PAID_CHECK_TAGS = [
  * settled purchases (Circle Gateway) have no per-purchase tx.
  *
  * Search words (2026-12-29): the CDP catalog search matches the meaning of the whole listing, so
- * the words buyers type are here. Each word stands for a field of the answer. "reputation",
- * "reliability" and "delivery record" are `delivery`, `history` and the purchases. The answer has no
- * score and no fraud detection, so neither word is used.
+ * the words buyers type are here. Each word stands for a field of the answer:
+ * "reliability" and "delivery record" are `delivery` and `l1_purchases`. "reputation" is the verdict
+ * and `history` built from them, not a rating or reviews. The answer has no score and no fraud detection.
  */
 export const PAID_CHECK_DESCRIPTION =
-  "Did this x402 seller deliver when vet402 paid it? Check an x402 seller before payment: its reputation and reliability as an endpoint delivery record, built from purchases vet402 made with its own money, transaction linked where one exists. ALLOW, WARN or BLOCK before your agent pays. No cap per day, unlike the free check. 0.002 USDC on Base, no account. Not charged when vet402 has no record of the URL.";
+  "Did this x402 seller deliver when vet402 paid it? Check a seller's reputation and reliability before payment. The answer is an endpoint delivery record from purchases vet402 made with its own money, transaction linked where one exists, with ALLOW, WARN or BLOCK. It has no 0 to 100 rating and no user reviews. No cap per day, unlike the free check. 0.002 USDC per check on Base, no account. Not charged when vet402 has no record of the URL.";
 
 export const PAID_CHECK_ICON_URL = "https://vet402.com/icon.png";
 
