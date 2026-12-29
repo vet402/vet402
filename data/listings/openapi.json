@@ -7981,6 +7981,46 @@
         ]
       }
     },
+    "/api/mcp/pay": {
+      "post": {
+        "description": "Since 2026-12-29. The same server as `POST /api/mcp`, with three tools in `tools/list`:\n`find_x402_sellers`, `check_x402_seller` and `check_after_payment`. Names, arguments, verdicts, reasons,\n`summary`, status codes and limits are the same as there, and calls to either URL count toward the same limits.\n`structuredContent` and the text block hold the same short form, and `more` says how to get the full answer over REST.\nA tool that is at `https://vet402.com/mcp` and not here answers a JSON-RPC error that names that URL.\n",
+        "operationId": "mcpPayEntry",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "description": "One JSON-RPC 2.0 request or notification (MCP).",
+                "required": [
+                  "jsonrpc",
+                  "method"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A JSON-RPC 2.0 response, as `application/json` or `text/event-stream`. Other status codes are those of `POST /api/mcp`."
+          }
+        },
+        "security": [],
+        "summary": "Hosted MCP server with three tools and short answers. Public URL https://vet402.com/mcp/pay",
+        "tags": [
+          "MCP"
+        ]
+      }
+    },
     "/api/mcp/server-card": {
       "get": {
         "description": "Since 2026-12-05. Static metadata for the hosted MCP server, for\ndiscovery before a client connects: name, version, title, docs,\nrepository, icon and the Streamable HTTP endpoint with the protocol\nrevisions it accepts. `https://vet402.com/mcp/server-card` is rewritten\nto this path. The same card is also served at\n`/.well-known/mcp/server-card.json`, and `/.well-known/ai-catalog.json`\nlinks to it. Tools are not listed in the card. Read them with\n`tools/list` on the MCP endpoint. Media type\n`application/mcp-server-card+json`. CORS open, `Cache-Control: public,\nmax-age=3600`, `ETag` with `If-None-Match` answered by 304.\n",

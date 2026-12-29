@@ -116,6 +116,7 @@ import { amountUnreadable } from "@/lib/answer-summary/amount";
 import { beforePaySummary, sentOfferFit, type BeforePayInput } from "@/lib/answer-summary/before-pay";
 import { termsDecisionForCheckOutput } from "@/lib/api/terms-decision";
 import { withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
+import { FULL_ENTRY, type McpEntry } from "@/lib/mcp/entries";
 import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
 import { checkNearAiAttestation } from "./nearai";
@@ -1866,8 +1867,8 @@ async function guarded(state: McpRequestState, tool: string, run: () => Promise<
   }
 }
 
-export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: McpRequestState): void {
-  const server = withToolContract(rawServer, state);
+export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: McpRequestState, entry: McpEntry = FULL_ENTRY): void {
+  const server = withToolContract(rawServer, state, entry);
   if (FIND_TOOL_ENABLED) {
     server.registerTool(
       TOOL_NAMES.findSellers,

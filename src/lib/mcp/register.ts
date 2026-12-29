@@ -5,10 +5,12 @@
 //   2. お金の口（request_payment_approval）は、知らない引数があれば何も作らずに断る。
 //   3. tools/list に出す outputSchema を、最上位の欄の名前だけにする。答えの検査は今までどおり全部の欄で行う。
 //   4. text を短くする（answer-text.ts）。
+// 絞った入口（entries.ts の PAY_ENTRY）では、表に無い道具を登録せず、structuredContent も短い形にする。
 // ============================================================
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { answerText } from "./answer-text";
+import { answerText, compactAnswer, COMPACT_FIELDS } from "./answer-text";
+import { FULL_ENTRY, type McpEntry } from "./entries";
 import { IGNORED_MAX, ignoredArguments, ignoredNote, limitsPayment, type IgnoredArgument } from "./ignored-args";
 import { ignoredFields } from "./schemas";
 import { ERROR_TEXT } from "./text";
@@ -42,6 +44,20 @@ export function listedOutput(schema: z.ZodObject): z.ZodObject {
     output: () => ({ type: "object", properties: Object.fromEntries(names.map((n) => [n, {}])), additionalProperties: false }),
   });
   listedOutputs.set(schema, made);
+  return made;
+}
+
+const compactOutputs = new Map<string, z.ZodObject>();
+
+/** 短い形の outputSchema。答えに出うる最上位の欄だけを載せ、ほかの欄があれば断る。中の値は、短くする前に全部の schema で検査してある。 */
+function compactOutput(name: string): z.ZodObject {
+  const hit = compactOutputs.get(name);
+  if (hit) return hit;
+  const names = [...Object.keys(ignoredFields), ...COMPACT_FIELDS[name]!];
+  const made = withListing(z.strictObject(Object.fromEntries(names.map((n) => [n, z.unknown().optional()]))), {
+    output: () => ({ type: "object", properties: Object.fromEntries(names.map((n) => [n, {}])), additionalProperties: false }),
+  });
+  compactOutputs.set(name, made);
   return made;
 }
 
@@ -106,9 +122,10 @@ export type ToolRegistrar = {
 };
 
 /** state.sentArguments は、route が JSON-RPC の本文から写した、検査の前の引数。 */
-export function withToolContract(server: McpServer, state: { sentArguments?: unknown }): ToolRegistrar {
+export function withToolContract(server: McpServer, state: { sentArguments?: unknown }, entry: McpEntry = FULL_ENTRY): ToolRegistrar {
   return {
     registerTool(name, { hiddenInputs, ...config }, handler) {
+      if (entry.tools && !entry.tools.has(name)) return;
       const allowed = Object.keys(config.inputSchema.shape);
       const run = async (args: unknown): Promise<Result> => {
         const unused = ignoredArguments(state.sentArguments, allowed);
@@ -116,11 +133,18 @@ export function withToolContract(server: McpServer, state: { sentArguments?: unk
         const raw = await (handler as unknown as Handler)(args as never, unused);
         const result = unused.length > 0 ? withNote(raw, unused) : raw;
         if (result.isError || !result.structuredContent) return result;
+        if (entry.compact) {
+          // 短くする前に、/mcp で SDK が行うのと同じ検査を通す（短い形は中の値を見ないため）。
+          const checked = listedOutput(config.outputSchema).safeParse(result.structuredContent);
+          if (!checked.success) throw new Error(`Output validation error: Invalid structured content for tool ${name}: ${checked.error.message}`);
+          const short = compactAnswer(name, result.structuredContent, (args ?? {}) as Record<string, unknown>);
+          return { structuredContent: short, content: [{ type: "text", text: JSON.stringify(short) }] };
+        }
         return { ...result, content: [{ type: "text", text: answerText(name, result.structuredContent, (args ?? {}) as Record<string, unknown>) }] };
       };
       server.registerTool(
         name,
-        { ...config, inputSchema: listedInput(config.inputSchema, hiddenInputs), outputSchema: listedOutput(config.outputSchema) } as never,
+        { ...config, inputSchema: listedInput(config.inputSchema, hiddenInputs), outputSchema: entry.compact ? compactOutput(name) : listedOutput(config.outputSchema) } as never,
         run as never,
       );
     },

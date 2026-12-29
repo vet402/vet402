@@ -9,6 +9,17 @@ export const MCP_DOCS_INTRO =
   "The hosted MCP server at https://vet402.com/mcp returns what vet402 recorded when it paid x402 listings: when each attempt happened, which chain it used, whether content came back, and the transaction hash where vet402 recorded one. " +
   `The hosted MCP does not sign payments. Without a key, each tool other than check_x402_seller counts toward the first ${KEYLESS_DAILY_MCP_LIMIT} free calls per IP each UTC day, shared with the /check page. Past that limit, those tools need an API key. The REST seller check and the decision routes have their own ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} free calls.`;
 
+/** 2 つの URL の事実。数は呼び手が tools/list から測って渡す（entry-handler.ts の toolsListChars）。 */
+export function mcpDocsTwoUrls(full: { tools: number; chars: number }, pay: { names: readonly string[]; chars: number }): string {
+  const n = (x: number) => x.toLocaleString("en-US");
+  return (
+    `Two URLs reach this server. https://vet402.com/mcp lists ${full.tools} tools, and its tools/list result is ${n(full.chars)} characters of JSON. ` +
+    `https://vet402.com/mcp/pay lists ${pay.names.length} of them (${pay.names.join(", ")}), and its tools/list result is ${n(pay.chars)} characters. ` +
+    "The verdict, the reasons and the next step are the same at both. At /mcp/pay an answer is a short form, and more in that answer says where the full record is. " +
+    "Calls to either URL count toward the same limits."
+  );
+}
+
 export { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-connect-cursor-json";
 
 export const MCP_DOCS_PRIVACY =
@@ -78,6 +89,7 @@ export const MCP_DOCS_FEED_FIELDS: { name: string; meaning: string }[] = [
 export function allMcpDocsFixedText(): string[] {
   return [
     MCP_DOCS_INTRO,
+    mcpDocsTwoUrls({ tools: 14, chars: 20000 }, { names: ["find_x402_sellers"], chars: 6000 }),
     MCP_DOCS_PRIVACY,
     MCP_DOCS_PAYMENT_APPROVAL,
     MCP_DOCS_DELIVERED_ONE_LINER,

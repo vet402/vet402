@@ -42,6 +42,16 @@ export const SERVER_INSTRUCTIONS =
   "ignored_arguments names arguments a call sent that the tool did not use. " +
   "Example: check_x402_seller with url https://api.exa.ai/search.";
 
+/** /mcp/pay の instructions。ここに無い道具の名前は出さない。 */
+export const PAY_ENTRY_INSTRUCTIONS =
+  "vet402 pays x402 URLs and keeps what happened: whether money moved, whether content came back, and the transaction. " +
+  "The order: find_x402_sellers to pick a seller, check_x402_seller on its URL, then follow summary. Pay with your own wallet only when the 402 you hold matches the record and is under your own limit. After the payment: check_after_payment. " +
+  "Without a key, calls to tools other than check_x402_seller count toward the free calls of the IP for the UTC day, in one count with https://vet402.com/mcp. Start with summary when the answer has one: do says what to do and next says how. " +
+  "Answers here are a short form, and more says where the full record is. " +
+  "https://vet402.com/mcp has these tools and others, such as asking a person to approve a payment. " +
+  "ignored_arguments names arguments a call sent that the tool did not use. " +
+  "Example: check_x402_seller with url https://api.exa.ai/search.";
+
 export const TOOL_EMPTY_HINT = {
   check_my_x402_endpoint: "Pass url: any https URL on your host, such as https://api.exa.ai/search.",
   find_x402_sellers:
@@ -524,7 +534,7 @@ export const ERROR_TEXT = {
 
 /** 検査用: 固定文を全部 1 本の配列で返す（tests/mcp-plain-english.test.ts）。 */
 export function allFixedText(): string[] {
-  const out: string[] = [SERVER_INSTRUCTIONS];
+  const out: string[] = [SERVER_INSTRUCTIONS, PAY_ENTRY_INSTRUCTIONS];
   for (const t of Object.values(TOOL_TEXT)) out.push(t.title, t.description);
   out.push(...Object.values(INPUT_TEXT), ...Object.values(OUTPUT_TEXT), ...Object.values(ERROR_TEXT), ...Object.values(TOOL_EMPTY_HINT), ...Object.values(APPROVAL_NEXT_TEXT));
   return out;

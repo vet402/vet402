@@ -601,6 +601,18 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
 }`,
   },
   {
+    method: "POST",
+    path: "/api/mcp/pay",
+    note: "The same hosted MCP server with three tools, also at https://vet402.com/mcp/pay: find_x402_sellers, check_x402_seller and check_after_payment. Verdicts, reasons, limits and errors are the same as at /api/mcp, and calls to either count toward the same limits. structuredContent and the text block hold the same short form, and more says how to get the full answer.",
+    response: `{
+  "jsonrpc": "2.0", "id": 1,
+  "result": {
+    "structuredContent": { "summary": { "answer": "…", "do": "compare_first", "next": "…" }, "recommendation": "ALLOW", "reason_codes": ["l0_pass", "l1_delivered"], "record_url": "https://vet402.com/observatory/e/521e929e-…", "more": "This is a short form. …" },
+    "content": [ { "type": "text", "text": "{ …the same JSON… }" } ]
+  }
+}`,
+  },
+  {
     method: "GET",
     path: "/api/mcp/server-card",
     note: "The MCP Server Card (SEP-2127) for the hosted MCP server, also at https://vet402.com/mcp/server-card and /.well-known/mcp/server-card.json. /.well-known/ai-catalog.json links to it. Static metadata for discovery before a client connects: name, version, title, docs, repository, icon, and the Streamable HTTP endpoint with the protocol revisions it accepts. Tools are not listed here: read them with tools/list on the MCP endpoint. Media type application/mcp-server-card+json. No key. CORS open, cached for an hour, ETag with 304 on If-None-Match.",

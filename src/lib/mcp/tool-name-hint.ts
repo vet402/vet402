@@ -3,6 +3,7 @@
 // 入口: withToolNameHint。SDK が作る「Tool X not found」の文だけを書き換える。名前は英数字の短い物だけを扱う。
 // ============================================================
 import { editDistance } from "./ignored-args";
+import { FULL_ENTRY, type McpEntry } from "./entries";
 import { mcpToolList } from "./tool-list";
 
 const words = (name: string) => name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
@@ -17,10 +18,12 @@ export function nearestTool(name: string, tools: readonly string[]): string | nu
   return best && (best.shared > 0 || best.distance <= 3) ? best.tool : null;
 }
 
-export function withToolNameHint(body: string, tool: unknown): string {
+export function withToolNameHint(body: string, tool: unknown, entry: McpEntry = FULL_ENTRY): string {
   if (typeof tool !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(tool)) return body;
   const said = `Tool ${tool} not found`;
   if (!body.includes(`${said}"`)) return body;
-  const near = nearestTool(tool, mcpToolList().map((t) => t.name));
+  // 絞った入口に無いだけの道具は、近い名前でなく、在る場所を言う。
+  if (entry.tools && mcpToolList().some((t) => t.name === tool)) return body.replace(`${said}"`, `${said} at ${entry.url}. It is at ${FULL_ENTRY.url}."`);
+  const near = nearestTool(tool, mcpToolList(entry).map((t) => t.name));
   return body.replace(`${said}"`, `${said}. ${near ? `Did you mean ${near}? ` : ""}tools/list has the names."`);
 }

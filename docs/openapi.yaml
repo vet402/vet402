@@ -2940,6 +2940,33 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /api/mcp/pay:
+    post:
+      operationId: mcpPayEntry
+      tags: [MCP]
+      summary: Hosted MCP server with three tools and short answers. Public URL https://vet402.com/mcp/pay
+      description: |
+        Since 2026-12-29. The same server as `POST /api/mcp`, with three tools in `tools/list`:
+        `find_x402_sellers`, `check_x402_seller` and `check_after_payment`. Names, arguments, verdicts, reasons,
+        `summary`, status codes and limits are the same as there, and calls to either URL count toward the same limits.
+        `structuredContent` and the text block hold the same short form, and `more` says how to get the full answer over REST.
+        A tool that is at `https://vet402.com/mcp` and not here answers a JSON-RPC error that names that URL.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: One JSON-RPC 2.0 request or notification (MCP).
+              required: [jsonrpc, method]
+              additionalProperties: true
+      responses:
+        "200":
+          description: A JSON-RPC 2.0 response, as `application/json` or `text/event-stream`. Other status codes are those of `POST /api/mcp`.
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
   /api/mcp/server-card:
     get:
       operationId: mcpServerCard
