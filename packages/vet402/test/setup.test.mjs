@@ -4,13 +4,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MCP_SERVER_VERSION, VIEM_VERSION, serverEntry, withServer, withoutServer } from "../dist/setup-apps.js";
 import { runSetup } from "../dist/setup.js";
-import * as parts from "./fixtures/setup/parts.mjs";
+import * as reader from "./fixtures/setup/reader.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DRIVE = join(HERE, "fixtures/setup/drive.mjs");
@@ -66,7 +66,7 @@ function computer(t, { clis = ["claude", "codex"], files = {}, home: name = `my 
     talk: async (argv, answer) => {
       const out = sink(), err = sink();
       let asked = "";
-      const code = await runSetup(argv, out, err, { home, env: env(), parts, interactive: true, ask: async (q) => { asked += q; return answer; } });
+      const code = await runSetup(argv, out, err, { home, env: env(), reader, interactive: true, ask: async (q) => { asked += q; return answer; } });
       return { code, out: out.text, err: err.text, asked };
     },
   };
@@ -433,7 +433,7 @@ test("6. the entry has absolute places and no key, in a home with spaces and quo
   const c = computer(t, { files: { ...CURSOR, [DESKTOP]: "{}" } });
   const r = c.run(["setup", "--yes"]);
   assert.equal(r.code, 0, r.out + r.err);
-  const w = parts.walletPaths(c.home);
+  const w = reader.walletPaths(c.home);
   const wanted = {
     command: join(c.bin, "npx"),
     args: ["-y", "-p", `viem@${VIEM_VERSION}`, "-p", `@vet402/mcp-server@${MCP_SERVER_VERSION}`, "vet402-mcp"],
@@ -465,8 +465,8 @@ test("6. npx is taken from a place that stays", unix, (t) => {
     chmodSync(join(c.base, d, "npx"), 0o755);
   }
   const path = [join(c.base, "_npx/1/node_modules/.bin"), join(c.base, "fnm_multishells/1/bin"), "relative/bin", c.bin].join(":");
-  assert.equal(serverEntry(parts.walletPaths(c.home), { PATH: path }).command, join(c.bin, "npx"));
-  assert.equal(serverEntry(parts.walletPaths(c.home), { PATH: "/nowhere" }, "/nowhere/node"), null);
+  assert.equal(serverEntry(reader.walletPaths(c.home), { PATH: path }).command, join(c.bin, "npx"));
+  assert.equal(serverEntry(reader.walletPaths(c.home), { PATH: "/nowhere" }, "/nowhere/node"), null);
 });
 
 /** Key and words in the forms in which they could leak. */
@@ -629,7 +629,7 @@ test("a limits file that cannot be read stops setup before anything is written",
 test("a wallet that is refused stops setup with its message", unix, async (t) => {
   const c = computer(t, { files: CURSOR });
   const out = sink(), err = sink();
-  const code = await runSetup(["--yes"], out, err, { home: c.home, env: c.env(), parts: { ...parts, createWallet: async () => ({ status: "refused", message: "The wallet folder is a link." }) } });
+  const code = await runSetup(["--yes"], out, err, { home: c.home, env: c.env(), reader, maker: { createWallet: async () => ({ status: "refused", message: "The wallet folder is a link." }) } });
   assert.equal(code, 3);
   assert.match(err.text, /The wallet folder is a link\.\nSetup did not finish\./);
   assert.ok(!c.has(".vet402/spend-rules.json") && !c.has(".vet402/setup.lock"));
@@ -643,15 +643,13 @@ test("wallet: status, --json, backup and restore. What was typed by mistake is n
   assert.equal(missing.err, "No wallet on this computer. To create one, run: npx -y vet402@latest setup\n");
   assert.deepEqual(JSON.parse(c.run(["wallet", "--json"]).out), { error: "wallet_file_missing" });
   c.run(["setup", "--yes"]);
-  const w = parts.walletPaths(c.home);
+  const w = reader.walletPaths(c.home);
   assert.equal(c.run(["wallet"]).out, "Balance     3.42 USDC\n");
   const r = c.run(["wallet", "--json"]);
   assert.equal(r.code, 0);
   assert.deepEqual(JSON.parse(r.out).notes, [w.keyFile, w.rulesFile, w.spendDir]);
   assert.equal(c.run(["wallet"], { VET402_PAYMENT_RPC_URL: "bad" }).code, 2);
-  assert.equal(c.run(["wallet", "backup"]).out, `backup ${c.home}\n`);
-  assert.equal(c.run(["wallet", "restore"]).out, `restore ${c.home}\n`);
-  for (const argv of [["backup", "--json"], ["restore", "alpha", "bravo"], ["alpha"], ["--json", "alpha"]]) {
+  for (const argv of [["backup", "--json"], ["backup", "alpha"], ["restore", "alpha", "bravo"], ["restore", "--json"], ["alpha"], ["--json", "alpha"]]) {
     const bad = c.run(["wallet", ...argv]);
     assert.equal(bad.code, 3);
     assert.match(bad.err, /^usage: npx vet402 wallet/);
@@ -659,9 +657,52 @@ test("wallet: status, --json, backup and restore. What was typed by mistake is n
   }
 });
 
+const CLI = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
+test("wallet backup and restore of the built command: refused through a pipe, and the same wallet comes back in another home", { skip: !hasPty && "python3 with pty is not here" }, (t) => {
+  const c = computer(t, { files: CURSOR });
+  c.run(["setup", "--yes"]);
+  for (const sub of ["backup", "restore"]) {
+    const r = spawnSync(process.execPath, [CLI, "wallet", sub], { encoding: "utf8", env: c.env(), input: "" });
+    assert.equal(r.status, 3);
+    assert.match(r.stderr, /only in a terminal used by a person\. Nothing was (?:shown|written)\.\n$/);
+    assert.ok(!leaks(c, r.stdout + r.stderr));
+  }
+  const terminal = (home, sub, steps) => {
+    const job = { argv: [process.execPath, CLI, "wallet", sub], env: { ...c.env(), HOME: home, TERM: "xterm-256color" }, steps, rows: 40, cols: 100 };
+    const r = JSON.parse(spawnSync("python3", [join(HERE, "fixtures/wallet/terminal.py")], { encoding: "utf8", input: JSON.stringify(job) }).stdout);
+    return { ...r, output: Buffer.from(r.output, "base64").toString("utf8") };
+  };
+  const shown = terminal(c.home, "backup", [["see the words: ", `${address(c).slice(-4)}\r`], ["clear the screen. ", "\r"]]);
+  assert.equal(shown.code, 0);
+  assert.equal(shown.left, 0);
+  const other = join(c.base, "other");
+  mkdirSync(other);
+  const back = terminal(other, "restore", [["at the end: ", `${c.text(".vet402/wallet/words").trim()}\r`]]);
+  assert.equal(back.code, 0);
+  assert.ok(!leaks(c, back.output));
+  const restored = JSON.parse(readFileSync(join(other, ".vet402/wallet/wallet.json"), "utf8"));
+  assert.equal(restored.address, address(c));
+  assert.equal(readFileSync(join(other, ".vet402/wallet/base.key"), "utf8") === c.text(".vet402/wallet/base.key"), true);
+});
+
+test("commands without a wallet start without the wallet files", (t) => {
+  const pkg = fileURLToPath(new URL("..", import.meta.url));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "vet402-lazy-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  cpSync(join(pkg, "dist"), join(dir, "dist"), { recursive: true });
+  for (const n of readdirSync(join(dir, "dist"))) if (n.startsWith("wallet-")) rmSync(join(dir, "dist", n));
+  copyFileSync(join(pkg, "package.json"), join(dir, "package.json"));
+  symlinkSync(join(pkg, "node_modules"), join(dir, "node_modules"));
+  assert.equal(spawnSync(process.execPath, [join(dir, "dist/cli.js"), "init", "--mcp"]).status, 0);
+  assert.equal(spawnSync(process.execPath, [join(dir, "dist/cli.js"), "wallet", "backup"]).status, 3);
+});
+
 test("the pinned viem is the one that the MCP server is tested with", () => {
   const lock = JSON.parse(readFileSync(join(HERE, "../../mcp-server/package-lock.json"), "utf8"));
   assert.equal(lock.packages["node_modules/viem"].version, VIEM_VERSION);
+  const own = JSON.parse(readFileSync(join(HERE, "../package-lock.json"), "utf8"));
+  const sdk = JSON.parse(readFileSync(join(HERE, "../../sdk/package-lock.json"), "utf8"));
+  assert.equal(own.packages["node_modules/viem"].version, sdk.packages["node_modules/viem"].version);
 });
 
 test("the public wording rules hold for everything that was printed above", () => {

@@ -33,12 +33,8 @@ export type WalletStatus = {
     problems: string[];
     notes: string[];
 };
-export type WalletIo = {
-    in: NodeJS.ReadableStream;
-    out: NodeJS.WritableStream;
-    err: NodeJS.WritableStream;
-};
-export type WalletParts = {
+/** From @vet402/sdk/wallet: the places of the files and what the wallet holds. */
+export type WalletReader = {
     walletPaths(home: string): WalletPaths;
     readWalletStatus(input: {
         keyFile: string;
@@ -47,18 +43,9 @@ export type WalletParts = {
         rpcUrl?: string;
     }): Promise<WalletStatus>;
     formatWalletStatus(status: WalletStatus): string;
-    createWallet(home: string): Promise<{
-        status: "created" | "kept";
-        address: string;
-    } | {
-        status: "refused";
-        message: string;
-    }>;
-    walletBackup(home: string, io: WalletIo): Promise<number>;
-    walletRestore(home: string, io: WalletIo): Promise<number>;
 };
-/** Loaded when a wallet command runs, so `check` and the others keep working with an older @vet402/sdk. */
-export declare function loadWalletParts(): Promise<WalletParts>;
+/** From wallet-cli.ts: the wallet itself. */
+type WalletMaker = Pick<typeof import("./wallet-cli.js"), "createWallet" | "walletBackup" | "walletRestore">;
 export type SetupDeps = {
     home?: string;
     env?: Record<string, string | undefined>;
@@ -66,7 +53,8 @@ export type SetupDeps = {
     /** true when a person can answer: input and output are both a terminal. */
     interactive?: boolean;
     ask?: (question: string) => Promise<string>;
-    parts?: WalletParts;
+    reader?: WalletReader;
+    maker?: WalletMaker;
     entry?: ServerEntry;
     checkTimeoutMs?: number;
     /** Tests stop the process at a step. */
@@ -85,6 +73,6 @@ export declare function checkServer(entry: ServerEntry, home: string, env: Recor
 }, timeoutMs: number): Promise<Check>;
 /** Exit code: 0 done, nothing to change or --dry-run. 2 not written because nobody agreed. 3 refused, usage error, or not finished. */
 export declare function runSetup(argv: string[], out: NodeJS.WritableStream, err: NodeJS.WritableStream, deps?: SetupDeps): Promise<number>;
-/** Exit code of the status: 0 read, 2 a part could not be read, 3 no wallet, usage or file error. */
+/** Exit code of the status: 0 read, 2 a part could not be read, 3 no wallet, usage or file error. Backup and restore: 2 the person stopped. */
 export declare function runWallet(argv: string[], out: NodeJS.WritableStream, err: NodeJS.WritableStream, deps?: SetupDeps): Promise<number>;
 export {};

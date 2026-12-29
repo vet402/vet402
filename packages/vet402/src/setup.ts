@@ -53,21 +53,21 @@ export type WalletStatus = {
   problems: string[];
   notes: string[];
 };
-export type WalletIo = { in: NodeJS.ReadableStream; out: NodeJS.WritableStream; err: NodeJS.WritableStream };
-export type WalletParts = {
+/** From @vet402/sdk/wallet: the places of the files and what the wallet holds. */
+export type WalletReader = {
   walletPaths(home: string): WalletPaths;
   readWalletStatus(input: { keyFile: string; rulesPath: string; spendDir: string; rpcUrl?: string }): Promise<WalletStatus>;
   formatWalletStatus(status: WalletStatus): string;
-  createWallet(home: string): Promise<{ status: "created" | "kept"; address: string } | { status: "refused"; message: string }>;
-  walletBackup(home: string, io: WalletIo): Promise<number>;
-  walletRestore(home: string, io: WalletIo): Promise<number>;
 };
+/** From wallet-cli.ts: the wallet itself. */
+type WalletMaker = Pick<typeof import("./wallet-cli.js"), "createWallet" | "walletBackup" | "walletRestore">;
 
-/** Loaded when a wallet command runs, so `check` and the others keep working with an older @vet402/sdk. */
-export async function loadWalletParts(): Promise<WalletParts> {
-  const [sdk, own] = ["@vet402/sdk/wallet", "./wallet-cli.js"];
-  return { ...(await import(sdk)), ...(await import(own)) } as WalletParts;
+// Both are loaded when a command needs them. The other commands start without viem and work with an older @vet402/sdk.
+async function loadReader(): Promise<WalletReader> {
+  const specifier = "@vet402/sdk/wallet";
+  return (await import(specifier)) as WalletReader;
 }
+const loadMaker = (): Promise<WalletMaker> => import("./wallet-cli.js");
 
 export type SetupDeps = {
   home?: string;
@@ -76,7 +76,8 @@ export type SetupDeps = {
   /** true when a person can answer: input and output are both a terminal. */
   interactive?: boolean;
   ask?: (question: string) => Promise<string>;
-  parts?: WalletParts;
+  reader?: WalletReader;
+  maker?: WalletMaker;
   entry?: ServerEntry;
   checkTimeoutMs?: number;
   /** Tests stop the process at a step. */
@@ -368,8 +369,7 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     // Apps expand ${...} in their settings, and a line break would end a line of them.
     if (!isAbsolute(home) || /\$\{|[\x00-\x1f\x7f]/.test(home)) throw new Error("the path of the home folder has characters that AI apps read in their own way.");
     if (process.getuid && statSync(home).uid !== process.getuid()) throw new Error("run setup as the user who owns the home folder.");
-    const parts = deps.parts ?? (await loadWalletParts());
-    const paths = parts.walletPaths(home);
+    const paths = (deps.reader ?? (await loadReader())).walletPaths(home);
     const root = dirname(paths.rulesFile);
     assertRoot(root);
     const entry = deps.entry ?? serverEntry(paths, env);
@@ -448,7 +448,7 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     for (const name of [basename(paths.rulesFile), basename(record)]) sweep(root, name);
     await step("locked");
 
-    const wallet = await parts.createWallet(home);
+    const wallet = await (deps.maker ?? (await loadMaker())).createWallet(home);
     if (wallet.status === "refused") throw new Error(wallet.message);
     if (wallet.status === "kept") say(`Wallet found. Address ${wallet.address} was kept.`);
     await step("wallet");
@@ -542,7 +542,7 @@ function explain(ctx: AppContext, app: AppId | null, r: AppResult | null, remove
 
 // ---------------------------------------------------------------- npx vet402 wallet
 
-/** Exit code of the status: 0 read, 2 a part could not be read, 3 no wallet, usage or file error. */
+/** Exit code of the status: 0 read, 2 a part could not be read, 3 no wallet, usage or file error. Backup and restore: 2 the person stopped. */
 export async function runWallet(argv: string[], out: NodeJS.WritableStream, err: NodeJS.WritableStream, deps: SetupDeps = {}): Promise<number> {
   const [sub, ...rest] = argv;
   const json = argv.length === 1 && sub === "--json";
@@ -555,20 +555,21 @@ export async function runWallet(argv: string[], out: NodeJS.WritableStream, err:
   try {
     const home = deps.home ?? homedir();
     const env = deps.env ?? process.env;
-    const parts = deps.parts ?? (await loadWalletParts());
     if (action !== "status") {
-      const io: WalletIo = { in: process.stdin, out, err };
-      return await (action === "backup" ? parts.walletBackup(home, io) : parts.walletRestore(home, io));
+      const maker = deps.maker ?? (await loadMaker());
+      const io = (await import("./wallet-terminal.js")).processWalletIo();
+      return await (action === "backup" ? maker.walletBackup(home, io) : maker.walletRestore(home, io));
     }
-    const paths = parts.walletPaths(home);
+    const reader = deps.reader ?? (await loadReader());
+    const paths = reader.walletPaths(home);
     if (kindOf(paths.keyFile) === "none") {
       if (json) out.write(`${JSON.stringify({ error: "wallet_file_missing" })}\n`);
       else err.write("No wallet on this computer. To create one, run: npx -y vet402@latest setup\n");
       return 3;
     }
     const rpcUrl = env["VET402_PAYMENT_RPC_URL"]?.trim();
-    const status = await parts.readWalletStatus({ keyFile: paths.keyFile, rulesPath: paths.rulesFile, spendDir: paths.spendDir, ...(rpcUrl ? { rpcUrl } : {}) });
-    out.write(json ? `${JSON.stringify(status, null, 2)}\n` : `${parts.formatWalletStatus(status).trimEnd()}\n`);
+    const status = await reader.readWalletStatus({ keyFile: paths.keyFile, rulesPath: paths.rulesFile, spendDir: paths.spendDir, ...(rpcUrl ? { rpcUrl } : {}) });
+    out.write(json ? `${JSON.stringify(status, null, 2)}\n` : `${reader.formatWalletStatus(status).trimEnd()}\n`);
     return status.problems.length > 0 || status.rails.some((r) => r.balance === null) ? 2 : 0;
   } catch (e) {
     err.write(`vet402: ${printable(e instanceof Error ? e.message : String(e))}\n`);

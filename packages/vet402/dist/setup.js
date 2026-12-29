@@ -17,11 +17,12 @@ const FIRST_LIMITS = { perPayment: "0.50", perDay: "2.00" };
 const TOP_LIMITS = { perPayment: 1, perDay: 10 };
 const LOCK_OLD_MS = 15 * 60_000;
 const CHECK_TIMEOUT_MS = 180_000;
-/** Loaded when a wallet command runs, so `check` and the others keep working with an older @vet402/sdk. */
-export async function loadWalletParts() {
-    const [sdk, own] = ["@vet402/sdk/wallet", "./wallet-cli.js"];
-    return { ...(await import(sdk)), ...(await import(own)) };
+// Both are loaded when a command needs them. The other commands start without viem and work with an older @vet402/sdk.
+async function loadReader() {
+    const specifier = "@vet402/sdk/wallet";
+    return (await import(specifier));
 }
+const loadMaker = () => import("./wallet-cli.js");
 function parseFlags(argv) {
     const f = { yes: false, dryRun: false, remove: false, help: false, apps: [] };
     for (let i = 0; i < argv.length; i++) {
@@ -331,8 +332,7 @@ export async function runSetup(argv, out, err, deps = {}) {
             throw new Error("the path of the home folder has characters that AI apps read in their own way.");
         if (process.getuid && statSync(home).uid !== process.getuid())
             throw new Error("run setup as the user who owns the home folder.");
-        const parts = deps.parts ?? (await loadWalletParts());
-        const paths = parts.walletPaths(home);
+        const paths = (deps.reader ?? (await loadReader())).walletPaths(home);
         const root = dirname(paths.rulesFile);
         assertRoot(root);
         const entry = deps.entry ?? serverEntry(paths, env);
@@ -414,7 +414,7 @@ export async function runSetup(argv, out, err, deps = {}) {
         for (const name of [basename(paths.rulesFile), basename(record)])
             sweep(root, name);
         await step("locked");
-        const wallet = await parts.createWallet(home);
+        const wallet = await (deps.maker ?? (await loadMaker())).createWallet(home);
         if (wallet.status === "refused")
             throw new Error(wallet.message);
         if (wallet.status === "kept")
@@ -512,7 +512,7 @@ function explain(ctx, app, r, remove, say) {
     say(`\n${name}${r && "why" in r ? `its settings were not changed, ${printable(r.why)}. ` : ""}${where}:\n${text.split("\n").map(printable).join("\n")}`);
 }
 // ---------------------------------------------------------------- npx vet402 wallet
-/** Exit code of the status: 0 read, 2 a part could not be read, 3 no wallet, usage or file error. */
+/** Exit code of the status: 0 read, 2 a part could not be read, 3 no wallet, usage or file error. Backup and restore: 2 the person stopped. */
 export async function runWallet(argv, out, err, deps = {}) {
     const [sub, ...rest] = argv;
     const json = argv.length === 1 && sub === "--json";
@@ -525,12 +525,13 @@ export async function runWallet(argv, out, err, deps = {}) {
     try {
         const home = deps.home ?? homedir();
         const env = deps.env ?? process.env;
-        const parts = deps.parts ?? (await loadWalletParts());
         if (action !== "status") {
-            const io = { in: process.stdin, out, err };
-            return await (action === "backup" ? parts.walletBackup(home, io) : parts.walletRestore(home, io));
+            const maker = deps.maker ?? (await loadMaker());
+            const io = (await import("./wallet-terminal.js")).processWalletIo();
+            return await (action === "backup" ? maker.walletBackup(home, io) : maker.walletRestore(home, io));
         }
-        const paths = parts.walletPaths(home);
+        const reader = deps.reader ?? (await loadReader());
+        const paths = reader.walletPaths(home);
         if (kindOf(paths.keyFile) === "none") {
             if (json)
                 out.write(`${JSON.stringify({ error: "wallet_file_missing" })}\n`);
@@ -539,8 +540,8 @@ export async function runWallet(argv, out, err, deps = {}) {
             return 3;
         }
         const rpcUrl = env["VET402_PAYMENT_RPC_URL"]?.trim();
-        const status = await parts.readWalletStatus({ keyFile: paths.keyFile, rulesPath: paths.rulesFile, spendDir: paths.spendDir, ...(rpcUrl ? { rpcUrl } : {}) });
-        out.write(json ? `${JSON.stringify(status, null, 2)}\n` : `${parts.formatWalletStatus(status).trimEnd()}\n`);
+        const status = await reader.readWalletStatus({ keyFile: paths.keyFile, rulesPath: paths.rulesFile, spendDir: paths.spendDir, ...(rpcUrl ? { rpcUrl } : {}) });
+        out.write(json ? `${JSON.stringify(status, null, 2)}\n` : `${reader.formatWalletStatus(status).trimEnd()}\n`);
         return status.problems.length > 0 || status.rails.some((r) => r.balance === null) ? 2 : 0;
     }
     catch (e) {

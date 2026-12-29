@@ -28,7 +28,8 @@
   },
   "dependencies": {
     "@vet402/middleware": "^0.5.4",
-    "@vet402/sdk": "^0.15.1"
+    "@vet402/sdk": "^0.15.1",
+    "viem": "^2.58.10"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",

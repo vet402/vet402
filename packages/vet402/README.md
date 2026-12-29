@@ -98,7 +98,7 @@ Shows the address, the balance on Base, the limits, what was used in the last 24
 The balance comes from a public Base RPC. Its operator can see your address and IP address. `VET402_PAYMENT_RPC_URL` names another one.
 
 - `npx vet402 wallet backup` shows the recovery words in a terminal used by a person, and refuses anywhere else. Use a window that no AI agent can read, and write the words on paper.
-- `npx vet402 wallet restore` puts the wallet on another computer from the words. The 24-hour total starts again there.
+- `npx vet402 wallet restore` puts the wallet on another computer from the 12 or 24 words, or from a key that starts with `0x`. What you type is not shown, and words are not taken as arguments. A different wallet that is already there stays as it is. The 24-hour total starts again there.
 
 ## Seller: lint your own URL in CI
 
