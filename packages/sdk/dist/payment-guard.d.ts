@@ -192,8 +192,11 @@ export declare function isUnsigned(stored: unknown): boolean;
 export declare function linkRequest(ctx: Pick<GuardContext, "key" | "journal" | "scope">, paidKey: string): void;
 /** Drops what this process remembers, once the caller's own journal has settled the question. An in-flight payment stays. */
 export declare function forgetPayment(ctx: Pick<GuardContext, "key" | "journal" | "scope">): void;
-/** Looks at one earlier payment. Never signs, never reserves. */
-export declare function readEarlierPayment(ctx: GuardContext): Promise<EarlierPayment>;
+/**
+ * Looks at one earlier payment. Never signs, never reserves. With `peek` a payment that the caller chose to repeat stays
+ * remembered: a call that is refused later must leave it as it was.
+ */
+export declare function readEarlierPayment(ctx: GuardContext, peek?: boolean): Promise<EarlierPayment>;
 export type PaymentClaim = {
     /** Writes the record. Called before the wallet signs. Throws when the journal cannot be written. */
     signingEvm(record: Omit<SafePayJournalRecord, "idempotencyKey" | "recordedAt" | "state" | "txHash" | "delivered">): Promise<void>;

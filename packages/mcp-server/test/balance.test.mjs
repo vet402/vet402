@@ -84,4 +84,6 @@ test("the summary names what unfinished payments can still take, and another cha
   const text = balanceShortfallSummary(short);
   assert.match(text, /holds 0\.05 USDC on solana:x, and .* can still take 0\.04 USDC .* can go through without more USDC\.$/);
   assert.doesNotMatch(balanceShortfallSummary({ ...short, held_usdc: "0.00" }), /still take|without more/);
+  // Finished payments do not help when the balance itself is below the price.
+  assert.doesNotMatch(balanceShortfallSummary({ ...short, balance_usdc: "0.01" }), /without more/);
 });

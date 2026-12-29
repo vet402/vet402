@@ -287,8 +287,11 @@ export function forgetPayment(ctx) {
     if (live.get(key)?.inFlight === false)
         live.delete(key);
 }
-/** Looks at one earlier payment. Never signs, never reserves. */
-export async function readEarlierPayment(ctx) {
+/**
+ * Looks at one earlier payment. Never signs, never reserves. With `peek` a payment that the caller chose to repeat stays
+ * remembered: a call that is refused later must leave it as it was.
+ */
+export async function readEarlierPayment(ctx, peek = false) {
     await waitBeforeReadingPaymentStores();
     const own = memoryKey(ctx);
     const alias = aliases.get(own);
@@ -297,11 +300,11 @@ export async function readEarlierPayment(ctx) {
         if (row === undefined)
             aliases.delete(own);
         else
-            return readRow(ctx, alias);
+            return readRow(ctx, alias, peek);
     }
-    return readRow(ctx, own);
+    return readRow(ctx, own, peek);
 }
-async function readRow(ctx, memory) {
+async function readRow(ctx, memory, peek = false) {
     const row = live.get(memory);
     if (row !== undefined && Date.now() - row.atMs > KEEP_MS && !row.inFlight)
         live.delete(memory);
@@ -312,21 +315,22 @@ async function readRow(ctx, memory) {
             if (!ctx.allowRepeatPayment) {
                 return { ok: false, reason: "previous_payment_settled", detail: settledDetail(row.record), record: row.record };
             }
-            live.delete(memory);
+            if (!peek)
+                live.delete(memory);
             return { ok: true, clearedExpired: false };
         }
         const check = row.svm !== null ? await checkSvmPayment(row.svm, ctx.fetch)
             : row.record !== null ? await checkEvmPayment({ record: row.record, profile: ctx.profile, rpcUrl: ctx.rpcUrl, fetch: ctx.fetch })
                 : { kind: "unverified", reason: "journal_record_invalid" };
         if (live.get(memory) !== row)
-            return readRow(ctx, memory);
+            return readRow(ctx, memory, peek);
         if (check.kind === "used") {
             row.settled = true;
             if (row.record !== null && check.txHash !== null)
                 row.record = { ...row.record, txHash: check.txHash };
         }
         const seen = judge(check, row.record, ctx, row.svm !== null ? row.svm.signedAtMs + 180_000 : null);
-        if (seen.ok)
+        if (seen.ok && !(peek && !seen.clearedExpired))
             live.delete(memory);
         const outcome = ledgerOutcomeOf(check);
         if (outcome !== null)
@@ -597,7 +601,9 @@ function refuseShortBalance(pays, balance) {
 }
 /** Checks the earlier payment and takes the request in one step, so two calls cannot both sign. */
 export async function claimPayment(ctx) {
-    const before = live.get(memoryKey(ctx));
+    const own = memoryKey(ctx);
+    const beforeKey = live.has(own) ? own : aliases.get(own) ?? own;
+    const before = live.get(beforeKey);
     const earlier = await readEarlierPayment(ctx);
     if (!earlier.ok)
         return { earlier, claim: null };
@@ -622,8 +628,8 @@ export async function claimPayment(ctx) {
     const memoryRelease = () => {
         if (live.get(memoryKey(ctx)) === row)
             live.delete(memoryKey(ctx));
-        if (before !== undefined && before.settled && !live.has(memoryKey(ctx)))
-            live.set(memoryKey(ctx), before);
+        if (before !== undefined && !live.has(beforeKey))
+            live.set(beforeKey, before);
     };
     const save = async (patch) => {
         if (row.record === null)

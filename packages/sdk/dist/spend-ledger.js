@@ -778,6 +778,8 @@ function reserveFieldsValid(input) {
 }
 /** How long a signed Solana payment counts as open here. Its blockhash is good for 150 blocks. */
 const SVM_OPEN_MS = 120_000;
+/** Reading the balance and waiting for the lock take less. A later time comes from a clock that ran ahead, not from this call. */
+const SETTLED_SINCE_MS = 60_000;
 /**
  * What earlier payments of the same wallet can still take out of a balance that was read at `readAtMs`. Counting them
  * stops a second payment that the wallet cannot cover. A payment that is counted although the balance already shows it
@@ -792,7 +794,7 @@ function heldFromBalance(rows, input, readAtMs) {
             continue;
         const endsAt = row.evm === null ? row.at + SVM_OPEN_MS : Number(row.evm.validBefore) * 1000;
         const open = (row.state === "reserved" || row.state === "unknown") && row.sent !== false && input.nowMs < endsAt;
-        const settledSince = row.state === "settled" && row.updatedAt >= readAtMs;
+        const settledSince = row.state === "settled" && row.updatedAt >= readAtMs && row.updatedAt < readAtMs + SETTLED_SINCE_MS;
         if (open || settledSince)
             held += parseMicrosString(row.amountMicros) ?? 0n;
     }

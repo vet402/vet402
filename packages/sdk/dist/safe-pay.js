@@ -457,7 +457,7 @@ export async function safePay(url, init, options) {
     else {
         // --- 0b. No key: an earlier payment for the same request in this process ---
         // Read before anything else, so a seller that is down or a changed verdict cannot send this job to another seller.
-        const earlier = await readEarlierPayment(await guardFor(original));
+        const earlier = await readEarlierPayment(await guardFor(original), true);
         if (!earlier.ok) {
             previousPayment = earlier.record;
             return stopped(earlier.reason === "previous_payment_settled" ? "already_paid" : "authorization_pending", [earlier.reason, earlier.detail]);

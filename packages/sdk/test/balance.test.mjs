@@ -205,6 +205,14 @@ test("on Solana the token account of the wallet is read", async (t) => {
   assert.deepEqual([r.status, codes(r).includes("balance_unchecked")], ["paid", true], codes(r).join());
 });
 
+test("on Solana the balance is compared without a ledger too", async (t) => {
+  const { w, by } = buyers(t, { rail: "svm", balance: PRICE - 1 });
+  const r = await by.payOrRefuse({ spendLedger: undefined });
+  assert.deepEqual([r.status, w.signs, shortOf(r)?.address], ["refused", 0, w.svm.account.address], codes(r).join());
+  w.balance = PRICE;
+  assert.equal((await by.payOrRefuse({ spendLedger: undefined })).status, "paid");
+});
+
 test("an unfinished Solana payment is taken off the balance for two minutes", async (t) => {
   const { w, by } = buyers(t, { rail: "svm", balance: PRICE, seller: "lost" });
   await by.payOrRefuse({ idempotencyKey: "one" });
@@ -262,6 +270,47 @@ test("a quote stays good after the refusal", async (t) => {
   w.balance = PRICE;
   const paid = await by.buyFindAndBuy({ quoteId });
   assert.deepEqual([paid.status, w.signs], ["paid", 1], codes(paid).join());
+});
+
+test("a payment that finished before the balance was read is not taken off it, also when its clock ran ahead", async (t) => {
+  const { by, w, rows, folder } = buyers(t, { balance: PRICE });
+  await by.pay({ idempotencyKey: "one" });
+  const [row] = rows();
+  let n = 0;
+  for (const [ahead, status] of [[3_600_000, "paid"], [25 * 3_600_000, "paid"], [30_000, "refused"]]) {
+    resetPaymentGuardForTests();
+    const at = Date.now() + ahead;
+    writeFileSync(join(folder.spend, "ledger-v1.json"), JSON.stringify({ version: 1, rulesSeen: false, rows: [{ ...row, at, updatedAt: at }] }), { mode: 0o600 });
+    const r = await by.pay({ idempotencyKey: `ahead ${(n += 1)}` });
+    assert.equal(r.status, status, `${ahead} ${codes(r)}`);
+  }
+  assert.equal(w.signs, 3);
+});
+
+test("a refused repeat leaves the earlier payment remembered, without a ledger and a journal too", async (t) => {
+  const refusals = {
+    balance: [(w) => { w.balance = 0; }, (w) => { w.balance = 5 * PRICE; }],
+    wallet: [(w) => { w.wallet = "decline"; }, (w) => { w.wallet = "sign"; }],
+    verdict: [(w) => { w.decisionDown = true; }, (w) => { w.decisionDown = false; }],
+    seller: [(w) => { w.sellerDown = true; }, (w) => { w.sellerDown = false; }],
+  };
+  for (const name of ["payOrRefuse", "pay", "safePay"]) {
+    for (const [why, [refuse, undo]] of Object.entries(refusals)) {
+      const { w, by } = buyers(t, { balance: 5 * PRICE, seller: "lost", chain: "used" });
+      const buy = (over) => by[name]({ spendLedger: undefined, chainCheckMs: 0, ...over });
+      await buy();
+      w.seller = "ok";
+      refuse(w);
+      await buy({ allowRepeatPayment: true }).catch(() => null);
+      undo(w);
+      const again = await buy();
+      assert.deepEqual([w.signs, again.paymentState], [1, "paid"], `${name} ${why} ${codes(again)}`);
+      assert.ok(codes(again).includes("previous_payment_settled"), `${name} ${why} ${codes(again)}`);
+      assert.equal((await buy({ allowRepeatPayment: true })).paymentState, "paid");
+      assert.equal(w.signs, 2, `${name} ${why}`);
+      resetPaymentGuardForTests();
+    }
+  }
 });
 
 test("the reason is one of the refuse reasons", () => {

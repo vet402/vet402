@@ -1067,6 +1067,8 @@ test("the release check: it passes with the right packages on npm, and stops for
   assert.equal(own.scripts.prepublishOnly, "node scripts/check-release.mjs");
   // The release turns scripts on, which the root .npmrc turns off.
   assert.match(readFileSync(join(HERE, "../../../scripts/release-packages.mjs"), "utf8"), /run\("npm", \["publish", "--ignore-scripts=false", /);
+  // vet402 goes out under next, and gets latest only after the check.
+  assert.match(readFileSync(join(HERE, "../../../scripts/release-packages.mjs"), "utf8"), /pkg\.name === "vet402" \? \["--tag", "next"\][^]*"scripts\/check-release\.mjs", "--latest"[^]*"dist-tag", "add"/);
   const wallet = { ".": "./x.js", "./wallet": "./w.js" };
   const good = {
     "@vet402/sdk": { "0.15.1": { exports: { ".": "./x.js" } }, "0.16.0": { exports: wallet } },

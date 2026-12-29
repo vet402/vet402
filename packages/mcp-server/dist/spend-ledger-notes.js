@@ -103,10 +103,11 @@ const CHAIN_NAMES = {
 export function balanceShortfallSummary(s) {
     const chain = CHAIN_NAMES[s.network];
     const held = Number(s.held_usdc) > 0;
+    const enoughLater = held && Number(s.balance_usdc) >= Number(s.required_usdc);
     return (`Not paid, and nothing was signed. The wallet holds ${s.balance_usdc} USDC on ${chain === undefined ? s.network : `${chain} (${s.network})`}, and this payment needs ${s.required_usdc} USDC. ` +
         (held ? `Payments that have not finished can still take ${s.held_usdc} USDC of the balance. ` : "") +
         `Wallet address: ${s.address}. Ask the owner to add USDC on this network, then call again with the same request. There is no waiting time.` +
-        (held ? " When the payments have finished, the same call can go through without more USDC." : ""));
+        (enoughLater ? " When the payments have finished, which takes 10 minutes at most, the same call can go through without more USDC." : ""));
 }
 export function spendSummaryExtras(input) {
     const { reasonCodes, spendRule, ceiling, spendRuleCapUsd, busyFiles, toolCapFieldName } = input;
