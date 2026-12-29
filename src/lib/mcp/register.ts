@@ -47,6 +47,9 @@ export function listedOutput(schema: z.ZodObject): z.ZodObject {
   return made;
 }
 
+/** SDK（@modelcontextprotocol/server の formatIssue）と同じ書き方。SDK は外に出していない。両方の入口で文が同じかは試験が見る。 */
+const issueLine = (i: z.core.$ZodIssue): string => (i.path.length ? `${i.path.map(String).join(".")}: ${i.message}` : i.message);
+
 const compactOutputs = new Map<string, z.ZodObject>();
 
 /** 短い形の outputSchema。答えに出うる最上位の欄だけを載せ、ほかの欄があれば断る。中の値は、短くする前に全部の schema で検査してある。 */
@@ -136,7 +139,7 @@ export function withToolContract(server: McpServer, state: { sentArguments?: unk
         if (entry.compact) {
           // 短くする前に、/mcp で SDK が行うのと同じ検査を通す（短い形は中の値を見ないため）。
           const checked = listedOutput(config.outputSchema).safeParse(result.structuredContent);
-          if (!checked.success) throw new Error(`Output validation error: Invalid structured content for tool ${name}: ${checked.error.message}`);
+          if (!checked.success) throw new Error(`Output validation error: Invalid structured content for tool ${name}: ${checked.error.issues.map(issueLine).join(", ")}`);
           const short = compactAnswer(name, result.structuredContent, (args ?? {}) as Record<string, unknown>);
           return { structuredContent: short, content: [{ type: "text", text: JSON.stringify(short) }] };
         }

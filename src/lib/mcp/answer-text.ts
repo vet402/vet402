@@ -121,6 +121,7 @@ const SHORT: Record<string, (out: Json) => Json> = {
 const compactMore = (text: string): string =>
   text
     .replace(/^The full answer is in structuredContent and at /, "This is a short form. The full answer: ")
+    .replace(/^The full answer is in structuredContent\. The full record without summary: /, "This is a short form. The full record, which does not compare the pay_to, asset and amount you sent: ")
     .replace(/^The full answer is in structuredContent\. The same ranking: /, "This is a short form. The full rows: ")
     .replace(/^The full answer is in structuredContent\./, "This is a short form.");
 
@@ -131,7 +132,7 @@ export const COMPACT_FIELDS: Readonly<Record<string, readonly string[]>> = {
     "not_in_catalog", "network_unmatched", "delivered_on_network", "other_methods", "alternatives", "verified_pay_to_by_network", "pay_to_flags",
     "next_action", "diagnose_url", "same_resource_listings", "related_listings", "more",
   ],
-  check_after_payment: ["summary", "payment", "payee", "refund_basis", "as_of", "more"],
+  check_after_payment: ["summary", "payment", "payee", "delivery", "refund_basis", "as_of", "more"],
   find_x402_sellers: [
     "note", "known_jobs", "searched_as", "searched_as_note", "words_not_used", "words_not_used_note", "no_match", "excluded_block",
     "sellers", "untested", "more_sellers", "more_sellers_note", "more_sellers_urls", "next_action", "truncated", "more",
@@ -141,14 +142,25 @@ export const COMPACT_FIELDS: Readonly<Record<string, readonly string[]>> = {
 /**
  * 絞った入口（/mcp/pay）の答え。structuredContent と text の両方がこれになる。Claude Code・Codex・VS Code は
  * structuredContent がある時それだけを model に渡すので、text を短くしただけでは文脈は減らない（2026-12-29）。
- * text の短い形に、判定の理由（ALLOW の時も。証拠の URL は record_url の先）と、別の網での配達を足す。
+ * text の短い形に、買う前後の判断に要る欄（ALLOW の時の理由、別の網の配達と BLOCK、届いた網、未購入の出品の説明、配達の記録）を足す。
  */
 export function compactAnswer(tool: string, out: Json, args: Json = {}): Json {
   const short = SHORT[tool]!(out);
   if (tool === "check_x402_seller") {
     if (out.recommendation === "ALLOW") short.reasons = rows(out.reasons, ["code", "text", "effect"], Infinity);
     if (out.delivered_on_network) short.delivered_on_network = out.delivered_on_network;
+    // 別の網の BLOCK は related_listings に出ないので、ALLOW と WARN の答えでも落とさない。
+    const blocked = ((out.same_resource_listings ?? []) as Json[]).filter((r) => r.recommendation === "BLOCK");
+    if (blocked.length > 0 && !short.same_resource_listings) short.same_resource_listings = blocked;
   }
+  if (tool === "find_x402_sellers") {
+    // network は掲載の網。届いた網が違うことがある。未購入の出品は、何を売るかを読んでから選ぶ。
+    const full = (out.sellers ?? []) as Json[];
+    short.sellers = (short.sellers as Json[]).map((r, i) => ({ ...r, ...pick(full[i], ["delivered_by_network", "result_unseen_30d"]) }));
+    short.untested = rows(out.untested, ["url", "price_usd", "network", "seller_description", "seller_description_untrusted"], 10);
+  }
+  // refund_basis.about が delivery を指す。
+  if (tool === "check_after_payment") short.delivery = pick(out.delivery, ["status", "network", "paid_attempts_30d", "delivered_30d", "settled_not_delivered_30d", "record_url"]);
   // 次の一手が、この入口に無い道具を指す時は出さない（summary.next は残る）。
   const next = short.next_action as Json | undefined;
   if (typeof next?.mcp_tool === "string" && !(next.mcp_tool in COMPACT_FIELDS)) delete short.next_action;

@@ -603,7 +603,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "POST",
     path: "/api/mcp/pay",
-    note: "The same hosted MCP server with three tools, also at https://vet402.com/mcp/pay: find_x402_sellers, check_x402_seller and check_after_payment. Verdicts, reasons, limits and errors are the same as at /api/mcp, and calls to either count toward the same limits. structuredContent and the text block hold the same short form, and more says how to get the full answer.",
+    note: "The same hosted MCP server with three tools, also at https://vet402.com/mcp/pay: find_x402_sellers, check_x402_seller and check_after_payment. Verdicts, reasons, limits and errors are the same as at /api/mcp, and calls to either count toward the same limits. structuredContent and the text block hold the same short form, and more says how to get the full answer when REST has it.",
     response: `{
   "jsonrpc": "2.0", "id": 1,
   "result": {

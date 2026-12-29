@@ -63,8 +63,11 @@ const SENT = { network: BASE, pay_to: PAYEE, asset: USDC, amount: "10000" };
 const TX = `0x${"ab".repeat(32)}`;
 const TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
-type Scene = { verdict?: "ALLOW" | "WARN" | "BLOCK"; known?: boolean; down?: boolean };
-function deps({ verdict = "ALLOW", known = true, down = false }: Scene = {}): McpDeps {
+/** elsewhere: 同じ URL の Solana の出品は BLOCK で、Base の掲載に届いた購入は Polygon で払った物。未購入の出品も 1 つある。 */
+type Scene = { verdict?: "ALLOW" | "WARN" | "BLOCK"; known?: boolean; down?: boolean; elsewhere?: boolean };
+const SIBLING = "00000000-0000-4000-8000-000000000002";
+const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+function deps({ verdict = "ALLOW", known = true, down = false, elsewhere = false }: Scene = {}): McpDeps {
   const broken = async () => { throw new Error("db down"); };
   const code = { ALLOW: "l1_delivered", WARN: "l1_stale", BLOCK: "l1_settled_no_delivery" }[verdict];
   const listing = {
@@ -74,9 +77,9 @@ function deps({ verdict = "ALLOW", known = true, down = false }: Scene = {}): Mc
   return {
     omitManualListOnCheck: true,
     now: () => new Date("2026-12-28T00:00:00.000Z"),
-    resolve: down ? broken : async () => ({ resource: known ? { observatory_id: "00000000-0000-0000-0000-000000000001", canonical_url: URL_A, method: "GET" } : null, endpoints: [] }),
-    decide: async () => ({
-      recommendation: verdict, reason_codes: [code],
+    resolve: down ? broken : async () => ({ resource: known ? { ...(elsewhere ? { resource_id: "ab".repeat(32) } : {}), observatory_id: "00000000-0000-0000-0000-000000000001", canonical_url: URL_A, method: "GET" } : null, endpoints: [] }),
+    decide: async (req: { observatoryId?: string }) => ({
+      recommendation: req?.observatoryId === SIBLING ? "BLOCK" : verdict, reason_codes: [code],
       reasons: [{ code, text: `Reason text for ${code}.`, effect: { ALLOW: "none", WARN: "caps_at_warn", BLOCK: "sets_block" }[verdict], max_recommendation: verdict, evidence_status: "none", evidence: [] }],
       facts: { l0: { status: "pass", observed_at: null, dialect: null, fail_reason: null }, l1: { n_attempts: 2, n_delivered: 2, n_settled: 2, last_attempt_at: null }, l2: { status: "undeclared" }, payees: [PAYEE] },
       rules_version: "test", verified_terms: { ...TERMS, purchase_id: "p1", protocol: "x402" },
@@ -87,7 +90,13 @@ function deps({ verdict = "ALLOW", known = true, down = false }: Scene = {}): Mc
     sellerPage: {},
     hostExtras: async () => ({}),
     findAlternatives: down ? broken : async () => ({ fetchedAt: "2026-12-28T00:00:00.000Z", listings: known ? [listing] : [] }),
-    findUntested: async () => [],
+    findUntested: async () => (elsewhere ? [{ ...listing, url: "https://other.example/v1/weather", description: "Hourly weather forecast", observatoryId: SIBLING, resourceKey: "GET other.example/v1/weather" }] : []),
+    ...(elsewhere
+      ? {
+          sameResourceListings: async () => [{ ref: { observatory_id: SIBLING, canonical_url: URL_A, method: "GET", catalog_status: "listed" }, network: SOLANA }],
+          listingDetails: async (ids: readonly string[]) => new Map(ids.map((id) => [id, { declared: null, deliveredByNetwork: { "eip155:137": 9 }, lastDeliveredAt: null }])),
+        }
+      : {}),
     afterPay: () => ({
       now: () => new Date("2026-12-28T00:00:00.000Z"),
       proof: (input: never) =>
@@ -166,13 +175,36 @@ test("check_x402_seller: 判定・理由・次の一手が /mcp と同じで、�
     assert.deepEqual(pay.text, p, "text と structuredContent は同じ");
     assert.ok(JSON.stringify(p).length < JSON.stringify(f).length, name);
     assert.match(String(p.more), /^This is a short form\. .*GET https:\/\/vet402\.com\/api\/v1\/check\?url=/, name);
+    assert.match(String(p.more), /does not compare the pay_to, asset and amount you sent: GET /, name);
     assert.doesNotMatch(JSON.stringify(p), /structuredContent/, name);
   }
 });
 
-test("find_x402_sellers と check_after_payment: 答えが /mcp の text の短い形と同じ", async () => {
+/** /mcp の text の短い形に足した欄。比べる相手は /mcp の structuredContent。 */
+const ADDED: Record<string, (short: Json, full: Json) => void> = {
+  find_x402_sellers: (short, full) => {
+    for (const [list, keys] of [["sellers", ["delivered_by_network", "result_unseen_30d"]], ["untested", ["seller_description", "seller_description_untrusted"]]] as const) {
+      const theirs = full[list] as Json[];
+      (short[list] as Json[]).forEach((row, i) => {
+        for (const k of keys) {
+          assert.deepEqual(row[k], theirs[i]![k], `${list}[${i}].${k}`);
+          delete row[k];
+        }
+      });
+    }
+  },
+  check_after_payment: (short, full) => {
+    const theirs = full.delivery as Json;
+    const keys = ["status", "network", "paid_attempts_30d", "delivered_30d", "settled_not_delivered_30d", "record_url"];
+    assert.deepEqual(short.delivery, Object.fromEntries(keys.map((k) => [k, theirs[k]])));
+    delete short.delivery;
+  },
+};
+
+test("find_x402_sellers と check_after_payment: 足した欄は /mcp の structuredContent と、残りは /mcp の text の短い形と同じ", async () => {
   const cases: [string, string, Scene, Json][] = [
     ["売り手あり", "find_x402_sellers", {}, { query: "weather" }],
+    ["届いた網が違う・未購入もある", "find_x402_sellers", { elsewhere: true }, { query: "weather" }],
     ["売り手なし", "find_x402_sellers", { known: false }, { query: "weather" }],
     ["短い語", "find_x402_sellers", { known: false }, { query: "zz" }],
     ["払った", "check_after_payment", {}, { network: BASE, transaction: TX, url: URL_A }],
@@ -185,8 +217,9 @@ test("find_x402_sellers と check_after_payment: 答えが /mcp の text の短�
     const { more, ...short } = pay.result.structuredContent;
     const { more: _more, ...text } = full.text!;
     void _more;
-    assert.deepEqual(short, text, name);
     assert.deepEqual(pay.text, pay.result.structuredContent, name);
+    ADDED[tool]!(short, full.result!.structuredContent!);
+    assert.deepEqual(short, text, name);
     assert.match(String(more), /^This is a short form\./, name);
     assert.doesNotMatch(JSON.stringify(pay.text), /structuredContent/, name);
   }
@@ -216,14 +249,43 @@ test("壊れた入力と DB の停止: 断りの status・ヘッダ・本文が 
 });
 
 test("短くする前に全部の欄を検査する: 形の壊れた答えは、短くして通さない", async () => {
-  const broken = { ...deps(), decide: async () => ({ ...(await (deps().decide as unknown as () => Promise<Json>)()), rules_version: 7 }) } as unknown as McpDeps;
+  const broken = { ...deps(), decide: async () => ({ ...(await (deps().decide as unknown as () => Promise<Json>)()), rules_version: 7, spending_halted: "no" }) } as unknown as McpDeps;
   setMcpDepsForTest(broken);
+  const said: string[] = [];
   for (const e of ENTRIES) {
     const r = (await send(e, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "check_x402_seller", arguments: { url: URL_A } } })).json!.result as Result;
     assert.equal(r.isError, true, e);
     assert.equal(r.structuredContent, undefined, e);
     assert.match(r.content[0]!.text, /Output validation error/, e);
+    said.push(r.content[0]!.text);
   }
+  assert.ok(said[0]!.split(", ").length > 1 && /rules_version: /.test(said[0]!), said[0]);
+  assert.equal(said[1], said[0], "文は両方の入口で 1 字も違わない");
+});
+
+test("別の網の出品が BLOCK なら、ALLOW と WARN の答えでも same_resource_listings に残る", async () => {
+  for (const verdict of ["ALLOW", "WARN"] as const) {
+    setMcpDepsForTest(deps({ verdict, elsewhere: true }));
+    const [full, pay] = [await call("/api/mcp", "check_x402_seller", { url: URL_A, ...SENT }), await call("/api/mcp/pay", "check_x402_seller", { url: URL_A, ...SENT })];
+    const p = pay.result!.structuredContent!;
+    assert.equal(p.recommendation, verdict);
+    assert.deepEqual((p.same_resource_listings as Json[]).map((r) => [r.network, r.recommendation]), [[SOLANA, "BLOCK"]], verdict);
+    assert.deepEqual(p.same_resource_listings, full.result!.structuredContent!.same_resource_listings);
+  }
+});
+
+test("find: 届いた網が掲載の網と違う時は、届いた網が分かる", async () => {
+  setMcpDepsForTest(deps({ elsewhere: true }));
+  const row = ((await call("/api/mcp/pay", "find_x402_sellers", { query: "weather" })).text!.sellers as Json[])[0]!;
+  assert.deepEqual([row.network, row.delivered_by_network, row.result_unseen_30d], [BASE, { "eip155:137": 9 }, 0]);
+});
+
+test("find: 未購入の出品は、何を売るかの説明と、売り手の文だという印を持つ", async () => {
+  setMcpDepsForTest(deps({ elsewhere: true }));
+  const row = ((await call("/api/mcp/pay", "find_x402_sellers", { query: "weather" })).text!.untested as Json[])[0]!;
+  assert.equal(row.url, "https://other.example/v1/weather");
+  assert.match(String(row.seller_description), /Hourly weather forecast/);
+  assert.equal(row.seller_description_untrusted, true);
 });
 
 test("この入口に無い道具: 呼ばれず、在る場所を言う。つづりの誤りには、ここに在る名前を薦める", async () => {

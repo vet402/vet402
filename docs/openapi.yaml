@@ -2769,7 +2769,7 @@ paths:
         Since 2026-10-28. A Model Context Protocol server over Streamable HTTP.
         `https://vet402.com/mcp` is rewritten to this path. Key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with the /check page). `GET /api/v1/check` and the decision routes have their own count of 1,000. Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
         and `2026-07-28` (stateless, `server/discover`) from the same URL and
-        keeps no session. The body is a single JSON-RPC 2.0 message.
+        keeps no session. The body is a single JSON-RPC 2.0 message. CORS is open to every origin, without credentials.
 
         Tools (each with an `outputSchema`. `readOnlyHint` is true except on
         `request_payment_approval` and `get_payment_approval`, and
@@ -2880,14 +2880,6 @@ paths:
           content:
             application/json:
               schema: { type: object, additionalProperties: true }
-        "403":
-          description: |
-            `forbidden`. The request carries an `Origin` header that is not
-            vet402.com. Requests without `Origin` (server to server) pass.
-            No CORS headers are sent.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "413":
           description: "The body is larger than 64 KB (JSON-RPC error, `error.message` is `request_too_large`)."
           content:
@@ -2949,7 +2941,7 @@ paths:
         Since 2026-12-29. The same server as `POST /api/mcp`, with three tools in `tools/list`:
         `find_x402_sellers`, `check_x402_seller` and `check_after_payment`. Names, arguments, verdicts, reasons,
         `summary`, status codes and limits are the same as there, and calls to either URL count toward the same limits.
-        `structuredContent` and the text block hold the same short form, and `more` says how to get the full answer over REST.
+        `structuredContent` and the text block hold the same short form, and `more` says how to get the full answer over REST when REST has it.
         A tool that is at `https://vet402.com/mcp` and not here answers a JSON-RPC error that names that URL.
       security: []
       requestBody:
