@@ -281,7 +281,7 @@ npx neonctl branches restore main "^self@2026-09-28T09:00:00Z" \
 | `OBSERVATORY_XRPL_SEED` | XRPL (xrpl:0) | L1 実購入・RLUSD（`src/lib/observatory/xrpl402-payer.ts`） | ○ |
 | `REGISTRY_OPERATOR_PRIVATE_KEY` | Base | ERC-8004 Validation Registry への書き込み（`src/lib/chain/registry-hook.ts`）。購入用とは別鍵 | ○ |
 | `TOKYO_OPERATOR_PRIVATE_KEY` | Sepolia（テストネット） | /tokyo の審査ボタン W_op（`src/app/api/tokyo/_lib/env.ts`） | ○ |
-| `VOUCH_PAYER_PRIVATE_KEY` / `VOUCH_SOLANA_PAYER_SECRET_KEY` | EVM / Solana | MCP `pay_if_trusted`・SDK `payOrRefuse` の支払い側（利用者の端末） | × |
+| `VOUCH_PAYER_PRIVATE_KEY`（または `VET402_WALLET_FILE` が指す財布のファイル） / `VOUCH_SOLANA_PAYER_SECRET_KEY` | EVM / Solana | MCP `pay_if_trusted`・SDK `payOrRefuse` の支払い側（利用者の端末） | × |
 | `RWA_ANCHOR_KEY` / `PAYER_PRIVATE_KEY` | Robinhood Chain (4663 / 46630) | `/rwa` のアンカー 1 回・手動支払い 1 回（`packages/rwa/scripts/`） | × |
 | `DEMO_PAYER_PRIVATE_KEY` | EVM | `examples/ethonline-2026-demo` | × |
 | `TOKYO_W_PAY_PRIVATE_KEY` / `TOKYO_K_ATST_PRIVATE_KEY` / `W_ENS_PRIVATE_KEY`（名前は `TOKYO_SELLER_OWNER_KEY_ENV` で差し替え可） | Sepolia | `examples/tokyo-2026-demo` | × |

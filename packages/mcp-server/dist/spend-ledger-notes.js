@@ -14,6 +14,7 @@ export function spendDirEnvMisconfiguredSummary() {
     return SPEND_DIR_ENV_MISCONFIG_NOTICE;
 }
 const INFRA_LINES = {
+    balance_unchecked: "The balance of the wallet was not checked before this payment, because it could not be read from the chain within 3 seconds.",
     spend_ledger_unreadable: "The spend ledger could not be read. The owner should check its file permissions. If the contents are broken, the owner should rename the file aside and restart this MCP server. Totals restart from zero after that.",
     spend_ledger_unwritable: "The spend ledger could not be written. The owner should fix disk space or permissions on the spend directory.",
     spend_ledger_busy: "The spend ledger is busy. Stop other vet402 MCP servers on this machine or wait, then try again.",
@@ -92,6 +93,21 @@ export function spendRuleStoppedNote(spendRule, ceiling, spendRuleCapUsd, reason
         return "Stopped by a rule in the owner's spend-rules file.";
     }
     return "Stopped by the owner's spend-rules file.";
+}
+const CHAIN_NAMES = {
+    "eip155:8453": "Base",
+    "eip155:84532": "Base Sepolia",
+    "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp": "Solana",
+};
+/** What to tell the owner when the wallet holds less than the price. */
+export function balanceShortfallSummary(s) {
+    const chain = CHAIN_NAMES[s.network];
+    const held = Number(s.held_usdc) > 0;
+    const enoughLater = held && Number(s.balance_usdc) >= Number(s.required_usdc);
+    return (`Not paid, and nothing was signed. The wallet holds ${s.balance_usdc} USDC on ${chain === undefined ? s.network : `${chain} (${s.network})`}, and this payment needs ${s.required_usdc} USDC. ` +
+        (held ? `Payments that have not finished can still take ${s.held_usdc} USDC of the balance. ` : "") +
+        `Wallet address: ${s.address}. Ask the owner to add USDC on this network, then call again with the same request. There is no waiting time.` +
+        (enoughLater ? " When the payments have finished, which takes 10 minutes at most, the same call can go through without more USDC." : ""));
 }
 export function spendSummaryExtras(input) {
     const { reasonCodes, spendRule, ceiling, spendRuleCapUsd, busyFiles, toolCapFieldName } = input;

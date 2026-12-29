@@ -7,7 +7,7 @@ export { findAndPay, createFindAndPaySignatureStore, DEFAULT_FIND_AND_PAY_MAX_CA
 export { quoteFindAndBuy, buyFindAndBuy, createFindBuyQuoteStore, createSessionSpendReserve, resolveMaxPerTxUsd, shouldTryNextFindBuyCandidate, type FindAndBuyOptions, type FindAndBuyQuoteOptions, type FindAndBuyQuoteResult, type FindAndBuyResult, type FindBuyQuoteStore, type FindBuySource, type SessionSpendReserve, type FindLeftOut, } from "./find-and-buy.js";
 export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file-spend-ledger.js";
-export { SpendLedgerRefusal, type SpendLedger, type SpendLedgerRow, type SpendLedgerFailureCode, type ApprovalHoldInput, APPROVAL_HOLD_TTL_MS, approvalHoldExpiresAtMs, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, type LedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
+export { SpendLedgerRefusal, spendLedgerCallStart, type SpendLedger, type SpendLedgerCallStart, type SpendLedgerRow, type SpendLedgerFailureCode, type ApprovalHoldInput, APPROVAL_HOLD_TTL_MS, approvalHoldExpiresAtMs, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, type LedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
 export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, paymentRequestKey, type EarlierPaymentQuery, type EarlierPaymentReport, type PaymentState, } from "./payment-guard.js";
 export { acknowledgePayment, recordAnswerSavedPath, type AcknowledgePaymentInput, type RecordAnswerSavedPathInput, } from "./acknowledge-payment.js";
 export { isLocalHost } from "./local-host.js";
@@ -777,4 +777,6 @@ export { checkVet402Resource, type Vet402ResourceCheckOptions, type Vet402Resour
 export { vet402AfterPay, Vet402AfterPayError, type Vet402AfterPayInput, type Vet402AfterPayOptions, type Vet402AfterPayResult, vet402AfterPayWallet, vet402RefundBasis, type Vet402AfterPayWalletInput, type Vet402AfterPayWalletResult, type Vet402PaymentVerdict, type Vet402RefundBasisResult, } from "./after-pay.js";
 export { vet402BeforePay, Vet402BeforePayRefused, BEFORE_PAY_MESSAGE_MAX, type Vet402BeforePayInput, type Vet402BeforePayOptions, } from "./before-pay.js";
 export { vet402BeforePaymentHook, vet402OnPaymentRequested, type Vet402BeforePaymentHookOptions, type Vet402BeforePaymentContext, type Vet402BeforePaymentDecision, type Vet402PaymentPolicy, } from "./before-payment.js";
+export { vet402BeforeSign, type Vet402HttpClient, type Vet402SigningClient } from "./before-sign.js";
 export { installVet402Guard, maybeInstallVet402GuardFromEnv, isVet402GuardEnabled, Vet402GuardBlockedError, } from "./vet402-guard.js";
+export { BALANCE_CHECK_MS, BALANCE_UNCHECKED, type BalanceShortfall, type PayerBalance } from "./wallet-balance.js";

@@ -16,6 +16,7 @@
  * `payOrRefuse` is called as it stands. This file does not sign anything itself
  * and does not touch `account` / `svm` until that call.
  */
+import { spendLedgerCallStart } from "./spend-ledger.js";
 import { appendDecision, DEFAULT_DECISION_STORE, DEFAULT_MAX_PER_TX_USD, payerDecisionUrl, PAY_REFUSE_REASONS, payOrRefuse, SOLANA_MAINNET, } from "./pay-or-refuse.js";
 import { checkEvmPayment, checkSvmPayment, checkSvmTransaction, DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, } from "./payment-guard.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
@@ -871,6 +872,7 @@ async function executePayment(input, fetchImpl, payer, payTo, resourceId, store,
         ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
         ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
         ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
+        ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
         ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
         ...(cap === undefined ? {} : { policy: { maxPerTxUsd: cap } }),
         ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
@@ -888,7 +890,8 @@ async function executePayment(input, fetchImpl, payer, payTo, resourceId, store,
     return { payment, delivered: isDelivered(status, await bodyWithin(answer, DELIVERY_READ_MS)) };
 }
 export async function payChecked(input) {
-    const { result, signed } = await checkAndPay(input);
+    const callStart = input.callStart ?? (input.spendLedger === undefined ? undefined : await spendLedgerCallStart(input.spendLedger));
+    const { result, signed } = await checkAndPay({ ...input, ...(callStart === undefined ? {} : { callStart }) });
     if (signed || result.paymentState !== "not_paid")
         return result;
     const payer = input.svm === undefined ? input.account : input.svm.account;

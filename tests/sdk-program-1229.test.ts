@@ -1,4 +1,4 @@
-// /docs/sdk-program.md の、そのまま動くプログラム（2026-12-29）。頁に載る文字列を取り出し、公開中の @vet402/sdk（vendor の tgz）で、
+// /docs/sdk-program.md の、そのまま動くプログラム（2026-12-29）。頁に載る文字列を取り出し、頁が名指しする版の @vet402/sdk（packages/sdk）で、
 // 別の process として動かす。店・確認役・鎖は公式の x402 の部品（tests/_official-x402-seller.mjs）。外へは何も出ない。
 // 変える所は、並んで走る試験とぶつからない番号の port だけ（上限の試験は maxUsd も）。
 import assert from "node:assert/strict";
@@ -15,6 +15,7 @@ import type * as Sdk from "@vet402/sdk";
 import { SAFE_PAY_ACROSS_PROCESSES, FETCH_WRAPPER, PAY_FUNCTION } from "@/lib/docs/safe-pay-page-text";
 import { renderSdkMarkdown, SDK_PAGE_EXAMPLE } from "@/lib/front-door/sdk-page";
 import { renderSdkProgramMarkdown, RESULT_FACTS } from "@/lib/front-door/sdk-program-page";
+import { linkModules, loadSdk, SDK_DIR, SDK_TYPES } from "./helpers/released-sdk";
 import { createOfficialWorld, relayWorld, SELLER } from "./_official-x402-seller.mjs";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,8 +28,8 @@ const root = mkdtempSync(join(tmpdir(), "sdk-program-"));
 let sdk: typeof Sdk;
 let port = 0;
 before(async () => {
-  sdk = await import("@vet402/sdk");
-  symlinkSync(resolve("node_modules"), join(root, "node_modules"));
+  sdk = await loadSdk();
+  linkModules(root);
   const probe = createServer().listen(0, "127.0.0.1");
   await new Promise((r) => probe.once("listening", r));
   port = (probe.address() as { port: number }).port;
@@ -226,7 +227,7 @@ test("a POST with a body is paid as sent, and the same job with another body doe
 
 test("the program type-checks as written, on the published types", () => {
   const file = resolve("tests/__sdk_program.mts");
-  const options: ts.CompilerOptions = { strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, types: ["node"] };
+  const options: ts.CompilerOptions = { strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext, types: ["node"], paths: SDK_TYPES };
   const host = ts.createCompilerHost(options);
   const { readFile, fileExists, getSourceFile } = host;
   host.readFile = (f) => (f === file ? PROGRAM : readFile(f));
@@ -234,8 +235,8 @@ test("the program type-checks as written, on the published types", () => {
   host.getSourceFile = (f, v, ...rest) => (f === file ? ts.createSourceFile(f, PROGRAM, v) : getSourceFile(f, v, ...rest));
   const program = ts.createProgram([file], options, host);
   assert.deepEqual(ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, " ")), []);
-  assert.ok(program.getSourceFiles().some((f) => f.fileName.startsWith(join(resolve("node_modules"), "@vet402/sdk/"))));
-  const version = JSON.parse(readFileSync("node_modules/@vet402/sdk/package.json", "utf8")).version as string;
+  assert.ok(program.getSourceFiles().some((f) => f.fileName.startsWith(join(SDK_DIR, "dist/"))));
+  const version = JSON.parse(readFileSync(join(SDK_DIR, "package.json"), "utf8")).version as string;
   assert.deepEqual([...PAGE.matchAll(/@vet402\/sdk@(\d+\.\d+\.\d+)/g)].map((x) => x[1]), [version]);
 });
 

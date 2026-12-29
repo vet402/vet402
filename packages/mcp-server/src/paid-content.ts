@@ -251,15 +251,16 @@ export function answerKind(input: { status: number | null; bytes: number; reason
   return input.contentTypeMismatch === true ? "other_type" : "arrived";
 }
 
-/** When an earlier payment's answer never reached the MCP caller (stdio ack missing). */
+/** The earlier payment went through and the seller answered, but the answer did not reach the caller of this server. */
 export function answerNotDeliveredSummary(url: string, savedPath?: string | null): string {
   const saved =
     typeof savedPath === "string" && savedPath.length > 0 ? ` The answer is saved at ${savedPath}.` : "";
-  return `An earlier call paid ${url}, and its answer did not reach you. This call signed nothing.${saved} To buy it again, pass allow_repeat_payment: true.`;
+  return `An earlier call paid ${url}, and its answer did not reach you. This call signed nothing.${saved} To buy it again, pass allow_repeat_payment: true. The money moved and that earlier call already paid for this request, so do that only when the user wants to buy it again.`;
 }
 
-function reasonMentionsAnswerNotDelivered(codes: readonly string[]): boolean {
-  return codes.some((c) => String(c).includes("answer_not_delivered"));
+/** Read from the reason codes, or from the record on a path that has no codes. Both say the same state. */
+function earlierAnswerNotDelivered(codes: readonly string[], record: { answerPending?: unknown } | null): boolean {
+  return record?.answerPending === true || codes.some((c) => String(c).includes("answer_not_delivered"));
 }
 
 /** The wallet was asked and gave an error, so this server holds no signature. */
@@ -283,8 +284,9 @@ export function moneySummary(input: {
 }): string {
   const { state, answer, url, earlier, status } = input;
   const codes = input.reasonCodes ?? [];
-  if (earlier && state === "paid" && reasonMentionsAnswerNotDelivered(codes)) {
-    return answerNotDeliveredSummary(url);
+  const record = (input.previousPayment ?? null) as { answerPending?: unknown; answerSavedPath?: unknown } | null;
+  if (earlier && state === "paid" && earlierAnswerNotDelivered(codes, record)) {
+    return answerNotDeliveredSummary(url, typeof record?.answerSavedPath === "string" ? record.answerSavedPath : null);
   }
   if (codes.includes("journal_unreadable")) {
     return (

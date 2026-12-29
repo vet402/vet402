@@ -134,7 +134,9 @@ test("every vet402.com URL in a snippet is a route or page in this repo", () => 
 // 71edddbe7ea50e78d101177a437e45b80ee06293) so installs accept @vet402/sdk 0.10.0. Bump this constant with the next publish.
 // 0.1.11 adds static audit rules payto_from_request and price_from_request.
 // 0.1.12 takes @vet402/sdk 0.13.0. On 2026-12-23 npm still answered 0.1.10.
-const VET402_ON_NPM = "0.1.12";
+// 0.1.13 takes @vet402/sdk 0.15.1. On 2026-12-28 npm still answered 0.1.12, so npm gets it before this page does.
+// 0.2.0 takes @vet402/sdk 0.16.0 and adds setup and wallet. npm gets it before this page does.
+const VET402_ON_NPM = "0.2.0";
 
 test("the vet402 package in the repo is the version on npm", () => {
   assert.equal(JSON.parse(read("packages/vet402/package.json")).version, VET402_ON_NPM);

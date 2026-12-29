@@ -10,10 +10,10 @@ const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("stdio MCP tool count matches packages/mcp-server/src/index.ts registration", () => {
   const src = readFileSync(join(PKG, "src", "index.ts"), "utf8");
-  const names = [...src.matchAll(/server\.tool\(\s*\n?\s*"([a-z0-9_]+)"/g)].map((m) => m[1]);
-  assert.equal(names.length, 11);
+  const names = [...src.matchAll(/server\.(?:tool|registerTool)\(\s*\n?\s*"([a-z0-9_]+)"/g)].map((m) => m[1]);
+  assert.equal(names.length, 12);
   const readme = readFileSync(join(PKG, "README.md"), "utf8");
-  assert.match(readme, /Eleven tools/);
+  assert.match(readme, /Twelve tools/);
   const rootReadme = readFileSync(join(ROOT, "README.md"), "utf8");
-  assert.match(rootReadme, /stdio server `@vet402\/mcp-server` exposes 11 tools/);
+  assert.match(rootReadme, /stdio server `@vet402\/mcp-server` exposes 12 tools/);
 });

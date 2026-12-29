@@ -11,6 +11,7 @@ import { addUtcWeeks, utcDay, utcWeekStart } from "@/lib/api/keyless-week";
 import { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
 import { rowsOf } from "@/lib/settlements/upsert";
+import { entryClient, entryStepsEnabled, recordFirstCallOfWeek } from "@/lib/kpi/entry-counts";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 import { recordKeylessDecisionCaller } from "@/lib/api/weekly-pro-meter";
@@ -162,10 +163,19 @@ async function upsertCallerDay(
   );
 }
 
+/** 今週の行がまだ無いか。同じ呼び手の最初の 2 回が同時に来ると、2 と数えることがある。 */
+async function isNewThisWeek(db: NonNullable<ReturnType<typeof getDb>>, weekStart: string, callerHash: string): Promise<boolean> {
+  const rows = rowsOf(
+    await db.execute(sql`SELECT 1 FROM keyless_caller_days WHERE week_start = ${weekStart}::date AND caller_hash = ${callerHash}::text LIMIT 1`),
+  );
+  return rows.length === 0;
+}
+
 export async function recordKeylessCallerVisit(
   ip: string,
   userAgent: string,
   now: Date = new Date(),
+  first?: { entry: string; client: string },
 ): Promise<void> {
   const db = getDb();
   if (!db) return;
@@ -186,7 +196,9 @@ export async function recordKeylessCallerVisit(
     const digestNext = callerDigest(saltNext, ip, userAgent);
     const bitsNext = bloomBits(digestNext);
     await insertCarryBits(db, nextWeek, bitsNext);
+    const firstOfWeek = first !== undefined && (await isNewThisWeek(db, weekStart, callerHash));
     await upsertCallerDay(db, weekStart, callerHash, day, isReturning);
+    if (first && firstOfWeek) await recordFirstCallOfWeek(first.entry, first.client, isReturning, now);
   } catch (error) {
     if (isMissingSchemaError(error)) return;
     throw error;
@@ -207,15 +219,17 @@ export async function keylessDailyIpHash(ip: string, at = new Date()): Promise<s
   }
 }
 
-/** Schedule a keyless check/decision visit count (no IP/UA stored). */
-export function scheduleKeylessCallerRecord(headers: Headers): void {
+/** Schedule a keyless check/decision visit count (no IP/UA stored). 旗が入の時は「週の最初の口」も日の合計に足す。
+ * entry を渡さないのは /mcp と resources/{id}/decision の 2 つで、MCP の客が必ず送る Accept で分ける。 */
+export function scheduleKeylessCallerRecord(headers: Headers, entry?: string): void {
   try {
     if (!isCountableCaller(headers)) return;
     const ip = getClientIp(new Request("https://vet402.com/", { headers })) ?? "unknown";
     const ua = (headers.get("user-agent") ?? "").slice(0, 512);
+    const first = entryStepsEnabled() ? { entry: entry ?? (headers.get("accept")?.includes("text/event-stream") ? "mcp" : "decision"), client: entryClient(headers) } : undefined;
     runAfterResponse(() =>
       Promise.all([
-        recordKeylessCallerVisit(ip, ua),
+        recordKeylessCallerVisit(ip, ua, undefined, first),
         // 日ごとの分布。unknown は1人にまとまって上限の当たり方を偽るので数えない。IP は渡してハッシュし、保存しない。
         ip === "unknown" ? Promise.resolve() : recordKeylessDecisionCaller(ip),
       ]).catch(logAndSwallowSafe("keyless_callers.record")),

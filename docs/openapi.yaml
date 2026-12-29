@@ -2768,7 +2768,7 @@ paths:
       summary: Hosted MCP server (Streamable HTTP, stateless). Public URL https://vet402.com/mcp
       description: |
         Since 2026-10-28. Key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with the /check page). `GET /api/v1/check` and the decision routes have their own count of 1,000. Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
-        and `2026-07-28` (stateless, `server/discover`) from the same URL. CORS is open to every origin, without credentials.
+        and `2026-07-28` (stateless, `server/discover`) from the same URL. `initialize` returns an `Mcp-Session-Id` that is used only for counting. CORS is open to every origin, without credentials.
 
         Tools (`readOnlyHint` is true except on
         `request_payment_approval` and `get_payment_approval`, and

@@ -55,7 +55,7 @@ test("the SDK description names independent checks, and the footer Use column li
   const pkg = JSON.parse(read("packages/sdk/package.json")) as { description: string };
   assert.equal(
     pkg.description,
-    "Independent checks for x402 sellers. Read a measured decision before a payment, or let payOrRefuse pay on a supported chain only after every check passes.",
+    "Check an x402 seller before paying: independent trust and reputation records. payOrRefuse pays on a supported chain only after every check passes.",
   );
   const footer = read("src/components/site/SiteFooter.tsx");
   assert.match(footer, /label: "Sellers", href: "\/sellers"/);
