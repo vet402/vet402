@@ -7352,7 +7352,7 @@
         }
       ],
       "mcp": {
-        "description": "Before your agent pays an x402 URL, see what vet402 recorded when it paid that seller and whether the response came back.",
+        "description": "Before you pay an x402 URL, check what vet402 recorded when it paid: did the response come back?",
         "icon": {
           "mimeType": "image/png",
           "sizes": [
@@ -7360,17 +7360,17 @@
           ],
           "src": "https://vet402.com/brand/icon-512.png"
         },
-        "registryName": "com.vet402/vet402",
+        "registryName": "com.vet402/x402-seller-check",
         "remote": {
           "type": "streamable-http",
           "url": "https://vet402.com/mcp"
         },
         "repository": {
-          "directory": "packages/mcp-server",
+          "subfolder": "src/lib/mcp",
           "url": "https://github.com/vet402/vet402"
         },
         "serverVersion": "1.0.2",
-        "title": "vet402",
+        "title": "vet402 x402 seller check",
         "websiteUrl": "https://vet402.com/docs/mcp"
       },
       "paySh": {
