@@ -10,7 +10,7 @@ export const PAID_NO_RESPONSE_SLUG = "x402-paid-but-no-response";
 export const WHICH_WORK_SLUG = "which-x402-apis-actually-work";
 
 /** 公開の日（UTC の日付）。変える所はここだけ。 */
-const PUBLISHED = "2026-12-28";
+const PUBLISHED = "2026-12-29";
 const link = {
   before: { href: `/blog/${BEFORE_PAYING_SLUG}`, label: "how to check an x402 API before you pay" },
   paid: { href: `/blog/${PAID_NO_RESPONSE_SLUG}`, label: "x402 paid but no response" },

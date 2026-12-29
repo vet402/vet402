@@ -7,14 +7,14 @@
 
 export const SELLER_SAMPLE = {
   /** この時刻に check を呼び、台本も通した。 */
-  checkedAt: "2026-12-28T09:28Z",
+  checkedAt: "2026-12-29T00:01Z",
   url: "https://api.exa.ai/search",
   method: "POST",
   /** 台本に渡す上限（USD）。 */
   capUsd: "0.01",
   recommendation: "ALLOW",
   /** evidence_age.last_delivered_at の日付。30 日を過ぎると答えは WARN（l1_stale）に変わる。 */
-  deliveredOn: "2026-11-28",
+  deliveredOn: "2026-12-28",
   /** 台本が出した行の値。 */
   payTo: "0x6d6E695b09861467c7d462f5AAF31cF3540B9192",
   priceUsd: "0.007",
