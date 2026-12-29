@@ -5,7 +5,7 @@
 //   path_template  型つきの経路（/v1/tokens/:mint）が、聞かれた経路に当てはまる出品
 //   same_host      同じホストの別の URL の出品
 // 判定には使わない。読めないときは空にして、主の答えは落とさない。
-// 判定の語は、経路の近い同じホストの掲載（close）だけに載せる。打ち間違いなら次に引く先はそこなので、払う前に見られるようにする。
+// 判定の語は、経路の近い同じホストの掲載（close）と、経路の型（path_template）だけに載せる。打ち間違いなら次に引く先はそこなので、払う前に見られるようにする。
 // ============================================================
 import { sql } from "drizzle-orm";
 import { usageChainOf } from "@/lib/api/decision-usage";
@@ -37,7 +37,7 @@ export type RelatedListing = {
   last_delivered_at: string | null;
   record_url: string;
   check_url: string;
-  /** 経路の近い同じホストの掲載だけ。その掲載自身の判定。 */
+  /** 経路の近い同じホストの掲載と、経路の型だけ。その掲載自身の判定。 */
   recommendation?: "ALLOW" | "WARN";
 };
 
@@ -106,6 +106,11 @@ export const RELATED_UNCHANGED = "It does not change the answer for the URL you 
 export const isCloseListing = (row: Pick<RelatedListing, "about">): boolean => row.about.startsWith(CLOSE_LEAD);
 /** 記録の無い URL の next に置く。売り手の URL は写さない。 */
 export const CLOSE_PATH_NEXT = "Did you mean the first URL in related_listings? Its path is close to yours. It is a different listing, so open its check_url before you pay it.";
+
+/** 記録の無い URL が、掲載の経路の型に当てはまる時。答えと next に置く（一覧の欄だけでは、記録が在ると気付かれない）。 */
+export const isTemplateListing = (row: Pick<RelatedListing, "relation">): boolean => row.relation === "path_template";
+export const TEMPLATE_ANSWER = "It lists a path pattern this URL fits, in related_listings.";
+export const TEMPLATE_NEXT = "The record of the pattern is in related_listings, with recommendation as the verdict on the pattern. vet402 may have paid it with another value in the path, so it is no verdict on your URL. Open its check_url before you pay.";
 
 function toRelated(relation: RelatedRelation, row: RelatedCandidate, delivery: LastDelivery | null, closest = false): RelatedListing | null {
   const method = row.method.toUpperCase();
@@ -367,6 +372,31 @@ export async function relatedForNoRecord(
       .slice(0, RELATED_LISTINGS_MAX);
   } catch (error) {
     logServerErrorSafe("check_related_no_record", error);
+    return [];
+  }
+}
+
+/**
+ * 掲載はあるが vet402 が 1 度も買っていない URL に、同じホストで届いた事のある別の掲載を添える（2026-12-30）。経路の近い順。
+ * 届いた記録の無い物は出さない（掲載の一覧を増やしても、払う前の助けにならない）。
+ */
+export async function relatedDeliveredOnHost(readers: RelatedListingReaders, url: string): Promise<RelatedListing[]> {
+  const own = canonicalParts(url);
+  if (!own) return [];
+  try {
+    const rows = (await (readers.closeListings ?? readCloseListings)(url)).filter((r) => {
+      const p = canonicalParts(r.url);
+      return p !== null && p.base !== own.base && p.base.split("/")[2] === own.base.split("/")[2];
+    });
+    const latest = new Map<string, LastDelivery>();
+    for (const d of [...(rows.length ? await (readers.lastDeliveries ?? readLastDeliveries)(rows.map((r) => r.observatory_id)) : [])].sort(newestFirst)) {
+      if (!latest.has(d.observatory_id)) latest.set(d.observatory_id, d);
+    }
+    return byCloseness(url, rows.filter((r) => latest.has(r.observatory_id)))
+      .flatMap((r) => toRelated("same_host", r, latest.get(r.observatory_id)!) ?? [])
+      .slice(0, RELATED_LISTINGS_MAX);
+  } catch (error) {
+    logServerErrorSafe("check_related_delivered_host", error);
     return [];
   }
 }

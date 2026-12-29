@@ -248,8 +248,8 @@ function yourValues(c: CallWith, today: string): CallWith {
     body,
     source,
     reason: dated ? `${reason ?? "past_example_date."} ${dated}` : reason,
-    ready: ready === true && !yours,
-    ...(yours ? { ready_with_your_values: true as const } : {}),
+    // 送れるかを言う欄は 1 つだけ（2026-12-30: ready: false と ready_with_your_values: true が並び、送れないと読まれた）。
+    ...(yours ? { ready_with_your_values: true as const } : { ready: ready === true }),
     ...rest,
     declared: { ...c.declared, required: required.map(shown), ...(c.declared.unmarked ? { unmarked: c.declared.unmarked.map(shown) } : {}) },
   };
@@ -268,27 +268,43 @@ const MAX_FILL = 5;
 /** 送る前に入れる物の、名前と置く所。値がもうそろっている場所の入力は入れない。 */
 function toFill(c: CallWith): RequiredInput[] {
   const query = asRecord(c.query);
-  const open = (c.declared?.required ?? []).filter((r) => (r.in === "query" ? !query || !Object.hasOwn(query, r.name) : r.in === "body" ? (c.body ?? null) === null : true));
-  return open.length > 0 ? open : (c.declared?.unmarked ?? []);
+  return (c.declared?.required ?? []).filter((r) => (r.in === "query" ? !query || !Object.hasOwn(query, r.name) : r.in === "body" ? (c.body ?? null) === null : true));
+}
+
+/** 本物の答えの代わりに見本を返す事の多い入力の名。 */
+const SAMPLE_INPUT = /^(?:is[_-]?)?(?:sample|demo|test|dry[_-]?run|mock|sandbox|preview|example)(?:[_-]?mode)?$/i;
+/** 必須でなく、見本を返しそうな入力の名（値が入っている物と、印の無い物）。 */
+export function sampleInputs(c: Pick<CallWith, "query" | "body" | "declared">): string[] {
+  const required = new Set((c.declared?.required ?? []).map((r) => r.name));
+  const names = [...Object.keys(asRecord(c.query) ?? {}), ...Object.keys(asRecord(c.body) ?? {}), ...(c.declared?.unmarked ?? []).map((r) => r.name), ...(c.declared?.optional ?? [])];
+  return [...new Set(names)].filter((n) => SAMPLE_INPUT.test(n) && !required.has(n));
+}
+
+/** 並べただけで必須の印の無い入力。「埋めるまで送れない」とは言わず、要る物だけを選ばせる（241・261）。 */
+function unmarkedText(c: CallWith): string | null {
+  const skip = new Set(sampleInputs(c));
+  const open = (c.declared?.unmarked ?? []).filter((r) => !skip.has(r.name));
+  if (open.length === 0) return null;
+  const names = open.slice(0, MAX_FILL).map((r) => `${r.name} (${r.in})`).join(", ") + (open.length > MAX_FILL ? ` and ${open.length - MAX_FILL} more in declared` : "");
+  return `The seller lists ${names} and does not mark ${open.length === 1 ? "it" : "any of them"} as required. Send ${open.length === 1 ? "it if your job needs it" : "the ones your job needs"}. ready is false because vet402 cannot tell more than that. ${NO_SIGN}`;
 }
 
 /** ready: false の読み方。入れる物が分かれば、その名前と場所を先に言う。 */
 function fillText(c: CallWith): string {
   const fill = c.reason?.startsWith("declaration_unusable") ? [] : toFill(c);
-  if (fill.length === 0) return READY_CANNOT_TELL;
+  if (fill.length === 0) return (c.reason?.startsWith("declaration_unusable") ? null : unmarkedText(c)) ?? READY_CANNOT_TELL;
   const more = fill.length - MAX_FILL;
   const names = fill.slice(0, MAX_FILL).map((r) => `${r.name} (${r.in})`).join(", ") + (more > 0 ? ` and ${more} more in declared` : "");
-  // 必須の印が無い宣言で 2 つ以上ある時は、全部が要るとは言えない。
-  const choose = (c.declared?.required.length ?? 0) === 0 && fill.length > 1;
-  return `${choose ? "Fill in the ones you need" : "Fill in"} before you send: ${names}. ready is false until then. ${NO_SIGN}`;
+  return `Fill in before you send: ${names}. ready is false until then. ${NO_SIGN}`;
 }
 
 /** 値と ready のすぐ前（query の前）に、その読み方を置いた写し。言う事が無ければそのまま。 */
 function aboutValues(c: CallWith): CallWith {
   const about = [
     ...(((c.query ?? null) === null && (c.body ?? null) === null) || (c.source === "seller_declared" && c.declared && c.ready === true) ? [] : [c.source === "purchase" ? PURCHASE_VALUES : EXAMPLE_VALUES]),
-    ...(c.ready === undefined ? [] : [c.ready_with_your_values ? YOURS_MEANS : c.ready ? READY_AS_IS : fillText(c)]),
+    ...(c.ready === undefined && !c.ready_with_your_values ? [] : [c.ready_with_your_values ? YOURS_MEANS : c.ready ? READY_AS_IS : fillText(c)]),
     ...(defaultText(c) ? [defaultText(c)!] : []),
+    ...(sampleInputs(c).length > 0 ? [`Leave ${sampleInputs(c).slice(0, 3).join(" and ")} out for a real answer. By its name it asks for sample data.`] : []),
   ].join(" ");
   if (!about) return c;
   const { method, url, ...rest } = c;

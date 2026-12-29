@@ -100,14 +100,14 @@ test("払っていない試しの日を、払った試しの日と言わない",
   assert.match(s.answer, /no paid attempt here in the last 30 days\. Its last attempt of any kind, paid or not, was on 2026-12-28\./);
 });
 
-test("WARN で比べる条件が無い時は ask_user。条件がある時は今までどおり compare_first", () => {
+test("WARN は、比べる条件が無くても有っても ask_user（2026-12-30: 文が「人に聞け」と言うので do もそろえた）", () => {
   const s = beforePaySummary(warn(), { sent: { network: CELO }, mouth: "rest" });
   assert.equal(s.do, "ask_user");
   assert.match(s.answer, /vet402 says WARN\./);
   assert.match(s.next, /^Hold the payment and ask the person\. reasons says why\./);
   assert.match(s.next, new RegExp(`/api/v1/find\\?q=<what you need>&pay_network=${CELO}&pay_asset=USDC`));
   const vt = { pay_to: PAYEE, amount: "1000", asset: BASE_USDC, network: BASE, decimals: 6, scheme: "exact", verified_at: "2026-12-20T00:00:00.000Z" } as unknown as BeforePayInput["verified_terms"];
-  assert.equal(beforePaySummary(warn({ verified_terms: vt }), { mouth: "rest" }).do, "compare_first");
+  assert.equal(beforePaySummary(warn({ verified_terms: vt }), { mouth: "rest" }).do, "ask_user");
   assert.equal(beforePaySummary(warn({ recommendation: "BLOCK" }), { mouth: "rest" }).do, "do_not_pay");
   // 候補がある時は、探し方の代わりにその欄を言う。送られた網の文字は、形の分かる物だけ写す。
   assert.match(beforePaySummary(warn({ alternatives: [{}] }), { mouth: "rest" }).next, /alternatives lists other sellers with an ALLOW\.$/);

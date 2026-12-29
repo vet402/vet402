@@ -618,7 +618,10 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "honeypot",
    "rug_pull",
    "rug_check",
-   "rug"
+   "rug",
+   "token_scan",
+   "token_check",
+   "token_security"
   ],
   "path": [
    "honeypot",
@@ -627,7 +630,10 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "rug",
    "rug_check",
    "rugcheck",
-   "token_check"
+   "token_check",
+   "token_scan",
+   "scan",
+   "quick"
   ],
   "describes": "honeypot|rug\\b|rug.?pull|token risk|token safety|token structural risk",
   "not_path": []
@@ -641,7 +647,13 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "audio_transcription",
    "transcribe_audio",
    "audio_to_text",
-   "video_to_text"
+   "video_to_text",
+   "whisper",
+   "mp3_to_text",
+   "file_to_text",
+   "voice_to_text",
+   "recording_to_text",
+   "audio_file"
   ],
   "path": [
    "transcript",

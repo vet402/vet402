@@ -91,6 +91,7 @@ const LONE_WORDS: Readonly<Record<string, string>> = {
   flight: "flight status",
   flights: "flight status",
   ip: "ip address",
+  mp3: "transcription",
 };
 /** すぐ後ろの用途を打ち消す語（news not sentiment、email check without a domain）。冠詞などは飛ばして見る。 */
 const NEGATIONS = new Set(["not", "no", "without", "except", "never", "non"]);
@@ -557,15 +558,24 @@ export function unreadWordsOf(q: string, job: ParsedJob): string[] {
   return out.slice(0, MAX_UNREAD);
 }
 
+/** 用途の名に無いが、その用途の売り手の答えに入っている事の多い語。言い換えの例だけに使い、検索の語には読まない。 */
+const NEAR_WORDS: Readonly<Record<string, readonly string[]>> = {
+  liquidity: ["token risk", "token price"],
+  holders: ["token risk"],
+  audio: ["transcription", "speech"],
+  podcast: ["transcription"],
+};
+
 /** 文と語を共有する用途の名前（token holders なら token price と token risk）。言い換えの例に使う。 */
 export function closestJobsOf(q: string, not: readonly string[]): string[] {
   // search・generate などの動作は多くの用途の名に付くので、近さの手がかりにしない。
   const words = new Set(queryTokens(q).filter((t) => !FILLER.has(t)).map(foldToken).filter((t) => !FIND_ACTIONS.has(t)));
   const shares = (phrase: string) => phrase.split(/[ _]/).some((w) => words.has(foldToken(w)));
-  return Object.keys(USE_TOPICS)
+  const near = [...words].flatMap((w) => (Object.hasOwn(NEAR_WORDS, w) ? NEAR_WORDS[w]! : []));
+  const sharing = Object.keys(USE_TOPICS)
     .concat("token price", "weather", "image")
-    .filter((key) => !not.includes(key) && (shares(key) || (USE_TOPICS[key]?.ask ?? []).some(shares)))
-    .slice(0, 4);
+    .filter((key) => shares(key) || (USE_TOPICS[key]?.ask ?? []).some(shares));
+  return [...new Set([...near, ...sharing])].filter((key) => !not.includes(key)).slice(0, 4);
 }
 
 export function termsOfJob(q: string): string[] {
@@ -634,10 +644,21 @@ export function matchNote(match: readonly string[], terms: readonly string[]): {
   return { match_note: `None of your words is in the URL path or description of this row. It is here for ${terms.length > 0 ? terms.join(", ") : "a related use"}, so read seller_description first.` };
 }
 
-/** 頼んだ文の意味のある語のうち、この掲載の道か説明にある語。順位の理由と、絞り込みに使わなかった語の両方が見える。 */
-export function matchWordsOf(q: string, listing: { url: string; description: string | null }): string[] {
-  const has = new Set([...pathWords(listing.url), ...(listing.description ?? "").toLowerCase().split(/[^a-z0-9]+/)].filter(Boolean).map(foldToken));
-  return [...new Set(queryTokens(q))].filter((t) => !FILLER.has(t) && t.length >= 2 && t.length <= 30 && has.has(foldToken(t))).slice(0, MAX_UNREAD);
+/** 語形の違い（addresses と address、screen と screening、transcribe と transcript）を同じ語と読む。表示だけに使い、検索には使わない。 */
+function stemOf(word: string): string {
+  const w = foldToken(word);
+  if (w === "news") return w; // new の複数形ではない
+  if (/^transcri(?:be[sd]?|bing|pts?|ptions?)$/.test(w)) return "transcri";
+  const singular = w.length > 4 && w.endsWith("ies") ? `${w.slice(0, -3)}y` : /(?:ss|sh|ch|x)es$/.test(w) ? w.slice(0, -2) : w.length > 3 && /[^sui]s$/.test(w) ? w.slice(0, -1) : w;
+  const base = singular.replace(/(?:ing|ed)$/, "");
+  const cut = base !== singular && base.length >= 4 ? base.replace(/([b-df-hj-np-rtv-z])\1$/, "$1") : singular;
+  return cut.length > 4 ? cut.replace(/e$/, "") : cut;
+}
+
+/** 頼んだ文の意味のある語のうち、この掲載の道・説明・vet402 の付けた用途の札にある語。順位の理由と、絞り込みに使わなかった語の両方が見える。 */
+export function matchWordsOf(q: string, listing: { url: string; description: string | null; capabilityTags?: readonly string[] | null }): string[] {
+  const has = new Set([...pathWords(listing.url), ...(listing.description ?? "").toLowerCase().split(/[^a-z0-9]+/), ...(listing.capabilityTags ?? []).flatMap((t) => t.toLowerCase().split(/[^a-z0-9]+/))].filter(Boolean).map(stemOf));
+  return [...new Set(queryTokens(q))].filter((t) => !FILLER.has(t) && t.length >= 2 && t.length <= 30 && has.has(stemOf(t))).slice(0, MAX_UNREAD);
 }
 
 const PLAIN_WORD = /^[a-z]{3,20}$/;
@@ -668,3 +689,10 @@ export function wordsInNoRow(unread: readonly string[], matches: readonly (reado
 /** 使わなかった語がある時に、候補より前で言う。候補がその語まで満たすとは限らない。 */
 export const WORDS_NOT_USED_NOTE =
   "vet402 did not filter by the words in words_not_used, so a seller below may not cover them. match on a row lists your words in its URL path or description.";
+
+/** 用途に読んだ語と、読まなかった語の扱い（239）。読まなかった語でも行に在る物は words_not_used に出ないので、ここで言う。 */
+export function queryTermsNote(terms: readonly string[], unread: readonly string[], unused: readonly string[]): { query_terms_note?: string } {
+  const inRows = unread.filter((w) => !unused.includes(w));
+  if (terms.length === 0 || inRows.length === 0) return {};
+  return { query_terms_note: `vet402 searched for ${terms.join(", ")}. It has no use named ${inRows.join(" or ")}, so ${inRows.length === 1 ? "that word" : "those words"} left no seller out. match on a row lists the words of yours it has.` };
+}

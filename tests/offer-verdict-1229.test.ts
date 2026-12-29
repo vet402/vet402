@@ -108,7 +108,10 @@ test("性質: どの判定 × どの条件の組でも、上がらず、下が�
           const word = fit === "mismatch" ? OFFER_MISMATCH : OFFER_NOT_CHECKED;
           assert.deepEqual([out.reason_codes.at(-1), out.reasons.at(-1).code, out.next_action], [word, word, s.next], label);
           assert.notEqual(s.do, "pay", label);
-          assert.equal(s.do === "ask_user", fit === "not_checked", label);
+          // 2026-12-30: 額だけが記録より高い時も、文は「人に聞け」なので do も ask_user（受取先・網・資産が違う時は聞かずに払わない側のまま）。
+          const higher = fit === "mismatch" && s.answer.startsWith("Hold this payment. The amount you sent is higher. ");
+          if (higher) assert.deepEqual([pay_to, amount], [PAY_TO, "7001"], label);
+          assert.equal(s.do === "ask_user", fit === "not_checked" || higher, label);
           assert.equal(/has not checked/.test(s.answer), fit === "not_checked", label);
           if (fit === "not_checked") assert.doesNotMatch(s.answer, /not match|differ|Do not pay/, label);
         }

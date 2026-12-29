@@ -46,7 +46,7 @@ test("vet402 自身の公開の購入: 最初にそう言い、する事は自�
   const asked: unknown[] = [];
   const out = await afterPay({ own: async (q) => (asked.push(q), OWN) });
   assert.deepEqual(asked, [{ network: BASE, tx: TX }]);
-  assert.equal(out.summary.answer, `This transaction is vet402's own purchase of this URL on 2026-11-28, and content came back. Unless your wallet is ${PAYER}, it is not your payment and says nothing about yours.`);
+  assert.equal(out.summary.answer, `0.007 USDC moved on Base. This transaction is vet402's own purchase of this URL on 2026-11-28, and content came back. Unless your wallet is ${PAYER}, it is not your payment and says nothing about yours.`);
   assert.equal(out.summary.do, "find_your_hash");
   assert.ok((SUMMARY_DO as readonly string[]).includes("find_your_hash"));
   assert.match(out.summary.next, /PAYMENT-RESPONSE header.* Do not pay again until you have checked it\.$/);
@@ -56,7 +56,7 @@ test("vet402 自身の公開の購入: 最初にそう言い、する事は自�
   checkAfterPaymentOutput.parse(JSON.parse(JSON.stringify(out)));
   assert.match(answerText("check_after_payment", out as never), /find_your_hash/);
   const tx = shortTxText(await afterPay({ own: async () => OWN, url: null }), { network: BASE, transaction: TX }, null, false);
-  assert.match(tx, /^DO NOT PAY AGAIN YET\. FIND YOUR OWN TRANSACTION HASH\. This transaction is vet402's own purchase of a URL in its catalog on 2026-11-28/);
+  assert.match(tx, /^MONEY MOVED\. DO NOT PAY AGAIN YET\. FIND YOUR OWN TRANSACTION HASH\. 0\.007 USDC moved on Base\. This transaction is vet402's own purchase of a URL in its catalog on 2026-11-28/);
   assert.match((await afterPay({ own: async () => OWN, url: "https://other.example/y" })).summary.answer, /own purchase of a different URL from the one you sent on 2026-11-28/);
   assert.match((await afterPay({ own: async () => ({ ...OWN, delivered: false }) })).summary.answer, /and vet402 does not count it as delivered\./);
 });

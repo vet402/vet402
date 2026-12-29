@@ -82,7 +82,7 @@ test("払う前の要約: do は判定と、渡された条件の照合で決ま
     ["4 つとも合う", record(), { sent: SENT }, "pay"],
     ["網は slug、アドレスは大文字小文字違い", record(), { sent: { ...SENT, network: "base", asset: USDC.toLowerCase() } }, "pay"],
     ["前より安い", record(), { sent: { ...SENT, amount: "9999" } }, "pay"],
-    ["前より高い", record(), { sent: { ...SENT, amount: "10001" } }, "compare_first"],
+    ["前より高い", record(), { sent: { ...SENT, amount: "10001" } }, "ask_user"],
     ["条件なし", record(), {}, "compare_first"],
     ["上限の引数が使われていない", record(), { sent: SENT, unusedLimit: true }, "compare_first"],
     ["受取先が違う", record(), { sent: { ...SENT, pay_to: OTHER } }, "do_not_pay"],
@@ -90,7 +90,7 @@ test("払う前の要約: do は判定と、渡された条件の照合で決ま
     ["その網で確かめた受取先が無い", record(), { sent: { ...SENT, network: "eip155:137" } }, "ask_user"],
     ["資産が違う", record(), { sent: { ...SENT, asset: OTHER } }, "compare_first"],
     ["確かめた条件が無い", record({ verified_terms: null, verified_pay_to_by_network: [] }), { sent: SENT }, "ask_user"],
-    ["WARN", record({ recommendation: "WARN" }), { sent: SENT }, "compare_first"],
+    ["WARN", record({ recommendation: "WARN" }), { sent: SENT }, "ask_user"],
     ["WARN で受取先が違う", record({ recommendation: "WARN" }), { sent: { ...SENT, pay_to: OTHER } }, "do_not_pay"],
     ["最新の支払いが失敗", record({ recommendation: "WARN", reason_codes: ["l1_latest_failed"] }), { sent: SENT }, "do_not_pay"],
     ["BLOCK", record({ recommendation: "BLOCK" }), { sent: SENT }, "do_not_pay"],
@@ -225,7 +225,7 @@ test("払う前の要約: 額は、網と資産の桁をそろえてから比べ
     const s = beforePaySummary(input, { sent: { network, pay_to: payee, asset: sentAsset, amount } });
     return [s.do, s.money!.amount_vs_last_price, /higher|went up/.test(s.answer + s.next)];
   };
-  const same = ["pay", "same", false], lower = ["pay", "lower", false], higher = ["compare_first", "higher", true], none = ["ask_user", "not_compared", false];
+  const same = ["pay", "same", false], lower = ["pay", "lower", false], higher = ["ask_user", "higher", true], none = ["ask_user", "not_compared", false];
   for (const [network, asset, unit] of [["eip155:8453", USDC, 10n ** 4n], ["eip155:56", USD1, 10n ** 16n], ["eip155:137", JPYC, 10n ** 16n]] as const) {
     const at = on(network, asset, PAYEE);
     assert.deepEqual(at(String(unit)), same, network);
@@ -344,7 +344,7 @@ test("Hedera と XRPL: 比べろと言わず、人に聞かせる。届いた記
   const onHedera = record({ verified_terms: hedera, verified_pay_to_by_network: [{ network: hedera.network, pay_to: hedera.pay_to }] });
   const sent = { network: hedera.network, pay_to: hedera.pay_to, asset: hedera.asset, amount: "10000000" };
   const bare = beforePaySummary(onHedera);
-  assert.equal(bare.do, "compare_first");
+  assert.equal(bare.do, "ask_user");
   assert.match(bare.next, /cannot be compared.*Hold the payment and ask the person/);
   const NOT_COMPARED = /^Ask your user before you pay this offer\. vet402 has not checked it: it cannot compare amounts on Hedera or XRPL\. /;
   const h = beforePaySummary(onHedera, { sent });

@@ -3,6 +3,7 @@
 // 中身は名指しの .md の route をそのまま呼ぶ。同じ URL に HTML もあるので、ヘッダだけを「どこにも残さない」に替える。
 // ============================================================
 import * as answerPage from "@/app/blog/md/[slug]/route";
+import * as connect from "@/app/connect.md/route";
 import * as erc8004 from "@/app/erc-8004.md/route";
 import * as errors from "@/app/errors.md/route";
 import * as errorPage from "@/app/errors/md/[slug]/route";
@@ -25,6 +26,7 @@ import { STILL_402_PATH } from "@/lib/x402-errors/still-402";
 export const dynamic = "force-dynamic";
 
 const PAGES: Record<PageWithMd, () => Response | Promise<Response>> = {
+  "/connect": connect.GET,
   "/erc-8004": erc8004.GET,
   "/errors": errors.GET,
   "/integrity": integrity.GET,

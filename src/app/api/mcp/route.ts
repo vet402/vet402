@@ -289,10 +289,13 @@ async function handlePost(request: NextRequest): Promise<Response> {
     if (dailyBlocked) {
       const headers: Record<string, string> = {};
       for (const [k, v] of Object.entries(gate.headers)) headers[k] = v;
-      return NextResponse.json(
-        { jsonrpc: "2.0", id: id ?? null, result: dailyBlocked },
-        { status: 200, headers: { ...NO_STORE, ...headers } },
-      );
+      const message = { jsonrpc: "2.0", id: id ?? null, result: dailyBlocked };
+      // 道具の答えと同じ形で返す。両方を受ける呼び手（MCP の決まり）には、成功と同じ event: message の 1 件。
+      const accept = request.headers.get("accept") ?? "";
+      if (accept.includes("text/event-stream") && accept.includes("application/json")) {
+        return new Response(`event: message\ndata: ${JSON.stringify(message)}\n\n`, { status: 200, headers: { ...NO_STORE, ...headers, "Content-Type": "text/event-stream" } });
+      }
+      return NextResponse.json(message, { status: 200, headers: { ...NO_STORE, ...headers } });
     }
   }
 

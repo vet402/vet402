@@ -46,18 +46,18 @@ const same: SentTerms = { network: BASE, pay_to: PAY_TO, asset: USDC, amount: "7
 test("答えの 1 文目は do と同じ事を言い、判定の語より先に来る", () => {
   const lead: Record<string, RegExp> = {
     pay: /^The network, pay_to and asset you sent match this record, and the amount is (?:the same|lower)\. /,
-    compare_first: /^(?:Compare the (?:402 first|price with your own limit first)|Hold this payment)\. /,
-    ask_user: /^Ask (?:the person first|your user before you pay this offer)\. /,
+    compare_first: /^Compare the (?:402 first|price with your own limit first)\. /,
+    ask_user: /^(?:Ask (?:the person first|your user before you pay this offer)|Hold this payment)\. /,
     do_not_pay: /^Do not pay(?: this offer)?\. /,
   };
   const cases: [string, Partial<BeforePayInput>, SentTerms, boolean?][] = [
     ["pay", {}, same],
     ["compare_first", {}, {}],
-    ["compare_first", {}, { ...same, amount: "9000" }],
+    ["ask_user", {}, { ...same, amount: "9000" }],
     ["compare_first", {}, same, true],
     ["ask_user", { verified_terms: null, verified_pay_to_by_network: [] }, {}],
-    ["compare_first", { verified_terms: { ...TERMS, network: "hedera:mainnet" } }, {}],
-    ["compare_first", { recommendation: "WARN" }, {}],
+    ["ask_user", { verified_terms: { ...TERMS, network: "hedera:mainnet" } }, {}],
+    ["ask_user", { recommendation: "WARN" }, {}],
     ["do_not_pay", { recommendation: "WARN", reason_codes: ["l1_latest_failed"] }, {}],
     ["do_not_pay", { recommendation: "BLOCK" }, {}],
     ["do_not_pay", {}, { ...same, pay_to: OTHER }],
