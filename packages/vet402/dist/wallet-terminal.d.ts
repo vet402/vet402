@@ -26,5 +26,5 @@ export type Session = {
     show(text: string): void;
     hide(): void;
 };
-/** Runs `use` with raw input. The settings and the screen come back on return, on an error and on a signal. */
-export declare function withTerminal<T>(tty: Terminal, use: (session: Session) => Promise<T>): Promise<T>;
+/** Runs `run` with raw input. The settings and the screen come back on return, on an error and on a signal. */
+export declare function withTerminal<T>(tty: Terminal, run: (session: Session) => Promise<T>): Promise<T>;

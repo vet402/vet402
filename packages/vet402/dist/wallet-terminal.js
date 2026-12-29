@@ -52,8 +52,8 @@ export function personTerminal(io) {
     return null;
 }
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"];
-/** Runs `use` with raw input. The settings and the screen come back on return, on an error and on a signal. */
-export async function withTerminal(tty, use) {
+/** Runs `run` with raw input. The settings and the screen come back on return, on an error and on a signal. */
+export async function withTerminal(tty, run) {
     const { input, output } = tty;
     const decoder = new StringDecoder("utf8");
     let shown = false;
@@ -169,7 +169,7 @@ export async function withTerminal(tty, use) {
     try {
         input.setRawMode(true);
         output.write("\x1b[?2004h"); // a paste is marked, so a line break inside it is not Enter
-        return await use(session);
+        return await run(session);
     }
     finally {
         restore();

@@ -48,7 +48,7 @@ export const WALLET_STATUS_TOOL = {
     "When payer_ready is false, reason and how_to_fix say what the owner of the wallet can do.",
     "Funds: USDC on Base only, sent to address.",
   ].join("\n"),
-  inputSchema: {},
+  inputSchema: {} as Record<string, never>,
   outputSchema: OUTPUT_SCHEMA,
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
 };

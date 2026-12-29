@@ -7,7 +7,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 export declare const WALLET_STATUS_TOOL: {
     title: string;
     description: string;
-    inputSchema: {};
+    inputSchema: Record<string, never>;
     outputSchema: {
         payer_ready: z.ZodBoolean;
         reason: z.ZodNullable<z.ZodString>;
