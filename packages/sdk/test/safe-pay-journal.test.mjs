@@ -166,6 +166,16 @@ test("J3 used (no tx named, authorizationState true): the retry signs nothing", 
   assert.equal(w.seen.eip3009.length, 1);
 });
 
+test("J3b used, and the answer did not reach the caller: the reason says so", async () => {
+  const w = chainWorld({ [A]: allow(0) });
+  await safePay(A, undefined, opts(w));
+  await w.journal.put("job-1", { ...(await w.journal.get("job-1")), answerPending: true });
+  const r = await safePay(A, undefined, opts(w));
+  assert.equal(r.status, "already_paid");
+  assert.equal(w.seen.eip3009.length, 1);
+  assert.deepEqual(r.reasonCodes, ["journal_authorization_used:answer_not_delivered"]);
+});
+
 test("J4 unused and inside validBefore: the retry stops with authorization_pending", async () => {
   const w = chainWorld({ [A]: allow(0, { paid: "fail500" }) });
   await safePay(A, undefined, opts(w));

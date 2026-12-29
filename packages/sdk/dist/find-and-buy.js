@@ -9,11 +9,11 @@ import { readFindBuyQuoteLedger } from "./find-buy-ledger-gate.js";
 import { checkVet402Resource } from "./vet402-resource-check.js";
 import { probeSellerQuote402 } from "./find-buy-quote-probe.js";
 import { createFindBuyQuoteStore, QUOTE_TTL_MS, quoteMatchesJob, validateQuoteId, } from "./file-find-buy-quote-store.js";
-import { isSpendRowPending, parseSpendLedgerFile, SpendLedgerRefusal, } from "./spend-ledger.js";
+import { isSpendRowPending, parseSpendLedgerFile, SpendLedgerRefusal, spendLedgerCallStart, } from "./spend-ledger.js";
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
-import { DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, reconcileSpendLedgerRow, reportLedgerJob } from "./payment-guard.js";
+import { answerNotDeliveredCodes, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, reconcileSpendLedgerRow, reportLedgerJob } from "./payment-guard.js";
 import { findBuyCandidates, MAX_FIND_BUY_CANDIDATES, } from "./find-buy-candidates.js";
 const MAX_CANDIDATES = MAX_FIND_BUY_CANDIDATES;
 const BASE_PROFILE = CHAIN_PROFILES.base;
@@ -45,7 +45,7 @@ function stoppedByEarlierPayment(reason, row, finalUrl) {
         status: "paid_outcome_unknown",
         finalUrl,
         spentUsd: 0,
-        reasonCodes: [reason],
+        reasonCodes: [reason, ...(reason === "previous_payment_settled" ? answerNotDeliveredCodes(row) : [])],
         paymentState: reason === "previous_payment_settled" ? "paid" : "may_have_paid",
         quoteBound: true,
         response: null,
@@ -131,6 +131,7 @@ function safePayFieldsForFindBuy(url, result) {
         ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
         ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
         ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+        ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
         ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
         ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
@@ -328,6 +329,7 @@ export function resolveFindBuyPayFinish(input) {
             ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
             ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
             ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+            ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
             ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
             ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
         };
@@ -448,6 +450,9 @@ export function shouldTryNextFindBuyCandidate(result, quoteBound, ledgerReservat
     if (result.status === "no_payment_required")
         return false;
     if (result.status === "authorization_pending" || result.status === "already_paid")
+        return false;
+    // The wallet cannot cover it. Whether to add money or to buy something cheaper is for the owner to say.
+    if (result.balance_shortfall !== undefined)
         return false;
     if (result.status === "refused")
         return true;
@@ -683,6 +688,7 @@ export async function buyFindAndBuy(source, options) {
     };
 }
 async function buyOnce(source, options) {
+    const callStart = options.callStart ?? (await spendLedgerCallStart(options.spendLedger));
     let norm;
     try {
         norm = normalizeFindBuySource(source);
@@ -792,6 +798,8 @@ async function buyOnce(source, options) {
         fetch: fetchFn,
         checkTimeoutMs,
         spendLedger: options.spendLedger,
+        callStart,
+        ...(options.checkBalance === true ? { checkBalance: true } : {}),
         ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
         jobKeys: [jobKey],
         network: "base",
@@ -982,6 +990,7 @@ async function buyOnce(source, options) {
                 ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
                 ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
                 ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+                ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
                 ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
                 ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
             };

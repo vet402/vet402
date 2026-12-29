@@ -132,6 +132,54 @@ for (const name of REPEATABLE) {
   }
 }
 
+// A payment that went through is open in one of two ways, and every way to pay with reason codes says which one.
+// payChecked has no reason codes: its refusedBy is already_paid for both.
+const ANSWERS = {
+  "the seller gave no answer": { fields: { delivered: false, answerPending: false }, missed: false },
+  "the answer did not reach the caller": { fields: { delivered: true, answerPending: true, answerSavedPath: "/tmp/answer.bin" }, missed: true },
+};
+for (const [name, entry] of Object.entries(ENTRIES).filter(([name]) => name !== "payChecked")) {
+  for (const rail of entry.rails) {
+    for (const [answer, { fields, missed }] of Object.entries(ANSWERS)) {
+      for (const stop of [null, "sellerDown"]) {
+        test(`${name}, ${rail}, ${stop ?? "no other stop"}, ${answer}: the reason codes or the record say so`, async (t) => {
+          const c = await unclear(t, entry, rail);
+          editRows(c, (rows) => rows.map((row) => ({ ...row, state: "settled", ...fields })));
+          Object.assign(c.w, { chain: "used", seller: "ok", ...(stop === null ? {} : { [stop]: true }) });
+          const r = await entry.call(c);
+          const codes = reasonsOf(r).join(" ");
+          assert.deepEqual([c.w.signs, r.paymentState], [1, "paid"], codes);
+          assert.equal(codes.includes("answer_not_delivered") || r.previousPayment?.answerPending === true, missed, codes);
+          if (stop === null) assert.equal(codes.includes("answer_not_delivered"), missed, codes);
+          if (r.previousPayment) assert.equal(r.previousPayment.answerSavedPath, fields.answerSavedPath);
+        });
+      }
+    }
+  }
+}
+
+for (const hold of [true, false]) {
+  test(`payOrRefuse without a spend ledger, answer ${hold ? "not delivered" : "delivered"}`, async (t) => {
+    t.after(resetPaymentGuardForTests);
+    resetPaymentGuardForTests();
+    const w = Object.assign(earlierPaymentWorld({ rail: "evm" }), { chain: "used", seller: "ok" });
+    const buy = () => payOrRefuse({ payee: w.payee, resource: URL_A, amountUsd: 0.01, ...w.payer, fetch: w.fetch, chainCheckMs: 0, holdUntilAcknowledged: hold });
+    assert.equal((await buy()).status, "paid");
+    const r = await buy();
+    if (!hold) return assert.deepEqual([w.signs, r.status], [2, "paid"]);
+    assert.deepEqual([w.signs, r.paymentState, r.decision.reason_codes.slice(-2)], [1, "paid", ["previous_payment_settled", "answer_not_delivered"]]);
+  });
+}
+
+for (const [answer, { fields, missed }] of Object.entries(ANSWERS)) {
+  test(`findEarlierPayment, svm, ${answer}: the reason codes say so`, async (t) => {
+    const c = await unclear(t, ENTRIES.payOrRefuse, "svm");
+    editRows(c, (rows) => rows.map((row) => ({ ...row, state: "settled", ...fields })));
+    const r = await findEarlierPayment({ url: URL_A, payer: null, fetch: c.w.fetch, spendLedger: c.ledger, svmRpcUrl: c.w.svm.rpcUrl });
+    assert.deepEqual([r.paymentState, r.reasonCodes?.join(" ").includes("answer_not_delivered")], ["paid", missed], JSON.stringify(r));
+  });
+}
+
 test("a ledger that holds only an approval request is not_paid", async (t) => {
   const c = await unclear(t, ENTRIES.payOrRefuse, "evm");
   editRows(c, ([row]) => [{ ...row, id: crypto.randomUUID(), kind: "approval_hold", state: "reserved", amountMicros: "0", evm: null }]);
@@ -289,7 +337,7 @@ test("a second quote for a job whose answer waits for its acknowledgement says p
   const two = await quoteFindAndBuy(JOB, held());
   assert.equal((await buyFindAndBuy(JOB, { ...held(), quoteId: one.quoteId })).paymentState, "paid");
   const r = await buyFindAndBuy(JOB, { ...held(), quoteId: two.quoteId });
-  assert.deepEqual([c.w.signs, r.status, r.paymentState, r.reasonCodes], [1, "paid_outcome_unknown", "paid", ["previous_payment_settled"]]);
+  assert.deepEqual([c.w.signs, r.status, r.paymentState, r.reasonCodes], [1, "paid_outcome_unknown", "paid", ["previous_payment_settled", "answer_not_delivered"]]);
   assert.equal(r.previousPayment.nonce, ledgerRows(folder.spend)[0].evm.nonce);
 });
 

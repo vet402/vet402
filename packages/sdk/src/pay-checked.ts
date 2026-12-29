@@ -16,6 +16,7 @@
  * `payOrRefuse` is called as it stands. This file does not sign anything itself
  * and does not touch `account` / `svm` until that call.
  */
+import { spendLedgerCallStart } from "./spend-ledger.js";
 import {
   appendDecision,
   DEFAULT_DECISION_STORE,
@@ -102,6 +103,8 @@ export type PayCheckedInput = {
   maxResponseBytes?: number;
   responseBodyTimeoutMs?: number;
   spendLedger?: import("./spend-ledger.js").SpendLedger;
+  /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+  callStart?: import("./spend-ledger.js").SpendLedgerCallStart;
   /**
    * Where the record of a signed payment is kept for retries from another process that pass no `idempotencyKey`.
    * With `idempotencyKey`, `store` already does that.
@@ -1097,6 +1100,7 @@ async function executePayment(
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
     ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
     ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
+    ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
     ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),
     ...(cap === undefined ? {} : { policy: { maxPerTxUsd: cap } }),
     ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
@@ -1115,7 +1119,8 @@ async function executePayment(
 }
 
 export async function payChecked(input: PayCheckedInput): Promise<PayCheckedResult> {
-  const { result, signed } = await checkAndPay(input);
+  const callStart = input.callStart ?? (input.spendLedger === undefined ? undefined : await spendLedgerCallStart(input.spendLedger));
+  const { result, signed } = await checkAndPay({ ...input, ...(callStart === undefined ? {} : { callStart }) });
   if (signed || result.paymentState !== "not_paid") return result;
   const payer = input.svm === undefined ? input.account : input.svm.account;
   let address: string | null = null;

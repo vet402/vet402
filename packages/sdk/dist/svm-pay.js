@@ -188,6 +188,7 @@ export async function executeSvmPayment(args) {
     const signingInfo = {
         memo, recentBlockhash, payer: payerAddress,
         messageB64: toBase64(messageBytes), lastValidBlockHeight: latest.lastValidBlockHeight, signedSlot: latest.slot,
+        tokenAccount: createSplTokenLite(web3).getAssociatedTokenAddressSync(new web3.PublicKey(accept.asset), new web3.PublicKey(payerAddress)).toBase58(),
     };
     await args.onSigning?.(signingInfo);
     // ここが「署名が存在する」唯一の行。プロパティ参照は 1 回だけに保つ（テストの Proxy は参照を数える）。

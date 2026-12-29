@@ -30,13 +30,13 @@ test("vet402/seller re-exports every value export of @vet402/middleware", () => 
 test("package.json declares the three entry points with types", () => {
   const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(pkg.name, "vet402");
-  assert.equal(pkg.version, "0.1.12");
+  assert.equal(pkg.version, "0.2.0");
   assert.equal(pkg.type, "module");
   for (const k of [".", "./buyer", "./seller"]) {
     assert.ok(pkg.exports[k].types, k);
     assert.ok(pkg.exports[k].import, k);
   }
-  assert.deepEqual(pkg.files, ["dist", "README.md"]);
+  assert.deepEqual(pkg.files, ["dist", "npm-shrinkwrap.json", "README.md"]);
 });
 
 test("README leads with the buyer question sentence", () => {

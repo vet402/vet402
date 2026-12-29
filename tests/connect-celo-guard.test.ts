@@ -34,12 +34,16 @@ const required = {
 };
 
 /** Signs one 402 through a client that carries the hook. Returns how many payloads were made and what stopped it. */
-async function sign(answer: () => Response, options: Vet402BeforePaymentHookOptions = {}, resourceUrl = required.resource.url) {
+async function sign(
+  answer: (body: string) => Response,
+  options: Vet402BeforePaymentHookOptions = {},
+  resourceUrl: string | undefined = required.resource.url,
+) {
   const asked: string[] = [];
   const client = new x402Client().register(CELO, new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
-  const fetchImpl = (async (url: string | URL | Request) => {
+  const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
     asked.push(String(url));
-    return answer();
+    return answer(String(init?.body));
   }) as typeof fetch;
   client.onBeforePaymentCreation(vet402BeforePaymentHook({ ...options, fetch: fetchImpl }) as never);
   try {
@@ -88,20 +92,39 @@ test("a payTo, amount or asset mismatch stops before signing and names the reaso
   }
 });
 
-test("no record and an error answer sign by default, and refuse stops them", async () => {
+test("no record and no answer sign by default, and each has its own refuse option, as the page says", async () => {
   const unlisted = verdict(null, accept(null), { not_in_catalog: true });
   const broken = () => new Response("x", { status: 500 });
   assert.equal((await sign(unlisted)).signed, 1);
   assert.equal((await sign(broken)).signed, 1);
   assert.equal((await sign(unlisted, { onUnknown: "refuse" })).signed, 0);
   assert.equal((await sign(broken, { onLookupError: "refuse" })).signed, 0);
+  assert.equal((await sign(unlisted, { onLookupError: "refuse" })).signed, 1);
+  assert.equal((await sign(broken, { onUnknown: "refuse" })).signed, 1);
+  assert.match(celo.CONNECT_CELO_PASSES, /goes ahead when vet402 has no record of the URL, or does not answer\./);
+});
+
+test("payment terms vet402 cannot read stop the payment when it answers for the URL, as the page says", async () => {
+  // The first read carries the terms of the 402. The read of the URL alone carries an empty accept.
+  const termsUnread = (body: string) =>
+    body.includes(PAY_TO) ? Response.json({ error: "invalid_challenge" }, { status: 400 }) : verdict("ALLOW", accept(null))();
+  const r = await sign(termsUnread);
+  assert.equal(r.signed, 0);
+  assert.ok(r.stopped.includes("payment_terms_not_read"), r.stopped);
+  assert.match(celo.CONNECT_CELO_STOPS, /also stops when vet402 answers for the URL and cannot read the payment terms\./);
+});
+
+test("the install line and the keyed step name the SDK version of this repo", () => {
+  const { version } = JSON.parse(read("packages/sdk/package.json")) as { version: string };
+  assert.ok(celo.CONNECT_CELO_INSTALL.includes(`@vet402/sdk@${version} `), celo.CONNECT_CELO_INSTALL);
+  assert.ok(celo.CONNECT_CELO_KEYED_STEPS[2].includes(`@vet402/sdk ${version} or later`), celo.CONNECT_CELO_KEYED_STEPS[2]);
 });
 
 test("the page prints every Celo string, before the chooser", () => {
   const page = read("src/app/connect/page.tsx");
   const section = page.slice(page.indexOf("id={CONNECT_CELO_ID}"), page.indexOf("<ConnectChooser"));
   assert.equal(celo.CONNECT_CELO_ID, "celo");
-  const skip = new Set(["CONNECT_CELO_HOOK_LINE", "CONNECT_CELO_HOOK_LINE_KEYED", "CONNECT_CELO_SDK_KEYED_VERSION"]);
+  const skip = new Set(["CONNECT_CELO_HOOK_LINE", "CONNECT_CELO_HOOK_LINE_KEYED", "CONNECT_CELO_SDK_VERSION"]);
   for (const name of Object.keys(celo)) {
     if (skip.has(name)) continue;
     assert.ok(section.includes(`{${name}`), name);
@@ -134,7 +157,7 @@ test("the monthly count and the verdict words come from their sources", () => {
   assert.doesNotMatch(celo.CONNECT_CELO_VERDICTS, /refuse a WARN/);
   assert.equal(celo.CONNECT_CELO_VERDICTS.includes(VERDICT_WARN_PAYMENT_GUARDS_SENTENCE), false);
   assert.match(celo.CONNECT_CELO_VERDICTS, /lets a WARN pay only when vet402 has delivered terms that match the chosen option\./);
-  assert.match(celo.CONNECT_CELO_PASSES, /onUnknown: "refuse" or onLookupError: "refuse"/);
+  assert.match(celo.CONNECT_CELO_PASSES, /onUnknown: "refuse" to stop when there is no record, and onLookupError: "refuse" to stop when vet402 does not answer/);
 });
 
 test("public English: no we/our/us, dash, semicolon or ', not '", () => {
@@ -216,13 +239,18 @@ test("payee_unverified_on_rail on the chosen option stops before signing", async
   assert.ok(r.stopped.includes("payee_unverified_on_rail"), r.stopped);
 });
 
-test("a resource URL the hook does not look up signs without asking vet402, even with refuse, as the page says", async () => {
-  for (const url of ["http://127.0.0.1/x", "https://vet402.com/x", "ftp://seller.example/x", "not a url"]) {
-    const r = await sign(verdict("BLOCK", accept(true)), { onUnknown: "refuse", onLookupError: "refuse" }, url);
-    assert.equal(r.signed, 1, `${url}: ${r.stopped}`);
+test("a resource URL the hook does not look up is not sent to vet402 and follows onUnknown, as the page says", async () => {
+  for (const url of ["", "http://seller.example/x", "http://127.0.0.1/x", "https://10.0.0.1/x", "https://vet402.com/x", "ftp://seller.example/x", "not a url"]) {
+    const r = await sign(verdict("BLOCK", accept(true)), { onUnknown: "refuse" }, url);
+    assert.equal(r.signed, 0, url);
+    assert.ok(r.stopped.includes("url_not_looked_up"), r.stopped);
     assert.deepEqual(r.asked, [], url);
+    const open = await sign(verdict("BLOCK", accept(true)), {}, url);
+    assert.equal(open.signed, 1, `${url}: ${open.stopped}`);
+    assert.deepEqual(open.asked, [], url);
   }
-  assert.match(celo.CONNECT_CELO_PASSES, /does not ask vet402 when the resource URL is not http or https, cannot be parsed, or points to a local or private host or to vet402\.com/);
+  assert.match(celo.CONNECT_CELO_PASSES, /does not ask vet402 when the resource URL is missing, is not https, cannot be parsed, or points to a local or private host or to vet402\.com\. The payment then goes ahead by default\. Pass onUnknown: "refuse" to stop it\./);
+  assert.doesNotMatch(celo.CONNECT_CELO_PASSES, /goes ahead even with onUnknown/);
 });
 
 test("the alert line names the free limit of the code and the page shows it only while seller watches are open", async () => {

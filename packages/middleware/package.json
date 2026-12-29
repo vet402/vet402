@@ -1,6 +1,6 @@
 {
   "name": "@vet402/middleware",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -64,7 +64,12 @@
     "nextjs",
     "base",
     "onchain",
-    "vet402"
+    "vet402",
+    "reputation",
+    "seller-reputation",
+    "trust",
+    "guard",
+    "payment-guard"
   ],
   "files": [
     "dist",

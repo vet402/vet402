@@ -1,4 +1,4 @@
-import type { SpendLedger } from "@vet402/sdk";
+import type { SpendLedger, SpendLedgerCallStart } from "@vet402/sdk";
 export declare const SPEND_DIR_ENV = "VET402_SPEND_DIR";
 export declare const SPEND_RULES_ENV = "VET402_SPEND_RULES";
 /** Tests only: override `~/.vet402` for default spend-rules and spend-dir paths. Not documented for operators. */
@@ -48,4 +48,8 @@ export declare function resetSpendLedgerEnvForTests(): void;
  */
 export declare function spendLedgerForLookup(env: Record<string, string | undefined>): Promise<SpendLedger | undefined>;
 export declare function spendLedgerSetupFromEnv(env: Record<string, string | undefined>, recordOnly: boolean): Promise<SpendLedgerSetup>;
+/** Taken when a tool call starts, so a payment that finishes while the wallet is read counts as the same purchase. */
+export declare function paymentCallStart(setup: SpendLedgerSetup): Promise<{
+    callStart?: SpendLedgerCallStart;
+}>;
 export declare function getSpendLedgerSetup(env: Record<string, string | undefined>): Promise<SpendLedgerSetup>;

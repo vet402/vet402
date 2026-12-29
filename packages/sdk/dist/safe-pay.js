@@ -35,12 +35,13 @@
  * - With `confirmations` above 0, a paid call waits for that many blocks on the settlement transaction and
  *   reports it in `confirmation`. 0 (default) reads nothing from the chain.
  */
+import { spendLedgerCallStart } from "./spend-ledger.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
 import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { pay } from "./pay.js";
 import { DEFAULT_MAX_PER_TX_USD, spendLedgerRequestKey } from "./pay-or-refuse.js";
-import { DEFAULT_PAYMENT_RPC_URLS, forgetPayment, isUnsigned, linkRequest, paymentRequestKey, readEarlierPayment, } from "./payment-guard.js";
+import { DEFAULT_PAYMENT_RPC_URLS, forgetPayment, isUnsigned, linkRequest, paymentRequestKey, readEarlierPayment, settledDetail, } from "./payment-guard.js";
 import { answerFromBytes, answerReasons, readPaidAnswer } from "./paid-answer.js";
 import { readChallengeHeader } from "./seller-request.js";
 import { decodePaymentRequired, judgeDelivery, readDeclaredOutput } from "./safe-pay-delivery.js";
@@ -351,6 +352,7 @@ function spendFieldsFromPay(result) {
         ...(result.spend_ledger_busy_files !== undefined
             ? { spend_ledger_busy_files: result.spend_ledger_busy_files }
             : {}),
+        ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
         ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
         ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
@@ -372,6 +374,7 @@ export async function safePay(url, init, options) {
     if (new URL(original).protocol !== "https:")
         throw new Error("invalid_url: the seller URL must use https");
     const { maxMicros, maxAttempts, checkTimeoutMs, confirmations, confirmationTimeoutMs } = validateOptions(options);
+    const callStart = options.callStart ?? (options.spendLedger === undefined ? undefined : await spendLedgerCallStart(options.spendLedger));
     const fallback = options.fallback ?? "same-use";
     const onDegraded = options.onDegraded ?? "stop";
     const network = options.network ?? "base";
@@ -440,7 +443,7 @@ export async function safePay(url, init, options) {
                 if (check.txHash !== null && previousPayment.txHash !== check.txHash)
                     previousPayment = { ...previousPayment, txHash: check.txHash };
                 if (options.allowRepeatPayment !== true)
-                    return stopped("already_paid", ["journal_authorization_used"]);
+                    return stopped("already_paid", [settledDetail(previousPayment)]);
             }
             if (check.kind === "unexpired_unused")
                 return stopped("authorization_pending", ["journal_authorization_unexpired"]);
@@ -454,7 +457,7 @@ export async function safePay(url, init, options) {
     else {
         // --- 0b. No key: an earlier payment for the same request in this process ---
         // Read before anything else, so a seller that is down or a changed verdict cannot send this job to another seller.
-        const earlier = await readEarlierPayment(await guardFor(original));
+        const earlier = await readEarlierPayment(await guardFor(original), true);
         if (!earlier.ok) {
             previousPayment = earlier.record;
             return stopped(earlier.reason === "previous_payment_settled" ? "already_paid" : "authorization_pending", [earlier.reason, earlier.detail]);
@@ -544,6 +547,7 @@ export async function safePay(url, init, options) {
             ...(memoryScope === null ? {} : { journalScope: memoryScope }),
             ...(payJournal === null ? {} : { paymentJournal: payJournal }),
             ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
+            ...(callStart === undefined ? {} : { callStart }),
             ...(jobKeys === undefined ? {} : { jobKeys }),
             ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
             fetch: capturingFetch(baseFetch, apiBase, target, checkTimeoutMs, expect, cap),
@@ -592,6 +596,7 @@ export async function safePay(url, init, options) {
     const stoppedByVerdict = first.result.status === "refused" &&
         !first.result.signed &&
         !first.cap.degraded &&
+        first.result.balance_shortfall === undefined &&
         (first.cap.noRecord || firstRec === "WARN" || firstRec === "BLOCK");
     // The seller sent no 402 (an error status, or no answer), so pay() stopped before it asked vet402.
     // Nothing was signed, which is checked here before any alternative is considered.
@@ -684,6 +689,9 @@ export async function safePay(url, init, options) {
                 status = "degraded";
                 break;
             }
+            // The wallet cannot cover it. Whether to add money or to buy something cheaper is for the owner to say.
+            if (r.result.balance_shortfall !== undefined)
+                break;
             // Refused with nothing signed: safe to try the next one.
         }
         for (const { c } of queue)

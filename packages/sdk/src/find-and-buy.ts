@@ -3,6 +3,7 @@
  * GET, no request body, Base USDC only. Buy requires a working spend ledger.
  */
 import { DEFAULT_API_URL } from "./index.js";
+import type { BalanceShortfall } from "./wallet-balance.js";
 import {
   findBuyJobKeySha256,
   jobFingerprintFromKey,
@@ -31,14 +32,16 @@ import {
   isSpendRowPending,
   parseSpendLedgerFile,
   SpendLedgerRefusal,
+  spendLedgerCallStart,
   type SpendLedger,
+  type SpendLedgerCallStart,
   type SpendLedgerRow,
 } from "./spend-ledger.js";
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import type { SessionSpendReserve } from "./session-spend-reserve.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayOptions } from "./safe-pay.js";
 import { CHAIN_PROFILES } from "./chain-profile.js";
-import { DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, reconcileSpendLedgerRow, reportLedgerJob } from "./payment-guard.js";
+import { answerNotDeliveredCodes, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, reconcileSpendLedgerRow, reportLedgerJob } from "./payment-guard.js";
 import {
   findBuyCandidates,
   MAX_FIND_BUY_CANDIDATES,
@@ -100,6 +103,16 @@ export type FindAndBuyOptions = {
   account: SafePayOptions["account"];
   spendDir: string;
   spendLedger: SpendLedger;
+  /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
+  callStart?: SpendLedgerCallStart;
+  /**
+   * Reads the USDC balance of the wallet right before it is asked to sign. When it is below the price, or below the price
+   * plus what earlier payments on `spendLedger` can still take, nothing is signed and nothing is reserved: the reason code
+   * is `payer_insufficient_balance`, and `balance_shortfall` has the figures. The same call can be made again right after
+   * USDC was added. A balance that cannot be read in 3 seconds does not stop the payment, and `balance_unchecked` is among
+   * the reason codes. Default false.
+   */
+  checkBalance?: boolean;
   quoteId?: string;
   maxUsd?: number;
   maxPerTxCeilingUsd?: number;
@@ -132,6 +145,8 @@ export type FindAndBuyResult = {
   spend_rule?: string;
   spend_rule_cap_usd?: number;
   spend_ledger_busy_files?: string[];
+  /** Set with `payer_insufficient_balance`: what the wallet holds and what the payment needs. */
+  balance_shortfall?: BalanceShortfall;
   x402_accept?: SafePayResult["x402_accept"];
   approval_hold_facts?: SafePayResult["approval_hold_facts"];
   protectRefund?: FindAndBuyQuoteResult["protectRefund"];
@@ -172,7 +187,7 @@ function stoppedByEarlierPayment(
     status: "paid_outcome_unknown",
     finalUrl,
     spentUsd: 0,
-    reasonCodes: [reason],
+    reasonCodes: [reason, ...(reason === "previous_payment_settled" ? answerNotDeliveredCodes(row) : [])],
     paymentState: reason === "previous_payment_settled" ? "paid" : "may_have_paid",
     quoteBound: true,
     response: null,
@@ -275,6 +290,7 @@ function safePayFieldsForFindBuy(url: string, result: SafePayResult): Omit<
     ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
     ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
     ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+    ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
     ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
     ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
   };
@@ -497,6 +513,7 @@ export function resolveFindBuyPayFinish(input: {
       ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
       ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
       ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+      ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
       ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
       ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
     };
@@ -618,6 +635,8 @@ export function shouldTryNextFindBuyCandidate(
   if (result.paymentState !== "not_paid") return false;
   if (result.status === "no_payment_required") return false;
   if (result.status === "authorization_pending" || result.status === "already_paid") return false;
+  // The wallet cannot cover it. Whether to add money or to buy something cheaper is for the owner to say.
+  if (result.balance_shortfall !== undefined) return false;
   if (result.status === "refused") return true;
   if (result.status === "failed") return true;
   return false;
@@ -859,6 +878,7 @@ export async function buyFindAndBuy(source: FindBuySource, options: FindAndBuyOp
 }
 
 async function buyOnce(source: FindBuySource, options: FindAndBuyOptions): Promise<FindAndBuyResult> {
+  const callStart = options.callStart ?? (await spendLedgerCallStart(options.spendLedger));
   let norm;
   try {
     norm = normalizeFindBuySource(source);
@@ -957,6 +977,8 @@ async function buyOnce(source: FindBuySource, options: FindAndBuyOptions): Promi
     fetch: fetchFn,
     checkTimeoutMs,
     spendLedger: options.spendLedger,
+    callStart,
+    ...(options.checkBalance === true ? { checkBalance: true } : {}),
     ...(options.holdUntilAcknowledged === true ? { holdUntilAcknowledged: true } : {}),
     jobKeys: [jobKey],
     network: "base" as const,
@@ -1152,6 +1174,7 @@ async function buyOnce(source: FindBuySource, options: FindAndBuyOptions): Promi
         ...(result.spend_rule !== undefined ? { spend_rule: result.spend_rule } : {}),
         ...(result.spend_rule_cap_usd !== undefined ? { spend_rule_cap_usd: result.spend_rule_cap_usd } : {}),
         ...(result.spend_ledger_busy_files !== undefined ? { spend_ledger_busy_files: result.spend_ledger_busy_files } : {}),
+        ...(result.balance_shortfall !== undefined ? { balance_shortfall: result.balance_shortfall } : {}),
         ...(result.x402_accept !== undefined ? { x402_accept: result.x402_accept } : {}),
         ...(result.approval_hold_facts !== undefined ? { approval_hold_facts: result.approval_hold_facts } : {}),
       };

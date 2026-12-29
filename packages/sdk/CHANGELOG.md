@@ -1,7 +1,31 @@
 # @vet402/sdk
 
-## Unreleased (0.15.1)
+## 0.16.0
 
+- New entry `@vet402/sdk/wallet` to read a wallet file on this computer. `readWalletKeyFile` refuses a file that is missing, a link, open to others, or broken. `readWalletStatus` returns the USDC balance on Base, the spending limits, the amount used in the last 24 hours, what can be spent now, and the payments that are not confirmed yet. It signs nothing, takes no lock and changes no file. A value that could not be read is `null`, never 0. `formatWalletStatus` writes the same figures as text.
+- A request that overlaps the same payment on the shared ledger now stops with `previous_payment_settled`. `allowRepeatPayment: true` pays, as before.
+- New for that rule: `spendLedgerCallStart(ledger)` and the option `callStart`, for a caller that does other work before it calls a paying function. A `SpendLedger` of your own can add the optional `listFinishedPayments()`. Without it the times of the two calls are compared.
+- New option `checkBalance` on `payOrRefuse`, `pay`, `safePay`, `findAndPay` and `buyFindAndBuy`: a wallet that holds less USDC than the payment needs is not asked to sign, and the same call goes through right after USDC was added. The reason code is `payer_insufficient_balance`, a new value of `PAY_REFUSE_REASONS`, and `balance_shortfall` has the figures. Default off.
+- `safePay` with `allowRepeatPayment` that is refused before it signs leaves the earlier payment remembered.
+
+## 0.15.1
+
+- The package description, the keywords and the start of the README name what the package does in the words people search for.
+- One rule for a request whose earlier payment is unclear or brought no answer, in every paying function: without `allowRepeatPayment`, the same request with the same `idempotencyKey` is signed again only when the chain shows that the earlier payment expired unused. A purchase that was answered does not hold the next one, so the same call buys again. An earlier payment that holds the request is reported in `paymentState` and `previousPayment`, also when the call stops before its payment step. See "What happened to the money" in the README.
+- A call that stops for an earlier payment has the reason code `answer_not_delivered` next to `previous_payment_settled` when the seller answered and the answer did not reach the caller. Without it the seller gave no complete answer. `previousPayment` from the spend ledger has `answerSavedPath` when the answer was saved.
+- `findAndPay` and `buyFindAndBuy` return the status `paid_outcome_unknown` where an earlier payment for the job stops the call. The status was `refused`. Read `paymentState` and `previousPayment` for the money.
+- An earlier Solana payment on the spend ledger is now looked up on the chain at `svm.rpcUrl`, for at most 20 seconds and 10 pages of the wallet's history. Use an RPC with full history.
+- Upgrade every process that shares one spend ledger folder together, `@vet402/mcp-server` included. The reader leaves out fields that it does not know. A `SpendLedger` of your own can add the optional `listOpenPayments()`.
+- `keyless_daily_limit` and `rate_limited` are named next to `evidence_unavailable` by `payOrRefuse`, `pay`, `safePay`, `findAndPay` and `buyFindAndBuy`. `payChecked` returns the word in `vet402Limit`. Nothing is signed for that URL.
+- `payChecked` takes `apiKey`, applies `rules.maxPerTxUsd` to the price the seller asks for, and names the reason of a refusal in `refusedBy`.
+- `checkVet402Resource` and `vet402BeforePay` take `network` (CAIP-2, or a name such as `base` or `solana`), and `Vet402ResourceCheckResult` has `network`.
+- Adds `vet402BeforeSign(client, http)` for `@x402/fetch` and `@x402/axios` 2.23.0 or later: one line that, together with a fetch that does not follow redirects (`redirect: "error"`, axios `maxRedirects: 0`), asks vet402 about the URL you called before the wallet signs.
+- `vet402BeforePaymentHook` and `vet402OnPaymentRequested` follow `onUnknown` when the 402 has no URL that vet402 can look up: no URL, a URL that is not https, an MCP tool name, a local host or vet402's own API. With the default `"allow"` the payment goes ahead, as before. With `"refuse"` it stops from this version on. If you pay for MCP tools that name no https URL, use `"allow"`. The README says which URL each hook looks up.
+- A 402 with many payment options or a large body is checked by its payment terms. When those are too large to check, or vet402 answers for the URL and cannot read them, nothing is signed. `onLookupError` decides when vet402 does not answer.
+- On a chain that vet402 does not read, a BLOCK of the same URL on another chain stops the signature, unless its only BLOCK reason is `l0_fail`, which is about the listing of one chain.
+- `pay` and `createVet402Fetch`: after the caller's `signal` aborts, the wallet is not asked, and a call that sent no payment ends without waiting for a chain read.
+- New exports: `vet402BeforeSign` (types `Vet402SigningClient` and `Vet402HttpClient`), `spendLedgerRequestKey`, `findBuyJobKeySha256`, `isLocalHost` and the type `Vet402LimitCode`.
+- Types: `refusedBy` of `payChecked` and `FindAndPaySignatureOutcome` have more values, so an exhaustive `switch` over them needs the new cases. `PAY_REFUSE_REASONS` has the new value `answer_not_delivered`, and `safePay` can return `journal_authorization_used:answer_not_delivered` with `already_paid`. New optional fields: `unreadableReason` and `reasonCodes` on `EarlierPaymentReport`, `spendLedger`, `svmRpcUrl` and `jobKeys` on `EarlierPaymentQuery`, `onWalletAsked` on `PayOrRefuseInput`.
 - Seller lint maps Solana v1 network slugs to the same genesis ids as payments.
 - `payChecked` journals the vet402 recommendation (WARN, BLOCK, or unknown) before signing.
 - `pay()` reads the same 402 accept as `payOrRefuse` and refuses when the picked price is above the first protocol-eligible offer.

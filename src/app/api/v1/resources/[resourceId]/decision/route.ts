@@ -28,6 +28,7 @@ import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { lookupCallerMaterial } from "@/lib/decision/lookup-caller";
 import { recordClientUsage } from "@/lib/api/client-usage";
+import { recordRefusedResponse } from "@/lib/kpi/entry-counts";
 import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
@@ -246,6 +247,12 @@ function normalizePayer(raw: string): string | null {
 }
 
 export async function GET(request: NextRequest, context: RouteContext) {
+  const res = await answerDecision(request, context);
+  recordRefusedResponse(request.headers, "decision", res);
+  return res;
+}
+
+async function answerDecision(request: NextRequest, context: RouteContext): Promise<Response> {
   const startedAtMs = Date.now();
   const t0 = performance.now();
   const admitted = await admit(request);
