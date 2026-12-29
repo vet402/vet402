@@ -5,7 +5,7 @@ import { routeIsOff } from "@/lib/docs/off-routes";
 import { SITE_URL } from "@/lib/site-url";
 import type { ApiRoute } from "./api-routes";
 import { API_ROUTES } from "./api-routes.generated";
-import { AFTER_PAY_EXAMPLE_BODY, CHECK_EXAMPLE_URL, EXAMPLE_SELLER_URL, FIND_EXAMPLE_URL } from "./entry";
+import { AFTER_PAY_EXAMPLE_BODY, CHECK_EXAMPLE_URL, CHECK_TEXT_CURL, EXAMPLE_SELLER_URL, FIND_EXAMPLE_URL } from "./entry";
 
 const row = (r: ApiRoute) => `- ${r.method} ${r.path}: ${r.summary}`;
 
@@ -19,7 +19,8 @@ Base URL: ${SITE_URL}. One line per route, from the OpenAPI file. Request and an
 
 ## Start with these
 
-- Check a URL before paying: \`GET ${CHECK_EXAMPLE_URL}\`
+- Check a URL before paying, as a few lines of text: \`${CHECK_TEXT_CURL}\`
+- The same as JSON, or for a URL with a ? or a second //: \`GET ${CHECK_EXAMPLE_URL}\` Add \`&method=<yours>\` for your method.
 - Compare the 402 you hold with that record, before you sign: \`${presignCall({ url: EXAMPLE_SELLER_URL, method: "POST" })}\`. ${PRESIGN_CALL_HOW} summary comes first and says which offers match. Pay when recommendation is ALLOW, accepts[].terms_match is true for the offer you take, and the amount is under your own limit. The signed payment goes in the PAYMENT-SIGNATURE header when that 402 has x402Version 2, and in X-PAYMENT when it has 1.
 - Find a seller for a job: \`GET ${FIND_EXAMPLE_URL}\`. Check the one you pick before you pay.
 - After you paid: \`POST ${SITE_URL}/api/v1/after-pay\` with \`${AFTER_PAY_EXAMPLE_BODY}\`

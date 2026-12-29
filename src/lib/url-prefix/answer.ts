@@ -20,6 +20,8 @@ import { checkApiUrl, type CheckJson } from "@/lib/verdict/fetch-check";
 
 /** 住所の形でない値（空白や文を含むもの）は出さない。 */
 const ADDRESS_RE = /^[A-Za-z0-9:._-]{1,128}$/;
+/** method も目録の値なので、語の形の時だけ出す。 */
+const METHOD_RE = /^[A-Z]{1,10}$/;
 
 const NO_RECORD_LINE = "vet402 has no paid test of this URL to show. This is neither an ALLOW nor a BLOCK.";
 /**
@@ -95,6 +97,8 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
   const match = d.terms && ADDRESS_RE.test(d.terms.payTo) ? matchLine(check.verified_terms) : null;
   const lines = [
     verdictLine(check, dropped),
+    // 掲載の method。別の method で払うと別の出品になる。同じ URL の別の method は、掲載のある時の check の答えに欄が無いので言えない。
+    ...(!check.not_in_catalog && METHOD_RE.test(check.method ?? "") ? [`Method: ${check.method}`] : []),
     `Last delivery: ${check.not_in_catalog ? "none on record" : lastDeliveredLabel(d)}`,
     paidTestsLine(d, check.delivery?.settled_not_delivered ?? 0),
     priceLine(d),
