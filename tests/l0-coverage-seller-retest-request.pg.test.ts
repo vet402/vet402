@@ -113,6 +113,74 @@ if (!TEST_DB) {
     assert.ok(!decision.reason_codes.includes("l0_unverified_not_probed"));
   });
 
+  test("台帳の写し: 決済した購入があれば払わない確認を通り ALLOW、購入なしと evm レーンの写しは測らない", async () => {
+    const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
+    const { loadSellerFacts } = await import("@/lib/decision/seller-facts");
+    const { decidePayer } = await import("@/lib/decision/rules");
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { randomUUID } = await import("node:crypto");
+    const db = getDb()!;
+    await db.execute(
+      sql`TRUNCATE x402_endpoints, x402_catalog_snapshots, x402_l0_probes, x402_delisting_events, x402_l1_purchases`,
+    );
+    const add = async (host: string, source: string, bought: boolean) => {
+      const resourceUrl = `https://${host}.example/v1/data`;
+      const id = randomUUID();
+      await db
+        .insert(schema.x402Endpoints)
+        .values({ id, resourceUrl, resourceKey: `${host}.example/v1/data`, method: "GET", source, network: chain, payTo, status: "active" });
+      if (bought) {
+        await db.insert(schema.x402L1Purchases).values({
+          endpointId: id,
+          status: "settled",
+          payer: PAYER,
+          network: chain,
+          spentUnits: "5000",
+          amountUnits: "5000",
+          attemptedAt: new Date(),
+          txHash: `0x${Buffer.from(host).toString("hex").padEnd(64, "0")}`.slice(0, 66),
+          authNonce: `auth-${host}`,
+          httpStatusPaid: 200,
+          payloadNonEmpty: true,
+          rawResponseMeta: {},
+        });
+      }
+      return { id, resourceUrl };
+    };
+    const ledger = await add("ledger-bought", "vet402_delivery_ledger", true);
+    const ledgerUnbought = await add("ledger-unbought", "vet402_delivery_ledger", false);
+    const evmLane = await add("evm-bought", "vet402_evm_lane", true);
+
+    const verdictOf = async () => {
+      const loaded = await loadSellerFacts(ledger.id);
+      assert.ok(loaded);
+      return decidePayer(loaded.facts, { l0UnverifiedCause: loaded.l0UnverifiedCause ?? null, l1NotCounted: loaded.l1NotCounted });
+    };
+    const before = await verdictOf();
+    assert.equal(before.recommendation, "WARN");
+    assert.ok(before.reason_codes.includes("l0_unverified_not_probed"), before.reason_codes.join(","));
+
+    const seen: string[] = [];
+    await runL0ProbeBatch({
+      tier: "coverage",
+      limit: 20,
+      concurrency: 3,
+      skipPriority: true,
+      fetchImpl: async (url: string) => {
+        seen.push(url);
+        const accepts = [{ amount: "5000", asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", network: chain, payTo }];
+        return new Response(JSON.stringify({ x402Version: 2, accepts }), { status: 402, headers: { "content-type": "application/json" } });
+      },
+    });
+    assert.ok(seen.includes(ledger.resourceUrl), seen.join(","));
+    assert.ok(!seen.includes(ledgerUnbought.resourceUrl), seen.join(","));
+    assert.ok(!seen.includes(evmLane.resourceUrl), seen.join(","));
+    const after = await verdictOf();
+    assert.equal(after.recommendation, "ALLOW", after.reason_codes.join(","));
+  });
+
   test("まだ公開していない購入（blind_until が未来）だけの依頼は測らず、公開の時刻を過ぎたら測る", async () => {
     const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
     const { ensureSellerRetestEndpoint } = await import("@/lib/observatory/seller-retest");
@@ -279,11 +347,10 @@ if (!TEST_DB) {
     assert.equal(summary.probed, 0, "依頼表に無い行は coverage 候補に入らない");
   });
 
-  test("レーン写し 3 種は settled があっても coverage 候補に入らず HTTP を送らない", async () => {
+  test("evm / keeta のレーン写しは settled があっても coverage 候補に入らず HTTP を送らない", async () => {
     const { runL0ProbeBatch } = await import("@/lib/observatory/probe-runner");
     const { EVM_LANE_ENDPOINT_SOURCE } = await import("@/lib/observatory/evm-lane-ingest");
     const { KEETA_LANE_ENDPOINT_SOURCE } = await import("@/lib/observatory/keeta-lane-ingest");
-    const { DELIVERY_LEDGER_ENDPOINT_SOURCE } = await import("@/lib/observatory/delivery-ledger-source");
     const { getDb } = await import("@/lib/db/client");
     const schema = await import("@/lib/db/schema");
     const { sql } = await import("drizzle-orm");
@@ -292,7 +359,6 @@ if (!TEST_DB) {
     const laneSources = [
       ["evm", EVM_LANE_ENDPOINT_SOURCE],
       ["keeta", KEETA_LANE_ENDPOINT_SOURCE],
-      ["delivery", DELIVERY_LEDGER_ENDPOINT_SOURCE],
     ] as const;
     for (const [label, source] of laneSources) {
       await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
@@ -402,6 +468,22 @@ if (!TEST_DB) {
     assert.equal(expAfter, expBefore);
     assert.equal(rollAfter, rollBefore);
     assert.equal(listAfter, listBefore);
+
+    // 台帳の写しの確認の行も日次に入れない（2026-12-29）。
+    const ledgerId = randomUUID();
+    await db.insert(schema.x402Endpoints).values({
+      id: ledgerId,
+      resourceKey: "ledger.example/a",
+      resourceUrl: "https://ledger.example/a",
+      method: "GET",
+      payTo,
+      network: chain,
+      source: "vet402_delivery_ledger",
+      status: "active",
+    });
+    await db.insert(schema.x402L0Probes).values({ endpointId: ledgerId, method: "GET", verdict: "pass", dialect: "v2", probedAt: new Date() });
+    await db.execute(sql`TRUNCATE x402_daily_metrics`);
+    assert.equal(await rollupL0(), rollBefore, "台帳の写しの probe は日次に入らない");
 
     await db.insert(schema.x402L0Probes).values({
       endpointId: cdpId,
