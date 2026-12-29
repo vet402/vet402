@@ -26,7 +26,7 @@ type RegistryServerJson = {
   title: string;
   websiteUrl: string;
   icons: { src: string; mimeType?: string; sizes?: string[] }[];
-  repository: { url: string; source: string; directory?: string };
+  repository: { url: string; source: string; subfolder?: string };
 };
 const REGISTRY = serverJson as RegistryServerJson;
 export const SERVER_CARD_VERSION = REGISTRY.version;
@@ -57,7 +57,7 @@ export function serverCard() {
     repository: {
       url: REGISTRY.repository.url,
       source: REGISTRY.repository.source,
-      ...(REGISTRY.repository.directory ? { subfolder: REGISTRY.repository.directory } : {}),
+      ...(REGISTRY.repository.subfolder ? { subfolder: REGISTRY.repository.subfolder } : {}),
     },
     icons: REGISTRY.icons,
     remotes: [

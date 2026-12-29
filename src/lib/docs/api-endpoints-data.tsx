@@ -604,7 +604,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     method: "GET",
     path: "/api/mcp/server-card",
     note: "The MCP Server Card (SEP-2127) for the hosted MCP server, also at https://vet402.com/mcp/server-card and /.well-known/mcp/server-card.json. /.well-known/ai-catalog.json links to it. Static metadata for discovery before a client connects: name, version, title, docs, repository, icon, and the Streamable HTTP endpoint with the protocol revisions it accepts. Tools are not listed here: read them with tools/list on the MCP endpoint. Media type application/mcp-server-card+json. No key. CORS open, cached for an hour, ETag with 304 on If-None-Match.",
-    response: `{ "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json", "name": "com.vet402/vet402", "version": "1.0.2", "title": "vet402", "remotes": [ { "type": "streamable-http", "url": "https://vet402.com/mcp", "supportedProtocolVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] } ] }`,
+    response: `{ "$schema": "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json", "name": "com.vet402/x402-seller-check", "version": "1.0.2", "title": "vet402 x402 seller check", "remotes": [ { "type": "streamable-http", "url": "https://vet402.com/mcp", "supportedProtocolVersions": ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] } ] }`,
   },
   {
     method: "GET",
