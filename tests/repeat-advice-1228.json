@@ -144,7 +144,7 @@
   "The same signed payment was sent twice",
   "Your own code calls again and signs again",
   "Return the transaction hash with settlement_pending, read the receipt later, and deliver when it confirms.",
-  "[How to check an x402 API before you pay](https://vet402.com/blog/how-to-check-an-x402-api-before-paying): read the amount, payTo, asset and network in the 402 without paying, count recent USDC transfers to that address on Base with a keyless Python script, apply your own cap, look the URL up with GET /api/v1/check, and a second script that stops unless the answer is ALLOW and the terms match.",
+  "[How to check an x402 API before you pay](https://vet402.com/blog/how-to-check-an-x402-api-before-paying): read the terms in the 402 without paying, count recent USDC transfers to its payTo with a keyless Python script, set your cap, look the URL up, and a script that stops unless the answer is ALLOW and the terms match.",
   "[x402 paid but no response](https://vet402.com/blog/x402-paid-but-no-response): what to check before you sign a second payment, with a transaction hash, without one, and on Solana.",
   "The journal is not used there, so a call after a restart can pay twice.",
   "A second call with the same wallet, chain, method, URL and body signs nothing while the earlier payment is remembered and can still settle (authorization_pending) or settled without a whole answer (already_paid).",
