@@ -318,14 +318,14 @@ test("lane candidates of a network-pinned host are dropped during the window, ot
 test("l1-runner puts network pins on their lane and drops shadowed lane candidates", async () => {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../src/lib/observatory/l1-runner.ts", import.meta.url), "utf8");
-  assert.match(src, /laneChain: pinnedLaneChainOf\(t\.entry\) \?\? c\.laneChain/);
+  assert.match(src, /laneChain: pinnedLaneChainOf\(t\.entry\) \?\? \(c\.network === BASE_CAIP2 \|\| c\.network === "base" \? null : c\.laneChain\)/);
   assert.match(src, /dropLaneCandidatesShadowedByNetworkPins\(candidates, now\(\)/);
 });
 
-test("popular-listings-2612: 15 listings, one purchase each, on the main network, closed before the FactGate window", () => {
+test("popular-listings-2612: 14 listings, one purchase each, on the main network, closed before the FactGate window", () => {
   const rows = PINNED_PURCHASES.filter((p) => p.reason === "popular-listings-2612");
-  assert.equal(rows.length, 15);
-  assert.equal(new Set(rows.map((p) => `${p.method} ${p.url}`)).size, 15);
+  assert.equal(rows.length, 14);
+  assert.equal(new Set(rows.map((p) => `${p.method} ${p.url}`)).size, 14);
   for (const p of rows) {
     assert.equal(p.maxPurchases, 1);
     assert.equal(p.network, undefined);
