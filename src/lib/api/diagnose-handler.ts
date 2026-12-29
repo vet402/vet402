@@ -4,7 +4,7 @@ import { errorBody } from "@/lib/api/error-body";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
-import { UNSAFE_TARGET_FIX } from "@/lib/diagnose/fix-steps";
+import { UNSAFE_TARGET_FIX, unsafeTargetAnswer } from "@/lib/diagnose/fix-steps";
 import { diagnoseLive, type DiagnoseBody, type DiagnoseLiveInput } from "@/lib/diagnose/diagnose";
 import { SELLER_HOST_LIMIT, sellerHostRateLimit, type SellerHostLimit } from "@/lib/diagnose/host-limit";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
@@ -73,7 +73,7 @@ export async function handleDiagnose(request: Request, { hostLimit = sellerHostR
   }
 
   const out = await diagnoseLive({ url: urlRaw, method, ...(network ? { network } : {}), ...deps });
-  if (!out.ok) return json(400, { error: "unsafe_target", how_to_fix: UNSAFE_TARGET_FIX }, "no-store");
+  if (!out.ok) return json(400, { error: "unsafe_target", ...unsafeTargetAnswer(urlRaw), how_to_fix: UNSAFE_TARGET_FIX }, "no-store");
   const cache = out.body.http_status === null ? "no-store" : "public, max-age=60, s-maxage=60";
   return json(200, out.body satisfies DiagnoseBody, cache);
 }

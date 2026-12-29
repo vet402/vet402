@@ -9,6 +9,7 @@ import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import { listingPriceUsd } from "@/lib/find/price-usd";
 import { sellerDescription } from "@/lib/find/seller-text";
 import { ABSOLUTE_URL_ERROR, ERROR_TEXT, recordUrlOf } from "@/lib/mcp/text";
+import { withNetworkAlias } from "./network-alias";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { CapabilityTagsTableMissingError, type FindAlternativesReadContext, type FindListing } from "@/lib/find/reads";
 import { pct1 } from "@/lib/util/pct";
@@ -39,7 +40,7 @@ import { FIND_RATE_FORMULA } from "@/lib/delivery/delivery-rate";
 import { callWithFor, callWithUnreadable, namedUnmarked, withoutChoiceTotals } from "./call-with";
 import { listingsForLikes, readPlanOfJob } from "./pool";
 import { KNOWN_JOBS, USE_TOPICS } from "@/lib/find/topics";
-import { jobOf, jobOfPath, matchNote, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
+import { jobOf, jobOfPath, matchNote, rowGaps, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED_NOTE, type ParsedJob } from "./terms";
 
 import {
   allowedFindQueryKeys,
@@ -213,6 +214,11 @@ async function prepareFindListings(
 export async function handleFind(request: Request, deps: FindDeps, options: FindHandlerOptions = {}): Promise<Response> {
   const url = new URL(request.url);
   const baseHeaders: Record<string, string> = {};
+  if (options.completeUrl) {
+    const alias = withNetworkAlias(url.searchParams);
+    if ("conflict" in alias) return json(request, 400, { error: "invalid_query", expected: "network", message: alias.conflict, allowed: freeFindQueryKeys(new URL(request.url).searchParams), documentation: FIND_DOCS }, baseHeaders);
+    url.search = alias.params.toString();
+  }
 
   const limit = options.allowLimit ? parseFindLimit(url.searchParams) : null;
   if (limit === "invalid") {
@@ -523,7 +529,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             record_url: recordUrlOf(s.observatoryId),
             ...(picked ? { check: shownCheck(picked.checks.get(s.observatoryId)!) } : {}),
             ...(options.shortRule ? shownOthers(picked?.checks.get(s.observatoryId)) : {}),
-            ...(options.shortRule && basis === "q" ? { match: rowMatches[i]!, ...matchNote(rowMatches[i]!, queryTerms) } : {}),
+            ...(options.shortRule && basis === "q" ? { match: rowMatches[i]!, ...matchNote(rowMatches[i]!, queryTerms), ...rowGaps(input, unread, rowMatches[i]!, queryTerms, s.url) } : {}),
             rank: i + 1,
             next: i + 1 < rankedList.length ? i + 2 : null,
             call_with: details === null ? callWithUnreadable(s) : options.shortRule ? namedUnmarked(callWithFor(s, detail?.declared)) : withoutChoiceTotals(callWithFor(s, detail?.declared)),

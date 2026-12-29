@@ -4,7 +4,8 @@
 //   other_method   同じ URL の、別の method の出品
 //   path_template  型つきの経路（/v1/tokens/:mint）が、聞かれた経路に当てはまる出品
 //   same_host      同じホストの別の URL の出品
-// 判定には使わない。判定の語も載せない（この URL の判定と読み違えないように）。読めないときは空にして、主の答えは落とさない。
+// 判定には使わない。読めないときは空にして、主の答えは落とさない。
+// 判定の語は、経路の近い同じホストの掲載（close）だけに載せる。打ち間違いなら次に引く先はそこなので、払う前に見られるようにする。
 // ============================================================
 import { sql } from "drizzle-orm";
 import { usageChainOf } from "@/lib/api/decision-usage";
@@ -17,6 +18,7 @@ import { normalizeResourceKey } from "@/lib/observatory/catalog-source";
 import { publicChainLabel } from "@/lib/observatory/chains";
 import { deliveredPredicate, heldReasonSql } from "@/lib/observatory/delivery";
 import { isTemplateSegment } from "@/lib/observatory/path-template";
+import { isClosePath, pathCloseness } from "@/lib/resolve/close-path";
 import { canonicalParts, queryPairsContained } from "@/lib/resolve/lookup";
 import { SITE_URL } from "@/lib/site-url";
 import { rowsOf } from "@/lib/settlements/upsert";
@@ -35,6 +37,8 @@ export type RelatedListing = {
   last_delivered_at: string | null;
   record_url: string;
   check_url: string;
+  /** 経路の近い同じホストの掲載だけ。その掲載自身の判定。 */
+  recommendation?: "ALLOW" | "WARN";
 };
 
 /** 添える候補の 1 出品。 */
@@ -45,6 +49,8 @@ export type LastDelivery = { observatory_id: string; network: string | null; las
 
 export type RelatedListingReaders = {
   nearListings?: (url: string) => Promise<NearListingRow[]>;
+  /** 同じホストの、経路の始まりか終わりが同じ掲載。 */
+  closeListings?: (url: string) => Promise<NearListingRow[]>;
   lastDeliveries?: (observatoryIds: readonly string[]) => Promise<LastDelivery[]>;
 };
 
@@ -94,7 +100,14 @@ function deliveryText(lastDeliveredAt: string | null, network: string | null, re
   return `Its last delivery to vet402 was ${at}${on ? ` on ${on}` : ""}.${after}`;
 }
 
-function toRelated(relation: RelatedRelation, row: RelatedCandidate, delivery: LastDelivery | null): RelatedListing | null {
+const CLOSE_LEAD = "Did you mean this URL?";
+/** 近い掲載の about の最後の 1 文。 */
+export const RELATED_UNCHANGED = "It does not change the answer for the URL you asked about.";
+export const isCloseListing = (row: Pick<RelatedListing, "about">): boolean => row.about.startsWith(CLOSE_LEAD);
+/** 記録の無い URL の next に置く。売り手の URL は写さない。 */
+export const CLOSE_PATH_NEXT = "Did you mean the first URL in related_listings? Its path is close to yours.";
+
+function toRelated(relation: RelatedRelation, row: RelatedCandidate, delivery: LastDelivery | null, closest = false): RelatedListing | null {
   const method = row.method.toUpperCase();
   if (!METHOD_RE.test(method)) return null;
   const url = canonicalUrl(row.url)?.url;
@@ -103,8 +116,9 @@ function toRelated(relation: RelatedRelation, row: RelatedCandidate, delivery: L
   const at = delivery?.last_delivered_at ?? null;
   // 出品の id で 1 つに決める。URL・method・網だけだと、同じ URL の別の出品（BLOCK や名簿の相手）の答えが返ることがある。
   const query = `url=${encodeURIComponent(url)}&method=${method}&endpoint=${row.observatory_id}`;
+  const close = relation === "same_host" && closest;
   return {
-    about: `This is the record of a different listing: ${relationText(relation, method, network)}. ${deliveryText(at, network, relation, delivery?.failed_after === true)} It does not change the answer for the URL you asked about.`,
+    about: `${close ? `${CLOSE_LEAD} ` : ""}This is the record of a different listing: ${relationText(relation, method, network)}. ${deliveryText(at, network, relation, delivery?.failed_after === true)} ${RELATED_UNCHANGED}`,
     relation,
     url,
     method,
@@ -218,6 +232,49 @@ export async function readNearListings(url: string): Promise<NearListingRow[]> {
   return rowsOf<NearListingRow>(await timedDbExecute(() => db.execute(query)));
 }
 
+/** 経路の近い順。同じ近さなら元の順。 */
+export function byCloseness<T extends { url: string }>(asked: string, rows: readonly T[]): T[] {
+  return rows.map((row) => ({ row, score: pathCloseness(asked, row.url) })).sort((a, b) => b.score - a.score).map((x) => x.row);
+}
+
+/** 1 つの読みで返す掲載の上限と、最後の区切りを探す時に見る行の上限（1 つのホストに 8 万件ある）。 */
+const CLOSE_ROWS_MAX = 60;
+const CLOSE_SCAN_MAX = 4000;
+
+/**
+ * 掲載の多いホストでは、新しい順の一覧に近い経路が入らない。親の経路が同じ物と、ホストの下で最後の区切りが同じ物を、索引の範囲で引く。
+ */
+export function closeListingsSql(url: string) {
+  const parts = canonicalParts(url);
+  if (!parts) return null;
+  const segs = normalizeResourceKey(parts.base).toLowerCase().split("/");
+  if (segs.length < 2) return null;
+  const last = segs.at(-1)!;
+  const range = (from: string, to: string) => sql`e.status = 'active' AND lower(e.resource_key) ~>=~ ${from} AND lower(e.resource_key) ~<~ ${to}`;
+  const under = (prefix: string) => range(`${prefix}/`, `${prefix}0`);
+  const COLUMNS = sql`e.id::text AS observatory_id, e.resource_key, coalesce(e.canonical_url, e.resource_url) AS url, coalesce(e.method, 'GET') AS method, e.network`;
+  const read = (where: ReturnType<typeof sql>) => sql`(SELECT ${COLUMNS} FROM x402_endpoints e WHERE ${where} LIMIT ${CLOSE_ROWS_MAX})`;
+  // 深い親から 3 つ。同じ親の下に掲載が多い時のために、最後の区切りの始まりが同じ物も引く。
+  const parents = Array.from({ length: Math.min(segs.length - 1, 3) }, (_, i) => segs.slice(0, segs.length - 1 - i).join("/"));
+  const start = `${parents[0]}/${last.slice(0, 3)}`;
+  return sql.join(
+    [
+      ...parents.map((p) => read(under(p))),
+      ...(last.length > 3 && !/[%\\]/.test(last) ? [read(range(start, `${start}\u{10FFFF}`))] : []),
+      sql`(SELECT s.* FROM (SELECT ${COLUMNS} FROM x402_endpoints e WHERE ${under(segs[0]!)} LIMIT ${CLOSE_SCAN_MAX}) s
+           WHERE right(lower(s.resource_key), ${last.length + 1}::int) = ${`/${last}`} LIMIT ${CLOSE_ROWS_MAX})`,
+    ],
+    sql` UNION `,
+  );
+}
+
+export async function readCloseListings(url: string): Promise<NearListingRow[]> {
+  const db = getDb();
+  const query = db ? closeListingsSql(url) : null;
+  if (!db || !query) return [];
+  return rowsOf<NearListingRow>(await timedDbExecute(() => db.execute(query)));
+}
+
 /** 届いた・公開してよい購入だけ。出品と網の組ごとに最新の 1 件。 */
 export async function readLastDeliveries(observatoryIds: readonly string[]): Promise<LastDelivery[]> {
   const db = getDb();
@@ -301,9 +358,12 @@ export async function relatedForNoRecord(
       .flatMap((row) => (latest.has(row.observatory_id) ? [{ row, d: latest.get(row.observatory_id)! }] : []))
       .sort((a, b) => newestFirst(a.d, b.d))
       .map((x) => x.row);
-    const hostRows = deliveredHost.length > 0 || near.length > 0 ? deliveredHost : host;
-    return [...near, ...hostRows.map((row) => ({ relation: "same_host" as const, row }))]
-      .flatMap(({ relation, row }) => toRelated(relation, row, latest.get(row.observatory_id) ?? null) ?? [])
+    // 経路の近い掲載は、届いた記録が無くても、ほかの同じホストの掲載より先に出す。
+    const close = byCloseness(input.url, host.filter((h) => isClosePath(input.url, h.url)));
+    const closeIds = new Set(close.map((h) => h.observatory_id));
+    const others = (deliveredHost.length > 0 || near.length > 0 || close.length > 0 ? deliveredHost : host).filter((h) => !closeIds.has(h.observatory_id));
+    return [...near, ...[...close, ...others].map((row) => ({ relation: "same_host" as const, row }))]
+      .flatMap(({ relation, row }) => toRelated(relation, row, latest.get(row.observatory_id) ?? null, row === close[0]) ?? [])
       .slice(0, RELATED_LISTINGS_MAX);
   } catch (error) {
     logServerErrorSafe("check_related_no_record", error);

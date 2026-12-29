@@ -3,7 +3,7 @@
 // 入口: declarationShapeHash、declarationHashOfStored、listingCategoryKey、UseMatchKeys、keysForListing、sameUseAs。
 // ============================================================
 import { createHash } from "node:crypto";
-import { termsOfUrl } from "@/lib/find/terms";
+import { foldUseToken, pathWords, termsOfUrl } from "@/lib/find/terms";
 
 export function declarationShapeHash(schema: unknown): string | null {
   if (schema === null || schema === undefined) return null;
@@ -46,4 +46,19 @@ export function sameUseAs(subject: UseMatchKeys, candidate: UseMatchKeys): boole
   if (subject.schemaHash && candidate.schemaHash && subject.schemaHash === candidate.schemaHash) return true;
   if (subject.categoryKey && candidate.categoryKey && subject.categoryKey === candidate.categoryKey) return true;
   return false;
+}
+
+/** URL の経路とホストの語。版（v1）と、それだけでは仕事が分からない語は pathWords が落とす。 */
+const wordsOf = (url: string): Set<string> => {
+  const host = URL.canParse(url) ? new URL(url).hostname.split(".").slice(0, -1).flatMap((l) => l.split("-")) : [];
+  return new Set([...pathWords(url), ...host].map(foldUseToken));
+};
+
+/**
+ * check の候補に出してよいか。sameUseAs は最後の 1 語（quote）だけで合うので、為替の quote に株の quote が並んだ。
+ * 候補の経路に、聞かれた URL のどこにも無い語（stock）があれば、別の仕事とみなす。
+ */
+export function sameJobPath(subjectUrl: string, candidateUrl: string): boolean {
+  const has = wordsOf(subjectUrl);
+  return pathWords(candidateUrl).every((w) => has.has(foldUseToken(w)));
 }

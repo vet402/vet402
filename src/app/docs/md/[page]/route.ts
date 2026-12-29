@@ -13,7 +13,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!(DOCS_MD_PAGES as readonly string[]).includes(page)) {
     return new Response(NOT_FOUND_TEXT, { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   }
-  const canonical = page === "sdk" ? undefined : page === "index" ? "/docs" : `/docs/${page}`;
+  const canonical = page === "sdk" || page === "sellers" ? undefined : page === "index" ? "/docs" : `/docs/${page}`;
   try {
     return frontDoorMarkdown(request, await renderDocsMarkdown(page as DocsMdPage), canonical);
   } catch (error) {

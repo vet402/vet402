@@ -120,6 +120,9 @@ export type ResolveResult = {
    * 別の method の行をそこへ出すと、その判定で払ってしまう）。check・presign・diagnose は載せない。
    */
   method_fallback?: MethodFallback;
+  /** URL の問いで、その URL の掲載が無く、同じホストの別の掲載（endpoints）だけがある時に載る。 */
+  exact_match?: false;
+  note?: string;
   disclaimer: string;
 };
 
@@ -154,7 +157,7 @@ export function withNotFound(out: ResolveResult): ResolveResult {
   const kind = out.query.kind;
   if (kind !== "url" && kind !== "domain" && kind !== "address" && kind !== "payee_id") return out;
   const found = Boolean(out.resource) || (out.endpoints?.length ?? 0) > 0;
-  if (found) return out;
+  if (found) return kind === "url" && !out.resource ? { ...out, exact_match: false, note: NO_EXACT_MATCH } : out;
   const what =
     kind === "url"
       ? "this URL or anywhere else on its host"
@@ -178,6 +181,8 @@ export function withNotFound(out: ResolveResult): ResolveResult {
     },
   };
 }
+
+export const NO_EXACT_MATCH = "vet402 has no listing of this URL for the method and network you asked about. endpoints lists other listings on the same host.";
 
 const DISCLAIMER =
   "Scores are opinions; L0–L2 are measurement records. This is not credit assessment, KYC, sanctions screening, or certification.";

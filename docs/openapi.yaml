@@ -2712,7 +2712,7 @@ paths:
       security: []
       responses:
         "200":
-          description: Counts by previous result, one vote shares, the changed pairs, scope and limits
+          description: Counts, shares, scope and limits
           content:
             application/json:
               schema:
@@ -3079,7 +3079,7 @@ paths:
         latest purchases with explorer links, `verified_terms`,
         `verified_pay_to_by_network`, `listing_sources`). `summary` comes first: `answer`, `do` and `next`.
         This route does not read the payTo, asset or amount of a 402, so an ALLOW gives `do: compare_first`.
-        A WARN never clears a payment: `next` says to hold it and ask the person, or `do` is `do_not_pay`.
+        A WARN never clears a payment: `next` says to hold it and ask the person, or `do` is `do_not_pay`. With no `verified_terms` to compare, `do` is `ask_user`.
         No record gives `do: ask_user`. It is no sign for or against the seller, so your user decides.
         Pay only when the 402 you hold matches `verified_terms`. `do: pay` comes from the MCP tool, which reads them.
         A 400, a 503 and a 429 `rate_limited` carry a `summary` that says the URL was not checked. The 402
@@ -3990,7 +3990,7 @@ paths:
         uses the same `readFindAlternatives` pool and `rankFindAlternatives` ordering (up to the
         tool `limit`). Exactly one of `url` or `q` is required. Unknown or
         duplicate query names are 400 `invalid_query` with `allowed` and `not_read`, whose `did_you_mean` names the parameter to send for
-        a common guess such as `max_price` or `network`. Each alternative carries `call_with`: how to call that
+        a common guess such as `max_price`. Each alternative carries `call_with`: how to call that
         seller, built from its catalog entry when vet402 holds no example of its own. When no seller comes back,
         `no_match` says why. Bad `url` is 400
         `invalid_url`. `q` must be 3 to 80 characters after trim. Missing store or read errors are
@@ -4056,6 +4056,12 @@ paths:
             candidates that meet the delivered bar, then leaves out listings whose 402 does not accept that
             asset on that chain. Each listing kept carries a pay_with object. One of the two alone, or an
             unknown chain, is 400 invalid_pay_with with reason.
+        - in: query
+          name: network
+          required: false
+          schema: { type: string, maxLength: 128 }
+          description: |
+            Another name for pay_network. Without pay_asset, vet402 takes the first asset it knows on that chain, and pay_with names it.
         - in: query
           name: pay_asset
           required: false
@@ -4243,10 +4249,10 @@ paths:
                   more_sellers: { type: boolean, description: "More sellers passed." }
                   excluded_block:
                     type: integer
-                    description: Listings left out because GET /api/v1/check answers BLOCK for them. Counts the candidates vet402 checked for this answer (the first ones up to the limit, 3 more when one of them is not ALLOW, and up to two more reads when a BLOCK row leaves the top). Another method or network of the same URL can still be in alternatives.
+                    description: Listings left out for a BLOCK. Counts the candidates vet402 checked for this answer.
                   checked_not_shown:
                     type: object
-                    description: Checked listings, not BLOCK, that did not fit within the limit. A WARN listing moves behind the ALLOW ones, so it can be counted here while a lower ranked ALLOW listing is shown.
+                    description: Checked listings that did not fit the limit.
                     required: [allow, warn, no_verdict]
                     properties:
                       allow: { type: integer }
@@ -4335,8 +4341,10 @@ paths:
                           properties:
                             payments: { type: integer }
                             wallets: { type: integer }
-                        match: { type: array, items: { type: string }, description: "Words of q in the URL path or description of this row. Not on GET /api/v1/paid/find." }
+                        match: { type: array, items: { type: string }, description: "Words of q in the URL path or description of this row. not_matched has words of q that are in neither. url_adds has words the URL joins to a word of your job, such as leetspeak in leetspeak-translator. Not on GET /api/v1/paid/find." }
                         match_note: { type: string }
+                        not_matched: { type: array, items: { type: string } }
+                        url_adds: { type: array, items: { type: string } }
                         rank: { type: integer, description: "Call order, starting at 1." }
                         next: { type: integer, nullable: true, description: "The rank to call when this seller does not deliver. Null on the last." }
                         call_with: { $ref: "#/components/schemas/CallWith" }
@@ -4620,7 +4628,7 @@ paths:
         signing_params warns when an EIP-3009 exact offer on an EVM chain has no
         usable maxTimeoutSeconds, extra.name, or extra.version.
         20 requests a minute per IP, and 6 a minute per seller host, counted across callers. The fetch stops at 10 seconds and 64 KB.
-        Private addresses are refused with unsafe_target. A completed read may
+        Addresses that are not public are refused with unsafe_target, and reason and message say more. A completed read may
         be cached for 60 seconds. A failed live read is not stored. A listed
         URL also points at GET /api/v1/check. This route does not pay.
       security: []
@@ -4662,6 +4670,7 @@ paths:
                   recommended_accept: { type: object, nullable: true, description: The cheapest offer in this 402 that passes these checks. Build a payment from this one alone. }
                   quoted_accept: { type: object, nullable: true, description: "Shows a price, and is no offer to build a payment from unless recommended_accept is the same one. It can be on another network than recommended_accept, and vet402 may not purchase it." }
                   accept_note: { type: string, nullable: true, description: Says in words how recommended_accept and quoted_accept differ. }
+                  offers_by_network: { type: object, additionalProperties: { type: string }, description: "The cheapest offer that passes these checks on each chain, such as 0.01 USDC. Present when network was not sent and offers on two or more chains pass." }
                   checks: { type: array, items: { type: object } }
                   checked: { type: array, items: { type: string } }
                   not_checked: { type: array, items: { type: object } }
@@ -4672,7 +4681,13 @@ paths:
           description: invalid_query, invalid_url, invalid_method, invalid_network, or unsafe_target.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/QueryErrorResponse" }
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/QueryErrorResponse"
+                  - type: object
+                    properties:
+                      reason: { type: string, enum: [not_a_public_name, name_not_reachable], description: "With unsafe_target. not_a_public_name is read from the URL alone. name_not_reachable: the name does not resolve, or leads to an address that is not public." }
+                      message: { type: string }
         "429": { description: Rate limited }
         "503": { description: Rate limit store unavailable }
 
@@ -12685,16 +12700,16 @@ components:
         No facilitator, chain, wallet or price term goes into the order.
       required: [host, resourceUrl, network, deliveredCount, lastDeliveredAt, inputShapeHash]
       properties:
-        host: { type: string, description: Seller host (same rule as /sellers). }
-        resourceUrl: { type: string, description: https catalog URL of the listing. }
-        network: { type: string, nullable: true, description: Primary catalog network (CAIP-2 when known). }
+        host: { type: string, description: Seller host. }
+        resourceUrl: { type: string, description: The listing's URL. }
+        network: { type: string, nullable: true }
         deliveredCount:
           type: integer
-          description: Delivered vet402 purchases in the rolling 30-day window.
+          description: Delivered purchases in 30 days.
         lastDeliveredAt:
           type: string
           format: date-time
-          description: Timestamp of the latest delivered purchase in the window (UTC).
+          description: The latest of them.
         inputShapeHash:
           type: string
           nullable: true
@@ -12761,7 +12776,8 @@ components:
           nullable: true
           description: >-
             vet402's own paid attempts in window_days, with paid_attempts, delivered, settled_not_delivered, result_unseen and
-            last_attempt_at. result_unseen (since rules
+            last_attempt_at. On MCP, not_delivered groups the attempts that did not deliver by status and by the HTTP
+            status of the answer (count, status, http_status). It does not say who caused them. result_unseen (since rules
             2026-12-08.1) is DecisionResult.l1_result_unseen: paid attempts whose
             result vet402 did not see. A delivered rate is delivered over
             paid_attempts minus result_unseen.
@@ -12788,6 +12804,12 @@ components:
           type: object
           nullable: true
           description: "pay_to, amount, decimals, asset, network and scheme of the last delivered purchase. amount is in vet402's 6-decimal unit. Multiply amount by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the amount in a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user. asset_symbol and amount_decimal give the same amount as a name and a decimal number, for assets vet402 can name."
+        listed_terms:
+          type: object
+          description: >-
+            Present when verified_terms is null. The seller's own listing for the network you asked about, which
+            vet402 has not confirmed with a purchase. The live 402 decides. It has about, network, asset, amount in base units, and pay_to, plus asset_symbol
+            and amount_decimal when vet402 knows the asset.
         verified_pay_to_by_network:
           type: array
           items: { $ref: "#/components/schemas/VerifiedPayTo" }
@@ -12849,7 +12871,7 @@ components:
             2026-12-28. about opens each row and says that the record belongs to a
             different listing. They do not change recommendation. A listing that
             vet402 answers BLOCK for is left out. Empty when there is none, or
-            when vet402 could not read them.
+            when vet402 could not read them. recommendation is on a row whose path is close to the URL you sent.
           items:
             type: object
             required: [about, relation, url, method, network, last_delivered_at, record_url, check_url]
@@ -12859,16 +12881,15 @@ components:
                 type: string
                 enum: [other_network, other_method, path_template, same_host]
                 description: >-
-                  other_network is the same URL and method on another network.
-                  other_method is the same URL with another method. path_template
-                  is a path pattern, such as /v1/tokens/:id, that this URL fits. same_host is
-                  another URL on the same host.
+                  other_network is the same URL and method on another network, other_method the same URL with another method,
+                  path_template a path pattern, such as /v1/tokens/:id, that this URL fits, and same_host another URL on the host.
               url: { type: string }
               method: { type: string }
               network: { type: string, nullable: true }
               last_delivered_at: { type: string, format: date-time, nullable: true }
               record_url: { type: string }
               check_url: { type: string }
+              recommendation: { type: string, enum: [ALLOW, WARN] }
         listing_sources:
           type: array
           items: { type: object }
@@ -12889,8 +12910,9 @@ components:
           type: array
           items: { $ref: "#/components/schemas/VerdictAlternative" }
           description: >-
-            Since 2026-11-29. Up to three alternatives when recommendation is WARN or BLOCK.
-            Empty for ALLOW, outside the catalog, or when no confirmed match exists yet
+            Since 2026-11-29. Up to three alternatives when recommendation is WARN or BLOCK. With network, each one
+            is listed on that network. Rows of the free check also have recommendation and listed_price, the
+            seller's own price. Empty for ALLOW, outside the catalog, or when no confirmed match exists yet
             (a new server instance fills the list within a few minutes).
         inputShapeHash:
           type: string
@@ -14217,7 +14239,6 @@ components:
         retrievedAt: { type: string, format: date-time }
     EndpointRef:
       type: object
-      description: A record from the resolve family.
       required: [endpoint_id, resource_id, observatory_id, canonical_url, method, payee_id, catalog_status, first_seen, last_seen]
       properties:
         endpoint_id: { type: string }
@@ -14231,7 +14252,7 @@ components:
         last_seen: { type: string, nullable: true }
     SettlementRef:
       type: object
-      description: One indexed settlement, with its attribution and wash flag.
+      description: One indexed settlement.
       required: [purchase_id, chain, tx_hash, payer_id, payee_id, amount, asset, block_time, block_time_source, attribution, wash_flag, resource_id, endpoint_id]
       properties:
         purchase_id: { type: string }
@@ -14270,7 +14291,8 @@ components:
         `query.kind` says how `q` was read; the optional keys follow
         from it — url → resource + endpoints, domain → endpoints, address /
         payee_id → endpoints + payees, tx → settlement (+ resource when
-        attributed). Measurement identifiers only, never a recommendation.
+        attributed). exact_match false means the url has no listing, and
+        endpoints lists others on its host. Measurement identifiers only, never a recommendation.
       required: [query, disclaimer]
       properties:
         query:
@@ -14305,15 +14327,15 @@ components:
             matched_method: { type: string, description: The method the catalog lists this URL under. }
             requested_method: { type: string, description: "The `method` of the query, upper case." }
             resource: { $ref: "#/components/schemas/EndpointRef" }
+        exact_match: { type: boolean, enum: [false] }
+        note: { type: string }
         settlement_not_found:
           type: object
           description: >-
             Present only when `query.kind` is `tx` and no settlement was
-            found. Raw settlement rows are kept for a 7-day window; older
-            days are folded into daily (payee, payer) aggregates, so census
-            counts stay exact while individual receipts are no longer
-            stored. Absence of a settlement therefore does not mean the
-            transaction never happened.
+            found. Raw settlement rows are kept for a 7-day window, and older
+            days are folded into daily (payee, payer) aggregates. Absence of a
+            settlement does not mean the transaction never happened.
           required: [reason, raw_window_days, note]
           properties:
             reason: { type: string, enum: [not_in_raw_window] }
@@ -14327,8 +14349,7 @@ components:
             public x402 discovery listings, so an endpoint missing from it
             has not been measured, which is not a finding about it. `next`
             links to the API reference. `listing_sources` names each source
-            vet402 reads listings from, with the UTC times its syncs start
-            (the field was added on 2026-10-21). A CDP Bazaar sync that stops
+            vet402 reads listings from, with the UTC times its syncs start. A CDP Bazaar sync that stops
             early adds the pages it read and not the rest. The Circle x402
             discovery is read on the same run as the MPP directory.
             There is no application or fee.
@@ -14817,7 +14838,7 @@ components:
         do:
           type: string
           enum: [pay, compare_first, ask_user, do_not_pay, do_not_pay_again, do_not_pay_again_yet, find_your_hash]
-          description: pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase in vet402's public record and payer is not the wallet that paid it.
+          description: pay, compare_first, ask_user and do_not_pay belong to answers about a URL. ask_user means vet402 has no record to judge by, or says WARN and has no delivered purchase to compare the 402 with. do_not_pay_again, do_not_pay_again_yet and find_your_hash belong to answers about a transaction. find_your_hash means the transaction is a purchase in vet402's public record and payer is not the wallet that paid it.
         next: { type: string }
         money:
           type: object

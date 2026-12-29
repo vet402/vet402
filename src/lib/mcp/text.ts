@@ -207,6 +207,7 @@ export const TOOL_TEXT = {
       "For WARN or BLOCK, read reason_codes. When the verdict on the record is ALLOW and the terms you sent differ from it, recommendation is WARN with offer_mismatch. When vet402 could not compare them, it is WARN with offer_not_checked, which is no sign against the seller. listing_recommendation is still ALLOW in both. " +
       "verified_terms holds the payTo, asset, amount and network of the last purchase where content came back, so they can be set against the terms of a 402 response. " +
       "Its amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing it with a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user. " +
+      "When verified_terms is null, listed_terms holds the seller's own listing for the network you named. vet402 has not confirmed it with a purchase. " +
       "verified_pay_to_by_network lists each payTo vet402 paid and saw content come back from, per network. If the network and payTo of a 402 response are not in that list, vet402 has not checked that payTo on that network. " +
       "When method is left out, GET is looked up first and then POST. " +
       "When network names a chain vet402 recognizes and this URL has no active listing on that chain, recommendation is null, network_unmatched is true, and delivered_on_network can name the newest delivered purchase vet402 made on that network at this URL. " +

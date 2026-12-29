@@ -1,5 +1,6 @@
 // call=plain_get のときだけ、候補 id で declared_schema を読む（find SQL は変えない）。
 import { sql } from "drizzle-orm";
+import type { StoredTerms } from "@/lib/answer-summary/listed-terms";
 import type { DeclaredCallSource } from "@/lib/find/declared-call";
 import type { Db } from "@/lib/find/reads";
 import { uuidArray } from "@/lib/find/pay-with";
@@ -38,16 +39,19 @@ export type ListingDetail = {
   deliveredByNetwork: Record<string, number>;
   /** 同じ窓で、最後に届いた購入の時刻（ISO 8601 UTC）。 */
   lastDeliveredAt?: string | null;
+  /** 目録の条件（vet402 が確かめた物ではない）。withTerms で読んだ時だけ。 */
+  terms?: StoredTerms;
 };
 export type ListingDetailReader = (observatoryIds: readonly string[]) => Promise<Map<string, ListingDetail>>;
 
 /** delivered_30d と同じ式・同じ窓・同じ公開の条件で、購入の網ごとに数える（足すと delivered_30d になる）。 */
-export function listingDetailSql(ids: readonly string[], windowDays: number) {
+export function listingDetailSql(ids: readonly string[], windowDays: number, withTerms = false) {
   const idList = uuidArray(ids);
   return sql`
     SELECT e.id::text AS id,
            d.declared_schema AS declared_schema,
            d.declared_input AS declared_input,
+           ${withTerms ? sql`jsonb_build_object('network', e.network, 'asset', e.price_asset, 'amount', e.price_amount, 'pay_to', e.pay_to, 'raw_accepts', e.raw_accepts)` : sql`NULL::jsonb`} AS terms,
            w.delivered_by_network AS delivered_by_network,
            to_char(w.last_delivered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_delivered_at
     FROM x402_endpoints e
@@ -90,15 +94,16 @@ export function deliveredByNetworkOf(raw: unknown): Record<string, number> {
 export const deliveredOn = (byNetwork: Readonly<Record<string, number>>, network: string): number =>
   Object.entries(byNetwork).reduce((sum, [n, count]) => (canonicalNetworkId(n) === canonicalNetworkId(network) ? sum + count : sum), 0);
 
-export async function readListingDetails(db: Db, observatoryIds: readonly string[], windowDays: number): Promise<Map<string, ListingDetail>> {
+export async function readListingDetails(db: Db, observatoryIds: readonly string[], windowDays: number, withTerms = false): Promise<Map<string, ListingDetail>> {
   const out = new Map<string, ListingDetail>();
   if (observatoryIds.length === 0) return out;
-  const raw = await db.execute(listingDetailSql(observatoryIds, windowDays));
+  const raw = await db.execute(listingDetailSql(observatoryIds, windowDays, withTerms));
   for (const r of rowsOf(raw)) {
     out.set(String(r.id), {
       declared: { declaredSchema: r.declared_schema ?? null, declaredInput: r.declared_input ?? null },
       deliveredByNetwork: deliveredByNetworkOf(r.delivered_by_network),
       lastDeliveredAt: typeof r.last_delivered_at === "string" ? r.last_delivered_at : null,
+      ...(r.terms ? { terms: r.terms as StoredTerms } : {}),
     });
   }
   return out;

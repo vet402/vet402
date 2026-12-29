@@ -60,6 +60,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 
 ## Check a seller before paying
 
+- [For sellers](https://vet402.com/docs/sellers.md): read your record, test your 402, ask for a free re-measure, dispute a record.
 - [Seller CI (unpaid L0 lint)](https://github.com/vet402/vet402/blob/main/docs/seller-ci.md): `npx vet402 lint <url>` in GitHub Actions. One unpaid probe of the seller's own URL. No payment, no call to vet402.com, no write to the public ledger, and no change to the public score. vet402 does not charge sellers for lint.
 - [x402 seller reputation API](https://vet402.com/x402/seller-reputation-api): key-less GET /api/v1/check and decision fields (ALLOW, WARN, BLOCK) from real purchases. Without a key, the first 1,000 calls per IP each UTC day are free.
 - [x402 trust score](https://vet402.com/x402/trust-score): vet402 deprecated its 0 to 100 score in September 2026. It publishes delivery facts and an ALLOW, WARN or BLOCK recommendation instead.
