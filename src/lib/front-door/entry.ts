@@ -48,7 +48,7 @@ JSON: <url>
 - NOT CHECKED or status other than 200: do not pay. A 402 from vet402.com is about vet402's own free limit. A 429 for the minute limit clears after a minute.
 - CHECK THE FULL URL: this is about a shorter address.
 
-JSON fields: \`curl -sG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}'\`
+**JSON, for a URL with a ? or to read fields:** \`curl -sG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}'\`
 On ALLOW match \`verified_terms\`. \`amount\` has 6 decimals: times 10^12 on BNB Chain, times 10 on Stellar, as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. Hedera, XRPL, any other network or null \`verified_terms\`: hold and ask.
 
 Or, on ALLOW, run the line in \`summary.next\`, or this:
