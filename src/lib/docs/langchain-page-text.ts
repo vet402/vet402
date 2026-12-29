@@ -42,7 +42,8 @@ export function payTool({ dir, ...options }: Options) {
       data: text.slice(0, 20_000),
       cutHere: text.length > 20_000,
     });
-    if (existsSync(file)) return answered(readFileSync(file, "utf8"));
+    const saved = existsSync(file) && readFileSync(file, "utf8");
+    if (saved) return answered(saved);
 
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const init = body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body };
@@ -102,7 +103,7 @@ const result = await agent.invoke({ messages: [{ role: "user", content: request 
 console.log(result.messages.at(-1)?.text);`;
 
 export const LANGCHAIN_TEST = `import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -148,13 +149,14 @@ function world(o: World = {}) {
     }
     return new Response("{}", { status: 403 }); // the chain, and the report to vet402
   };
+  const dir = mkdtempSync(join(tmpdir(), "pay-tool-"));
   const pay = payTool({
     account, fetch: fakeFetch as typeof fetch, maxUsd: o.maxUsd ?? 0.05,
-    dir: mkdtempSync(join(tmpdir(), "pay-tool-")), paymentJournal: createMemoryPaymentJournal(),
+    dir, paymentJournal: createMemoryPaymentJournal(),
   });
   const taskId = crypto.randomUUID();
   const call = async () => JSON.parse(await pay.invoke({ url }, { configurable: { taskId } }));
-  return { seen, call };
+  return { seen, dir, call };
 }
 
 test("ALLOW pays one time, for repeated and parallel calls", async () => {
@@ -168,6 +170,14 @@ test("an answer that is cut off is paid, and the next call does not pay again", 
   const { seen, call } = world({ cut: true });
   assert.equal((await call()).paymentState, "paid");
   assert.notEqual((await call()).paymentState, "not_paid");
+  assert.equal(seen.paid, 1);
+});
+
+test("a saved answer that became empty is not paid for again", async () => {
+  const { seen, dir, call } = world();
+  await call();
+  for (const name of readdirSync(dir)) if (name.endsWith(".answer")) writeFileSync(join(dir, name), "");
+  assert.match((await call()).status, /^(already_paid|authorization_pending)$/);
   assert.equal(seen.paid, 1);
 });
 
@@ -194,10 +204,10 @@ export const LANGCHAIN_RESULTS: DocTableData = {
   label: "What the tool returns and what to do next",
   head: ["In the answer", "What happened", "Next"],
   rows: [
-    ['status "answered"', "The seller answered. The text is in data, and saved in dir", "The same task and input return the saved text and pay nothing"],
+    ['status "answered"', "The text is in data, and saved in dir", "The same task and input return the saved text and pay nothing"],
     ['paymentState "not_paid"', "No money moved: WARN, BLOCK, NO RECORD, vet402 could not be read (NOT CHECKED), the 402 did not match, the price was above maxUsd, too little USDC, or the seller could not be reached", "Read reasonCodes. The agent may try another seller in the same task"],
     ['paymentState "may_have_paid"', "A payment was signed and its result is not known", "Invoke again later with the same taskId. The tool reads the chain before it signs"],
-    ['paymentState "paid", status "paid" or "failed"', "The money moved and the answer was empty, cut off or an error", "Do not pay again. Send txHash to the seller. onUndelivered, an option of payTool, gets a text for that"],
+    ['paymentState "paid", status "paid" or "failed"', "The money moved and the answer was empty, cut off or an error", "Do not pay again. Send txHash to the seller. The payTool option onUndelivered gets a text for that"],
     ['paymentState "paid", status "already_paid"', "This task had paid before, for this input or another one", "Do not pay again. If no answer came, ask the seller. txHash can be null after a crash, and the record in dir has the payer, payTo, amount and nonce"],
   ],
 };
@@ -209,7 +219,7 @@ export const LANGCHAIN_BEFORE_USE: readonly string[] = [
   "maxUsd is for one task. For a limit over 24 hours, pass spendLedger with a rules file to payTool. Without the rules file it sets no limit. The code is under Options in /docs/safe-pay.",
   "The model picks the URL, and your machine calls it before the check. Block internal hosts.",
   "vet402 gets the URL before a payment, and after it the payee, transaction, amount, network, URL and nonce. Keep keys out of the URL.",
-  "The model sees 20,000 characters of the answer, as text.",
+  "The model sees 20,000 characters of the answer.",
 ];
 
 export function renderLangchainTestMarkdown(): string {

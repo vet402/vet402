@@ -1,4 +1,4 @@
-// /docs/langchain の道具と /docs/langchain-test.md の試験（2026-12-30）。頁に載る文字列を取り出し、公開中の @vet402/sdkの、頁が名指しする版（packages/sdk。npm に出した物と同じ）で動かす。
+// /docs/langchain の道具と /docs/langchain-test.md の試験（2026-12-30）。頁に載る文字列を取り出し、公開中の @vet402/sdk の、頁が名指しする版（packages/sdk。npm に出した物と同じ）で動かす。
 // @langchain/core はこのリポに無いので、道具を包む tool() だけを同じ形の小さい物に替える。外へは何も出ない。
 // 本物の langchain で動かした文字と同じかは TESTED_SHA256 で見る。
 import "./helpers/css-module-stub";
@@ -25,7 +25,7 @@ import { createOfficialWorld, SELLER } from "./_official-x402-seller.mjs";
  *   npx tsc --noEmit --strict --skipLibCheck --target es2022 --module nodenext --types node を通す。
  *   agent.ts は、model の行だけを @langchain/core/testing の fakeModel に替えて動かし、taskId が道具まで届く事も見る。
  */
-const TESTED_SHA256 = "361e655092d28d8d787fbc18577c781165e20db08f80434361bb5044907b3ef9";
+const TESTED_SHA256 = "02c5c99a40d73d99c56fe697e20bb6e5485fde95f7279e78bdc5392d0598c6bf";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -83,7 +83,7 @@ test("the test on the page passes as written, next to the tool", () => {
   const env = { PATH: process.env.PATH, HOME: root, TMPDIR: tmpdir() } as unknown as NodeJS.ProcessEnv;
   const r = spawnSync(process.execPath, ["--import", tsx, "--test", "--test-reporter=tap", join(dir, "pay-tool.test.ts")], { cwd: dir, env, encoding: "utf8" });
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /^# pass 9$/m);
+  assert.match(r.stdout, /^# pass 10$/m);
 });
 
 test("one payment for parallel calls, a repeat, a restart, and another input of the same task", async () => {
@@ -106,6 +106,19 @@ test("one payment for parallel calls, a repeat, a restart, and another input of 
   assert.equal(JSON.parse((await restarted("t2", { body: '{"q":1}' })).data).got, '{"q":1}');
   assert.equal(w.moved(), 2n * PRICE);
   assert.equal(readdirSync(dir).filter((n) => n.endsWith(".answer")).length, 2);
+});
+
+test("a saved answer that became empty is not an answer: already_paid, also after a restart, and one payment", async () => {
+  const { w, dir, make, call } = await setup();
+  assert.equal((await call("t")).status, "answered");
+  const files = readdirSync(dir).filter((n) => n.endsWith(".answer"));
+  assert.equal(files.length, 1);
+  writeFileSync(join(dir, files[0]!), "");
+  for (const again of [call, await make()]) {
+    const got = await again("t");
+    assert.deepEqual([got.status, got.paymentState], ["already_paid", "paid"]);
+  }
+  assert.equal(w.moved(), PRICE);
 });
 
 test("a paid answer that is cut, empty or an error: paid, and neither a repeat nor a restart pays again", async () => {

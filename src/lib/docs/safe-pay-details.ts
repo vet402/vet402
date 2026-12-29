@@ -17,7 +17,7 @@ export const SAFE_PAY_ORDER: readonly string[] = [
   "Write the payment to paymentJournal.",
   "Ask your wallet to sign, and send the request with the payment.",
   "Read the answer to its end, and confirm the settlement on chain when the seller sent no usable receipt.",
-  "Ask your wallet to sign the safePay receipt.",
+  "Ask your wallet to sign the safePay receipt, which moves no money.",
 ];
 
 export const TERMS_COMPARED: DocTableData = {
@@ -68,7 +68,7 @@ export const REASON_CODES: DocTableData = {
     ["evidence_unavailable, refused, recommendation null", "NO RECORD of this URL"],
     ["evidence_unavailable, refused, recommendation ALLOW", "The seller's second 402, or a part of vet402's evidence, could not be read"],
     ["evidence_unavailable, degraded", "NOT CHECKED: vet402 could not be read"],
-    ["payee_recommendation_not_allow, payee_recommendation_block", "vet402's verdict on the seller's URL: WARN, BLOCK"],
+    ["payee_recommendation_not_allow, payee_recommendation_block", "vet402's verdict: WARN, BLOCK"],
     ["price_above_ceiling", "Above maxUsd. When the first 402 is above it, the verdict is not read and recommendation is null"],
     ["settle_failed", "The seller did not confirm the payment. The money may have moved: read paymentState"],
   ],

@@ -160,6 +160,7 @@
   "test(\"ALLOW pays one time, for repeated and parallel calls\", async () => {",
   "test(\"an answer that is cut off is paid, and the next call does not pay again\", async () => {",
   "  assert.notEqual((await call()).paymentState, \"not_paid\");",
-  "    assert.deepEqual([got.status, got.paymentState, got.reasonCodes.at(-1)], [status, \"not_paid\", reason]);"
+  "    assert.deepEqual([got.status, got.paymentState, got.reasonCodes.at(-1)], [status, \"not_paid\", reason]);",
+  "test(\"a saved answer that became empty is not paid for again\", async () => {"
  ]
 }
