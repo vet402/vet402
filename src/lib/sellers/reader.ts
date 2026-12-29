@@ -54,6 +54,8 @@ import {
   heldReasonSql,
   settledResultUnseenPredicate,
 } from "@/lib/observatory/delivery";
+import { envelopeDiffersFromChallengeSql } from "@/lib/observatory/envelope-mismatch-sql";
+import { resourceFromOtherRequestSql } from "@/lib/sellers/payment-shape-classification";
 import {
   MIN_CONSECUTIVE_FAILS_TO_PUBLISH,
   NONSETTLED_PAID_ATTEMPT_STATUSES,
@@ -94,6 +96,7 @@ const META_MIN = sql.raw(`CASE WHEN jsonb_typeof(pu.raw_response_meta) = 'object
     'requestQuery', CASE WHEN jsonb_typeof(pu.raw_response_meta->'requestQuery') = 'string' THEN to_jsonb(left(pu.raw_response_meta->>'requestQuery', 16)) END,
     'paidTimeoutMs', CASE WHEN (pu.raw_response_meta->>'paidTimeoutMs') ~ '^[0-9]{1,7}$' THEN to_jsonb((pu.raw_response_meta->>'paidTimeoutMs')::int) END,
     'bodyHead', CASE WHEN pu.status = 'settled' AND pu.http_status_paid IN (400, 422) THEN left(pu.raw_response_meta->>'bodyHead', 500) END,
+    'resourceFromOtherRequest', CASE WHEN ${resourceFromOtherRequestSql("pu")} OR ${envelopeDiffersFromChallengeSql("pu")} THEN 'true'::jsonb END,
     'asyncDelivered', CASE WHEN ${asyncMetaDeliveredSql("pu")} THEN 'true'::jsonb END,
     ${asyncFinalMetaPairsSql("pu")})) END`);
 

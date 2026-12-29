@@ -163,7 +163,7 @@ test("check_x402_seller: 判定・理由・次の一手が /mcp と同じで、�
     ["受取先が違う", {}, { url: URL_A, ...SENT, pay_to: "0x2222222222222222222222222222222222222222" }, "WARN", "do_not_pay"],
     ["比べられない額", {}, { url: URL_A, ...SENT, amount: "0.01" }, "WARN", "ask_user"],
     ["効かなかった上限", {}, { url: URL_A, ...SENT, max_usd: 0.005 }, "ALLOW", "compare_first"],
-    ["WARN", { verdict: "WARN" }, { url: URL_A, ...SENT }, "WARN", "compare_first"],
+    ["WARN", { verdict: "WARN" }, { url: URL_A, ...SENT }, "WARN", "ask_user"],
     ["BLOCK", { verdict: "BLOCK" }, { url: URL_A, ...SENT }, "BLOCK", "do_not_pay"],
     ["記録なし", { known: false }, { url: "https://nobody.example/x" }, null, "ask_user"],
   ];

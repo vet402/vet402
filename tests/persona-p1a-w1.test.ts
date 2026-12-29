@@ -37,7 +37,7 @@ test("G3-001: FixFirstPreview lists seller-side and vet402-side under separate h
 test("G3-002: DecisionAnswer treats no Base purchase as not a WARN headline", () => {
   const src = read("src/components/site/sellers/DecisionAnswer.tsx");
   assert.match(src, /noBasePurchase/);
-  assert.match(src, /No paid test on Base yet/);
+  assert.match(src, /No paid test on Base shown now/);
   assert.match(read("src/components/site/sellers/SellersViews.tsx"), /noBasePurchase=\{!r\}/);
 });
 

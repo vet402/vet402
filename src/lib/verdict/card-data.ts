@@ -228,7 +228,7 @@ export function lastDeliveredLabel(
 ): string {
   if (data.lastDeliveredAt) return `${fmtUtc(data.lastDeliveredAt)}${data.lastDeliveredElsewhere ? ` on ${data.lastDeliveredElsewhere}` : ""}`;
   if ((data.awaitingConfirmation ?? 0) > 0) return "Awaiting confirmation on chain";
-  return (data.paidAttempts ?? 0) === 0 ? "No paid test yet" : "No delivered paid test yet";
+  return (data.paidAttempts ?? 0) === 0 ? "No paid test shown now" : "No delivered paid test shown now";
 }
 /**
  * The sample behind the verdict, said next to it (trial feedback 2026-12-07 item 2): how many paid tests,
@@ -285,7 +285,7 @@ export function deliveredCallsLabel(
 ): string {
   const awaiting = data.awaitingConfirmation ?? 0;
   if (data.paidAttempts === null || data.delivered === null) {
-    return awaiting > 0 ? `${awaiting} awaiting confirmation` : "No paid test yet";
+    return awaiting > 0 ? `${awaiting} awaiting confirmation` : "No paid test shown now";
   }
   const w = data.windowDays ?? 30;
   let line = `${data.delivered}/${data.paidAttempts} paid calls, last ${w} days`;

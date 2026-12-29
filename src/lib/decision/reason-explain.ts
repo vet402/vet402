@@ -146,7 +146,7 @@ function evidenceAgeText(
       const date = isoDate(awaiting.newest_at) ?? "unknown date";
       return `A paid test on ${date} returned content. Its payment is awaiting confirmation on chain, so it does not count as a delivery yet.`;
     }
-    return "No paid test by vet402 has returned content from this URL so far.";
+    return "vet402 shows no paid test that returned content from this URL now.";
   }
   const date = isoDate(lastDeliveredAt) ?? "unknown date";
   const daysStr = daysRaw === null ? "0" : formatDaysForText(daysRaw);

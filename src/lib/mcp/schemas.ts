@@ -941,7 +941,7 @@ export const relatedListingSchema = z
     last_delivered_at: z.string().nullable(),
     record_url: z.string(),
     check_url: z.string(),
-    recommendation: z.enum(["ALLOW", "WARN"]).optional().describe("Only on a listing whose path is close to the URL you sent. The verdict on that listing."),
+    recommendation: z.enum(["ALLOW", "WARN"]).optional().describe("Only on a close path or a path pattern. The verdict on that listing."),
   })
   .strict();
 
@@ -1378,7 +1378,7 @@ export const findSellersOutput = z
             .object({ recommendation: z.enum(["ALLOW", "WARN", "BLOCK"]).nullable(), newest_delivery_network: z.string().nullable().optional(), reason_codes: z.array(z.string()), checked_at: z.string().nullable() })
             .strict()
             .optional()
-            .describe("The check_x402_seller verdict for this row. newest_delivery_network is the chain of its newest delivery. Rows with WARN come after rows with ALLOW."),
+            .describe("The check_x402_seller verdict for this row. newest_delivery_network is the chain of its newest delivery. Rows with WARN come after rows with ALLOW. With pay_network, rows that delivered on that network come first."),
           others_30d: others30dOut.optional(),
           call_with: callWithOut
             .optional()

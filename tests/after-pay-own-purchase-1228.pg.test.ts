@@ -40,7 +40,7 @@ if (!TEST_DB) {
     await add(tx(4), { until: "2026-12-01T00:00:00Z" });
     await add(base58, { network: SOL });
 
-    const row = { endpoint_id: EP, payer: PAYER, attempted_at: "2026-11-28T18:01:54Z", delivered: true };
+    const row = { endpoint_id: EP, payer: PAYER, attempted_at: "2026-11-28T18:01:54Z", delivered: true, method: "GET", url: "https://own.example/a" };
     const got = (hash: string, network = BASE) => ownPurchase({ network, tx: hash });
     assert.deepEqual(await got(tx(1)), row);
     assert.deepEqual(await got(tx(1).toLowerCase()), row);

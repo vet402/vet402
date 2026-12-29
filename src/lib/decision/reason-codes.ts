@@ -95,7 +95,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     code: "l1_not_attempted",
     role: "payer",
     effect: "WARN",
-    meaning: "vet402 has not signed a paid attempt against this URL.",
+    meaning: "vet402 shows no paid attempt against this URL now.",
     forPayer: "No purchase evidence. Hold the payment until a person decides, or pass allow_without_l1=true if your policy already accepts such sellers.",
     sellerCanFix: "no",
   },
@@ -296,7 +296,7 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     role: "payer",
     effect: "WARN",
     meaning:
-      "The payTo of this listing differs from the one vet402 saw before, in an earlier delivered purchase on that network or an earlier L0 pass probe in the last 30 days, and vet402 has no delivered purchase to the payTo in use now on that network.",
+      "The payTo of this listing differs from the one vet402 saw before, in an earlier delivered purchase on that network or an earlier L0 pass probe in the last 30 days, and vet402 shows no delivered purchase to the payTo in use now on that network.",
     forPayer: "Hold the payment until a person decides. Compare the payTo in the 402 with verified_terms and verified_pay_to_by_network.",
     sellerCanFix: "yes",
   },

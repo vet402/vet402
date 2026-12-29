@@ -71,6 +71,23 @@ function acceptsForNetwork(accepts: readonly PresignAcceptResult[], network: str
   return offersFit(own, record) === offersFit(all, record) ? own : all;
 }
 
+const acceptNames = (rows: readonly PresignAcceptResult[]): string => rows.map((a) => `accepts[${a.index}]`).join(", ");
+
+/** その網の掲載が BLOCK の offer と、残り。URL の判定が BLOCK の時は、全部の offer を同じ文で止めるので分けない。 */
+function splitBlocked(accepts: readonly PresignAcceptResult[], recommendation: Recommendation | null): { stop: PresignAcceptResult[]; rest: PresignAcceptResult[] } {
+  const stop = recommendation === "BLOCK" ? [] : accepts.filter((a) => a.recommendation === "BLOCK");
+  return { stop, rest: accepts.filter((a) => !stop.includes(a)) };
+}
+
+/** 止める 1 文。summary と next_action が同じ文を使う。 */
+function blockedOfferText(stop: readonly PresignAcceptResult[], alone: boolean): string {
+  const on = [...new Set(stop.map((a) => publicChainLabel(a.network!)))].join(" and ");
+  return `vet402 answers BLOCK for this URL on ${on}. Do not pay ${alone ? (stop.length === 1 ? "that offer" : "those offers") : acceptNames(stop)}.`;
+}
+
+/** 残りの offer を比べていない時の 1 手。同じ URL の別の網が BLOCK なので、売り手に悪い印は無いとは言わない。 */
+const restNotCheckedNext = (rest: readonly PresignAcceptResult[]): string => `vet402 has not checked ${acceptNames(rest)}. Hold the payment and ask your user.`;
+
 /** 答えの最初の 1 文。どの offer が記録と一致したか。違えば払わないと言い、比べていなければ利用者に聞くと言う。record は比べた記録（verified_terms と確かめた受取先）。 */
 export function presignSummary(accepts: readonly PresignAcceptResult[], recommendation: Recommendation | null, otherInput = "", others: readonly OtherMethodVerdict[] = [], method: string | null = null, record: OfferRecord = NO_RECORD_TERMS, named: { network: string; note: string | null } | null = null): string {
   if (accepts.some((a) => a.terms_match === null)) return others.length > 0 ? otherMethodSummary(others, method) : "vet402 has no listing for this URL, so it compared nothing. Ask your user before you pay a seller without a record.";
@@ -87,9 +104,18 @@ export function presignSummary(accepts: readonly PresignAcceptResult[], recommen
     const rest = rows.length < accepts.length ? " The offers on other networks are in accepts[]." : "";
     if (rest || note) return `${presignSummary(rows, recommendation, "", others, method, record)} This is the answer for ${on}.${note}${rest}${otherInput}`;
   }
+  const { stop, rest: open } = splitBlocked(accepts, recommendation);
+  if (stop.length > 0) {
+    const said = blockedOfferText(stop, open.length === 0);
+    const differs = offersFit(stop, record) === "mismatch" ? " accepts[].reason_codes says what differs from the record." : "";
+    if (open.length === 0) return `${said}${differs}${otherInput}`;
+    if (!open.some((a) => a.terms_match === true)) return `${said} For ${acceptNames(open)}: ${presignSummary(open, recommendation, otherInput, others, method, record)}`;
+    // 合う offer がある時は、どれを使うかを今までの文で先に言い、止める offer を続けて言う。
+    return `${presignSummary(accepts.map((a) => ({ ...a, recommendation: undefined })), recommendation, otherInput, others, method, record)} ${said}`;
+  }
   const hit = accepts.filter((a) => a.terms_match === true);
   const miss = accepts.filter((a) => a.terms_match !== true);
-  const list = (rows: readonly PresignAcceptResult[]) => rows.map((a) => `accepts[${a.index}]`).join(", ");
+  const list = acceptNames;
   const blocked = recommendation === "BLOCK" ? "Do not pay. vet402 answers BLOCK for this URL. " : "";
   if (hit.length === 0) {
     const [offer, none] = accepts.length === 1 ? ["this offer", "It does not match the record"] : [`any of the ${accepts.length} offers in this 402`, "None of them matches the record"];
@@ -131,6 +157,17 @@ export function presignNextActionAfterTermsCheck(
   named = false,
 ): string | NextActionV1Out | null {
   if (recommendation === "BLOCK") return checkNextAction;
+  const { stop, rest } = splitBlocked(accepts, recommendation);
+  if (stop.length > 0) {
+    const abort = checkNextActionIsStructured(checkNextAction);
+    const open = rest.some((a) => a.terms_match === true);
+    if (abort) return open ? checkNextAction : { ...TERMS_MISMATCH_STRUCTURED_NEXT_ACTION };
+    const said = blockedOfferText(stop, rest.length === 0);
+    if (rest.length === 0) return said;
+    const then = presignNextActionAfterTermsCheck(rest, checkNextAction, recommendation, record, named);
+    if (open) return `${then} ${said}`;
+    return `${said} ${then === OFFER_NOT_CHECKED_NEXT || then === null ? restNotCheckedNext(rest) : then}`;
+  }
   if (accepts.some((a) => a.terms_match === true)) return checkNextAction;
   const structured = checkNextActionIsStructured(checkNextAction);
   if (offersFit(accepts, record) === "mismatch") {
@@ -164,6 +201,8 @@ export type PresignAcceptResult = {
   /** true: SDK の照合を通る。false: 通らない（reason_codes に理由）。null: 照合する判定が無い（カタログに無い）。 */
   terms_match: boolean | null;
   reason_codes: string[];
+  /** その offer の網の、同じ URL の掲載が BLOCK の時だけ載る。その offer は合うと言わない。 */
+  recommendation?: "BLOCK";
 };
 
 type Parsed =
@@ -256,8 +295,8 @@ export function resourceUrlOf(challenge: Record<string, unknown>, callerUrl: str
   return { url: null, source: null };
 }
 
-/** accept ごとに SDK と同じ照合をかける。decision が null（カタログに無い）なら照合しない。termsOn は、その網で買った記録がある網の条件。 */
-export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDecision | null, termsOn: ReadonlyMap<string, CheckSellerOutput["verified_terms"]> = new Map()): PresignAcceptResult[] {
+/** accept ごとに SDK と同じ照合をかける。decision が null（カタログに無い）なら照合しない。termsOn は、その網で買った記録がある網の条件。blockedOn は、その網の掲載が BLOCK の網。 */
+export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDecision | null, termsOn: ReadonlyMap<string, CheckSellerOutput["verified_terms"]> = new Map(), blockedOn: ReadonlySet<string> = new Set()): PresignAcceptResult[] {
   return rawAccepts.map((raw, index) => {
     const offer = readOffer(raw);
     const { scheme, network, asset, payTo } = offer.names;
@@ -266,6 +305,8 @@ export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDe
     if (decision === null) return offer.accept ? { ...row, terms_match: null, reason_codes: ["resource_uncatalogued"] } : { ...row, terms_match: false, reason_codes: ["evidence_unavailable"] };
     const net = network ? canonicalNetworkId(network) : "";
     const mismatch = matchOffer(termsOn.has(net) ? { ...decision, verified_terms: termsOn.get(net) } : decision, offer);
+    // BLOCK の網の offer は、条件が合っても合うと言わない。違う所（受取先・額）の語はそのまま残す。
+    if (blockedOn.has(net)) return { ...row, terms_match: false, reason_codes: mismatch ?? ["price_unverified"], recommendation: "BLOCK" as const };
     return { ...row, terms_match: mismatch === null, reason_codes: mismatch ?? [] };
   });
 }
@@ -372,16 +413,21 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const mainNet = canonicalNetworkId(networkParsed.pickOpts.network ?? out.verified_terms?.network ?? "");
     const offered = new Set((parsed.challenge.accepts as unknown[]).flatMap((a) => readOffer(a).names.network ?? []).map(canonicalNetworkId));
     const bought = [...new Set((out.verified_pay_to_by_network ?? []).map((v) => canonicalNetworkId(v.network)))].filter((n) => n !== mainNet && offered.has(n));
-    const termsOn = new Map(
+    // 買った記録が無くても、同じ URL のその網の掲載が BLOCK なら、その offer は止める。
+    const listedBlock = (out.same_resource_listings ?? []).filter((r) => r.network && r.recommendation === "BLOCK").map((r) => canonicalNetworkId(r.network!)).filter((n) => n !== mainNet && offered.has(n));
+    const ownOn = new Map(
       await Promise.all(
-        bought.map(async (network) => {
+        [...new Set([...bought, ...listedBlock])].map(async (network) => {
           const own = await getCheckSellerCached({ ...listDeps, captureUsageNetwork: undefined }, { url, method: parsed.method ?? undefined, network }).catch(() => null);
-          // その網の掲載が ALLOW で受取先に制裁の印が無い時だけ、その条件と合う offer を「合う」と言う。
-          return [network, own && own.recommendation === "ALLOW" && (own.pay_to_flags ?? []).length === 0 ? own.verified_terms : null] as const;
+          return [network, own] as const;
         }),
       ),
     );
-    const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision, termsOn);
+    // 判定は check?network= と同じ物を使い、読めなかった時だけ same_resource_listings の判定を使う。
+    const blockedOn = new Set([...ownOn].filter(([network, own]) => (own ? own.recommendation === "BLOCK" : listedBlock.includes(network))).map(([network]) => network));
+    // その網の掲載が ALLOW で受取先に制裁の印が無い時だけ、その条件と合う offer を「合う」と言う。BLOCK の網の条件は、違う所の語を出すためだけに使う。
+    const termsOn = new Map([...ownOn].filter(([network, own]) => !blockedOn.has(network) || own?.verified_terms).map(([network, own]) => [network, own && (blockedOn.has(network) || (own.recommendation === "ALLOW" && (own.pay_to_flags ?? []).length === 0)) ? own.verified_terms : null] as const));
+    const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision, termsOn, blockedOn);
     const termsMs = performance.now() - tTerms;
     // 合う offer が 1 つも無い時だけ下げ、違うのか比べていないのかを理由の語で分ける。terms_match が null の時は掲載が無く、判定も無い。
     // 網を名指しした時は、別の網の offer が合っても、名指しの網の答えにしない。

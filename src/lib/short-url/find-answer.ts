@@ -4,7 +4,7 @@
 // 売り手の文は、関門（shownSellerUrl・項目の名前の形）を通った住所と項目の名前だけを出す。説明と見本の値は出さない。
 // ============================================================
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
-import type { CallWith } from "@/lib/find/call-with";
+import { sampleInputs, type CallWith } from "@/lib/find/call-with";
 import type { RequiredInput } from "@/lib/find/declared-call";
 import { NONE_FITS_ALL_WORDS } from "@/lib/find/find-help";
 import { searchAgainOf, splitJobsOf, splitJobsText } from "@/lib/find/terms";
@@ -80,9 +80,10 @@ export function sendLine(c: CallWith): string {
       : []),
   ];
   if (known.length > 0) return `Send: ${known.join(" and ")}, with example values in the JSON. vet402 cannot tell which are required`;
-  const unmarked = c.declared?.unmarked ?? [];
-  if (unmarked.length === 1) return `Send: ${placed(unmarked)}. The seller does not mark it as required. ready is false until you fill it in`;
-  if (unmarked.length > 0) return `Send: the inputs you need of ${placed(unmarked)}. The seller marks none as required. ready is false until you fill them in`;
+  const samples = new Set(sampleInputs(c));
+  const unmarked = (c.declared?.unmarked ?? []).filter((r) => !samples.has(r.name));
+  if (unmarked.length === 1) return `Send: ${placed(unmarked)} if your job needs it. The seller does not mark it as required`;
+  if (unmarked.length > 0) return `Send: the inputs you need of ${placed(unmarked)}. The seller marks none as required`;
   return "Send: vet402 has no recorded inputs for this one. Read them in the seller's own 402 or docs";
 }
 

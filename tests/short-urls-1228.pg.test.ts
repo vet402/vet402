@@ -157,7 +157,7 @@ if (!TEST_DB) {
     assert.equal(res.status, 200);
     const text = await res.text();
     assert.equal(text, await asText(json, BASE, TX, null));
-    assert.match(text, /^DO NOT PAY AGAIN\. 0\.007 USDC moved on Base/);
+    assert.match(text, /^MONEY MOVED\. DO NOT PAY AGAIN\. 0\.007 USDC moved on Base/);
     assert.deepEqual(calls.sort(), viaPost);
     assert.ok(viaPost.length > 0);
     assert.deepEqual(await buckets(), { [`after-pay:${ip}`]: 2 });
@@ -172,7 +172,7 @@ if (!TEST_DB) {
     assert.equal(calls.length, 0, calls.join());
     await settle(BASE, TX);
     const known = await (await shortTx(`/tx/${TX.toUpperCase().replace("0X", "0x")}`, ip)).text();
-    assert.match(known, /^DO NOT PAY AGAIN\. 0\.007 USDC moved on Base[^\n]*\nNetwork: Base, from vet402's index/);
+    assert.match(known, /^MONEY MOVED\. DO NOT PAY AGAIN\. 0\.007 USDC moved on Base[^\n]*\nNetwork: Base, from vet402's index/);
     // 2 つの網に同じ hash があれば決めない。
     await settle("eip155:42220", TX);
     calls.length = 0;

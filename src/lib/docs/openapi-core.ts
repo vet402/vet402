@@ -29,13 +29,13 @@ export const CORE_ROUTES: Readonly<Record<string, { method: "get" | "post"; abou
     method: "get",
     depth: 3,
     about:
-      "Sellers that delivered to vet402 in the last 30 days for a job, best first. Send exactly one of q (the job in words) or url (a seller to replace). For a budget: max_usd=0.05&pay_network=base. call_with says how to call each one. https://vet402.com/find/weather is the same as text.",
+      "Sellers that delivered to vet402 in the last 30 days for a job, best first. Send exactly one of q (the job in words) or url (a seller to replace). For a budget: max_usd=0.05&pay_network=base. call_with says how to call each one. Text form: https://vet402.com/find/weather",
   },
   "/api/v1/after-pay": {
     method: "post",
     depth: 2,
     about:
-      "Call this after your own wallet paid. Send network and transaction, or paymentResponse, plus the url you paid. It compares the recipient on chain with the listing and returns the delivery record and refund_basis. Whatever summary.do says, pay again only after your signed payment has expired and a later finalized block shows it unused. https://vet402.com/tx/{network}/{transaction} is the same read as plain text, without url.",
+      "Call this after your own wallet paid. Send network and transaction, or paymentResponse, plus the url you paid. It compares the recipient on chain with the listing and returns the delivery record and refund_basis. Whatever summary.do says, pay again only after your signed payment has expired and a later finalized block shows it unused. https://vet402.com/tx/{network}/{transaction} is the plain text form.",
   },
   // 番号を引くだけの口。払う前後の判断に使わないので、答えの欄は 1 段だけ。
   "/api/v1/resolve": {
@@ -127,7 +127,7 @@ function answerSchema(spec: Json, node: unknown, depth: number): Json {
 }
 
 /** 欄の名前の言い直しか、いつからあるかだけの説明。短い版では何も伝えない。 */
-const SAYS_NOTHING = /^(?:Since (?:rules )?\d{4}-|CAIP-2, e\.g\.$|How to read this field\.$|Echoed |Seller host\.$|The latest of them\.$|The limit applied\.$|SDN name of that entry\.$|Content type of body\.$|Plain-language next step\.$|The next step\.$|The page with the full rule\.$|Decision rules version|One English sentence for|The recipient paid\.$|One reason code with its sentence, |Link to a purchase row, |Says that a seller below may not|The https URL you called\.$)/;
+const SAYS_NOTHING = /^(?:Since (?:rules )?\d{4}-|CAIP-2, e\.g\.$|How to read this field\.$|Echoed |Seller host\.$|The latest of them\.$|The limit applied\.$|SDN name of that entry\.$|Content type of body\.$|Plain-language next step\.$|The next step\.$|The page with the full rule\.$|Decision rules version|One English sentence for|The recipient paid\.$|One reason code with its sentence, |Link to a purchase row, |Says that a seller below may not|Age of the last delivery from paid tests, |Present only when query\.kind is tx|Present when a url, domain, |Past purchases vet402 made of this listing |The entries of declared_pay_tos |Payments with no earlier payment |The https URL you called\.$)/;
 
 /** 答えの欄の required・長さ・綴りの型は、送る側の役に立たないので短い版に載せない。130 字を超える説明も、金額の単位の文のほかは全体の版に任せる（送る本文の物は残す）。 */
 function withoutRequired(schema: Json): Json {

@@ -26,7 +26,7 @@ export function findQueryForm(names: Iterable<string>): string {
   // maxUsd・payNetwork のような綴り違いも、上限や網を頼んだ問いとして読む（上限の無い例を薦めない）。
   const pay = (name: string) => ["max_usd", "pay_network", "pay_asset"].find((k) => k.replace("_", "") === name.toLowerCase().replace(/[^a-z]/g, ""));
   const meant = [...names].map((name) => guessedFindName(name) ?? pay(name) ?? null);
-  if (meant.includes("max_usd")) return "To cap the price on one chain, send max_usd=0.01&pay_network=eip155:8453 with q. max_usd is in USDC.";
+  if (meant.includes("max_usd")) return "To cap the price on one chain, send max_usd=0.01&pay_network=eip155:8453 with q. max_usd is in dollars.";
   if (meant.some((v) => v?.startsWith("pay_"))) return "To pick a chain, send pay_network=eip155:8453&pay_asset=USDC with q.";
   return "For example q=weather.";
 }
@@ -87,6 +87,9 @@ export function noMatchOf(input: { q: string | null; terms: readonly string[]; f
     closest_jobs,
   };
 }
+
+/** 条件を外しても候補が無いなら、条件のせいとは言わない（256）。fit は、条件の前に用途と足切りを越えた売り手の数。 */
+export const filteredOut = (i: { payWith: boolean; fit: number; otherFilters: boolean }): boolean => i.otherFilters || (i.payWith && i.fit > 0);
 
 export type FewerInput = { shown: number; limit: number; blocked: number; more: boolean; notPayable?: number; leftOut?: LeftOutCounts | null; /** 選んだ後、答えの大きさの上限で外した行の数（MCP だけ）。 */ cut?: number };
 

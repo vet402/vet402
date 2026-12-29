@@ -108,7 +108,10 @@ test("性質: どの判定 × どの条件の組でも、上がらず、下が�
           const word = fit === "mismatch" ? OFFER_MISMATCH : OFFER_NOT_CHECKED;
           assert.deepEqual([out.reason_codes.at(-1), out.reasons.at(-1).code, out.next_action], [word, word, s.next], label);
           assert.notEqual(s.do, "pay", label);
-          assert.equal(s.do === "ask_user", fit === "not_checked", label);
+          // 2026-12-30: 額だけが記録より高い時も、文は「人に聞け」なので do も ask_user（受取先・網・資産が違う時は聞かずに払わない側のまま）。
+          const higher = fit === "mismatch" && s.answer.startsWith("Hold this payment. The amount you sent is higher. ");
+          if (higher) assert.deepEqual([pay_to, amount], [PAY_TO, "7001"], label);
+          assert.equal(s.do === "ask_user", fit === "not_checked" || higher, label);
           assert.equal(/has not checked/.test(s.answer), fit === "not_checked", label);
           if (fit === "not_checked") assert.doesNotMatch(s.answer, /not match|differ|Do not pay/, label);
         }
@@ -202,7 +205,8 @@ const NINE: [name: string, accept: typeof good, record: object, fit: "match" | "
   ["額が高い", bad.amount, {}, "mismatch"],
   ["同じ網で資産が違う", bad.asset, {}, "mismatch"],
   ["ほかの網で、確かめた受取先が別にある", onPolygon, { verified_pay_to_by_network: [at(BASE, PAY_TO), at(POLYGON, OTHER)] }, "mismatch"],
-  ["届いた購入の無い網", onPolygon, {}, "not_checked", "it has no delivered purchase on that network"],
+  // 網ごとの購入を読めた答え（読めない時は、無いとは言わない。check-named-network-1230 が見る）。
+  ["届いた購入の無い網", onPolygon, { terms_by_network: [{ network: BASE, delivered_at: TERMS.verified_at, observatory_id: "00000000-0000-4000-8000-000000000001", terms: TERMS }] }, "not_checked", "it shows no delivered purchase on that network now"],
   ["Hedera の額", { ...good, network: "hedera:mainnet", asset: "0.0.0", payTo: "0.0.5" }, HEDERA, "not_checked", "it cannot compare amounts on Hedera or XRPL"],
   ["条件の記録が無い", good, { verified_terms: null, verified_pay_to_by_network: [] }, "not_checked", "it has no terms on record to compare"],
   ["額を比べられない", { ...onPolygon, asset: OTHER }, { verified_pay_to_by_network: [at(BASE, PAY_TO), at(POLYGON, PAY_TO)] }, "not_checked", "it cannot compare the price"],
@@ -395,7 +399,7 @@ test("複数の offer: 1 つでも合えば合う。違う物が 1 つでもあ�
   assert.match(other.summary, /^Do not pay any of the 2 offers/);
   assert.equal((await presign("ALLOW", [unseen, good])).recommendation, "ALLOW");
   const none = await presign("ALLOW", [unseen, { ...unseen, network: "eip155:10" }]);
-  assert.equal(none.summary, "Ask your user before you pay any of the 2 offers in this 402. vet402 has not checked them: it has no delivered purchase on that network. Past purchases: ALLOW.");
+  assert.equal(none.summary, "Ask your user before you pay any of the 2 offers in this 402. vet402 has not checked them: it shows no delivered purchase on that network now. Past purchases: ALLOW.");
   const warn = await presign("WARN", [unseen]);
   assert.match(warn.summary, /^Ask your user before you pay this offer\. .* vet402 answers WARN for this URL\.$/);
   assert.deepEqual([warn.recommendation, warn.reason_codes], ["WARN", ["l0_pass"]]);

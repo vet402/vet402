@@ -26,7 +26,7 @@ A score of 82 hides what you need to decide. Three deliveries this week and thre
 | Verdict | Read it as |
 | --- | --- |
 | `ALLOW` | Recent delivery on record. Match the 402 you hold against `verified_terms`, then pay |
-| `WARN` | A person should look. `l1_stale` means the last delivery is over 30 days old, and `l1_not_attempted` means vet402 has not bought there |
+| `WARN` | A person should look. `l1_stale` means the last delivery is over 30 days old, and `l1_not_attempted` means vet402 shows no purchase there now |
 | `BLOCK` | Do not pay |
 | NO RECORD | vet402 has nothing to say about the URL. New sellers start here, so it is no mark against them |
 | NOT CHECKED | The lookup itself failed. Try again before you decide |
@@ -46,7 +46,7 @@ The last row is the strongest, so keep a log. [Verify delivery after payment](./
 ## What vet402 has not checked
 
 - Opinions. A verdict comes from purchases and probes, and no star rating feeds into it.
-- Sellers outside the catalogs it reads, and listed ones it has not bought from yet.
+- Sellers outside the catalogs it reads, and listed ones it shows no purchase from yet.
 - Quality. A search API that returns poor results still counts as delivered.
 - Whether the same people run several URLs. One recipient address can stand behind many of them.
 

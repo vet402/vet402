@@ -9,6 +9,16 @@ After find: call the url of the one you pick once without paying to get its 402,
 In the text answer: A first word of ALLOW means the same as ALLOW above: match the 402 before you pay. The amount in its "In the 402" line is already in the units of the 402, so use it as is. A lower amount in the 402 passes. Pay only when you send the method in its Method line. Without an "In the 402" line, or when its Next line says hold, hold the payment and ask your user. When Next says do not pay, do not pay. CHECK THE FULL URL means the verdict in that line is for a shorter address, so send the full URL to /api/v1/check. Do not pay on it.
 JSON: on ALLOW, recipient, asset, network and amount must match verified_terms (a lower amount passes). On WARN, read reason_codes. NO RECORD (not_in_catalog true) or a null recommendation means: Unknown, neither good nor bad. Pay only if your user allows sellers without a record, and stay within the limit they set. Otherwise ask them, or pick a seller that has a record. NOT CHECKED (a status other than 200): the URL was not checked, do not pay on it. A 402 from vet402.com is about vet402's own free limit, and the seller's 402 is separate. A 429 for the minute limit clears after a minute. Past the first 1,000, use a free key. The amount in verified_terms has 6 decimals: multiply by 10^12 on BNB Chain and by 10 on Stellar before comparing. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user. A find result is no clearance to pay.
 Free range: Without a key, the first 1,000 calls per IP each UTC day are free on /api/v1/check and /api/v1/decision together, up to 60 a minute. Past it, /api/v1/check answers 402 or 429: get a free key, or on 402 pay 0.002 USDC on Base per call. /api/v1/find is free up to 60 calls a minute per IP. Find, presign and after-pay have no per-day count.
+
+| Without a key, per IP | Each UTC day | Each minute |
+| --- | --- | --- |
+| GET /api/v1/check and /api/v1/decision, counted together | 1,000 | 60 |
+| GET /api/v1/find | no per-day count | 60 |
+| POST /api/v1/check/presign | no per-day count | 60 |
+| POST /api/v1/after-pay | no per-day count | 20 |
+| MCP check_x402_seller | no per-day count | 120 |
+| Other MCP tools, counted together | 100 | 120, and fewer on some tools (find_x402_sellers 30) |
+
 OpenAPI for check, find, after-pay, resolve, decision and track-record (small): https://vet402.com/openapi-core.json
 One short page with examples: https://vet402.com/index.md. API routes: https://vet402.com/docs/api.md. Pay from code: https://vet402.com/docs/sdk.md (Node), https://vet402.com/docs/python.md
 
@@ -145,6 +155,8 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 - https://vet402.com/docs/sdk.md: pay an x402 URL from code with safePay in @vet402/sdk
 - https://vet402.com/docs/sdk-program.md: a complete TypeScript program that checks, pays inside a limit and saves the answer
 - https://vet402.com/docs/python.md: a Python file that checks each 402 with vet402 before the official x402 package signs
+- https://vet402.com/docs/langchain.md: a LangChain (TypeScript) tool that checks a seller with vet402, pays x402 once per task and saves the answer
+- https://vet402.com/docs/langchain-test.md: a test of that tool with no wallet and no money
 
 ## Pro
 

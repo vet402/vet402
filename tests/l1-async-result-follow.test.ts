@@ -554,7 +554,7 @@ test("スイッチ off: 判定の数と理由の文が origin/main と同じ。�
   assert.deepEqual(reasonTextBefore, reasonTextOnMain);
   assert.equal(
     unverified,
-    "The payTo of this listing differs from the one vet402 saw before, and vet402 has no delivered purchase to the payTo in use now on that network.",
+    "The payTo of this listing differs from the one vet402 saw before, and vet402 shows no delivered purchase to the payTo in use now on that network.",
   );
   assert.equal(
     declared,

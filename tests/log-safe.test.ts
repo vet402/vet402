@@ -110,8 +110,10 @@ const CONSOLE_CALL_RE = /\bconsole\s*\.\s*(?:error|warn|log|info|debug|trace)\s*
 // 2026-10-21 A-07: 支払いの見本が判定の console.log / console.error と、
 // ウォレットスコア見本の console.log を足した。サーバでは実行されない。
 // 2026-12-29: /docs/sdk-program.md のプログラム（テンプレート文字列）が、払えなかった理由を console.error で 1 回出す。
+// 2026-12-30: /docs/langchain の道具（テンプレート文字列）が、払った答えを保存できなかった事を console.error で 1 回、agent.ts の見本が答えを console.log で 1 回出す。
 const CONSOLE_SAMPLE_FILES: Record<string, number> = {
   "src/components/docs/ApiDocsRest.tsx": 6,
+  "src/lib/docs/langchain-page-text.ts": 2,
   "src/lib/front-door/sdk-program-page.ts": 1,
 };
 

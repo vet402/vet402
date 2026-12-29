@@ -6,7 +6,8 @@
 // 1 つも合わない時、mismatch が 1 つでもあれば mismatch。比べていない事を、売り手の悪い印のように言わないため。
 // 比べる規則は SDK の matchDeclaredPayTerms（terms-in-ledger-units.ts）。ここではその理由の語を分けるだけ。
 // ============================================================
-import { canonicalNetworkId } from "@/lib/observatory/chains";
+import { purchasesUnread } from "@/lib/decision/network-terms";
+import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { amountUnreadable } from "./amount";
 
 export type OfferFit = "match" | "mismatch" | "not_checked";
@@ -44,7 +45,8 @@ export function offersFit(rows: readonly OfferRow[], rec: OfferRecord): OfferFit
 
 function notCheckedReason(row: OfferRow, rec: OfferRecord): string {
   if (amountUnreadable(row.network)) return "it cannot compare amounts on Hedera or XRPL";
-  if (row.reason_codes.includes("payee_unverified_on_rail")) return "it has no delivered purchase on that network";
+  const unread = purchasesUnread(rec.other_network_delivery) ? `it could not read its purchases on ${row.network ? publicChainLabel(row.network) : "that network"}` : null;
+  if (row.reason_codes.includes("payee_unverified_on_rail")) return unread ?? "it shows no delivered purchase on that network now";
   if (!row.network || !row.asset) return "it could not read the offer";
   if (rec.verified_terms === null) return rec.other_network_delivery ? "it cannot compare the price" : "it has no terms on record to compare";
   if (amountUnreadable(rec.verified_terms.network)) return "it cannot compare amounts on Hedera or XRPL";

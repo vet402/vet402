@@ -1,6 +1,6 @@
 // ============================================================
 // https://vet402.com/tx/<網>/<取引> の文字の答え（2026-12-28）。POST /api/v1/after-pay の本文を短い文字に直すだけの純関数。
-// 1 行目はいつも「払い直さない」か「自分の取引の番号を探す」。after-pay の決まりと同じで、「もう 1 度払ってよい」とは一度も言わない。
+// 1 行目は「お金が動いた／動いていない／分からない」、すぐ続けて「払い直さない」か「自分の取引の番号を探す」。after-pay の決まりと同じで、「もう 1 度払ってよい」とは一度も言わない。
 // 買った URL は聞いていないので、合った・違うは after-pay の文（掲載から引いたと書いてある）をそのまま使う。
 // ============================================================
 import type { AfterPayResult } from "@/lib/after-pay/check";
@@ -16,6 +16,7 @@ import { shownSellerUrl } from "./seller-url";
 const ADDRESS_RE = /^[A-Za-z0-9:._-]{1,128}$/;
 const AFTER_PAY_URL = `${SITE_URL}/api/v1/after-pay`;
 
+const MOVED = { yes: "MONEY MOVED.", no: "NO MONEY MOVED IN THIS TRANSACTION.", unknown: "NOT KNOWN WHETHER MONEY MOVED.", not_checked: "NOT KNOWN WHETHER MONEY MOVED." } as const;
 const lead = (d: string) =>
   d === "find_your_hash" ? "DO NOT PAY AGAIN YET. FIND YOUR OWN TRANSACTION HASH." : d === "do_not_pay_again" ? "DO NOT PAY AGAIN." : "DO NOT PAY AGAIN YET.";
 
@@ -39,7 +40,7 @@ export function shortTxText(r: AfterPayResult, input: { network: string; transac
   const method = listing && /^[A-Z]{1,10}$/.test(listing.method) ? `${listing.method} ` : "";
   const chain = publicChainLabel(input.network);
   return `${[
-    `${lead(r.summary.do)} ${r.summary.answer}`,
+    `${MOVED[r.summary.money.moved]} ${lead(r.summary.do)} ${r.summary.answer}`,
     ...(how ? [how === "form" ? `Network: ${chain}, from the form of the transaction id` : `Network: ${chain}, from vet402's index of payments to listed sellers`] : []),
     paidLine(r),
     listing ? `Listing (payee.listing.url): ${listed ? `${method}${listed}` : "address not shown here, see the JSON"}. vet402 looked it up from the payment. You did not name a URL` : null,
@@ -78,4 +79,4 @@ export function shortTxLimitText(perMinute: number, retryAfterSeconds: number): 
   return `NOT READ. Payment lookups are limited to ${perMinute} a minute per IP. Do not pay again while you wait. Try again in ${retryAfterSeconds} seconds.\n`;
 }
 
-export const SHORT_TX_UNAVAILABLE_TEXT = `${lead(AFTER_PAY_UNREAD_SUMMARY.do)} ${AFTER_PAY_UNREAD_SUMMARY.answer}\nNext: Do not pay again yet. Open the same address again in 30 seconds. This answer says nothing about the payment.\n`;
+export const SHORT_TX_UNAVAILABLE_TEXT = `${MOVED[AFTER_PAY_UNREAD_SUMMARY.money.moved]} ${lead(AFTER_PAY_UNREAD_SUMMARY.do)} ${AFTER_PAY_UNREAD_SUMMARY.answer}\nNext: Do not pay again yet. Open the same address again in 30 seconds. This answer says nothing about the payment.\n`;

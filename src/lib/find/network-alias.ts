@@ -1,6 +1,7 @@
 // GET /api/v1/find の network は pay_network の別名（check・decision・diagnose と同じ名前で送る人がいる）。無料の find だけが受ける。
 // 入口: withNetworkAlias。別名で送られて pay_asset が無い時は、その網で受ける資産の先頭（多くは USDC）で読み、答えの pay_with がそれを言う。
-import { payableAssetsOnNetwork } from "@/lib/find/pay-with";
+import { payableAssetsOnNetwork } from "@/lib/find/payable-assets";
+import { defaultDollarAsset } from "@/lib/find/call-filter";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 
 export const FIND_NETWORK_CONFLICT = "network and pay_network mean the same here, and the values you sent differ. Send one of them.";
@@ -16,7 +17,7 @@ export function withNetworkAlias(sent: URLSearchParams): { params: URLSearchPara
   if (!sent.has("pay_network")) params.set("pay_network", names[0]!.trim());
   if (!params.has("pay_asset")) {
     // 知らない網でも資産を入れて送る: 断る理由が「資産が無い」でなく「網を知らない」になる。
-    params.set("pay_asset", payableAssetsOnNetwork(all[0]!)[0]?.symbol ?? "USDC");
+    params.set("pay_asset", payableAssetsOnNetwork(all[0]!)[0]?.symbol ?? defaultDollarAsset(all[0]));
   }
   return { params };
 }

@@ -56,6 +56,13 @@ const samePayee = (a: string | null | undefined, b: string | null | undefined): 
 
 type Scoped = Pick<DecisionResult, "verified_terms" | "terms_by_network" | "scoredAt" | "catalog_pay_to">;
 
+const UNREAD_PURCHASES = "vet402 could not read its purchases on ";
+/** 聞かれた網の購入を読めなかった答えか。「届いた購入が無い」とは言えない。 */
+export function purchasesUnread(other: unknown): boolean {
+  const note = (other as { note?: unknown } | null | undefined)?.note;
+  return typeof note === "string" && note.startsWith(UNREAD_PURCHASES);
+}
+
 export function scopeToNetwork(d: Scoped, asked: string | null | undefined): NetworkScope {
   const vt = d.verified_terms;
   const net = asked ? canonicalNetworkId(asked) : "";
@@ -70,7 +77,7 @@ export function scopeToNetwork(d: Scoped, asked: string | null | undefined): Net
   const terms = fresh ? own.terms : null;
   const [here, there] = [publicChainLabel(net), publicChainLabel(newest.network)];
   const mine = !rows
-    ? `vet402 could not read its purchases on ${here} for this answer.`
+    ? `${UNREAD_PURCHASES}${here} for this answer.`
     : !own
       ? `vet402 has no delivered purchase of this listing on ${here}.`
       : !fresh

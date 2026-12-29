@@ -41,7 +41,7 @@ test("名を引けない資産は推測しない。記録の無い答えには�
 });
 
 test("読み方の文は、出ている欄の語を全部言う。返金の数の読み方は、0 でない時だけ", () => {
-  for (const re of [/l0: the 402, read without paying/, /l1: a purchase by vet402/, /l2: its response against the declared output/, /settled: the money moved\. delivered: content also came back\. A 202 counts in result_unseen\./, /Empty pay_to_flags: no match on the sanctions lists vet402 reads\./, /Empty same_host_listings: looked up when a URL has no record\./]) assert.match(CHECK_HOW_TO_READ, re);
+  for (const re of [/l0: the 402, read without paying/, /l1: a purchase by vet402/, /l2: its response against the declared output/, /settled: the money moved\. delivered: content also came back\. A 202 counts in result_unseen\./, /Empty pay_to_flags: no match on the sanctions lists vet402 reads\./, /Empty same_host_listings: looked up when a URL has no listing\./]) assert.match(CHECK_HOW_TO_READ, re);
   const REFUND = /refunds\.paid_units: what vet402 paid on Base purchases that failed on the seller's side and whose 30 days for a refund have passed/;
   const read = (refunds: unknown) => (withReadableTerms({ recommendation: "ALLOW", verified_terms: null, refunds } as never) as { how_to_read: string }).how_to_read;
   assert.match(read({ paid_units: "7000" }), REFUND);

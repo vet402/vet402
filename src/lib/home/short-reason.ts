@@ -4,7 +4,7 @@ export const OWN_LIST_LINE = "This wallet is on vet402's block list.";
 /** One short line for the card. The API's own sentences are one click down, unchanged. */
 const SHORT: Readonly<Record<string, string>> = {
   l0_fail: "Two checks of the payment request failed in a row.",
-  l1_not_attempted: "vet402 has not paid this URL yet.",
+  l1_not_attempted: "vet402 shows no paid test of this URL now.",
   l1_stale: "The last paid test is old.",
   // These two also cover attempts where no money moved, so they do not say "paid".
   l1_inconclusive: "vet402 tried to buy. The result was inconclusive.",

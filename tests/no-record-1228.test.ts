@@ -167,7 +167,7 @@ test("近い出品の行は、上限の大きさに入る分だけ足し、ほ�
 test("WARN の次の一手は、理由コードが言う事実を言う", () => {
   assert.equal(
     verdictNextStep("WARN", ["l0_pass", "l1_not_attempted"]),
-    "vet402 has no paid test of this listing on record. An unpaid probe returned a valid 402. Hold the payment until a person decides, or pick a seller with a record.",
+    "vet402 shows no paid test of this listing now. An unpaid probe returned a valid 402. Hold the payment until a person decides, or pick a seller with a record.",
   );
   assert.doesNotMatch(verdictNextStep("WARN", ["l0_unverified", "l1_not_attempted"]), /probe/);
   assert.match(verdictNextStep("WARN", ["l1_delivered", "l1_paid_not_delivered"]), /^vet402 made a payment here that moved on chain, and no delivery came back after it\./);

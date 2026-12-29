@@ -1,4 +1,6 @@
 // 網を指定した問いの条件の選び方・presign の先頭・規則 2026-12-30.2・検索の行（2026-12-30）。DB なし。
+import { fitInputFirst } from "@/lib/find/input-fit";
+import { offerNotCheckedText } from "@/lib/answer-summary/offer-fit";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scopeToNetwork, recordNetworkOf, networkTermsOf, type NetworkTerms } from "@/lib/decision/network-terms";
@@ -157,10 +159,51 @@ test("検索: 払う網を名指しした時だけ、その網を判定に渡し
   const order = async (pay: Parameters<typeof pickChecked>[3]) => (await pickChecked(() => rows, 4, check, pay)).rows.map((r) => r.observatoryId).join("");
   assert.equal(await order(null), "bcad");
   assert.deepEqual([...new Set(asked.splice(0))], [null]);
-  assert.equal(await order({ network: CELO, deliveredHere: (r) => ["a", "c"].includes(r.observatoryId) }), "cabd");
+  assert.equal(await order({ network: CELO, deliveredHere: (r) => ["a", "c"].includes(r.observatoryId), takesInput: () => true }), "cabd");
+  assert.equal(await order({ network: CELO, deliveredHere: (r) => ["a", "c"].includes(r.observatoryId), takesInput: (r) => ["a", "d"].includes(r.observatoryId) }), "acdb", "その網で届いた → 頼んだ入力を取る → 判定の語");
   assert.deepEqual([...new Set(asked)], [CELO]);
-  assert.equal(payPickOf(null, null), null);
+  assert.equal(payPickOf(null, null, null), null);
   assert.ok(FIND_HOW_TO_USE_PAY !== FIND_HOW_TO_USE && FIND_HOW_TO_USE_PAY.includes("pay_with.network as network to /api/v1/check"));
+});
+
+test("検索: 判定を読む前の並びも、その網で届いた行 → 頼んだ入力を取る行", () => {
+  const rows = [["a", "Screen a company name"], ["b", "Screen a wallet address"], ["c", "Screen a company name"], ["d", "Screen a wallet address"]].map(([observatoryId, description]) => ({ observatoryId: observatoryId!, url: `https://x.example/${observatoryId}`, description: description! }));
+  const q = "sanctions screening for a wallet address";
+  const order = (pay: { deliveredHere: (r: (typeof rows)[number]) => boolean } | null, ask: string | null = q) => fitInputFirst(ask, rows, pay).map((r) => r.observatoryId).join("");
+  assert.deepEqual([order(null), order({ deliveredHere: (r) => "cd".includes(r.observatoryId) }), order({ deliveredHere: (r) => "cd".includes(r.observatoryId) }, null), order(null, null)], ["bdac", "dcba", "cdab", "abcd"]);
+  const pick = payPickOf({ network: CELO } as never, new Map([["c", { deliveredOnAsset30d: 1 }]]) as never, q)!;
+  assert.deepEqual(rows.map((r) => [pick.deliveredHere(r as never), pick.takesInput(r as never)]), [[false, false], [false, true], [true, false], [false, true]]);
+});
+
+test("網ごとの購入が読めない時は、届いた購入が無いとは言わない", () => {
+  const unread = scopeToNetwork(decisionOf(undefined, null, terms(BASE, "0x1", "2026-12-28T00:00:00.000Z")), CELO).other!;
+  const sent = { network: CELO, asset: "0xa", reason_codes: ["payee_unverified_on_rail"] };
+  const text = (other: unknown) => offerNotCheckedText([sent], { verified_terms: null, verified_pay_to_by_network: [], other_network_delivery: other });
+  assert.equal(text(unread), "Ask your user before you pay this offer. vet402 has not checked it: it could not read its purchases on Celo.");
+  assert.match(text(scopeToNetwork(decisionOf([row(BASE, "2026-12-28T00:00:00.000Z")]), CELO).other), /shows no delivered purchase on that network now/);
+});
+
+const blockedOffer = (index: number, network: string, codes = ["price_unverified"]) => ({ ...offer(index, network, false), reason_codes: codes, recommendation: "BLOCK" as const });
+test("presign: 網の掲載が BLOCK の offer は、どの offer かを言って止める。残りの offer は別に言う", () => {
+  const CHECK_NEXT = "Pay only if what you are about to send matches this record.";
+  const both = (accepts: Parameters<typeof presignSummary>[0], next: Parameters<typeof presignNextActionAfterTermsCheck>[1] = CHECK_NEXT, rec: "ALLOW" | "WARN" = "ALLOW") => [presignSummary(accepts, rec, "", [], "GET", CELO_RECORD), presignNextActionAfterTermsCheck(accepts, next, rec, CELO_RECORD)] as const;
+  const STOP = "vet402 answers BLOCK for this URL on Celo. Do not pay that offer.";
+  assert.deepEqual(both([blockedOffer(0, CELO)]), [STOP, STOP]);
+  assert.deepEqual(both([blockedOffer(0, CELO, ["price_above_declared"])]), [`${STOP} accepts[].reason_codes says what differs from the record.`, STOP]);
+  assert.deepEqual(both([blockedOffer(0, CELO), blockedOffer(1, CELO)])[1], "vet402 answers BLOCK for this URL on Celo. Do not pay those offers.");
+  const hit = both([offer(0, BASE, true), blockedOffer(1, CELO)]);
+  for (const text of hit) assert.ok(text!.toString().endsWith("vet402 answers BLOCK for this URL on Celo. Do not pay accepts[1]."), String(text));
+  assert.match(hit[0], /^accepts\[0\] matches the record, and accepts\[1\] does not\. If you pay, use accepts\[0\] on Base/);
+  const open = both([blockedOffer(0, CELO), offer(1, "eip155:42161", false)]);
+  for (const text of open) {
+    assert.ok(text!.toString().startsWith("vet402 answers BLOCK for this URL on Celo. Do not pay accepts[0]."), String(text));
+    assert.match(String(text), /accepts\[1\]/);
+  }
+  for (const text of [...hit, ...open]) assert.doesNotMatch(String(text), /no sign against the seller|pay only if they agree/i);
+  const structured = { action_kind: "pay", mcp_tool: null, mcp_args: null, sdk_call: null, protect_recommended: false, reason_code: null } as never;
+  assert.equal((both([blockedOffer(0, CELO)], structured)[1] as { action_kind: string }).action_kind, "abort");
+  assert.equal((both([offer(0, BASE, true), blockedOffer(1, CELO)], structured)[1] as { action_kind: string }).action_kind, "pay");
+  assert.match(String(both([blockedOffer(0, CELO), offer(1, BASE, false, "payee_mismatch")], CHECK_NEXT, "WARN")[1]), /Do not pay accepts\[0\]\. Do not pay on the terms in this 402/);
 });
 
 const offer = (index: number, network: string, ok: boolean, code = "payee_unverified_on_rail") => ({ index, readable: true, scheme: "exact", network, asset: "0xa", amount: "1", pay_to: "0x1", terms_match: ok, reason_codes: ok ? [] : [code] });

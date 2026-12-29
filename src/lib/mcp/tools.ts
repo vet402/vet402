@@ -21,7 +21,7 @@ import { networkUnmatchedDeliveredFields, readDeliveredOnNetwork } from "@/lib/a
 import { usageChainOf } from "@/lib/api/decision-usage";
 import { withNetworkUnmatchedNext } from "@/lib/answer-summary/network-unmatched";
 import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/other-methods";
-import { byCloseness, isCloseListing, otherMethodNextStep, readCloseListings, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
+import { byCloseness, isCloseListing, isTemplateListing, otherMethodNextStep, readCloseListings, RELATED_LISTINGS_MAX, relatedDeliveredOnHost, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
 import { listedPriceOf, listedTermsOf } from "@/lib/answer-summary/listed-terms";
 import { withNetworkCap } from "@/lib/answer-summary/network-cap";
 import { evidenceAgeOnNetwork, scopeToNetwork } from "@/lib/decision/network-terms";
@@ -77,9 +77,10 @@ import { CHECK_CALL_WITH_NOTE, CHECK_CALL_WITH_NOTE_PAY, PAY_NEXT_ACTION, withLo
 import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaration, callWithoutSellerText, namedUnmarked, type CallWith } from "@/lib/find/call-with";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { deliveredOn, listingDetailsOrEmpty, type ListingDetail } from "@/lib/find/declared-schema-read";
-import { maxUsdToMicros, payWithSupportsMaxUsd, type LeftOutCounts } from "@/lib/find/call-filter";
+import { parseCallFilter, payAssetForMaxUsd, type LeftOutCounts } from "@/lib/find/call-filter";
+import { payFilterMessage } from "@/lib/find/pay-filter-help";
 import { shownCheck, shownOthers, checkedReadCap, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, pickChecked, readChecks, withoutBlocked, type RankWithout } from "@/lib/find/find-checks";
-import { fewerThanLimit, noMatchOf } from "@/lib/find/find-help";
+import { fewerThanLimit, filteredOut, noMatchOf } from "@/lib/find/find-help";
 import { hasInstructionText, redactSellerInstructions, sanitizeSellerText, SELLER_DESCRIPTION_REDACTION, SELLER_TEXT_MAX_CHARS, SELLER_TEXT_SHORT_CHARS, sellerDescription } from "@/lib/find/seller-text";
 import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { publicRulesVersion } from "@/lib/decision/rules-version-public";
@@ -221,7 +222,8 @@ import type { UserApprovalCap } from "@/lib/approve/user-cap";
 import { getPaymentApproval } from "@/lib/approve/get";
 import { runGetPriceReference } from "@/lib/price-reference/handle";
 import { priceReferenceEnabled } from "@/lib/price-reference/config";
-import { listingPriceUsd } from "@/lib/find/price-usd";
+import { listingPriceUsd, payWithPriceUsd } from "@/lib/find/price-usd";
+import { fitInputFirst } from "@/lib/find/input-fit";
 import type { CheckSellerDeps } from "./check-seller-deps";
 import { registerGatewayPayPlanTool, type GatewayPayPlanDeps } from "./gateway-pay-plan";
 import { CHECK_GITHUB_REPO_TOOL, registerCheckGithubRepoTool, type CheckGithubRepoDeps } from "./check-github-repo";
@@ -664,7 +666,7 @@ async function relatedAfterDecision(
     if (s.status === "rejected") logServerErrorSafe("check_related_decide", s.reason);
     const decision = s.status === "fulfilled" ? s.value : null;
     if (!decision || decision.recommendation === "BLOCK") return;
-    pack.related.push(isCloseListing(row) && decision.recommendation ? { ...row, recommendation: decision.recommendation } : row);
+    pack.related.push((isCloseListing(row) || isTemplateListing(row)) && decision.recommendation ? { ...row, recommendation: decision.recommendation } : row);
     for (const wallet of listWalletsForCatalogSeller({ payee_id: null }, decision, decision)) {
       pack.siblingWallets.push({ record_url: row.record_url, wallet });
     }
@@ -1165,11 +1167,15 @@ export async function checkSellerBundle(
   if (Buffer.byteLength(JSON.stringify(out), "utf8") > MAX_STRUCTURED_BYTES) {
     fitBudget(out, ["l1_purchases"]);
   }
-  withRelatedListings(out, (await sameResource).related);
+  // 買った記録が 1 つも無い掲載には、同じホストで届いた別の掲載を添える。買った記録がある時は読まない。
+  const onHost = purchases.length === 0 && !decision.verified_terms
+    ? await relatedAfterDecision(deps, await relatedDeliveredOnHost(deps, resource.canonical_url))
+    : { related: [], siblingWallets: [] };
+  withRelatedListings(out, [...(await sameResource).related, ...onHost.related.slice(0, 1)].slice(0, RELATED_LISTINGS_MAX));
   emitUsageNetwork(deps, usageNetworkFromSellerVerdict(decision.verified_terms, purchases, listingNetwork));
   const { listWalletsForCatalogSeller } = await import("@/lib/decision/manual-list-enforce");
   const listWallets = listWalletsForCatalogSeller(resource, decision, out);
-  const siblingWallets = (await sameResource).siblingWallets;
+  const siblingWallets = [...(await sameResource).siblingWallets, ...onHost.siblingWallets];
   const alternativeListWallets = altBundle.alternativeListWallets;
   let withProtect = out as unknown as CheckSellerOutput;
   const adjusted = await withProtectEvidence({
@@ -1574,6 +1580,24 @@ function shrinkLostSaleListings(out: CheckEndpointOutput): void {
 // ② find_x402_sellers
 // ------------------------------------------------------------
 
+type FindPayInput = { pay_network?: string; pay_asset?: string; max_usd?: string | number };
+
+/** 網・資産・上限の読み方は GET /api/v1/find と同じ関数（pay_asset を省いたら、その網のドル建ての資産）。 */
+function parseFindPay(input: FindPayInput) {
+  const params = new URLSearchParams();
+  for (const k of ["pay_network", "pay_asset", "max_usd"] as const) if (input[k] !== undefined) params.set(k, String(input[k]));
+  const payParse = parsePayWith(input.pay_network, payAssetForMaxUsd(params, true));
+  return { payParse, callParse: parseCallFilter(params, payParse, true) };
+}
+
+function findPayFail(input: FindPayInput): ToolResult {
+  const { payParse, callParse } = parseFindPay(input);
+  const bad = !callParse.ok ? callParse.reason : !payParse.ok ? payParse.reason : null;
+  if (bad === null) return fail("invalid_pay_with");
+  const message = payFilterMessage({ reason: bad, pay_network: input.pay_network, max_usd: input.max_usd === undefined ? null : String(input.max_usd) });
+  return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: "invalid_pay_with", reason: bad, message }) }] };
+}
+
 export async function findSellers(
   deps: McpDeps,
   input: {
@@ -1593,13 +1617,11 @@ export async function findSellers(
   | "invalid_pay_with"
   | typeof FIND_DISCOVERY_FILTER_REASON_CODE
 > {
-  // max_usd は USDC の額なので、pay_asset を省いたら USDC と読む（GET /api/v1/find と同じ）。
-  const payParse = parsePayWith(input.pay_network, input.pay_asset ?? (input.max_usd !== undefined ? "USDC" : undefined));
-  if (!payParse.ok) return "invalid_pay_with";
+  const { payParse, callParse } = parseFindPay(input);
+  if (!payParse.ok || !callParse.ok) return "invalid_pay_with";
   const payWith = payParse.value;
-  const maxUsd = input.max_usd === undefined ? null : String(input.max_usd);
-  const maxMicros = maxUsd === null ? null : maxUsdToMicros(maxUsd);
-  if (input.max_usd !== undefined && (maxMicros === null || payWith === null || !payWithSupportsMaxUsd(payWith))) return "invalid_pay_with";
+  const maxUsd = callParse.value?.maxUsd ?? null;
+  const maxMicros = callParse.value?.maxMicros ?? null;
   const discoveryOn = p14FindDiscoveryFiltersEnabled();
   if (!discoveryOn) {
     if (input.protect_supported === true) return FIND_DISCOVERY_FILTER_REASON_CODE;
@@ -1648,8 +1670,11 @@ export async function findSellers(
   const job = phraseJob ?? readJob;
   const unread = unreadWordsOf(shown, readJob);
   const wordsNotUsed = unread.length > 0 ? { words_not_used: unread } : {};
-  const noMatch = { no_match: noMatchOf({ again: true, mcp: true, q: shown, terms: readJob.terms, filtered: payWith !== null || input.protect_supported === true || (input.capability_tags?.length ?? 0) > 0 }) };
-  const unreadAnswer = (asOf: string): FindSellersOutput => ({ ...emptyBase(asOf, shown), ...wordsNotUsed, known_jobs: [...KNOWN_JOBS], ...noMatch });
+  // 条件の前に候補が 1 つも無い時は、条件のせいとは言わない（GET /api/v1/find と同じ filteredOut）。
+  let fitCount = 0;
+  const otherFilters = input.protect_supported === true || (input.capability_tags?.length ?? 0) > 0;
+  const noMatch = () => ({ no_match: noMatchOf({ again: true, mcp: true, q: shown, terms: readJob.terms, filtered: filteredOut({ payWith: payWith !== null, fit: fitCount, otherFilters }) }) });
+  const unreadAnswer = (asOf: string): FindSellersOutput => ({ ...emptyBase(asOf, shown), ...wordsNotUsed, known_jobs: [...KNOWN_JOBS], ...noMatch() });
   if (job.terms.length === 0) return unreadAnswer((deps.now?.() ?? new Date()).toISOString());
   const { likes, pathRegex } = readPlanOfJob(job);
   if (likes.length === 0) return "invalid_query";
@@ -1721,6 +1746,7 @@ export async function findSellers(
         : (await rankPayable(withoutBlocked(listings, blocked), { ...payOpts, reader: async () => out.records })).alternatives;
     payRecords = out.records;
     ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
+    fitCount = out.payable + out.notPayable;
     left = { notPayable: out.notPayable, ...(maxMicros === null ? {} : { leftOut: out.leftOut }) };
     payWithTop = {
       pay_with: payWithSummary(payWith, out.payable, out.notPayable),
@@ -1745,12 +1771,13 @@ export async function findSellers(
   }
   // 払える案内は配達の実績がある出品だけを返す（未購入の出品は accepts を照合しても実績が無い）。
   // 用途の仕事は広く読んで判定を通すので、件数はここで切る。
-  const untestedRead = payWith ? [] : pathRegex ? untestedPool.slice(0, FIND_UNTESTED_MAX) : untestedPool;
+  const untestedRead = payWith ? [] : pathRegex ? fitInputFirst(shown, untestedPool).slice(0, FIND_UNTESTED_MAX) : fitInputFirst(shown, untestedPool);
+  const pay = payPickOf(payWith, payRecords, shown);
   // 売り手の候補と、未購入の出品の両方を、check と同じ判定に通す（どちらも BLOCK は出さない）。
   const [picked, untestedChecks] = deps.checkFindRows
-    ? await readChecks(() => Promise.all([pickChecked(rankWithout, limit, deps.checkFindRows!, payPickOf(payWith, payRecords)), deps.checkFindRows!(untestedRead)]))
+    ? await readChecks(() => Promise.all([pickChecked(async (blocked) => fitInputFirst(shown, await rankWithout(blocked), pay), limit, deps.checkFindRows!, pay), deps.checkFindRows!(untestedRead)]))
     : [null, null];
-  const chosen = picked ? picked.rows : ranked!.alternatives;
+  const chosen = picked ? picked.rows : fitInputFirst(shown, ranked!.alternatives, pay);
   const untested = untestedRead.filter((s) => untestedChecks?.get(s.observatoryId)?.recommendation !== "BLOCK");
   const excludedBlock = picked ? { excluded_block: picked.excludedBlock + untestedRead.length - untested.length, checked_not_shown: picked.notShown } : {};
 
@@ -1764,7 +1791,8 @@ export async function findSellers(
       url: s.url,
       ...sellerDescriptionFields(s.description, includeSellerText),
       text_source: "seller" as const,
-      price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
+      // 払う網を名指しした時は、その網の 402 の額（GET /api/v1/find と同じ）。
+      price_usd: payRecords && payWith ? payWithPriceUsd(payRecords.get(s.observatoryId)!, payWith) : listingPriceUsd(s.priceAmount, s.priceAsset, s.network),
       network: s.network,
       ...(payWith && detail ? { delivered_on_pay_network_30d: deliveredOn(detail.deliveredByNetwork, payWith.network) } : {}),
       delivered_30d: s.delivered30d,
@@ -1811,7 +1839,7 @@ export async function findSellers(
           ? { no_match: noMatchOf({ again: true, mcp: true, q: shown, terms: readJob.terms, filtered: false, blocked: picked.excludedBlock }) }
           : phraseJob
             ? {}
-            : noMatch),
+            : noMatch()),
       untested: untested.map((s) => ({
         url: s.url,
         ...sellerDescriptionFields(s.description, includeSellerText),
@@ -1978,7 +2006,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
           if (out === "invalid_capability_tag") return fail("invalid_capability_tag");
           if (out === FIND_DISCOVERY_FILTER_REASON_CODE) return fail(FIND_DISCOVERY_FILTER_REASON_CODE);
           if (out === "invalid_query") return fail("invalid_query");
-          if (out === "invalid_pay_with") return fail("invalid_pay_with");
+          if (out === "invalid_pay_with") return findPayFail(args);
           return ok(out);
         }),
     );

@@ -307,7 +307,7 @@ test("find: each row says how to call it and where it delivered", async () => {
   assert.equal(status, 200);
   const row = body.alternatives[0]!;
   assert.equal(row.call_with.source, "seller_declared");
-  assert.deepEqual([row.call_with.ready, row.call_with.ready_with_your_values], [false, true]);
+  assert.deepEqual([row.call_with.ready, row.call_with.ready_with_your_values], [undefined, true]);
   assert.deepEqual(row.call_with.query, { city: "Osaka" });
   assert.equal((row.call_with.declared as Obj).by, "seller");
   assert.deepEqual(row.delivered_by_network, { [BASE]: 4, "eip155:42161": 1 });
@@ -435,7 +435,7 @@ test("MCP find: the rows carry call_with and the output schema accepts them", as
   const out = await findSellers(mcp([listing(URL_)]), { query: "weather in osaka" });
   assertFindSellersOk(out);
   assert.equal(findSellersOutput.safeParse(out).success, true);
-  assert.deepEqual([out.sellers[0]!.call_with!.ready, out.sellers[0]!.call_with!.ready_with_your_values], [false, true]);
+  assert.deepEqual([out.sellers[0]!.call_with!.ready, out.sellers[0]!.call_with!.ready_with_your_values], [undefined, true]);
   assert.deepEqual(out.sellers[0]!.delivered_by_network, { [BASE]: 4, "eip155:42161": 1 });
   assert.deepEqual([out.words_not_used, out.words_not_used_note], [["osaka"], WORDS_NOT_USED]);
   assert.ok(Object.keys(out).indexOf("words_not_used_note") < Object.keys(out).indexOf("sellers"));

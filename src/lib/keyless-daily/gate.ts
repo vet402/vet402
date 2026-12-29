@@ -12,7 +12,7 @@ import { recordKeylessDailyLimitClientUsage } from "@/lib/api/client-usage";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { signedJson } from "@/lib/signing/response-signature";
 import { buildKeylessDailyLimitResponse } from "./limit-response";
-import { keylessDailyLimitFields } from "./limit-body";
+import { keylessDailyLimitFields, keylessDailyLimitLead, keylessDailyMcpWayOn, MCP_WAY_ON } from "./limit-body";
 import { handleKeylessDailyOveragePayment, type OveragePaymentDeps } from "./overage-payment";
 import { LEDGER_ROUTE_SURFACE, mcpDailyLimitUsageRoute, type KeylessDailyLedgerRoute } from "./limit-route";
 import { keylessDailyAppliesToRequest, tryConsumeKeylessDailyFreeSlot } from "./usage";
@@ -118,11 +118,14 @@ export async function keylessDailyCheckPageGate(
 }
 
 /** MCP: JSON-RPC result with isError (HTTP stays 200). */
-export function keylessDailyMcpLimitResult(): {
+export function keylessDailyMcpLimitResult(now: Date = new Date()): {
   content: { type: "text"; text: string }[];
   isError: true;
 } {
-  const fields = keylessDailyLimitFields(false, "m");
+  const { error, limit, message, ...links } = keylessDailyLimitFields(false, "m");
+  const lead = keylessDailyLimitLead("m");
+  // 今できる事を、鍵の案内より先に言う。
+  const fields = { error, limit, message: `${lead}${MCP_WAY_ON}${message.slice(lead.length)}`, ...keylessDailyMcpWayOn(now), ...links };
   return {
     isError: true,
     content: [{ type: "text", text: JSON.stringify(fields) }],

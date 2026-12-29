@@ -148,12 +148,12 @@ export type PickedRows = { rows: FindListing[]; checks: Map<string, FindCheck>; 
 /** BLOCK の出品を除いた候補の順位。同じ URL は 1 行に畳むので、除いた後に付け直すと、別の method・網の健全な出品が代わりに出る。 */
 export type RankWithout = (blocked: ReadonlySet<string>) => Promise<readonly FindListing[]> | readonly FindListing[];
 
-/** 払う網を名指しした探し方。deliveredHere は、その網（と資産）で届いた記録のある行。 */
-export type PayPick = { network: string; deliveredHere: (row: FindListing) => boolean };
+/** 払う網を名指しした探し方。deliveredHere は、その網（と資産）で届いた記録のある行。takesInput は、頼んだ入力を取ると読める行。 */
+export type PayPick = { network: string; deliveredHere: (row: FindListing) => boolean; takesInput: (row: FindListing) => boolean };
 
 /**
  * 上位 cap 件が全部 BLOCK でなくなるまで（MAX_ROUNDS 回まで）判定し、ALLOW の後ろに WARN と答えの無い物を置く。判定していない行は返さない。
- * 払う網の名指しがある時は、その網で届いた行を判定の語より先に並べる。
+ * 払う網の名指しがある時は、その網で届いた行 → 頼んだ入力を取る行 → 判定の語、の順に並べる（別の網の配達しか無い行の判定は、その網では WARN なので）。
  */
 export async function pickChecked(rankWithout: RankWithout, cap: number, check: FindRowsChecker, pay: PayPick | null = null): Promise<PickedRows> {
   const checks = new Map<string, FindCheck>();
@@ -184,8 +184,8 @@ export async function pickChecked(rankWithout: RankWithout, cap: number, check: 
     if (blocked.size > before) ranked = await rankWithout(blocked);
   }
   const kept = ranked.filter((r) => checks.has(r.observatoryId));
-  const place = (r: FindListing) => (pay && !pay.deliveredHere(r) ? 2 : 0) + (allowed(r) ? 0 : 1);
-  const ordered = [0, 1, 2, 3].flatMap((n) => kept.filter((r) => place(r) === n));
+  const place = (r: FindListing) => (pay && !pay.deliveredHere(r) ? 4 : 0) + (pay && !pay.takesInput(r) ? 2 : 0) + (allowed(r) ? 0 : 1);
+  const ordered = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((n) => kept.filter((r) => place(r) === n));
   // 判定して BLOCK でなかったのに、件数の上限で載らなかった物。WARN が後ろに回って落ちた事も分かるように数える。
   const left = (want: FindCheck["recommendation"]) => ordered.slice(cap).filter((r) => checks.get(r.observatoryId)!.recommendation === want).length;
   const shown = new Set(ordered.slice(0, cap).map((r) => r.observatoryId));

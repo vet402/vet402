@@ -21,6 +21,7 @@ import { urlPrefixAnswerText } from "@/lib/url-prefix/answer";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { SDN_SNAPSHOT } from "@/lib/payto-flags/ofac-sdn";
 import { vet402BeforePay } from "../packages/sdk/src/before-pay";
+import { vet402BeforePaymentHook } from "../packages/sdk/src/before-payment";
 import { matchDeclaredPayTerms } from "../packages/sdk/src/terms-match";
 
 const TEST_URL = process.env.TEST_DATABASE_URL;
@@ -75,6 +76,15 @@ async function delivered(n: number, net: Net, daysAgo: number, payTo: string = N
     VALUES (${id(n)}::uuid, 'settled', ${net}, ${t.asset}, ${t.payTo}, ${tx}, 200, true, true, now() - ${daysAgo}::int * interval '1 day', ${t.amount}, ${t.amount}, ${tx})`);
 }
 
+/** 買った物に、出品の見本にあるキーが無い（規則 2026-12-30.1 の WARN）。 */
+async function missingKeys(n: number) {
+  const schema = JSON.stringify({ properties: { output: { properties: { example: { required: ["id"], properties: { id: {}, name: {} } } } } } });
+  const live = JSON.stringify({ document: { extensions: { bazaar: { info: { output: { example: { id: "x", name: "x" } } }, schema: JSON.parse(schema) } } } });
+  const meta = JSON.stringify({ l2: { missing: ["name"], declarationHash: "ab".repeat(32), responseHash: "cd".repeat(32), reason: "missing_keys", liveOutputExample: { exampleHash: "ab".repeat(32) } }, contentType: "application/json" });
+  await db().execute(sql`UPDATE x402_endpoints SET declared_schema = ${schema}::jsonb WHERE id = ${id(n)}::uuid`);
+  await db().execute(sql`UPDATE x402_l1_purchases SET l2_schema = 'mismatch', challenge_402 = ${live}::jsonb, raw_response_meta = ${meta}::jsonb WHERE endpoint_id = ${id(n)}::uuid`);
+}
+
 type Terms = { network: string; pay_to: string; asset: string; amount: string; verified_at: string };
 type Body = Record<string, unknown> & {
   recommendation: string | null; reason_codes: string[]; verified_terms: Terms | null; record_url: string | null;
@@ -83,7 +93,7 @@ type Body = Record<string, unknown> & {
   listed_terms?: { network: string; pay_to: string };
   summary: { do: string; answer: string; next: string; record: { last_price: string | null; last_paid_to: string | null; last_delivered_at: string | null } };
   next_action: string; l1_purchases: { network: string }[];
-  accepts: { terms_match: boolean; reason_codes: string[] }[]; listing_recommendation: string | null;
+  accepts: { terms_match: boolean; recommendation?: string; reason_codes: string[] }[]; listing_recommendation: string | null;
 };
 let caller = 0;
 const fresh = () => { decisionCache.clear(); __resetCheckSellerLatencyHelpersForTests(); };
@@ -164,6 +174,21 @@ before(async () => {
   await listing(15, "/pair-both", CELO);
   await delivered(15, CELO, 2);
   await delivered(15, BASE, 5);
+  // Base だけで届き、同じ URL の Celo の掲載は BLOCK で、Celo では一度も買っていない。
+  await listing(18, "/blocked-unbought", BASE, "pass", [BASE, CELO]);
+  await delivered(18, BASE, 1);
+  await listing(19, "/blocked-unbought", CELO, "fail");
+  // Base は ALLOW。同じ URL の Celo の掲載は、買った物にキーが足りないので WARN。
+  await listing(20, "/other-warn", BASE);
+  await delivered(20, CELO, 3);
+  await delivered(20, BASE, 1);
+  await listing(21, "/other-warn", CELO);
+  await delivered(21, CELO, 2);
+  await missingKeys(21);
+  // Base で届いた物にキーが足りず、Celo では買っていない。
+  await listing(22, "/missing-keys", CELO, "pass", [CELO, BASE]);
+  await delivered(22, BASE, 1);
+  await missingKeys(22);
   // 同じ URL の Celo の掲載は ALLOW だが、その受取先が公開の制裁の名簿に載っている。
   await listing(16, "/other-flagged", BASE);
   await delivered(16, CELO, 3, LISTED);
@@ -424,13 +449,84 @@ test("presign（網の指定なし）: 同じ URL の Celo の掲載が BLOCK �
   assert.equal((await check("/other-blocked")).recommendation, "ALLOW");
   const b = await presign("/other-blocked", [CELO]);
   assert.deepEqual([b.accepts[0]!.terms_match, b.recommendation, b.listing_recommendation], [false, "WARN", "ALLOW"]);
-  assert.doesNotMatch(JSON.stringify([b.summary, b.next_action]), /matches the record|Pay only/);
+  const STOP = "vet402 answers BLOCK for this URL on Celo. Do not pay that offer.";
+  const SOFT = /matches the record|Pay only|no sign against the seller|pay only if they agree/i;
+  assert.deepEqual([b.summary, b.next_action, b.accepts[0]!.recommendation, b.matching_accepts], [STOP, STOP, "BLOCK", []]);
+  // 違う所の語は残す。
+  const dear = await presign("/other-blocked", [CELO], undefined, { [CELO]: "20001" });
+  const stranger = await presign("/other-blocked", [CELO], undefined, {}, `0x${"9".repeat(40)}`);
+  const unbought = await presign("/blocked-unbought", [CELO]);
+  for (const [x, code] of [[dear, "price_above_declared"], [stranger, "payee_"], [unbought, "payee_unverified_on_rail"]] as const) {
+    assert.ok(x.accepts[0]!.reason_codes.some((c) => c.startsWith(code)), `${code}: ${x.accepts[0]!.reason_codes}`);
+    assert.deepEqual([x.accepts[0]!.terms_match, x.accepts[0]!.recommendation, x.next_action, x.recommendation], [false, "BLOCK", STOP, "WARN"], code);
+    assert.ok(String(x.summary).startsWith(STOP), String(x.summary));
+    assert.doesNotMatch(JSON.stringify([x.summary, x.next_action]), SOFT);
+  }
+  // offer が複数: 払ってよい offer と、止める offer を分けて言う。
+  for (const path of ["/other-blocked", "/blocked-unbought"]) {
+    const two = await presign(path, [CELO, BASE]);
+    assert.deepEqual([two.accepts.map((a) => [a.terms_match, a.recommendation]), two.recommendation, two.matching_accepts], [[[false, "BLOCK"], [true, undefined]], "ALLOW", [1]], path);
+    for (const text of [two.summary, two.next_action]) assert.ok(String(text).includes("vet402 answers BLOCK for this URL on Celo. Do not pay accepts[0]."), String(text));
+    assert.match(String(two.summary), /^accepts\[1\] matches the record, and accepts\[0\] does not\. If you pay, use accepts\[1\] on Base/);
+  }
+  const other = await presign("/other-blocked", [CELO, SOL]);
+  assert.match(String(other.summary), /^vet402 answers BLOCK for this URL on Celo\. Do not pay accepts\[0\]\. For accepts\[1\]: Ask your user/);
+  assert.doesNotMatch(JSON.stringify([other.summary, other.next_action]), SOFT);
   const own = await check("/other-flagged", "&network=celo");
   assert.deepEqual([own.recommendation, (own.pay_to_flags as unknown[]).length], ["ALLOW", 1]);
   const flagged = await presign("/other-flagged", [CELO], undefined, {}, LISTED);
   assert.deepEqual([flagged.accepts[0]!.terms_match, flagged.recommendation], [false, "WARN"], "制裁の印のある受取先も、合うと言わない");
+  assert.deepEqual([(await check("/other-warn")).recommendation, (await check("/other-warn", "&network=celo")).recommendation], ["ALLOW", "WARN"]);
+  const held = await presign("/other-warn", [CELO]);
+  assert.deepEqual([held.accepts[0]!.terms_match, held.accepts[0]!.recommendation, held.recommendation], [false, undefined, "WARN"], "その網の掲載が WARN なら、合うと言わない。BLOCK とも言わない");
   const good = await presign("/both", [CELO]);
   assert.deepEqual([good.accepts[0]!.terms_match, good.recommendation], [true, "ALLOW"], "その網の掲載が ALLOW なら、今までどおり合う");
+});
+
+test("足りないキー・別の売り手・網の話が重なっても、最初の答えは 2,000 トークン以内で、文が食い違わない", { skip }, async () => {
+  const c = await check("/missing-keys", "&network=celo");
+  assert.deepEqual([c.recommendation, c.reason_codes.includes("l2_example_mismatch"), c.verified_terms, c.summary.do], ["WARN", true, null, "ask_user"]);
+  assert.match(c.summary.answer, /vet402 has no delivered purchase of this listing on Celo\./);
+  assert.doesNotMatch(JSON.stringify([c.summary, c.next_action]), /Pay only|on Base for|pay when/i);
+  assert.equal(JSON.stringify([c.summary, c.next_action]).includes(NET[BASE].payTo), false);
+  fresh();
+  const { POST } = await import("@/app/api/mcp/pay/route");
+  const res = await POST(new Request("https://vet402.com/api/mcp/pay", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", ...ip() }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "check_x402_seller", arguments: { url: urlOf("/missing-keys"), network: "celo" } } }) }) as never);
+  const raw = await res.text();
+  const { result } = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)) as { result: { structuredContent?: Body; content: { text: string }[] } };
+  const first = result.structuredContent ?? (JSON.parse(result.content[0]!.text) as Body);
+  assert.deepEqual([first.recommendation, first.summary.do], ["WARN", "ask_user"]);
+  // 1 トークン 3.3 文字の、多めに出る見積り（tests/mcp-pay-entry-1229.test.ts と同じ）。
+  const chars = JSON.stringify(first).length;
+  assert.ok(chars / 3.3 <= 2000, String(chars));
+  if (process.env.SHOW_SIZES) console.log(JSON.stringify({ mcp_pay: chars, check: JSON.stringify(c).length, check_plain: JSON.stringify(await check("/missing-keys")).length, summary: first.summary }));
+});
+
+test("BLOCK の網の offer: SDK の払う前の関門と MCP の答えは、払う側に倒れない", { skip }, async () => {
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const req = input instanceof Request ? input : new Request(input, init);
+    return handlePresign(new Request(req.url, { method: "POST", headers: { "Content-Type": "application/json", ...ip() }, body: await req.text() }), mcpDeps());
+  }) as typeof globalThis.fetch;
+  const offerOn = (n: Net, over: object = {}) => ({ scheme: "exact", network: n, asset: NET[n].asset, amount: NET[n].amount, payTo: NET[n].payTo, ...over });
+  for (const path of ["/other-blocked", "/blocked-unbought"]) {
+    for (const over of [{}, { amount: "20001" }, { payTo: `0x${"9".repeat(40)}` }]) {
+      for (const accepts of [[offerOn(CELO, over)], [offerOn(CELO, over), offerOn(BASE)]]) {
+        fresh();
+        const context = { paymentRequired: { x402Version: 2, resource: { url: urlOf(path) }, accepts }, selectedRequirements: accepts[0] };
+        const said = await vet402BeforePaymentHook({ fetch, apiBase: "https://vet402.com/api/v1" })(context as never);
+        assert.equal(said?.abort, true, `${path} ${JSON.stringify(over)} ${accepts.length}`);
+      }
+    }
+    fresh();
+    const fine = [offerOn(CELO), offerOn(BASE)];
+    assert.equal(await vet402BeforePaymentHook({ fetch, apiBase: "https://vet402.com/api/v1" })({ paymentRequired: { x402Version: 2, resource: { url: urlOf(path) }, accepts: fine }, selectedRequirements: fine[1] } as never), undefined, "選んだ offer が Base の物なら止めない");
+    // MCP は、送った網の掲載の判定で答える。
+    fresh();
+    const m = checkSellerOutput.parse(await checkSeller(mcpDeps(), { url: urlOf(path), network: CELO })) as unknown as Body;
+    assert.equal(m.recommendation, "BLOCK");
+    assert.match(JSON.stringify(m.next_action), /Do not pay|abort/);
+    assert.doesNotMatch(JSON.stringify(m.next_action), /Pay only/);
+  }
 });
 
 test("SDK の vet402BeforePay（refuse）: 掲載の無い網を名指しした支払いは、クエリの有無に関わらず止まる", { skip }, async () => {
@@ -450,11 +546,13 @@ test("SDK の vet402BeforePay（refuse）: 掲載の無い網を名指しした�
     await pay(CELO);
   }
   const { GET } = resolveRoute;
-  const ask = async (path: string, extra: string) => (await (await GET(new NextRequest(`https://vet402.com/api/v1/resolve?q=${encodeURIComponent(urlOf(path))}${extra}`, { headers: ip() }))).json()) as { resource?: { resource_id: string; observatory_id: string }; not_found?: unknown };
+  const ask = async (path: string, extra: string) => (await (await GET(new NextRequest(`https://vet402.com/api/v1/resolve?q=${encodeURIComponent(urlOf(path))}${extra}`, { headers: ip() }))).json()) as { resource?: { resource_id: string; observatory_id: string }; network_unmatched?: true; not_found?: unknown };
   assert.equal((await ask("/pair", "&method=GET&network=celo")).resource!.observatory_id, id(11), "掲載のある網は、その網の掲載");
-  assert.equal((await ask("/pair", "&method=GET&network=arbitrum")).resource!.resource_id, resourceId("GET", urlOf("/pair")));
+  const elsewhere = await ask("/pair", "&method=GET&network=arbitrum");
+  assert.deepEqual([elsewhere.resource!.resource_id, elsewhere.network_unmatched], [resourceId("GET", urlOf("/pair")), true]);
+  for (const extra of ["&method=GET&network=celo", "&method=GET", ""]) assert.equal("network_unmatched" in (await ask("/pair", extra)), false, extra);
   const none = await ask("/nothing-here", "&method=GET&network=arbitrum");
-  assert.equal(none.resource, undefined);
+  assert.deepEqual([none.resource, none.network_unmatched], [undefined, undefined]);
 });
 
 test("find: 判定の隣と最後の配達に、その記録の網が出る。網の決まりは pay_network の時だけ、その網で効く", { skip }, async () => {

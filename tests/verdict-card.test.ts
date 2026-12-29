@@ -82,8 +82,8 @@ test("no delivery: no time from a failed attempt, no transaction, the empty-stat
   const d = verdictCardDataFromCheck(none, "https://api.example.com/v1/x", "u");
   assert.equal(d.txHref, null);
   assert.equal(d.hasDeliveredTx, false);
-  assert.equal(lastDeliveredLabel(d), "No delivered paid test yet");
-  assert.equal(lastDeliveredLabel({ lastDeliveredAt: null, paidAttempts: 0 }), "No paid test yet");
+  assert.equal(lastDeliveredLabel(d), "No delivered paid test shown now");
+  assert.equal(lastDeliveredLabel({ lastDeliveredAt: null, paidAttempts: 0 }), "No paid test shown now");
 });
 
 test("explorer links outside the public explorers are not linked", () => {

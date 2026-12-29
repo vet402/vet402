@@ -78,6 +78,7 @@
   "src/lib/chain/routescan.ts": 1,
   "src/lib/connect/snippets.ts": 3,
   "src/lib/dashboard/client.ts": 1,
+  "src/lib/docs/langchain-page-text.ts": 1,
   "src/lib/docs/safe-pay-page-text.ts": 1,
   "src/lib/find/find-handler.ts": 1,
   "src/lib/front-door/python-page.ts": 1,

@@ -7,16 +7,15 @@ export const DOCS_SAFE_PAY_DESCRIPTION =
 
 /** What safePay does and does not do, as list items. */
 export const SAFE_PAY_RULES: readonly string[] = [
-  "safePay reads the seller's 402, then vet402's decision for the URL and the method of your call (GET when init names none). GET and POST are separate listings, so a delivery on one does not clear the other. ALLOW pays when the 402 matches the terms of the last delivered purchase. Any other answer stops before a signature exists.",
+  "safePay reads the seller's 402, then vet402's decision for the URL and the method of your call (GET when init names none). GET and POST are separate listings, so a delivery on one does not clear the other. ALLOW pays when the 402 matches the terms of the last delivered purchase.",
   "With fallback \"same-use\" safePay tries the listings vet402 names for the same use, in vet402's order. It pays one on its own when the listing's inputShapeHash equals the checked listing's, so the same request fits both.",
-  "An alternative is called with the original URL's query. A query name the alternative already has keeps the original value.",
+  "An alternative is called with the original URL's query, whose values win.",
   "Any other alternative comes back in alternatives with the reason (input_shape_unknown, input_shape_differs, network_differs, not_tried) for the runtime or its user to decide.",
-  "At most one payment succeeds in a call.",
-  "After a payment is signed, no other seller is tried in that call, and the amount counts toward maxUsd. When the seller sends no usable receipt, safePay reads USDC on the payment chain and answers in paymentState: paid, may_have_paid or not_paid.",
+  "After a payment is signed, no other seller is tried in that call, and the amount counts toward maxUsd.",
   "A second call with the same wallet, chain, method, URL and body signs nothing while the earlier payment is remembered and can still settle (authorization_pending) or settled without a whole answer (already_paid). Without an idempotencyKey that ends after 24 hours, and the chain is not read.",
-  "The answer is read to its end, up to 100 MiB and 120 seconds. When it breaks off, status is failed and response holds the part that came.",
+  "The answer is read to its end, up to 100 MiB and 120 seconds.",
   "An empty answer has the reason answer_empty, and the same call pays nothing while that payment is remembered. When empty is right for that seller, pass allowRepeatPayment: true on the next purchase.",
-  "maxUsd caps the total signed in one call, and spentUsd reports it. Without spendLedger there is no limit across calls (see Options).",
+  "maxUsd caps the total signed in one call, and spentUsd reports it. Without spendLedger there is no limit across calls.",
 ];
 
 /** Public protect.reason_code list (schemas/safe_pay_protect.v1.json, which /docs/safe-pay links). Same definition as the implementation. */
@@ -26,7 +25,7 @@ export const SAFE_PAY_KEEPS: readonly string[] = [
   "The key stays with the payer. safePay takes an account with signTypedData, and vet402 does not receive it.",
   "vet402 holds no funds. Money moves from the payer's wallet to the seller.",
   "vet402 stores no receipt and sends nothing to the seller.",
-  "After a payment on Base, the SDK sends vet402 the payee, transaction, amount, network, URL with its query, and authorization nonce (POST /api/v1/payments/x402). With an apiKey, vet402 checks the report against the transaction on Base. A report that passes is kept, except the nonce, next to the id of that key. One that does not pass is refused and not stored. Without an apiKey the route answers 401 and stores none of it. No option turns this off. To stop it, pass a fetch that answers that POST with a 403. Payment and result stay the same.",
+  "After a payment on Base, the SDK sends vet402 the payee, transaction, amount, network, URL with its query, and authorization nonce (POST /api/v1/payments/x402). With an apiKey, vet402 checks the report against the transaction on Base. A report that passes is kept, except the nonce, next to the id of that key. One that does not pass is refused and not stored. Without an apiKey the route answers 401 and stores none of it. No option turns this off. To stop it, pass a fetch that answers that POST with a 403.",
 ];
 
 /** Run as written by tests/connect-snippet-runs-1223.test.ts against an official x402 seller. */
@@ -43,7 +42,7 @@ export async function payX402(
   const result = await safePay(job.url, job.init, {
     account,
     maxUsd: job.maxUsd,
-    fallback: "same-use", // the default: may pay another seller with the same input shape. "off" pays job.url or nobody.
+    fallback: "off", // job.url or nobody. "same-use" is the default: it may pay another seller with the same input shape.
     idempotencyKey: job.idempotencyKey,
     paymentJournal,
   });
