@@ -17,6 +17,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
 import { FIND_LIMIT_MAX, FIND_MAX_ALTERNATIVES, FIND_WINDOW_DAYS, findJudgedAttempts, rankFindAlternatives, wilsonLower, WILSON_MEANING } from "./rank";
 import {
+  type LeftOutCounts,
   parseCallFilter,
   payAssetForMaxUsd,
   emptyLeftOut,
@@ -24,7 +25,7 @@ import {
 } from "./call-filter";
 import { deliveredOn, listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
 import { shownCheck, shownOthers, checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
-import { FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
+import { fewerThanLimit, FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import {
   parsePayWith,
   rankPayable,
@@ -375,7 +376,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         ...(unread.length > 0 ? { words_not_used: unread } : {}),
         ...(readJob.terms.length === 0 ? { known_jobs: [...KNOWN_JOBS] } : {}),
         alternatives: [],
-        no_match: noMatchOf({ q: basis === "q" ? input : null, terms: readJob.terms, filtered: payWith !== null || discovery.options.filterActive }),
+        no_match: noMatchOf({ again: options.shortRule === true, q: basis === "q" ? input : null, terms: readJob.terms, filtered: payWith !== null || discovery.options.filterActive }),
         ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,
@@ -448,6 +449,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
     let payRecords: ReadonlyMap<string, PayWithRecord> | null = null;
     let payWithTop: Record<string, unknown> = {};
     let callFilterTop: Record<string, unknown> = emptyCallFilter;
+    let left: { notPayable?: number; leftOut?: LeftOutCounts } = {};
     if (payWith) {
       const reader: PayWithReader =
         deps.payWithRecords ??
@@ -487,6 +489,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
       payRecords = out.records;
       ranked = { alternatives: out.alternatives, dropped: { noPaidTest: 0, lowRate: 0, sameUrl: 0 } };
       payWithTop = { pay_with: payWithSummary(payWith, out.payable, out.notPayable) };
+      left = { notPayable: out.notPayable, ...(callFilter ? { leftOut: out.leftOut } : {}) };
       if (callFilter) {
         callFilterTop = { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: out.leftOut, ...(options.shortRule ? { kept: out.kept } : {}) };
       }
@@ -508,7 +511,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         basis,
         input,
         query_terms: queryTerms,
-        ...(options.shortRule && basis === "q" ? searchedAs(input, queryTerms) : {}),
+        ...(options.shortRule && basis === "q" ? searchedAs(input, queryTerms, rankedList.length > 0) : {}),
         ...(unused.length > 0 && !phraseJob ? { words_not_used: unused, ...(options.shortRule && rankedList.length > 0 ? { words_not_used_note: WORDS_NOT_USED_NOTE } : {}) } : {}),
         alternatives: rankedList.map((s, i) => {
           const judged = findJudgedAttempts(s);
@@ -551,9 +554,10 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         }),
         ...(rankedList.length > 0
           ? { how_to_use: FIND_HOW_TO_USE }
-          : { no_match: noMatchOf({ q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
+          : { no_match: noMatchOf({ again: options.shortRule === true, q: basis === "q" ? input : null, terms: queryTerms, filtered: payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
         ...excludedBlock,
         ...(options.shortRule && picked && rankedList.length > 0 ? moreSellers(picked.more, picked.next) : {}),
+        ...(options.shortRule && picked ? fewerThanLimit({ shown: rankedList.length, limit: cap, blocked: picked.excludedBlock, more: picked.more, ...left }) : {}),
         ...ruleFields,
         method_url: FIND_METHOD_URL,
         window_days: FIND_WINDOW_DAYS,

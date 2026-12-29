@@ -101,7 +101,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: "GET", path: "/api/v1/observatory/disputes", summary: "Draft: public trade dispute JSON for one trade id", key: false, needs: ["tradeId"] },
   { method: "POST", path: "/api/v1/observatory/disputes", summary: "Seller dispute, EIP-191-signed by the endpoint's payTo", key: false, needs: [] },
   { method: "GET", path: "/api/v1/observatory/live", summary: "SSE feed of ledger rows as they land", key: false, needs: [] },
-  { method: "POST", path: "/api/v1/observatory/requests", summary: "Ask the Observatory to measure a listed endpoint next (free)", key: false, needs: [] },
+  { method: "POST", path: "/api/v1/observatory/requests", summary: "Queue a listed endpoint for the next free probe (reads the 402, buys nothing)", key: false, needs: [] },
   { method: "GET", path: "/api/v1/payees/{address}/history-flags", summary: "Deterministic history predicates for a payTo wallet", key: true, needs: [] },
   { method: "POST", path: "/api/v1/waitlist", summary: "Record interest in paid surfaces / design partnership", key: false, needs: [] },
   { method: "GET", path: "/api/v1/observatory/decisions", summary: "Pay-or-refuse decisions the L1 runner actually made", key: false, needs: [] },

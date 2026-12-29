@@ -261,7 +261,7 @@ test("handlePresign: one matching accept keeps check next_action", async () => {
   const res = await handlePresign(post(challenge), deps());
   const body = (await res.json()) as { next_action: string; matching_accepts: number[]; reason_codes: string[] };
   assert.deepEqual(body.matching_accepts, [0]);
-  assert.equal(body.next_action, ALLOW_LEGACY);
+  assert.equal(body.next_action, ALLOW_LEGACY.replace("and amount.", "and amount (or lower)."));
 });
 
 test("handlePresign: summary・next_action・recommendation・reason_codes 以外の欄は mismatch でも check と同じ", async () => {
@@ -336,7 +336,7 @@ test("handlePresign: cached check next_action is unchanged after mismatch presig
   assert.equal(b1.next_action, PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING);
   const r2 = await handlePresign(post(matching), d);
   const b2 = (await r2.json()) as { next_action: string };
-  assert.equal(b2.next_action, ALLOW_LEGACY);
+  assert.equal(b2.next_action, ALLOW_LEGACY.replace("and amount.", "and amount (or lower)."));
   assert.equal(runs, 1);
 });
 

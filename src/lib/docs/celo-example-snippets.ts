@@ -20,5 +20,5 @@ export function celoExampleDecisionCurl(apiKey: string, origin: string, example:
 
 export function connectCeloDecisionCurl(example: Pick<CeloPublicExample, "url" | "method">): string {
   const target = celoExampleDecisionUrl("https://vet402.com", example);
-  return [`curl -s -H "Authorization: Bearer $VET402_API_KEY" \\`, `  '${target}'`].join("\n");
+  return [`curl -sL -H "Authorization: Bearer $VET402_API_KEY" \\`, `  '${target}'`].join("\n");
 }

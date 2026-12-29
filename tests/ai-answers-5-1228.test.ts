@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
 import { PRESIGN_CODES, PRESIGN_CODES_TEXT } from "@/lib/api/presign-codes";
+import { withLowerAmount } from "@/lib/api/check-answer-notes";
 import { handlePresign, presignNextActionAfterTermsCheck, presignSummary, type PresignAcceptResult } from "@/lib/api/presign-handler";
 import { NO_RECORD_STEP, verdictNextStep } from "@/lib/decision/verdict-next-step";
 import type { NextActionV1Out } from "@/lib/mcp/schemas";
@@ -154,7 +155,8 @@ test("presign: 一致がある時の summary は、払ってよい offer の番�
   const allow = await presign(deps(BASE, "ALLOW"), offers, 2);
   assert.deepEqual(allow.matching_accepts, [1]);
   assert.match(allow.summary, /^accepts\[1\] matches the record, and accepts\[0\] does not\. /);
-  assert.equal(allow.next_action, verdictNextStep("ALLOW", []));
+  assert.equal(allow.next_action, withLowerAmount(verdictNextStep("ALLOW", [])));
+  assert.match(allow.next_action, /amount \(or lower\)\./);
   const warn = await presign(deps(BASE, "WARN"), offers, 2);
   assert.match(warn.summary, /^accepts\[1\] matches the record, and accepts\[0\] does not\. vet402 answers WARN for this URL, so hold the payment/);
   const block = await presign(deps(BASE, "BLOCK"), offers, 2);

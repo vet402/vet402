@@ -29,6 +29,8 @@ import { offerNotCheckedText, offersFit, type OfferRecord } from "@/lib/answer-s
 import { OFFER_NOT_CHECKED_NEXT, OFFER_NOT_CHECKED_STRUCTURED_NEXT_ACTION, TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, withOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { PRESIGN_CALL_HOW, presignCall } from "@/lib/answer-summary/presign-call";
 import { checkUrlOf, otherMethodBlockNext, otherMethodSummary, otherMethodVerdicts, type OtherMethodVerdict } from "@/lib/answer-summary/other-methods";
+import { withLowerAmount } from "@/lib/api/check-answer-notes";
+import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { signedJson } from "@/lib/signing/response-signature";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -39,7 +41,9 @@ export const PRESIGN_DOCS = "https://vet402.com/docs/api#endpoints";
 export const PRESIGN_MAX_BODY_BYTES = 64 * 1024;
 /** 1 つの 402 で照合する accept の上限。 */
 export const PRESIGN_MAX_ACCEPTS = 32;
-const WRAPPER_KEYS = ["challenge", "url", "method", "selected_network"] as const;
+const WRAPPER_KEYS = ["challenge", "url", "method", "network", "selected_network"] as const;
+/** 400 の how。例は GET なので、どこを替えるかも言う（check の答えにも載る PRESIGN_CALL_HOW は長くしない）。 */
+const PRESIGN_HOW_400 = `${PRESIGN_CALL_HOW} For a POST URL send "method":"POST". network is optional, in the body or in the URL, and is the network you will pay on.`;
 
 export const PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING =
   "Do not pay on the terms in this 402. None of its accepts match the terms vet402 recorded for this URL, and at least one names a different recipient, asset or scheme, or a higher price. Tell your user. Read accepts[].reason_codes.";
@@ -125,16 +129,19 @@ export type PresignAcceptResult = {
 };
 
 type Parsed =
-  | { ok: true; challenge: Record<string, unknown>; url: string | null; method: string | null }
+  | { ok: true; challenge: Record<string, unknown>; url: string | null; method: string | null; network?: string }
   | { ok: false; status: number; body: Record<string, unknown> };
 
 function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+const NETWORK_FORM = "network must be a CAIP-2 id or a published slug such as base or solana.";
+const NETWORK_CONFLICT = "network in the body and network in the URL differ. Send one of them.";
+
 /** 400 にも、そのまま打てる 1 本を付ける。url と method が読めていれば、それを入れる。 */
 function bad(error: string, message: string, extra: Record<string, unknown> = {}, call: { url?: string; method?: string } = {}): Parsed {
-  return { ok: false, status: 400, body: { error, message, ...extra, example: presignCall(call), how: PRESIGN_CALL_HOW, documentation: PRESIGN_DOCS } };
+  return { ok: false, status: 400, body: { error, message, ...extra, example: presignCall(call), how: PRESIGN_HOW_400, documentation: PRESIGN_DOCS } };
 }
 
 /** PAYMENT-REQUIRED ヘッダの値（base64 の JSON）を読む。読めなければ null。 */
@@ -158,13 +165,14 @@ export function parsePresignBody(text: string): Parsed {
   try {
     json = JSON.parse(text);
   } catch {
-    return bad("invalid_body", "The body must be JSON: the 402 body itself, or { \"challenge\": <402 body or PAYMENT-REQUIRED header value>, \"url\"?: string, \"method\"?: string }.");
+    return bad("invalid_body", "The body must be JSON: the 402 body itself, or { \"challenge\": <402 body or PAYMENT-REQUIRED header value>, \"url\"?: string, \"method\"?: string, \"network\"?: string }.");
   }
   if (!isObj(json)) return bad("invalid_body", "The body must be a JSON object.");
 
   let challenge: Record<string, unknown> | null;
   let url: unknown = null;
   let method: unknown = null;
+  let network: unknown = null;
   if (Array.isArray(json.accepts)) {
     challenge = json;
   } else if ("challenge" in json) {
@@ -175,6 +183,7 @@ export function parsePresignBody(text: string): Parsed {
     challenge = typeof json.challenge === "string" ? decodeHeaderChallenge(json.challenge) : isObj(json.challenge) ? json.challenge : null;
     url = json.url ?? null;
     method = json.method ?? null;
+    network = json.network ?? null;
   } else {
     return bad("invalid_body", "Send the 402 body (with accepts) or { \"challenge\": ... }.", { allowed: [...WRAPPER_KEYS] });
   }
@@ -193,7 +202,8 @@ export function parsePresignBody(text: string): Parsed {
   if (method !== null && (typeof method !== "string" || !/^[A-Za-z]{1,10}$/.test(method))) {
     return bad("invalid_method", "method must be an HTTP method name such as GET or POST.", { expected: "method" });
   }
-  return { ok: true, challenge, url: url as string | null, method: method === null ? null : (method as string).toUpperCase() };
+  if (network !== null && typeof network !== "string") return bad("invalid_network", NETWORK_FORM, { expected: "network" });
+  return { ok: true, challenge, url: url as string | null, method: method === null ? null : (method as string).toUpperCase(), ...(network === null ? {} : { network: network as string }) };
 }
 
 /** 照合する URL。呼び手の url → v2 の resource.url → v1 の accepts[].resource の順。 */
@@ -267,14 +277,17 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       error: "invalid_url",
       message: "The 402 has no https resource URL. Pass the URL you called as url.",
       example: presignCall({ method: parsed.method }),
-      how: PRESIGN_CALL_HOW,
+      how: PRESIGN_HOW_400,
       documentation: PRESIGN_DOCS,
     }, signStart, "");
   }
 
-  const networkRaw = query.get("network");
-  const networkParsed = parseListingNetworkQuery(networkRaw);
-  if (!networkParsed.ok) {
+  // 網は URL でも本文でもよい。両方あって違う時は、どちらの網の記録を見るか決められないので断る。
+  const networkInUrl = query.get("network")?.trim() || null;
+  const networkInBody = parsed.network?.trim() || null;
+  const conflict = networkInUrl !== null && networkInBody !== null && canonicalNetworkId(networkInUrl) !== canonicalNetworkId(networkInBody);
+  const networkParsed = parseListingNetworkQuery(networkInUrl ?? networkInBody);
+  if (conflict || !networkParsed.ok) {
     const signStart = performance.now();
     return respond(
       request,
@@ -282,7 +295,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       {
         error: "invalid_network",
         expected: "network",
-        message: "network must be a CAIP-2 id or a published slug such as base or solana.",
+        message: conflict ? NETWORK_CONFLICT : NETWORK_FORM,
         documentation: PRESIGN_DOCS,
       },
       signStart,
@@ -337,7 +350,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       reason_codes: said.reason_codes,
       ...(out.recommendation === "BLOCK" ? { reasons: out.reasons } : {}),
       truncated: out.truncated,
-      next_action: (checkNextActionIsStructured(out.next_action) ? null : otherMethodBlockNext(others)) ?? presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation, out),
+      next_action: withLowerAmount((checkNextActionIsStructured(out.next_action) ? null : otherMethodBlockNext(others)) ?? presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation, out)),
       spending_halted: out.spending_halted,
       verified_terms: out.verified_terms,
       verified_pay_to_by_network: out.verified_pay_to_by_network,

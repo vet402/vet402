@@ -17,6 +17,8 @@ export const CHECK_TEXT_CURL = `curl -sL '${SITE_URL}/${EXAMPLE_SELLER_URL}'`;
 export const CHECK_EXAMPLE_URL = `${SITE_URL}/api/v1/check?url=${encodeURIComponent(EXAMPLE_SELLER_URL)}`;
 export const DECISION_EXAMPLE_URL = `${SITE_URL}/api/v1/decision?url=${encodeURIComponent(EXAMPLE_SELLER_URL)}`;
 export const FIND_EXAMPLE_URL = `${SITE_URL}/api/v1/find?q=weather`;
+/** 予算・網・件数つきの 1 本。max_usd は pay_network と一緒に送る（max_usd だけだと 400）。 */
+export const FIND_CURL = `curl -sLG '${SITE_URL}/api/v1/find' --data-urlencode 'q=weather' -d max_usd=0.05 -d pay_network=base -d limit=5`;
 export const AFTER_PAY_EXAMPLE_BODY = `{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xYOUR_WALLET","url":"${EXAMPLE_SELLER_URL}"}`;
 
 /** 402 は売り手の文。header の base64 には引用符が無く、貼っても手元の shell は何も実行しない（tests/ai-entry-2-1228.test.ts が sh で動かす）。 */
@@ -43,36 +45,36 @@ Next: <step>
 Record: <url>
 JSON: <url>
 \`\`\`
-- ALLOW: pay when you send that \`Method\` and recipient, asset, network and amount match the 402 you hold. Use the \`In the 402\` amount as is. A lower amount passes. If they differ, do not pay. No \`Method\` or \`In the 402\` line: hold and ask. Do what \`Next\` says.
-- WARN: hold, show your user the reason and record and ask (JSON: \`reason_codes\`, \`record_url\`). BLOCK: do not pay.
+- ALLOW: pay only when you send that \`Method\` and recipient, asset, network and amount match the 402 you hold (a lower amount passes). Use the \`In the 402\` amount as is. No \`Method\` or \`In the 402\` line: hold and ask. Do as \`Next\` says.
+- WARN: hold and ask your user with the reason and record (JSON: \`reason_codes\`, \`record_url\`). BLOCK: do not pay.
 - NO RECORD or NO VERDICT (JSON: \`recommendation\` null or \`not_in_catalog\` true): ${NO_RECORD_STEP}
-- NOT CHECKED or status other than 200: do not pay. A 402 from vet402.com is about vet402's own free limit. A 429 for the minute limit clears after a minute.
+- NOT CHECKED or status other than 200: do not pay. A 402 from vet402.com is about vet402's own limit. A 429 for the minute limit clears after a minute.
 - CHECK THE FULL URL: do not pay on it. Use the JSON call.
 
-JSON call: \`curl -sG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}'\`
+JSON call: \`curl -sLG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}'\`
 Add \`-d method=<yours>\`. On ALLOW match \`verified_terms\`. Its \`amount\` has 6 decimals: times 10^12 on BNB Chain, times 10 on Stellar, as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. Hedera, XRPL, any other network or null \`verified_terms\`: hold and ask.
 
-Or, on ALLOW, run the line in \`summary.next\`, or this:
+Or, on ALLOW, run the line in \`summary.next\` or:
 \`\`\`
 ${PRESIGN_CURL}
 \`\`\`
-Set your method. Write " as %22. Send \`network\` to check too. Header with a ': stop. No header: base64 the 402 body. Pay when it says ALLOW and your entry has \`terms_match\` true.
+Set "method", like "POST". In the URL write " as %22. Header with a ': stop. No header: base64 the 402 body. Pay on ALLOW with \`terms_match\` true on your entry.
 
 ## Find a seller
-\`curl -sG '${SITE_URL}/api/v1/find' --data-urlencode 'q=weather'\`
-\`alternatives\` delivered in the last 30 days. This is no clearance to pay. Check the \`url\` by the JSON call with its \`call_with.method\` and \`network\`. As text: ${SHORT_FIND_EXAMPLE}
+\`${FIND_CURL}\`
+\`alternatives\` delivered in the last 30 days. This is no clearance to pay. Next, call the \`url\` once unpaid for its 402, then the JSON call with \`call_with.method\` and \`network\`. As text: ${SHORT_FIND_EXAMPLE}
 
 ## After you paid
-\`curl -s ${SITE_URL}/api/v1/after-pay -d '{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xWALLET","url":"<URL>"}'\`
-As text: ${SITE_URL}/tx/<network>/<hash>. No hash: /docs/after-payment.md
-Follow \`summary.next\`. Do not pay again on any value of \`summary.do\`. A failed payment can still settle. Sign again only after it expired and a later finalized block shows it unused (EVM: authorizationState false). vet402 does not refund.
+\`curl -sL ${SITE_URL}/api/v1/after-pay -H 'content-type: application/json' -d '{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xWALLET","url":"<URL>"}'\`
+20/min. As text: ${SITE_URL}/tx/<network>/<hash>. No hash: /docs/after-payment.md
+Follow \`summary.next\`. Whatever \`summary.do\` says, pay again only after your signed payment has expired and a later finalized block shows it unused.
 
 ## Links
 ${freeRangeSentence()}
-
-MCP: ${SITE_URL}/mcp, tool \`check_x402_seller\`
+MCP: ${SITE_URL}/mcp
 OpenAPI: ${SITE_URL}/openapi-core.json
 API routes: ${SITE_URL}/docs/api.md
-SDK: ${SITE_URL}/docs/sdk.md
+SDK: /docs/sdk.md (Node), /docs/python.md
+Run an x402 API? ${SITE_URL}/docs/sellers.md
 `;
 }

@@ -476,6 +476,8 @@ test("MCP find: a long answer drops call_with on lower rows before it drops a se
   assert.equal(out.truncated, false);
   assert.ok(out.sellers[0]!.call_with);
   assert.equal(out.sellers[5]!.call_with, undefined);
+  // call_with の無い行は、無い理由を持つ。
+  for (const r of out.sellers) assert.equal(r.call_with_omitted, r.call_with ? undefined : "answer_too_long");
   assert.ok(Buffer.byteLength(JSON.stringify(out)) <= MAX_STRUCTURED_BYTES);
 });
 

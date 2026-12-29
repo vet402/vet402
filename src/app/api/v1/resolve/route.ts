@@ -24,6 +24,18 @@ function keylessPrivateHeaders(headers: Record<string, string>): Record<string, 
 // キー不要。ID を持たない呼び手が「この URL / この受取先 / この tx は何か」を
 // 1 回で引く入口。判定は返さない（それは /resources/{id}/decision）。
 const RESOLVE_QUERY: readonly string[] = ["q", "method", "network"];
+/**
+ * domain は q の別名（ドメインを引く人が、その名前で送る）。両方あって違えば conflict。domain が無い時は、送られた引数をそのまま返す。
+ */
+function withDomainAlias(sent: URLSearchParams): { params: URLSearchParams; conflict: boolean } {
+  const values = [...new Set([...sent.getAll("domain"), ...sent.getAll("q")].map((v) => v.trim()))];
+  if (!sent.has("domain")) return { params: sent, conflict: false };
+  const params = new URLSearchParams(sent);
+  params.delete("domain");
+  params.set("q", sent.get("q") ?? sent.get("domain")!);
+  return { params, conflict: values.length > 1 };
+}
+const DOMAIN_CONFLICT = "domain and q mean the same here, and the values you sent differ. Send one of them.";
 const METHOD_FORM = /^[A-Za-z]{1,10}$/;
 
 export const dynamic = "force-dynamic";
@@ -32,7 +44,14 @@ export const maxDuration = 30;
 export async function GET(request: NextRequest) {
   const gate = await publicRateLimit(request, "resolve", RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS);
   if (!gate.ok) return gate.response;
-  const q = request.nextUrl.searchParams.get("q");
+  const { params: sent, conflict } = withDomainAlias(request.nextUrl.searchParams);
+  if (conflict) {
+    return NextResponse.json(
+      errorBody({ error: "invalid_query", expected: "q", message: DOMAIN_CONFLICT, documentation: "https://vet402.com/docs/api#endpoints" }),
+      { status: 400, headers: keylessPrivateHeaders(gate.headers) },
+    );
+  }
+  const q = sent.get("q");
   // 2026-09-29 再監査（DX）: 400 の本文に原因（message）と直した q（suggestion）を載せる。
   // error / expected / query は従来どおり（既存の呼び手が見ている鍵を変えない）。
   const invalid = explainInvalidQuery(q);
@@ -47,7 +66,7 @@ export async function GET(request: NextRequest) {
     if (invalid?.suggestion) {
       body.suggestion = invalid.suggestion;
       // q だけ直し、method と network は送られたまま残す。読まない引数があれば、落とした URL は渡さない。
-      const next = new URLSearchParams(request.nextUrl.searchParams);
+      const next = new URLSearchParams(sent);
       // 2 つ送られた名前や読めない網・method は、どれを指したか決められないので、直した URL を出さない。
       const once = RESOLVE_QUERY.every((k) => next.getAll(k).length <= 1);
       next.set("q", invalid.suggestion);
@@ -60,14 +79,14 @@ export async function GET(request: NextRequest) {
   }
   // 2026-09-29 監査 7 周目: `method`（任意）で URL の問いを 1 つの method に絞る。支払う側が
   // 「払う method の正規の resource_id」を得るため。英字 1〜10 文字以外は 400 invalid_method。
-  const methodRaw = request.nextUrl.searchParams.get("method");
+  const methodRaw = sent.get("method");
   if (methodRaw !== null && !METHOD_FORM.test(methodRaw)) {
     return NextResponse.json(
       errorBody({ error: "invalid_method", expected: "method", message: "method must be an HTTP method name such as GET or POST.", documentation: "https://vet402.com/docs/api#endpoints" }),
       { status: 400, headers: keylessPrivateHeaders(gate.headers) },
     );
   }
-  const networkRaw = request.nextUrl.searchParams.get("network");
+  const networkRaw = sent.get("network");
   const networkParsed = parseListingNetworkQuery(networkRaw);
   if (!networkParsed.ok) {
     return NextResponse.json(
