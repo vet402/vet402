@@ -244,7 +244,7 @@ a verifier that re-reads the chain may say "settled".
 Install as a Claude Code plugin from a clone of the repository (the manifest is
 `.claude-plugin/plugin.json`; it registers this skill, and the MCP server `vet402` from the
 `.claude-plugin/mcp.json`). The server's `dist/` is committed, but its `node_modules` are not, and
-`@vet402/sdk` is declared as `^0.15.1` and resolved by this repo's lockfile to the local
+`@vet402/sdk` is declared as `^0.16.0` and resolved by this repo's lockfile to the local
 `packages/sdk` — so install in the same order as the root `SKILL.md`'s **Build order** before
 starting Claude Code:
 
@@ -262,7 +262,7 @@ Environment for the MCP server (all optional; the gate refuses loudly for whatev
 | `VOUCH_API_URL` | defaults to `https://vet402.com/api/v1` in the plugin manifest |
 | `VOUCH_API_KEY` | any judgement of an *uncatalogued* seller (payee score is a keyed read). Catalogued sellers answer key-less at 60 requests/min per IP, and the first 1,000 checks per IP each UTC day are free without a key. Free at <https://vet402.com/signup> |
 | `GRAPH_API_KEY` | `policy.evidence.source` = `subgraph` or `both` |
-| `VOUCH_PAYER_PRIVATE_KEY` + `npm i viem` in the server package | actually paying. Without both, every payment attempt refuses with `payer_not_configured`; the server cannot move money by default, on purpose |
+| `VOUCH_PAYER_PRIVATE_KEY` | actually paying. Without it, every payment attempt refuses with `payer_not_configured`; the server cannot move money by default, on purpose |
 | `VOUCH_SOLANA_PAYER_SECRET_KEY` + `SOLANA_RPC_URL` | paying a base58 payee in Solana USDC |
 
 ## Where the code is

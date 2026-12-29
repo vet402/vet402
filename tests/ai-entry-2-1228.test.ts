@@ -1,4 +1,4 @@
-// 入口の presign の 1 本と、/docs/safe-pay の包み方・選べる欄・1 日の上限・GET と POST を、本物の口と公開中の @vet402/sdk で確かめる。
+// 入口の presign の 1 本と、/docs/safe-pay の包み方・選べる欄・1 日の上限・GET と POST を、本物の口と頁が名指しする版の @vet402/sdk で確かめる。
 import "./helpers/css-module-stub";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -15,6 +15,7 @@ import * as D from "@/lib/docs/safe-pay-details";
 import { SAFE_PAY_RULES } from "@/lib/docs/safe-pay-page-text";
 import { PRESIGN_CURL, renderEntryMarkdown } from "@/lib/front-door/entry";
 import { renderSdkMarkdown } from "@/lib/front-door/sdk-page";
+import { loadSdk, SDK_DIR, SDK_TYPES } from "./helpers/released-sdk";
 import { createOfficialWorld, SELLER } from "./_official-x402-seller.mjs";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -22,7 +23,7 @@ type Any = any;
 const PRICE = 10_000n;
 let sdk: typeof Sdk;
 before(async () => {
-  sdk = await import("@vet402/sdk");
+  sdk = await loadSdk();
 });
 const memory = () => {
   const rows = new Map<string, Any>();
@@ -108,10 +109,10 @@ test("1 日の上限: 頁の書き方のとおりに置くと、越える支払�
   }
 });
 
-test("欄の表は、公開中の型の欄と同じ。古い記録を断る欄は無い", async () => {
+test("欄の表は、頁が名指しする版の型の欄と同じ。古い記録を断る欄は無い", async () => {
   const file = resolve("tests/__safe_pay_options.ts");
   const code = 'import type { SafePayOptions } from "@vet402/sdk"; export type T = SafePayOptions;';
-  const options: ts.CompilerOptions = { strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, types: [] };
+  const options: ts.CompilerOptions = { strict: true, noEmit: true, skipLibCheck: true, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, types: [], paths: SDK_TYPES };
   const host = ts.createCompilerHost(options);
   const { fileExists, readFile, getSourceFile } = host;
   host.fileExists = (f) => f === file || fileExists(f);
@@ -122,7 +123,7 @@ test("欄の表は、公開中の型の欄と同じ。古い記録を断る欄�
   const alias = checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(file)!)!)[0]!;
   const real = checker.getDeclaredTypeOfSymbol(alias).getProperties().map((p) => p.name);
   // ほかの vet402 の package が使う欄。頁に説明は載せない。
-  const inner = ["holdUntilAcknowledged", "journalScope", "jobKeys", "quotedAccept", "findBuy"];
+  const inner = ["holdUntilAcknowledged", "journalScope", "jobKeys", "quotedAccept", "findBuy", "callStart"];
   const listed = D.SAFE_PAY_OPTIONS.rows.flatMap((r) => r[0]!.replace(/\([^)]*\)/g, "").split(",").map((s) => s.trim()));
   assert.deepEqual([...listed, ...inner].sort(), real.sort());
   assert.match(D.OPTIONS_NOTES[1]!, /^No option sets the oldest record you accept\./);
@@ -137,7 +138,7 @@ test("@x402/core と @solana/web3.js を入れなくても safePay は動く", a
     const home = join(root, "node_modules/@vet402/sdk");
     mkdirSync(home, { recursive: true });
     mkdirSync(join(root, "node_modules/@x402"));
-    for (const part of ["dist", "package.json"]) cpSync(join("node_modules/@vet402/sdk", part), join(home, part), { recursive: true });
+    for (const part of ["dist", "package.json"]) cpSync(join(SDK_DIR, part), join(home, part), { recursive: true });
     for (const name of ["viem", "@x402/evm"]) symlinkSync(resolve("node_modules", name), join(root, "node_modules", name));
     writeFileSync(join(root, "probe.mjs"), 'export const missing = async (n) => import(n).then(() => "found", (e) => e.code);');
     const { missing } = await import(pathToFileURL(join(root, "probe.mjs")).href);

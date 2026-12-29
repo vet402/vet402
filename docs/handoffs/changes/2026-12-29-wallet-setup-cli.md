@@ -8,3 +8,5 @@
 - **版を上げる時**: `setup-apps.ts` の `MCP_SERVER_VERSION`（mcp-server の版と同じかを試験が見る）。
 - **公開の時**: 順番と理由は `docs/packages-npm-publish-order.md`。sdk → middleware → vet402（`--tag next`）→ mcp-server → vet402 の `latest` を付け替え。公開前の関門は `packages/vet402/scripts/check-release.mjs`、依存の固定は `scripts/npm-shrinkwrap.mjs`。shrinkwrap は公開の時に package-lock.json の版から作り、git には入れない。根の `.npmrc` の `ignore-scripts=true` は `npm run` から下へ伝わるので、公開は `--ignore-scripts=false` で打つ。
 - **通しの確かめ**: `node packages/vet402/test/e2e/packed.mjs`。4つを公開の順に pack し、手元の置き場から入れて、導入から取り外しまでを流す。外への接続は止めて数える。
+- **この枝を main に入れる時**: npm に4つとも出て、`vet402` の `latest` を付け替えた直後。package とサイトの版（sdk 0.16.0・middleware 0.5.4・vet402 0.2.0・mcp-server 0.6.0）が1本に入っている。先に入れると、サイトが npm に無い版を案内する。順は `docs/packages-npm-publish-order.md`。
+- **頁の例の試験**: 頁が名指しする版（`packages/sdk`）で動かす（`tests/helpers/released-sdk.ts`）。サイト本体が使う `vendor/vet402-sdk-0.15.0.tgz` は変えていない。

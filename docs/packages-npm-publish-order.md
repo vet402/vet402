@@ -14,6 +14,10 @@ Publish in this order, and wait until `npm view <name> version` shows each one b
 
 When `npm run release:packages` stops after a package is out, do not start it again: npm refuses a version that it already has, so it would stop at the first package. Ask `npm view <name>@<version> version` for each of the four, then go on by hand from the first one that npm does not have, with the commands above, in that package's folder. Step 5 always comes last.
 
-A package that is published before one it depends on cannot be installed: `npm install` finds no matching version. The site names exact versions (`/connect`, `/docs/safe-pay`, the home page), so merge the change of those numbers to `main` after all of them are on npm.
+A package that is published before one it depends on cannot be installed: `npm install` finds no matching version. The site names exact versions, and the packages and those numbers are in one pull request. Order:
+
+1. Publish the four packages from the commit of that pull request, with nothing merged yet.
+2. When `check-release.mjs --latest` has passed and `latest` is moved, merge the pull request to `main` at once. Merged before that, the site names versions that npm does not have.
+3. When the publishing stops in the middle, do not merge. The site stays on the versions that npm has.
 
 The root app pins `vendor/vet402-sdk-0.15.0.tgz`. Solana L1 settlement uses `src/lib/observatory/sol402-payer.ts` in this repo, not that tarball.

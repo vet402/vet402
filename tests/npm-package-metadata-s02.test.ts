@@ -37,7 +37,7 @@ type PkgSpec = {
 const PACKAGES: PkgSpec[] = [
   {
     dir: "packages/sdk",
-    version: "0.15.1",
+    version: "0.16.0",
     description:
       "Check an x402 seller before paying: independent trust and reputation records. payOrRefuse pays on a supported chain only after every check passes.",
     homepage: "https://vet402.com",
@@ -45,14 +45,14 @@ const PACKAGES: PkgSpec[] = [
   },
   {
     dir: "packages/vet402",
-    version: "0.1.13",
+    version: "0.2.0",
     description:
       "Verify an x402 seller before paying: check its reputation from real purchases. CLI, payOrRefuse for buyers, middleware and lint for sellers.",
     homepage: "https://vet402.com/connect",
   },
   {
     dir: "packages/mcp-server",
-    version: "0.5.1",
+    version: "0.6.0",
     description:
       "MCP server to check an x402 seller before paying: verify its reputation from vet402's own purchases. Hosted at vet402.com/mcp or run locally with npx.",
     homepage: "https://vet402.com/docs/mcp",
