@@ -27,6 +27,14 @@ export type DemoVerifyResult =
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** raw_response_meta.protect は L0 の行に残す内部の控えなので、公開の答えには載せない。 */
+function withoutProtectMark(probe: ProbeResult): ProbeResult {
+  if (!probe.rawResponseMeta || !("protect" in probe.rawResponseMeta)) return probe;
+  const { protect: _protect, ...rawResponseMeta } = probe.rawResponseMeta;
+  void _protect;
+  return { ...probe, rawResponseMeta };
+}
+
 export async function runDemoL0(
   endpointId: string,
   options: ProbeOptions = {},
@@ -56,7 +64,7 @@ export async function runDemoL0(
       priceAsset: row.priceAsset,
       source: row.source,
     };
-  const probe = await probeEndpoint(target, options);
+  const probe = withoutProtectMark(await probeEndpoint(target, options));
 
   return {
     ok: true,
