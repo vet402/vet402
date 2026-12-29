@@ -42,7 +42,7 @@ import {
   LocalToolNames,
 } from "@/components/docs/local-mcp-tools";
 import { SELLER_GATE_DEFAULT_SENTENCE } from "@/lib/connect/snippets";
-import { KEYLESS_DAILY_FREE_LIMIT, MCP_TOOL_DAILY_NOTE } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, MCP_TOOL_DAILY_NOTE } from "@/lib/keyless-daily/config";
 
 const SELLER_FIX_LABEL: Record<SellerCanFix, string> = { yes: "Yes", partly: "Partly", no: "No", "n/a": "n/a" };
 
@@ -53,7 +53,7 @@ const errorCodes = [
   {
     status: "429",
     meaning: "Rate limited",
-    detail: `Two causes, told apart by the error string: "rate_limit_exceeded" is the monthly quota (retry next month), "rate_limited" is a one-minute IP throttle (retry after the reported seconds). See Two kinds of 429 above.`,
+    detail: `Two causes, told apart by the error string: "rate_limit_exceeded" is the monthly quota (retry after the seconds in Retry-After: next month, or 00:00 UTC for a decision on the Free plan), "rate_limited" is a one-minute IP throttle (retry after the reported seconds). See Two kinds of 429 above.`,
   },
 ];
 
@@ -208,8 +208,9 @@ curl '${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
             This 0 to 100 payee score was deprecated in September 2026 and remains for callers still migrating. New work uses{" "}
             <code>GET /api/v1/check</code> and the resource decision. The free tier is{" "}
-            {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month. A keyed decision draws one unit
-            from that quota.
+            {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month. On the Free plan, the first{" "}
+            {KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per account each UTC day are free, and later ones draw one unit
+            each from that quota.
           </p>
           {/* 2026-08-12 FIX-4: 発行されるキーの形が docs のどこにも書いておらず、
               LP の MCP 例だけが `vk_...` という実在しない接頭辞を載せていた
@@ -341,7 +342,8 @@ console.log(payee.score, payee.recommendation, payee.dataDepth);`}
           <code>apiKey</code> unset and the client sends no <code>Authorization</code> header:{" "}
           <code>getDecision</code> is then key-less at {keylessDecisionPerMinute()} requests per minute per IP (429{" "}
           <code>rate_limited</code> beyond), and <code>resolve</code> at 60. With a key,{" "}
-          <code>getDecision</code> spends 1 unit of your monthly quota per call. The score calls
+          <code>getDecision</code> spends 1 unit of your monthly quota per call. On the Free plan, the first{" "}
+          {KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per account each UTC day are free and spend no unit. The score calls
           above (<code>getWalletScore</code>, <code>getPayeeScore</code>) do need a key; without one
           the server answers 401 <code>missing_api_key</code>.
         </p>
@@ -498,7 +500,7 @@ app.use("/api/paid", createExpressGate({
           <LocalToolNames names={LOCAL_MCP_READING_TOOLS} />. These need an API key from <code>/dashboard/keys</code> and
           answer <code>missing_api_key</code> without one: <LocalToolNames names={LOCAL_MCP_KEYED_TOOLS} />.{" "}
           <code>VOUCH_API_KEY</code> is optional for the rest: verdicts are free without a key at{" "}
-          {keylessDecisionPerMinute()}/min and {KEYLESS_DAILY_FREE_LIMIT}/day per IP. <code>VOUCH_API_URL</code> is optional
+          {keylessDecisionPerMinute()}/min and {KEYLESS_DAILY_CHECK_LIMIT_LABEL}/day per IP. <code>VOUCH_API_URL</code> is optional
           and defaults to the hosted API. Since 0.3.1 on npm, <code>check_resource_decision</code> accepts the sha256{" "}
           <code>resourceId</code> from <code>/api/v1/resolve</code> or the URL itself. Treat anything but <code>ALLOW</code> as &ldquo;do not pay yet&rdquo;.
         </p>
@@ -728,7 +730,9 @@ app.use("/api/paid", createExpressGate({
             <strong>What spends the monthly units, and what does not.</strong> Only calls that
             carry your key spend units: each score call (agent, wallet, payee), each{" "}
             <code>/decision</code> sent with a key, and the other keyed routes in the reference
-            below are 1 unit per call (a batch of N is N). Key-less calls spend no monthly
+            below are 1 unit per call (a batch of N is N). On the Free plan, the first{" "}
+            {KEYLESS_DAILY_CHECK_LIMIT_LABEL} <code>/decision</code> calls per account each UTC day are free and spend no
+            unit. Key-less calls spend no monthly
             units: <code>/decision</code> without a key ({keylessDecisionPerMinute()}/min per IP), <code>/resolve</code>{" "}
             (60/min per IP), and the observatory and accuracy reads each have their own per-IP
             window instead. Those key-less paths return{" "}
@@ -738,7 +742,8 @@ app.use("/api/paid", createExpressGate({
           </li>
           <li>
             <strong>No per-second burst throttle on authenticated calls today.</strong>{" "}
-            Authenticated requests are governed by the monthly quota only, with one exception named below. You
+            Authenticated requests are governed only by the monthly quota and, on the Free plan, the free daily decision
+            calls, with one exception named below. You
             may spend it as fast as you like, so pace client-side if you must
             not exhaust the month in one run.
           </li>
@@ -786,11 +791,11 @@ app.use("/api/paid", createExpressGate({
                 </td>
                 <td className="break-all text-brand">
                   <code>X-RateLimit-*</code> and <code>Retry-After</code> (seconds to the start of
-                  next month, UTC)
+                  next month, UTC. For a decision on the Free plan, seconds to the next 00:00 UTC)
                 </td>
                 <td className="text-brand">
-                  Stop. Retrying inside the month cannot succeed: raise the plan or wait for the
-                  reset.
+                  Stop. Raise the plan or wait for the reset in <code>Retry-After</code>. On the Free plan, free decision
+                  calls start again at 00:00 UTC. Other calls that spend units start again next month.
                 </td>
               </tr>
               <tr>

@@ -58,9 +58,9 @@ if (!TEST_DB) {
         await db.execute(sql`INSERT INTO client_usage_daily (day, client, route, count) VALUES (${today}::date, 'keyless_daily_limit', ${route}, ${n})`);
       }
       await db.execute(sql`INSERT INTO client_usage_daily (day, client, route, count) VALUES (${today}::date, 'keyless_daily_limit_reached', 'rest:check', 1)`);
-      // 分布: 1 日 150 回の 200 を受けた呼び手が 2 人（上限が効いていれば起きない）、50 回が 1 人。
+      // 分布: 1 日 1,150 回の 200 を受けた呼び手が 2 人（上限が効いていれば起きない）、50 回が 1 人。
       await db.execute(sql`INSERT INTO keyless_decision_caller_days (day, caller_hash, calls) VALUES
-        (${today}::date, 'h1', 150), (${today}::date, 'h2', 150), (${today}::date, 'h3', 50)`);
+        (${today}::date, 'h1', 1150), (${today}::date, 'h2', 1150), (${today}::date, 'h3', 50)`);
 
       const filled = await read();
       assert.equal(filled.keyless_daily_limit_calls, 8, "the existing total stays HTTP answers (5 + 2 + 1)");
@@ -77,13 +77,13 @@ if (!TEST_DB) {
       assert.equal(check.caller_days_used_up, 1);
       assert.equal(check.used_up_observed_from, today);
       assert.equal(check.possible_gap, true, "2 caller-days over the limit but 1 used up: possible_gap shows");
-      // 日ごとの最多だけ（ハッシュも IP も出さない）と、100 を超えた日の数。
-      assert.deepEqual(check.caller_max_by_day, [{ day: today, max_calls: 150 }]);
+      // 日ごとの最多だけ（ハッシュも IP も出さない）と、2 つの枠の合計 1,100 を超えた日の数。
+      assert.deepEqual(check.caller_max_by_day, [{ day: today, max_calls: 1150 }]);
       assert.equal(check.days_with_caller_over_limit_incl_uncapped, 1);
       assert.ok(!JSON.stringify(filled).includes("h1"), "no caller hash in the answer");
       console.log(`#13 weekly: mcp_calls=${filled.keyless_daily_limit_mcp_calls} caller_max_by_day=${JSON.stringify(check.caller_max_by_day)} days_over=${check.days_with_caller_over_limit_incl_uncapped}`);
 
-      await db.execute(sql`DELETE FROM keyless_decision_caller_days WHERE calls > 100`);
+      await db.execute(sql`DELETE FROM keyless_decision_caller_days WHERE calls > 1100`);
       const fine = await read();
       assert.equal(fine.keyless_daily_limit_check.caller_days_over_limit_incl_uncapped, 0, "0 is a read 0, not null");
       assert.equal(fine.keyless_daily_limit_check.possible_gap, false);
@@ -100,7 +100,7 @@ if (!TEST_DB) {
     }
   });
 
-  test("無料の最後の 1 回（100 回目）だけ keyless_daily_limit_reached を 1 足す（同じ日の 2 回目は足さない）", async () => {
+  test("無料の最後の 1 回（枠ごと。ここは mcp の 100 回目）だけ keyless_daily_limit_reached を 1 足す（同じ日の 2 回目は足さない）", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { setAfterResponseSchedulerForTest } = await import("@/lib/util/after-response");
@@ -112,7 +112,7 @@ if (!TEST_DB) {
     try {
       const day = "2026-12-14";
       const results: string[] = [];
-      for (let i = 0; i < 102; i++) results.push(await tryConsumeKeylessDailyFreeSlot("hash-reached", day, "rest:check"));
+      for (let i = 0; i < 102; i++) results.push(await tryConsumeKeylessDailyFreeSlot("hash-reached", "mcp", day, "rest:check"));
       assert.equal(results.filter((r) => r === "allowed").length, 100);
       assert.equal(results[100], "exceeded");
       for (const task of pending.splice(0)) await task();

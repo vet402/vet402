@@ -106,6 +106,8 @@ const nextConfig: NextConfig = {
       { source: "/mcp/server-card", destination: "/api/mcp/server-card" },
       // 2026-12-28: 失敗の辞典の .md 版。実体は src/app/errors/md/[slug]/route.ts。
       { source: "/errors/:slug.md", destination: "/errors/md/:slug" },
+      // 2026-12-28: 表とコードの載る記事の .md 版。実体は src/app/blog/md/[slug]/route.ts。
+      { source: "/blog/:slug.md", destination: "/blog/md/:slug" },
       { source: "/api/v1/reports/:month.json", destination: "/api/v1/reports/:month" },
       { source: "/api/v1/reports/:month.csv", destination: "/api/v1/reports/csv/:month" },
     ];

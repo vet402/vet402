@@ -13,7 +13,7 @@ A past delivery helps, and the next one can still fail. From 2026-10-29 to 2026-
 
 ## Try in 30 seconds
 
-No API key. No wallet. Nothing is paid. Without a key, the first 100 calls per IP each UTC day are free.
+No API key. No wallet. Nothing is paid. Without a key, the first 1,000 calls per IP each UTC day are free.
 
 ```bash
 npx vet402 check https://llm.gedx402.com/v1/chat/code

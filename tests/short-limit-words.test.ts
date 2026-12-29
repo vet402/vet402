@@ -41,7 +41,7 @@ test("the skill files name both rails and the daily free count", () => {
   const skill = readFileSync("skills/pay-or-refuse/SKILL.md", "utf8");
   assert.match(skill, /Solana USDC over x402 v2 for a base58 payee/);
   assert.match(skill, /VOUCH_SOLANA_PAYER_SECRET_KEY/);
-  assert.match(skill, /first 100 checks per IP each UTC day are free/);
+  assert.match(skill, /first 1,000 checks per IP each UTC day are free/);
   const runbook = readFileSync("SKILL.md", "utf8");
   assert.doesNotMatch(runbook, /Base mainnet only/);
   assert.match(runbook, /https:\/\/vet402\.com\/mcp/);
@@ -62,6 +62,6 @@ test("sign-in, sign-up and list routes answer 503 when the limit store cannot be
 
 test("the Japanese README limits the free count to the seller check", () => {
   const ja = readFileSync("docs/ja/README.md", "utf8");
-  assert.match(ja, /鍵なしの売り手チェック（`GET \/api\/v1\/check`）は 1 IP・1 UTC 日に最初の 100 回が無料/);
+  assert.match(ja, /鍵なしの売り手チェック（`GET \/api\/v1\/check`）は 1 IP・1 UTC 日に最初の 1,000 回が無料/);
   assert.match(ja, /`check_x402_seller` はこの数に入らない/);
 });

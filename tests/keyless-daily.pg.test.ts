@@ -55,9 +55,9 @@ if (!TEST_DB) {
     const { tryConsumeKeylessDailyFreeSlot } = await import("@/lib/keyless-daily/usage");
     const ip = `daily-test-${Date.now()}`;
     for (let i = 0; i < 100; i++) {
-      assert.equal(await tryConsumeKeylessDailyFreeSlot(ip, "2026-12-01"), "allowed");
+      assert.equal(await tryConsumeKeylessDailyFreeSlot(ip, "mcp", "2026-12-01"), "allowed");
     }
-    assert.equal(await tryConsumeKeylessDailyFreeSlot(ip, "2026-12-01"), "exceeded");
+    assert.equal(await tryConsumeKeylessDailyFreeSlot(ip, "mcp", "2026-12-01"), "exceeded");
   });
 
   test("50 concurrent consumers crossing the 100 boundary allow at most 100 total", async () => {
@@ -68,7 +68,7 @@ if (!TEST_DB) {
     const day = "2026-12-02";
     await db.execute(sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${ip}, ${day}::date, 90)`);
     const outcomes = await Promise.all(
-      Array.from({ length: 50 }, () => tryConsumeKeylessDailyFreeSlot(ip, day)),
+      Array.from({ length: 50 }, () => tryConsumeKeylessDailyFreeSlot(ip, "mcp", day)),
     );
     assert.equal(outcomes.filter((o) => o === "allowed").length, 10);
     assert.equal(outcomes.filter((o) => o === "exceeded").length, 40);

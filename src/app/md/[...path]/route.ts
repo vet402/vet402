@@ -2,6 +2,7 @@
 // 頁の URL のまま文字で読む相手への答え（src/proxy.ts から来る・2026-12-28）。
 // 中身は名指しの .md の route をそのまま呼ぶ。同じ URL に HTML もあるので、ヘッダだけを「どこにも残さない」に替える。
 // ============================================================
+import * as answerPage from "@/app/blog/md/[slug]/route";
 import * as erc8004 from "@/app/erc-8004.md/route";
 import * as errors from "@/app/errors.md/route";
 import * as errorPage from "@/app/errors/md/[slug]/route";
@@ -15,6 +16,7 @@ import * as glossary from "@/app/x402/glossary.md/route";
 import * as sellerReputationApi from "@/app/x402/seller-reputation-api.md/route";
 import * as statistics from "@/app/x402/statistics.md/route";
 import * as trustScore from "@/app/x402/trust-score.md/route";
+import { ANSWER_PATHS } from "@/lib/answers/posts";
 import { NOT_FOUND_TEXT } from "@/lib/front-door/not-found-text";
 import type { PageWithMd } from "@/lib/front-door/paths";
 import { asNegotiated } from "@/lib/front-door/text-response";
@@ -39,6 +41,7 @@ const PAGES: Record<PageWithMd, () => Response | Promise<Response>> = {
 async function answerFor(request: Request, path: string): Promise<Response> {
   if (Object.hasOwn(PAGES, path)) return PAGES[path as PageWithMd]();
   if (path === STILL_402_PATH) return still402.GET();
+  if (ANSWER_PATHS.includes(path)) return answerPage.GET(request, { params: Promise.resolve({ slug: path.slice("/blog/".length) }) });
   const slug = /^\/errors\/([a-z0-9-]+)$/.exec(path)?.[1];
   if (slug) return errorPage.GET(request, { params: Promise.resolve({ slug }) });
   return new Response(NOT_FOUND_TEXT, { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });

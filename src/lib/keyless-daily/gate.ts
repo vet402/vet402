@@ -54,7 +54,7 @@ export async function keylessDailyHttpGate(
   if (!ipHash) return null;
 
   const surface = LEDGER_ROUTE_SURFACE[ledgerRoute];
-  const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, utcDay(), surface.usage);
+  const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, "check", utcDay(), surface.usage);
   if (slot === "unavailable") return null;
   if (slot === "exceeded") {
     // 2026-12-14（特命A 案1）: 支払いを求める前に答えを引く。分あたりの上限（publicRateLimit）はこの関数の前に route が掛ける。
@@ -97,7 +97,7 @@ export function isKeylessDailyCountableMcpTool(toolName: string): boolean {
 }
 
 /**
- * 2026-12-14: /check?url= のページがサーバーで判定を描く読みも、/api/v1/check と同じ IP の同じ 1 日の枠で数える。
+ * 2026-12-14: /check?url= のページがサーバーで判定を描く読みも数える。2026-12-28 から MCP の道具と同じ枠（/api/v1/check とは別）。
  * ページは鍵を持たないので鍵なしと同じ。"exceeded" のときページは判定を描かず、枠の理由と鍵の案内（?ref= は c）を出す。
  * 旗が閉じている・IP が読めない・表が無いときは "off"（main と同じく読む）。
  */
@@ -108,11 +108,11 @@ export async function keylessDailyCheckPageGate(
   const ipHash = await keylessDailyIpHash(getClientIp(request));
   if (!ipHash) return { kind: "off" };
   const surface = LEDGER_ROUTE_SURFACE["overage:check"];
-  const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, utcDay(), surface.usage);
+  const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, "mcp", utcDay(), surface.usage);
   if (slot === "unavailable") return { kind: "off" };
   if (slot === "exceeded") {
     recordKeylessDailyLimitClientUsage(surface.usage);
-    return { kind: "exceeded", fields: keylessDailyLimitFields(false, surface.ref) };
+    return { kind: "exceeded", fields: keylessDailyLimitFields(false, surface.ref, "page") };
   }
   return { kind: "allowed" };
 }
@@ -146,7 +146,7 @@ export async function keylessDailyMcpGate(
   if (!ipHash) return null;
 
   const usageRoute = mcpDailyLimitUsageRoute(toolName);
-  const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, utcDay(), usageRoute);
+  const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, "mcp", utcDay(), usageRoute);
   if (slot === "unavailable") return null;
   if (slot === "exceeded") {
     // 2026-12-14: MCP の上限も keyless_daily_limit に数える（route は道具ごと。週の口では HTTP の合計と分けて出す）。

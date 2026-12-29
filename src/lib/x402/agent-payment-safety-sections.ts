@@ -4,7 +4,7 @@
 // ============================================================
 import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import { KEYLESS_READ_STOP, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
-import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, KEYLESS_DAILY_MCP_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { VET402_PAY_VERSION } from "@/lib/connect/snippets";
 
 /** First published 2026-11-29 (AI citation check: the one question with no answer page). */
@@ -32,7 +32,7 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
       body:
         `vet402 pays x402 sellers with its own funds and records whether each paid call delivered. GET /api/v1/check?url= returns that record with an ALLOW, WARN, or BLOCK recommendation. It needs no API key and allows ${keylessResolvePerMinute()} requests a minute per IP.` +
         (keylessDailyEnabled()
-          ? ` Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} seller checks per IP each UTC day are free. Decision calls and most hosted MCP calls share that count. Past it, checking a URL that has a verdict costs ${overagePriceUsdcLabel()} USDC on Base over HTTP, and hosted MCP asks for an API key.`
+          ? ` Without a key, the first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} seller checks per IP each UTC day are free, and decision calls share that count. Past it, checking a URL that has a verdict costs ${overagePriceUsdcLabel()} USDC on Base over HTTP. Most hosted MCP calls have a separate count of ${KEYLESS_DAILY_MCP_LIMIT}, and past it they need an API key.`
           : "") +
         ` ${KEYLESS_READ_STOP}`,
     },

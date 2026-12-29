@@ -1,7 +1,7 @@
 // ============================================================
 // 公開頁の利用件数（2026-11-09）— 第三者計装契約終了後の first-party 集計。
 //
-// ブラウザは /api/v1/site-events へ {e,p,r} だけを送る。保存するのは (UTC 日, event, path, source, count) だけ。
+// ブラウザは /api/v1/site-events へ {e,p,r}（表にある utm_source が付いた時は u も・src/lib/site/utm-sources.ts）だけを送る。保存するのは (UTC 日, event, path, source, count) だけ。
 // IP・User-Agent 文字列・生 URL・クエリ・cookie・識別子は保存しない。ヘッダは bot を除くか・同サイトかを見るためだけに読む。
 // 応答を遅らせない: 書き込みは応答の後（runAfterResponse）。失敗はログへ出して捨てる。
 // ============================================================

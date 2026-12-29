@@ -18,12 +18,15 @@ info:
 
     **Rate limits.** Authenticated calls: a per-account monthly quota (Free 3,000
     / Pro 50,000 / Scale 500,000), shared across keys, reset at the UTC month
-    boundary. Per-key webhook endpoints: Free 1 / Pro 5 / Scale 25. Per-key
+    boundary. On the Free plan, the first 1,000 decision calls per account each UTC day
+    are free and are used before the monthly quota. Per-key webhook endpoints: Free 1 / Pro 5 / Scale 25. Per-key
     watchlist targets: Free 10 / Pro 50 / Scale 500 (enforced on create only). Each `/score` is 1 unit; a `/scores/batch` of N agents is N units.
     Scored responses carry `X-RateLimit-Limit`, `X-RateLimit-Used`, and
     `X-RateLimit-Remaining`. There is no per-second burst throttle on
     authenticated calls — you may spend the quota as fast as you like; a `429`
-    with `Retry-After` means the monthly quota is exhausted. Separate IP-based
+    with `Retry-After` means the monthly quota is exhausted. For a decision on the Free plan
+    it means the free decision calls of the UTC day are exhausted too, and `Retry-After` is the
+    seconds to the next 00:00 UTC, when they start again. Separate IP-based
     abuse throttles (e.g. 60 auth-failures/min/IP) exist only to blunt
     key-guessing and scraping and are not hit by valid authenticated traffic.
 
@@ -2764,7 +2767,7 @@ paths:
       summary: Hosted MCP server (Streamable HTTP, stateless). Public URL https://vet402.com/mcp
       description: |
         Since 2026-10-28. A Model Context Protocol server over Streamable HTTP.
-        `https://vet402.com/mcp` is rewritten to this path. Key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`). Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
+        `https://vet402.com/mcp` is rewritten to this path. Key-less. Without an API key, every tool except check_x402_seller counts toward the free calls of the IP for the UTC day (100, shared with the /check page). `GET /api/v1/check` and the decision routes have their own count of 1,000. Past that a counted tool answers isError with `keyless_daily_limit` and `get_key_url`. A call with a valid API key is not counted. It serves protocol revision `2025-06-18` (with `initialize`)
         and `2026-07-28` (stateless, `server/discover`) from the same URL and
         keeps no session. The body is a single JSON-RPC 2.0 message.
 
@@ -3083,7 +3086,7 @@ paths:
         `keyless_daily_limit` has no `summary`. It is the price of one vet402 check, and the 402 of the seller is separate.
         Uses the same cached readers as `POST /mcp` tools/call. Counts against the
         same per-IP rate limit as `GET /api/v1/resolve`.
-        Without an API key, the first 100 calls per IP each UTC day are free, counted together across `GET /api/v1/check` (and the /check page), `GET /api/v1/decision`, `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.
+        Without an API key, the first 1,000 calls per IP each UTC day are free on `GET /api/v1/check`, `GET /api/v1/decision` and `GET /api/v1/resources/{resourceId}/decision`, counted together. The /check page and the MCP tools except check_x402_seller have a separate count of 100. `POST /api/v1/check/presign` and `GET /api/v1/resolve` are not counted.
         After that the call answers 402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 `keyless_daily_limit` when no Base payment rail is configured, for a URL vet402 has a verdict for. The 402 carries no part of the verdict. A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. `get_key_url` carries a `ref`. A call with a valid API key is not counted. A paid call is settled only when it answers 200 with a verdict.
         Responses are not shared
         across callers (`Cache-Control: private, no-store`) because
@@ -3229,12 +3232,15 @@ paths:
       summary: "Use /api/v1/check to decide before paying. Use this only when you send an API key: seller decision by URL, same body as GET /api/v1/check"
       description: |
         Same JSON body, per-minute limit per IP, and RateLimit-* headers as `GET /api/v1/check`.
-        Without a key, the first 100 calls per IP each UTC day are free, counted together with `GET /api/v1/check`
-        (and the /check page), `GET /api/v1/resources/{resourceId}/decision` and the MCP tools except check_x402_seller.
+        Without a key, the first 1,000 calls per IP each UTC day are free, counted together with `GET /api/v1/check`
+        and `GET /api/v1/resources/{resourceId}/decision`.
         After that the call answers
         402 `keyless_daily_limit` with x402 payment terms ($0.002 in USDC on Base) for a URL vet402 has a verdict for.
         A URL vet402 has no verdict for (not in the catalog, or no listing on the named network) still gets the free answer with `get_key_url`, and no payment is asked. With an API key the
-        daily cap does not apply and each 200 that carries a verdict draws one unit from the monthly quota (X-RateLimit-* headers).
+        daily cap per IP does not apply: each 200 that carries a verdict draws one unit from the monthly quota (X-RateLimit-* headers).
+        On the Free plan, the first 1,000 decision calls per account each UTC day are free and draw no unit, counted together with
+        `GET /api/v1/resources/{resourceId}/decision`. When both are used the call answers 429 `rate_limit_exceeded` with the
+        seconds to the next 00:00 UTC in `Retry-After`.
         A keyed call that does not answer 200, and a 200 with not_in_catalog or network_unmatched, gives its unit back.
         Responses are not shared across callers (`Cache-Control: private, no-store`).
         Use either path. When `not_in_catalog` is true, the body includes `diagnose_url`.
@@ -7264,7 +7270,9 @@ paths:
         arguments and the allow and block lists still give the same
         result. Otherwise the decision is computed again. Answers to
         keyed calls carry `Cache-Control: private, no-store`.
-        1 unit per call.
+        With a key, 1 unit per call. On the Free plan, the first 1,000 decision calls per account each UTC day
+        are free and spend no unit, counted together with `GET /api/v1/decision`. When both are used the call answers
+        429 `rate_limit_exceeded` with the seconds to the next 00:00 UTC in `Retry-After`.
         Key-less reads (since 2026-09-07): with no `Authorization` header
         the same body is returned under a per-IP window of 60/min
         (since 2026-11-15, 10/min before). Without a key the transitional
@@ -7273,8 +7281,8 @@ paths:
         (`rate_limited` on 429, `RateLimit-*` headers on the wire);
         `Idempotency-Key` and customer allow/block lists apply only to keyed
         calls. A present-but-invalid key is still 401, never anonymous.
-        Without an API key, the first 100 calls per IP each UTC day are free, counted together with
-        `GET /api/v1/check` (and the /check page), `GET /api/v1/decision` and the MCP tools except check_x402_seller.
+        Without an API key, the first 1,000 calls per IP each UTC day are free, counted together with
+        `GET /api/v1/check` and `GET /api/v1/decision`.
         After that the call answers 402 `keyless_daily_limit`, or 429 when no payment rail is configured, for a resource vet402 has a verdict for.
         A resource with no verdict still gets the free answer with `get_key_url`, and no payment is asked.
         Caller policy (2026-09-07, role=payer only): send `amount_usd` (what the
@@ -10102,9 +10110,11 @@ paths:
         by the route that answered (for example rest:decision or decision, and mcp:<tool> or mcp:other_tool
         for MCP tools), and keyless_daily_limit_mcp_calls sums the MCP tools, which answer isError instead of an HTTP status.
         keyless_daily_limit_check puts caller_days_over_limit_incl_uncapped (caller-days in keyless_caller_daily with more than
-        limit answers of 200) next to caller_days_used_up (caller-days that used the last free call). keyless_caller_daily also counts
-        the MCP tool check_x402_seller, which is outside the cap, so the first figure and the per-day figures below include calls the
-        cap does not count. possible_gap is true when the first goes above the second: a reason to look, not proof of a gap in the cap.
+        limit answers of 200) next to caller_days_used_up (caller-days that used the last free call of a cap, once for each cap).
+        limit is the sum of the two daily caps: 1,000 on /api/v1/check and the decision routes, and 100 on the /check page and
+        the MCP tools. keyless_caller_daily also counts
+        the MCP tool check_x402_seller, which is outside both caps, so the first figure and the per-day figures below include calls the
+        caps do not count. possible_gap is true when the first goes above the second: a reason to look, not proof of a gap in a cap.
         caller_max_by_day is, for each UTC day of the week in the distribution, the highest
         count of 200 answers from one caller (no caller hash, no IP address), and days_with_caller_over_limit_incl_uncapped counts the days on which one
         caller went above the limit. null means not readable, which is different from 0.
@@ -10219,11 +10229,11 @@ paths:
                     required: [status, limit, caller_days_over_limit_incl_uncapped, caller_days_used_up, used_up_observed_from, possible_gap, caller_max_by_day, days_with_caller_over_limit_incl_uncapped, note]
                     properties:
                       status: { type: string, enum: [ok, cap_off, not_comparable] }
-                      limit: { type: integer, example: 100 }
+                      limit: { type: integer, example: 1100 }
                       caller_days_over_limit_incl_uncapped: { type: integer, nullable: true, description: "Caller-days in keyless_caller_daily with more than limit answers of 200, check_x402_seller included. null when the distribution is not_applied or collecting." }
-                      caller_days_used_up: { type: integer, nullable: true, description: "Caller-days that used the last free call of the daily cap. null when the cap is off or the week ends before the first recorded day." }
+                      caller_days_used_up: { type: integer, nullable: true, description: "Caller-days that used the last free call of a daily cap, once for each cap. null when the cap is off or the week ends before the first recorded day." }
                       used_up_observed_from: { type: string, format: date, nullable: true }
-                      possible_gap: { type: boolean, nullable: true, description: "true when caller_days_over_limit_incl_uncapped is above caller_days_used_up. Not proof of a gap, because the first includes check_x402_seller, which the cap does not count. null when either is null." }
+                      possible_gap: { type: boolean, nullable: true, description: "true when caller_days_over_limit_incl_uncapped is above caller_days_used_up. Not proof of a gap, because the first includes check_x402_seller, which the caps do not count. null when either is null." }
                       caller_max_by_day:
                         type: array
                         nullable: true
@@ -15080,7 +15090,9 @@ components:
     RateLimited:
       description: |
         Rate limit exceeded. On authenticated paths this means the monthly quota
-        is spent (`rate_limit_exceeded`). On key-less paths, and after repeated
+        is spent (`rate_limit_exceeded`). For a decision on the Free plan, the free
+        decision calls of the UTC day are spent too, and the call goes through again
+        after the next 00:00 UTC. On key-less paths, and after repeated
         calls with an API key vet402 does not accept, it is the per-IP window
         (`rate_limited`).
       headers:

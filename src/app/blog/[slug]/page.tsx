@@ -2,6 +2,8 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
+import { AnswerBody } from "@/components/blog/AnswerBody";
+import { readAnswerArticle } from "@/lib/answers/body";
 import { DeliveryShareNote } from "@/components/site/DeliveryShareNote";
 import { getAllPosts, getPostBySlug } from "@/lib/blog";
 import { SITE_URL } from "@/lib/site-url";
@@ -25,15 +27,17 @@ export async function generateMetadata({
   const { slug } = await params;
   const post = getPostBySlug(slug);
   if (!post) return {};
+  const article = post.hasBlocks ? await readAnswerArticle(post.slug) : null;
 
   return pageMetadata({
     title: post.seoTitle ?? post.title,
-    description: post.seoDescription ?? post.description,
+    description: article?.description ?? post.seoDescription ?? post.description,
     path: `/blog/${post.slug}`,
     ogType: "article",
     publishedTime: post.publishedAt,
     modifiedTime: post.updatedAt,
     perRouteOgImage: true,
+    markdown: post.hasBlocks,
   });
 }
 
@@ -45,8 +49,13 @@ export default async function BlogPostPage({
   const { slug } = await params;
   const post = getPostBySlug(slug);
   if (!post) notFound();
+  const article = post.hasBlocks ? await readAnswerArticle(post.slug) : null;
+  if (post.hasBlocks && !article) notFound();
 
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const data = post.dataset ?? post.liveDataset;
+  const opening = article?.blocks[0];
+  const abstract = post.answer ?? (opening?.kind === "p" ? opening.text.replaceAll("`", "") : undefined);
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "BlogPosting",
@@ -62,13 +71,13 @@ export default async function BlogPostPage({
     mainEntityOfPage: { "@type": "WebPage", "@id": `${SITE_URL}/blog/${post.slug}` },
     publisher: publisherOrg(),
     url: `${SITE_URL}/blog/${post.slug}`,
-    ...(post.answer ? { abstract: post.answer } : {}),
-    ...(post.dataset
+    ...(abstract ? { abstract } : {}),
+    ...(data
       ? {
           isBasedOn: {
             "@type": "Dataset",
-            name: post.dataset.name,
-            url: post.dataset.url,
+            name: data.name,
+            url: data.url,
             license: "https://creativecommons.org/licenses/by/4.0/",
             creator: publisherOrg(),
           },
@@ -144,13 +153,17 @@ export default async function BlogPostPage({
           </p>
         ) : null}
 
-        <div className="mt-8 space-y-4 text-brand">
-          {post.body.map((paragraph, i) => (
-            <p key={i} className="doc-p">
-              {paragraph}
-            </p>
-          ))}
-        </div>
+        {article ? (
+          <AnswerBody blocks={article.blocks} />
+        ) : (
+          <div className="mt-8 space-y-4 text-brand">
+            {post.body.map((paragraph, i) => (
+              <p key={i} className="doc-p">
+                {paragraph}
+              </p>
+            ))}
+          </div>
+        )}
 
         {post.faq && post.faq.length > 0 ? (
           <section className="mt-8 space-y-4 text-brand">

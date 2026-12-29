@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY } from "@/lib/billing/key-feature-limits";
 import { keylessDecisionPerMinute, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
-import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, KEYLESS_DAILY_MCP_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { paidCheckRails } from "@/lib/paid-check/config";
 
 const PLAN_ORDER = ["free", "pro", "scale"] as const;
@@ -21,6 +21,12 @@ export function PricingPageDetails() {
           first day of each calendar month. Unused units do not roll over. Responses that spend units carry{" "}
           <code className="text-brand-deep">X-RateLimit-Used</code>.
         </p>
+        {keylessDailyEnabled() ? (
+          <p className="doc-p" id="pricing-keyed-daily">
+            On the Free plan, the first {KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per account each UTC day are free and
+            spend no unit. Decision calls after those spend one unit each. The keys of an account share this count.
+          </p>
+        ) : null}
         <p className="doc-p">These calls spend one unit when the request carries a valid API key:</p>
         <ul className="list-disc space-y-1 pl-5 text-brand-deep">
           <li>
@@ -87,9 +93,8 @@ export function PricingPageDetails() {
         {/* 2026-12-14: 鍵なしの日の上限。数と値段は keyless-daily/config.ts から作る。旗が閉じていれば出さない。 */}
         {keylessDailyEnabled() ? (
           <p className="doc-p" id="pricing-keyless-daily">
-            Without a key, <code className="text-brand-deep">GET /api/v1/check</code> and the /check page share a daily
-            limit with the decision routes and the MCP tools (every tool except check_x402_seller): the first{" "}
-            {KEYLESS_DAILY_FREE_LIMIT} calls from one IP each UTC day are free. From call {KEYLESS_DAILY_FREE_LIMIT + 1}, a URL
+            Without a key, <code className="text-brand-deep">GET /api/v1/check</code> shares a daily limit with the
+            decision routes: the first {KEYLESS_DAILY_CHECK_LIMIT_LABEL} calls from one IP each UTC day are free. After those, a URL
             vet402 has no verdict for still gets the free answer, and for a URL with a verdict{" "}
             <code className="text-brand-deep">/api/v1/check</code> answers{" "}
             {paidCheckRails().base !== null ? (
@@ -103,6 +108,13 @@ export function PricingPageDetails() {
               </>
             )}{" "}
             Calls with a free API key are not under this limit.
+          </p>
+        ) : null}
+        {keylessDailyEnabled() ? (
+          <p className="doc-p" id="pricing-keyless-daily-mcp">
+            The /check page and the MCP tools (every tool except check_x402_seller) have a separate daily limit without a
+            key: the first {KEYLESS_DAILY_MCP_LIMIT} from one IP each UTC day are free. After those, the page shows no
+            record until 00:00 UTC and the tools need an API key.
           </p>
         ) : null}
       </section>

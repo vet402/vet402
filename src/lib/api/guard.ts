@@ -6,13 +6,15 @@
 import { NextResponse } from "next/server";
 import { authenticateRequest } from "./auth";
 import {
+  consumeDailyFreeRateLimit,
   consumeRateLimit,
   rateLimitHeaders,
+  secondsUntilNextUtcDay,
   refundRateLimit,
   type RateLimitResult,
 } from "./rate-limit";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
-import { quotaExceededNextStep } from "./next-step";
+import { dailyAndMonthlyUsedNextStep, quotaExceededNextStep } from "./next-step";
 import { markKeyedRequest } from "./keyed-request";
 import { consumeIpRateLimit, ipBucketKey } from "./ip-rate-limit";
 import { prepaidConfigured } from "@/lib/billing/plans";
@@ -160,6 +162,8 @@ export async function authenticateApiRequest(
 export async function applyRateLimit(
   ctx: AuthenticatedContext,
   units = 1,
+  /** 口座の今日の無料の decision も使い切っている（applyDecisionRateLimit だけが渡す）。429 は次の 00:00 UTC を案内する。 */
+  dailyFreeUsedUp = false,
 ): Promise<{ ok: true; rateLimit: RateLimitResult } | { ok: false; error: NextResponse }> {
   let rateLimit: RateLimitResult;
   try {
@@ -178,8 +182,9 @@ export async function applyRateLimit(
   }
   if (!rateLimit.allowed) {
     const headers = rateLimitHeaders(rateLimit);
-    if (rateLimit.retryAfter) {
-      headers["Retry-After"] = String(rateLimit.retryAfter);
+    const retryAfter = dailyFreeUsedUp ? secondsUntilNextUtcDay() : rateLimit.retryAfter;
+    if (retryAfter) {
+      headers["Retry-After"] = String(retryAfter);
     }
     // 2026-12-16: その月の最初の上限の 429（無料・self を除く）に、100% の通知の印を 1 回だけ残す。
     const first100 = await claimQuota100Notice(
@@ -193,11 +198,11 @@ export async function applyRateLimit(
       error: NextResponse.json(
         {
           error: "rate_limit_exceeded",
-          retryAfter: rateLimit.retryAfter,
+          retryAfter,
           usage: rateLimit.usage,
           limit: rateLimit.limit,
           // 2026-11-29: 行き止まりにしない。語と既存の欄は変えずに、次の一手と URL を足す。
-          ...quotaExceededNextStep(rateLimit.limit, ctx.plan),
+          ...(dailyFreeUsedUp ? dailyAndMonthlyUsedNextStep(rateLimit.limit) : quotaExceededNextStep(rateLimit.limit, ctx.plan)),
           // 2026-12-16: 無料の鍵だけ、Pro（USDC）の入口と中身を機械が読める欄で足す（ref=quota100）。
           ...quotaExceededProFields(ctx.plan),
         },
@@ -223,14 +228,35 @@ export async function applyRateLimit(
   return { ok: true, rateLimit };
 }
 
+/**
+ * GET /api/v1/decision と /api/v1/resources/{id}/decision の鍵つきの 1 回（2026-12-28）。Free の口座は、口座の
+ * 1 日の無料枠を先に使い、使い切った後に月の枠から引く。Pro・Scale と、口座・プラン・枠が読めない時は、最初から月の枠。
+ */
+export async function applyDecisionRateLimit(ctx: AuthenticatedContext): ReturnType<typeof applyRateLimit> {
+  const free = await consumeDailyFreeRateLimit(ctx.apiKeyId, ctx.plan);
+  return typeof free === "object" ? { ok: true, rateLimit: free } : applyRateLimit(ctx, 1, free === "used_up");
+}
+
+/** applyDecisionRateLimit で枠を確保する authorizeApiRequest。 */
+export async function authorizeDecisionRequest(request: Request): ReturnType<typeof authorizeApiRequest> {
+  return authorizeWith(request, applyDecisionRateLimit);
+}
+
 export async function authorizeApiRequest(
   request: Request,
   units = 1,
 ): Promise<{ ok: true; ctx: AuthorizedContext } | { ok: false; error: NextResponse }> {
+  return authorizeWith(request, (ctx) => applyRateLimit(ctx, units));
+}
+
+async function authorizeWith(
+  request: Request,
+  reserve: (ctx: AuthenticatedContext) => ReturnType<typeof applyRateLimit>,
+): Promise<{ ok: true; ctx: AuthorizedContext } | { ok: false; error: NextResponse }> {
   const auth = await authenticateApiRequest(request);
   if (!auth.ok) return auth;
 
-  const limited = await applyRateLimit(auth.ctx, units);
+  const limited = await reserve(auth.ctx);
   if (!limited.ok) return limited;
 
   return {
@@ -259,6 +285,7 @@ export async function refundRateLimitUnits(
     units,
     rateLimit?.source,
     rateLimit?.prepaidCreditId,
+    rateLimit?.dailyFree,
   );
   // 2026-12-16: 80% の通知を出した回の枠を戻し、使用量が閾値の下へ戻ったら印も戻す（次にまたいだ回で出す）。
   if (rateLimit) {

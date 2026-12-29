@@ -211,7 +211,7 @@ export const KEYLESS_DAILY_LIMIT_CLIENT = "keyless_daily_limit";
 export const KEYLESS_LIMIT_REF_KEY_CLIENT = "keyless_limit_ref_key";
 /**
  * 2026-12-14: 鍵なしの日の無料枠をその UTC 日に使い切った呼び手の数（呼び手 1 人 1 日に 1 回。無料の最後の 1 回を数えた時）。
- * route はその最後の 1 回の口。IP・ip_hash は持たない。週の表で keyless_caller_daily の 100 超えの数と並べる（食い違いを見る）。
+ * route はその最後の 1 回の口。IP・ip_hash は持たない。週の表で keyless_caller_daily の上限超えの数と並べる（食い違いを見る）。
  */
 export const KEYLESS_DAILY_LIMIT_REACHED_CLIENT = "keyless_daily_limit_reached";
 /** 日の無料枠を使い切った呼び手が、同じ UTC 日に上限の後の 1 回払いを settle した回数（呼び手ごとに日に 1 回まで）。公開の数には出さない。 */

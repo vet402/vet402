@@ -39,7 +39,7 @@ npm i @vet402/middleware   # x402トランザクションゲート（Express / N
 npm i @vet402/mcp-server   # Cursor / Claude Desktop向けMCPツール
 ```
 
-APIキーは <https://vet402.com/signup>（無料枠 3,000 lookups/月・カード不要）。鍵なしの売り手チェック（`GET /api/v1/check`）は 1 IP・1 UTC 日に最初の 100 回が無料で、`/api/v1/resolve` と `check_x402_seller` はこの数に入らない。
+APIキーは <https://vet402.com/signup>（無料枠 3,000 lookups/月・カード不要）。鍵なしの売り手チェック（`GET /api/v1/check`）は 1 IP・1 UTC 日に最初の 1,000 回が無料で（decision の口と合わせて数える。`/check` のページと `check_x402_seller` 以外の MCP の道具は別に 100 回）、`/api/v1/resolve` と `check_x402_seller` はこの数に入らない。
 最小のエージェント実装例は [`examples/hackathon-starter/`](../../examples/hackathon-starter/) にある——
 「支払う前に確認し、明確な ALLOW が無ければ支払わない」fail-closed の型。
 

@@ -41,7 +41,7 @@ import { DEFAULT_GATEWAY_RATE_PER_MIN } from "@/app/api/mcp/route";
 import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
 import { APPROVE_GET_PER_MIN, APPROVE_REQUEST_PER_MIN } from "@/lib/approve/rate-limit";
 import { USER_APPROVAL_CAP_PARAM } from "@/lib/approve/user-cap";
-import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_MCP_LIMIT } from "@/lib/keyless-daily/config";
 import { CAPABILITY_TAGS_V1 } from "@/lib/discovery/capability-tags";
 import { MCP_DOCS_TOOL_APPROVAL } from "@/lib/docs/mcp-try-in-chat";
 import { MCP_TOOLS_NOTE } from "@/lib/docs/safe-pay-details";
@@ -374,7 +374,7 @@ export default async function McpDocsPage() {
           </p>
           <p className="text-[0.8125rem] text-brand">
             Without an API key, calls to tools other than <code className="text-brand-deep">check_x402_seller</code> count
-            toward {KEYLESS_DAILY_FREE_LIMIT} free calls per IP and UTC day.
+            toward {KEYLESS_DAILY_MCP_LIMIT} free calls per IP and UTC day.
           </p>
           <p className="text-[0.8125rem] text-brand">
             When MCP returns HTTP 429, the JSON-RPC error code is {MCP_RATE_LIMIT_CODE} with message{" "}

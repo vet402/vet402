@@ -32,7 +32,8 @@ import { rowsOf } from "@/lib/settlements/upsert";
 import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 import { sql } from "drizzle-orm";
-import { KEYLESS_DAILY_FREE_LIMIT } from "./config";
+import { KEYLESS_DAILY_CHECK_LIMIT } from "./config";
+import { keylessDailyRowId } from "./usage";
 
 /** 上限を返した口。r = GET /api/v1/decision、d = resources/{id}/decision、m = MCP の道具、
  *  c = GET /api/v1/check と /check?url= のページ（2026-12-14）。 */
@@ -148,6 +149,7 @@ export function recordLimitRefKeyCreated(raw: unknown): void {
 
 /**
  * 同じ UTC 日にこの ip_hash が無料枠を使い切っていたら 1 回だけ数える（返り値は数えたか）。
+ * 払える口は /api/v1/check と decision だけなので、見るのは check の枠の行。
  * keyless_daily_usage の count が上限ちょうどの行だけを上限 + 1 にし、行が返ったときだけ数える（同じ日の 2 回目は数えない）。
  */
 export async function countPaidSameDayIfLimited(
@@ -164,8 +166,8 @@ export async function countPaidSameDayIfLimited(
     const day = utcDay(now);
     const marked = rowsOf<{ count: number }>(
       await db.execute(sql`
-        UPDATE keyless_daily_usage SET count = ${KEYLESS_DAILY_FREE_LIMIT + 1}
-        WHERE ip_hash = ${ipHash} AND day = ${day}::date AND count = ${KEYLESS_DAILY_FREE_LIMIT}
+        UPDATE keyless_daily_usage SET count = ${KEYLESS_DAILY_CHECK_LIMIT + 1}
+        WHERE ip_hash = ${keylessDailyRowId(ipHash, "check")} AND day = ${day}::date AND count = ${KEYLESS_DAILY_CHECK_LIMIT}
         RETURNING count
       `),
     );

@@ -21,7 +21,7 @@ import { TableScroll } from "@/components/site/TableScroll";
 import { BILLING_PLANS, sellerChangeAlertsLimitFor } from "@/lib/billing/plans";
 import { buttonClass } from "@/components/ui/Button";
 import { keylessDailySentence } from "@/lib/api/keyless-limits";
-import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { paidCheckRails } from "@/lib/paid-check/config";
 
 const PLAN_ORDER = ["free", "pro", "scale"] as const;
@@ -38,7 +38,7 @@ function sellerCheckCell(): string {
     paidCheckRails().base !== null
       ? `then ${overagePriceUsdcLabel()} USDC each (HTTP 402) for a URL with a verdict`
       : "then HTTP 429 for a URL with a verdict until 00:00 UTC";
-  return `Not counted toward monthly quota. Without a key: ${KEYLESS_DAILY_FREE_LIMIT} free per IP each UTC day, ${past}`;
+  return `Not counted toward monthly quota. Without a key: ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} free per IP each UTC day, shared with decision calls, ${past}`;
 }
 
 function scoreHistoryLabel(plan: PlanId): string {

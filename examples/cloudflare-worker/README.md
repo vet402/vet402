@@ -1,6 +1,6 @@
 # vet402 check proxy (Cloudflare Worker)
 
-A read-only Worker in front of vet402's keyless check API. Your app or agent calls the Worker, and the Worker forwards `GET /check` and `POST /check/presign` to vet402. It takes no API key and forwards no credentials from the caller. Without a key, the first 100 calls per IP each UTC day are free. Calls through one Worker share its outgoing IPs. `POST /check/presign` is not in that count.
+A read-only Worker in front of vet402's keyless check API. Your app or agent calls the Worker, and the Worker forwards `GET /check` and `POST /check/presign` to vet402. It takes no API key and forwards no credentials from the caller. Without a key, the first 1,000 calls per IP each UTC day are free. Calls through one Worker share its outgoing IPs. `POST /check/presign` is not in that count.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/vet402/vet402/tree/main/examples/cloudflare-worker)
 

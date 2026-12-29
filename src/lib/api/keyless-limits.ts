@@ -2,7 +2,7 @@
 // DECISION_KEYLESS_LIMIT、DECISION_KEYLESS_LIMIT_SINCE、DECISION_KEYLESS_WINDOW_MS、RESOLVE_KEYLESS_LIMIT、RESOLVE_KEYLESS_WINDOW_MS、DIAGNOSE_KEYLESS_LIMIT、DIAGNOSE_KEYLESS_WINDOW_MS、PAYMENT_PROOF_KEYLESS_LIMIT、ほか 15 個 を export する。
 // 入口: DECISION_KEYLESS_LIMIT、DECISION_KEYLESS_LIMIT_SINCE、DECISION_KEYLESS_WINDOW_MS、RESOLVE_KEYLESS_LIMIT、RESOLVE_KEYLESS_WINDOW_MS、DIAGNOSE_KEYLESS_LIMIT、DIAGNOSE_KEYLESS_WINDOW_MS、PAYMENT_PROOF_KEYLESS_LIMIT、PAYMENT_PROOF_KEYLESS_WINDOW_MS、AFTER_PAY_KEYLESS_LIMIT、AFTER_PAY_KEYLESS_WINDOW_MS、PAYMENT_PROOF_RPC_TIMEOUT_MS、ほか 11 個。
 // ============================================================
-import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled, overagePriceAtomic, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, KEYLESS_DAILY_MCP_LIMIT, keylessDailyEnabled, overagePriceAtomic, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 /**
  * 鍵なし読み取りの回数。公開文はここの値から作る（2026-10-26）。
  *
@@ -69,9 +69,8 @@ export function keylessRatesSentence(): string {
 export function keylessUtcDayCapConnectSentence(): string | null {
   if (!keylessDailyEnabled()) return null;
   return (
-    "Without a key, the first " +
-    KEYLESS_DAILY_FREE_LIMIT +
-    " calls per IP each UTC day are free on GET /api/v1/check, the /check page, /api/v1/decision, /api/v1/resources/{id}/decision and MCP tools except check_x402_seller."
+    `Without a key, the first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} calls per IP each UTC day are free on GET /api/v1/check, /api/v1/decision and /api/v1/resources/{id}/decision together. ` +
+    `The /check page and the MCP tools except check_x402_seller have a separate count of ${KEYLESS_DAILY_MCP_LIMIT}.`
   );
 }
 
@@ -83,27 +82,37 @@ export function keylessUtcDayCapConnectSentence(): string | null {
 export function keylessDailySentence(): string | null {
   if (!keylessDailyEnabled()) return null;
   const usd = (Number(overagePriceAtomic()) / 1_000_000).toString();
-  return "Without a key, the first " + KEYLESS_DAILY_FREE_LIMIT +
-    " calls per IP each UTC day are free. This covers seller checks on /api/v1/check and the /check page, /api/v1/decision, /api/v1/resources/{id}/decision and every MCP tool except check_x402_seller." +
-    " After that, each REST call for a URL vet402 has a verdict for costs $" + usd +
-    " in USDC: /api/v1/check takes x402 on Base, the decision routes take x402 on Base or MPP on Solana, and the MCP tools need an API key." +
+  return "Without a key, the first " + KEYLESS_DAILY_CHECK_LIMIT_LABEL +
+    " calls per IP each UTC day are free on /api/v1/check, /api/v1/decision and /api/v1/resources/{id}/decision, counted together." +
+    " After that, each call for a URL vet402 has a verdict for costs $" + usd +
+    " in USDC: /api/v1/check takes x402 on Base, and the decision routes take x402 on Base or MPP on Solana." +
     " A URL with no verdict still gets the free answer, and no payment is asked." +
+    " The /check page and every MCP tool except check_x402_seller have a separate count: the first " + KEYLESS_DAILY_MCP_LIMIT +
+    " per IP each UTC day are free, and after that the MCP tools need an API key." +
+    freePlanDailyDecisionNote() +
     " The presign scan, /api/v1/resolve and check_x402_seller are not counted.";
 }
 
+/** Free の口座の鍵つき decision の 1 日の無料枠（2026-12-28・guard.ts の applyDecisionRateLimit）。先頭の空白つき。旗が閉じていれば空。 */
+export function freePlanDailyDecisionNote(): string {
+  return keylessDailyEnabled()
+    ? ` With an API key on the Free plan, the first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per account each UTC day are free, and later ones draw on the monthly quota.`
+    : "";
+}
+
 /**
- * 「鍵は要らない」と書いた文のすぐ後ろに置く上限（先頭の空白つき）。数えるのは /api/v1/check・decision の 2 つの口・
- * check_x402_seller 以外の MCP の道具。find・resolve・presign は数えないので、その文には付けない。
+ * 「鍵は要らない」と書いた文のすぐ後ろに置く上限（先頭の空白つき）。数えるのは /api/v1/check と decision の 2 つの口
+ * （MCP の道具と /check のページは別の枠。下の keylessMcpDailyNote）。find・resolve・presign は数えないので、その文には付けない。
  * 旗が閉じている間は空にする（掛かっていない上限を書かない）。
  */
 export function keylessDailyNote(): string {
-  return keylessDailyEnabled() ? ` Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} calls per IP each UTC day are free.` : "";
+  return keylessDailyEnabled() ? ` Without a key, the first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} calls per IP each UTC day are free.` : "";
 }
 
 /** 同じ上限を、MCP の接続先を案内する文の後ろに置く形で。 */
 export function keylessMcpDailyNote(): string {
   return keylessDailyEnabled()
-    ? ` Without a key, calls to tools other than check_x402_seller count toward the first ${KEYLESS_DAILY_FREE_LIMIT} free calls per IP each UTC day.`
+    ? ` Without a key, calls to tools other than check_x402_seller count toward the first ${KEYLESS_DAILY_MCP_LIMIT} free calls per IP each UTC day.`
     : "";
 }
 
@@ -112,15 +121,15 @@ export function signupKeylessDailyLine(): string | null {
   if (!keylessDailyEnabled()) return null;
   return (
     "Without a key, decision calls and seller checks are free for the first " +
-    KEYLESS_DAILY_FREE_LIMIT +
-    " per IP each UTC day. With an API key, keyed calls draw on the monthly quota instead."
+    KEYLESS_DAILY_CHECK_LIMIT_LABEL +
+    " per IP each UTC day." + freePlanDailyDecisionNote()
   );
 }
 
 /** What a free key gets a caller that runs on a server: one sentence for the top of /signup. */
 export function signupKeylessDailyPreface(): string | null {
   if (!keylessDailyEnabled()) return null;
-  return "Keyed calls skip the keyless limit of " + KEYLESS_DAILY_FREE_LIMIT + " free calls per IP each UTC day.";
+  return "Keyed calls skip the keyless limits per IP, and a Free account gets " + KEYLESS_DAILY_CHECK_LIMIT_LABEL + " free decision calls each UTC day before the monthly quota.";
 }
 
 /** Fragment after the keyless per-minute sentence on the post-signup screen. */
@@ -128,8 +137,10 @@ export function signupKeylessDailySuccessFragment(): string | null {
   if (!keylessDailyEnabled()) return null;
   return (
     "The first " +
-    KEYLESS_DAILY_FREE_LIMIT +
-    " decision calls and seller checks per IP each UTC day stay free without a key."
+    KEYLESS_DAILY_CHECK_LIMIT_LABEL +
+    " decision calls and seller checks per IP each UTC day stay free without a key. With a key on the Free plan, the first " +
+    KEYLESS_DAILY_CHECK_LIMIT_LABEL +
+    " decision calls per account each UTC day are free."
   );
 }
 
@@ -139,7 +150,7 @@ export function signupKeylessDailySuccessFragment(): string | null {
  */
 export function freeRangeSentence(): string {
   const check = keylessDailyEnabled()
-    ? `Without a key, the first ${KEYLESS_DAILY_FREE_LIMIT} calls per IP each UTC day are free on /api/v1/check and /api/v1/decision together, up to ${keylessResolvePerMinute()} a minute. Past it, /api/v1/check answers 402 or 429: get a free key, or on 402 pay ${overagePriceUsdcLabel()} USDC on Base per call.`
+    ? `Without a key, the first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} calls per IP each UTC day are free on /api/v1/check and /api/v1/decision together, up to ${keylessResolvePerMinute()} a minute. Past it, /api/v1/check answers 402 or 429: get a free key, or on 402 pay ${overagePriceUsdcLabel()} USDC on Base per call.`
     : `Without a key, /api/v1/check is free up to ${keylessResolvePerMinute()} calls a minute per IP.`;
   return `${check} /api/v1/find is free up to ${keylessResolvePerMinute()} calls a minute per IP.${keylessDailyEnabled() ? " Find, presign and after-pay have no per-day count." : ""}`;
 }

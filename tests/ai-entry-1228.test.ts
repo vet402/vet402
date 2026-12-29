@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { NextRequest } from "next/server";
 import { proxy } from "@/proxy";
 import * as mdRoute from "@/app/md/[...path]/route";
+import { ANSWER_PATHS } from "@/lib/answers/posts";
 import { HTML_ENTRY_ATTRIBUTES } from "@/lib/front-door/html-entry";
 import { NO_TEXT_VERSION_TEXT } from "@/lib/front-door/not-found-text";
 import { DOCS_MD_PAGES, isMdOfPageWithoutMd, MD_ROUTE_PREFIX, NEGOTIATED_HEADER, PAGE_FAMILIES_WITHOUT_MD, PAGES_WITH_MD, PAGES_WITHOUT_MD, TEXT_ONLY_PAGES } from "@/lib/front-door/paths";
@@ -56,6 +57,7 @@ const PAGES: [string, string][] = [
   ...PAGES_WITH_MD.map((p): [string, string] => [p, `${MD_ROUTE_PREFIX}${p}`]),
   ...X402_ERRORS.map((e): [string, string] => [x402ErrorPath(e.slug), `${MD_ROUTE_PREFIX}${x402ErrorPath(e.slug)}`]),
   [STILL_402_PATH, `${MD_ROUTE_PREFIX}${STILL_402_PATH}`],
+  ...ANSWER_PATHS.map((p): [string, string] => [p, `${MD_ROUTE_PREFIX}${p}`]),
 ];
 
 const go = (path: string, ua: string, accept: string | undefined, method = "GET") =>

@@ -18,6 +18,7 @@ import {
   PRO_USDC_PERIOD_DAYS,
   PRO_USDC_PRICE_ATOMIC,
 } from "@/lib/billing/pro-usdc-plan";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, keylessDailyEnabled } from "@/lib/keyless-daily/config";
 import { SITE_URL } from "@/lib/site-url";
 
 export type QuotaRef = "quota80" | "quota100";
@@ -96,18 +97,24 @@ export function quota80Notice(used: number, limit: number, prepaidRemaining: num
   const pro = proOffer("quota80");
   const u = used.toLocaleString("en-US");
   const l = limit.toLocaleString("en-US");
+  // Free の decision には口座ごとの日の無料分がある。月の枠が尽きても翌日また通るので「全部 429」とは書かない。
+  const daily = keylessDailyEnabled();
+  const calls = daily ? "calls that spend units" : "calls";
+  const freeDaily = daily
+    ? `On the Free plan, the first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per account each UTC day stay free. `
+    : "";
   const after =
     prepaidRemaining === null
       ? ""
       : prepaidRemaining > 0
-        ? `At ${l}, calls draw on the ${prepaidRemaining.toLocaleString("en-US")} prepaid lookups left, then return 429 until the month resets. `
-        : `At ${l}, calls return 429 until the month resets. `;
+        ? `At ${l}, ${calls} draw on the ${prepaidRemaining.toLocaleString("en-US")} prepaid lookups left, then return 429 until the month resets. `
+        : `At ${l}, ${calls} return 429 until the month resets. `;
   return {
     level: "quota80",
     used,
     limit,
     message:
-      `This account has reached 80% of its monthly quota (${u} of ${l} calls used). ${after}` +
+      `This account has reached 80% of its monthly quota (${u} of ${l} calls used). ${after}${freeDaily}` +
       `Pro is ${pro.price_usdc} USDC on Base for ${pro.period_days} days, ${pro.monthly_limit.toLocaleString("en-US")} calls, ` +
       `no card and no renewal: POST ${PRO_USDC_PATH} with this key (see /pricing).`,
     pro,

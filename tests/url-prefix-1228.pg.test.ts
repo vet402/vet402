@@ -40,7 +40,7 @@ if (!TEST_DB) {
   async function used(ip: string) {
     const { readKeylessDailyCount } = await import("@/lib/keyless-daily/usage");
     const { keylessDailyIpHash } = await import("@/lib/api/keyless-callers");
-    return readKeylessDailyCount((await keylessDailyIpHash(ip))!);
+    return readKeylessDailyCount((await keylessDailyIpHash(ip))!, "check");
   }
   async function usage(ctx: Awaited<ReturnType<typeof setup>>) {
     for (const t of pending.splice(0)) await t();
@@ -81,13 +81,13 @@ if (!TEST_DB) {
     const { keylessDailyIpHash } = await import("@/lib/api/keyless-callers");
     const { utcDay } = await import("@/lib/api/keyless-week");
     const ip = "198.51.100.32";
-    await ctx.db.execute(ctx.sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${await keylessDailyIpHash(ip)}, ${utcDay()}::date, 100)`);
+    await ctx.db.execute(ctx.sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${`check:${await keylessDailyIpHash(ip)}`}, ${utcDay()}::date, 1000)`);
     assert.equal((await check(checkReq(ip))).status, 402, "前提: 同じ呼び手の /api/v1/check は 402");
     for (const h of [{}, { "payment-signature": "e30=" }, { "x-payment": "e30=" }, { authorization: "Payment abc" }] as Record<string, string>[]) {
       const res = await GET(textReq(ip, WITH_VERDICT_URL, h));
       assert.equal(res.status, 429, JSON.stringify(h));
       const body = await res.text();
-      assert.match(body, /used its 100 free checks[\s\S]*00:00 UTC on \d{4}-\d{2}-\d{2}[\s\S]*https:\/\/vet402\.com\/signup\S*\n[\s\S]*Authorization: Bearer/);
+      assert.match(body, /used its 1,000 free checks[\s\S]*00:00 UTC on \d{4}-\d{2}-\d{2}[\s\S]*https:\/\/vet402\.com\/signup\S*\n[\s\S]*Authorization: Bearer/);
       assert.doesNotMatch(body, PAY_WORDS);
       assert.doesNotMatch(body, /ALLOW|WARN|BLOCK/);
       const names = [...res.headers.keys()].join(" ");
@@ -113,7 +113,7 @@ if (!TEST_DB) {
     const { keylessDailyIpHash } = await import("@/lib/api/keyless-callers");
     const { utcDay } = await import("@/lib/api/keyless-week");
     const ip = "198.51.100.35";
-    await ctx.db.execute(ctx.sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${await keylessDailyIpHash(ip)}, ${utcDay()}::date, 100)`);
+    await ctx.db.execute(ctx.sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${`check:${await keylessDailyIpHash(ip)}`}, ${utcDay()}::date, 1000)`);
     setResolveApiKeyAttemptOverrideForTest(async (request) =>
       request.headers.get("authorization") === "Bearer good"
         ? ({ kind: "valid", ctx: { apiKeyId: "00000000-0000-4000-8000-0000000000aa" } } as never)

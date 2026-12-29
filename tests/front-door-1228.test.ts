@@ -99,7 +99,7 @@ test("別名は同じ中身へ着く。公開ファイルや頁に隠されな�
 
 test("無料の範囲の 1 文は llms.txt・check-a-seller・入口・SDK の頁で同じ", () => {
   const s = freeRangeSentence();
-  assert.match(s, /first 100 calls per IP each UTC day .*\/api\/v1\/check.* 60 a minute\. .*\/api\/v1\/find is free/);
+  assert.match(s, /first 1,000 calls per IP each UTC day .*\/api\/v1\/check.* 60 a minute\. .*\/api\/v1\/find is free/);
   assert.ok(read("public/llms.txt").includes(s));
   assert.ok(renderEntryMarkdown().includes(s));
   assert.ok(renderSdkMarkdown().includes(s));

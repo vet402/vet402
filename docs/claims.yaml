@@ -623,8 +623,8 @@ claims:
     verified_at: 2026-11-29
   - id: api_authenticated_monthly_quota_only
     surface: src/components/docs/ApiDocsRest.tsx
-    quote: "Authenticated requests are governed by the monthly quota only, with one exception named below."
-    means: "キー付き呼び出しに秒単位のバースト制限は置かず、月次クォータだけが効く"
+    quote: "Authenticated requests are governed only by the monthly quota and, on the Free plan, the free daily decision calls, with one exception named below."
+    means: "キー付き呼び出しに秒単位のバースト制限は置かず、月次クォータだけが効く。2026-12-28 から Free の口座の decision は、口座ごとの 1 日 1,000 回を月の枠の前に使う（tests/keyless-1000-1228.pg.test.ts）"
     check: null
     why_unverifiable: "レート実装は src/lib/api/rate-limit と本番設定に依存。契約は openapi と API テストが守る"
     verified_at: 2026-11-29
@@ -885,17 +885,31 @@ claims:
     verified_at: 2026-10-26
   - id: docs_decision_url_keyed_daily_cap_monthly_unit
     surface: src/lib/docs/api-endpoints-data.tsx
-    quote: "With an API key the daily cap does not apply and each 200 that carries a verdict draws one unit from the monthly quota"
-    means: "鍵なしの GET /api/v1/decision?url= は IP ごとに UTC 日 100 回まで無料（2026-12-14 から /check と /check?url= のページ・resources/{id}/decision・check_x402_seller 以外の MCP の道具と同じ 1 つの枠。presign・resolve は数えない）で、その後は 402 keyless_daily_limit。有効な鍵があれば日の上限は効かず、判定のある 200 ごとに月の枠から 1 単位引き、200 でない応答と判定の無い 200（not_in_catalog・network_unmatched）は戻す（2026-12-05 PR #395、2026-12-11 判定なしは無課金）"
+    quote: "With an API key the daily cap per IP does not apply"
+    means: "鍵なしの GET /api/v1/decision?url= は IP ごとに UTC 日 1,000 回まで無料（2026-12-28 から /api/v1/check・resources/{id}/decision と同じ 1 つの枠。/check?url= のページと check_x402_seller 以外の MCP の道具は別の枠で 100 回。presign・resolve は数えない）で、その後は 402 keyless_daily_limit。有効な鍵があれば IP の日の上限は効かず、Free の口座は口座ごとに UTC 日 1,000 回まで無料、その先（Pro・Scale は最初から）は判定のある 200 ごとに月の枠から 1 単位引き、200 でない応答と判定の無い 200（not_in_catalog・network_unmatched）は戻す（2026-12-05 PR #395、2026-12-11 判定なしは無課金）"
     check: null
-    why_unverifiable: "動きの約束。tests/keyed-check-usage.pg.test.ts が鍵つきの 200 で api_usage 1、400 で戻ること、日の上限を越えた IP でも鍵つきは 200 で月の枠を引くことを固定し、tests/keyless-daily-e2e.pg.test.ts が鍵なしの 402 keyless_daily_limit を固定する"
+    why_unverifiable: "動きの約束。tests/keyed-check-usage.pg.test.ts が鍵つきの 200 で api_usage 1、400 で戻ること、日の上限を越えた IP でも鍵つきは 200 で口座の 1 日の枠を使うことを固定し、tests/keyless-1000-1228.pg.test.ts が口座の 1,000 回目と 1,001 回目（月の枠）、Pro・Scale、両方空の 429 を固定し、tests/keyless-daily-e2e.pg.test.ts が鍵なしの 402 keyless_daily_limit を固定する"
     verified_at: 2026-12-05
+  - id: terms_prepaid_order_of_use_free_daily
+    surface: src/app/legal/terms/page.tsx
+    quote: "On the Free plan, free daily decision calls are used first"
+    means: "Free の口座の decision は、口座ごとの UTC 日 1,000 回、月の枠、前払いの順に使う。Pro・Scale は月の枠、前払いの順"
+    check: null
+    why_unverifiable: "動きの約束。tests/keyless-1000-1228.pg.test.ts が Free の口座の 1 日の枠の後に月の枠が減る事と、Pro・Scale は 1 回目から月の枠である事を固定する"
+    verified_at: 2026-12-28
+  - id: docs_decision_url_keyed_past_daily_monthly_unit
+    surface: src/lib/docs/api-endpoints-data.tsx
+    quote: "Each 200 that carries a verdict draws one unit from the monthly quota"
+    means: "有効な鍵の decision は、Free なら口座ごとの UTC 日 1,000 回を使い切った後、Pro・Scale なら最初から、判定のある 200 ごとに月の枠から 1 単位引き、200 でない応答と判定の無い 200 は戻す"
+    check: null
+    why_unverifiable: "動きの約束。tests/keyed-check-usage.pg.test.ts が鍵つきの 200 で api_usage 1、400 で戻ること、日の上限を越えた IP でも鍵つきは 200 で口座の 1 日の枠を使うことを固定し、tests/keyless-1000-1228.pg.test.ts が口座の 1,000 回目と 1,001 回目（月の枠）、Pro・Scale、両方空の 429 を固定し、tests/keyless-daily-e2e.pg.test.ts が鍵なしの 402 keyless_daily_limit を固定する"
+    verified_at: 2026-12-28
   - id: notice_keyless_daily_overage_row
     surface: src/app/legal/notice/page.tsx
     quote: "Key-less check past the free daily limit"
-    means: "特商法の表の行と返金の欄。鍵なしの呼び出しは IP ごとに UTC 日 100 回まで無料で、その先は 1 回 0.002 USDC（overagePriceAtomic 2000）を x402 の Base（eip155:8453）で払う。x402 の支払いは判定のある 200 のときだけ settle し、200 以外・時間切れ・目録に無い・判定なしでは settle しない。支払いを求めるのは判定のある問いだけで、判定の無い問いは上限の先も無料の記録なし 200。MPP（decision だけ）は先払いで、判定を返せなかった支払いは申し出により返金する。判定を買った支払いは返金しない。旗 KEYLESS_DAILY_X402 が閉じていれば出さない"
+    means: "特商法の表の行と返金の欄。鍵なしの /api/v1/check と decision の呼び出しは IP ごとに UTC 日 1,000 回まで無料で、その先は 1 回 0.002 USDC（overagePriceAtomic 2000）を x402 の Base（eip155:8453）で払う。x402 の支払いは判定のある 200 のときだけ settle し、200 以外・時間切れ・目録に無い・判定なしでは settle しない。支払いを求めるのは判定のある問いだけで、判定の無い問いは上限の先も無料の記録なし 200。MPP（decision だけ）は先払いで、判定を返せなかった支払いは申し出により返金する。判定を買った支払いは返金しない。旗 KEYLESS_DAILY_X402 が閉じていれば出さない"
     check: null
-    why_unverifiable: "動きの約束。tests/keyless-daily-settle-only-verdict-1214.test.ts が /check と decision の両方で、判定なし・目録に無い・5xx・例外・時間切れのとき settle 0 回、判定のある 200 で 1 回を固定し、tests/keyless-daily-scope-1214.pg.test.ts が 101 回目の 402 の額 2000・network eip155:8453 と MPP を出さないことを固定する"
+    why_unverifiable: "動きの約束。tests/keyless-daily-settle-only-verdict-1214.test.ts が /check と decision の両方で、判定なし・目録に無い・5xx・例外・時間切れのとき settle 0 回、判定のある 200 で 1 回を固定し、tests/keyless-daily-scope-1214.pg.test.ts が 1,001 回目の 402 の額 2000・network eip155:8453 と MPP を出さないことを固定する"
     verified_at: 2026-12-14
   - id: notice_keyless_daily_overage_payment_method
     surface: src/app/legal/notice/page.tsx
@@ -921,7 +935,7 @@ claims:
   - id: privacy_monthly_table_omits_keyless_chain_counts
     surface: src/app/legal/privacy/page.tsx
     quote: "This table lists keyed decision answers, keyed payment hook answers and keyed batch check answers."
-    means: "公開の月次表は鍵ありの判定、鍵ありの支払い前 hook（2026-12-24 から）、鍵ありの一括 check（2026-12-29 から）を別の列で載せる。鍵なしで network が分かる呼び出しは 2026-11-26 から client_usage_daily_network に日・client・route・network・件数で数え、月次表には載せない"
+    means: "公開の月次表は鍵ありの判定、鍵ありの支払い前 hook（2026-12-24 から）、鍵ありの一括 check（2026-12-26 から）を別の列で載せる。鍵なしで network が分かる呼び出しは 2026-11-26 から client_usage_daily_network に日・client・route・network・件数で数え、月次表には載せない"
     check: null
     why_unverifiable: "保存と公開の約束。tests/client-usage.pg.test.ts が client_usage_daily_network の列を day / client / route / network / count に固定し、tests/decision-usage.pg.test.ts が月次の公開 JSON に鍵なしが無いことを固定する"
     verified_at: 2026-12-26
@@ -2603,10 +2617,10 @@ claims:
     verified_at: 2026-11-16
   - id: privacy_weekly_keyless_caller_counts_retention_only_three
     surface: src/app/legal/privacy/page.tsx
-    quote: "When vet402 closes a UTC week it deletes that week&apos;s salt, digests, and carry bits for that week. Only three counts remain"
-    means: "UTC 週を閉じるとその週のソルト・ダイジェスト・carry bits を消し、週あたり 3 種類の件数（ユニーク呼び手・週内 2 UTC 日以上・前週も呼んだとマークされた人）だけが keyless_caller_weekly に残る"
+    quote: "When vet402 closes a UTC week it deletes that week&apos;s salt, digests, and carry bits for that week. Only five counts remain"
+    means: "UTC 週を閉じるとその週のソルト・ダイジェスト・carry bits を消し、週あたり 5 種類の件数（ユニーク呼び手・週内 2 UTC 日以上・前週も呼んだとマークされた人・合計の呼び出し・最も多い呼び手の呼び出し）だけが keyless_caller_weekly に残る"
     check: null
-    why_unverifiable: "サーバの中の処理の記述で公開 GET では確かめられない。根拠は src/lib/api/keyless-callers-close.ts の closeCompletedKeylessWeeks。tests/keyless-callers.pg.test.ts が週次クローズで行とソルト削除と 3 件数保存を固定する"
+    why_unverifiable: "サーバの中の処理の記述で公開 GET では確かめられない。根拠は src/lib/api/keyless-callers-close.ts の closeCompletedKeylessWeeks。tests/keyless-callers.pg.test.ts が週次クローズで行とソルトの削除を、tests/wo1-keyless-calls.pg.test.ts が合計と最も多い呼び手の件数の保存を固定する"
     verified_at: 2026-11-16
   - id: privacy_weekly_keyless_caller_counts_bloom_carry_not_prior_salt
     surface: src/app/legal/privacy/page.tsx
@@ -2617,10 +2631,10 @@ claims:
     verified_at: 2026-11-16
   - id: privacy_weekly_keyless_caller_counts_erasure_only_three_remain
     surface: src/app/legal/privacy/page.tsx
-    quote: "only the three aggregate counts for that week remain"
-    means: "週を閉じた後は当該週の 3 件数だけが残り、ハッシュは含まず特定の呼び手に結び付けられない（IP と UA は元から保存しない）"
+    quote: "only the five aggregate counts for that week remain"
+    means: "週を閉じた後は当該週の 5 件数だけが残り、ハッシュは含まず特定の呼び手に結び付けられない（IP と UA は元から保存しない）"
     check: null
-    why_unverifiable: "ポリシー上の事実の記述。根拠は keyless-callers-close の削除と keyless_caller_weekly の 3 列のみ。tests/keyless-callers.pg.test.ts が IP/UA 列の不在を固定する"
+    why_unverifiable: "ポリシー上の事実の記述。根拠は keyless-callers-close の削除と keyless_caller_weekly の 5 列のみ。tests/keyless-callers.pg.test.ts が IP/UA 列の不在を固定する"
     verified_at: 2026-11-16
   # 2026-10-21: public/llms.txt を走査に加えた。抽出器は .txt を TSX として読み、バッククォートを文字列の境界にするため、断定は文ではなく断片になる。引用はその断片とファイルの両方にある短い範囲。
   - id: llms_pinned_purchase_reservation
@@ -3019,6 +3033,13 @@ claims:
     check: null
     why_unverifiable: "プライバシー方針の事実宣言。公開 GET が数値で返す主張ではない"
     verified_at: 2026-12-27
+  - id: legal_privacy_home_view_source_internal_on_every_other_visit
+    surface: src/app/legal/privacy/page.tsx
+    quote: "On every other visit, the source group of that view is"
+    means: "表にある utm_source の名前が無いホームの表示は、lp_view の source が internal になる"
+    check: null
+    why_unverifiable: "サーバの中の記録の記述で公開 GET では確かめられない。根拠は src/lib/analytics.ts の track と src/app/api/v1/site-events/route.ts。tests/site-events.test.ts が固定する"
+    verified_at: 2026-12-28
   - id: integrity_decision_carries_rules_version
     surface: src/lib/integrity/integrity-page-terms.ts
     quote: "Every decision carries rules_version"
@@ -3114,11 +3135,18 @@ claims:
     verified_at: 2026-12-08
   - id: pricing_keyless_daily_limit_check
     surface: src/components/site/PricingPageDetails.tsx
-    quote: "and the /check page share a daily limit with the decision routes"
-    means: "鍵なしの GET /api/v1/check と /check のページは decision の口と同じ日の枠（KEYLESS_DAILY_FREE_LIMIT/IP/UTC 日）を使い、KEYLESS_DAILY_FREE_LIMIT+1 回目から /api/v1/check は 402（overagePriceAtomic を USDC・Base・x402）、レールが無ければ 429。鍵付きは枠の外。数と値段は keyless-daily/config.ts から作り、旗が閉じていれば出さない"
+    quote: "shares a daily limit with the decision routes"
+    means: "鍵なしの GET /api/v1/check は decision の口と同じ日の枠（KEYLESS_DAILY_CHECK_LIMIT/IP/UTC 日）を使い、KEYLESS_DAILY_CHECK_LIMIT+1 回目から /api/v1/check は 402（overagePriceAtomic を USDC・Base・x402）、レールが無ければ 429。鍵付きは枠の外。数と値段は keyless-daily/config.ts から作り、旗が閉じていれば出さない"
     check: null
-    why_unverifiable: "動きの約束。tests/keyless-daily-scope-1214.pg.test.ts の #1（101 回目 402・額 2000・Base）・#2（429）・#5（鍵付きは 200）・#8（ページは同じ数を使う）が固定する"
+    why_unverifiable: "動きの約束。tests/keyless-daily-scope-1214.pg.test.ts の #1（1,001 回目 402・額 2000・Base）・#2（429）・#5（鍵付きは 200）・#8（ページは別の枠）が固定する"
     verified_at: 2026-12-14
+  - id: pricing_keyless_daily_limit_check_page_mcp
+    surface: src/components/site/PricingPageDetails.tsx
+    quote: "The /check page and the MCP tools (every tool except check_x402_seller) have a separate daily limit without a"
+    means: "鍵なしの /check?url= のページと、check_x402_seller 以外の MCP の道具は、/api/v1/check と decision の枠とは別の 1 つの枠（KEYLESS_DAILY_MCP_LIMIT/IP/UTC 日）を使う。使い切ると、ページは 00:00 UTC まで記録を出さず、道具は鍵が要ると答える。旗が閉じていれば出さない"
+    check: null
+    why_unverifiable: "動きの約束。tests/keyless-1000-1228.pg.test.ts が 100 回目と 101 回目、2 つの枠が独立な事を固定し、tests/keyless-daily-scope-1214.pg.test.ts の #8 が 101 回目のページを固定する"
+    verified_at: 2026-12-28
   - id: pricing_paid_plan_adds_watch_webhooks_history
     surface: src/components/site/PricingSection.tsx
     quote: "A paid plan adds more watched agents and wallets"

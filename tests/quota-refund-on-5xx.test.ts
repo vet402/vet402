@@ -27,7 +27,7 @@ function routeFiles(dir: string): string[] {
   return out;
 }
 
-const CONSUMES = /\b(authorizeApiRequest|applyRateLimit)\(/;
+const CONSUMES = /\b(authorizeApiRequest|authorizeDecisionRequest|applyRateLimit|applyDecisionRateLimit)\(/;
 /** return NextResponse.json(..., { status: 503 }) のように、5xx を直に書く分岐。 */
 const DIRECT_5XX = /status:\s*50\d/g;
 /** fail(caller, 503, ...) のように、helper 経由で 5xx を返す分岐（返金は helper の中で 1 回）。 */

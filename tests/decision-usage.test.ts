@@ -230,12 +230,13 @@ test("公開の月次ページは noindex で、ポリシーは鍵なしを元�
   assert.match(privacy, /An owner across the three uses counts once/);
   assert.match(privacy, /hook_usage_daily<\/code>, since 2026-12-24/);
   assert.match(privacy, /Keyed payment hook counts are kept in the same way/);
+  assert.match(privacy, /presign form \(<code>POST \/api\/v1\/check\/presign<\/code>/);
   assert.match(privacy, /Key-less call counts by network are kept in <code>client_usage_daily_network<\/code> and are not listed here/);
   assert.match(privacy, /A labeled relation with fewer than 3 owners shows/);
   assert.match(privacy, /An unclassified relation shows the number of owners and leaves the three counts out/);
   assert.match(
     privacy,
-    /Since 2026-12-29 the same row also holds the number of URLs in <code>POST \/api\/v1\/check\/batch<\/code> that got an ALLOW, WARN or BLOCK verdict/,
+    /Since 2026-12-26 the same row also holds the number of URLs in <code>POST \/api\/v1\/check\/batch<\/code> that got an ALLOW, WARN or BLOCK verdict/,
   );
   assert.match(privacy, /The first read at or after 00:00 UTC on the 3rd day of the next month stores the figures/);
   assert.match(privacy, /The table leaves out the key, the email address, and the name/);

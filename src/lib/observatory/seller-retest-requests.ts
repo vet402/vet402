@@ -1569,6 +1569,32 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     amountUnits: "50000",
     sendDeclaredQuery: false,
   },
+  // 売り手の申し込み（2026-12-28 UTC）。どちらも 402 は 2026-12-28 23:53 UTC に未払いで読んだ
+  // （Base USDC の exact 1 つ・extra.name "USD Coin" / version "2"）。URL だけを送る。
+  {
+    id: "tensorust-2026-12-28-rate-move-r2",
+    requestedOn: "2026-12-28",
+    sellerDomain: "prices.tensorust.com",
+    url: "https://prices.tensorust.com/v1/rate-move",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x5f2dAbA9EA8B95d86195412A24F3Ab0168791696",
+    expiresOn: "2027-01-28",
+    amountUnits: "50000",
+    sendDeclaredQuery: false,
+  },
+  {
+    id: "receiptscope-2026-12-28-transfers",
+    requestedOn: "2026-12-28",
+    sellerDomain: "receiptscope-check.changteresa313.workers.dev",
+    url: "https://receiptscope-check.changteresa313.workers.dev/v1/transfers?chain=base&tx=0xec2f8758d25e774229273048a61ccf38e6aa783a15a0f02b5afdc4ac1745f133",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xd1e7f6ba2bb6bdf82de4ecec5ad0c56257220761",
+    expiresOn: "2027-01-28",
+    amountUnits: "10000",
+    sendDeclaredQuery: false,
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */

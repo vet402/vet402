@@ -6,7 +6,7 @@
 // 足すのは `message` と URL だけ。言ってよいのは、鍵で本当に変わる経路だけ。
 // /api/v1/check の IP 枠は鍵があっても上がらない。案内は paid/check（次の関数）。
 // ============================================================
-import { keylessResolvePerMinute } from "@/lib/api/keyless-limits";
+import { freePlanDailyDecisionNote, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { mcpBucketCapPhrase } from "@/lib/mcp/public-limits";
 import { prepaidConfigured } from "@/lib/billing/plans";
 import { PAID_CHECK_API_PATH, paidCheckApiBaseUrl, paidCheckPriceAtomic } from "@/lib/paid-check/config";
@@ -41,10 +41,21 @@ export function quotaExceededNextStep(
   };
 }
 
+/** Free の decision で、月の枠と今日の無料の decision の両方を使い切った 429 に足す欄。 */
+export function dailyAndMonthlyUsedNextStep(limit: number): { message: string; upgrade_url: string; pricing_url: string } {
+  return {
+    message:
+      `Monthly quota of ${limit.toLocaleString("en-US")} lookups used, and the free decision calls for this UTC day are used.` +
+      ` Free decision calls start again at 00:00 UTC. Raise the plan on Billing for more.${prepaidConfigured() ? " Add lookups on Billing." : ""}`,
+    upgrade_url: BILLING_URL,
+    pricing_url: PRICING_URL,
+  };
+}
+
 /** 鍵なしの resource decision が IP の毎分の枠に当たった 429 に足す欄。鍵ありはこの枠に掛からない。 */
 export function keylessDecisionNextStep(perMinute: number): { message: string; get_key_url: string } {
   return {
-    message: `Keyless decisions are limited to ${perMinute} a minute per IP. Retry after Retry-After, or send a free API key: keyed calls draw on a monthly quota instead of this limit.`,
+    message: `Keyless decisions are limited to ${perMinute} a minute per IP. Retry after Retry-After, or send a free API key: keyed calls draw on a monthly quota instead of this limit.${freePlanDailyDecisionNote()}`,
     get_key_url: SIGNUP_URL,
   };
 }

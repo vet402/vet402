@@ -8,7 +8,7 @@
 // ============================================================
 import { apiEndpointId } from "@/lib/docs/api-endpoints-toc";
 import { SUPPORT_EMAIL } from "@/lib/support";
-import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
 
 export type ContractItemStatus = "available" | "planned";
 
@@ -27,7 +27,7 @@ export const AGGREGATOR_CONTRACT_TITLE = "Aggregator data contract";
 export const AGGREGATOR_CONTRACT_PRICE_LABEL = "Price on request";
 export const AGGREGATOR_CONTRACT_LEAD =
   "For catalogs, marketplaces and facilitators that list many x402 sellers and want vet402's purchase records for their own listings on a schedule. Single seller checks need no key and are free for the first " +
-  KEYLESS_DAILY_FREE_LIMIT +
+  KEYLESS_DAILY_CHECK_LIMIT_LABEL +
   " calls per IP each UTC day.";
 
 export const AGGREGATOR_CONTRACT_ITEMS: readonly ContractItem[] = [

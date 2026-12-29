@@ -1,12 +1,15 @@
 "use client";
 
 // First-party site usage counts (2026-11-09). The browser sends {e,p,r} to /api/v1/site-events
-// on vet402.com itself. No third-party analytics script. Props stay in the signature for callers
-// but are not transmitted (no PII on the wire).
+// on vet402.com itself, plus {u} when the page was opened with a utm_source tag from the fixed list in
+// src/lib/site/utm-sources.ts. No third-party analytics script. Other props stay in the signature for
+// callers but are not transmitted (no PII on the wire).
 //
 // Fire-and-forget: analytics must never throw or block navigation.
 
-type SiteEventPayload = { e: string; p: string; r: string };
+import { utmSourceLabel, type UtmSource } from "@/lib/site/utm-sources";
+
+type SiteEventPayload = { e: string; p: string; r: string; u?: UtmSource };
 
 function currentPathname(): string {
   if (typeof window === "undefined") return "/";
@@ -44,7 +47,8 @@ export function track(
   props?: Record<string, string | number | boolean>
 ) {
   try {
-    sendSiteEvent({ e: event, p: currentPathname(), r: referrerHostFromProp(props) });
+    const u = utmSourceLabel(props?.source);
+    sendSiteEvent({ e: event, p: currentPathname(), r: referrerHostFromProp(props), ...(u ? { u } : {}) });
   } catch {
     /* analytics must never break the page */
   }

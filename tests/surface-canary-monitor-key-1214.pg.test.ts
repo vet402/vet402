@@ -1,5 +1,5 @@
 // 2026-12-14（自社の見張り）: 見張り（surface canary）は resources/{id}/decision を 1 回に 100 回ほど呼び、鍵なしの日の無料枠
-// （100/IP/UTC 日）で止まる。見張りは鍵付きでだけ外れ、User-Agent や自社の Referer を名乗っただけでは外れないことを確かめる。
+// （当時は 100/IP/UTC 日、2026-12-28 から 1,000）で止まる。見張りは鍵付きでだけ外れ、User-Agent や自社の Referer を名乗っただけでは外れないことを確かめる。
 // Run: TEST_DATABASE_URL=postgresql://localhost/<使い捨て> npx tsx --test --test-force-exit --test-concurrency=1 tests/surface-canary-monitor-key-1214.pg.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -41,17 +41,18 @@ if (!TEST_DB) {
     const { db: d, sql } = await db();
     await d.execute(sql`TRUNCATE keyless_daily_usage, x402_overage_payments, ip_rate_limits, client_usage_daily`);
   }
-  async function burnFree(ip: string, n = 100) {
+  async function burnFree(ip: string, n = 1000) {
     const { db: d, sql } = await db();
     const { keylessDailyIpHash } = await import("@/lib/api/keyless-callers");
     const { utcDay } = await import("@/lib/api/keyless-week");
-    const hash = await keylessDailyIpHash(ip);
+    const { keylessDailyRowId } = await import("@/lib/keyless-daily/usage");
+    const hash = keylessDailyRowId((await keylessDailyIpHash(ip))!, "check");
     await d.execute(sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${hash}, ${utcDay()}::date, ${n})
         ON CONFLICT (ip_hash, day) DO UPDATE SET count = ${n}`);
   }
   const decisionReq = (ip: string, headers: Record<string, string> = {}) =>
     new NextRequest(`https://vet402.com/api/v1/decision?url=${encodeURIComponent(WITH_VERDICT_URL)}`, { headers: { "x-real-ip": ip, ...headers } });
-  test("#6 自社の見張り: 鍵付き（canary の名乗り）は 101 回目でも止まらず、名乗りを偽っただけは止まる", async () => {
+  test("#6 自社の見張り: 鍵付き（canary の名乗り）は 1,001 回目でも止まらず、名乗りを偽っただけは止まる", async () => {
     await reset();
     railsOn();
     const { createApiKey } = await import("@/lib/db/api-keys");
