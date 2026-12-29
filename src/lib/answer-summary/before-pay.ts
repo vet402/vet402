@@ -14,6 +14,7 @@
 //   どの場合も、上限・網・受取先のつもりの引数を使っていない答えは pay にしない。
 // 条件の照合は presign と承認の口と同じ matchDeclaredPayTerms（規則を 2 か所に書かない）。
 // ============================================================
+import { resourceId } from "@/lib/ids/canonical";
 import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
 import { payableAssetsOnNetwork } from "@/lib/find/pay-with";
@@ -37,6 +38,9 @@ export type BeforePayInput = {
   recommendation: "ALLOW" | "WARN" | "BLOCK" | null;
   not_in_catalog: boolean;
   network_unmatched?: boolean;
+  /** 答えた掲載の URL と method。欠けたキーの名前を読む decision の URL を作る。 */
+  canonical_url?: string | null;
+  method?: string | null;
   reason_codes: readonly string[];
   reasons: readonly { text: string; effect: string }[];
   delivery: { paid_attempts: number; delivered: number; settled_not_delivered: number; window_days: number; last_attempt_at?: string | null; not_delivered?: readonly NotDelivered[] } | null;
@@ -68,8 +72,19 @@ export type BeforePayOptions = {
 
 const TERMS = ["network", "pay_to", "asset", "amount"] as const;
 const HOLD = "Hold the payment and ask the person.";
-/** l2_example_mismatch の WARN: 欠けたキー無しで使えるかを呼び手が決める。 */
-const EXAMPLE_KEYS_STEP = "Read facts.l2.missing_keys in the decision and check that your agent can work without those keys.";
+/**
+ * l2_example_mismatch の WARN: 欠けたキー無しで使えるかを呼び手が決める。名前は売り手の文字なので文に写さず、check の答え
+ * （/mcp・/mcp/pay・REST）にも無い。だから、名前がある resources/{resource_id}/decision の URL をそのまま書く。
+ */
+function exampleKeysStep(input: BeforePayInput, sent: SentTerms): string {
+  if (!input.reason_codes.includes("l2_example_mismatch")) return "";
+  const network = knownNetwork(sent.network);
+  const at =
+    input.canonical_url && input.method
+      ? ` at GET https://vet402.com/api/v1/resources/${resourceId(input.method, input.canonical_url)}/decision?role=payer${network ? `&network=${network}` : ""}`
+      : " in the decision of this listing";
+  return `Read facts.l2.missing_keys${at} and check that your agent can work without those keys. `;
+}
 /** 402 をまだ受け取っていない人の 1 手。 */
 const GET_402 = "If you hold none, call the URL once without paying to get it.";
 /** REST の ALLOW。402 をまだ比べていない時の次の 1 手。 */
@@ -254,18 +269,18 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     if (input.reason_codes.includes("l1_latest_failed")) {
       return { answer: `${STOP_LEAD} vet402 says WARN. Its latest paid call to this seller failed. ${lastText(input)}${strength}`, do: "do_not_pay", next: "Do not pay until a newer delivery is on record, or pick another seller." };
     }
-    const exampleKeysStep = input.reason_codes.includes("l2_example_mismatch") ? `${EXAMPLE_KEYS_STEP} ` : "";
+    const keysStep = exampleKeysStep(input, sent);
     if (input.verified_terms === null) {
       return {
         answer: `${ASK_LEAD} vet402 says WARN. ${lastText(input)}${strength}`,
         do: "ask_user",
-        next: `${HOLD} reasons says why.${staleText(input)} ${exampleKeysStep}${anotherSeller(input, sent)}`,
+        next: `${HOLD} reasons says why.${staleText(input)} ${keysStep}${anotherSeller(input, sent)}`,
       };
     }
     return {
       answer: `${HOLD_LEAD} vet402 says WARN. ${lastText(input)}${strength}`,
       do: "compare_first",
-      next: `Treat this as uncertain. reasons says why. ${exampleKeysStep}${HOLD} ${anotherSeller(input, sent)}`,
+      next: `Treat this as uncertain. reasons says why. ${keysStep}${HOLD} ${anotherSeller(input, sent)}`,
     };
   }
   const allow = `${pastPurchases("ALLOW")} ${lastText(input)}${strength} ${NOT_TESTED}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;

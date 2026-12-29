@@ -26,6 +26,9 @@ export function verdictNextStep(
       const probe = reasonCodes.includes("l0_pass") ? " An unpaid probe returned a valid 402." : "";
       return `vet402 has no paid test of this listing on record.${probe} Hold the payment until a person decides, or pick a seller with a record.`;
     }
+    if (reasonCodes?.includes("l2_example_mismatch")) {
+      return "The latest delivered body lacks keys that the seller's output example shows. Hold the payment until a person decides, or pick another URL.";
+    }
     return "Treat this as uncertain. The record is old or incomplete. Hold the payment until a person decides, or pick another URL.";
   }
   return "Do not pay this URL on the current record.";
