@@ -236,7 +236,7 @@ async function untestedOf(deps: FindDeps, checker: FindRowsChecker | null, input
     const shown = rows.filter((s) => checks?.get(s.observatoryId)?.recommendation !== "BLOCK");
     if (shown.length === 0) return {};
     return {
-      untested: shown.map((s) => ({ url: s.url, seller_description: sellerDescription(s.description, FREE_DESCRIPTION_CHARS), text_source: "seller" as const, price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network), network: s.network, record_url: recordUrlOf(s.observatoryId) })),
+      untested: shown.map((s) => ({ url: s.url, seller_description: freeDescription(s.description), text_source: "seller" as const, price_usd: listingPriceUsd(s.priceAmount, s.priceAsset, s.network), network: s.network, record_url: recordUrlOf(s.observatoryId) })),
       untested_note: `${pathRegex && fit.length > shown.length ? `${fit.length} listings fit these words and show no paid test now. untested shows ${shown.length}. This answer cannot say whether they deliver.` : "vet402 shows no paid test of these listings now, so this answer cannot say whether they deliver."}${pay ? " The network and price are from the listing." : ""} Check one before you pay it.`,
     };
   } catch (error) {
@@ -247,6 +247,9 @@ async function untestedOf(deps: FindDeps, checker: FindRowsChecker | null, input
 const UNTESTED_SHOWN = 3;
 /** 無料の答えに載せる売り手の説明の長さ。既定の件数の答えを 2,000 トークン以下に収める。並び・注・判定は元の説明の全部を読む。 */
 export const FREE_DESCRIPTION_CHARS = 240;
+/** 失敗しても請求する・見本を返す、という売り手の注意。これがある説明は短くしない（払う前に読む物なので）。 */
+const CHARGE_WARNING = /\b(?:still|also) (?:be )?(?:charged|billed)\b|\b(?:billed|charged) per attempt\b|\b(?:charged|billed|settles?)\b[^.;]{0,60}\beven (?:if|when)\b|\band is charged\b|\b(?:no refunds?|non-refundable|not refunded)\b|\breturns the demo\b/i;
+const freeDescription = (d: string | null) => sellerDescription(d, CHARGE_WARNING.test(d ?? "") ? undefined : FREE_DESCRIPTION_CHARS);
 
 /** 掲載に書いてある網・資産・値段が、送られた条件に入るか。402 とは照合していない（untested_note が言う）。 */
 function listedWithin(s: FoundListing, { payWith, maxUsd }: { payWith: PayWith; maxUsd: string | null }): boolean {
@@ -576,7 +579,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
           const detail = details?.get(s.observatoryId);
           const base = {
             url: s.url,
-            seller_description: options.shortRule ? sellerDescription(s.description, FREE_DESCRIPTION_CHARS) : sellerDescription(s.description),
+            seller_description: options.shortRule ? freeDescription(s.description) : sellerDescription(s.description),
             text_source: "seller" as const,
             // 払う網を名指しした時は、その網の 402 の額（掲載の先頭の網の額と違うことがある）。
             price_usd: options.shortRule && payRecords && payWith ? payWithPriceUsd(payRecords.get(s.observatoryId)!, payWith) : listingPriceUsd(s.priceAmount, s.priceAsset, s.network),

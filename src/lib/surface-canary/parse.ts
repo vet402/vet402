@@ -120,6 +120,8 @@ export function sideFromWords(words: string | null | undefined): Side | null {
   if (w.startsWith("vet402's side") || w.startsWith("vet402’s side")) return "vet402";
   if (w.startsWith("seller's side") || w.startsWith("seller’s side")) return "seller";
   if (w.startsWith("not sorted")) return "unsorted";
+  // L0 だけのバッジの字。2026-12-30 に「not bought」から「no paid test shown」へ。公開の切り替わりの間は両方が出るので、同じ区分に読む。
+  if (/^offer checked · (?:not bought|no paid test shown)\b/.test(w)) return "not_tried";
   if (w.startsWith("not bought")) return "not_bought";
   if (w.startsWith("not tried")) return "not_tried";
   return null;

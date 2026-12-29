@@ -234,7 +234,7 @@ test("237・248: 会社の住所と YouTube の問いでは、並びも注も変
 });
 
 test("267: 別名の網（bsc）でも、上限だけで 200", async () => {
-  const b = await find("weather", deps([], { payWithRecords: async () => new Map() }), "&pay_network=bsc&max_usd=0.05");
+  const b = await find("weather", deps([], { payWithRecords: async () => new Map() }), "&network=bsc&max_usd=0.05");
   assert.equal((b.pay_with as { network: string }).network, "eip155:56");
 });
 
@@ -252,4 +252,19 @@ test("最初の答えの大きさ: 無料の説明は 240 字まで。語の一�
   assert.ok(free.match.includes("podcast"));
   const paid = (await (await handleFind(new Request("https://vet402.com/api/v1/paid/find?q=transcribe%20podcast"), deps(pool), {})).json()) as Body;
   assert.ok(String(paid.alternatives[0]!.seller_description).length > 240);
+});
+
+test("最初の答えの大きさ: 失敗しても請求するという売り手の注意は、候補でも untested でも残る", async () => {
+  const listings = [
+    ["funda-nl", "$0.003/row for the first 3 rows, then $0.001/row; 3 rows = $0.009, 5 rows = $0.011. Zero rows or failures are free. Funda Netherlands Property Listings: Search Funda.nl Dutch property listings. Search Dutch homes for sale, rent or new construction by selected area, postal code or detail URLs. This quote: 1 row = $0.003 (inputs x maxResults, maxResults default 3, up to 5 rows per call). upto charges only delivered rows; exact settles the full quote even if fewer rows arrive.", /exact settles the full quote even if fewer rows arrive/],
+    ["geotiff", "Decodes a GeoTIFF/COG (https URL or inline base64), reads the selected RGB bands via windowed overview reads, applies a tone-map stretch, and returns a PNG/WebP plus georeference metadata (CRS, bounds, pixel scale) and source stats. Limits: 20 MB source, 2048 px output width. Billed per attempt: payment settles after structural validation, before decode, so decode-time failures (e.g. a bands_rgb band the source lacks) are still charged.", /Billed per attempt.+still charged/],
+  ] as const;
+  // 用途の語で引けるよう、説明の頭を音声の文に替え、注意のある後ろは実物のまま使う。
+  for (const [name, text, warning] of listings) {
+    const said = `Transcribe audio. ${text.slice(60)}`;
+    const free = await find("transcribe audio file", deps([row("audio.example/v1/transcribe", said)]));
+    assert.match(String(free.alternatives[0]!.seller_description), warning, name);
+    const none = await find("transcribe audio file", deps([], { findUntested: async () => [untestedRow("audio.example/v1/transcribe", said)] }));
+    assert.match(String((none.untested![0] as unknown as Row).seller_description), warning, `untested ${name}`);
+  }
 });

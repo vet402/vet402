@@ -177,7 +177,7 @@ claims:
     verified_at: 2026-12-16
   - id: api_listing_badge_l0_offer_state
     surface: src/lib/docs/api-endpoints-data.tsx
-    quote: "offer checked not bought with the published L0 word when there are no paid attempts but a stored L0 probe"
+    quote: "offer checked, no paid test shown, with the published L0 word when there are no paid attempts but a stored L0 probe"
     means: "目録で有料0・L0プローブありのとき /api/badge/endpoint が L0 オファーバッジを描く（src/lib/badge/l0-offer-badge.ts）"
     check: null
     why_unverifiable: "tests/listing-badge-l0.test.ts がラベルと route を固定している"
@@ -191,8 +191,8 @@ claims:
     verified_at: 2026-12-16
   - id: catalogs_badge_three_states
     surface: src/app/docs/catalogs/page.tsx
-    quote: "Offer checked · not bought:"
-    means: "目録出品で有料0件かつ L0 プローブありのとき endpoint バッジは offer checked · not bought · L0 {公開語}. 有料ありは従来の settled バッジ。目録外または L0 も有料も無しは not yet measured（tests/listing-badge-l0.test.ts）"
+    quote: "Offer checked · no paid test shown:"
+    means: "目録出品で有料0件かつ L0 プローブありのとき endpoint バッジは offer checked · no paid test shown · L0 {公開語}. 有料ありは従来の settled バッジ。目録外または L0 も有料も無しは not yet measured（tests/listing-badge-l0.test.ts）"
     check: null
     why_unverifiable: "設計と tests/listing-badge-l0.test.ts が固定している"
     verified_at: 2026-12-16
