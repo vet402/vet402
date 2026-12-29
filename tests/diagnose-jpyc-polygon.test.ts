@@ -120,7 +120,7 @@ test("Polygon native USDC 402: asset pass, diagnose does not treat as payable", 
 });
 
 test("Base USDC clean 402 is unchanged for asset_usdc and recommended_accept", () => {
-  const body = judge(challenge([accept()]));
+  const body = judge(challenge([accept({ maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } })]));
   assert.equal(one(body, "asset_usdc"), "pass");
   assert.equal(body.verdict, "ALLOW");
   assert.equal(body.recommended_accept?.usd_atomic, "1000");

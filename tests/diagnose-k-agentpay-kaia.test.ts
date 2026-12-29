@@ -48,7 +48,7 @@ test("Base USDC clean 402 unchanged after k-agentpay fixture added", () => {
   const challenge = JSON.stringify({
     x402Version: 2,
     resource: { url: SELLER },
-    accepts: [{ scheme: "exact", network: "eip155:8453", amount: "1000", asset: BASE_USDC, payTo: PAY }],
+    accepts: [{ scheme: "exact", network: "eip155:8453", amount: "1000", asset: BASE_USDC, payTo: PAY, maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } }],
   });
   const body = judgeChallenge({
     requestedUrl: SELLER,

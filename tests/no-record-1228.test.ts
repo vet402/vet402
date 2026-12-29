@@ -212,7 +212,7 @@ test("文字の答え: 別の method の出品がある時は、次の手の最�
 });
 
 test("diagnose は、書式だけの答えだと verdict より先に言う。verdict の値は変えない", async () => {
-  const accept = { scheme: "exact", network: BASE, amount: "1000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: `0x${"11".repeat(20)}` };
+  const accept = { scheme: "exact", network: BASE, amount: "1000", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", payTo: `0x${"11".repeat(20)}`, maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } };
   const res = await handleDiagnose(new Request("https://vet402.com/api/v1/diagnose?url=https%3A%2F%2Fs.example%2Fx"), {
     fetchImpl: (async () => new Response(JSON.stringify({ x402Version: 2, resource: { url: "https://s.example/x" }, accepts: [accept] }), { status: 402 })) as never,
     resolve: (async () => [{ address: "93.184.216.34", family: 4 }]) as never,
