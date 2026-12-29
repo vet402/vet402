@@ -1,9 +1,6 @@
 // POST /api/v1/check/batch — terms_match の短い語と SDK の TermsMismatchReason の対応（1 か所）。
-import { withCanonicalNetwork } from "@/lib/api/accept-network";
+import { matchOffer, readOffer } from "@/lib/api/terms-in-ledger-units";
 import {
-  matchDeclaredPayTerms,
-  normalizeAccept,
-  type TermsAccept,
   type TermsDecision,
   type TermsMismatchReason,
 } from "../../../packages/sdk/src/terms-match";
@@ -72,20 +69,22 @@ export type BatchItemTermsResult = {
   terms_reason_codes: string[];
 };
 
+/**
+ * statesOffer が false（offer の一部だけの要素）の時は、読めない条件を比べない（これまで通り evidence_unavailable）。
+ */
 export function batchItemTermsMatch(
   decision: TermsDecision | null,
   acceptRaw: unknown,
+  statesOffer = true,
 ): BatchItemTermsResult {
-  const accept = normalizeAccept(withCanonicalNetwork(acceptRaw));
-  const unreadable =
-    accept === null || !/^[0-9]+$/.test(accept?.amount ?? "");
-  if (unreadable) {
+  const offer = readOffer(acceptRaw);
+  if (offer.accept === null && (decision === null || !statesOffer)) {
     return { terms_match: "evidence_unavailable", terms_reason_codes: ["evidence_unavailable"] };
   }
   if (decision === null) {
     return { terms_match: "resource_uncatalogued", terms_reason_codes: ["resource_uncatalogued"] };
   }
-  const mismatch = matchDeclaredPayTerms(decision, accept as TermsAccept, { network: accept.network }, true);
+  const mismatch = matchOffer(decision, offer);
   const terms_match = batchTermsMatchCategoryFromReasons(mismatch, {
     unreadableAccept: false,
     uncatalogued: false,

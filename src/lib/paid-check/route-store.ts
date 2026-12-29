@@ -85,6 +85,7 @@ export function routeChainResolver(create: () => ChainResolver): ChainResolver |
 /** 台帳の route。cron は行しか持たないので、結び付いた URL の path から決める。知らない path は今までどおり paid:check。 */
 export const RWA_PAID_BASE_ROUTE = "rwa:paid:base";
 export const RWA_PAID_USDG_ROUTE = "rwa:paid:usdg";
+export const PAID_FIND_ROUTE = "paid:find";
 
 export function ledgerRouteOf(bindingValue: string): string {
   let path: string;
@@ -95,6 +96,7 @@ export function ledgerRouteOf(bindingValue: string): string {
   }
   if (path.startsWith("/api/v1/rwa/paid/base/facts/")) return RWA_PAID_BASE_ROUTE;
   if (path.startsWith("/api/v1/rwa/paid/facts/")) return RWA_PAID_USDG_ROUTE;
+  if (path === "/api/v1/paid/find") return PAID_FIND_ROUTE;
   if (path === "/api/v1/check") return "overage:check";
   if (path === "/api/v1/decision") return "overage:decision";
   if (/^\/api\/v1\/resources\/[^/]+\/decision$/.test(path)) return "overage:resource-decision";

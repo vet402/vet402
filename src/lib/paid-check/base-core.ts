@@ -5,6 +5,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getAddress } from "viem";
+import { errorBody } from "@/lib/api/error-body";
 import { handleCheck } from "@/lib/api/check-handler";
 import { consumeIpRateLimit, getClientIp, refundIpRateLimit } from "@/lib/api/ip-rate-limit";
 import { publicRateLimit } from "@/lib/api/public-route";
@@ -31,8 +32,9 @@ import {
   type SettleResult,
   type VerifyResult,
 } from "@/lib/x402/cdp-facilitator";
-import { facilitatorUnavailableDetail, mayHideUsedNonce, nonceWasUsed } from "@/lib/x402/next-step";
+import { facilitatorUnavailableDetail, mayHideUsedNonce, nonceWasUsed, signatureRefusal } from "@/lib/x402/next-step";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { OwnWalletContext } from "@/lib/settlements/own-wallets";
 import { authHash, authorizationKey, type AuthorizationKey, type Eip3009Authorization } from "@/lib/payments/core/identity";
 import type { LedgerEntry, NewAuthorization, PaymentProduct, PaymentRow, PaymentStore } from "@/lib/payments/core/store";
@@ -85,7 +87,8 @@ const POLL_MS = 500;
 export type BaseCoreResponders = {
   /** failed: 放送の前に断られた settle の返事。PAYMENT-RESPONSE に載せる入口だけが使う。 */
   payment402(request: NextRequest, error?: string, failed?: SettleResult): Promise<NextResponse>;
-  tooSlow(): NextResponse;
+  /** false: この認可の行が無い（まだ誰も送っていない）。"unknown": 行がある・読めない（同じ署名の別の要求が送ったかもしれない）。 */
+  tooSlow(charged: false | "unknown"): NextResponse;
   attachChargedFalse(res: Response, request: Request): Promise<Response>;
   answerHeaders(answer: Response, extra: Record<string, string>): Headers;
   exposeHeaders(extra: Record<string, string>): Record<string, string>;
@@ -95,6 +98,10 @@ export type BaseCoreResponders = {
 export type BaseCoreDeps = {
   store: PaymentStore;
   handleCheck?: typeof handleCheck;
+  /** 有料チェックだけ。無いときは handleCheck に mcpDeps()（find・RWA は今までどおり）。 */
+  sellerDeps?: CheckSellerDeps;
+  /** 有料チェック: PaidCheckManualListSession が名簿か鍵の表を読めなかったとき true。 */
+  manualListUnavailable?: () => boolean;
   verifyPayment?: typeof verifyPayment;
   settlePayment?: typeof settlePayment;
   checkSignature?: typeof realCheckSignature;
@@ -142,7 +149,12 @@ function baseScheme(c: Ctx): PaymentScheme<BasePaymentPayload> {
       return { auth, hash: authHash(auth) };
     },
     check: (p) => (deps.checkSignature ?? realCheckSignature)(p),
-    mismatchReason: c.mismatchReason ?? (async () => "signature_does_not_match_from"),
+    mismatchReason:
+      c.mismatchReason ??
+      (async (p) => {
+        const pl = p.payload as { signature?: unknown; authorization: Eip3009Authorization };
+        return signatureRefusal(pl.authorization, pl.signature);
+      }),
     configured: cdpConfigured,
     verify: (p) => (deps.verifyPayment ?? verifyPayment)(send(p), c.resourceUrl, fetch, c.req, c.merge),
     settle: (p) => (deps.settlePayment ?? settlePayment)(send(p), c.resourceUrl, fetch, c.req, c.merge),
@@ -187,6 +199,8 @@ type Ctx = {
   /** facilitator に送る直前に、署名の外の欄（resource）を差し替える。 */
   facilitatorPayment?: (payment: BasePaymentPayload) => BasePaymentPayload;
   mismatchReason?: (payment: BasePaymentPayload) => Promise<string>;
+  /** 新しく settle してはいけない時（付いてきた API の鍵が無効など）の断り。払い終えた支払いの再送は止めない。 */
+  refuseNewPayment?: (charged?: false | "unknown") => Promise<NextResponse | null>;
   /** この要求の settle が済んだ時に 1 回だけ呼ぶ。 */
   onSettled?: () => void;
 };
@@ -272,6 +286,22 @@ function recordUnreadable(c: Ctx): NextResponse {
   );
 }
 
+/** 名簿か鍵の表が読めない。settle 前は charged false。払い済みの再送は already_paid を付ける（再送枠は減らさない）。 */
+function manualListUnavailablePaid(c: Ctx, row: PaymentRow | null): NextResponse {
+  const paid =
+    row && (row.state === "settled" || row.state === "pending" || row.state === "settling");
+  return json(
+    errorBody({
+      error: "temporarily_unavailable",
+      charged: false,
+      ...(paid ? { already_paid: true } : {}),
+      message: "Send the same header again in a few seconds. Do not sign a new payment.",
+    }),
+    503,
+    c.r.exposeHeaders({ "Retry-After": "2" }),
+  );
+}
+
 /** 202: この署名は使われたか、送った結果がまだ分からない。新しい支払い条件は出さない。 */
 function unconfirmed(c: Ctx): NextResponse {
   return json(
@@ -294,13 +324,23 @@ function isChargeable(c: Ctx, answer: Response, body: unknown): boolean {
 
 const targetOf = (c: Ctx) => `${c.request.method} ${c.bindingUrl ?? c.resourceUrl}`;
 
-async function buildAnswer(c: Ctx): Promise<{ answer: Response; chargeable: boolean }> {
+async function buildAnswer(c: Ctx): Promise<{ answer: Response; chargeable: boolean; listUnavailable?: boolean }> {
+  const sellerDeps = c.deps.sellerDeps ?? mcpDeps();
   const answer = c.deps.buildAnswer
     ? await c.deps.buildAnswer(c.request)
-    : await (c.deps.handleCheck ?? handleCheck)(c.request, mcpDeps());
-  if (answer.status !== 200) return { answer, chargeable: false };
+    : await (c.deps.handleCheck ?? handleCheck)(c.request, sellerDeps);
+  const listUnavailable = answer.status === 503 && c.deps.manualListUnavailable?.() === true;
+  if (answer.status !== 200) return { answer, chargeable: false, listUnavailable };
   const body = await answer.clone().json().catch(() => null);
   return { answer, chargeable: isChargeable(c, answer, body) };
+}
+
+function listUnavailableFromBuilt(
+  c: Ctx,
+  row: PaymentRow | null,
+  built: { listUnavailable?: boolean },
+): NextResponse | null {
+  return built.listUnavailable ? manualListUnavailablePaid(c, row) : null;
 }
 
 async function ledgerFor<P>(c: CoreCtx<P>, payer: string | null): Promise<LedgerEntry> {
@@ -356,9 +396,12 @@ async function withinResendLimit(c: Ctx, row: PaymentRow, give: () => Promise<Ne
 }
 
 /** 決着済みの行に答えを返す（X-Payment-Status: already_settled。client_usage は数えない）。 */
-async function answerAlreadySettled(c: Ctx, row: PaymentRow, built?: { answer: Response }): Promise<NextResponse> {
+async function answerAlreadySettled(c: Ctx, row: PaymentRow, built?: { answer: Response; listUnavailable?: boolean }): Promise<NextResponse> {
+  const pre = built ?? (await buildAnswer(c));
+  const blocked = listUnavailableFromBuilt(c, row, pre);
+  if (blocked) return blocked;
   return withinResendLimit(c, row, async () => {
-    const { answer } = built ?? (await buildAnswer(c));
+    const { answer } = pre;
     const extra: Record<string, string> = { "X-Payment-Status": "already_settled" };
     if (row.paymentResponse) extra["PAYMENT-RESPONSE"] = row.paymentResponse;
     if (answer.status !== 200) return paidButNoAnswer(c, answer, extra, true);
@@ -481,9 +524,15 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
     return json({ error: "facilitator_unavailable", charged: false, ...detail }, 502, r.exposeHeaders({}));
   }
 
+  // verify の後に見る。行が無くても着地している署名は、ここへ来る前に答えを返し終えている。
+  const refused = await refuseUnsent(c, intake);
+  if (refused) return refused;
+
   const built = await buildAnswer(c);
+  const listBlock = listUnavailableFromBuilt(c, null, built);
+  if (listBlock) return listBlock;
   if (!built.chargeable) return r.attachChargedFalse(built.answer, request) as Promise<NextResponse>;
-  if (c.now() - c.started > c.settleStartBy) return r.tooSlow();
+  if (c.now() - c.started > c.settleStartBy) return tooSlow(c, intake);
 
   const fresh: NewAuthorization = {
     ...intake.key,
@@ -510,6 +559,34 @@ async function runPaidCore<P>(c: CoreCtx<P>): Promise<NextResponse> {
     return recordUnavailable(c);
   }
   return claimAndSettle(c, intake, built);
+}
+
+/**
+ * 新しく settle しない断り。鍵を読む間に、同じ署名の別の要求が進んでいることがあるので、断る前に行を読み直す。
+ * 行が無い時だけ charged:false。送った後の行ならその答え。まだ送っていない行と、読めない時は "unknown"。
+ */
+async function refuseUnsent<P>(c: CoreCtx<P>, intake: Intake<P>, built?: BuiltAnswer): Promise<NextResponse | null> {
+  const refused = await c.refuseNewPayment?.();
+  if (!refused) return null;
+  try {
+    const row = await c.deps.store.get(intake.key);
+    if (!row) return refused;
+    const unsent = row.state === "received" || (row.state === "settling" && !row.leaseActive && row.settleCalls === 0);
+    if (!unsent) return await continueRow(c, intake, row, built);
+  } catch (err) {
+    logServerErrorSafe("payment_core_read", err);
+  }
+  return (await c.refuseNewPayment?.("unknown")) ?? refused;
+}
+
+/** 締め切りを過ぎたので、この要求では送らない。取られていないと言うのは、今読んで行が無い時だけ。 */
+async function tooSlow<P>(c: CoreCtx<P>, intake: Intake<P>): Promise<NextResponse> {
+  try {
+    return c.r.tooSlow((await c.deps.store.get(intake.key)) ? "unknown" : false);
+  } catch (err) {
+    logServerErrorSafe("payment_core_read", err);
+    return c.r.tooSlow("unknown");
+  }
 }
 
 /** verify が無効と言った認可: チェーンの読み手があるときだけ、すでに payTo へ払われていないかを見る（初見）。 */
@@ -573,7 +650,9 @@ async function chainDecision<P>(c: CoreCtx<P>, row: PaymentRow, built?: { answer
 }
 
 /** 行がある要求（再送・同時の 2 本目・挿入に負けた要求）。 */
-async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRow, built?: { answer: Response; chargeable: boolean }): Promise<NextResponse> {
+type BuiltAnswer = { answer: Response; chargeable: boolean; listUnavailable?: boolean };
+
+async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRow, built?: BuiltAnswer): Promise<NextResponse> {
   let row = first;
   for (let step = 0; step < 4; step++) {
     if (row.authHash !== intake.hash) return conflict(c, "auth_hash");
@@ -594,7 +673,10 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
         const decided = await chainDecision(c, row, built);
         if (decided) return decided;
         if (c.withholdOnFailedSettle && row.lastError?.startsWith(SETTLE_FAILED)) return unconfirmed(c);
-        return withinResendLimit(c, row, () => answerUnknown(c, built));
+        const pre = built ?? (await buildAnswer(c));
+        const listBlock = listUnavailableFromBuilt(c, row, pre);
+        if (listBlock) return listBlock;
+        return withinResendLimit(c, row, () => answerUnknown(c, pre));
       }
       case "received": {
         if (c.resolveBeforeResettle) {
@@ -602,11 +684,16 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
           if (decided) return decided;
         }
         const b = built ?? (await buildAnswer(c));
+        const listBlock = listUnavailableFromBuilt(c, row, b);
+        if (listBlock) {
+          await c.deps.store.releaseReceived(intake.key, intake.hash, "answer_not_chargeable").catch((err) => logServerErrorSafe("payment_core_release", err));
+          return listBlock;
+        }
         if (!b.chargeable) {
           await c.deps.store.releaseReceived(intake.key, intake.hash, "answer_not_chargeable").catch((err) => logServerErrorSafe("payment_core_release", err));
           return c.r.attachChargedFalse(b.answer, c.request) as Promise<NextResponse>;
         }
-        if (c.now() - c.started > c.settleStartBy) return c.r.tooSlow();
+        if (c.now() - c.started > c.settleStartBy) return tooSlow(c, intake);
         return claimAndSettle(c, intake, b);
       }
       case "settling": {
@@ -617,8 +704,10 @@ async function continueRow<P>(c: CoreCtx<P>, intake: Intake<P>, first: PaymentRo
               if (decided) return decided;
             }
             const b = built ?? (await buildAnswer(c));
+            const listBlock = listUnavailableFromBuilt(c, row, b);
+            if (listBlock) return listBlock;
             if (!b.chargeable) return c.r.attachChargedFalse(b.answer, c.request) as Promise<NextResponse>;
-            if (c.now() - c.started > c.settleStartBy) return c.r.tooSlow();
+            if (c.now() - c.started > c.settleStartBy) return tooSlow(c, intake);
             return claimAndSettle(c, intake, b);
           }
           // 送った後に持ち主が消えた: 結果が分からないので pending にし、二度目は送らない。
@@ -665,6 +754,8 @@ async function tryResolve<P>(c: CoreCtx<P>, row: PaymentRow): Promise<PaymentRow
 /** リースを取り、取れた者だけが settle を 1 回送る。負けた者は行の結果で答える。 */
 async function claimAndSettle<P>(c: CoreCtx<P>, intake: Intake<P>, built: { answer: Response; chargeable: boolean }): Promise<NextResponse> {
   const { store } = c.deps;
+  const refused = await refuseUnsent(c, intake, built);
+  if (refused) return refused;
   const token = randomUUID();
   let claimed: PaymentRow | null;
   try {

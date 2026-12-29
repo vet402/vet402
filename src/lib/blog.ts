@@ -3,6 +3,8 @@
 // 入口: BlogPost、BLOG_POSTS、getAllPosts、getPostBySlug。
 // ============================================================
 
+import { ANSWER_POSTS } from "@/lib/answers/posts";
+
 export type BlogPost = {
   slug: string;
   title: string;
@@ -32,6 +34,8 @@ export type BlogPost = {
    * 2026-12-08 SEO: one internal link shown right under the H1, before the body (text, then the link, then after).
    */
   leadLink?: { text: string; href: string; label: string; after: string };
+  /** 表とコードの載る記事（2026-12-28）。本文は src/lib/answers/ の配列に在り、body は空。`/blog/<slug>.md` もある。 */
+  hasBlocks?: true;
   /** Plain paragraphs, rendered in order. Keep server-renderable (no client-only content). */
   body: string[];
   /**
@@ -39,6 +43,8 @@ export type BlogPost = {
    * 本文の下に「Data」の行で同じ URL へのリンクを出す。AI の答えが記事と元の台帳の両方を引けるようにする。
    */
   dataset?: { name: string; url: string; retrievedAt: string };
+  /** 頁を開くたびに読み直すデータ。読んだ時刻は本文が言う。 */
+  liveDataset?: { name: string; url: string };
   /** 記事ごとの関連頁。無ければ既定の4頁を出す。 */
   related?: { href: string; label: string }[];
 };
@@ -158,9 +164,9 @@ export const BLOG_POSTS: BlogPost[] = [
 ];
 
 export function getAllPosts(): BlogPost[] {
-  return [...BLOG_POSTS].sort((a, b) => (a.publishedAt < b.publishedAt ? 1 : -1));
+  return [...ANSWER_POSTS, ...BLOG_POSTS].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
 }
 
 export function getPostBySlug(slug: string): BlogPost | undefined {
-  return BLOG_POSTS.find((p) => p.slug === slug);
+  return getAllPosts().find((p) => p.slug === slug);
 }

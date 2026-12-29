@@ -37,13 +37,13 @@ test("buildKeylessDailyLimitCheck: 0 と取れない（null）を分け、分布
   assert.equal(ok.caller_days_over_limit_incl_uncapped, 0);
   assert.equal(ok.caller_days_used_up, 0);
   assert.equal(ok.possible_gap, false);
-  assert.equal(ok.limit, 100);
+  assert.equal(ok.limit, 1100);
 
   const hole = buildKeylessDailyLimitCheck({ capOn: true, overLimit: 3, usedUp: 1, usedUpFrom: "2026-12-14" });
   assert.equal(hole.possible_gap, true, "a caller-day over the limit that never used the cap up is worth a look");
   // 監査 N7: 分布は上限の外の check_x402_seller も数える。欄の名前と説明でそれが分かり、possible_gap を穴の証明と言わない。
   assert.ok(!("mismatch" in hole) && !("caller_days_over_limit" in hole), "old names that read as proof are gone");
-  assert.match(hole.note, /check_x402_seller, which is outside the cap/);
+  assert.match(hole.note, /check_x402_seller, which is outside both caps/);
   assert.match(hole.note, /not proof of a gap/);
 
   const normal = buildKeylessDailyLimitCheck({ capOn: true, overLimit: 1, usedUp: 4, usedUpFrom: "2026-12-14" });

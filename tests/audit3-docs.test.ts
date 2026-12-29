@@ -9,7 +9,7 @@ import { MAX_KEYS_PER_OWNER } from "@/lib/db/api-keys";
 import { apiDocEndpoints } from "@/lib/docs/api-endpoints-data";
 import { MCP_DOCS_INTRO } from "@/lib/docs/mcp-page-text";
 import { PAY_FUNCTION } from "@/lib/docs/safe-pay-page-text";
-import { KEYLESS_DAILY_FREE_LIMIT, keylessDailyEnabled } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, KEYLESS_DAILY_MCP_LIMIT, keylessDailyEnabled } from "@/lib/keyless-daily/config";
 import { AGENT_PAYMENT_SAFETY_PAGE } from "@/lib/x402/agent-payment-safety-sections";
 import type { createFilePaymentJournal, safePay } from "@vet402/sdk";
 import { GET as signupGet } from "@/app/api/signup/route";
@@ -35,7 +35,8 @@ test("CSV export notes mention one-at-a-time export_busy", () => {
 test("MCP docs intro: no payment signing; keyless daily cap", () => {
   assert.doesNotMatch(MCP_DOCS_INTRO, /costs nothing to call/i);
   assert.match(MCP_DOCS_INTRO, /does not sign payments/);
-  assert.match(MCP_DOCS_INTRO, new RegExp(String(KEYLESS_DAILY_FREE_LIMIT)));
+  assert.match(MCP_DOCS_INTRO, new RegExp(`the first ${KEYLESS_DAILY_MCP_LIMIT} free calls`));
+  assert.match(MCP_DOCS_INTRO, new RegExp(`their own ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} free calls`));
   assert.match(MCP_DOCS_INTRO, /check_x402_seller/);
   assert.match(MCP_DOCS_INTRO, /need an API key/);
 });
@@ -44,9 +45,9 @@ test("agent-payment-safety record section mentions per-minute and daily cap when
   const body = AGENT_PAYMENT_SAFETY_PAGE.sections.record.body;
   assert.match(body, /requests a minute per IP/);
   if (keylessDailyEnabled()) {
-    assert.match(body, new RegExp(String(KEYLESS_DAILY_FREE_LIMIT)));
+    assert.match(body, new RegExp(KEYLESS_DAILY_CHECK_LIMIT_LABEL));
     assert.match(body, /USDC on Base/);
-    assert.match(body, /asks for an API key/);
+    assert.match(body, /need an API key/);
   }
 });
 
@@ -141,14 +142,16 @@ test("api-keys type comment states insert only below MAX_KEYS_PER_OWNER", () => 
 });
 
 test("the seller check guide gives the daily free count while the daily limit is on", async () => {
-  const { checkSellerDailyLine } = await import("@/lib/x402/check-a-seller-sections");
-  const { KEYLESS_DAILY_FREE_LIMIT } = await import("@/lib/keyless-daily/config");
+  // 2026-12-28: the guide, llms.txt, /index.md and /docs/sdk.md share this one sentence.
+  const { freeRangeSentence } = await import("@/lib/api/keyless-limits");
+  assert.match(readFileSync("src/app/x402/check-a-seller/page.tsx", "utf8"), /\{freeRangeSentence\(\)\}/);
+  assert.match(readFileSync("src/lib/x402/check-a-seller-sections.ts", "utf8"), /\$\{freeRangeSentence\(\)\}/);
   const before = process.env.KEYLESS_DAILY_X402;
   try {
     process.env.KEYLESS_DAILY_X402 = "1";
-    assert.match(checkSellerDailyLine(), new RegExp(`first ${KEYLESS_DAILY_FREE_LIMIT} seller checks per IP each UTC day`));
+    assert.match(freeRangeSentence(), new RegExp(`first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} calls per IP each UTC day`));
     delete process.env.KEYLESS_DAILY_X402;
-    assert.equal(checkSellerDailyLine(), "");
+    assert.doesNotMatch(freeRangeSentence(), /each UTC day|per-day/);
   } finally {
     if (before === undefined) delete process.env.KEYLESS_DAILY_X402;
     else process.env.KEYLESS_DAILY_X402 = before;

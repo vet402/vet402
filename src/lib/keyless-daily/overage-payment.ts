@@ -23,7 +23,16 @@ import { buildMppSolanaChallenge } from "@/lib/paid-check/mpp-challenge";
 import { paidCheckRails } from "@/lib/paid-check/config";
 import { verifyMppPushPayment, type MppVerifyDeps } from "@/lib/paid-check/mpp-verify";
 import { claimOrResend, mppCheckRefusal, mppRefusal, takeMppAnswerSlot } from "@/lib/paid-check/mpp-replay";
-import { isMppSignatureUsed, keepMppUnusedPrepaid, recordOveragePayment } from "@/lib/paid-check/ledger";
+import { recordOveragePayment } from "@/lib/paid-check/ledger";
+import {
+  isMppLandedUnanswered,
+  keepMppUnusedPrepaidForPayment,
+  mppAnswerFailed,
+  mppTooSlow,
+  refuseLandedUnanswered,
+  unusedPrepaidAnswer,
+  type MppUnusedPrepaidWriteDeps,
+} from "@/lib/paid-check/mpp-unused-prepaid";
 import type { MppVerifyOk } from "@/lib/paid-check/mpp-verify";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
@@ -111,9 +120,9 @@ async function isNoRecordAnswer(res: Response): Promise<boolean> {
   return isNoVerdictAnswer(body);
 }
 
-function tooSlow(): NextResponse {
+function tooSlow(charged: false | "unknown"): NextResponse {
   return NextResponse.json(
-    { error: "too_slow_retry", charged: false },
+    { error: "too_slow_retry", charged },
     { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } },
   );
 }
@@ -136,76 +145,7 @@ export type OveragePaymentDeps = {
   /** x402 の支払いは芯が台帳に書く。ここは MPP の記帳だけ。 */
   recordOverage?: typeof recordOveragePayment;
   mppVerifyDeps?: (rails: ReturnType<typeof paidCheckRails>) => MppVerifyDeps;
-  keepUnusedPrepaid?: typeof keepMppUnusedPrepaid;
-};
-
-/** 特商法の連絡先（未使用の先払いの返金の申し出先）。 */
-const REFUND_CONTACT_URL = "https://vet402.com/legal/notice#contact";
-
-/**
- * 2026-12-14（特命A 案1）: MPP は先払い。判定を返せなかった（5xx・時間切れ・判定なし・例外）支払いは、返金の対象として
- * mpp_unused_prepaid に 1 行残し、申し出により手で返金する（自動では送金しない）。返金の前なら、同じ支払いで答えも受け取れる
- * （claimOrResend）。行を書けなければ署名も使い済みにならないので、同じ署名で送り直せる。
- */
-async function keepUnusedPrepaid(
-  verified: MppVerifyOk,
-  ledgerRoute: string,
-  reason: string,
-  mppDeps: MppVerifyDeps,
-  deps: OveragePaymentDeps,
-): Promise<KeptPrepaid> {
-  try {
-    const refundable = await (deps.keepUnusedPrepaid ?? keepMppUnusedPrepaid)({
-      signature: verified.signature,
-      network: verified.network,
-      payer: verified.payer,
-      recipient: verified.recipient,
-      amountAtomic: verified.amount,
-      route: ledgerRoute,
-      reason,
-    });
-    return refundable ? "recorded" : "already_used";
-  } catch (err) {
-    logServerErrorSafe("mpp_unused_prepaid_record", err);
-  }
-  try {
-    if (!(await (mppDeps.isSignatureUsed ?? isMppSignatureUsed)(verified.signature))) return "not_recorded";
-  } catch (err) {
-    logServerErrorSafe("mpp_unused_prepaid_read", err);
-  }
-  // 書けたかどうか分からない。送り直しは言わず、返金の案内を返す。
-  return "unknown";
-}
-
-type KeptPrepaid = "recorded" | "already_used" | "not_recorded" | "unknown";
-
-/** 返金の案内を付ける（送り直しを誘わない）答えか。 */
-function refundsOnRequest(kept: KeptPrepaid): boolean {
-  return kept === "recorded" || kept === "unknown";
-}
-
-/** 判定を返せなかった MPP の答え。本文に先払いの扱いを足す（決済の額・宛先は変えない）。 */
-async function unusedPrepaidAnswer(res: Response, verified: MppVerifyOk, kept: KeptPrepaid): Promise<NextResponse> {
-  const body = await res.clone().json().catch(() => ({}));
-  const refund = refundsOnRequest(kept);
-  const prepaid =
-    refund
-      ? { status: "unused", transaction: verified.signature, amount: verified.amount, refund: "on_request", contact_url: REFUND_CONTACT_URL }
-      : kept === "not_recorded"
-        ? { status: "not_used_retry_same_payment", transaction: verified.signature }
-        : { status: "already_used", transaction: verified.signature };
-  const base = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
-  // 差分監査 N1・N2: 返金の案内を付ける答えでは、送り直しを誘う語（too_slow_retry）と Retry-After を出さない。
-  if (refund && base.error === "too_slow_retry") base.error = "too_slow";
-  const merged = { ...base, charged: false, prepaid };
-  const headers = new Headers(res.headers);
-  if (refund) headers.delete("Retry-After");
-  headers.delete("content-length");
-  headers.delete("Vet402-Signature");
-  headers.set("Cache-Control", "no-store");
-  headers.set("X-Payment-Status", refund ? "unused_prepaid" : "not_settled");
-  return NextResponse.json(merged, { status: res.status, headers });
-}
+} & MppUnusedPrepaidWriteDeps;
 
 export async function handleKeylessDailyOveragePayment(
   request: NextRequest,
@@ -291,6 +231,7 @@ export async function handleKeylessDailyOveragePayment(
 
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
+      if (isMppLandedUnanswered(verified)) return refuseLandedUnanswered(verified, ledgerRoute, mppDeps, deps, overageExposeHeaders());
       return mppCheckRefusal(verified.error, overageExposeHeaders()) ?? (await payment402(request, rateHeaders, verified.error, ledgerRoute));
     }
     const slot = await takeMppAnswerSlot(request, verified.signature, bindingUrlOf(request, resourceUrl), overageExposeHeaders());
@@ -304,33 +245,35 @@ export async function handleKeylessDailyOveragePayment(
       } catch (err) {
         // 監査5 L2: 行を残し、呼び手には tx と返金の案内を含む 5xx の JSON を返す（例外をそのまま route へ投げない）。
         logServerErrorSafe("keyless_daily_mpp_answer", err);
-        const kept = await keepUnusedPrepaid(verified, ledgerRoute, "error", mppDeps, deps);
+        const kept = await keepMppUnusedPrepaidForPayment(verified, ledgerRoute, "error", mppDeps, deps);
         return unusedPrepaidAnswer(
-          NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } }),
+          mppAnswerFailed(overageExposeHeaders()),
           verified,
           kept,
+          overageExposeHeaders(),
         );
       }
       const noVerdict = res.status === 200 && (await isNoRecordAnswer(res));
       if (res.status !== 200 || noVerdict) {
-        const kept = await keepUnusedPrepaid(verified, ledgerRoute, noVerdict ? "no_verdict" : `http_${res.status}`, mppDeps, deps);
-        return unusedPrepaidAnswer(res, verified, kept);
+        const kept = await keepMppUnusedPrepaidForPayment(verified, ledgerRoute, noVerdict ? "no_verdict" : `http_${res.status}`, mppDeps, deps);
+        return unusedPrepaidAnswer(res, verified, kept, overageExposeHeaders());
       }
       // The signature is used up only now, with the answer ready (same as the paid check).
       if (now() - started > OVERAGE_SETTLE_START_BY_MS) {
-        const kept = await keepUnusedPrepaid(verified, ledgerRoute, "too_slow", mppDeps, deps);
-        return unusedPrepaidAnswer(tooSlow(), verified, kept);
+        const kept = await keepMppUnusedPrepaidForPayment(verified, ledgerRoute, "too_slow", mppDeps, deps);
+        return unusedPrepaidAnswer(mppTooSlow(overageExposeHeaders()), verified, kept, overageExposeHeaders());
       }
       let body: string;
       try {
         body = await res.text();
       } catch (err) {
         logServerErrorSafe("keyless_daily_mpp_answer_body", err);
-        const kept = await keepUnusedPrepaid(verified, ledgerRoute, "error", mppDeps, deps);
+        const kept = await keepMppUnusedPrepaidForPayment(verified, ledgerRoute, "error", mppDeps, deps);
         return unusedPrepaidAnswer(
-          NextResponse.json({ error: "temporarily_unavailable" }, { status: 503, headers: { ...overageExposeHeaders(), "Retry-After": "1" } }),
+          mppAnswerFailed(overageExposeHeaders()),
           verified,
           kept,
+          overageExposeHeaders(),
         );
       }
       const claim = await claimOrResend(verified.signature, mppDeps);

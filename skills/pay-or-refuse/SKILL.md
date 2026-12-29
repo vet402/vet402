@@ -259,7 +259,7 @@ Environment for the MCP server (all optional; the gate refuses loudly for whatev
 | variable | when you need it |
 |---|---|
 | `VOUCH_API_URL` | defaults to `https://vet402.com/api/v1` in the plugin manifest |
-| `VOUCH_API_KEY` | any judgement of an *uncatalogued* seller (payee score is a keyed read). Catalogued sellers answer key-less at 60 requests/min per IP, and the first 100 checks per IP each UTC day are free without a key. Free at <https://vet402.com/signup> |
+| `VOUCH_API_KEY` | any judgement of an *uncatalogued* seller (payee score is a keyed read). Catalogued sellers answer key-less at 60 requests/min per IP, and the first 1,000 checks per IP each UTC day are free without a key. Free at <https://vet402.com/signup> |
 | `GRAPH_API_KEY` | `policy.evidence.source` = `subgraph` or `both` |
 | `VOUCH_PAYER_PRIVATE_KEY` + `npm i viem` in the server package | actually paying. Without both, every payment attempt refuses with `payer_not_configured`; the server cannot move money by default, on purpose |
 | `VOUCH_SOLANA_PAYER_SECRET_KEY` + `SOLANA_RPC_URL` | paying a base58 payee in Solana USDC |

@@ -1,4 +1,5 @@
-// 2026-12-14: 鍵なしの日の無料枠（100/IP/UTC 日）に /api/v1/check（GET・HEAD・POST）と /check?url= のページを足す。
+// 2026-12-28: 枠は 2 つ（check と decision で 1,000 回、/check のページと MCP の道具で 100 回）。
+// 2026-12-14: 鍵なしの日の無料枠に /api/v1/check（GET・HEAD・POST）と /check?url= のページを足す。
 // decision・resources/{id}/decision・MCP（check_x402_seller を除く）は main のまま同じ枠。presign・resolve・check_x402_seller は
 // 数えない（特命A 12/14）。/check の 402 は x402 の Base だけ（MPP なし）。本物のルートと本物の DB で合格の基準を 1 行ずつ確かめる。
 // CDP の facilitator は差し替える（外へ出ない）。
@@ -50,18 +51,19 @@ if (!TEST_DB) {
     const { db: d, sql } = await db();
     await d.execute(sql`TRUNCATE ip_rate_limits`);
   }
-  async function burnFree(ip: string, n = 100) {
+  async function burnFree(ip: string, n = 1000, pool: "check" | "mcp" = "check") {
     const { db: d, sql } = await db();
     const { keylessDailyIpHash } = await import("@/lib/api/keyless-callers");
     const { utcDay } = await import("@/lib/api/keyless-week");
-    const hash = await keylessDailyIpHash(ip);
+    const { keylessDailyRowId } = await import("@/lib/keyless-daily/usage");
+    const hash = keylessDailyRowId((await keylessDailyIpHash(ip))!, pool);
     await d.execute(sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${hash}, ${utcDay()}::date, ${n})
         ON CONFLICT (ip_hash, day) DO UPDATE SET count = ${n}`);
   }
-  async function usedCount(ip: string): Promise<number> {
+  async function usedCount(ip: string, pool: "check" | "mcp" = "check"): Promise<number> {
     const { readKeylessDailyCount } = await import("@/lib/keyless-daily/usage");
     const { keylessDailyIpHash } = await import("@/lib/api/keyless-callers");
-    return (await readKeylessDailyCount((await keylessDailyIpHash(ip))!)) ?? -1;
+    return (await readKeylessDailyCount((await keylessDailyIpHash(ip))!, pool)) ?? -1;
   }
 
   // 2026-12-14（特命A 案1）: 上限を超えたら答えを先に引き、判定のある問いだけ 402。既定の問いは判定のある URL にする。
@@ -110,11 +112,12 @@ if (!TEST_DB) {
     return (JSON.parse(line ? line.slice(5) : text) as { result: { isError?: boolean; content: { text: string }[] } }).result;
   }
 
-  test("#1 鍵なし GET /api/v1/check を 101 回: 100 回目まで 200、101 回目 402（Base・2000・今の overage の payTo）、get_key_url に ref=", async () => {
+  test("#1 鍵なし GET /api/v1/check: 1,000 回目まで 200、1,001 回目 402（Base・2000・今の overage の payTo）、get_key_url に ref=", async () => {
     await reset();
     railsOn();
     const { GET } = await import("@/app/api/v1/check/route");
     const ip = "198.51.100.101";
+    await burnFree(ip, 900);
     for (let i = 1; i <= 100; i++) {
       if (i % 50 === 0) await clearMinuteBuckets();
       const res = await GET(checkReq(ip));
@@ -135,17 +138,18 @@ if (!TEST_DB) {
     assert.equal(body.recommendation, undefined, "no answer in the 402");
     assert.equal(body.accepts.length, 1, "Base only");
     assert.equal(over.headers.get("WWW-Authenticate"), null, "no MPP challenge on /check");
-    assert.match(body.message, /^Free key-less seller checks \(\/api\/v1\/check and the \/check page\)/);
-    console.log(`#1 check: 100x200 then ${over.status} amount=${body.accepts[0].amount} network=${body.accepts[0].network} ref=${body.get_key_url.includes("ref=1c.")}`);
+    assert.match(body.message, /^Free key-less seller checks \(\/api\/v1\/check\) from this IP are limited to 1,000 per UTC day/);
+    assert.equal(body.limit, 1000);
+    console.log(`#1 check: 900+100x200 then ${over.status} amount=${body.accepts[0].amount} network=${body.accepts[0].network} ref=${body.get_key_url.includes("ref=1c.")}`);
   });
 
-  test("#2 レールが無いとき: 101 回目は 429 keyless_daily_limit、get_key_url に ref=", async () => {
+  test("#2 レールが無いとき: 1,001 回目は 429 keyless_daily_limit、get_key_url に ref=", async () => {
     await reset();
     railsOff();
     const { GET } = await import("@/app/api/v1/check/route");
     const ip = "198.51.100.102";
-    await burnFree(ip, 99);
-    assert.equal((await GET(checkReq(ip))).status, 200, "the 100th call is free");
+    await burnFree(ip, 999);
+    assert.equal((await GET(checkReq(ip))).status, 200, "the 1,000th call is free");
     const over = await GET(checkReq(ip));
     assert.equal(over.status, 429);
     const body = await over.json();
@@ -160,10 +164,10 @@ if (!TEST_DB) {
     const { POST } = await import("@/app/api/mcp/route");
     const { keylessDailyMcpGate } = await import("@/lib/keyless-daily/gate");
     const ip = "198.51.100.103";
-    await burnFree(ip);
+    await burnFree(ip, 100, "mcp");
     const seller = await mcpResult(await POST(mcpCall(ip, "check_x402_seller")));
     assert.notEqual(seller.isError, true, "check_x402_seller is not counted");
-    assert.equal(await usedCount(ip), 100);
+    assert.equal(await usedCount(ip, "mcp"), 100);
     const other = await keylessDailyMcpGate(new Request("http://localhost/api/mcp", { headers: { "x-real-ip": ip } }), "check_my_x402_endpoint");
     assert.equal(other?.isError, true);
     const fields = JSON.parse(other!.content[0].text);
@@ -173,7 +177,7 @@ if (!TEST_DB) {
     console.log(`#3 mcp at count 100: check_x402_seller isError=${seller.isError === true} check_my_x402_endpoint isError=${other?.isError} ${fields.error} ref=${fields.get_key_url.includes("ref=1m.")}`);
   });
 
-  test("#4 check（GET・HEAD・POST）と decision を混ぜて 101 回: 1 つの枠で止まる。presign・resolve・check_x402_seller は数えない", async () => {
+  test("#4 check（GET・HEAD・POST）と decision を混ぜて 1,001 回: 1 つの枠で止まる。presign・resolve・check_x402_seller は数えない", async () => {
     await reset();
     railsOn();
     const checkRoute = await import("@/app/api/v1/check/route");
@@ -182,6 +186,7 @@ if (!TEST_DB) {
     const { POST: presignPOST } = await import("@/app/api/v1/check/presign/route");
     const { POST: mcpPOST } = await import("@/app/api/mcp/route");
     const ip = "198.51.100.104";
+    await burnFree(ip, 900);
     const presignReq = () =>
       new NextRequest("https://vet402.com/api/v1/check/presign", {
         method: "POST",
@@ -205,12 +210,12 @@ if (!TEST_DB) {
       const out = await calls[i % calls.length]();
       assert.equal(out.ok, true, `call ${i + 1} (${i % calls.length}) got ${out.status}`);
     }
-    assert.equal(await usedCount(ip), 100, "one count across check and decision");
+    assert.equal(await usedCount(ip), 1000, "one count across check and decision");
     await clearMinuteBuckets();
     const blocked: number[] = [];
     for (const c of calls) blocked.push((await c()).status);
     assert.ok(blocked.every((st) => st === 402), `every counted route answers 402: ${blocked.join(",")}`);
-    // 数えない口: 使い切った IP でも答え、数は 100 のまま。resolve は main と同じ public のキャッシュ。
+    // 数えない口: 使い切った IP でも答え、数は 1,000 のまま。resolve は main と同じ public のキャッシュ。
     const ps = await presignPOST(presignReq());
     assert.notEqual(ps.status, 402);
     assert.notEqual(ps.status, 429);
@@ -222,11 +227,11 @@ if (!TEST_DB) {
     // POST /api/v1/check は答えない口（405）。数えない。
     const post = await (checkRoute as unknown as { POST: (q: NextRequest) => Promise<Response> }).POST(checkPost());
     assert.equal(post.status, 405);
-    assert.equal(await usedCount(ip), 100, "presign, resolve, check_x402_seller and the 405 are not counted");
+    assert.equal(await usedCount(ip), 1000, "presign, resolve, check_x402_seller and the 405 are not counted");
     console.log(`#4 mixed: routes=${calls.length} (GET${has("HEAD") ? ",HEAD" : ""} check + decision) count=${await usedCount(ip)} then ${blocked.join(",")} post=${post.status} presign=${ps.status} resolve=${rs.status} check_x402_seller isError=${seller.isError === true}`);
   });
 
-  test("#5 有効な鍵付きは 101 回目でも 200（check・decision・MCP）、数えない", async () => {
+  test("#5 有効な鍵付きは 1,001 回目でも 200（check・decision・MCP）、数えない", async () => {
     await reset();
     railsOn();
     const { createApiKey } = await import("@/lib/db/api-keys");
@@ -244,13 +249,13 @@ if (!TEST_DB) {
     const mcp = await keylessDailyMcpGate(new Request("http://localhost/api/mcp", { headers: { "x-real-ip": ip, ...auth } }), "check_my_x402_endpoint", { hasValidKey: true });
     assert.deepEqual(statuses, [200, 200]);
     assert.equal(mcp, null);
-    assert.equal(await usedCount(ip), 100, "keyed calls are not counted");
+    assert.equal(await usedCount(ip), 1000, "keyed calls are not counted");
     const bad = await checkGET(checkReq(ip, { authorization: "Bearer not-a-real-key" }));
     assert.equal(bad.status, 402, "a rejected key does not skip the cap");
     console.log(`#5 keyed at 101+: ${statuses.join(",")} mcp isError=${mcp !== null} bogus-key=${bad.status}`);
   });
 
-  test("#8 /check?url= のページの読み: 100 回までは読み、101 回目は判定を描かず枠の理由と鍵の案内（ref は c）", async () => {
+  test("#8 /check?url= のページの読み: 100 回までは読み（/api/v1/check とは別の枠）、101 回目は判定を描かず枠の理由と鍵の案内（ref は c）", async () => {
     await reset();
     railsOn();
     const { keylessDailyCheckPageGate } = await import("@/lib/keyless-daily/gate");
@@ -258,25 +263,29 @@ if (!TEST_DB) {
     const { readFileSync } = await import("node:fs");
     const ip = "198.51.100.108";
     const pageReq = () => new Request("http://internal", { headers: { "x-real-ip": ip } });
-    await burnFree(ip, 98);
-    assert.equal((await checkGET(checkReq(ip))).status, 200, "99th call via the API");
-    assert.equal((await keylessDailyCheckPageGate(pageReq())).kind, "allowed", "100th call via the page");
-    assert.equal(await usedCount(ip), 100, "the page shares the count with GET /api/v1/check");
+    await burnFree(ip, 99, "mcp");
+    await burnFree(ip, 1000);
+    assert.equal((await checkGET(checkReq(ip))).status, 402, "the API count is used up");
+    assert.equal((await keylessDailyCheckPageGate(pageReq())).kind, "allowed", "100th page view, with the API count used up");
+    assert.equal(await usedCount(ip, "mcp"), 100, "the page has its own count, shared with the MCP tools");
+    assert.equal(await usedCount(ip), 1000, "the page does not touch the API count");
     const over = await keylessDailyCheckPageGate(pageReq());
     assert.equal(over.kind, "exceeded");
     const fields = over.kind === "exceeded" ? over.fields : null;
     assert.match(fields!.get_key_url, /\/signup\?ref=1c\./);
-    assert.match(fields!.message, /^Free key-less seller checks/);
-    assert.equal((await checkGET(checkReq(ip))).status, 402, "the API is past the limit too");
+    assert.match(fields!.message, /^Free key-less checks on the \/check page/);
+    assert.equal(fields!.limit, 100);
+    await burnFree(ip, 5);
+    assert.equal((await checkGET(checkReq(ip))).status, 200, "the API still answers when the page count is used up");
     // ページは、枠を超えたら readRecordPageCheck を呼ばず、判定のカードの代わりに理由と鍵の案内を描く。
     const page = readFileSync("src/app/check/page.tsx", "utf8");
     assert.match(page, /daily\.kind !== "exceeded" \? await readRecordPageCheck/);
     assert.match(page, /data-testid="check-page-daily-limit"/);
     assert.match(page, /daily\.fields\.get_key_url/);
-    console.log(`#8 check page: 100th=allowed 101st=${over.kind} ref=${fields!.get_key_url.includes("ref=1c.")} api-after=402`);
+    console.log(`#8 check page: 100th=allowed 101st=${over.kind} ref=${fields!.get_key_url.includes("ref=1c.")} api-after=200`);
   });
 
-  test("#7 check の 101 回目に払う: payTo・額・network は今の decision と同じ、決済 1 回・台帳 1 行（overage:check）", async () => {
+  test("#7 check の 1,001 回目に払う: payTo・額・network は今の decision と同じ、決済 1 回・台帳 1 行（overage:check）", async () => {
     await reset();
     railsOn();
     const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
@@ -381,7 +390,7 @@ if (!TEST_DB) {
       assert.ok(String(nb.get_key_url).includes(`ref=${ref}`), `${name}: get_key_url with ref`);
       assert.equal(nb.charged, undefined, "the free answer has no payment fields");
       assert.equal(noVerdict.headers.get("PAYMENT-REQUIRED"), null);
-      assert.equal(await usedCount(ip), 100, "the count stays at the limit");
+      assert.equal(await usedCount(ip), 1000, "the count stays at the limit");
       out.push(`${name}: verdict=402(no verdict words) no_verdict=200 not_in_catalog get_key_url ref=${ref}`);
     }
     console.log(`#9 answer first: ${out.join(" | ")}`);
@@ -553,7 +562,7 @@ if (!TEST_DB) {
       assert.equal(under.status, 200, `${name} under`);
       const underSnap = await snapshot();
       await clear();
-      await burnFree(ip, 100);
+      await burnFree(ip, 1000);
       const past = await call(ip);
       assert.equal(past.status, 200, `${name} past`);
       const pastBody = (await past.json()) as Record<string, unknown>;

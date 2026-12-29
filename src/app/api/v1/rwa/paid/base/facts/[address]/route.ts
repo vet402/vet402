@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { isValidAddress } from "@/lib/chain/client";
-import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
+import { apiMethodNotAllowed, headFromGet } from "@/lib/api/method-not-allowed";
+import { applyPaidCors, paidCorsOptionsResponse, withPaidCors } from "@/lib/api/paid-cors";
 import { handleBasePaidCore } from "@/lib/paid-check/base-core";
+import { withPaidKeyGate, type PaidKeyGate } from "@/lib/paid-check/key-gate";
 import { RWA_PAID_BASE_ROUTE, routeChainResolver, routePaymentStore } from "@/lib/paid-check/route-store";
 import { createPaidCheckChainResolver } from "@/lib/paid-check/chain-resolver";
 import { RWA_CHAIN_READ_START_BY_MS, RWA_SETTLE_START_BY_MS, rwaFactsAnswer, rwaResponders } from "@/lib/rwa-paid";
@@ -24,6 +26,13 @@ export const maxDuration = 60;
 const EXPOSED = "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-Payment-Status, X-Facts-Hash, X-Bazaar-Status";
 
 export async function GET(request: NextRequest, context: RouteContext) {
+  return withPaidCors(request, () => gatedPaidBaseFacts(request, context));
+}
+
+const gatedPaidBaseFacts = (request: NextRequest, context: RouteContext) =>
+  withPaidKeyGate(request, "header", (keyGate) => getPaidBaseFacts(request, context, keyGate));
+
+async function getPaidBaseFacts(request: NextRequest, context: RouteContext, keyGate: PaidKeyGate): Promise<Response> {
   const started = Date.now();
   const gate = await publicRateLimit(request, "rwa-paid-base-facts", 60, 60_000);
   if (!gate.ok) return gate.response;
@@ -62,10 +71,22 @@ export async function GET(request: NextRequest, context: RouteContext) {
     },
     ledgerRoute: RWA_PAID_BASE_ROUTE,
     r,
+    refuseNewPayment: keyGate.refuseNewPayment,
     deps: { store: await routePaymentStore(), resolver: routeChainResolver(createPaidCheckChainResolver), buildAnswer: () => rwaFactsAnswer(address, started, gate.headers) },
   });
 }
 
-const __disallowed = exportDisallowedMethodHandlers(["GET"]);
-export const { POST, PUT, PATCH, DELETE, OPTIONS } = __disallowed;
-export const HEAD = headFromGet(GET);
+const ALLOWED = ["GET", "HEAD", "OPTIONS"] as const;
+
+export function OPTIONS() {
+  return paidCorsOptionsResponse("GET, HEAD, OPTIONS");
+}
+
+const methodNotAllowed = () => applyPaidCors(apiMethodNotAllowed(ALLOWED));
+export const POST = methodNotAllowed;
+export const PUT = methodNotAllowed;
+export const PATCH = methodNotAllowed;
+export const DELETE = methodNotAllowed;
+export const HEAD = headFromGet((request: NextRequest, context: RouteContext) =>
+  withPaidCors(request, () => gatedPaidBaseFacts(request, context)),
+);

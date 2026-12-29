@@ -8,7 +8,7 @@ import {
   docsKeyedDecisionCurl,
   keyedFirstCallDecisionCurl,
 } from "@/lib/docs/signup-first-call";
-import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
 import { signupKeylessDailySuccessFragment } from "@/lib/api/keyless-limits";
 
 const ROOT = join(__dirname, "..");
@@ -56,7 +56,7 @@ test("WO-2 success fragment matches signupKeylessDailySuccessFragment when flag 
   process.env.KEYLESS_DAILY_X402 = "1";
   try {
     const frag = signupKeylessDailySuccessFragment();
-    assert.ok(frag?.includes(String(KEYLESS_DAILY_FREE_LIMIT)));
+    assert.ok(frag?.includes(KEYLESS_DAILY_CHECK_LIMIT_LABEL));
     assertPublicEnglish(frag ?? "", "signupKeylessDailySuccessFragment");
     const client = read("src/app/signup/SignupPageClient.tsx");
     assert.match(client, /keylessDailySuccessFragment \? `\./);

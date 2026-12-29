@@ -289,8 +289,8 @@ if (!TEST_DB) {
         const ip = "203.0.113.77";
         const hash = await keylessDailyIpHash(ip);
         await db.execute(
-          sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${hash}, ${utcDay()}::date, 100)
-              ON CONFLICT (ip_hash, day) DO UPDATE SET count = 100`,
+          sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${`check:${hash}`}, ${utcDay()}::date, 1000)
+              ON CONFLICT (ip_hash, day) DO UPDATE SET count = 1000`,
         );
         const noVerdict = await check("https://past-limit-unknown.example/x", UA_OTHER, { ip });
         assert.equal(noVerdict.status, 200, noVerdict.text.slice(0, 300));

@@ -2,9 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import CodeBlock from "@/components/docs/CodeBlock";
+import { AFTER_PAY_DO_RULE } from "@/lib/answer-summary/summary";
 import { keylessAfterPayPerMinute } from "@/lib/api/keyless-limits";
 import { AFTER_PAY_WINDOW_DAYS } from "@/lib/after-pay/check";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
+import { SHORT_TX_FORM } from "@/lib/short-url/refusal";
+import { AUTHORIZATION_CHECK } from "@/lib/x402-errors/commands";
+import { MONEY_CHECK, TIMED_OUT_TEXT } from "@/lib/x402-errors/shared-text";
 import { safeJsonLd } from "@/lib/util/json-ld";
 
 const PATH = "/docs/after-payment";
@@ -14,11 +18,12 @@ export const metadata: Metadata = pageMetadata({
   description:
     "How to call check_after_payment or POST /api/v1/after-pay after your wallet paid. vet402 does not refund that payment.",
   path: PATH,
+  markdown: true,
 });
 
 const CURL = `curl -sL -X POST https://vet402.com/api/v1/after-pay \\
   -H 'content-type: application/json' \\
-  -d '{"network":"eip155:8453","transaction":"0xTRANSACTION","url":"https://seller.example/api"}'`;
+  -d '{"network":"eip155:8453","transaction":"0xTRANSACTION","payer":"0xYOUR_WALLET","url":"https://seller.example/api"}'`;
 
 export default async function AfterPaymentPage() {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
@@ -57,6 +62,9 @@ export default async function AfterPaymentPage() {
             . No API key. Up to {perMinute} requests a minute per IP.
           </li>
           <li>
+            Follow <code>summary.next</code>. {AFTER_PAY_DO_RULE}
+          </li>
+          <li>
             Read <code>payment.status</code>, <code>payee.status</code>, and <code>delivery</code>.{" "}
             <code>match</code> means the recipient fits a payTo the catalog lists for that URL and method.{" "}
             <code>mismatch</code> means no recipient fits. <code>payee_match_asset_unverified</code> means the recipient
@@ -84,6 +92,44 @@ export default async function AfterPaymentPage() {
           </li>
         </ol>
         <CodeBlock code={CURL} label="POST /api/v1/after-pay" />
+        <p className="doc-p">
+          For a tool that can open a page and nothing else, open{" "}
+          <code className="[overflow-wrap:anywhere]">{SHORT_TX_FORM}</code>, with a network name such as base or solana. It
+          answers in plain text from the same read, without the URL you paid, and shares the limit above. When you leave the
+          network out, vet402 answers if the form of the id or its own index settles it. Otherwise it names the networks to
+          try. The hash is part of the address, so it is in vet402&apos;s request logs. With POST it is in the body.
+        </p>
+        <h2 id="timed-out" className="sec-head scroll-mt-32">
+          Timed out, no hash
+        </h2>
+        <p className="doc-p">{TIMED_OUT_TEXT.first}</p>
+        <p className="doc-p">{TIMED_OUT_TEXT.order}</p>
+        <h3 className="font-semibold">{MONEY_CHECK.authorization.title}</h3>
+        <p className="doc-p">{MONEY_CHECK.paste}</p>
+        <p className="doc-p">{MONEY_CHECK.authorization.before}</p>
+        <CodeBlock code={AUTHORIZATION_CHECK} label={MONEY_CHECK.authorization.title} />
+        <ul className="list-disc space-y-1 pl-5">
+          {TIMED_OUT_TEXT.results.map((r) => (
+            <li key={r.word}>
+              <code>{r.word}</code>: {r.means}
+            </li>
+          ))}
+        </ul>
+        <p className="doc-p">{MONEY_CHECK.authorization.after}</p>
+        <p className="doc-p">
+          For Solana, follow the{" "}
+          <Link href="/errors/settle-unconfirmed#money" className="doc-link">
+            Solana check
+          </Link>
+          .
+        </p>
+        <p className="doc-p">
+          If a payment came back with an error, look the error up in{" "}
+          <Link href="/errors" className="doc-link">
+            x402 payment errors
+          </Link>
+          .
+        </p>
         <p className="doc-p">
           Tool reference:{" "}
           <Link href="/docs/mcp#tools" className="doc-link">

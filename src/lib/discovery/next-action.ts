@@ -130,6 +130,8 @@ export function nextAfterFind(input: {
   hasSellers: boolean;
   query: string;
   topSellerUrl?: string | null;
+  topSellerMethod?: string | null;
+  topSellerNetwork?: string | null;
 }): NextActionV1 {
   if (!input.hasSellers) {
     return {
@@ -145,7 +147,9 @@ export function nextAfterFind(input: {
   return {
     action_kind: "call_mcp_tool",
     mcp_tool: "check_x402_seller",
-    mcp_args: url ? { url } : null,
+    mcp_args: url
+      ? { url, ...(input.topSellerMethod ? { method: input.topSellerMethod } : {}), ...(input.topSellerNetwork ? { network: input.topSellerNetwork } : {}) }
+      : null,
     sdk_call: null,
     protect_recommended: false,
     reason_code: assertReasonCode("pick_top_seller"),

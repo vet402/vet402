@@ -2,6 +2,7 @@
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { OFFER_NOT_CHECKED_NEXT } from "@/lib/answer-summary/offer-verdict";
 import { __setCheckSellerCacheForTests, type makeGetCheckSellerCached } from "@/lib/api/check-seller-cache";
 import {
   PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING,
@@ -9,6 +10,7 @@ import {
   presignNextActionAfterTermsCheck,
   type PresignAcceptResult,
 } from "@/lib/api/presign-handler";
+import { REASON_CODES } from "@/lib/decision/reason-codes";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import type { NextActionV1Out } from "@/lib/mcp/schemas";
 import type { McpDeps } from "@/lib/mcp/tools";
@@ -141,13 +143,40 @@ for (const code of ["payee_mismatch", "price_above_declared", "chain_or_asset_mi
   });
 }
 
-for (const code of ["payee_unverified_on_rail", "price_unverified", "evidence_unavailable"] as const) {
-  test(`presignNextActionAfterTermsCheck: non-clear ${code} alone keeps check next_action`, () => {
+for (const code of ["payee_unverified_on_rail", "evidence_unavailable"] as const) {
+  test(`presignNextActionAfterTermsCheck: non-clear ${code} alone → ask the user, not a difference`, () => {
     const accepts = [acceptRow(false, [code])];
-    assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), ALLOW_LEGACY);
-    assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, null), STRUCTURED_ALLOW);
+    assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), OFFER_NOT_CHECKED_NEXT);
+    assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, null), { ...STRUCTURED_MISMATCH, reason_code: "offer_not_checked" });
   });
 }
+
+test("presignNextActionAfterTermsCheck: an amount that cannot be compared does not carry the ALLOW step", () => {
+  const accepts = [acceptRow(false, ["price_unverified"])];
+  assert.equal(presignNextActionAfterTermsCheck(accepts, ALLOW_LEGACY, "ALLOW"), OFFER_NOT_CHECKED_NEXT);
+  assert.deepEqual(presignNextActionAfterTermsCheck(accepts, STRUCTURED_ALLOW, "ALLOW"), { ...STRUCTURED_MISMATCH, reason_code: "offer_not_checked" });
+  assert.equal(presignNextActionAfterTermsCheck(accepts, BLOCK_LEGACY, "BLOCK"), BLOCK_LEGACY);
+  assert.equal(presignNextActionAfterTermsCheck([...accepts, acceptRow(true, [], 1)], ALLOW_LEGACY, "ALLOW"), ALLOW_LEGACY);
+});
+
+test("presignNextActionAfterTermsCheck: a check answer that already says not to pay is kept when the amount cannot be compared", () => {
+  const accepts = [acceptRow(false, ["price_unverified"])];
+  const failed = verdictNextStep("WARN", ["l1_latest_failed"]);
+  assert.equal(presignNextActionAfterTermsCheck(accepts, failed, "WARN"), failed);
+  const abort: NextActionV1Out = { ...STRUCTURED_MISMATCH, reason_code: "l1_latest_failed" };
+  assert.deepEqual(presignNextActionAfterTermsCheck(accepts, abort, "WARN"), abort);
+});
+
+test("presignNextActionAfterTermsCheck: every check text that holds the payment is kept when the amount cannot be compared", () => {
+  const accepts = [acceptRow(false, ["price_unverified"])];
+  for (const { code } of REASON_CODES.filter((r) => r.role === "payer" && r.effect === "WARN")) {
+    const text = verdictNextStep("WARN", [code]);
+    assert.equal(presignNextActionAfterTermsCheck(accepts, text, "WARN"), text, code);
+  }
+  const hold = verdictNextStep("ALLOW", [], { network: "hedera:mainnet" });
+  assert.equal(presignNextActionAfterTermsCheck(accepts, hold, "ALLOW"), hold);
+  assert.equal(presignNextActionAfterTermsCheck(accepts, null, null), OFFER_NOT_CHECKED_NEXT);
+});
 
 test("presignNextActionAfterTermsCheck: one clear mismatch is enough, wherever it sits among up to 32 accepts", () => {
   const unclear = (i: number) => acceptRow(false, ["evidence_unavailable"], i);
@@ -202,11 +231,11 @@ test("handlePresign: single wrong payee on verified rail → do-not-pay next_act
   const res = await handlePresign(post(challenge), deps());
   const body = (await res.json()) as Record<string, unknown>;
   assert.equal(body.next_action, PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING);
-  assert.equal(body.recommendation, "ALLOW");
+  assert.deepEqual([body.recommendation, body.listing_recommendation], ["WARN", "ALLOW"]);
   assert.deepEqual(body.matching_accepts, []);
 });
 
-test("handlePresign: wrong chain only (Base) keeps check ALLOW next_action", async () => {
+test("handlePresign: wrong chain only (Base) → do-not-pay next_action", async () => {
   __setCheckSellerCacheForTests(passthrough);
   const challenge = {
     x402Version: 2,
@@ -216,7 +245,7 @@ test("handlePresign: wrong chain only (Base) keeps check ALLOW next_action", asy
   const res = await handlePresign(post(challenge), deps());
   const body = (await res.json()) as { next_action: string; accepts: { reason_codes: string[] }[] };
   assert.deepEqual(body.accepts[0]!.reason_codes, ["payee_unverified_on_rail"]);
-  assert.equal(body.next_action, ALLOW_LEGACY);
+  assert.equal(body.next_action, OFFER_NOT_CHECKED_NEXT);
 });
 
 test("handlePresign: one matching accept keeps check next_action", async () => {
@@ -235,7 +264,7 @@ test("handlePresign: one matching accept keeps check next_action", async () => {
   assert.equal(body.next_action, ALLOW_LEGACY);
 });
 
-test("handlePresign: next_action以外の欄は mismatch でも check と同じ", async () => {
+test("handlePresign: summary・next_action・recommendation・reason_codes 以外の欄は mismatch でも check と同じ", async () => {
   __setCheckSellerCacheForTests(passthrough);
   const challenge = {
     x402Version: 2,
@@ -262,10 +291,12 @@ test("handlePresign: next_action以外の欄は mismatch でも check と同じ"
   const a = (await checkOnly.json()) as Record<string, unknown>;
   const b = (await mismatch.json()) as Record<string, unknown>;
   const strip = (o: Record<string, unknown>) => {
-    const { next_action: _n, accepts: _a, matching_accepts: _m, ...rest } = o;
+    const { summary: _s, next_action: _n, accepts: _a, matching_accepts: _m, ...rest } = o;
     return rest;
   };
-  assert.deepEqual(strip(a), strip(b));
+  assert.deepEqual([a.recommendation, b.recommendation], ["ALLOW", "WARN"]);
+  assert.deepEqual(b.reason_codes, [...(a.reason_codes as string[]), "offer_mismatch"]);
+  assert.deepEqual(strip(a), strip({ ...b, recommendation: a.recommendation, reason_codes: a.reason_codes }));
   assert.notEqual(b.next_action, a.next_action);
 });
 
@@ -332,8 +363,17 @@ test("handlePresign: BLOCK seller keeps BLOCK next_action despite payee_mismatch
 
 test("presign mismatch docs: openapi and api-endpoints note mention the next_action rule", () => {
   const rule =
-    "next_action is the GET /api/v1/check value, except when no accept matches and at least one is payee_mismatch, price_above_declared or chain_or_asset_mismatch: then it says not to pay on these terms, unless recommendation is BLOCK.";
+    "next_action is the GET /api/v1/check value when an accept matches or vet402 has no listing for the URL. When no accept matches it says not to pay, or to ask your user when vet402 could not compare them.";
   for (const path of ["docs/openapi.yaml", "src/lib/docs/api-endpoints-data.tsx"]) {
     assert.ok(readFileSync(path, "utf8").replace(/\s+/g, " ").includes(rule), path);
   }
+});
+
+test("check_url は、送られた network を落とさない", async () => {
+  __setCheckSellerCacheForTests(passthrough);
+  const body = { x402Version: 2, resource: { url: URL_A }, accepts: [{ scheme: "exact", network: "eip155:42161", asset: ARB_USDC, amount: "7000", payTo: PAY_TO }] };
+  const sent = (query: string) => handlePresign(new Request(`https://vet402.com/api/v1/check/presign${query}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), deps());
+  const url = async (query: string) => new URL((await (await sent(query)).json()).check_url).searchParams;
+  assert.equal((await url("?network=eip155:42161")).get("network"), "eip155:42161");
+  assert.equal((await url("")).has("network"), false);
 });

@@ -109,8 +109,8 @@ export type PayWithParse =
   | { ok: false; error: "invalid_pay_with"; reason: PayWithReason };
 
 function resolveNetwork(n: string): { network: string; ids: string[] } | null {
-  const local = LOCAL_NETWORKS[n] ?? LOCAL_NETWORKS[n.toLowerCase()];
-  if (local) return local;
+  const local = [n, n.toLowerCase()].find((k) => Object.hasOwn(LOCAL_NETWORKS, k));
+  if (local !== undefined) return LOCAL_NETWORKS[local]!;
   if (n.length > 128 || !isKnownNetworkFilterInput(n)) return null;
   const network = canonicalNetworkId(n);
   if (!network.includes(":")) return null;
@@ -370,6 +370,8 @@ export async function rankPayable(
   payable: number;
   notPayable: number;
   leftOut: LeftOutCounts;
+  /** call と max_usd の後に残った売り手の数（件数の上限と判定の前）。 */
+  kept: number;
 }> {
   const { excludeUrl, job, protectRanking, cap, payWith, reader, plainGet } = opts;
   const allFit = rankFindAlternatives([...pool], excludeUrl, RANK_ALL, job, protectRanking).alternatives;
@@ -386,8 +388,8 @@ export async function rankPayable(
   let leftOut = emptyLeftOut();
   if (plainGet) {
     const schemaFor = plainGet.schemaFor;
-    leftOut = countLeftOut(payablePool, payableKeysBefore, records, schemaFor, plainGet.callFilter.maxMicros);
-    rankInput = filterPayablePoolForCall(payablePool, records, schemaFor, plainGet.callFilter.maxMicros);
+    leftOut = countLeftOut(payablePool, payableKeysBefore, records, schemaFor, plainGet.callFilter.maxMicros, plainGet.callFilter.call !== null);
+    rankInput = filterPayablePoolForCall(payablePool, records, schemaFor, plainGet.callFilter.maxMicros, plainGet.callFilter.call !== null);
   }
   const payRanked =
     rankInput.length === 0
@@ -399,6 +401,7 @@ export async function rankPayable(
     payable: payRankedBeforeCall.length,
     notPayable,
     leftOut,
+    kept: payRanked.length,
   };
 }
 

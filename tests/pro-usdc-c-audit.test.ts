@@ -595,10 +595,21 @@ test("pending with settle_calls 0 returns 202 without claimAndSettle recursion",
   assert.equal(claims, 0, "pending must not call claimAndSettle");
 });
 
+/** 2026-12-28 まとめ 2: 付与の書き込みが落ちた時は、裸の例外でなく、受け取ったことと次の手を返す。 */
+async function paidNotGranted(res: Response) {
+  const body = await res.json();
+  assert.equal(res.status, 503);
+  assert.deepEqual([body.error, body.charged], ["pro_grant_pending", true]);
+  assert.match(body.detail, /not charged a second time/);
+}
+
 test("expired settling lease with settle_calls > 0 does not call continueRow forever", async () => {
   const h = harness();
   const sig = await h.sign("e7");
-  await assert.rejects(() => h.post(h.deps("throws_lost"), sig), /facilitator connection reset/);
+  // 2026-12-28 まとめ 2: 送った後の失敗は、裸の例外でなく「分からない」の 503 で返す。
+  const lost = await h.post(h.deps("throws_lost"), sig);
+  assert.equal(lost.status, 503);
+  assert.equal((await lost.json()).charged, "unknown");
   h.clock.ms += 120_000;
   const res = await h.post(h.deps(), sig);
   assert.equal(res.status, 202);
@@ -622,7 +633,7 @@ test("settled ungranted resend grants after a Stripe id is attached; a new signa
     }
     return original(...args);
   }) as typeof store.fulfillProGrant;
-  await assert.rejects(() => h.post(h.deps(), sig), /grant once/);
+  await paidNotGranted(await h.post(h.deps(), sig));
   const settled = [...store.rows.values()][0];
   assert.equal(settled?.state, "settled");
   assert.equal(settled?.fulfilledAt ?? null, null);
@@ -719,7 +730,7 @@ test("pending and unsigned follow-ups still grant after a Stripe id is attached"
     }
     return original(...args);
   }) as typeof store.fulfillProGrant;
-  await assert.rejects(() => swept.post(swept.deps(), openSig), /grant once/);
+  await paidNotGranted(await swept.post(swept.deps(), openSig));
   swept.mem.addAccount(ACCOUNT, "pro", "sub_sweep", null);
   const unsigned = await swept.post(swept.deps());
   const unsignedBody = await unsigned.json();

@@ -192,8 +192,8 @@ export default function SignupPageClient({
             Copy the curl line or the MCP config and run it now to confirm the key works. While
             keyless reads are on, the same decision path answers up to {keylessDecisionPerMinute()}{" "}
             calls a minute per IP without a key
-            {keylessDailySuccessFragment ? `. ${keylessDailySuccessFragment}` : ""}. With this key it
-            draws on your monthly quota of {FREE_MONTHLY_SCORE_LOOKUPS} lookups instead.
+            {keylessDailySuccessFragment ? `. ${keylessDailySuccessFragment} After those, a decision with this key draws on your monthly quota of ${FREE_MONTHLY_SCORE_LOOKUPS} lookups.`
+              : `. With this key it draws on your monthly quota of ${FREE_MONTHLY_SCORE_LOOKUPS} lookups instead.`}
           </p>
           <FirstCallSnippets apiKey={apiKey} origin={origin} celoExample={celoExample} />
           <p className="doc-p">
@@ -425,7 +425,8 @@ export default function SignupPageClient({
       <p className="mx-auto mt-6 max-w-[56ch] text-center text-brand-lift">
         <code>POST /api/v1/check/batch</code> needs a key. It checks up to 100 URLs in one request, and
         each valid item counts as one keyed call.
-        A key spends the monthly quota on keyed calls, including a decision sent with the key.
+        A key spends the monthly quota on keyed calls, including a decision sent with the key
+        past the free daily decision calls of a Free account.
         Seller checks need no key, one URL at a time. The observatory, a resource decision, and payee lookup stay public without one.{" "}
         <Link href="/observatory/methodology" className="doc-link">
           How a measurement is counted

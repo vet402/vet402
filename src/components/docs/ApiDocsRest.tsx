@@ -1,3 +1,4 @@
+import { keylessDailyNote } from "@/lib/api/keyless-limits";
 import Link from "next/link";
 import ApiEndpointsSection from "@/components/docs/ApiEndpointsSectionLazy";
 import TrackedLink from "@/components/site/TrackedLink";
@@ -21,6 +22,7 @@ import {
   VERDICT_SDK_DEFAULT_POLICY_SENTENCE,
   VERDICT_WARN_PAYMENT_GUARDS_SENTENCE,
 } from "@/lib/decision/warn-payment-guards";
+import { OFFER_VERDICT_NOTE } from "@/lib/answer-summary/offer-verdict";
 import { REASON_CODES, EFFECT_LABEL, type SellerCanFix } from "@/lib/decision/reason-codes";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { DELIVERY_VALUE_DEFINITIONS } from "@/lib/observatory/delivery-values";
@@ -40,7 +42,7 @@ import {
   LocalToolNames,
 } from "@/components/docs/local-mcp-tools";
 import { SELLER_GATE_DEFAULT_SENTENCE } from "@/lib/connect/snippets";
-import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, MCP_TOOL_DAILY_NOTE } from "@/lib/keyless-daily/config";
 
 const SELLER_FIX_LABEL: Record<SellerCanFix, string> = { yes: "Yes", partly: "Partly", no: "No", "n/a": "n/a" };
 
@@ -51,7 +53,7 @@ const errorCodes = [
   {
     status: "429",
     meaning: "Rate limited",
-    detail: `Two causes, told apart by the error string: "rate_limit_exceeded" is the monthly quota (retry next month), "rate_limited" is a one-minute IP throttle (retry after the reported seconds). See Two kinds of 429 above.`,
+    detail: `Two causes, told apart by the error string: "rate_limit_exceeded" is the monthly quota (retry after the seconds in Retry-After: next month, or 00:00 UTC for a decision on the Free plan), "rate_limited" is a one-minute IP throttle (retry after the reported seconds). See Two kinds of 429 above.`,
   },
 ];
 
@@ -65,7 +67,7 @@ export default function ApiDocsRest({ inviteRequired }: { inviteRequired: boolea
           </p>
           <CodeBlock label="Cursor mcp.json" code={MCP_DOCS_CONNECT_CURSOR} />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
-            Same URL for Claude Code, Claude Desktop, and any MCP client that speaks Streamable HTTP. Setup and example
+            {MCP_TOOL_DAILY_NOTE} check_x402_seller is not in that count. Same URL for Claude Code, Claude Desktop, and any MCP client that speaks Streamable HTTP. Setup and example
             chat prompts live on{" "}
             <Link href="/docs/mcp" className="doc-link">
               /docs/mcp
@@ -91,10 +93,10 @@ export default function ApiDocsRest({ inviteRequired }: { inviteRequired: boolea
           <CodeBlock
             label="curl: resolve a URL to its resource_id, then read the decision"
             code={`# 1. the URL that answers 402 -> its resource_id
-curl "${SITE_URL}/api/v1/resolve?q=https://api.exa.ai/search"
+curl '${SITE_URL}/api/v1/resolve?q=https://api.exa.ai/search'
 
 # 2. resource_id -> facts + ALLOW / WARN / BLOCK in one document
-curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb/decision?role=payer"`}
+curl '${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8af2f92f0313ddef8bdb/decision?role=payer'`}
           />
           <TryItPanel path="/api/v1/resolve?q=https://api.exa.ai/search" label="GET /api/v1/resolve" />
           <TryItPanel
@@ -110,7 +112,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
             </a>
             ) and the L0-L2 facts behind them. Without a key,{" "}
             <code className="text-brand-deep">/decision</code> answers {keylessDecisionPerMinute()} requests per minute per IP
-            and <code className="text-brand-deep">/resolve</code> {keylessResolvePerMinute()}. Past that you get 429{" "}
+            and <code className="text-brand-deep">/resolve</code> {keylessResolvePerMinute()}.{keylessDailyNote()} /resolve is not in that count. Past the per-minute rate you get 429{" "}
             <code>rate_limited</code> with a <code>Retry-After</code> under 60 seconds. A URL that
             is not in the catalog comes back from <code>/resolve</code> with no{" "}
             <code>resource</code> (and, when nothing on its host is on record either, an empty{" "}
@@ -137,7 +139,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           </p>
           <CodeBlock
             label="curl: read an endpoint's real purchase receipts"
-            code={`curl "${SITE_URL}/api/v1/observatory/endpoints/521e929e-5f89-4603-a964-d1812caf118f/purchases"`}
+            code={`curl '${SITE_URL}/api/v1/observatory/endpoints/521e929e-5f89-4603-a964-d1812caf118f/purchases'`}
           />
           <TryItPanel
             path="/api/v1/observatory/endpoints/521e929e-5f89-4603-a964-d1812caf118f/purchases"
@@ -162,7 +164,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           </p>
           <CodeBlock
             label="curl: read the public accuracy ledger"
-            code={`curl "${SITE_URL}/api/v1/accuracy"`}
+            code={`curl '${SITE_URL}/api/v1/accuracy'`}
           />
           <TryItPanel path="/api/v1/accuracy" label="GET /api/v1/accuracy" />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
@@ -180,7 +182,7 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           </p>
           <CodeBlock
             label="curl: preview the canonical payee-verify message"
-            code={`curl "${SITE_URL}/api/v1/payees/verify?wallet=0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045&name=Acme%20API"`}
+            code={`curl '${SITE_URL}/api/v1/payees/verify?wallet=0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045&name=Acme%20API'`}
           />
           <TryItPanel
             path="/api/v1/payees/verify?wallet=0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045&name=Acme%20API"
@@ -201,13 +203,14 @@ curl "${SITE_URL}/api/v1/resources/baad6a17bfaf57b11c0c1d8cfb0b38d3d01f09736b7d8
           <CodeBlock
             label="curl: deprecated payee score"
             code={`curl -H "Authorization: Bearer vouch_live_…" \\
-  "${SITE_URL}/api/v1/payees/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045/score"`}
+  '${SITE_URL}/api/v1/payees/0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045/score'`}
           />
           <p className="mt-1 text-[0.8125rem] text-brand-lift">
             This 0 to 100 payee score was deprecated in September 2026 and remains for callers still migrating. New work uses{" "}
             <code>GET /api/v1/check</code> and the resource decision. The free tier is{" "}
-            {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month. A keyed decision draws one unit
-            from that quota.
+            {BILLING_PLANS.free.monthlyLimit.toLocaleString("en-US")} keyed calls a month. On the Free plan, the first{" "}
+            {KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per account each UTC day are free, and later ones draw one unit
+            each from that quota.
           </p>
           {/* 2026-08-12 FIX-4: 発行されるキーの形が docs のどこにも書いておらず、
               LP の MCP 例だけが `vk_...` という実在しない接頭辞を載せていた
@@ -339,7 +342,8 @@ console.log(payee.score, payee.recommendation, payee.dataDepth);`}
           <code>apiKey</code> unset and the client sends no <code>Authorization</code> header:{" "}
           <code>getDecision</code> is then key-less at {keylessDecisionPerMinute()} requests per minute per IP (429{" "}
           <code>rate_limited</code> beyond), and <code>resolve</code> at 60. With a key,{" "}
-          <code>getDecision</code> spends 1 unit of your monthly quota per call. The score calls
+          <code>getDecision</code> spends 1 unit of your monthly quota per call. On the Free plan, the first{" "}
+          {KEYLESS_DAILY_CHECK_LIMIT_LABEL} decision calls per account each UTC day are free and spend no unit. The score calls
           above (<code>getWalletScore</code>, <code>getPayeeScore</code>) do need a key; without one
           the server answers 401 <code>missing_api_key</code>.
         </p>
@@ -358,8 +362,12 @@ console.log(d.recommendation, d.reason_codes);`}
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">SDK: gate a payment</h3>
         <p className="text-[0.8125rem] text-brand">
           Gate the payment on the resource decision for the URL, not on the payee wallet score.
-          Pay when <code>recommendation</code> is <code>ALLOW</code> and <code>degraded</code> is
-          false. A missing resource, a WARN, a BLOCK, or a degraded read stays unpaid.
+          Pay when <code>recommendation</code> is <code>ALLOW</code>, <code>degraded</code> is false, and the
+          payTo, asset, amount and network of the 402 you hold match <code>verified_terms</code>. A missing
+          resource, a WARN, a BLOCK, a degraded read, or a 402 that differs stays unpaid.
+          <code>verified_terms.amount</code> has 6 decimals. On BNB Chain multiply it by 10^12, and on Stellar by 10,
+          before you compare.
+          <code>POST /api/v1/check/presign</code> compares the whole 402 for you.
         </p>
         <CodeBlock
           label="TypeScript: gate a payment on the resource decision"
@@ -371,11 +379,24 @@ const { resource } = await vouch.resolve("https://api.exa.ai/search");
 if (!resource?.resource_id) throw new Error("not in the vet402 catalog");
 const d = await vouch.getDecision(resource.resource_id, { role: "payer" });
 
-if (d.recommendation === "ALLOW" && d.degraded === false) {
+// the unpaid 402 of the seller, and the option your wallet is about to sign (x402 v2, USDC on Base)
+const unpaid = await fetch("https://api.exa.ai/search", { method: "POST" });
+const terms = JSON.parse(atob(unpaid.headers.get("PAYMENT-REQUIRED") ?? "e30="));
+const offer = terms.accepts?.find((a: { network: string }) => a.network === "eip155:8453");
+
+const t = d.verified_terms;
+const sameTerms =
+  !!t && !!offer &&
+  offer.network === t.network &&
+  offer.payTo.toLowerCase() === t.pay_to.toLowerCase() &&
+  offer.asset.toLowerCase() === t.asset.toLowerCase() &&
+  offer.amount === t.amount;
+
+if (d.recommendation === "ALLOW" && d.degraded === false && sameTerms) {
   // the caller pays from here. this sample does not sign or send
   console.log("gate open", d.recommendation, d.degraded);
 } else {
-  console.error(d.recommendation, d.reason_codes, d.degraded);
+  console.error(d.recommendation, d.reason_codes, d.degraded, { sameTerms });
 }`}
         />
 
@@ -384,7 +405,8 @@ if (d.recommendation === "ALLOW" && d.degraded === false) {
           This sample checks the payee wallet score. It does not call the resource decision. A
           wallet score can read ALLOW when the decision for one URL paid to that wallet reads WARN
           or BLOCK. Call getDecision for that URL. Pay only when recommendation is ALLOW and
-          degraded is false.
+          degraded is false. The payTo, asset, amount and network of the 402 you hold must also match
+          verified_terms.
         </p>
         <CodeBlock
           label="TypeScript: read a payee wallet score with SpendGuard"
@@ -478,7 +500,7 @@ app.use("/api/paid", createExpressGate({
           <LocalToolNames names={LOCAL_MCP_READING_TOOLS} />. These need an API key from <code>/dashboard/keys</code> and
           answer <code>missing_api_key</code> without one: <LocalToolNames names={LOCAL_MCP_KEYED_TOOLS} />.{" "}
           <code>VOUCH_API_KEY</code> is optional for the rest: verdicts are free without a key at{" "}
-          {keylessDecisionPerMinute()}/min and {KEYLESS_DAILY_FREE_LIMIT}/day per IP. <code>VOUCH_API_URL</code> is optional
+          {keylessDecisionPerMinute()}/min and {KEYLESS_DAILY_CHECK_LIMIT_LABEL}/day per IP. <code>VOUCH_API_URL</code> is optional
           and defaults to the hosted API. Since 0.3.1 on npm, <code>check_resource_decision</code> accepts the sha256{" "}
           <code>resourceId</code> from <code>/api/v1/resolve</code> or the URL itself. Treat anything but <code>ALLOW</code> as &ldquo;do not pay yet&rdquo;.
         </p>
@@ -547,6 +569,11 @@ app.use("/api/paid", createExpressGate({
             </tbody>
           </table>
         </TableScroll>
+        <p id="reason-offer_mismatch" className="text-[0.8125rem] text-brand">
+          <code className="text-brand-deep">offer_mismatch</code> and{" "}
+          <code id="reason-offer_not_checked" className="text-brand-deep">offer_not_checked</code> are in the answers that read a 402 you sent (POST
+          /api/v1/check/presign, POST /api/v1/check/batch and MCP check_x402_seller). {OFFER_VERDICT_NOTE}
+        </p>
       </DocBodySection>
 
       {/* 2026-08-13 UX監査R1 [C6]: ALLOW/WARN/BLOCK は全ページに出ているのに、
@@ -608,8 +635,7 @@ app.use("/api/paid", createExpressGate({
                   enough to condemn the address, not enough to pass it either.
                 </td>
                 <td className="font-[family-name:var(--font-sans)] font-normal whitespace-normal text-brand">
-                  Decide deliberately rather than by default: allow it under a spend ceiling, queue
-                  it for review, or require a second signal.
+                  Hold the payment until a person decides, or require a second signal.
                 </td>
               </tr>
               <tr>
@@ -704,7 +730,9 @@ app.use("/api/paid", createExpressGate({
             <strong>What spends the monthly units, and what does not.</strong> Only calls that
             carry your key spend units: each score call (agent, wallet, payee), each{" "}
             <code>/decision</code> sent with a key, and the other keyed routes in the reference
-            below are 1 unit per call (a batch of N is N). Key-less calls spend no monthly
+            below are 1 unit per call (a batch of N is N). On the Free plan, the first{" "}
+            {KEYLESS_DAILY_CHECK_LIMIT_LABEL} <code>/decision</code> calls per account each UTC day are free and spend no
+            unit. Key-less calls spend no monthly
             units: <code>/decision</code> without a key ({keylessDecisionPerMinute()}/min per IP), <code>/resolve</code>{" "}
             (60/min per IP), and the observatory and accuracy reads each have their own per-IP
             window instead. Those key-less paths return{" "}
@@ -714,7 +742,8 @@ app.use("/api/paid", createExpressGate({
           </li>
           <li>
             <strong>No per-second burst throttle on authenticated calls today.</strong>{" "}
-            Authenticated requests are governed by the monthly quota only, with one exception named below. You
+            Authenticated requests are governed only by the monthly quota and, on the Free plan, the free daily decision
+            calls, with one exception named below. You
             may spend it as fast as you like, so pace client-side if you must
             not exhaust the month in one run.
           </li>
@@ -762,11 +791,11 @@ app.use("/api/paid", createExpressGate({
                 </td>
                 <td className="break-all text-brand">
                   <code>X-RateLimit-*</code> and <code>Retry-After</code> (seconds to the start of
-                  next month, UTC)
+                  next month, UTC. For a decision on the Free plan, seconds to the next 00:00 UTC)
                 </td>
                 <td className="text-brand">
-                  Stop. Retrying inside the month cannot succeed: raise the plan or wait for the
-                  reset.
+                  Stop. Raise the plan or wait for the reset in <code>Retry-After</code>. On the Free plan, free decision
+                  calls start again at 00:00 UTC. Other calls that spend units start again next month.
                 </td>
               </tr>
               <tr>

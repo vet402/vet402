@@ -209,6 +209,16 @@ function foldToken(lower: string): string {
   return foldUseToken(lower);
 }
 
+const SEARCHED_AS_NOTE =
+  "vet402 searched for the names in searched_as in place of your words. A seller can do a related job, so read its own description before you choose it.";
+
+/** 送られた言い方に無い用途の名で探した時だけ、その名を言う（email verification → email check）。 */
+export function searchedAs(input: string, terms: readonly string[]): { searched_as?: string[]; searched_as_note?: string } {
+  const said = ` ${input.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  const other = terms.filter((t) => !said.includes(` ${t} `));
+  return other.length > 0 ? { searched_as: other, searched_as_note: SEARCHED_AS_NOTE } : {};
+}
+
 export type JobUse = { key: string; required: boolean };
 
 export type ParsedJob = {
@@ -216,6 +226,10 @@ export type ParsedJob = {
   actions: string[];
   objects: string[];
   uses: JobUse[];
+  /** 文の語（小文字・語形を畳んだ物）。道の語がこの語だけでできた掲載を、同じ合い方の中で上にする（fit.ts）。 */
+  words?: string[];
+  /** 用途が 1 つも読めない文の、句そのもの（speech to text）。道か説明にこの並びがある掲載だけに合う。 */
+  phrase?: string;
 };
 
 type UseSpan = { key: string; start: number; end: number };
@@ -263,6 +277,16 @@ function isNegated(tokens: string[], span: UseSpan): boolean {
   let i = span.start - 1;
   while (i >= 0 && DETERMINERS.has(tokens[i]!)) i--;
   return i >= 0 && NEGATIONS.has(tokens[i]!);
+}
+
+/** 「A を B に」の用途（text to speech）を、逆向き（speech to text）に頼んでいるか。 */
+function isReversed(tokens: string[], span: UseSpan): boolean {
+  return ASK_PATTERNS.some(({ key, tokens: ask }) => {
+    const at = ask.indexOf("to");
+    if (key !== span.key || at <= 0 || at === ask.length - 1) return false;
+    const back = [...ask.slice(at + 1), "to", ...ask.slice(0, at)];
+    return tokens.some((_, i) => i <= span.start && i + back.length >= span.end && back.every((w, j) => tokens[i + j] === w));
+  });
 }
 
 function consumedOf(spans: UseSpan[]): Set<number> {
@@ -375,7 +399,7 @@ function mergeJob(
 function parseTokens(tokens: string[], loneWords: boolean): ParsedJob {
   const legacy = rolesFromTokens(tokens);
   const reserved = reservedTokenPriceIndices(tokens);
-  const spans = findUseSpans(tokens, reserved).filter((s) => !isNegated(tokens, s));
+  const spans = findUseSpans(tokens, reserved).filter((s) => !isNegated(tokens, s) && !isReversed(tokens, s));
   if (spans.length === 0) {
     const onlySearch = legacy.objects.length === 0 && legacy.actions.every((a) => a === "search");
     const at = tokens.findIndex((t) => Object.prototype.hasOwnProperty.call(LONE_WORDS, t));
@@ -430,8 +454,61 @@ function rolesFromTokens(tokens: string[]): ParsedJob {
 }
 
 export function jobOf(q: string): ParsedJob {
-  const raws = q.trim().split(/[^A-Za-z0-9]+/).filter(Boolean);
-  return parseTokens(raws.map((raw) => raw.toLowerCase()), true);
+  const tokens = queryTokens(q);
+  return { ...parseTokens(tokens, true), words: [...new Set(tokens.map(foldToken))] };
+}
+
+const queryTokens = (q: string): string[] => q.trim().split(/[^A-Za-z0-9]+/).filter(Boolean).map((raw) => raw.toLowerCase());
+
+/** 意味を持たない語。落とした語の一覧と、句の端には数えない。 */
+const FILLER = new Set([
+  ...DETERMINERS, ...TOPIC_PREPS, ...STOP, "or", "is", "are", "be", "it", "its", "as", "me", "we", "us", "our", "you", "some", "all", "please", "find",
+  "need", "want", "give", "show", "tell", "using", "use", "via", "that", "which", "what", "how", "can", "do", "does", "best", "cheap", "cheapest",
+]);
+const MAX_PHRASE_WORDS = 5;
+const MAX_UNREAD = 8;
+
+/**
+ * 用途が 1 つも読めない文だけに使う、句の読み。端の飾りの語を落とした並びが 2〜5 語で、意味のある語が 2 つ以上ある時だけ。
+ * 1 語は読まない（joke や osaka が無関係な掲載の説明に当たるため）。動作の文と否定の文も読まない。
+ */
+export function phraseJobOf(q: string): ParsedJob | null {
+  const tokens = queryTokens(q);
+  let start = 0;
+  let end = tokens.length;
+  while (start < end && FILLER.has(tokens[start]!)) start++;
+  while (end > start && FILLER.has(tokens[end - 1]!)) end--;
+  const span = tokens.slice(start, end);
+  if (span.length < 2 || span.length > MAX_PHRASE_WORDS || span.some((t) => NEGATIONS.has(t))) return null;
+  if (span.filter((t) => !FILLER.has(t) && WORD.test(t)).length < 2) return null;
+  const phrase = span.join(" ");
+  return { terms: [phrase], actions: [], objects: [], uses: [], words: [...new Set(tokens.map(foldToken))], phrase };
+}
+
+/** 答えに使わなかった語。飾りの語は数えない。用途の名の中の語と、畳んで用途になった語は使った語。 */
+export function unreadWordsOf(q: string, job: ParsedJob): string[] {
+  const tokens = queryTokens(q);
+  const used = new Set([...job.terms, ...job.uses.flatMap((u) => USE_TOPICS[u.key]?.ask ?? [])].flatMap((t) => t.split(/[ _]/)));
+  const spans = findUseSpans(tokens, reservedTokenPriceIndices(tokens)).filter((s) => job.uses.some((u) => u.key === s.key));
+  const inUse = consumedOf(spans);
+  const out: string[] = [];
+  tokens.forEach((t, i) => {
+    if (inUse.has(i) || used.has(t) || used.has(foldToken(t)) || FILLER.has(t) || t.length < 2 || t.length > 30) return;
+    if (Object.prototype.hasOwnProperty.call(LONE_WORDS, t) && job.uses.some((u) => u.key === LONE_WORDS[t])) return;
+    if (!out.includes(t)) out.push(t);
+  });
+  return out.slice(0, MAX_UNREAD);
+}
+
+/** 文と語を共有する用途の名前（token holders なら token price と token risk）。言い換えの例に使う。 */
+export function closestJobsOf(q: string, not: readonly string[]): string[] {
+  // search・generate などの動作は多くの用途の名に付くので、近さの手がかりにしない。
+  const words = new Set(queryTokens(q).filter((t) => !FILLER.has(t)).map(foldToken).filter((t) => !FIND_ACTIONS.has(t)));
+  const shares = (phrase: string) => phrase.split(/[ _]/).some((w) => words.has(foldToken(w)));
+  return Object.keys(USE_TOPICS)
+    .concat("token price", "weather", "image")
+    .filter((key) => !not.includes(key) && (shares(key) || (USE_TOPICS[key]?.ask ?? []).some(shares)))
+    .slice(0, 4);
 }
 
 export function termsOfJob(q: string): string[] {
@@ -483,3 +560,32 @@ export function termsOfUrl(url: string): string[] {
   const fromHost = tokensFromHost(parsed.hostname);
   return fromHost.slice(0, 2);
 }
+
+/** 同じ条件を通った相手がまだいるか。いる時は、出し方も言う。 */
+export function moreSellers(more: boolean, next: readonly string[] = []): { more_sellers: boolean; more_sellers_note?: string; more_sellers_urls?: string[] } {
+  if (!more) return { more_sellers: false };
+  if (next.length === 0) return { more_sellers: true, more_sellers_note: "Ask again with a higher limit, up to 10, to see them." };
+  return { more_sellers: true, more_sellers_note: "Ask again with a higher limit, up to 10, to see them. more_sellers_urls has the next ones without their verdict, so check one before you pay it.", more_sellers_urls: [...next] };
+}
+
+/** 頼んだ語が 1 つも無い行に付ける。同じ意味の語で当たった行（llm と chat model）もあるので、順位は変えずに、何で当たったかを言う。 */
+export function matchNote(match: readonly string[], terms: readonly string[]): { match_note?: string } {
+  if (match.length > 0) return {};
+  return { match_note: `None of your words is in the URL path or description of this row. It is here for ${terms.length > 0 ? terms.join(", ") : "a related use"}, so read seller_description first.` };
+}
+
+/** 頼んだ文の意味のある語のうち、この掲載の道か説明にある語。順位の理由と、絞り込みに使わなかった語の両方が見える。 */
+export function matchWordsOf(q: string, listing: { url: string; description: string | null }): string[] {
+  const has = new Set([...pathWords(listing.url), ...(listing.description ?? "").toLowerCase().split(/[^a-z0-9]+/)].filter(Boolean).map(foldToken));
+  return [...new Set(queryTokens(q))].filter((t) => !FILLER.has(t) && t.length >= 2 && t.length <= 30 && has.has(foldToken(t))).slice(0, MAX_UNREAD);
+}
+
+/** 用途に読まなかった語のうち、下のどの行の道と説明にも無い語。行にある語は、その行の match が言う。 */
+export function wordsInNoRow(unread: readonly string[], matches: readonly (readonly string[])[]): string[] {
+  const inRows = new Set(matches.flat());
+  return unread.filter((w) => !inRows.has(w));
+}
+
+/** 使わなかった語がある時に、候補より前で言う。候補がその語まで満たすとは限らない。 */
+export const WORDS_NOT_USED_NOTE =
+  "vet402 did not filter by the words in words_not_used, so a seller below may not cover them. match on a row lists your words in its URL path or description.";

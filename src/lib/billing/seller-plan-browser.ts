@@ -294,11 +294,15 @@ export function sellerPlanBrowserPaymentSettled(body: {
 export const SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE =
   "Payment received. The seller plan activates when settlement finishes on Base.";
 
+/** The result is not known yet. Do not say the payment was received, and do not ask for a second signature. */
+export const SELLER_PLAN_SETTLEMENT_CHECKING_MESSAGE =
+  "vet402 is checking this payment on Base. Do not sign again. The seller plan starts when the payment is confirmed.";
+
 /** Pay POST outcome unclear (HTTP failure, empty body, or inconclusive 2xx). Do not imply charged. */
 export const SELLER_PLAN_PAY_STATUS_UNKNOWN_MESSAGE =
   "Payment status unknown. Check status or resend the same payment.";
 
-/** 200 with a grant is complete. charged true without a finished grant keeps the pending sentence. */
+/** 200 with a grant is complete. "Payment received" is said when charged is true. Without that, the payment is being checked. */
 export function sellerPlanBrowserPayResultMessage(body: {
   ok?: boolean;
   charged?: boolean | "unknown";
@@ -306,7 +310,7 @@ export function sellerPlanBrowserPayResultMessage(body: {
   period_end?: string;
 }): string {
   if (body.error === "seller_plan_pending" || body.charged === "unknown") {
-    return SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE;
+    return body.charged === true ? SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE : SELLER_PLAN_SETTLEMENT_CHECKING_MESSAGE;
   }
   if (sellerPlanBrowserPaymentSettled(body)) {
     if (typeof body.period_end === "string") {
@@ -317,7 +321,7 @@ export function sellerPlanBrowserPayResultMessage(body: {
     }
     return sellerPlanGrantAlreadyActiveMessage();
   }
-  return SELLER_PLAN_SETTLEMENT_PENDING_MESSAGE;
+  return SELLER_PLAN_SETTLEMENT_CHECKING_MESSAGE;
 }
 
 export function sellerPlanBrowserPayRequestHeaders(extra?: HeadersInit): Headers {

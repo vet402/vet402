@@ -192,7 +192,7 @@ test("/docs HTML index keeps a title, and JSON callers still get the 308 body", 
 });
 
 test("check-a-seller title and h1 name the question, and the lead stays", () => {
-  assert.equal(CHECK_SELLER.h1, "vet402 checks an x402 seller before your agent pays");
+  assert.equal(CHECK_SELLER.h1, "How to check an x402 API before paying");
   assert.doesNotMatch(CHECK_SELLER.h1, /\bsafe\b/i);
   assert.equal(CHECK_SELLER.title, CHECK_SELLER.h1);
   assert.match(CHECK_SELLER.lead[0] ?? "", /reading the purchases vet402 has made/);

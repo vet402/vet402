@@ -88,7 +88,7 @@ test("flag ON without rails: HTTP gate returns 429 with limit body", async () =>
   assert.equal(res!.status, 429);
   const body = await res!.json();
   assert.equal(body.error, "keyless_daily_limit");
-  assert.equal(body.limit, 100);
+  assert.equal(body.limit, 1000);
   assert.ok(body.get_key_url);
   __setDbForTests(null);
 });

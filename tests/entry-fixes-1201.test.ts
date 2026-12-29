@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { KEYLESS_DAILY_FREE_LIMIT } from "../src/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "../src/lib/keyless-daily/config";
 import {
   signupKeylessDailyLine,
   signupKeylessDailySuccessFragment,
@@ -42,10 +42,10 @@ test("signup wires server daily copy from signupKeylessDailyLine", () => {
   assert.match(page, /signupKeylessDailySuccessFragment/);
   assert.match(client, /keylessDailyNote/);
   assert.match(client, /keylessDailySuccessFragment/);
-  assert.doesNotMatch(client, /KEYLESS_DAILY_FREE_LIMIT/, "client must not hardcode the daily cap");
+  assert.doesNotMatch(client, /KEYLESS_DAILY_(CHECK|MCP)_LIMIT/, "client must not hardcode the daily cap");
 });
 
-test("signup daily helpers use KEYLESS_DAILY_FREE_LIMIT and respect the flag", () => {
+test("signup daily helpers use KEYLESS_DAILY_CHECK_LIMIT_LABEL and respect the flag", () => {
   withEnv({ KEYLESS_DAILY_X402: undefined }, () => {
     assert.equal(signupKeylessDailyLine(), null);
     assert.equal(signupKeylessDailySuccessFragment(), null);
@@ -53,8 +53,8 @@ test("signup daily helpers use KEYLESS_DAILY_FREE_LIMIT and respect the flag", (
   withEnv({ KEYLESS_DAILY_X402: "1" }, () => {
     const line = signupKeylessDailyLine();
     const frag = signupKeylessDailySuccessFragment();
-    assert.ok(line?.includes(String(KEYLESS_DAILY_FREE_LIMIT)));
-    assert.ok(frag?.includes(String(KEYLESS_DAILY_FREE_LIMIT)));
+    assert.ok(line?.includes(KEYLESS_DAILY_CHECK_LIMIT_LABEL));
+    assert.ok(frag?.includes(KEYLESS_DAILY_CHECK_LIMIT_LABEL));
     assertPublicEnglish(line ?? "", "signupKeylessDailyLine");
     assertPublicEnglish(frag ?? "", "signupKeylessDailySuccessFragment");
   });

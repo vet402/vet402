@@ -399,7 +399,7 @@ node src/run.ts refuse    # two sources side by side; refuses before a signature
 node src/run.ts pay       # dry run: fetches the real 402 challenge, signs nothing (no --live)
 ```
 
-**`VOUCH_API_KEY` is not optional for `pay`.** `/decision` answers key-less (60/min per IP, and the first 100 counted calls per IP each UTC day are free), so
+**`VOUCH_API_KEY` is not optional for `pay`.** `/decision` answers key-less (60/min per IP, and the first 1,000 counted calls per IP each UTC day are free), so
 `refuse` is unaffected — measured key-less on 2026-09-08, same `WARN`, same refusal, and so is
 `judge` on a **catalogued** URL (`verdict ALLOW`, `verdict from decision`). But `pay`'s payee is The
 Graph, which is **not** in vet402's catalogue, so its verdict comes from the **payee score** — a keyed
@@ -529,11 +529,11 @@ Two `curl`s tell the whole story (run them against production; the first was mea
 
 ```bash
 # live: expect (.[0] | IN("ALLOW", "WARN", "BLOCK")) and .[1].verdict == "REFUSE" and .[1].reason_codes == ["price_above_ceiling"] and .[2] == false
-RID=$(curl -sL "https://vet402.com/api/v1/resolve?q=https://kronossignals.com/api/v1/price/btc" | jq -r '.resource.resource_id')
+RID=$(curl -sL 'https://vet402.com/api/v1/resolve?q=https://kronossignals.com/api/v1/price/btc' | jq -r '.resource.resource_id')
 # over your ceiling → caller_policy.verdict REFUSE, reason_codes ["price_above_ceiling"]
-curl -sL "https://vet402.com/api/v1/resources/$RID/decision?role=payer&amount_usd=1.5&max_per_tx_usd=1" | jq '.recommendation, .caller_policy'
+curl -sL 'https://vet402.com/api/v1/resources/'"$RID"'/decision?role=payer&amount_usd=1.5&max_per_tx_usd=1' | jq '.recommendation, .caller_policy'
 # no policy query → the body of 2026-09-02, unchanged (no caller_policy key)
-curl -sL "https://vet402.com/api/v1/resources/$RID/decision?role=payer" | jq 'has("caller_policy")'
+curl -sL 'https://vet402.com/api/v1/resources/'"$RID"'/decision?role=payer' | jq 'has("caller_policy")'
 ```
 
 Production answered the first `curl` on 2026-09-07 (HTTP 200, `jq '{recommendation, caller_policy}'`):

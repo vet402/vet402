@@ -154,7 +154,7 @@ test("presign: without verified_terms the SDK falls back to facts.payees and ref
   const res = await handlePresign(post({ challenge: CHALLENGE_V2, url: URL_A, method: "get" }), d);
   const body = (await res.json()) as { accepts: { terms_match: boolean; reason_codes: string[] }[]; resource_url_source: string };
   assert.equal(body.resource_url_source, "body");
-  assert.deepEqual(body.accepts.map((a) => a.reason_codes), [["payee_mismatch"], ["price_unverified"], ["price_unverified"], ["payee_mismatch"]]);
+  assert.deepEqual(body.accepts.map((a) => a.reason_codes), [["evidence_unavailable"], ["price_unverified"], ["price_unverified"], ["payee_mismatch"]], "掲載は Arbitrum。Base の offer には比べる受取先が無い");
   assert.ok(body.accepts.every((a) => a.terms_match === false));
   assert.equal(d.counts.decide, 1, "check 1 回の facts.payees を terms に使う");
 });

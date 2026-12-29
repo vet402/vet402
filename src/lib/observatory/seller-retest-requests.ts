@@ -55,12 +55,13 @@ export function notSellerRetestRequestSourceOnlySql(): SQL {
 }
 
 /**
- * L0 の coverage の回だけ: レーン写し 3 種（evm / keeta / delivery）は候補から外す。
- * seller_retest_request は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。
+ * L0 の coverage の回だけ: レーン写しのうち evm / keeta は候補から外す。
+ * seller_retest_request と vet402_delivery_ledger は paid_purchase_endpoints（ppe JOIN）に載った行だけ通す（settled / settle_claimed の購入があるもの）。
+ * delivery_ledger は 2026-12-29 から。払わない確認の行が無いと、届き続けている出品も l0_unverified_not_probed の WARN のままになる。
  * c1・c2・all と公開掲載数は notSellerRetestRequestSourceSql() のまま。
  */
 export function l0CoverageTierSourceSql(): SQL {
-  return sql`e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE} AND (e.source <> ${SELLER_RETEST_REQUEST_SOURCE} OR ppe.endpoint_id IS NOT NULL)`;
+  return sql`e.source <> ${EVM_LANE_ENDPOINT_SOURCE} AND e.source <> ${KEETA_LANE_ENDPOINT_SOURCE} AND ((e.source <> ${SELLER_RETEST_REQUEST_SOURCE} AND e.source <> ${DELIVERY_LEDGER_ENDPOINT_SOURCE}) OR ppe.endpoint_id IS NOT NULL)`;
 }
 
 /** 依頼表から id で 1 件。無ければ undefined（L0 は誤った形で叩かない）。 */
@@ -1554,6 +1555,46 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     payTo: "0x8BCeFca68E7C4EFCa8610e4F61ef2e0B84743F76",
     expiresOn: "2027-01-26",
     amountUnits: "30000",
+  },
+  // 売り手の申し込み（2026-12-27 UTC・この口は初めての購入）。402 は 2026-12-27 23:53 UTC に未払いで読んだ
+  // （Base USDC の exact 1 つ・extra.name "USD Coin" / version "2"）。申し込みは「引数なし」なので、宣言の例の query は送らない。
+  {
+    id: "tensorust-2026-12-27-rate-move",
+    requestedOn: "2026-12-27",
+    sellerDomain: "prices.tensorust.com",
+    url: "https://prices.tensorust.com/v1/rate-move",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x5f2dAbA9EA8B95d86195412A24F3Ab0168791696",
+    expiresOn: "2027-01-27",
+    amountUnits: "50000",
+    sendDeclaredQuery: false,
+  },
+  // 売り手の申し込み（2026-12-28 UTC）。どちらも 402 は 2026-12-28 23:53 UTC に未払いで読んだ
+  // （Base USDC の exact 1 つ・extra.name "USD Coin" / version "2"）。URL だけを送る。
+  {
+    id: "tensorust-2026-12-28-rate-move-r2",
+    requestedOn: "2026-12-28",
+    sellerDomain: "prices.tensorust.com",
+    url: "https://prices.tensorust.com/v1/rate-move",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x5f2dAbA9EA8B95d86195412A24F3Ab0168791696",
+    expiresOn: "2027-01-28",
+    amountUnits: "50000",
+    sendDeclaredQuery: false,
+  },
+  {
+    id: "receiptscope-2026-12-28-transfers",
+    requestedOn: "2026-12-28",
+    sellerDomain: "receiptscope-check.changteresa313.workers.dev",
+    url: "https://receiptscope-check.changteresa313.workers.dev/v1/transfers?chain=base&tx=0xec2f8758d25e774229273048a61ccf38e6aa783a15a0f02b5afdc4ac1745f133",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xd1e7f6ba2bb6bdf82de4ecec5ad0c56257220761",
+    expiresOn: "2027-01-28",
+    amountUnits: "10000",
+    sendDeclaredQuery: false,
   },
 ];
 

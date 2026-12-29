@@ -54,7 +54,7 @@ jobs:
         id: canary
         env:
           # 2026-12-14: one run calls resources/{id}/decision about 100 times. Without a key the key-less daily
-          # limit (100 per IP per UTC day) stops it part way. With this secret unset the run stays key-less.
+          # limit (100 per IP per UTC day then, 1,000 since 2026-12-28) could stop it part way. With this secret unset the run stays key-less.
           VET402_MONITOR_API_KEY: ${{ secrets.VET402_MONITOR_API_KEY }}
         run: |
           set +e

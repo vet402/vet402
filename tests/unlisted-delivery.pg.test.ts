@@ -194,6 +194,24 @@ if (!TEST_DB) {
       assert.equal(out.delivered_on_network, null);
     });
 
+    await t.test("答えの先頭の文は公開の購入だけで決まり、隠している購入は無い時と同じ", async () => {
+      await resetDb();
+      const front = async (key: string) => {
+        const res = await handleCheck(new Request(`https://vet402.com/api/v1/check?url=${encodeURIComponent(urlFor(key))}&method=POST&network=celo`), deps(), { completeUrl: true });
+        const b = await res.json();
+        return { summary: b.summary, next_action: b.next_action, note: b.note, delivered: b.delivered_on_network };
+      };
+      await mkEndpoint("5a", { network: BASE });
+      const hidden = await mkEndpoint("5h", { network: BASE });
+      await mkSettled(hidden.id, { network: CELO, blindUntil: new Date(Date.now() + 86_400_000) });
+      const shown = await mkEndpoint("5s", { network: BASE });
+      await mkSettled(shown.id, { network: CELO });
+      assert.deepEqual(await front("5h"), await front("5a"));
+      const seen = await front("5s");
+      assert.match(seen.summary.answer, new RegExp(`No verdict for Celo yet\\. vet402 paid this URL there on \\d{4}-\\d{2}-\\d{2} and content came back, to payee ${PAY}\\.$`));
+      assert.equal(seen.next_action, seen.summary.next);
+    });
+
     await t.test("GET だけ聞く・POST 掲載に Celo 購入 → null", async () => {
       await resetDb();
       const postEp = await mkEndpoint("6", { method: "POST", network: BASE });

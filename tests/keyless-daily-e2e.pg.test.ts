@@ -1,6 +1,6 @@
 // WO-2 end to end on a real database: the decision route itself, not only the gate.
 // The CDP facilitator is mocked (no network). Guards the money path and the cap:
-// 100 free then 402, check shares the same count (2026-12-14), nothing that a caller can set skips the cap,
+// 1,000 free then 402, check shares the same count (2026-12-14), nothing that a caller can set skips the cap,
 // one settle per payment, HEAD never pays, MCP has no pay-to-skip.
 // TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55432/vt_wo2
 import { test, mock } from "node:test";
@@ -56,26 +56,27 @@ if (!TEST_DB) {
     });
   }
 
-  async function burnFree(ip: string, n = 100) {
+  async function burnFree(ip: string, n = 1000, pool: "check" | "mcp" = "check") {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { keylessDailyIpHash } = await import("@/lib/api/keyless-callers");
     const { utcDay } = await import("@/lib/api/keyless-week");
-    const hash = await keylessDailyIpHash(ip);
+    const { keylessDailyRowId } = await import("@/lib/keyless-daily/usage");
+    const hash = keylessDailyRowId((await keylessDailyIpHash(ip))!, pool);
     await getDb()!.execute(
       sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${hash}, ${utcDay()}::date, ${n})
           ON CONFLICT (ip_hash, day) DO UPDATE SET count = ${n}`,
     );
   }
 
-  test("decision: 100 answers, then 402 with Base accepts; check is capped by the same count", async () => {
+  test("decision: 1,000 answers, then 402 with Base accepts; check is capped by the same count", async () => {
     await setup();
     const { handleKeylessCheckRoute } = await import("@/lib/api/keyless-check-route");
     const ip = "198.51.100.10";
-    // 100 through the route would also hit the 60/min bucket, so the first 99 are counted directly.
-    await burnFree(ip, 99);
+    // 1,000 through the route would also hit the 60/min bucket, so the first 999 are counted directly.
+    await burnFree(ip, 999);
     const last = await handleKeylessCheckRoute(decisionReq(ip), "rest:decision", verdict);
-    assert.equal(last.status, 200, "the 100th call is free");
+    assert.equal(last.status, 200, "the 1,000th call is free");
     const over = await handleKeylessCheckRoute(decisionReq(ip), "rest:decision", verdict);
     assert.equal(over.status, 402);
     const body = await over.json();
@@ -298,7 +299,7 @@ if (!TEST_DB) {
     const { keylessDailyMcpGate } = await import("@/lib/keyless-daily/gate");
     const { TOOL_NAMES } = await import("@/lib/mcp/tools");
     const ip = "198.51.100.60";
-    await burnFree(ip);
+    await burnFree(ip, 100, "mcp");
     const req = new Request("https://vet402.com/api/mcp", {
       method: "POST",
       headers: { "x-real-ip": ip, "PAYMENT-SIGNATURE": "anything" },

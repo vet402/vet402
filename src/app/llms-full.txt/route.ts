@@ -57,7 +57,9 @@ export function GET(request: NextRequest) {
   const blog = posts
     .map((post) => {
       const note = post.editorsNote ? `\n\n_${post.editorsNote}_\n` : "";
-      return `## ${post.title}\n\nPublished ${post.publishedAt}. Updated ${post.updatedAt}.\nCanonical: ${SITE_URL}/blog/${post.slug}${note}\n\n${post.body.join("\n\n")}`;
+      return `## ${post.title}\n\nPublished ${post.publishedAt}. Updated ${post.updatedAt}.\nCanonical: ${SITE_URL}/blog/${post.slug}${note}\n\n${
+        post.hasBlocks ? `${post.description}\n\nFull text with commands: ${SITE_URL}/blog/${post.slug}.md` : post.body.join("\n\n")
+      }`;
     })
     .join("\n\n---\n\n");
 
@@ -100,7 +102,7 @@ ${blog}
 
 ## Pro
 
-- ${proKeylessOfferSentence()} ${PRO_KEYLESS_PUBLIC_URL}
+- ${proKeylessOfferSentence()} Send a POST to this URL, a GET does not sell it: POST ${PRO_KEYLESS_PUBLIC_URL}
 - ${proUsdcOfferSentence()} ${SITE_URL}${PRO_USDC_DOCS_HREF}
 - ${proUsdcClientCapNote()}
 - Seller plan (POST ${SITE_URL}/api/v1/billing/seller-plan): ${sellerPlanClientCapNote()}
@@ -122,9 +124,9 @@ ${blog}
 - ${SITE_URL}/api/v1/observatory/endpoints/{id}/facts — L0–L2 seller facts, no score, no key
 - ${SITE_URL}/api/v1/census/summary — settlements raw and real side by side, no key
 - ${SITE_URL}/api/v1/observatory/corrections — correction log as JSON, no key; every row readable through page.nextCursor (?cursor=), total counts the rows matching endpoint and reason
-- ${SITE_URL}/api/v1/observatory/export.csv — L1 purchase ledger as CSV, no key; purchase_id joins a row to its correction rows
-- ${SITE_URL}/api/v1/observatory/l0/export.csv — latest public L0 verdict per endpoint as CSV (the data behind the state L0 counts), no key
-- ${SITE_URL}/api/v1/sellers/export.csv — the /sellers classification per active Base listing as CSV (counting by outcome gives the page totals), no key
+- ${SITE_URL}/api/v1/observatory/export.csv (about 8 MB for days=366, do not load into a model): L1 purchase ledger as CSV, no key, purchase_id joins a row to its correction rows
+- ${SITE_URL}/api/v1/observatory/l0/export.csv (about 40 MB, do not load into a model): latest public L0 verdict per endpoint as CSV (the data behind the state L0 counts), no key
+- ${SITE_URL}/api/v1/sellers/export.csv (about 33 MB, do not load into a model): the /sellers classification per active Base listing as CSV (counting by outcome gives the page totals), no key
 - ${SITE_URL}/observatory — L0/L1/L2 register
 
 ## Who builds vet402

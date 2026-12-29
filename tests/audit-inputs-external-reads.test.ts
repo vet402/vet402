@@ -53,6 +53,7 @@ const EXEMPT_FETCH: Readonly<Record<string, string>> = {
   "src/lib/gateway/api.ts": "gatewayRead + readBodyCapped 256KiB（別実装・同等）。",
   "src/lib/keyless-daily/gate.ts": "相手: vet402 自サービス（日次 gate 応答）。",
   "src/lib/keyless-daily/overage-payment.ts": "相手: vet402 自サービス（超過決済応答）。",
+  "src/lib/paid-check/mpp-unused-prepaid.ts": "相手: vet402 自サービス（自分が作った答えの本文。overage-payment.ts から移した1行）。",
   "src/lib/kpi/x402-revenue-reader.ts": "相手: Alchemy JSON-RPC。",
   "src/lib/mail/send.ts": "相手: Resend API。",
   "src/lib/mcp/concordium.ts": "相手: Concordium JSON-RPC。",

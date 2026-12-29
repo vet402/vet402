@@ -1,7 +1,12 @@
 // call=plain_get のときだけ、候補 id で declared_schema を読む（find SQL は変えない）。
 import { sql } from "drizzle-orm";
+import type { DeclaredCallSource } from "@/lib/find/declared-call";
 import type { Db } from "@/lib/find/reads";
 import { uuidArray } from "@/lib/find/pay-with";
+import { publicPurchaseVisible } from "@/lib/observatory/blind";
+import { canonicalNetworkId } from "@/lib/observatory/chains";
+import { deliveredPredicate } from "@/lib/observatory/delivery";
+import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export function declaredSchemaSql(ids: readonly string[]) {
   const idList = uuidArray(ids);
@@ -25,4 +30,87 @@ export async function readDeclaredSchemas(db: Db, observatoryIds: readonly strin
     out.set(String(r.id), (r.declared_schema as unknown) ?? null);
   }
   return out;
+}
+
+/** 答えに載せる出品（多くて 10 件）だけ。宣言と、30 日の配達を網ごとに数えた物。 */
+export type ListingDetail = {
+  declared: DeclaredCallSource;
+  deliveredByNetwork: Record<string, number>;
+  /** 同じ窓で、最後に届いた購入の時刻（ISO 8601 UTC）。 */
+  lastDeliveredAt?: string | null;
+};
+export type ListingDetailReader = (observatoryIds: readonly string[]) => Promise<Map<string, ListingDetail>>;
+
+/** delivered_30d と同じ式・同じ窓・同じ公開の条件で、購入の網ごとに数える（足すと delivered_30d になる）。 */
+export function listingDetailSql(ids: readonly string[], windowDays: number) {
+  const idList = uuidArray(ids);
+  return sql`
+    SELECT e.id::text AS id,
+           d.declared_schema AS declared_schema,
+           d.declared_input AS declared_input,
+           w.delivered_by_network AS delivered_by_network,
+           to_char(w.last_delivered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_delivered_at
+    FROM x402_endpoints e
+    LEFT JOIN LATERAL (
+            SELECT jsonb_object_agg(n.network, n.delivered) AS delivered_by_network, max(n.last_at) AS last_delivered_at
+              FROM (SELECT coalesce(pu.network, 'unknown') AS network, count(*)::int AS delivered, max(pu.attempted_at) AS last_at
+                      FROM x402_l1_purchases pu
+                     WHERE pu.endpoint_id = e.id
+                       AND pu.attempted_at > now() - (${windowDays}::int * interval '1 day')
+                       AND ${sql.raw(publicPurchaseVisible("pu"))}
+                       AND ${sql.raw(deliveredPredicate("pu"))}
+                     GROUP BY 1) n
+    ) w ON true
+    -- 宣言の無い行（vet402 が帳簿から足した行など）は、同じ resource_key・同じ method の別の行の宣言を読む。
+    -- 目録ごとに行が分かれているだけで、同じ売り手の同じ URL の宣言。自分の行が先、次に新しく見た行。
+    LEFT JOIN LATERAL (
+      SELECT s.declared_schema, s.declared_input
+        FROM x402_endpoints s
+       WHERE s.resource_key = e.resource_key
+         AND s.method IS NOT DISTINCT FROM e.method
+         AND s.status = 'active'
+         AND (s.declared_schema IS NOT NULL OR s.id = e.id)
+       ORDER BY (s.declared_schema IS NOT NULL) DESC, (s.id = e.id) DESC, s.last_seen_at DESC NULLS LAST, s.id
+       LIMIT 1
+    ) d ON true
+    WHERE e.id = ANY(${idList})`;
+}
+
+export function deliveredByNetworkOf(raw: unknown): Record<string, number> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw)
+      .map(([network, n]) => [network, Number(n)] as const)
+      .filter(([, n]) => Number.isInteger(n) && n > 0)
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])),
+  );
+}
+
+/** 名指しの網で届いた数。網の綴りの違いは同じ網として足す。 */
+export const deliveredOn = (byNetwork: Readonly<Record<string, number>>, network: string): number =>
+  Object.entries(byNetwork).reduce((sum, [n, count]) => (canonicalNetworkId(n) === canonicalNetworkId(network) ? sum + count : sum), 0);
+
+export async function readListingDetails(db: Db, observatoryIds: readonly string[], windowDays: number): Promise<Map<string, ListingDetail>> {
+  const out = new Map<string, ListingDetail>();
+  if (observatoryIds.length === 0) return out;
+  const raw = await db.execute(listingDetailSql(observatoryIds, windowDays));
+  for (const r of rowsOf(raw)) {
+    out.set(String(r.id), {
+      declared: { declaredSchema: r.declared_schema ?? null, declaredInput: r.declared_input ?? null },
+      deliveredByNetwork: deliveredByNetworkOf(r.delivered_by_network),
+      lastDeliveredAt: typeof r.last_delivered_at === "string" ? r.last_delivered_at : null,
+    });
+  }
+  return out;
+}
+
+/** 宣言を読めなくても、検索と確認の答えは返す。読めなかった時は null（call_with が「読めなかった」と言う）。 */
+export async function listingDetailsOrEmpty(read: ListingDetailReader | null, ids: readonly string[]): Promise<Map<string, ListingDetail> | null> {
+  if (!read || ids.length === 0) return new Map();
+  try {
+    return await read(ids);
+  } catch (error) {
+    logServerErrorSafe("find_listing_details", error);
+    return null;
+  }
 }

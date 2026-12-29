@@ -1,5 +1,5 @@
 // 2026-12-14（特命A）: presign は鍵なしの日の無料枠で数えず、課金もしない（main と同じ）。
-// 1) 同じ IP の count が 100 のときも、101 回目以降の POST /api/v1/check/presign は 200 で、count は 100 のまま。
+// 1) 同じ IP の count が 1,000 のときも、1,001 回目以降の POST /api/v1/check/presign は 200 で、count は 1,000 のまま。
 // 2) SDK の vet402BeforePaymentHook（packages/sdk/src）を本物の presign の route に向けると、使い切った IP でも
 //    BLOCK の売り手と payTo の不一致で止まる（abort）。presign が 402 を返すと、既定の onLookupError "allow" では署名に進んでしまう。
 // Run: TEST_DATABASE_URL=postgresql://localhost/<使い捨て> npx tsx --test --test-force-exit --test-concurrency=1 tests/keyless-daily-presign-uncounted-1214.pg.test.ts
@@ -71,7 +71,7 @@ if (!TEST_DB) {
     } as never;
   }
 
-  test("presign は数えない: count 100 の IP でも 101 回目以降は 200、SDK の hook は BLOCK と payTo の不一致で止まる", async () => {
+  test("presign は数えない: count 1,000 の IP でも 1,001 回目以降は 200、SDK の hook は BLOCK と payTo の不一致で止まる", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     const { setMcpDepsForTest } = await import("@/lib/mcp/deps");
@@ -87,7 +87,7 @@ if (!TEST_DB) {
     __setCheckSellerCacheForTests(((fn: () => Promise<unknown>) => async () => fn()) as never);
     const ip = "198.51.100.150";
     const hash = (await keylessDailyIpHash(ip))!;
-    await db.execute(sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${hash}, ${utcDay()}::date, 100)`);
+    await db.execute(sql`INSERT INTO keyless_daily_usage (ip_hash, day, count) VALUES (${`check:${hash}`}, ${utcDay()}::date, 1000)`);
     try {
       const statuses: number[] = [];
       for (let i = 0; i < 5; i++) {
@@ -101,7 +101,7 @@ if (!TEST_DB) {
         statuses.push(res.status);
       }
       assert.deepEqual(statuses, [200, 200, 200, 200, 200], "presign past the daily count still answers");
-      assert.equal(await readKeylessDailyCount(hash), 100, "presign is not counted");
+      assert.equal(await readKeylessDailyCount(hash, "check"), 1000, "presign is not counted");
 
       const routeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
         const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
@@ -119,8 +119,8 @@ if (!TEST_DB) {
       assert.match(mismatch!.reason, /payee_mismatch/);
       const ok = await hook({ paymentRequired: challenge(URL_OK), selectedRequirements: { payTo: PAY_TO } });
       assert.equal(ok, undefined, "the verified payTo signs");
-      assert.equal(await readKeylessDailyCount(hash), 100, "the hook's presign calls are not counted either");
-      console.log(`#16 presign at count 100: ${statuses.join(",")} count=${await readKeylessDailyCount(hash)} hook block=${block?.abort} mismatch=${mismatch?.abort} (${mismatch?.reason.match(/\(([a-z_]+)\)/)?.[1]}) verified=${ok === undefined ? "sign" : "abort"}`);
+      assert.equal(await readKeylessDailyCount(hash, "check"), 1000, "the hook's presign calls are not counted either");
+      console.log(`#16 presign at count 1000: ${statuses.join(",")} count=${await readKeylessDailyCount(hash, "check")} hook block=${block?.abort} mismatch=${mismatch?.abort} (${mismatch?.reason.match(/\(([a-z_]+)\)/)?.[1]}) verified=${ok === undefined ? "sign" : "abort"}`);
     } finally {
       setMcpDepsForTest(null);
       __setCheckSellerCacheForTests(null);

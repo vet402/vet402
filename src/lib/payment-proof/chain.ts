@@ -3,7 +3,7 @@
 // 確定数（32 / 64）は待たない。成功したレシートがあれば confirmed。
 import { BNB_CAIP2 } from "@/lib/chain/bnb";
 import { payableAssetsOnNetwork } from "@/lib/find/pay-with";
-import { canonicalNetworkId } from "@/lib/observatory/chains";
+import { canonicalNetworkId, chainLabel } from "@/lib/observatory/chains";
 import { TEMPO_CHAIN_ID, TEMPO_USDC_E } from "@/lib/observatory/mpp-payer";
 import { evmVerifyClientFor, receiptMissing, type EvmVerifyClient } from "@/lib/observatory/settlement-verify";
 import { usdcOwnerDelta, createSolanaVerifyRpc, type SolanaTokenBalance, type SolanaVerifyRpc } from "@/lib/observatory/settlement-verify-solana";
@@ -13,7 +13,7 @@ import {
 } from "@/lib/observatory/settlement-verify-stellar";
 import { defaultTempoVerifyClient, TEMPO_TRANSFER_TOPIC, TEMPO_TRANSFER_WITH_MEMO_TOPIC } from "@/lib/observatory/settlement-verify-tempo";
 import { SOLANA_USDC_MINT } from "@/lib/observatory/sol402-payer";
-import { evmChainFor, type EvmPayChain } from "@/lib/observatory/x402-payer";
+import { EVM_PAY_CHAINS, evmChainFor, type EvmPayChain } from "@/lib/observatory/x402-payer";
 import {
   RLUSD_ISSUER,
   XRPL_MAINNET_CAIP2,
@@ -24,7 +24,7 @@ import {
 } from "@/lib/observatory/xrpl402-payer";
 import { readXrplTxResponse } from "@/lib/observatory/settlement-verify-xrpl";
 import { STELLAR_PUBNET_CAIP2 } from "@/lib/observatory/stellar402-payer";
-import { isWellFormedSettlementTx, type SettlementChain } from "@/lib/validation/settlement-tx";
+import { SETTLEMENT_TX_FORMS, isWellFormedSettlementTx, type SettlementChain } from "@/lib/validation/settlement-tx";
 
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const TEMPO_CAIP2 = `eip155:${TEMPO_CHAIN_ID}`;
@@ -49,6 +49,10 @@ export type ChainMovement = {
   ambiguous?: boolean;
   /** 読んだ送金の宛先が 2 つ以上あり、どれが支払いの相手か決まらない。同じ宛先への 2 本は決まる。 */
   recipientUndecided?: boolean;
+  /** Stellar: 同じ宛先への送金が 2 本以上。ambiguous は他の読み手の判定を変えるので使わない。 */
+  severalTransfers?: boolean;
+  /** XRPL: 成功した Payment だが、受け取られた額が答えに無い。 */
+  transferUnread?: boolean;
   /**
    * payer を渡したとき: その財布から出た送金を読めたか。true = 読めた / false = 読める送金はあるが、その財布からの物が無い /
    * null = 言えない（payer なし、読める送金が無い、その財布が読まない資産を動かしている）。
@@ -101,6 +105,28 @@ export function isReadableTx(tx: string, network: Supported): boolean {
   return isWellFormedSettlementTx(tx, settlementChainOf(network));
 }
 
+const CHAIN_NAME = { solana: "Solana", xrpl: "XRP Ledger", stellar: "Stellar" } as const;
+
+/**
+ * invalid_transaction の文。形と例は、検査と同じ表（SETTLEMENT_TX_FORMS）から出す。
+ * 読む網ならその網の形だけ、読めない網の名前なら読む網の全部。呼び手の書いた網の文字は写さない。
+ */
+export function settlementTxMessage(networkRaw: string): string {
+  const say = (names: string, chain: SettlementChain) => `On ${names} it is ${SETTLEMENT_TX_FORMS[chain].form}, for example ${SETTLEMENT_TX_FORMS[chain].example}.`;
+  const head = "transaction must be a transaction id on that chain.";
+  const hit = networkRaw.trim() === "" ? null : classifyPaymentNetwork(networkRaw);
+  if (hit?.kind === "supported") {
+    const n = hit.network;
+    return `${head} ${say(n.kind === "evm" ? n.chain.label : n.kind === "tempo" ? chainLabel(n.caip) : CHAIN_NAME[n.kind], settlementChainOf(n))}`;
+  }
+  const evm = [...EVM_PAY_CHAINS.map((c) => c.label), chainLabel(TEMPO_CAIP2)];
+  return [
+    head,
+    say(`${evm.slice(0, -1).join(", ")} and ${evm.at(-1)}`, "evm"),
+    ...(["solana", "xrpl", "stellar"] as const).map((k) => say(CHAIN_NAME[k], k)),
+  ].join(" ");
+}
+
 /** その網で読む資産の名前。readPaymentOnChain を allAcceptedAssets で呼んだときの範囲。 */
 export function assetsReadOn(network: Supported): string[] {
   if (network.kind === "tempo") return ["USDC.e"];
@@ -125,6 +151,8 @@ export async function readPaymentOnChain(
   const read = await readMovement(network, tx, payer, readers, options);
   if (options?.allAcceptedAssets) return read;
   delete read.recipientUndecided;
+  delete read.severalTransfers;
+  delete read.transferUnread;
   delete read.payerFound;
   return read;
 }
@@ -420,10 +448,10 @@ async function readXrpl(tx: string, payer: string | null, reader: PaymentProofRe
     return { state: "confirmed", block, from: account, to: destination, asset: "XRP", amount: delivered, payerFound };
   }
   const iou = asRec(delivered);
-  if (!iou || !account || !destination) return { ...empty("confirmed", block), payerFound };
+  if (!iou || !account || !destination) return { ...empty("confirmed", block), payerFound, transferUnread: true };
   const currency = typeof iou.currency === "string" ? iou.currency : null;
   const issuer = typeof iou.issuer === "string" ? iou.issuer : null;
-  if (!currency) return { ...empty("confirmed", block), payerFound };
+  if (!currency) return { ...empty("confirmed", block), payerFound, transferUnread: true };
   // 発行者が読めない IOU に正規の発行者を補わない（どの資産か決まらないので null）。
   const asset = !issuer ? null : isRlusdAsset(currency) ? `RLUSD:${issuer}` : `${currency}:${issuer}`;
   let amount: string | null = null;
@@ -451,6 +479,7 @@ async function readStellar(
       asset: read.asset,
       amount: read.amount,
       recipientUndecided: read.recipientUndecided,
+      severalTransfers: read.severalTransfers,
       payerFound: read.payerFound,
     };
   }

@@ -4,6 +4,8 @@
 
 金が結び付いたアカウント（`stripe_customer_id` か `stripe_subscription_id` がある・プランが free でない鍵かアカウント・`prepaid_purchases` がある）は、画面からは消せない（409 `billing_attached`）。この場合と、本人がサポートのメールで頼んだ場合は、運用者が本番の **vouch** DB（neondb ではない）で下の手順を手で流す。Stripe の購読の解約と前払いの残りの扱いは、この手順の外で先に決める。
 
+Pro の USDC の支払いが確定していない間（`payment_authorizations` の `pro_usdc` の行が received・settling・pending・released、または settled でまだ付与していない）も、画面からは消せない（409 `usdc_payment_in_progress`）。再送か 5 分ごとの見回りで成立か失敗に決まれば消せる。手で流す時も、先にこの行が無いことを確かめる。見回りが 1 時間たっても決められない行（チェーンの記録から読めない等。`historicalUnresolved` で数える）は、運営者がその署名の nonce と受取先への着金をチェーンで開いて読み、着金があれば付与か返金を、無ければ失敗を記録してから消す。
+
 `decision_usage_daily` の件数は数字として残す。鍵の行を消す前に、その時点の `owner_relation` を `relation_snapshot` へ写し、`api_key_id` をその鍵だけの新しい uuid に替える。新しい uuid は `api_keys` に無い。消したあとに `owner_relation` を変えても、日次の行の区分は動かない。公開表がまだ固定されていない月では、持ち主を `owner_snapshot`（無ければ置き換えた uuid）で 1 人として数える。固定済みの月は `decision_usage_monthly_published` のまま動かない。`api_usage` はこの手順では書き換えない。
 
 鍵 id は鍵ごとに新しい uuid にする。1 つに寄せると主キー `(day, api_key_id, chain)` がぶつかる。人数は鍵 id ではなく `owner_snapshot` で数える。

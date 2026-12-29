@@ -7,24 +7,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { KEYLESS_DAILY_FREE_LIMIT, OVERAGE_DEFAULT_PRICE_ATOMIC } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT, KEYLESS_DAILY_MCP_LIMIT, OVERAGE_DEFAULT_PRICE_ATOMIC } from "@/lib/keyless-daily/config";
 
 const FILES = [
   "docs/openapi.yaml",
   "data/listings/openapi.json",
-  "packages/mcp-server/README.md",
-  "packages/sdk/README.md",
-  "packages/vet402/README.md",
   "public/llms-full-prose.txt",
 ];
 
+// 2026-12-28: npm に出ている説明文は、枠を分ける前（全部合わせて 100 回）のまま。次の版を出す時に FILES へ戻す。
+// それまでに本文だけ変わったら落ちて、この一覧の見直しを促す。
+const PACKAGE_READMES_AT_OLD_LIMIT = ["packages/mcp-server/README.md", "packages/sdk/README.md", "packages/vet402/README.md"];
+const OLD_LIMIT = 100;
+
 // 日の無料枠を言う形。数の部分だけを取り出す。
 const LIMIT_PATTERNS = [
-  /the first (\d+) calls per IP each UTC day/g,
-  /the first (\d+) decision and seller-check calls per IP each UTC day/g,
-  /the same (\d+) free calls per IP each UTC day/g,
-  /free calls of the IP for the UTC day \((\d+), shared/g,
+  /the first ([\d,]+) calls per IP each UTC day/g,
+  /the first ([\d,]+) decision and seller-check calls per IP each UTC day/g,
+  /the same ([\d,]+) free calls per IP each UTC day/g,
 ];
+/** /check のページと MCP の道具の枠を言う形。 */
+const MCP_LIMIT_PATTERNS = [/free calls of the IP for the UTC day \((\d+), shared/g, /have a separate count of (\d+)/g];
+const num = (s: string) => Number(s.replace(/,/g, ""));
 // 上限を超えた 1 回の値段を言う形（x402 の条件の中）。
 const PRICE_PATTERN = /\$(\d+\.\d+) in USDC on Base/g;
 
@@ -38,7 +42,13 @@ test("静的な公開面の日の無料枠の数と値段は keyless-daily/confi
     let n = 0;
     for (const re of LIMIT_PATTERNS) {
       for (const m of text.matchAll(re)) {
-        assert.equal(Number(m[1]), KEYLESS_DAILY_FREE_LIMIT, `${file}: "${m[0]}"`);
+        assert.equal(num(m[1]), KEYLESS_DAILY_CHECK_LIMIT, `${file}: "${m[0]}"`);
+        n++;
+      }
+    }
+    for (const re of MCP_LIMIT_PATTERNS) {
+      for (const m of text.matchAll(re)) {
+        assert.equal(num(m[1]), KEYLESS_DAILY_MCP_LIMIT, `${file}: "${m[0]}"`);
         n++;
       }
     }
@@ -52,8 +62,17 @@ test("静的な公開面の日の無料枠の数と値段は keyless-daily/confi
   }
   // 照合が空振りしていないこと（openapi の 4 か所を含む）。
   const yaml = readFileSync("docs/openapi.yaml", "utf8");
-  const yamlHits = LIMIT_PATTERNS.reduce((a, re) => a + [...yaml.matchAll(re)].length, 0);
+  const yamlHits = [...LIMIT_PATTERNS, ...MCP_LIMIT_PATTERNS].reduce((a, re) => a + [...yaml.matchAll(re)].length, 0);
   assert.ok(yamlHits >= 4, `openapi.yaml limit statements: ${yamlHits}`);
   assert.ok(prices >= 2, `price statements: ${prices}`);
-  console.log(`#18 static numbers: limit=${KEYLESS_DAILY_FREE_LIMIT} price=${price} statements=${limits} prices=${prices} (${perFile.join(" ")})`);
+  console.log(`#18 static numbers: limit=${KEYLESS_DAILY_CHECK_LIMIT}/${KEYLESS_DAILY_MCP_LIMIT} price=${price} statements=${limits} prices=${prices} (${perFile.join(" ")})`);
+});
+
+test("npm の説明文は次の版まで古い数のまま（変わったら FILES へ戻す）", () => {
+  for (const file of PACKAGE_READMES_AT_OLD_LIMIT) {
+    const text = readFileSync(file, "utf8");
+    const hits = LIMIT_PATTERNS.flatMap((re) => [...text.matchAll(re)]);
+    assert.ok(hits.length > 0, file);
+    for (const m of hits) assert.equal(num(m[1]), OLD_LIMIT, `${file}: "${m[0]}"`);
+  }
 });

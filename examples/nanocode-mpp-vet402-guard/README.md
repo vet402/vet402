@@ -1,6 +1,6 @@
 # Nanocode MPP × vet402 payment guard
 
-This crate wraps Nanocode’s [`Exchange`](https://github.com/nanocodexyz/nanocode/blob/e376d6d/crates/integrations/mpp/src/flow.rs) so **vet402’s key-less seller check** runs immediately before the stock `check_challenge` hook on the MPP payment path.
+This crate wraps Nanocode’s [`Exchange`](https://github.com/nanocodexyz/nanocode/blob/e376d6d/crates/integrations/mpp/src/flow.rs) so **vet402’s key-less seller check** runs immediately before the stock `check_challenge` hook on the MPP payment path. Without a key, the first 1,000 calls per IP each UTC day are free.
 
 ## What it does
 

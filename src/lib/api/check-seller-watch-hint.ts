@@ -22,8 +22,8 @@ export const CHECK_SELLER_WATCH_HINT = {
   url: WATCHLIST_DOCS,
   signupUrl: SIGNUP_URL,
   watchlistPostExample:
-    `curl -s -X POST -H "Authorization: Bearer $VET402_API_KEY" -H "Content-Type: application/json" ` +
-    `${SITE_URL}/api/v1/watchlist -d '{"targetType":"seller","target":"api.example.org"}'`,
+    `curl -s -X POST -H "Authorization: Bearer $VET402_API_KEY" -H 'Content-Type: application/json' ` +
+    `'${SITE_URL}/api/v1/watchlist' -d '{"targetType":"seller","target":"api.example.org"}'`,
   freeSellerHosts: FREE_PLAN_SELLER_CHANGE_ALERTS_LIMIT,
 } as const;
 

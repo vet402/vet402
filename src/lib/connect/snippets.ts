@@ -9,6 +9,7 @@
 //   MCP: src/lib/docs/mcp-page-text.ts (Cursor), src/app/docs/mcp/page.tsx (Claude Code, Claude Desktop, Claude.ai)
 //   Express / Next.js / Hono: packages/middleware/README.md
 // Public English: no we / our / us, no semicolons, no dashes.
+import { keylessMcpDailyNote } from "@/lib/api/keyless-limits";
 import { beforePaySnippets } from "@/lib/find/snippets";
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-page-text";
 import { HOME_PASTE_EXAMPLE_URL, HOME_PASTE_PLACEHOLDER } from "@/lib/site/paste-example-url";
@@ -42,11 +43,11 @@ export type ConnectChoice = {
 };
 
 import { keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
-import { KEYLESS_DAILY_FREE_LIMIT } from "@/lib/keyless-daily/config";
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
 
 const SAMPLE_URL = HOME_PASTE_EXAMPLE_URL;
 const KEYLESS_DECISION = keylessDecisionPerMinute();
-const KEYLESS_LIMITS = `${KEYLESS_DECISION} requests a minute and ${KEYLESS_DAILY_FREE_LIMIT} a day per IP`;
+const KEYLESS_LIMITS = `${KEYLESS_DECISION} requests a minute and ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} a day per IP`;
 
 /** What the seller gate does with its default policy. Shown next to every seller snippet. */
 export const SELLER_GATE_DEFAULT_SENTENCE =
@@ -57,7 +58,7 @@ const keylessCheck = beforePaySnippets(SAMPLE_URL);
 /** REST check on /connect (same one-liner as /memo before-pay snippets). */
 export const CONNECT_KEYLESS_CHECK_CURL =
   keylessCheck.find((s) => s.id === "curl")?.code ??
-  `curl -s "https://vet402.com/api/v1/check?url=${encodeURIComponent(SAMPLE_URL)}"`;
+  `curl -s 'https://vet402.com/api/v1/check?url=${encodeURIComponent(SAMPLE_URL)}'`;
 
 /** SDK check on /connect (same call pattern as /memo). */
 export const CONNECT_KEYLESS_SDK =
@@ -71,7 +72,7 @@ export const VET402_PAY_VERSION = "0.1.13";
 export const CONNECT_MCP: ConnectStack = {
   stack: "MCP",
   intro:
-    "Cursor: put this line in .cursor/mcp.json. Claude Code: claude mcp add --transport http vet402 https://vet402.com/mcp. Claude Desktop and Claude.ai add a custom connector in Settings, Connectors with the URL https://vet402.com/mcp. No key.",
+    "Cursor: put this line in .cursor/mcp.json. Claude Code: claude mcp add --transport http vet402 https://vet402.com/mcp. Claude Desktop and Claude.ai add a custom connector in Settings, Connectors with the URL https://vet402.com/mcp. No key." + keylessMcpDailyNote(),
   code: MCP_DOCS_CONNECT_CURSOR,
   packages: [],
 };
@@ -82,8 +83,8 @@ const BUY: ConnectStack[] = [
     intro:
       `Look up the URL, then read the decision for its resource_id. Needs jq. Works without a key at ${KEYLESS_LIMITS}. When RESOURCE_ID is null, vet402 has no record of the URL.`,
     code: [
-      `RESOURCE_ID=$(curl -s --get --data-urlencode "q=${SAMPLE_URL}" https://vet402.com/api/v1/resolve | jq -r .resource.resource_id)`,
-      `curl -s "https://vet402.com/api/v1/resources/$RESOURCE_ID/decision?role=payer"`,
+      `RESOURCE_ID=$(curl -s --get --data-urlencode 'q=${SAMPLE_URL}' 'https://vet402.com/api/v1/resolve' | jq -r .resource.resource_id)`,
+      `curl -s 'https://vet402.com/api/v1/resources/'"$RESOURCE_ID"'/decision?role=payer'`,
     ].join("\n"),
     packages: [],
   },

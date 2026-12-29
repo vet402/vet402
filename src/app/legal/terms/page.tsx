@@ -684,7 +684,13 @@ export default async function TermsPage() {
             <span>Paid subscriptions</span>
           </h2>
           <p>
-            Paid plans raise the monthly lookup quota on the score API. Paid plans are for business use,
+            Paid plans raise the monthly lookup quota for API calls made with your key. A decision on one
+            listing uses one lookup, and a batch check uses one lookup for each URL it accepts. The calls
+            that use the quota are listed under &quot;When you need a key&quot; on the{" "}
+            <a className="doc-link" href="/connect">
+              Connect page
+            </a>
+            . Paid plans are for business use,
             and where consumer law applies, it prevails. They are billed after an API key exists, from
             the dashboard, in US dollars via Stripe. Public pages — the observatory and the payee lookup —
             stay free and do not require a key.
@@ -729,7 +735,8 @@ export default async function TermsPage() {
             managed in the portal by Stripe, not by vet402. Billing itself sends you nothing from
             vet402. The service does send email in other places — record-change notifications you
             asked for, replies about a dispute, the forwarding of a record dispute sent from the form on a
-            record page to vet402&apos;s support inbox, one reminder about an unused API key, and notices to a
+            record page to vet402&apos;s support inbox, a message with a sample call when an API key is created or
+            replaced, one reminder about an unused API key, and notices to a
             seller before vet402 publishes results that name it — which is why Resend is named as a subprocessor in{" "}
             <a className="doc-link" href="/legal/privacy">
               the privacy policy
@@ -807,9 +814,10 @@ export default async function TermsPage() {
               for cash, except where applicable law requires.
             </p>
             <p>
-              <strong>Order of use.</strong> Monthly quota is always spent first. Prepaid credits are
-              used only after the monthly quota for that account is exhausted. Expired packs are not
-              used.
+              <strong>Order of use.</strong> On the Free plan, free daily decision calls are used first, then
+              the monthly quota. On the other plans, the monthly quota is used first. Prepaid credits are used last,
+              after the free daily decision calls (Free plan) and the monthly quota are exhausted for that account.
+              Expired packs are not used.
             </p>
           </section>
         )}

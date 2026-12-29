@@ -29,14 +29,15 @@ test("no daily sentence while the flag is off", () => {
   });
 });
 
-test("flag on: states the 100 free calls per UTC day and the default price", () => {
+test("flag on: states the two free counts per UTC day and the default price", () => {
   withEnv({ KEYLESS_DAILY_X402: "1", X402_OVERAGE_PRICE_ATOMIC: undefined }, () => {
     const s = keylessDailySentence();
     assert.ok(s);
-    assert.match(s, /first 100 calls per IP each UTC day/);
+    assert.match(s, /first 1,000 calls per IP each UTC day are free on \/api\/v1\/check, \/api\/v1\/decision and \/api\/v1\/resources\/\{id\}\/decision, counted together\./);
+    assert.match(s, /The \/check page and every MCP tool except check_x402_seller have a separate count: the first 100 per IP each UTC day/);
+    assert.match(s, /With an API key on the Free plan, the first 1,000 decision calls per account each UTC day are free, and later ones draw on the monthly quota\./);
     assert.match(s, /\/api\/v1\/resources\/\{id\}\/decision/);
-    // 2026-12-14: /check とそのページは同じ枠。presign・resolve・check_x402_seller は数えない。/check は x402 の Base だけ。
-    assert.match(s, /seller checks on \/api\/v1\/check and the \/check page/);
+    // 2026-12-14: /check とそのページは2026-12-28 から別の枠。presign・resolve・check_x402_seller は数えない。/check は x402 の Base だけ。
     assert.match(s, /\/api\/v1\/check takes x402 on Base,/);
     assert.match(s, /presign scan, \/api\/v1\/resolve and check_x402_seller are not counted/);
     assert.doesNotMatch(s, /stay free/);

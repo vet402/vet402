@@ -141,7 +141,7 @@ test("/check の 402 は MPP を出さず、MPP の支払いも受けない。de
   const cb = await check402.json();
   assert.equal(cb.accepts.length, 1);
   assert.equal(cb.accepts[0].network, "eip155:8453");
-  assert.match(cb.message, /^Free key-less seller checks \(\/api\/v1\/check and the \/check page\)/);
+  assert.match(cb.message, /^Free key-less seller checks \(\/api\/v1\/check\)/);
   assert.match(cb.resource.description, /^One key-less seller check/);
   const db = await decision402.json();
   assert.match(db.message, /^Free keyless decisions for this IP/);

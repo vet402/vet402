@@ -18,7 +18,7 @@ export const LOCAL_MCP_JSON = `{
   }
 }`;
 
-const REST_FIND = `curl -s "https://vet402.com/api/v1/find?q=web%20search&call=plain_get&max_usd=0.05&pay_network=base&pay_asset=USDC"`;
+const REST_FIND = `curl -s 'https://vet402.com/api/v1/find?q=web%20search&call=plain_get&max_usd=0.05&pay_network=base&pay_asset=USDC'`;
 
 /** The TypeScript snippet of /connect. tests/connect-snippet-runs-1223.test.ts runs it as written. */
 function sdkSnippet(): string {

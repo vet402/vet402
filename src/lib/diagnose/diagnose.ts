@@ -6,14 +6,14 @@ import { pinnedFetch } from "@/lib/net/pinned-fetch";
 import { readBodyCapped } from "@/lib/net/read-capped";
 import { safeFetch, UnsafeTargetError, type SafeFetchOptions } from "@/lib/net/safe-fetch";
 import { resolve } from "@/lib/resolve/lookup";
-import { challengeAcceptsForPay, judgeChallenge, type DiagnoseBody, type DiagnoseCatalog, type JudgeInput } from "./judge";
+import { challengeAcceptsForPay, headerChallenge, judgeChallenge, type DiagnoseBody, type DiagnoseCatalog, type JudgeInput } from "./judge";
 import type { ParsedAccept } from "./parse";
 import { parseChallengeText } from "./parse";
 import { readReadiness, type Readiness } from "./readiness";
 
 export const DIAGNOSE_BODY_CAP_BYTES = 64 * 1024;
 export const DIAGNOSE_TIMEOUT_MS = 10_000;
-const UA = "vet402-diagnose/1.0 (+https://vet402.com/docs/api)";
+export const DIAGNOSE_UA = "vet402-diagnose/1.0 (+https://vet402.com/docs/api)";
 
 export type { DiagnoseBody, DiagnoseCatalog, JudgeInput, QuotedAccept, RecommendedAccept } from "./judge";
 export { judgeChallenge } from "./judge";
@@ -23,6 +23,8 @@ type FetchImpl = NonNullable<SafeFetchOptions["fetchImpl"]>;
 export type DiagnoseLiveInput = {
   url: string;
   method?: string;
+  /** 払う網（CAIP-2）。 */
+  network?: string;
   fetchImpl?: FetchImpl;
   resolve?: AddressResolver;
   now?: () => Date;
@@ -71,6 +73,7 @@ export async function diagnoseLive(input: DiagnoseLiveInput): Promise<DiagnoseLi
     requestedUrl: input.url,
     method,
     now: now(),
+    ...(input.network ? { network: input.network } : {}),
   });
 
   try {
@@ -82,7 +85,7 @@ export async function diagnoseLive(input: DiagnoseLiveInput): Promise<DiagnoseLi
           method,
           headers: {
             accept: "application/json",
-            "user-agent": UA,
+            "user-agent": DIAGNOSE_UA,
             ...(method === "POST" ? { "content-type": "application/json" } : {}),
           },
           body: method === "POST" ? "{}" : undefined,
@@ -104,11 +107,12 @@ export async function diagnoseLive(input: DiagnoseLiveInput): Promise<DiagnoseLi
     const catalog = await loadCatalog(input, method);
     let readiness: Record<string, Readiness> | undefined;
     if (response.status === 402) {
-      const parsed = parseChallengeText(bodyText);
-      if (parsed?.versionOk) {
+      // 判定はヘッダの提示を使うことがあるので、受け取りの口座は本文とヘッダの両方の分を読む。
+      const offers = [headerChallenge(response.headers).parsed, parseChallengeText(bodyText)].flatMap((c) => (c?.versionOk ? c.accepts : []));
+      if (offers.length > 0) {
         try {
           readiness = await readReadiness({
-            accepts: parsed.accepts,
+            accepts: offers,
             fetchImpl,
             resolve: resolveHost,
             signal: controller.signal,
@@ -126,6 +130,8 @@ export async function diagnoseLive(input: DiagnoseLiveInput): Promise<DiagnoseLi
       bodyText,
       catalog,
       readiness,
+      // 先頭の BOM（3 バイト）は文字列にする時に落ちる。
+      bodyCut: Buffer.byteLength(bodyText) >= DIAGNOSE_BODY_CAP_BYTES - 3,
     };
     return {
       ok: true,

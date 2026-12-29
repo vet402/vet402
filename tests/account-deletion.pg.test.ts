@@ -220,3 +220,32 @@ test("鍵の無い持ち主は not_found（何も消さない）", async (t) => 
   assert.deepEqual(await deleteAccountForOwner("33333333-3333-4333-8333-333333333333"), { status: "not_found" });
   assert.equal(await count("accounts"), 2);
 });
+
+// ---- Pro の USDC の支払いが確定していない間は消せない（2026-12-28 まとめ 2） ----
+
+test("確定していない USDC の支払いがある間は何も消さず usdc_payment_in_progress。決まれば消せる", async (t) => {
+  if (!reachable) return t.skip("no Postgres (set TEST_DATABASE_URL)");
+  await sql!.unsafe(`CREATE TABLE payment_authorizations (nonce text PRIMARY KEY, product text NOT NULL, binding_kind text NOT NULL,
+    binding_value text NOT NULL, state text NOT NULL, fulfilled_at timestamptz)`);
+  try {
+    const put = (nonce: string, state: string, over: Record<string, string> = {}) =>
+      sql!`INSERT INTO payment_authorizations ${sql!({ nonce, state, product: "pro_usdc", binding_kind: "account", binding_value: OWNER, ...over })}`;
+    // 他人の支払い・口座に結び付かない支払い・決まった支払いは止めない（最後に消せることで確かめる）。
+    await put("other", "pending", { binding_value: OTHER_OWNER });
+    await put("target", "pending", { product: "paid_check", binding_kind: "target" });
+    await put("failed", "failed");
+    await put("done", "settled", { fulfilled_at: new Date().toISOString() });
+    for (const state of ["received", "settling", "pending", "released", "settled"]) {
+      await put("open", state);
+      assert.deepEqual(await deleteAccountForOwner(OWNER), { status: "usdc_payment_in_progress" }, state);
+      assert.equal(await count("accounts", `id = '${OWNER}'`), 1, state);
+      assert.equal(await count("api_keys", `user_id = '${OWNER}'`), 2, state);
+      assert.equal(await count("decision_usage_daily", `api_key_id = '${KEY_A}'`), 2, state);
+      assert.equal(await count("trust_events", `api_key_id = '${KEY_A}'`), 1, state);
+      await sql!`DELETE FROM payment_authorizations WHERE nonce = 'open'`;
+    }
+    assert.equal((await deleteAccountForOwner(OWNER)).status, "deleted");
+  } finally {
+    await sql!`DROP TABLE payment_authorizations`;
+  }
+});

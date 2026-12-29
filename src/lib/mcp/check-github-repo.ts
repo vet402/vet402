@@ -7,13 +7,15 @@
 // vet402 の障害（503）には数えない（state.unavailable を立てない）。
 // DB に書かない。公開の記録・売り手の判定には影響しない。
 // ============================================================
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { ToolRegistrar } from "./register";
 import { z } from "zod";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { checkRepo, resolveRepo, type RepoCheck, type RepoCheckDeps, type RepoSkipReason } from "@/lib/seller-repo/check";
 import { RepoReadError, type ResolvedRepo } from "@/lib/seller-repo/github";
 import { parseRepoTarget } from "@/lib/seller-repo/target";
 import { safeExcerpt, safeRepoText, safeVersion } from "@/lib/seller-repo/excerpt";
+import { completeHttpsUrl } from "@/lib/ids/url-text";
+import { listRequired } from "./required-args";
 import { ERROR_TEXT, INPUT_TEXT, OUTPUT_TEXT, TOOL_TEXT } from "./text";
 
 export const CHECK_GITHUB_REPO_TOOL = "check_github_repo" as const;
@@ -29,7 +31,8 @@ export const checkGithubRepoInput = z
     ref: z.string().max(400).optional().describe(INPUT_TEXT.repo_ref),
     path: z.string().max(400).optional().describe(INPUT_TEXT.repo_path),
   })
-  .strict();
+  .strict()
+  .meta(listRequired("url"));
 
 const count = z.number().int().min(0);
 
@@ -387,7 +390,7 @@ export async function runCheckGithubRepo(
   has: HasInstructions,
 ): Promise<ToolResult> {
   if (!args.url?.trim()) return fail("invalid_repo_url");
-  const target = parseRepoTarget(args);
+  const target = parseRepoTarget({ ...args, url: completeHttpsUrl(args.url) });
   if ("error" in target) return fail(target.error);
   try {
     const repo = await resolveRepo(target, deps);
@@ -406,7 +409,7 @@ export async function runCheckGithubRepo(
   }
 }
 
-export function registerCheckGithubRepoTool(server: McpServer, deps: CheckGithubRepoDeps | undefined, has: HasInstructions): void {
+export function registerCheckGithubRepoTool(server: ToolRegistrar, deps: CheckGithubRepoDeps | undefined, has: HasInstructions): void {
   const text = TOOL_TEXT.check_github_repo;
   server.registerTool(
     CHECK_GITHUB_REPO_TOOL,

@@ -354,7 +354,7 @@ test("x402: the answer failing after verify settles nothing", async () => {
   }
 });
 
-test("MPP: the answer failing leaves the signature unused", async () => {
+test("MPP: the answer failing keeps a refund and takes no answer slot", async () => {
   delete process.env.PAID_CHECK_BASE_PAYTO;
   process.env.PAID_CHECK_SOLANA_RECIPIENT = SOL_RECIPIENT;
   process.env.MPP_SECRET_KEY = MPP_SECRET;
@@ -363,15 +363,23 @@ test("MPP: the answer failing leaves the signature unused", async () => {
   const req = new NextRequest(`https://vet402.com/api/v1/paid/check?url=${encodeURIComponent(SELLER)}`, {
     headers: { Authorization: credential("sig-throw") },
   });
-  await assert.rejects(
-    handlePaidCheck(req, {
-      handleCheck: async () => {
-        throw new Error("db down");
-      },
-      mppVerifyDeps: () => m.deps,
-      recordOverage: async () => assert.fail("no ledger row"),
-    }),
-  );
+  const kept: { signature: string; amountAtomic: string; reason: string }[] = [];
+  const res = await handlePaidCheck(req, {
+    handleCheck: async () => {
+      throw new Error("db down");
+    },
+    mppVerifyDeps: () => m.deps,
+    recordOverage: async () => assert.fail("no ledger row"),
+    keepUnusedPrepaid: async (row) => {
+      kept.push(row);
+      return true;
+    },
+  });
+  assert.equal(res.status, 503);
+  const body = await res.json();
+  assert.equal(body.charged, false);
+  assert.equal(body.prepaid.refund, "on_request");
+  assert.deepEqual(kept.map((k) => [k.signature, k.amountAtomic, k.reason]), [["sig-throw", "2000", "error"]]);
   assert.deepEqual(m.claims, [], "claimed only after an answer is ready");
 });
 
@@ -421,7 +429,8 @@ test("too slow: past the settle deadline nothing is settled or claimed", async (
       { nowMs: () => t },
     );
     assert.equal(res.status, 503);
-    assert.equal((await res.json()).charged, false);
+    // 2026-12-28 まとめ 2: 支払いの行を持たない経路では、取られていないと言い切らない。
+    assert.equal((await res.json()).charged, "unknown");
     assert.equal(fx.calls.filter((c) => c.path.endsWith("/settle")).length, 0);
   } finally {
     fx.restore();

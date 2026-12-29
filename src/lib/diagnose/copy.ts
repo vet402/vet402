@@ -45,6 +45,18 @@ export type Verdict = (typeof VERDICTS)[number];
 export const DIAGNOSE_ALLOW_DOC =
   "This verdict reads the 402 only. For the purchase record, use GET /api/v1/check.";
 
+/** 答えの先頭に置く: 何を調べた答えか。verdict の語は判定の口と同じなので、値より先に読めるようにする。 */
+export const DIAGNOSE_WHAT_THIS_CHECKED =
+  "The format of one unpaid 402 response. ALLOW here means the format passed. WARN means vet402 could read an offer, and format.why names what to look at. " +
+  "BLOCK means vet402 found no offer it can recommend, and format.why names the reason. None of the three is a verdict that this URL is safe to pay.";
+
+/** 購入の記録は読んでいないことと、その読み先。 */
+export function diagnosePaymentRecordText(catalog: { listed: boolean; check_url: string | null } | null): string {
+  if (catalog?.check_url) return `Not read for this answer. The verdict there is about past purchases, so it can differ from this one. What happened when vet402 paid is at ${catalog.check_url}`;
+  if (catalog) return "vet402 found no listing for this URL and method, so there is no paid test to show.";
+  return "Not read for this answer. For the purchase record, use GET /api/v1/check.";
+}
+
 export type CheckStatus = "pass" | "warn" | "fail" | "info";
 
 const FIX: Record<CheckId, Partial<Record<CheckStatus, string>>> = {
@@ -57,8 +69,9 @@ const FIX: Record<CheckId, Partial<Record<CheckStatus, string>>> = {
     fail: "vet402 could not read an x402 v1 or v2 challenge. Return x402Version 1 or 2 and at least one accept.",
   },
   header_body: {
-    pass: "vet402 found the header and the body agree, or only one of them was sent.",
-    fail: "vet402 found the header and the body disagree. Send the same scheme, amount, asset, network, payTo, and resource in both.",
+    pass: "vet402 found the header and the body agree, or only one of them was sent. The body may list fewer offers than the header.",
+    warn: "vet402 could not read the whole body because it is longer than 64 KB, so it did not compare the body with the header.",
+    fail: "vet402 found the header and the body disagree. Every offer in the body must also be in the header, with the same scheme, amount, asset, network, payTo, and resource.",
   },
   resource_url: {
     pass: "vet402 found the resource URL matches the URL you asked about.",
@@ -102,6 +115,11 @@ const FIX: Record<CheckId, Partial<Record<CheckStatus, string>>> = {
     fail: "vet402 found the recipient account inactive or missing a trust line. Activate the account and open the trust line before asking for payment.",
   },
 };
+
+/** 402 の resource がクエリだけ違う時。仕様は一致を求めておらず、公式のクライアントは値を写すだけなので、止めずに言う。 */
+export const RESOURCE_QUERY_FIX =
+  "vet402 found that the resource URL differs from the URL you asked about in its query string. The host and the path are the same. Set resource to the URL the client called.";
+export const RESOURCE_QUERY_STEP = "Set the resource URL to the URL the client called, with its query string.";
 
 export const SKIP_NOT_402 = "vet402 skipped this check because the response was not HTTP 402.";
 export const SKIP_UNREADABLE = "vet402 skipped this check because the 402 was not a readable x402 challenge.";

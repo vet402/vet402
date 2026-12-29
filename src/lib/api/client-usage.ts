@@ -68,6 +68,8 @@ export const DISCOVERY_USAGE_ROUTES = [
   "discovery:llms-full-txt",
   "discovery:well-known-x402",
 ] as const;
+/** 2026-12-28: https://vet402.com/https://… の文字の答え（src/app/check/text/route.ts）。中身は rest:check と同じで、入口だけ分けて数える。 */
+export const URL_PREFIX_USAGE_ROUTE = "rest:url-prefix" as const;
 export type McpUsageRoute = (typeof MCP_USAGE_ROUTES)[number];
 export type ClientUsageRoute =
   | "resolve"
@@ -76,6 +78,7 @@ export type ClientUsageRoute =
   | "rest:decision"
   | "rest:presign"
   | "rest:find"
+  | typeof URL_PREFIX_USAGE_ROUTE
   | "rest:price_reference"
   | "paid:find"
   | typeof SAFEPAY_USAGE_ROUTE
@@ -208,7 +211,7 @@ export const KEYLESS_DAILY_LIMIT_CLIENT = "keyless_daily_limit";
 export const KEYLESS_LIMIT_REF_KEY_CLIENT = "keyless_limit_ref_key";
 /**
  * 2026-12-14: 鍵なしの日の無料枠をその UTC 日に使い切った呼び手の数（呼び手 1 人 1 日に 1 回。無料の最後の 1 回を数えた時）。
- * route はその最後の 1 回の口。IP・ip_hash は持たない。週の表で keyless_caller_daily の 100 超えの数と並べる（食い違いを見る）。
+ * route はその最後の 1 回の口。IP・ip_hash は持たない。週の表で keyless_caller_daily の上限超えの数と並べる（食い違いを見る）。
  */
 export const KEYLESS_DAILY_LIMIT_REACHED_CLIENT = "keyless_daily_limit_reached";
 /** 日の無料枠を使い切った呼び手が、同じ UTC 日に上限の後の 1 回払いを settle した回数（呼び手ごとに日に 1 回まで）。公開の数には出さない。 */

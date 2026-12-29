@@ -2,14 +2,15 @@
 // BUCKET_ROWS、COPIED_PROSE、INTEGRITY_ABSTRACT、renderCheckASellerMarkdown、renderSellerReputationApiMarkdown、renderTrustScoreMarkdown、renderAgentPaymentSafetyMarkdown、renderGlossaryMarkdown、ほか 4 個 を export する。
 // 入口: BUCKET_ROWS、COPIED_PROSE、INTEGRITY_ABSTRACT、renderCheckASellerMarkdown、renderSellerReputationApiMarkdown、renderTrustScoreMarkdown、renderAgentPaymentSafetyMarkdown、renderGlossaryMarkdown、renderIntegrityMarkdown、renderStatisticsMarkdown、renderErc8004Markdown、renderMethodologyMarkdown。
 // ============================================================
-import { CHECK_SELLER, GUIDE_UPDATED } from "@/components/site/x402-answers";
+import { keylessMcpDailyNote } from "@/lib/api/keyless-limits";
+import { CHECK_SELLER } from "@/components/site/x402-answers";
 import { GLOSSARY } from "@/app/x402/glossary/page";
 import { ERC8004_FAQ, ERC8004_PAGE_DESCRIPTION, ERC8004_TERMS } from "@/app/erc-8004/page";
 import { DOES_NOT_TEXT, L1_USER_AGENT } from "@/app/integrity/page";
 import { integrity13Active } from "@/lib/integrity/integrity-copy";
 import { integrityTermsAt } from "@/lib/integrity/integrity-page-terms";
 import { publishedDecisionRulesVersion } from "@/lib/decision/rules-text";
-import { CHECK_SELLER_SECTIONS } from "@/lib/x402/check-a-seller-sections";
+import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_SECTIONS, CHECK_SELLER_STEPS, CHECK_SELLER_UPDATED } from "@/lib/x402/check-a-seller-sections";
 import { SELLER_REPUTATION_API, SELLER_REPUTATION_CHECK_FIELDS, SELLER_REPUTATION_API_PUBLISHED } from "@/lib/x402/seller-reputation-sections";
 import { TRUST_SCORE_PAGE, TRUST_SCORE_PUBLISHED } from "@/lib/x402/trust-score-sections";
 import {
@@ -39,6 +40,7 @@ import {
 } from "@/lib/observatory/erc8004-page";
 import { ERC8004_INDEXED_CHAIN } from "@/lib/observatory/erc8004-match";
 import { publicChainLabel } from "@/lib/observatory/chains";
+import { deliveryShareNoteMarkdown } from "@/lib/observatory/delivery-share-note";
 import { SITE_URL } from "@/lib/site-url";
 import { citeAs, DATA_LICENSE_URL } from "@/lib/seo";
 import { BUCKET_DOCS, SELLER_CONFIRM_DAYS, ATTRIBUTION_REVIEW_NOTE, type Bucket } from "@/lib/sellers/fix-modes";
@@ -96,7 +98,17 @@ export function renderCheckASellerMarkdown(): string {
   const lines = [
     `# ${s.h1}`,
     "",
-    ...s.lead.map((p) => p),
+    s.lead[0]!,
+    "",
+    ...CHECK_SELLER_STEPS.map((step, i) => `${i + 1}. ${step}`),
+    "",
+    "```sh",
+    CHECK_SELLER_COMMAND,
+    "```",
+    "",
+    CHECK_SELLER_COMMAND_NOTE,
+    "",
+    ...s.lead.slice(1),
     "",
     `## 1. ${CHECK_SELLER_SECTIONS.checkByUrl.title}`,
     CHECK_SELLER_SECTIONS.checkByUrl.body,
@@ -114,7 +126,7 @@ export function renderCheckASellerMarkdown(): string {
     CHECK_SELLER_SECTIONS.compareTerms.body,
     "",
     `Canonical HTML: ${SITE_URL}${s.path}`,
-    `Updated: ${GUIDE_UPDATED}`,
+    `Updated: ${CHECK_SELLER_UPDATED}`,
   ];
   return lines.join("\n");
 }
@@ -337,7 +349,7 @@ export async function renderStatisticsMarkdown(): Promise<string> {
   } else {
     lines.push("No counts in this read.");
   }
-  lines.push("", "## 2. By chain", "", STAT_DEFINITIONS.byChain, "");
+  lines.push("", deliveryShareNoteMarkdown("/x402/statistics"), "", "## 2. By chain", "", STAT_DEFINITIONS.byChain, "");
   const rows = stats?.l1.byChain ?? [];
   if (live && rows.length > 0) {
     lines.push("| Chain | attempts | settled | delivered |", "| --- | ---: | ---: | ---: |");
@@ -417,7 +429,7 @@ export async function renderErc8004Markdown(): Promise<string> {
   lines.push(
     "## Check one agent",
     "",
-    "GET /api/v1/erc8004/check reads one Reputation Registry feedback on Base, fetches its feedbackURI, and re-reads the payment evidence on-chain. It needs no key. The same check is the MCP tool check_8004_agent. API reference: " + `${SITE_URL}/docs/api`,
+    "GET /api/v1/erc8004/check reads one Reputation Registry feedback on Base, fetches its feedbackURI, and re-reads the payment evidence on-chain. It needs no key. The same check is the MCP tool check_8004_agent." + keylessMcpDailyNote() + " API reference: " + `${SITE_URL}/docs/api`,
     "",
     "## Sources",
     "",

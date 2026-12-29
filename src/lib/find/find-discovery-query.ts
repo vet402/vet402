@@ -31,6 +31,14 @@ export function allowedFindQueryKeys(searchParams: URLSearchParams): readonly st
   return [...FIND_QUERY_BASE, ...payCall];
 }
 
+/**
+ * GET /api/v1/find が読む名前の全部。400 の allowed・断る条件・引数の案内が、この 1 つを読む。
+ * 発見の絞り込み（protect_supported・capability_tags）は、使える時か、送られた時だけ入る。
+ */
+export function freeFindQueryKeys(searchParams: URLSearchParams): string[] {
+  return [...new Set([...allowedFindQueryKeys(searchParams), ...PAY_WITH_QUERY_KEYS, ...CALL_FILTER_QUERY_KEYS, "limit", "explain"])];
+}
+
 export type FindDiscoveryOptions = {
   /** Blend flag on: Protect-aware ranking and P1-4 alternative fields (spec §3.1(c)). */
   extended: boolean;

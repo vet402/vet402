@@ -3,6 +3,7 @@
 // 入口: KEY_STATUS_HEADER、keyStatusHeaderValue、handleKeylessCheckRoute。
 // ============================================================
 import { NextRequest } from "next/server";
+import { notCheckedSummary, type NotCheckedReason } from "@/lib/answer-summary/not-checked";
 import { handleCheck } from "@/lib/api/check-handler";
 import {
   isKeylessRequest,
@@ -16,6 +17,7 @@ import { rateLimitPolicyHeader } from "@/lib/api/ip-rate-limit";
 import { checkIpRateLimitedNextStep } from "@/lib/api/next-step";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { readBodyCapped } from "@/lib/net/read-capped";
 import { mcpDeps } from "@/lib/mcp/deps";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
@@ -24,7 +26,7 @@ import { hookUsageChainOf, hookUsageNetworkForCount, persistHookUsage } from "@/
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
 import { keylessDailyHttpGate, manualListKeyIdOf, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
-import { applyRateLimit, refundRateLimitUnits, type AuthenticatedContext } from "@/lib/api/guard";
+import { applyDecisionRateLimit, refundRateLimitUnits, type AuthenticatedContext } from "@/lib/api/guard";
 import { rateLimitHeaders, type RateLimitResult } from "@/lib/api/rate-limit";
 import { quotaNoticeForResult, quotaNoticeHeaders } from "@/lib/api/quota-notice";
 import {
@@ -42,8 +44,8 @@ import { runAfterResponse } from "@/lib/util/after-response";
 import { logAndSwallowSafe } from "@/lib/util/log-safe";
 
 /**
- * 2026-12-14: 鍵なしの日の無料枠（100/IP/UTC 日）を掛ける口と、その台帳の route。/check と decision は同じ IP の
- * 同じ 1 日の枠 1 つ（resources/{id}/decision・MCP の道具とも共有）。presign・resolve・check_x402_seller は数えない（特命A 12/14）。
+ * 2026-12-14: 鍵なしの日の無料枠（KEYLESS_DAILY_CHECK_LIMIT/IP/UTC 日）を掛ける口と、その台帳の route。/check と decision は
+ * 同じ IP の同じ 1 日の枠 1 つ（resources/{id}/decision とも共有。/check のページと MCP の道具は 2026-12-28 から別の枠）。presign・resolve・check_x402_seller は数えない（特命A 12/14）。
  * 台帳の既存の overage:decision は変えない。
  */
 const DAILY_LEDGER_ROUTE: Partial<Record<ClientUsageRoute, KeylessDailyLedgerRoute>> = {
@@ -107,6 +109,18 @@ function jsonBody(raw: string): unknown {
   }
 }
 
+/** 自分の 429 の本文の上限。 */
+const LIMIT_BODY_MAX_BYTES = 64 * 1024;
+
+/** 枠の答えの種類。429 は枠を使い切った、503 は枠を数えられなかった。 */
+const limitReason = (status: number, spent: NotCheckedReason): NotCheckedReason | null => (status === 429 ? spent : status === 503 ? "unavailable" : null);
+
+/** 記録を読む前に、毎分か毎月の枠で止めた答えの本文の先頭に要約を足す。ヘッダと、もとの欄は変えない。JSON でない本文はそのまま。 */
+function withLimitSummary(raw: string, reason: NotCheckedReason | null): string {
+  const body = jsonBody(raw);
+  return reason && typeof body === "object" && body !== null && !Array.isArray(body) ? JSON.stringify({ summary: notCheckedSummary(reason), ...body }) : raw;
+}
+
 function isBearerAuthorization(headers: Headers): boolean {
   return (headers.get("authorization") ?? "").trim().startsWith("Bearer ");
 }
@@ -167,6 +181,11 @@ export async function handleKeylessCheckRoute(
   request: NextRequest,
   usageRoute: ClientUsageRoute,
   handler: (request: NextRequest, deps: CheckSellerDeps) => Promise<Response> = handleCheck,
+  /**
+   * 2026-12-28: 枠・名簿・答えの決まりをどの口に合わせるか。usageRoute は鍵なしの 200 と毎分の 429 を数える名前。
+   * 違う値を渡すのは https://vet402.com/https://… の文字の答え（src/app/check/text/route.ts）だけ。
+   */
+  gateRoute: ClientUsageRoute = usageRoute,
 ): Promise<Response> {
   const startedAtMs = Date.now();
   const tRl = performance.now();
@@ -177,18 +196,22 @@ export async function handleKeylessCheckRoute(
     const h = new Headers(gate.response.headers);
     h.set("RateLimit-Policy", KEYLESS_POLICY);
     h.set("Cache-Control", "private, no-store");
-    const checkRateBody =
-      gate.response.status === 429 && usageRoute === "rest:check"
+    const limited =
+      gate.response.status === 429 && gateRoute === "rest:check"
         ? JSON.stringify({ error: "rate_limited", ...checkIpRateLimitedNextStep() })
-        : gate.response.body;
+        : await readBodyCapped(gate.response, LIMIT_BODY_MAX_BYTES);
+    const checkRateBody =
+      gateRoute === "rest:check" || gateRoute === "rest:decision"
+        ? withLimitSummary(limited, limitReason(gate.response.status, "minute_limit"))
+        : limited;
     const blocked = new Response(checkRateBody, { status: gate.response.status, headers: h });
-    return usageRoute === "rest:check" ? applyPublicReadCors(blocked) : blocked;
+    return gateRoute === "rest:check" ? applyPublicReadCors(blocked) : blocked;
   }
 
   const keyless = isKeylessRequest(request.headers);
   // check と decision?url= だけ。鍵の照合はこの promise を 1 回だけ待つ（日次枠と集計で共有）。
-  const tracksKeyedDecision = usageRoute === "rest:check" || usageRoute === "rest:decision";
-  const tracksHookUsage = usageRoute === "rest:presign";
+  const tracksKeyedDecision = gateRoute === "rest:check" || gateRoute === "rest:decision";
+  const tracksHookUsage = gateRoute === "rest:presign";
   let keyAttemptPromise: Promise<ApiKeyAttempt> | null = null;
   const loadKeyAttempt = (): Promise<ApiKeyAttempt> => {
     if (!tracksKeyedDecision && !tracksHookUsage) return Promise.resolve({ kind: "none" });
@@ -203,9 +226,10 @@ export async function handleKeylessCheckRoute(
   const loadKeyId = async (): Promise<string | null> => (await loadKeyCtx())?.apiKeyId ?? null;
 
   // 2026-12-05 オーナー: 鍵つきの decision?url= は /signup と /docs の説明どおり、1 回 1 単位を月の枠から引く。
+  // 2026-12-28: その前に、Free の口座の 1 日の無料枠（KEYLESS_DAILY_CHECK_LIMIT）を使う。
   // 枠は handler の前に引き、200 でなければ戻す（resources の decision と同じ）。/check は鍵が要らない読みなので引かない。
   let quota: { ctx: AuthenticatedContext; rateLimit: RateLimitResult } | null = null;
-  if (usageRoute === "rest:decision") {
+  if (gateRoute === "rest:decision") {
     // 2026-12-08 監査 P1-1: 照合できて拒まれた Bearer 鍵は 401（docs どおり）。黙って鍵なしの日次枠と 402 へ落とさない。
     // /check は鍵の要らない読みなので、今までどおり鍵なしで答える。
     const attempt = await loadKeyAttempt();
@@ -216,11 +240,12 @@ export async function handleKeylessCheckRoute(
     }
     const ctx = attempt.kind === "valid" ? attempt.ctx : null;
     if (ctx) {
-      const limited = await applyRateLimit(ctx, 1);
+      const limited = await applyDecisionRateLimit(ctx);
       if (!limited.ok) {
         const h = new Headers(limited.error.headers);
         h.set("Cache-Control", "private, no-store");
-        return new Response(limited.error.body, { status: limited.error.status, headers: h });
+        const raw = await readBodyCapped(limited.error, LIMIT_BODY_MAX_BYTES);
+        return new Response(withLimitSummary(raw, limitReason(limited.error.status, "monthly_limit")), { status: limited.error.status, headers: h });
       }
       quota = { ctx, rateLimit: limited.rateLimit };
     }
@@ -256,26 +281,28 @@ export async function handleKeylessCheckRoute(
     },
   };
   // 鍵なしの /check だけ、本文に無料の鍵への道を入れる（handleCheck の署名の前）。presign と decision は変えない。
-  const keyHint = usageRoute === "rest:check" && keyless && handler === handleCheck;
+  const keyHint = gateRoute === "rest:check" && keyless && handler === handleCheck;
   // 2026-12-08 監査 r2 B: /check に Authorization が付いていたら、照合の結果を `x-vet402-key` で返し、拒んだ鍵は本文の
   // `api_key` 欄でも知らせる。401 にはしない: /check は鍵が違っても鍵なしの答えを返せる読みで、@vet402/sdk・vet402・MCP サーバは
   // /check を呼ばない（resolve と resources/{id}/decision を呼び、そちらは前から 401）。/check を呼ぶのは鍵を全部の呼び出しに
   // 付ける外の統合（docs/handoffs/changes/2026-12-03-keyed-check-usage.md）で、401 にすると古い鍵のまま答えが止まる。
-  const keyNotice = usageRoute === "rest:check" && !keyless;
+  const keyNotice = gateRoute === "rest:check" && !keyless;
   const runHandler = () =>
     keyHint
-      ? handleCheck(request, deps, { keyHint: true, allowEndpointPin: true })
+      ? handleCheck(request, deps, { keyHint: true, allowEndpointPin: true, completeUrl: true })
       : keyNotice && handler === handleCheck
-        ? handleCheck(request, deps, { invalidKey: loadKeyAttempt().then((a) => a.kind === "rejected"), allowEndpointPin: true })
-        : handler(request, deps);
+        ? handleCheck(request, deps, { invalidKey: loadKeyAttempt().then((a) => a.kind === "rejected"), allowEndpointPin: true, completeUrl: true })
+        : handler === handleCheck
+          ? handleCheck(request, deps, { completeUrl: true })
+          : handler(request, deps);
   // 監査5 L1: 上限の先の判定なしの記録なし 200 も、下の handler の後の 200 と同じに数える（client_usage_daily・network・週の呼び手）。
   // 2 か所は同じ 3 行（keyless・usage.network・check と decision だけ週に入れる）。片方を変えたら両方を変える（#20 が一致を確かめる）。
   const recordKeylessFreeUsage = () => {
     if (!keyless) return;
     recordClientUsage(request.headers, usageRoute, usage.network);
-    if (usageRoute === "rest:check" || usageRoute === "rest:decision") scheduleKeylessCallerRecord(request.headers);
+    if (gateRoute === "rest:check" || gateRoute === "rest:decision") scheduleKeylessCallerRecord(request.headers);
   };
-  const dailyLedgerRoute = DAILY_LEDGER_ROUTE[usageRoute];
+  const dailyLedgerRoute = DAILY_LEDGER_ROUTE[gateRoute];
   if (dailyLedgerRoute && keylessDailyEnabled()) {
     // 有効な鍵だけが日の枠の外。照合して拒んだ鍵・照合できなかった鍵・MPP の Authorization は鍵なしと同じに数える。
     const hasValidKey = (await loadKeyId()) !== null;
@@ -294,30 +321,32 @@ export async function handleKeylessCheckRoute(
       const headers = new Headers(daily.headers);
       for (const [k, v] of Object.entries(withPolicy(gate.headers))) headers.set(k, v);
       headers.set("Cache-Control", "private, no-store");
+      // 枠の先でも、付いてきた鍵の扱いを無料の答えと同じヘッダで言う（2026-12-28）。
+      if (keyNotice) headers.set(KEY_STATUS_HEADER, keyStatusHeaderValue(await loadKeyAttempt()));
       await settleQuota(daily.status, headers, jsonBody(rawBody));
-      recordCheckRouteHostLookup(request, usageRoute, daily.status, hasValidKey);
+      recordCheckRouteHostLookup(request, gateRoute, daily.status, hasValidKey);
       const out = new Response(rawBody, { status: daily.status, headers });
-      return usageRoute === "rest:check" ? withCheckCors(out, true) : out;
+      return gateRoute === "rest:check" ? withCheckCors(out, true) : out;
     }
   }
   if (tracksKeyedDecision || tracksHookUsage) {
     // 日次枠が鍵を先に見ない経路でも、handler と重ねて 1 回だけ引く（失敗は応答に使わない）。
     void loadKeyAttempt().catch((error) => logAndSwallowSafe("presign.key_lookup.prefetch")(error));
   }
-  const res = keyHint || (keyNotice && handler === handleCheck) ? await runHandler() : await handler(request, deps);
+  const res = handler === handleCheck ? await runHandler() : await handler(request, deps);
   const rawBody = await res.text();
   const parsedBody = jsonBody(rawBody);
   if (res.status === 200 && keyless) {
     recordClientUsage(request.headers, usageRoute, usage.network);
     // 週ごとの呼び手の数（/stats/keyless-callers）は check と decision だけを数える（公開の説明どおり）。
-    if (usageRoute === "rest:check" || usageRoute === "rest:decision") scheduleKeylessCallerRecord(request.headers);
+    if (gateRoute === "rest:check" || gateRoute === "rest:decision") scheduleKeylessCallerRecord(request.headers);
   }
 
   const headers = new Headers(res.headers);
   const rateHeaders = withPolicy(gate.headers);
   for (const [k, v] of Object.entries(rateHeaders)) headers.set(k, v);
   headers.set("Cache-Control", "private, no-store");
-  if (usageRoute === "rest:presign") {
+  if (gateRoute === "rest:presign") {
     appendServerTiming(headers, `rl;dur=${rlMs.toFixed(1)}`);
   }
   if (keyNotice) headers.set(KEY_STATUS_HEADER, keyStatusHeaderValue(await loadKeyAttempt()));
@@ -327,7 +356,7 @@ export async function handleKeylessCheckRoute(
     const apiKeyId = await loadKeyId();
     if (apiKeyId) {
       // 2026-12-07: 鍵つきの 200 を、鍵なしと同じ client の名前で client_usage_keyed_daily に足す（鍵の入口も初回だけ）。
-      recordKeyedClientUsage(request.headers, usageRoute as "rest:check" | "rest:decision", apiKeyId);
+      recordKeyedClientUsage(request.headers, gateRoute as "rest:check" | "rest:decision", apiKeyId);
       const chain =
         res.status === 200
           ? decisionUsageChainOfFresh200(
@@ -354,7 +383,7 @@ export async function handleKeylessCheckRoute(
     });
   }
   await settleQuota(res.status, headers, parsedBody);
-  recordCheckRouteHostLookup(request, usageRoute, res.status, res.status === 200 && tracksKeyedDecision && (await loadKeyId()) !== null);
+  recordCheckRouteHostLookup(request, gateRoute, res.status, res.status === 200 && tracksKeyedDecision && (await loadKeyId()) !== null);
   const out = new Response(rawBody, { status: res.status, headers });
-  return usageRoute === "rest:check" ? applyPublicReadCors(out) : out;
+  return gateRoute === "rest:check" ? applyPublicReadCors(out) : out;
 }

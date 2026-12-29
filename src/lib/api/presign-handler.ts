@@ -3,27 +3,36 @@
 //
 // エージェントが売り手から受け取った 402（PAYMENT-REQUIRED の challenge）を、署名する前にそのまま渡す口。
 // 判定は GET /api/v1/check と同じ読み手（getCheckSellerCached・60 秒）から取る。新しい判定の規則は無い:
-//   - recommendation / reason_codes / rules_version は check の値をそのまま返す（書き換えない）
+//   - listing_recommendation / rules_version は check の値をそのまま返す。recommendation と reason_codes も同じだが、
+//     合う accept が 1 つも無い ALLOW だけは WARN に下げ、offer_mismatch か offer_not_checked を足す（offer-verdict.ts）
 //   - accept ごとの照合は SDK の payOrRefuse が署名の前に使う matchDeclaredPayTerms（packages/sdk/src/terms-match.ts）
-//     をそのまま import して当てる。網の名前は照合の前に CAIP-2 へ揃える。語も SDK の語（payee_mismatch・price_above_declared など）
+//     を当てる。網の名前は CAIP-2 へ、額は台帳の 6 桁へ、照合の前に揃える（terms-in-ledger-units.ts）。語も SDK の語（payee_mismatch・price_above_declared など）
 // verified_terms が無い掲載だけ、SDK と同じく facts.payees で照合する（check と同じ 1 回の読みから取る。取れなければ resolve と decide を読む）。
 // 鍵なし。回数制限は GET /api/v1/check と同じ IP の枠（"resolve" の桶）を分け合う。応答は signedJson で署名する。
 // 保存するのは client_usage_daily の件数だけ（route = rest:presign）。402 の本文・URL は保存しない（IP は GET /api/v1/check と同じく回数制限の桶のキーにだけ使う）。
 // ============================================================
-import { matchDeclaredPayTerms, normalizeAccept, type TermsAccept, type TermsDecision, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
-import { withCanonicalNetwork } from "@/lib/api/accept-network";
+import { normalizeAccept, type TermsDecision } from "../../../packages/sdk/src/terms-match";
+import { termsDecisionForCheckOutput } from "@/lib/api/terms-decision";
+import { matchOffer, readOffer } from "@/lib/api/terms-in-ledger-units";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getCheckSellerCached, type CheckSellerCacheTiming } from "@/lib/api/check-seller-cache";
 import { formatPresignCheckTiming } from "@/lib/api/check-seller-miss-timing";
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
-import { ERROR_TEXT } from "@/lib/mcp/text";
+import { ABSOLUTE_URL_ERROR } from "@/lib/mcp/text";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { Recommendation } from "@/lib/decision/rules";
 import type { CheckSellerOutput, NextActionV1Out } from "@/lib/mcp/schemas";
+import { otherInputText } from "@/lib/answer-summary/before-pay";
+import { offerNotCheckedText, offersFit, type OfferRecord } from "@/lib/answer-summary/offer-fit";
+import { OFFER_NOT_CHECKED_NEXT, OFFER_NOT_CHECKED_STRUCTURED_NEXT_ACTION, TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, withOfferVerdict } from "@/lib/answer-summary/offer-verdict";
+import { PRESIGN_CALL_HOW, presignCall } from "@/lib/answer-summary/presign-call";
+import { checkUrlOf, otherMethodBlockNext, otherMethodSummary, otherMethodVerdicts, type OtherMethodVerdict } from "@/lib/answer-summary/other-methods";
 import { signedJson } from "@/lib/signing/response-signature";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+
+export { termsDecisionForCheckOutput };
 
 export const PRESIGN_DOCS = "https://vet402.com/docs/api#endpoints";
 /** 受け取る本文の上限（バイト）。GET /api/v1/diagnose が読む 402 の上限と同じ 64 KB。 */
@@ -32,57 +41,75 @@ export const PRESIGN_MAX_BODY_BYTES = 64 * 1024;
 export const PRESIGN_MAX_ACCEPTS = 32;
 const WRAPPER_KEYS = ["challenge", "url", "method", "selected_network"] as const;
 
-/** 食い違いがはっきりしたときだけ presign の next_action を書き換える（照合語と同じセット）。 */
-const PRESIGN_CLEAR_TERMS_MISMATCH_CODES = new Set<string>([
-  "payee_mismatch",
-  "price_above_declared",
-  "chain_or_asset_mismatch",
-]);
-
 export const PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING =
-  "Do not pay on the terms in this 402. None of its accepts match the terms vet402 recorded for this URL, and at least one names a different recipient, asset or scheme, or a higher price. Read accepts[].reason_codes.";
+  "Do not pay on the terms in this 402. None of its accepts match the terms vet402 recorded for this URL, and at least one names a different recipient, asset or scheme, or a higher price. Tell your user. Read accepts[].reason_codes.";
 
-const PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION: NextActionV1Out = {
-  action_kind: "abort",
-  mcp_tool: null,
-  mcp_args: null,
-  sdk_call: null,
-  protect_recommended: false,
-  reason_code: "terms_mismatch",
-};
+const NO_RECORD_TERMS: OfferRecord = { verified_terms: null, verified_pay_to_by_network: [] };
 
-function acceptHasClearTermsMismatch(accept: PresignAcceptResult): boolean {
-  return (
-    accept.terms_match === false &&
-    accept.reason_codes.some((code) => PRESIGN_CLEAR_TERMS_MISMATCH_CODES.has(code))
-  );
+/** 同じ URL の、別の method の掲載とその判定。答えた method の掲載が無い時だけ答えに入る。 */
+export type { OtherMethodVerdict };
+
+/** 答えの最初の 1 文。どの offer が記録と一致したか。違えば払わないと言い、比べていなければ利用者に聞くと言う。record は比べた記録（verified_terms と確かめた受取先）。 */
+export function presignSummary(accepts: readonly PresignAcceptResult[], recommendation: Recommendation | null, otherInput = "", others: readonly OtherMethodVerdict[] = [], method: string | null = null, record: OfferRecord = NO_RECORD_TERMS): string {
+  if (accepts.some((a) => a.terms_match === null)) return others.length > 0 ? otherMethodSummary(others, method) : "vet402 has no listing for this URL, so it compared nothing. Ask your user before you pay a seller without a record.";
+  const hit = accepts.filter((a) => a.terms_match === true);
+  const miss = accepts.filter((a) => a.terms_match !== true);
+  const list = (rows: readonly PresignAcceptResult[]) => rows.map((a) => `accepts[${a.index}]`).join(", ");
+  const blocked = recommendation === "BLOCK" ? "Do not pay. vet402 answers BLOCK for this URL. " : "";
+  if (hit.length === 0) {
+    const [offer, none] = accepts.length === 1 ? ["this offer", "It does not match the record"] : [`any of the ${accepts.length} offers in this 402`, "None of them matches the record"];
+    if (recommendation === "BLOCK" && offersFit(accepts, record) === "not_checked") return `Do not pay ${offer}. vet402 answers BLOCK for this URL.${otherInput}`;
+    if (recommendation === "BLOCK") return `Do not pay ${offer}. ${none}, and vet402 answers BLOCK for this URL.${otherInput}`;
+    if (offersFit(accepts, record) === "not_checked") return `${offerNotCheckedText(accepts, record)}${recommendation === "ALLOW" ? " Past purchases: ALLOW." : recommendation === "WARN" ? " vet402 answers WARN for this URL." : ""}${otherInput}`;
+    return `Do not pay ${offer} before your user decides. ${none}. accepts[].reason_codes says what differs.${recommendation === "ALLOW" ? " Past purchases: ALLOW." : recommendation === "WARN" ? " vet402 also answers WARN for this URL." : ""}${otherInput}`;
+  }
+  const rest = miss.length > 0 ? `, and ${list(miss)} ${miss.length > 1 ? "do" : "does"} not` : "";
+  const next =
+    recommendation === "ALLOW"
+      ? "vet402 answers ALLOW for this URL. Your own spending limit is not checked here."
+      : recommendation === "WARN"
+        ? "vet402 answers WARN for this URL, so hold the payment until your user decides."
+        : recommendation === null
+          ? "vet402 gives no verdict for this URL, so ask your user before you pay."
+          : "";
+  return `${blocked}${list(hit)} ${hit.length > 1 ? "match" : "matches"} the record${rest}. ${next}${otherInput}`.trim();
 }
 
 function checkNextActionIsStructured(next: string | NextActionV1Out | null): next is NextActionV1Out {
   return typeof next === "object" && next !== null && "action_kind" in next;
 }
 
+/** check の文のうち、支払いを止める物の言い方（verdictNextStep）。 */
+const STOPS = /Do not pay|Hold the payment until a person decides/;
+
 /**
  * accepts の照合だけを読んで、GET /api/v1/check の next_action を上書きするか決める（規則は 1 か所）。
- * recommendation・BLOCK・合う accept・「確かめられない」だけの食い違いは check の値のまま。
+ * recommendation・BLOCK・合う accept は check の値のまま。違う offer しか無ければ払わないと言い、比べていなければ利用者に聞くと言う。
+ * terms_match が null（掲載が無い）の時は何も比べていないので、check の「記録が無い」の文のまま。
  */
 export function presignNextActionAfterTermsCheck(
   accepts: readonly PresignAcceptResult[],
   checkNextAction: string | NextActionV1Out | null,
   recommendation: Recommendation | null,
+  record: OfferRecord = NO_RECORD_TERMS,
 ): string | NextActionV1Out | null {
   if (recommendation === "BLOCK") return checkNextAction;
   if (accepts.some((a) => a.terms_match === true)) return checkNextAction;
-  if (!accepts.some(acceptHasClearTermsMismatch)) return checkNextAction;
-  if (checkNextActionIsStructured(checkNextAction)) return { ...PRESIGN_TERMS_MISMATCH_STRUCTURED_NEXT_ACTION };
-  return PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING;
+  const structured = checkNextActionIsStructured(checkNextAction);
+  if (offersFit(accepts, record) === "mismatch") {
+    return structured ? { ...TERMS_MISMATCH_STRUCTURED_NEXT_ACTION } : PRESIGN_TERMS_MISMATCH_NEXT_ACTION_STRING;
+  }
+  // check がもう「払わない」か「人が決めるまで止める」と言っている時は、その文のまま（弱い文に置き換えない）。
+  const alreadyStops = structured ? checkNextAction.action_kind === "abort" : checkNextAction !== null && STOPS.test(checkNextAction);
+  if (alreadyStops || !accepts.some((a) => a.terms_match === false)) return checkNextAction;
+  return structured ? { ...OFFER_NOT_CHECKED_STRUCTURED_NEXT_ACTION } : OFFER_NOT_CHECKED_NEXT;
 }
 
 export const PRESIGN_TERMS_NOTE =
-  "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network, facts.payees). " +
-  "It uses the same function the vet402 SDK payOrRefuse runs before it signs. It does not change recommendation. " +
-  "It does not apply your own limits such as a per-transaction ceiling. terms_match true on a network does not mean the SDK pays on that network. " +
-  "An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.";
+  "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network), or with the listed recipients when there is no such purchase. " +
+  "It puts the amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified. When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or offer_not_checked when vet402 could not compare any of them, and listing_recommendation keeps the verdict on the record. " +
+  "It does not apply your own limits such as a per-transaction ceiling. " +
+  "An accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference.";
 
 export type PresignAcceptResult = {
   index: number;
@@ -105,8 +132,9 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-function bad(error: string, message: string, extra: Record<string, unknown> = {}): Parsed {
-  return { ok: false, status: 400, body: { error, message, ...extra, documentation: PRESIGN_DOCS } };
+/** 400 にも、そのまま打てる 1 本を付ける。url と method が読めていれば、それを入れる。 */
+function bad(error: string, message: string, extra: Record<string, unknown> = {}, call: { url?: string; method?: string } = {}): Parsed {
+  return { ok: false, status: 400, body: { error, message, ...extra, example: presignCall(call), how: PRESIGN_CALL_HOW, documentation: PRESIGN_DOCS } };
 }
 
 /** PAYMENT-REQUIRED ヘッダの値（base64 の JSON）を読む。読めなければ null。 */
@@ -142,7 +170,7 @@ export function parsePresignBody(text: string): Parsed {
   } else if ("challenge" in json) {
     const unknownKeys = Object.keys(json).filter((k) => !(WRAPPER_KEYS as readonly string[]).includes(k));
     if (unknownKeys.length > 0) {
-      return bad("invalid_body", "Unknown keys in the body.", { allowed: ["challenge", "url", "method"] });
+      return bad("invalid_body", "Unknown keys in the body.", { allowed: [...WRAPPER_KEYS] });
     }
     challenge = typeof json.challenge === "string" ? decodeHeaderChallenge(json.challenge) : isObj(json.challenge) ? json.challenge : null;
     url = json.url ?? null;
@@ -151,13 +179,16 @@ export function parsePresignBody(text: string): Parsed {
     return bad("invalid_body", "Send the 402 body (with accepts) or { \"challenge\": ... }.", { allowed: [...WRAPPER_KEYS] });
   }
   if (!challenge || !Array.isArray(challenge.accepts)) {
-    return bad("invalid_challenge", "challenge must be the 402 JSON body or the base64 PAYMENT-REQUIRED header value, with an accepts array.");
+    return bad("invalid_challenge", "challenge must be the 402 JSON body or the base64 PAYMENT-REQUIRED header value, with an accepts array.", {}, {
+      ...(typeof url === "string" ? { url } : {}),
+      ...(typeof method === "string" ? { method: method.toUpperCase() } : {}),
+    });
   }
   if (challenge.accepts.length === 0 || challenge.accepts.length > PRESIGN_MAX_ACCEPTS) {
     return bad("invalid_challenge", `accepts must have 1 to ${PRESIGN_MAX_ACCEPTS} entries.`);
   }
   if (url !== null && (typeof url !== "string" || !isHttpsAbsoluteUrl(url))) {
-    return bad("invalid_url", ERROR_TEXT.invalid_url);
+    return bad("invalid_url", ABSOLUTE_URL_ERROR);
   }
   if (method !== null && (typeof method !== "string" || !/^[A-Za-z]{1,10}$/.test(method))) {
     return bad("invalid_method", "method must be an HTTP method name such as GET or POST.", { expected: "method" });
@@ -177,82 +208,17 @@ export function resourceUrlOf(challenge: Record<string, unknown>, callerUrl: str
   return { url: null, source: null };
 }
 
-function acceptRow(index: number, accept: TermsAccept | null): Omit<PresignAcceptResult, "terms_match" | "reason_codes"> {
-  return {
-    index,
-    readable: accept !== null,
-    scheme: accept?.scheme ?? null,
-    network: accept?.network ? accept.network : null,
-    asset: accept?.asset ?? null,
-    amount: accept?.amount ?? null,
-    pay_to: accept?.payTo ?? null,
-  };
-}
-
 /** accept ごとに SDK と同じ照合をかける。decision が null（カタログに無い）なら照合しない。 */
 export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDecision | null): PresignAcceptResult[] {
   return rawAccepts.map((raw, index) => {
-    const accept = normalizeAccept(withCanonicalNetwork(raw));
-    const row = acceptRow(index, accept);
-    // 額が 10 進の整数でない accept は読めない扱い（SDK は照合の前に evaluateMoneyGate で同じ確かめをする。BigInt を投げさせない）。
-    if (accept === null || !/^[0-9]+$/.test(accept.amount)) {
-      return { ...row, readable: false, terms_match: false, reason_codes: ["evidence_unavailable"] };
-    }
-    if (decision === null) return { ...row, terms_match: null, reason_codes: ["resource_uncatalogued"] };
-    const mismatch: TermsMismatchReason[] | null = matchDeclaredPayTerms(decision, accept, { network: accept.network }, true);
+    const offer = readOffer(raw);
+    const { scheme, network, asset, payTo } = offer.names;
+    const amount = offer.accept?.amount ?? normalizeAccept(raw)?.amount ?? null;
+    const row = { index, readable: offer.accept !== null, scheme, network, asset, amount, pay_to: payTo };
+    if (decision === null) return offer.accept ? { ...row, terms_match: null, reason_codes: ["resource_uncatalogued"] } : { ...row, terms_match: false, reason_codes: ["evidence_unavailable"] };
+    const mismatch = matchOffer(decision, offer);
     return { ...row, terms_match: mismatch === null, reason_codes: mismatch ?? [] };
   });
-}
-
-/** verified_terms が無いときだけ facts.payees を読む（SDK はそのとき facts.payees で照合する）。 */
-async function payeesFor(deps: CheckSellerDeps, url: string, method: string | null, network: string | undefined): Promise<string[]> {
-  const opts = { ...(method ? { method } : {}), ...(network ? { network } : {}) };
-  const resolved = deps.resolveForRoute
-    ? (await deps.resolveForRoute(url, opts)).result
-    : await deps.resolve(url, opts);
-  if (!resolved.resource) return [];
-  const decision = await deps.decide({
-    role: "payer",
-    observatoryId: resolved.resource.observatory_id,
-    operatorBlacklist: false,
-    callerMaterial: null,
-    skipScore: true,
-  });
-  const facts = decision?.facts as { payees?: unknown } | undefined;
-  return Array.isArray(facts?.payees) ? facts.payees.filter((p): p is string => typeof p === "string") : [];
-}
-
-async function catalogPayeesForTerms(
-  deps: CheckSellerDeps,
-  url: string,
-  method: string | null,
-  cacheTiming: CheckSellerCacheTiming,
-  network: string | undefined,
-): Promise<string[]> {
-  if (cacheTiming.catalogPayees) return cacheTiming.catalogPayees;
-  const t0 = performance.now();
-  const payees = await payeesFor(deps, url, method, network);
-  const miss = (cacheTiming.miss ??= {});
-  miss.terms_payees = performance.now() - t0;
-  return payees;
-}
-
-/** GET /api/v1/check の本文と同じ欄から、matchDeclaredPayTerms が読む decision を作る（batch と presign で共有）。 */
-export async function termsDecisionForCheckOutput(
-  deps: CheckSellerDeps,
-  url: string,
-  method: string | null,
-  out: CheckSellerOutput,
-  cacheTiming: CheckSellerCacheTiming = {},
-  network?: string,
-): Promise<TermsDecision | null> {
-  if (out.not_in_catalog) return null;
-  const payees = out.verified_terms ? [] : await catalogPayeesForTerms(deps, url, method, cacheTiming, network);
-  return {
-    verified_terms: out.verified_terms,
-    verified_pay_to_by_network: out.verified_pay_to_by_network,
-    facts: { payees },
-  };
 }
 
 function respond(
@@ -270,7 +236,7 @@ function respond(
 
 export async function handlePresign(request: Request, deps: CheckSellerDeps): Promise<Response> {
   const query = new URL(request.url).searchParams;
-  const badQuery = rejectUnknownQuery(query, ["network"], {});
+  const badQuery = rejectUnknownQuery(query, ["network"], {}, { path: null });
   if (badQuery) {
     const signStart = performance.now();
     return respond(request, 400, { ...(await badQuery.json()), documentation: PRESIGN_DOCS }, signStart, "");
@@ -300,6 +266,8 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     return respond(request, 400, {
       error: "invalid_url",
       message: "The 402 has no https resource URL. Pass the URL you called as url.",
+      example: presignCall({ method: parsed.method }),
+      how: PRESIGN_CALL_HOW,
       documentation: PRESIGN_DOCS,
     }, signStart, "");
   }
@@ -326,7 +294,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const challengeAccepts = (parsed.challenge.accepts ?? []) as Array<{ pay_to?: unknown }>;
     const extraWallets: string[] = [];
     for (const accept of challengeAccepts) {
-      const payTo = accept?.pay_to ?? (accept as { payTo?: unknown }).payTo;
+      const payTo = accept?.pay_to ?? (accept as { payTo?: unknown } | null)?.payTo;
       if (typeof payTo === "string") extraWallets.push(payTo);
     }
     const listDeps: CheckSellerDeps = {
@@ -350,20 +318,26 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const decision = await termsDecisionForCheckOutput(deps, url, parsed.method, out, cacheTiming, networkParsed.pickOpts.network);
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision);
     const termsMs = performance.now() - tTerms;
+    // 合う offer が 1 つも無い時だけ下げ、違うのか比べていないのかを理由の語で分ける。terms_match が null の時は掲載が無く、判定も無い。
+    const said = withOfferVerdict(out, offersFit(accepts, out));
+    const others = await otherMethodVerdicts(out, deps, { url, method: parsed.method, network: networkParsed.pickOpts.network }, (input) => getCheckSellerCached({ ...listDeps, captureUsageNetwork: undefined }, input));
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);
     const version = parsed.challenge.x402Version;
     const body: Record<string, unknown> = {
+      summary: presignSummary(accepts, out.recommendation, otherInputText({ url, method: out.method ?? null, listed: out.canonical_url }), others, parsed.method, out),
       resource_url: url,
       resource_url_source: source,
       canonical_url: out.canonical_url,
       method: out.method,
       not_in_catalog: out.not_in_catalog,
       ...(out.network_unmatched === true ? { network_unmatched: true } : {}),
-      recommendation: out.recommendation,
-      reason_codes: out.reason_codes,
+      ...(others.length > 0 ? { other_methods: others } : {}),
+      recommendation: said.recommendation,
+      listing_recommendation: said.listing_recommendation,
+      reason_codes: said.reason_codes,
       ...(out.recommendation === "BLOCK" ? { reasons: out.reasons } : {}),
       truncated: out.truncated,
-      next_action: presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation),
+      next_action: (checkNextActionIsStructured(out.next_action) ? null : otherMethodBlockNext(others)) ?? presignNextActionAfterTermsCheck(accepts, out.next_action, out.recommendation, out),
       spending_halted: out.spending_halted,
       verified_terms: out.verified_terms,
       verified_pay_to_by_network: out.verified_pay_to_by_network,
@@ -371,9 +345,10 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       accepts,
       matching_accepts: accepts.filter((a) => a.terms_match === true).map((a) => a.index),
       terms_note: PRESIGN_TERMS_NOTE,
+      evidence_age: out.evidence_age ?? null,
       record_url: out.record_url,
       diagnose_url: out.diagnose_url,
-      check_url: `https://vet402.com/api/v1/check?url=${encodeURIComponent(url)}${parsed.method ? `&method=${parsed.method}` : ""}`,
+      check_url: checkUrlOf(url, parsed.method, networkParsed.pickOpts.network),
       rules_version: out.rules_version,
       as_of: out.as_of,
       alternatives: out.alternatives,

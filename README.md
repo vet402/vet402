@@ -1,17 +1,19 @@
-# vet402
+# vet402: check an x402 API before your agent pays
 
 [![ci](https://github.com/vet402/vet402/actions/workflows/ci.yml/badge.svg)](https://github.com/vet402/vet402/actions/workflows/ci.yml)
-[![kzmttkc/vet402 MCP server](https://glama.ai/mcp/servers/kzmttkc/vet402/badges/score.svg)](https://glama.ai/mcp/servers/kzmttkc/vet402)
+[![vet402/vet402 MCP server](https://glama.ai/mcp/servers/vet402/vet402/badges/score.svg)](https://glama.ai/mcp/servers/vet402/vet402)
 
-**Independent Verification of the x402 Agent-Payment Economy**
+**Is this x402 API legit? Give vet402 the URL before your agent pays, and it shows what came back when vet402 paid that seller with its own money, where it has a record.**
 
-*vet402 buys. It settles. It publishes the measurements.*
+An x402 seller can take the payment and return nothing. vet402 records whether the paid response came back and answers one question before your agent signs: did this seller deliver when vet402 paid?
 
-An x402 seller can take the payment and return nothing. vet402 pays sellers with its own funds, records whether the paid response came back, and answers one question before your agent signs: did this seller deliver when vet402 paid? Live totals (settled, delivered, settled but not delivered): https://vet402.com/api/v1/observatory/state
+A past delivery helps, and the next one can still fail. From 2026-10-29 to 2026-12-28 UTC, content came back on 1,604 of 1,695 vet402 payments (94.6%) where its previous payment to that URL had brought content back, and on 4,421 of 5,576 (79.3%) where it had no earlier payment for the same URL, method and chain. vet402 picks the sellers it pays, so this is not a random sample. Method and current figures: https://vet402.com/track-record
+
+*Independent verification of the x402 agent-payment economy. vet402 buys. It settles. It publishes the measurements.* Live totals (settled, delivered, settled but not delivered): https://vet402.com/api/v1/observatory/state
 
 ## Try in 30 seconds
 
-No API key. No wallet. Nothing is paid.
+No API key. No wallet. Nothing is paid. Without a key, the first 1,000 calls per IP each UTC day are free.
 
 ```bash
 npx vet402 check https://llm.gedx402.com/v1/chat/code
@@ -19,16 +21,10 @@ npx vet402 check https://llm.gedx402.com/v1/chat/code
 
 Any x402 URL works. The one above is a listed seller, used only as an example.
 
-Example output (measured 2026-11-29, abridged). The verdict changes as the record ages:
-
-```
-ALLOW  https://llm.gedx402.com/v1/chat/code
-  reasons: l0_pass, l1_delivered, l2_conform, l2_conform_no_required_keys
-  record: https://vet402.com/observatory/e/473bbe6b-a442-44d2-ae7c-64d6e28160f0
-```
+The output shows the verdict (`ALLOW`, `WARN`, `BLOCK`, or `UNKNOWN`). For `ALLOW`, `WARN` and `BLOCK` it also shows any reason codes and the record URL. For `UNKNOWN` it shows the reason. The verdict can change as the record ages, so read it when you are about to pay.
 
 ```bash
-curl -sL "https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code"
+curl -sL 'https://vet402.com/api/v1/check?url=https://llm.gedx402.com/v1/chat/code'
 ```
 
 The JSON includes `recommendation` (`ALLOW`, `WARN`, or `BLOCK`), `reason_codes`, and `delivery` (paid attempts, delivered, and settled-but-not-delivered for the last 30 days) when vet402 has a record. `npx vet402 check` prints the same verdict in plain text. Exit code 0 is ALLOW, 1 is BLOCK, 2 is WARN or UNKNOWN.
@@ -37,7 +33,7 @@ A URL vet402 has never listed answers `UNKNOWN` with `not_in_catalog` from the C
 
 ```bash
 npx vet402 check https://seller.example/api/endpoint
-curl -sL "https://vet402.com/api/v1/check?url=https://seller.example/api/endpoint"
+curl -sL 'https://vet402.com/api/v1/check?url=https://seller.example/api/endpoint'
 ```
 
 **Add it to your agent as an MCP server** (Claude, Cursor, any MCP client. Hosted, no key, CORS open):
@@ -47,6 +43,20 @@ curl -sL "https://vet402.com/api/v1/check?url=https://seller.example/api/endpoin
 ```
 
 See [examples/mcp/README.md](./examples/mcp/README.md) for setup links.
+
+## Questions buyers ask
+
+Each page answers one question, with commands you can run and a list of what is not checked or covered.
+
+| Question | Answer |
+| --- | --- |
+| How do I check if an x402 API is legit before paying? | [Read the 402, then the record](./docs/answers/check-x402-api-before-paying.md) |
+| Is there a reputation or trust score for x402 sellers? | [A delivery record in place of a score](./docs/answers/x402-seller-reputation.md) |
+| I paid and got no response. What do I do? | [Find out whether the money moved](./docs/answers/x402-paid-no-response.md) |
+| Settlement timed out. Is it safe to retry? | [Check the first signature](./docs/answers/x402-timeout-safe-retry.md) |
+| Is there an MCP server that verifies x402 sellers? | [Connect it and give the agent a rule](./docs/answers/mcp-server-verify-x402-sellers.md) |
+| How do I monitor payments and verify delivery? | [Keep a delivery log](./docs/answers/monitor-x402-delivery.md) |
+| How do I stop my agent from paying broken or fake endpoints? | [Put a gate in the signing code](./docs/answers/stop-agent-paying-broken-x402.md) |
 
 ## Buyer integration examples
 
@@ -71,31 +81,19 @@ npm install vet402
 ```typescript
 import { check } from "vet402";
 const r = await check("https://seller.example/api/endpoint");
-if (r.recommendation === "BLOCK") throw new Error("vet402: seller did not deliver when paid");
+if (r.recommendation !== "ALLOW") throw new Error(`vet402: ${r.recommendation}`); // WARN, BLOCK or no record
 ```
 
 ERC-8004: vet402 is agent 9907 on Celo ([registration file](https://vet402.com/.well-known/agent-registration.json)). Data license: CC BY 4.0.
 
 ## Chains vet402 buys on
 
-vet402 pays x402 sellers on the chains below with its own funds and publishes every attempt. Counts were read from https://vet402.com/api/v1/observatory/state at 2026-10-23 09:10 UTC (whole ledger). At that read vet402 had purchase activity on ten chains. Avalanche C-Chain started on 2026-10-26, after that read, so it has no row here. Robinhood Chain and any chain added later may also be missing from the table. For counts not in the table, read live `l1.byChain` at the same URL.
-
-| Chain | Network id | Asset paid | Paid attempts | Settled | Settled and answered 2xx |
-|---|---|---|---:|---:|---:|
-| Base | eip155:8453 | USDC | 15,208 | 9,616 | 8,912 |
-| Solana | solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp | USDC | 983 | 724 | 683 |
-| Tempo | eip155:4217 | USDC.e | 312 | 282 | 79 |
-| XRPL | xrpl:0 | RLUSD | 195 | 81 | 61 |
-| Celo | eip155:42220 | USDC | 168 | 140 | 135 |
-| Arc | eip155:5042 | USDC | 138 | 68 | 68 |
-| Stellar | stellar:pubnet | USDC | 77 | 70 | 70 |
-| BNB Chain | eip155:56 | USD1 | 59 | 41 | 38 |
-| Arbitrum One | eip155:42161 | USDC | 30 | 14 | 14 |
+vet402 pays x402 sellers with its own funds and publishes every attempt. By December 28, 2026 it had paid sellers and received content in USDC on Base, Solana, Celo, Arc, Arbitrum One, Stellar and Avalanche C-Chain, in USDC.e on Tempo, in RLUSD on XRPL, in USD1 on BNB Chain, in USDG on Robinhood Chain and in HBAR on Hedera. For current counts and the network id of each chain, read `l1.byChain` at https://vet402.com/api/v1/observatory/state.
 
 **BNB Chain.** vet402 pays sellers that accept USD1 (`0x8d0D000Ee44948FC98c9B98A4FA4921476f08B0d`) by EIP-3009 on eip155:56, and every settled BNB Chain row is bound to the nonce vet402 signed. To list them:
 
 ```bash
-curl -sL "https://vet402.com/api/v1/observatory/export.csv?days=90" | grep "eip155:56"
+curl -sL 'https://vet402.com/api/v1/observatory/export.csv?days=90' | grep 'eip155:56'
 ```
 
 ## Arbitrum Open House Singapore (vet402 /rwa)
@@ -296,15 +294,15 @@ curl -X POST -H "Authorization: Bearer $DEV_API_KEY" \
 
 ```bash
 # what is this URL? → resource_id, endpoint_id, payee_id (key-less)
-curl -L "http://localhost:3000/api/v1/resolve?q=https://api.example.com/v1/quote"
+curl -L 'http://localhost:3000/api/v1/resolve?q=https://api.example.com/v1/quote'
 
 # should my agent pay it? facts + recommendation in one document
 curl -L -H "Authorization: Bearer $DEV_API_KEY" \
-  "http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payer"
+  'http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payer'
 
 # should this seller serve this payer? (seller mode, post-settlement)
 curl -L -H "Authorization: Bearer $DEV_API_KEY" \
-  "http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payee&payer=0x..."
+  'http://localhost:3000/api/v1/resources/<resource_id>/decision?role=payee&payer=0x...'
 
 # The rest of the §7.3 / §9.1 family — all key-less:
 #   GET /api/v1/resources/<resource_id>                    the Resource, payees, links

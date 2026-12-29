@@ -117,7 +117,9 @@ function ensureWatchHint(out: CheckSellerOutput): CheckSellerOutput {
 
 /** 返す形。呼び手ごとの値をこの要求の URL から作る。 */
 function checkSellerForCaller(out: CheckSellerOutput, url: string): CheckSellerOutput {
-  const base = out.not_in_catalog ? { ...out, diagnose_url: diagnoseUrlFor(url) } : out;
+  // この欄が無い頃に保存した本文にも、空で付ける。
+  const stored = { ...out, related_listings: out.related_listings ?? [] };
+  const base = out.not_in_catalog ? { ...stored, diagnose_url: diagnoseUrlFor(url) } : stored;
   return ensureWatchHint(base);
 }
 

@@ -1,3 +1,4 @@
+import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -13,6 +14,7 @@ export const metadata: Metadata = pageMetadata({
   description:
     "A catalog of x402 sellers can show, next to each listing, what happened when vet402 paid it. One image URL per listing URL, on Base, Celo or Arc.",
   path: PATH,
+  markdown: true,
 });
 
 const LISTING = "https://seller.example/api/search";
@@ -90,7 +92,7 @@ export default async function CatalogsPage() {
           <Link href="/docs/api" className="doc-link">
             GET /api/v1/check
           </Link>
-          . Without a key it answers up to 100 checks a day per caller.
+          . Without a key it answers up to {KEYLESS_DAILY_CHECK_LIMIT_LABEL} checks per IP each UTC day.
         </p>
         <CodeBlock label="JSON" code={JSON_READ} />
 

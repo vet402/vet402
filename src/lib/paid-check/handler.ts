@@ -3,10 +3,14 @@
 // 入口: PAID_CHECK_SETTLE_START_BY_MS、PAID_CHECK_PULL_BROADCAST_BY_MS、PAID_CHECK_PULL_SETTLE_BY_MS、PaidCheckHandlerDeps、handlePaidCheck。
 // ============================================================
 import { NextRequest, NextResponse } from "next/server";
+import { errorBody } from "@/lib/api/error-body";
 import { handleCheck } from "@/lib/api/check-handler";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { publicRateLimit } from "@/lib/api/public-route";
+import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { manualListKeyIdOf } from "@/lib/keyless-daily/gate";
 import { mcpDeps } from "@/lib/mcp/deps";
+import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import {
   BadPayment,
   MIN_VALIDITY_SECONDS,
@@ -17,7 +21,7 @@ import {
   type BasePaymentPayload,
 } from "@/lib/x402/base-usdc";
 import { cdpConfigured, payerOf, settlePayment, verifyPayment } from "@/lib/x402/cdp-facilitator";
-import { facilitatorUnavailableDetail } from "@/lib/x402/next-step";
+import { facilitatorUnavailableDetail, signatureRefusal, signerStepFor } from "@/lib/x402/next-step";
 import { buildMppSolanaChallenge } from "./mpp-challenge";
 import { paidCheckX402Body, paidCheckX402Headers } from "./x402-response";
 import { paidCheckDiscovery } from "./bazaar";
@@ -31,8 +35,16 @@ import {
 } from "./mpp-verify";
 import { parseMppCredentialHeader } from "./mpp-verify";
 import { claimOrResend, mppCheckRefusal, mppPaidCheckAnswerTarget, mppRefusal, takeMppAnswerSlot } from "./mpp-replay";
-import { recordOveragePayment } from "./ledger";
-import { paidCheckConfigured, paidCheckMppPullEnabled, paidCheckPriceAtomic, paidCheckRails } from "./config";
+import {
+  isMppLandedUnanswered,
+  keepMppUnusedPrepaidForPayment,
+  mppAnswerFailed,
+  mppTooSlow,
+  refuseLandedUnanswered,
+  unusedPrepaidAnswer,
+} from "./mpp-unused-prepaid";
+import { keepMppUnusedPrepaid, recordOveragePayment } from "./ledger";
+import { PAID_CHECK_ROUTE, paidCheckConfigured, paidCheckMppPullEnabled, paidCheckPriceAtomic, paidCheckRails } from "./config";
 import { classifyCdpSettle } from "@/lib/payments/core/cdp-port";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -42,6 +54,7 @@ import type { PaymentStore } from "@/lib/payments/core/store";
 import type { ChainResolver } from "@/lib/payments/core/resolve";
 import { createPgPaymentStore } from "@/lib/payments/core/store-pg";
 import { handleBasePaidCore, type BaseCoreResponders } from "./base-core";
+import { paidKeyGate, withPaidKeyGate, type PaidKeyGate } from "./key-gate";
 import { paymentCoreBlocked, paymentCoreBlockedError, paymentCoreNotReadyResponse, paymentCoreStoreMode } from "./route-store";
 
 /**
@@ -62,9 +75,9 @@ export const PAID_CHECK_PULL_BROADCAST_BY_MS = 15_000;
  */
 export const PAID_CHECK_PULL_SETTLE_BY_MS = 42_000;
 
-function tooSlow(): NextResponse {
+function tooSlow(charged: false | "unknown"): NextResponse {
   return NextResponse.json(
-    { error: "too_slow_retry", charged: false },
+    { error: "too_slow_retry", charged },
     { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "1" } },
   );
 }
@@ -98,16 +111,23 @@ async function payment402(
   if (rails.base) {
     const body = paidCheckX402Body(resourceUrl, rails.base.payTo, error);
     Object.assign(headers, paidCheckX402Headers(body));
-    const jsonBody = error ? { ...body, charged: false } : body;
+    // 次の手は本文だけに書く。PAYMENT-REQUIRED の中身（払い方の約束）は変えない。
+    const detail = signerStepFor(error);
+    const jsonBody = error ? { ...body, charged: false, ...(detail ? { detail } : {}) } : body;
     return NextResponse.json(jsonBody, { status: 402, headers });
   }
 
   return NextResponse.json(error ? { error, charged: false } : { error: "payment_required" }, { status: 402, headers });
 }
 
-async function attachChargedFalse(res: Response, request: Request): Promise<Response> {
+/** 着いている MPP の取引に、答えを渡せなかった。この呼び出しでは引いていないが、払い済み。 */
+function landedNoAnswer(res: Response, request: Request): Promise<NextResponse> {
+  return attachChargedFalse(res, request, { already_paid: true }) as Promise<NextResponse>;
+}
+
+async function attachChargedFalse(res: Response, request: Request, extra: { already_paid?: true } = {}): Promise<Response> {
   const body = await res.clone().json().catch(() => ({}));
-  const merged = { ...(typeof body === "object" && body !== null ? body : {}), charged: false };
+  const merged = { ...(typeof body === "object" && body !== null ? body : {}), charged: false, ...extra };
   const headers = new Headers(res.headers);
   headers.set("Cache-Control", "no-store");
   headers.delete("content-length");
@@ -133,8 +153,74 @@ function isNoRecordAnswer(body: unknown): boolean {
   return isNoVerdictAnswer(body);
 }
 
+function isManualListUnavailableError(err: unknown): boolean {
+  return err instanceof Error && err.message === "manual_list_unavailable";
+}
+
+/** 有料チェック: 名簿か鍵の表が読めなかったときだけ true にする（handleCheck は 503 に潰すので見る）。 */
+/** 旧経路（芯の表なし）: 支払い行を読めないので払い済みか言えない。芯の recordUnreadable と同じ本文。 */
+function legacyListUnavailableNoStore(): NextResponse {
+  return NextResponse.json(
+    errorBody({
+      error: "temporarily_unavailable",
+      charged: "unknown",
+      message:
+        "The payment record could not be read, so vet402 cannot say whether this payment was used before. This request did not submit it. " +
+        "Send the same header again in a few seconds. Do not sign a new payment.",
+    }),
+    { status: 503, headers: exposeHeaders({ "Retry-After": "2" }) },
+  );
+}
+
+export class PaidCheckManualListSession extends ManualListLookupSession {
+  sawUnavailable = false;
+
+  constructor(loadCallerKeyId?: () => Promise<string | null>) {
+    super(
+      loadCallerKeyId
+        ? async () => {
+            try {
+              return await loadCallerKeyId();
+            } catch (err) {
+              if (isManualListUnavailableError(err)) this.sawUnavailable = true;
+              throw err;
+            }
+          }
+        : undefined,
+    );
+  }
+
+  override async ensurePolicies(apiKeyId: string | undefined, wallets: readonly string[]): Promise<void> {
+    try {
+      await super.ensurePolicies(apiKeyId, wallets);
+    } catch (err) {
+      if (isManualListUnavailableError(err)) this.sawUnavailable = true;
+      throw err;
+    }
+  }
+}
+
+export { runWithResolveApiKeyAttemptOverrideForPaidCheckTest, setResolveApiKeyAttemptOverrideForPaidCheckTest } from "./key-gate";
+
+/** GET /check と同じ口（resolveApiKeyAttempt・ManualListLookupSession）。 */
+async function paidCheckCheckDeps(gate: PaidKeyGate, override?: CheckSellerDeps): Promise<CheckSellerDeps> {
+  if (override) return override;
+  const manualListSession = new PaidCheckManualListSession(async () => {
+    const attempt = await gate.attempt();
+    if (attempt.kind === "none" || attempt.kind === "rejected") return null;
+    return manualListKeyIdOf(attempt);
+  });
+  return { ...mcpDeps(), manualListSession };
+}
+
+export async function paidCheckSellerDeps(request: NextRequest): Promise<CheckSellerDeps> {
+  return paidCheckCheckDeps(paidKeyGate(request));
+}
+
 export type PaidCheckHandlerDeps = {
   handleCheck?: typeof handleCheck;
+  /** 試験で check の deps を差し替える。無いときは paidCheckSellerDeps(request)。 */
+  checkSellerDeps?: CheckSellerDeps;
   mppVerifyDeps?: (rails: ReturnType<typeof paidCheckRails>) => MppVerifyDeps;
   verifyPayment?: typeof verifyPayment;
   settlePayment?: typeof settlePayment;
@@ -150,6 +236,7 @@ export type PaidCheckHandlerDeps = {
   sleep?: (ms: number) => Promise<void>;
   clockSec?: () => number;
   checkSignature?: typeof checkSignature;
+  keepUnusedPrepaid?: typeof keepMppUnusedPrepaid;
 };
 
 async function defaultPaymentStore(nowMs: number): Promise<PaymentStore | null> {
@@ -160,6 +247,18 @@ async function defaultPaymentStore(nowMs: number): Promise<PaymentStore | null> 
 async function gated402(request: NextRequest, error?: string): Promise<NextResponse> {
   const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
   return await payment402(request, gate.ok ? gate.headers : {}, error);
+}
+
+/** MPP pull の締め切り。放送の前でも、同じ取引を別の要求が放送したかは、ここでは読んでいない。 */
+function pullTooSlow(charged: false | "unknown"): NextResponse {
+  return NextResponse.json(
+    errorBody({
+      error: "too_slow_retry",
+      charged,
+      message: "vet402 ran out of time before it could answer. This request did not send the transaction. Send the same Authorization header again. Do not sign a new payment.",
+    }),
+    { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "1" } },
+  );
 }
 
 const CORE_RESPONDERS: BaseCoreResponders = {
@@ -175,6 +274,15 @@ export async function handlePaidCheck(
   request: NextRequest,
   deps: PaidCheckHandlerDeps = {},
   opts: { ignorePayment?: boolean; nowMs?: () => number } = {},
+): Promise<NextResponse> {
+  return withPaidKeyGate(request, "body", (gate) => answerPaidCheck(request, deps, opts, gate));
+}
+
+async function answerPaidCheck(
+  request: NextRequest,
+  deps: PaidCheckHandlerDeps,
+  opts: { ignorePayment?: boolean; nowMs?: () => number },
+  keyGate: PaidKeyGate,
 ): Promise<NextResponse> {
   const now = opts.nowMs ?? Date.now;
   const started = now();
@@ -199,7 +307,9 @@ export async function handlePaidCheck(
   }
 
   const check = deps.handleCheck ?? handleCheck;
-  const checkDeps = mcpDeps();
+  const checkDeps: CheckSellerDeps = await paidCheckCheckDeps(keyGate, deps.checkSellerDeps); // mcpDeps() spread in paidCheckCheckDeps
+  const listUnavailable = () =>
+    (checkDeps.manualListSession as PaidCheckManualListSession | undefined)?.sawUnavailable === true;
   const resourceUrl = `${request.nextUrl.origin}${request.nextUrl.pathname}${request.nextUrl.search}`;
   const amount = paidCheckPriceAtomic();
 
@@ -224,9 +334,12 @@ export async function handlePaidCheck(
         now,
         settleStartBy: PAID_CHECK_SETTLE_START_BY_MS,
         r: CORE_RESPONDERS,
+        refuseNewPayment: keyGate.refuseNewPayment,
         deps: {
           store,
           handleCheck: deps.handleCheck,
+          sellerDeps: checkDeps,
+          manualListUnavailable: listUnavailable,
           verifyPayment: deps.verifyPayment,
           settlePayment: deps.settlePayment,
           checkSignature: deps.checkSignature,
@@ -253,7 +366,8 @@ export async function handlePaidCheck(
     if (!(await checkSignature(payment))) {
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       const rh = gate.ok ? gate.headers : {};
-      return await payment402(request, rh, "signature_does_not_match_from");
+      const pl = payment.payload as { signature?: unknown; authorization: { from: string } };
+      return await payment402(request, rh, await signatureRefusal(pl.authorization, pl.signature));
     }
 
     if (!cdpConfigured()) {
@@ -275,7 +389,11 @@ export async function handlePaidCheck(
       );
     }
 
+    const keyRefused = await keyGate.refuseNewPayment();
+    if (keyRefused) return keyRefused;
+
     const answer = await check(request, checkDeps);
+    if (answer.status === 503 && listUnavailable()) return legacyListUnavailableNoStore();
     if (answer.status !== 200) {
       return attachChargedFalse(answer, request) as Promise<NextResponse>;
     }
@@ -284,7 +402,8 @@ export async function handlePaidCheck(
       return attachChargedFalse(answer, request) as Promise<NextResponse>;
     }
 
-    if (now() - started > PAID_CHECK_SETTLE_START_BY_MS) return tooSlow();
+    // 旧経路は支払いの行を持たないので、同じ署名の別の要求が送っていないとは言い切れない。
+    if (now() - started > PAID_CHECK_SETTLE_START_BY_MS) return tooSlow("unknown");
     const outcome = await (deps.settlePayment ?? settlePayment)(payment, resourceUrl, fetch, req, merge);
     if (outcome.kind === "failed" && classifyCdpSettle(outcome).kind !== "rejected_pre_record") {
       // 放送の後の失敗かもしれない。「課金していない」と言わず、新しい支払い条件も出さない。
@@ -345,12 +464,16 @@ export async function handlePaidCheck(
         started,
         now,
         deps.recordOverage ?? recordOveragePayment,
+        { keepUnusedPrepaid: deps.keepUnusedPrepaid },
       );
     }
 
     const verified = await verifyMppPushPayment(authPayment!, mppDeps);
     if ("error" in verified) {
       logServerErrorSafe("paid_check_mpp_rejected", new Error(`push_verify:${verified.error}`));
+      if (isMppLandedUnanswered(verified)) {
+        return refuseLandedUnanswered(verified, PAID_CHECK_ROUTE, mppDeps, { keepUnusedPrepaid: deps.keepUnusedPrepaid }, exposeHeaders({}));
+      }
       const refused = mppCheckRefusal(verified.error, exposeHeaders({}));
       if (refused) return refused;
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
@@ -358,14 +481,17 @@ export async function handlePaidCheck(
       return await payment402(request, rh, verified.error);
     }
 
+    const prepaidWrite = { keepUnusedPrepaid: deps.keepUnusedPrepaid };
     return answerPaidMpp(request, {
-      signature: verified.signature,
+      verified,
       resourceUrl: mppPaidCheckAnswerTarget(request),
       mppDeps,
       check: () => check(request, checkDeps),
       tooLate: () => now() - started > PAID_CHECK_SETTLE_START_BY_MS,
       pay: async () => verified,
       record: deps.recordOverage ?? recordOveragePayment,
+      keepUnusedOnFailure: true,
+      prepaidWrite,
     });
   }
 
@@ -382,7 +508,8 @@ export async function handlePaidCheck(
 async function answerPaidMpp(
   request: NextRequest,
   p: {
-    signature: string;
+    verified?: MppVerifyOk;
+    signature?: string;
     resourceUrl: string;
     mppDeps: MppVerifyDeps;
     check: () => Promise<Response>;
@@ -390,29 +517,79 @@ async function answerPaidMpp(
     /** push: the checked tx. pull: broadcast it now, or answer why it is not paid. */
     pay: () => Promise<MppVerifyOk | NextResponse>;
     record: typeof recordOveragePayment;
+    /** 先に着地した push だけ。pull はまだ送っていないので行を残さない。 */
+    keepUnusedOnFailure?: boolean;
+    prepaidWrite?: { keepUnusedPrepaid?: typeof keepMppUnusedPrepaid };
+    /** pull: 前に放送した取引が着いているのを確かめた。この呼び出しで引かなくても、払い済みだと言う。 */
+    landed?: boolean;
   },
 ): Promise<NextResponse> {
-  const slot = await takeMppAnswerSlot(request, p.signature, p.resourceUrl, exposeHeaders({}));
+  const prepaidTx = p.verified;
+  const signature = p.signature ?? prepaidTx?.signature;
+  if (!signature) throw new Error("mpp_answer_missing_signature");
+  const headers = exposeHeaders({});
+  const slot = await takeMppAnswerSlot(request, signature, p.resourceUrl, headers);
   if (!slot.ok) return slot.refusal;
   let answered = false;
   try {
-    const answer = await p.check();
-    if (answer.status !== 200 || isNoRecordAnswer(await answer.clone().json().catch(() => null))) {
-      return (await attachChargedFalse(answer, request)) as NextResponse;
+    let answer: Response;
+    try {
+      answer = await p.check();
+    } catch (err) {
+      logServerErrorSafe("paid_check_mpp_answer", err);
+      if (prepaidTx && p.keepUnusedOnFailure) {
+        const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "error", p.mppDeps, p.prepaidWrite);
+        return unusedPrepaidAnswer(
+          mppAnswerFailed(headers),
+          prepaidTx,
+          kept,
+          headers,
+        );
+      }
+      return mppRefusal("temporarily_unavailable", headers);
     }
-    if (p.tooLate()) return tooSlow();
+    const noVerdict = answer.status === 200 && isNoRecordAnswer(await answer.clone().json().catch(() => null));
+    if (answer.status !== 200 || noVerdict) {
+      if (prepaidTx && p.keepUnusedOnFailure) {
+        const kept = await keepMppUnusedPrepaidForPayment(
+          prepaidTx,
+          PAID_CHECK_ROUTE,
+          noVerdict ? "no_verdict" : `http_${answer.status}`,
+          p.mppDeps,
+          p.prepaidWrite,
+        );
+        return unusedPrepaidAnswer(answer, prepaidTx, kept, headers);
+      }
+      return p.landed ? landedNoAnswer(answer, request) : ((await attachChargedFalse(answer, request)) as NextResponse);
+    }
+    if (p.tooLate()) {
+      if (prepaidTx && p.keepUnusedOnFailure) {
+        const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "too_slow", p.mppDeps, p.prepaidWrite);
+        return unusedPrepaidAnswer(mppTooSlow(headers), prepaidTx, kept, headers);
+      }
+      return p.landed ? landedNoAnswer(pullTooSlow(false), request) : pullTooSlow("unknown");
+    }
     let answerBody: string;
     try {
       answerBody = await answer.text();
     } catch (err) {
       logServerErrorSafe("paid_check_mpp_answer_body", err);
-      return mppRefusal("temporarily_unavailable", exposeHeaders({}));
+      if (prepaidTx && p.keepUnusedOnFailure) {
+        const kept = await keepMppUnusedPrepaidForPayment(prepaidTx, PAID_CHECK_ROUTE, "error", p.mppDeps, p.prepaidWrite);
+        return unusedPrepaidAnswer(
+          mppAnswerFailed(headers),
+          prepaidTx,
+          kept,
+          headers,
+        );
+      }
+      return mppRefusal("temporarily_unavailable", headers);
     }
     const paid = await p.pay();
     if (paid instanceof NextResponse) return paid;
-    const claim = await claimOrResend(p.signature, p.mppDeps);
-    if (claim === "unused_prepaid") return mppRefusal("signature_reused", exposeHeaders({}));
-    if (claim === "unreadable") return mppRefusal("temporarily_unavailable", exposeHeaders({}));
+    const claim = await claimOrResend(signature, p.mppDeps);
+    if (claim === "unused_prepaid") return mppRefusal("signature_reused", headers);
+    if (claim === "unreadable") return mppRefusal("temporarily_unavailable", headers);
 
     const receipt = {
       method: "solana",
@@ -450,10 +627,11 @@ async function handleMppPull(
   authPayment: string,
   mppDeps: MppVerifyDeps,
   check: typeof handleCheck,
-  checkDeps: ReturnType<typeof mcpDeps>,
+  checkDeps: CheckSellerDeps,
   started: number,
   now: () => number,
   record: typeof recordOveragePayment,
+  prepaidWrite: { keepUnusedPrepaid?: typeof keepMppUnusedPrepaid },
 ): Promise<NextResponse> {
   const prepared = await prepareMppPullPayment(authPayment, mppDeps);
   if ("error" in prepared) {
@@ -464,7 +642,7 @@ async function handleMppPull(
     return await payment402(request, gate.ok ? gate.headers : {}, prepared.error);
   }
 
-  const answerWith = (pay: () => Promise<MppVerifyOk | NextResponse>, tooLateMs: number) =>
+  const answerWith = (pay: () => Promise<MppVerifyOk | NextResponse>, tooLateMs: number, landed = false) =>
     answerPaidMpp(request, {
       signature: prepared.signature,
       resourceUrl: mppPaidCheckAnswerTarget(request),
@@ -473,6 +651,7 @@ async function handleMppPull(
       tooLate: () => now() - started > tooLateMs,
       pay,
       record,
+      landed,
     });
 
   if (prepared.landedOnly) {
@@ -480,12 +659,15 @@ async function handleMppPull(
     const verified = await verifyLandedMppPull(prepared, { ...mppDeps, nowMs: mppDeps.nowMs ?? now });
     if ("error" in verified) {
       logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_landed:${verified.error}`));
+      if (isMppLandedUnanswered(verified)) {
+        return refuseLandedUnanswered(verified, PAID_CHECK_ROUTE, mppDeps, prepaidWrite, exposeHeaders({}));
+      }
       const refused = mppCheckRefusal(verified.error, exposeHeaders({}), prepared.signature);
       if (refused) return refused;
       const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);
       return await payment402(request, gate.ok ? gate.headers : {}, verified.error);
     }
-    return answerWith(async () => verified, PAID_CHECK_SETTLE_START_BY_MS);
+    return answerWith(async () => verified, PAID_CHECK_SETTLE_START_BY_MS, true);
   }
 
   if (prepared.sponsored) {
@@ -506,6 +688,10 @@ async function handleMppPull(
       return mppRefusal("payment_pending", exposeHeaders({}), { reason: settled.error, signature: prepared.signature });
     }
     logServerErrorSafe("paid_check_mpp_rejected", new Error(`pull_settle:${settled.error}`));
+    const landed = settled.landed && { ...settled.landed, error: settled.error };
+    if (landed && isMppLandedUnanswered(landed)) {
+      return refuseLandedUnanswered(landed, PAID_CHECK_ROUTE, mppDeps, prepaidWrite, exposeHeaders({}));
+    }
     const refused = mppCheckRefusal(settled.error, exposeHeaders({}), prepared.signature);
     if (refused) return refused;
     const gate = await publicRateLimit(request, "paid-check-402", 60, 60_000);

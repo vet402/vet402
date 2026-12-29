@@ -8,6 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
@@ -23,7 +24,7 @@ if (!TEST_DB) {
   test("keyed /check and /decision?url= increment decision_usage_daily for a fresh Celo verdict", async (t) => {
     const { getDb } = await import("@/lib/db/client");
     const { setAfterResponseSchedulerForTest } = await import("@/lib/util/after-response");
-    const { createApiKey } = await import("@/lib/db/api-keys");
+    const { createAccountWithApiKey } = await import("@/lib/db/accounts");
     const { syncCatalog } = await import("@/lib/observatory/catalog-sync");
     const { parseCatalogItem } = await import("@/lib/observatory/catalog-source");
     const { decisionCache } = await import("@/lib/decision/cache");
@@ -127,7 +128,8 @@ if (!TEST_DB) {
       decisionCache.set(`${obs}|payer|-|0|0|noscore|${halt}`, { result: result as never, expiresAt: Date.now() + 60_000 });
     }
 
-    const key = await createApiKey({ name: "keyed-check-usage" });
+    const key = (await createAccountWithApiKey({ email: `keyed-check-usage-${randomUUID()}@example.com`, keyName: "keyed-check-usage" })).apiKey;
+    const accountId = String(rows(await db.execute(sql`SELECT user_id::text AS id FROM api_keys WHERE id = ${key.id}::uuid`))[0]?.id);
     const today = new Date().toISOString().slice(0, 10);
     let ipSeq = 80;
     const nextIp = () => `198.51.100.${++ipSeq}`;
@@ -143,6 +145,13 @@ if (!TEST_DB) {
     const billed = async (keyId: string) =>
       Number(
         rows(await db.execute(sql`SELECT coalesce(sum(count), 0)::int AS n FROM api_usage WHERE api_key_id = ${keyId}::uuid`))[0]?.n ?? 0,
+      );
+    const quotaUsed = async (keyId: string) =>
+      Number(
+        rows(
+          await db.execute(sql`
+            SELECT coalesce(sum(o.count), 0)::int AS n FROM owner_usage o JOIN api_keys k ON o.user_id = coalesce(k.user_id, k.id) WHERE k.id = ${keyId}::uuid`),
+        )[0]?.n ?? 0,
       );
     const clientChecks = async () =>
       Number(
@@ -230,15 +239,18 @@ if (!TEST_DB) {
     const overHash = await keylessDailyIpHash(overIp);
     await db.execute(sql`
       INSERT INTO keyless_daily_usage (ip_hash, day, count)
-      VALUES (${overHash}, ${utcDay()}::date, 100)
-      ON CONFLICT (ip_hash, day) DO UPDATE SET count = 100
+      VALUES (${`check:${overHash}`}, ${utcDay()}::date, 1000)
+      ON CONFLICT (ip_hash, day) DO UPDATE SET count = 1000
     `);
     const over = await call("decision", { "x-forwarded-for": overIp });
     await drain();
     const keyedOver = await call("decision", { "x-forwarded-for": overIp, authorization: `Bearer ${key.key}` });
     await drain();
     assert.equal(keyedOver.status, 200, "a key lifts the daily cap: " + JSON.stringify(keyedOver.body).slice(0, 300));
-    assert.equal(await billed(key.id), 2, "past the daily cap the key draws on the monthly quota");
+    assert.equal(await billed(key.id), 2, "past the daily cap the keyed call is counted for the key");
+    // 2026-12-28: 口座の 1 日 1,000 回の内なので、月の枠（owner_usage）は動かない。
+    assert.equal(await quotaUsed(key.id), 1, "a free daily decision leaves the monthly quota");
+    assert.equal(keyedOver.headers.get("X-RateLimit-Used"), "1");
     delete process.env.KEYLESS_DAILY_X402;
     if (prevPayTo === undefined) delete process.env.PAID_CHECK_BASE_PAYTO;
     else process.env.PAID_CHECK_BASE_PAYTO = prevPayTo;
@@ -270,12 +282,34 @@ if (!TEST_DB) {
       { day: today, chain: "eip155:42220", count: 4 },
       { day: today, chain: "eip155:8453", count: 1 },
     ]);
+    // 2026-12-28: resources/{id}/decision も decision?url= と同じ、口座の 1 日の枠を先に使う。再送は枠を戻す。
+    // 再送の戻しは応答の後に走る。回数が 3 に戻り、月の枠も戻る（2）まで待ってから比べる。
+    const settled = async (ok: () => Promise<boolean>) => {
+      for (let i = 0; i < 100 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 20));
+    };
+    await settled(async () => (await billed(key.id)) === 3 && (await quotaUsed(key.id)) === 2);
+    const quotaBefore = await quotaUsed(key.id);
+    assert.equal(quotaBefore, 2);
+    process.env.KEYLESS_DAILY_X402 = "1";
+    const freeResource = await resource({ authorization: `Bearer ${key.key}`, "idempotency-key": "keyed-check-usage-replay" });
+    await drain();
+    assert.equal(freeResource.headers.get("Idempotent-Replay"), "true");
+    const freeResourceNew = await resource({ authorization: `Bearer ${key.key}` });
+    await drain();
+    delete process.env.KEYLESS_DAILY_X402;
+    assert.equal(freeResourceNew.status, 200);
+    await settled(async () => (await billed(key.id)) === 4);
+    assert.equal(await quotaUsed(key.id), quotaBefore, "a free daily resource decision leaves the monthly quota");
+    assert.equal(await billed(key.id), 4, "it is still counted for the key");
+    const dailyRow = rows(await db.execute(sql`SELECT count::int AS n FROM keyless_daily_usage WHERE ip_hash = ${`account:${createHash("sha256").update(accountId).digest("hex")}`}`))[0];
+    assert.equal(Number(dailyRow?.n), 2, "decision?url= and resources/{id}/decision share one count, and the replay gave its call back");
+    assert.deepEqual((await usageFor(key.id)).at(-1), { day: today, chain: "eip155:8453", count: 2 }, "decision_usage_daily counts the free daily call");
     const keylessResource = await resource();
     await drain();
     assert.equal(keylessResource.status, 200);
     assert.deepEqual(await usageFor(key.id), [
       { day: today, chain: "eip155:42220", count: 4 },
-      { day: today, chain: "eip155:8453", count: 1 },
+      { day: today, chain: "eip155:8453", count: 2 },
     ]);
   });
 }

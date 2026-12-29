@@ -1,0 +1,91 @@
+// ============================================================
+// 短い入口（/index.md）の全文（2026-12-28）。初めて来た AI がここだけ読めば使い始められる長さにする（1,000 トークン以内）。
+// 数は設定値から取る。答えの見本の行の名前は tests が urlPrefixAnswerText の実物と照合する。
+// 入口: renderEntryMarkdown、AFTER_PAY_EXAMPLE_BODY。
+// ============================================================
+import { presignCall } from "@/lib/answer-summary/presign-call";
+import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
+import { freeRangeSentence } from "@/lib/api/keyless-limits";
+import { SHORT_FIND_EXAMPLE } from "@/lib/short-url/refusal";
+import { SITE_URL } from "@/lib/site-url";
+
+export const EXAMPLE_SELLER_URL = "https://api.exa.ai/search";
+export const CHECK_EXAMPLE_URL = `${SITE_URL}/api/v1/check?url=${encodeURIComponent(EXAMPLE_SELLER_URL)}`;
+export const DECISION_EXAMPLE_URL = `${SITE_URL}/api/v1/decision?url=${encodeURIComponent(EXAMPLE_SELLER_URL)}`;
+export const FIND_EXAMPLE_URL = `${SITE_URL}/api/v1/find?q=weather`;
+export const AFTER_PAY_EXAMPLE_BODY = `{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xYOUR_WALLET","url":"${EXAMPLE_SELLER_URL}"}`;
+
+/** 402 は売り手の文。header の base64 には引用符が無く、貼っても手元の shell は何も実行しない（tests/ai-entry-2-1228.test.ts が sh で動かす）。 */
+export const PRESIGN_CURL = presignCall({ method: "GET" });
+
+export function renderEntryMarkdown(): string {
+  return `# vet402
+
+vet402 buys from x402 URLs and records the result.
+
+## Check a URL before paying
+
+\`\`\`
+curl -sG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}'
+\`\`\`
+
+No API key in the URL. Write ' as %27.
+
+- ALLOW: pay when recipient, asset, network and amount in the 402 you hold match \`verified_terms\`. A lower amount passes. Its \`amount\` has 6 decimals: multiply by 10^12 on BNB Chain and by 10 on Stellar. Use it as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. On any other network, Hedera and XRPL included, or when \`verified_terms\` is null, hold the payment and ask your user. If they differ, do not pay.
+- WARN: hold, show \`reason_codes\` and \`record_url\` to your user and ask. BLOCK: do not pay.
+- \`recommendation\` null or \`not_in_catalog\` true: ${NO_RECORD_STEP}
+
+Or, on ALLOW, run the line in \`summary.next\`, like:
+
+\`\`\`
+${PRESIGN_CURL}
+\`\`\`
+
+Write " as %22. Send \`network\` to check too. Header with a ': stop. No header: base64 the 402 body. Pay when it says ALLOW and your entry has \`terms_match\` true.
+
+A status other than 200: not checked, do not pay. A 402 from vet402.com is about vet402's own free limit. A 429 for the minute limit clears after a minute.
+
+As text, run \`curl -sL '${SITE_URL}/${EXAMPLE_SELLER_URL}'\`
+
+\`\`\`
+ALLOW. <reason>
+Last delivery: <date>
+Paid tests: <n> of <n>
+Price: <amount>
+Next: <step>
+Record: <url>
+JSON: <url>
+\`\`\`
+
+A first word of ALLOW means the same as ALLOW above: match the 402 before you pay. WARN and BLOCK too. NO RECORD and NO VERDICT: unknown, as above. NOT CHECKED: do not pay.
+
+CHECK THE FULL URL: the answer is about a shorter address.
+
+## Find a seller
+
+\`\`\`
+curl -sG '${SITE_URL}/api/v1/find' --data-urlencode 'q=weather'
+\`\`\`
+
+\`alternatives\` delivered in the last 30 days. This is no clearance to pay. Check the \`url\` with its \`call_with.method\` and \`network\`. As text: ${SHORT_FIND_EXAMPLE}
+
+## After you paid
+
+\`\`\`
+curl -s ${SITE_URL}/api/v1/after-pay -d '{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xWALLET","url":"<URL>"}'
+\`\`\`
+
+As text: ${SITE_URL}/tx/<network>/<hash>. No hash: /docs/after-payment.md
+
+Follow \`summary.next\`. Do not pay again on any value of \`summary.do\`. A failed payment can still settle. Sign again only after it expired and a later finalized block shows it unused (EVM: authorizationState false). vet402 does not refund.
+
+## Links
+
+${freeRangeSentence()}
+
+- MCP: ${SITE_URL}/mcp, tool \`check_x402_seller\`
+- OpenAPI: ${SITE_URL}/openapi-core.json
+- API routes: ${SITE_URL}/docs/api.md
+- SDK: ${SITE_URL}/docs/sdk.md
+`;
+}

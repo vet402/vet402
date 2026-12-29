@@ -9,10 +9,14 @@ import {
   withRateLimitHeaders,
   type AuthenticatedContext,
 } from "@/lib/api/guard";
+import { readOffer } from "@/lib/api/terms-in-ledger-units";
 import { getCheckSellerCached, type CheckSellerCacheTiming } from "@/lib/api/check-seller-cache";
+import { offerFit } from "@/lib/answer-summary/offer-fit";
+import { withOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { batchItemTermsMatch } from "@/lib/api/check-batch-terms";
-import { termsDecisionForCheckOutput } from "@/lib/api/presign-handler";
+import { termsDecisionForCheckOutput } from "@/lib/api/terms-decision";
 import { withNoindex } from "@/lib/api/public-read-robots";
+import { completeHttpsUrl } from "@/lib/ids/url-text";
 import { isHttpsAbsoluteUrl } from "@/lib/mcp/schemas";
 import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
@@ -104,6 +108,14 @@ function itemHasPaymentTerms(item: Record<string, unknown>): boolean {
   return PAYMENT_FIELD_KEYS.some((k) => Object.hasOwn(item, k) && item[k] !== undefined);
 }
 
+/**
+ * 要素が 1 つの offer を全部言っているか。判定を offer に合わせて下げるのはこの時だけ: payment_requirements か、平らな 5 つの欄の全部。
+ * network だけ・受取先だけの要素は、これまでと同じ答えのまま。
+ */
+function itemStatesOffer(item: Record<string, unknown>): boolean {
+  return "payment_requirements" in item || PAYMENT_FIELD_KEYS.every((k) => typeof item[k] === "string" || (k === "amount" && item[k] !== undefined));
+}
+
 /** 要素の payment 欄から名簿照合用の payTo / pay_to を読む（presign の accepts と同じ）。 */
 export function payToFromBatchAcceptRaw(acceptRaw: unknown | null): string | null {
   if (!isObj(acceptRaw)) return null;
@@ -123,14 +135,17 @@ function acceptRawFromItem(item: Record<string, unknown>): unknown {
 }
 
 function urlFromItem(item: Record<string, unknown>): string | null {
-  if (typeof item.url === "string" && isHttpsAbsoluteUrl(item.url)) return item.url;
+  const url = typeof item.url === "string" ? item.url : null;
+  if (url !== null && isHttpsAbsoluteUrl(url)) return url;
   const pr = item.payment_requirements;
   if (isObj(pr)) {
     if (typeof pr.resource === "string" && isHttpsAbsoluteUrl(pr.resource)) return pr.resource;
     const res = pr.resource;
     if (isObj(res) && typeof res.url === "string" && isHttpsAbsoluteUrl(res.url)) return res.url;
   }
-  return null;
+  // Only when neither names an https URL: the resource of the 402 is more exact than a completed url.
+  const completed = url === null ? null : completeHttpsUrl(url);
+  return completed !== null && isHttpsAbsoluteUrl(completed) ? completed : null;
 }
 
 export type ParsedBatchItem =
@@ -142,6 +157,8 @@ export type ParsedBatchItem =
       listingNetwork?: string;
       dedupeKey: string;
       wantsTerms: boolean;
+      /** 1 つの offer を全部言っている要素。判定を offer に合わせるのはこの時だけ。 */
+      statesOffer?: boolean;
       acceptRaw: unknown | null;
     }
   | { ok: false; index: number; error: string };
@@ -173,6 +190,7 @@ export function parseBatchItem(raw: unknown, index: number): ParsedBatchItem {
     listingNetwork,
     dedupeKey: dedupeKey(url, method, listingNetwork),
     wantsTerms,
+    statesOffer: itemStatesOffer(raw),
     acceptRaw,
   };
 }
@@ -281,7 +299,7 @@ async function loadCheckEntry(
 }
 
 export type CheckBatchItemResult =
-  | ({ index: number } & CheckBatchAnswerFields & { terms_match?: string; terms_reason_codes?: string[] })
+  | ({ index: number } & CheckBatchAnswerFields & { listing_recommendation?: CheckBatchAnswerFields["recommendation"]; terms_match?: string; terms_reason_codes?: string[] })
   | { index: number; error: string };
 
 export type BatchItemManualListOverride = {
@@ -300,13 +318,16 @@ function itemFromLoaded(
   wantsTerms: boolean,
   acceptRaw: unknown | null,
   manualOverride?: BatchItemManualListOverride,
+  statesOffer = false,
 ): CheckBatchItemResult {
   if (loaded.kind === "fail") return { index, error: loaded.error };
   const basis = manualOverride?.fields ?? loaded.fields;
-  const row: CheckBatchItemResult = { index, ...basis };
+  const row = { index, ...basis } as { index: number } & CheckBatchAnswerFields & Pick<CheckSellerOutput, "recommendation" | "reason_codes" | "verified_terms" | "verified_pay_to_by_network">;
   if (wantsTerms && acceptRaw !== null) {
-    const terms = batchItemTermsMatch(loaded.decision, acceptRaw);
-    return { ...row, terms_match: terms.terms_match, terms_reason_codes: terms.terms_reason_codes };
+    const terms = batchItemTermsMatch(loaded.decision, acceptRaw, statesOffer);
+    // presign・MCP check と同じ関数。名簿で BLOCK になった要素は BLOCK のまま。
+    const said = statesOffer ? withOfferVerdict(row, offerFit({ ...readOffer(acceptRaw).names, reason_codes: terms.terms_reason_codes }, row)) : row;
+    return { ...said, terms_match: terms.terms_match, terms_reason_codes: terms.terms_reason_codes };
   }
   return row;
 }
@@ -595,7 +616,7 @@ export async function handleCheckBatch(
     const effectiveOut = override?.out ?? (loaded.kind === "ok" ? loaded.out : null);
     // 読めない要素と、recommendation が null の要素は月次単位を戻す。BLOCK / ALLOW / WARN は not_in_catalog でも戻さない。
     if (batchElementRefundsQuota(effectiveOut, loaded.kind === "fail")) refundUnits++;
-    return itemFromLoaded(p.index, loaded, p.wantsTerms, p.acceptRaw, override);
+    return itemFromLoaded(p.index, loaded, p.wantsTerms, p.acceptRaw, override, p.statesOffer);
   });
 
   if (refundUnits > 0 && rateLimit) {
