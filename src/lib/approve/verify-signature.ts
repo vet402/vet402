@@ -1,13 +1,7 @@
 import { getAddress, parseSignature, serializeSignature, verifyTypedData, type Hex } from "viem";
-import {
-  BASE_USDC,
-  BASE_USDC_EIP712_NAME,
-  BASE_USDC_EIP712_VERSION,
-  BASE_CAIP2,
-} from "@/lib/observatory/x402-payer";
-import { BASE_CHAIN_ID } from "@/lib/x402/base-usdc";
 import type { Eip3009Authorization } from "@/lib/payments/core/identity";
 import { APPROVAL_AUTH_VALID_AFTER_LEAD_SEC, APPROVAL_AUTH_VALID_BEFORE_SEC, APPROVAL_SIGN_MIN_REMAINING_SEC } from "./constants";
+import { approvalChainForAsset } from "./networks";
 
 const TRANSFER_TYPES = {
   TransferWithAuthorization: [
@@ -103,8 +97,9 @@ export async function verifyApprovalSignature(
   payload: ApprovalSignPayload,
   nowSec: number,
 ): Promise<boolean> {
-  if (terms.network !== BASE_CAIP2) return false;
-  if (terms.asset.toLowerCase() !== BASE_USDC.toLowerCase()) return false;
+  // 署名の domain は行の網の物だけで検める。別の網の USDC への署名は、同じ人の正しい署名でもここで落ちる。
+  const chain = approvalChainForAsset(terms);
+  if (!chain) return false;
   const auth = payload.authorization;
   if (auth.value !== terms.amount) return false;
   if (auth.to.toLowerCase() !== terms.payTo.toLowerCase()) return false;
@@ -116,10 +111,10 @@ export async function verifyApprovalSignature(
     return await verifyTypedData({
       address: getAddress(auth.from),
       domain: {
-        name: BASE_USDC_EIP712_NAME,
-        version: BASE_USDC_EIP712_VERSION,
-        chainId: BASE_CHAIN_ID,
-        verifyingContract: BASE_USDC as Hex,
+        name: chain.eip712Name,
+        version: chain.eip712Version,
+        chainId: chain.chainId,
+        verifyingContract: chain.usdc as Hex,
       },
       types: TRANSFER_TYPES,
       primaryType: "TransferWithAuthorization",

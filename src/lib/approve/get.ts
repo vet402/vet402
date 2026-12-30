@@ -8,7 +8,7 @@ import { withDeadline } from "@/lib/util/deadline";
 import {
   approvalAuthorizationKey,
   classifyApprovalAuthorization,
-  readBaseAuthorization,
+  readApprovalAuthorization,
   type AuthorizationReader,
 } from "./authorization-use";
 import { nextAfterGetApproval, type ApprovalNextFields, type ApprovalSituation } from "./next-action";
@@ -67,7 +67,7 @@ const DEFAULT_IO: GetApprovalIo = {
     const found = await resolve(row.listingUrl, { method, network: row.network, skipDomainEndpointsOnResourceHit: true });
     return found.resource ? recordUrlOf(found.resource.observatory_id) : null;
   },
-  readAuthorization: (input) => readBaseAuthorization(input),
+  readAuthorization: (input) => readApprovalAuthorization(input),
 };
 
 /** ヘッダの中の validBefore（v1 と v2 で同じ場所）。読めなければ null。 */
@@ -99,7 +99,7 @@ async function situationOf(
   const key = approvalAuthorizationKey(row);
   if (!key) return { kind: "record_incomplete" };
   const read = await withDeadline(
-    io.readAuthorization({ payer: key.payer, nonce: key.nonce }),
+    io.readAuthorization({ payer: key.payer, nonce: key.nonce, chain: key.chain }),
     CHAIN_READ_BUDGET_MS,
     "approval_authorization",
   ).catch(() => null);
