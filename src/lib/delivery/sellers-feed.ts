@@ -44,6 +44,7 @@ export const DELIVERY_FEED_PUBLIC_ROW_KEYS = [
   "delivered_30d",
   "settled_not_delivered_30d",
   "last_attempt_at_30d",
+  "last_delivered_at",
   "last_delivered_at_30d",
   "last_delivered_network_30d",
   "last_delivered_pay_to_30d",
@@ -84,6 +85,8 @@ export type DeliveryFeedPublicRow = Omit<
   DeliveryFeedRow,
   "endpoint_id" | "listing_network" | "window_purchase_networks" | "host" | "policy_allows"
 > & {
+  /** last_delivered_at_30d と同じ値。期間は入れ物の window_days で読む形の利用者向け（withanchor/anchor#62）。 */
+  last_delivered_at: string | null;
   /** 95% Wilson 下限（bps）。settled（delivered + settled_not_delivered）が 0 なら null。式は rate_formula。 */
   delivery_rate_lower_bps_30d: number | null;
   delivery_rate_band_30d: DeliveryRateBand;
@@ -465,6 +468,7 @@ export function deliveryFeedPublicRow(row: DeliveryFeedRow): DeliveryFeedPublicR
   const rate = deliveryRate(row.delivered_30d, row.settled_not_delivered_30d);
   return {
     ...rest,
+    last_delivered_at: row.last_delivered_at_30d,
     delivery_rate_lower_bps_30d: rate.lower_bps,
     delivery_rate_band_30d: rate.band,
     record_url,
