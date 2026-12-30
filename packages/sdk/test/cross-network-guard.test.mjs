@@ -437,8 +437,9 @@ for (const [title, calls, options] of [
   ["Base twice, and Celo", [base, base, celo], {}],
   ["Base without a ledger row, and Celo twice", [baseWithoutRow, celo, celo], {}],
 ]) {
-  test(`G1 journal order: every interleaving signs at most once (${title})`, async () => {
-    const seen = await explore(calls, options);
+  // With a journal of the caller's own that has only `get` and `put`, and with one that also has `create` and `swap`.
+  for (const once of [false, true]) test(`G1 journal order: every interleaving signs at most once (${title}, ${once ? "conditional writes" : "get and put"})`, async () => {
+    const seen = await explore(calls, { ...options, once });
     assert.deepEqual(seen.double.slice(0, 1), [], `${seen.double.length} of ${seen.states} states: two signatures for one request`);
     assert.deepEqual(seen.lost.slice(0, 1), [], `${seen.lost.length} of ${seen.states} states: a signature in no record`);
     assert.ok(seen.states > 200, `only ${seen.states} states`);
@@ -469,8 +470,12 @@ test("G1 copy never erases a Base record", async () => {
   assert.deepEqual(await a.journal.get(baseKey), open);
 });
 
-test("G1 a sent Celo payment is also found under the Base key, and only its own copy goes away", async () => {
-  const a = stores();
+for (const conditional of [false, true]) test(`G1 a sent Celo payment is also found under the Base key, and only its own copy goes away (${conditional ? "conditional writes" : "get and put"})`, async () => {
+  const kept = () => {
+    const s = stores();
+    return conditional ? s : { ...s, journal: { ...s.journal, create: undefined, swap: undefined } };
+  };
+  const a = kept();
   const call = await begin(CELO, a);
   assert.equal(await call.sign(), true);
   const [{ key: baseKey }] = call.crossChain.siblings;
@@ -483,7 +488,7 @@ test("G1 a sent Celo payment is also found under the Base key, and only its own 
   await call.claim.complete(null);
   assert.deepEqual(await a.journal.get(baseKey), other);
 
-  const b = stores();
+  const b = kept();
   const done = await deliver(CELO, b);
   assert.equal(await b.journal.get(baseKey), null);
   assert.equal(await b.journal.get(done.key), null);
