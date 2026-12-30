@@ -295,8 +295,8 @@ export function resourceUrlOf(challenge: Record<string, unknown>, callerUrl: str
   return { url: null, source: null };
 }
 
-/** accept ごとに SDK と同じ照合をかける。decision が null（カタログに無い）なら照合しない。termsOn は、その網で買った記録がある網の条件。blockedOn は、その網の掲載が BLOCK の網。 */
-export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDecision | null, termsOn: ReadonlyMap<string, CheckSellerOutput["verified_terms"]> = new Map(), blockedOn: ReadonlySet<string> = new Set()): PresignAcceptResult[] {
+/** accept ごとに SDK と同じ照合をかける。decision が null（カタログに無い）なら照合しない。termsOn は、その網で買った記録がある網の条件。blockedOn は、その網の掲載が BLOCK の網と、その BLOCK の理由の語。 */
+export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDecision | null, termsOn: ReadonlyMap<string, CheckSellerOutput["verified_terms"]> = new Map(), blockedOn: ReadonlyMap<string, readonly string[]> = new Map()): PresignAcceptResult[] {
   return rawAccepts.map((raw, index) => {
     const offer = readOffer(raw);
     const { scheme, network, asset, payTo } = offer.names;
@@ -306,7 +306,8 @@ export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDe
     const net = network ? canonicalNetworkId(network) : "";
     const mismatch = matchOffer(termsOn.has(net) ? { ...decision, verified_terms: termsOn.get(net) } : decision, offer);
     // BLOCK の網の offer は、条件が合っても合うと言わない。違う所（受取先・額）の語はそのまま残す。
-    if (blockedOn.has(net)) return { ...row, terms_match: false, reason_codes: mismatch ?? ["price_unverified"], recommendation: "BLOCK" as const };
+    const why = blockedOn.get(net);
+    if (why) return { ...row, terms_match: false, reason_codes: mismatch ?? [...(why.length > 0 ? why : ["price_unverified"])], recommendation: "BLOCK" as const };
     return { ...row, terms_match: mismatch === null, reason_codes: mismatch ?? [] };
   });
 }
@@ -413,18 +414,22 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const mainNet = canonicalNetworkId(networkParsed.pickOpts.network ?? out.verified_terms?.network ?? "");
     const offered = new Set((parsed.challenge.accepts as unknown[]).flatMap((a) => readOffer(a).names.network ?? []).map(canonicalNetworkId));
     const bought = [...new Set((out.verified_pay_to_by_network ?? []).map((v) => canonicalNetworkId(v.network)))].filter((n) => n !== mainNet && offered.has(n));
-    // 買った記録が無くても、同じ URL のその網の掲載が BLOCK なら、その offer は止める。
-    const listedBlock = (out.same_resource_listings ?? []).filter((r) => r.network && r.recommendation === "BLOCK").map((r) => canonicalNetworkId(r.network!)).filter((n) => n !== mainNet && offered.has(n));
+    // 同じ URL のその網の掲載が ALLOW でなければ、買った記録の有無や、最後に買った網かどうかに関わらず、その網の判定を読む。名指しの網は out がその判定。
+    const twins = (out.same_resource_listings ?? []).filter((r) => r.network && r.recommendation !== "ALLOW").map((r) => ({ network: canonicalNetworkId(r.network!), recommendation: r.recommendation })).filter((r) => offered.has(r.network) && r.network !== canonicalNetworkId(networkParsed.pickOpts.network ?? ""));
     const ownOn = new Map(
       await Promise.all(
-        [...new Set([...bought, ...listedBlock])].map(async (network) => {
+        [...new Set([...bought, ...twins.map((r) => r.network)])].map(async (network) => {
           const own = await getCheckSellerCached({ ...listDeps, captureUsageNetwork: undefined }, { url, method: parsed.method ?? undefined, network }).catch(() => null);
           return [network, own] as const;
         }),
       ),
     );
     // 判定は check?network= と同じ物を使い、読めなかった時だけ same_resource_listings の判定を使う。
-    const blockedOn = new Set([...ownOn].filter(([network, own]) => (own ? own.recommendation === "BLOCK" : listedBlock.includes(network))).map(([network]) => network));
+    const blockedOn = new Map(
+      [...ownOn]
+        .filter(([network, own]) => (own ? own.recommendation === "BLOCK" : twins.some((r) => r.network === network && r.recommendation === "BLOCK")))
+        .map(([network, own]) => [network, (own?.reasons ?? []).filter((r) => r.effect === "sets_block").map((r) => r.code)] as const),
+    );
     // その網の掲載が ALLOW で受取先に制裁の印が無い時だけ、その条件と合う offer を「合う」と言う。BLOCK の網の条件は、違う所の語を出すためだけに使う。
     const termsOn = new Map([...ownOn].filter(([network, own]) => !blockedOn.has(network) || own?.verified_terms).map(([network, own]) => [network, own && (blockedOn.has(network) || (own.recommendation === "ALLOW" && (own.pay_to_flags ?? []).length === 0)) ? own.verified_terms : null] as const));
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision, termsOn, blockedOn);

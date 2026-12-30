@@ -63,7 +63,29 @@ export function purchasesUnread(other: unknown): boolean {
   return typeof note === "string" && note.startsWith(UNREAD_PURCHASES);
 }
 
-export function scopeToNetwork(d: Scoped, asked: string | null | undefined): NetworkScope {
+/** 最後に買った網の、同じ URL の別の掲載の判定。ALLOW でない物だけ。 */
+export type TwinVerdict = { network: string; recommendation: "WARN" | "BLOCK" };
+
+/** 別の網の掲載の判定の文（note の末尾）だけを取り出す。無ければ空。 */
+export const twinSentence = (note: string): string => / vet402 answers (?:WARN|BLOCK) for this URL on .+$/.exec(note)?.[0] ?? "";
+
+/**
+ * 網の指定が無い問いで、最後に買った網（own でない網）の、同じ URL の掲載が ALLOW でない時、その判定。無ければ null。
+ * この時、答えの条件はその網の物でなく own の物にする（この掲載の ALLOW を、別の掲載の網の支払いに使わせない）。
+ */
+export function twinHold(
+  d: Pick<DecisionResult, "verified_terms" | "terms_by_network">,
+  own: string | null | undefined,
+  twins: readonly { network: string | null; recommendation: string | null }[],
+): TwinVerdict | null {
+  const newest = recordNetworkOf(d);
+  if (!own || !newest || canonicalNetworkId(own) === newest) return null;
+  const said = twins.filter((t) => t.network && canonicalNetworkId(t.network) === newest).map((t) => t.recommendation);
+  const recommendation = said.includes("BLOCK") ? "BLOCK" : said.includes("WARN") ? "WARN" : null;
+  return recommendation && { network: newest, recommendation };
+}
+
+export function scopeToNetwork(d: Scoped, asked: string | null | undefined, twin: TwinVerdict | null = null): NetworkScope {
   const vt = d.verified_terms;
   const net = asked ? canonicalNetworkId(asked) : "";
   if (!net) return { terms: vt, other: null, deliveredHere: true };
@@ -94,7 +116,7 @@ export function scopeToNetwork(d: Scoped, asked: string | null | undefined): Net
       network_name: there,
       delivered_at: newest.delivered_at,
       record_url: newest.observatory_id ? `https://vet402.com/observatory/e/${newest.observatory_id}` : null,
-      note: `${mine} ${theirs}`,
+      note: `${mine} ${theirs}${twin ? ` vet402 answers ${twin.recommendation} for this URL on ${there}. ${twin.recommendation === "BLOCK" ? `Do not pay on ${there}.` : `Ask the person before paying on ${there}.`}` : ""}`,
     },
   };
 }

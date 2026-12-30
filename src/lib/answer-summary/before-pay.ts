@@ -16,6 +16,7 @@
 //   どの場合も、上限・網・受取先のつもりの引数を使っていない答えは pay にしない。
 // 条件の照合は presign と承認の口と同じ matchDeclaredPayTerms（規則を 2 か所に書かない）。
 // ============================================================
+import { twinSentence } from "@/lib/decision/network-terms";
 import { resourceId } from "@/lib/ids/canonical";
 import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
@@ -117,7 +118,7 @@ function lastText(input: BeforePayInput): string {
       : "vet402 shows no delivered purchase of this listing now.";
   }
   const price = ledgerAmountOf(vt.network, vt.asset, vt.amount);
-  if (other) return `Its last delivered purchase on ${publicChainLabel(vt.network)} was ${price ? `${amountText(price)} ` : ""}on ${vt.verified_at.slice(0, 10)}. A newer one was on ${other.network_name} on ${other.delivered_at.slice(0, 10)}.`;
+  if (other) return `Its last delivered purchase on ${publicChainLabel(vt.network)} was ${price ? `${amountText(price)} ` : ""}on ${vt.verified_at.slice(0, 10)}. A newer one was on ${other.network_name} on ${other.delivered_at.slice(0, 10)}.${twinSentence(other.note)}`;
   return `Its last delivered purchase here was ${price ? `${amountText(price)} ` : ""}on ${publicChainLabel(vt.network)} on ${vt.verified_at.slice(0, 10)}.`;
 }
 

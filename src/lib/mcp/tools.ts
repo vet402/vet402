@@ -24,7 +24,7 @@ import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/othe
 import { byCloseness, isCloseListing, isTemplateListing, otherMethodNextStep, readCloseListings, RELATED_LISTINGS_MAX, relatedDeliveredOnHost, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
 import { listedPriceOf, listedTermsOf } from "@/lib/answer-summary/listed-terms";
 import { withNetworkCap } from "@/lib/answer-summary/network-cap";
-import { evidenceAgeOnNetwork, scopeToNetwork } from "@/lib/decision/network-terms";
+import { evidenceAgeOnNetwork, scopeToNetwork, twinHold } from "@/lib/decision/network-terms";
 import { notDeliveredOf } from "@/lib/answer-summary/attempts";
 import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
@@ -992,8 +992,10 @@ export async function checkSellerBundle(
     );
   }
   // 網か出品の id を指定した問いには、その網の購入の条件だけ。別の網の配達は other_network_delivery に分ける（2026-12-30）。
-  const askedNetwork = input.network ?? (pinned ? listingNetwork : undefined);
-  const scope = scopeToNetwork(decision, askedNetwork);
+  // 指定が無くても、最後に買った網の掲載が ALLOW でなければ、この掲載の網の条件だけにする（その網の条件で払わせない）。
+  const twin = input.network || pinned ? null : twinHold(decision, listingNetwork, (await sameResource).listings);
+  const askedNetwork = input.network ?? (pinned || twin ? listingNetwork : undefined);
+  const scope = scopeToNetwork(decision, askedNetwork, twin);
   const vt = scope.terms;
   const sellerRegistration = trustLayerStructuredNextActionEnabled()
     ? (deps.sellerProtectRegistrationForRequest ??

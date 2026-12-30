@@ -1006,7 +1006,7 @@ export const checkSellerOutput = z
     verified_terms: verifiedTermsSchema.nullable(),
     other_network_delivery: otherNetworkDeliverySchema
       .optional()
-      .describe("Present when you named a network or a listing id and the newest delivery was on another network. verified_terms then holds the last purchase on your network from the last 30 days, or null. This row never holds terms to pay on."),
+      .describe("Present when you named a network or a listing id and the newest delivery was on another network. verified_terms then holds the last purchase on your network from the last 30 days, or null. With no network named, present when that other network has a WARN or BLOCK for this URL, and note says so. This row never holds terms to pay on."),
     listed_terms: listedTermsSchema
       .optional()
       .describe("Present when verified_terms is null and the seller's listing has terms for the network you asked about. The listing says them, and vet402 has not confirmed them with a purchase. The live 402 decides."),

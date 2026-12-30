@@ -3,6 +3,7 @@
 // 判定・件数・値段は /api/v1/check の本文から読むだけで、ここでは計算しない。
 // 売り手が書いた文は出さない。出すのはここと REASON_TEXT の決まった文、数、日時、住所、vet402.com の URL だけ。
 // ============================================================
+import { twinSentence } from "@/lib/decision/network-terms";
 import { withLowerAmount } from "@/lib/api/check-answer-notes";
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "@/lib/answer-summary/amount";
@@ -106,7 +107,7 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
     paidTestsLine(d, check.delivery?.settled_not_delivered ?? 0),
     priceLine(d, check.verified_terms),
     ...(match ? [match] : []),
-    `Next: ${dropped ? `${URL_PREFIX_FULL_URL_NEXT} ` : ""}${withLowerAmount(next)}`,
+    `Next: ${dropped ? `${URL_PREFIX_FULL_URL_NEXT} ` : ""}${withLowerAmount(next)}${twinSentence(check.other_network_delivery?.note ?? "")}`,
     `Record: ${check.record_url ?? "none yet"}`,
     `JSON: ${jsonUrl}`,
     ALREADY_PAID_LINE,

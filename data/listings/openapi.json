@@ -4169,7 +4169,7 @@
         "type": "string"
       },
       "OtherNetworkDelivery": {
-        "description": "Since 2026-12-30. You named a network or a listing id, and the newest delivery was on another network. verified_terms then holds the last purchase on your network from the last 30 days, or null.",
+        "description": "Since 2026-12-30. You named a network or a listing id, and the newest delivery was on another network. verified_terms then holds the last purchase on your network from the last 30 days, or null. With no network named, it is present when the newest delivery was on another network where vet402 answers WARN or BLOCK for this URL. verified_terms then covers the network of this listing, and note says that verdict.",
         "properties": {
           "delivered_at": {
             "format": "date-time",
@@ -10734,10 +10734,11 @@
                             "type": "array"
                           },
                           "recommendation": {
-                            "description": "Present when vet402 answers BLOCK for this URL on the network of this offer. terms_match is then false. Do not pay this offer.",
+                            "description": "Present when vet402 answers BLOCK for this URL on the network of this offer. terms_match is then false. Do not pay this offer. reason_codes holds what differs from the record",
                             "enum": [
                               "BLOCK"
                             ],
+                            "or the BLOCK reasons of that network such as l0_fail when nothing differs.": null,
                             "type": "string"
                           },
                           "scheme": {
