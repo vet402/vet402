@@ -114,14 +114,15 @@ export const checkFindRows: FindRowsChecker = async (rows, payNetwork = null) =>
         resolveForRoute(row.url, { ...(row.method ? { method: row.method.toUpperCase() } : {}), ...(network ? { network } : {}), skipDomainEndpointsOnResourceHit: true });
       const paysElsewhere = payNetwork !== null && canonicalNetworkId(row.network ?? "") !== payNetwork;
       const [{ result }, ofRow, onPayNetwork] = await Promise.all([listed(row.network ?? undefined), decideListing(row.observatoryId, null), paysElsewhere ? listed(payNetwork) : null]);
-      const own = result.resource ? await answerFor(result.resource) : NO_ANSWER;
+      // 別の網で払う行の掲載の判定には、払う網の上限を掛けない（その網の答えは there が持つ）。
+      const own = result.resource ? await answerFor(result.resource, paysElsewhere ? null : payNetwork) : NO_ANSWER;
       if (!onPayNetwork) return own;
       // 払う網を名指しした時は、check?network= と同じ答え。その網に掲載が無ければ、別の網の判定で埋めずに null（check の network_unmatched）。
       const asked = onPayNetwork.result.resource;
-      const there = asked ? await answerFor(asked) : { ...own, recommendation: null, reason_codes: [] };
+      const there = asked ? await answerFor(asked, payNetwork) : { ...own, recommendation: null, reason_codes: [] };
       return holdsRow(own, there) ? own : there;
 
-      async function answerFor(resource: EndpointRef): Promise<FindCheck> {
+      async function answerFor(resource: EndpointRef, named: string | null): Promise<FindCheck> {
         const id = resource.observatory_id;
         const decision = id === row.observatoryId ? ofRow : await decideListing(id, resource.payee_id);
         if (!decision) return NO_ANSWER;
@@ -144,7 +145,7 @@ export const checkFindRows: FindRowsChecker = async (rows, payNetwork = null) =>
           delivery: { delivered: l1.n_delivered, paid_attempts: l1.n_attempts, result_unseen: final.l1_result_unseen ?? 0 },
         });
         const said = { ...answerOf(final), ...(adjusted ? { recommendation: adjusted.recommendation, reason_codes: adjusted.reason_codes } : {}) };
-        const { recommendation, reason_codes } = withNetworkCap({ ...said, reasons: [] }, scopeToNetwork(final, payNetwork), payNetwork, final.scoredAt);
+        const { recommendation, reason_codes } = withNetworkCap({ ...said, reasons: [] }, scopeToNetwork(final, named), named, final.scoredAt);
         return { ...said, recommendation, reason_codes };
       }
     })]),

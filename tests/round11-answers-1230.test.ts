@@ -7,6 +7,8 @@ import { networkUnmatchedText } from "@/lib/answer-summary/network-unmatched";
 import { beforePaySummary, type BeforePayInput } from "@/lib/answer-summary/before-pay";
 import { offerNotCheckedText } from "@/lib/answer-summary/offer-fit";
 import { PRESIGN_TERMS_NOTE, presignSummary, type PresignAcceptResult } from "@/lib/api/presign-handler";
+import { CHECK_CALL_WITH_NOTE, CHECK_CALL_WITH_NOTE_PAY } from "@/lib/api/check-answer-notes";
+import { FIND_HOW_TO_USE } from "@/lib/find/find-help";
 import { listingMatchesUse } from "@/lib/find/fit";
 import { jobOf, searchedAs, unreadWordsOf } from "@/lib/find/terms";
 import { KNOWN_JOBS } from "@/lib/find/topics";
@@ -118,4 +120,12 @@ test("a transaction in vet402's own record that the chain read misses: said as n
   assert.deepEqual([known.summary.do, known.summary.money.moved], ["do_not_pay_again_yet", "unknown"]);
   assert.doesNotMatch(JSON.stringify(known), /not found on|may not be indexed/);
   assert.match((await ask(null)).summary.answer, /is not found on Celo yet/);
+});
+
+test("the signing sentence leaves out permit2 offers, in check, MCP check and find", () => {
+  const permit2 = "with scheme exact, unless extra.assetTransferMethod starts with permit2, you sign an EIP-712 TransferWithAuthorization: to is payTo, value is amount.";
+  for (const text of [CHECK_CALL_WITH_NOTE, CHECK_CALL_WITH_NOTE_PAY, FIND_HOW_TO_USE]) {
+    assert.ok(text.includes(permit2));
+    assert.equal(text.split("TransferWithAuthorization").length, 2);
+  }
 });

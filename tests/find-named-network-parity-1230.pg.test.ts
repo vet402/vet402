@@ -32,6 +32,7 @@ const CASES: { name: string; listings: Listing[]; find: Verdict | "left out"; ch
   { name: "other-only-warn", listings: [{ net: BASE, bought: [[BASE, 1]], missingKey: true }], find: null, check: null },
   { name: "other-only-block", listings: [{ net: BASE, bought: [[BASE, 1]], probe: "fail" }], find: "left out", check: null },
   { name: "both-allow", listings: [{ net: BASE, bought: [[BASE, 1], [CELO, 2]] }, { net: CELO, bought: [[CELO, 1]] }], find: "ALLOW", check: "ALLOW" },
+  { name: "each-own-allow", listings: [{ net: BASE, bought: [[BASE, 1]] }, { net: CELO, bought: [[CELO, 1]] }], find: "ALLOW", check: "ALLOW" },
   { name: "both-warn", listings: [{ net: BASE, bought: [[BASE, 1]], missingKey: true }, { net: CELO, bought: [[CELO, 1]], missingKey: true }], find: "WARN", check: "WARN" },
   { name: "allow-warn", listings: [{ net: BASE, bought: [[BASE, 1], [CELO, 2]] }, { net: CELO, bought: [[CELO, 1]], missingKey: true }], find: "WARN", check: "WARN" },
   { name: "allow-block", listings: [{ net: BASE, bought: [[BASE, 1], [CELO, 2]] }, { net: CELO, bought: [[CELO, 1]], probe: "fail" }], find: "left out", check: "BLOCK" },
