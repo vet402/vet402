@@ -854,18 +854,25 @@ try {
 `evaluateSpendRules` answers from the rules you wrote, the one payment, your own
 record of payments, and the clock. A rule you leave out is not applied. The day
 is the last 24 hours and the hour is the last 60 minutes. A total that lands on
-the limit passes. Checks run in a fixed order: invalid rules, expiry, host
-allow-list (`allowHosts`), denied payee, per-payment cap, ALLOW requirement,
-delivery-rate floor, payee caps,
-`perHost` caps, `perResourceId` caps, then overall daily and hourly caps. Host
-caps use the URL hostname (a non-default port does not open a separate bucket)
-and match without case. `perResourceId` keys match the resource id exactly.
-Optional `allowHosts` is a list of seller hostnames (or `*.example.com` wildcards
-for subdomains only). When the field is missing, every host is allowed. An empty
-list allows none. A host that does not match refuses with `host_not_allowed`.
+the limit passes. Refusal order: invalid_rules → rules_expired → host_not_allowed →
+deny_pay_to → max_per_tx → require_allow → min_delivery_rate →
+payee_max_per_day → payee_max_count_per_hour → host_max_per_day →
+host_max_count_per_hour → resource_max_per_day → resource_max_count_per_hour →
+max_per_day → max_count_per_hour. Host caps use the URL hostname (a non-default
+port does not open a separate bucket) and match without case. `perResourceId`
+keys match the resource id exactly. Optional `allowHosts` is a list of seller
+hostnames (or `*.example.com` wildcards for subdomains only). When the field is
+missing, every host is allowed. An empty list allows none. A host that does not
+match refuses with `host_not_allowed`.
 
 ```ts
 evaluateSpendRules({ maxPerTxUsd: 0.1, requireAllow: true, minDeliveryRate: 0.9 }, { payTo: "0x" + "11".repeat(20), host: "api.example.org", resourceId: "r-1", amountUsd: 0.05, recommendation: "ALLOW", deliveryRate: 0.98 }, [], Date.now())
+```
+
+One seller only:
+
+```json
+{ "maxPerTxUsd": 0.1, "maxPerDayUsd": 2, "allowHosts": ["api.exa.ai"] }
 ```
 
 Pay only one seller hostname (`~/.vet402/spend-rules.json`):
@@ -880,6 +887,10 @@ Pay only one seller hostname (`~/.vet402/spend-rules.json`):
   }
 }
 ```
+
+`allowed_sellers` is null when every seller is allowed, or when the rules file
+could not be read. Tell those apart with `problems`: `spend_rules_invalid` means
+nothing can be paid. An empty array means no seller can be paid.
 
 `payChecked` resolves the URL, reads the payer decision, applies those rules to
 the local decision store, and calls `payOrRefuse` only when the rules allow.

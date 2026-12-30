@@ -267,6 +267,47 @@ test("2e. with existing limits, --allow-host shows stored sellers in the plan an
   assert.match(plain.out, /--allow-host does not change allowHosts/);
 });
 
+test("2f. broken allowHosts in an existing file shows could not be read in the plan", unix, (t) => {
+  const badStar = (allowHosts) =>
+    JSON.stringify({ version: 1, rules: { maxPerTxUsd: 0.5, maxPerDayUsd: 2, allowHosts } }, null, 2) + "\n";
+  for (const [label, body] of [
+    ["*.com", badStar(["*.com"])],
+    ["mixed types", badStar(["api.exa.ai", 1])],
+  ]) {
+    const c = computer(t, { files: { ...CURSOR, ".vet402/spend-rules.json": body } });
+    mkdirSync(join(c.home, ".vet402/wallet"), { recursive: true });
+    c.put(".vet402/wallet/wallet.json", '{"address":"0x' + "11".repeat(20) + '","createdAt":"2026-01-01T00:00:00.000Z"}\n');
+    c.put(".vet402/wallet/base.key", "0x" + "22".repeat(32));
+    const dry = c.run(["setup", "--dry-run", "--allow-host", "evil.example"]);
+    assert.equal(dry.code, 0, label);
+    assert.match(dry.out, /Allowed sellers: could not be read/);
+    assert.doesNotMatch(dry.out, /Allowed sellers: \*\.com/);
+    assert.doesNotMatch(dry.out, /Allowed sellers: Any seller/);
+    const plain = c.run(["setup", "--allow-host", "evil.example"]);
+    assert.equal(plain.code, 2, label);
+    assert.match(plain.out, /Allowed sellers: could not be read/);
+  }
+});
+
+test("2g. first setup dry-run with --allow-host previews flags as the seller list", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  const dry = c.run(["setup", "--dry-run", "--allow-host", "api.exa.ai"]);
+  assert.equal(dry.code, 0);
+  assert.match(dry.out, /Allowed sellers: api\.exa\.ai/);
+  assert.doesNotMatch(dry.out, /Allowed sellers: Any seller/);
+});
+
+test("2h. --no-approval-link shows Approval links: off in the plan before consent", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  const withFlag = c.run(["setup", "--dry-run", "--no-approval-link"]);
+  assert.equal(withFlag.code, 0);
+  assert.match(withFlag.out, /Approval links: off/);
+  assert.equal(c.run(["setup", "--yes", "--no-approval-link"]).code, 0);
+  const carry = c.run(["setup", "--dry-run"]);
+  assert.equal(carry.code, 0);
+  assert.match(carry.out, /Approval links: off/);
+});
+
 test("2b. --allow-host writes allowHosts on first setup only; bad host is rejected", unix, (t) => {
   const c = computer(t, { files: CURSOR });
   const bad = c.run(["setup", "--yes", "--allow-host", "*.com"]);

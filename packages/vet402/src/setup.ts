@@ -118,16 +118,22 @@ function parseFlags(argv: string[]): Flags | string | null {
   return f;
 }
 
-async function assertAllowHostsValid(hosts: string[]): Promise<void> {
-  if (hosts.length === 0) return;
+type AllowHostEntryValid = (entry: string) => boolean;
+
+async function loadAllowHostEntryValid(): Promise<AllowHostEntryValid | null> {
   const sdk = await import("@vet402/sdk");
-  if (typeof sdk.isAllowHostEntryValid !== "function") {
+  return typeof sdk.isAllowHostEntryValid === "function" ? sdk.isAllowHostEntryValid : null;
+}
+
+async function assertAllowHostsValid(hosts: string[], isValid: AllowHostEntryValid | null): Promise<void> {
+  if (hosts.length === 0) return;
+  if (isValid === null) {
     throw new Error(
       "This vet402 build cannot check --allow-host entries because @vet402/sdk here is too old. Upgrade vet402 on this computer and run setup again.",
     );
   }
   for (const host of hosts) {
-    if (!sdk.isAllowHostEntryValid(host)) {
+    if (!isValid(host)) {
       throw new Error(
         `--allow-host${typedName(host)} is not a valid hostname or wildcard. That value is not written to your limits. Use a hostname such as api.example.com or a wildcard such as *.example.com.`,
       );
@@ -242,26 +248,28 @@ function readLimits(path: string): Limits | null {
 
 const showLimits = (l: Limits) => `${l.perPayment === null ? "" : `$${l.perPayment} per payment, `}$${l.perDay} per 24 hours`;
 
-/** allowHosts from the rules file: undefined when there is no file, null when the field is absent. */
-function readAllowHostsField(path: string): string[] | null | undefined {
-  if (kindOf(path) === "none") return undefined;
+type AllowHostsRead = { state: "no_file" } | { state: "any" } | { state: "list"; hosts: string[] } | { state: "unreadable" };
+
+function readAllowHostsField(path: string, isValid: AllowHostEntryValid | null): AllowHostsRead {
+  if (kindOf(path) === "none") return { state: "no_file" };
+  if (isValid === null) return { state: "unreadable" };
   try {
-    const { version, rules } = JSON.parse(readFileSync(path, "utf8")) as { version: unknown; rules: Record<string, unknown> };
-    if (version !== 1 || typeof rules !== "object" || rules === null) return undefined;
-    const raw = rules["allowHosts"];
-    if (raw === undefined) return null;
-    if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string")) return undefined;
-    return raw;
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { version?: unknown; rules?: unknown };
+    if (parsed.version !== 1 || typeof parsed.rules !== "object" || parsed.rules === null) return { state: "unreadable" };
+    const raw = (parsed.rules as Record<string, unknown>)["allowHosts"];
+    if (raw === undefined) return { state: "any" };
+    if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || !isValid(v))) return { state: "unreadable" };
+    return { state: "list", hosts: raw };
   } catch {
-    return undefined;
+    return { state: "unreadable" };
   }
 }
 
-function showAllowedSellers(stored: string[] | null | undefined, fromFlags: string[]): string {
-  const list = fromFlags.length > 0 ? fromFlags : stored === undefined || stored === null ? null : stored;
-  if (list === null) return "Any seller";
-  if (list.length === 0) return "(none)";
-  return list.join(", ");
+function showAllowedSellers(read: AllowHostsRead): string {
+  if (read.state === "unreadable") return "could not be read";
+  if (read.state === "no_file" || read.state === "any") return "Any seller";
+  if (read.hosts.length === 0) return "(none)";
+  return read.hosts.join(", ");
 }
 
 function rulesPathLabel(home: string, rulesFile: string): string {
@@ -495,7 +503,8 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     hasWallet = () => kindOf(paths.dir) !== "none";
     const root = dirname(paths.rulesFile);
     assertRoot(root);
-    await assertAllowHostsValid(flags.allowHosts);
+    const allowHostIsValid = await loadAllowHostEntryValid();
+    await assertAllowHostsValid(flags.allowHosts, allowHostIsValid);
     const record = join(root, "setup.json");
     const written = readWritten(record);
     const saveWritten = () => writeWhole(record, `${JSON.stringify({ version: 1, ...written }, null, 2)}\n`, { replace: true, mode: 0o600 });
@@ -560,21 +569,22 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
       throw new Error(`limits above ${showLimits(FIRST_LIMITS)} need a person who answers the question in a terminal. Run setup there without --yes.`);
     }
     const limitsBefore = readLimits(paths.rulesFile);
-    const allowHostsBefore = readAllowHostsField(paths.rulesFile);
+    const rulesFileMissing = kindOf(paths.rulesFile) === "none";
+    const allowHostsBefore = readAllowHostsField(paths.rulesFile, allowHostIsValid);
     const walletBefore = kindOf(paths.dir) !== "none";
     const apps = flags.apps.length > 0 ? flags.apps : detectApps(ctx);
     const seen = apps.map((app) => [app, peek(ctx, app)] as const);
     const pick = (what: string) => names(seen.filter(([, p]) => p === what).map(([app]) => app));
     const sellersPreview =
-      limitsBefore === null && flags.allowHosts.length > 0
-        ? showAllowedSellers(undefined, flags.allowHosts)
-        : showAllowedSellers(allowHostsBefore, []);
+      rulesFileMissing && flags.allowHosts.length > 0 ? flags.allowHosts.join(", ") : showAllowedSellers(allowHostsBefore);
+    const approvalLinksOff = approvalLinkEnvForSetup(bootCtx, flags.noApprovalLink).VET402_APPROVAL_LINK === "off";
 
     say("vet402 setup\n\nThis will:");
     say(walletBefore ? "  1. Keep the wallet on this computer: ~/.vet402/wallet" : "  1. Create a wallet on this computer: ~/.vet402/wallet");
     say(limitsBefore ? `  2. Keep the spending limits: ${showLimits(limitsBefore)}` : `  2. Set spending limits: ${showLimits(wanted)}`);
     say(`     Allowed sellers: ${sellersPreview}`);
-    if (limitsBefore !== null && flags.allowHosts.length > 0) sayAllowHostsNotMerged(say, home, paths.rulesFile, flags.allowHosts);
+    if (approvalLinksOff) say("     Approval links: off");
+    if (!rulesFileMissing && flags.allowHosts.length > 0) sayAllowHostsNotMerged(say, home, paths.rulesFile, flags.allowHosts);
     if (apps.length === 0) say(`  3. Print the settings of the server "${SERVER_NAME}". No supported app was found.`);
     else {
       const lines = [
@@ -621,7 +631,7 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
       } else say("Limits found. They were not changed.");
     }
     const limits = readLimits(paths.rulesFile) ?? wanted;
-    const allowHostsAfter = readAllowHostsField(paths.rulesFile);
+    const allowHostsAfter = readAllowHostsField(paths.rulesFile, allowHostIsValid);
     await step("limits");
 
     // Written before the apps, so that an entry is known as setup's own also after a stop in between.
@@ -646,13 +656,13 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     say(`  Address   ${wallet.address}`);
     say("  Network   Base. Send USDC on Base only.");
     say(`  Limits    ${showLimits(limits)}`);
-    say(`  Sellers   ${showAllowedSellers(allowHostsAfter, [])}`);
+    say(`  Sellers   ${showAllowedSellers(allowHostsAfter)}`);
     say(`  Apps      ${results.length === 0 ? "none found. Add the server by hand, see below." : results.map(([app, r]) => appLine(app, r)).join(" ")}`);
     say(`  Check     ${check.ok ? "The server started and read the wallet. Nothing was signed." : `${check.why} Nothing was signed.`}`);
     for (const [app, r] of results) if (r.state === "by_hand" || r.state === "failed" || r.state === "edited") explain(ctx, app, r, false, say);
     if (flags.noApprovalLink) {
       for (const [app, r] of results) {
-        if (r.state === "edited") {
+        if (r.state === "edited" || r.state === "by_hand" || r.state === "failed") {
           say(
             `\n${APP_NAMES[app]}: approval links stay on because the server entry was changed by hand. Add --env VET402_APPROVAL_LINK=off to the "${SERVER_NAME}" entry in that app's MCP settings.`,
           );

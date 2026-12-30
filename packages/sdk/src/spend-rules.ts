@@ -284,7 +284,8 @@ export function hostKey(host: string): string {
 /** One allowHosts entry in the owner's rules file or setup flags. */
 export function isAllowHostEntryValid(entry: string): boolean {
   if (typeof entry !== "string") return false;
-  const raw = entry.trim();
+  if (entry !== entry.trim()) return false;
+  const raw = entry;
   if (raw === "") return false;
   if (/\s/.test(raw)) return false;
   if (raw.includes("/")) return false;
@@ -328,7 +329,7 @@ function hostMatchesAllowEntry(host: string, entry: string): boolean {
 
 function hostAllowedByList(host: string, allowHosts: string[]): boolean {
   const key = hostKey(host);
-  if (key === "") return false;
+  if (key === "" || !isAsciiHostname(key)) return false;
   return allowHosts.some((entry) => hostMatchesAllowEntry(key, entry));
 }
 

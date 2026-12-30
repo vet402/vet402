@@ -216,7 +216,9 @@ export function hostKey(host) {
 export function isAllowHostEntryValid(entry) {
     if (typeof entry !== "string")
         return false;
-    const raw = entry.trim();
+    if (entry !== entry.trim())
+        return false;
+    const raw = entry;
     if (raw === "")
         return false;
     if (/\s/.test(raw))
@@ -272,7 +274,7 @@ function hostMatchesAllowEntry(host, entry) {
 }
 function hostAllowedByList(host, allowHosts) {
     const key = hostKey(host);
-    if (key === "")
+    if (key === "" || !isAsciiHostname(key))
         return false;
     return allowHosts.some((entry) => hostMatchesAllowEntry(key, entry));
 }

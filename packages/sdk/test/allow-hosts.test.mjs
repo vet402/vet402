@@ -9,6 +9,7 @@ import {
   isAllowHostEntryValid,
   createVet402Fetch,
   safePay,
+  payChecked,
 } from "../dist/index.js";
 import { parseSpendRulesFileJson } from "../dist/spend-rules-file.js";
 import { world, payToOf } from "./_safe-pay-harness.mjs";
@@ -66,6 +67,19 @@ test("allowHosts: wildcard matches subdomains not apex or suffix tricks", () => 
   assert.equal(evaluateSpendRules(rules, intent({ host: "example.com.evil.org" }), [], NOW).refusedBy, "host_not_allowed");
 });
 
+test("allowHosts: wildcard does not treat non-hostname intent hosts as suffix matches", () => {
+  const rules = { ...BASE_RULES, allowHosts: ["*.example.com"] };
+  for (const host of [
+    "evil.com?.example.com",
+    "evil.com#.example.com",
+    "evil.com/.example.com",
+    "evil.com@.example.com",
+    "a%2f.example.com",
+  ]) {
+    assert.equal(evaluateSpendRules(rules, intent({ host }), [], NOW).refusedBy, "host_not_allowed", host);
+  }
+});
+
 test("allowHosts: empty array blocks every host", () => {
   const rules = { ...BASE_RULES, allowHosts: [] };
   assert.equal(evaluateSpendRules(rules, intent(), [], NOW).refusedBy, "host_not_allowed");
@@ -85,6 +99,11 @@ test("allowHosts: six invalid shapes refuse invalid_rules", () => {
     assert.equal(d.refusedBy, "invalid_rules", JSON.stringify(extra));
   }
   assert.equal(parseSpendRulesFileJson({ version: 1, rules: { maxPerDayUsd: 1, allowHosts: ["*.com"] } }), null);
+  assert.equal(parseSpendRulesFileJson({ version: 1, rules: { maxPerDayUsd: 1, allowHosts: [" api.exa.ai "] } }), null);
+  assert.equal(
+    evaluateSpendRules({ ...BASE_RULES, allowHosts: [" api.exa.ai "] }, intent(), [], NOW).refusedBy,
+    "invalid_rules",
+  );
 });
 
 test("allowHosts: port, case, and trailing dot on intent host", () => {
@@ -176,6 +195,9 @@ test("isAllowHostEntryValid accepts setup-style hosts", () => {
   assert.equal(isAllowHostEntryValid("*.example.com"), true);
   assert.equal(isAllowHostEntryValid("xn--bcher-kva.example"), true);
   assert.equal(isAllowHostEntryValid("203.0.113.10"), true);
+  assert.equal(isAllowHostEntryValid(" api.exa.ai "), false);
+  assert.equal(isAllowHostEntryValid("api.exa.ai "), false);
+  assert.equal(isAllowHostEntryValid("api.exa.ai\n"), false);
   assert.equal(isAllowHostEntryValid(" *.bad "), false);
   assert.equal(isAllowHostEntryValid("foo:bar"), false);
   assert.equal(isAllowHostEntryValid("a..b"), false);
@@ -242,9 +264,7 @@ test("createVet402Fetch: 307 from allowed seller to disallowed seller signs zero
     if (u === a && init.redirect === "error") {
       return new Response(null, { status: 307, headers: { Location: b } });
     }
-    if (u === b) {
-      return new Response(null, { status: 402, headers: { "payment-required": "stub" } });
-    }
+    if (u === b) return payFetch(okAccept, allowDecision())(url, init);
     return payFetch(okAccept, allowDecision())(url, init);
   });
   const vet402Fetch = createVet402Fetch({
@@ -254,6 +274,37 @@ test("createVet402Fetch: 307 from allowed seller to disallowed seller signs zero
     policy: paidPolicy(),
     maxUsd: 1,
   });
-  await assert.rejects(vet402Fetch(a), /vet402 refused|no_payment_request|seller_unreachable/);
+  await assert.rejects(vet402Fetch(a), (err) => {
+    assert.match(String(err), /vet402 refused/);
+    assert.ok(err.result.reasonCodes.includes("no_payment_request"));
+    return true;
+  });
   assert.equal(signs.length, 0);
+});
+
+test("payChecked: URL host not on allowHosts signs zero times", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "allow-hosts-pc-"));
+  dirs.push(dir);
+  const rulesPath = join(dir, "spend-rules.json");
+  writeFileSync(
+    rulesPath,
+    JSON.stringify({ version: 1, rules: { maxPerDayUsd: 10, allowHosts: ["a.example"] } }),
+    { mode: 0o600 },
+  );
+  const ledger = createTestSpendLedger(dir, 10, { rulesPath });
+  const signs = [];
+  const account = countedEvmAccount(signs);
+  const store = join(dir, "pay-checked.jsonl");
+  const fetchImpl = withAutoResolve(payFetch(okAccept, allowDecision()));
+  const r = await payChecked({
+    url: B,
+    amountUsd: 0.05,
+    account,
+    fetch: fetchImpl,
+    spendLedger: ledger,
+    store,
+    rules: { maxPerDayUsd: 10, maxPerTxUsd: 1, allowHosts: ["a.example"], requireAllow: true },
+  });
+  assert.equal(signs.length, 0);
+  assert.equal(r.refusedBy, "host_not_allowed");
 });
