@@ -1956,12 +1956,12 @@ paths:
                         delivered_30d: { type: integer }
                         settled_not_delivered_30d: { type: integer }
                         last_attempt_at_30d: { type: string, format: date-time, nullable: true }
-                        last_delivered_at_30d: { type: string, format: date-time, nullable: true }
                         last_delivered_at:
                           type: string
                           format: date-time
                           nullable: true
                           description: Same value as last_delivered_at_30d, under a name without the window. The latest delivery inside window_days, or null when vet402 recorded no delivery in the window. Null does not mean the listing never delivered.
+                        last_delivered_at_30d: { type: string, format: date-time, nullable: true }
                         last_delivered_network_30d:
                           type: string
                           nullable: true
