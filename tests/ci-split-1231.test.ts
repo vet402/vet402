@@ -9,27 +9,42 @@ import { createRequire } from "node:module";
 
 const { load: parse } = createRequire(__filename)("js-yaml") as { load: (text: string) => unknown };
 
-type Step = { run?: string; env?: Record<string, string>; if?: string; "continue-on-error"?: unknown };
+type Step = { uses?: string; with?: Record<string, unknown>; run?: string; env?: Record<string, string>; if?: string; shell?: string; "continue-on-error"?: unknown };
 type Job = {
   name: string;
   if?: string;
   needs?: string[];
-  strategy?: { "fail-fast"?: boolean; matrix?: { shard?: number[] } };
+  strategy?: unknown;
   steps: Step[];
+  defaults?: unknown;
   "continue-on-error"?: unknown;
 };
 
 const ROOT = join(__dirname, "..");
-const JOBS = (parse(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8")) as { jobs: Record<string, Job> }).jobs;
+const CI = parse(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8")) as { defaults?: unknown; jobs: Record<string, Job> };
+const JOBS = CI.jobs;
 const SCRIPTS = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 
-/** Shell lines of a step, without comments. */
-const lines = (s: Step) => (s.run ?? "").split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#"));
-function stepThatRuns(job: Job, command: string): Step {
-  const step = job.steps.find((s) => lines(s).includes(command));
-  assert.ok(step, `no step runs: ${command}`);
-  return step;
-}
+/** Shell lines of a job in order, without comments. */
+const linesOf = (job: Job) => job.steps.flatMap((s) => (s.run ?? "").split("\n")).map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#"));
+
+const PACKAGE_INSTALLS = ["sdk", "middleware", "mcp-server", "vet402"].map((p) => `npm ci --prefix packages/${p}`);
+/** Everything the parts of a required check run. A line taken out, skipped or moved elsewhere has to be changed here too. */
+const RUNS: Record<string, string[]> = {
+  static: [
+    "npm ci",
+    `node -e "require.resolve('@typescript/typescript-linux-x64/package.json')"`,
+    "(npm audit --omit=dev --audit-level=high --json || true) | node scripts/ci-audit-gate.mjs",
+    "npm run typecheck",
+    "npm run lint",
+    "node scripts/refresh-numbers.mjs --check",
+    "npm run listings:check -- --observe",
+  ],
+  "unit-root": ["npm ci", ...PACKAGE_INSTALLS, "node scripts/report-test-gates.mjs", "npm run test:root-shard"],
+  "unit-packages": ["npm ci", ...PACKAGE_INSTALLS, "npm run ci:unit-packages"],
+  "db-shard": ["npm ci", "npm run db:push -- --force", "npm run test:db-shard"],
+};
+const SHARDS: Record<string, number> = { "unit-root": 3, "db-shard": 2 };
 
 const GATES = [
   { id: "test", name: "typecheck + unit tests", needs: ["static", "unit-root", "unit-packages"] },
@@ -59,34 +74,42 @@ for (const gate of GATES) {
   });
 }
 
-test("a gate or one of its parts cannot turn a failure into a pass", () => {
-  for (const id of GATES.flatMap((g) => [g.id, ...g.needs])) {
-    assert.equal(JOBS[id]["continue-on-error"], undefined, id);
-    for (const step of JOBS[id].steps) assert.equal(step["continue-on-error"], undefined, id);
+test("no part of a required check is skipped, and none can turn a failure into a pass", () => {
+  assert.equal(CI.defaults, undefined);
+  assert.deepEqual(GATES.flatMap((g) => g.needs).sort(), Object.keys(RUNS).sort());
+  for (const id of [...GATES.map((g) => g.id), ...Object.keys(RUNS)]) {
+    const job = JOBS[id];
+    if (id in RUNS) assert.equal(job.if, undefined, id);
+    assert.equal(job.defaults, undefined, id);
+    assert.equal(job["continue-on-error"], undefined, id);
+    for (const step of job.steps) assert.deepEqual([step.if, step.shell, step["continue-on-error"]], [undefined, undefined, undefined], id);
   }
 });
 
-for (const [id, script, total] of [["unit-root", "test:root-shard", 3], ["db-shard", "test:db-shard", 2]] as const) {
-  test(`${id}: each shard runs its own part, and no part is missing`, () => {
+for (const [id, runs] of Object.entries(RUNS)) {
+  test(`${id}: runs all of its commands, in every shard`, () => {
     const job = JOBS[id];
-    assert.deepEqual(job.strategy?.matrix?.shard, Array.from({ length: total }, (_, i) => i + 1));
-    assert.equal(job.strategy?.["fail-fast"], false);
-    const step = stepThatRuns(job, `npm run ${script}`);
-    assert.equal(step.if, undefined);
-    assert.equal(step.env?.SHARD, `\${{ matrix.shard }}/${total}`);
+    assert.deepEqual(linesOf(job), runs);
+    const total = SHARDS[id];
+    if (total === undefined) return assert.equal(job.strategy, undefined);
+    assert.deepEqual(job.strategy, { "fail-fast": false, matrix: { shard: Array.from({ length: total }, (_, i) => i + 1) } });
+    assert.equal(job.steps.at(-1)?.env?.SHARD, `\${{ matrix.shard }}/${total}`);
   });
 }
 
-test("every part of npm test runs in a job that the required check waits for", () => {
-  stepThatRuns(JOBS["unit-packages"], "npm run ci:unit-packages");
-  const packageParts = SCRIPTS["ci:unit-packages"].split(" && ");
-  // A part added to `npm test` lands in none of these, and this fails.
-  for (const part of SCRIPTS.test.split(" && ")) {
-    if (part === "node scripts/report-test-gates.mjs") stepThatRuns(JOBS["unit-root"], part);
-    else if (part === "env -u DATABASE_URL tsx --test tests/*.test.ts") {
-      assert.equal(SCRIPTS["test:root-shard"], part.replace("--test ", "--test --test-shard=$SHARD "));
-    } else assert.ok(packageParts.includes(part), `${part} is in no job of ci.yml`);
+test("the jobs that read the git history check all of it out", () => {
+  for (const id of ["static", "unit-root"]) {
+    assert.equal(JOBS[id].steps.find((s) => s.uses?.startsWith("actions/checkout@"))?.with?.["fetch-depth"], 0, id);
   }
+});
+
+test("npm test is the gates, the root tests and the package tests, and all three are in RUNS", () => {
+  // A part added to `npm test` breaks this equality until a job of ci.yml runs it.
+  assert.equal(
+    SCRIPTS.test,
+    ["node scripts/report-test-gates.mjs", SCRIPTS["test:root-shard"].replace(" --test-shard=$SHARD", ""), SCRIPTS["ci:unit-packages"]].join(" && "),
+  );
+  assert.match(SCRIPTS["test:root-shard"], / --test-shard=\$SHARD /);
 });
 
 test("the shards of the db tests run the same command as test:db", () => {
