@@ -42,7 +42,7 @@ import {
   type CheckStatus,
   type Verdict,
 } from "./copy";
-import { bodyOffersInHeader, bodyOffersUnclear, challengeFinger, decodeHeader, parseChallengeText, resourceGap, resourceUrls, sameResource, type ParsedAccept, type ParsedChallenge, type ResourceGap } from "./parse";
+import { bodyOffersInHeader, bodyOffersUnclear, decodeHeader, parseChallengeText, resourceGap, resourceUrls, sameResource, type ParsedAccept, type ParsedChallenge, type ResourceGap } from "./parse";
 import type { Readiness } from "./readiness";
 import { lacksSigningParams, offerLabel, signingWarnText, signsEip3009 } from "./signing";
 
