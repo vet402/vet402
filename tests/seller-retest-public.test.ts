@@ -63,6 +63,7 @@ test("the 2026-12-29 and 2026-12-30 requests are shown as the sellers' own", () 
     publicRetestRequestsForHost("hurdlerz-route.worker.beacon.host").map((r) => [r.id, r.requestedOn, r.displayUrl]),
     [
       ["hurdlerz-2026-12-30-route-r2", "2026-12-30", "https://hurdlerz-route.worker.beacon.host/v1/route"],
+      ["hurdlerz-2026-12-30-schedule", "2026-12-30", "https://hurdlerz-route.worker.beacon.host/v1/schedule"],
       ["hurdlerz-2026-12-29-route", "2026-12-29", "https://hurdlerz-route.worker.beacon.host/v1/route"],
     ],
   );
