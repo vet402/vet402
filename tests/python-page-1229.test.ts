@@ -15,7 +15,7 @@ import type { McpDeps } from "@/lib/mcp/tools";
 import { createOfficialWorld, relayWorld, NETWORK, SELLER, USDC } from "./_official-x402-seller.mjs";
 
 /** プログラムを変えたら、uv のある機械でこの試験を通してから、出た値に替える。 */
-const TESTED_SHA256 = "53c6c2cfed206365f1442cd98cd2a98e3f98ad445f87cce10132402ea719a305";
+const TESTED_SHA256 = "5a81e7303ae0bb4c4627fb5d05d8c3d3e9b5dab995e3883837eb99ff1abbb749";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -45,6 +45,9 @@ type Setup = {
   at?: string;
   /** 売り手が支払いを受けた後に、プログラムを kill -9 する。 */
   killWhenPaid?: boolean;
+  env?: Record<string, string>;
+  /** closed: 出力先が無いまま始める。gone: 読み手が先にいなくなる。 */
+  stdout?: "closed" | "gone";
 };
 
 /** vet402 の記録 1 件ぶんの部品。答えを組むのは本物の handlePresign。 */
@@ -93,8 +96,8 @@ async function runProgram(o: Setup = {}) {
   const at = o.at ?? join(root, String(++runs));
   const pending = `${at}.py.pending`;
   writeFileSync(`${at}.py`, code);
-  const child = spawn("uv", ["run", "-q", "--no-project", "--python", "3.12", "--with", `x402[evm,httpx]==${PYTHON_X402_VERSION}`, "python", resolve("tests/_relay_httpx.py"), `${at}.py`], {
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: tmpdir(), WORLD_RELAY: relay.url, SIGNATURES: `${at}.sig`, EVM_PRIVATE_KEY: w.buyerKey } as unknown as NodeJS.ProcessEnv,
+  const child = spawn("uv", ["run", "-q", "--no-project", "--python", "3.12", "--with", `x402[evm,httpx]==${PYTHON_X402_VERSION}`, ...(o.stdout === "closed" ? ["sh", "-c", 'exec "$@" >&-', "sh"] : []), "python", resolve("tests/_relay_httpx.py"), `${at}.py`], {
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: tmpdir(), WORLD_RELAY: relay.url, SIGNATURES: `${at}.sig`, EVM_PRIVATE_KEY: w.buyerKey, ...o.env } as unknown as NodeJS.ProcessEnv,
     detached: true, // uv と python をまとめて止めるため
   });
   if (o.killWhenPaid) {
@@ -105,14 +108,16 @@ async function runProgram(o: Setup = {}) {
     }, 20);
     child.once("close", () => clearInterval(watch));
   }
+  if (o.stdout === "gone") child.stdout.destroy();
   let out = "";
   let err = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (err += d));
-  const exit = await new Promise((r) => child.once("close", r));
+  const exit = await new Promise((r) => child.once("exit", (code) => (child.stderr.closed ? r(code) : child.stderr.once("close", () => r(code)))));
+  if (o.stdout === undefined && !child.stdout.closed) await new Promise((r) => child.stdout.once("close", r));
   await relay.close();
   const signatures = existsSync(`${at}.sig`) ? readFileSync(`${at}.sig`, "utf8").trim().split("\n").length : 0;
-  return { w, pending, left: existsSync(pending), out, err, exit, asked, signatures, payments: w.seen.authorizations.length as number, moved: w.moved() as bigint, egress: w.seen.egress as string[] };
+  return { w, pending, left: existsSync(pending), saved: `${at}.py.answer`, out, err, exit, asked, signatures, payments: w.seen.authorizations.length as number, moved: w.moved() as bigint, egress: w.seen.egress as string[] };
 }
 
 /** 402 の見出しを読み、中身を替えて返す。 */
@@ -294,6 +299,41 @@ test("a note that is deleted during the wait does not lose the paid answer", { s
   const at = join(root, "deleted");
   const r = await runProgram({ at, seller: async (_u, paid, next) => { const res = await next(); if (paid) rmSync(`${at}.py.pending`); return res; } });
   assert.deepEqual([JSON.parse(r.out).ok, r.exit, r.payments], [true, 0, 1], r.err);
+});
+
+const TEXT = '{"city":"東京 ☀"}';
+const inJapanese: Setup["seller"] = async (_u, paid, next) => {
+  const res = await next();
+  return paid ? new Response(TEXT, { headers: res.headers }) : res;
+};
+
+test("a paid answer the screen cannot show is saved and printed as its bytes, and the next run buys again", { skip }, async () => {
+  const at = join(root, "ascii");
+  for (const signatures of [1, 2]) {
+    const r = await runProgram({ at, seller: inJapanese, env: { PYTHONIOENCODING: "ascii" } });
+    assert.deepEqual([r.exit, r.err, r.out, r.left], [0, "", `${TEXT}\n`, false]);
+    assert.equal(readFileSync(r.saved, "utf8"), TEXT);
+    assert.deepEqual([r.signatures, r.payments], [signatures, 1]);
+    rmSync(r.saved);
+  }
+});
+
+test("a paid answer is saved when there is nowhere to print it", { skip }, async () => {
+  for (const stdout of ["closed", "gone"] as const) {
+    const r = await runProgram({ at: join(root, stdout), seller: inJapanese, stdout });
+    assert.deepEqual([r.signatures, r.payments, r.left, readFileSync(r.saved, "utf8")], [1, 1, false, TEXT], r.err);
+    assert.notEqual(r.exit, 0, stdout);
+    assert.match(r.err, stdout === "closed" ? /^No answer\. AttributeError\((?!.*may have paid)/ : /BrokenPipeError/);
+  }
+});
+
+test("an answer that cannot be saved keeps the note", { skip }, async () => {
+  const at = join(root, "unsaved");
+  mkdirSync(`${at}.py.answer`);
+  const first = await runProgram({ at });
+  assert.match(first.err, /^No answer\. IsADirectoryError.*The wallet may have paid\. /);
+  rmSync(first.saved, { recursive: true });
+  await secondRunSignsNothing(first, at);
 });
 
 test("without the check in place the same seller is paid on BLOCK and on a version 1 402", { skip }, async () => {

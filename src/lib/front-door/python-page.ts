@@ -35,7 +35,7 @@ class Refused(Exception):
 
 
 class Vet402Transport(httpx.AsyncHTTPTransport):
-    """x402AsyncTransport signs what this returns."""
+    """x402 signs what this returns."""
 
     signing = sent = False
 
@@ -98,6 +98,7 @@ async def buy(method, url, **request):
             if gate.signing and not gate.sent:
                 PENDING.unlink(missing_ok=True)  # unsent
     if gate.sent and response.is_success:
+        PENDING.with_suffix(".answer").write_bytes(response.content)
         PENDING.unlink(missing_ok=True)
     return response
 
@@ -105,7 +106,7 @@ async def buy(method, url, **request):
 if __name__ == "__main__":
     try:
         response = asyncio.run(buy("GET", URL))
-        print(response.text)
+        sys.stdout.buffer.write(response.content + b"\\n")
         why = "" if response.is_success else f"HTTP {response.status_code}."
     except Refused as error:
         sys.exit(f"Refused. {error}")
@@ -118,24 +119,22 @@ if __name__ == "__main__":
 export function renderPythonMarkdown(): string {
   return `# Check an x402 seller before you pay, in Python
 
-The official \`x402\` with async \`httpx\`.
-
 1. Save as \`buy.py\`, set \`URL\` and \`MAX_UNITS\`.
-2. Put a wallet key with USDC on Base in \`EVM_PRIVATE_KEY\`.
+2. Put a key with USDC on Base in \`EVM_PRIVATE_KEY\`.
 3. \`uv run buy.py\`, or \`pip install "x402[evm,httpx]==${PYTHON_X402_VERSION}"\` and \`python buy.py\`.
 
 \`\`\`python
 ${PYTHON_PROGRAM}
 \`\`\`
 
-It signs when vet402 answers ALLOW and an offer has the recipient, network and asset of the last delivered purchase, at that price or less, inside \`MAX_UNITS\`.
+It signs on ALLOW if an offer has the recipient, network and asset of the last delivery, at that price or less, inside \`MAX_UNITS\`.
 
-On WARN, BLOCK, NO RECORD, NOT CHECKED (no vet402 answer) or a version 1 402 it signs nothing and prints \`Refused.\`
+On WARN, BLOCK, NO RECORD, NOT CHECKED or a version 1 402 it signs nothing and prints \`Refused.\`
 
-- vet402 receives the URL, method and offers, not your key, headers, body or signature. Not for a URL that holds a key.
-- Each run pays again. After a payment with no good answer, \`buy.py.pending\` stays and the next run signs nothing.
-- Run \`buy.py\` twice at once and the second is refused.
-- From \`requests\` or sync code, call \`asyncio.run(buy("POST", url, json={...}))\`.
+- vet402 gets the URL, method and offers, not your key, headers, body or signature. Not for a URL with a key.
+- Each run pays again. A good answer is saved in \`buy.py.answer\`. Without one, \`buy.py.pending\` stays and the next run signs nothing.
+- While one run waits, a second is refused. Keep the note.
+- From \`requests\` or sync code, use \`asyncio.run(buy("POST", url, json={...}))\`.
 - \`x402\` refuses above 1 USDC until you call \`set_spend_controls\`.
 - No Solana.
 `;
