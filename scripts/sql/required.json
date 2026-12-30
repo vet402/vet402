@@ -224,7 +224,6 @@
     {
       "file": "scripts/sql/2026-12-30-payment-approval-other-chain-idx.sql",
       "needs": [
-        { "kind": "index", "name": "payment_approval_requests_listing_url_idx" },
         { "kind": "index", "name": "payment_approval_requests_payer_approved_idx" }
       ],
       "when": { "env": "APPROVAL_CELO_ENABLED", "value": "true" }

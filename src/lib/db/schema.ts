@@ -1605,7 +1605,6 @@ export const paymentApprovalRequests = pgTable(
     index("payment_approval_requests_header_clear_idx")
       .on(t.headerClearAt)
       .where(sql`${t.status} = 'approved' AND ${t.paymentHeaderValue} IS NOT NULL`),
-    index("payment_approval_requests_listing_url_idx").using("hash", t.listingUrl),
     index("payment_approval_requests_payer_approved_idx")
       .on(t.payerAddress, t.approvedAt)
       .where(sql`${t.status} = 'approved'`),

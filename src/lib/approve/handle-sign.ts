@@ -4,7 +4,7 @@ import type * as schema from "@/lib/db/schema";
 type Db = NodePgDatabase<typeof schema>;
 import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
 import { verifyEip3009Nonce, verifySecretSha256 } from "./secrets";
-import { approveWithSignature, getApprovalById, getApprovalForPayer } from "./store";
+import { approveWithSignature, getApprovalForPayer } from "./store";
 import { getAddress } from "viem";
 import { approvalAuthorizationRanOut, canonicalUsdcSignature, parseApprovalSignBody, verifyApprovalSignature } from "./verify-signature";
 import type { UsdcAnswer, UsdcAnswerReader } from "./usdc-accepts";
@@ -20,6 +20,9 @@ export type ApprovalSignDeps = {
 };
 
 const USDC_ANSWER_BUDGET_MS = 6_000;
+
+/** 確かめている間に別の買い物の承認が入り続けた時に、書き直す回数の上限。超えたら止める。 */
+const WRITE_TRIES = 3;
 
 const OTHER_CHAIN_STOP = { status: 409, code: "other_chain_approval_live" };
 
@@ -89,20 +92,24 @@ export async function handleApprovalSign(
 
   const accepted = row.accepted as ChallengeAccept;
   const resource = row.resource as Record<string, unknown> | null | undefined;
-  const result = await approveWithSignature(
-    db,
-    id,
-    { signature, authorization },
-    { listingUrl: row.listingUrl, method: row.method, network: row.network, otherChainUrls: otherChain.pendingUrls },
-    accepted,
-    row.x402Version as 1 | 2,
-    resource,
-  );
-  if (result === "gone") {
+  let { differentIds } = otherChain;
+  for (let tries = 1; ; tries++) {
+    const result = await approveWithSignature(
+      db,
+      id,
+      { signature, authorization },
+      { listingUrl: row.listingUrl, method: row.method, network: row.network, differentIds },
+      accepted,
+      row.x402Version as 1 | 2,
+      resource,
+    );
+    if (result === "ok") break;
     // 行がまだ開いているのに書けなかったなら、上の読みの後に別の網の承認が入った。読むのは、書けなかった時だけ。
-    const now = await getApprovalById(db, id);
-    if (now?.status === "pending") return OTHER_CHAIN_STOP;
-    return { status: 409, code: "not_pending" };
+    const again = await getApprovalForPayer(db, id, authorization.from);
+    if (again?.row.status !== "pending") return { status: 409, code: "not_pending" };
+    // 同じ買い物なら止める。別の買い物の承認だったなら、それを外してもう一度書く。
+    if (again.otherChain.live || tries >= WRITE_TRIES) return OTHER_CHAIN_STOP;
+    differentIds = again.otherChain.differentIds;
   }
   return { status: 200, code: "approved" };
 }
