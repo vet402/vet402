@@ -73,7 +73,7 @@ async function delivered(n: number, net: Net, daysAgo: number, payTo: string = N
 }
 
 type Terms = { network: string; pay_to: string };
-type Presigned = { summary: string; next_action: string; recommendation: string | null; accepts: { terms_match: boolean; reason_codes: string[]; recommendation?: string }[] };
+type Presigned = { other_network_delivery?: { note: string }; summary: string; next_action: string; recommendation: string | null; accepts: { terms_match: boolean; reason_codes: string[]; recommendation?: string }[] };
 type Body = Record<string, unknown> & {
   recommendation: string | null; verified_terms: Terms | null; next_action: string;
   other_network_delivery?: { network: string; note: string };
@@ -291,6 +291,22 @@ test("presign（網の指定なし）: その網の判定を読めなければ�
     const read = await presign(path, [CELO], noList());
     assert.deepEqual([read.accepts[0]!.recommendation, read.next_action], ["BLOCK", "vet402 answers BLOCK for this URL on Celo. Do not pay that offer."], path);
   }
+});
+
+test("presign: 一覧だけが落ちて check?network= で BLOCK と読めたら、note もその語に直す", { skip }, async () => {
+  assert.ok((await check("/bought", noList())).other_network_delivery!.note.endsWith(UNREAD), "check の側は読めていない");
+  const { note } = (await presign("/bought", [CELO], noList())).other_network_delivery!;
+  assert.match(note, / vet402 answers BLOCK for this URL on Celo\. Do not pay on Celo\.$/);
+  assert.doesNotMatch(note, /could not read/);
+  // 読み直せない時は、そのまま。
+  assert.ok((await presign("/bought", [CELO], noVerdict([2]))).other_network_delivery!.note.endsWith(UNREAD));
+});
+
+test("presign: 一覧だけが落ちて check?network= で ALLOW と読めたら、note から読めなかったの文を外す", { skip }, async () => {
+  assert.ok((await check("/allow", noList())).other_network_delivery!.note.endsWith(UNREAD), "check の側は読めていない");
+  const b = await presign("/allow", [CELO], noList());
+  assert.deepEqual([b.accepts[0]!.terms_match, b.recommendation], [true, "ALLOW"]);
+  assert.match(b.other_network_delivery!.note, /A newer one was on Celo on \d{4}-\d{2}-\d{2}\.$/);
 });
 
 test("presign: 一覧の判定は ALLOW でも check?network= が落ちれば合うと言わない。関係の無い問いには足さない", { skip }, async () => {

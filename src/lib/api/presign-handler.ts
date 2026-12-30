@@ -29,7 +29,7 @@ import { offerFit, offerNotCheckedText, offersFit, type OfferRecord } from "@/li
 import { OFFER_NOT_CHECKED_NEXT, OFFER_NOT_CHECKED_STRUCTURED_NEXT_ACTION, TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, withOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { PRESIGN_CALL_HOW, presignCall } from "@/lib/answer-summary/presign-call";
 import { checkUrlOf, otherMethodBlockNext, otherMethodSummary, otherMethodVerdicts, type OtherMethodVerdict } from "@/lib/answer-summary/other-methods";
-import { unreadTwinText } from "@/lib/decision/network-terms";
+import { rereadTwinNote, unreadTwinText } from "@/lib/decision/network-terms";
 import { withLowerAmount } from "@/lib/api/check-answer-notes";
 import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -468,7 +468,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       next_action: withUnread(withLowerAmount((checkNextActionIsStructured(out.next_action) ? null : otherMethodBlockNext(others)) ?? presignNextActionAfterTermsCheck(judged, out.next_action, out.recommendation, out, named !== null)), unreadText),
       spending_halted: out.spending_halted,
       verified_terms: out.verified_terms,
-      ...(out.other_network_delivery ? { other_network_delivery: out.other_network_delivery } : {}),
+      ...(out.other_network_delivery ? { other_network_delivery: { ...out.other_network_delivery, note: rereadTwinNote(out.other_network_delivery.note, out.other_network_delivery.network, ownOn.get(canonicalNetworkId(out.other_network_delivery.network))?.recommendation) } } : {}),
       verified_pay_to_by_network: out.verified_pay_to_by_network,
       x402_version: version === 1 || version === 2 ? version : null,
       accepts,

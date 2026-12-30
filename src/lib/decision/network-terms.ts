@@ -76,6 +76,13 @@ const twinText = (twin: TwinVerdict): string => {
   return `vet402 answers ${twin.recommendation} for this URL on ${there}. ${twin.recommendation === "BLOCK" ? "Do not pay" : "Ask the person before paying"} on ${there}.`;
 };
 
+/** 「読めなかった」と書いた後で、その網の判定を読めた時の note。ALLOW なら文を外し、WARN・BLOCK ならその語に直す。 */
+export const rereadTwinNote = (note: string, network: string, said: string | null | undefined): string => {
+  const unread = ` ${unreadTwinText(network)}`;
+  if (!said || !note.endsWith(unread)) return note;
+  return note.slice(0, -unread.length) + (said === "WARN" || said === "BLOCK" ? ` ${twinText({ network, recommendation: said })}` : "");
+};
+
 /** 別の網の掲載の判定の文（note の末尾）だけを取り出す。無ければ空。 */
 export const twinSentence = (note: string): string => / vet402 (?:answers (?:WARN|BLOCK)|could not read its verdict) for this URL on .+$/.exec(note)?.[0] ?? "";
 

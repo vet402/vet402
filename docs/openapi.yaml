@@ -13201,7 +13201,7 @@ components:
         verified_terms then holds the last purchase on your network from the last 30 days, or null.
         With no network named, it is present when the newest delivery was on another network where vet402 answers
         WARN or BLOCK for this URL, or where vet402 could not read its verdict. verified_terms then covers the network
-        of this listing, and note says which.
+        of this listing, or is null, and note says which verdict it was.
       required: [network, network_name, delivered_at, record_url, note]
       properties:
         network: { type: string }
