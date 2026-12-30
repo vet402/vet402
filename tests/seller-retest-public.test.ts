@@ -58,10 +58,13 @@ test("a host with seller requests gets them, newest first", () => {
   );
 });
 
-test("the 2026-12-29 requests are shown as the sellers' own", () => {
+test("the 2026-12-29 and 2026-12-30 requests are shown as the sellers' own", () => {
   assert.deepEqual(
     publicRetestRequestsForHost("hurdlerz-route.worker.beacon.host").map((r) => [r.id, r.requestedOn, r.displayUrl]),
-    [["hurdlerz-2026-12-29-route", "2026-12-29", "https://hurdlerz-route.worker.beacon.host/v1/route"]],
+    [
+      ["hurdlerz-2026-12-30-route-r2", "2026-12-30", "https://hurdlerz-route.worker.beacon.host/v1/route"],
+      ["hurdlerz-2026-12-29-route", "2026-12-29", "https://hurdlerz-route.worker.beacon.host/v1/route"],
+    ],
   );
   const rank = publicRetestRequestsForHost("x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev");
   assert.equal(rank.length, 12);
