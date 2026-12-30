@@ -18,8 +18,10 @@ export const X402_PAYMENT_TIMEOUT_RETRY_PAGE = {
     "A timeout does not show the payment failed. Check PAYMENT-RESPONSE or the signed payment on chain before you sign again.",
   lead: [
     "It is not safe to sign a new payment until you know whether the first one settled or is still open. A timeout, a hung client or a missing body does not clear the first signature.",
-    "Paste PAYMENT-SIGNATURE into the authorization check below. If you have PAYMENT-RESPONSE, use the transaction check first.",
+    "Read Base USDC authorizationState at a finalized block with the curl below. If you have PAYMENT-RESPONSE, use the transaction check in the full check section.",
   ] as const,
+  fullCheckIntro:
+    "Paste PAYMENT-SIGNATURE into the authorization check when you need all supported networks. Other chains and Solana are covered there too.",
   sections: {
     same: {
       title: "When resending the same signed payment is safe",

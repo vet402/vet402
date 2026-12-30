@@ -81,7 +81,7 @@ export const CHECK_SELLER: AnswerPage = {
     "Check an x402 API before your agent pays: read the live 402 with no payment header, then see what vet402 got back from that URL.",
   lead: [
     "Check an x402 API before paying by calling it once without a payment header, reading PAYMENT-REQUIRED, then seeing whether vet402's own purchases from that URL delivered.",
-    "A live 402 shows today's price and payTo. vet402's record shows whether past paid calls from that URL came back, and gives verified_terms to compare with the 402 in hand.",
+    "A live 402 shows price and payTo. vet402's record shows past delivery and verified_terms to compare with the 402 in hand.",
     "If the 402 in hand names a different recipient, asset, network, or scheme, or a higher amount, that offer is different from the one that was delivered.",
     "The amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user.",
   ],

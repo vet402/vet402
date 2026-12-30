@@ -3,7 +3,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { ErrorText } from "@/components/errors/ErrorText";
+import { AskedAuthorizationHead } from "@/components/site/AskedAuthorizationHead";
+import { AskedPagesRelated } from "@/components/site/AskedPagesRelated";
 import { MoneyCheck } from "@/components/errors/MoneyCheck";
+import { ASKED_FULL_CHECK_HEADING } from "@/lib/x402/asked-pages-head";
 import { readDecoration } from "@/lib/public/records-read";
 import { breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -51,7 +54,10 @@ export default async function Still402Page() {
           ))}
         </header>
 
-        <MoneyCheck />
+        <AskedAuthorizationHead />
+        <AskedPagesRelated self={STILL_402_PATH} />
+
+        <MoneyCheck heading={ASKED_FULL_CHECK_HEADING} />
 
         <section aria-labelledby="next" className="space-y-3">
           <h2 id="next" className="sec-head">

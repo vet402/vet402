@@ -1,6 +1,11 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { AskedPagesRelated } from "@/components/site/AskedPagesRelated";
 import CodeBlock from "@/components/docs/CodeBlock";
+import {
+  CLAUDE_CURSOR_LIMIT_TABLE_HEAD,
+  CLAUDE_CURSOR_LIMIT_TABLE_ROWS,
+} from "@/lib/x402/asked-pages-head";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import {
@@ -64,6 +69,28 @@ export default async function ClaudeCursorSpendingLimitPage() {
         <p className="mt-4 min-h-11">
           <CodeBlock code={CLAUDE_CURSOR_SETUP_COMMAND} label="Add vet402-wallet with limits" />
         </p>
+        <TableScroll label="Default spending limits">
+          <table className="doc-table mt-4 w-full">
+            <thead>
+              <tr>
+                {CLAUDE_CURSOR_LIMIT_TABLE_HEAD.map((h) => (
+                  <th key={h} className="text-left">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {CLAUDE_CURSOR_LIMIT_TABLE_ROWS.map((row) => (
+                <tr key={row[0]}>
+                  <td>{row[0]}</td>
+                  <td>{row[1]?.includes("npx") ? <code>{row[1]}</code> : row[1]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
+        <AskedPagesRelated self={PAGE.path} />
 
         <h2 className="sec-head">
           <span className="sec-no">1.</span>

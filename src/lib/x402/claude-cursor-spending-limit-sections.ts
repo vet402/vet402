@@ -6,7 +6,6 @@ import {
   WALLET_APPS,
   WALLET_APPS_TEXT,
   WALLET_EXIT_CODES,
-  WALLET_KEY_PRESENT_TEXT,
   WALLET_LIMITS,
   WALLET_LIMITS_CHANGE,
   WALLET_LIMITS_TEXT,
@@ -23,10 +22,11 @@ export const CLAUDE_CURSOR_SPENDING_LIMIT_PAGE = {
   path: "/x402/claude-cursor-spending-limit",
   h1: QUESTION,
   title: QUESTION,
-  description: `Run one command to add a small USDC wallet with a ${WALLET_LIMITS} cap to Claude Code, Codex, Cursor or Claude Desktop. The key stays on your computer.`,
+  description: `Run one command to add a small USDC wallet with a ${WALLET_LIMITS} cap to Claude Code, Codex, Cursor or Claude Desktop. Setup does not send the key anywhere.`,
   lead: [
     `Run ${WALLET_SETUP_COMMAND} in a terminal on your Mac or Linux machine. It creates a wallet, sets ${WALLET_LIMITS}, and registers the vet402-wallet MCP server in the AI apps it finds.`,
-    "Claude or Cursor can then call paid x402 URLs through that server. vet402 signs only inside those limits. The private key never leaves ~/.vet402/wallet on your computer.",
+    "Setup does not send the key anywhere. The key file is on your computer, and any local program or AI on that machine can read it, so fund it with a small amount only.",
+    "Claude or Cursor can then call paid x402 URLs through that server. vet402 signs only inside those limits.",
   ] as const,
   sections: {
     run: {
@@ -43,7 +43,7 @@ export const CLAUDE_CURSOR_SPENDING_LIMIT_PAGE = {
     },
     key: {
       title: "Where the key lives",
-      body: `Setup writes the signing key to ~/.vet402/wallet and spending rules to ~/.vet402/spend-rules.json. ${WALLET_KEY_PRESENT_TEXT}`,
+      body: `Setup writes the signing key to ~/.vet402/wallet and spending rules to ~/.vet402/spend-rules.json. If an app already has VOUCH_PAYER_PRIVATE_KEY in its settings, setup names the app and exits without changes. To import an existing key, follow the wallet doc at ${SITE_URL}/docs/wallet#existing-key.`,
     },
     more: {
       title: "More detail",

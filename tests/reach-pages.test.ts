@@ -63,7 +63,8 @@ test("困りごとの頁: 原因ごとに 4 つの欄と、実在するエラー
 
 test("困りごとの .md: 2 つの確かめと原因を全部出し、件数は読めた時だけ期間つきで出す", async () => {
   const md = renderStill402Markdown(COUNTS);
-  assert.equal(md.split("\n\n")[1], STILL_402.lead[0]);
+  assert.ok(md.startsWith(`# ${STILL_402.title}\n\n${STILL_402.lead[0]}`));
+  assert.ok(md.indexOf("0xe94a0102") < md.indexOf("## Full check"));
   assert.ok(md.includes(AUTHORIZATION_CHECK) && md.includes(AFTER_PAY_CHECK));
   for (const c of STILL_402.causes) {
     assert.ok([c.title, c.sign, c.money, c.check, c.fix].every((s) => md.includes(s)), c.title);
@@ -105,20 +106,22 @@ test("索引と、エラー文の頁と、困りごとの頁がつながり、si
   assert.ok(llms.includes(`https://vet402.com${STILL_402_PATH})`) && llms.includes(`https://vet402.com${STILL_402_PATH}.md`));
 });
 
-test("check-a-seller: 手順 4 行と 402 プローブが .md の先頭にあり、check コマンドは Check by URL の節にある", () => {
+test("check-a-seller: 先頭に 402 プローブと照合の表があり、4 手順は detail に、check コマンドは Check by URL にある", () => {
   assert.equal(CHECK_SELLER_STEPS.length, 4);
   assert.match(CHECK_SELLER_COMMAND, /^curl -sLG 'https:\/\/vet402\.com\/api\/v1\/check' --data-urlencode 'url=https:\/\/[^'\s]+'$/);
   assert.match(CHECK_SELLER_COMMAND_NOTE, /' as %27/);
+  assert.doesNotMatch(CHECK_SELLER_PROBE_COMMAND, /kizuna-pages/);
   assert.match(CHECK_SELLER_STEPS[2]!, /ALLOW: go to step 4\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* Unknown, neither good nor bad\..* NOT CHECKED .* do not pay on it\./);
   const md = renderCheckASellerMarkdown();
-  const head = md.slice(0, md.indexOf(`## 1. ${CHECK_SELLER_SECTIONS.read402.title}`));
-  for (const s of [CHECK_SELLER.lead[0]!, CHECK_SELLER.lead[1]!, ...CHECK_SELLER_STEPS, CHECK_SELLER_PROBE_COMMAND, CHECK_SELLER_PROBE_NOTE])
-    assert.ok(head.includes(s), s);
+  const head = md.slice(0, md.indexOf("## Steps in detail"));
+  assert.ok(head.includes(CHECK_SELLER_PROBE_COMMAND) && head.includes("| resource.url |"));
+  assert.ok(md.includes("## Steps in detail"));
+  for (const s of CHECK_SELLER_STEPS) assert.ok(md.includes(s), s);
   const checkBlock = md.slice(md.indexOf(`## 2. ${CHECK_SELLER_SECTIONS.checkByUrl.title}`));
   assert.ok(checkBlock.includes(CHECK_SELLER_COMMAND));
   assert.ok(checkBlock.includes(CHECK_SELLER_COMMAND_NOTE));
   const page = read("src/app/x402/check-a-seller/page.tsx");
-  assert.ok(page.indexOf("CHECK_SELLER_STEPS.map") < page.indexOf("<PasteCheckEmbed />"));
+  assert.ok(page.indexOf("CHECK_SELLER_FIELD_TABLE_ROWS") < page.indexOf("<PasteCheckEmbed />"));
 });
 
 test("比較の表: 種類で比べ、vet402 の足りない所も書き、製品名を書かない", () => {

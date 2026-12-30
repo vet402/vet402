@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
+import { AskedAuthorizationHead } from "@/components/site/AskedAuthorizationHead";
+import { AskedPagesRelated } from "@/components/site/AskedPagesRelated";
 import CodeBlock from "@/components/docs/CodeBlock";
+import { ASKED_FULL_CHECK_HEADING } from "@/lib/x402/asked-pages-head";
+import { MONEY_CHECK } from "@/lib/x402-errors/shared-text";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import {
@@ -62,9 +66,22 @@ export default async function X402PaymentTimeoutRetryPage() {
             {sentence}
           </p>
         ))}
-        <div className="mt-4">
-          <CodeBlock code={TIMEOUT_AUTHORIZATION_CHECK} label="Authorization check (no vet402 account)" />
-        </div>
+        <AskedAuthorizationHead />
+        <AskedPagesRelated self={PAGE.path} />
+
+        <h2 className="sec-head">
+          <span className="sec-no">—</span>
+          <span>{ASKED_FULL_CHECK_HEADING}</span>
+        </h2>
+        <p className="doc-p">{PAGE.fullCheckIntro}</p>
+        <h3 className="font-semibold">{MONEY_CHECK.authorization.title}</h3>
+        <p className="doc-p">{MONEY_CHECK.authorization.before}</p>
+        <CodeBlock code={TIMEOUT_AUTHORIZATION_CHECK} label={MONEY_CHECK.authorization.title} />
+        <p className="doc-p">{MONEY_CHECK.authorization.after}</p>
+        <h3 className="font-semibold">Transaction check when you have PAYMENT-RESPONSE</h3>
+        <p className="doc-p">{MONEY_CHECK.transaction.before}</p>
+        <CodeBlock code={TIMEOUT_AFTER_PAY_CHECK} label={MONEY_CHECK.transaction.title} />
+        <p className="doc-p">{MONEY_CHECK.transaction.after}</p>
 
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
@@ -104,16 +121,6 @@ export default async function X402PaymentTimeoutRetryPage() {
 
         <h2 className="sec-head">
           <span className="sec-no">4.</span>
-          <span>Transaction check when you have PAYMENT-RESPONSE</span>
-        </h2>
-        <p className="doc-p">
-          Use this when the seller returned a PAYMENT-RESPONSE header, or when you already have a transaction hash from
-          your wallet.
-        </p>
-        <CodeBlock code={TIMEOUT_AFTER_PAY_CHECK} label="Transaction check" />
-
-        <h2 className="sec-head">
-          <span className="sec-no">5.</span>
           <span>{s.vet402.title}</span>
         </h2>
         <p className="doc-p">{s.vet402.body}</p>

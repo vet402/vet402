@@ -43,7 +43,7 @@ export const CHECK_SELLER_SECTIONS = {
 /** /x402/check-a-seller の文を最後に変えた日（UTC）。 */
 export const CHECK_SELLER_UPDATED = "2026-12-30";
 
-export const CHECK_SELLER_PROBE_COMMAND = `curl -si -X POST '${EXAMPLE_SELLER_URL}' -H 'content-type: application/json' -H 'User-Agent: kizuna-pages' -d '{}'`;
+export const CHECK_SELLER_PROBE_COMMAND = `curl -si -X POST '${EXAMPLE_SELLER_URL}' -H 'content-type: application/json' -d '{}'`;
 
 export const CHECK_SELLER_PROBE_NOTE =
   "Replace the URL and method with the seller's. Keep the URL inside the single quotes, and in the URL write ' as %27. Expect HTTP 402. Pipe PAYMENT-REQUIRED through base64 -d and read accepts[]. This request pays nothing.";

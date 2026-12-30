@@ -4,11 +4,11 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import { AFTER_PAY_CHECK, AUTHORIZATION_CHECK } from "@/lib/x402-errors/commands";
 import { MONEY_CHECK } from "@/lib/x402-errors/shared-text";
 
-export function MoneyCheck({ note }: { note?: string }) {
+export function MoneyCheck({ note, heading = MONEY_CHECK.heading }: { note?: string; heading?: string }) {
   return (
     <section aria-labelledby="money" className="space-y-3">
       <h2 id="money" className="sec-head">
-        {MONEY_CHECK.heading}
+        {heading}
       </h2>
       <p className="doc-p">
         {note ? `${note} ` : null}

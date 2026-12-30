@@ -1,0 +1,92 @@
+// ============================================================
+// Four asked-pages share head tables, related links, and markdown helpers (HTML and .md).
+// ============================================================
+import { CHECK_SELLER } from "@/components/site/x402-answers";
+import {
+  AUTHORIZATION_STATE_HEAD_CURL,
+  AUTHORIZATION_STATE_HEAD_CURL_UNUSED,
+  AUTHORIZATION_STATE_HEAD_LIVE,
+  AUTHORIZATION_STATE_HEAD_NOTE,
+} from "@/lib/x402-errors/commands";
+import { WALLET_LIMITS_CHANGE, WALLET_SETUP_COMMAND } from "@/lib/docs/wallet-page-text";
+import { SITE_URL } from "@/lib/site-url";
+import { USDC_BASE_MAINNET } from "@/lib/x402/check-a-seller-sections";
+import { CLAUDE_CURSOR_SPENDING_LIMIT_PAGE } from "@/lib/x402/claude-cursor-spending-limit-sections";
+import { X402_PAYMENT_TIMEOUT_RETRY_PAGE } from "@/lib/x402/x402-payment-timeout-retry-sections";
+
+export const ASKED_FULL_CHECK_HEADING = "Full check";
+
+export {
+  AUTHORIZATION_STATE_HEAD_CURL,
+  AUTHORIZATION_STATE_HEAD_CURL_UNUSED,
+  AUTHORIZATION_STATE_HEAD_LIVE,
+  AUTHORIZATION_STATE_HEAD_NOTE,
+};
+
+/** Two sentences at the top of check-a-seller (each 25 words or fewer). */
+export const CHECK_SELLER_HEAD_LEAD = [
+  "Call the seller once with no payment header and read PAYMENT-REQUIRED from the 402.",
+  "A live 402 shows price and payTo. vet402's record shows past delivery and verified_terms to compare.",
+] as const;
+
+export const CHECK_SELLER_FIELD_TABLE_HEAD = ["402 field", "What to read", "If it does not match"] as const;
+
+export const CHECK_SELLER_FIELD_TABLE_ROWS: readonly (readonly string[])[] = [
+  ["resource.url", "Same URL you called", "Do not pay"],
+  ["network", "Your wallet's network", "Do not pay"],
+  ["asset", `Official USDC on that network (Base ${USDC_BASE_MAINNET})`, "Do not pay"],
+  ["amount", "Token units in the 402", "Do not pay if higher than verified_terms"],
+  ["payTo", "Recipient in the 402", "Do not pay if different from verified_terms"],
+];
+
+/** Authorization result rows for timeout and still-402 heads (finalized block). */
+export const AUTHORIZATION_RESULT_TABLE_HEAD = ["RPC result on finalized block", "What to do"] as const;
+
+export const AUTHORIZATION_RESULT_TABLE_ROWS: readonly (readonly string[])[] = [
+  ["Result ends in 1 (used)", "Do not sign a new payment. Ask the seller for the answer you already paid for."],
+  [
+    "Result ends in 0 and validBefore is still ahead",
+    "Do not sign a new payment. Resend the same PAYMENT-SIGNATURE or wait until validBefore.",
+  ],
+  [
+    "Result ends in 0 and the finalized block time is past validBefore",
+    "This signature can no longer settle. You may sign a new payment.",
+  ],
+  ["No result or wrong shape", "Do not pay. Use the full check below."],
+];
+
+export const CLAUDE_CURSOR_LIMIT_TABLE_HEAD = ["Limit", "What it does"] as const;
+
+export const CLAUDE_CURSOR_LIMIT_TABLE_ROWS: readonly (readonly string[])[] = [
+  ["Per payment", "$0.50"],
+  ["Per 24 hours", "$2"],
+  ["When a call would cross a limit", "The server refuses before it signs."],
+  ["Lower the caps", WALLET_LIMITS_CHANGE.replace(/^For lower limits, /, "")],
+  ["Remove the wallet from apps", `${WALLET_SETUP_COMMAND} --remove`],
+];
+
+const RELATED: readonly { path: string; label: string }[] = [
+  { path: CHECK_SELLER.path, label: "Check an x402 API before paying" },
+  { path: "/errors/x402-keeps-returning-402-after-payment", label: "I paid and got 402 again" },
+  { path: CLAUDE_CURSOR_SPENDING_LIMIT_PAGE.path, label: "Claude or Cursor spending limit" },
+  { path: X402_PAYMENT_TIMEOUT_RETRY_PAGE.path, label: "Payment timed out, safe to retry?" },
+  { path: "/docs/wallet", label: "Give your AI app a wallet with limits" },
+  { path: "/x402/refunds", label: "x402 refunds" },
+];
+
+export function askedPagesRelated(self: string): readonly { path: string; label: string }[] {
+  return RELATED.filter((l) => l.path !== self);
+}
+
+export function markdownTable(head: readonly string[], rows: readonly (readonly string[])[]): string {
+  return [
+    `| ${head.join(" | ")} |`,
+    `| ${head.map(() => "---").join(" | ")} |`,
+    ...rows.map((r) => `| ${r.join(" | ")} |`),
+  ].join("\n");
+}
+
+export function askedPagesRelatedMarkdown(self: string): string {
+  const links = askedPagesRelated(self).map((l) => `[${l.label}](${SITE_URL}${l.path})`);
+  return `Related: ${links.join(" · ")}`;
+}

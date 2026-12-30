@@ -22,10 +22,31 @@
 // ============================================================
 
 export const SAMPLE_PAYER = "0xc9c7b38c0942914fc8ea12063bc92dcd3b581670";
+/** Nonce from SAMPLE_PAYMENT (spent on Base USDC, live RPC reads used). */
+export const SAMPLE_NONCE = "0xd7931f0a0778be6a99b71f3c262882dcc58028f68c1bd2ab6c04ea92ccb7ac1e";
+/** Payer from SAMPLE_PAYMENT with an unset nonce (live RPC reads unused on a finalized block). */
+export const SAMPLE_UNUSED_NONCE = "0x00000000000000000000000000000000000000000000000000000000000000dead";
 export const SAMPLE_VALID_BEFORE = "1796666670";
 export const SAMPLE_TX = "0xa5eb5e968c7725dd01b48c55a6c5e6f2359062bb3c69bae95a62a26e2d0877a3";
 /** 見本の支払い（base64。送るヘッダと同じ形に、sample の印を付けた物。署名は入っていない）。 */
 export const SAMPLE_PAYMENT = "eyJzYW1wbGUiOiJ5ZXMiLCJ4NDAyVmVyc2lvbiI6MiwiYWNjZXB0ZWQiOnsic2NoZW1lIjoiZXhhY3QiLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMiLCJhc3NldCI6IjB4ODMzNTg5ZkNENmVEYjZFMDhmNGM3QzMyRDRmNzFiNTRiZEEwMjkxMyIsImV4dHJhIjp7Im5hbWUiOiJVU0QgQ29pbiIsInZlcnNpb24iOiIyIn19LCJwYXlsb2FkIjp7ImF1dGhvcml6YXRpb24iOnsiZnJvbSI6IjB4YzljN2IzOGMwOTQyOTE0ZmM4ZWExMjA2M2JjOTJkY2QzYjU4MTY3MCIsIm5vbmNlIjoiMHhkNzkzMWYwYTA3NzhiZTZhOTliNzFmM2MyNjI4MmRjYzU4MDI4ZjY4YzFiZDJhYjZjMDRlYTkyY2NiN2FjMTVlIiwidmFsaWRCZWZvcmUiOiIxNzk2NjY2NjcwIn19fQ==";
+
+const USDC_BASE_MAINNET = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+
+function authorizationStateCalldata(payer: string, nonce: string): string {
+  return `0xe94a0102${payer.slice(2).padStart(64, "0")}${nonce.slice(2)}`;
+}
+
+/** One curl to read authorizationState on Base USDC at a finalized block (paste payer and nonce into data). */
+export const AUTHORIZATION_STATE_HEAD_CURL = `curl -sS -X POST https://mainnet.base.org -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{"to":"${USDC_BASE_MAINNET}","data":"${authorizationStateCalldata(SAMPLE_PAYER, SAMPLE_NONCE)}"},"finalized"]}'`;
+
+export const AUTHORIZATION_STATE_HEAD_CURL_UNUSED = `curl -sS -X POST https://mainnet.base.org -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{"to":"${USDC_BASE_MAINNET}","data":"${authorizationStateCalldata(SAMPLE_PAYER, SAMPLE_UNUSED_NONCE)}"},"finalized"]}'`;
+
+export const AUTHORIZATION_STATE_HEAD_NOTE =
+  "Selector 0xe94a0102 is authorizationState(address,bytes32) on Base USDC. Pad your payer to 32-byte hex, then append your nonce. On a finalized block, a result suffix of 1 means used and 0 means not used yet.";
+
+export const AUTHORIZATION_STATE_HEAD_LIVE =
+  "Live check on 2026-12-30: the sample payer and nonce in the command above returns a result ending in 1. The same payer with nonce 0x00000000000000000000000000000000000000000000000000000000000000dead returns a result ending in 0.";
 
 // 貼る値は、引用符つきの終わりの印を持つヒアドキュメントで受ける。中の文字を shell は読まない。
 // macOS の bash と sh（3.2）は貼り付けの始まりと終わりの印を持たず、対話の端末では複数行の貼り付けの行が混ざる。

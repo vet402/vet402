@@ -10,30 +10,46 @@ import { WALLET_SETUP_COMMAND } from "@/lib/docs/wallet-page-text";
 import { SITE_URL } from "@/lib/site-url";
 import { CHECK_SELLER_PROBE_COMMAND } from "@/lib/x402/check-a-seller-sections";
 import { CLAUDE_CURSOR_SPENDING_LIMIT_PAGE } from "@/lib/x402/claude-cursor-spending-limit-sections";
-import { X402_PAYMENT_TIMEOUT_RETRY_PAGE, TIMEOUT_AUTHORIZATION_CHECK } from "@/lib/x402/x402-payment-timeout-retry-sections";
-import { STILL_402 } from "@/lib/x402-errors/still-402";
+import { X402_PAYMENT_TIMEOUT_RETRY_PAGE } from "@/lib/x402/x402-payment-timeout-retry-sections";
+import { renderStill402Markdown, STILL_402 } from "@/lib/x402-errors/still-402";
 import { TIMED_OUT } from "@/lib/x402-errors/index-columns";
-import { AUTHORIZATION_CHECK } from "@/lib/x402-errors/commands";
+import { AUTHORIZATION_STATE_HEAD_CURL } from "@/lib/x402-errors/commands";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
-const head2000 = (md: string) => md.slice(0, 2000);
+const head1200 = (md: string) => md.slice(0, 1200);
 
 const ASKED = [
   { md: () => renderCheckASellerMarkdown(), probe: CHECK_SELLER_PROBE_COMMAND },
-  { md: () => renderStill402Head(), probe: AUTHORIZATION_CHECK },
+  { md: () => renderStill402Markdown(null), probe: AUTHORIZATION_STATE_HEAD_CURL },
   { md: () => renderClaudeCursorSpendingLimitMarkdown(), probe: WALLET_SETUP_COMMAND },
-  { md: () => renderX402PaymentTimeoutRetryMarkdown(), probe: TIMEOUT_AUTHORIZATION_CHECK },
+  { md: () => renderX402PaymentTimeoutRetryMarkdown(), probe: AUTHORIZATION_STATE_HEAD_CURL },
 ] as const;
 
-function renderStill402Head(): string {
-  return [`# ${STILL_402.title}`, ...STILL_402.lead, "```sh", AUTHORIZATION_CHECK, "```"].join("\n\n");
-}
+const PUBLIC_ASKED_SOURCES = [
+  "src/lib/x402/check-a-seller-sections.ts",
+  "src/lib/x402/claude-cursor-spending-limit-sections.ts",
+  "src/lib/x402/x402-payment-timeout-retry-sections.ts",
+  "src/lib/x402-errors/still-402.ts",
+  "src/lib/x402/asked-pages-head.ts",
+  "src/lib/markdown/public-pages.ts",
+  "src/app/x402/check-a-seller/page.tsx",
+  "src/app/x402/claude-cursor-spending-limit/page.tsx",
+  "src/app/x402/x402-payment-timed-out-retry/page.tsx",
+  "src/app/errors/x402-keeps-returning-402-after-payment/page.tsx",
+];
 
-test("each asked page puts answer, command and checks in the first 2000 characters of .md", () => {
+test("each asked page puts answer, command and result table in the first 1200 characters of .md", () => {
   for (const { md, probe } of ASKED) {
-    const h = head2000(md());
+    const h = head1200(md());
     assert.ok(h.includes(probe.split("\n")[0]!), h.slice(0, 120));
+    assert.match(h, /\| .+ \| .+ \|/);
     assert.match(h, /402|PAYMENT|authorization|setup|limit|retry/i);
+  }
+});
+
+test("public asked pages do not name kizuna-pages in commands", () => {
+  for (const f of PUBLIC_ASKED_SOURCES) {
+    assert.doesNotMatch(read(f), /kizuna-pages/, f);
   }
 });
 
@@ -47,8 +63,9 @@ test("Claude/Cursor page uses the wallet doc for depth, not a duplicate wallet m
 test("timeout page and errors index point at the dedicated retry page", () => {
   assert.equal(X402_PAYMENT_TIMEOUT_RETRY_PAGE.h1, X402_PAYMENT_TIMEOUT_RETRY_PAGE.title);
   assert.equal(TIMED_OUT.path, X402_PAYMENT_TIMEOUT_RETRY_PAGE.path);
-  assert.ok(renderX402PaymentTimeoutRetryMarkdown().includes(TIMEOUT_AUTHORIZATION_CHECK));
-  assert.ok(renderX402PaymentTimeoutRetryMarkdown().indexOf("after-pay") > renderX402PaymentTimeoutRetryMarkdown().indexOf(TIMEOUT_AUTHORIZATION_CHECK));
+  const timeoutMd = renderX402PaymentTimeoutRetryMarkdown();
+  assert.ok(timeoutMd.includes(AUTHORIZATION_STATE_HEAD_CURL));
+  assert.ok(timeoutMd.indexOf("after-pay") > timeoutMd.indexOf(AUTHORIZATION_STATE_HEAD_CURL));
 });
 
 test("new pages are in sitemap and llms.txt", async () => {

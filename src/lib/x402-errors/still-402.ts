@@ -8,6 +8,17 @@
 import { SITE_URL } from "@/lib/site-url";
 import { ALREADY_SPENT, SELLER_TEXT, WAIT_THEN_SIGN, X402_ERRORS_PATH, x402ErrorBySlug, x402ErrorPath, x402Source } from "./catalog";
 import { AFTER_PAY_CHECK, AUTHORIZATION_CHECK } from "./commands";
+import {
+  ASKED_FULL_CHECK_HEADING,
+  AUTHORIZATION_RESULT_TABLE_HEAD,
+  AUTHORIZATION_RESULT_TABLE_ROWS,
+  AUTHORIZATION_STATE_HEAD_CURL,
+  AUTHORIZATION_STATE_HEAD_CURL_UNUSED,
+  AUTHORIZATION_STATE_HEAD_LIVE,
+  AUTHORIZATION_STATE_HEAD_NOTE,
+  askedPagesRelatedMarkdown,
+  markdownTable,
+} from "@/lib/x402/asked-pages-head";
 import { MONEY_CHECK } from "./shared-text";
 import { x402ErrorCountSentence } from "./count-sentence";
 import type { X402ErrorCounts } from "./counts";
@@ -22,7 +33,7 @@ export const STILL_402 = {
     "A second 402 does not tell you whether USDC left your wallet. Check PAYMENT-RESPONSE or the signed payment on chain before you sign again.",
   lead: [
     "A second 402 means the seller did not serve this request on the payment you sent. It does not tell you whether the money moved.",
-    "Paste PAYMENT-RESPONSE into the transaction check below, or paste PAYMENT-SIGNATURE into the authorization check, before you sign another payment.",
+    "Read Base USDC authorizationState at a finalized block with the curl below. When you have PAYMENT-RESPONSE, use the transaction check in the full check section.",
   ] as const,
   nextHeading: "What to do next",
   next: [
@@ -130,7 +141,13 @@ export function renderStill402Markdown(counts: X402ErrorCounts | null): string {
   return [
     `# ${p.title}`,
     ...p.lead,
-    `## ${MONEY_CHECK.heading}`,
+    code(AUTHORIZATION_STATE_HEAD_CURL),
+    markdownTable(AUTHORIZATION_RESULT_TABLE_HEAD, AUTHORIZATION_RESULT_TABLE_ROWS),
+    AUTHORIZATION_STATE_HEAD_NOTE,
+    code(AUTHORIZATION_STATE_HEAD_CURL_UNUSED),
+    AUTHORIZATION_STATE_HEAD_LIVE,
+    askedPagesRelatedMarkdown(STILL_402_PATH),
+    `## ${ASKED_FULL_CHECK_HEADING}`,
     MONEY_CHECK.intro,
     MONEY_CHECK.paste,
     `### ${MONEY_CHECK.authorization.title}`,

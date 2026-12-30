@@ -14,7 +14,14 @@ import {
   CHECK_SELLER_STEPS,
   CHECK_SELLER_UPDATED,
 } from "@/lib/x402/check-a-seller-sections";
+import { AskedPagesRelated } from "@/components/site/AskedPagesRelated";
 import { PasteCheckEmbed } from "@/components/site/home/PasteCheckEmbed";
+import { TableScroll } from "@/components/site/TableScroll";
+import {
+  CHECK_SELLER_FIELD_TABLE_HEAD,
+  CHECK_SELLER_FIELD_TABLE_ROWS,
+  CHECK_SELLER_HEAD_LEAD,
+} from "@/lib/x402/asked-pages-head";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
@@ -80,8 +87,41 @@ export default async function CheckSellerPage() {
         </div>
 
         <h1 className="page-title mt-8">{PAGE.h1}</h1>
-        <p className="doc-p">{PAGE.lead[0]}</p>
-        <p className="doc-p">{PAGE.lead[1]}</p>
+        <p className="doc-p">{CHECK_SELLER_HEAD_LEAD[0]}</p>
+        <p className="doc-p">{CHECK_SELLER_HEAD_LEAD[1]}</p>
+        <div className="mt-4">
+          <CodeBlock code={CHECK_SELLER_PROBE_COMMAND} label="Read the seller 402 (no payment)" />
+        </div>
+        <p className="doc-p">{CHECK_SELLER_PROBE_NOTE}</p>
+        <TableScroll label="Fields to read from the 402">
+          <table className="doc-table mt-4 w-full">
+            <thead>
+              <tr>
+                {CHECK_SELLER_FIELD_TABLE_HEAD.map((h) => (
+                  <th key={h} className="text-left">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {CHECK_SELLER_FIELD_TABLE_ROWS.map((row) => (
+                <tr key={row[0]}>
+                  <td>
+                    <code>{row[0]}</code>
+                  </td>
+                  <td>{row[1]}</td>
+                  <td>{row[2]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
+        <AskedPagesRelated self={PAGE.path} />
+        <h2 className="sec-head mt-8">
+          <span className="sec-no">—</span>
+          <span>Steps in detail</span>
+        </h2>
         <ol className="mt-4 list-decimal space-y-2 pl-5 text-brand">
           {CHECK_SELLER_STEPS.map((step) => (
             <li key={step} className="doc-p">
@@ -89,10 +129,6 @@ export default async function CheckSellerPage() {
             </li>
           ))}
         </ol>
-        <div className="mt-4">
-          <CodeBlock code={CHECK_SELLER_PROBE_COMMAND} label="Read the seller 402 (no payment)" />
-        </div>
-        <p className="doc-p">{CHECK_SELLER_PROBE_NOTE}</p>
         {PAGE.lead.slice(2).map((sentence) => (
           <p key={sentence} className="doc-p">
             {sentence}
