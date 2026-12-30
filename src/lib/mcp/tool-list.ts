@@ -3,6 +3,7 @@
 // 入口: mcpToolList。登録そのもの（registerVet402Tools）を記録するだけの相手に通すので、数・順・読み書きの別が実物とずれない。
 // ============================================================
 import type { McpServer } from "@modelcontextprotocol/server";
+import { FULL_ENTRY, type McpEntry } from "./entries";
 import { registerVet402Tools, type McpDeps } from "./tools";
 import { TOOL_TEXT } from "./text";
 
@@ -14,7 +15,7 @@ export function toolDetail(name: string, description: string): string | null {
   return (description === text?.descriptionProtect ? text.detailProtect : text?.detail) ?? null;
 }
 
-export function mcpToolList(): McpToolSummary[] {
+export function mcpToolList(entry: McpEntry = FULL_ENTRY): McpToolSummary[] {
   const tools: McpToolSummary[] = [];
   const recorder = {
     registerTool(name: string, meta: { title: string; description: string; annotations: { readOnlyHint: boolean } }) {
@@ -22,6 +23,6 @@ export function mcpToolList(): McpToolSummary[] {
     },
   };
   // 道具の中身は呼ばれないので、deps は空でよい。
-  registerVet402Tools(recorder as unknown as McpServer, {} as McpDeps, { unavailable: false });
+  registerVet402Tools(recorder as unknown as McpServer, {} as McpDeps, { unavailable: false }, entry);
   return tools;
 }

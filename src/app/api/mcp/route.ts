@@ -1,5 +1,6 @@
 // ============================================================
 // MCP の入口（2026-10-28・要件書 v3 §2）。公開の URL は https://vet402.com/mcp（next.config.ts の rewrite）。
+// 2026-12-29: 道具を 3 つに絞った https://vet402.com/mcp/pay（./pay/route.ts）も、このファイルの handler を通る。
 //
 // 読むだけ・無料・鍵なし。tool は src/lib/mcp/tools.ts（① check_x402_seller・③ check_my_x402_endpoint・
 // ② find_x402_sellers）。版は 2025-06-18（initialize あり）と 2026-07-28（ステートレス・server/discover）の 2 つを
@@ -29,7 +30,6 @@
 // ログは logServerErrorSafe だけ。入力の URL・IP・UA の生の値は出さない。
 // ============================================================
 import { NextResponse, type NextRequest } from "next/server";
-import { createMcpHandler } from "mcp-handler";
 import { recordMcpHostLookup } from "@/lib/api/host-lookup";
 import { AFTER_PAY_KEYLESS_LIMIT, PAYMENT_PROOF_KEYLESS_LIMIT } from "@/lib/api/keyless-limits";
 import { mcpCheckRateLimitedNextStep } from "@/lib/api/next-step";
@@ -40,11 +40,12 @@ import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { mcpDeps } from "@/lib/mcp/deps";
 import { userApprovalCapFromUrl } from "@/lib/approve/user-cap";
-import { FIND_TOOL_ENABLED, registerVet402Tools, TOOL_NAMES, type McpRequestState } from "@/lib/mcp/tools";
+import { FIND_TOOL_ENABLED, TOOL_NAMES, type McpRequestState } from "@/lib/mcp/tools";
 import { GATEWAY_PAY_PLAN_TOOL, gatewayPayPlanEnabled } from "@/lib/mcp/gateway-pay-plan";
 import { APPROVE_GET_PER_MIN, APPROVE_REQUEST_PER_MIN } from "@/lib/approve/rate-limit";
 import { CHECK_GITHUB_REPO_PER_MIN } from "@/lib/mcp/check-github-repo";
-import { SERVER_INSTRUCTIONS } from "@/lib/mcp/text";
+import { FULL_ENTRY, type McpEntry } from "@/lib/mcp/entries";
+import { createEntryHandler } from "@/lib/mcp/entry-handler";
 import { MCP_SERVER_INFO } from "@/lib/mcp/server-info";
 import { withToolNameHint } from "@/lib/mcp/tool-name-hint";
 import { ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
@@ -61,8 +62,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 export const MCP_MAX_BODY_BYTES = 64 * 1024;
 export const MCP_RATE_LIMIT_CODE = -32029;
-const METHOD_NOT_ALLOWED_TEXT =
-  "Method not allowed. Send POST with a JSON-RPC body to https://vet402.com/mcp. Docs: https://vet402.com/docs/mcp";
+const methodNotAllowedText = (entry: McpEntry) =>
+  `Method not allowed. Send POST with a JSON-RPC body to ${entry.url}. Docs: https://vet402.com/docs/mcp`;
 const DEFAULT_FIND_RATE_PER_MIN = 30;
 const DEFAULT_SELLER_RATE_PER_MIN = 30;
 /** gateway_pay_plan reads Circle up to 4 times per call (balances + up to 3 estimates), so it has its own lower bucket. */
@@ -115,9 +116,9 @@ function withCors(res: Response): Response {
   return res;
 }
 
-function methodNotAllowed(): NextResponse {
+function methodNotAllowed(entry: McpEntry): NextResponse {
   return NextResponse.json(
-    { jsonrpc: "2.0", id: null, error: { code: -32000, message: METHOD_NOT_ALLOWED_TEXT } },
+    { jsonrpc: "2.0", id: null, error: { code: -32000, message: methodNotAllowedText(entry) } },
     { status: 405, headers: { ...NO_STORE, Allow: "POST" } },
   );
 }
@@ -225,11 +226,23 @@ function countUsage(request: Request, rpc: Rpc, contentType: string, text: strin
   }
 }
 
-export async function POST(request: NextRequest): Promise<Response> {
-  return withCors(await handlePost(request));
+/** 入口ごとの 4 つの口。/mcp/pay（./pay/route.ts）も同じ関数を通すので、上限・数え方・断り方は 1 つしかない。 */
+export function mcpEntryHandlers(entry: McpEntry) {
+  return {
+    POST: async (request: NextRequest): Promise<Response> => withCors(await handlePost(request, entry)),
+    GET: async (request: NextRequest): Promise<Response> => withCors(await handleGet(request, entry)),
+    OPTIONS: async (): Promise<Response> => withCors(new Response(null, { status: 204, headers: NO_STORE })),
+    DELETE: async (): Promise<Response> => withCors(mcpEnabled() ? methodNotAllowed(entry) : disabled()),
+  };
 }
 
-async function handlePost(request: NextRequest): Promise<Response> {
+const full = mcpEntryHandlers(FULL_ENTRY);
+
+export async function POST(request: NextRequest): Promise<Response> {
+  return full.POST(request);
+}
+
+async function handlePost(request: NextRequest, entry: McpEntry): Promise<Response> {
   if (!mcpEnabled()) return disabled();
 
   const text = await readBodyCapped(request);
@@ -320,15 +333,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
     },
   };
   // 要求ごとに作る（server・transport を要求の間で共有しない）。
-  const handler = createMcpHandler((server) => registerVet402Tools(server, deps, state), {
-    serverInfo: { ...MCP_SERVER_INFO },
-    instructions: SERVER_INSTRUCTIONS,
-    // Stateless: there is no session that can deliver notifications/tools/list_changed.
-    // The SDK default is listChanged true, which leads clients to open a GET stream.
-    // GET here is 405 unless the client asked for HTML, so those clients stop after initialize.
-    capabilities: { tools: { listChanged: false } },
-    maxSubscriptions: 0,
-  });
+  const handler = createEntryHandler(entry, deps, state);
   let res: Response;
   let body: string;
   try {
@@ -343,7 +348,7 @@ async function handlePost(request: NextRequest): Promise<Response> {
     return unavailable();
   }
   if (state.unavailable) return unavailable();
-  body = withToolNameHint(body, tool);
+  body = withToolNameHint(body, tool, entry);
 
   const headers = new Headers(NO_STORE);
   const ct = res.headers.get("content-type");
@@ -381,14 +386,14 @@ async function rateLimitedOrUnavailable(response: NextResponse, id: unknown, too
 }
 
 export async function OPTIONS(): Promise<Response> {
-  return withCors(new Response(null, { status: 204, headers: NO_STORE }));
+  return full.OPTIONS();
 }
 
 export async function GET(request: NextRequest): Promise<Response> {
-  return withCors(await handleGet(request));
+  return full.GET(request);
 }
 
-async function handleGet(request: NextRequest): Promise<Response> {
+async function handleGet(request: NextRequest, entry: McpEntry): Promise<Response> {
   if (!mcpEnabled()) return disabled();
   const accept = request.headers.get("accept") ?? "";
   if (accept.includes("text/html")) {
@@ -397,9 +402,9 @@ async function handleGet(request: NextRequest): Promise<Response> {
       headers: NO_STORE,
     });
   }
-  return methodNotAllowed();
+  return methodNotAllowed(entry);
 }
 
 export async function DELETE(): Promise<Response> {
-  return withCors(mcpEnabled() ? methodNotAllowed() : disabled());
+  return full.DELETE();
 }

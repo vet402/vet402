@@ -49,7 +49,7 @@ export const NONE_FITS_ALL_WORDS =
 export type NoMatch = { reason: "no_use_read" | "no_delivered_seller" | "none_within_filters" | "blocked_by_check"; message: string; closest_jobs: string[] };
 
 /** 候補 0 件の理由と、次にできる事。売り手が無い時は無いと言う。 */
-export function noMatchOf(input: { q: string | null; terms: readonly string[]; filtered: boolean; blocked?: number; /** 次に打つ言葉も言う（無料の答えだけ）。 */ again?: boolean }): NoMatch {
+export function noMatchOf(input: { q: string | null; terms: readonly string[]; filtered: boolean; blocked?: number; /** 次に打つ言葉も言う（無料の答えだけ）。 */ again?: boolean; /** MCP の答えに query_terms は無いので、名指さない。 */ mcp?: true }): NoMatch {
   const again = input.again && input.q !== null ? searchAgainOf(input.q) : [];
   const near = input.q === null ? [] : closestJobsOf(input.q, input.terms);
   const closest_jobs = [...new Set([...again, ...near])].slice(0, 4);
@@ -80,7 +80,7 @@ export function noMatchOf(input: { q: string | null; terms: readonly string[]; f
   }
   return {
     reason: "no_delivered_seller",
-    message: `vet402 read the use in query_terms and has no seller for it that delivered at least 80% of its paid tests in the last 30 days.${next} If you hold a seller URL, send it to https://vet402.com/api/v1/check.`,
+    message: `vet402 read the use in ${input.mcp ? "this job" : "query_terms"} and has no seller for it that delivered at least 80% of its paid tests in the last 30 days.${next} If you hold a seller URL, send it to https://vet402.com/api/v1/check.`,
     closest_jobs,
   };
 }
