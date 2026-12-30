@@ -111,7 +111,8 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 - [Solana x402 delivery report #1: November 2026](https://vet402.com/x402/report/solana/2026-11): settled Solana calls vet402 paid for in the UTC window [2026-11-01, 2026-12-01), how many came back with content, and SHA-256 of the frozen month rows.
 - [How to check an x402 API before you pay](https://vet402.com/blog/how-to-check-an-x402-api-before-paying): read the 402 without paying, apply your own cap, look the URL up with GET /api/v1/check, and a Python script that stops unless the answer is ALLOW and the terms match. Markdown: https://vet402.com/blog/how-to-check-an-x402-api-before-paying.md
 - [x402 paid but no response](https://vet402.com/blog/x402-paid-but-no-response): what to check before you sign a second payment, with a transaction hash, without one, and on Solana. Markdown: https://vet402.com/blog/x402-paid-but-no-response.md
-- [Which x402 APIs actually work?](https://vet402.com/blog/which-x402-apis-actually-work): how often content came back when vet402 paid, by the result of its previous payment at the same URL, and how to look up one URL. Markdown: https://vet402.com/blog/which-x402-apis-actually-work.md
+- [Which x402 APIs actually work?](https://vet402.com/blog/which-x402-apis-actually-work): how often content came back when vet402 paid. Markdown: https://vet402.com/blog/which-x402-apis-actually-work.md
+- [How Settle Watch shows delivery](https://vet402.com/blog/settle-watch-delivery). Markdown: https://vet402.com/blog/settle-watch-delivery.md
 - [Do x402 sellers deliver after they are paid? (November 2026 ledger)](https://vet402.com/blog/do-x402-sellers-deliver-after-payment-2026-11): settled payments from 2026-11-01 to 2026-11-28 (UTC), how many returned content, where the misses sat, and the steps to repeat the count from the CSV.
 - [Monthly ledger freezes](https://vet402.com/reports): one frozen purchase ledger per closed UTC month, from the 1st of the next month, with the CSV body and a SHA-256. Per month: https://vet402.com/reports/YYYY-MM, CSV at https://vet402.com/api/v1/reports/YYYY-MM.csv, summary at https://vet402.com/api/v1/reports/YYYY-MM.json
 - [Corrections log](https://vet402.com/corrections) and JSON: https://vet402.com/api/v1/observatory/corrections
@@ -126,7 +127,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 - [CDP Bazaar listed price vs live x402 price](https://vet402.com/x402/bazaar-price-drift): the listed amount compared with the amount in each listing's live 402, from vet402's latest unpaid check. JSON: https://vet402.com/x402/bazaar-price-drift.json (`retrievedAt` is the time to cite).
 - [x402 seller disputes and vet402 decisions](https://vet402.com/x402/seller-disputes): each dispute a seller raised about a measurement, vet402's decision, and how many of the disputed listings pass or still fail after the decision. JSON: https://vet402.com/x402/seller-disputes.json (`retrievedAt` is the time to cite).
 - [When vet402 sent a payment, did the content come back?](https://vet402.com/track-record): how often content came back when vet402 sent a payment, by the result of its previous payment at the same URL, method and chain. Payments with no settled payment found on chain are counted. The share does not say whose side a failure was on, and it is not a score for ALLOW, WARN or BLOCK. JSON: https://vet402.com/api/v1/track-record (`retrievedAt` is the time to cite).
-- [L1 reliability (30 days)](https://vet402.com/reliability): aggregate L1 purchase counts for the trailing 30 days (same predicates as observatory state `l1`). JSON: `GET /api/v1/reliability` (`computedAt` is the time to cite). HTML: https://vet402.com/reliability
+- [L1 reliability (30 days)](https://vet402.com/reliability): aggregate L1 purchase counts for the trailing 30 days (same predicates as observatory state `l1`). JSON: `GET /api/v1/reliability` (`computedAt` is the time to cite).
 
 ## Source and packages
 
@@ -145,7 +146,7 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 - https://vet402.com/x402/glossary.md: x402 and ERC-8004 terms
 - https://vet402.com/integrity.md: integrity terms and failure attribution
 - https://vet402.com/x402/statistics.md: paid purchase counts from the observatory state
-- https://vet402.com/track-record.md: how often content came back when vet402 sent a payment, by the result of the previous payment at the same URL
+- https://vet402.com/track-record.md: how often content came back when vet402 sent a payment
 - https://vet402.com/erc-8004.md: ERC-8004 and payTo match counts
 - https://vet402.com/errors.md: x402 error texts, with a Markdown page for each
 - https://vet402.com/errors/x402-keeps-returning-402-after-payment.md: x402 keeps returning 402 after payment

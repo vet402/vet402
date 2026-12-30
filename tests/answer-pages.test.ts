@@ -16,7 +16,7 @@ import { AnswerBody } from "@/components/blog/AnswerBody";
 import { BEFORE_PAY_PASS, BEFORE_PAY_SCRIPT, BEFORE_PAYING_BLOCKS } from "@/lib/answers/before-paying";
 import { answerBlocksMarkdown, renderAnswerMarkdown } from "@/lib/answers/markdown";
 import { PAID_NO_RESPONSE_BLOCKS } from "@/lib/answers/paid-no-response";
-import { ANSWER_PATHS, ANSWER_POSTS, BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG } from "@/lib/answers/posts";
+import { ANSWER_PATHS, ANSWER_POSTS, BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, SETTLE_WATCH_SLUG, WHICH_WORK_SLUG } from "@/lib/answers/posts";
 import { proxy } from "@/proxy";
 import { GET as getNegotiated } from "@/app/md/[...path]/route";
 import { AFTER_PAY_SAMPLE, SELLER_SAMPLE } from "@/lib/answers/samples";
@@ -247,7 +247,7 @@ test("canonical・.md への案内・題と説明の長さ・sitemap・RSS・llm
   const rss = await getRss().text();
   const llms = readFileSync("public/llms.txt", "utf8");
   const claims = readFileSync("tests/claims-registry.test.ts", "utf8");
-  assert.deepEqual(ANSWER_POSTS.map((p) => p.slug), [BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG]);
+  assert.deepEqual(ANSWER_POSTS.map((p) => p.slug), [BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG, SETTLE_WATCH_SLUG]);
   for (const post of ANSWER_POSTS) {
     const url = `https://vet402.com/blog/${post.slug}`;
     const meta = await generateMetadata({ params: Promise.resolve({ slug: post.slug }) });
@@ -259,7 +259,7 @@ test("canonical・.md への案内・題と説明の長さ・sitemap・RSS・llm
     assert.ok(getAllPosts().includes(post), post.slug);
   }
   assert.ok(whichWorkDescription(record)!.length <= 160);
-  for (const f of ["posts", "before-paying", "paid-no-response", "which-work"]) assert.ok(claims.includes(`"${f}"`), f);
+  for (const f of ["posts", "before-paying", "paid-no-response", "which-work", "settle-watch"]) assert.ok(claims.includes(`"${f}"`), f);
 });
 
 test("入口（proxy）は記事の .md を止めず、道具で読む頁の URL には同じ文字を返す。ほかの記事の .md は 404 のまま", async () => {
