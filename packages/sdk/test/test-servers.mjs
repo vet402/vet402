@@ -127,6 +127,7 @@ export function createVet402Server(modeByHost) {
         ? modeByHost
         : (modeByHost[host] ?? modeByHost.default ?? "ALLOW");
 
+    if (mode === "HANG") return; // 答えも切断もしない
     if (mode === "LIMIT") {
       json(429, { error: "rate_limited" });
       return;

@@ -299,6 +299,13 @@ describe("mppx readme", { concurrency: 1 }, () => {
   signs: 0,
   expectError: /vet402: no answer/,
 });
+  payTest("a vet402 that never answers does not hold the payment", { vet402Mode: "HANG", signs: 1 });
+  payTest("strict condition stops when vet402 never answers", {
+  vet402Mode: "HANG",
+  strict: true,
+  signs: 0,
+  expectError: /vet402: no answer/,
+});
   payTest("POST seller passes method to vet402", {
   sellerUrl: POST_URL,
   method: "POST",

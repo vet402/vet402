@@ -210,6 +210,7 @@ async function fetchWithVet402(input, init) {
   const check = await checkVet402Resource(res.url || request.url, {
     method: init?.method ?? request.method,
     network: "eip155:4217", // Tempo
+    signal: AbortSignal.timeout(5000),
   });
   if (check.recommendation === "BLOCK") {
     throw new Error(`vet402: ${check.recommendation ?? "no answer"} (${check.reasonCode})`);
@@ -226,7 +227,7 @@ const res = await mppx.fetch(SELLER_URL);
 ```
 
 When a seller answers 402, vet402 looks up its record for that URL, method and network. On `BLOCK` the wrapper throws and mppx does not sign.
-The payment continues on `WARN`, on a URL vet402 has no record for or does not check (such as localhost), and when vet402 cannot answer or marks its answer `degraded`. To pay only on a full `ALLOW`, change the condition to `check.recommendation !== "ALLOW" || check.degraded`.
+The payment continues on `WARN`, on a URL vet402 has no record for or does not check (such as localhost), and when vet402 cannot answer or marks its answer `degraded`. The lookup stops after 5 seconds. To pay only on a full `ALLOW`, change the condition to `check.recommendation !== "ALLOW" || check.degraded`.
 This check does not compare the payee or the amount in the 402. Set your own limit with `maxPayment` in `Mppx.create`. With `maxPayment` set, mppx refuses session and subscription payments.
 
 ## Check, then pay
