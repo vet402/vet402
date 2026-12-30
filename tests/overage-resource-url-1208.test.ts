@@ -7,8 +7,10 @@ import { NextRequest } from "next/server";
 import { privateKeyToAccount } from "viem/accounts";
 import { buildKeylessDailyLimitResponse } from "@/lib/keyless-daily/limit-response";
 import { handleKeylessDailyOveragePayment } from "@/lib/keyless-daily/overage-payment";
+import { createPaidCheckChainResolver } from "@/lib/paid-check/chain-resolver";
 import { overageResource } from "@/lib/keyless-daily/x402-response";
 import { BASE_CHAIN_ID, USDC, X402_NETWORK, type BasePaymentPayload } from "@/lib/x402/base-usdc";
+import { FakeBaseChain } from "./helpers/pro-usdc-fakes";
 
 const PAY_TO = "0x1111111111111111111111111111111111111111";
 const ROUTE = "https://vet402.com/api/v1/decision";
@@ -198,6 +200,8 @@ test("払いが通らない時の 402 も resource.url は route だけ", async 
     answer,
     {
       verifyPayment: async () => ({ isValid: false, invalidReason: "insufficient_funds" }),
+      // この署名はチェーンでまだ使われていない。
+      paymentResolver: createPaidCheckChainResolver(new FakeBaseChain(() => Math.floor(Date.now() / 1000))),
       settlePayment: async () => assert.fail("no settle"),
       recordOverage: async () => assert.fail("no ledger row"),
     },
