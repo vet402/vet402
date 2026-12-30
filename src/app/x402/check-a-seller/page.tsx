@@ -136,7 +136,6 @@ export default async function CheckSellerPage() {
         </TableScroll>
         <AskedPagesRelated self={PAGE.path} />
         <h2 className="sec-head mt-8">
-          <span className="sec-no">—</span>
           <span>Steps in detail</span>
         </h2>
         <ol className="mt-4 list-decimal space-y-2 pl-5 text-brand">
