@@ -2871,10 +2871,10 @@ claims:
     verified_at: 2026-11-29
   - id: af_check_seller_bazaar_by_resource
     surface: src/app/x402/check-a-seller/page.tsx
-    quote: "CHECK_SELLER_SECTIONS.bazaarDelivery"
-    means: "check-a-seller の Bazaar 節が by-resource の curl と decision への導線を書く（本文は CHECK_SELLER_SECTIONS）"
+    quote: "CHECK_SELLER_SECTIONS.optionalChecks"
+    means: "check-a-seller の Optional checks 節が by-resource の curl と decision への導線を書く（本文は CHECK_SELLER_SECTIONS）"
     check: null
-    why_unverifiable: "tests/seo-aeo-af-1129.test.ts が Bazaar 節の文言を固定する"
+    why_unverifiable: "tests/seo-aeo-af-1129.test.ts が Optional checks 節の文言を固定する"
     verified_at: 2026-11-29
   - id: af_llms_full_score_deprecated
     surface: public/llms-full-prose.txt
