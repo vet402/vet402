@@ -1260,13 +1260,18 @@ const SELECTED = MUTATIONS.filter((_, i) => i % shard.count === shard.index - 1)
 const TEST_FILES = (await readdir(join(ROOT, "test")))
   .filter((f) => f.endsWith(".test.mjs"))
   .map((f) => `test/${f}`);
+const HEAVY = new Set(["spend-ledger-pay", "find-and-buy", "cross-network-guard", "spend-ledger-file"].map((f) => `test/${f}.test.mjs`));
+if ([...HEAVY].some((f) => !TEST_FILES.includes(f))) throw new Error("HEAVY names a test file that is not there");
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");
 
 /** tsc → node --test。tsc が赤なら「build」で止まったことを区別して返す。 */
 async function buildAndTest(tests = TEST_FILES) {
   const build = await run(TSC, [], { cwd: ROOT });
   if (build.code !== 0) return { code: build.code, fail: "build", failed: [], stage: "build" };
-  const t = await run("node", ["--test", ...tests], { cwd: ROOT });
+  // 計算の重い 4 本は、残りが全部緑だった時に回す。赤は 1 つで殺した事になるので、合否は全部を 1 度に回すのと同じ。
+  const heavy = tests === TEST_FILES ? tests.filter((f) => HEAVY.has(f)) : [];
+  let t = await run("node", ["--test", ...tests.filter((f) => !heavy.includes(f))], { cwd: ROOT });
+  if (t.code === 0 && heavy.length > 0) t = await run("node", ["--test", ...heavy], { cwd: ROOT });
   const fail = /^# fail (\d+)$/m.exec(t.out)?.[1] ?? /ℹ fail (\d+)/.exec(t.out)?.[1] ?? "?";
   const failed = [...t.out.matchAll(/^ {0,4}✖ (.+?) \(/gm)].map((m) => m[1]);
   return { code: t.code, fail, failed: [...new Set(failed)], stage: "test", report: t.out.slice(t.out.lastIndexOf("✖ failing tests:")) };
