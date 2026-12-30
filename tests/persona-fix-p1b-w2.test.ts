@@ -9,6 +9,8 @@ import { MCP_FIRST_PROMPTS } from "@/lib/docs/mcp-first-prompts";
 import { assertPublicEnglishSurface } from "@/lib/v4/public-english";
 import { failingFetch } from "./helpers/offline-net";
 
+// 試験の後の再試行も外へ出さない（ファイルごとに別プロセスなので戻さない）。
+failingFetch();
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
@@ -35,8 +37,7 @@ test("C3-002/C3-003: CheckSellerDocument lists next_action", () => {
   assert.match(spec, /checkX402Seller[\s\S]*\$ref: "#\/components\/schemas\/CheckSellerDocument"/);
 });
 
-test("C5-003: /api/v1/health aliases main health handler", async (t) => {
-  t.after(failingFetch());
+test("C5-003: /api/v1/health aliases main health handler", async () => {
   const { GET: v1 } = await import("@/app/api/v1/health/route");
   const { GET: root } = await import("@/app/api/health/route");
   const req = new NextRequest("http://localhost/api/v1/health");
