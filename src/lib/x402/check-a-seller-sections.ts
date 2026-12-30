@@ -40,7 +40,7 @@ export const CHECK_SELLER_SECTIONS = {
   compareTerms: {
     title: "Compare the terms",
     body:
-      "verified_terms carries pay_to, asset, amount, network, and scheme from the last purchase whose delivery vet402 confirmed. Compare those fields with the 402 in hand. A higher amount, or a different recipient, asset, network, or scheme, is a different offer from the one that was delivered. The recommendation records past purchases. vet402 does not insure a payment, hold customer funds, or refund one.",
+      "verified_terms carries pay_to, asset, amount, network, and scheme from the last purchase whose delivery vet402 confirmed. Compare those fields with the 402 in hand. A higher amount in the same units, or a different recipient, asset, network, or scheme, is a different offer from the one that was delivered. The recommendation records past purchases. vet402 does not insure a payment, hold customer funds, or refund one.",
   },
   amountOnOtherNetworks: {
     title: "Networks with different amount units",
@@ -69,7 +69,7 @@ export const CHECK_SELLER_DECODE_NOTE = `Read the offers in accepts[]. PAYMENT-R
 /** 冒頭の答え（手順）。最初の語の意味は src/lib/front-door/entry.ts と同じ。 */
 export const CHECK_SELLER_STEPS: readonly string[] = [
   "Call the seller once with no payment header: GET with the first command on this page, or POST with a JSON body using the second, whichever the seller documents. Expect HTTP 402. The 402 to read here is the seller's.",
-  "Decode PAYMENT-REQUIRED and check the field table: resource.url, network, asset, amount against the listed price, payTo against the address the seller publishes. If a row says do not pay, stop. The rows about verified_terms come in step 4. When vet402 does not answer or has no record, follow NO RECORD in step 3.",
+  "Decode PAYMENT-REQUIRED and check the field table: resource.url, network, asset, amount against the listed price, payTo against the address the seller publishes. If a row says do not pay, stop. If it says ask your user, ask before you pay. The rows about verified_terms come in step 4. When vet402 does not answer or has no record, follow NO RECORD in step 3.",
   `Run the vet402 check command with the same URL. Read recommendation. A mismatch in step 2 is still do not pay. vet402 ALLOW cannot override that. ALLOW: go to step 4. WARN: hold the payment, show reason_codes to your user and ask. BLOCK: do not pay. NO RECORD (recommendation null, or not_in_catalog true): ${NO_RECORD_STEP} NOT CHECKED (HTTP status other than 200, or no JSON): handle it as NO RECORD. A 402 from vet402.com is vet402's own free limit. It is separate from the seller's 402.`,
   "Pay only when step 2 finds no mismatch and step 3 sent you here. When verified_terms is present, compare it with the 402 you hold. A different recipient, asset, network or scheme, or a higher amount in the same units: do not pay. On Hedera the units cannot be compared, so ask your user. When verified_terms is null, NO RECORD in step 3 decides.",
 ];
