@@ -105,11 +105,12 @@ test("metadata lists text/markdown alternates on pillar pages", () => {
 test("check-a-seller .md h2 titles match the page", async () => {
   const md = headingsFromMd(await (await getCheckSellerMd()).text());
   const expected = [
+    "Steps in detail",
+    CHECK_SELLER_SECTIONS.read402.title,
     CHECK_SELLER_SECTIONS.checkByUrl.title,
-    CHECK_SELLER_SECTIONS.bazaarDelivery.title,
-    CHECK_SELLER_SECTIONS.readDecision.title,
-    CHECK_SELLER_SECTIONS.purchaseRecord.title,
+    CHECK_SELLER_SECTIONS.optionalChecks.title,
     CHECK_SELLER_SECTIONS.compareTerms.title,
+    CHECK_SELLER_SECTIONS.amountOnOtherNetworks.title,
   ];
   assert.equal(md.h1[0], CHECK_SELLER.h1);
   assert.deepEqual(md.h2, expected);
@@ -157,21 +158,10 @@ test("methodology page h2 titles and 60-second summary match the shared copy the
   assert.match(md, /This Markdown is a summary/, "methodology.md must say it is a summary");
 });
 
-test("check-a-seller .md bodies say what the page says", async () => {
-  const { freeRangeSentence, KEYLESS_READ_STOP, keylessDecisionPerMinute } = await import("@/lib/api/keyless-limits");
-  const page = pageText(read("src/app/x402/check-a-seller/page.tsx"));
-  for (const [key, section] of Object.entries(CHECK_SELLER_SECTIONS)) {
-    if (key === "bazaarDelivery") continue;
-    const body = section.body
-      .replace(freeRangeSentence(), "{freeRangeSentence()}")
-      .replace(KEYLESS_READ_STOP, "{KEYLESS_READ_STOP}")
-      .replace(`at ${keylessDecisionPerMinute()} requests`, "at {keylessDecisionPerMinute()} requests");
-    for (const sentence of body.split(/(?<=\.)\s+/)) {
-      // Interpolated values and link text differ in form between JSX and Markdown; the rest must match.
-      if (/https?:\/\/|Shapes are in|^Start from|as the FAQ states|^Do not proceed/.test(sentence)) continue;
-      if (sentence.length < 20) continue;
-      assert.ok(page.includes(sentence), `${key}: page lacks "${sentence}"`);
-    }
+test("check-a-seller page renders each section body from shared constants", () => {
+  const page = read("src/app/x402/check-a-seller/page.tsx");
+  for (const key of Object.keys(CHECK_SELLER_SECTIONS)) {
+    assert.match(page, new RegExp(`CHECK_SELLER_SECTIONS\\.${key}\\.body`));
   }
 });
 
