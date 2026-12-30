@@ -178,6 +178,17 @@ export const BASE_ADD_CHAIN_PARAMS = {
   blockExplorerUrls: ["https://basescan.org"],
 } as const;
 
+/** Celo mainnet, for the same call. The wallet itself uses this public RPC. vet402's own reads do not. */
+export const CELO_ADD_CHAIN_PARAMS = {
+  chainId: "0xa4ec",
+  chainName: "Celo",
+  nativeCurrency: { name: "CELO", symbol: "CELO", decimals: 18 },
+  rpcUrls: ["https://forno.celo.org"],
+  blockExplorerUrls: ["https://celoscan.io"],
+} as const;
+
+const ADD_CHAIN_PARAMS = [BASE_ADD_CHAIN_PARAMS, CELO_ADD_CHAIN_PARAMS];
+
 export type ChainSwitchResult =
   | { ok: true; chainId: number }
   | { ok: false; reason: "refused" | "pending" | "failed"; chainId: number | null };
@@ -197,7 +208,7 @@ async function settledChainId(eth: EthProvider, want: number): Promise<number | 
 }
 
 /**
- * Asks the wallet to switch to the chain (EIP-3326), and adds Base first when the wallet does not know it (error 4902).
+ * Asks the wallet to switch to the chain (EIP-3326), and adds Base or Celo first when the wallet does not know it (error 4902).
  * MetaMask keeps one network per site. It switches without a window when this site already has permission for the chain,
  * and asks for that permission in one window when it does not. ok is true only when the wallet itself then reports the
  * chain. Nothing here signs or sends a transaction.
@@ -218,9 +229,10 @@ export async function ethEnsureChain(eth: EthProvider, chainId: number): Promise
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code;
     const unknownChain = code === 4902 || (error as { data?: { originalError?: { code?: unknown } } } | null)?.data?.originalError?.code === 4902;
-    if (!unknownChain || hex !== BASE_ADD_CHAIN_PARAMS.chainId) return stopped(error);
+    const add = ADD_CHAIN_PARAMS.find((c) => c.chainId === hex);
+    if (!unknownChain || !add) return stopped(error);
     try {
-      await eth.request({ method: "wallet_addEthereumChain", params: [BASE_ADD_CHAIN_PARAMS] });
+      await eth.request({ method: "wallet_addEthereumChain", params: [add] });
       // EIP-3085 lets a wallet add the chain and stay on the old one.
       if ((await ethChainId(eth).catch(() => null)) !== chainId) await switchTo();
     } catch (addError) {

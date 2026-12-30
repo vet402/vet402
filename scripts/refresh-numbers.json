@@ -210,16 +210,16 @@
         "command": "grep -cE '^ +id: \"' packages/sdk/test-mutations.mjs | tr -d ' '",
         "why": "harness が印字する N は `rows.length` = 変異定義の数。2026-09-09 14:21 の `4b281ab` が M45 を足したのに記録値は 44 のままで、--check は 09-10 まで緑を出し続けた"
       },
-      "value": "60",
-      "updatedAt": "2026-11-21T22:30:00.000Z",
+      "value": "134",
+      "updatedAt": "2026-12-30T03:43:17.739Z",
       "literal": [
         {
           "doc": "docs/ethonline-2026/SUBMISSION_DRAFT.md",
-          "pattern": "`\\{\\{mutations\\}\\}` \\| `<!-- n:sdk_mutations -->`（`npm run refresh-numbers`） \\| 動く（\\d{2}-\\d{2} 記録値 (?<v>\\d+)）"
+          "pattern": "`\\{\\{mutations\\}\\}` \\| `<!-- n:sdk_mutations -->`（`npm run refresh-numbers`） \\| 動く（記録値 (?<v>\\d+)）"
         },
         {
           "doc": "docs/ethonline-2026/SUBMISSION_DRAFT.md",
-          "pattern": "`\\{\\{mutations\\}\\}` \\| `npm run refresh-numbers` → `<!-- n:sdk_mutations -->` \\| (?<v>\\d+)【`refresh-numbers\\.json` \\d{2}-\\d{2}】"
+          "pattern": "`\\{\\{mutations\\}\\}` \\| `npm run refresh-numbers` → `<!-- n:sdk_mutations -->` \\| (?<v>\\d+)【`refresh-numbers\\.json`】"
         }
       ]
     }

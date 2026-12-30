@@ -75,21 +75,24 @@ export type GetErc8004CheckCached = (
 export function makeGetErc8004CheckCached(cache: CacheFn): GetErc8004CheckCached {
   return async (input, deps) => {
     const key = cacheKey(input);
-    const read = cache(
+    const read = (parts: string[], revalidate: number) => cache(
       async (): Promise<Erc8004CheckCachedPayload | { error: Erc8004CheckError }> => {
         const cacheReadAt = new Date().toISOString();
         const out = await runErc8004Check(input, deps);
         if ("error" in out) return out;
         return { out: freezeForCache(out), cacheReadAt };
       },
-      ["erc8004-check", key],
-      { revalidate: ERC8004_CHECK_CACHE_SECONDS },
-    );
+      parts,
+      { revalidate },
+    )();
 
     try {
-      const cached = await read();
-      if ("error" in cached) return cached;
-      if (isErc8004CachedReadFresh(cached)) return cached.out;
+      const cached = await read(["erc8004-check", key], ERC8004_CHECK_CACHE_SECONDS);
+      if ("error" in cached || isErc8004CachedReadFresh(cached)) return "error" in cached ? cached : cached.out;
+      // 一時の「読めない」が古くなった。30 分の保存は書き換わらないので、分ごとの鍵で読み直しを 1 分に 1 回にする。
+      const minute = Math.floor(Date.now() / (ERC8004_CHECK_LOG_TIMEOUT_CACHE_SECONDS * 1000));
+      const again = await read(["erc8004-check-again", key, String(minute)], ERC8004_CHECK_LOG_TIMEOUT_CACHE_SECONDS);
+      if ("error" in again || isErc8004CachedReadFresh(again)) return "error" in again ? again : again.out;
       return await readErc8004CheckFresh(input, deps);
     } catch (error) {
       if (isNoDataCacheError(error)) return readErc8004CheckFresh(input, deps);

@@ -148,9 +148,11 @@ test("旗はアプリの読み手そのものを使い、読み方が一致す�
   const { priceReferenceEnabled } = await import("../src/lib/price-reference/config");
   const { mandateVerifyEnabled } = await import("../src/lib/mandate/config");
   const { protectDeclarationV2Enabled } = await import("../src/lib/protect/config");
+  const { approvalCeloEnabled } = await import("../src/lib/approve/config");
   assert.equal(FLAG_READERS.PRICE_REFERENCE_ENABLED, priceReferenceEnabled);
   assert.equal(FLAG_READERS.MANDATE_VERIFY_ENABLED, mandateVerifyEnabled);
   assert.equal(FLAG_READERS.PROTECT_DECLARATION_V2_ENABLED, protectDeclarationV2Enabled);
+  assert.equal(FLAG_READERS.APPROVAL_CELO_ENABLED, approvalCeloEnabled);
 
   for (const entry of loadManifest().entries) {
     if (entry.when === "always") continue;
@@ -180,6 +182,14 @@ test("旗はアプリの読み手そのものを使い、読み方が一致す�
   // 読み手が違うことの確認（同じ "1" で PRICE_REFERENCE だけ off）
   assert.equal(whenApplies({ env: "PRICE_REFERENCE_ENABLED", value: "true" }, { PRICE_REFERENCE_ENABLED: "1" }), false);
   assert.equal(whenApplies({ env: "MANDATE_VERIFY_ENABLED", value: "true" }, { MANDATE_VERIFY_ENABLED: "1" }), true);
+});
+
+test("承認払いの索引は、APPROVAL_CELO_ENABLED が点いている時だけ求める", async () => {
+  const { whenApplies, loadManifest } = await import("../scripts/db-required");
+  const entry = loadManifest().entries.find((e) => e.file === "scripts/sql/2026-12-30-payment-approval-other-chain-idx.sql");
+  assert.ok(entry);
+  assert.equal(whenApplies(entry.when, {}), false);
+  assert.equal(whenApplies(entry.when, { APPROVAL_CELO_ENABLED: "true" }), true);
 });
 
 test("needs が空の SQL は「確かめていない」に出る", async () => {

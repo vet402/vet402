@@ -10,6 +10,11 @@
  * Primary sources (eth_call, 2026-09-25):
  *   - Base mainnet USDC 0x8335…2913: name() "USD Coin" / version() "2" (first checked 2026-08-22)
  *   - Base Sepolia USDC 0x036C…CF7e: name() "USDC" / version() "2"; chainId 0x14a34 (84532)
+ * Primary source (eth_call, 2026-12-30):
+ *   - Celo USDC 0xcebA…118C: name() "USDC" / version() "2"; chainId 0xa4ec (42220)
+ *
+ * `celo` is here so that records and ledger rows of that chain can be read. It is not a chain to pay on yet:
+ * {@link profileFor} is the only door to a payment, and it does not open for a row whose `payable` is false.
  */
 /**
  * 支払いチェーンの profile（`payOrRefuse` と `x402-pay` が引く定数表）。
@@ -41,8 +46,15 @@ export declare const CHAIN_PROFILES: {
         };
         /** x402 v1 の network スラッグ。 */
         readonly v1Slug: "base";
-        /** 決済した tx を本番の台帳（`/payments/x402`）へ attest するか。 */
+        /** 決済した tx を本番の台帳（`/payments/x402`）へ attest するか。**試験用の網かどうかは `testnet` を見る**（別の事）。 */
         readonly attest: true;
+        /** 試験用の網か。false の網の支払いは、1つの上限に合算し、同じ頼みをほかの網とも突き合わせる。 */
+        readonly testnet: false;
+        /** この版で支払いに使ってよいか。 */
+        readonly payable: true;
+        /** ブロックの間隔（秒）と、一度に読む記録の幅（ブロック数）。 */
+        readonly blockSeconds: 2;
+        readonly logBlocks: 9000;
     };
     readonly "base-sepolia": {
         readonly name: "base-sepolia";
@@ -56,15 +68,46 @@ export declare const CHAIN_PROFILES: {
         readonly v1Slug: "base-sepolia";
         /** testnet の支払いは本番の台帳へ入れない。 */
         readonly attest: false;
+        readonly testnet: true;
+        readonly payable: true;
+        readonly blockSeconds: 2;
+        readonly logBlocks: 9000;
+    };
+    readonly celo: {
+        readonly name: "celo";
+        readonly network: "eip155:42220";
+        readonly chainId: 42220;
+        readonly asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C";
+        readonly usdcEip712: {
+            readonly name: "USDC";
+            readonly version: "2";
+        };
+        readonly v1Slug: "celo";
+        /** 本番の受け口が Base しか受けない。上限への合算とは関係ない。 */
+        readonly attest: false;
+        readonly testnet: false;
+        readonly payable: false;
+        readonly blockSeconds: 1;
+        readonly logBlocks: 4900;
     };
 };
-export type ChainProfileName = keyof typeof CHAIN_PROFILES;
-export type ChainProfile = (typeof CHAIN_PROFILES)[ChainProfileName];
+/** Every chain in the table, also the ones that are only read. */
+export type KnownChainName = keyof typeof CHAIN_PROFILES;
+export type ChainProfile = (typeof CHAIN_PROFILES)[KnownChainName];
+/** The chains a payment can name. */
+export type ChainProfileName = Extract<ChainProfile, {
+    payable: true;
+}>["name"];
 /**
  * 呼び手の `network` から profile を引く。**省略は `"base"`**（今までの挙動）。
  * 知らない値は黙って既定へ落とさず throw する——`"base-sepoila"` の打ち間違いが本番 Base で
  * 払う呼び出しに化けるのが、ここで起き得る最悪の事故だから。
  */
 export declare function profileFor(network: unknown): ChainProfile;
-/** CAIP-2 の network から profile を引く（知らなければ null）。v1 のスラッグを書くときに使う。 */
+/**
+ * A chain with real money that is not Base. A payment there needs its ledger row and a journal on disk before the
+ * wallet is asked, and its order of writing differs from Base (`payment-guard.ts`).
+ */
+export declare function isMainnetBesidesBase(profile: ChainProfile): boolean;
+/** CAIP-2 の network から profile を引く（知らなければ null）。記録を読む時と、v1 のスラッグを書く時に使う。**払ってよいかは言わない。** */
 export declare function profileForCaip2(caip2: string): ChainProfile | null;

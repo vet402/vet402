@@ -145,9 +145,13 @@ export {
   DEFAULT_PAYMENT_RPC_URLS,
   findEarlierPayment,
   paymentRequestKey,
+  siblingRequestKeys,
   type EarlierPaymentQuery,
   type EarlierPaymentReport,
+  type PaymentRequest,
+  type PaymentRpcUrls,
   type PaymentState,
+  type SiblingRequest,
 } from "./payment-guard.js";
 export {
   acknowledgePayment,

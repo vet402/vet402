@@ -11875,6 +11875,7 @@
                       "type": "integer"
                     },
                     "not_checked": {
+                      "description": "What this answer did not look at, each with a reason. input_declaration is in each answer: vet402 does not read the input and output the 402 declares here.",
                       "items": {
                         "type": "object"
                       },

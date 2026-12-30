@@ -395,7 +395,7 @@ export function pickExpiredPendingForReconcile(rows, nowMs, limit) {
 export function ledgerTestnetForNetwork(network) {
     const profile = profileForCaip2(network);
     if (profile !== null)
-        return !profile.attest;
+        return profile.testnet;
     if (network === SOLANA_DEVNET_NETWORK)
         return true;
     return false;
@@ -405,7 +405,7 @@ function countsTowardMainnetTotals(row) {
         return false;
     const profile = profileForCaip2(row.network);
     if (profile !== null)
-        return profile.attest;
+        return !profile.testnet;
     if (row.testnet)
         return false;
     return true;

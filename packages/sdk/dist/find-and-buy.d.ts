@@ -5,6 +5,7 @@ import { createFindBuyQuoteStore, type FindBuyQuoteStore } from "./file-find-buy
 import { type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import type { SessionSpendReserve } from "./session-spend-reserve.js";
 import { type SafePayOptions } from "./safe-pay.js";
+import { type PaymentRpcUrls } from "./payment-guard.js";
 import { type FindLeftOut } from "./find-buy-candidates.js";
 export type FindAndBuyQuoteOptions = {
     account: SafePayOptions["account"];
@@ -81,6 +82,8 @@ export type FindAndBuyOptions = {
     apiKey?: string;
     allowWarn?: boolean;
     rpcUrl?: string | null;
+    /** JSON-RPC URL per chain, for earlier payments of the same request on another chain. Default: their public RPC. Not read when `rpcUrl` is null. */
+    rpcUrls?: PaymentRpcUrls;
     /** When true, delivery keeps the job held until {@link acknowledgePayment} (callers like MCP pass this explicitly). */
     holdUntilAcknowledged?: boolean;
 };

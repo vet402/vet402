@@ -1,5 +1,14 @@
 # @vet402/sdk
 
+## Unreleased
+
+- The same request on Base and on Celo counts as one purchase: an open payment on one chain holds the request on the other. The SDK does not pay on Celo yet, and `network: "celo"` is refused with `invalid_network`.
+- New option `rpcUrls` on `payOrRefuse`, `pay`, `safePay`, `findAndPay`, `buyFindAndBuy` and `findEarlierPayment`: a JSON-RPC URL per chain, to read an earlier payment on the chain it was made on. Default: the public RPC of that chain. `payOrRefuse`, `pay`, `safePay` and `findAndPay` throw `invalid_rpc_urls` for a value that is not an http(s) URL.
+- A `SafePayJournal` of your own can add the optional `durable()`, which says whether its records outlive the process.
+- A `SafePayJournal` gets new keys that start with `done:`, one per request, when a payment without a row on a spend ledger was answered. `createFilePaymentJournal` keeps them in files named `done-<hash>.json`, leaves them out of `list()` and removes those older than a day. In a journal of your own, remove them after a day. See "What a journal of your own has to know" in the README.
+- `findEarlierPayment` also looks for the same request on Celo.
+- New exports: `siblingRequestKeys` and the types `PaymentRequest`, `PaymentRpcUrls` and `SiblingRequest`.
+
 ## 0.16.0
 
 - New entry `@vet402/sdk/wallet` to read a wallet file on this computer. `readWalletKeyFile` refuses a file that is missing, a link, open to others, or broken. `readWalletStatus` returns the USDC balance on Base, the spending limits, the amount used in the last 24 hours, what can be spent now, and the payments that are not confirmed yet. It signs nothing, takes no lock and changes no file. A value that could not be read is `null`, never 0. `formatWalletStatus` writes the same figures as text.

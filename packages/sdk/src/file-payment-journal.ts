@@ -5,12 +5,45 @@
  * A record of a purchase that was answered is removed, unless the caller named the job, because only unresolved
  * payments have to hold the next call.
  */
-import { HOLD_UNNAMED_MS, recordIsWellFormed, REQUEST_KEY_PREFIX, type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
+import { DELIVERED_KEY_PREFIX, HOLD_UNNAMED_MS, recordIsWellFormed, REQUEST_KEY_PREFIX, type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
 
 async function fileOf(dir: string, key: string): Promise<string> {
   const { join } = await import("node:path");
   const { createHash } = await import("node:crypto");
-  return join(dir, `${createHash("sha256").update(key).digest("hex")}.json`);
+  // A mark has a name of its own, so it is found by age without being read, and `list()` never opens it.
+  return join(dir, `${key.startsWith(DELIVERED_KEY_PREFIX) ? "done-" : ""}${createHash("sha256").update(key).digest("hex")}.json`);
+}
+
+const MARK_FILE_RE = /^done-[0-9a-f]{64}\.json$/;
+/** Left behind by a process that ended in the middle of a write or of the clean-up. Nothing writes to such a name again. */
+const MARK_LEFTOVER_RE = /^done-[0-9a-f]{64}\.json\.[0-9a-z.]+$/;
+
+/** A mark is only compared by a call that was running at the delivery, so one that is older than a day goes. Never throws. */
+async function dropOldMarks(dir: string): Promise<void> {
+  const { link, readdir, rename, rm, stat } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const isOld = async (path: string): Promise<boolean> => Date.now() - (await stat(path)).mtimeMs > HOLD_UNNAMED_MS;
+  const names = await readdir(dir).catch((): string[] => []);
+  for (const name of names) {
+    const mark = MARK_FILE_RE.test(name);
+    if (!mark && !MARK_LEFTOVER_RE.test(name)) continue;
+    const path = join(dir, name);
+    try {
+      if (!(await isOld(path))) continue;
+      if (!mark) {
+        await rm(path, { force: true });
+        continue;
+      }
+      // Another process may write this mark right now. So the file is moved first and its age is read again there.
+      const aside = `${path}.${process.pid}.${Math.random().toString(16).slice(2)}`;
+      await rename(path, aside);
+      // A new one goes back, unless an even newer one has taken its place.
+      if (!(await isOld(aside))) await link(aside, path).catch(() => undefined);
+      await rm(aside, { force: true });
+    } catch {
+      // Another process took it, or it stays until the next delivery.
+    }
+  }
 }
 
 /**
@@ -20,6 +53,7 @@ async function fileOf(dir: string, key: string): Promise<string> {
 export function createFilePaymentJournal(dir: string): SafePayJournal {
   if (typeof dir !== "string" || dir.trim() === "") throw new Error("invalid_payment_journal: pass a directory path");
   return {
+    durable: () => true,
     get: async (key) => {
       const { readFile, rm, stat } = await import("node:fs/promises");
       const path = await fileOf(dir, key);
@@ -41,7 +75,8 @@ export function createFilePaymentJournal(dir: string): SafePayJournal {
       if (broken === null && recordIsWellFormed(record)) return record;
       // A damaged file may stand for a live payment, so it stops the call. After the time a request is held for, it
       // cannot, and the file goes. A job the caller named stays stopped until the caller looks.
-      if (key.startsWith(REQUEST_KEY_PREFIX) && Date.now() - (await stat(path)).mtimeMs > HOLD_UNNAMED_MS) {
+      const unnamed = key.startsWith(REQUEST_KEY_PREFIX) || key.startsWith(DELIVERED_KEY_PREFIX);
+      if (unnamed && Date.now() - (await stat(path)).mtimeMs > HOLD_UNNAMED_MS) {
         await rm(path, { force: true });
         return null;
       }
@@ -81,6 +116,7 @@ export function createFilePaymentJournal(dir: string): SafePayJournal {
       }
       await chmod(part, 0o600);
       await rename(part, path);
+      if (key.startsWith(DELIVERED_KEY_PREFIX)) await dropOldMarks(dir);
     },
     list: async () => {
       const { readdir, readFile, stat } = await import("node:fs/promises");

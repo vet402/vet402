@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Address, Hex } from "viem";
 import {
@@ -115,4 +115,39 @@ test("stale temporary unreadable in unstable_cache triggers a fresh read on the 
   assert.equal(deadlineScans, 1, "stale temporary unreadable must not be served without a fresh read");
 
   __setErc8004CheckCacheForTests(null);
+});
+
+test("while a temporary unreadable is stale, the chain is read once a minute, not once a request", async () => {
+  const stored = new Map<string, unknown>();
+  const revalidates: unknown[] = [];
+  const cache = (fn: () => Promise<unknown>, parts: string[], opts: { revalidate: number }) => async () => {
+    const id = parts.join("|");
+    revalidates.push(opts.revalidate);
+    if (!stored.has(id)) stored.set(id, await fn());
+    return stored.get(id);
+  };
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-30T00:00:10.000Z") });
+  __setErc8004CheckCacheForTests(cache as unknown as Parameters<typeof __setErc8004CheckCacheForTests>[0]);
+  let scans = 0;
+  const deps = { readers, findFeedbackLog: async () => ((scans += 1), { kind: "deadline" as const }) };
+  const ask = (feedbackIndex = "1") => getErc8004CheckCached({ agentId: "1", client: CLIENT, feedbackIndex }, deps);
+  try {
+    await ask();
+    await ask();
+    assert.equal(scans, 1);
+    mock.timers.tick(61_000);
+    await ask();
+    await ask();
+    await ask();
+    assert.equal(scans, 2);
+    mock.timers.tick(60_000);
+    await ask();
+    assert.equal(scans, 3);
+    await ask("2");
+    assert.equal(scans, 4);
+    assert.deepEqual([...new Set(revalidates)], [30 * 60, 60]);
+  } finally {
+    __setErc8004CheckCacheForTests(null);
+    mock.timers.reset();
+  }
 });

@@ -10,6 +10,11 @@
  * Primary sources (eth_call, 2026-09-25):
  *   - Base mainnet USDC 0x8335…2913: name() "USD Coin" / version() "2" (first checked 2026-08-22)
  *   - Base Sepolia USDC 0x036C…CF7e: name() "USDC" / version() "2"; chainId 0x14a34 (84532)
+ * Primary source (eth_call, 2026-12-30):
+ *   - Celo USDC 0xcebA…118C: name() "USDC" / version() "2"; chainId 0xa4ec (42220)
+ *
+ * `celo` is here so that records and ledger rows of that chain can be read. It is not a chain to pay on yet:
+ * {@link profileFor} is the only door to a payment, and it does not open for a row whose `payable` is false.
  */
 /**
  * 支払いチェーンの profile（`payOrRefuse` と `x402-pay` が引く定数表）。
@@ -38,8 +43,15 @@ export const CHAIN_PROFILES = {
         usdcEip712: { name: "USD Coin", version: "2" },
         /** x402 v1 の network スラッグ。 */
         v1Slug: "base",
-        /** 決済した tx を本番の台帳（`/payments/x402`）へ attest するか。 */
+        /** 決済した tx を本番の台帳（`/payments/x402`）へ attest するか。**試験用の網かどうかは `testnet` を見る**（別の事）。 */
         attest: true,
+        /** 試験用の網か。false の網の支払いは、1つの上限に合算し、同じ頼みをほかの網とも突き合わせる。 */
+        testnet: false,
+        /** この版で支払いに使ってよいか。 */
+        payable: true,
+        /** ブロックの間隔（秒）と、一度に読む記録の幅（ブロック数）。 */
+        blockSeconds: 2,
+        logBlocks: 9_000,
     },
     "base-sepolia": {
         name: "base-sepolia",
@@ -50,6 +62,25 @@ export const CHAIN_PROFILES = {
         v1Slug: "base-sepolia",
         /** testnet の支払いは本番の台帳へ入れない。 */
         attest: false,
+        testnet: true,
+        payable: true,
+        blockSeconds: 2,
+        logBlocks: 9_000,
+    },
+    celo: {
+        name: "celo",
+        network: "eip155:42220",
+        chainId: 42220,
+        asset: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+        usdcEip712: { name: "USDC", version: "2" },
+        v1Slug: "celo",
+        /** 本番の受け口が Base しか受けない。上限への合算とは関係ない。 */
+        attest: false,
+        testnet: false,
+        payable: false,
+        blockSeconds: 1,
+        // The public RPC reads 5000 blocks at a time. The head moves while the call is on its way.
+        logBlocks: 4_900,
     },
 };
 /**
@@ -64,11 +95,14 @@ export function profileFor(network) {
         return CHAIN_PROFILES[network];
     throw new Error(`invalid_network: network must be "base" (default) or "base-sepolia", got ${JSON.stringify(network)}`);
 }
-/** CAIP-2 の network から profile を引く（知らなければ null）。v1 のスラッグを書くときに使う。 */
+/**
+ * A chain with real money that is not Base. A payment there needs its ledger row and a journal on disk before the
+ * wallet is asked, and its order of writing differs from Base (`payment-guard.ts`).
+ */
+export function isMainnetBesidesBase(profile) {
+    return !profile.testnet && profile.name !== "base";
+}
+/** CAIP-2 の network から profile を引く（知らなければ null）。記録を読む時と、v1 のスラッグを書く時に使う。**払ってよいかは言わない。** */
 export function profileForCaip2(caip2) {
-    if (caip2 === CHAIN_PROFILES.base.network)
-        return CHAIN_PROFILES.base;
-    if (caip2 === CHAIN_PROFILES["base-sepolia"].network)
-        return CHAIN_PROFILES["base-sepolia"];
-    return null;
+    return Object.values(CHAIN_PROFILES).find((p) => p.network === caip2) ?? null;
 }

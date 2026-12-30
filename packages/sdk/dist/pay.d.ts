@@ -18,7 +18,7 @@ import { type ChainProfileName } from "./chain-profile.js";
 import type { BalanceShortfall } from "./wallet-balance.js";
 import { type PayOrRefuseBaseInput, type PayReceipt, type PayerAccount } from "./pay-or-refuse.js";
 import { type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
-import { type PaymentState } from "./payment-guard.js";
+import { type PaymentRpcUrls, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 /** Appended to `summary` on {@link PayResult} when vet402 answered `network_unmatched` (reason codes stay unchanged). */
 export declare const PAY_NETWORK_UNMATCHED_SUMMARY = "vet402 has a listing for this URL on another network, and none on the one you are paying on.";
@@ -61,6 +61,8 @@ export type PayOptions = {
      * payment stays `may_have_paid`.
      */
     rpcUrl?: string | null;
+    /** JSON-RPC URL per chain, for earlier payments of the same request on another chain. Default: their public RPC. Not read when `rpcUrl` is null. */
+    rpcUrls?: PaymentRpcUrls;
     /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. 0 reads once. */
     chainCheckMs?: number;
     /** Your name for this purchase. Calls with the same key share one payment. Default: wallet, chain, method, URL and body. */

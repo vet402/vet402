@@ -67,7 +67,7 @@ import { CHAIN_PROFILES, profileFor, profileForCaip2 } from "./chain-profile.js"
 // **売り手への要求には使わない**（402 の取得と支払いつきの再送は今までの形のまま）。
 import { clientIdentityHeaders } from "./user-agent.js";
 import { assertSellerRequest, CLOCK_SKEW_NOTICE_SECONDS, clockSkewSeconds, readChallengeHeader, sellerErrorReason, sellerRequestInit, } from "./seller-request.js";
-import { answerNotDeliveredCodes, checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, claimPayment, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, spendLedgerRequestKey, } from "./payment-guard.js";
+import { answerNotDeliveredCodes, checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, assertRpcUrls, callRpcUrl, claimPayment, crossChainOf, handedDown, EarlierPaymentRefusal, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, spendLedgerRequestKey, } from "./payment-guard.js";
 import { ledgerTestnetForNetwork, spendLedgerCallStart } from "./spend-ledger.js";
 import { vet402LimitReasonCode } from "./vet402-limit.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer } from "./paid-answer.js";
@@ -509,13 +509,14 @@ export function payerDecisionUrl(q) {
  */
 export async function payOrRefuse(input) {
     const callStart = input.callStart ?? (input.spendLedger === undefined ? undefined : await spendLedgerCallStart(input.spendLedger));
+    const startedAtMs = callStart?.atMs ?? Date.now();
     // 0x の経路の署名者欄は、内部では常に値を持つ（Solana の呼び手には触れたら throw する番兵を置く）。
     // 判定の中で `account` を「無いかもしれない値」として扱わないため——型の上でも EVM の経路は 1 行も変えない。
     const facts = {
         method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, svmLastValidBlockHeight: null, svmSignedSlot: null, settlement: null, responseStatus: null,
-        sellerError: null, clockSkewSeconds: null, afterClaim: null,
+        sellerError: null, clockSkewSeconds: null, afterClaim: null, crossChain: handedDown(input),
     };
-    const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT, ...(callStart === undefined ? {} : { callStart }) }, facts).catch(async (error) => {
+    const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT, ...(callStart === undefined ? {} : { callStart }) }, facts, startedAtMs).catch(async (error) => {
         // 署名の後に投げてはいけない。投げると、払ったかもしれない事が呼び手に伝わらず、上限にも数えられない。
         const signed = facts.authorization !== null || facts.svmBlockhash !== null;
         if (facts.afterClaim === null || !signed)
@@ -534,18 +535,15 @@ export async function payOrRefuse(input) {
         const svm = first.rail === "evm" ? null : input.svm;
         const network = svm ? SOLANA_MAINNET : profile.network;
         const payer = String(svm ? svm.account.address : input.account?.address);
+        const request = requestOf(input, network, payer);
         return {
             network,
             payer,
-            key: await paymentRequestKey({
-                ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-                network,
-                payer,
-                resource: input.resource,
-                request: { method: (input.method ?? "GET").toUpperCase(), headers: input.headers, body: input.body ?? null },
-            }),
+            key: await paymentRequestKey(request),
+            crossChain: await crossChainOf(request, { journal: kept.journal, startedAtMs, also: facts.crossChain }),
             profile,
-            rpcUrl: input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : input.rpcUrl,
+            rpcUrl: callRpcUrl(profile.name, input.rpcUrl, input.rpcUrls),
+            rpcUrls: input.rpcUrls,
             svmRpcUrl: svm?.rpcUrl ?? null,
             fetch: input.fetch,
             journal: kept.journal,
@@ -618,7 +616,17 @@ function receiptOf(endpoint, result, facts) {
         },
     };
 }
-async function decideAndPay(input, facts) {
+/** 同じ要求かどうかを決める値。どの網の鍵も、ここから作る。 */
+function requestOf(input, network, payer) {
+    return {
+        ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+        network,
+        payer,
+        resource: input.resource,
+        request: { method: (input.method ?? "GET").toUpperCase(), headers: input.headers, body: input.body ?? null },
+    };
+}
+async function decideAndPay(input, facts, startedAtMs) {
     const fetchFn = input.fetch;
     if (typeof fetchFn !== "function") {
         throw new Error("invalid_fetch: pass the fetch implementation payOrRefuse should use");
@@ -715,6 +723,10 @@ async function decideAndPay(input, facts) {
     const method = (input.method ?? "GET").toUpperCase();
     assertSellerRequest({ method, headers: input.headers, body: input.body });
     assertPaymentGuardOptions(input);
+    const journal = rail === "evm" ? input.paymentJournal ?? null : null;
+    if (journal !== null) {
+        facts.crossChain = await crossChainOf(requestOf(input, profile.network, String(input.account.address)), { journal, startedAtMs, also: facts.crossChain });
+    }
     const sellerRequest = { method, headers: input.headers, body: input.body ?? null };
     const apiUrl = (input.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
     assertHttpsApiUrl(apiUrl);
@@ -1249,14 +1261,10 @@ async function decideAndPay(input, facts) {
     // --- 4.9 同じ要求への前の支払い（0.13.0・`payment-guard.ts`）。**署名の直前**に見て、同時に自分の番を取る。
     // 前の署名の結果が決まるまで、新しい署名を作らない。ここまで来た呼び出しだけが署名者の `address` を読む。
     const payer = svm !== null ? svm.account.address : input.account.address;
-    const rpcUrl = input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : input.rpcUrl;
-    const requestKey = await paymentRequestKey({
-        ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-        network: accept.network,
-        payer: String(payer),
-        resource: input.resource,
-        request: sellerRequest,
-    });
+    const rpcUrl = callRpcUrl(profile.name, input.rpcUrl, input.rpcUrls);
+    const paymentRequest = { ...requestOf(input, accept.network, String(payer)), request: sellerRequest };
+    const requestKey = await paymentRequestKey(paymentRequest);
+    const crossChain = await crossChainOf(paymentRequest, { journal, startedAtMs, also: facts.crossChain });
     const ledgerRequestKey = await spendLedgerRequestKey(requestKey, input.idempotencyKey !== undefined, accept.network, String(payer));
     const spendLedger = input.spendLedger ?? null;
     const ledgerFacts = spendLedger === null
@@ -1273,7 +1281,7 @@ async function decideAndPay(input, facts) {
             resourceId,
             requestKey: ledgerRequestKey,
             named: input.idempotencyKey !== undefined,
-            jobKeys: input.jobKeys ?? [],
+            jobKeys: [...new Set([...(input.jobKeys ?? []), ...crossChain.siblings.map((s) => s.ledgerKey)])],
             tool: input.source ?? null,
             intent: {
                 payTo: accept.payTo,
@@ -1291,7 +1299,9 @@ async function decideAndPay(input, facts) {
         rpcUrl,
         svmRpcUrl: svm?.rpcUrl ?? null,
         fetch: fetchFn,
-        journal: rail === "evm" ? input.paymentJournal ?? null : null,
+        journal,
+        rpcUrls: input.rpcUrls,
+        crossChain,
         scope: input.journalScope ?? null,
         named: input.idempotencyKey !== undefined,
         allowRepeatPayment: input.allowRepeatPayment === true,
@@ -1589,11 +1599,12 @@ async function decideAndPay(input, facts) {
         onSigning,
         fetch: fetchFn,
         sellerWaitOwnedByFetch: input.source === "sdk-pay",
-        onSigned: ({ nonce, authorization }) => {
+        onSigned: async ({ nonce, authorization }) => {
             signedNonce = nonce;
             // 何に署名したか（validBefore を含む認可の全体）を控える。署名そのものは控えない。
             facts.authorization = { ...authorization };
             facts.payer = authorization.from;
+            await claim.signedEvm();
         },
     }).catch(async (error) => {
         if (error instanceof SpendLedgerRefusal) {
@@ -1742,7 +1753,8 @@ function payOrRefuseFromLedgerRefusal(refusal, base, callProfile) {
         return base;
     }
     const row = refusal.pendingRow;
-    const previousPayment = row === undefined || row.evm === null ? null : earlierPaymentFromLedgerRow(row, callProfile);
+    const previousPayment = refusal instanceof EarlierPaymentRefusal ? refusal.record
+        : row === undefined || row.evm === null ? null : earlierPaymentFromLedgerRow(row, callProfile);
     return {
         ...base,
         paymentState: refusal.code === "previous_payment_settled" ? "paid" : "may_have_paid",
@@ -1815,7 +1827,7 @@ function spendLedgerRefuseReasons(refusal) {
     const allowed = new Set(PAY_REFUSE_REASONS);
     if (!allowed.has(refusal.code))
         return ["spend_ledger_unreadable"];
-    return [refusal.code, ...(refusal.code === "previous_payment_settled" ? answerNotDeliveredCodes(refusal.pendingRow) : [])];
+    return [refusal.code, ...(refusal.code === "previous_payment_settled" ? answerNotDeliveredCodes(refusal instanceof EarlierPaymentRefusal ? refusal.record : refusal.pendingRow) : [])];
 }
 /** 署名の前に書く控え。署名そのものは載せない。 */
 function journalRecordOf(authorization, accept, profile, resource) {
@@ -1862,6 +1874,7 @@ function assertPaymentGuardOptions(input) {
     if (wait !== undefined && (typeof wait !== "number" || !Number.isInteger(wait) || wait < 0 || wait > 120_000)) {
         throw new Error("invalid_chain_check_ms: pass an integer from 0 through 120000");
     }
+    assertRpcUrls(input.rpcUrls);
     if (input.rpcUrl === undefined || input.rpcUrl === null)
         return;
     let ok = false;

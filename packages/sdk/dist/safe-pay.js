@@ -36,12 +36,12 @@
  *   reports it in `confirmation`. 0 (default) reads nothing from the chain.
  */
 import { spendLedgerCallStart } from "./spend-ledger.js";
-import { CHAIN_PROFILES } from "./chain-profile.js";
+import { CHAIN_PROFILES, profileFor } from "./chain-profile.js";
 import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { pay } from "./pay.js";
 import { DEFAULT_MAX_PER_TX_USD, spendLedgerRequestKey } from "./pay-or-refuse.js";
-import { DEFAULT_PAYMENT_RPC_URLS, forgetPayment, isUnsigned, linkRequest, paymentRequestKey, readEarlierPayment, settledDetail, } from "./payment-guard.js";
+import { assertNamedKeyFree, assertRpcUrls, callRpcUrl, crossChainOf, handDown, handedDown, EarlierPaymentRefusal, forgetPayment, isUnsigned, linkRequest, namedKeyIsMine, paymentRequestKey, railOf, readEarlierPayment, settledDetail, } from "./payment-guard.js";
 import { answerFromBytes, answerReasons, readPaidAnswer } from "./paid-answer.js";
 import { readChallengeHeader } from "./seller-request.js";
 import { decodePaymentRequired, judgeDelivery, readDeclaredOutput } from "./safe-pay-delivery.js";
@@ -290,6 +290,7 @@ function validateOptions(options) {
             throw new Error("invalid_payment_journal: pass an object with get(key) and put(key, record)");
         }
     }
+    assertRpcUrls(options.rpcUrls);
     if (options.rpcUrl !== undefined && options.rpcUrl !== null) {
         let ok = false;
         try {
@@ -378,8 +379,7 @@ export async function safePay(url, init, options) {
     const fallback = options.fallback ?? "same-use";
     const onDegraded = options.onDegraded ?? "stop";
     const network = options.network ?? "base";
-    if (!Object.hasOwn(CHAIN_PROFILES, network))
-        throw new Error("invalid_network");
+    const profile = profileFor(network);
     const baseFetch = options.fetch ?? globalThis.fetch;
     const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
     const method = (init?.method ?? "GET").toUpperCase();
@@ -400,7 +400,7 @@ export async function safePay(url, init, options) {
     // Without a name, pay() keeps the record under a key made from the request.
     const requestJournalRaw = idempotencyKey === undefined ? options.paymentJournal ?? null : null;
     const memoryScope = options.journalScope ?? options.paymentJournal ?? journal ?? null;
-    const rpcUrl = options.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[network] : options.rpcUrl;
+    const rpcUrl = callRpcUrl(network, options.rpcUrl, options.rpcUrls);
     const rpc = rpcUrl === null ? null : rpcCaller(baseFetch, rpcUrl, checkTimeoutMs);
     let previousPayment = null;
     const stopped = (s, codes) => ({
@@ -408,16 +408,23 @@ export async function safePay(url, init, options) {
         refundRequest: null, reasonCodes: codes, receiptStoreError: null, previousPayment, confirmation: null,
         paymentState: s === "already_paid" ? "paid" : "may_have_paid",
     });
+    const requestFor = (target) => ({
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        network: profile.network,
+        payer: String(options.account.address),
+        resource: target,
+        request: { method, body: (init?.body ?? null) },
+    });
+    // The original request stays part of the job when another URL is paid, so its keys go into every pay() call.
+    const crossChain = await crossChainOf(requestFor(original), {
+        journal: requestJournalRaw, startedAtMs: callStart?.atMs ?? Date.now(), also: handedDown(options), keptIn: journal ?? requestJournalRaw,
+    });
     const guardFor = async (target) => ({
-        key: await paymentRequestKey({
-            ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-            network: CHAIN_PROFILES[network].network,
-            payer: String(options.account.address),
-            resource: target,
-            request: { method, body: (init?.body ?? null) },
-        }),
-        profile: CHAIN_PROFILES[network],
+        key: await paymentRequestKey(requestFor(target)),
+        profile,
+        crossChain,
         rpcUrl,
+        rpcUrls: options.rpcUrls,
         fetch: baseFetch,
         journal: requestJournalRaw,
         scope: memoryScope,
@@ -438,7 +445,11 @@ export async function safePay(url, init, options) {
         if (prev !== null && prev !== undefined) {
             previousPayment = prev;
             // The wallet did not sign for this record, so there is no payment to look for.
-            const check = isUnsigned(prev) ? { kind: "unsigned" } : await checkJournalRecord(prev, { network, rpc });
+            // A name is the same on every chain, so the record is read on the chain it was paid on.
+            const rail = railOf({ profile, rpcUrl, rpcUrls: options.rpcUrls }, previousPayment.network);
+            const check = isUnsigned(prev) ? { kind: "unsigned" } : await checkJournalRecord(prev, {
+                network: rail.profile.name, rpc: rail.rpcUrl === null ? null : rpcCaller(baseFetch, rail.rpcUrl, checkTimeoutMs),
+            });
             if (check.kind === "used") {
                 if (check.txHash !== null && previousPayment.txHash !== check.txHash)
                     previousPayment = { ...previousPayment, txHash: check.txHash };
@@ -476,11 +487,10 @@ export async function safePay(url, init, options) {
                 if (typed.primaryType === "TransferWithAuthorization") {
                     const m = typed.message;
                     const chainId = Number(typed.domain.chainId);
-                    const profile = Object.values(CHAIN_PROFILES).find((p) => p.chainId === chainId);
                     const record = {
                         idempotencyKey,
                         resource: currentTarget,
-                        network: profile?.network ?? `eip155:${chainId}`,
+                        network: chainId === profile.chainId ? profile.network : `eip155:${chainId}`,
                         chainId,
                         payer: String(m.from),
                         payTo: String(m.to),
@@ -493,10 +503,20 @@ export async function safePay(url, init, options) {
                         state: "signing",
                         txHash: null,
                     };
+                    const crossed = crossChain.siblings.length > 0;
                     try {
+                        if (crossed) {
+                            assertNamedKeyFree(await journal.get(idempotencyKey), profile, options.allowRepeatPayment === true, (n) => n === previousPayment?.nonce);
+                        }
                         await journal.put(idempotencyKey, record);
+                        // The record is written, so of two calls on two chains at least one sees the other here.
+                        const kept = crossed ? await journal.get(idempotencyKey) : record;
+                        if (!namedKeyIsMine(kept, record, profile))
+                            throw new EarlierPaymentRefusal(kept ?? null);
                     }
                     catch (err) {
+                        if (err instanceof EarlierPaymentRefusal)
+                            throw err;
                         // Not written means a retry could not find it, so the wallet is not asked to sign.
                         throw new Error(`payment_journal_unwritable: ${err instanceof Error ? err.message : String(err)}`);
                     }
@@ -508,7 +528,8 @@ export async function safePay(url, init, options) {
                     catch (err) {
                         // No signature, no payment. An earlier purchase the caller chose to repeat keeps its record.
                         try {
-                            await journal.put(idempotencyKey, previousPayment ?? { ...record, state: "unsigned" });
+                            if (!crossed || namedKeyIsMine(await journal.get(idempotencyKey), record, profile))
+                                await journal.put(idempotencyKey, previousPayment ?? { ...record, state: "unsigned" });
                         }
                         catch {
                             // The "signing" record stays and holds the job until it expires.
@@ -543,6 +564,7 @@ export async function safePay(url, init, options) {
             account: payAccount,
             maxUsd: remaining / USDC_UNITS,
             rpcUrl,
+            ...handDown(crossChain),
             ...(idempotencyKey === undefined || journal === null ? {} : { idempotencyKey }),
             ...(memoryScope === null ? {} : { journalScope: memoryScope }),
             ...(payJournal === null ? {} : { paymentJournal: payJournal }),

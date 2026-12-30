@@ -1,9 +1,8 @@
-// 承認ページが財布に渡す EIP-712 の中身（Base の USDC の EIP-3009 TransferWithAuthorization）。
+// 承認ページが財布に渡す EIP-712 の中身（行の網の USDC の EIP-3009 TransferWithAuthorization）。
 // 時刻はサーバーの時刻から作る。端末の時計は使わない。
 // types.EIP712Domain を落とさない: MetaMask は書かれた欄だけで domain をハッシュするので、無いと別の署名になる（2026-12-22）。
-import { BASE_USDC, BASE_USDC_EIP712_NAME, BASE_USDC_EIP712_VERSION } from "@/lib/observatory/x402-payer";
-import { BASE_CHAIN_ID } from "@/lib/x402/base-usdc";
 import { APPROVAL_AUTH_VALID_AFTER_LEAD_SEC, APPROVAL_AUTH_VALID_BEFORE_SEC } from "./constants";
+import { APPROVAL_BASE, type ApprovalChain } from "./networks";
 
 export function buildApprovalTypedData(input: {
   from: string;
@@ -12,7 +11,10 @@ export function buildApprovalTypedData(input: {
   nonce: string;
   /** wallet-check が返したサーバーの時刻（秒）。 */
   serverTimeSec: number;
+  /** 省いたら Base。画面は行の網を必ず渡す。 */
+  chain?: ApprovalChain;
 }) {
+  const chain = input.chain ?? APPROVAL_BASE;
   return {
     types: {
       EIP712Domain: [
@@ -31,10 +33,10 @@ export function buildApprovalTypedData(input: {
       ],
     },
     domain: {
-      name: BASE_USDC_EIP712_NAME,
-      version: BASE_USDC_EIP712_VERSION,
-      chainId: BASE_CHAIN_ID,
-      verifyingContract: BASE_USDC,
+      name: chain.eip712Name,
+      version: chain.eip712Version,
+      chainId: chain.chainId,
+      verifyingContract: chain.usdc,
     },
     primaryType: "TransferWithAuthorization" as const,
     message: {

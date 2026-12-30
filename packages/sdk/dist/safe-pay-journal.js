@@ -8,13 +8,19 @@
  *
  * Chain reads use the caller's JSON-RPC URL. Nothing here holds keys or sends money.
  */
-import { CHAIN_PROFILES } from "./chain-profile.js";
+import { CHAIN_PROFILES, isMainnetBesidesBase } from "./chain-profile.js";
 /** keccak256("AuthorizationUsed(address,bytes32)"), the EIP-3009 event topic. */
 export const AUTHORIZATION_USED_TOPIC = "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5";
 /** First 4 bytes of keccak256("authorizationState(address,bytes32)"). */
 export const AUTHORIZATION_STATE_SELECTOR = "0xe94a0102";
 /** Start of the key made from a request the caller did not name. */
 export const REQUEST_KEY_PREFIX = "vet402:request:";
+/**
+ * Start of the key of a delivery mark: the last payment of a request that was answered on one chain. A call for the same
+ * request on another chain compares it. It does not start like a request key, so the file
+ * journal keeps it. It is a note next to the payments, not one of them, so `list()` leaves it out.
+ */
+export const DELIVERED_KEY_PREFIX = "done:";
 /** How long a request the caller did not name is held. Every authorization has expired long before. */
 export const HOLD_UNNAMED_MS = 24 * 60 * 60 * 1000;
 /** A journal kept in this process's memory. It does not survive a restart, so pass your own for that. */
@@ -28,7 +34,7 @@ export function createMemoryPaymentJournal() {
         put: (key, record) => {
             rows.set(key, { ...record });
         },
-        list: () => [...rows.values()].map((r) => ({ ...r })),
+        list: () => [...rows].filter(([key]) => !key.startsWith(DELIVERED_KEY_PREFIX)).map(([, r]) => ({ ...r })),
     };
 }
 /** The journal safePay uses when `idempotencyKey` is set and no `paymentJournal` is passed. */
@@ -111,7 +117,8 @@ export function recordIsWellFormed(r) {
 export async function checkJournalRecord(record, ctx) {
     if (!recordIsWellFormed(record))
         return { kind: "unverified", reason: "journal_record_invalid" };
-    if (record.network !== CHAIN_PROFILES[ctx.network].network)
+    const profile = CHAIN_PROFILES[ctx.network];
+    if (record.network !== profile.network)
         return { kind: "unverified", reason: "journal_network_differs" };
     if (ctx.rpc === null)
         return { kind: "unverified", reason: "journal_no_rpc" };
@@ -131,7 +138,12 @@ export async function checkJournalRecord(record, ctx) {
         const at = `0x${hexToNumber(block.number).toString(16)}`;
         if (await authorizationState(rpc, record.asset, record.payer, record.nonce, at))
             return { kind: "used", txHash };
-        return headTime >= Number(record.validBefore) ? { kind: "expired_unused" } : { kind: "unexpired_unused" };
+        if (headTime < Number(record.validBefore))
+            return { kind: "unexpired_unused" };
+        // "Expired unused" lets the request be paid again, so the answer must come from the chain of the record.
+        if (isMainnetBesidesBase(profile) && hexToNumber(await rpc("eth_chainId", [])) !== profile.chainId)
+            throw new Error("rpc_other_chain");
+        return { kind: "expired_unused" };
     }
     catch {
         return { kind: "unverified", reason: "journal_rpc_unreadable" };

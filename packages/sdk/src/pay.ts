@@ -14,7 +14,7 @@
  *
  * Default: only ALLOW pays. WARN needs allowWarn. A URL vet402 has no record of needs allowUnknown.
  */
-import { CHAIN_PROFILES, type ChainProfileName } from "./chain-profile.js";
+import { profileFor, type ChainProfile, type ChainProfileName } from "./chain-profile.js";
 import type { BalanceShortfall } from "./wallet-balance.js";
 import { DEFAULT_API_URL, DEFAULT_REQUEST_TIMEOUT_MS } from "./index.js";
 import {
@@ -29,7 +29,17 @@ import {
   type PayerAccount,
 } from "./pay-or-refuse.js";
 import { spendLedgerCallStart, type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
-import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment, type PaymentState } from "./payment-guard.js";
+import {
+  assertRpcUrls,
+  callRpcUrl,
+  crossChainOf,
+  handDown,
+  handedDown,
+  paymentRequestKey,
+  reportEarlierPayment,
+  type PaymentRpcUrls,
+  type PaymentState,
+} from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 import { assertAnswerLimits } from "./paid-answer.js";
 import { assertSellerRequest, readChallengeHeader, type SellerRequestBody } from "./seller-request.js";
@@ -95,6 +105,8 @@ export type PayOptions = {
    * payment stays `may_have_paid`.
    */
   rpcUrl?: string | null;
+  /** JSON-RPC URL per chain, for earlier payments of the same request on another chain. Default: their public RPC. Not read when `rpcUrl` is null. */
+  rpcUrls?: PaymentRpcUrls;
   /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. 0 reads once. */
   chainCheckMs?: number;
   /** Your name for this purchase. Calls with the same key share one payment. Default: wallet, chain, method, URL and body. */
@@ -217,9 +229,8 @@ function assertReplayableBody(body: unknown): void {
 }
 
 /** Micros of the accept `payOrRefuse` would choose, or null when none can be read. */
-function readOfferMicros(raw: string | null, network: ChainProfileName): bigint | null {
+function readOfferMicros(raw: string | null, profile: ChainProfile): bigint | null {
   if (!raw) return null;
-  const profile = CHAIN_PROFILES[network];
   const selected = decodeChallenge(raw, "evm", profile, false);
   if (!selected || !selected.eligible) return null;
   const amount = selected.accept.amount;
@@ -280,9 +291,8 @@ function quotedAcceptEarlyRefusal(
 }
 
 /** The offer `payOrRefuse` would choose on this chain. Null when none can be read. */
-function readOffer(raw: string | null, network: ChainProfileName): Offer | null {
+function readOffer(raw: string | null, profile: ChainProfile): Offer | null {
   if (!raw) return null;
-  const profile = CHAIN_PROFILES[network];
   const selected = decodeChallenge(raw, "evm", profile, false);
   if (!selected || !selected.eligible) return null;
   if (!WALLET_RE.test(selected.accept.payTo)) return null;
@@ -321,12 +331,25 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     "invalid_paid_response_timeout_ms",
   );
   const network = options.network ?? "base";
-  if (!Object.hasOwn(CHAIN_PROFILES, network)) throw new Error("invalid_network");
+  const profile = profileFor(network);
+  assertRpcUrls(options.rpcUrls);
   assertReplayableBody(init?.body);
   assertAnswerLimits(options);
 
   const method = (init?.method ?? "GET").toUpperCase();
   assertSellerRequest({ method, headers: init?.headers, body: init?.body });
+  const request = {
+    ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
+    network: profile.network,
+    payer: String(options.account.address),
+    resource,
+    request: { method, body: (init?.body ?? null) as SellerRequestBody | null },
+  };
+  const journal = options.paymentJournal ?? null;
+  const startedAtMs = callStart?.atMs ?? Date.now();
+  // Read here, before the seller is asked, so a delivery on another chain during this call is seen as a change.
+  const outer = handedDown(options);
+  const crossChain = journal === null ? outer : await crossChainOf(request, { journal, startedAtMs, also: outer });
   const baseFetch = options.fetch ?? globalThis.fetch;
   const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
 
@@ -521,17 +544,13 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     reportEarlierPayment(result, {
       journal: options.paymentJournal ?? null, spendLedger: options.spendLedger ?? null, jobKeys: options.jobKeys ?? [],
     }, async () => ({
-      network: CHAIN_PROFILES[network].network,
-      payer: String(options.account.address),
-      key: await paymentRequestKey({
-        ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
-        network: CHAIN_PROFILES[network].network,
-        payer: String(options.account.address),
-        resource,
-        request: { method, body: (init?.body ?? null) as SellerRequestBody | null },
-      }),
-      profile: CHAIN_PROFILES[network],
-      rpcUrl: options.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[network] : options.rpcUrl,
+      network: profile.network,
+      payer: request.payer,
+      key: await paymentRequestKey(request),
+      crossChain: await crossChainOf(request, { journal, startedAtMs, also: crossChain }),
+      profile,
+      rpcUrl: callRpcUrl(profile.name, options.rpcUrl, options.rpcUrls),
+      rpcUrls: options.rpcUrls,
       fetch: guardedFetch,
       journal: options.paymentJournal ?? null,
       scope: options.journalScope ?? null,
@@ -555,7 +574,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     return await refusedEarly("no_payment_request");
   }
   if (options.quotedAccept?.sellerAnsweredFreeOnProbe === true) {
-    const probedMicros = readOfferMicros(first.headers.get("payment-required"), network);
+    const probedMicros = readOfferMicros(first.headers.get("payment-required"), profile);
     const capMicros = BigInt(options.quotedAccept.maxAmountMicros);
     await first.body?.cancel().catch(() => undefined);
     if (probedMicros !== null && probedMicros <= capMicros) {
@@ -578,7 +597,6 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     return await unsigned(refused(reason));
   }
   const paymentRequired = first.headers.get("payment-required");
-  const profile = CHAIN_PROFILES[network];
   if (paymentRequired !== null) {
     const picked = decodeChallenge(paymentRequired, "evm", profile, false);
     const firstMicros = firstProtocolEligibleAmountMicros(paymentRequired, "evm", profile);
@@ -592,7 +610,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       return await refusedEarly("price_above_declared");
     }
   }
-  const offer = readOffer(paymentRequired, network);
+  const offer = readOffer(paymentRequired, profile);
   const quoted = options.quotedAccept;
   if (offer === null) {
     if (quoted !== undefined) {
@@ -602,7 +620,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
     return await refusedEarly("no_eligible_accept");
   }
   if (quoted !== undefined) {
-    const offerMicros = readOfferMicros(first.headers.get("payment-required"), network);
+    const offerMicros = readOfferMicros(first.headers.get("payment-required"), profile);
     if (offerMicros !== null && offerMicros > BigInt(quoted.maxAmountMicros)) {
       return await refusedEarly("quote_exceeded");
     }
@@ -639,6 +657,8 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       ...(init?.headers == null ? {} : { headers: init.headers }),
       ...(init?.body == null ? {} : { body: init.body as SellerRequestBody }),
       ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+      ...(options.rpcUrls === undefined ? {} : { rpcUrls: options.rpcUrls }),
+      ...handDown(crossChain),
       ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
       ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
       ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),

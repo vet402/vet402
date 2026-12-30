@@ -19,12 +19,20 @@
  * late, too large or empty the request stays held, and `allowRepeatPayment` is the way to buy it again.
  *
  * "The same request" is the wallet, chain, method, URL and body, or `idempotencyKey` when the caller gives one.
+ *
+ * The same request on another chain is the same purchase. So a call also holds and reads the keys that the request has
+ * on the other mainnets ({@link siblingRequestKeys}):
+ * - the ledger row carries them in `jobKeys`, and the row in memory is kept under all of them,
+ * - the record is written under the call's own key, then the other keys are read again, and only then the wallet is asked,
+ * - a payment on a chain besides Base is also written under the Base key after the signature and before it is sent,
+ * - a payment that was answered leaves a delivery mark, so a call that was already running sees it.
  * No signing happens here.
  */
-import { CHAIN_PROFILES, profileForCaip2, type ChainProfile } from "./chain-profile.js";
+import { CHAIN_PROFILES, isMainnetBesidesBase, profileForCaip2, type ChainProfile, type KnownChainName } from "./chain-profile.js";
 import {
   AUTHORIZATION_USED_TOPIC,
   checkJournalRecord,
+  DELIVERED_KEY_PREFIX,
   HOLD_UNNAMED_MS,
   recordIsWellFormed,
   REQUEST_KEY_PREFIX,
@@ -62,7 +70,33 @@ export type PaymentState = "paid" | "may_have_paid" | "not_paid";
 export const DEFAULT_PAYMENT_RPC_URLS: Record<keyof typeof CHAIN_PROFILES, string> = {
   base: "https://mainnet.base.org",
   "base-sepolia": "https://sepolia.base.org",
+  celo: "https://forno.celo.org",
 };
+
+/** A JSON-RPC URL per chain, for the chains a call reads besides its own. A chain that is left out is read at its public RPC. */
+export type PaymentRpcUrls = Partial<Record<KnownChainName, string>>;
+
+/** The RPC of the chain a call pays on. `rpcUrl` names it, and `null` reads nothing. */
+export function callRpcUrl(name: KnownChainName, rpcUrl: string | null | undefined, rpcUrls: PaymentRpcUrls | undefined): string | null {
+  return rpcUrl === undefined ? rpcUrls?.[name] ?? DEFAULT_PAYMENT_RPC_URLS[name] : rpcUrl;
+}
+
+/** The RPC of a chain the call does not pay on. The `rpcUrl` of the call is for another chain, so it is never read here. */
+export function otherRpcUrl(name: KnownChainName, rpcUrl: string | null | undefined, rpcUrls: PaymentRpcUrls | undefined): string | null {
+  return rpcUrl === null ? null : callRpcUrl(name, undefined, rpcUrls);
+}
+
+export function assertRpcUrls(rpcUrls: unknown): void {
+  if (rpcUrls === undefined) return;
+  const fail = (): never => {
+    throw new Error("invalid_rpc_urls: pass an object with an http(s) JSON-RPC URL per chain name");
+  };
+  if (rpcUrls === null || typeof rpcUrls !== "object") fail();
+  for (const [name, value] of Object.entries(rpcUrls as Record<string, unknown>)) {
+    if (value === undefined) continue;
+    if (!Object.hasOwn(CHAIN_PROFILES, name) || typeof value !== "string" || !/^https?:$/.test(URL.canParse(value) ? new URL(value).protocol : "")) fail();
+  }
+}
 
 const RPC_TIMEOUT_MS = 5_000;
 const KEEP_MS = HOLD_UNNAMED_MS;
@@ -150,13 +184,15 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function paymentRequestKey(input: {
+export type PaymentRequest = {
   idempotencyKey?: string;
   network: string;
   payer: string;
   resource: string;
   request: SellerRequest;
-}): Promise<string> {
+};
+
+export async function paymentRequestKey(input: PaymentRequest): Promise<string> {
   if (input.idempotencyKey !== undefined) return input.idempotencyKey;
   const url = new URL(input.resource);
   url.hash = "";
@@ -174,12 +210,98 @@ export async function spendLedgerRequestKey(key: string, named: boolean, network
   return hash(key);
 }
 
+/** The keys one request has on another chain. */
+export type SiblingRequest = {
+  profile: ChainProfile;
+  /** In the journal and in memory. A name is the same on every chain. */
+  key: string;
+  /** On the spend ledger: what goes into `jobKeys`. */
+  ledgerKey: string;
+  /** Of the delivery mark in the journal. */
+  markKey: string;
+};
+
+const markKeyOf = (ledgerKey: string): string => `${DELIVERED_KEY_PREFIX}${ledgerKey}`;
+
+/**
+ * The same request on every other mainnet this package knows. Everything that asks "was this already paid" goes through
+ * here, so two chains can never disagree about what "the same request" is. A testnet has no siblings, and neither has a
+ * Solana wallet, because another address pays there.
+ */
+export async function siblingRequestKeys(input: PaymentRequest): Promise<SiblingRequest[]> {
+  if (!input.payer.startsWith("0x") || profileForCaip2(input.network)?.testnet !== false) return [];
+  const others = Object.values(CHAIN_PROFILES).filter((p) => !p.testnet && p.network !== input.network);
+  return Promise.all(others.map(async (profile) => {
+    const key = await paymentRequestKey({ ...input, network: profile.network });
+    const ledgerKey = await spendLedgerRequestKey(key, input.idempotencyKey !== undefined, profile.network, input.payer);
+    return { profile, key, ledgerKey, markKey: markKeyOf(ledgerKey) };
+  }));
+}
+
+/** What one call holds and has seen of its request on the other chains. A function passes it to the one it calls. */
+export type CrossChain = {
+  siblings: SiblingRequest[];
+  /** Where a delivery of this call is marked. Two when `safePay` pays another URL than it was asked for. */
+  ownMarks: string[];
+  /** The marks of the other chains as this call first saw them. */
+  marks: ReadonlyMap<string, SafePayJournalRecord | null>;
+  /** A mark could not be read, so a delivery during this call could not be seen. */
+  unreadable: boolean;
+  /** When the outermost call started. A mark written after it is a delivery during this call. */
+  startedAtMs: number;
+  /** The journal that holds the record of this payment. `safePay` writes a named one itself, and then `GuardContext.journal` is null. */
+  keptIn: SafePayJournal | null;
+};
+
+/** What an outer call of this package gives the one it calls. It is not an option for callers, so no public type names it. */
+export function handDown(crossChain: CrossChain | undefined): object {
+  return crossChain === undefined ? {} : { crossChain };
+}
+export function handedDown(options: object): CrossChain | undefined {
+  return (options as { crossChain?: CrossChain }).crossChain;
+}
+
+/** Never throws for a journal that cannot be read. `also` is what a calling function already knows. */
+export async function crossChainOf(
+  request: PaymentRequest,
+  args: { journal: SafePayJournal | null; startedAtMs: number; keptIn?: SafePayJournal | null; also?: CrossChain },
+): Promise<CrossChain> {
+  const siblings = [...(args.also?.siblings ?? [])];
+  for (const s of await siblingRequestKeys(request)) if (!siblings.some((x) => x.ledgerKey === s.ledgerKey)) siblings.push(s);
+  const named = request.idempotencyKey !== undefined;
+  const ownMark = markKeyOf(await spendLedgerRequestKey(await paymentRequestKey(request), named, request.network, request.payer));
+  const marks = new Map(args.also?.marks ?? []);
+  let unreadable = args.also?.unreadable ?? false;
+  // A named job keeps its record after the delivery, under one key for every chain, so it needs no mark.
+  for (const { markKey } of args.journal === null || named ? [] : siblings) {
+    if (marks.has(markKey)) continue;
+    try {
+      marks.set(markKey, await readMark(args.journal!, markKey));
+    } catch {
+      unreadable = true;
+    }
+  }
+  return {
+    siblings, marks, unreadable,
+    ownMarks: siblings.length === 0 ? [] : [...new Set([...(args.also?.ownMarks ?? []), ownMark])],
+    startedAtMs: args.also?.startedAtMs ?? args.startedAtMs,
+    keptIn: args.also?.keptIn ?? args.keptIn ?? args.journal,
+  };
+}
+
+async function readMark(journal: SafePayJournal, key: string): Promise<SafePayJournalRecord | null> {
+  const stored: unknown = await journal.get(key);
+  if (stored === null || stored === undefined) return null;
+  if (!recordIsWellFormed(stored)) throw new Error("payment_journal_damaged");
+  return stored;
+}
+
 /** Best effort: the transaction that used this authorization. Null when the RPC does not serve the logs. */
-async function findSettlementTx(rpc: ReturnType<typeof rpcCaller>, record: SafePayJournalRecord): Promise<string | null> {
+async function findSettlementTx(rpc: ReturnType<typeof rpcCaller>, record: SafePayJournalRecord, profile: ChainProfile): Promise<string | null> {
   try {
     const head = Number(BigInt(String(await rpc("eth_blockNumber", []))));
     const ageSec = Math.max(0, (Date.now() - Date.parse(record.recordedAt)) / 1000);
-    const from = Math.max(0, head - Math.min(9_000, Math.ceil(ageSec / 2) + 150));
+    const from = Math.max(0, head - Math.min(profile.logBlocks, Math.ceil(ageSec / profile.blockSeconds) + 150));
     const logs = await rpc("eth_getLogs", [{
       address: record.asset,
       fromBlock: `0x${from.toString(16)}`,
@@ -212,7 +334,7 @@ export async function checkEvmPayment(args: {
     check = await checkJournalRecord(args.record, { network: args.profile.name, rpc });
   }
   if (check.kind === "used" && check.txHash === null && rpc !== null) {
-    return { kind: "used", txHash: await findSettlementTx(rpc, args.record) };
+    return { kind: "used", txHash: await findSettlementTx(rpc, args.record, args.profile) };
   }
   return check;
 }
@@ -402,6 +524,10 @@ export type GuardContext = {
   ledgerFacts: SpendLedgerGuardFacts | null;
   /** Read the balance of the wallet right before it is asked to sign, and refuse a payment that it cannot cover. */
   checkBalance?: boolean;
+  /** The RPCs of the other chains. */
+  rpcUrls?: PaymentRpcUrls;
+  /** Left out: the request is looked at on the chain of the call only. A payment besides Base needs it. */
+  crossChain?: CrossChain;
 };
 
 /** The context of a call that stopped early, with what its key on the spend ledger is made of. */
@@ -418,6 +544,52 @@ export function isUnsigned(stored: unknown): boolean {
   return isJournalRecord(stored) && stored.state === "unsigned";
 }
 
+/** Another payment for the same request was found after the ledger let this one in. The wallet was not asked. */
+export class EarlierPaymentRefusal extends SpendLedgerRefusal {
+  readonly record: SafePayJournalRecord | null;
+
+  constructor(record: SafePayJournalRecord | null) {
+    super(record?.state === "paid" ? "previous_payment_settled" : "previous_payment_pending");
+    this.name = "EarlierPaymentRefusal";
+    this.record = record;
+  }
+}
+
+/** Whether a record says that money of another payment may move or has moved. */
+function speaksFor(stored: unknown, allowRepeatPayment: boolean, known: (nonce: string) => boolean): boolean {
+  if (stored === null || stored === undefined || isUnsigned(stored)) return false;
+  if (!isJournalRecord(stored)) return true;
+  if (known(stored.nonce)) return false;
+  return !(allowRepeatPayment && stored.state === "paid" && stored.delivered === true);
+}
+
+/**
+ * For a named job, whose key is the same on every chain: right before its record is written. Throws for a payment on
+ * another chain that this call has not looked at.
+ */
+export function assertNamedKeyFree(stored: unknown, profile: ChainProfile, allowRepeatPayment: boolean, known: (nonce: string) => boolean): void {
+  if (!isJournalRecord(stored) || stored.network === profile.network) return;
+  if (speaksFor(stored, allowRepeatPayment, known)) throw new EarlierPaymentRefusal(stored);
+}
+
+/** For a named job, right after its record was written: false when a payment on another chain wrote over it. */
+export function namedKeyIsMine(stored: unknown, record: SafePayJournalRecord, profile: ChainProfile): boolean {
+  if (isJournalRecord(stored) && stored.nonce === record.nonce) return true;
+  return !isMainnetBesidesBase(profile) && !(isJournalRecord(stored) && stored.network !== record.network);
+}
+
+/** Throws unless this payment would be on the spend ledger and in a journal on disk. Both are what the other chains read. */
+async function assertRecordsKept(ctx: GuardContext): Promise<void> {
+  if (ctx.spendLedger === null || ctx.ledgerFacts === null || ctx.ledgerFacts.callStart === undefined) {
+    throw new SpendLedgerRefusal("spend_ledger_unreadable");
+  }
+  const cross = ctx.crossChain;
+  if (cross === undefined || cross.siblings.length === 0) throw new Error("payment_keys_missing: the request was not looked up on the other chains");
+  if ((await cross.keptIn?.durable?.()) !== true) {
+    throw new Error(`payment_journal_not_durable: a payment on ${ctx.profile.name} needs a paymentJournal that is kept on disk. Nothing was signed.`);
+  }
+}
+
 /** A job that ended up paying another URL (safePay's alternative) is still the same job. */
 const aliases = new Map<string, string>();
 
@@ -429,51 +601,108 @@ export function linkRequest(ctx: Pick<GuardContext, "key" | "journal" | "scope">
 
 /** Drops what this process remembers, once the caller's own journal has settled the question. An in-flight payment stays. */
 export function forgetPayment(ctx: Pick<GuardContext, "key" | "journal" | "scope">): void {
-  const key = memoryKey(ctx);
-  if (live.get(key)?.inFlight === false) live.delete(key);
+  const row = live.get(memoryKey(ctx));
+  if (row?.inFlight === false) dropRow(row);
 }
+
+/** One payment is remembered under the key of every chain, so it is forgotten under all of them. */
+function dropRow(row: LiveRow): void {
+  for (const [key, kept] of live) if (kept === row) live.delete(key);
+}
+
+/** The contexts of one request: its own key, then its key on each other chain. */
+function placesOf(ctx: GuardContext): GuardContext[] {
+  const keys = new Set([ctx.key, ...(ctx.crossChain?.siblings ?? []).map((s) => s.key)]);
+  return [...keys].map((key) => (key === ctx.key ? ctx : { ...ctx, key }));
+}
+
+/** The chain an earlier record is read on: the chain of the record. */
+export function railOf(ctx: Pick<GuardContext, "profile" | "rpcUrl" | "rpcUrls">, network: string): { profile: ChainProfile; rpcUrl: string | null } {
+  const profile = profileForCaip2(network);
+  if (profile === null || profile === ctx.profile || profile.testnet || ctx.profile.testnet) return { profile: ctx.profile, rpcUrl: ctx.rpcUrl };
+  return { profile, rpcUrl: otherRpcUrl(profile.name, ctx.rpcUrl, ctx.rpcUrls) };
+}
+
+/** What one look at the earlier payments has settled so far. */
+type Looked = { rows: Set<LiveRow>; nonces: Set<string> };
 
 /**
  * Looks at one earlier payment. Never signs, never reserves. With `peek` a payment that the caller chose to repeat stays
  * remembered: a call that is refused later must leave it as it was.
  */
-export async function readEarlierPayment(ctx: GuardContext, peek = false): Promise<EarlierPayment> {
+export async function readEarlierPayment(
+  ctx: GuardContext,
+  peek = false,
+  looked: Looked = { rows: new Set(), nonces: new Set() },
+): Promise<EarlierPayment> {
   await waitBeforeReadingPaymentStores();
-  const own = memoryKey(ctx);
-  const alias = aliases.get(own);
-  if (alias !== undefined && !live.has(own)) {
-    const row = live.get(alias);
-    if (row === undefined) aliases.delete(own);
-    else return readRow(ctx, alias, peek);
+  let clearedExpired = false;
+  for (const place of placesOf(ctx)) {
+    const found = await readRow(place, rememberedAt(place), peek, looked);
+    if (!found.ok) return found;
+    clearedExpired ||= found.clearedExpired;
   }
-  return readRow(ctx, own, peek);
+  return deliveredDuringCall(ctx) ?? { ok: true, clearedExpired };
 }
 
-async function readRow(ctx: GuardContext, memory: string, peek = false): Promise<EarlierPayment> {
+/** The key a request is remembered under: its own, or the one of the URL that was paid in its place. */
+function rememberedAt(ctx: GuardContext): string {
+  const own = memoryKey(ctx);
+  const alias = aliases.get(own);
+  if (alias === undefined || live.has(own)) return own;
+  if (live.has(alias)) return alias;
+  aliases.delete(own);
+  return own;
+}
+
+/** A delivery on another chain that is newer than the start of this call. One that was there before does not hold a new purchase. */
+function deliveredDuringCall(ctx: GuardContext): EarlierPayment | null {
+  const cross = ctx.crossChain;
+  if (cross === undefined || ctx.named || ctx.allowRepeatPayment) return null;
+  if (cross.unreadable) return { ok: false, reason: "previous_payment_pending", detail: "journal_unreadable", record: null };
+  for (const mark of cross.marks.values()) {
+    const at = mark === null ? Number.NaN : Date.parse(mark.recordedAt);
+    // A time that is still to come is from a clock that was set back. The second read of the marks compares payments, not times.
+    if (at >= cross.startedAtMs && at <= Date.now()) return { ok: false, reason: "previous_payment_settled", detail: settledDetail(mark), record: mark };
+  }
+  return null;
+}
+
+async function readRow(ctx: GuardContext, memory: string, peek: boolean, looked: Looked): Promise<EarlierPayment> {
+  const pass = (record: SafePayJournalRecord | null, clearedExpired = false): EarlierPayment => {
+    if (record !== null) looked.nonces.add(record.nonce);
+    return { ok: true, clearedExpired };
+  };
   const row = live.get(memory);
-  if (row !== undefined && Date.now() - row.atMs > KEEP_MS && !row.inFlight) live.delete(memory);
+  if (row !== undefined && looked.rows.has(row)) return { ok: true, clearedExpired: false };
+  if (row !== undefined && Date.now() - row.atMs > KEEP_MS && !row.inFlight) dropRow(row);
   else if (row !== undefined) {
     if (row.inFlight) return { ok: false, reason: "previous_payment_pending", detail: "in_progress", record: row.record };
     if (row.settled) {
       if (!ctx.allowRepeatPayment) {
         return { ok: false, reason: "previous_payment_settled", detail: settledDetail(row.record), record: row.record };
       }
-      if (!peek) live.delete(memory);
-      return { ok: true, clearedExpired: false };
+      if (!peek) dropRow(row);
+      looked.rows.add(row);
+      return pass(row.record);
     }
     const check =
       row.svm !== null ? await checkSvmPayment(row.svm, ctx.fetch)
-      : row.record !== null ? await checkEvmPayment({ record: row.record, profile: ctx.profile, rpcUrl: ctx.rpcUrl, fetch: ctx.fetch })
+      : row.record !== null ? await checkEvmPayment({ record: row.record, ...railOf(ctx, row.record.network), fetch: ctx.fetch })
       : ({ kind: "unverified", reason: "journal_record_invalid" } as const);
-    if (live.get(memory) !== row) return readRow(ctx, memory, peek);
+    if (live.get(memory) !== row) return readRow(ctx, memory, peek, looked);
     if (check.kind === "used") {
       row.settled = true;
       if (row.record !== null && check.txHash !== null) row.record = { ...row.record, txHash: check.txHash };
     }
     const seen = judge(check, row.record, ctx, row.svm !== null ? row.svm.signedAtMs + 180_000 : null);
-    if (seen.ok && !(peek && !seen.clearedExpired)) live.delete(memory);
+    if (seen.ok && !(peek && !seen.clearedExpired)) dropRow(row);
     const outcome = ledgerOutcomeOf(check);
     if (outcome !== null) await correctLedgerRow(row, outcome);
+    if (seen.ok) {
+      looked.rows.add(row);
+      return pass(row.record, seen.clearedExpired);
+    }
     return seen;
   }
   if (ctx.journal === null) return { ok: true, clearedExpired: false };
@@ -486,9 +715,11 @@ async function readRow(ctx: GuardContext, memory: string, peek = false): Promise
   }
   if (stored === null || stored === undefined || isUnsigned(stored)) return { ok: true, clearedExpired: false };
   const record = isJournalRecord(stored) ? stored : null;
+  // The same payment under a second key.
+  if (record !== null && looked.nonces.has(record.nonce)) return { ok: true, clearedExpired: false };
   // A request the caller did not name is held as long as this process would hold it.
   if (record !== null && !ctx.named && Date.now() - Date.parse(record.recordedAt) > KEEP_MS && Number(record.validBefore) * 1000 < Date.now()) {
-    return { ok: true, clearedExpired: false };
+    return pass(record);
   }
   if (
     record !== null &&
@@ -497,15 +728,16 @@ async function readRow(ctx: GuardContext, memory: string, peek = false): Promise
     record.answerPending !== true &&
     !ctx.named
   ) {
-    return { ok: true, clearedExpired: false };
+    return pass(record);
   }
   if (record !== null && record.state === "paid" && record.delivered === true && record.answerPending === true && !ctx.allowRepeatPayment) {
     return { ok: false, reason: "previous_payment_settled", detail: settledDetail(record), record };
   }
   const check: PaymentCheck =
     record === null ? { kind: "unverified", reason: "journal_record_invalid" }
-    : await checkEvmPayment({ record, profile: ctx.profile, rpcUrl: ctx.rpcUrl, fetch: ctx.fetch });
-  return judge(check, record, ctx, null);
+    : await checkEvmPayment({ record, ...railOf(ctx, record.network), fetch: ctx.fetch });
+  const seen = judge(check, record, ctx, null);
+  return seen.ok ? pass(record, seen.clearedExpired) : seen;
 }
 
 function judge(check: PaymentCheck, record: SafePayJournalRecord | null, ctx: GuardContext, svmDeadMs: number | null): EarlierPayment {
@@ -529,6 +761,8 @@ export type PaymentClaim = {
   /** Reserves on the spend ledger, then records Solana facts. Called immediately before the wallet signs. */
   signingSvm(info: Omit<SvmLive, "signedAtMs">, pays: { tokenAccount: string; asset: string; amount: string }): Promise<void>;
   signedSvm(info: Omit<SvmLive, "signedAtMs">): void;
+  /** Besides Base: writes the record under the Base key too. Called after the signature and before it is sent. Never throws. */
+  signedEvm(): Promise<void>;
   /** Nothing was signed: take back the claim and the record, and leave what was known before this call. */
   release(): Promise<void>;
   /** Solana: signed but the bytes sent to the seller did not match. Does not block the next call. */
@@ -589,7 +823,7 @@ async function finishLedgerRow(
 }
 
 /** What reading one ledger row on its chain needs from a call. */
-type LedgerRowReader = Pick<GuardContext, "profile" | "rpcUrl" | "svmRpcUrl" | "fetch" | "spendLedger"> & {
+type LedgerRowReader = Pick<GuardContext, "profile" | "rpcUrl" | "rpcUrls" | "svmRpcUrl" | "fetch" | "spendLedger"> & {
   ledgerFacts: Pick<SpendLedgerGuardFacts, "network"> | null;
 };
 
@@ -605,7 +839,7 @@ function reconcileProfileAndRpc(
   }
   const rowProfile = profileForCaip2(pending.network);
   if (rowProfile !== null) {
-    return { profile: rowProfile, rpcUrl: DEFAULT_PAYMENT_RPC_URLS[rowProfile.name] ?? null };
+    return { profile: rowProfile, rpcUrl: otherRpcUrl(rowProfile.name, ctx.rpcUrl, ctx.rpcUrls) };
   }
   return null;
 }
@@ -697,11 +931,12 @@ export async function reconcileSpendLedgerRow(args: {
   row: SpendLedgerRow;
   profile: ChainProfile;
   rpcUrl: string | null;
+  rpcUrls?: PaymentRpcUrls;
   fetch: typeof fetch;
 }): Promise<boolean> {
   if (args.row.state !== "reserved" && args.row.state !== "unknown") return false;
   return tryReconcileLedgerPending(
-    { profile: args.profile, rpcUrl: args.rpcUrl, fetch: args.fetch, spendLedger: args.ledger, ledgerFacts: null },
+    { profile: args.profile, rpcUrl: args.rpcUrl, rpcUrls: args.rpcUrls, fetch: args.fetch, spendLedger: args.ledger, ledgerFacts: null },
     args.row,
   );
 }
@@ -765,7 +1000,8 @@ async function reserveOnSpendLedger(
     ) {
       continue;
     }
-    if (!ledgerInfraBlocksSigning(reserved.refusal)) {
+    // Only on Base a payment may go on without its row. The other chains find a payment through the ledger.
+    if (!isMainnetBesidesBase(ctx.profile) && !ledgerInfraBlocksSigning(reserved.refusal)) {
       liveRow.ledgerNotices.push(reserved.refusal.code);
       return null;
     }
@@ -794,13 +1030,19 @@ function refuseShortBalance(pays: { network: string; asset: string; payer: strin
 
 /** Checks the earlier payment and takes the request in one step, so two calls cannot both sign. */
 export async function claimPayment(ctx: GuardContext): Promise<{ earlier: EarlierPayment; claim: PaymentClaim | null }> {
-  const own = memoryKey(ctx);
-  const beforeKey = live.has(own) ? own : aliases.get(own) ?? own;
-  const before = live.get(beforeKey);
-  const earlier = await readEarlierPayment(ctx);
+  const places = placesOf(ctx);
+  const keys = places.map(memoryKey);
+  const before = new Map<string, LiveRow>();
+  for (const key of keys) {
+    const at = live.has(key) ? key : aliases.get(key) ?? key;
+    const kept = live.get(at);
+    if (kept !== undefined) before.set(at, kept);
+  }
+  const looked: Looked = { rows: new Set(), nonces: new Set() };
+  const earlier = await readEarlierPayment(ctx, false, looked);
   if (!earlier.ok) return { earlier, claim: null };
-  // No await between this check and the set below.
-  if (live.has(memoryKey(ctx))) return claimPayment(ctx);
+  // No await between this check and the sets below: one row takes the request on every chain at once.
+  if (keys.some((key) => live.has(key))) return claimPayment(ctx);
   const row: LiveRow = {
     inFlight: true,
     atMs: Date.now(),
@@ -812,12 +1054,90 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
     ledgerRow: null,
     ledgerNotices: [],
   };
-  live.set(memoryKey(ctx), row);
+  for (const key of keys) live.set(key, row);
   for (const [k, r] of live) if (!r.inFlight && Date.now() - r.atMs > KEEP_MS) live.delete(k);
 
   const memoryRelease = (): void => {
-    if (live.get(memoryKey(ctx)) === row) live.delete(memoryKey(ctx));
-    if (before !== undefined && !live.has(beforeKey)) live.set(beforeKey, before);
+    dropRow(row);
+    for (const [key, kept] of before) if (!live.has(key)) live.set(key, kept);
+  };
+
+  /** Not on Base: the order of its writes stays as it was. */
+  const besidesBase = isMainnetBesidesBase(ctx.profile);
+  const siblings = ctx.crossChain?.siblings ?? [];
+  /** The journal of an unnamed request. Copies and marks are only for those: a name is one key on every chain. */
+  const shared = ctx.named || siblings.length === 0 ? null : ctx.journal;
+  let hadLedgerRow = false;
+  const copied: string[] = [];
+
+  const reread = async <T>(read: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await read();
+    } catch (err) {
+      throw new Error(`payment_journal_unreadable: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  /** The last look before the wallet: this call's record is written, so of two calls at least one sees the other here. */
+  const confirmAlone = async (journal: SafePayJournal, record: SafePayJournalRecord): Promise<void> => {
+    if (siblings.length === 0) return;
+    if (ctx.named) {
+      const stored: unknown = await reread(() => journal.get(ctx.key));
+      if (namedKeyIsMine(stored, record, ctx.profile)) return;
+      throw new EarlierPaymentRefusal(isJournalRecord(stored) ? stored : null);
+    }
+    const known = (nonce: string): boolean => nonce === record.nonce || looked.nonces.has(nonce);
+    for (const place of places) {
+      if (place.key === ctx.key) continue;
+      const stored: unknown = await reread(() => journal.get(place.key));
+      if (speaksFor(stored, ctx.allowRepeatPayment, known)) throw new EarlierPaymentRefusal(isJournalRecord(stored) ? stored : null);
+    }
+    for (const { markKey } of siblings) {
+      const mark = await reread(() => readMark(journal, markKey));
+      const first = ctx.crossChain?.marks.get(markKey) ?? null;
+      if (mark !== null && mark.nonce !== first?.nonce && !ctx.allowRepeatPayment) throw new EarlierPaymentRefusal(mark);
+    }
+  };
+
+  /** Takes back the record of a payment that was not signed. */
+  const restoreRecord = async (): Promise<void> => {
+    // A failed write leaves the "signing" record, which holds the next call until it expires. That errs on the safe side.
+    if (row.record === null || ctx.journal === null) return;
+    try {
+      if (ctx.named && siblings.length > 0 && !namedKeyIsMine(await ctx.journal.get(ctx.key), row.record, ctx.profile)) return;
+      await ctx.journal.put(ctx.key, replaced ?? { ...row.record, state: "unsigned" });
+    } catch {
+      // See above.
+    }
+  };
+
+  /** False when a mark could not be written. The record of the payment then stays in its place. */
+  const markDelivered = async (txHash: string | null): Promise<boolean> => {
+    if (shared === null || row.record === null || (!besidesBase && hadLedgerRow)) return true;
+    // A note that stays after the purchase, so it does not say which URL was bought. The value is still a URL,
+    // because a journal of the caller's own may list the mark next to the payments.
+    const { answerPending: _, ...paid } = row.record;
+    try {
+      for (const key of ctx.crossChain?.ownMarks ?? []) {
+        await shared.put(key, {
+          ...paid, resource: "about:blank", idempotencyKey: key, recordedAt: new Date().toISOString(), state: "paid", delivered: true, txHash: txHash ?? paid.txHash,
+        });
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const removeCopies = async (): Promise<void> => {
+    for (const key of copied) {
+      try {
+        const stored: unknown = await shared!.get(key);
+        if (isJournalRecord(stored) && stored.nonce === row.record?.nonce) await shared!.put(key, { ...stored, state: "unsigned" });
+      } catch {
+        // The copy is read on its own chain, and lets go there.
+      }
+    }
   };
 
   const save = async (patch: Partial<SafePayJournalRecord>): Promise<void> => {
@@ -835,6 +1155,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
   const claim: PaymentClaim = {
     signingEvm: async (input) => {
       const { chainId, asset, payer } = input;
+      if (besidesBase) await assertRecordsKept(ctx);
       const balance = await readPayerBalance(ctx, row, { chainId, asset, address: payer }, ctx.rpcUrl);
       if (ctx.spendLedger !== null && ctx.ledgerFacts !== null) {
         const evm: SpendLedgerEvmFacts = {
@@ -843,6 +1164,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
           validBefore: input.validBefore,
         };
         row.ledgerRowId = await reserveOnSpendLedger(ctx, row, { evm, svm: null }, balance);
+        hadLedgerRow = row.ledgerRowId !== null;
       }
       refuseShortBalance(input, balance);
       const record: SafePayJournalRecord = {
@@ -851,14 +1173,29 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
       if (ctx.journal !== null) {
         try {
           const stored: unknown = await ctx.journal.get(ctx.key);
+          if (ctx.named && siblings.length > 0) assertNamedKeyFree(stored, ctx.profile, ctx.allowRepeatPayment, (n) => looked.nonces.has(n));
           replaced = isJournalRecord(stored) ? stored : null;
           await ctx.journal.put(ctx.key, record);
         } catch (err) {
+          if (err instanceof EarlierPaymentRefusal) throw err;
           if (row.ledgerRowId !== null) await finishLedgerRow(ctx, row, "released");
           throw new Error(`payment_journal_unwritable: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
       row.record = record;
+      if (ctx.journal !== null) await confirmAlone(ctx.journal, record);
+    },
+    signedEvm: async () => {
+      if (!besidesBase || shared === null || row.record === null) return;
+      for (const place of places) {
+        if (place.key === ctx.key) continue;
+        try {
+          await shared.put(place.key, { ...row.record, idempotencyKey: place.key });
+          copied.push(place.key);
+        } catch {
+          // The ledger row and the record under this call's own key hold the request.
+        }
+      }
     },
     signingSvm: async (info, pays) => {
       const balance = await readPayerBalance(ctx, row, { solanaNetwork: info.network, tokenAccount: pays.tokenAccount }, info.rpcUrl);
@@ -877,15 +1214,18 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
       row.svm = { ...info, signedAtMs: Date.now() };
     },
     release: async () => {
-      memoryRelease();
-      await finishLedgerRow(ctx, row, "released");
-      // A failed write leaves the "signing" record, which holds the next call until it expires. That errs on the safe side.
-      if (row.record !== null && ctx.journal !== null) {
-        try {
-          await ctx.journal.put(ctx.key, replaced ?? { ...row.record, state: "unsigned" });
-        } catch {
-          // See above.
-        }
+      if (!besidesBase) {
+        memoryRelease();
+        await finishLedgerRow(ctx, row, "released");
+        await restoreRecord();
+        return;
+      }
+      // The ledger row lets the next call in, and that call writes under the same key. So the record goes first.
+      try {
+        await restoreRecord();
+        await finishLedgerRow(ctx, row, "released");
+      } finally {
+        memoryRelease();
       }
     },
     releaseUnsent: async () => {
@@ -901,22 +1241,32 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
     },
     complete: async (txHash) => {
       const holdAck = ctx.holdUntilAcknowledged === true;
-      await save({
+      const saveRecord = (): Promise<void> => save({
         state: "paid",
         delivered: true,
         ...(holdAck ? { answerPending: true } : { answerPending: false }),
         ...(txHash === null ? {} : { txHash }),
       });
-      await finishLedgerRow(
+      const closeRow = (): Promise<void> => finishLedgerRow(
         ctx,
         row,
         holdAck ? { kind: "settled", delivered: true, answerPending: true } : { kind: "settled", delivered: true },
       );
+      // The mark comes first, so a call on another chain sees the record or the mark at every moment.
+      const marked = await markDelivered(txHash);
+      if (besidesBase) {
+        await closeRow();
+        await removeCopies();
+        if (marked) await saveRecord();
+      } else {
+        if (marked) await saveRecord();
+        await closeRow();
+      }
       row.inFlight = false;
       row.settled = true;
       // A named job stays remembered after the answer is delivered, so only an unnamed one waits to be cleared.
       row.svmAnswerPending = holdAck && !ctx.named && row.svm !== null;
-      if (!holdAck && !ctx.named) live.delete(memoryKey(ctx));
+      if (!holdAck && !ctx.named) dropRow(row);
     },
     hold: async ({ settled, txHash }) => {
       row.inFlight = false;
@@ -931,7 +1281,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
     dead: async () => {
       await save({ state: "failed" });
       await finishLedgerRow(ctx, row, "released");
-      live.delete(memoryKey(ctx));
+      dropRow(row);
     },
     record: () => row.record,
     ledgerNotices: () => row.ledgerNotices,
@@ -1054,12 +1404,13 @@ export function reportLedgerJob(args: {
   ledger: SpendLedger;
   jobKeys: readonly string[];
   rpcUrl: string | null | undefined;
+  rpcUrls?: PaymentRpcUrls;
   fetch: typeof fetch;
 }): Promise<EarlierPaymentReport> {
   const profile = CHAIN_PROFILES.base;
   return reportOf(async () => [() => readLedgerPayments(
     {
-      profile, rpcUrl: args.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : args.rpcUrl,
+      profile, rpcUrl: callRpcUrl(profile.name, args.rpcUrl, args.rpcUrls), rpcUrls: args.rpcUrls,
       fetch: args.fetch, spendLedger: args.ledger, ledgerFacts: null,
     },
     rowHasKey(new Set(args.jobKeys)),
@@ -1083,7 +1434,9 @@ export async function reportEarlierPayment<
   if (live.size === 0 && kept.journal === null && !(await ledgerMayHoldPayment(kept.spendLedger))) return result;
   const report = await reportOf(async () => {
     const ctx = { ...(await context()), allowRepeatPayment: false };
-    return [() => readEarlierPayment(ctx), async () => readLedgerPayments(ctx, rowHasKey(new Set([await ledgerKeyOf(ctx), ...kept.jobKeys])))];
+    return [() => readEarlierPayment(ctx), async () => readLedgerPayments(ctx, rowHasKey(new Set([
+      await ledgerKeyOf(ctx), ...(ctx.crossChain?.siblings ?? []).map((s) => s.ledgerKey), ...kept.jobKeys,
+    ])))];
   });
   if (report.paymentState === "not_paid") return result;
   const told = { ...result, paymentState: report.paymentState, previousPayment: report.previousPayment };
@@ -1098,7 +1451,7 @@ export type EarlierPaymentQuery = {
   body?: SellerRequestBody | null;
   /** The paying wallet's address. Null when it is not known: every payment for `url` is then looked at. */
   payer: string | null;
-  /** Default: every chain this package pays on. */
+  /** Default: every chain this package knows. A payment for the same request on another mainnet is reported too. */
   network?: ChainProfile["name"];
   idempotencyKey?: string;
   paymentJournal?: SafePayJournal;
@@ -1112,7 +1465,10 @@ export type EarlierPaymentQuery = {
   spendLedger?: SpendLedger;
   /** Other keys of the payment on the spend ledger, for example from `findBuyJobKeySha256`. */
   jobKeys?: readonly string[];
+  /** The RPC of `network` (default Base). `null` reads no chain. */
   rpcUrl?: string | null;
+  /** The RPCs of the other chains. Default: their public RPC. */
+  rpcUrls?: PaymentRpcUrls;
   /** The Solana RPC. A Solana payment on the spend ledger is read there and nowhere else. */
   svmRpcUrl?: string | null;
   fetch?: typeof fetch;
@@ -1126,7 +1482,8 @@ export function findEarlierPayment(query: EarlierPaymentQuery): Promise<EarlierP
   const journal = query.paymentJournal ?? null;
   const base = (profile: ChainProfile) => ({
     profile,
-    rpcUrl: query.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : query.rpcUrl,
+    rpcUrl: (profile.name === (query.network ?? "base") ? callRpcUrl : otherRpcUrl)(profile.name, query.rpcUrl, query.rpcUrls),
+    rpcUrls: query.rpcUrls,
     fetch: query.fetch ?? globalThis.fetch,
     scope: query.journalScope ?? null,
     named: query.idempotencyKey !== undefined,
@@ -1150,26 +1507,30 @@ export function findEarlierPayment(query: EarlierPaymentQuery): Promise<EarlierP
         journal: kept,
         key: await keyOf(network, payer, url),
       });
-      const profiles = query.network === undefined ? Object.values(CHAIN_PROFILES) : [CHAIN_PROFILES[query.network]];
+      const all = Object.values(CHAIN_PROFILES);
+      const asked = query.network === undefined ? null : CHAIN_PROFILES[query.network];
+      const profiles = asked === null ? all : [asked, ...(asked.testnet ? [] : all.filter((p) => p !== asked && !p.testnet))];
       const contexts = payer.startsWith("0x")
         ? await Promise.all(profiles.map((p) => of(p.network, p, journal)))
         : [await of(SOLANA_MAINNET_NETWORK, CHAIN_PROFILES.base, null)];
       const keys = new Set([...(await Promise.all(contexts.map(ledgerKeyOf))), ...jobKeys]);
-      return [...contexts.map((ctx) => () => readEarlierPayment(ctx)), () => readLedgerPayments(contexts[0]!, rowHasKey(keys))];
+      const looked: Looked = { rows: new Set(), nonces: new Set() };
+      return [...contexts.map((ctx) => () => readEarlierPayment(ctx, false, looked)), () => readLedgerPayments(contexts[0]!, rowHasKey(keys))];
     }
+    const looked: Looked = { rows: new Set(), nonces: new Set() };
     const same = typeof url === "function" ? url : sameUrl(url);
     // A journal that cannot list its records cannot answer this question.
     if (journal !== null && typeof journal.list !== "function") throw new Error("journal_cannot_list");
     const stored = journal === null ? [] : await journal.list!();
     const profileOf = (network: string) => Object.values(CHAIN_PROFILES).find((p) => p.network === network) ?? CHAIN_PROFILES.base;
-    const inMemory = [...live].filter(([, r]) => {
+    const inMemory = [...live].filter(([, r], i, rows) => rows.findIndex(([, x]) => x === r) === i).filter(([, r]) => {
       const resource = r.record?.resource ?? r.svm?.resource;
       return resource !== undefined && same(resource);
     });
     return [
-      ...inMemory.map(([key, r]) => () => readRow({ ...base(profileOf(r.record?.network ?? "")), journal: null, key }, key)),
+      ...inMemory.map(([key, r]) => () => readRow({ ...base(profileOf(r.record?.network ?? "")), journal: null, key }, key, false, looked)),
       ...stored.filter((r) => same(r.resource)).map((r) => () =>
-        readRow({ ...base(profileOf(r.network)), journal, key: r.idempotencyKey, named: false }, NO_MEMORY)),
+        readRow({ ...base(profileOf(r.network)), journal, key: r.idempotencyKey, named: false }, NO_MEMORY, false, looked)),
       ...(typeof url === "string"
         ? [() => readLedgerPayments(base(CHAIN_PROFILES.base), async (row) => rowHasKey(new Set([
             await spendLedgerRequestKey(await keyOf(row.network, row.payer, url), query.idempotencyKey !== undefined, row.network, row.payer),

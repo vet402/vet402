@@ -4,21 +4,24 @@ import type * as schema from "@/lib/db/schema";
 type Db = NodePgDatabase<typeof schema>;
 import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
 import { verifyEip3009Nonce, verifySecretSha256 } from "./secrets";
-import { approveWithSignature, getApprovalById } from "./store";
+import { approveWithSignature, getApprovalById, getApprovalForPayer } from "./store";
 import { getAddress } from "viem";
 import { approvalAuthorizationRanOut, canonicalUsdcSignature, parseApprovalSignBody, verifyApprovalSignature } from "./verify-signature";
 import type { UsdcAnswer, UsdcAnswerReader } from "./usdc-accepts";
+import { approvalChainFor } from "./networks";
 import { withDeadline } from "@/lib/util/deadline";
-import { checkApprovalWallet, type WalletCodeReader } from "./wallet-code";
+import { checkApprovalWallet, type ApprovalCodeReader } from "./wallet-code";
 
 export type ApprovalSignDeps = {
-  /** 署名した財布のコードを Base で読む（表に無い委任先とコントラクトの財布を止める）。 */
-  readWalletCode: WalletCodeReader;
-  /** 委任のある財布の署名を、Base の USDC が受けるかを聞く。渡し忘れたら「聞けなかった」と同じに扱う（通さない）。 */
+  /** 署名した財布のコードを、行の網で読む（表に無い委任先とコントラクトの財布を止める）。 */
+  readWalletCode: ApprovalCodeReader;
+  /** 委任のある財布の署名を、行の網の USDC が受けるかを聞く。渡し忘れたら「聞けなかった」と同じに扱う（通さない）。 */
   readUsdcAnswer?: UsdcAnswerReader;
 };
 
 const USDC_ANSWER_BUDGET_MS = 6_000;
+
+const OTHER_CHAIN_STOP = { status: 409, code: "other_chain_approval_live" };
 
 const USDC_STOP: Record<Exclude<UsdcAnswer, "accepted">, { status: number; code: string }> = {
   short: { status: 422, code: "insufficient_usdc" },
@@ -35,8 +38,9 @@ export async function handleApprovalSign(
   const parsed = parseApprovalSignBody(body);
   if (parsed === "invalid_body") return { status: 400, code: "invalid_body" };
 
-  const row = await getApprovalById(db, id);
-  if (!row) return { status: 404, code: "not_found" };
+  const found = await getApprovalForPayer(db, id, parsed.authorization.from);
+  if (!found) return { status: 404, code: "not_found" };
+  const { row, otherChain } = found;
   if (row.status === "expired") return { status: 410, code: "expired" };
   if (row.status === "rejected") return { status: 409, code: "rejected" };
   if (row.status === "approved") return { status: 409, code: "already_approved" };
@@ -57,11 +61,15 @@ export async function handleApprovalSign(
     nowSec,
   );
   const signature = canonicalUsdcSignature(parsed.signature);
-  if (!ok || !signature) return { status: 400, code: "signature_mismatch" };
+  const chain = approvalChainFor(row.network);
+  if (!ok || !signature || !chain) return { status: 400, code: "signature_mismatch" };
+
+  // 同じ財布が、同じ買い物を別の網で承認済み。その署名がまだ使えるので、2本目を作らない。
+  if (otherChain.live) return OTHER_CHAIN_STOP;
 
   // 画面は署名の前に同じ確認をする（wallet-check）。ここは画面を通らない POST への最後の関門。
   // 読めないときも止める（理由は wallet-code.ts）。
-  const wallet = await checkApprovalWallet(parsed.authorization.from, deps.readWalletCode);
+  const wallet = await checkApprovalWallet(parsed.authorization.from, deps.readWalletCode, chain);
   if (!wallet.ok) {
     return { status: wallet.code === "wallet_code_unreadable" ? 503 : 422, code: wallet.code };
   }
@@ -71,11 +79,11 @@ export async function handleApprovalSign(
 
   if (wallet.delegated) {
     const answer = deps.readUsdcAnswer
-      ? await withDeadline(deps.readUsdcAnswer(authorization, signature), USDC_ANSWER_BUDGET_MS, "approval_usdc_answer").catch(() => "unreadable" as const)
+      ? await withDeadline(deps.readUsdcAnswer(authorization, signature, chain), USDC_ANSWER_BUDGET_MS, "approval_usdc_answer").catch(() => "unreadable" as const)
       : "unreadable";
     if (answer !== "accepted") return USDC_STOP[answer];
     // 聞いている間に委任が替わっていたら、その答えは今の財布の物ではない。もう一度コードを読む。
-    const still = await checkApprovalWallet(authorization.from, deps.readWalletCode);
+    const still = await checkApprovalWallet(authorization.from, deps.readWalletCode, chain);
     if (!still.ok) return { status: still.code === "wallet_code_unreadable" ? 503 : 422, code: still.code };
   }
 
@@ -85,11 +93,16 @@ export async function handleApprovalSign(
     db,
     id,
     { signature, authorization },
-    row.listingUrl,
+    { listingUrl: row.listingUrl, method: row.method, network: row.network, otherChainUrls: otherChain.pendingUrls },
     accepted,
     row.x402Version as 1 | 2,
     resource,
   );
-  if (result === "gone") return { status: 409, code: "not_pending" };
+  if (result === "gone") {
+    // 行がまだ開いているのに書けなかったなら、上の読みの後に別の網の承認が入った。読むのは、書けなかった時だけ。
+    const now = await getApprovalById(db, id);
+    if (now?.status === "pending") return OTHER_CHAIN_STOP;
+    return { status: 409, code: "not_pending" };
+  }
   return { status: 200, code: "approved" };
 }

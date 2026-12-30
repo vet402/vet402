@@ -205,9 +205,26 @@ test("the file journal keeps an unresolved payment on disk, owner-only, and drop
   const dir = vet402TmpPath("fj", "payments");
   const o = { account: w.buyer, fetch: w.fetch, maxUsd: 0.05, paymentJournal: createFilePaymentJournal(dir) };
   await safePay(`${SELLER}/v2/quote`, undefined, o);
-  assert.deepEqual(readdirSync(dir), []);
+  // Answered: no payment is left open, and the one file is the delivery mark. It says nothing about the URL.
+  assert.deepEqual(await o.paymentJournal.list(), []);
+  const marks = readdirSync(dir);
+  assert.equal(marks.length, 1);
+  assert.match(marks[0]!, /^done-[0-9a-f]{64}\.json$/);
+  assert.equal(statSync(join(dir, marks[0]!)).mode & 0o777, 0o600);
+  const markText = readFileSync(join(dir, marks[0]!), "utf8");
+  const mark = JSON.parse(markText);
+  assert.match(mark.idempotencyKey, /^done:[0-9a-f]{64}$/);
+  assert.deepEqual([mark.state, mark.delivered, mark.resource], ["paid", true, "about:blank"]);
+  assert.deepEqual(Object.keys(mark).sort(), [
+    "amount", "asset", "chainId", "delivered", "idempotencyKey", "network", "nonce", "payTo", "payer", "recordedAt", "resource", "state", "txHash", "validAfter", "validBefore",
+  ]);
+  assert.doesNotMatch(markText, /signature|privateKey|https?:|quote/i);
+  assert.ok(!markText.includes(new URL(SELLER).host));
   await safePay(`${SELLER}/v2/drop`, undefined, o);
-  const [file] = readdirSync(dir);
+  const open = readdirSync(dir).filter((f) => !marks.includes(f));
+  assert.equal(open.length, 1);
+  assert.equal((await o.paymentJournal.list()).length, 1);
+  const file = open[0]!;
   assert.equal(statSync(join(dir, file)).mode & 0o777, 0o600);
   assert.doesNotMatch(readFileSync(join(dir, file), "utf8"), /signature|privateKey/i);
   resetPaymentGuardForTests();
