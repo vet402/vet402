@@ -12,6 +12,7 @@
 import { keylessMcpDailyNote } from "@/lib/api/keyless-limits";
 import { beforePaySnippets } from "@/lib/find/snippets";
 import { MCP_DOCS_CONNECT_CURSOR } from "@/lib/docs/mcp-page-text";
+import { LOCAL_MCP_JSON, WALLET_LIMITS, WALLET_SETUP_COMMAND } from "@/lib/docs/wallet-page-text";
 import { HOME_PASTE_EXAMPLE_URL, HOME_PASTE_PLACEHOLDER } from "@/lib/site/paste-example-url";
 
 export const CONNECT_LEAD = "Put vet402 between AI agents. Both sides read the same purchase records.";
@@ -69,10 +70,27 @@ export const CONNECT_PASTE_HREF = "https://vet402.com/#lp-paste-url";
 /** The `vet402` version the install names. From 0.1.12 on, payOrRefuse returns the answer and paymentState. An older one would pay and lose the answer. */
 export const VET402_PAY_VERSION = "0.2.0";
 
+/** The first thing on /connect for an agent that buys. /docs/wallet has the rest. */
+export const CONNECT_WALLET: ConnectStack = {
+  stack: "Let your AI app buy",
+  intro: `One line for Claude Desktop, Claude Code, Cursor and Codex. It makes a small wallet on your computer, limited to ${WALLET_LIMITS}, and adds the server that pays. It shows a plan and asks first. macOS and Linux, Node 20 or newer.`,
+  code: WALLET_SETUP_COMMAND,
+  packages: ["vet402"],
+};
+
+/** The way without setup: the reader writes the key into the settings. */
+export const CONNECT_OWN_KEY: ConnectStack = {
+  stack: "Set it up yourself",
+  intro:
+    "For Windows, or to pay from a wallet you already have. Put this in ~/.cursor/mcp.json or claude_desktop_config.json, keep the servers already there, and fill in the key. VOUCH_MAX_PER_TX_USD caps one payment. VOUCH_SESSION_MAX_USD caps the total of one run of the server and starts again at zero when the app restarts, so it is no daily limit. On Windows, run npm install -g @vet402/mcp-server@0.6.0, set \"command\" to \"vet402-mcp\" and remove \"args\". With this key in the settings, vet402 setup stops and changes nothing.",
+  code: LOCAL_MCP_JSON,
+  packages: ["@vet402/mcp-server"],
+};
+
 export const CONNECT_MCP: ConnectStack = {
   stack: "MCP",
   intro:
-    "Cursor: put this line in .cursor/mcp.json. Claude Code: claude mcp add --transport http vet402 https://vet402.com/mcp. Claude Desktop and Claude.ai add a custom connector in Settings, Connectors with the URL https://vet402.com/mcp. No key." + keylessMcpDailyNote(),
+    "This connection searches and checks. It does not pay. To let the app buy, use the line under Let your AI app buy. Cursor: put this line in .cursor/mcp.json. Claude Code: claude mcp add --transport http vet402 https://vet402.com/mcp. Claude Desktop and Claude.ai add a custom connector in Settings, Connectors with the URL https://vet402.com/mcp. No key." + keylessMcpDailyNote(),
   code: MCP_DOCS_CONNECT_CURSOR,
   packages: [],
 };

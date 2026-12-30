@@ -38,6 +38,8 @@ const CASES: { name: string; listings: Listing[]; find: Verdict | "left out"; ch
   { name: "block-allow", listings: [{ net: BASE, bought: [[BASE, 1]], probe: "fail" }, { net: CELO, bought: [[CELO, 1]] }], find: "left out", check: "ALLOW" },
   // check が ALLOW でも、行の掲載の WARN は残る。
   { name: "warn-allow", listings: [{ net: BASE, bought: [[BASE, 1], [CELO, 2]], missingKey: true }, { net: CELO, bought: [[CELO, 1]] }], find: "WARN", check: "ALLOW" },
+  // どちらの掲載も自分の網で届いている。行の掲載の判定に、払う網の上限を掛けない。
+  { name: "each-own-allow", listings: [{ net: BASE, bought: [[BASE, 1]] }, { net: CELO, bought: [[CELO, 1]] }], find: "ALLOW", check: "ALLOW" },
 ];
 const RANK = { ALLOW: 0, WARN: 1, BLOCK: 2 };
 const idOf = (c: number, l: number) => `00000000-0000-4000-9341-${String(c * 10 + l).padStart(12, "0")}`;
@@ -165,7 +167,7 @@ for (const [mouth, ask] of Object.entries(MOUTHS)) {
     if (at("other-only-bought") >= 0) assert.ok(at("same-allow") >= 0 && at("same-allow") < at("other-only-bought"));
     if (mouth === "GET /api/v1/find") assert.ok(at("other-only-bought") >= 0, "the row with no verdict on the pay network is listed");
     assert.ok(not_shown.no_verdict + rows.filter((r) => r.check.recommendation === null).length >= 1);
-    assert.equal(rows.filter((r) => r.check.recommendation === "ALLOW").length + not_shown.allow <= 3, true, "ALLOW counts hold only listings that check answers ALLOW for on the pay network");
+    assert.equal(rows.filter((r) => r.check.recommendation === "ALLOW").length + not_shown.allow <= CASES.filter((c) => c.check === "ALLOW" && c.find !== "WARN").length, true, "ALLOW counts hold only listings that check answers ALLOW for on the pay network");
   });
 }
 

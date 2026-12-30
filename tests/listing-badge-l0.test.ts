@@ -57,7 +57,7 @@ test("endpoint badge route uses L0 summary when paid attempts are zero", () => {
 test("record host crosslink names host totals, not this listing", () => {
   assert.equal(
     recordHostCrosslinkSentence({ attempts: 4, settled: 2, delivered: 1, last_attempt_at: null }),
-    "Whole host, this listing included: 4 paid tests, 2 settled. The paid tests of this one listing are in the tables below.",
+    "Whole host, this listing included: 4 paid tests, 2 settled. Any paid tests of this one listing are in section 3.",
   );
   const zero = { attempts: 0, settled: 0, delivered: 0, last_attempt_at: null };
   assert.equal(recordHostCrosslinkSentence(zero), "");

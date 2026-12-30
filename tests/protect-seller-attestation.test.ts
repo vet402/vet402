@@ -1,5 +1,5 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-seller-attestation.test.ts
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
@@ -26,6 +26,10 @@ import { checkEndpoint, type McpDeps } from "@/lib/mcp/tools";
 import { checkEndpointOutput } from "@/lib/mcp/schemas";
 import { buildSellerBoard } from "@/lib/sellers/board";
 import { SELLER_ATTESTATION_JUDGMENT_MODULES } from "@/lib/seller-attestation/neutrality";
+import { fakeDns } from "./helpers/offline-net";
+
+// 名前引きを固定する（外の DNS に頼らない）。
+after(fakeDns());
 
 const ROOT = process.cwd();
 

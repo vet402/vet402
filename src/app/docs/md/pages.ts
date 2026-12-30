@@ -11,7 +11,9 @@ import McpDocsPage from "@/app/docs/mcp/page";
 import DocsIndexPage from "@/app/docs/page";
 import ReceiptsDocsPage from "@/app/docs/receipts/page";
 import SafePayDocsPage from "@/app/docs/safe-pay/page";
+import WalletDocsPage from "@/app/docs/wallet/page";
 import { renderLangchainTestMarkdown } from "@/lib/docs/langchain-page-text";
+import { WALLET_SETUP_COMMAND } from "@/lib/docs/wallet-page-text";
 import { SITE_URL } from "@/lib/site-url";
 import { renderApiMarkdown } from "@/lib/front-door/api-page";
 import { treeToMarkdown } from "./tree";
@@ -29,6 +31,7 @@ const PAGES: Record<Exclude<DocsMdPage, "api" | "sdk" | "sdk-program" | "python"
   receipts: ReceiptsDocsPage,
   "after-payment": AfterPaymentPage,
   catalogs: CatalogsPage,
+  wallet: WalletDocsPage,
 };
 
 export async function renderDocsMarkdown(page: DocsMdPage): Promise<string> {
@@ -39,5 +42,5 @@ export async function renderDocsMarkdown(page: DocsMdPage): Promise<string> {
   if (page === "langchain-test") return renderLangchainTestMarkdown();
   if (page === "sellers") return renderSellersDocMarkdown();
   const body = await treeToMarkdown(await PAGES[page]());
-  return page === "index" ? `${body}\nAdd .md to a page above for its text, for example ${SITE_URL}/docs/mcp.md. Pay from code: ${SITE_URL}/docs/sdk.md\n` : body;
+  return page === "index" ? `${body}\nAdd .md to a page above for its text, for example ${SITE_URL}/docs/mcp.md. Pay from code: ${SITE_URL}/docs/sdk.md\nWallet with limits for an AI app: \`${WALLET_SETUP_COMMAND}\`\n` : body;
 }

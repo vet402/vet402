@@ -2,7 +2,7 @@
 // N1 払い済みの署名の再送は、host が目録から外れていても既存の行の結果を返す（404「Nothing was charged」にしない）。
 //    新しい署名で目録に無い host は、これまでどおり 404。
 // N2 回数制限に当たった既存の署名の再送に charged:false と言わない。結果待ちの 202 には Retry-After がある。
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import type { Hex } from "viem";
@@ -20,7 +20,12 @@ import {
 } from "@/lib/billing/seller-plan-core";
 import { createMemorySellerPlanStore } from "@/lib/billing/seller-plan-memory";
 import { paymentRequirements } from "@/lib/x402/base-usdc";
+import { setPayerCodeReaderForTest } from "@/lib/x402/next-step";
 import { FakeBaseChain, facilitatorFor, headerFor, signAuthorization, type SettleMode } from "./helpers/pro-usdc-fakes";
+
+// 支払元は鍵の財布（コード無し）。外の RPC を呼ばない。
+setPayerCodeReaderForTest(async () => undefined);
+after(() => setPayerCodeReaderForTest(null));
 
 const T0 = Date.parse("2026-12-12T00:00:00.000Z");
 const HOST = "shop.example";

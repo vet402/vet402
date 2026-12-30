@@ -14,6 +14,12 @@ const MCP_PACKAGE_HREF = "https://www.npmjs.com/package/@vet402/mcp-server";
 /** Newest first. The newest 14 user-visible releases. */
 export const SITE_UPDATES: SiteUpdate[] = [
   {
+    date: "2026-12-30",
+    title: "A wallet for your AI app in one line",
+    body: "cd ~ && npx -y vet402@latest setup makes a small wallet, sets $0.50 per payment and $2 per 24 hours, and adds it to your AI app.",
+    href: "/docs/wallet",
+  },
+  {
     date: "2026-12-26",
     title: "Find a seller and buy in one tool",
     body: "Name the job and a price limit in the local MCP server 0.4.0. You get a quote first. A buy call signs at most one payment, and only for an ALLOW seller.",
@@ -90,12 +96,6 @@ export const SITE_UPDATES: SiteUpdate[] = [
     title: "Find sellers that take the funds you hold",
     body: "GET /api/v1/find and find_x402_sellers accept pay_network and pay_asset. Sellers that do not accept them are left out.",
     href: "/docs/mcp#pay-with",
-  },
-  {
-    date: "2026-12-18",
-    title: "Approve an agent's payment in your own wallet",
-    body: "Your agent sends a link. You see the seller and the amount, then sign in your wallet.",
-    href: "/docs/mcp#tools",
   },
 ];
 
