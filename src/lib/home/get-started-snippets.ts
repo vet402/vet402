@@ -16,7 +16,7 @@ function sdkSnippet(): string {
 }
 
 export const GET_STARTED_TABS: GetStartedTab[] = [
-  { id: "pay", label: "Local MCP", hint: `Finds, checks, and pays. Makes a small wallet on your machine, limited to ${WALLET_LIMITS}, and adds it to Claude Code, Codex, Cursor, or Claude Desktop. macOS and Linux, Node 20 or newer. Then add 1 USDC on Base. For Windows or a key of your own, open /connect.`, lang: "shell", code: WALLET_SETUP_COMMAND },
+  { id: "pay", label: "Local MCP", hint: `Finds, checks, and pays. Makes a small wallet on your machine, limited to ${WALLET_LIMITS}, and adds it to Claude Code, Codex, Cursor, or Claude Desktop. macOS and Linux, Node 20 or newer. Save the recovery words, then add 1 USDC on Base. For Windows or a key of your own, open /connect.`, lang: "shell", code: WALLET_SETUP_COMMAND },
   { id: "search", label: "Hosted MCP", hint: "No key needed. Finds and checks. It never signs a payment. Cursor: add it to ~/.cursor/mcp.json and keep the servers already there. Claude: add https://vet402.com/mcp as a connector.", lang: "json", code: MCP_DOCS_CONNECT_CURSOR },
   { id: "sdk", label: "TypeScript", hint: `npm install vet402@${VET402_PAY_VERSION} viem. Set BUYER_PRIVATE_KEY to a Base wallet with USDC. This pays real USDC, at most 0.05.`, lang: "typescript", code: sdkSnippet() },
   { id: "rest", label: "REST", hint: "Find APIs that delivered, without a key. POST /api/v1/check/batch checks up to 100 URLs with an API key.", lang: "shell", code: REST_FIND },

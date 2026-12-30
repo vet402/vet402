@@ -16,13 +16,13 @@ export const DOCS_WALLET_DESCRIPTION = `One line makes a small USDC wallet on yo
 export const WALLET_SYSTEMS = "macOS and Linux (WSL too), with Node 20 or newer. Native Windows is not supported yet.";
 
 export const WALLET_WHAT_HAPPENS =
-  "It shows a plan and asks once. Type y and press Enter. It then makes the wallet, sets the limits, adds the server vet402-wallet to the AI apps it finds, and checks that the server starts. The check can take up to 3 minutes and pays nothing. Wait for \"Wallet ready.\" and the address before you send money.";
+  "It shows a plan and asks once. Type y and press Enter. It makes the wallet, sets the limits, adds the server vet402-wallet to the AI apps it finds and starts it once, up to 3 minutes. It pays nothing. Wait for \"Wallet ready.\" and the address before you send money.";
 
-export const WALLET_LIMITS_TEXT = `The first limits are ${WALLET_LIMITS}, counted from each payment. They apply to vet402's payment tools and do not stop another program that can read the key file. The most you can lose is what is in the wallet, so keep it small. Above a limit you may get a link to pay from another wallet, up to $5. These limits do not count it.`;
+export const WALLET_LIMITS_TEXT = `The first limits are ${WALLET_LIMITS}, counted from each payment. They apply to vet402's payment tools and do not stop another program that can read the key file. The money in this wallet can be lost, so keep it small. Above a limit you may get a link to pay up to $5 from another wallet. You sign it, and these limits do not count it.`;
 export const WALLET_LIMITS_CHANGE = "For lower limits, add --per-payment 0.10 --per-day 1 to the first setup. A later setup keeps the limits it finds in ~/.vet402/spend-rules.json.";
 
 export const WALLET_BACKUP_TEXT =
-  "Do this yourself before you add money, in a terminal window no AI agent can read. Type the last 4 characters of the address and write the words on paper. The key stays in ~/.vet402/wallet on your computer. vet402 does not receive it and cannot recover it.";
+  "Do this yourself before you add money, in a terminal no AI agent can read. Type the last 4 characters of the address. Write the words on paper. The key stays in ~/.vet402/wallet on your computer. vet402 does not receive it and cannot recover it.";
 
 export const WALLET_FUND_TEXT =
   "Send USDC on the Base network to the address from setup. Start with 1 USDC, check that it arrives, and keep up to 5. No ETH is needed to pay. Tokens sent on another network do not show up here and may be lost.";
@@ -33,14 +33,14 @@ export const WALLET_TRY_TEXT = "Restart your AI app, then ask it this. It spends
 export const WALLET_BALANCE_TEXT = "Shows the address, the balance, the limits, what was used in the last 24 hours and what can be spent now.";
 
 export const WALLET_STOP_STEPS = [
-  { text: "Disconnect. This takes the server out of your AI apps and keeps the wallet and its money.", code: `${WALLET_SETUP_COMMAND} --remove` },
-  { text: "Take the money out. Enter your recovery words in a wallet app that supports Base and send the USDC from there. That app needs a little ETH on Base for the network fee.", code: null },
-  { text: "Delete. When the balance reads 0.00, nothing is unconfirmed and you have the words on paper, delete the folder ~/.vet402. It holds the key, the words, the limits and the payment records.", code: null },
+  { text: "Disconnect, then restart your AI apps. Until then an open app can pay. The wallet and its money stay.", code: `${WALLET_SETUP_COMMAND} --remove` },
+  { text: "Take the money out. Enter your words, or the key you brought, in a wallet app that supports Base. Send the USDC from there. It needs a little ETH on Base for the network fee.", code: null },
+  { text: "Delete. When the balance line shows Balance 0.00 and Unconfirmed $0.00, and you have a copy of the words or key, delete the folder ~/.vet402. It holds the key, words, limits, payment records and old app settings. Keep it if another program pays through vet402.", code: null },
 ] as const;
 
 export const WALLET_AGENT_TEXT =
-  "Without a terminal, setup prints the plan, writes nothing and exits with code 2. Show the plan to your user. Once they agree, run the same line with --yes. Leave wallet backup and wallet restore to your user.";
-export const WALLET_EXIT_CODES = "Exit codes of setup: 0 done, 2 nobody agreed so nothing was written, 3 refused or not finished.";
+  "Without a terminal, setup prints the plan, writes nothing and exits with code 2. Show the plan to your user. Once they agree, run the same line with --yes. Leave backup, restore and any key to your user.";
+export const WALLET_EXIT_CODES = "Exit codes of setup: 0 done, 2 nobody agreed so nothing was written, 3 refused, unfinished, or no app can use the wallet yet.";
 
 export const WALLET_APPS: DocTableData = {
   label: "Values of --app",
@@ -53,10 +53,10 @@ export const WALLET_APPS: DocTableData = {
     ["VS Code", "--app vscode (prints the text to paste)"],
   ],
 };
-export const WALLET_APPS_TEXT = "Without --app, setup adds the server to each of the first four it finds. To pick one, add its flag. It works with --remove too.";
+export const WALLET_APPS_TEXT = "Without --app, setup adds the server to each of the first four it finds. To pick one, add its flag. --remove takes it too.";
 
 export const WALLET_KEY_PRESENT_TEXT =
-  "If an app already has VOUCH_PAYER_PRIVATE_KEY in its settings, setup names the app, changes nothing and exits with code 3. Save a copy of that key first. Without a copy, the money in that wallet is lost. Then remove the key from the settings and run setup again. To keep using that wallet, run this before setup and enter the key:";
+  "If an app already has VOUCH_PAYER_PRIVATE_KEY in its settings, setup names the app, changes nothing and exits with code 3. Do the rest without an AI agent. Save a copy of that key first. Without it, that money is lost. Then remove the key and run setup again. To keep using that wallet, if it is small, run this before setup and enter the key:";
 
 /** Local MCP with a key of your own. Its name differs from the hosted one, so a reader can add both to one file. The two caps are the owner's. */
 export const LOCAL_MCP_JSON = `{
