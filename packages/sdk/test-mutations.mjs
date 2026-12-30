@@ -361,8 +361,8 @@ const MUTATIONS = [
     rule: "署名の直後に nonce を確定させる（settle が throw しても残す）",
     file: PAY,
     // 0.7.1: onSigned が認可（receipt 用）も控えるようになったので、nonce を控える1行だけを壊す（壊す規則は同じ）。
-    find: "    onSigned: ({ nonce, authorization }) => {\n      signedNonce = nonce;\n",
-    replace: "    onSigned: ({ nonce, authorization }) => {\n      /* MUTANT: nonce not kept */\n",
+    find: "    onSigned: async ({ nonce, authorization }) => {\n      signedNonce = nonce;\n",
+    replace: "    onSigned: async ({ nonce, authorization }) => {\n      /* MUTANT: nonce not kept */\n",
   },
   {
     id: "M18",
