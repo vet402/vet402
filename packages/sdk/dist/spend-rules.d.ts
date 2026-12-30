@@ -76,12 +76,19 @@ export type SpendRuleDecision = {
     /** The first rule that refused, or null when the payment may proceed. */
     refusedBy: SpendRuleRefusal | null;
 };
+type PayeeCaps = {
+    maxPerDayUsd?: number;
+    maxCountPerHour?: number;
+};
 /** Hostname for per-host caps: drops a trailing `:port` when the suffix is numeric. */
 export declare function hostKey(host: string): string;
 /** One allowHosts entry in the owner's rules file or setup flags. */
 export declare function isAllowHostEntryValid(entry: string): boolean;
+/** Host caps after normalization (hostKey merge and the tighter of duplicate keys). */
+export declare function hostCapForSpendRules(rules: SpendRules, host: string): PayeeCaps | undefined;
 /**
  * May this payment proceed? `history` is what has already been paid (this
  * payment is not in it). `nowMs` is the clock the windows are measured from.
  */
 export declare function evaluateSpendRules(rules: SpendRules, intent: SpendIntent, history: SpendRecord[], nowMs: number): SpendRuleDecision;
+export {};

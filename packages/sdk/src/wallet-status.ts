@@ -35,7 +35,7 @@ export type WalletStatus = {
   address: `0x${string}`;
   rails: WalletRail[];
   limits: { per_payment_usd: string | null; per_24h_usd: string | null };
-  /** null when every seller is allowed; otherwise the allowHosts list from spend rules. */
+  /** null when every seller is allowed or seller limits could not be read; see `problems` (e.g. `spend_rules_invalid`). */
   allowed_sellers: string[] | null;
   used_24h_usd: string | null;
   can_spend_usd: string | null;
@@ -279,6 +279,13 @@ function limitsLine(status: WalletStatus): string {
 }
 
 function allowedSellersLine(status: WalletStatus): string {
+  if (
+    status.problems.includes("spend_rules_invalid") ||
+    status.problems.includes("spend_rules_unreadable") ||
+    status.problems.includes("spend_rules_missing")
+  ) {
+    return `Sellers: ${UNREAD}`;
+  }
   if (status.allowed_sellers === null) return "Sellers     Any seller";
   if (status.allowed_sellers.length === 0) return "Sellers     (none)";
   return `Sellers     ${status.allowed_sellers.join(", ")}`;

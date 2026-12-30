@@ -252,6 +252,21 @@ test("2. lower limits are allowed without a terminal. Unknown flags are a usage 
   assert.equal(statSync(join(c.home, ".vet402")).mode & 0o777, 0o700);
 });
 
+test("2e. with existing limits, --allow-host shows stored sellers in the plan and the hand-add line before consent", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  assert.equal(c.run(["setup", "--yes", "--allow-host", "api.exa.ai"]).code, 0);
+  const dry = c.run(["setup", "--dry-run", "--allow-host", "other.example"]);
+  assert.equal(dry.code, 0);
+  assert.match(dry.out, /Allowed sellers: api\.exa\.ai/);
+  assert.doesNotMatch(dry.out, /Allowed sellers: other\.example/);
+  assert.match(dry.out, /--allow-host does not change allowHosts/);
+  assert.match(dry.out, /"allowHosts": \["other\.example"\]/);
+  const plain = c.run(["setup", "--allow-host", "other.example"]);
+  assert.equal(plain.code, 2);
+  assert.match(plain.out, /Allowed sellers: api\.exa\.ai/);
+  assert.match(plain.out, /--allow-host does not change allowHosts/);
+});
+
 test("2b. --allow-host writes allowHosts on first setup only; bad host is rejected", unix, (t) => {
   const c = computer(t, { files: CURSOR });
   const bad = c.run(["setup", "--yes", "--allow-host", "*.com"]);

@@ -192,6 +192,25 @@ test("allowHosts: invalid entries refuse invalid_rules instead of matching nothi
   }
 });
 
+test("perHost caps: duplicate hostKey entries use the tighter cap per field", () => {
+  const rules = {
+    ...BASE_RULES,
+    perHost: {
+      "api.x.com": { maxPerDayUsd: 1 },
+      "API.x.com.": { maxPerDayUsd: 0.01, maxCountPerHour: 5 },
+    },
+  };
+  assert.equal(evaluateSpendRules(rules, intent({ host: "api.x.com", amountUsd: 0.05 }), [], NOW).refusedBy, "host_max_per_day");
+  const swapped = {
+    ...BASE_RULES,
+    perHost: {
+      "API.x.com.": { maxCountPerHour: 5, maxPerDayUsd: 0.01 },
+      "api.x.com": { maxPerDayUsd: 1 },
+    },
+  };
+  assert.equal(evaluateSpendRules(swapped, intent({ host: "api.x.com", amountUsd: 0.05 }), [], NOW).refusedBy, "host_max_per_day");
+});
+
 test("perHost caps: trailing dot and port on map keys do not loosen limits", () => {
   const rules = {
     ...BASE_RULES,

@@ -9,6 +9,7 @@ import { balanceShortfall, type BalanceShortfall, type PayerBalance } from "./wa
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import {
   evaluateSpendRules,
+  hostCapForSpendRules,
   hostKey,
   type SpendIntent,
   type SpendRecord,
@@ -827,7 +828,7 @@ function bigintSpendRulesRefusal(
     }
   }
   const host = intent.host;
-  const hostCap = host !== "" ? capsForRulesKey(rules.perHost, host, true) : undefined;
+  const hostCap = host !== "" ? hostCapForSpendRules(rules, host) : undefined;
   if (hostCap?.maxPerDayUsd !== undefined) {
     const sum = sumLedgerMicrosFiltered(rows, nowMs, DAY_MS, { host });
     if (sum === null) return "invalid_rules";

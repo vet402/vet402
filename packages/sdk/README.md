@@ -640,6 +640,7 @@ console.log(formatWalletStatus(status));
 - The key file is one line, `0x` and 64 hex digits, with the permissions 600 or 400. Any other file is refused, and
   `readWalletStatus` then throws a `WalletFileError` with a `reason` such as `wallet_file_unsafe`.
 - A value that could not be read is `null` with a code in `problems`. It does not mean zero.
+- `allowed_sellers` is `null` for every seller and also when the rules file could not be read; use `spend_rules_invalid` (or `spend_rules_unreadable` / `spend_rules_missing`) in `problems` to tell them apart.
 - `can_spend_usd` is the smaller of the balance and what the spending limits leave for the last 24 hours. Limits for one
   seller, host or resource are not part of it.
 - The balance is read from `rpcUrl`, or from a public RPC of Base. The operator of that RPC sees the address.

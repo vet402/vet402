@@ -96,6 +96,18 @@ const MICROS_PER_USD = 1_000_000;
 
 type PayeeCaps = { maxPerDayUsd?: number; maxCountPerHour?: number };
 
+/** Tighter per-host or per-payee caps when the rules file lists the same host more than once. */
+function mergePayeeCaps(a: PayeeCaps, b: PayeeCaps): PayeeCaps {
+  const out: PayeeCaps = {};
+  if (a.maxPerDayUsd !== undefined || b.maxPerDayUsd !== undefined) {
+    out.maxPerDayUsd = Math.min(a.maxPerDayUsd ?? Infinity, b.maxPerDayUsd ?? Infinity);
+  }
+  if (a.maxCountPerHour !== undefined || b.maxCountPerHour !== undefined) {
+    out.maxCountPerHour = Math.min(a.maxCountPerHour ?? Infinity, b.maxCountPerHour ?? Infinity);
+  }
+  return out;
+}
+
 type NormalizedRules = {
   maxPerTxUsd?: number;
   maxPerDayUsd?: number;
@@ -193,7 +205,8 @@ function normalizeRules(rules: unknown): NormalizedRules | null {
     for (const [key, caps] of Object.entries(parsed)) {
       const normalized = hostKey(key);
       if (normalized === "") return null;
-      perHost[normalized] = caps;
+      const prev = perHost[normalized];
+      perHost[normalized] = prev === undefined ? caps : mergePayeeCaps(prev, caps);
     }
   }
   let perResourceId: Record<string, PayeeCaps> = {};
@@ -353,6 +366,15 @@ function totalWouldExceed(rows: SpendRecord[], amountUsd: number, limitUsd: numb
     total += toMicros(row.amountUsd, "up");
   }
   return total > toMicros(limitUsd, "down");
+}
+
+/** Host caps after normalization (hostKey merge and the tighter of duplicate keys). */
+export function hostCapForSpendRules(rules: SpendRules, host: string): PayeeCaps | undefined {
+  const normalized = normalizeRules(rules);
+  if (normalized === null) return undefined;
+  const key = hostKey(host);
+  if (key === "") return undefined;
+  return capsForKey(normalized.perHost, key, true);
 }
 
 function capsForKey(map: Record<string, PayeeCaps>, key: string, caseInsensitive: boolean): PayeeCaps | undefined {

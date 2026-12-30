@@ -23,6 +23,10 @@ const OUTPUT_SCHEMA = {
         balance_error: z.literal("rpc_unreadable").nullable(),
     })),
     limits: z.object({ per_payment_usd: USD, per_24h_usd: USD }),
+    allowed_sellers: z
+        .array(z.string())
+        .nullable()
+        .describe("null when every seller is allowed or seller limits could not be read. See problems for spend_rules_invalid"),
     used_24h_usd: USD.describe("Counted by the spending limits in the last 24 hours"),
     can_spend_usd: USD.describe("The smaller of the balance and what the limits leave. null when one of them could not be read"),
     unconfirmed: z
@@ -73,6 +77,7 @@ export async function runWalletStatusTool(deps) {
             address: null,
             rails: [],
             limits: { per_payment_usd: null, per_24h_usd: null },
+            allowed_sellers: null,
             used_24h_usd: null,
             can_spend_usd: null,
             unconfirmed: null,

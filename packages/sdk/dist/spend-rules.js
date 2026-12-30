@@ -35,6 +35,17 @@ export const SPEND_RULE_REFUSALS = [
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const MICROS_PER_USD = 1_000_000;
+/** Tighter per-host or per-payee caps when the rules file lists the same host more than once. */
+function mergePayeeCaps(a, b) {
+    const out = {};
+    if (a.maxPerDayUsd !== undefined || b.maxPerDayUsd !== undefined) {
+        out.maxPerDayUsd = Math.min(a.maxPerDayUsd ?? Infinity, b.maxPerDayUsd ?? Infinity);
+    }
+    if (a.maxCountPerHour !== undefined || b.maxCountPerHour !== undefined) {
+        out.maxCountPerHour = Math.min(a.maxCountPerHour ?? Infinity, b.maxCountPerHour ?? Infinity);
+    }
+    return out;
+}
 function refuse(refusedBy) {
     return { allow: false, refusedBy };
 }
@@ -123,7 +134,8 @@ function normalizeRules(rules) {
             const normalized = hostKey(key);
             if (normalized === "")
                 return null;
-            perHost[normalized] = caps;
+            const prev = perHost[normalized];
+            perHost[normalized] = prev === undefined ? caps : mergePayeeCaps(prev, caps);
         }
     }
     let perResourceId = {};
@@ -294,6 +306,16 @@ function totalWouldExceed(rows, amountUsd, limitUsd) {
         total += toMicros(row.amountUsd, "up");
     }
     return total > toMicros(limitUsd, "down");
+}
+/** Host caps after normalization (hostKey merge and the tighter of duplicate keys). */
+export function hostCapForSpendRules(rules, host) {
+    const normalized = normalizeRules(rules);
+    if (normalized === null)
+        return undefined;
+    const key = hostKey(host);
+    if (key === "")
+        return undefined;
+    return capsForKey(normalized.perHost, key, true);
 }
 function capsForKey(map, key, caseInsensitive) {
     const needle = caseInsensitive ? hostKey(key) : key;

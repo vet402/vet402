@@ -12,7 +12,7 @@ export type WalletStatus = {
         per_payment_usd: string | null;
         per_24h_usd: string | null;
     };
-    /** null when every seller is allowed; otherwise the allowHosts list from spend rules. */
+    /** null when every seller is allowed or seller limits could not be read; see `problems` (e.g. `spend_rules_invalid`). */
     allowed_sellers: string[] | null;
     used_24h_usd: string | null;
     can_spend_usd: string | null;

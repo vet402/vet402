@@ -225,6 +225,11 @@ function limitsLine(status) {
     return "Limits: could not be read.";
 }
 function allowedSellersLine(status) {
+    if (status.problems.includes("spend_rules_invalid") ||
+        status.problems.includes("spend_rules_unreadable") ||
+        status.problems.includes("spend_rules_missing")) {
+        return `Sellers: ${UNREAD}`;
+    }
     if (status.allowed_sellers === null)
         return "Sellers     Any seller";
     if (status.allowed_sellers.length === 0)

@@ -7,7 +7,7 @@
 import { profileForCaip2 } from "./chain-profile.js";
 import { balanceShortfall } from "./wallet-balance.js";
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
-import { evaluateSpendRules, hostKey, } from "./spend-rules.js";
+import { evaluateSpendRules, hostCapForSpendRules, hostKey, } from "./spend-rules.js";
 import { ledgerRowMatchesPaymentMark } from "./payment-mark.js";
 export const LEDGER_VERSION = 1;
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -721,7 +721,7 @@ function bigintSpendRulesRefusal(rules, rows, amountMicros, intent, nowMs) {
         }
     }
     const host = intent.host;
-    const hostCap = host !== "" ? capsForRulesKey(rules.perHost, host, true) : undefined;
+    const hostCap = host !== "" ? hostCapForSpendRules(rules, host) : undefined;
     if (hostCap?.maxPerDayUsd !== undefined) {
         const sum = sumLedgerMicrosFiltered(rows, nowMs, DAY_MS, { host });
         if (sum === null)

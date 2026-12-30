@@ -24,6 +24,7 @@ export declare const WALLET_STATUS_TOOL: {
             per_payment_usd: z.ZodNullable<z.ZodString>;
             per_24h_usd: z.ZodNullable<z.ZodString>;
         }, z.core.$strip>;
+        allowed_sellers: z.ZodNullable<z.ZodArray<z.ZodString>>;
         used_24h_usd: z.ZodNullable<z.ZodString>;
         can_spend_usd: z.ZodNullable<z.ZodString>;
         unconfirmed: z.ZodNullable<z.ZodObject<{

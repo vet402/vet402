@@ -227,6 +227,15 @@ function showAllowedSellers(stored, fromFlags) {
         return "(none)";
     return list.join(", ");
 }
+function rulesPathLabel(home, rulesFile) {
+    return rulesFile.startsWith(`${home}/`) ? `~${rulesFile.slice(home.length)}` : rulesFile;
+}
+/** Before consent: existing limits keep allowHosts; flags only apply on the first write. */
+function sayAllowHostsNotMerged(say, home, rulesFile, allowHosts) {
+    say(`     --allow-host does not change allowHosts in an existing limits file.`);
+    say(`     Add under "rules" in ${rulesPathLabel(home, rulesFile)}:`);
+    say(`       "allowHosts": ${JSON.stringify(allowHosts)}`);
+}
 /** What setup wrote. With it an older entry of setup can be told from one that the user changed. */
 function readWritten(path) {
     try {
@@ -527,11 +536,15 @@ export async function runSetup(argv, out, err, deps = {}) {
         const apps = flags.apps.length > 0 ? flags.apps : detectApps(ctx);
         const seen = apps.map((app) => [app, peek(ctx, app)]);
         const pick = (what) => names(seen.filter(([, p]) => p === what).map(([app]) => app));
-        const sellersPreview = showAllowedSellers(allowHostsBefore, flags.allowHosts);
+        const sellersPreview = limitsBefore === null && flags.allowHosts.length > 0
+            ? showAllowedSellers(undefined, flags.allowHosts)
+            : showAllowedSellers(allowHostsBefore, []);
         say("vet402 setup\n\nThis will:");
         say(walletBefore ? "  1. Keep the wallet on this computer: ~/.vet402/wallet" : "  1. Create a wallet on this computer: ~/.vet402/wallet");
         say(limitsBefore ? `  2. Keep the spending limits: ${showLimits(limitsBefore)}` : `  2. Set spending limits: ${showLimits(wanted)}`);
         say(`     Allowed sellers: ${sellersPreview}`);
+        if (limitsBefore !== null && flags.allowHosts.length > 0)
+            sayAllowHostsNotMerged(say, home, paths.rulesFile, flags.allowHosts);
         if (apps.length === 0)
             say(`  3. Print the settings of the server "${SERVER_NAME}". No supported app was found.`);
         else {
@@ -576,9 +589,8 @@ export async function runSetup(argv, out, err, deps = {}) {
         else {
             if (flags.allowHosts.length > 0) {
                 allowHostsConflict = true;
-                const rulesPath = paths.rulesFile.startsWith(`${home}/`) ? `~${paths.rulesFile.slice(home.length)}` : paths.rulesFile;
                 say("Limits found. allowHosts was not added because the limits file already exists.");
-                say(`Add this under "rules" in ${rulesPath}:`);
+                say(`Add this under "rules" in ${rulesPathLabel(home, paths.rulesFile)}:`);
                 say(`  "allowHosts": ${JSON.stringify(flags.allowHosts)}`);
             }
             else
