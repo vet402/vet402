@@ -27,7 +27,7 @@ const HEDERA_LEDGER_FROM_TINYBARS_EXAMPLE = tinybarsToLedgerUnits(HEDERA_EXAMPLE
 export const CHECK_SELLER_SECTIONS = {
   read402: {
     title: "Read the live 402",
-    body: `The numbered steps and field table at the top are the main path. This section repeats only what x402 v2 puts in PAYMENT-REQUIRED: base64 JSON with accepts[]. Official USDC on Base is ${USDC_BASE_MAINNET} with extra.name "USD Coin". On other networks, read Circle's USDC contract list before you pay.`,
+    body: `x402 v2 puts the offers in the PAYMENT-REQUIRED header, as base64 JSON with accepts[]. Official USDC on Base is ${USDC_BASE_MAINNET} with extra.name "USD Coin". On other networks, read Circle's USDC contract list before you pay.`,
   },
   checkByUrl: {
     title: "Check by URL",
@@ -35,7 +35,7 @@ export const CHECK_SELLER_SECTIONS = {
   },
   optionalChecks: {
     title: "Optional checks",
-    body: `Optional. CDP Bazaar delivery for one resource: curl -sLG '${SITE_URL}/api/v1/delivery/by-resource' --data-urlencode 'url=https://api.exa.ai/search' (write ' in a URL as %27). Then read GET /api/v1/check?url= with the same URL.`,
+    body: `CDP Bazaar delivery for one resource: curl -sLG '${SITE_URL}/api/v1/delivery/by-resource' --data-urlencode 'url=https://api.exa.ai/search' (write ' in a URL as %27).`,
   },
   compareTerms: {
     title: "Compare the terms",
@@ -44,7 +44,7 @@ export const CHECK_SELLER_SECTIONS = {
   },
   amountOnOtherNetworks: {
     title: "Networks with different amount units",
-    body: `On Base and most EVM chains in the check script, divide the 402 amount by 10^decimals (USDC on Base has 6 decimals). On BNB Chain, multiply verified_terms amount by 10^12 before comparing to the 402 (for example verified_terms amount ${LEDGER_AMOUNT_EXAMPLE.toString()} matches 402 amount ${BNB_402_AMOUNT_EXAMPLE} on USD1). On Stellar, multiply verified_terms amount by 10 (for example ${LEDGER_AMOUNT_EXAMPLE.toString()} matches 402 amount ${STELLAR_402_AMOUNT_EXAMPLE} in stroops). On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared (for example verified_terms amount ${HEDERA_LEDGER_FROM_TINYBARS_EXAMPLE} is not the same unit as 402 amount ${HEDERA_EXAMPLE_TINYBARS.toString()} tinybars). On XRPL verified_terms is null. In those cases hold the payment and ask your user.`,
+    body: `On Base and most EVM chains, divide the 402 amount by 10^decimals (USDC on Base has 6 decimals). On BNB Chain, multiply verified_terms amount by 10^12 before comparing to the 402 (for example verified_terms amount ${LEDGER_AMOUNT_EXAMPLE.toString()} matches 402 amount ${BNB_402_AMOUNT_EXAMPLE} on USD1). On Stellar, multiply verified_terms amount by 10 (for example ${LEDGER_AMOUNT_EXAMPLE.toString()} matches 402 amount ${STELLAR_402_AMOUNT_EXAMPLE} in stroops). On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared (for example verified_terms amount ${HEDERA_LEDGER_FROM_TINYBARS_EXAMPLE} is not the same unit as 402 amount ${HEDERA_EXAMPLE_TINYBARS.toString()} tinybars). On XRPL verified_terms is null. In those cases hold the payment and ask your user.`,
   },
 } as const;
 
@@ -62,16 +62,16 @@ export const CHECK_SELLER_SAMPLE_ACCEPT =
   '{"scheme":"exact","network":"eip155:8453","amount":"1000","asset":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913","payTo":"0xECa891e34b3E5873181Fb779672564E198C55354","extra":{"name":"USD Coin","version":"2"}}';
 
 export const CHECK_SELLER_PROBE_NOTE =
-  "Replace the URL and method with the seller's. For GET, use the first command. For POST with a JSON body, use the second. Keep the URL inside the single quotes, and in the URL write ' as %27. Expect HTTP 402. Pipe PAYMENT-REQUIRED through base64 -d and read accepts[]. This request pays nothing.";
+  "Replace the URL and method with the seller's. For GET, use the first command. For POST with a JSON body, use the second. Keep the URL inside the single quotes, and in the URL write ' as %27. Expect HTTP 402. This request pays nothing.";
 
-export const CHECK_SELLER_DECODE_NOTE = `Decode PAYMENT-REQUIRED with base64 and python3 (or jq after base64 -d). Example on a live seller:`;
+export const CHECK_SELLER_DECODE_NOTE = `Read the offers in accepts[]. PAYMENT-REQUIRED is base64 JSON, and this command prints it for a live seller. Put your seller's URL in its place:`;
 
 /** 冒頭の答え（手順）。最初の語の意味は src/lib/front-door/entry.ts と同じ。 */
 export const CHECK_SELLER_STEPS: readonly string[] = [
-  "Call the seller once with no payment header: GET with the first command below, or POST with a JSON body using the second. Expect HTTP 402.",
-  "Decode PAYMENT-REQUIRED and check each row in the field table. If any row says do not pay, stop. When vet402 does not answer or has no record, follow NO RECORD in step 3.",
-  `Run the vet402 check command below with the same URL when you can. Read recommendation. A mismatch in step 2 is still do not pay. vet402 ALLOW cannot override that. ALLOW when step 2 already allows: go to step 4. WARN: hold the payment, show reason_codes to your user and ask. BLOCK: do not pay. NO RECORD (recommendation null, or not_in_catalog true): ${NO_RECORD_STEP} NOT CHECKED (HTTP status other than 200, or no JSON): handle it as NO RECORD. A 402 from vet402.com is vet402's own free limit. It is separate from the seller's 402.`,
-  "Pay only when step 2 allows and step 3 does not refuse. Compare the 402 you hold with verified_terms when present. If the recipient, asset, network, scheme, or amount is worse than step 2 allows, do not pay.",
+  "Call the seller once with no payment header: GET with the first command on this page, or POST with a JSON body using the second. Expect HTTP 402. The 402 to read here is the seller's.",
+  "Decode PAYMENT-REQUIRED and check the field table: resource.url, network, asset, amount against the listed price, payTo against the address the seller publishes. If a row says do not pay, stop. The rows about verified_terms come in step 4. When vet402 does not answer or has no record, follow NO RECORD in step 3.",
+  `Run the vet402 check command with the same URL. Read recommendation. A mismatch in step 2 is still do not pay. vet402 ALLOW cannot override that. ALLOW: go to step 4. WARN: hold the payment, show reason_codes to your user and ask. BLOCK: do not pay. NO RECORD (recommendation null, or not_in_catalog true): ${NO_RECORD_STEP} NOT CHECKED (HTTP status other than 200, or no JSON): handle it as NO RECORD. A 402 from vet402.com is vet402's own free limit. It is separate from the seller's 402.`,
+  "Pay only when step 2 allows and step 3 does not refuse. When verified_terms is present, compare it with the 402 you hold. A different recipient, asset, network or scheme, or a higher amount in the same units: do not pay. When it is null, NO RECORD in step 3 decides.",
 ];
 
 export const CHECK_SELLER_COMMAND = `curl -sLG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}'`;

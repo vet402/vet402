@@ -42,11 +42,11 @@ export const CHECK_SELLER_FIELD_TABLE_ROWS: readonly (readonly string[])[] = [
     "Your wallet's network. eip155:8453 is Base mainnet. eip155:84532 is Base Sepolia, a test network",
     "Pick another offer, or do not pay",
   ],
-  ["asset", `Official USDC on that network (Base ${USDC_BASE_MAINNET})`, "Do not pay"],
+  ["asset", `Official USDC on that network (Base ${USDC_BASE_MAINNET}), or another stablecoin your user chose`, "Do not pay"],
   [
     "amount",
-    "Token units in the 402. On Base USDC: amount ÷ 10^6 = USDC (for example 1000 ÷ 10^6 = 0.001 USDC). Compare to the price the seller shows on their site",
-    "Do not pay if higher than verified_terms or the listed price",
+    "Token units in the 402. On Base USDC: amount ÷ 10^6 = USDC (for example 1000 ÷ 10^6 = 0.001 USDC). Convert to USDC first, then compare to the price the seller lists. Compare raw units only with verified_terms on the same network. Section 5 lists the networks whose units differ",
+    "Do not pay if higher than the listed price or verified_terms",
   ],
   [
     "payTo",
@@ -55,8 +55,8 @@ export const CHECK_SELLER_FIELD_TABLE_ROWS: readonly (readonly string[])[] = [
   ],
   ["scheme", "Payment scheme in the 402 (exact is the usual case)", "Do not pay if different from verified_terms"],
   ["verified_terms", "Terms from the last purchase whose delivery vet402 confirmed", "Compare field by field with the 402"],
-  ["verified_terms (null)", "No delivered terms on record (for example on XRPL)", "Hold the payment and ask your user"],
-  ["not_in_catalog (true)", "vet402 shows no catalog record for this URL", "Hold the payment and ask your user"],
+  ["verified_terms (null)", "No delivered terms on record (for example on XRPL)", "Follow NO RECORD in step 3"],
+  ["not_in_catalog (true)", "vet402 shows no catalog record for this URL", "Follow NO RECORD in step 3"],
 ];
 
 /** Authorization result rows for timeout and still-402 heads (finalized block). */
