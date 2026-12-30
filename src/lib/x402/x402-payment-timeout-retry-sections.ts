@@ -18,8 +18,8 @@ export const X402_PAYMENT_TIMEOUT_RETRY_PAGE = {
     "A timeout does not show the payment failed. Check PAYMENT-RESPONSE or the signed payment on chain before you sign again.",
   lead: [
     "Do not sign again because the HTTP call timed out.",
-    "Resend the same request with the same PAYMENT-SIGNATURE, URL, method, and body. The same exact EIP-3009 signature cannot settle twice on chain. Ask the seller if resend is not allowed.",
-    "Quick check: exact EIP-3009 USDC on Base mainnet below. Other EVM chains use Full check. Solana and other schemes: resend the original signature or ask the seller.",
+    "If you still want the content, resend the same request with the same PAYMENT-SIGNATURE, URL, method, and body. The same exact EIP-3009 signature cannot settle twice on chain. If the seller refuses a resend, ask the seller.",
+    "The quick check below is only for exact EIP-3009 USDC on Base mainnet. For other EVM chains, Permit2, Circle Gateway and Solana, use Full check.",
   ] as const,
   fullCheckIntro:
     "Paste PAYMENT-SIGNATURE into the authorization check to read the other EVM networks too. Solana has its own check below.",

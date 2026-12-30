@@ -31,10 +31,10 @@ export type Still402Cause = { title: string; sign: string; money: string; check:
 export const STILL_402 = {
   title: "I paid an x402 API and got 402 again. Did the money move?",
   description:
-    "A second 402 does not tell you whether USDC left your wallet. Check PAYMENT-RESPONSE or the signed payment on chain before you sign again.",
+    "A second 402 does not tell you whether the money moved. Check PAYMENT-RESPONSE or the signed payment on chain before you sign again.",
   lead: [
     "A second 402 means the seller did not serve this request on the payment you sent. It does not tell you whether the money moved.",
-    "Stop the retry loop, and check on chain the payment you already signed before you sign another one. Read Base USDC authorizationState at a finalized block with the curl below. When you have PAYMENT-RESPONSE, use the transaction check in the full check section.",
+    "Stop the retry loop, and check on chain the payment you already signed before you sign another one. The curl below reads it for an exact USDC payment on Base. For other chains, Permit2, Circle Gateway and Solana, use Full check. When you have PAYMENT-RESPONSE, use the transaction check there.",
   ] as const,
   nextHeading: "What to do next",
   next: [

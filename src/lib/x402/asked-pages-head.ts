@@ -24,24 +24,24 @@ export {
 };
 
 /** Authorization result rows for timeout and still-402 heads (finalized block). */
-export const AUTHORIZATION_RESULT_TABLE_HEAD = ["RPC result on finalized block", "What to do"] as const;
+export const AUTHORIZATION_RESULT_TABLE_HEAD = ["Result (exact USDC payment on Base only)", "What to do"] as const;
 
 const fullCheckMd = `[Full check](#${ASKED_FULL_CHECK_FRAGMENT})`;
 
 export const AUTHORIZATION_RESULT_TABLE_ROWS: readonly (readonly string[])[] = [
   [
     "Ends in 1 (used or canceled)",
-    `Do not sign again. Use PAYMENT-RESPONSE or ${fullCheckMd} if you need whether money moved. Ask the seller for what you paid for.`,
+    `Do not sign again. A 1 alone does not show that the seller was paid. Confirm the transfer with PAYMENT-RESPONSE or ${fullCheckMd}, then ask the seller for the content.`,
   ],
   [
     "Ends in 0, validBefore still ahead",
-    `Do not sign from this script alone. Resend the same PAYMENT-SIGNATURE or wait, then run ${fullCheckMd} with your payer and nonce.`,
+    `Do not sign a new payment, because the first one can still settle. Resend the same PAYMENT-SIGNATURE if you still want the content, or wait and run ${fullCheckMd}.`,
   ],
   [
-    "Ends in 0, block time past validBefore",
-    `When payer and nonce match your payment, run ${fullCheckMd} before a new signature.`,
+    "Ends in 0, validBefore has passed",
+    `Run ${fullCheckMd} with your payment. Sign a new one only after it says EXPIRED UNUSED.`,
   ],
-  ["No result or bad shape", `Do not pay. Run ${fullCheckMd}.`],
+  ["No result or bad shape", `This proves nothing. Do not sign again. Run ${fullCheckMd}.`],
 ];
 
 /** Same rows as AUTHORIZATION_RESULT_TABLE_ROWS with plain-text Full check (HTML pages). */

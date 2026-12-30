@@ -33,7 +33,8 @@ const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.i
 
 test("困りごとの頁: 題は困りごとの文、冒頭で金の状態を断定せず、確かめる前に署名を勧めない", () => {
   assert.equal(STILL_402.title, "I paid an x402 API and got 402 again. Did the money move?");
-  assert.ok(STILL_402.description.length <= 160);
+  // 検索の画面で題が切れても問いが読めるよう、店名の前の題だけを 60 字に収める。
+  assert.ok(STILL_402.title.length <= 60 && STILL_402.description.length <= 160);
   assert.match(STILL_402.lead[0]!, /does not tell you whether the money moved/);
   assert.match(STILL_402.lead[1]!, /check on chain .* before you sign another one/);
   assert.match(STILL_402.lead[1]!, /PAYMENT-RESPONSE|authorization check/i);
@@ -58,6 +59,7 @@ test("困りごとの頁: 原因ごとに 4 つの欄と、実在するエラー
 test("困りごとの .md: 2 つの確かめと原因を全部出し、件数は読めた時だけ期間つきで出す", async () => {
   const md = renderStill402Markdown(COUNTS);
   assert.ok(md.startsWith(`# ${STILL_402.title}\n\n${STILL_402.lead[0]}`));
+  assert.ok(md.indexOf(STILL_402.lead[1]!) > 0 && md.indexOf(STILL_402.lead[1]!) < md.indexOf("0xe94a0102"));
   assert.ok(md.indexOf("0xe94a0102") < md.indexOf("## Full check"));
   assert.ok(md.includes(AUTHORIZATION_CHECK) && md.includes(AFTER_PAY_CHECK));
   for (const c of STILL_402.causes) {

@@ -2,6 +2,7 @@
 import "./helpers/css-module-stub";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import sitemap from "@/app/sitemap";
@@ -59,6 +60,19 @@ test("authorization head shell builds the same data as SAMPLE_PAYMENT payer and 
   }
 });
 
+test("the pasted lines never close the terminal and never send a half-filled payment", () => {
+  for (const shown of [AUTHORIZATION_STATE_HEAD_CURL, AUTHORIZATION_STATE_HEAD_SAMPLE_SPENT, AUTHORIZATION_STATE_HEAD_CURL_UNUSED]) {
+    assert.doesNotMatch(shown, /\bexit\b/);
+  }
+  for (const lines of [AUTHORIZATION_STATE_HEAD_CURL, AUTHORIZATION_STATE_HEAD_SAMPLE_SPENT.replace("PAYER=0xc9", "PAYER=0xzz")]) {
+    const r = spawnSync("sh", { input: `curl() { echo SENT; }\n${lines}\necho ALIVE\n`, encoding: "utf8" });
+    assert.match(r.stdout, /Fill in both[\s\S]*ALIVE/);
+    assert.doesNotMatch(r.stdout, /SENT/);
+  }
+  const ok = spawnSync("sh", { input: `curl() { printf '%s\\n' "$@"; }\n${AUTHORIZATION_STATE_HEAD_SAMPLE_SPENT}\n`, encoding: "utf8" });
+  assert.ok(ok.stdout.includes(authorizationStateCalldata(SAMPLE_PAYER, SAMPLE_NONCE)), ok.stdout);
+});
+
 test("each asked page puts answer, command and result table in the first 1200 characters of .md", () => {
   for (const { md, probe } of ASKED) {
     const h = head1200(md());
@@ -81,12 +95,26 @@ test("timeout page and errors index point at the dedicated retry page", () => {
   assert.ok(timeoutMd.includes(AUTHORIZATION_STATE_HEAD_CURL));
   assert.ok(timeoutMd.indexOf("after-pay") > timeoutMd.indexOf("PAYER=0x"));
   const head = head1200(timeoutMd);
-  assert.ok(head.includes("Resend the same request"));
+  assert.ok(head.includes("resend the same request"));
   assert.ok(head.includes("PAYMENT-SIGNATURE"));
 });
 
-test("timeout head stays within 1200 characters", () => {
-  assert.ok(head1200(renderX402PaymentTimeoutRetryMarkdown()).length <= 1200);
+test("the first 1200 characters hold the warning and the start of the check", () => {
+  for (const head of ASKED.map((p) => head1200(p.md()))) {
+    assert.match(head, /Do not sign again|before you sign another one/);
+    assert.match(head, /Permit2, Circle Gateway and Solana/);
+    assert.ok(head.includes("PAYER=0x") && head.includes("curl -sS https://mainnet.base.org"));
+  }
+});
+
+test("a used nonce is never told as a paid seller, and a new signature waits for EXPIRED UNUSED", () => {
+  for (const md of ASKED.map((p) => p.md())) {
+    const row = (start: string) => md.split("\n").find((l) => l.startsWith(`| ${start}`)) ?? "";
+    assert.match(row("Ends in 1"), /does not show that the seller was paid/);
+    assert.match(row("Ends in 0, validBefore still ahead"), /Do not sign a new payment/);
+    assert.match(row("Ends in 0, validBefore has passed"), /only after it says EXPIRED UNUSED/);
+    assert.match(row("No result"), /Do not sign again/);
+  }
 });
 
 test("new pages are in sitemap and llms.txt", async () => {

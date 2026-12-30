@@ -59,20 +59,15 @@ export function authorizationStateHeadData(payer: string, nonce: string): string
 
 function authorizationStateHeadShell(payerLine: string, nonceLine: string): string {
   const usdc = USDC_BASE_MAINNET;
+  // exit は書かない。貼り付けた端末ごと閉じる。
   return `${payerLine}
 ${nonceLine}
-ph=\${PAYER#0x}; nh=\${NONCE#0x}
-if [ \${#ph} -ne 40 ] || [ \${#nh} -ne 64 ]; then
-  echo Stop: PAYER is 0x plus 40 hex digits. NONCE is 0x plus 64 hex digits.
-  exit 0
-fi
-hex=\$(printf %s%s "\$ph" "\$nh" | tr -cd 0-9a-fA-F)
-if [ \${#hex} -ne 104 ]; then
-  echo Stop: PAYER and NONCE must be hexadecimal.
-  exit 0
-fi
-D=0xe94a0102\$(printf %064s "\$ph" | tr ' ' 0)\${nh}
-curl -sS -X POST https://mainnet.base.org -H 'content-type: application/json' -d "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":1,\\"method\\":\\"eth_call\\",\\"params\\":[{\\"to\\":\\"${usdc}\\",\\"data\\":\\"\$D\\"},\\"finalized\\"]}"`;
+P=\${PAYER#0x}; N=\${NONCE#0x}; H=\$(printf %s "\$P\$N" | tr -cd 0-9a-fA-F)
+if [ \${#P} -eq 40 ] && [ \${#N} -eq 64 ] && [ \${#H} -eq 104 ]; then
+  curl -sS https://mainnet.base.org -H 'content-type: application/json' -d "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":1,\\"method\\":\\"eth_call\\",\\"params\\":[{\\"to\\":\\"${usdc}\\",\\"data\\":\\"0xe94a0102000000000000000000000000\$P\$N\\"},\\"finalized\\"]}"
+else
+  echo "Fill in both: PAYER is 0x plus 40 hex digits, NONCE is 0x plus 64 hex digits."
+fi`;
 }
 
 /** Set PAYER and NONCE from your payment, then run. Builds eth_call data in the shell. */
@@ -85,7 +80,7 @@ export const AUTHORIZATION_STATE_HEAD_SAMPLE_SPENT = authorizationStateHeadShell
 export const AUTHORIZATION_STATE_HEAD_CURL_UNUSED = authorizationStateHeadShell(`PAYER=${SAMPLE_PAYER}`, `NONCE=${SAMPLE_UNUSED_NONCE}`);
 
 export const AUTHORIZATION_STATE_HEAD_NOTE =
-  "On Base USDC, selector 0xe94a0102 reads authorizationState at a finalized block. A result ending in 1 means used or canceled. A result ending in 0 is not enough alone. Use Full check with your payer, nonce, and validBefore before you sign again.";
+  "On Base USDC, selector 0xe94a0102 reads authorizationState at a finalized block. A result ending in 1 means used or canceled. A result ending in 0 is not enough alone, because the finalized block is behind the newest one. Permit2 and Circle Gateway payments always read 0 here. Use Full check with your payer, nonce, and validBefore before you sign again.";
 
 export const AUTHORIZATION_STATE_UNUSED_LEAD =
   "This sample reads a nonce that was never used, so the result ends in 0. It shows the shape of the answer and says nothing about your payment.";

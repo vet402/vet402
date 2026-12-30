@@ -45,7 +45,9 @@
     "Keep one signed payment per purchase, and leave the retry to a person or to code that has read the chain.",
     "Do not sign again.",
     "Do not sign again because the HTTP call timed out.",
-    "None of its answers mean you may sign a new payment."
+    "None of its answers mean you may sign a new payment.",
+    "https://vet402.com/x402/x402-payment-timed-out-retry.md: after a timeout, resend the same signature and do not sign a new one",
+    "Do not sign a new payment, because the first one can still settle."
   ],
   "chain_first": [
     "A new run of the code above does not remember that payment, so run the authorization check at https://vet402.com/errors/settle-unconfirmed first, and pay again after it says EXPIRED UNUSED.",
@@ -87,7 +89,8 @@
     "Use Full check with your payer, nonce, and validBefore before you sign again.",
     "On USDC and other EIP-3009 tokens, sign again after two things, in this order.",
     "Wait for the seconds it prints and run it again.",
-    "You can sign a new one."
+    "You can sign a new one.",
+    "Sign a new one only after it says EXPIRED UNUSED."
   ],
   "no_payment": [
     "`not_paid`: no money moved.",
@@ -168,7 +171,6 @@
     "  assert.notEqual((await call()).paymentState, \"not_paid\");",
     "    assert.deepEqual([got.status, got.paymentState, got.reasonCodes.at(-1)], [status, \"not_paid\", reason]);",
     "test(\"a saved answer that became empty is not paid for again\", async () => {",
-    "https://vet402.com/x402/x402-payment-timed-out-retry.md: x402 timeout retry",
     "https://vet402.com/errors/x402-keeps-returning-402-after-payment.md: 402 again after payment",
     "You paid, and the seller answers 402 again? [I paid an x402 API and got 402 again.",
     "[Timed out, no answer](https://vet402.com/x402/x402-payment-timed-out-retry.md) (also:",
