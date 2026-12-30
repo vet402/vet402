@@ -4,6 +4,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { ErrorText } from "@/components/errors/ErrorText";
 import { AskedAuthorizationHead } from "@/components/site/AskedAuthorizationHead";
+import { AuthorizationBeforeFullCheck } from "@/components/site/AuthorizationBeforeFullCheck";
 import { AskedPagesRelated } from "@/components/site/AskedPagesRelated";
 import { MoneyCheck } from "@/components/errors/MoneyCheck";
 import { ASKED_FULL_CHECK_HEADING } from "@/lib/x402/asked-pages-head";
@@ -56,6 +57,8 @@ export default async function Still402Page() {
 
         <AskedAuthorizationHead />
         <AskedPagesRelated self={STILL_402_PATH} />
+
+        <AuthorizationBeforeFullCheck />
 
         <MoneyCheck heading={ASKED_FULL_CHECK_HEADING} />
 

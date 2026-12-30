@@ -24,14 +24,14 @@ export const CLAUDE_CURSOR_SPENDING_LIMIT_PAGE = {
   title: QUESTION,
   description: `Run one command to add a small USDC wallet with a ${WALLET_LIMITS} cap to Claude Code, Codex, Cursor or Claude Desktop. Setup does not send the key anywhere.`,
   lead: [
-    `Run ${WALLET_SETUP_COMMAND} in a terminal on your Mac or Linux machine. It creates a wallet, sets ${WALLET_LIMITS}, and registers the vet402-wallet MCP server in the AI apps it finds.`,
-    "Setup does not send the key anywhere. The key file is on your computer, and any local program or AI on that machine can read it, so fund it with a small amount only.",
+    `Run ${WALLET_SETUP_COMMAND} in a terminal on your Mac or Linux machine.`,
+    `It creates a wallet, sets ${WALLET_LIMITS}, and registers the vet402-wallet MCP server in the AI apps it finds.`,
     "Claude or Cursor can then call paid x402 URLs through that server. vet402 signs only inside those limits.",
   ] as const,
   sections: {
     run: {
       title: "Run setup once",
-      body: WALLET_WHAT_HAPPENS,
+      body: `Setup does not send the key anywhere. The key file is on your computer, and any local program or AI on that machine can read it, so fund it with a small amount only. ${WALLET_WHAT_HAPPENS}`,
     },
     limits: {
       title: "Default limits and when a call stops",

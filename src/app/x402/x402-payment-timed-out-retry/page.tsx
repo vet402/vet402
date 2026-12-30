@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { AskedAuthorizationHead } from "@/components/site/AskedAuthorizationHead";
+import { AuthorizationBeforeFullCheck } from "@/components/site/AuthorizationBeforeFullCheck";
 import { AskedPagesRelated } from "@/components/site/AskedPagesRelated";
 import CodeBlock from "@/components/docs/CodeBlock";
 import { ASKED_FULL_CHECK_HEADING } from "@/lib/x402/asked-pages-head";
@@ -68,6 +69,8 @@ export default async function X402PaymentTimeoutRetryPage() {
         ))}
         <AskedAuthorizationHead />
         <AskedPagesRelated self={PAGE.path} />
+
+        <AuthorizationBeforeFullCheck />
 
         <h2 className="sec-head">
           <span className="sec-no">—</span>

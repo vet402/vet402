@@ -19,6 +19,7 @@ import {
   askedPagesRelatedMarkdown,
   markdownTable,
 } from "@/lib/x402/asked-pages-head";
+import { AUTHORIZATION_STATE_UNUSED_LEAD } from "./commands";
 import { MONEY_CHECK } from "./shared-text";
 import { x402ErrorCountSentence } from "./count-sentence";
 import type { X402ErrorCounts } from "./counts";
@@ -144,9 +145,10 @@ export function renderStill402Markdown(counts: X402ErrorCounts | null): string {
     code(AUTHORIZATION_STATE_HEAD_CURL),
     markdownTable(AUTHORIZATION_RESULT_TABLE_HEAD, AUTHORIZATION_RESULT_TABLE_ROWS),
     AUTHORIZATION_STATE_HEAD_NOTE,
+    askedPagesRelatedMarkdown(STILL_402_PATH),
+    AUTHORIZATION_STATE_UNUSED_LEAD,
     code(AUTHORIZATION_STATE_HEAD_CURL_UNUSED),
     AUTHORIZATION_STATE_HEAD_LIVE,
-    askedPagesRelatedMarkdown(STILL_402_PATH),
     `## ${ASKED_FULL_CHECK_HEADING}`,
     MONEY_CHECK.intro,
     MONEY_CHECK.paste,

@@ -7,6 +7,7 @@ import {
   AUTHORIZATION_STATE_HEAD_CURL_UNUSED,
   AUTHORIZATION_STATE_HEAD_LIVE,
   AUTHORIZATION_STATE_HEAD_NOTE,
+  AUTHORIZATION_STATE_UNUSED_LEAD,
 } from "@/lib/x402-errors/commands";
 import { WALLET_LIMITS_CHANGE, WALLET_SETUP_COMMAND } from "@/lib/docs/wallet-page-text";
 import { SITE_URL } from "@/lib/site-url";
@@ -21,19 +22,23 @@ export {
   AUTHORIZATION_STATE_HEAD_CURL_UNUSED,
   AUTHORIZATION_STATE_HEAD_LIVE,
   AUTHORIZATION_STATE_HEAD_NOTE,
+  AUTHORIZATION_STATE_UNUSED_LEAD,
 };
 
 /** Two sentences at the top of check-a-seller (each 25 words or fewer). */
 export const CHECK_SELLER_HEAD_LEAD = [
   "Call the seller once with no payment header and read PAYMENT-REQUIRED from the 402.",
-  "A live 402 shows price and payTo. vet402's record shows past delivery and verified_terms to compare.",
+  "Run the vet402 check on the same URL. Read recommendation and verified_terms.",
 ] as const;
+
+export const CHECK_SELLER_HEAD_CHECK_NOTE =
+  "verified_terms is the terms from the last purchase whose delivery vet402 confirmed.";
 
 export const CHECK_SELLER_FIELD_TABLE_HEAD = ["402 field", "What to read", "If it does not match"] as const;
 
 export const CHECK_SELLER_FIELD_TABLE_ROWS: readonly (readonly string[])[] = [
   ["resource.url", "Same URL you called", "Do not pay"],
-  ["network", "Your wallet's network", "Do not pay"],
+  ["network", "Your wallet's network", "Pick another offer, or do not pay"],
   ["asset", `Official USDC on that network (Base ${USDC_BASE_MAINNET})`, "Do not pay"],
   ["amount", "Token units in the 402", "Do not pay if higher than verified_terms"],
   ["payTo", "Recipient in the 402", "Do not pay if different from verified_terms"],
@@ -43,14 +48,17 @@ export const CHECK_SELLER_FIELD_TABLE_ROWS: readonly (readonly string[])[] = [
 export const AUTHORIZATION_RESULT_TABLE_HEAD = ["RPC result on finalized block", "What to do"] as const;
 
 export const AUTHORIZATION_RESULT_TABLE_ROWS: readonly (readonly string[])[] = [
-  ["Result ends in 1 (used)", "Do not sign a new payment. Ask the seller for the answer you already paid for."],
+  [
+    "Result ends in 1 (used or canceled)",
+    "Do not sign a new payment. Ask the seller for the answer you already paid for.",
+  ],
   [
     "Result ends in 0 and validBefore is still ahead",
-    "Do not sign a new payment. Resend the same PAYMENT-SIGNATURE or wait until validBefore.",
+    "Do not sign a new payment from this curl alone. Resend the same PAYMENT-SIGNATURE or wait until validBefore after the Full check confirms payer and nonce.",
   ],
   [
     "Result ends in 0 and the finalized block time is past validBefore",
-    "This signature can no longer settle. You may sign a new payment.",
+    "Only when payer and nonce match your signed payment. Run the Full check below before you sign a new payment.",
   ],
   ["No result or wrong shape", "Do not pay. Use the full check below."],
 ];

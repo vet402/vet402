@@ -13,7 +13,12 @@ import { CLAUDE_CURSOR_SPENDING_LIMIT_PAGE } from "@/lib/x402/claude-cursor-spen
 import { X402_PAYMENT_TIMEOUT_RETRY_PAGE } from "@/lib/x402/x402-payment-timeout-retry-sections";
 import { renderStill402Markdown, STILL_402 } from "@/lib/x402-errors/still-402";
 import { TIMED_OUT } from "@/lib/x402-errors/index-columns";
-import { AUTHORIZATION_STATE_HEAD_CURL } from "@/lib/x402-errors/commands";
+import {
+  AUTHORIZATION_STATE_HEAD_CURL,
+  AUTHORIZATION_STATE_HEAD_CURL_UNUSED,
+  SAMPLE_PAYMENT,
+  authorizationStateCalldata,
+} from "@/lib/x402-errors/commands";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const head1200 = (md: string) => md.slice(0, 1200);
@@ -37,6 +42,21 @@ const PUBLIC_ASKED_SOURCES = [
   "src/app/x402/x402-payment-timed-out-retry/page.tsx",
   "src/app/errors/x402-keeps-returning-402-after-payment/page.tsx",
 ];
+
+test("authorization head curl data is built from SAMPLE_PAYMENT from and nonce", () => {
+  const { from, nonce } = (
+    JSON.parse(Buffer.from(SAMPLE_PAYMENT, "base64").toString()) as {
+      payload: { authorization: { from: string; nonce: string } };
+    }
+  ).payload.authorization;
+  const built = authorizationStateCalldata(from, nonce);
+  const headData = AUTHORIZATION_STATE_HEAD_CURL.match(/"data":"([^"]+)"/)?.[1];
+  assert.equal(headData, built);
+  assert.notEqual(headData, AUTHORIZATION_STATE_HEAD_CURL_UNUSED.match(/"data":"([^"]+)"/)?.[1]);
+  for (const f of PUBLIC_ASKED_SOURCES) {
+    assert.doesNotMatch(read(f), /0xe94a0102[0-9a-f]{128}/, f);
+  }
+});
 
 test("each asked page puts answer, command and result table in the first 1200 characters of .md", () => {
   for (const { md, probe } of ASKED) {

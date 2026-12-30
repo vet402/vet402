@@ -20,6 +20,7 @@ import { TableScroll } from "@/components/site/TableScroll";
 import {
   CHECK_SELLER_FIELD_TABLE_HEAD,
   CHECK_SELLER_FIELD_TABLE_ROWS,
+  CHECK_SELLER_HEAD_CHECK_NOTE,
   CHECK_SELLER_HEAD_LEAD,
 } from "@/lib/x402/asked-pages-head";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
@@ -93,6 +94,10 @@ export default async function CheckSellerPage() {
           <CodeBlock code={CHECK_SELLER_PROBE_COMMAND} label="Read the seller 402 (no payment)" />
         </div>
         <p className="doc-p">{CHECK_SELLER_PROBE_NOTE}</p>
+        <div className="mt-4">
+          <CodeBlock code={CHECK_SELLER_COMMAND} label="vet402 check for the same URL" />
+        </div>
+        <p className="doc-p">{CHECK_SELLER_HEAD_CHECK_NOTE}</p>
         <TableScroll label="Fields to read from the 402">
           <table className="doc-table mt-4 w-full">
             <thead>

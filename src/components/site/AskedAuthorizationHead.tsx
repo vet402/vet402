@@ -4,8 +4,6 @@ import {
   AUTHORIZATION_RESULT_TABLE_HEAD,
   AUTHORIZATION_RESULT_TABLE_ROWS,
   AUTHORIZATION_STATE_HEAD_CURL,
-  AUTHORIZATION_STATE_HEAD_CURL_UNUSED,
-  AUTHORIZATION_STATE_HEAD_LIVE,
   AUTHORIZATION_STATE_HEAD_NOTE,
 } from "@/lib/x402/asked-pages-head";
 
@@ -13,9 +11,6 @@ export function AskedAuthorizationHead() {
   return (
     <div className="space-y-4">
       <CodeBlock code={AUTHORIZATION_STATE_HEAD_CURL} label="authorizationState on Base USDC (finalized block)" />
-      <p className="doc-p">{AUTHORIZATION_STATE_HEAD_NOTE}</p>
-      <CodeBlock code={AUTHORIZATION_STATE_HEAD_CURL_UNUSED} label="Unused nonce example (same payer)" />
-      <p className="doc-p">{AUTHORIZATION_STATE_HEAD_LIVE}</p>
       <TableScroll label="Read authorizationState on a finalized block">
         <table className="doc-table w-full">
           <thead>
@@ -37,6 +32,7 @@ export function AskedAuthorizationHead() {
           </tbody>
         </table>
       </TableScroll>
+      <p className="doc-p">{AUTHORIZATION_STATE_HEAD_NOTE}</p>
     </div>
   );
 }

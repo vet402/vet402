@@ -114,7 +114,9 @@ test("check-a-seller: 先頭に 402 プローブと照合の表があり、4 手
   assert.match(CHECK_SELLER_STEPS[2]!, /ALLOW: go to step 4\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* Unknown, neither good nor bad\..* NOT CHECKED .* do not pay on it\./);
   const md = renderCheckASellerMarkdown();
   const head = md.slice(0, md.indexOf("## Steps in detail"));
-  assert.ok(head.includes(CHECK_SELLER_PROBE_COMMAND) && head.includes("| resource.url |"));
+  assert.ok(
+    head.includes(CHECK_SELLER_PROBE_COMMAND) && head.includes(CHECK_SELLER_COMMAND) && head.includes("| resource.url |"),
+  );
   assert.ok(md.includes("## Steps in detail"));
   for (const s of CHECK_SELLER_STEPS) assert.ok(md.includes(s), s);
   const checkBlock = md.slice(md.indexOf(`## 2. ${CHECK_SELLER_SECTIONS.checkByUrl.title}`));
