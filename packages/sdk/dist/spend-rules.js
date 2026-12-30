@@ -125,7 +125,7 @@ function normalizeRules(rules) {
             return null;
         perPayee = parsed;
     }
-    let perHost = {};
+    const perHost = {};
     if (rules.perHost !== undefined) {
         const parsed = parseCapsMap(rules.perHost);
         if (parsed === null)

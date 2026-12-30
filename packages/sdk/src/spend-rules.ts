@@ -198,7 +198,7 @@ function normalizeRules(rules: unknown): NormalizedRules | null {
     if (parsed === null) return null;
     perPayee = parsed;
   }
-  let perHost: Record<string, PayeeCaps> = {};
+  const perHost: Record<string, PayeeCaps> = {};
   if (rules.perHost !== undefined) {
     const parsed = parseCapsMap(rules.perHost);
     if (parsed === null) return null;
