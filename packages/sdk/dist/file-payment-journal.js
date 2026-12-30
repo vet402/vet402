@@ -285,6 +285,13 @@ export function createFilePaymentJournal(dir) {
                     await recordLockPauseAfterGet(key);
                 if (stored !== null && stored.nonce !== after)
                     return false;
+                // A damaged file of more than a day reads as no record. It goes first, or the link below would find it there.
+                if (stored === null) {
+                    await dropIfOld(path).catch((error) => {
+                        if (error?.code !== "ENOENT")
+                            throw error;
+                    });
+                }
                 return writeRecordIfLockHeld(path, record, lock, token, stored === null);
             });
         },

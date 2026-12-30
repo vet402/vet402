@@ -271,6 +271,12 @@ export function createFilePaymentJournal(dir: string): SafePayJournal {
         const stored = await get(key);
         if (recordLockPauseAfterGet) await recordLockPauseAfterGet(key);
         if (stored !== null && stored.nonce !== after) return false;
+        // A damaged file of more than a day reads as no record. It goes first, or the link below would find it there.
+        if (stored === null) {
+          await dropIfOld(path).catch((error) => {
+            if ((error as { code?: string } | null)?.code !== "ENOENT") throw error;
+          });
+        }
         return writeRecordIfLockHeld(path, record, lock, token, stored === null);
       });
     },

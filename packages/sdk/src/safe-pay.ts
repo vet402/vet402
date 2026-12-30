@@ -534,6 +534,20 @@ function journalAliasPut(base: SafePayJournal, alias: [string, string], over: (n
   const [keyA, keyB] = alias;
   const paired = new Set([keyA, keyB]);
   const once = conditionalWrites(base);
+  /** Puts `back` where the record with this nonce is. Throws when that record is still there after three tries. */
+  const takeBack = async (key: string, back: SafePayJournalRecord, nonce: string): Promise<void> => {
+    let last: unknown = new Error("payment_journal_unwritable: a record was not taken back");
+    for (let i = 0; i < 3; i += 1) {
+      try {
+        if ((await once!.swap(key, back, nonce)) === true) return;
+        if ((await base.get(key))?.nonce !== nonce) return;
+      } catch (error) {
+        last = error;
+      }
+      if (i < 2) await new Promise((resolve) => { setTimeout(resolve, 10); });
+    }
+    throw last;
+  };
   const conditional: Partial<SafePayJournal> = once === null ? {} : {
     create: async (key, record, after) => {
       if (!paired.has(key)) return once.create(key, record, after);
@@ -545,21 +559,15 @@ function journalAliasPut(base: SafePayJournal, alias: [string, string], over: (n
         written = await once.create(keyB, record, after);
         return written;
       } finally {
-        // Another call has the second key, so the first one gets back what it had. Retries keep a paid fact off the disk.
+        // Another call has the second key, so nothing is signed here and neither key keeps this record. The second one
+        // can have it when the lock of its file was lost right after the write.
         if (!written) {
-          const back = before ?? { ...record, state: "unsigned" };
-          let last: unknown;
-          for (let i = 0; i < 3; i += 1) {
-            try {
-              await once.swap(keyA, back, record.nonce);
-              last = undefined;
-              break;
-            } catch (error) {
-              last = error;
-              if (i < 2) await new Promise((resolve) => { setTimeout(resolve, 10); });
-            }
+          const unsigned: SafePayJournalRecord = { ...record, state: "unsigned" };
+          try {
+            await takeBack(keyA, before ?? unsigned, record.nonce);
+          } finally {
+            await takeBack(keyB, unsigned, record.nonce);
           }
-          if (last !== undefined) throw last;
         }
       }
     },

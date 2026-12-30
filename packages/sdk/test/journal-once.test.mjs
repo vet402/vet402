@@ -217,6 +217,58 @@ test("journal once: safePay retries rollback when swap throws", async () => {
   assert.equal(await files.get(keys[second]), null);
 });
 
+test("journal once: safePay takes both records back when a write says no", async () => {
+  // The first try to put the first key back is refused, or the second key is written and then reported as not written.
+  for (const fault of ["swap says no once", "second written, then no"]) {
+    otherProcess();
+    const { journal: files } = stores();
+    const [first, second] = ["https://seller-a.test/api/data", "https://seller-b.test/api/data"];
+    const w = world({
+      [first]: { verdict: "BLOCK", amount: "10000", payTo: payToOf(0), hash: "9".repeat(64), alternatives: [{ url: second, hash: "9".repeat(64) }] },
+      [second]: { verdict: "ALLOW", amount: "10000", payTo: payToOf(1), hash: "9".repeat(64) },
+    });
+    const keys = {};
+    for (const url of [first, second]) keys[url] = await paymentRequestKey({ network: BASE.network, payer: w.signer.address, resource: url, request: { method: "GET" } });
+    let refusals = 0;
+    const journal = {
+      ...files,
+      create: async (key, record, after) => {
+        if (key !== keys[second]) return files.create(key, record, after);
+        if (fault === "second written, then no") assert.equal(await files.create(key, record, after), true);
+        return false;
+      },
+      swap: async (key, record, nonce) => {
+        if (fault === "swap says no once" && key === keys[first] && refusals === 0) {
+          refusals += 1;
+          return false;
+        }
+        return files.swap(key, record, nonce);
+      },
+    };
+    const result = await safePay(first, undefined, { account: w.signer, fetch: w.fetchImpl, rpcUrl: null, chainCheckMs: 0, maxUsd: 1, paymentJournal: journal });
+    assert.equal(w.seen.eip3009.length, 0, fault);
+    assert.notEqual(result.status, "paid", fault);
+    assert.deepEqual(await files.list(), [], fault);
+  }
+});
+
+test("file journal: a damaged record stops its request for a day, and not longer", async () => {
+  const { root, journal } = stores();
+  const dir = join(root, "payments");
+  const call = await begin(BASE, { journal });
+  const path = pathOf(dir, call.key);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path, "{");
+  await assert.rejects(journal.create(call.key, { nonce: nextNonce() }, null));
+  const old = new Date(Date.now() - 25 * 3600_000);
+  utimesSync(path, old, old);
+  assert.equal(await call.sign(), true);
+  const stored = await journal.get(call.key);
+  assert.equal(stored.nonce, call.nonce);
+  assert.equal(await journal.create(call.key, { ...stored, nonce: nextNonce() }, null), false);
+  assert.equal((await journal.get(call.key)).nonce, call.nonce);
+});
+
 test("journal once: safePay that pays another seller holds both requests, or neither", async () => {
   const [first, second] = ["https://seller-a.test/api/data", "https://seller-b.test/api/data"];
   for (const taken of [null, first, second]) {
