@@ -14,4 +14,4 @@ export const REFUNDS_NOTHING_BACK_QUESTION =
   "What happens if an AI agent pays for an API call and the merchant returns nothing?";
 
 export const REFUNDS_NOTHING_BACK_ANSWER =
-  "It depends on whether the payment settled on chain. If it settled under the exact scheme, the seller has the money, and it comes back only if the seller sends it. If it has not settled, the agent has not been charged yet, but the signed payment can still go through until it expires. Under auth-capture, a hold the seller never captured can be reclaimed by the buyer once the capture deadline passes.";
+  "It depends on whether the payment settled, so check that before the agent signs another one. In the exact scheme's default flow a call that failed on the seller's side is not settled and the agent has not been charged, but the seller can still settle the signed payment until its validBefore time. If an exact payment did settle, even with an empty answer, the seller has the money, and it comes back only if the seller sends it. Under auth-capture the amount can be on hold: the seller can void the hold, and the buyer can reclaim it once the capture deadline passes without a capture.";
