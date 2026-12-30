@@ -53,6 +53,8 @@ async function fresh() {
 }
 
 let tx = 0;
+/** 全部の行の時刻をここから数える。購入は 1 件ごとに 1 ミリ秒ずらす。機械の時計にも、DB が同点の行を返す順番にも左右されない。 */
+const NOW = Date.now();
 async function add(name: string, observatoryId: string, l: Listing, source: string) {
   const db = await database();
   const schema = await import("@/lib/db/schema");
@@ -66,12 +68,12 @@ async function add(name: string, observatoryId: string, l: Listing, source: stri
   } as never);
   const ok = l.probe !== "fail";
   for (const h of [1, 3, 5]) {
-    await db.insert(schema.x402L0Probes).values({ endpointId: observatoryId, probedAt: new Date(Date.now() - h * 3_600_000), verdict: ok ? "pass" : "fail", method: "GET", dialect: "x402v2", httpStatus: ok ? 402 : 500, has402Challenge: ok, acceptsValid: ok, priceConsistent: true, metadataConsistent: true } as never);
+    await db.insert(schema.x402L0Probes).values({ endpointId: observatoryId, probedAt: new Date(NOW - h * 3_600_000), verdict: ok ? "pass" : "fail", method: "GET", dialect: "x402v2", httpStatus: ok ? 402 : 500, has402Challenge: ok, acceptsValid: ok, priceConsistent: true, metadataConsistent: true } as never);
   }
   for (const [network, days] of l.bought) {
     const example = { exampleHash: "ab".repeat(32) };
     await db.insert(schema.x402L1Purchases).values({
-      endpointId: observatoryId, attemptedAt: new Date(Date.now() - days * 86_400_000), status: "settled", httpStatusPaid: 200, payloadNonEmpty: true, settlementVerified: true,
+      endpointId: observatoryId, attemptedAt: new Date(NOW + tx - days * 86_400_000), status: "settled", httpStatusPaid: 200, payloadNonEmpty: true, settlementVerified: true,
       txHash: `0x${(++tx).toString(16).padStart(64, "0")}`, network, payTo: PAY[network].payTo, asset: PAY[network].asset, amountUnits: "2000", spentUnits: "2000",
       l2Schema: l.missingKey ? "mismatch" : "match",
       rawResponseMeta: { contentType: "application/json", l2: { missing: l.missingKey ? ["temp"] : [], reason: l.missingKey ? "missing_keys" : null, declarationHash: "ab".repeat(32), responseHash: "cd".repeat(32), liveOutputExample: example } },
