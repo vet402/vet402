@@ -28,11 +28,12 @@ import {
   type CallFilterActive,
 } from "./call-filter";
 import { deliveredOn, listingDetailsOrEmpty, readDeclaredSchemas, readListingDetails, type DeclaredSchemaReader, type ListingDetailReader } from "./declared-schema-read";
-import { shownCheck, shownOthers, checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
-import { fewerThanLimit, filteredOut, FIND_HOW_TO_USE, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
+import { paidShownCheck, shownCheck, shownOthers, checkedReadCap, checkFindRows, FIND_CHECK_UNREADABLE, FindCheckUnreadableError, readChecks, pickChecked, withoutBlocked, type FindRowsChecker, type RankWithout } from "./find-checks";
+import { fewerThanLimit, filteredOut, FIND_HOW_TO_USE, FIND_HOW_TO_USE_PAY, findQueryForm, guessedFindName, noMatchOf, PAY_FILTER_MESSAGE } from "./find-help";
 import { payFilterMessage } from "./pay-filter-help";
 import {
   parsePayWith,
+  payPickOf,
   rankPayable,
   payWithPublicFields,
   payWithSummary,
@@ -551,8 +552,11 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
         callFilterTop = { ...(callFilter.call ? { call: callFilter.call } : {}), max_usd: callFilter.maxUsd, left_out: out.leftOut, ...(options.shortRule ? { kept: out.kept } : {}) };
       }
     }
-    const picked = checker ? await readChecks(() => pickChecked(options.shortRule && basis === "q" ? async (blocked) => fitInputFirst(input, await rankWithout(blocked)) : rankWithout, cap, checker), deps.checkDeadlineMs) : null;
-    const rankedList = picked ? picked.rows : options.shortRule && basis === "q" ? fitInputFirst(input, ranked!.alternatives) : ranked!.alternatives;
+    // 頼んだ入力（財布の住所など）で並べるのは、無料の答えの語の検索だけ。
+    const askedFor = options.shortRule && basis === "q" ? input : null;
+    const pay = payPickOf(payWith, payRecords, askedFor);
+    const picked = checker ? await readChecks(() => pickChecked(async (blocked) => fitInputFirst(askedFor, await rankWithout(blocked), pay), cap, checker, pay), deps.checkDeadlineMs) : null;
+    const rankedList = picked ? picked.rows : fitInputFirst(askedFor, ranked!.alternatives, pay);
     const excludedBlock = picked ? { excluded_block: picked.excludedBlock, checked_not_shown: picked.notShown } : {};
     if (phraseJob && rankedList.length === 0 && !picked?.excludedBlock) return emptyAnswer(asOf);
     const detailReader: ListingDetailReader | null =
@@ -595,8 +599,9 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
             delivered_rate_pct: pct1(s.delivered30d, judged),
             last_paid_test_at: s.lastAttemptAt,
             ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
+            ...(options.shortRule && detail?.lastDeliveredNetwork ? { last_delivered_network: detail.lastDeliveredNetwork } : {}),
             record_url: recordUrlOf(s.observatoryId),
-            ...(picked ? { check: shownCheck(picked.checks.get(s.observatoryId)!) } : {}),
+            ...(picked ? { check: (options.shortRule ? shownCheck : paidShownCheck)(picked.checks.get(s.observatoryId)!) } : {}),
             ...(options.shortRule ? shownOthers(picked?.checks.get(s.observatoryId)) : {}),
             ...(options.shortRule && basis === "q" ? { match: rowMatches[i]!, ...rowMatchNote(input, s, rowMatches[i]!, queryTerms), ...rowGaps(input, unread, rowMatches[i]!, queryTerms, s.url) } : {}),
             rank: i + 1,
@@ -615,7 +620,7 @@ export async function handleFind(request: Request, deps: FindDeps, options: Find
           };
         }),
         ...(rankedList.length > 0
-          ? { how_to_use: FIND_HOW_TO_USE }
+          ? { how_to_use: payWith ? FIND_HOW_TO_USE_PAY : FIND_HOW_TO_USE }
           : { no_match: noMatchOf({ again: options.shortRule === true, q: basis === "q" ? input : null, terms: queryTerms, filtered: options.shortRule ? filteredOut({ payWith: payWith !== null, fit: fitCount, otherFilters: discovery.options.filterActive }) : payWith !== null || discovery.options.filterActive, blocked: picked?.excludedBlock }) }),
         ...untested,
         ...excludedBlock,

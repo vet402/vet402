@@ -40,8 +40,10 @@ const CHECK_BATCH_ANSWER_KEYS = [
   "method",
   "not_in_catalog",
   "recommendation",
+  "listing_recommendation",
   "reason_codes",
   "verified_terms",
+  "other_network_delivery",
   "verified_pay_to_by_network",
   "pay_to_flags",
   "evidence_age",
@@ -299,7 +301,7 @@ async function loadCheckEntry(
 }
 
 export type CheckBatchItemResult =
-  | ({ index: number } & CheckBatchAnswerFields & { listing_recommendation?: CheckBatchAnswerFields["recommendation"]; terms_match?: string; terms_reason_codes?: string[] })
+  | ({ index: number } & CheckBatchAnswerFields & { terms_match?: string; terms_reason_codes?: string[] })
   | { index: number; error: string };
 
 export type BatchItemManualListOverride = {
@@ -322,7 +324,7 @@ function itemFromLoaded(
 ): CheckBatchItemResult {
   if (loaded.kind === "fail") return { index, error: loaded.error };
   const basis = manualOverride?.fields ?? loaded.fields;
-  const row = { index, ...basis } as { index: number } & CheckBatchAnswerFields & Pick<CheckSellerOutput, "recommendation" | "reason_codes" | "verified_terms" | "verified_pay_to_by_network">;
+  const row = { index, ...basis } as { index: number } & CheckBatchAnswerFields & Pick<CheckSellerOutput, "recommendation" | "listing_recommendation" | "reason_codes" | "verified_terms" | "verified_pay_to_by_network">;
   if (wantsTerms && acceptRaw !== null) {
     const terms = batchItemTermsMatch(loaded.decision, acceptRaw, statesOffer);
     // presign・MCP check と同じ関数。名簿で BLOCK になった要素は BLOCK のまま。

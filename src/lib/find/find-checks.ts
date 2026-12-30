@@ -10,9 +10,12 @@ import { othersOf, type Others30d } from "@/lib/answer-summary/others";
 import { decide, type DecisionResult } from "@/lib/decision/decide";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { applyManualListAfterCache, decidePayerWithManualList, listWalletsForCatalogSeller, ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
+import { withNetworkCap } from "@/lib/answer-summary/network-cap";
+import { recordNetworkOf, scopeToNetwork } from "@/lib/decision/network-terms";
 import type { SellerFacts } from "@/lib/decision/types";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
-import { resolveForRoute } from "@/lib/resolve/lookup";
+import { canonicalNetworkId } from "@/lib/observatory/chains";
+import { resolveForRoute, type EndpointRef } from "@/lib/resolve/lookup";
 import type { FindListing } from "@/lib/find/reads";
 
 /** BLOCK を外しても limit の数を返せるように、余分に判定する候補の数。 */
@@ -21,15 +24,17 @@ const MAX_ROUNDS = 3;
 const NEXT_NAMED = 2;
 
 /** others は判定の facts から写した値で、check の欄には出さない（shownCheck が外す）。 */
-export type FindCheck = { recommendation: "ALLOW" | "WARN" | "BLOCK" | null; reason_codes: string[]; checked_at: string | null; others?: Others30d | null };
+export type FindCheck = { recommendation: "ALLOW" | "WARN" | "BLOCK" | null; reason_codes: string[]; checked_at: string | null; others?: Others30d | null; newest_delivery_network?: string | null };
 
 /** 行に載せる check の欄。 */
 export const shownCheck = ({ others: _others, ...check }: FindCheck): Omit<FindCheck, "others"> => check;
+/** 有料の find の形は変えない（網の欄を出さない）。 */
+export const paidShownCheck = ({ newest_delivery_network: _network, ...check }: FindCheck) => shownCheck(check);
 /** 行に載せる、ほかの財布の数。無料の答えだけ。 */
 export const shownOthers = (c: FindCheck | undefined): { others_30d?: Others30d } => (c?.others ? { others_30d: c.others } : {});
 type Row = Pick<FindListing, "observatoryId" | "url" | "method" | "network">;
-/** 出品の id → check の答え。 */
-export type FindRowsChecker = (rows: readonly Row[]) => Promise<Map<string, FindCheck>>;
+/** 出品の id → check の答え。payNetwork は、呼び手が払うと名指しした網（pay_network）。 */
+export type FindRowsChecker = (rows: readonly Row[], payNetwork?: string | null) => Promise<Map<string, FindCheck>>;
 
 const NO_ANSWER: FindCheck = { recommendation: null, reason_codes: [], checked_at: null };
 
@@ -87,10 +92,13 @@ export async function shareRead(key: string, read: () => Promise<FindCheck>, ms:
   return started;
 }
 
-const answerOf = (d: DecisionResult): FindCheck => ({ recommendation: d.recommendation, reason_codes: [...d.reason_codes], checked_at: d.scoredAt, others: othersOf(d.facts) });
+const answerOf = (d: DecisionResult): FindCheck => ({ recommendation: d.recommendation, newest_delivery_network: recordNetworkOf(d), reason_codes: [...d.reason_codes], checked_at: d.scoredAt, others: othersOf(d.facts) });
+
+/** 止める強さ。判定の無い物は ALLOW と同じに置き、別の掲載の ALLOW で判定が付く事を無くす。 */
+const severity = (c: FindCheck): number => (c.recommendation === "BLOCK" ? 2 : c.recommendation === "WARN" ? 1 : 0);
 
 /** 読めない時は投げる（判定を見ていない相手を、見たように薦めない）。 */
-export const checkFindRows: FindRowsChecker = async (rows) => {
+export const checkFindRows: FindRowsChecker = async (rows, payNetwork = null) => {
   const session = new ManualListLookupSession();
   const decideListing = (observatoryId: string, payeeId: string | null) =>
     decidePayerWithManualList(
@@ -99,40 +107,47 @@ export const checkFindRows: FindRowsChecker = async (rows) => {
       { apiKeyId: undefined, resource: { payee_id: payeeId }, session },
     );
   const answers = await Promise.all(
-    rows.map(async (row): Promise<[string, FindCheck]> => [row.observatoryId, await shareRead(JSON.stringify([row.observatoryId, row.url, row.method ?? null, row.network ?? null]), async () => {
+    rows.map(async (row): Promise<[string, FindCheck]> => [row.observatoryId, await shareRead(JSON.stringify([row.observatoryId, row.url, row.method ?? null, row.network ?? null, payNetwork]), async () => {
       // 行の id の判定は、URL の解決と並べて先に読む。check が選ぶ出品が別の id の時だけ、その id で読み直す。
-      const [{ result }, ofRow] = await Promise.all([
-        resolveForRoute(row.url, {
-          ...(row.method ? { method: row.method.toUpperCase() } : {}),
-          ...(row.network ? { network: row.network } : {}),
-          skipDomainEndpointsOnResourceHit: true,
-        }),
-        decideListing(row.observatoryId, null),
-      ]);
+      const listed = (network: string | undefined) =>
+        resolveForRoute(row.url, { ...(row.method ? { method: row.method.toUpperCase() } : {}), ...(network ? { network } : {}), skipDomainEndpointsOnResourceHit: true });
+      const paysElsewhere = payNetwork !== null && canonicalNetworkId(row.network ?? "") !== payNetwork;
+      const [{ result }, ofRow, onPayNetwork] = await Promise.all([listed(row.network ?? undefined), decideListing(row.observatoryId, null), paysElsewhere ? listed(payNetwork) : null]);
       const resource = result.resource;
       if (!resource) return NO_ANSWER;
-      const id = resource.observatory_id;
-      const decision = id === row.observatoryId ? ofRow : await decideListing(id, resource.payee_id);
-      if (!decision) return NO_ANSWER;
-      // check と同じ受取先の全部（カタログの受取先と pay_to_flags を含む）で、名簿をもう一度見る。
-      const final = await applyManualListAfterCache(
-        { decide, manualListSession: session },
-        resource,
-        { role: "payer", observatoryId: id, callerMaterial: null, skipScore: true, operatorBlacklist: true },
-        decision,
-        session,
-        [],
-        listWalletsForCatalogSeller(resource, decision, decision),
-      );
-      if (!final) return NO_ANSWER;
-      const l1 = (final.facts as SellerFacts).l1;
-      const adjusted = await withProtectEvidence({
-        canonicalUrl: resource.canonical_url,
-        recommendation: final.recommendation,
-        reason_codes: final.reason_codes,
-        delivery: { delivered: l1.n_delivered, paid_attempts: l1.n_attempts, result_unseen: final.l1_result_unseen ?? 0 },
-      });
-      return { ...answerOf(final), ...(adjusted ? { recommendation: adjusted.recommendation, reason_codes: adjusted.reason_codes } : {}) };
+      const own = await answerFor(resource);
+      // 払う網に同じ URL の別の掲載がある時、check?network= はその掲載で答える。厳しい方を採る（この行の判定より上げない）。
+      const twin = onPayNetwork?.result.resource;
+      if (!twin || twin.observatory_id === resource.observatory_id) return own;
+      const there = await answerFor(twin);
+      return severity(there) > severity(own) ? { ...own, recommendation: there.recommendation, reason_codes: there.reason_codes } : own;
+
+      async function answerFor(resource: EndpointRef): Promise<FindCheck> {
+        const id = resource.observatory_id;
+        const decision = id === row.observatoryId ? ofRow : await decideListing(id, resource.payee_id);
+        if (!decision) return NO_ANSWER;
+        // check と同じ受取先の全部（カタログの受取先と pay_to_flags を含む）で、名簿をもう一度見る。
+        const final = await applyManualListAfterCache(
+          { decide, manualListSession: session },
+          resource,
+          { role: "payer", observatoryId: id, callerMaterial: null, skipScore: true, operatorBlacklist: true },
+          decision,
+          session,
+          [],
+          listWalletsForCatalogSeller(resource, decision, decision),
+        );
+        if (!final) return NO_ANSWER;
+        const l1 = (final.facts as SellerFacts).l1;
+        const adjusted = await withProtectEvidence({
+          canonicalUrl: resource.canonical_url,
+          recommendation: final.recommendation,
+          reason_codes: final.reason_codes,
+          delivery: { delivered: l1.n_delivered, paid_attempts: l1.n_attempts, result_unseen: final.l1_result_unseen ?? 0 },
+        });
+        const said = { ...answerOf(final), ...(adjusted ? { recommendation: adjusted.recommendation, reason_codes: adjusted.reason_codes } : {}) };
+        const { recommendation, reason_codes } = withNetworkCap({ ...said, reasons: [] }, scopeToNetwork(final, payNetwork), payNetwork, final.scoredAt);
+        return { ...said, recommendation, reason_codes };
+      }
     })]),
   );
   return new Map(answers);
@@ -142,13 +157,19 @@ export type PickedRows = { rows: FindListing[]; checks: Map<string, FindCheck>; 
 /** BLOCK の出品を除いた候補の順位。同じ URL は 1 行に畳むので、除いた後に付け直すと、別の method・網の健全な出品が代わりに出る。 */
 export type RankWithout = (blocked: ReadonlySet<string>) => Promise<readonly FindListing[]> | readonly FindListing[];
 
-/** 上位 cap 件が全部 BLOCK でなくなるまで（MAX_ROUNDS 回まで）判定し、ALLOW の後ろに WARN と答えの無い物を置く。判定していない行は返さない。 */
-export async function pickChecked(rankWithout: RankWithout, cap: number, check: FindRowsChecker): Promise<PickedRows> {
+/** 払う網を名指しした探し方。deliveredHere は、その網（と資産）で届いた記録のある行。takesInput は、頼んだ入力を取ると読める行。 */
+export type PayPick = { network: string; deliveredHere: (row: FindListing) => boolean; takesInput: (row: FindListing) => boolean };
+
+/**
+ * 上位 cap 件が全部 BLOCK でなくなるまで（MAX_ROUNDS 回まで）判定し、ALLOW の後ろに WARN と答えの無い物を置く。判定していない行は返さない。
+ * 払う網の名指しがある時は、その網で届いた行 → 頼んだ入力を取る行 → 判定の語、の順に並べる（別の網の配達しか無い行の判定は、その網では WARN なので）。
+ */
+export async function pickChecked(rankWithout: RankWithout, cap: number, check: FindRowsChecker, pay: PayPick | null = null): Promise<PickedRows> {
   const checks = new Map<string, FindCheck>();
   const blocked = new Set<string>();
   const allowed = (r: FindListing) => checks.get(r.observatoryId)?.recommendation === "ALLOW";
   const read = async (batch: readonly FindListing[]) => {
-    const answers = await check(batch);
+    const answers = await check(batch, pay?.network ?? null);
     for (const row of batch) {
       const answer = answers.get(row.observatoryId) ?? NO_ANSWER;
       checks.set(row.observatoryId, answer);
@@ -172,7 +193,8 @@ export async function pickChecked(rankWithout: RankWithout, cap: number, check: 
     if (blocked.size > before) ranked = await rankWithout(blocked);
   }
   const kept = ranked.filter((r) => checks.has(r.observatoryId));
-  const ordered = [...kept.filter(allowed), ...kept.filter((r) => !allowed(r))];
+  const place = (r: FindListing) => (pay && !pay.deliveredHere(r) ? 4 : 0) + (pay && !pay.takesInput(r) ? 2 : 0) + (allowed(r) ? 0 : 1);
+  const ordered = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((n) => kept.filter((r) => place(r) === n));
   // 判定して BLOCK でなかったのに、件数の上限で載らなかった物。WARN が後ろに回って落ちた事も分かるように数える。
   const left = (want: FindCheck["recommendation"]) => ordered.slice(cap).filter((r) => checks.get(r.observatoryId)!.recommendation === want).length;
   const shown = new Set(ordered.slice(0, cap).map((r) => r.observatoryId));

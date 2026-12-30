@@ -57,6 +57,7 @@ import { rowsOf } from "@/lib/settlements/upsert";
 import { toIsoUtc } from "@/lib/util/iso-utc";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { paytoChangeSignalsOf, type PaytoChangeSignals } from "./payto-change";
+import { networkTermsOf, type NetworkTerms } from "./network-terms";
 import type { Dialect, Evidence, L2Status, OfferStability, SellerFacts, VerifiedPayTo, VerifiedTerms } from "./types";
 import {
   endpointIdInSql,
@@ -1020,6 +1021,8 @@ export type SellerFactsLoaded = {
   l1Timeline?: L1Timeline;
   /** 2026-09-29 監査 5 周目: 最後に配達を確かめた購入の条件（応答の verified_terms）。無ければ null。 */
   verifiedTerms?: VerifiedTerms | null;
+  /** 2026-12-30: 網ごとの、最後に届いた購入（新しい順）。公開の答えには出さない。 */
+  termsByNetwork?: NetworkTerms[];
   /** 2026-11-22: 配達を確かめた受取先を網ごとに（応答の verified_pay_to_by_network・verifiedPayToByNetworkOf）。無ければ []。 */
   verifiedPayToByNetwork?: VerifiedPayTo[];
   /** 2026-09-29.3: L2 を決めた応答の Content-Type（l2ContentTypeOf）。L2 の evidence の content_type。 */
@@ -1470,16 +1473,21 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
       ORDER BY attempted_at DESC LIMIT 1
     ) la ON true
   `);
+  // 網ごとの最新を、新しい順に。先頭が verified_terms（網を問わない最新）。2026-12-30: 網を指定した問いは、その網の行を使う（network-terms.ts）。
   const verifiedTermsP = db.execute(sql`
-    SELECT tx_hash, pay_to, asset, amount_units, network, attempted_at::text AS attempted_at,
-           endpoint_id::text AS endpoint_id,
-           (raw_response_meta->>'protocol' = 'mpp' OR network = ${TEMPO_MAINNET_NETWORK}) AS is_mpp
-    FROM x402_l1_purchases
-    WHERE ${purchaseEp("x402_l1_purchases")}
-      AND ${sql.raw(DELIVERED_ROW_SQL)}
-      AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
-      AND pay_to IS NOT NULL AND asset IS NOT NULL AND amount_units IS NOT NULL AND network IS NOT NULL
-    ORDER BY attempted_at DESC LIMIT 1
+    SELECT tx_hash, pay_to, asset, amount_units, network, attempted_at, endpoint_id, is_mpp FROM (
+      SELECT DISTINCT ON (network)
+             tx_hash, pay_to, asset, amount_units, network, attempted_at::text AS attempted_at, attempted_at AS attempted_ts,
+             endpoint_id::text AS endpoint_id,
+             (raw_response_meta->>'protocol' = 'mpp' OR network = ${TEMPO_MAINNET_NETWORK}) AS is_mpp
+      FROM x402_l1_purchases
+      WHERE ${purchaseEp("x402_l1_purchases")}
+        AND ${sql.raw(DELIVERED_ROW_SQL)}
+        AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
+        AND pay_to IS NOT NULL AND asset IS NOT NULL AND amount_units IS NOT NULL AND network IS NOT NULL
+      ORDER BY network, attempted_at DESC
+    ) latest
+    ORDER BY attempted_ts DESC
   `);
   const listedPayToKey = ep.pay_to && /^0x/i.test(ep.pay_to) ? ep.pay_to.toLowerCase() : (ep.pay_to ?? null);
   const verifiedPayToP = db.execute(sql`
@@ -1627,6 +1635,10 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
 
   const lastSigned = lastAttemptSigned;
   const verifiedTerms = verifiedTermsOf(rowsOf<Record<string, unknown>>(verifiedTermsRows)[0] ?? null);
+  const termsByNetwork = networkTermsOf(rowsOf<Record<string, unknown>>(verifiedTermsRows), (r) => ({
+    terms: verifiedTermsOf(r),
+    at: toIsoUtc(typeof r.attempted_at === "string" ? r.attempted_at : null),
+  }));
   const verifiedPayToByNetwork = verifiedPayToByNetworkOf(rowsOf<Record<string, unknown>>(verifiedPayToRows));
 
   let verifiedPayeeWallets = new Set<string>();
@@ -1722,6 +1734,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
     ),
     l1Timeline,
     verifiedTerms,
+    termsByNetwork,
     verifiedPayToByNetwork,
     l2ContentType: l2ContentTypeOf(purchases, facts, lastDeliveryOutsideWindow, assembleOut.l2SourceDelivery ?? null),
     l2PurchaseId: l2PurchaseIdOf(purchases, lastDeliveryOutsideWindow, assembleOut.l2SourceDelivery ?? null),

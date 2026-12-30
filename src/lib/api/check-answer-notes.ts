@@ -36,10 +36,10 @@ export const CHECK_WATCH_HINT = `A free key watches up to ${FREE_PLAN_SELLER_CHA
 type Purchase = { attempted_at: string };
 const second = (at: string | null | undefined): number => Math.floor(Date.parse(at ?? "") / 1000);
 
-/** 新しい順に並ぶ行から、先頭と、最後に届いた購入。 */
-export function shortPurchases<T extends Purchase>(rows: readonly T[], lastDeliveredAt: string | null | undefined): T[] {
-  const at = rows.findIndex((r) => second(r.attempted_at) === second(lastDeliveredAt));
-  return rows.filter((_, i) => i === 0 || i === at);
+/** 新しい順に並ぶ行から、先頭と、最後に届いた購入。網を指定した答えでは、条件の元の購入も。 */
+export function shortPurchases<T extends Purchase>(rows: readonly T[], ...deliveredAt: (string | null | undefined)[]): T[] {
+  const at = deliveredAt.map((d) => rows.findIndex((r) => second(r.attempted_at) === second(d)));
+  return rows.filter((_, i) => i === 0 || at.includes(i));
 }
 
 /** 有料の check の答え。無料の答えだけの欄を外し、これまでの形のまま返す。 */
@@ -69,7 +69,9 @@ export function withoutOthers<T extends object>(out: T): T {
 
 /** 元の答えは共有の控えに載るので、書き換えずに写しを返す。 */
 export function withShortNotes<T extends object>(out: T): T {
-  const { call_with, note, delivery, related_listings, watch, l1_purchases, evidence_age, next_action } = out as {
+  const { call_with, note, delivery, related_listings, watch, l1_purchases, evidence_age, next_action, other_network_delivery, verified_terms } = out as {
+    other_network_delivery?: unknown;
+    verified_terms?: { verified_at: string } | null;
     next_action?: unknown;
     delivery?: object | null;
     related_listings?: { about: string }[];
@@ -87,7 +89,7 @@ export function withShortNotes<T extends object>(out: T): T {
     ...(note === OUTPUT_TEXT.notInCatalog ? { note: CHECK_NO_RECORD_NOTE } : {}),
     ...(delivery ? { delivery: without(delivery, ["not_delivered"]) } : {}),
     ...(related_listings ? { related_listings: related_listings.map((r, i) => (i === 0 ? r : { ...r, about: r.about.replace(` ${RELATED_UNCHANGED}`, "") })) } : {}),
-    ...(l1_purchases ? { l1_purchases: shortPurchases(l1_purchases, evidence_age?.last_delivered_at) } : {}),
+    ...(l1_purchases ? { l1_purchases: shortPurchases(l1_purchases, evidence_age?.last_delivered_at, ...(other_network_delivery ? [verified_terms?.verified_at] : [])) } : {}),
     ...(call_with?.note === undefined ? {} : { call_with: { ...namedUnmarked(call_with as CallWith), note: CHECK_CALL_WITH_NOTE } }),
     ...(watch ? { watch: { ...shortWatch, hint: CHECK_WATCH_HINT } } : {}),
   };

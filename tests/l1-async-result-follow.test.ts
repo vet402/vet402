@@ -537,13 +537,18 @@ test("スイッチ off: 判定の数と理由の文が origin/main と同じ。�
   assert.deepEqual(got.decisions, expected.decisions);
   // 2026-12-24.3 で足した新しい語だけは main の写しに無い。それ以外の語の文は 1 文字も変わらない。
   // 2026-12-27.2 で受取先の変化の数え方を変えたので、その 2 語の文は名指しで外し、今の文を下で固定する。
-  const { l2_conform_binary_media: addedCode, payto_changed_unverified: unverified, payto_changed_declared: declared, l2_example_mismatch: exampleKeys, ...reasonTextBefore } =
+  const { l2_conform_binary_media: addedCode, payto_changed_unverified: unverified, payto_changed_declared: declared, l2_example_mismatch: exampleKeys, network_not_delivered: namedNetwork, ...reasonTextBefore } =
     got.texts.reasonText;
   assert.equal(typeof addedCode, "string");
   // 2026-12-30.1 で足した語も main の写しに無い。
   assert.equal(
     exampleKeys,
     "Each missing key comes from the output example of the seller's 402, and neither that 402 nor the catalog marks it as required.",
+  );
+  // 2026-12-30.2 で足した語も同じ。
+  assert.equal(
+    namedNetwork,
+    "vet402 has no delivered purchase on the network you named in the last 30 days, and the last delivery was on another network.",
   );
   const { payto_changed_unverified: _u, payto_changed_declared: _d, ...reasonTextOnMain } = expected.texts.reasonText;
   assert.deepEqual(reasonTextBefore, reasonTextOnMain);

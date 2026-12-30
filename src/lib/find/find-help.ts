@@ -42,6 +42,9 @@ export const FIND_HOW_TO_USE =
   ` ${OTHERS_NOTE}` +
   " delivered_30d counts every chain. To check a row first, send its url, call_with.method and network to /api/v1/check. The id in record_url is no resource_id.";
 
+/** 払う網を名指しした答え。行の check はその網の答えなので、確かめる時もその網を送る。 */
+export const FIND_HOW_TO_USE_PAY = FIND_HOW_TO_USE.replace("send its url, call_with.method and network to", "send its url, call_with.method and pay_with.network as network to");
+
 /** 語を減らせば探し直せる 0 件の言い方。合わなかったのは語の全部で、片方の仕事の売り手がいないとは言わない。 */
 export const NONE_FITS_ALL_WORDS =
   "vet402 found no listing that fits all of these words together and delivered at least 80% of its paid tests in the last 30 days.";

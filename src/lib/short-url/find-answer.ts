@@ -21,6 +21,7 @@ export type FindRow = {
   delivered_30d: number;
   paid_attempts_30d: number;
   last_delivered_at?: string;
+  last_delivered_network?: string;
   last_paid_test_at: string | null;
   record_url: string;
   check?: { recommendation: "ALLOW" | "WARN" | "BLOCK" | null };
@@ -28,6 +29,8 @@ export type FindRow = {
 };
 export type FindJson = {
   alternatives: FindRow[];
+  /** 払う網を名指しした答えだけ。行の check はその網の答えなので、確かめる URL もその網で組む。 */
+  pay_with?: { network: string };
   words_not_used?: string[];
   fewer_than_limit?: string;
   no_match?: { reason: string; closest_jobs: string[] };
@@ -98,15 +101,15 @@ function checkUrlOf(url: string | null, method: string | null, network: string |
   return `${SITE_URL}/api/v1/check?url=${value(url)}&method=${method}&network=${value(canonicalNetworkId(network))}`;
 }
 
-function rowLines(r: FindRow, rank: number): string[] {
+function rowLines(r: FindRow, rank: number, payNetwork: string | null): string[] {
   const url = shownSellerUrl(r.url);
   const method = r.call_with.method;
   // 網の名前も目録の文字なので、知っている網だけを名前で出す。
   const chain = r.network === null ? "a network the listing does not name" : isKnownNetworkFilterInput(r.network) ? publicChainLabel(r.network) : "a network vet402 has no name for";
   const price = r.price_usd === null ? `No USD price listed, on ${chain}` : `${usd(r.price_usd)} on ${chain}`;
   const last = day(r.last_delivered_at);
-  const when = last ? `Last delivered ${last}` : `Last paid test ${day(r.last_paid_test_at) ?? "not known"}`;
-  const check = checkUrlOf(url, method, r.network);
+  const when = last ? `Last delivered ${last}${r.last_delivered_network ? ` on ${isKnownNetworkFilterInput(r.last_delivered_network) ? publicChainLabel(r.last_delivered_network) : "a network vet402 has no name for"}` : ""}` : `Last paid test ${day(r.last_paid_test_at) ?? "not known"}`;
+  const check = checkUrlOf(url, method, payNetwork ?? r.network);
   return [
     `${rank}. ${method ?? "Method not known,"} ${url ?? "address not shown here, see url in the JSON"}`,
     `   Last check: ${r.check?.recommendation ?? "NO VERDICT"}. ${price}. ${when}. ${r.delivered_30d} of ${r.paid_attempts_30d} paid tests delivered in 30 days`,
@@ -156,7 +159,7 @@ export function shortFindText(body: FindJson, words: string, dropped: boolean): 
     `${rows.length} ${rows.length === 1 ? "seller" : "sellers"} for this job, best first. Each delivered to vet402 in the last 30 days. This list is no clearance to pay.`,
     ...(split ? [splitJobsText(split)] : []),
     ...(unused ? [`${unused} A seller below may not cover them, so read seller_description in the JSON before you choose one.`] : []),
-    ...rows.flatMap((r, i) => rowLines(r, i + 1)),
+    ...rows.flatMap((r, i) => rowLines(r, i + 1, body.pay_with?.network ?? null)),
     ...(rows.some((r) => r.delivered_30d < r.paid_attempts_30d) ? [FIND_COUNT_NOTE] : []),
     ...FIND_BEFORE_PAYING,
     ...(body.fewer_than_limit ? [body.fewer_than_limit] : []),

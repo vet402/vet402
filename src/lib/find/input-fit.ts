@@ -31,12 +31,11 @@ export function takesAskedInput(q: string, s: Shown): boolean {
   return asked === null || asked.takes.test(textOf(s));
 }
 
-/** 順位の中の並びは保ち、頼んだ入力を取ると読めない行を後ろへ。 */
-export function fitInputFirst<T extends Shown>(q: string | null, rows: readonly T[]): T[] {
+/** 順位の中の並びは保ち、頼んだ入力を取ると読めない行を後ろへ。払う網の名指しがある時は、その網で届いた行をさらに先に。 */
+export function fitInputFirst<T extends Shown>(q: string | null, rows: readonly T[], pay: { deliveredHere: (row: T) => boolean } | null = null): T[] {
   const asked = q === null ? null : askedInput(q);
-  if (asked === null) return [...rows];
-  const takes = (s: T) => asked.takes.test(textOf(s));
-  return [...rows.filter(takes), ...rows.filter((s) => !takes(s))];
+  const place = (s: T) => (pay && !pay.deliveredHere(s) ? 2 : 0) + (asked && !asked.takes.test(textOf(s)) ? 1 : 0);
+  return [0, 1, 2, 3].flatMap((n) => rows.filter((s) => place(s) === n));
 }
 
 export function inputNote(q: string, s: Shown): string | null {

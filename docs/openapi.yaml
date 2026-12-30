@@ -376,13 +376,10 @@ paths:
 
         **Message form changed 2026-09-05 (S-6).** Every signed message now
         opens with `vet402.com — <purpose>` and carries a `domain: vet402.com`
-        line, so the wallet's signing view shows which site is asking; the
-        `issued` line states its own `(valid 10 minutes)`; and the last line
-        says what the signature does and that it moves no funds. Signatures
-        over the pre-2026-09-05 form are still accepted until
-        **2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);
-        after that they are refused with `signature_message_legacy_expired`
-        rather than a bare `signature_mismatch`. Always fetch the current
+        line. The `issued` line states its own `(valid 10 minutes)`, and the last
+        line says what the signature does and that it moves no funds. The form
+        before that is refused since 2026-09-21 with
+        `signature_message_legacy_expired`. Always fetch the current
         message from the GET preview instead of building it locally.
       security: []
       parameters:
@@ -1179,13 +1176,10 @@ paths:
 
         **Message form changed 2026-09-05 (S-6).** Every signed message now
         opens with `vet402.com — <purpose>` and carries a `domain: vet402.com`
-        line, so the wallet's signing view shows which site is asking; the
-        `issued` line states its own `(valid 10 minutes)`; and the last line
-        says what the signature does and that it moves no funds. Signatures
-        over the pre-2026-09-05 form are still accepted until
-        **2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);
-        after that they are refused with `signature_message_legacy_expired`
-        rather than a bare `signature_mismatch`. Always fetch the current
+        line. The `issued` line states its own `(valid 10 minutes)`, and the last
+        line says what the signature does and that it moves no funds. The form
+        before that is refused since 2026-09-21 with
+        `signature_message_legacy_expired`. Always fetch the current
         message from the GET preview instead of building it locally.
         v0 contributions are NEVER folded into published verdicts — the public
         register remains computed from vet402's own probes until the weighted
@@ -3303,7 +3297,7 @@ paths:
         For a POST URL put "method":"POST" there. Each accept has scheme, network, amount (maxAmountRequired in x402 v1), asset and payTo.
         The listing is found by `url`, else the 402's `resource.url`, else the first `accepts[].resource`.
         The 402's own resource URL can name an internal host, so pass `url` when you know the URL you called.
-        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are.
+        listing_recommendation is the verdict on the record. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are. A WARN with network_not_delivered whose listing_recommendation is ALLOW gets the offer code too.
         The verdict, `verified_terms`, `verified_pay_to_by_network` and `rules_version`
         come from the same cached read as `GET /api/v1/check` when the payee is on no list. When the payee is on the operator-wide
         block list, or on the block list of the key's account, vet402 decides again with that block applied: `recommendation` is
@@ -3324,6 +3318,7 @@ paths:
         - `price_unverified` (ask): vet402 could not compare the amount, or the asset is not the one on record.
         - `evidence_unavailable` (ask): the offer could not be read and shows no other difference, or the record has no terms to compare it with.
         - `resource_uncatalogued` (ask): vet402 has no listing for this URL, so terms_match is null.
+        With `network`, the answer is about the offers on that chain, and an offer on another chain does not make it ALLOW.
         `offer_mismatch` is for a stop word, for a chain where vet402 has a delivery to another payTo, or for another asset on
         the chain of the record. `offer_not_checked` is for the rest: vet402 has not compared the offer, and that is no sign
         against the seller.
@@ -3495,6 +3490,7 @@ paths:
                       that already says not to pay or to hold the payment is kept.
                   spending_halted: { type: boolean, nullable: true, description: "true: vet402's own test purchases are paused, or it could not read that. No sign against the seller." }
                   verified_terms: { type: object, nullable: true }
+                  other_network_delivery: { $ref: "#/components/schemas/OtherNetworkDelivery" }
                   verified_pay_to_by_network: { type: array, items: { type: object } }
                   x402_version: { type: integer, enum: [1, 2], nullable: true }
                   accepts:
@@ -3511,6 +3507,7 @@ paths:
                         pay_to: { type: string, nullable: true }
                         terms_match: { type: boolean, nullable: true }
                         reason_codes: { type: array, items: { type: string } }
+                        recommendation: { type: string, enum: [BLOCK], description: Present when vet402 answers BLOCK for this URL on the network of this offer. terms_match is then false. Do not pay this offer. reason_codes holds what differs from the record, or the BLOCK reasons of that network such as l0_fail when nothing differs. }
                   matching_accepts: { type: array, items: { type: integer } }
                   terms_note: { type: string }
                   evidence_age: { type: object, nullable: true }
@@ -3567,8 +3564,8 @@ paths:
         the same comparison as `accepts[]` of `POST /api/v1/check/presign`.
         An entry states a whole offer when it has `payment_requirements`, or the five fields `pay_to`, `amount`, `asset`,
         `network` and `scheme`. For those entries,
-        listing_recommendation is the verdict on the record, the same as GET /api/v1/check. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are.
-        Other entries have no `listing_recommendation`, and their `recommendation` is the verdict on the record.
+        listing_recommendation is the verdict on the record. recommendation is about the offer you sent: when that verdict is ALLOW and no offer matches the record, recommendation is WARN. reason_codes then has offer_mismatch when an offer differs from the record, or offer_not_checked when vet402 could not compare any of them. WARN, BLOCK and null stay as they are. A WARN with network_not_delivered whose listing_recommendation is ALLOW gets the offer code too.
+        Other entries have no `listing_recommendation`, and their `recommendation` is the verdict on the record, unless `reason_codes` has network_not_delivered.
         When an API key is present, each element's declared pay_to or payment_requirements.payTo
         is checked against that key's manual list the same way as `POST /api/v1/check/presign`.
         Duplicate `url`, `method` and listing network tuples are read once. Billing counts
@@ -3700,6 +3697,7 @@ paths:
                             recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
                             reason_codes: { type: array, items: { type: string } }
                             verified_terms: { type: object, nullable: true }
+                            other_network_delivery: { $ref: "#/components/schemas/OtherNetworkDelivery" }
                             verified_pay_to_by_network: { type: array, items: { type: object } }
                             evidence_age: { type: object, nullable: true }
                             rules_version: { type: string }
@@ -4237,7 +4235,7 @@ paths:
                   searched_as:
                     type: array
                     items: { type: string }
-                    description: The uses vet402 searched for when q names them in other words. Email verification is read as email check.
+                    description: Uses searched when q names them in other words. Email verification is read as email check.
                   searched_as_note: { type: string }
                   more_sellers_note: { type: string }
                   more_sellers_urls: { type: array, items: { type: string }, description: The next sellers without a verdict. }
@@ -4327,13 +4325,15 @@ paths:
                         delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent with one decimal." }
                         last_paid_test_at: { type: string, format: date-time, nullable: true }
                         last_delivered_at: { type: string, format: date-time, description: "The newest delivered paid test. Left out when it could not be read." }
+                        last_delivered_network: { type: string }
                         record_url: { type: string, format: uri }
                         check:
                           type: object
-                          description: The GET /api/v1/check answer for this row. It is the one for this url, call_with.method and network, and the same decision code runs in both. On WARN, hold the payment and ask a person. Rows with WARN come after rows with ALLOW. checked_at is up to 5 minutes before as_of.
+                          description: The GET /api/v1/check answer for this row. It is the one for this url, call_with.method and network, and the same decision code runs in both. On WARN, hold the payment and ask a person. Rows with WARN come after rows with ALLOW. With pay_network, rows that delivered on that network come first. checked_at is up to 5 minutes before as_of.
                           required: [recommendation, reason_codes, checked_at]
                           properties:
                             recommendation: { type: string, nullable: true, enum: [ALLOW, WARN] }
+                            newest_delivery_network: { type: string, nullable: true }
                             reason_codes:
                               type: array
                               items: { type: string }
@@ -6691,10 +6691,10 @@ paths:
           description: |
             Optional CAIP-2 or published slug. When several listings share the same
             URL and method, chooses the active row on that chain, the same way as
-            `GET /api/v1/check`. If that chain has no active listing, the resource is
-            omitted (the decision route then answers recommendation null and
-            network_unmatched true). Omitting `network` prefers active Base before
-            the pick order. Invalid values are 400 `invalid_network`.
+            `GET /api/v1/check`. If that chain has no active listing and another chain
+            has one, `resource` is that other listing and `network_unmatched` is true.
+            The decision route with the same `network` then answers recommendation null.
+            Omitting `network` prefers active Base before the pick order. Invalid values are 400 `invalid_network`.
       responses:
         "200":
           description: Canonical objects for the query. Which keys are present depends on `query.kind`.
@@ -7836,13 +7836,10 @@ paths:
 
         **Message form changed 2026-09-05 (S-6).** Every signed message now
         opens with `vet402.com — <purpose>` and carries a `domain: vet402.com`
-        line, so the wallet's signing view shows which site is asking; the
-        `issued` line states its own `(valid 10 minutes)`; and the last line
-        says what the signature does and that it moves no funds. Signatures
-        over the pre-2026-09-05 form are still accepted until
-        **2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);
-        after that they are refused with `signature_message_legacy_expired`
-        rather than a bare `signature_mismatch`. Always fetch the current
+        line. The `issued` line states its own `(valid 10 minutes)`, and the last
+        line says what the signature does and that it moves no funds. The form
+        before that is refused since 2026-09-21 with
+        `signature_message_legacy_expired`. Always fetch the current
         message from the GET preview instead of building it locally.
       security: []
       requestBody:
@@ -9225,13 +9222,10 @@ paths:
 
         **Message form changed 2026-09-05 (S-6).** Every signed message now
         opens with `vet402.com — <purpose>` and carries a `domain: vet402.com`
-        line, so the wallet's signing view shows which site is asking; the
-        `issued` line states its own `(valid 10 minutes)`; and the last line
-        says what the signature does and that it moves no funds. Signatures
-        over the pre-2026-09-05 form are still accepted until
-        **2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);
-        after that they are refused with `signature_message_legacy_expired`
-        rather than a bare `signature_mismatch`. Always fetch the current
+        line. The `issued` line states its own `(valid 10 minutes)`, and the last
+        line says what the signature does and that it moves no funds. The form
+        before that is refused since 2026-09-21 with
+        `signature_message_legacy_expired`. Always fetch the current
         message from the GET preview instead of building it locally.
       parameters:
         - name: wallet
@@ -9539,13 +9533,10 @@ paths:
 
         **Message form changed 2026-09-05 (S-6).** Every signed message now
         opens with `vet402.com — <purpose>` and carries a `domain: vet402.com`
-        line, so the wallet's signing view shows which site is asking; the
-        `issued` line states its own `(valid 10 minutes)`; and the last line
-        says what the signature does and that it moves no funds. Signatures
-        over the pre-2026-09-05 form are still accepted until
-        **2026-09-21T00:00:00Z** (the response carries `legacy_message: true`);
-        after that they are refused with `signature_message_legacy_expired`
-        rather than a bare `signature_mismatch`. Always fetch the current
+        line. The `issued` line states its own `(valid 10 minutes)`, and the last
+        line says what the signature does and that it moves no funds. The form
+        before that is refused since 2026-09-21 with
+        `signature_message_legacy_expired`. Always fetch the current
         message from the GET preview instead of building it locally.
       security: []
       parameters:
@@ -12802,6 +12793,8 @@ components:
           type: object
           nullable: true
           description: "pay_to, amount, decimals, asset, network and scheme of the last delivered purchase. amount is in vet402's 6-decimal unit. Multiply amount by 10^12 on BNB Chain and by 10 on Stellar before comparing it with the amount in a 402. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user. asset_symbol and amount_decimal give the same amount as a name and a decimal number, for assets vet402 can name."
+        listing_recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
+        other_network_delivery: { $ref: "#/components/schemas/OtherNetworkDelivery" }
         listed_terms:
           type: object
           description: >-
@@ -13104,7 +13097,7 @@ components:
           type: string
           enum: [ALLOW, WARN]
           description: The highest recommendation this age allows, which is no verdict by itself.
-        waived_by_caller: { type: boolean, description: true when the caller asked vet402 to decide without a delivered purchase. }
+        waived_by_caller: { type: boolean, description: true when the caller asked to decide without a delivered purchase. }
         fresh_within_days: { type: integer, description: "Days a delivery reads as fresh (7)." }
         stale_after_days: { type: integer, description: "Days after which a delivery is stale and caps at WARN (30)." }
         awaiting_confirmation:
@@ -13125,12 +13118,12 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-30.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-30.2. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
         it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).
-      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_example_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
+      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_example_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, network_not_delivered, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
       x-vet402-patterns: ["^l0_unverified_[a-z0-9_]{1,40}$", "^(settlements|funder_index|erc8004)_unavailable$"]
 
     IgnoredQuery:
@@ -13201,6 +13194,21 @@ components:
         spending_limit_note: { type: string, description: Present with spending_limit. How to set a limit. }
         ignored_query: { $ref: "#/components/schemas/IgnoredQuery" }
 
+    OtherNetworkDelivery:
+      type: object
+      description: >-
+        Since 2026-12-30. You named a network or a listing id, and the newest delivery was on another network.
+        verified_terms then holds the last purchase on your network from the last 30 days, or null.
+        With no network named, it is present when the newest delivery was on another network where vet402 answers
+        WARN or BLOCK for this URL. verified_terms then covers the network of this listing, and note says that verdict.
+      required: [network, network_name, delivered_at, record_url, note]
+      properties:
+        network: { type: string }
+        network_name: { type: string }
+        delivered_at: { type: string, format: date-time }
+        record_url: { type: string, nullable: true }
+        note: { type: string }
+
     DecisionResult:
       type: object
       description: >-
@@ -13236,7 +13244,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-30.1 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-30.2 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -13367,10 +13375,17 @@ components:
             payto_changed_unverified, a WARN, until a purchase delivers to
             the pay_to in use now. A delivery on another network does not
             count, and a listing with no delivery on its network is not
-            compared this way. A failure where no money moved is at most a
-            WARN (l1_never_delivered when nothing was ever delivered). When
-            no result came back and it is not yet known whether money moved
-            (an empty 2xx with no settlement linked, a receipt still
+            compared this way. Since rules 2026-12-30.2, when you name a
+            network, vet402 has no delivered purchase of the listing on it
+            in the last 30 days, and the last delivery was on another
+            network, an ALLOW is given as a WARN with network_not_delivered,
+            and listing_recommendation keeps the verdict on the record. In a
+            seller search the network you name is pay_network. A request
+            that names no network, or that passes allow_without_l1=true, is
+            not changed this way. A failure where no money moved is at most
+            a WARN (l1_never_delivered when nothing was ever delivered).
+            When no result came back and it is not yet known whether money
+            moved (an empty 2xx with no settlement linked, a receipt still
             awaiting on-chain verification, or a signed attempt that failed
             less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes
             it a WARN, never an ALLOW, until it settles. l1_latest_failed
@@ -13528,6 +13543,8 @@ components:
             scheme: { type: string, enum: [exact, charge], description: "exact for x402, charge for MPP (Tempo)." }
             protocol: { type: string, enum: [x402, mpp] }
             verified_at: { type: string, format: date-time, description: "When that purchase was made (ISO 8601 UTC)." }
+        listing_recommendation: { type: string, enum: [ALLOW, WARN, BLOCK], nullable: true }
+        other_network_delivery: { $ref: "#/components/schemas/OtherNetworkDelivery" }
         verified_pay_to_by_network:
           type: array
           items: { $ref: "#/components/schemas/VerifiedPayTo" }
@@ -14334,6 +14351,7 @@ components:
             matched_method: { type: string, description: The method the catalog lists this URL under. }
             requested_method: { type: string, description: "The `method` of the query, upper case." }
             resource: { $ref: "#/components/schemas/EndpointRef" }
+        network_unmatched: { type: boolean, enum: [true], description: The named network has no active listing of this URL. resource is a listing on another network. }
         exact_match: { type: boolean, enum: [false] }
         note: { type: string }
         settlement_not_found:

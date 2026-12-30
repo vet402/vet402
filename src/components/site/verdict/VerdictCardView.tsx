@@ -135,6 +135,11 @@ export function VerdictCardView({
             ) : null}
           </dd>
         </div>
+        {!data.terms && data.lastDeliveredElsewhere ? (
+          <p className="text-[0.75rem] text-brand-lift" data-testid="verdict-other-network">
+            {`vet402 shows no purchase terms${data.askedNetwork ? ` for ${data.askedNetwork}` : ""} here. Its newest delivery was on ${data.lastDeliveredElsewhere}.`}
+          </p>
+        ) : null}
         {data.terms ? (
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0" data-testid="verdict-terms">
@@ -151,7 +156,7 @@ export function VerdictCardView({
               <dt className="text-brand-lift">Amount</dt>
               <dd className="min-w-0 text-right font-mono text-[0.8125rem] text-brand-deep">{data.terms.amount}</dd>
               <dd className="basis-full text-[0.7rem] text-brand-lift">
-                Recipient, network, and amount of the last delivered purchase.
+                Recipient, network, and amount of the last delivered purchase{data.lastDeliveredElsewhere ? ` on ${data.terms.network}` : ""}.
               </dd>
             </div>
           </>

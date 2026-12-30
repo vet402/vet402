@@ -124,20 +124,24 @@ const SURFACES: Surface[] = [
       "l0_sibling_reading_note",
       // 2026-12-26: network で名指しされたチェーンに出品が無い 200 だけが持つ（SDK 0.15.0 が読む）。
       "network_unmatched",
+      // 2026-12-30: network で名指しした網と違う網に、もっと新しい配達がある 200 だけが持つ。
+      "other_network_delivery",
+      // 2026-12-30.2: 網の決まりで ALLOW を WARN にして出した 200 だけが持つ、記録の判定。
+      "listing_recommendation",
     ],
     pendingImpl: {
       "packages/sdk/src/index.ts": {
-        fields: ["l1_basis", "reasons", "evidence_age", "refunds", "pay_to_flags", "l1_result_unseen", "l0_sibling_reading_note"],
+        fields: ["l1_basis", "reasons", "evidence_age", "refunds", "pay_to_flags", "l1_result_unseen", "l0_sibling_reading_note", "other_network_delivery", "listing_recommendation"],
         why: "SDK は凍結中（2026-09-29）。応答の未知のキーは型に無いだけで実行時はそのまま透過する（reason_codes も文字列のまま通す）。凍結が解けたら型に足してこの例外を消す。inputShapeHash は 2026-12-06 に SDK 0.10.9 の型へ足した。",
       },
       "packages/mcp-server/src/api-client.ts": {
-        fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network", "pay_to_flags", "l1_result_unseen", "l0_sibling_reading_note"],
+        fields: ["l1_basis", "verified_terms", "reasons", "evidence_age", "verified_pay_to_by_network", "pay_to_flags", "l1_result_unseen", "l0_sibling_reading_note", "other_network_delivery", "listing_recommendation"],
         why: "2026-09-29.2 の判定規則の変更は src/lib/decision の担当範囲で、MCP の型は別担当。実行時は応答をそのまま受ける。型に足したらこの例外を消す。",
       },
     },
     internalImpl: {
       "src/lib/decision/decide.ts": {
-        fields: ["catalog_pay_to"],
+        fields: ["catalog_pay_to", "terms_by_network"],
         why: "decide() の戻りだけ。REST/MCP/SDK の公開応答は presentDecision が除外する。protect 登録照合の内部材料。",
       },
     },
@@ -395,11 +399,12 @@ const SURFACES: Surface[] = [
       ["src/lib/resolve/lookup.ts", ["ResolveResult"]],
       ["packages/sdk/src/index.ts", ["ResolveResult"]],
     ],
-    fields: ["query", "resource", "endpoints", "payees", "settlement", "settlement_not_found", "not_found", "method_fallback", "exact_match", "note", "disclaimer"],
+    fields: ["query", "resource", "endpoints", "payees", "settlement", "settlement_not_found", "not_found", "method_fallback", "network_unmatched", "exact_match", "note", "disclaimer"],
     pendingImpl: {
       "packages/sdk/src/index.ts": {
         // 2026-12-16: method_fallback も同じ扱い（SDK の判定は resource だけを読み、method_fallback では払わない）。
-        fields: ["not_found", "method_fallback", "exact_match", "note"],
+        // 2026-12-30: network_unmatched も同じ扱い（SDK は decision の network_unmatched を読んで止まる）。
+        fields: ["not_found", "method_fallback", "network_unmatched", "exact_match", "note"],
         why:
           "2026-09-29 再監査（DX）でサーバに not_found を足したが、packages/sdk は Tokyo の審査中で凍結。" +
           "SDK の resolve は JSON をそのまま返すので実行時には届く。凍結が解けたら型に足してここを消す",

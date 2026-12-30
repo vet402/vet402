@@ -120,6 +120,9 @@
 //   2026-12-30.1（402 の見本のキー）: 欠けたキーが 402 の見本にあるだけで、schema の required が無いとき、
 //     l2_example_mismatch を添えて WARN（BLOCK にしない）。見本は必須の印ではない。必須の印のあるキーが 1 つでも欠けて
 //     いれば BLOCK のまま（l2-check.ts missingKeysOnlyInExample）。版の門は rules-version.ts の l2ExampleMismatchAt。
+//   2026-12-30.2（名指しの網）: 網を名指しした問いで、その網の配達が 30 日の中に無く、最後の配達が別の網の物の時、ALLOW を
+//     WARN・network_not_delivered にして出す。この式は変えない（答えを組み立てる answer-summary/network-cap.ts で下げる）。
+//     allow_without_l1=true の問いでは下げない。
 //   BLOCK if l0 = fail ∨ paid_undelivered_seller_side_since_delivery ≥ 2
 //            ∨ (l2 = mismatch ∧ missing_keys ≠ ∅ ∧ 見本だけのキーでない) ∨ wash_dominated ∨ operator_blacklist
 //   WARN  if l0 = unverified ∨ L1 の証拠なし／古い（オプトイン無し）∨ 結論なし（l1_inconclusive）

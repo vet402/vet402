@@ -40,6 +40,7 @@ import { evidenceAgeOf, explainReasons, type EvidenceAge, type ReasonExplanation
 import { isSpendingHalted } from "@/lib/observatory/kill-switch";
 import { assertEvidenceContract, vet402Evidence } from "./evidence";
 import type { BuyerFacts, Evidence, Freshness, NotAttemptedReason, SellerFacts, VerifiedPayTo, VerifiedTerms } from "./types";
+import type { NetworkTerms, OtherNetworkDelivery } from "./network-terms";
 import type { CallerPolicy } from "./caller-policy";
 import type { VerdictAlternative } from "@/lib/alternatives/types";
 import { payToFlagsForPayer, type PayToFlag } from "@/lib/payto-flags/ofac-sdn";
@@ -106,6 +107,15 @@ export type DecisionResult = {
    * Not sent on REST/MCP/SDK public responses (presentDecision omits it). Payment uses verified_terms.
    */
   catalog_pay_to: string | null;
+  /**
+   * 2026-12-30: 網ごとの、最後に届いた購入（role=payer・新しい順・サーバの中だけ。presentDecision が外す）。
+   * 網か出品の id を指定した問いは、ここからその網の条件を選ぶ（network-terms.ts）。前の形で保存した判定には無い。
+   */
+  terms_by_network?: NetworkTerms[];
+  /** 2026-12-30: 網を名指しした問いで、もっと新しい配達が別の網にある時だけ（/decision の route が付ける）。 */
+  other_network_delivery?: OtherNetworkDelivery;
+  /** 記録の判定。網を名指しした問いで、その網の配達が無い ALLOW を WARN にして出した時だけ載る（2026-12-30.2）。 */
+  listing_recommendation?: Recommendation | null;
   /**
    * 2026-11-22: vet402 が払って配達を確かめた受取先を網ごとに（role=payer・(network, pay_to) ごとに最新・新しい順・最大 10）。
    * 受け取った 402 の network と payTo の組がここに無ければ、その網の受取先は vet402 が確かめていない。
@@ -181,8 +191,9 @@ export const DECISION_SCORE_NOTE =
  * キャッシュと冪等の保存は score 付きの全体で持ち、配る直前にここを通す。
  */
 export function presentDecision<T extends DecisionResult>(result: T, opts: { includeScore: boolean }): T {
-  const { catalog_pay_to: _catalog, ...withoutCatalog } = result;
+  const { catalog_pay_to: _catalog, terms_by_network: _byNetwork, ...withoutCatalog } = result;
   void _catalog;
+  void _byNetwork;
   if (opts.includeScore) return withoutCatalog as T;
   const { score: _omit, ...rest } = withoutCatalog;
   void _omit;
@@ -207,6 +218,8 @@ export type BuildInput =
       notAttemptedReason?: NotAttemptedReason | null;
       /** 最後に配達を確かめた購入の条件（seller-facts verifiedTermsOf）。省略は null。 */
       verifiedTerms?: VerifiedTerms | null;
+      /** 2026-12-30: 網ごとの最後の購入（seller-facts termsByNetwork）。 */
+      termsByNetwork?: NetworkTerms[];
       /** 2026-11-22: 配達を確かめた受取先を網ごとに（seller-facts verifiedPayToByNetworkOf）。省略は []。 */
       verifiedPayToByNetwork?: VerifiedPayTo[];
       /** 2026-09-29.3: L2 を決めた応答の Content-Type（seller-facts l2ContentTypeOf）。省略時は evidence に載せない。 */
@@ -306,6 +319,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
       ...base,
       role: "payer",
       payer: null,
+      ...(input.termsByNetwork?.length ? { terms_by_network: input.termsByNetwork } : {}),
       recommendation: d.recommendation,
       reason_codes: d.reason_codes,
       reasons,
@@ -564,6 +578,7 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
         registry,
         notAttemptedReason: notAttemptedReasonOf(halt.halted, loaded.lastAttempt.status),
         verifiedTerms: loaded.verifiedTerms ?? null,
+        termsByNetwork: loaded.termsByNetwork,
         verifiedPayToByNetwork: loaded.verifiedPayToByNetwork ?? [],
         l2ContentType: loaded.l2ContentType,
         l2PurchaseId: loaded.l2PurchaseId,

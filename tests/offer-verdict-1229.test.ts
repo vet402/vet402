@@ -205,7 +205,8 @@ const NINE: [name: string, accept: typeof good, record: object, fit: "match" | "
   ["額が高い", bad.amount, {}, "mismatch"],
   ["同じ網で資産が違う", bad.asset, {}, "mismatch"],
   ["ほかの網で、確かめた受取先が別にある", onPolygon, { verified_pay_to_by_network: [at(BASE, PAY_TO), at(POLYGON, OTHER)] }, "mismatch"],
-  ["届いた購入の無い網", onPolygon, {}, "not_checked", "it shows no delivered purchase on that network now"],
+  // 網ごとの購入を読めた答え（読めない時は、無いとは言わない。check-named-network-1230 が見る）。
+  ["届いた購入の無い網", onPolygon, { terms_by_network: [{ network: BASE, delivered_at: TERMS.verified_at, observatory_id: "00000000-0000-4000-8000-000000000001", terms: TERMS }] }, "not_checked", "it shows no delivered purchase on that network now"],
   ["Hedera の額", { ...good, network: "hedera:mainnet", asset: "0.0.0", payTo: "0.0.5" }, HEDERA, "not_checked", "it cannot compare amounts on Hedera or XRPL"],
   ["条件の記録が無い", good, { verified_terms: null, verified_pay_to_by_network: [] }, "not_checked", "it has no terms on record to compare"],
   ["額を比べられない", { ...onPolygon, asset: OTHER }, { verified_pay_to_by_network: [at(BASE, PAY_TO), at(POLYGON, PAY_TO)] }, "not_checked", "it cannot compare the price"],

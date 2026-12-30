@@ -54,6 +54,7 @@ export const LAYER_ROWS = {
   offer_drifting: r("terms", "by_effect"),
   payto_changed_unverified: r("terms", "by_effect"),
   payto_changed_declared: r("terms", null),
+  network_not_delivered: r("terms", "by_effect"),
   wash_dominated: r("terms", "by_effect"),
   dialect_mismatch: r("terms", "by_effect"),
   data_thin: r("terms", "by_effect"),

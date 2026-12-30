@@ -42,6 +42,9 @@ import { filterListedAlternatives } from "@/lib/api/check-seller-manual-list";
 import type { CheckSellerDeps } from "@/lib/mcp/check-seller-deps";
 import { errorBody } from "@/lib/api/error-body";
 import { ignoredQuery } from "@/lib/api/ignored-query";
+import { withNetworkCap } from "@/lib/answer-summary/network-cap";
+import { twinOfDecision } from "@/lib/decision/twin-hold";
+import { evidenceAgeOnNetwork, scopeToNetwork, type TwinVerdict } from "@/lib/decision/network-terms";
 import { DECISION_QUERY, payLead, spendingLimitLead, suggestDecisionQuery } from "@/lib/decision/pay-lead";
 
 export { DECISION_KEYLESS_LIMIT };
@@ -341,14 +344,16 @@ async function executeResourceDecisionGet(
   const jsonDecision = async (result: DecisionResult): Promise<NextResponse> => {
     // F19: alternatives never break the decision; any failure answers []. Unconfirmed candidates are decided
     // for at most ALTERNATIVE_CONFIRM_BUDGET_MS (2026-12-07: the first answer used to be [] every time).
+    // 候補は、呼び手に見せる判定で引く（聞かれた網で届いていない ALLOW は WARN として出る）。
+    const shown = onNamedNetwork(result, await twinOf(result));
     let alternatives: DecisionResult["alternatives"] = [];
-    if (roleRaw === "payer" && wantsVerdictAlternatives(result.recommendation)) {
+    if (roleRaw === "payer" && wantsVerdictAlternatives(shown.recommendation)) {
       try {
         const facts = result.facts as SellerFacts | undefined;
         const index = await getVerdictAlternativesIndexCached(getDb());
         const picks = await settledVerdictAlternativePicksOf(
           {
-            recommendation: result.recommendation,
+            recommendation: shown.recommendation,
             observatoryId: result.subject?.observatory_id ?? null,
             resourceUrl: result.subject?.canonical_url ?? "",
             declarationHash: facts?.l2?.declaration_hash ?? null,
@@ -372,7 +377,7 @@ async function executeResourceDecisionGet(
       }
     }
     // inputShapeHash: a decision stored before 2026-12-06 has no key. null, never missing.
-    const body: DecisionResult = { ...result, alternatives, inputShapeHash: result.inputShapeHash ?? null };
+    const body: DecisionResult = { ...shown, alternatives, inputShapeHash: result.inputShapeHash ?? null };
     return NextResponse.json(
       withLead(await attachVerdictReceipt(withCallerPolicy(body), decisionReceiptSignInput(body, {
         resourceId,
@@ -386,6 +391,22 @@ async function executeResourceDecisionGet(
 
   const networkParsed = parseListingNetworkQuery(params.get("network"));
   if (!networkParsed.ok) return fail(caller, 400, "invalid_network");
+
+  /**
+   * 網を名指しした問いには、その網の購入の条件だけを渡す。保存するのは絞る前の判定（名簿の照合が全部の受取先を見る）。
+   * 前の形で保存した判定の再送も、ここを通るので別の網の条件は出ない。
+   */
+  const onNamedNetwork = (result: DecisionResult, hold: { own: string; twin: TwinVerdict } | null): DecisionResult => {
+    const named = networkParsed.pickOpts.network ?? hold?.own;
+    if (!named || result.role !== "payer") return result;
+    const scope = scopeToNetwork(result, named, hold?.twin);
+    const own = { ...result, evidence_age: evidenceAgeOnNetwork(result.evidence_age, scope.other), verified_terms: scope.terms, ...(scope.other ? { other_network_delivery: scope.other } : {}) };
+    // allow_without_l1=true は「配達の記録が無くても判定する」という呼び手の指定なので、その網の配達が無い事では下げない。
+    return allowWithoutL1 ? own : withNetworkCap(own, scope, networkParsed.pickOpts.network, result.scoredAt);
+  };
+  /** 網の指定が無く、最後に買った網がこの掲載の網でない時だけ、その網の同じ URL の掲載の判定を読む（check と同じ決まり）。読めなければ null。 */
+  const twinOf = async (result: DecisionResult) =>
+    networkParsed.pickOpts.network ? null : twinOfDecision(resourceId, result, async () => (await getResourceWithNetwork(resourceId))?.network ?? null, { apiKeyId, session: manualListSession });
 
   const idemKey = request.headers.get("idempotency-key");
   const idemParts = { resourceId, role: roleRaw, payerId, callerPolicy, allowWithoutL1, callerDialect: dialectRaw };

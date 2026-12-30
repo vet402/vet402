@@ -2,6 +2,8 @@
 // JudgmentShardRow、BuildJudgmentDeps、buildJudgment、buildJudgmentShard を export する。
 // 入口: JudgmentShardRow、BuildJudgmentDeps、buildJudgment、buildJudgmentShard。
 // ============================================================
+import { scopeToNetwork } from "@/lib/decision/network-terms";
+import { twinOfDecision } from "@/lib/decision/twin-hold";
 import { sql } from "drizzle-orm";
 import { decide, presentDecision } from "@/lib/decision/decide";
 import { ManualListLookupSession, decidePayerWithManualList } from "@/lib/decision/manual-list-enforce";
@@ -57,7 +59,10 @@ export async function buildJudgment(
     },
   );
   if (!result) return null;
-  return toPublicJudgment(presentDecision(result, { includeScore: false }), day);
+  // 網を聞かない答えなので、最後に買った網の別の掲載が WARN・BLOCK なら、この掲載の網の条件だけにする（/decision と同じ）。
+  const hold = await twinOfDecision(resourceId, result, async () => loaded.network, { session: deps.manualListSession }, deps.decide);
+  const said = hold ? { ...result, verified_terms: scopeToNetwork(result, hold.own, hold.twin).terms } : result;
+  return toPublicJudgment(presentDecision(said, { includeScore: false }), day);
 }
 
 export async function buildJudgmentShard(prefix: string): Promise<JudgmentShardRow[]> {

@@ -23,6 +23,8 @@ import { withNetworkUnmatchedNext } from "@/lib/answer-summary/network-unmatched
 import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/other-methods";
 import { byCloseness, isCloseListing, isTemplateListing, otherMethodNextStep, readCloseListings, RELATED_LISTINGS_MAX, relatedDeliveredOnHost, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
 import { listedPriceOf, listedTermsOf } from "@/lib/answer-summary/listed-terms";
+import { withNetworkCap } from "@/lib/answer-summary/network-cap";
+import { evidenceAgeOnNetwork, scopeToNetwork, twinHold } from "@/lib/decision/network-terms";
 import { notDeliveredOf } from "@/lib/answer-summary/attempts";
 import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
@@ -53,6 +55,7 @@ import {
 } from "@/lib/find/find-discovery-query";
 import { jobOf, matchWordsOf, moreSellers, phraseJobOf, redactFindInput, searchedAs, unreadWordsOf, wordsInNoRow, WORDS_NOT_USED } from "@/lib/find/terms";
 import {
+  payPickOf,
   rankPayable,
   parsePayWith,
   payWithPublicFields,
@@ -121,7 +124,7 @@ import { withReadableTerms } from "@/lib/answer-summary/check-terms";
 import { amountUnreadable } from "@/lib/answer-summary/amount";
 import { beforePaySummary, sentOfferFit, type BeforePayInput } from "@/lib/answer-summary/before-pay";
 import { termsDecisionForCheckOutput } from "@/lib/api/terms-decision";
-import { withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
+import { takesOfferReason, withSentOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { FULL_ENTRY, type McpEntry } from "@/lib/mcp/entries";
 import { unusedLimit, withToolContract } from "@/lib/mcp/register";
 import { checkConcordiumAgent, isConcordiumAgent } from "./concordium";
@@ -988,6 +991,12 @@ export async function checkSellerBundle(
       near.siblingWallets,
     );
   }
+  // 網か出品の id を指定した問いには、その網の購入の条件だけ。別の網の配達は other_network_delivery に分ける（2026-12-30）。
+  // 指定が無くても、最後に買った網の掲載が ALLOW でなければ、この掲載の網の条件だけにする（その網の条件で払わせない）。
+  const twin = input.network || pinned ? null : twinHold(decision, listingNetwork, (await sameResource).listings);
+  const askedNetwork = input.network ?? (pinned || twin ? listingNetwork : undefined);
+  const scope = scopeToNetwork(decision, askedNetwork, twin);
+  const vt = scope.terms;
   const sellerRegistration = trustLayerStructuredNextActionEnabled()
     ? (deps.sellerProtectRegistrationForRequest ??
       (await loadSellerProtectRegistration(protectRegistryLoader(deps as McpDeps))))
@@ -996,7 +1005,7 @@ export async function checkSellerBundle(
     ? listingRegistrationMaterialForCheck({
         inputUrl: input.url,
         canonicalUrl: resource.canonical_url,
-        verifiedTermsPayTo: decision.verified_terms?.pay_to,
+        verifiedTermsPayTo: vt?.pay_to,
         catalogPayTo,
       })
     : null;
@@ -1008,9 +1017,8 @@ export async function checkSellerBundle(
     ? protectSupportedFromListingRegistration(listingRegistrationStatus)
     : false;
   const facts = decision.facts as SellerFacts;
-  const vt = decision.verified_terms;
-  // 確かめた条件が無い答えだけ、目録の条件を添える。名指しの網があれば、その網の条件。
-  const listedTerms = vt ? null : listedTermsOf((await details)?.get(resource.observatory_id)?.terms, input.network);
+  // 確かめた条件が無い答えだけ、目録の条件を添える。聞かれた網があれば、その網の条件。
+  const listedTerms = vt ? null : listedTermsOf((await details)?.get(resource.observatory_id)?.terms, askedNetwork);
   // 目録の別の網の受取先は decide が見ていないので、答えに載せる前に同じ名簿で見る。
   const known = new Set((decision.pay_to_flags ?? []).map((f) => f.pay_to));
   const payToFlags = [...(decision.pay_to_flags ?? []), ...payToFlagsOf([listedTerms?.pay_to]).filter((f) => !known.has(f.pay_to))];
@@ -1046,8 +1054,9 @@ export async function checkSellerBundle(
       ...fields,
       amountUsd: funnelProtectAmountUsd,
     });
+  // 候補は、呼び手に見せる判定（聞かれた網で届いていなければ WARN）で引く。
   const altBundle = await alternativesForCheck(deps, {
-    recommendation: decision.recommendation,
+    recommendation: withNetworkCap(decision, scope, input.network, decision.scoredAt).recommendation,
     observatoryId: resource.observatory_id,
     canonicalUrl: resource.canonical_url,
     declarationHash: facts?.l2?.declaration_hash ?? null,
@@ -1063,7 +1072,7 @@ export async function checkSellerBundle(
   // 聞かれた網で届いた数。delivered は、この掲載で買った全部の網の合計。読めなければ欄ごと無い。
   const byNetwork = input.network ? (await details)?.get(resource.observatory_id)?.deliveredByNetwork : undefined;
   const out = {
-    evidence_age: decision.evidence_age ?? null,
+    evidence_age: evidenceAgeOnNetwork(decision.evidence_age ?? null, scope.other),
     canonical_url: resource.canonical_url,
     method: resource.method,
     not_in_catalog: false,
@@ -1103,6 +1112,7 @@ export async function checkSellerBundle(
           verified_at: vt.verified_at,
         }
       : null,
+    ...(scope.other ? { other_network_delivery: scope.other } : {}),
     ...(listedTerms ? { listed_terms: listedTerms } : {}),
     // 2026-11-22: 広げて返さず 1 欄ずつ写す（schemas の strict と同じ欄だけ）。
     verified_pay_to_by_network: (decision.verified_pay_to_by_network ?? []).map((v) => ({
@@ -1164,7 +1174,7 @@ export async function checkSellerBundle(
     ? await relatedAfterDecision(deps, await relatedDeliveredOnHost(deps, resource.canonical_url))
     : { related: [], siblingWallets: [] };
   withRelatedListings(out, [...(await sameResource).related, ...onHost.related.slice(0, 1)].slice(0, RELATED_LISTINGS_MAX));
-  emitUsageNetwork(deps, usageNetworkFromSellerVerdict(vt, purchases, listingNetwork));
+  emitUsageNetwork(deps, usageNetworkFromSellerVerdict(decision.verified_terms, purchases, listingNetwork));
   const { listWalletsForCatalogSeller } = await import("@/lib/decision/manual-list-enforce");
   const listWallets = listWalletsForCatalogSeller(resource, decision, out);
   const siblingWallets = [...(await sameResource).siblingWallets, ...onHost.siblingWallets];
@@ -1192,6 +1202,21 @@ export async function checkSellerBundle(
       }),
     );
     withProtect = { ...out, protect_evidence: adjusted.protect_evidence } as unknown as CheckSellerOutput;
+  }
+  const capped = withNetworkCap(withProtect, scope, input.network, decision.scoredAt);
+  if (capped !== withProtect) {
+    withProtect = {
+      ...capped,
+      ...checkNextFields({
+        recommendation: flagged ? "BLOCK" : capped.recommendation,
+        notInCatalog: false,
+        url: resource.canonical_url,
+        protectSupported: protectSupportedSeller,
+        listingRegistrationStatus,
+        legacyNext: flagged ? PAY_TO_FLAG_STEP : verdictNextStep("ALLOW", capped.reason_codes, null),
+        verifiedAmount: null,
+      }),
+    } as CheckSellerOutput;
   }
   // 判定と文には触らず、呼び方の欄を 1 つ足すだけ。大きさの調整（fitBudget）の後に足し、既存の行を押し出さない。
   const callWith = callWithFromDeclaration(
@@ -1749,11 +1774,12 @@ export async function findSellers(
   // 払える案内は配達の実績がある出品だけを返す（未購入の出品は accepts を照合しても実績が無い）。
   // 用途の仕事は広く読んで判定を通すので、件数はここで切る。
   const untestedRead = payWith ? [] : pathRegex ? fitInputFirst(shown, untestedPool).slice(0, FIND_UNTESTED_MAX) : fitInputFirst(shown, untestedPool);
+  const pay = payPickOf(payWith, payRecords, shown);
   // 売り手の候補と、未購入の出品の両方を、check と同じ判定に通す（どちらも BLOCK は出さない）。
   const [picked, untestedChecks] = deps.checkFindRows
-    ? await readChecks(() => Promise.all([pickChecked(async (blocked) => fitInputFirst(shown, await rankWithout(blocked)), limit, deps.checkFindRows!), deps.checkFindRows!(untestedRead)]))
+    ? await readChecks(() => Promise.all([pickChecked(async (blocked) => fitInputFirst(shown, await rankWithout(blocked), pay), limit, deps.checkFindRows!, pay), deps.checkFindRows!(untestedRead)]))
     : [null, null];
-  const chosen = picked ? picked.rows : fitInputFirst(shown, ranked!.alternatives);
+  const chosen = picked ? picked.rows : fitInputFirst(shown, ranked!.alternatives, pay);
   const untested = untestedRead.filter((s) => untestedChecks?.get(s.observatoryId)?.recommendation !== "BLOCK");
   const excludedBlock = picked ? { excluded_block: picked.excludedBlock + untestedRead.length - untested.length, checked_not_shown: picked.notShown } : {};
 
@@ -1779,6 +1805,7 @@ export async function findSellers(
       wilson_lower_bound: wilson,
       last_attempt_at: s.lastAttemptAt,
       ...(detail?.lastDeliveredAt ? { last_delivered_at: detail.lastDeliveredAt } : {}),
+      ...(detail?.lastDeliveredNetwork ? { last_delivered_network: detail.lastDeliveredNetwork } : {}),
       record_url: recordUrlOf(s.observatoryId),
       ...(picked ? { check: shownCheck(picked.checks.get(s.observatoryId)!), ...shownOthers(picked.checks.get(s.observatoryId)) } : {}),
       call_with: includeSellerText ? (details === null ? callWithUnreadable(s) : namedUnmarked(callWithFor(s, detail?.declared))) : callWithoutSellerText(s),
@@ -1836,7 +1863,7 @@ export async function findSellers(
               query: shown,
               topSellerUrl: sellers[0]?.url ?? null,
               topSellerMethod: chosen[0]?.method?.toUpperCase() ?? null,
-              topSellerNetwork: chosen[0]?.network ?? null,
+              topSellerNetwork: payWith?.network ?? chosen[0]?.network ?? null,
             }),
           }
         : {}),
@@ -2013,7 +2040,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         const otherMethods = await otherMethodVerdicts(read, deps, { url, method: args.method?.toUpperCase() ?? null, network: parsedNet.pickOpts.network }, (input) => checkSeller({ ...deps, captureUsageNetwork: undefined }, input));
         const seller = withNetworkUnmatchedNext(withOtherMethods(read, otherMethods), sent.network);
         // 条件の記録が無い ALLOW だけ、掲載の受取先も読む（presign・batch と同じ比べ方。答えには出さない）。読めない時は比べていない扱いにして、主の答えを返す。
-        const listed = sent.network && sent.pay_to && read.recommendation === "ALLOW" && read.verified_terms === null ? await termsDecisionForCheckOutput(deps, url, args.method?.toUpperCase() ?? null, read, {}, parsedNet.pickOpts.network).catch(() => null) : null;
+        const listed = sent.network && sent.pay_to && takesOfferReason(read) && read.verified_terms === null ? await termsDecisionForCheckOutput(deps, url, args.method?.toUpperCase() ?? null, read, {}, parsedNet.pickOpts.network).catch(() => null) : null;
         const compared: BeforePayInput = { ...seller, facts: listed ? { ...(listed.facts as object) } : undefined };
         const summary = beforePaySummary(compared, { otherMethods, sent, unusedLimit: unusedLimit(unused), asked: { url, method: args.method ?? null, listed: seller.canonical_url } });
         const { call_with: callWith } = seller;
