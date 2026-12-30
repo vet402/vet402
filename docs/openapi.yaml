@@ -1911,6 +1911,7 @@ paths:
                     delivered_30d: 12
                     settled_not_delivered_30d: 0
                     last_attempt_at_30d: '2026-12-27T06:30:00.000Z'
+                    last_delivered_at: '2026-12-27T06:30:00.000Z'
                     last_delivered_at_30d: '2026-12-27T06:30:00.000Z'
                     last_delivered_network_30d: eip155:8453
                     last_delivered_pay_to_30d: '0x2222222222222222222222222222222222222222'
@@ -1955,6 +1956,11 @@ paths:
                         delivered_30d: { type: integer }
                         settled_not_delivered_30d: { type: integer }
                         last_attempt_at_30d: { type: string, format: date-time, nullable: true }
+                        last_delivered_at:
+                          type: string
+                          format: date-time
+                          nullable: true
+                          description: Same value as last_delivered_at_30d, under a name without the window. The latest delivery inside window_days, or null when vet402 recorded no delivery in the window. Null does not mean the listing never delivered.
                         last_delivered_at_30d: { type: string, format: date-time, nullable: true }
                         last_delivered_network_30d:
                           type: string
@@ -1988,6 +1994,7 @@ paths:
                         - delivered_30d
                         - settled_not_delivered_30d
                         - last_attempt_at_30d
+                        - last_delivered_at
                         - last_delivered_at_30d
                         - last_delivered_network_30d
                         - last_delivered_pay_to_30d

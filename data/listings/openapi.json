@@ -11438,6 +11438,7 @@
                       "delivery_rate_band_30d": "provisional",
                       "delivery_rate_lower_bps_30d": 7574,
                       "last_attempt_at_30d": "2026-12-27T06:30:00.000Z",
+                      "last_delivered_at": "2026-12-27T06:30:00.000Z",
                       "last_delivered_at_30d": "2026-12-27T06:30:00.000Z",
                       "last_delivered_network_30d": "eip155:8453",
                       "last_delivered_pay_to_30d": "0x2222222222222222222222222222222222222222",
@@ -11516,6 +11517,12 @@
                             "nullable": true,
                             "type": "string"
                           },
+                          "last_delivered_at": {
+                            "description": "Same value as last_delivered_at_30d, under a name without the window. The latest delivery inside window_days, or null when vet402 recorded no delivery in the window. Null does not mean the listing never delivered.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "last_delivered_at_30d": {
                             "format": "date-time",
                             "nullable": true,
@@ -11579,6 +11586,7 @@
                           "delivered_30d",
                           "settled_not_delivered_30d",
                           "last_attempt_at_30d",
+                          "last_delivered_at",
                           "last_delivered_at_30d",
                           "last_delivered_network_30d",
                           "last_delivered_pay_to_30d",

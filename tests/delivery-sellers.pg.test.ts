@@ -191,6 +191,7 @@ if (!TEST_DB) {
     const deliveredRows = body.rows.filter((r) => r.last_delivered_at_30d !== null);
     assert.ok(deliveredRows.length > 0);
     for (const row of body.rows) {
+      assert.equal(row.last_delivered_at, row.last_delivered_at_30d, row.url);
       const three = [row.last_delivered_network_30d, row.last_delivered_pay_to_30d, row.last_delivered_tx_30d];
       if (row.last_delivered_at_30d === null) assert.deepEqual(three, [null, null, null], row.url);
       else assert.ok(three.every((v) => typeof v === "string" && v !== ""), row.url);
