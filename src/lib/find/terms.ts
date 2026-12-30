@@ -167,6 +167,7 @@ const FOLD: Record<string, string> = {
   searching: "search",
   searches: "search",
   searched: "search",
+  serp: "search",
   images: "image",
   png: "image",
   webp: "image",
@@ -263,7 +264,9 @@ export function searchedAs(input: string, terms: readonly string[], listed = tru
   const split = listed ? splitJobsOf(input) : null;
   if (split) return { searched_as: split.searched, searched_as_note: splitJobsText(split) };
   const said = ` ${input.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
-  const other = terms.filter((t) => !said.includes(` ${t} `));
+  // 用途の名でない語をその用途に読んだ時も言う（news headlines の headlines は news）。
+  const folded = queryTokens(input).filter((t) => Object.entries(USE_TOPICS).some(([key, topic]) => terms.includes(key) && !key.split(" ").includes(t) && topic.ask.includes(t))).length > 0;
+  const other = terms.filter((t) => folded || !said.includes(` ${t} `));
   return other.length > 0 ? { searched_as: other, searched_as_note: SEARCHED_AS_NOTE } : {};
 }
 
@@ -687,9 +690,9 @@ export function wordsInNoRow(unread: readonly string[], matches: readonly (reado
 }
 
 /** 使わなかった語がある時に、候補より前で言う。候補がその語まで満たすとは限らない。 */
-export const WORDS_NOT_USED = "vet402 did not filter by the words in words_not_used, so a seller below may not cover them.";
+export const WORDS_NOT_USED = "No row in sellers has the words in words_not_used in its URL path or description. vet402 did not filter by them.";
 /** REST の行だけが match を持つ。MCP は WORDS_NOT_USED を使う。 */
-export const WORDS_NOT_USED_NOTE = `${WORDS_NOT_USED} match on a row lists your words in its URL path or description.`;
+export const WORDS_NOT_USED_NOTE = "No seller below has the words in words_not_used in its URL path or description. vet402 did not filter by them. match on a row lists your words that it has.";
 
 /** 用途に読んだ語と、読まなかった語の扱い（239）。読まなかった語でも行に在る物は words_not_used に出ないので、ここで言う。 */
 export function queryTermsNote(terms: readonly string[], unread: readonly string[], unused: readonly string[]): { query_terms_note?: string } {

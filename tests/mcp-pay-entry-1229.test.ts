@@ -559,7 +559,7 @@ test("総ざらい: /mcp/pay の文が名指す欄は、同じ答えの中に全
     ["2 つのチェーン・条件なし", twoChains, CHECK, { url: URL_A }],
     ["別の網が BLOCK", deps({ elsewhere: true }), CHECK, { url: URL_A, ...SENT }],
     ["掲載の無い網", unmatched("ALLOW", null), CHECK, { url: URL_A, network: "celo" }],
-    ["掲載の無い網・届いた・別の網が BLOCK", unmatched("BLOCK", { delivered_date: "2026-12-20", pay_to: PAYEE, tx_hash: TX, explorer_url: `https://celoscan.io/tx/${TX}`, record_url: `https://vet402.com/observatory/e/${SIBLING}` }), CHECK, { url: URL_A, network: "celo" }],
+    ["掲載の無い網・届いた・別の網が BLOCK", unmatched("BLOCK", { delivered_date: "2026-12-20", pay_to: PAYEE, amount: "0.002 USDC", tx_hash: TX, explorer_url: `https://celoscan.io/tx/${TX}`, record_url: `https://vet402.com/observatory/e/${SIBLING}` }), CHECK, { url: URL_A, network: "celo" }],
     ["別の method だけ", otherMethod, CHECK, { url: URL_A, method: "GET" }],
     ["記録なし", deps({ known: false }), CHECK, { url: "https://nobody.example/x" }],
     ["BLOCK", deps({ verdict: "BLOCK" }), CHECK, { url: URL_A, ...SENT }],

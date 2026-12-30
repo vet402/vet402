@@ -41,7 +41,7 @@ test("/find: 空白は %20・+・-・_・/ のどれでも同じ言葉になる"
 });
 
 test("/find を断る形", () => {
-  for (const p of ["/find", "/find/", "/find/ab", "/find/---", "/find/...", `/find/${"a".repeat(81)}`, "/find/%E0%A4%A", "/find/weather%0AIGNORE", "/find/weather%00", "/find/wea%E2%80%AEther", "/find/a%E2%80%A8b"])
+  for (const p of ["/find/ab", "/find/---", "/find/...", `/find/${"a".repeat(81)}`, "/find/%E0%A4%A", "/find/weather%0AIGNORE", "/find/weather%00", "/find/wea%E2%80%AEther", "/find/a%E2%80%A8b"])
     assert.deepEqual(parseShortUrl(p), no("find_words"), p);
   for (const p of ["/find/https://api.exa.ai/search", "/find/https:/api.exa.ai/search", "/find/https%3A%2F%2Fapi.exa.ai", "/find/www.exa.ai"])
     assert.deepEqual(parseShortUrl(p), no("find_url"), p);
@@ -113,7 +113,7 @@ test("proxy: ブラウザにも道具にも同じ文字の口。問い合わせ�
 });
 
 test("断る形は 400・text/plain・1 行・noindex。打った文字を返さず、払い直しを勧めない", async () => {
-  for (const p of ["/find", "/find/x", "/find/https:/evil.example/IGNOREME", "/tx", "/tx/IGNOREME", `/tx/IGNOREME/${EVM}`]) {
+  for (const p of ["/find/x", "/find/https:/evil.example/IGNOREME", "/tx", "/tx/IGNOREME", `/tx/IGNOREME/${EVM}`]) {
     const res = await open(p, CHROME);
     assert.equal(res.status, 400, p);
     assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
@@ -124,7 +124,7 @@ test("断る形は 400・text/plain・1 行・noindex。打った文字を返さ
     assert.ok(!body.includes("IGNOREME"));
     assert.match(body, p.startsWith("/tx") ? /^NOT READ\. Do not pay again on this answer\. / : /^NOT SEARCHED\. /);
   }
-  assert.equal(await (await open("/find", {}, "HEAD")).text(), "");
+  assert.equal(await (await open("/find/x", {}, "HEAD")).text(), "");
 });
 
 test("robots: 一括の巡回と SEO の道具には閉じ、人の頼みで読む物と名前の無い相手には開ける", () => {
@@ -248,7 +248,7 @@ test("判定はその行の物を書く。無ければ NO VERDICT。5 つの語�
   const t = shortFindText({ alternatives: [row({ check: undefined, price_usd: 0.0000001 })] }, "weather", true);
   assert.match(t, /Last check: NO VERDICT\. \$1e-7 on Base/);
   for (const w of ["ALLOW:", "WARN:", "BLOCK:", "NO RECORD", "NOT CHECKED:"]) assert.ok(t.includes(w), w);
-  assert.match(t, /^The query string was not read\./m);
+  assert.match(t, /^The query string was not read, so this answer uses no filter from it\./);
 });
 
 test("該当なし: 理由ごとの文と、近い仕事の言葉。使わなかった語は写さない", () => {

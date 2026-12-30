@@ -399,6 +399,8 @@ export type EndpointDetail = {
     attemptedAt: Date | null;
     status: string;
     amountUnits: string | null;
+    /** 払った資産。 */
+    asset?: string | null;
     txHash: string | null;
     /** この購入が払った鎖（x402_l1_purchases.network）。null の行は記録頁がカタログの network に戻す。 */
     network: string | null;
@@ -705,6 +707,7 @@ export async function readEndpointDetailWithLookup(
           attemptedAt: x402L1Purchases.attemptedAt,
           status: x402L1Purchases.status,
           amountUnits: x402L1Purchases.amountUnits,
+          asset: x402L1Purchases.asset,
           txHash: x402L1Purchases.txHash,
           network: x402L1Purchases.network,
           httpStatusPaid: x402L1Purchases.httpStatusPaid,
@@ -921,6 +924,7 @@ export async function getEndpointPurchases(id: string): Promise<EndpointPurchase
           attemptedAt: x402L1Purchases.attemptedAt,
           status: x402L1Purchases.status,
           amountUnits: x402L1Purchases.amountUnits,
+          asset: x402L1Purchases.asset,
           txHash: x402L1Purchases.txHash,
           network: x402L1Purchases.network,
           httpStatusPaid: x402L1Purchases.httpStatusPaid,

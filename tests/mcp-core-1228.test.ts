@@ -346,7 +346,7 @@ test("Hedera と XRPL: 比べろと言わず、人に聞かせる。届いた記
   const bare = beforePaySummary(onHedera);
   assert.equal(bare.do, "ask_user");
   assert.match(bare.next, /cannot be compared.*Hold the payment and ask the person/);
-  const NOT_COMPARED = /^Ask your user before you pay this offer\. vet402 has not checked it: it cannot compare amounts on Hedera or XRPL\. /;
+  const NOT_COMPARED = /^Ask your user before you pay this offer\. vet402 has not checked it: it cannot compare amounts on (?:Hedera|XRPL)\. /;
   const h = beforePaySummary(onHedera, { sent });
   assert.equal(h.do, "ask_user");
   assert.match(h.answer, NOT_COMPARED);

@@ -27,6 +27,7 @@ import { matchOffer, readOffer } from "@/lib/api/terms-in-ledger-units";
 import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "./amount";
 import { otherMethodAnswer, otherMethodCheckNext, type OtherMethodVerdict } from "./other-methods";
 import { networkUnmatchedText, type NetworkUnmatchedInput } from "./network-unmatched";
+import { deliveredNetworkOf } from "./delivered-network";
 import { networkHasVerifiedPayee, offerFit, offerNotCheckedText, type OfferFit, type OfferRow } from "./offer-fit";
 import { OFFER_NOT_CHECKED_NEXT, takesOfferReason } from "./offer-verdict";
 import { othersText, type Others30d } from "./others";
@@ -48,6 +49,7 @@ export type BeforePayInput = {
   reasons: readonly { text: string; effect: string }[];
   delivery: { paid_attempts: number; delivered: number; settled_not_delivered: number; window_days: number; last_attempt_at?: string | null; not_delivered?: readonly NotDelivered[] } | null;
   evidence_age?: { last_delivered_at: string | null } | null;
+  l1_purchases?: readonly { attempted_at: string | null; network: string | null }[];
   alternatives?: readonly unknown[];
   verified_terms: { pay_to: string; asset: string; amount: string; decimals: number; network: string; scheme: string; verified_at: string } | null;
   verified_pay_to_by_network: readonly { network: string; pay_to: string }[];
@@ -106,6 +108,8 @@ export const NOT_TESTED = "The answer's correctness was not tested.";
 const pastPurchases = (recommendation: string): string => `Past purchases: ${recommendation}.`;
 const COMPARE_NONE = "vet402 has no terms on that network to compare the 402 with. A delivery on another network does not show what happens on it.";
 const AFTER = "After paying, check the transaction with check_after_payment or POST https://vet402.com/api/v1/after-pay.";
+/** 承認の頁は Base の USDC だけなので、その網の答えにだけ足す。 */
+const PERSON_SIGNS = "To have a person sign it in their own wallet, use the payment approval tool at https://vet402.com/mcp.";
 
 function lastText(input: BeforePayInput): string {
   const vt = input.verified_terms;
@@ -113,6 +117,8 @@ function lastText(input: BeforePayInput): string {
   if (!vt && other) return other.note;
   if (!vt) {
     // XRPL は、届いた購入があっても verified_terms が null（資産の発行者が台帳に無い）。「届いた記録が無い」とは言わない。
+    const [at, on] = [input.evidence_age?.last_delivered_at, deliveredNetworkOf(input)];
+    if (at && on) return `Its last delivered purchase was on ${publicChainLabel(on)} on ${at.slice(0, 10)}, and vet402 has no terms of it to compare a 402 with.`;
     return (input.delivery?.delivered ?? 0) > 0
       ? "vet402 has delivered purchases of this listing, and no terms of them to compare a 402 with."
       : "vet402 shows no delivered purchase of this listing now.";
@@ -338,7 +344,7 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
     canonicalNetworkId(sent.network!) === canonicalNetworkId(input.verified_terms.network)
       ? "The network, pay_to and asset you sent match this record"
       : "vet402 has a delivered purchase to this pay_to on the network you sent";
-  return { answer: `${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}. ${allow}`, do: "pay", next: `Pay this one offer, under your own limit. ${AFTER}` };
+  return { answer: `${match}, and the amount is ${vs === "lower" ? "lower" : "the same"}. ${allow}`, do: "pay", next: `Pay this one offer, under your own limit.${canonicalNetworkId(sent.network!) === "eip155:8453" ? ` ${PERSON_SIGNS}` : ""} ${AFTER}` };
 }
 
 export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions = {}): AnswerSummary {
@@ -371,7 +377,8 @@ export function beforePaySummary(input: BeforePayInput, opts: BeforePayOptions =
     record: {
       last_price: last ? amountText(last) : null,
       last_paid_to: vt?.pay_to ?? null,
-      last_delivered_at: vt?.verified_at ?? null,
+      // 条件を出せない網（XRPL など）の配達も、時刻は出す。別の網の配達は other_network_delivery が言う。
+      last_delivered_at: vt?.verified_at ?? (input.other_network_delivery ? null : (input.evidence_age?.last_delivered_at ?? null)),
       // REST の答えは、同じ数を answer と delivery が言う。
       ...(opts.mouth === "rest"
         ? {}

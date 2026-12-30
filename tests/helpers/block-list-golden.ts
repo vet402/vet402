@@ -102,7 +102,7 @@ const TERMS_NOTE_1228: readonly (readonly [recorded: string, now: string])[] = [
   [" terms_match true on a network does not mean the SDK pays on that network.", ""],
   // 2026-12-29
   [" It does not change recommendation.", " When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or offer_not_checked when vet402 could not compare any of them, and listing_recommendation keeps the verdict on the record."],
-  ["An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.", "An accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference."],
+  ["An accept with no readable amount, payTo, scheme or asset is evidence_unavailable.", "An accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference. price_unverified: the payTo is one on record and the amount is not compared. evidence_unavailable: vet402 has no payTo on record for that network, or could not read the accept."],
 ];
 const NOT_PAID_YET_1228 = "vet402 shows no paid test of this listing now. Hold the payment until a person decides, or pick a seller with a record.";
 /** The next step of a WARN, reworded on 2026-12-28 to the instruction of /index.md: hold and ask. */
