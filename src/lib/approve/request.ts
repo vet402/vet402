@@ -156,7 +156,7 @@ export async function requestPaymentApproval(
     return {
       ok: false,
       refused: true,
-      reason: `Live 402 did not yield payable ${chain.label} USDC terms.`,
+      reason: `The seller answered HTTP ${live.body.http_status}, so there is no 402 to approve. Check the method, the query parameters and the request body.`,
       codes: ["live_402_not_payable"],
     };
   }

@@ -243,7 +243,7 @@ function approvalSummaryText(text, maxLen = 300) {
         .slice(0, maxLen);
 }
 export function sellerRefusedSummary(structured) {
-    const reason = typeof structured.reason === "string" && structured.reason.trim().length > 0 ? structured.reason.trim() : SELLER_REFUSED_SUMMARY;
+    const reason = (typeof structured.reason === "string" && approvalSummaryText(structured.reason)) || SELLER_REFUSED_SUMMARY;
     const codes = Array.isArray(structured.codes)
         ? structured.codes.filter((c) => typeof c === "string" && c.length > 0)
         : [];
