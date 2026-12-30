@@ -379,9 +379,9 @@ export function hostCapForSpendRules(rules: SpendRules, host: string): PayeeCaps
 }
 
 function capsForKey(map: Record<string, PayeeCaps>, key: string, caseInsensitive: boolean): PayeeCaps | undefined {
-  const needle = caseInsensitive ? hostKey(key) : key;
+  const needle = caseInsensitive ? key.toLowerCase() : key;
   for (const [entry, caps] of Object.entries(map)) {
-    const hay = caseInsensitive ? hostKey(entry) : entry;
+    const hay = caseInsensitive ? entry.toLowerCase() : entry;
     if (hay === needle) return caps;
   }
   return undefined;

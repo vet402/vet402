@@ -320,9 +320,9 @@ export function hostCapForSpendRules(rules, host) {
     return capsForKey(normalized.perHost, key, true);
 }
 function capsForKey(map, key, caseInsensitive) {
-    const needle = caseInsensitive ? hostKey(key) : key;
+    const needle = caseInsensitive ? key.toLowerCase() : key;
     for (const [entry, caps] of Object.entries(map)) {
-        const hay = caseInsensitive ? hostKey(entry) : entry;
+        const hay = caseInsensitive ? entry.toLowerCase() : entry;
         if (hay === needle)
             return caps;
     }

@@ -308,3 +308,9 @@ test("payChecked: URL host not on allowHosts signs zero times", async () => {
   assert.equal(signs.length, 0);
   assert.equal(r.refusedBy, "host_not_allowed");
 });
+test("a payee cap is matched by the whole payee, so a tighter cap is not replaced by a looser one", () => {
+  const perPayee = { "alice:2": { maxPerDayUsd: 100 }, "alice:1": { maxPerDayUsd: 0.01 } };
+  const r = evaluateSpendRules({ maxPerDayUsd: 5, maxPerTxUsd: 1, perPayee }, intent({ payTo: "alice:1" }), [], NOW);
+  assert.equal(r.allow, false);
+  assert.equal(r.refusedBy, "payee_max_per_day");
+});

@@ -273,6 +273,8 @@ test("2f. broken allowHosts in an existing file shows could not be read in the p
   for (const [label, body] of [
     ["*.com", badStar(["*.com"])],
     ["mixed types", badStar(["api.exa.ai", 1])],
+    ["another field is broken", JSON.stringify({ version: 1, rules: { maxPerTxUsd: 0.5, maxPerDayUsd: 2, allowHosts: ["api.exa.ai"], denyPayTo: [1] } })],
+    ["another field is broken, no list", JSON.stringify({ version: 1, rules: { maxPerTxUsd: 0.5, maxPerDayUsd: 2, denyPayTo: [1] } })],
   ]) {
     const c = computer(t, { files: { ...CURSOR, ".vet402/spend-rules.json": body } });
     mkdirSync(join(c.home, ".vet402/wallet"), { recursive: true });
@@ -281,7 +283,7 @@ test("2f. broken allowHosts in an existing file shows could not be read in the p
     const dry = c.run(["setup", "--dry-run", "--allow-host", "evil.example"]);
     assert.equal(dry.code, 0, label);
     assert.match(dry.out, /Allowed sellers: could not be read/);
-    assert.doesNotMatch(dry.out, /Allowed sellers: \*\.com/);
+    assert.doesNotMatch(dry.out, /Allowed sellers: (?:\*\.com|api\.exa\.ai)/);
     assert.doesNotMatch(dry.out, /Allowed sellers: Any seller/);
     const plain = c.run(["setup", "--allow-host", "evil.example"]);
     assert.equal(plain.code, 2, label);
@@ -306,6 +308,18 @@ test("2h. --no-approval-link shows Approval links: off in the plan before consen
   const carry = c.run(["setup", "--dry-run"]);
   assert.equal(carry.code, 0);
   assert.match(carry.out, /Approval links: off/);
+});
+
+test("2i. the plan does not promise approval links off for an entry the user changed", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  assert.equal(c.run(["setup", "--yes"]).code, 0);
+  const settings = c.json(".cursor/mcp.json");
+  settings.mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK = "on";
+  c.put(".cursor/mcp.json", JSON.stringify(settings));
+  const dry = c.run(["setup", "--dry-run", "--no-approval-link"]);
+  assert.equal(dry.code, 0);
+  assert.match(dry.out, /Approval links: off in the entries that setup writes\. An entry you changed by hand stays as it is\./);
+  assert.equal(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "on");
 });
 
 test("2b. --allow-host writes allowHosts on first setup only; bad host is rejected", unix, (t) => {

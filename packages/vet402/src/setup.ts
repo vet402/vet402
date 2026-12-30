@@ -250,18 +250,14 @@ const showLimits = (l: Limits) => `${l.perPayment === null ? "" : `$${l.perPayme
 
 type AllowHostsRead = { state: "no_file" } | { state: "any" } | { state: "list"; hosts: string[] } | { state: "unreadable" };
 
-function readAllowHostsField(path: string, isValid: AllowHostEntryValid | null): AllowHostsRead {
+/** The seller list as a payment reads it. A file that a payment refuses is unreadable here too. */
+async function readAllowHosts(path: string): Promise<AllowHostsRead> {
   if (kindOf(path) === "none") return { state: "no_file" };
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { version?: unknown; rules?: unknown };
-    if (parsed.version !== 1 || typeof parsed.rules !== "object" || parsed.rules === null) return { state: "unreadable" };
-    const raw = (parsed.rules as Record<string, unknown>)["allowHosts"];
-    if (raw === undefined) return { state: "any" };
-    if (!Array.isArray(raw) || isValid === null || raw.some((v) => typeof v !== "string" || !isValid(v))) return { state: "unreadable" };
-    return { state: "list", hosts: raw };
-  } catch {
-    return { state: "unreadable" };
-  }
+  const { loadSpendRulesFile } = await import("@vet402/sdk");
+  if (typeof loadSpendRulesFile !== "function") return { state: "unreadable" };
+  const read = await loadSpendRulesFile(path);
+  if (!read.ok) return { state: "unreadable" };
+  return read.rules.allowHosts === undefined ? { state: "any" } : { state: "list", hosts: read.rules.allowHosts };
 }
 
 function showAllowedSellers(read: AllowHostsRead): string {
@@ -569,7 +565,7 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     }
     const limitsBefore = readLimits(paths.rulesFile);
     const rulesFileMissing = kindOf(paths.rulesFile) === "none";
-    const allowHostsBefore = readAllowHostsField(paths.rulesFile, allowHostIsValid);
+    const allowHostsBefore = await readAllowHosts(paths.rulesFile);
     const walletBefore = kindOf(paths.dir) !== "none";
     const apps = flags.apps.length > 0 ? flags.apps : detectApps(ctx);
     const seen = apps.map((app) => [app, peek(ctx, app)] as const);
@@ -582,7 +578,7 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     say(walletBefore ? "  1. Keep the wallet on this computer: ~/.vet402/wallet" : "  1. Create a wallet on this computer: ~/.vet402/wallet");
     say(limitsBefore ? `  2. Keep the spending limits: ${showLimits(limitsBefore)}` : `  2. Set spending limits: ${showLimits(wanted)}`);
     say(`     Allowed sellers: ${sellersPreview}`);
-    if (approvalLinksOff) say("     Approval links: off");
+    if (approvalLinksOff) say("     Approval links: off in the entries that setup writes. An entry you changed by hand stays as it is.");
     if (!rulesFileMissing && flags.allowHosts.length > 0) sayAllowHostsNotMerged(say, home, paths.rulesFile, flags.allowHosts);
     if (apps.length === 0) say(`  3. Print the settings of the server "${SERVER_NAME}". No supported app was found.`);
     else {
@@ -630,7 +626,7 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
       } else say("Limits found. They were not changed.");
     }
     const limits = readLimits(paths.rulesFile) ?? wanted;
-    const allowHostsAfter = readAllowHostsField(paths.rulesFile, allowHostIsValid);
+    const allowHostsAfter = await readAllowHosts(paths.rulesFile);
     await step("limits");
 
     // Written before the apps, so that an entry is known as setup's own also after a stop in between.
