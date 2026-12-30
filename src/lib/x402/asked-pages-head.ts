@@ -1,5 +1,5 @@
 // ============================================================
-// The still-402 and timed-out pages share the head table, related links, and markdown helpers (HTML and .md).
+// check-a-seller, still-402, and timed-out pages share related links and markdown helpers (HTML and .md).
 // ============================================================
 import { CHECK_SELLER } from "@/components/site/x402-answers";
 import {
@@ -9,6 +9,7 @@ import {
   AUTHORIZATION_STATE_HEAD_NOTE,
   AUTHORIZATION_STATE_UNUSED_LEAD,
 } from "@/lib/x402-errors/commands";
+import { USDC_BASE_MAINNET } from "@/lib/x402/check-a-seller-sections";
 import { SITE_URL } from "@/lib/site-url";
 import { X402_PAYMENT_TIMEOUT_RETRY_PAGE } from "@/lib/x402/x402-payment-timeout-retry-sections";
 
@@ -22,6 +23,41 @@ export {
   AUTHORIZATION_STATE_HEAD_NOTE,
   AUTHORIZATION_STATE_UNUSED_LEAD,
 };
+
+/** Two sentences at the top of check-a-seller (each 25 words or fewer). */
+export const CHECK_SELLER_HEAD_LEAD = [
+  "Call the seller once with no payment header and read PAYMENT-REQUIRED from the 402.",
+  "Run the vet402 check on the same URL. Read recommendation and verified_terms.",
+] as const;
+
+export const CHECK_SELLER_HEAD_CHECK_NOTE =
+  "verified_terms is the terms from the last purchase whose delivery vet402 confirmed. vet402 cannot turn a do not pay row in the table into pay.";
+
+export const CHECK_SELLER_FIELD_TABLE_HEAD = ["402 field", "What to read", "If it does not match"] as const;
+
+export const CHECK_SELLER_FIELD_TABLE_ROWS: readonly (readonly string[])[] = [
+  ["resource.url", "Same URL you called", "Do not pay"],
+  [
+    "network",
+    "Your wallet's network. eip155:8453 is Base mainnet. eip155:84532 is Base Sepolia, a test network",
+    "Pick another offer, or do not pay",
+  ],
+  ["asset", `Official USDC on that network (Base ${USDC_BASE_MAINNET})`, "Do not pay"],
+  [
+    "amount",
+    "Token units in the 402. On Base USDC: amount ÷ 10^6 = USDC (for example 1000 ÷ 10^6 = 0.001 USDC). Compare to the price the seller shows on their site",
+    "Do not pay if higher than verified_terms or the listed price",
+  ],
+  [
+    "payTo",
+    "Recipient in the 402. Compare to the address the seller publishes on their site or in docs. When the seller publishes no address, ask your user. basescan.org/address/<payTo> shows recent inflows on Base. That is not proof the seller delivered to you",
+    "Do not pay if different from verified_terms",
+  ],
+  ["scheme", "Payment scheme in the 402 (exact is the usual case)", "Do not pay if different from verified_terms"],
+  ["verified_terms", "Terms from the last purchase whose delivery vet402 confirmed", "Compare field by field with the 402"],
+  ["verified_terms (null)", "No delivered terms on record (for example on XRPL)", "Hold the payment and ask your user"],
+  ["not_in_catalog (true)", "vet402 shows no catalog record for this URL", "Hold the payment and ask your user"],
+];
 
 /** Authorization result rows for timeout and still-402 heads (finalized block). */
 export const AUTHORIZATION_RESULT_TABLE_HEAD = ["Result (exact USDC payment on Base only)", "What to do"] as const;

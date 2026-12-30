@@ -22,7 +22,14 @@ import type { X402ErrorCounts } from "@/lib/x402-errors/counts";
 import { INDEX_COLUMN_LABELS, INDEX_COLUMNS } from "@/lib/x402-errors/index-columns";
 import { renderX402ErrorsMarkdown } from "@/lib/x402-errors/markdown";
 import { renderStill402Markdown, STILL_402, STILL_402_PATH, STILL_402_SEEN } from "@/lib/x402-errors/still-402";
-import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_STEPS } from "@/lib/x402/check-a-seller-sections";
+import {
+  CHECK_SELLER_COMMAND,
+  CHECK_SELLER_COMMAND_NOTE,
+  CHECK_SELLER_PROBE_COMMAND,
+  CHECK_SELLER_PROBE_COMMAND_GET,
+  CHECK_SELLER_SECTIONS,
+  CHECK_SELLER_STEPS,
+} from "@/lib/x402/check-a-seller-sections";
 import { REFUNDS_LEAD_ANSWER } from "@/lib/x402/refunds-answers";
 import { WAYS_LEAD, WAYS_TABLE_CHECKED, WAYS_TABLE_HEAD, WAYS_TABLE_ROWS } from "@/lib/x402/ways-to-check-table";
 
@@ -102,16 +109,30 @@ test("索引と、エラー文の頁と、困りごとの頁がつながり、si
   assert.ok(llms.includes(`https://vet402.com${STILL_402_PATH})`) && llms.includes(`https://vet402.com${STILL_402_PATH}.md`));
 });
 
-test("check-a-seller: 手順 3 行と 1 行のコマンドが .md の先頭にあり、最初の語 5 つの意味を全部言う", () => {
-  assert.equal(CHECK_SELLER_STEPS.length, 3);
+test("check-a-seller: 先頭に 402 プローブと照合の表があり、4 手順は detail に、check コマンドは Check by URL にある", () => {
+  assert.equal(CHECK_SELLER_STEPS.length, 4);
   assert.match(CHECK_SELLER_COMMAND, /^curl -sLG 'https:\/\/vet402\.com\/api\/v1\/check' --data-urlencode 'url=https:\/\/[^'\s]+'$/);
   assert.match(CHECK_SELLER_COMMAND_NOTE, /' as %27/);
-  assert.match(CHECK_SELLER_STEPS[1]!, /ALLOW: go to step 3\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* Unknown, neither good nor bad\..* NOT CHECKED .* do not pay on it\./);
+  assert.doesNotMatch(CHECK_SELLER_PROBE_COMMAND, /kizuna-pages/);
+  assert.match(
+    CHECK_SELLER_STEPS[2]!,
+    /ALLOW when step 2 already allows: go to step 4\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* Unknown, neither good nor bad\..* NOT CHECKED .* decide from step 2 and the limit your user set\./,
+  );
   const md = renderCheckASellerMarkdown();
-  const head = md.slice(0, md.indexOf("## 1."));
-  for (const s of [CHECK_SELLER.lead[0]!, ...CHECK_SELLER_STEPS, CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE]) assert.ok(head.includes(s), s);
+  const head = md.slice(0, md.indexOf("## Steps in detail"));
+  assert.ok(
+    head.includes(CHECK_SELLER_PROBE_COMMAND_GET) &&
+      head.includes(CHECK_SELLER_PROBE_COMMAND) &&
+      head.includes(CHECK_SELLER_COMMAND) &&
+      head.includes("| resource.url |"),
+  );
+  assert.ok(md.includes("## Steps in detail"));
+  for (const s of CHECK_SELLER_STEPS) assert.ok(md.includes(s), s);
+  const checkBlock = md.slice(md.indexOf(`## 2. ${CHECK_SELLER_SECTIONS.checkByUrl.title}`));
+  assert.ok(checkBlock.includes(CHECK_SELLER_COMMAND));
+  assert.ok(checkBlock.includes(CHECK_SELLER_COMMAND_NOTE));
   const page = read("src/app/x402/check-a-seller/page.tsx");
-  assert.ok(page.indexOf("CHECK_SELLER_STEPS.map") < page.indexOf("<PasteCheckEmbed />"));
+  assert.ok(page.indexOf("CHECK_SELLER_FIELD_TABLE_ROWS") < page.indexOf("<PasteCheckEmbed />"));
 });
 
 test("比較の表: 種類で比べ、vet402 の足りない所も書き、製品名を書かない", () => {
