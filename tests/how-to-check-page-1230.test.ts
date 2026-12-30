@@ -43,7 +43,13 @@ function runPage(code: string, args: string[], { offers = [OFFER], version = 2, 
     logs,
     hosts: { "seller.example": { status: 402, body: "{}", ...header({ x402Version: version, accepts: offers }), ...seller }, "base-rpc.publicnode.com": {}, "vet402.com": { status: 200, body: JSON.stringify(RECORD) }, ...hosts },
   };
-  const r = spawnSync("python3", ["-I", "tests/_page-script-world.py", ...args], { input: code, encoding: "utf8", timeout: 20_000, env: { ...process.env, WORLD: JSON.stringify(world) } });
+  // Linux は環境変数1つを 128 KiB までしか受け取らないので、場面はファイルで渡す。
+  const dir = mkdtempSync(join(tmpdir(), "page-world-"));
+  const file = join(dir, "world.json");
+  writeFileSync(file, JSON.stringify(world));
+  const r = spawnSync("python3", ["-I", "tests/_page-script-world.py", ...args], { input: code, encoding: "utf8", timeout: 20_000, env: { ...process.env, WORLD_FILE: file } });
+  rmSync(dir, { recursive: true });
+  assert.ifError(r.error);
   const err = r.stderr.trimEnd().split("\n").filter(Boolean);
   const hits = err.filter((l) => l.startsWith("HIT ")).map((l) => JSON.parse(l.slice(4)) as Hit);
   return { out: r.stdout.trimEnd(), stop: err.filter((l) => !l.startsWith("HIT ")).join("\n"), code: r.status, hits };
@@ -167,8 +173,13 @@ test("before_pay.py: 条件が合えば PASS。額・上限・受取先・JSON�
   }
   // 深い JSON はヘッダーの上限（65,536 バイト）の中で作る。
   const nested = gate({ seller: header(deep.replaceAll("[".repeat(200_000), "[".repeat(20_000)).replaceAll("]".repeat(200_000), "]".repeat(20_000))) });
-  assert.deepEqual([nested.stop, nested.code], [unreadable, 1]);
-  assert.equal(run({ seller: { headers: [], body: deep } }).stop, unreadable);
+  // 深い入れ子を読み切る Python の版がある（CI の Ubuntu）。読めても offer は無いので、どちらの版でも止まる。
+  assert.ok([unreadable, none].includes(nested.stop), nested.stop);
+  assert.deepEqual([nested.out, nested.code], ["", 1]);
+  assert.ok(!nested.hits.some((h) => h.host === "vet402.com"));
+  const body = run({ seller: { headers: [], body: deep } });
+  assert.ok([unreadable, "STOP: no offer in USDC on Base"].includes(body.stop), body.stop);
+  assert.equal(body.code, 1);
 });
 
 test("売り手の文字は、端末を動かす文字も改行も逃がして 60 字で切る", () => {

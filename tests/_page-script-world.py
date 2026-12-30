@@ -1,9 +1,14 @@
 # Runs a script that a page prints, unchanged, against a server on this machine. Each host name goes to that server,
 # over plain sockets, so the script's own urllib opener handles real status lines, redirects and slow bodies.
-# stdin: the script. argv: its arguments. WORLD: the answers as JSON. A line "HIT {...}" on stderr is one request received.
+# stdin: the script. argv: its arguments. WORLD: the answers as JSON, or WORLD_FILE: a file with them
+# (Linux takes at most 128 KiB in one environment variable). A line "HIT {...}" on stderr is one request received.
 import http.client, http.server, json, os, socket, sys, threading, time
 
-W = json.loads(os.environ["WORLD"])
+if "WORLD_FILE" in os.environ:
+    with open(os.environ["WORLD_FILE"], encoding="utf-8") as f:
+        W = json.load(f)
+else:
+    W = json.loads(os.environ["WORLD"])
 STDERR = sys.stderr
 
 

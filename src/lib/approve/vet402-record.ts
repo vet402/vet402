@@ -2,10 +2,12 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { canonicalNetwork } from "@/lib/diagnose/assets";
 import type * as schema from "@/lib/db/schema";
 import { decide } from "@/lib/decision/decide";
-import { APPROVAL_BASE } from "./networks";
+import { recordNetworkOf } from "@/lib/decision/network-terms";
 import type { SellerFacts } from "@/lib/decision/types";
+import { publicChainLabel } from "@/lib/observatory/chains";
 import { listPurchaseReceiptsByUrl } from "@/lib/receipts/purchase-receipt-store";
 import { resolve } from "@/lib/resolve/lookup";
+import { APPROVAL_BASE } from "./networks";
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -14,6 +16,8 @@ export type ApprovalVet402Record = {
   record_path: string;
   delivered: number;
   last_delivered_at: string | null;
+  /** 最後の配達の網の名前。delivered は全部の網の合計。 */
+  last_delivered_on: string | null;
   receipts: { purchase_id: string; receipt_sha256: string; href: string }[];
 };
 
@@ -62,10 +66,12 @@ export async function loadApprovalVet402Record(
           href: `/api/v1/receipts/${encodeURIComponent(row.receipt.purchase_id)}`,
         }));
 
+  const deliveredOn = recordNetworkOf(decision);
   return {
     record_path: `/observatory/e/${endpoint.observatory_id}`,
     delivered: facts.l1.n_delivered,
     last_delivered_at: decision.evidence_age?.last_delivered_at ?? null,
+    last_delivered_on: deliveredOn ? publicChainLabel(deliveredOn) : null,
     receipts,
   };
 }

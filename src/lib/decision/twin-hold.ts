@@ -9,27 +9,41 @@ import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { alternateEndpointRowsForResourceId } from "@/lib/resolve/lookup";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
-/** 最後に買った網が、この掲載の網（own）でない時だけ、DB と判定を読む。読めなければ null（判定の答えは落とさない）。 */
+type Rows = Awaited<ReturnType<typeof alternateEndpointRowsForResourceId>>;
+
+/**
+ * 最後に買った網が、この掲載の網（own）でない時だけ、DB と判定を読む。読めなくても判定の答えは落とさず、
+ * null（掲載が無い・ALLOW）と分けて UNREAD を返す。own が null なのは、この掲載の網も読めなかった時だけ。
+ */
 export async function twinOfDecision(
   resourceId: string,
   result: DecisionResult,
   ownNetwork: () => Promise<string | null>,
   lists: { apiKeyId?: string; session?: ManualListLookupSession } = {},
   decide: typeof decideFn = decideFn,
-): Promise<{ own: string; twin: TwinVerdict } | null> {
+  siblings: (resourceId: string, observatoryId: string) => Promise<Rows> = alternateEndpointRowsForResourceId,
+): Promise<{ own: string | null; twin: TwinVerdict } | null> {
   const newest = result.role === "payer" ? recordNetworkOf(result) : null;
   if (!newest) return null;
+  const unread = (error: unknown): null => (logServerErrorSafe("decision.twin", error), null);
+  let own: string | null;
   try {
-    const own = await ownNetwork();
-    if (!own || canonicalNetworkId(own) === newest) return null;
-    const rows = (await alternateEndpointRowsForResourceId(resourceId, result.subject?.observatory_id ?? "")).filter((r) => r.network && canonicalNetworkId(r.network) === newest);
-    const twins = await Promise.all(
-      rows.map(async (r) => ({ network: r.network, recommendation: (await decidePayerWithManualList(decide, { role: "payer", observatoryId: r.ref.observatory_id, callerMaterial: null, skipScore: true }, { apiKeyId: lists.apiKeyId, resource: r.ref, session: lists.session }))?.recommendation ?? null })),
-    );
-    const twin = twinHold(result, own, twins);
-    return twin && { own, twin };
+    own = await ownNetwork();
   } catch (error) {
-    logServerErrorSafe("decision.twin", error);
-    return null;
+    unread(error);
+    return { own: null, twin: { network: newest, recommendation: "UNREAD" } };
   }
+  if (!own || canonicalNetworkId(own) === newest) return null;
+  // 呼び手の resource_id は別名のことがある。他の出品は正規の id で引く。
+  const rows = await siblings(result.subject?.id ?? resourceId, result.subject?.observatory_id ?? "").catch(unread);
+  const twins = rows && await Promise.all(
+    rows
+      .filter((r) => r.network && canonicalNetworkId(r.network) === newest)
+      .map(async (r) => {
+        const said = await decidePayerWithManualList(decide, { role: "payer", observatoryId: r.ref.observatory_id, callerMaterial: null, skipScore: true }, { apiKeyId: lists.apiKeyId, resource: r.ref, session: lists.session }).catch(unread);
+        return { network: r.network, recommendation: said?.recommendation ?? null };
+      }),
+  );
+  const twin = twinHold(result, own, twins);
+  return twin && { own, twin };
 }
