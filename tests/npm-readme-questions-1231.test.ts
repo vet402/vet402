@@ -90,7 +90,14 @@ function toolCallsInSection(text: string): { tool: string; args: string[] }[] {
   return out;
 }
 
-const FIRST_LIMITS = { perPayment: "0.50", perDay: "2.00" };
+/** The first limits `setup` writes, read from the source so that a change there turns this red. */
+const FIRST_LIMITS = (() => {
+  const m = read("packages/vet402/src/setup.ts").match(/FIRST_LIMITS[^=]*=\s*\{([^}]*)\}/);
+  assert.ok(m, "FIRST_LIMITS in setup.ts");
+  const nums = [...m[1]!.matchAll(/:\s*"?([\d.]+)"?/g)].map((x) => Number(x[1]).toFixed(2));
+  assert.equal(nums.length, 2, "two first limits");
+  return { perPayment: nums[0]!, perDay: nums[1]! };
+})();
 
 test("vet402 README Q&A: CLI subcommands and REST paths exist; setup limits match FIRST_LIMITS", () => {
   const cli = vet402CliSubcommands();
@@ -101,10 +108,7 @@ test("vet402 README Q&A: CLI subcommands and REST paths exist; setup limits matc
     const path = curlApiPath(block);
     if (path) assert.ok(OPENAPI.includes(`${path}:`), `openapi path ${path}`);
   }
-  assert.match(vet402Qa, /\$0\.50 per payment/);
-  assert.match(vet402Qa, /\$2\.00 per 24 hours/);
-  assert.match(vet402Qa, new RegExp(FIRST_LIMITS.perPayment.replace(".", "\\.")));
-  assert.match(vet402Qa, new RegExp(FIRST_LIMITS.perDay.replace(".", "\\.")));
+  assert.ok(vet402Qa.includes(`$${FIRST_LIMITS.perPayment} per payment, $${FIRST_LIMITS.perDay} per 24 hours`));
   assert.match(vet402Qa, /### Is this x402 API safe to pay\?/);
   assert.match(vet402Qa, /### How do I cap what Claude or Cursor can spend on x402 APIs\?/);
   assert.match(vet402Qa, /### How do I find an x402 API that has delivered\?/);
@@ -122,6 +126,13 @@ test("mcp-server README Q&A: tool names and argument keys are registered", () =>
     const allowed = tools.get(tool)!;
     for (const a of args) assert.ok(allowed.has(a), `${tool} arg ${a}`);
   }
+});
+
+test("the answer about a payment with no content never shows a tool call that pays", () => {
+  const start = mcpQa.indexOf("### I paid and got nothing back.");
+  const answer = mcpQa.slice(start, mcpQa.indexOf("\n### ", start + 5));
+  assert.ok(start >= 0 && answer.includes("Do not pay again"));
+  assert.equal(toolCallsInSection(answer).length, 0);
 });
 
 test("sdk README: quick example before Install uses pay and maxUsd", () => {

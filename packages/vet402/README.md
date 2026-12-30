@@ -41,7 +41,7 @@ This will:
 Dry run. Nothing was written.
 ```
 
-Captured 2026-12-31 UTC. Defaults are `FIRST_LIMITS` in `packages/vet402/src/setup.ts` (`0.50` and `2.00`).
+Captured 2026-12-31 UTC. Run it without `--dry-run` to create the wallet. It asks before it writes anything.
 
 ### How do I find an x402 API that has delivered?
 
@@ -72,11 +72,11 @@ curl -sL -X POST https://vet402.com/api/v1/after-pay \
 {"summary":{"do":"find_your_hash","money":{"moved":"yes"},…
 ```
 
-Captured 2026-12-31 UTC with vet402's sample payment hash. Replace the hash, URL and method with yours. `find_your_hash` means you sent a vet402 purchase hash, not your own wallet payment. Whatever `summary.do` is, do not pay again until you know what moved.
+Captured 2026-12-31 UTC with the hash of one of vet402's own purchases, which is why it says `find_your_hash`. Put in your hash, URL and method. Do not pay again before you read `summary`.
 
 ### Is my own x402 endpoint set up correctly?
 
-`lint` sends one unpaid L0 probe of your URL. It does not call vet402.com, pay, or write the public ledger.
+`lint` reads the 402 of your URL once. It pays nothing and publishes nothing.
 
 ```bash
 npx vet402 lint https://specfleet.kopachelli.workers.dev/propublica-nonprofits/v1/search

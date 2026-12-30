@@ -17,7 +17,7 @@ Call `check_resource_decision` with the https URL that returns 402. The tool res
   "name": "check_resource_decision",
   "arguments": {
     "url": "https://api.exa.ai/search",
-    "method": "GET"
+    "method": "POST"
   }
 }
 ```
@@ -51,17 +51,9 @@ Call `find_and_pay` in `quote` mode with a plain-word job. It lists sellers from
 
 ### I paid and got nothing back. What happened?
 
-Read `payment_state` and `response` on the result of `pay_if_trusted` or `safe_pay` for that URL. `paid` with an empty `response` means the money moved and the answer did not arrive. Call again only after `payment_state` is no longer `may_have_paid`. For a hash on chain, the hosted MCP tool `check_after_payment` matches `POST /api/v1/after-pay` (not in this stdio package).
+Do not pay again yet. Read `payment_state` on the result of the tool that paid: `paid`, `may_have_paid` or `not_paid`. With `may_have_paid` the first payment can still go through.
 
-```json
-{
-  "name": "safe_pay",
-  "arguments": {
-    "url": "https://api.exa.ai/search",
-    "maxUsd": 0.05
-  }
-}
-```
+With the transaction hash, call `check_after_payment` on the hosted server at https://vet402.com/mcp. It reads the chain, compares the payee with the seller's record, and returns the next step. It signs nothing.
 
 ### Is my own x402 endpoint set up correctly?
 
