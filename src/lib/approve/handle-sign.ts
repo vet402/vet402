@@ -4,7 +4,7 @@ import type * as schema from "@/lib/db/schema";
 type Db = NodePgDatabase<typeof schema>;
 import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
 import { verifyEip3009Nonce, verifySecretSha256 } from "./secrets";
-import { approveWithSignature, getApprovalForPayer } from "./store";
+import { approveWithSignature, getApprovalById, getApprovalForPayer } from "./store";
 import { getAddress } from "viem";
 import { approvalAuthorizationRanOut, canonicalUsdcSignature, parseApprovalSignBody, verifyApprovalSignature } from "./verify-signature";
 import type { UsdcAnswer, UsdcAnswerReader } from "./usdc-accepts";
@@ -65,7 +65,7 @@ export async function handleApprovalSign(
   if (!ok || !signature || !chain) return { status: 400, code: "signature_mismatch" };
 
   // 同じ財布が、同じ買い物を別の網で承認済み。その署名がまだ使えるので、2本目を作らない。
-  if (otherChain === "live") return OTHER_CHAIN_STOP;
+  if (otherChain.live) return OTHER_CHAIN_STOP;
 
   // 画面は署名の前に同じ確認をする（wallet-check）。ここは画面を通らない POST への最後の関門。
   // 読めないときも止める（理由は wallet-code.ts）。
@@ -93,15 +93,15 @@ export async function handleApprovalSign(
     db,
     id,
     { signature, authorization },
-    row,
+    { listingUrl: row.listingUrl, method: row.method, network: row.network, otherChainUrls: otherChain.pendingUrls },
     accepted,
     row.x402Version as 1 | 2,
     resource,
   );
   if (result === "gone") {
-    // 同時に押された時は、上の読みの後に別の網の承認が入る。別の網の依頼がある時だけ、どちらで止まったかを読み直す。
-    const now = otherChain === null ? null : await getApprovalForPayer(db, id, authorization.from);
-    if (now?.row.status === "pending" && now.otherChain === "live") return OTHER_CHAIN_STOP;
+    // 行がまだ開いているのに書けなかったなら、上の読みの後に別の網の承認が入った。読むのは、書けなかった時だけ。
+    const now = await getApprovalById(db, id);
+    if (now?.status === "pending") return OTHER_CHAIN_STOP;
     return { status: 409, code: "not_pending" };
   }
   return { status: 200, code: "approved" };

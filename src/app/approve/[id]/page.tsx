@@ -24,7 +24,7 @@ const chainLabelOf = (network: string) => approvalChainFor(network)?.label ?? ne
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
   // An unreadable row keeps the Base wording. The page itself then says the record could not be read.
-  const row = await loadRow(id).catch(() => null);
+  const row = await readDecoration(() => loadRow(id), null);
   return pageMetadata({
     title: "Approve x402 payment",
     description: `Review vet402's recommendation and sign one ${row ? chainLabelOf(row.network) : "Base"} USDC payment in your browser wallet.`,

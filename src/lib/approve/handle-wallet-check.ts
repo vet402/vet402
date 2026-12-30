@@ -49,7 +49,7 @@ export async function handleApprovalWalletCheck(
   // 表に無い網の行を、Base の財布の確認で通さない。
   if (!chain) return { status: 503, code: "unavailable" };
   // 同じ財布が、同じ買い物を別の網で承認済み。その署名がまだ使えるので、署名を求めない。
-  if (found.otherChain === "live") return { status: 409, code: "other_chain_approval_live" };
+  if (found.otherChain.live) return { status: 409, code: "other_chain_approval_live" };
 
   const funded = deps.readUsdcBalance
     ? withDeadline(deps.readUsdcBalance(address, chain), BALANCE_BUDGET_MS, "approval_balance")

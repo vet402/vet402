@@ -363,13 +363,68 @@ if (!TEST_DB) {
       });
     }
 
+    // 同じ URL の、よくある書き方の違い。最後の1つは全部を重ねた物。
+    const WRITTEN = `${URL_}?a=1&b=2`;
+    const rewritten = (over: (u: URL) => string) => over(new URL(WRITTEN));
+    const SPELLINGS = [
+      rewritten((u) => `https://${u.host}${u.pathname}/${u.search}`),
+      rewritten((u) => `https://${u.host.toUpperCase()}${u.pathname}${u.search}`),
+      rewritten((u) => `https://${u.host}:443${u.pathname}${u.search}`),
+      rewritten((u) => `https://${u.host}${u.pathname}?b=2&a=1`),
+      rewritten((u) => `${u.href}#x`),
+      rewritten((u) => `HTTPS://${u.host.toUpperCase()}.:443${u.pathname}/?b=2&a=1#x`),
+    ];
+    for (const other of SPELLINGS) {
+      await t.test(`the same URL written ${other} is the same purchase, whichever is signed first`, async () => {
+        for (const [first, second] of [[WRITTEN, other], [other, WRITTEN]]) {
+          for (const [one, two] of [["eip155:8453", CELO], [CELO, "eip155:8453"]] as const) {
+            await clean();
+            const [a, b] = [await open(one, { url: first }), await open(two, { url: second })];
+            assert.equal(await press(a), "approved");
+            assert.equal(await look(b), "other_chain_approval_live");
+            assert.equal(await press(b), "other_chain_approval_live");
+            assert.equal((await stored(a)).listingUrl, first, "the URL is kept as written");
+            assert.equal(await press(await open(two, { url: `${WRITTEN}0` })), "approved", "another query value is another purchase");
+          }
+        }
+      });
+    }
+
+    await t.test("opened and signed on the other chain while this signature is being checked: this one stops", async () => {
+      for (const [mine, theirs] of [[WRITTEN, SPELLINGS[0]!], [`${WRITTEN}#x`, WRITTEN]] as const) {
+        await clean();
+        const id = await open("eip155:8453", { url: mine });
+        const readWalletCode = async () => void assert.equal(await press(await open(CELO, { url: theirs })), "approved");
+        assert.equal((await handleApprovalSign(db as never, id, await signed(id), { readWalletCode })).code, "other_chain_approval_live");
+      }
+    });
+
+    await t.test("signing does not wait for another payer's approved row on the other chain", async () => {
+      await clean();
+      const theirs = await open(CELO);
+      assert.equal(await press(theirs, privateKeyToAccount(generatePrivateKey())), "approved");
+      const mine = await open("eip155:8453");
+      const body = await signed(mine);
+      const [holder, signer] = [0, 1].map(() => postgres(TEST_DB, { max: 1 }));
+      try {
+        const via = drizzle(signer!, { schema });
+        await via.execute(sql`SET lock_timeout = '2s'`);
+        await drizzle(holder!, { schema }).transaction(async (tx) => {
+          await tx.execute(sql`SELECT 1 FROM payment_approval_requests WHERE id = ${theirs} FOR UPDATE`);
+          assert.equal((await handleApprovalSign(via as never, mine, body, plain)).code, "approved");
+        });
+      } finally {
+        await Promise.all([holder!, signer!].map((c) => c.end({ timeout: 5 })));
+      }
+    });
+
     await t.test("both chains pressed at the same moment: one is approved and the other says why", async () => {
       const clients = [0, 1, 2].map(() => postgres(TEST_DB, { max: 1 }));
       const [hold, left, right] = clients.map((c) => drizzle(c, { schema }));
       try {
-        for (let i = 0; i < 10; i++) {
+        for (let i = 0; i < 14; i++) {
           await clean();
-          const ids = [await open("eip155:8453"), await open(CELO)];
+          const ids = [await open("eip155:8453", { url: WRITTEN }), await open(CELO, { url: [WRITTEN, ...SPELLINGS][i % 7]! })];
           const bodies = [await signed(ids[0]!), await signed(ids[1]!)];
           let pressed!: Promise<{ code: string }[]>;
           // 両方の UPDATE が、互いの承認を見る前の見え方で始まるまで、行を押さえておく。
@@ -389,7 +444,7 @@ if (!TEST_DB) {
         // 押さえずに、ただ同時に。
         for (let i = 0; i < 25; i++) {
           await clean();
-          const ids = [await open("eip155:8453"), await open(CELO)];
+          const ids = [await open("eip155:8453", { url: WRITTEN }), await open(CELO, { url: [WRITTEN, ...SPELLINGS][i % 7]! })];
           const bodies = [await signed(ids[0]!), await signed(ids[1]!)];
           const codes = await Promise.all([left!, right!].map(async (via, n) => (await handleApprovalSign(via as never, ids[n]!, bodies[n], plain)).code));
           assert.deepEqual(codes.sort(), ["approved", "other_chain_approval_live"]);
@@ -399,7 +454,7 @@ if (!TEST_DB) {
       }
     });
 
-    await t.test("with no Celo row, a Base approval sends the same queries in the same order as before", async () => {
+    await t.test("with no Celo row, a Base approval sends the same queries as before, and one more read only when its write changed nothing", async () => {
       await clean();
       const queries: string[] = [];
       const logged = drizzle(client, { schema, logger: { logQuery: (q) => void queries.push(q.trim().split(/\s+/)[0]!.toLowerCase()) } });
@@ -415,9 +470,21 @@ if (!TEST_DB) {
       assert.deepEqual(await step(check_), ["eoa", "select"]);
       const twice = await Promise.all([sign_(), sign_()]);
       assert.deepEqual(twice.map((x) => x.code).sort(), ["approved", "not_pending"]);
-      assert.deepEqual(queries.sort(), ["select", "select", "select", "update", "update"], "the check's read, then one read and one write per press");
+      // 財布の確認の読み1、押すごとに読み1と書き1、書けなかった方だけ読み直し1。
+      assert.deepEqual(queries.sort(), ["select", "select", "select", "select", "update", "update"]);
       assert.deepEqual(await step(sign_), ["already_approved", "select"]);
       assert.deepEqual(await step(check_), ["not_pending", "select"]);
+      // 1回で通る時は、前と同じ2本。
+      const once = await open("eip155:8453");
+      const onceBody = await signed(once);
+      assert.deepEqual(await step(() => handleApprovalSign(logged as never, once, onceBody, plain)), ["approved", "select", "update"]);
+      // 読んだ後に却下・期限切れになった Base の行は、前と同じ not_pending。別の網のせいにしない。
+      for (const change of [sql`status = 'rejected'`, sql`expires_at = now() - interval '1 second'`]) {
+        const late = await open("eip155:8453");
+        const lateBody = await signed(late);
+        const readWalletCode = async () => void (await db.execute(sql`UPDATE payment_approval_requests SET ${change} WHERE id = ${late}`));
+        assert.deepEqual(await handleApprovalSign(db as never, late, lateBody, { readWalletCode }), { status: 409, code: "not_pending" });
+      }
     });
 
     // 同じ DB を使うほかの試験に、作り物の領収書と出品を残さない。
