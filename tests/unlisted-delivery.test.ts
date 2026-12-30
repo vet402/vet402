@@ -16,6 +16,7 @@ test("note は届いた行の日付だけ載せる", () => {
   const note = networkUnmatchedDeliveredNote({
     delivered_date: "2026-01-15",
     pay_to: "0x" + "1".repeat(40),
+    amount: null,
     tx_hash: "0x" + "2".repeat(64),
     explorer_url: null,
     record_url: "https://vet402.com/observatory/e/x",

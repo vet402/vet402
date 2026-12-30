@@ -89,6 +89,14 @@ function blockedOfferText(stop: readonly PresignAcceptResult[], alone: boolean):
 /** 残りの offer を比べていない時の 1 手。同じ URL の別の網が BLOCK なので、売り手に悪い印は無いとは言わない。 */
 const restNotCheckedNext = (rest: readonly PresignAcceptResult[]): string => `vet402 has not checked ${acceptNames(rest)}. Hold the payment and ask your user.`;
 
+/** 名指しの網に掲載が無く、その網で届いた購入がある時の 1 文。受取先が offer と同じかまで言い、判定とは言わない。 */
+function unlistedDeliveryNote(out: Pick<CheckSellerOutput, "network_unmatched" | "delivered_on_network">, own: readonly PresignAcceptResult[], network: string): string | null {
+  const row = out.network_unmatched === true ? out.delivered_on_network : null;
+  if (!row || !("delivered_date" in row)) return null;
+  const same = own.filter((a) => a.pay_to !== null && (/^0x/i.test(a.pay_to) ? a.pay_to.toLowerCase() === row.pay_to.toLowerCase() : a.pay_to === row.pay_to));
+  return `vet402 paid this URL on ${publicChainLabel(network)} on ${row.delivered_date}${row.amount ? ` for ${row.amount}` : ""} and content came back, to ${same.length > 0 ? `the payTo in ${acceptNames(same)}` : "a payTo that this offer does not name"}. That is one past purchase and no verdict.`;
+}
+
 /** 答えの最初の 1 文。どの offer が記録と一致したか。違えば払わないと言い、比べていなければ利用者に聞くと言う。record は比べた記録（verified_terms と確かめた受取先）。 */
 export function presignSummary(accepts: readonly PresignAcceptResult[], recommendation: Recommendation | null, otherInput = "", others: readonly OtherMethodVerdict[] = [], method: string | null = null, record: OfferRecord = NO_RECORD_TERMS, named: { network: string; note: string | null } | null = null): string {
   if (accepts.some((a) => a.terms_match === null)) return others.length > 0 ? otherMethodSummary(others, method) : "vet402 has no listing for this URL, so it compared nothing. Ask your user before you pay a seller without a record.";
@@ -125,10 +133,12 @@ export function presignSummary(accepts: readonly PresignAcceptResult[], recommen
     if (offersFit(accepts, record) === "not_checked") return `${offerNotCheckedText(accepts, record)}${recommendation === "ALLOW" ? " Past purchases: ALLOW." : recommendation === "WARN" ? " vet402 answers WARN for this URL." : ""}${otherInput}`;
     return `Do not pay ${offer} before your user decides. ${none}. accepts[].reason_codes says what differs.${recommendation === "ALLOW" ? " Past purchases: ALLOW." : recommendation === "WARN" ? " vet402 also answers WARN for this URL." : ""}${otherInput}`;
   }
+  // 合わない offer が別の網の物なら、その網の答えの聞き方も言う（網を名指しした問いでは、合う offer と別の網の offer は並ばない）。
+  const other = miss.some((a) => a.network !== null && !acceptsOn(hit, a.network).length);
   const rest = miss.length > 0 ? `, and ${list(miss)} ${miss.length > 1 ? "do" : "does"} not` : "";
   const next =
     recommendation === "ALLOW"
-      ? `${miss.length > 0 ? `If you pay, use ${list(hit)}${hit.length === 1 && hit[0]!.network ? ` on ${publicChainLabel(hit[0]!.network)}` : ""} and leave the other offers in this 402. ` : ""}vet402 answers ALLOW for this URL. Your own spending limit is not checked here.`
+      ? `${miss.length > 0 ? `If you pay, use ${list(hit)}${hit.length === 1 && hit[0]!.network ? ` on ${publicChainLabel(hit[0]!.network)}` : ""} and leave the other offers in this 402.${other ? " To pay on another network in it, ask again with network set to that one." : ""} ` : ""}vet402 answers ALLOW for this URL. Your own spending limit is not checked here.`
       : recommendation === "WARN"
         ? "vet402 answers WARN for this URL, so hold the payment until your user decides."
         : recommendation === null
@@ -188,7 +198,8 @@ export const PRESIGN_TERMS_NOTE =
   "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network), or with the listed recipients when there is no such purchase. " +
   "It puts the amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified. When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or offer_not_checked when vet402 could not compare any of them, and listing_recommendation keeps the verdict on the record. " +
   "It does not apply your own limits such as a per-transaction ceiling. " +
-  "An accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference.";
+  "An accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference. " +
+  "price_unverified: the payTo is one on record and the amount is not compared. evidence_unavailable: vet402 has no payTo on record for that network, or could not read the accept.";
 
 /** payee_unverified_on_rail の行がある答えにだけ足す。 */
 export const PRESIGN_RAIL_NOTE =
@@ -452,7 +463,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);
     const version = parsed.challenge.x402Version;
     const body: Record<string, unknown> = {
-      summary: presignSummary(accepts, out.recommendation, otherInputText({ url, method: out.method ?? null, listed: out.canonical_url }), others, parsed.method, out, named ? { network: named, note: out.other_network_delivery && !out.verified_terms ? out.other_network_delivery.note : null } : null) + unreadText,
+      summary: presignSummary(accepts, out.recommendation, otherInputText({ url, method: out.method ?? null, listed: out.canonical_url }), others, parsed.method, out, named ? { network: named, note: out.other_network_delivery && !out.verified_terms ? out.other_network_delivery.note : unlistedDeliveryNote(out, acceptsOn(accepts, named), named) } : null) + unreadText,
       resource_url: url,
       resource_url_source: source,
       canonical_url: out.canonical_url,

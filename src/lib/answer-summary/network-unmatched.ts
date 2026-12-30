@@ -33,10 +33,10 @@ export function networkUnmatchedText(input: NetworkUnmatchedInput, network: stri
   const answer = [
     ...(names ? [`${STOP} On ${names} this URL is BLOCK.`] : []),
     `No verdict for ${asked} yet.`,
-    ...(delivered ? [`vet402 paid this URL there on ${delivered.delivered_date} and content came back${payee ? `, to payee ${payee}` : ""}.`] : []),
+    ...(delivered ? [`vet402 paid this URL there on ${delivered.delivered_date} and content came back${payee ? `, to payee ${payee}` : ""}${delivered.amount ? ` for ${delivered.amount}` : ""}.`] : []),
   ].join(" ");
   const compare = delivered
-    ? `This is one past purchase and no verdict. Compare the payTo of the 402 you hold now with ${payee ? "that payee" : "delivered_on_network.pay_to"}, and its amount with ${delivered.explorer_url ? "that transaction (delivered_on_network.explorer_url) and " : ""}your own limit. If payTo differs, do not pay. If it is the same, ask your user before you pay.`
+    ? `This is one past purchase and no verdict. Compare the payTo of the 402 you hold now with ${payee ? "that payee" : "delivered_on_network.pay_to"}, and its amount with ${delivered.amount ? `${delivered.amount} and ` : delivered.explorer_url ? "that transaction (delivered_on_network.explorer_url) and " : ""}your own limit. If payTo differs, do not pay. If it is the same, ask your user before you pay.`
     : null;
   const next = names ? [`${STOP} vet402 answers BLOCK for this URL on ${names}: ${blocked[0]!.record_url}`, ...(compare ? [compare] : [])].join(" ") : compare!;
   return { answer, next };

@@ -3443,6 +3443,7 @@ paths:
                   offer_not_checked when vet402 could not compare any of them, and
                   listing_recommendation keeps the verdict on the record. It does not apply your own limits such as a per-transaction ceiling. An
                   accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference.
+                  price_unverified: the payTo is one on record and the amount is not compared. evidence_unavailable: vet402 has no payTo on record for that network, or could not read the accept.
                 evidence_age:
                   last_delivered_at: '2026-12-27T06:30:00.000Z'
                   days_since_last_delivery: 0
@@ -13023,12 +13024,13 @@ components:
         network, when vet402 has no listing there.
       oneOf:
         - type: object
-          required: [delivered_date, pay_to, tx_hash, record_url]
+          required: [delivered_date, pay_to, amount, tx_hash, record_url]
           properties:
             delivered_date:
               type: string
               pattern: "^\\d{4}-\\d{2}-\\d{2}$"
             pay_to: { type: string }
+            amount: { type: string, nullable: true, description: "What vet402 paid, such as 0.002 USDC. Null when vet402 does not know the decimals of the asset." }
             tx_hash: { type: string, nullable: true, description: "Null when the payment was settled in a batch and has no transaction of its own." }
             explorer_url: { type: string, nullable: true }
             record_url: { type: string }

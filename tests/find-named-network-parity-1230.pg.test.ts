@@ -168,3 +168,20 @@ for (const [mouth, ask] of Object.entries(MOUTHS)) {
     assert.equal(rows.filter((r) => r.check.recommendation === "ALLOW").length + not_shown.allow <= 3, true, "ALLOW counts hold only listings that check answers ALLOW for on the pay network");
   });
 }
+
+test("presign on the pay network without a listing: says whether the past delivery went to the payTo of the offer, with no verdict", { skip }, async () => {
+  const { handlePresign } = await import("@/lib/api/presign-handler");
+  const { mcpDeps } = await import("@/lib/mcp/deps");
+  const ask = async (name: string, payTo: string) => {
+    await fresh();
+    const accepts = [{ scheme: "exact", network: CELO, asset: PAY[CELO].asset, amount: "2000", payTo, maxTimeoutSeconds: 60 }];
+    const body = { url: urlOf(name), method: "GET", network: "celo", challenge: { x402Version: 2, resource: { url: urlOf(name) }, accepts } };
+    const res = await handlePresign(new Request("https://vet402.com/api/v1/check/presign", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), mcpDeps());
+    return (await res.json()) as { summary: string; recommendation: Verdict };
+  };
+  const same = await ask("other-only-bought", PAY[CELO].payTo);
+  assert.equal(same.recommendation, null);
+  assert.match(same.summary, /^Ask your user before you pay this offer\. .*vet402 paid this URL on Celo on \d{4}-\d\d-\d\d for 0\.002 USDC and content came back, to the payTo in accepts\[0\]\. That is one past purchase and no verdict\./);
+  assert.match((await ask("other-only-bought", PAY[BASE].payTo)).summary, /to a payTo that this offer does not name\. That is one past purchase/);
+  assert.doesNotMatch((await ask("other-only-unbought", PAY[CELO].payTo)).summary, /past purchase/);
+});

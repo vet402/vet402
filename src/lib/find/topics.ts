@@ -27,6 +27,23 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
   "describes": "price",
   "not_path": []
  },
+ "bonding curve": {
+  "ask": [
+   "bonding_curve",
+   "bonding_curves",
+   "pump_fun",
+   "pumpfun",
+   "pumpdotfun"
+  ],
+  "path": [
+   "bonding_curve",
+   "pumpdotfun",
+   "pumpfun",
+   "pump_fun"
+  ],
+  "describes": "bonding curve|pump.?fun",
+  "not_path": []
+ },
  "chat model": {
   "ask": [
    "llm",
@@ -394,7 +411,12 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "markets",
    "feeds",
    "sentiment"
-  ]
+  ],
+  "broad": {
+   "path": ["articles"],
+   "says": /\b(?:news|headlines?)\b/i,
+   "unless": /\bnot (?:a )?news\b/i
+  }
  },
  "nft": {
   "ask": [
@@ -749,6 +771,7 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
 /** 0 件のときに返す一覧。1つだけ書いても通じる名前だけ（article と text は動作と一緒の時しか読まない）。 */
 export const KNOWN_JOBS: readonly string[] = [
   "bitcoin price",
+  "bonding curve",
   "chat model",
   "company",
   "convert",

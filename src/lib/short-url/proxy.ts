@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { urlPrefixTextHeaders } from "@/lib/url-prefix/headers";
 import { parseShortUrl, shortUrlPathOf } from "./parse";
-import { shortUrlRefusalText } from "./refusal";
+import { shortUrlRefusalStatus, shortUrlRefusalText } from "./refusal";
 
 export const SHORT_URL_ROUTES = { find: "/short/find", tx: "/short/tx" } as const;
 export const SHORT_URL_TARGET_HEADER = "x-vet402-short-target";
@@ -18,7 +18,7 @@ export function shortUrlResponse(request: NextRequest): NextResponse | null {
   if (!target) return null;
   if (target.kind === "refused") {
     const body = request.method === "HEAD" ? null : shortUrlRefusalText(target.reason);
-    return new NextResponse(body, { status: 400, headers: urlPrefixTextHeaders() });
+    return new NextResponse(body, { status: shortUrlRefusalStatus(target.reason), headers: urlPrefixTextHeaders() });
   }
   const to = request.nextUrl.clone();
   const dropped = to.search.length > 1;

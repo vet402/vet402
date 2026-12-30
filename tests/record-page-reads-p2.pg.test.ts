@@ -84,6 +84,7 @@ if (!TEST_DB) {
           attemptedAt: p.attemptedAt,
           status: p.status,
           amountUnits: p.amountUnits,
+          asset: p.asset,
           txHash: p.txHash,
           network: p.network,
           httpStatusPaid: p.httpStatusPaid,

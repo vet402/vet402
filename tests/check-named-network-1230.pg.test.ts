@@ -399,7 +399,7 @@ test("記録の頁と同じ文字の答え: 値段と受取先は、その掲載
   assert.match(none, /Last delivery: .+ UTC on Base/);
   assert.equal(none.includes(NET[BASE].payTo), false);
   const plain = urlPrefixAnswerText((await check("/both")) as never, urlOf("/both"), false);
-  assert.match(plain, /Last delivery: .+ UTC\n/);
+  assert.match(plain, /Last delivery: .+ UTC on Base\n/);
   assert.match(plain, /\(the last delivered purchase\)/);
 });
 
