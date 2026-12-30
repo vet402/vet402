@@ -13,6 +13,7 @@ import * as methodology from "@/app/observatory/methodology.md/route";
 import * as trackRecord from "@/app/track-record.md/route";
 import * as agentPaymentSafety from "@/app/x402/agent-payment-safety.md/route";
 import * as checkASeller from "@/app/x402/check-a-seller.md/route";
+import * as x402PaymentTimeoutRetry from "@/app/x402/x402-payment-timed-out-retry.md/route";
 import * as glossary from "@/app/x402/glossary.md/route";
 import * as sellerReputationApi from "@/app/x402/seller-reputation-api.md/route";
 import * as statistics from "@/app/x402/statistics.md/route";
@@ -38,6 +39,7 @@ const PAGES: Record<PageWithMd, () => Response | Promise<Response>> = {
   "/x402/seller-reputation-api": sellerReputationApi.GET,
   "/x402/statistics": statistics.GET,
   "/x402/trust-score": trustScore.GET,
+  "/x402/x402-payment-timed-out-retry": x402PaymentTimeoutRetry.GET,
 };
 
 async function answerFor(request: Request, path: string): Promise<Response> {

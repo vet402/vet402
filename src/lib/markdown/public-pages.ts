@@ -20,6 +20,25 @@ import {
   AGENT_PAYMENT_SAFETY_PUBLISHED,
 } from "@/lib/x402/agent-payment-safety-sections";
 import {
+  TIMEOUT_AFTER_PAY_CHECK,
+  TIMEOUT_AUTHORIZATION_CHECK,
+  TIMEOUT_RESULT_ROWS,
+  X402_PAYMENT_TIMEOUT_RETRY_PAGE,
+  X402_PAYMENT_TIMEOUT_RETRY_PUBLISHED,
+} from "@/lib/x402/x402-payment-timeout-retry-sections";
+import { AUTHORIZATION_STATE_UNUSED_LEAD } from "@/lib/x402-errors/commands";
+import {
+  ASKED_FULL_CHECK_HEADING,
+  AUTHORIZATION_RESULT_TABLE_HEAD,
+  AUTHORIZATION_RESULT_TABLE_ROWS,
+  AUTHORIZATION_STATE_HEAD_CURL,
+  AUTHORIZATION_STATE_HEAD_CURL_UNUSED,
+  AUTHORIZATION_STATE_HEAD_LIVE,
+  AUTHORIZATION_STATE_HEAD_NOTE,
+  askedPagesRelatedMarkdown,
+  markdownTable,
+} from "@/lib/x402/asked-pages-head";
+import {
   METHODOLOGY_BLURB,
   METHODOLOGY_H2,
   METHODOLOGY_IN_60,
@@ -40,6 +59,7 @@ import {
 } from "@/lib/observatory/erc8004-page";
 import { ERC8004_INDEXED_CHAIN } from "@/lib/observatory/erc8004-match";
 import { publicChainLabel } from "@/lib/observatory/chains";
+import { MONEY_CHECK } from "@/lib/x402-errors/shared-text";
 import { deliveryShareNoteMarkdown } from "@/lib/observatory/delivery-share-note";
 import { SITE_URL } from "@/lib/site-url";
 import { citeAs, DATA_LICENSE_URL } from "@/lib/seo";
@@ -234,6 +254,76 @@ export function renderAgentPaymentSafetyMarkdown(): string {
     `Updated: ${AGENT_PAYMENT_SAFETY_PUBLISHED}`,
   ];
   return lines.join("\n");
+}
+
+export function renderX402PaymentTimeoutRetryMarkdown(): string {
+  const p = X402_PAYMENT_TIMEOUT_RETRY_PAGE;
+  const s = p.sections;
+  return [
+    `# ${p.h1}`,
+    "",
+    ...p.lead,
+    "",
+    "```sh",
+    AUTHORIZATION_STATE_HEAD_CURL,
+    "```",
+    "",
+    markdownTable(AUTHORIZATION_RESULT_TABLE_HEAD, AUTHORIZATION_RESULT_TABLE_ROWS),
+    "",
+    AUTHORIZATION_STATE_HEAD_NOTE,
+    "",
+    askedPagesRelatedMarkdown(p.path),
+    "",
+    AUTHORIZATION_STATE_UNUSED_LEAD,
+    "",
+    "```sh",
+    AUTHORIZATION_STATE_HEAD_CURL_UNUSED,
+    "```",
+    "",
+    AUTHORIZATION_STATE_HEAD_LIVE,
+    "",
+    `## ${ASKED_FULL_CHECK_HEADING}`,
+    "",
+    p.fullCheckIntro,
+    "",
+    `### ${MONEY_CHECK.authorization.title}`,
+    MONEY_CHECK.authorization.before,
+    "",
+    "```sh",
+    TIMEOUT_AUTHORIZATION_CHECK,
+    "```",
+    "",
+    MONEY_CHECK.authorization.after,
+    "",
+    `### Transaction check when you have PAYMENT-RESPONSE`,
+    MONEY_CHECK.transaction.before,
+    "",
+    "```sh",
+    TIMEOUT_AFTER_PAY_CHECK,
+    "```",
+    "",
+    MONEY_CHECK.transaction.after,
+    "",
+    `### ${MONEY_CHECK.solana.title}`,
+    ...MONEY_CHECK.solana.steps.map((step, i) => `${i + 1}. ${step}`),
+    "",
+    `## 1. ${s.same.title}`,
+    s.same.body,
+    "",
+    `## 2. ${s.new.title}`,
+    s.new.body,
+    "",
+    `## 3. ${s.results.title}`,
+    s.results.body,
+    "",
+    ...TIMEOUT_RESULT_ROWS.flatMap((r) => [`- \`${r.word}\`: ${r.means}`]),
+    "",
+    `## 4. ${s.vet402.title}`,
+    s.vet402.body,
+    "",
+    `Canonical HTML: ${SITE_URL}${p.path}`,
+    `Updated: ${X402_PAYMENT_TIMEOUT_RETRY_PUBLISHED}`,
+  ].join("\n");
 }
 
 export function renderGlossaryMarkdown(): string {

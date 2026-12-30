@@ -21,11 +21,72 @@
 // 動作は tests/x402-errors.test.ts（偽の RPC）と tests/fixtures/x402-errors/（切断・書き換え・記録の形）が確かめる。
 // ============================================================
 
-export const SAMPLE_PAYER = "0xc9c7b38c0942914fc8ea12063bc92dcd3b581670";
-export const SAMPLE_VALID_BEFORE = "1796666670";
-export const SAMPLE_TX = "0xa5eb5e968c7725dd01b48c55a6c5e6f2359062bb3c69bae95a62a26e2d0877a3";
 /** 見本の支払い（base64。送るヘッダと同じ形に、sample の印を付けた物。署名は入っていない）。 */
 export const SAMPLE_PAYMENT = "eyJzYW1wbGUiOiJ5ZXMiLCJ4NDAyVmVyc2lvbiI6MiwiYWNjZXB0ZWQiOnsic2NoZW1lIjoiZXhhY3QiLCJuZXR3b3JrIjoiZWlwMTU1Ojg0NTMiLCJhc3NldCI6IjB4ODMzNTg5ZkNENmVEYjZFMDhmNGM3QzMyRDRmNzFiNTRiZEEwMjkxMyIsImV4dHJhIjp7Im5hbWUiOiJVU0QgQ29pbiIsInZlcnNpb24iOiIyIn19LCJwYXlsb2FkIjp7ImF1dGhvcml6YXRpb24iOnsiZnJvbSI6IjB4YzljN2IzOGMwOTQyOTE0ZmM4ZWExMjA2M2JjOTJkY2QzYjU4MTY3MCIsIm5vbmNlIjoiMHhkNzkzMWYwYTA3NzhiZTZhOTliNzFmM2MyNjI4MmRjYzU4MDI4ZjY4YzFiZDJhYjZjMDRlYTkyY2NiN2FjMTVlIiwidmFsaWRCZWZvcmUiOiIxNzk2NjY2NjcwIn19fQ==";
+
+function sampleAuthorizationFromPayment(): { payer: string; nonce: string; validBefore: string } {
+  const sent = JSON.parse(Buffer.from(SAMPLE_PAYMENT, "base64").toString()) as {
+    payload: { authorization: { from: string; nonce: string; validBefore: string } };
+  };
+  const authorization = sent.payload.authorization;
+  return { payer: authorization.from, nonce: authorization.nonce, validBefore: authorization.validBefore };
+}
+
+const SAMPLE_AUTH = sampleAuthorizationFromPayment();
+/** Payer from SAMPLE_PAYMENT (spent authorization on Base USDC, live RPC reads used). */
+export const SAMPLE_PAYER = SAMPLE_AUTH.payer;
+/** Nonce from SAMPLE_PAYMENT (spent on Base USDC, live RPC reads used). */
+export const SAMPLE_NONCE = SAMPLE_AUTH.nonce;
+/** Payer from SAMPLE_PAYMENT with an unset nonce (live RPC reads unused on a finalized block). */
+export const SAMPLE_UNUSED_NONCE = "0x000000000000000000000000000000000000000000000000000000000000dead";
+export const SAMPLE_VALID_BEFORE = SAMPLE_AUTH.validBefore;
+export const SAMPLE_TX = "0xa5eb5e968c7725dd01b48c55a6c5e6f2359062bb3c69bae95a62a26e2d0877a3";
+
+const USDC_BASE_MAINNET = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+
+export function authorizationStateCalldata(payer: string, nonce: string): string {
+  return `0xe94a0102${payer.slice(2).padStart(64, "0")}${nonce.slice(2)}`;
+}
+
+const HEX40 = /^0x[0-9a-fA-F]{40}$/;
+const HEX64 = /^0x[0-9a-fA-F]{64}$/;
+
+/** Same data field the head shell builds when PAYER and NONCE pass its length and hex checks. */
+export function authorizationStateHeadData(payer: string, nonce: string): string | null {
+  if (!HEX40.test(payer) || !HEX64.test(nonce)) return null;
+  return authorizationStateCalldata(payer, nonce);
+}
+
+function authorizationStateHeadShell(payerLine: string, nonceLine: string): string {
+  const usdc = USDC_BASE_MAINNET;
+  // exit は書かない。貼り付けた端末ごと閉じる。
+  return `${payerLine}
+${nonceLine}
+P=\${PAYER#0x}; N=\${NONCE#0x}; H=\$(printf %s "\$P\$N" | tr -cd 0-9a-fA-F)
+if [ \${#P} -eq 40 ] && [ \${#N} -eq 64 ] && [ \${#H} -eq 104 ]; then
+  curl -sS https://mainnet.base.org -H 'content-type: application/json' -d "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":1,\\"method\\":\\"eth_call\\",\\"params\\":[{\\"to\\":\\"${usdc}\\",\\"data\\":\\"0xe94a0102000000000000000000000000\$P\$N\\"},\\"finalized\\"]}"
+else
+  echo "Fill in both: PAYER is 0x plus 40 hex digits, NONCE is 0x plus 64 hex digits."
+fi`;
+}
+
+/** Set PAYER and NONCE from your payment, then run. Builds eth_call data in the shell. */
+export const AUTHORIZATION_STATE_HEAD_CURL = authorizationStateHeadShell("PAYER=0x…", "NONCE=0x…");
+
+/** Sample payer and spent nonce (live Base RPC returns a result ending in 1 on a finalized block). */
+export const AUTHORIZATION_STATE_HEAD_SAMPLE_SPENT = authorizationStateHeadShell(`PAYER=${SAMPLE_PAYER}`, `NONCE=${SAMPLE_NONCE}`);
+
+/** Sample payer with an unset nonce (live Base RPC returns a result ending in 0 on a finalized block). */
+export const AUTHORIZATION_STATE_HEAD_CURL_UNUSED = authorizationStateHeadShell(`PAYER=${SAMPLE_PAYER}`, `NONCE=${SAMPLE_UNUSED_NONCE}`);
+
+export const AUTHORIZATION_STATE_HEAD_NOTE =
+  "On Base USDC, selector 0xe94a0102 reads authorizationState at a finalized block. A result ending in 1 means used or canceled. A result ending in 0 is not enough alone, because the finalized block is behind the newest one. Permit2 and Circle Gateway payments always read 0 here. Use Full check with your payer, nonce, and validBefore before you sign again.";
+
+export const AUTHORIZATION_STATE_UNUSED_LEAD =
+  "This sample reads a nonce that was never used, so the result ends in 0. It shows the shape of the answer and says nothing about your payment.";
+
+export const AUTHORIZATION_STATE_HEAD_LIVE =
+  "The sample payment in the full check below is spent, so its nonce gives a result ending in 1.";
 
 // 貼る値は、引用符つきの終わりの印を持つヒアドキュメントで受ける。中の文字を shell は読まない。
 // macOS の bash と sh（3.2）は貼り付けの始まりと終わりの印を持たず、対話の端末では複数行の貼り付けの行が混ざる。

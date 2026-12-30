@@ -2,13 +2,22 @@
 import Link from "next/link";
 import CodeBlock from "@/components/docs/CodeBlock";
 import { AFTER_PAY_CHECK, AUTHORIZATION_CHECK } from "@/lib/x402-errors/commands";
+import { ASKED_FULL_CHECK_FRAGMENT, ASKED_FULL_CHECK_HEADING } from "@/lib/x402/asked-pages-head";
 import { MONEY_CHECK } from "@/lib/x402-errors/shared-text";
 
-export function MoneyCheck({ note }: { note?: string }) {
+export function MoneyCheck({
+  note,
+  heading = MONEY_CHECK.heading,
+  id = heading === ASKED_FULL_CHECK_HEADING ? ASKED_FULL_CHECK_FRAGMENT : "money",
+}: {
+  note?: string;
+  heading?: string;
+  id?: string;
+}) {
   return (
-    <section aria-labelledby="money" className="space-y-3">
-      <h2 id="money" className="sec-head">
-        {MONEY_CHECK.heading}
+    <section aria-labelledby={id} className="space-y-3">
+      <h2 id={id} className="sec-head">
+        {heading}
       </h2>
       <p className="doc-p">
         {note ? `${note} ` : null}

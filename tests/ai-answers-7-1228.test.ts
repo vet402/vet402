@@ -256,7 +256,7 @@ test("時間切れの節: /errors と同じ確かめ方を載せ、台本が出�
   assert.match(page, /id="timed-out"[\s\S]*Timed out, no hash[\s\S]*code=\{AUTHORIZATION_CHECK\}/);
   assert.doesNotMatch(page, /python3|0xe94a0102/, "写しは commands.ts の 1 つ");
   const md = renderX402ErrorsMarkdown();
-  assert.ok(md.includes(`[${TIMED_OUT.text}](https://vet402.com${TIMED_OUT.path}.md)`));
+  assert.ok(md.includes(`[${TIMED_OUT.text}](https://vet402.com${TIMED_OUT.path}.md)`), md.slice(md.indexOf("Timed out") - 20, md.indexOf("Timed out") + 80));
   assert.ok(md.indexOf(TIMED_OUT.text) < md.indexOf(X402_ERRORS[0]!.text), "表の先頭");
   assert.match(readFileSync("src/app/errors/page.tsx", "utf8"), /rows=\{\[\{ \.\.\.TIMED_OUT, href:/);
   for (const q of ["timeout", "TypeError: fetch failed", "ETIMEDOUT"]) assert.equal(matchesX402Error(q, TIMED_OUT), true, q);

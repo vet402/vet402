@@ -32,11 +32,13 @@ const COUNTS: X402ErrorCounts = { from: "2026-10-29T00:00:00Z", readAt: "2026-12
 const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
 
 test("困りごとの頁: 題は困りごとの文、冒頭で金の状態を断定せず、確かめる前に署名を勧めない", () => {
-  assert.equal(STILL_402.title, "x402 keeps returning 402 after payment");
-  assert.ok(`${STILL_402.title} | vet402`.length <= 60 && STILL_402.description.length <= 160);
-  assert.match(STILL_402.lead, /does not tell you whether the money moved/);
-  assert.match(STILL_402.lead, /check on chain .* before you sign another one/);
-  const text = strings(STILL_402).join("\n");
+  assert.equal(STILL_402.title, "I paid an x402 API and got 402 again. Did the money move?");
+  // 検索の画面で題が切れても問いが読めるよう、店名の前の題だけを 60 字に収める。
+  assert.ok(STILL_402.title.length <= 60 && STILL_402.description.length <= 160);
+  assert.match(STILL_402.lead[0]!, /does not tell you whether the money moved/);
+  assert.match(STILL_402.lead[1]!, /check on chain .* before you sign another one/);
+  assert.match(STILL_402.lead[1]!, /PAYMENT-RESPONSE|authorization check/i);
+  const text = strings({ ...STILL_402, lead: STILL_402.lead }).join("\n");
   assert.doesNotMatch(text, /\b(retry the payment|pay again|try the payment again)\b/i);
   for (const s of strings(STILL_402).filter((x) => /\bsign (a|one) new\b/i.test(x))) assert.match(s, /EXPIRED UNUSED/, s);
   // 条件を直して署名し直す原因は、その欄だけを読んでも EXPIRED UNUSED を待つと分かる。
@@ -56,7 +58,9 @@ test("困りごとの頁: 原因ごとに 4 つの欄と、実在するエラー
 
 test("困りごとの .md: 2 つの確かめと原因を全部出し、件数は読めた時だけ期間つきで出す", async () => {
   const md = renderStill402Markdown(COUNTS);
-  assert.equal(md.split("\n\n")[1], STILL_402.lead);
+  assert.ok(md.startsWith(`# ${STILL_402.title}\n\n${STILL_402.lead[0]}`));
+  assert.ok(md.indexOf(STILL_402.lead[1]!) > 0 && md.indexOf(STILL_402.lead[1]!) < md.indexOf("0xe94a0102"));
+  assert.ok(md.indexOf("0xe94a0102") < md.indexOf("## Full check"));
   assert.ok(md.includes(AUTHORIZATION_CHECK) && md.includes(AFTER_PAY_CHECK));
   for (const c of STILL_402.causes) {
     assert.ok([c.title, c.sign, c.money, c.check, c.fix].every((s) => md.includes(s)), c.title);
@@ -179,7 +183,7 @@ test("エラー文の頁・索引・困りごとの頁: 署名し直す・残高
     const fields = [e.lead, ...e.next, e.signNow ?? "", INDEX_COLUMNS[e.slug]!.next, e.short];
     for (const f of fields) assert.deepEqual(holes(f), [], `${e.slug}: ${f}`);
   }
-  for (const f of [STILL_402.lead, ...STILL_402.next, ...STILL_402.causes.map((c) => c.fix)]) assert.deepEqual(holes(f), [], f);
+  for (const f of [...STILL_402.lead, ...STILL_402.next, ...STILL_402.causes.map((c) => c.fix)]) assert.deepEqual(holes(f), [], f);
 });
 
 test("/x402 の説明と手順の頁は、記録が読めない時も本文を出す。数字が本体の頁だけが読めない画面を出す", () => {
