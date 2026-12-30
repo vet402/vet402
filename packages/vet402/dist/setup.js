@@ -206,8 +206,6 @@ const showLimits = (l) => `${l.perPayment === null ? "" : `$${l.perPayment} per 
 function readAllowHostsField(path, isValid) {
     if (kindOf(path) === "none")
         return { state: "no_file" };
-    if (isValid === null)
-        return { state: "unreadable" };
     try {
         const parsed = JSON.parse(readFileSync(path, "utf8"));
         if (parsed.version !== 1 || typeof parsed.rules !== "object" || parsed.rules === null)
@@ -215,7 +213,7 @@ function readAllowHostsField(path, isValid) {
         const raw = parsed.rules["allowHosts"];
         if (raw === undefined)
             return { state: "any" };
-        if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || !isValid(v)))
+        if (!Array.isArray(raw) || isValid === null || raw.some((v) => typeof v !== "string" || !isValid(v)))
             return { state: "unreadable" };
         return { state: "list", hosts: raw };
     }
@@ -636,7 +634,7 @@ export async function runSetup(argv, out, err, deps = {}) {
         if (flags.noApprovalLink) {
             for (const [app, r] of results) {
                 if (r.state === "edited" || r.state === "by_hand" || r.state === "failed") {
-                    say(`\n${APP_NAMES[app]}: approval links stay on because the server entry was changed by hand. Add --env VET402_APPROVAL_LINK=off to the "${SERVER_NAME}" entry in that app's MCP settings.`);
+                    say(`\n${APP_NAMES[app]}: approval links stay on because setup did not change the server entry. Add --env VET402_APPROVAL_LINK=off to the "${SERVER_NAME}" entry in that app's MCP settings.`);
                 }
             }
         }

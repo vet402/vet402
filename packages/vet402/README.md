@@ -71,13 +71,7 @@ This wallet holds USDC on Base and pays sellers that accept it. Send USDC on the
 - **Systems:** macOS and Linux, WSL included. Inside WSL it reaches the apps in WSL, and an app on the Windows side stays as it is. Native Windows is not supported yet.
 - **Key:** it stays in `~/.vet402/wallet`, in files with access for your user alone. vet402 does not receive it and cannot recover it. Programs that run as your user, including AI agents, can read it.
 - **Limits:** $0.50 per payment and $2.00 per 24 hours, counted from the time of each payment. `--per-payment` takes up to 1 and `--per-day` up to 10. An amount above the first limits needs a person who answers the question in a terminal. The limits are in `~/.vet402/spend-rules.json`, and a second `setup` does not change them. If the limits file is deleted, setup writes the first limits again. The 24-hour total uses this computer's clock.
-- **Allowed sellers:** the first `setup` can repeat `--allow-host <hostname>` (or `*.example.com`) to write `allowHosts` into the new limits file. A bad hostname is rejected and nothing is written for that flag. If the limits file already exists, `allowHosts` is not changed (setup exits with an error and prints the line to add by hand).
-
-```
-cd ~ && npx -y vet402@latest setup --allow-host api.exa.ai
-```
-
-First setup writes that host into spend-rules.json. If the file already exists, setup does not change it, prints the line to add, and exits with a non-zero status.
+- **Allowed sellers:** the first `setup` can repeat `--allow-host <hostname>` (or `*.example.com`) to write `allowHosts` into the new limits file. A bad hostname is rejected and nothing is written for that flag. If the limits file already exists, `allowHosts` is not changed: setup prints the line to add by hand and exits with a non-zero status. Example for one seller: `cd ~ && npx -y vet402@latest setup --allow-host api.exa.ai`.
 - **Approval links:** `--no-approval-link` sets `VET402_APPROVAL_LINK=off` on the registered MCP server so spend-limit refusals do not return a browser approval link.
 - **Not enough USDC:** a purchase that costs more than the wallet holds is not signed. The answer names the balance, the amount needed and the address to fund. After that the same purchase goes through without a wait.
 - **Above a limit:** a payment link for approval can be offered, up to $5. That payment comes from another wallet and is not counted in these limits.

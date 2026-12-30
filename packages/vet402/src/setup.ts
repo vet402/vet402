@@ -252,13 +252,12 @@ type AllowHostsRead = { state: "no_file" } | { state: "any" } | { state: "list";
 
 function readAllowHostsField(path: string, isValid: AllowHostEntryValid | null): AllowHostsRead {
   if (kindOf(path) === "none") return { state: "no_file" };
-  if (isValid === null) return { state: "unreadable" };
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as { version?: unknown; rules?: unknown };
     if (parsed.version !== 1 || typeof parsed.rules !== "object" || parsed.rules === null) return { state: "unreadable" };
     const raw = (parsed.rules as Record<string, unknown>)["allowHosts"];
     if (raw === undefined) return { state: "any" };
-    if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || !isValid(v))) return { state: "unreadable" };
+    if (!Array.isArray(raw) || isValid === null || raw.some((v) => typeof v !== "string" || !isValid(v))) return { state: "unreadable" };
     return { state: "list", hosts: raw };
   } catch {
     return { state: "unreadable" };
@@ -664,7 +663,7 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
       for (const [app, r] of results) {
         if (r.state === "edited" || r.state === "by_hand" || r.state === "failed") {
           say(
-            `\n${APP_NAMES[app]}: approval links stay on because the server entry was changed by hand. Add --env VET402_APPROVAL_LINK=off to the "${SERVER_NAME}" entry in that app's MCP settings.`,
+            `\n${APP_NAMES[app]}: approval links stay on because setup did not change the server entry. Add --env VET402_APPROVAL_LINK=off to the "${SERVER_NAME}" entry in that app's MCP settings.`,
           );
         }
       }

@@ -640,7 +640,7 @@ console.log(formatWalletStatus(status));
 - The key file is one line, `0x` and 64 hex digits, with the permissions 600 or 400. Any other file is refused, and
   `readWalletStatus` then throws a `WalletFileError` with a `reason` such as `wallet_file_unsafe`.
 - A value that could not be read is `null` with a code in `problems`. It does not mean zero.
-- `allowed_sellers` is `null` for every seller and also when the rules file could not be read; use `spend_rules_invalid` (or `spend_rules_unreadable` / `spend_rules_missing`) in `problems` to tell them apart.
+- `allowed_sellers` is `null` for every seller and also when the rules file could not be read. Use `spend_rules_invalid` (or `spend_rules_unreadable` / `spend_rules_missing`) in `problems` to tell them apart. With `spend_rules_invalid` nothing can be paid. An empty array means that no seller can be paid.
 - `can_spend_usd` is the smaller of the balance and what the spending limits leave for the last 24 hours. Limits for one
   seller, host or resource are not part of it.
 - The balance is read from `rpcUrl`, or from a public RPC of Base. The operator of that RPC sees the address.
@@ -869,12 +869,6 @@ match refuses with `host_not_allowed`.
 evaluateSpendRules({ maxPerTxUsd: 0.1, requireAllow: true, minDeliveryRate: 0.9 }, { payTo: "0x" + "11".repeat(20), host: "api.example.org", resourceId: "r-1", amountUsd: 0.05, recommendation: "ALLOW", deliveryRate: 0.98 }, [], Date.now())
 ```
 
-One seller only:
-
-```json
-{ "maxPerTxUsd": 0.1, "maxPerDayUsd": 2, "allowHosts": ["api.exa.ai"] }
-```
-
 Pay only one seller hostname (`~/.vet402/spend-rules.json`):
 
 ```json
@@ -887,10 +881,6 @@ Pay only one seller hostname (`~/.vet402/spend-rules.json`):
   }
 }
 ```
-
-`allowed_sellers` is null when every seller is allowed, or when the rules file
-could not be read. Tell those apart with `problems`: `spend_rules_invalid` means
-nothing can be paid. An empty array means no seller can be paid.
 
 `payChecked` resolves the URL, reads the payer decision, applies those rules to
 the local decision store, and calls `payOrRefuse` only when the rules allow.
