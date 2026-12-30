@@ -10,7 +10,26 @@ import { DELIVERED_KEY_PREFIX, HOLD_UNNAMED_MS, recordIsWellFormed, REQUEST_KEY_
 async function fileOf(dir: string, key: string): Promise<string> {
   const { join } = await import("node:path");
   const { createHash } = await import("node:crypto");
-  return join(dir, `${createHash("sha256").update(key).digest("hex")}.json`);
+  // A mark has a name of its own, so it is found by age without being read, and `list()` never opens it.
+  return join(dir, `${key.startsWith(DELIVERED_KEY_PREFIX) ? "done-" : ""}${createHash("sha256").update(key).digest("hex")}.json`);
+}
+
+const MARK_FILE_RE = /^done-[0-9a-f]{64}\.json$/;
+
+/** A mark is only compared by a call that was running at the delivery, so one that is older than a day goes. Never throws. */
+async function dropOldMarks(dir: string): Promise<void> {
+  const { readdir, rm, stat } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const names = await readdir(dir).catch((): string[] => []);
+  for (const name of names) {
+    if (!MARK_FILE_RE.test(name)) continue;
+    const path = join(dir, name);
+    try {
+      if (Date.now() - (await stat(path)).mtimeMs > HOLD_UNNAMED_MS) await rm(path, { force: true });
+    } catch {
+      // Another process took it, or it stays until the next delivery.
+    }
+  }
 }
 
 /**
@@ -83,6 +102,7 @@ export function createFilePaymentJournal(dir: string): SafePayJournal {
       }
       await chmod(part, 0o600);
       await rename(part, path);
+      if (key.startsWith(DELIVERED_KEY_PREFIX)) await dropOldMarks(dir);
     },
     list: async () => {
       const { readdir, readFile, stat } = await import("node:fs/promises");
@@ -102,7 +122,7 @@ export function createFilePaymentJournal(dir: string): SafePayJournal {
         try {
           const record: unknown = JSON.parse(await readFile(path, "utf8"));
           if (!recordIsWellFormed(record)) throw new Error("payment_journal_damaged");
-          if (!String(record.idempotencyKey).startsWith(DELIVERED_KEY_PREFIX)) records.push(record);
+          records.push(record);
         } catch (error) {
           if ((error as { code?: string } | null)?.code === "ENOENT") continue;
           // Which request a damaged file stands for is not known. After a day it can hold no live payment.

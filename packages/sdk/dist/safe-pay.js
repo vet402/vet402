@@ -41,7 +41,7 @@ import { usdToMicrosFloor } from "./find-buy-ceiling.js";
 import { DEFAULT_API_URL } from "./index.js";
 import { pay } from "./pay.js";
 import { DEFAULT_MAX_PER_TX_USD, spendLedgerRequestKey } from "./pay-or-refuse.js";
-import { assertNamedKeyFree, assertRpcUrls, callRpcUrl, crossChainOf, EarlierPaymentRefusal, forgetPayment, isUnsigned, linkRequest, namedKeyIsMine, paymentRequestKey, railOf, readEarlierPayment, settledDetail, } from "./payment-guard.js";
+import { assertNamedKeyFree, assertRpcUrls, callRpcUrl, crossChainOf, handDown, handedDown, EarlierPaymentRefusal, forgetPayment, isUnsigned, linkRequest, namedKeyIsMine, paymentRequestKey, railOf, readEarlierPayment, settledDetail, } from "./payment-guard.js";
 import { answerFromBytes, answerReasons, readPaidAnswer } from "./paid-answer.js";
 import { readChallengeHeader } from "./seller-request.js";
 import { decodePaymentRequired, judgeDelivery, readDeclaredOutput } from "./safe-pay-delivery.js";
@@ -393,7 +393,7 @@ export async function safePay(url, init, options) {
     const extra = [];
     let status = "refused";
     let last = null;
-    const { account: _account, maxUsd: _maxUsd, fetch: _fetch, fallback: _fb, maxAttempts: _ma, checkTimeoutMs: _ct, onDegraded: _od, receiptStore: _rs, onUndelivered: _ou, idempotencyKey: _ik, paymentJournal: _pj, rpcUrl: _ru, confirmations: _cf, confirmationTimeoutMs: _cft, jobKeys: callerJobKeys, crossChain: callerCrossChain, ...payExtras } = options;
+    const { account: _account, maxUsd: _maxUsd, fetch: _fetch, fallback: _fb, maxAttempts: _ma, checkTimeoutMs: _ct, onDegraded: _od, receiptStore: _rs, onUndelivered: _ou, idempotencyKey: _ik, paymentJournal: _pj, rpcUrl: _ru, confirmations: _cf, confirmationTimeoutMs: _cft, jobKeys: callerJobKeys, ...payExtras } = options;
     // --- 0. An earlier call with the same idempotencyKey ---
     const idempotencyKey = options.idempotencyKey;
     const journal = idempotencyKey === undefined ? null : options.paymentJournal ?? defaultPaymentJournal;
@@ -417,7 +417,7 @@ export async function safePay(url, init, options) {
     });
     // The original request stays part of the job when another URL is paid, so its keys go into every pay() call.
     const crossChain = await crossChainOf(requestFor(original), {
-        journal: requestJournalRaw, startedAtMs: callStart?.atMs ?? Date.now(), also: callerCrossChain, keptIn: journal ?? requestJournalRaw,
+        journal: requestJournalRaw, startedAtMs: callStart?.atMs ?? Date.now(), also: handedDown(options), keptIn: journal ?? requestJournalRaw,
     });
     const guardFor = async (target) => ({
         key: await paymentRequestKey(requestFor(target)),
@@ -564,7 +564,7 @@ export async function safePay(url, init, options) {
             account: payAccount,
             maxUsd: remaining / USDC_UNITS,
             rpcUrl,
-            crossChain,
+            ...handDown(crossChain),
             ...(idempotencyKey === undefined || journal === null ? {} : { idempotencyKey }),
             ...(memoryScope === null ? {} : { journalScope: memoryScope }),
             ...(payJournal === null ? {} : { paymentJournal: payJournal }),

@@ -126,6 +126,13 @@ export async function siblingRequestKeys(input) {
         return { profile, key, ledgerKey, markKey: markKeyOf(ledgerKey) };
     }));
 }
+/** What an outer call of this package gives the one it calls. It is not an option for callers, so no public type names it. */
+export function handDown(crossChain) {
+    return crossChain === undefined ? {} : { crossChain };
+}
+export function handedDown(options) {
+    return options.crossChain;
+}
 /** Never throws for a journal that cannot be read. `also` is what a calling function already knows. */
 export async function crossChainOf(request, args) {
     const siblings = [...(args.also?.siblings ?? [])];
@@ -886,11 +893,12 @@ export async function claimPayment(ctx) {
     const markDelivered = async (txHash) => {
         if (shared === null || row.record === null || (!besidesBase && hadLedgerRow))
             return true;
+        // A note that stays after the purchase, so it does not say which URL was bought.
         const { answerPending: _, ...paid } = row.record;
         try {
             for (const key of ctx.crossChain?.ownMarks ?? []) {
                 await shared.put(key, {
-                    ...paid, idempotencyKey: key, recordedAt: new Date().toISOString(), state: "paid", delivered: true, txHash: txHash ?? paid.txHash,
+                    ...paid, resource: "", idempotencyKey: key, recordedAt: new Date().toISOString(), state: "paid", delivered: true, txHash: txHash ?? paid.txHash,
                 });
             }
             return true;

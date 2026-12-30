@@ -18,7 +18,7 @@ import { type ChainProfileName } from "./chain-profile.js";
 import type { BalanceShortfall } from "./wallet-balance.js";
 import { type PayOrRefuseBaseInput, type PayReceipt, type PayerAccount } from "./pay-or-refuse.js";
 import { type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
-import { type CrossChain, type PaymentRpcUrls, type PaymentState } from "./payment-guard.js";
+import { type PaymentRpcUrls, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 /** Appended to `summary` on {@link PayResult} when vet402 answered `network_unmatched` (reason codes stay unchanged). */
 export declare const PAY_NETWORK_UNMATCHED_SUMMARY = "vet402 has a listing for this URL on another network, and none on the one you are paying on.";
@@ -81,8 +81,6 @@ export type PayOptions = {
     holdUntilAcknowledged?: boolean;
     /** Used by safePay to name the journal it writes itself. */
     journalScope?: object;
-    /** Passed down by the paying functions of this package: what the outer call holds and has seen of the request on other chains. */
-    crossChain?: CrossChain;
     /** Optional shared spend ledger (see `createFileSpendLedger`). */
     spendLedger?: SpendLedger;
     /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */

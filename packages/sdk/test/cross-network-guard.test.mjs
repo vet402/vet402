@@ -228,6 +228,32 @@ test("a damaged mark stops a call until the time a request is held for has passe
   assert.equal(await a.journal.get(own), null);
 });
 
+test("delivery marks do not pile up: one per request, and none older than a day", async () => {
+  const a = stores();
+  const dir = join(a.root, "payments");
+  const buy = async (resource) => {
+    await deliver(BASE, { journal: a.journal, resource });
+    otherProcess();
+    return readdirSync(dir).filter((f) => f.startsWith("done-"));
+  };
+  const [first, ...rest] = await buy(URL_);
+  assert.deepEqual(rest, []);
+  for (let i = 0; i < 5; i += 1) assert.deepEqual(await buy(URL_), [first], "the same request writes over its mark");
+  assert.equal((await buy("https://seller-b.test/a?token=secret")).length, 2);
+  const open = await leaveOpen(BASE, { journal: a.journal, resource: "https://seller-c.test/a" });
+  otherProcess();
+  for (const file of readdirSync(dir)) {
+    assert.equal(readFileSync(join(dir, file), "utf8").includes("secret"), false);
+    const old = new Date(Date.now() - 25 * 3_600_000);
+    utimesSync(join(dir, file), old, old);
+  }
+  const left = await buy("https://seller-d.test/a");
+  assert.equal(left.length, 1, "only the new mark is left");
+  assert.equal(left.includes(first), false);
+  assert.equal((await a.journal.get(open.key)).nonce, open.nonce, "an open payment is not touched");
+  assert.equal(readdirSync(dir).length, 2);
+});
+
 test("G1 ledger: both directions, and a 0.16.0 row", async () => {
   // A row of 0.16.0 has no key of another chain. `dropJobKeys` writes the row such a version would have written.
   const dropJobKeys = (spend) => {

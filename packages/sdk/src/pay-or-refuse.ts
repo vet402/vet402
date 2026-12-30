@@ -87,6 +87,7 @@ import {
   callRpcUrl,
   claimPayment,
   crossChainOf,
+  handedDown,
   EarlierPaymentRefusal,
   journalRecordFromSpendLedgerRow,
   paymentRequestKey,
@@ -594,8 +595,6 @@ export type PayOrRefuseBaseInput = {
   responseBodyTimeoutMs?: number;
   /** `safePay` が自分の控えの名前空間を伝えるための口。 */
   journalScope?: object;
-  /** Passed down by the paying functions of this package: what the outer call holds and has seen of the request on other chains. */
-  crossChain?: CrossChain;
   /** Shared spend ledger. When omitted, behavior matches builds without ledger support. */
   spendLedger?: SpendLedger;
   /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
@@ -1145,7 +1144,7 @@ export async function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseR
   // 判定の中で `account` を「無いかもしれない値」として扱わないため——型の上でも EVM の経路は 1 行も変えない。
   const facts: ReceiptFacts = {
     method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, svmLastValidBlockHeight: null, svmSignedSlot: null, settlement: null, responseStatus: null,
-    sellerError: null, clockSkewSeconds: null, afterClaim: null, crossChain: input.crossChain,
+    sellerError: null, clockSkewSeconds: null, afterClaim: null, crossChain: handedDown(input),
   };
   const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT, ...(callStart === undefined ? {} : { callStart }) }, facts, startedAtMs).catch(async (error: unknown) => {
     // 署名の後に投げてはいけない。投げると、払ったかもしれない事が呼び手に伝わらず、上限にも数えられない。

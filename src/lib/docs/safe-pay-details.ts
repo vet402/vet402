@@ -123,24 +123,25 @@ export const JOURNAL_FAILURES: DocTableData = {
   ],
 };
 
-/** 0.16.0 の型にある欄（tests/ai-entry-2-1228.test.ts が型と照合する）。 */
+/** 0.16.0 の型にある欄と、次の版で増える rpcUrls（tests/ai-entry-2-1228.test.ts が型と照合する）。 */
 export const SAFE_PAY_OPTIONS: DocTableData = {
   label: "Options of safePay",
   head: ["Option (default)", "What it does"],
   rows: [
-    ["account", "Required. Your signer, with address and signTypedData"],
-    ["maxUsd (1), maxAttempts (3)", "The most USD signed, and the most sellers tried, in one call"],
+    ["account", "Required. Signer with address and signTypedData"],
+    ["maxUsd (1), maxAttempts (3)", "Most USD signed and sellers tried in one call"],
     ['fallback ("same-use"), onDegraded ("stop")', 'Above. onDegraded: "next" skips an alternative that vet402 could not answer for'],
-    ['network ("base"), rpcUrl (public RPC), chainCheckMs (4000)', "The chain to pay on, where it is read, and for how long when an answer was lost"],
-    ["allowWarn (false)", "Pays a WARN seller with at least one delivery on record"],
+    ['network ("base"), rpcUrl (public RPC), chainCheckMs (4000)', "Chain to pay on, its RPC, and how long it is read after a lost answer"],
+    ["rpcUrls (after 0.16.0)", "RPC URL per chain, to read earlier payments"],
+    ["allowWarn (false)", "Pays a WARN seller with a delivery on record"],
     ["allowUnknown (false)", "Pays a URL with no record by the rule of payOrRefuse above"],
     ["idempotencyKey, paymentJournal, allowRepeatPayment (false)", "See Across restarts"],
     ["spendLedger", "Payments shared by your calls, with the limits below"],
     ["checkBalance (false)", "Signs nothing when short of USDC"],
-    ["apiKey, apiUrl, fetch", "Your vet402 key, API address and fetch"],
-    ["requestTimeoutMs (10000), checkTimeoutMs (5000)", "Limits on an unpaid read and on each vet402 read"],
-    ["paidResponseTimeoutMs, responseBodyTimeoutMs (120000 each), maxResponseBytes (104857600)", "Limits on the paid answer's headers, body and size"],
-    ["confirmations (0), confirmationTimeoutMs (120000)", "Blocks to wait for after settlement. Needs rpcUrl"],
+    ["apiKey, apiUrl, fetch", "vet402 key, API address, fetch"],
+    ["requestTimeoutMs (10000), checkTimeoutMs (5000)", "Limits on each unpaid and vet402 read"],
+    ["paidResponseTimeoutMs, responseBodyTimeoutMs (120000 each), maxResponseBytes (104857600)", "Paid answer limits: headers, body, size"],
+    ["confirmations (0), confirmationTimeoutMs (120000)", "Blocks to wait after settlement. Needs rpcUrl"],
     ["receiptStore, decisionStore", "JSONL files for receipts and decisions"],
     ["onUndelivered", "Called with refundRequest"],
   ],

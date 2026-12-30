@@ -162,6 +162,9 @@ export type CrossChain = {
     /** The journal that holds the record of this payment. `safePay` writes a named one itself, and then `GuardContext.journal` is null. */
     keptIn: SafePayJournal | null;
 };
+/** What an outer call of this package gives the one it calls. It is not an option for callers, so no public type names it. */
+export declare function handDown(crossChain: CrossChain | undefined): object;
+export declare function handedDown(options: object): CrossChain | undefined;
 /** Never throws for a journal that cannot be read. `also` is what a calling function already knows. */
 export declare function crossChainOf(request: PaymentRequest, args: {
     journal: SafePayJournal | null;

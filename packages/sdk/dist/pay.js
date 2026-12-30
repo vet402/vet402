@@ -18,7 +18,7 @@ import { profileFor } from "./chain-profile.js";
 import { DEFAULT_API_URL, DEFAULT_REQUEST_TIMEOUT_MS } from "./index.js";
 import { decodeChallenge, DEFAULT_MAX_PER_TX_USD, firstProtocolEligibleAmountMicros, payOrRefuse, } from "./pay-or-refuse.js";
 import { spendLedgerCallStart } from "./spend-ledger.js";
-import { assertRpcUrls, callRpcUrl, crossChainOf, paymentRequestKey, reportEarlierPayment, } from "./payment-guard.js";
+import { assertRpcUrls, callRpcUrl, crossChainOf, handDown, handedDown, paymentRequestKey, reportEarlierPayment, } from "./payment-guard.js";
 import { assertAnswerLimits } from "./paid-answer.js";
 import { assertSellerRequest, readChallengeHeader } from "./seller-request.js";
 import { sameAddress } from "./terms-match.js";
@@ -204,7 +204,8 @@ export async function pay(url, init, options) {
     const journal = options.paymentJournal ?? null;
     const startedAtMs = callStart?.atMs ?? Date.now();
     // Read here, before the seller is asked, so a delivery on another chain during this call is seen as a change.
-    const crossChain = journal === null ? options.crossChain : await crossChainOf(request, { journal, startedAtMs, also: options.crossChain });
+    const outer = handedDown(options);
+    const crossChain = journal === null ? outer : await crossChainOf(request, { journal, startedAtMs, also: outer });
     const baseFetch = options.fetch ?? globalThis.fetch;
     const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
     // Every request to the seller carries the caller's method, headers and body. A URL with no record
@@ -522,7 +523,7 @@ export async function pay(url, init, options) {
             ...(init?.body == null ? {} : { body: init.body }),
             ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
             ...(options.rpcUrls === undefined ? {} : { rpcUrls: options.rpcUrls }),
-            ...(crossChain === undefined ? {} : { crossChain }),
+            ...handDown(crossChain),
             ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
             ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
             ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),

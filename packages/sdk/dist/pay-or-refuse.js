@@ -67,7 +67,7 @@ import { CHAIN_PROFILES, profileFor, profileForCaip2 } from "./chain-profile.js"
 // **売り手への要求には使わない**（402 の取得と支払いつきの再送は今までの形のまま）。
 import { clientIdentityHeaders } from "./user-agent.js";
 import { assertSellerRequest, CLOCK_SKEW_NOTICE_SECONDS, clockSkewSeconds, readChallengeHeader, sellerErrorReason, sellerRequestInit, } from "./seller-request.js";
-import { answerNotDeliveredCodes, checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, assertRpcUrls, callRpcUrl, claimPayment, crossChainOf, EarlierPaymentRefusal, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, spendLedgerRequestKey, } from "./payment-guard.js";
+import { answerNotDeliveredCodes, checkEvmPayment, DEFAULT_CHAIN_CHECK_MS, SpendLedgerRefusal, assertRpcUrls, callRpcUrl, claimPayment, crossChainOf, handedDown, EarlierPaymentRefusal, journalRecordFromSpendLedgerRow, paymentRequestKey, reportEarlierPayment, spendLedgerRequestKey, } from "./payment-guard.js";
 import { ledgerTestnetForNetwork, spendLedgerCallStart } from "./spend-ledger.js";
 import { vet402LimitReasonCode } from "./vet402-limit.js";
 import { answerReasons, assertAnswerLimits, readPaidAnswer } from "./paid-answer.js";
@@ -514,7 +514,7 @@ export async function payOrRefuse(input) {
     // 判定の中で `account` を「無いかもしれない値」として扱わないため——型の上でも EVM の経路は 1 行も変えない。
     const facts = {
         method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, svmLastValidBlockHeight: null, svmSignedSlot: null, settlement: null, responseStatus: null,
-        sellerError: null, clockSkewSeconds: null, afterClaim: null, crossChain: input.crossChain,
+        sellerError: null, clockSkewSeconds: null, afterClaim: null, crossChain: handedDown(input),
     };
     const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT, ...(callStart === undefined ? {} : { callStart }) }, facts, startedAtMs).catch(async (error) => {
         // 署名の後に投げてはいけない。投げると、払ったかもしれない事が呼び手に伝わらず、上限にも数えられない。
