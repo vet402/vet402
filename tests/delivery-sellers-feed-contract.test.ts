@@ -12,6 +12,7 @@ const PINNED = [
   "method",
   "record_url",
   "last_delivered_network_30d",
+  "last_delivered_at",
   "last_delivered_at_30d",
   "last_delivered_pay_to_30d",
   "last_delivered_tx_30d",

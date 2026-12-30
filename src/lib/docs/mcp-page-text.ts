@@ -66,6 +66,9 @@ export const MCP_DOCS_FEED_FIELD_LAST_ATTEMPT =
 export const MCP_DOCS_FEED_FIELD_LAST_DELIVERED =
   "Latest delivered attempt timestamp inside the 30 day window (UTC ISO8601), or null when vet402 recorded no delivery in the window.";
 
+export const MCP_DOCS_FEED_FIELD_LAST_DELIVERED_PLAIN =
+  "Same value as last_delivered_at_30d, under a name without the window. The latest delivery inside window_days, or null when vet402 recorded no delivery in the window. Null does not mean the listing never delivered.";
+
 export const MCP_DOCS_FEED_FIELDS: { name: string; meaning: string }[] = [
   { name: "url", meaning: MCP_DOCS_FEED_FIELD_URL },
   { name: "method", meaning: MCP_DOCS_FEED_FIELD_METHOD },
@@ -78,6 +81,7 @@ export const MCP_DOCS_FEED_FIELDS: { name: string; meaning: string }[] = [
   { name: "settled_not_delivered_30d", meaning: MCP_DOCS_SETTLED_NOT_DELIVERED_FEED },
   { name: "last_attempt_at_30d", meaning: MCP_DOCS_FEED_FIELD_LAST_ATTEMPT },
   { name: "last_delivered_at_30d", meaning: MCP_DOCS_FEED_FIELD_LAST_DELIVERED },
+  { name: "last_delivered_at", meaning: MCP_DOCS_FEED_FIELD_LAST_DELIVERED_PLAIN },
   { name: "last_delivered_network_30d", meaning: "CAIP-2 chain on which vet402 paid the purchase named by last_delivered_at_30d. It matches network when that purchase exists. Null when that row has no delivery, or when the chain, recipient or transaction of that purchase is missing." },
   { name: "last_delivered_pay_to_30d", meaning: "Recipient vet402 paid in that same purchase, on last_delivered_network_30d. Null whenever last_delivered_network_30d is null." },
   { name: "last_delivered_tx_30d", meaning: "Transaction hash of that same purchase, on last_delivered_network_30d. Null whenever last_delivered_network_30d is null." },
