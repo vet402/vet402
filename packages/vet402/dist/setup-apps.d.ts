@@ -54,7 +54,7 @@ export declare function serverEntry(paths: {
     keyFile: string;
     rulesFile: string;
     spendDir: string;
-}, env: Record<string, string | undefined>, execPath?: string): ServerEntry | null;
+}, env: Record<string, string | undefined>, execPath?: string, extraEnv?: Record<string, string>): ServerEntry | null;
 /** The same text with one more server. null when the text is not plain JSON or the name is taken. */
 export declare function withServer(text: string, value: Record<string, unknown>): string | null;
 /** The same text without the server. null when it is not there or the text is not plain JSON. */

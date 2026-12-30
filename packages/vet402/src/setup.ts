@@ -36,7 +36,7 @@ import {
 const SETUP = "cd ~ && npx -y vet402@latest setup";
 const WALLET = "cd ~ && npx -y vet402@latest wallet";
 export const SETUP_USAGE =
-  `usage: ${SETUP} [--yes | --dry-run] [--app <name>] [--per-payment <usd>] [--per-day <usd>]\n` +
+  `usage: ${SETUP} [--yes | --dry-run] [--app <name>] [--per-payment <usd>] [--per-day <usd>] [--allow-host <host>] [--no-approval-link]\n` +
   `       ${SETUP} --remove [--yes | --dry-run] [--app <name>]\n       apps: ${APP_IDS.join(", ")}`;
 export const WALLET_USAGE = `usage: ${WALLET} [--json]\n       ${WALLET} backup\n       ${WALLET} restore`;
 
@@ -73,17 +73,27 @@ export type SetupDeps = {
 
 // ---------------------------------------------------------------- flags
 
-type Flags = { yes: boolean; dryRun: boolean; remove: boolean; help: boolean; apps: AppId[]; perPayment?: string; perDay?: string };
+type Flags = {
+  yes: boolean;
+  dryRun: boolean;
+  remove: boolean;
+  help: boolean;
+  apps: AppId[];
+  perPayment?: string;
+  perDay?: string;
+  allowHosts: string[];
+  noApprovalLink: boolean;
+};
 
 /** What was typed, when it looks like the name of an app. Anything else, such as a key put there by mistake, is not repeated. */
 const typedName = (v: string) => (/^[a-z][a-z0-9 ._-]{0,23}$/i.test(v) ? `: ${v}` : "");
 
 /** null: not a use of this command. A text: what is wrong with it. */
 function parseFlags(argv: string[]): Flags | string | null {
-  const f: Flags = { yes: false, dryRun: false, remove: false, help: false, apps: [] };
+  const f: Flags = { yes: false, dryRun: false, remove: false, help: false, apps: [], allowHosts: [], noApprovalLink: false };
   for (let i = 0; i < argv.length; i++) {
     const [name, inline] = argv[i].startsWith("--") && argv[i].includes("=") ? [argv[i].slice(0, argv[i].indexOf("=")), argv[i].slice(argv[i].indexOf("=") + 1)] : [argv[i]];
-    if (name === "--app" || name === "--per-payment" || name === "--per-day") {
+    if (name === "--app" || name === "--per-payment" || name === "--per-day" || name === "--allow-host") {
       const v = inline ?? argv[++i];
       if (v === undefined) return null;
       if (name === "--app") {
@@ -92,17 +102,29 @@ function parseFlags(argv: string[]): Flags | string | null {
         if (!f.apps.includes(app)) f.apps.push(app);
       } else if (name === "--per-payment" && f.perPayment === undefined) f.perPayment = v;
       else if (name === "--per-day" && f.perDay === undefined) f.perDay = v;
+      else if (name === "--allow-host") f.allowHosts.push(v);
       else return null;
     } else if (inline !== undefined) return null;
     else if (name === "--yes") f.yes = true;
     else if (name === "--dry-run") f.dryRun = true;
     else if (name === "--remove") f.remove = true;
+    else if (name === "--no-approval-link") f.noApprovalLink = true;
     else if (name === "--help" || name === "-h") f.help = true;
     else return null;
   }
   if (f.yes && f.dryRun) return null;
-  if (f.remove && (f.perPayment !== undefined || f.perDay !== undefined)) return null;
+  if (f.remove && (f.perPayment !== undefined || f.perDay !== undefined || f.allowHosts.length > 0 || f.noApprovalLink)) return null;
   return f;
+}
+
+async function assertAllowHostsValid(hosts: string[]): Promise<void> {
+  if (hosts.length === 0) return;
+  const { isAllowHostEntryValid } = await import("@vet402/sdk");
+  for (const host of hosts) {
+    if (!isAllowHostEntryValid(host)) {
+      throw new Error(`--allow-host ${host} is not a valid hostname or wildcard. Use a full hostname or *.example.com`);
+    }
+  }
 }
 
 /** Dollars and cents as they are typed. Signs, exponents and more decimals are refused, so the screen shows what is written. */
@@ -427,7 +449,9 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     hasWallet = () => kindOf(paths.dir) !== "none";
     const root = dirname(paths.rulesFile);
     assertRoot(root);
-    const entry = deps.entry ?? serverEntry(paths, env);
+    await assertAllowHostsValid(flags.allowHosts);
+    const serverExtra: Record<string, string> = flags.noApprovalLink ? { VET402_APPROVAL_LINK: "off" } : {};
+    const entry = deps.entry ?? serverEntry(paths, env, process.execPath, serverExtra);
     if (!entry) throw new Error("npx was not found next to node. Install Node.js with npm.");
     const record = join(root, "setup.json");
     const written = readWritten(record);
@@ -523,9 +547,17 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     await step("wallet");
 
     if (kindOf(paths.rulesFile) === "none") {
-      const rules = { version: 1, rules: { maxPerTxUsd: Number(wanted.perPayment), maxPerDayUsd: Number(wanted.perDay) } };
+      const rulesBody: Record<string, unknown> = {
+        maxPerTxUsd: Number(wanted.perPayment),
+        maxPerDayUsd: Number(wanted.perDay),
+      };
+      if (flags.allowHosts.length > 0) rulesBody.allowHosts = flags.allowHosts;
+      const rules = { version: 1, rules: rulesBody };
       writeWhole(paths.rulesFile, `${JSON.stringify(rules, null, 2)}\n`, { replace: false, mode: 0o600 });
-    } else say("Limits found. They were not changed.");
+    } else {
+      if (flags.allowHosts.length > 0) say("Limits found. allowHosts was not added because the limits file already exists.");
+      else say("Limits found. They were not changed.");
+    }
     const limits = readLimits(paths.rulesFile) ?? wanted;
     await step("limits");
 
@@ -604,6 +636,8 @@ function repeat(f: Flags): string {
     ...f.apps.flatMap((a) => ["--app", a]),
     ...(f.perPayment === undefined ? [] : ["--per-payment", f.perPayment]),
     ...(f.perDay === undefined ? [] : ["--per-day", f.perDay]),
+    ...f.allowHosts.flatMap((h) => ["--allow-host", h]),
+    ...(f.noApprovalLink ? ["--no-approval-link"] : []),
   ]
     .map((w) => ` ${shellWord(w)}`)
     .join("");

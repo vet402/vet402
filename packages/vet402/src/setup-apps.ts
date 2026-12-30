@@ -119,6 +119,7 @@ export function serverEntry(
   paths: { keyFile: string; rulesFile: string; spendDir: string },
   env: Record<string, string | undefined>,
   execPath = process.execPath,
+  extraEnv: Record<string, string> = {},
 ): ServerEntry | null {
   // npx puts its own cache folders on the PATH, and fnm makes a folder for each shell. Both go away.
   const passing = /[\\/](?:node_modules|_npx|fnm_multishells)(?:[\\/]|$)/;
@@ -135,6 +136,7 @@ export function serverEntry(
       VET402_SPEND_RULES: paths.rulesFile,
       VET402_SPEND_DIR: paths.spendDir,
       PATH: [...new Set([dirname(node), dirname(npx), "/usr/local/bin", "/usr/bin", "/bin"])].join(":"),
+      ...extraEnv,
     },
   };
 }

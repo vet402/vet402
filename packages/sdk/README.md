@@ -853,11 +853,15 @@ try {
 `evaluateSpendRules` answers from the rules you wrote, the one payment, your own
 record of payments, and the clock. A rule you leave out is not applied. The day
 is the last 24 hours and the hour is the last 60 minutes. A total that lands on
-the limit passes. Checks run in a fixed order: invalid rules, expiry, denied
-payee, per-payment cap, ALLOW requirement, delivery-rate floor, payee caps,
+the limit passes. Checks run in a fixed order: invalid rules, expiry, host
+allow-list (`allowHosts`), denied payee, per-payment cap, ALLOW requirement,
+delivery-rate floor, payee caps,
 `perHost` caps, `perResourceId` caps, then overall daily and hourly caps. Host
 caps use the URL hostname (a non-default port does not open a separate bucket)
 and match without case. `perResourceId` keys match the resource id exactly.
+Optional `allowHosts` is a list of seller hostnames (or `*.example.com` wildcards
+for subdomains only). When the field is missing, every host is allowed. An empty
+list allows none. A host that does not match refuses with `host_not_allowed`.
 
 ```ts
 evaluateSpendRules({ maxPerTxUsd: 0.1, requireAllow: true, minDeliveryRate: 0.9 }, { payTo: "0x" + "11".repeat(20), host: "api.example.org", resourceId: "r-1", amountUsd: 0.05, recommendation: "ALLOW", deliveryRate: 0.98 }, [], Date.now())

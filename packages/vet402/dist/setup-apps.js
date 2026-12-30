@@ -71,7 +71,7 @@ export function findProgram(name, path, skip) {
     return null;
 }
 /** The command an app runs: npx by its absolute path in its own folder, a fixed version, and the places of the files. No key and no words. */
-export function serverEntry(paths, env, execPath = process.execPath) {
+export function serverEntry(paths, env, execPath = process.execPath, extraEnv = {}) {
     // npx puts its own cache folders on the PATH, and fnm makes a folder for each shell. Both go away.
     const passing = /[\\/](?:node_modules|_npx|fnm_multishells)(?:[\\/]|$)/;
     const search = [env["PATH"] ?? "", dirname(execPath)].join(delimiter);
@@ -88,6 +88,7 @@ export function serverEntry(paths, env, execPath = process.execPath) {
             VET402_SPEND_RULES: paths.rulesFile,
             VET402_SPEND_DIR: paths.spendDir,
             PATH: [...new Set([dirname(node), dirname(npx), "/usr/local/bin", "/usr/bin", "/bin"])].join(":"),
+            ...extraEnv,
         },
     };
 }

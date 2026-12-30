@@ -4,7 +4,7 @@
  * Nothing here talks to vet402, holds a key, or moves money.
  *
  * The order is fixed (the first hit wins):
- *   invalid_rules → rules_expired → deny_pay_to → max_per_tx → require_allow →
+ *   invalid_rules → rules_expired → host_not_allowed → deny_pay_to → max_per_tx → require_allow →
  *   min_delivery_rate → payee_max_per_day → payee_max_count_per_hour →
  *   host_max_per_day → host_max_count_per_hour → resource_max_per_day →
  *   resource_max_count_per_hour → max_per_day → max_count_per_hour.
@@ -19,6 +19,7 @@
 export const SPEND_RULE_REFUSALS = [
   "invalid_rules",
   "rules_expired",
+  "host_not_allowed",
   "deny_pay_to",
   "max_per_tx",
   "require_allow",
@@ -51,6 +52,11 @@ export type SpendRules = {
   perResourceId?: Record<string, { maxPerDayUsd?: number; maxCountPerHour?: number }>;
   /** Payees that are never paid. Compared without regard to case. */
   denyPayTo?: string[];
+  /**
+   * When set, only payments whose `intent.host` matches an entry may proceed. Absent means no host allow-list.
+   * An empty array refuses every host. Entries are exact hostnames or a prefix wildcard `*.example.com`.
+   */
+  allowHosts?: string[];
   /** When true, the payment needs vet402's recommendation to be exactly `ALLOW`. */
   requireAllow?: boolean;
   /** When set, `deliveryRate` must be a number and at least this (0–1, and this value itself passes). */
@@ -99,6 +105,8 @@ type NormalizedRules = {
   /** Null when the caller did not write an expiry. */
   expiresAtMs: number | null;
   denyPayTo: string[];
+  /** Null when the field was not written. An empty array is stored as []. */
+  allowHosts: string[] | null;
   perPayee: Record<string, PayeeCaps>;
   perHost: Record<string, PayeeCaps>;
   perResourceId: Record<string, PayeeCaps>;
@@ -153,6 +161,9 @@ function normalizeRules(rules: unknown): NormalizedRules | null {
     if (!Array.isArray(rules.denyPayTo) || rules.denyPayTo.some((item) => typeof item !== "string")) return null;
   }
 
+  const allowHosts = parseAllowHostsList(rules.allowHosts);
+  if (rules.allowHosts !== undefined && allowHosts === null) return null;
+
   const parseCapsMap = (raw: unknown): Record<string, PayeeCaps> | null => {
     if (!isPlainObject(raw)) return null;
     const out: Record<string, PayeeCaps> = {};
@@ -196,6 +207,7 @@ function normalizeRules(rules: unknown): NormalizedRules | null {
     requireAllow: rules.requireAllow === true,
     expiresAtMs,
     denyPayTo: Array.isArray(rules.denyPayTo) ? rules.denyPayTo.filter((item): item is string => typeof item === "string") : [],
+    allowHosts,
     perPayee,
     perHost,
     perResourceId,
@@ -222,12 +234,63 @@ function samePayee(a: string, b: string): boolean {
 
 /** Hostname for per-host caps: drops a trailing `:port` when the suffix is numeric. */
 function hostKey(host: string): string {
-  const trimmed = host.trim();
+  let trimmed = host.trim();
+  while (trimmed.endsWith(".")) trimmed = trimmed.slice(0, -1);
   if (trimmed === "") return "";
   const lower = trimmed.toLowerCase();
   const colon = lower.lastIndexOf(":");
   if (colon > 0 && /^\d+$/.test(lower.slice(colon + 1))) return lower.slice(0, colon);
   return lower;
+}
+
+/** One allowHosts entry in the owner's rules file or setup flags. */
+export function isAllowHostEntryValid(entry: string): boolean {
+  if (typeof entry !== "string") return false;
+  const raw = entry.trim();
+  if (raw === "") return false;
+  if (/\s/.test(raw)) return false;
+  if (raw.includes("/")) return false;
+  if (/^https?:\/\//i.test(raw)) return false;
+  if (raw.includes("*") && !raw.startsWith("*.")) return false;
+  const keyed = hostKey(raw);
+  if (keyed === "") return false;
+  if (keyed.startsWith("*.")) {
+    const after = keyed.slice(2);
+    if (after === "" || !after.includes(".")) return false;
+    if (after.includes("*")) return false;
+    return /^[a-z0-9.-]+$/.test(after);
+  }
+  if (keyed.includes("*")) return false;
+  return /^[a-z0-9.-:]+$/.test(keyed);
+}
+
+function parseAllowHostsList(raw: unknown): string[] | null {
+  if (raw === undefined) return null;
+  if (!Array.isArray(raw) || raw.some((item) => typeof item !== "string")) return null;
+  const out: string[] = [];
+  for (const item of raw) {
+    if (!isAllowHostEntryValid(item)) return null;
+    out.push(hostKey(item.trim()));
+  }
+  return out;
+}
+
+function hostMatchesAllowEntry(host: string, entry: string): boolean {
+  if (entry.startsWith("*.")) {
+    const suffix = entry.slice(1);
+    const base = entry.slice(2);
+    if (host === base) return false;
+    if (!host.endsWith(suffix)) return false;
+    const prefix = host.slice(0, host.length - suffix.length);
+    return prefix.length > 0 && !prefix.endsWith(".");
+  }
+  return host === hostKey(entry);
+}
+
+function hostAllowedByList(host: string, allowHosts: string[]): boolean {
+  const key = hostKey(host);
+  if (key === "") return false;
+  return allowHosts.some((entry) => hostMatchesAllowEntry(key, entry));
 }
 
 function inWindow(row: SpendRecord, nowMs: number, windowMs: number): boolean {
@@ -291,6 +354,11 @@ export function evaluateSpendRules(
   }
 
   if (normalized.expiresAtMs !== null && nowMs >= normalized.expiresAtMs) return refuse("rules_expired");
+
+  if (normalized.allowHosts !== null) {
+    const hostForAllow = typeof intent?.host === "string" ? intent.host : "";
+    if (!hostAllowedByList(hostForAllow, normalized.allowHosts)) return refuse("host_not_allowed");
+  }
 
   const payTo = typeof intent?.payTo === "string" ? intent.payTo : "";
   if (payTo !== "" && normalized.denyPayTo.some((denied) => samePayee(denied, payTo))) return refuse("deny_pay_to");

@@ -116,6 +116,9 @@ export function spendRuleStoppedNote(
   if (spendRule === "max_count_per_hour" || spendRule.endsWith("_max_count_per_hour")) {
     return "Stopped by the hourly payment count in the owner's rules file.";
   }
+  if (spendRule === "host_not_allowed") {
+    return "Stopped: this seller's host is not in allowHosts in the owner's rules file.";
+  }
   if (spendRule === "require_allow" || spendRule === "deny_pay_to" || spendRule === "min_delivery_rate") {
     return "Stopped by a rule in the owner's spend-rules file.";
   }

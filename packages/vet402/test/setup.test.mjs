@@ -239,7 +239,7 @@ test("2. limits: the range, the form, and no raise without a person who answers"
 
 test("2. lower limits are allowed without a terminal. Unknown flags are a usage error", unix, (t) => {
   const c = computer(t, { files: CURSOR });
-  for (const argv of [["--force"], ["--app"], ["--yes", "--dry-run"], ["--remove", "--per-day", "1"], ["--yes=1"], ["--per-day", "1", "--per-day", "2"]]) {
+  for (const argv of [["--force"], ["--app"], ["--yes", "--dry-run"], ["--remove", "--per-day", "1"], ["--remove", "--allow-host", "x.example"], ["--yes=1"], ["--per-day", "1", "--per-day", "2"]]) {
     const r = c.run(["setup", ...argv]);
     assert.equal(r.code, 3, String(argv));
     assert.match(r.err, /^usage: cd ~ && npx -y vet402@latest setup/);
@@ -248,6 +248,26 @@ test("2. lower limits are allowed without a terminal. Unknown flags are a usage 
   assert.deepEqual(c.json(".vet402/spend-rules.json").rules, { maxPerTxUsd: 0.1, maxPerDayUsd: 0.3 });
   assert.equal(statSync(join(c.home, ".vet402/spend-rules.json")).mode & 0o777, 0o600);
   assert.equal(statSync(join(c.home, ".vet402")).mode & 0o777, 0o700);
+});
+
+test("2b. --allow-host writes allowHosts on first setup only; bad host is rejected", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  const bad = c.run(["setup", "--yes", "--allow-host", "*.com"]);
+  assert.equal(bad.code, 3);
+  assert.match(bad.err, /not a valid hostname/);
+  const ok = c.run(["setup", "--yes", "--allow-host", "api.exa.ai", "--allow-host", "*.seller.example"]);
+  assert.equal(ok.code, 0, ok.err);
+  assert.deepEqual(c.json(".vet402/spend-rules.json").rules.allowHosts, ["api.exa.ai", "*.seller.example"]);
+  const before = c.text(".vet402/spend-rules.json");
+  assert.equal(c.run(["setup", "--yes", "--allow-host", "other.example"]).code, 0);
+  assert.equal(c.text(".vet402/spend-rules.json"), before);
+  assert.match(c.run(["setup", "--yes", "--allow-host", "other.example"]).out, /allowHosts was not added/);
+});
+
+test("2c. --no-approval-link registers VET402_APPROVAL_LINK=off on the MCP server", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  assert.equal(c.run(["setup", "--yes", "--no-approval-link"]).code, 0);
+  assert.equal(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "off");
 });
 
 test("3. a second setup leaves the wallet, the limits and every other setting as they are, also with other limits asked for", unix, (t) => {

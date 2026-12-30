@@ -4,7 +4,7 @@
  * Nothing here talks to vet402, holds a key, or moves money.
  *
  * The order is fixed (the first hit wins):
- *   invalid_rules → rules_expired → deny_pay_to → max_per_tx → require_allow →
+ *   invalid_rules → rules_expired → host_not_allowed → deny_pay_to → max_per_tx → require_allow →
  *   min_delivery_rate → payee_max_per_day → payee_max_count_per_hour →
  *   host_max_per_day → host_max_count_per_hour → resource_max_per_day →
  *   resource_max_count_per_hour → max_per_day → max_count_per_hour.
@@ -15,7 +15,7 @@
  * without regard to case. Money is compared in micro-dollars so a value that
  * is exact in decimal is exact here too.
  */
-export declare const SPEND_RULE_REFUSALS: readonly ["invalid_rules", "rules_expired", "deny_pay_to", "max_per_tx", "require_allow", "min_delivery_rate", "payee_max_per_day", "payee_max_count_per_hour", "host_max_per_day", "host_max_count_per_hour", "resource_max_per_day", "resource_max_count_per_hour", "max_per_day", "max_count_per_hour"];
+export declare const SPEND_RULE_REFUSALS: readonly ["invalid_rules", "rules_expired", "host_not_allowed", "deny_pay_to", "max_per_tx", "require_allow", "min_delivery_rate", "payee_max_per_day", "payee_max_count_per_hour", "host_max_per_day", "host_max_count_per_hour", "resource_max_per_day", "resource_max_count_per_hour", "max_per_day", "max_count_per_hour"];
 export type SpendRuleRefusal = (typeof SPEND_RULE_REFUSALS)[number];
 /** Limits the caller wrote down. Every field is optional; an absent field is not applied. */
 export type SpendRules = {
@@ -42,6 +42,11 @@ export type SpendRules = {
     }>;
     /** Payees that are never paid. Compared without regard to case. */
     denyPayTo?: string[];
+    /**
+     * When set, only payments whose `intent.host` matches an entry may proceed. Absent means no host allow-list.
+     * An empty array refuses every host. Entries are exact hostnames or a prefix wildcard `*.example.com`.
+     */
+    allowHosts?: string[];
     /** When true, the payment needs vet402's recommendation to be exactly `ALLOW`. */
     requireAllow?: boolean;
     /** When set, `deliveryRate` must be a number and at least this (0–1, and this value itself passes). */
@@ -71,6 +76,8 @@ export type SpendRuleDecision = {
     /** The first rule that refused, or null when the payment may proceed. */
     refusedBy: SpendRuleRefusal | null;
 };
+/** One allowHosts entry in the owner's rules file or setup flags. */
+export declare function isAllowHostEntryValid(entry: string): boolean;
 /**
  * May this payment proceed? `history` is what has already been paid (this
  * payment is not in it). `nowMs` is the clock the windows are measured from.
