@@ -202,13 +202,19 @@ export function routeFetch(innerFetch, vet402ApiBase) {
           ? input.url
           : String(input);
     const url = new URL(original);
-    if (vet402ApiBase && url.hostname === "vet402.com" && url.pathname.startsWith("/api/v1")) {
+    if (url.hostname === "127.0.0.1") {
+      return innerFetch(input, init);
+    }
+    if (url.hostname === "vet402.com") {
+      if (!vet402ApiBase || !url.pathname.startsWith("/api/v1")) {
+        throw new Error(`offline test refused ${url.href}`);
+      }
       const mock = new URL(vet402ApiBase);
       return innerFetch(`${mock.origin}${url.pathname}${url.search}`, init);
     }
     const port = HOST_PORTS.get(url.hostname);
     if (port === undefined) {
-      return innerFetch(input, init);
+      throw new Error(`offline test has no local seller for ${url.hostname}`);
     }
     const target = `http://127.0.0.1:${port}${url.pathname}${url.search}`;
     const routedInput =
@@ -240,8 +246,11 @@ export function routeFetch(innerFetch, vet402ApiBase) {
       hops < 5
     ) {
       effectiveUrl = new URL(res.headers.get("location"), effectiveUrl).href;
-      const nextPort = HOST_PORTS.get(new URL(effectiveUrl).hostname);
-      if (nextPort === undefined) break;
+      const nextHost = new URL(effectiveUrl).hostname;
+      const nextPort = HOST_PORTS.get(nextHost);
+      if (nextPort === undefined) {
+        throw new Error(`offline test refused redirect to ${effectiveUrl}`);
+      }
       const nextTarget = `http://127.0.0.1:${nextPort}${new URL(effectiveUrl).pathname}${new URL(effectiveUrl).search}`;
       await res.body?.cancel();
       res = await innerFetch(nextTarget, { method: init?.method ?? "GET", redirect: "manual" });
