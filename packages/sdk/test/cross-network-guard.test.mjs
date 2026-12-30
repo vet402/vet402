@@ -28,7 +28,13 @@ const CELO_RPC = "https://forno.celo.org";
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 /** Another process that shares the disk: nothing is remembered in memory. */
-const otherProcess = () => resetPaymentGuardForTests();
+// It also starts in a later millisecond. A purchase that starts in the millisecond of a delivery counts as one that ran
+// at the same time, so without this the tests would depend on how fast the machine is.
+const otherProcess = () => {
+  resetPaymentGuardForTests();
+  const before = Date.now();
+  while (Date.now() === before) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1);
+};
 
 /** Signs, and ends without an answer from the seller. */
 async function leaveOpen(profile, options) {
@@ -519,6 +525,21 @@ test("G1 a delivery after the call started, seen at the first look", async () =>
   assert.equal(w.signs(), 0);
   assert.equal(result.paymentState, "paid");
   assert.equal(result.previousPayment.network, CELO.network);
+});
+
+test("G1 a delivery in the millisecond a call starts counts as one during the call", async () => {
+  for (const [atMs, signed] of [[0, false], [-1, true]]) {
+    const a = stores();
+    const done = await deliver(CELO, a);
+    const [own] = done.crossChain.ownMarks;
+    otherProcess();
+    const callStart = { atMs: Date.now(), finishedIds: [] };
+    await a.journal.put(own, { ...(await a.journal.get(own)), recordedAt: new Date(callStart.atMs + atMs).toISOString() });
+    const w = basePurchase({ journal: a.journal, ledger: stores().ledger, callStart });
+    await w.run();
+    assert.equal(w.signs() === 1, signed, String(atMs));
+    otherProcess();
+  }
 });
 
 test("G1 a mark from a clock that ran ahead does not hold a new purchase", async () => {
