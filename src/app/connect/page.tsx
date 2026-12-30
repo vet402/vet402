@@ -16,8 +16,10 @@ import {
   CONNECT_KEYLESS_SDK,
   CONNECT_LEAD,
   CONNECT_MCP,
+  CONNECT_OWN_KEY,
   CONNECT_PASTE_HREF,
   CONNECT_SIGNUP_HREF,
+  CONNECT_WALLET,
 } from "@/lib/connect/snippets";
 import { keylessUtcDayCapConnectSentence } from "@/lib/api/keyless-limits";
 import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
@@ -90,6 +92,19 @@ export default async function ConnectPage() {
           </p>
           <div className={styles.rule} />
         </div>
+
+        <section className={styles.stack} aria-labelledby="connect-wallet-heading">
+          <h2 id="connect-wallet-heading" className={styles.stackHeading}>
+            {CONNECT_WALLET.stack}
+          </h2>
+          <p className={styles.intro}>{CONNECT_WALLET.intro}</p>
+          <MonoCode code={CONNECT_WALLET.code} label="Set up a wallet with limits" />
+          <p className={styles.intro}>
+            <Link href="/docs/wallet" className={styles.link}>
+              Limits, backup, funding and how to stop
+            </Link>
+          </p>
+        </section>
 
         <section className={styles.keyless} aria-labelledby="connect-keyless-heading">
           <h2 id="connect-keyless-heading" className={styles.sectionHeading}>
@@ -355,6 +370,14 @@ export default async function ConnectPage() {
         </section>
 
         <ConnectChooser choices={CONNECT_CHOICES} signupHref={CONNECT_SIGNUP_HREF} />
+
+        <section className={styles.stack} id="connect-own-key" aria-labelledby="connect-own-key-heading">
+          <h2 id="connect-own-key-heading" className={styles.stackHeading}>
+            {CONNECT_OWN_KEY.stack}
+          </h2>
+          <p className={styles.intro}>{CONNECT_OWN_KEY.intro}</p>
+          <MonoCode code={CONNECT_OWN_KEY.code} label="Local MCP config with your own key" />
+        </section>
 
         <p className={styles.foot}>
           Full reference:{" "}

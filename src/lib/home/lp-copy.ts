@@ -20,13 +20,13 @@ export const LP_STAGES = [
 export const LP_SCOPE = "x402 APIs only. find_and_pay: Base USDC, plain GET. POST APIs: safe_pay.";
 
 export const LP_STEPS = [
-  "Add the local MCP server and set your spending limits.",
+  "Run the Local MCP line. It adds the server and a wallet with spending limits.",
   "Ask your agent for a find_and_pay quote with a task and a budget. Buy when you like the price.",
   "Add the hosted MCP too. Its check_after_payment shows who received the money.",
 ] as const;
 export const LP_CODE_NOTES = [
-  'Shared 24-hour cap: save {"version":1,"rules":{"maxPerDayUsd":1}} as ~/.vet402/spend-rules.json.',
-  "With that file, a plain GET over the per-payment or 24-hour limit returns a link to approve from your own wallet. Base USDC only, up to 5 USDC, valid for 15 minutes.",
+  'With a key of your own and no setup, save {"version":1,"rules":{"maxPerDayUsd":1}} as ~/.vet402/spend-rules.json for a 24-hour cap.',
+  "With setup or that file, a plain GET over the per-payment or 24-hour limit returns a link to approve from your own wallet. Base USDC only, up to 5 USDC, valid for 15 minutes.",
 ] as const;
 
 export const LP_FLOW = [
