@@ -146,7 +146,8 @@ export async function callPublicApprovalMcp(args, opts) {
             : parseApprovalMcpText(text);
         if (structured === null)
             return { kind: "unreachable" };
-        if (result.isError === true) {
+        const refused = result.isError === true || structured.refused === true;
+        if (refused) {
             const codes = Array.isArray(structured.codes) ? structured.codes.filter((c) => typeof c === "string") : [];
             if (codes.includes("rate_limited"))
                 return { kind: "rate_limited" };
@@ -234,6 +235,21 @@ function withApprovalHint(lines, approval) {
     return [...lines, GET_PAYMENT_APPROVAL_HINT];
 }
 const SELLER_REFUSED_SUMMARY = "The approval server refused this payment request.";
+function approvalSummaryText(text, maxLen = 300) {
+    return text
+        .replace(/[\0-\x1f\x7f]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, maxLen);
+}
+export function sellerRefusedSummary(structured) {
+    const reason = typeof structured.reason === "string" && structured.reason.trim().length > 0 ? structured.reason.trim() : SELLER_REFUSED_SUMMARY;
+    const codes = Array.isArray(structured.codes)
+        ? structured.codes.filter((c) => typeof c === "string" && c.length > 0)
+        : [];
+    const withCodes = codes.length > 0 ? `${reason} Codes: ${codes.join(", ")}.` : reason;
+    return approvalSummaryText(withCodes);
+}
 const APPROVAL_HOLD_REMAINS_SUMMARY = "An approval hold remains on disk. For up to 25 minutes the same request may return approval_pending instead of a new link.";
 const PREVIOUS_PAYMENT_REFUSAL = new Set(["previous_payment_pending", "previous_payment_settled"]);
 function beginApprovalHoldFailureResult(refusalCode, refuseReasons) {
@@ -498,7 +514,7 @@ export async function offerApprovalOnSpendRefusal(input) {
         return {
             approval: null,
             approval_error: "seller_refused",
-            summaryLines: withApprovalHint([SELLER_REFUSED_SUMMARY], null),
+            summaryLines: withApprovalHint([sellerRefusedSummary({ reason: response.reason, codes: response.codes })], null),
             reasonCodes: input.refuseReasons,
         };
     }

@@ -1943,6 +1943,10 @@ function ok(out: Record<string, unknown>): ToolResult {
   return { structuredContent: out, content: [{ type: "text", text: JSON.stringify(out) }] };
 }
 
+function approvalToolRefused(out: Record<string, unknown>): ToolResult {
+  return { isError: true, structuredContent: out, content: [{ type: "text", text: JSON.stringify(out) }] };
+}
+
 /** 内部の印 ok は outputSchema（strict）に無い。載せたまま返すと、MCP のサーバーが成功の答えを丸ごとエラーに変える。 */
 function approvalRequestAnswer<T extends { ok: true }>(out: T): Omit<T, "ok"> {
   const { ok: _ok, ...answer } = out;
@@ -2444,7 +2448,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
         // 利用者の上限が読めないときは、DB も生の 402 も読まずに断る（止める側）。
         if (userCap.kind === "invalid") {
           const r = USER_CAP_REFUSAL.invalid;
-          return ok({ refused: true, reason: r.reason, codes: r.codes });
+          return approvalToolRefused({ refused: true, reason: r.reason, codes: r.codes });
         }
         if (query) {
           const out = await requestApprovalFromQuery(
@@ -2467,7 +2471,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
             },
           );
           if (!out.ok) {
-            return ok({ refused: true, reason: out.reason, codes: out.codes, ...(out.tried ? { tried: out.tried } : {}) });
+            return approvalToolRefused({ refused: true, reason: out.reason, codes: out.codes, ...(out.tried ? { tried: out.tried } : {}) });
           }
           return ok(approvalRequestAnswer(out));
         }
@@ -2486,7 +2490,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
           },
           checkSeller,
         );
-        if (!out.ok) return ok({ refused: true, reason: out.reason, codes: out.codes });
+        if (!out.ok) return approvalToolRefused({ refused: true, reason: out.reason, codes: out.codes });
         return ok(approvalRequestAnswer(out));
       }),
   );

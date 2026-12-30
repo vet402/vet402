@@ -184,8 +184,6 @@ export function headerChallenge(headers: Headers): { present: boolean; parsed: P
   return { present: true, parsed: text ? parseChallengeText(text) : null };
 }
 
-const sameFinger = (body: ParsedChallenge, header: ParsedChallenge) => challengeFinger(body) === challengeFinger(header);
-
 /** 支払いの道（challengeAcceptsForPay）は完全な一致だけを通す。診断の行は、本文がヘッダの提示の一部だけでも通す。 */
 function headerBodyStatus(
   bodyText: string,
@@ -208,7 +206,46 @@ function resourceStatus(challenge: ParsedChallenge, requestedUrl: string): Check
   return urls.every((url) => sameResource(url, requestedUrl)) ? "pass" : "fail";
 }
 
-/** この答えの行だけの読み: クエリだけの違いは warn。支払いの道（challengeAcceptsForPay）は resourceStatus のまま、一致だけを通す。 */
+const sameButQueryGap = (gap: ResourceGap) => gap === "none" || gap === "query";
+const sameButQueryResource = (a: string, b: string) => sameButQueryGap(resourceGap(a, b));
+
+function resourceBlocksPay(challenge: ParsedChallenge, requestedUrl: string): boolean {
+  const urls = resourceUrls(challenge);
+  return urls.some((url) => !sameButQueryResource(url, requestedUrl));
+}
+
+type PayChallengeSlice = Pick<JudgeInput, "httpStatus" | "headers" | "bodyText" | "requestedUrl">;
+
+function payChallengeChosen(input: PayChallengeSlice): ParsedChallenge | null {
+  if (input.httpStatus !== 402) return null;
+  const body = parseChallengeText(input.bodyText);
+  const header = headerChallenge(input.headers);
+  const compared =
+    header.present && bodyOffersUnclear(body) ? "fail" : headerBodyStatus(input.bodyText, body, header, bodyOffersInHeader);
+  const headerAgrees = compared === "pass" && header.parsed?.versionOk === true && (header.parsed.accepts.length ?? 0) > 0;
+  if (headerAgrees && header.parsed) return header.parsed;
+  if (compared === "fail") return null;
+  if (body?.versionOk) return body;
+  return header.parsed?.versionOk ? header.parsed : null;
+}
+
+/** 承認払いが live 402 から提示を選べない理由（402 以外は null）。 */
+export type ApprovalPayBlock = "unreadable" | "header_body" | "resource";
+
+export function approvalPayBlock(input: PayChallengeSlice): ApprovalPayBlock | null {
+  if (input.httpStatus !== 402) return null;
+  const body = parseChallengeText(input.bodyText);
+  const header = headerChallenge(input.headers);
+  const compared =
+    header.present && bodyOffersUnclear(body) ? "fail" : headerBodyStatus(input.bodyText, body, header, bodyOffersInHeader);
+  if (compared === "fail") return "header_body";
+  const chosen = payChallengeChosen(input);
+  if (!chosen) return "unreadable";
+  if (resourceBlocksPay(chosen, input.requestedUrl)) return "resource";
+  return null;
+}
+
+/** この答えの行だけの読み: クエリだけの違いは warn。支払いの道は host・path・protocol の違いだけを断る。 */
 function resourceRow(challenge: ParsedChallenge, requestedUrl: string): DiagnoseCheck {
   const urls = resourceUrls(challenge);
   const gaps = urls.map((url) => ({ url, gap: resourceGap(url, requestedUrl) }));
@@ -578,16 +615,8 @@ export function judgeChallenge(input: JudgeInput): DiagnoseBody {
 export function challengeAcceptsForPay(
   input: Pick<JudgeInput, "httpStatus" | "headers" | "bodyText" | "requestedUrl" | "readiness">,
 ): ParsedAccept[] {
-  if (input.httpStatus !== 402) return [];
-  const body = parseChallengeText(input.bodyText);
-  const header = headerChallenge(input.headers);
-  const headerStatus = headerBodyStatus(input.bodyText, body, header, sameFinger);
-  const headerAgrees = headerStatus === "pass" && header.parsed?.versionOk === true && (header.parsed.accepts.length ?? 0) > 0;
-  const chosen = headerAgrees ? header.parsed : body?.versionOk ? body : header.parsed?.versionOk ? header.parsed : null;
+  if (approvalPayBlock(input)) return [];
+  const chosen = payChallengeChosen(input);
   if (!chosen) return [];
-  const accepts = chosen.accepts;
-  const resource = resourceStatus(chosen, input.requestedUrl);
-  const conflict = headerStatus === "fail" || resource === "fail";
-  if (conflict) return [];
-  return accepts.filter((accept) => payable(accept, input.requestedUrl, input.readiness));
+  return chosen.accepts.filter((accept) => payable(accept, input.requestedUrl, input.readiness, sameButQueryResource));
 }
