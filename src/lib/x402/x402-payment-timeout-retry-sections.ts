@@ -22,12 +22,12 @@ export const X402_PAYMENT_TIMEOUT_RETRY_PAGE = {
     "Quick check: exact EIP-3009 USDC on Base mainnet below. Other EVM chains use Full check. Solana and other schemes: resend the original signature or ask the seller.",
   ] as const,
   fullCheckIntro:
-    "Paste PAYMENT-SIGNATURE into the authorization check when you need all supported networks. Other chains and Solana are covered there too.",
+    "Paste PAYMENT-SIGNATURE into the authorization check to read the other EVM networks too. Solana has its own check below.",
   sections: {
     same: {
       title: "When resending the same signed payment is safe",
       body:
-        "Sending the same PAYMENT-SIGNATURE again does not take USDC twice for EIP-3009 exact USDC payments. The token accepts each nonce once. Do this only when the seller's answer asks for a retry and you still trust the terms.",
+        "Sending the same PAYMENT-SIGNATURE again does not take USDC twice for EIP-3009 exact USDC payments. The token accepts each nonce once. Do this only while you still want the answer and trust the terms, because the first send may not have settled yet.",
     },
     new: {
       title: "When signing again can pay twice",

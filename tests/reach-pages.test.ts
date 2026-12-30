@@ -35,6 +35,7 @@ test("困りごとの頁: 題は困りごとの文、冒頭で金の状態を断
   assert.equal(STILL_402.title, "I paid an x402 API and got 402 again. Did the money move?");
   assert.ok(STILL_402.description.length <= 160);
   assert.match(STILL_402.lead[0]!, /does not tell you whether the money moved/);
+  assert.match(STILL_402.lead[1]!, /check on chain .* before you sign another one/);
   assert.match(STILL_402.lead[1]!, /PAYMENT-RESPONSE|authorization check/i);
   const text = strings({ ...STILL_402, lead: STILL_402.lead }).join("\n");
   assert.doesNotMatch(text, /\b(retry the payment|pay again|try the payment again)\b/i);

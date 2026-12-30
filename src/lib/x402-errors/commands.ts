@@ -88,10 +88,10 @@ export const AUTHORIZATION_STATE_HEAD_NOTE =
   "On Base USDC, selector 0xe94a0102 reads authorizationState at a finalized block. A result ending in 1 means used or canceled. A result ending in 0 is not enough alone. Use Full check with your payer, nonce, and validBefore before you sign again.";
 
 export const AUTHORIZATION_STATE_UNUSED_LEAD =
-  "The script below sets sample payer and nonce values only. On a finalized block the unset sample nonce returns a result ending in 0. Use it to see the shape of an open slot, not to judge your own payment.";
+  "This sample reads a nonce that was never used, so the result ends in 0. It shows the shape of the answer and says nothing about your payment.";
 
 export const AUTHORIZATION_STATE_HEAD_LIVE =
-  "Sample values only: the spent sample nonce in SAMPLE_PAYMENT returns a result ending in 1 on a finalized block on 2026-12-30. The unset sample nonce below returns a result ending in 0.";
+  "The sample payment in the full check below is spent, so its nonce gives a result ending in 1.";
 
 // 貼る値は、引用符つきの終わりの印を持つヒアドキュメントで受ける。中の文字を shell は読まない。
 // macOS の bash と sh（3.2）は貼り付けの始まりと終わりの印を持たず、対話の端末では複数行の貼り付けの行が混ざる。

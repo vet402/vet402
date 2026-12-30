@@ -73,7 +73,6 @@ export default async function X402PaymentTimeoutRetryPage() {
         <AuthorizationBeforeFullCheck />
 
         <h2 id={ASKED_FULL_CHECK_FRAGMENT} className="sec-head">
-          <span className="sec-no">—</span>
           <span>{ASKED_FULL_CHECK_HEADING}</span>
         </h2>
         <p className="doc-p">{PAGE.fullCheckIntro}</p>
@@ -85,6 +84,12 @@ export default async function X402PaymentTimeoutRetryPage() {
         <p className="doc-p">{MONEY_CHECK.transaction.before}</p>
         <CodeBlock code={TIMEOUT_AFTER_PAY_CHECK} label={MONEY_CHECK.transaction.title} />
         <p className="doc-p">{MONEY_CHECK.transaction.after}</p>
+        <h3 className="font-semibold">{MONEY_CHECK.solana.title}</h3>
+        <ol className="list-decimal space-y-2 pl-5">
+          {MONEY_CHECK.solana.steps.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
 
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
