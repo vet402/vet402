@@ -139,22 +139,24 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 
 Markdown versions of key pages. Lists, terms, definitions and live counts come from the same modules as the HTML. Tests compare the rest with the page source. methodology.md is a summary: the section headings, the 60-second summary and the one-line definitions. The full text of each section is on the HTML page.
 
-- https://vet402.com/x402/check-a-seller.md: how to check a seller before paying
-- https://vet402.com/x402/seller-reputation-api.md: seller reputation API (check and decision)
-- https://vet402.com/x402/trust-score.md: what vet402 publishes instead of a 0 to 100 trust score
-- https://vet402.com/x402/agent-payment-safety.md: what to check before an AI agent pays an x402 seller
-- https://vet402.com/observatory/methodology.md: L0, L1 and L2 definitions
+- https://vet402.com/x402/check-a-seller.md: check a seller before paying
+- https://vet402.com/x402/seller-reputation-api.md: seller reputation API
+- https://vet402.com/x402/trust-score.md: no 0 to 100 trust score
+- https://vet402.com/x402/agent-payment-safety.md: before an AI agent pays an x402 seller
+- https://vet402.com/x402/claude-cursor-spending-limit.md: Claude/Cursor wallet limits
+- https://vet402.com/x402/x402-payment-timed-out-retry.md: x402 timeout retry
+- https://vet402.com/observatory/methodology.md: L0, L1, L2 definitions
 - https://vet402.com/x402/glossary.md: x402 and ERC-8004 terms
-- https://vet402.com/integrity.md: integrity terms and failure attribution
-- https://vet402.com/x402/statistics.md: paid purchase counts from the observatory state
-- https://vet402.com/track-record.md: how often content came back when vet402 sent a payment
-- https://vet402.com/erc-8004.md: ERC-8004 and payTo match counts
+- https://vet402.com/integrity.md: integrity and failure attribution
+- https://vet402.com/x402/statistics.md: paid purchase counts
+- https://vet402.com/track-record.md: delivery when vet402 paid
+- https://vet402.com/erc-8004.md: ERC-8004 payTo match
 - https://vet402.com/errors.md: x402 error texts, with a Markdown page for each
-- https://vet402.com/errors/x402-keeps-returning-402-after-payment.md: x402 keeps returning 402 after payment
+- https://vet402.com/errors/x402-keeps-returning-402-after-payment.md: 402 again after payment
 - https://vet402.com/index.md: the short start page, also served at https://vet402.com/ for Accept: text/markdown
 - https://vet402.com/docs.md: the docs index. Each docs page has a text version at its address plus .md
 - https://vet402.com/docs/api.md: every public API route, one line each, from the OpenAPI file
-- https://vet402.com/docs/wallet.md: a wallet with limits for an AI app
+- https://vet402.com/docs/wallet.md: wallet with limits for an AI app
 - https://vet402.com/docs/sdk.md: pay an x402 URL from code with safePay in @vet402/sdk
 - https://vet402.com/docs/sdk-program.md: a complete TypeScript program that checks, pays inside a limit and saves the answer
 - https://vet402.com/docs/python.md: a Python file that checks each 402 with vet402 before the official x402 package signs

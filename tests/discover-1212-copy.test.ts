@@ -195,7 +195,7 @@ test("check-a-seller title and h1 name the question, and the lead stays", () => 
   assert.equal(CHECK_SELLER.h1, "How to check an x402 API before paying");
   assert.doesNotMatch(CHECK_SELLER.h1, /\bsafe\b/i);
   assert.equal(CHECK_SELLER.title, CHECK_SELLER.h1);
-  assert.match(CHECK_SELLER.lead[0] ?? "", /reading the purchases vet402 has made/);
+  assert.match(CHECK_SELLER.lead[0] ?? "", /without a payment header/);
   assert.equal(/\b(we|our|us)\b/i.test(CHECK_SELLER.h1), false);
   assert.doesNotMatch(CHECK_SELLER.lead.join(" "), /\bguarantee\b/i);
   const og = read("src/app/x402/check-a-seller/opengraph-image.tsx");

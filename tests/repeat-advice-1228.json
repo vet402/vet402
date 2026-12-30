@@ -116,7 +116,7 @@
   "[Do x402 sellers deliver after they are paid? (November 2026 ledger)](https://vet402.com/blog/do-x402-sellers-deliver-after-payment-2026-11): settled payments from 2026-11-01 to 2026-11-28 (UTC), how many returned content, where the misses sat, and the steps to repeat the count from the CSV.",
   "A run can start later within its scheduled hour.",
   "A single 410 probe time, a later probe that is not HTTP 410, 404, 5xx, a timeout, or a missing status does not qualify.",
-  "You paid, and the seller answers 402 again? [x402 keeps returning 402 after payment](https://vet402.com/errors/x402-keeps-returning-402-after-payment.md)",
+  "You paid, and the seller answers 402 again? [I paid an x402 API and got 402 again. Did the money move?](https://vet402.com/errors/x402-keeps-returning-402-after-payment.md)",
   "If it says STILL OPEN, wait until validBefore has passed and run it again.",
   "        raise ValueError(\"a key appears twice\")",
   "Copy the whole value and run this again.\"",

@@ -105,6 +105,7 @@ test("metadata lists text/markdown alternates on pillar pages", () => {
 test("check-a-seller .md h2 titles match the page", async () => {
   const md = headingsFromMd(await (await getCheckSellerMd()).text());
   const expected = [
+    CHECK_SELLER_SECTIONS.read402.title,
     CHECK_SELLER_SECTIONS.checkByUrl.title,
     CHECK_SELLER_SECTIONS.bazaarDelivery.title,
     CHECK_SELLER_SECTIONS.readDecision.title,
@@ -161,7 +162,7 @@ test("check-a-seller .md bodies say what the page says", async () => {
   const { freeRangeSentence, KEYLESS_READ_STOP, keylessDecisionPerMinute } = await import("@/lib/api/keyless-limits");
   const page = pageText(read("src/app/x402/check-a-seller/page.tsx"));
   for (const [key, section] of Object.entries(CHECK_SELLER_SECTIONS)) {
-    if (key === "bazaarDelivery") continue;
+    if (key === "bazaarDelivery" || key === "read402") continue;
     const body = section.body
       .replace(freeRangeSentence(), "{freeRangeSentence()}")
       .replace(KEYLESS_READ_STOP, "{KEYLESS_READ_STOP}")

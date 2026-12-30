@@ -44,8 +44,14 @@ export default async function Still402Page() {
             </Link>
           </p>
           <h1 className="page-title">{STILL_402.title}</h1>
-          <p className="doc-p">{STILL_402.lead}</p>
+          {STILL_402.lead.map((s) => (
+            <p key={s} className="doc-p">
+              {s}
+            </p>
+          ))}
         </header>
+
+        <MoneyCheck />
 
         <section aria-labelledby="next" className="space-y-3">
           <h2 id="next" className="sec-head">
@@ -93,8 +99,6 @@ export default async function Still402Page() {
             </div>
           ))}
         </section>
-
-        <MoneyCheck />
 
         <section aria-labelledby="seller" className="space-y-3">
           <h2 id="seller" className="sec-head">

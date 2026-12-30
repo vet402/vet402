@@ -10,7 +10,15 @@ import { DOES_NOT_TEXT, L1_USER_AGENT } from "@/app/integrity/page";
 import { integrity13Active } from "@/lib/integrity/integrity-copy";
 import { integrityTermsAt } from "@/lib/integrity/integrity-page-terms";
 import { publishedDecisionRulesVersion } from "@/lib/decision/rules-text";
-import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_SECTIONS, CHECK_SELLER_STEPS, CHECK_SELLER_UPDATED } from "@/lib/x402/check-a-seller-sections";
+import {
+  CHECK_SELLER_COMMAND,
+  CHECK_SELLER_COMMAND_NOTE,
+  CHECK_SELLER_PROBE_COMMAND,
+  CHECK_SELLER_PROBE_NOTE,
+  CHECK_SELLER_SECTIONS,
+  CHECK_SELLER_STEPS,
+  CHECK_SELLER_UPDATED,
+} from "@/lib/x402/check-a-seller-sections";
 import { SELLER_REPUTATION_API, SELLER_REPUTATION_CHECK_FIELDS, SELLER_REPUTATION_API_PUBLISHED } from "@/lib/x402/seller-reputation-sections";
 import { TRUST_SCORE_PAGE, TRUST_SCORE_PUBLISHED } from "@/lib/x402/trust-score-sections";
 import {
@@ -19,6 +27,18 @@ import {
   AGENT_PAYMENT_SAFETY_PAY_OR_REFUSE,
   AGENT_PAYMENT_SAFETY_PUBLISHED,
 } from "@/lib/x402/agent-payment-safety-sections";
+import {
+  CLAUDE_CURSOR_SETUP_COMMAND,
+  CLAUDE_CURSOR_SPENDING_LIMIT_PAGE,
+  CLAUDE_CURSOR_SPENDING_LIMIT_PUBLISHED,
+} from "@/lib/x402/claude-cursor-spending-limit-sections";
+import {
+  TIMEOUT_AFTER_PAY_CHECK,
+  TIMEOUT_AUTHORIZATION_CHECK,
+  TIMEOUT_RESULT_ROWS,
+  X402_PAYMENT_TIMEOUT_RETRY_PAGE,
+  X402_PAYMENT_TIMEOUT_RETRY_PUBLISHED,
+} from "@/lib/x402/x402-payment-timeout-retry-sections";
 import {
   METHODOLOGY_BLURB,
   METHODOLOGY_H2,
@@ -99,8 +119,23 @@ export function renderCheckASellerMarkdown(): string {
     `# ${s.h1}`,
     "",
     s.lead[0]!,
+    s.lead[1]!,
     "",
     ...CHECK_SELLER_STEPS.map((step, i) => `${i + 1}. ${step}`),
+    "",
+    "```sh",
+    CHECK_SELLER_PROBE_COMMAND,
+    "```",
+    "",
+    CHECK_SELLER_PROBE_NOTE,
+    "",
+    ...s.lead.slice(2),
+    "",
+    `## 1. ${CHECK_SELLER_SECTIONS.read402.title}`,
+    CHECK_SELLER_SECTIONS.read402.body,
+    "",
+    `## 2. ${CHECK_SELLER_SECTIONS.checkByUrl.title}`,
+    CHECK_SELLER_SECTIONS.checkByUrl.body,
     "",
     "```sh",
     CHECK_SELLER_COMMAND,
@@ -108,21 +143,16 @@ export function renderCheckASellerMarkdown(): string {
     "",
     CHECK_SELLER_COMMAND_NOTE,
     "",
-    ...s.lead.slice(1),
-    "",
-    `## 1. ${CHECK_SELLER_SECTIONS.checkByUrl.title}`,
-    CHECK_SELLER_SECTIONS.checkByUrl.body,
-    "",
-    `## 2. ${CHECK_SELLER_SECTIONS.bazaarDelivery.title}`,
+    `## 3. ${CHECK_SELLER_SECTIONS.bazaarDelivery.title}`,
     CHECK_SELLER_SECTIONS.bazaarDelivery.body,
     "",
-    `## 3. ${CHECK_SELLER_SECTIONS.readDecision.title}`,
+    `## 4. ${CHECK_SELLER_SECTIONS.readDecision.title}`,
     CHECK_SELLER_SECTIONS.readDecision.body,
     "",
-    `## 4. ${CHECK_SELLER_SECTIONS.purchaseRecord.title}`,
+    `## 5. ${CHECK_SELLER_SECTIONS.purchaseRecord.title}`,
     CHECK_SELLER_SECTIONS.purchaseRecord.body,
     "",
-    `## 5. ${CHECK_SELLER_SECTIONS.compareTerms.title}`,
+    `## 6. ${CHECK_SELLER_SECTIONS.compareTerms.title}`,
     CHECK_SELLER_SECTIONS.compareTerms.body,
     "",
     `Canonical HTML: ${SITE_URL}${s.path}`,
@@ -234,6 +264,75 @@ export function renderAgentPaymentSafetyMarkdown(): string {
     `Updated: ${AGENT_PAYMENT_SAFETY_PUBLISHED}`,
   ];
   return lines.join("\n");
+}
+
+export function renderClaudeCursorSpendingLimitMarkdown(): string {
+  const p = CLAUDE_CURSOR_SPENDING_LIMIT_PAGE;
+  const s = p.sections;
+  return [
+    `# ${p.h1}`,
+    "",
+    ...p.lead,
+    "",
+    "```sh",
+    CLAUDE_CURSOR_SETUP_COMMAND,
+    "```",
+    "",
+    `## 1. ${s.run.title}`,
+    s.run.body,
+    "",
+    `## 2. ${s.limits.title}`,
+    s.limits.body,
+    "",
+    `## 3. ${s.apps.title}`,
+    s.apps.body,
+    "",
+    `## 4. ${s.key.title}`,
+    s.key.body,
+    "",
+    `## 5. ${s.more.title}`,
+    s.more.body,
+    "",
+    `Canonical HTML: ${SITE_URL}${p.path}`,
+    `Updated: ${CLAUDE_CURSOR_SPENDING_LIMIT_PUBLISHED}`,
+  ].join("\n");
+}
+
+export function renderX402PaymentTimeoutRetryMarkdown(): string {
+  const p = X402_PAYMENT_TIMEOUT_RETRY_PAGE;
+  const s = p.sections;
+  return [
+    `# ${p.h1}`,
+    "",
+    ...p.lead,
+    "",
+    "```sh",
+    TIMEOUT_AUTHORIZATION_CHECK,
+    "```",
+    "",
+    `## 1. ${s.same.title}`,
+    s.same.body,
+    "",
+    `## 2. ${s.new.title}`,
+    s.new.body,
+    "",
+    `## 3. ${s.results.title}`,
+    s.results.body,
+    "",
+    ...TIMEOUT_RESULT_ROWS.flatMap((r) => [`- \`${r.word}\`: ${r.means}`]),
+    "",
+    `## 4. Transaction check when you have PAYMENT-RESPONSE`,
+    "",
+    "```sh",
+    TIMEOUT_AFTER_PAY_CHECK,
+    "```",
+    "",
+    `## 5. ${s.vet402.title}`,
+    s.vet402.body,
+    "",
+    `Canonical HTML: ${SITE_URL}${p.path}`,
+    `Updated: ${X402_PAYMENT_TIMEOUT_RETRY_PUBLISHED}`,
+  ].join("\n");
 }
 
 export function renderGlossaryMarkdown(): string {

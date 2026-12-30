@@ -5,7 +5,15 @@ import { headers } from "next/headers";
 import { freeRangeSentence, KEYLESS_READ_STOP, keylessDecisionPerMinute } from "@/lib/api/keyless-limits";
 import { CHECK_SELLER, GUIDE_UPDATED } from "@/components/site/x402-answers";
 import CodeBlock from "@/components/docs/CodeBlock";
-import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_SECTIONS, CHECK_SELLER_STEPS, CHECK_SELLER_UPDATED } from "@/lib/x402/check-a-seller-sections";
+import {
+  CHECK_SELLER_COMMAND,
+  CHECK_SELLER_COMMAND_NOTE,
+  CHECK_SELLER_PROBE_COMMAND,
+  CHECK_SELLER_PROBE_NOTE,
+  CHECK_SELLER_SECTIONS,
+  CHECK_SELLER_STEPS,
+  CHECK_SELLER_UPDATED,
+} from "@/lib/x402/check-a-seller-sections";
 import { PasteCheckEmbed } from "@/components/site/home/PasteCheckEmbed";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -38,7 +46,7 @@ export default async function CheckSellerPage() {
     name: PAGE.h1,
     description: PAGE.description,
     url: `${SITE_URL}${PAGE.path}`,
-    steps: CHECK_SELLER_STEPS.map((text, i) => ({ name: ["Run the check", "Read recommendation", "Compare the 402"][i]!, text })),
+    steps: CHECK_SELLER_STEPS.map((text, i) => ({ name: ["Read the 402", "Check the terms", "Read vet402 record", "Compare the 402"][i]!, text })),
   });
   const article = articleJsonLd({
     headline: PAGE.h1,
@@ -73,6 +81,7 @@ export default async function CheckSellerPage() {
 
         <h1 className="page-title mt-8">{PAGE.h1}</h1>
         <p className="doc-p">{PAGE.lead[0]}</p>
+        <p className="doc-p">{PAGE.lead[1]}</p>
         <ol className="mt-4 list-decimal space-y-2 pl-5 text-brand">
           {CHECK_SELLER_STEPS.map((step) => (
             <li key={step} className="doc-p">
@@ -81,10 +90,10 @@ export default async function CheckSellerPage() {
           ))}
         </ol>
         <div className="mt-4">
-          <CodeBlock code={CHECK_SELLER_COMMAND} label="Check an x402 URL" />
+          <CodeBlock code={CHECK_SELLER_PROBE_COMMAND} label="Read the seller 402 (no payment)" />
         </div>
-        <p className="doc-p">{CHECK_SELLER_COMMAND_NOTE}</p>
-        {PAGE.lead.slice(1).map((sentence) => (
+        <p className="doc-p">{CHECK_SELLER_PROBE_NOTE}</p>
+        {PAGE.lead.slice(2).map((sentence) => (
           <p key={sentence} className="doc-p">
             {sentence}
           </p>
@@ -93,6 +102,12 @@ export default async function CheckSellerPage() {
 
         <h2 className="sec-head">
           <span className="sec-no">1.</span>
+          <span>{CHECK_SELLER_SECTIONS.read402.title}</span>
+        </h2>
+        <p className="doc-p">{CHECK_SELLER_SECTIONS.read402.body}</p>
+
+        <h2 className="sec-head">
+          <span className="sec-no">2.</span>
           <span>{CHECK_SELLER_SECTIONS.checkByUrl.title}</span>
         </h2>
         <p className="doc-p">
@@ -104,15 +119,19 @@ export default async function CheckSellerPage() {
           </Link>
           .
         </p>
+        <div className="mt-4">
+          <CodeBlock code={CHECK_SELLER_COMMAND} label="Read vet402 purchases for the URL" />
+        </div>
+        <p className="doc-p">{CHECK_SELLER_COMMAND_NOTE}</p>
 
         <h2 className="sec-head">
-          <span className="sec-no">2.</span>
+          <span className="sec-no">3.</span>
           <span>{CHECK_SELLER_SECTIONS.bazaarDelivery.title}</span>
         </h2>
         <p className="doc-p">{CHECK_SELLER_SECTIONS.bazaarDelivery.body}</p>
 
         <h2 className="sec-head">
-          <span className="sec-no">3.</span>
+          <span className="sec-no">4.</span>
           <span>{CHECK_SELLER_SECTIONS.readDecision.title}</span>
         </h2>
         <p className="doc-p">
@@ -124,7 +143,7 @@ export default async function CheckSellerPage() {
         </p>
 
         <h2 className="sec-head">
-          <span className="sec-no">4.</span>
+          <span className="sec-no">5.</span>
           <span>{CHECK_SELLER_SECTIONS.purchaseRecord.title}</span>
         </h2>
         <p className="doc-p">
@@ -145,7 +164,7 @@ export default async function CheckSellerPage() {
         </p>
 
         <h2 className="sec-head">
-          <span className="sec-no">5.</span>
+          <span className="sec-no">6.</span>
           <span>{CHECK_SELLER_SECTIONS.compareTerms.title}</span>
         </h2>
         <p className="doc-p">

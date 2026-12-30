@@ -8,19 +8,22 @@
 import { SITE_URL } from "@/lib/site-url";
 import { ALREADY_SPENT, SELLER_TEXT, WAIT_THEN_SIGN, X402_ERRORS_PATH, x402ErrorBySlug, x402ErrorPath, x402Source } from "./catalog";
 import { AFTER_PAY_CHECK, AUTHORIZATION_CHECK } from "./commands";
+import { MONEY_CHECK } from "./shared-text";
 import { x402ErrorCountSentence } from "./count-sentence";
 import type { X402ErrorCounts } from "./counts";
-import { MONEY_CHECK } from "./shared-text";
 
 export const STILL_402_PATH = `${X402_ERRORS_PATH}/x402-keeps-returning-402-after-payment`;
 
 export type Still402Cause = { title: string; sign: string; money: string; check: string; fix: string; slugs: readonly string[] };
 
 export const STILL_402 = {
-  title: "x402 keeps returning 402 after payment",
+  title: "I paid an x402 API and got 402 again. Did the money move?",
   description:
-    "Six reasons an x402 API answers 402 again after you sent a payment. For each one: did the money move, how to check on chain, and how to fix it.",
-  lead: "A second 402 means the seller did not serve this request on the payment you sent. It does not tell you whether the money moved. Stop the retry loop, read the reason in the 402, and check on chain the payment you already signed before you sign another one.",
+    "A second 402 does not tell you whether USDC left your wallet. Check PAYMENT-RESPONSE or the signed payment on chain before you sign again.",
+  lead: [
+    "A second 402 means the seller did not serve this request on the payment you sent. It does not tell you whether the money moved.",
+    "Paste PAYMENT-RESPONSE into the transaction check below, or paste PAYMENT-SIGNATURE into the authorization check, before you sign another payment.",
+  ] as const,
   nextHeading: "What to do next",
   next: [
     "Stop the loop. Keep the PAYMENT-SIGNATURE value you sent, the PAYMENT-RESPONSE header if there is one, and the response body.",
@@ -126,7 +129,20 @@ export function renderStill402Markdown(counts: X402ErrorCounts | null): string {
   const seen = still402SeenRows(counts);
   return [
     `# ${p.title}`,
-    p.lead,
+    ...p.lead,
+    `## ${MONEY_CHECK.heading}`,
+    MONEY_CHECK.intro,
+    MONEY_CHECK.paste,
+    `### ${MONEY_CHECK.authorization.title}`,
+    MONEY_CHECK.authorization.before,
+    code(AUTHORIZATION_CHECK),
+    MONEY_CHECK.authorization.after,
+    `### ${MONEY_CHECK.transaction.title}`,
+    MONEY_CHECK.transaction.before,
+    code(AFTER_PAY_CHECK),
+    `${MONEY_CHECK.transaction.after} Fields: ${SITE_URL}/docs/after-payment`,
+    `### ${MONEY_CHECK.solana.title}`,
+    numbered(MONEY_CHECK.solana.steps),
     `## ${p.nextHeading}`,
     numbered(p.next),
     `## ${p.causesHeading}`,
@@ -142,19 +158,6 @@ export function renderStill402Markdown(counts: X402ErrorCounts | null): string {
         ]),
       ].join("\n\n"),
     ),
-    `## ${MONEY_CHECK.heading}`,
-    MONEY_CHECK.intro,
-    MONEY_CHECK.paste,
-    `### ${MONEY_CHECK.authorization.title}`,
-    MONEY_CHECK.authorization.before,
-    code(AUTHORIZATION_CHECK),
-    MONEY_CHECK.authorization.after,
-    `### ${MONEY_CHECK.solana.title}`,
-    numbered(MONEY_CHECK.solana.steps),
-    `### ${MONEY_CHECK.transaction.title}`,
-    MONEY_CHECK.transaction.before,
-    code(AFTER_PAY_CHECK),
-    `${MONEY_CHECK.transaction.after} Fields: ${SITE_URL}/docs/after-payment`,
     `## ${p.sellerHeading}`,
     bullets(p.sellerFix),
     `## ${p.seenHeading}`,
