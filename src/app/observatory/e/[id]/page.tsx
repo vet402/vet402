@@ -8,6 +8,7 @@ import {
   receiptBadgeEmbedStaleClause,
   receiptBadgeWidth,
 } from "@/lib/badge/receipt-badge";
+import { amountText, ledgerAmountOf } from "@/lib/answer-summary/amount";
 import { recordHostCrosslinkSentence } from "@/lib/sellers/record-host-crosslink";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
@@ -92,6 +93,15 @@ import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPa
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ id: string }>; searchParams?: Promise<{ purchase?: string | string[] }> };
+
+/** 払った額の読み方。資産を知っている時はその名で言い、分からない時は USDC と言わない。 */
+function paidAmountNote(network: string | null, asset: string | null, units: string, usdText: string | null): string {
+  const known = network ? ledgerAmountOf(network, asset, units) : null;
+  if (known) return ` (${amountText(known)})`;
+  if (!usdText) return "";
+  const symbol = asset?.split(":")[0] ?? "";
+  return ` (≈ ${usdText}${/^[A-Z]{3,10}$/.test(symbol) ? ` in ${symbol}` : ""})`;
+}
 
 /** 売り手頁の「Dispute this purchase」が渡す購入の時刻（?purchase=ISO8601 UTC 秒まで）。形が違えば null。 */
 function purchaseParam(v: string | string[] | undefined): string | null {
@@ -382,7 +392,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                 </td>
               </tr>
               <tr>
-                <td>Catalog-reported calls / payers (30d)</td>
+                <td>Calls / payers (30d), as the catalog reports them. others_30d in the check is vet402&apos;s own count on the chains it indexes, so the two differ.</td>
                 <td>
                   {endpoint.qualityCalls30d?.toLocaleString() ?? "-"} /{" "}
                   {endpoint.qualityPayers30d?.toLocaleString() ?? "-"}
@@ -692,7 +702,7 @@ export default async function ObservatoryEndpointPage({ params, searchParams }: 
                       <tr className="fact-subrow">
                         <td colSpan={6} className="pt-0 font-[family-name:var(--font-mono)] text-xs font-normal text-brand-lift">
                           {p.amountUnits
-                            ? `${p.amountUnits} units${usd(p.amountUnits) ? ` (≈ ${usd(p.amountUnits)} USDC)` : ""}`
+                            ? `${p.amountUnits} units${paidAmountNote(paidOn, p.asset ?? null, p.amountUnits, usd(p.amountUnits))}`
                             : "amount -"}
                           {/* 2026-09-29 監査 7 周目: 判定・export.csv の l2_reading と同じ読み直しの値。記録した値が違えば添える。 */}
                           {" · "}L2 {p.l2ReadingLabel ?? p.l2Reading ?? p.l2Schema ?? "—"}

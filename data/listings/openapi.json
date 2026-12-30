@@ -3024,6 +3024,11 @@
         "oneOf": [
           {
             "properties": {
+              "amount": {
+                "description": "What vet402 paid, such as 0.002 USDC. Null when vet402 does not know the decimals of the asset.",
+                "nullable": true,
+                "type": "string"
+              },
               "delivered_date": {
                 "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
                 "type": "string"
@@ -3047,6 +3052,7 @@
             "required": [
               "delivered_date",
               "pay_to",
+              "amount",
               "tx_hash",
               "record_url"
             ],
@@ -10676,7 +10682,7 @@
                   "rules_version": "2026-12-24.2",
                   "spending_halted": false,
                   "summary": "accepts[0] matches the record. vet402 answers ALLOW for this URL. Your own spending limit is not checked here.",
-                  "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network), or with the listed recipients when there is no such purchase. It puts the amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified. When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or offer_not_checked when vet402 could not compare any of them, and listing_recommendation keeps the verdict on the record. It does not apply your own limits such as a per-transaction ceiling. An accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference.",
+                  "terms_note": "terms_match compares each accept in the 402 with the terms vet402 paid and saw delivered (verified_terms, verified_pay_to_by_network), or with the listed recipients when there is no such purchase. It puts the amount of the 402 in the 6-decimal unit of that record. An amount it cannot compare is price_unverified. When no accept matches, an ALLOW is given as WARN, with offer_mismatch when an accept differs from the record or offer_not_checked when vet402 could not compare any of them, and listing_recommendation keeps the verdict on the record. It does not apply your own limits such as a per-transaction ceiling. An accept with no readable amount is still compared by network, payTo, scheme and asset, and is evidence_unavailable when that finds no difference. price_unverified: the payTo is one on record and the amount is not compared. evidence_unavailable: vet402 has no payTo on record for that network, or could not read the accept.",
                   "truncated": false,
                   "verified_pay_to_by_network": [
                     {
@@ -11869,6 +11875,7 @@
                       "type": "integer"
                     },
                     "not_checked": {
+                      "description": "What this answer did not look at, each with a reason. input_declaration is in each answer: vet402 does not read the input and output the 402 declares here.",
                       "items": {
                         "type": "object"
                       },

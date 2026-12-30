@@ -8,6 +8,7 @@ import AfterPaymentPage from "@/app/docs/after-payment/page";
 import CatalogsPage from "@/app/docs/catalogs/page";
 import LangchainDocsPage from "@/app/docs/langchain/page";
 import McpDocsPage from "@/app/docs/mcp/page";
+import GetFoundDocsPage from "@/app/docs/get-found/page";
 import DocsIndexPage from "@/app/docs/page";
 import ReceiptsDocsPage from "@/app/docs/receipts/page";
 import SafePayDocsPage from "@/app/docs/safe-pay/page";
@@ -32,6 +33,7 @@ const PAGES: Record<Exclude<DocsMdPage, "api" | "sdk" | "sdk-program" | "python"
   "after-payment": AfterPaymentPage,
   catalogs: CatalogsPage,
   wallet: WalletDocsPage,
+  "get-found": GetFoundDocsPage,
 };
 
 export async function renderDocsMarkdown(page: DocsMdPage): Promise<string> {

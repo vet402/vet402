@@ -10,7 +10,7 @@ import { publicReadOptionsResponse } from "@/lib/api/public-read-cors";
 import { recordEntryCall } from "@/lib/kpi/entry-counts";
 import { SHORT_FIND_UNAVAILABLE_TEXT, findJsonUrl, shortFindLimitText, shortFindText, type FindJson } from "@/lib/short-url/find-answer";
 import { SHORT_URL_DROPPED_HEADER, SHORT_URL_TARGET_HEADER } from "@/lib/short-url/proxy";
-import { shortUrlRefusalText } from "@/lib/short-url/refusal";
+import { shortUrlRefusalStatus, shortUrlRefusalText } from "@/lib/short-url/refusal";
 import { retryAfterOf, shortBody, shortTargetOf, shortText } from "@/lib/short-url/response";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,8 @@ export const maxDuration = 30;
 export async function GET(request: NextRequest): Promise<Response> {
   const { target, dropped } = shortTargetOf(request);
   if (target?.kind !== "find") {
-    return shortText(400, shortUrlRefusalText(target?.kind === "refused" ? target.reason : "find_words"), null);
+    const reason = target?.kind === "refused" ? target.reason : "find_words";
+    return shortText(shortUrlRefusalStatus(reason), shortUrlRefusalText(reason), null);
   }
   const headers = new Headers(request.headers);
   for (const name of ["cookie", SHORT_URL_TARGET_HEADER, SHORT_URL_DROPPED_HEADER]) headers.delete(name);

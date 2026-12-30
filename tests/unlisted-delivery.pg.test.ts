@@ -208,7 +208,7 @@ if (!TEST_DB) {
       await mkSettled(shown.id, { network: CELO });
       assert.deepEqual(await front("5h"), await front("5a"));
       const seen = await front("5s");
-      assert.match(seen.summary.answer, new RegExp(`No verdict for Celo yet\\. vet402 paid this URL there on \\d{4}-\\d{2}-\\d{2} and content came back, to payee ${PAY}\\.$`));
+      assert.match(seen.summary.answer, new RegExp(`No verdict for Celo yet\\. vet402 paid this URL there on \\d{4}-\\d{2}-\\d{2} and content came back, to payee ${PAY} for 0\\.001 USDC\\.$`));
       assert.equal(seen.next_action, seen.summary.next);
     });
 

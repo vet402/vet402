@@ -21,6 +21,9 @@ export type ApprovePageProps = {
   expiresAtMs: number;
   serverNowMs: number;
   status?: string;
+  /** 省いたら Base。 */
+  network?: string;
+  baseListed?: boolean;
 };
 
 export async function openApprovePage(props: ApprovePageProps, eth: EthProvider | null, announced: AnnouncedWallet[] = []) {
@@ -34,7 +37,7 @@ export async function openApprovePage(props: ApprovePageProps, eth: EthProvider 
   const host = dom.window.document.createElement("div");
   dom.window.document.body.appendChild(host);
   const root = createRoot(host);
-  await React.act(async () => root.render(React.createElement(ApproveWallet, { status: "pending", ...props })));
+  await React.act(async () => root.render(React.createElement(ApproveWallet, { status: "pending", network: "eip155:8453", ...props })));
 
   const button = (label: string) =>
     ([...host.querySelectorAll("button")] as HTMLButtonElement[]).find((b) => b.textContent?.trim() === label) ?? null;

@@ -415,7 +415,7 @@ export async function buildAfterPay(input: AfterPayInput, deps: AfterPayDeps): P
     deps.paidAt && payment.block !== null ? looked(deps.paidAt(payment)) : Promise.resolve({ state: "not_looked_up" });
   // どの取引でも同じ読みを 1 回だけ走らせる。送り主がその購入の財布と同じ時だけ「vet402 の購入」と言う。
   const own: Promise<Looked<OwnPurchase>> =
-    deps.ownPurchase && payment.status === "confirmed"
+    deps.ownPurchase && (payment.status === "confirmed" || payment.status === "not_found")
       ? looked(deps.ownPurchase({ network: caipOf(payment.network), tx: payment.tx }).then((value) => ({ state: "read" as const, value })))
       : Promise.resolve({ state: "not_looked_up" });
   const base = { payment, grounds, asOf, input, severalTransfers: several === true, transferUnread: unread === true, paidAt, own, ownSummaryToo: deps.ownSummaryToo === true };
@@ -602,6 +602,8 @@ type Parts = {
   severalTransfers?: boolean;
   /** 支払いの送金はあるが、額か相手を読めなかった（無かったとは言わない）。 */
   transferUnread?: boolean;
+  /** チェーンで見つからないが、vet402 自身の購入記録にある取引。 */
+  recorded?: SummaryContext["recorded"];
 };
 
 type FinishParts = Parts & {
@@ -637,6 +639,9 @@ const REFUND_ABOUT_OWN = "This is vet402's own purchase, so there is no text for
 async function finish(parts: FinishParts): Promise<AfterPayResult> {
   const [paidAt, last, ownRead] = await Promise.all([parts.paidAt, parts.last ?? ({ state: "not_looked_up" } as const), parts.own]);
   const own = ownOf(parts, ownRead);
+  // チェーンで見つからない取引が vet402 の購入記録にあれば、「まだ無い」でなく「今は読めなかった」と言う。
+  const row = parts.payment.status === "not_found" && ownRead.state === "read" ? ownRead.value : null;
+  const recorded = row ? { on: row.attempted_at.slice(0, 10), delivered: row.delivered } : null;
   // vet402 自身の購入は、その要求に中身が返ったかを知っている。「答えたかは言わない」と並べない。
   const delivery = own ? { ...parts.delivery, about: ownDeliveryAbout(parts.delivery.about, own.delivered) } : parts.delivery;
   const context: SummaryContext = {
@@ -655,6 +660,7 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
     asOf: parts.asOf,
     hasGrounds: parts.grounds.length > 0,
     own,
+    recorded,
   };
   const summary = afterPaySummary(context);
   return {
@@ -663,7 +669,7 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
     payment: parts.payment,
     payee: parts.payee,
     delivery,
-    refund_basis: { about: own ? REFUND_ABOUT_OWN : REFUND_ABOUT, grounds: parts.grounds, summary: own && !parts.ownSummaryToo ? null : refundSummary(parts) },
+    refund_basis: { about: own ? REFUND_ABOUT_OWN : REFUND_ABOUT, grounds: parts.grounds, summary: own && !parts.ownSummaryToo ? null : refundSummary({ ...parts, recorded }) },
     null_reasons: nullReasonsOf({ summary, payment: parts.payment, payee: parts.payee, delivery }, context),
     as_of: parts.asOf,
     documentation: AFTER_PAY_DOCS,
@@ -684,7 +690,9 @@ export function refundSummary(parts: Parts): string {
   const { payment, payee, delivery, grounds } = parts;
   const lines: string[] = [];
   const inBlock = payment.block ? ` in block ${payment.block}` : "";
-  if (payment.status === "not_found") {
+  if (payment.status === "not_found" && parts.recorded) {
+    lines.push(`Transaction ${payment.tx} on ${payment.network} is in vet402's own purchase record, from ${parts.recorded.on}. vet402 could not read it on chain for this answer.`);
+  } else if (payment.status === "not_found") {
     lines.push(`Transaction ${payment.tx} was not found on ${payment.network} yet. It may not be indexed yet. Check again later.`);
   } else if (payment.status === "failed") {
     lines.push(`Transaction ${payment.tx} on ${payment.network} failed on chain${payment.block ? ` in block ${payment.block}` : ""}. No funds moved.`);

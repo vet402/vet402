@@ -297,7 +297,7 @@ async function buildAndTest() {
   const t = await run("node", ["--test", ...TEST_FILES], { cwd: ROOT });
   const fail = /^# fail (\d+)$/m.exec(t.out)?.[1] ?? /ℹ fail (\d+)/.exec(t.out)?.[1] ?? "?";
   const failed = [...t.out.matchAll(/^ {0,4}✖ (.+?) \(/gm)].map((m) => m[1]);
-  return { code: t.code, fail, failed: [...new Set(failed)], stage: "test" };
+  return { code: t.code, fail, failed: [...new Set(failed)], stage: "test", report: t.out.slice(t.out.lastIndexOf("✖ failing tests:")) };
 }
 
 async function countMutantMarkers() {
@@ -319,6 +319,7 @@ if ((await countMutantMarkers()) !== 0) {
 const baseline = await buildAndTest();
 if (baseline.code !== 0) {
   console.error(`baseline is not green (stage ${baseline.stage}, fail ${baseline.fail}) — refusing to mutate.`);
+  if (baseline.report) console.error(baseline.report.slice(0, 6000));
   process.exit(2);
 }
 console.log(`baseline: green (fail ${baseline.fail})\n`);

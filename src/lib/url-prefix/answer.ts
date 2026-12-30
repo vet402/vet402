@@ -8,7 +8,8 @@ import { withLowerAmount } from "@/lib/api/check-answer-notes";
 import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "@/lib/answer-summary/amount";
 import { otherMethodAnswer, otherMethodCheckNext } from "@/lib/answer-summary/other-methods";
-import { canonicalNetworkId } from "@/lib/observatory/chains";
+import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
+import { deliveredNetworkOf } from "@/lib/answer-summary/delivered-network";
 import { UNJUDGED_ATTEMPT, unjudgedAttempts } from "@/lib/answer-summary/summary";
 import { withAsyncResultNote } from "@/lib/decision/async-result-note";
 import { homeVerdictTopReason } from "@/lib/decision/home-verdict-top-reason";
@@ -42,12 +43,25 @@ function verdictLine(check: CheckJson, dropped: boolean): string {
   return dropped ? `${DROPPED_LEAD} ${DROPPED_SCOPE} ${word}: ${verdictReason(check)}` : `${word}. ${verdictReason(check)}`;
 }
 
+/** 最後に届いた購入の網の名前。答えの中の購入の行か条件から読む。どちらにも無ければ null。 */
+function deliveredNetworkName(check: CheckJson): string | null {
+  if (check.other_network_delivery) return check.other_network_delivery.network_name;
+  const network = deliveredNetworkOf(check);
+  return network ? publicChainLabel(network) : null;
+}
+
 function verdictReason(check: CheckJson): string {
   const rec = check.recommendation;
   if (!rec) return "vet402 has a listing for this URL and no recommendation to give right now.";
   const code = homeVerdictTopReason(rec, check.reason_codes);
   // l1_delivered の固定の文は 202 の扱いを別の長い文で補うので、どちらの届き方でも正しい短い文で言う。
-  if (code === "l1_delivered") return "vet402 paid this URL within the 30 day window and content came back.";
+  if (code === "l1_delivered") {
+    // 条件を比べられない記録の ALLOW は、Next と同じ事（先に人へ）を 1 行目で言う。
+    const vt = check.verified_terms;
+    const ask = rec === "ALLOW" && (!vt || amountUnreadable(vt.network)) ? "Ask a person before you pay, because this record has no terms to compare the 402 with. " : "";
+    const on = deliveredNetworkName(check);
+    return `${ask}vet402 paid this URL${on ? ` on ${on}` : ""} within the 30 day window and content came back.`;
+  }
   // l0_unverified の固定の文は「隣のコードが理由を言う」で終わるが、この答えにコードは載らない。
   if (code === "l0_unverified") {
     return "vet402 has not measured a valid HTTP 402 from this URL recently. The cause is in reason_codes in the JSON.";
@@ -66,9 +80,18 @@ function paidTestsLine(d: VerdictCardData, unusable: number): string {
   return [`Paid tests: ${d.delivered} of ${d.paidAttempts} delivered${span}${waiting}`, ...missed].join(". ");
 }
 
-function priceLine(d: VerdictCardData, vt: CheckJson["verified_terms"]): string {
+function lastDeliveredOn(check: CheckJson, d: VerdictCardData): string {
+  const label = lastDeliveredLabel(d);
+  const on = d.lastDeliveredAt && !d.lastDeliveredElsewhere ? deliveredNetworkName(check) : null;
+  return on ? `${label} on ${on}` : label;
+}
+
+function priceLine(d: VerdictCardData, check: CheckJson): string {
+  const vt = check.verified_terms;
   const t = d.terms;
   // 届いた購入があっても、受取先や資産を確かめられない記録（XRPL など）では条件が無い。
+  const paidOn = !t && !d.lastDeliveredElsewhere ? deliveredNetworkOf(check) : null;
+  if (paidOn && amountUnreadable(paidOn)) return `Price: vet402 paid on ${publicChainLabel(paidOn)}, and that amount cannot be compared with a 402. The 402 from the seller states the price.`;
   if (!t || !ADDRESS_RE.test(t.payTo)) return `Price: not known ${d.lastDeliveredElsewhere && d.askedNetwork ? `for ${d.askedNetwork}` : "from this record"}. The 402 from the seller states it.`;
   // 資産の記号は JSON の答えと同じ表から（Stellar の USDC も住所の略でなく USDC と書く）。
   const known = vt ? ledgerAmountOf(vt.network, vt.asset, vt.amount) : null;
@@ -103,9 +126,9 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
     verdictLine(check, dropped),
     // 掲載の method。別の method で払うと別の出品になる。同じ URL の別の method は、掲載のある時の check の答えに欄が無いので言えない。
     ...(!check.not_in_catalog && METHOD_RE.test(check.method ?? "") ? [`Method: ${check.method}`] : []),
-    `Last delivery: ${check.not_in_catalog ? "none on record" : lastDeliveredLabel(d)}`,
+    `Last delivery: ${check.not_in_catalog ? "none on record" : lastDeliveredOn(check, d)}`,
     paidTestsLine(d, check.delivery?.settled_not_delivered ?? 0),
-    priceLine(d, check.verified_terms),
+    priceLine(d, check),
     ...(match ? [match] : []),
     `Next: ${dropped ? `${URL_PREFIX_FULL_URL_NEXT} ` : ""}${withLowerAmount(next)}${twinSentence(check.other_network_delivery?.note ?? "")}`,
     `Record: ${check.record_url ?? "none yet"}`,

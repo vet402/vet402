@@ -3,6 +3,7 @@
 // 公開の check が使う「届いた」と同じ deliveredPredicate と publicPurchaseVisible。
 // ============================================================
 import { sql } from "drizzle-orm";
+import { amountText, ledgerAmountOf } from "@/lib/answer-summary/amount";
 import { usageChainOf } from "@/lib/api/decision-usage";
 import { getDb } from "@/lib/db/client";
 import { SHA256_HEX_RE } from "@/lib/ids/canonical";
@@ -15,6 +16,8 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 export type DeliveredOnNetworkRow = {
   delivered_date: string;
   pay_to: string;
+  /** 払った額（"0.002 USDC"）。資産の桁を知らない時は null。 */
+  amount: string | null;
   /** 取引が1つに決まらない決済（まとめて精算する Gateway など）では null。 */
   tx_hash: string | null;
   explorer_url: string | null;
@@ -51,6 +54,8 @@ export async function readDeliveredOnNetwork(resourceId: string, chainCaip: stri
     const raw = await db.execute(sql`
       SELECT to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD') AS delivered_date,
              pu.pay_to,
+             pu.asset,
+             pu.amount_units::text AS amount_units,
              pu.tx_hash,
              pu.network,
              e.id::text AS observatory_id
@@ -71,9 +76,11 @@ export async function readDeliveredOnNetwork(resourceId: string, chainCaip: stri
     // 届いた行はある。欄が欠けていても「記録が無い」とは答えない。
     if (!payTo || !observatoryId || !deliveredDate) return { read_unavailable: true };
     const network = str(row.network);
+    const paid = network ? ledgerAmountOf(network, str(row.asset), str(row.amount_units)) : null;
     return {
       delivered_date: deliveredDate,
       pay_to: payTo,
+      amount: paid ? amountText(paid) : null,
       tx_hash: txHash,
       explorer_url: txHash ? explorerTxUrl(network, txHash) : null,
       record_url: recordUrlOf(observatoryId),

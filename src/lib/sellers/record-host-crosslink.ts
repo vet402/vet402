@@ -9,7 +9,7 @@ export function recordHostCrosslinkSentence(l1AllTime: KysL1Window | null | unde
   const attempts = Math.max(0, Math.trunc(l1AllTime?.attempts ?? 0));
   const settled = Math.max(0, Math.min(attempts, Math.trunc(l1AllTime?.settled ?? 0)));
   if (attempts > 0) {
-    return `Paid tests for this host · not this listing · ${attempts} tried, ${settled} settled.`;
+    return `Whole host, this listing included: ${attempts} paid ${attempts === 1 ? "test" : "tests"}, ${settled} settled. Any paid tests of this one listing are in section 3.`;
   }
   return "";
 }

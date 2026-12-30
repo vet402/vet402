@@ -128,15 +128,12 @@ export async function probeRollupPaymentTx(
 
   const order = rollupEvmProbeOrder(agentCaip);
   if (order.length === 0) return pinnedNotFound ? { kind: "not_found" } : { kind: "unavailable" };
-  let sawNotFound = pinnedNotFound;
   let sawUnavailable = pinnedUnavailable;
   for (const chain of order) {
     const tried = await tryReadOnNetwork(chain.caip2, hash, payer, readers);
     if (tried.tag === "found") return { kind: "found", caip: tried.caip, movement: tried.movement };
-    if (tried.tag === "not_found") sawNotFound = true;
     if (tried.tag === "unavailable") sawUnavailable = true;
   }
-  if (sawNotFound) return { kind: "not_found" };
-  if (sawUnavailable) return { kind: "unavailable" };
-  return { kind: "not_found" };
+  // 1 つでも読めなかった網があれば、どこにも無いとは言わない。
+  return { kind: sawUnavailable ? "unavailable" : "not_found" };
 }

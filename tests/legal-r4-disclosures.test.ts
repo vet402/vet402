@@ -108,6 +108,11 @@ test("privacy: seller notices, controller identity, storage countries, security 
   assert.equal(LEGAL_PRIVACY_LAST_MODIFIED, LEGAL_REVISION_DAY);
   assert.match(privacy, /<strong>Avalanche public C-Chain RPC<\/strong> \(<code>api\.avax\.network<\/code>\)/);
   assert.match(privacy, /bsc-rpc\.publicnode\.com/);
+  // 2026-12-30: 支払いの読みの 2 番目の読み手（src/lib/payment-proof/second-reader.ts）。
+  assert.match(
+    privacy.replace(/\s+/g, " "),
+    /for Celo, Arc, Tempo and XRPL\. When that RPC has no receipt for a transaction, the hash is also sent to Allnodes PublicNode \(<code>celo-rpc\.publicnode\.com<\/code>\) for Celo, or to the official Arc RPC \(<code>rpc\.mainnet\.arc\.io<\/code>\) for Arc\. The payer address/,
+  );
   // 2026-10-20: BNB の照合のレシート読みは BNB Chain の公開 dataseed（BNB_VERIFY_RPC_URL）。
   assert.match(privacy, /<strong>BNB Chain public dataseed<\/strong> RPC \(<code>bsc-dataseed\.bnbchain\.org<\/code>\)/);
   assert.match(privacy, /addresses of other payers to\s+those sellers/);

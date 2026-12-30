@@ -5,10 +5,10 @@ import type { CheckSellerOutput } from "@/lib/mcp/schemas";
 import {
   matchDeclaredPayTerms,
   normalizeAccept,
-  TERMS_BASE_NETWORK,
   type TermsAccept,
 } from "../../../packages/sdk/src/terms-match";
-import { APPROVAL_ACCEPT_MAX_BYTES, APPROVAL_MAX_AMOUNT_ATOMIC, APPROVAL_NETWORK } from "./constants";
+import { APPROVAL_ACCEPT_MAX_BYTES, APPROVAL_MAX_AMOUNT_ATOMIC } from "./constants";
+import { APPROVAL_BASE, approvalChainFor, type ApprovalChain } from "./networks";
 import { usdNumberToAtomicFloor } from "./user-cap";
 
 export type ApprovalTermsOk = {
@@ -34,7 +34,7 @@ function ledgerAmountForAccept(accept: TermsAccept): string | null {
 }
 
 /**
- * 承認ページが署名できる Base USDC の accept を1つ選ぶ。
+ * 承認ページが署名できる、頼まれた網の USDC の accept を1つ選ぶ。
  * - 標準の v2 の売り手（@x402/core）は、ヘッダの accepted を自分の 402 と欄ごとに比べ、1つでも欠けると
  *   "No matching payment requirements" で断る。だから検査に使う値とは別に、書かれたままの写し（asWritten）も持つ。
  * - Permit2 の accept や、名前・版が USDC と違う accept は、承認ページの署名（EIP-3009）では払えないので選ばない。
@@ -64,8 +64,14 @@ export function acceptedForHeader(payable: BasePayable): Record<string, unknown>
 }
 
 export function pickBasePayable(accepts: ParsedAccept[]): BasePayable | null {
+  return pickApprovalPayable(accepts, APPROVAL_BASE);
+}
+
+/** Base 以外は x402 v2 だけ（v1 の封筒の網の綴りを確かめていない）。資産・名前・版は、選んだ網の行だけと比べる。 */
+export function pickApprovalPayable(accepts: ParsedAccept[], chain: ApprovalChain): BasePayable | null {
   for (const row of accepts) {
-    if (canonicalNetwork(row.network) !== APPROVAL_NETWORK) continue;
+    if (canonicalNetwork(row.network) !== chain.caip2) continue;
+    if (chain.caip2 !== APPROVAL_BASE.caip2 && row.x402Version === 1) continue;
     const normalized = normalizeAccept({
       scheme: row.scheme,
       network: row.network,
@@ -75,9 +81,9 @@ export function pickBasePayable(accepts: ParsedAccept[]): BasePayable | null {
       maxTimeoutSeconds: row.maxTimeoutSeconds,
       extra: row.extra ?? undefined,
     });
-    if (!normalized || normalized.network !== TERMS_BASE_NETWORK) continue;
-    const chain = evmChainFor(APPROVAL_NETWORK);
-    if (!chain || declaredPayTosFor(chain, [normalized]).length === 0) continue;
+    if (!normalized || normalized.network !== chain.caip2) continue;
+    const pins = evmChainFor(chain.caip2);
+    if (!pins || declaredPayTosFor(pins, [normalized]).length === 0) continue;
     return { accept: normalized, x402Version: row.x402Version ?? 2, asWritten: row.asWritten ?? null };
   }
   return null;
@@ -107,7 +113,7 @@ export function termsFromLiveAndCheck(
   }
   const ledger = ledgerAmountForAccept(accept);
   if (ledger === null) {
-    return { reason: "Live 402 amount is not a pinned USDC accept on Base.", codes: ["evidence_unavailable"] };
+    return { reason: `Live 402 amount is not a pinned USDC accept on ${approvalChainFor(accept.network)?.label ?? "Base"}.`, codes: ["evidence_unavailable"] };
   }
   if (BigInt(ledger) > BigInt(APPROVAL_MAX_AMOUNT_ATOMIC)) {
     return { reason: "Amount is above the per-request approval cap.", codes: ["amount_above_cap"] };
