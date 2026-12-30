@@ -564,14 +564,16 @@ test("網の指定が無い check・decision・batch・MCP・文字の答え: �
   assert.equal(same.other_network_delivery, undefined);
 });
 
-test("find: pay_network の網に同じ URL の別の掲載があれば、厳しい方の判定。上がる変化は無い", { skip }, async () => {
+test("find: pay_network の網に同じ URL の別の掲載があれば、厳しい方の判定。掲載が無ければ判定なし", { skip }, async () => {
   const { checkFindRows } = await import("@/lib/find/find-checks");
   const row = (n: number, path: string, network: Net) => ({ observatoryId: id(n), url: urlOf(path), method: "GET", network }) as never;
   const ask = async (n: number, path: string, network: Net, pay: Net | null) => { fresh(); return (await checkFindRows([row(n, path, network)], pay)).get(id(n))!.recommendation; };
   assert.deepEqual([await ask(23, "/newest-blocked", BASE, null), await ask(23, "/newest-blocked", BASE, CELO), await ask(25, "/newest-warn", BASE, CELO)], ["ALLOW", "BLOCK", "WARN"]);
   assert.equal(await ask(24, "/newest-blocked", CELO, BASE), "BLOCK", "行の掲載の BLOCK は、払う網の掲載が ALLOW でも残る");
-  assert.equal(await ask(1, "/both", CELO, BASE), "ALLOW");
-  assert.equal(await ask(23, "/newest-blocked", SOL, CELO), null, "この行の網に掲載が無ければ、別の掲載の判定で埋めない");
+  assert.equal(await ask(1, "/both", CELO, BASE), null, "Base に掲載が無い URL は、check?network=base と同じく判定なし");
+  assert.equal((await check("/both", "&network=base")).recommendation, null);
+  assert.equal(await ask(23, "/newest-blocked", SOL, CELO), "BLOCK", "この行の網に掲載が無くても、払う網の掲載の判定（check?network= と同じ）");
+  assert.equal(await ask(23, "/newest-blocked", BASE, SOL), null, "払う網に掲載が無ければ、この行の網の判定で埋めない");
 });
 
 test("足りないキー・別の売り手・網の話が重なっても、最初の答えは 2,000 トークン以内で、文が食い違わない", { skip }, async () => {
@@ -675,7 +677,7 @@ test("find: 判定の隣と最後の配達に、その記録の網が出る。�
   const all = [checkFindRows(rows), checkFindRows(rows, CELO), checkFindRows(rows, BASE), mcpDeps().checkFindRows!(rows, CELO)];
   const [plain, celo, base, mcp] = await Promise.all(all);
   const said = (m: typeof plain) => [m!.get(id(2))!.recommendation, m!.get(id(5))!.recommendation];
-  assert.deepEqual([said(plain), said(celo), said(base), said(mcp)], [["ALLOW", "ALLOW"], ["WARN", "ALLOW"], ["ALLOW", "WARN"], ["WARN", "ALLOW"]], "同時に読んでも、網の違う答えを分け合わない");
+  assert.deepEqual([said(plain), said(celo), said(base), said(mcp)], [["ALLOW", "ALLOW"], ["WARN", "ALLOW"], [null, null], ["WARN", "ALLOW"]], "同時に読んでも、網の違う答えを分け合わない");
   assert.deepEqual([plain!.get(id(2))!.newest_delivery_network, plain!.get(id(5))!.newest_delivery_network], [BASE, CELO]);
   const details = await readListingDetails(db(), [id(1), id(2), id(5)], 30);
   assert.deepEqual([1, 2, 5].map((n) => details.get(id(n))!.lastDeliveredNetwork), [BASE, BASE, CELO]);

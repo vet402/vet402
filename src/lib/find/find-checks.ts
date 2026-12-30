@@ -94,8 +94,9 @@ export async function shareRead(key: string, read: () => Promise<FindCheck>, ms:
 
 const answerOf = (d: DecisionResult): FindCheck => ({ recommendation: d.recommendation, newest_delivery_network: recordNetworkOf(d), reason_codes: [...d.reason_codes], checked_at: d.scoredAt, others: othersOf(d.facts) });
 
-/** 止める強さ。判定の無い物は ALLOW と同じに置き、別の掲載の ALLOW で判定が付く事を無くす。 */
-const severity = (c: FindCheck): number => (c.recommendation === "BLOCK" ? 2 : c.recommendation === "WARN" ? 1 : 0);
+/** 行の掲載の判定を残す時。BLOCK は払う網の答えに関わらず残し（行ごと外れる）、WARN は払う網の ALLOW で上げない。 */
+const holdsRow = (own: FindCheck, there: FindCheck): boolean =>
+  own.recommendation === "BLOCK" || (own.recommendation === "WARN" && there.recommendation === "ALLOW");
 
 /** 読めない時は投げる（判定を見ていない相手を、見たように薦めない）。 */
 export const checkFindRows: FindRowsChecker = async (rows, payNetwork = null) => {
@@ -113,14 +114,12 @@ export const checkFindRows: FindRowsChecker = async (rows, payNetwork = null) =>
         resolveForRoute(row.url, { ...(row.method ? { method: row.method.toUpperCase() } : {}), ...(network ? { network } : {}), skipDomainEndpointsOnResourceHit: true });
       const paysElsewhere = payNetwork !== null && canonicalNetworkId(row.network ?? "") !== payNetwork;
       const [{ result }, ofRow, onPayNetwork] = await Promise.all([listed(row.network ?? undefined), decideListing(row.observatoryId, null), paysElsewhere ? listed(payNetwork) : null]);
-      const resource = result.resource;
-      if (!resource) return NO_ANSWER;
-      const own = await answerFor(resource);
-      // 払う網に同じ URL の別の掲載がある時、check?network= はその掲載で答える。厳しい方を採る（この行の判定より上げない）。
-      const twin = onPayNetwork?.result.resource;
-      if (!twin || twin.observatory_id === resource.observatory_id) return own;
-      const there = await answerFor(twin);
-      return severity(there) > severity(own) ? { ...own, recommendation: there.recommendation, reason_codes: there.reason_codes } : own;
+      const own = result.resource ? await answerFor(result.resource) : NO_ANSWER;
+      if (!onPayNetwork) return own;
+      // 払う網を名指しした時は、check?network= と同じ答え。その網に掲載が無ければ、別の網の判定で埋めずに null（check の network_unmatched）。
+      const asked = onPayNetwork.result.resource;
+      const there = asked ? await answerFor(asked) : { ...own, recommendation: null, reason_codes: [] };
+      return holdsRow(own, there) ? own : there;
 
       async function answerFor(resource: EndpointRef): Promise<FindCheck> {
         const id = resource.observatory_id;
