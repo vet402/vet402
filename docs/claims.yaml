@@ -855,6 +855,20 @@ claims:
     check: null
     why_unverifiable: "削除の約束で公開 GET では確かめられない。tests/funnel-events-privacy.test.ts が保持日数の定数参照を固定し、tests/funnel-events-retention.pg.test.ts が day カラムでの削除を固定する"
     verified_at: 2026-12-19
+  - id: privacy_decision_log_consent_only
+    surface: src/app/legal/privacy/page.tsx
+    quote: "Without that agreement no entry is written"
+    means: "decision_log_entries への INSERT は decision_log_consents に同一 api_key_id の Celo 同意があるときだけ（src/lib/api/decision-log.ts の WHERE EXISTS）"
+    check: null
+    why_unverifiable: "保存の約束で公開 GET では確かめられない。tests/decision-log.pg.test.ts が同意なし 0 行・同意ありで 5 口を固定する"
+    verified_at: 2026-12-30
+  - id: privacy_decision_log_purged_180_days
+    surface: src/app/legal/privacy/page.tsx
+    quote: "Rows in <code>decision_log_entries</code> are deleted once they are older than"
+    means: "毎日の purge-logs が DECISION_LOG_ENTRY_RETENTION_DAYS（180）より古い decided_at の decision_log_entries 行を消す（src/lib/cron/log-retention.ts）"
+    check: null
+    why_unverifiable: "削除の約束で公開 GET では確かめられない。tests/decision-log.pg.test.ts が 181 日前だけ消え 179 日前が残ることを固定する"
+    verified_at: 2026-12-30
   - id: privacy_payment_records_no_scheduled_deletion
     surface: src/app/legal/privacy/page.tsx
     quote: "Key-less daily free limit rows are deleted once they are older than the previous UTC day."

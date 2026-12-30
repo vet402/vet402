@@ -31,6 +31,12 @@ import { recordClientUsage } from "@/lib/api/client-usage";
 import { recordRefusedResponse } from "@/lib/kpi/entry-counts";
 import { scheduleKeylessCallerRecord } from "@/lib/api/keyless-callers";
 import { recordDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
+import {
+  decisionLogCanonicalSellerUrl,
+  decisionLogFromResourceDecision,
+  decisionLogPayTo,
+  recordDecisionLog,
+} from "@/lib/api/decision-log";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
 import { attachVerdictReceipt, decisionReceiptSignInput } from "@/lib/receipts/verdict-receipt";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
@@ -548,7 +554,19 @@ async function executeResourceDecisionGet(
       else recordKeyless();
     }
     else {
-      recordDecisionUsage(caller.ctx.apiKeyId, usageChainOf(loaded.network));
+      const usageChain = usageChainOf(loaded.network);
+      recordDecisionUsage(caller.ctx.apiKeyId, usageChain);
+      const logSpec = decisionLogFromResourceDecision(result, loaded.network ?? undefined);
+      const sellerUrl = decisionLogCanonicalSellerUrl(result) ?? decisionLogCanonicalSellerUrl({ canonical_url: ref.canonical_url });
+      if (logSpec && sellerUrl) {
+        recordDecisionLog({
+          apiKeyId: caller.ctx.apiKeyId,
+          sellerUrl,
+          entry: "resource_decision",
+          ...logSpec,
+          payTo: decisionLogPayTo(result, undefined),
+        });
+      }
       // 2026-12-07: 鍵つきも鍵なしと同じ client の名前で client_usage_keyed_daily に足す（鍵の入口も初回だけ）。
       recordKeyedClientUsage(request.headers, "decision", caller.ctx.apiKeyId);
       recordRestHostLookup(request.headers, ref.canonical_url, true);

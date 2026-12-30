@@ -228,6 +228,28 @@
         { "kind": "index", "name": "payment_approval_requests_payer_approved_idx" }
       ],
       "when": { "env": "APPROVAL_CELO_ENABLED", "value": "true" }
+    },
+    {
+      "file": "scripts/sql/2026-12-30-decision-log.sql",
+      "needs": [
+        { "kind": "table", "name": "decision_log_consents" },
+        { "kind": "table", "name": "decision_log_entries" },
+        { "kind": "primary_key", "table": "decision_log_consents", "columns": ["api_key_id"] },
+        { "kind": "check", "name": "decision_log_consents_chain_check", "contains": "eip155:42220" },
+        { "kind": "check", "name": "decision_log_entries_chain_check", "contains": "eip155:42220" },
+        { "kind": "check", "name": "decision_log_entries_entry_check", "contains": "presign" },
+        { "kind": "check", "name": "decision_log_entries_verdict_check", "contains": "BLOCK" },
+        {
+          "kind": "foreign_key",
+          "name": "decision_log_entries_consent_fk",
+          "table": "decision_log_entries",
+          "references": "decision_log_consents",
+          "onDelete": "cascade"
+        },
+        { "kind": "index", "name": "decision_log_entries_api_key_decided_idx" },
+        { "kind": "index", "name": "decision_log_entries_decided_at_idx" }
+      ],
+      "when": "always"
     }
   ]
 }

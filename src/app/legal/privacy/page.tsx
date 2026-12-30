@@ -5,7 +5,11 @@ import { SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/support";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { researchIntakeEnabled } from "@/lib/research/intake";
-import { FUNNEL_EVENT_RETENTION_DAYS, LOOKUP_CALLER_RETENTION_DAYS } from "@/lib/cron/log-retention";
+import {
+  DECISION_LOG_ENTRY_RETENTION_DAYS,
+  FUNNEL_EVENT_RETENTION_DAYS,
+  LOOKUP_CALLER_RETENTION_DAYS,
+} from "@/lib/cron/log-retention";
 import { rwaUsdgLaneOpen } from "@/lib/rwa-usdg-lane";
 // 2026-08-13 [m2] の続き: /legal/notice にだけ固有 title を付け、同じ legal/
 // 配下の terms と privacy を取り残していた。template が " | vet402" を付けるので、
@@ -479,6 +483,17 @@ export default async function PrivacyPage() {
               billing count in <code>api_usage</code> keeps the original key id and is kept as a
               billing record.
             </li>
+            <li>
+              <strong>Consented decision entries</strong> (<code>decision_log_entries</code>): if a key holder agrees in
+              writing, vet402 keeps one entry for each Celo decision made with that key. An entry holds the time, the key
+              id and a hash of it, the chain, the seller URL without its query string, the payee address when there is one (the one sent with the request, or else the one in vet402&apos;s record), the
+              verdict (ALLOW, WARN or BLOCK), the API used, and the Celo transaction hash if the caller reports one.
+              vet402 shares these entries and the name the key holder agreed to with Prezenti, the program that funds
+              part of the Celo work, so it can check that independent teams use vet402. Without that agreement no
+              entry is written. The key holder can withdraw at any time, and vet402 then deletes the entries it holds.
+              Copies already given to Prezenti stay with Prezenti. Entries are deleted after{" "}
+              {DECISION_LOG_ENTRY_RETENTION_DAYS.toString()} days.
+            </li>
             {/* 2026-12-24: 鍵つきの支払い前 hook（POST /api/v1/check/presign）の件数。src/lib/api/hook-usage.ts。課金と無料枠は変えない。 */}
             <li>
               <strong>Keyed payment hook counts</strong> (<code>hook_usage_daily</code>, since 2026-12-24): for answers
@@ -612,6 +627,11 @@ export default async function PrivacyPage() {
               <strong>Legal obligation</strong> (Art. 6(1)(c)) — keeping billing and tax records for
               the period the law requires.
             </li>
+            <li>
+              <strong>Consent</strong> (Art. 6(1)(a)) — <code>decision_log_entries</code> for a key holder
+              who agrees in writing. Without that agreement vet402 does not write these entries. The key holder
+              can withdraw consent at any time and vet402 then deletes the entries it still holds.
+            </li>
           </ul>
         </section>
 
@@ -735,6 +755,11 @@ export default async function PrivacyPage() {
           <p>
             MCP tool funnel event rows in <code>funnel_events</code> are deleted once they are older than{" "}
             {FUNNEL_EVENT_RETENTION_DAYS.toString()} UTC days.
+          </p>
+          <p>
+            Rows in <code>decision_log_entries</code> are deleted once they are older than{" "}
+            {DECISION_LOG_ENTRY_RETENTION_DAYS.toString()} days. When a key holder withdraws consent or an account is
+            deleted, vet402 deletes that key&apos;s consent row and its decision log entries.
           </p>
           <p>
             A <code>key_onboarding_mail</code> row is kept while your account exists, so that vet402 does

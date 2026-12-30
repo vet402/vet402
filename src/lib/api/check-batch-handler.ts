@@ -25,6 +25,14 @@ import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { signedJson } from "@/lib/signing/response-signature";
 import { mapWithConcurrency } from "@/lib/util/concurrency";
 import { decisionUsageChainOfFresh200, recordBatchDecisionUsage, usageChainOf } from "@/lib/api/decision-usage";
+import {
+  decisionLogCanonicalSellerUrl,
+  decisionLogPayTo,
+  decisionLogVerdict,
+  recordDecisionLogBatch,
+  type DecisionLogWrite,
+  DECISION_LOG_CHAIN,
+} from "@/lib/api/decision-log";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { ethereumWalletForManualList, ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
 import { blockOutputWithoutDecide } from "@/lib/api/check-seller-manual-list";
@@ -400,6 +408,51 @@ export function batchDecisionUsageCounts(
   return counts;
 }
 
+/** batch のうち Celo で数える初出 URL ごとに 1 行。decision_usage の batchDecisionUsageCounts と同じ初出規則。 */
+export function batchDecisionLogWrites(
+  apiKeyId: string,
+  parsed: ParsedBatchItem[],
+  loadedByKey: Map<string, LoadedCheck>,
+  itemOverrides: Map<number, BatchItemManualListOverride> = new Map(),
+  decidedAt: Date = new Date(),
+): DecisionLogWrite[] {
+  const seen = new Set<string>();
+  const rows: DecisionLogWrite[] = [];
+  for (const p of parsed) {
+    if (!p.ok) continue;
+    if (seen.has(p.dedupeKey)) continue;
+    seen.add(p.dedupeKey);
+    const effective = effectiveBatchVerdictForDedupeKey(p.dedupeKey, parsed, loadedByKey, itemOverrides);
+    if (!effective) continue;
+    const chain = batchUsageChainForCount(effective.fields, effective.out, effective.usageNetwork);
+    if (chain !== DECISION_LOG_CHAIN) continue;
+    const verdict = decisionLogVerdict(effective.out);
+    if (!verdict) continue;
+    const sellerCanon = decisionLogCanonicalSellerUrl(effective.out);
+    if (!sellerCanon) continue;
+    let callerPayTo: string | null = null;
+    for (const item of parsed) {
+      if (!item.ok || item.dedupeKey !== p.dedupeKey) continue;
+      const fromAccept = payToFromBatchAcceptRaw(item.acceptRaw);
+      if (fromAccept) {
+        callerPayTo = fromAccept;
+        break;
+      }
+    }
+    const payTo = decisionLogPayTo(effective.out, callerPayTo);
+    rows.push({
+      apiKeyId,
+      chain,
+      sellerUrl: sellerCanon,
+      verdict,
+      entry: "batch",
+      payTo,
+      decidedAt,
+    });
+  }
+  return rows;
+}
+
 async function fieldsAfterManualBlock(
   out: CheckSellerOutput,
   url: string,
@@ -646,6 +699,7 @@ export async function handleCheckBatch(
   };
 
   recordBatchDecisionUsage(ctx.apiKeyId, batchDecisionUsageCounts(parsed, loadedByKey, itemOverrides));
+  recordDecisionLogBatch(batchDecisionLogWrites(ctx.apiKeyId, parsed, loadedByKey, itemOverrides, new Date(retrievedAt)));
 
   let res = signedJson(request, body, {
     headers: withNoindex({ "Cache-Control": "private, no-store" }),
