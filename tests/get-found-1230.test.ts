@@ -36,6 +36,7 @@ test("the times on the page are those of vercel.json", () => {
 });
 
 test("the limits and the fields are those of the code, and the table names each catalog once", () => {
+  assert.ok(text.GET_FOUND_QUEUE_TEXT.includes("under measurementAge"));
   assert.equal(text.GET_FOUND_FIRST_LIMIT, `$${UNPROVEN_PURCHASE_CAP_USD_DEFAULT.toFixed(2)}`);
   assert.equal(text.GET_FOUND_CALL_LIMIT, usdOfUnits(MAX_PER_PURCHASE_UNITS));
   assert.deepEqual(text.GET_FOUND_CATALOG_ROWS.flatMap((r) => r.sources).sort(), LISTING_SOURCES.map((s) => s.source).sort());
@@ -45,8 +46,7 @@ test("the limits and the fields are those of the code, and the table names each 
     l1: { resourceKeysWithPurchase: 0, purchasedWithin30d: 0, p50Days: null, p90Days: null },
   };
   for (const [field] of text.GET_FOUND_QUEUE_FIELDS.rows) {
-    const [top, layer, key] = field!.split(".") as [string, "l0" | "l1", string];
-    assert.equal(top, "measurementAge");
+    const [layer, key] = field!.split(".") as ["l0" | "l1", string];
     assert.ok(Object.hasOwn(age[layer], key), field);
   }
 });

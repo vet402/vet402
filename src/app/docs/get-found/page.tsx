@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import Link from "next/link";
 import CodeBlock from "@/components/docs/CodeBlock";
 import { TableScroll } from "@/components/site/TableScroll";
 import { WideColumn } from "@/components/site/WideColumn";
@@ -179,9 +180,9 @@ export default function GetFoundDocsPage() {
           <p className={P}>{GET_FOUND_ASK_TEXT}</p>
           <p className={P}>
             Ask here:{" "}
-            <a href="/sellers/plan#free-remeasure" className={LINK}>
+            <Link href="/sellers/plan#free-remeasure" className={LINK}>
               {GET_FOUND_ASK_URL}
-            </a>
+            </Link>
           </p>
           <p className={P}>
             What the verdicts mean and how to fix one:{" "}

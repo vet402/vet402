@@ -117,16 +117,16 @@ export const GET_FOUND_TIMES: DocTableData = {
     ["Payment read again on its chain", "14:00"],
   ],
 };
-export const GET_FOUND_QUEUE_TEXT = "To see how much is waiting today, read these fields:";
+export const GET_FOUND_QUEUE_TEXT = "To see how much is waiting today, read these fields under measurementAge:";
 export const GET_FOUND_QUEUE_CODE = `curl -sL '${SITE_URL}/api/v1/observatory/state'`;
 export const GET_FOUND_QUEUE_FIELDS: DocTableData = {
-  label: "Fields of observatory/state",
+  label: "Fields under measurementAge",
   head: ["Field", "What it counts"],
   rows: [
-    ["measurementAge.l0.activeEndpoints", "Listings vet402 can check"],
-    ["measurementAge.l0.never", "Of those, listings with no check yet"],
-    ["measurementAge.l1.resourceKeysWithPurchase", "Listings with a paid try on record"],
-    ["measurementAge.l1.purchasedWithin30d", "Of those, tried in the last 30 days"],
+    ["l0.activeEndpoints", "Listings vet402 can check"],
+    ["l0.never", "Of those, listings with no check yet"],
+    ["l1.resourceKeysWithPurchase", "Listings with a paid try on record"],
+    ["l1.purchasedWithin30d", "Of those, tried in the last 30 days"],
   ],
 };
 
@@ -140,7 +140,7 @@ export const GET_FOUND_CATALOG_ROWS: readonly { sources: readonly string[]; name
   { sources: ["circle_discovery"], name: "Circle x402 discovery", can: "Yes, after review", how: `Circle's intake form: ${CIRCLE_URL}` },
   { sources: ["402index"], name: "402 Index", can: "Yes, after review", how: "POST https://402index.io/api/v1/register. vet402 reads part of this list on each run." },
   { sources: ["mpp_directory"], name: "MPP directory (Tempo)", can: "Yes, for MPP services", how: "A pull request, see List your service at https://mpp.dev/services" },
-  { sources: ["celo_discovery", "blocky402_discovery", "rail402_discovery", "incentiv_discovery", "usebuy_catalog"], name: "Celo facilitator, Blocky402, Rail402, Incentiv, Usebuy", can: "vet402 has not confirmed it", how: NOT_KNOWN },
+  { sources: ["celo_discovery", "blocky402_discovery", "rail402_discovery", "incentiv_discovery", "usebuy_catalog"], name: "Celo facilitator, Blocky402, Rail402, Incentiv, Usebuy", can: "Not confirmed", how: NOT_KNOWN },
   { sources: ["seller_well_known"], name: "/.well-known/x402 on a seller's host", can: "No", how: "vet402 reads this file on a short list of hosts it chose. Putting the file on your host does not add you." },
   { sources: ["celo_8004_registration"], name: "ERC-8004 registrations on Celo", can: "No", how: "A short list vet402 keeps by hand" },
 ];
