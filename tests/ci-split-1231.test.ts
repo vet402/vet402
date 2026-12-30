@@ -101,40 +101,23 @@ test("notify-red-main still depends on the aggregator job ids test and db-tests"
   assert.match(notify, /db-tests/);
 });
 
-test("every npm test and test:db step group appears in ci.yml or CI shard scripts", () => {
-  const testScript = PKG.scripts.test;
-  const dbScript = PKG.scripts["test:db"];
-  const rootShard = PKG.scripts["test:root-shard"];
-  const dbShard = PKG.scripts["test:db-shard"];
-  const unitPackages = PKG.scripts["ci:unit-packages"];
-  assert.ok(testScript);
-  assert.ok(dbScript);
-  assert.ok(rootShard);
-  assert.ok(dbShard);
-  assert.ok(unitPackages);
-
-  const wired = CI + rootShard + unitPackages + dbShard;
-
-  const requiredFromTest = [
-    "scripts/report-test-gates.mjs",
-    "env -u DATABASE_URL",
-    "tsx --test",
-    "tests/*.test.ts",
-    "npm run sdk:test",
-    "npm run middleware:test",
-    "npm run mcp:test",
-    "npm run rwa:test",
-    "npm run vet402:test",
-  ];
-  for (const needle of requiredFromTest) {
-    assert.match(wired, new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), needle);
+test("every part of npm test runs in a job that the required check waits for", () => {
+  const { test: all, "test:root-shard": rootShard, "ci:unit-packages": packages } = PKG.scripts;
+  const root = blocks.get("unit-root") ?? "";
+  assert.match(blocks.get("unit-packages") ?? "", /run: npm run ci:unit-packages$/m);
+  const packageParts = packages.split(" && ");
+  // A part added to `npm test` lands in none of these, and this fails.
+  for (const part of all.split(" && ")) {
+    if (part === "node scripts/report-test-gates.mjs") assert.ok(root.includes(part), part);
+    else if (part === "env -u DATABASE_URL tsx --test tests/*.test.ts") {
+      assert.equal(rootShard, part.replace("--test ", "--test --test-shard=$SHARD "));
+      assert.match(root, /npm run test:root-shard$/m);
+    } else assert.ok(packageParts.includes(part), `${part} is in no job of ci.yml`);
   }
+});
 
-  const requiredFromDb = ["--test-concurrency=1", "--test-force-exit", "grep -l TEST_DATABASE_URL tests/*.test.ts"];
-  for (const needle of requiredFromDb) {
-    assert.ok(wired.includes(needle), `missing db coverage for ${needle}`);
-  }
-  assert.match(CI, /test:db-shard/);
-  assert.match(CI, /test:root-shard/);
-  assert.match(CI, /ci:unit-packages/);
+test("the shards of the db tests run the same command as test:db", () => {
+  const { "test:db": all, "test:db-shard": shard } = PKG.scripts;
+  assert.equal(shard, all.replace("--test-force-exit ", "--test-force-exit --test-shard=$SHARD "));
+  assert.match(blocks.get("db-shard") ?? "", /run: npm run test:db-shard$/m);
 });
