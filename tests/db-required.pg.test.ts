@@ -18,6 +18,7 @@ const SELLER_PLAN_FOLLOWUPS = [
 ] as const;
 const PAYMENT_CORE = "scripts/sql/2026-12-11-payment-core.sql";
 const RELEASED_RESEND = "scripts/sql/2026-12-12-payment-core-released-resend.sql";
+const DECISION_LOG = "scripts/sql/2026-12-30-decision-log.sql";
 const SOLANA_DATA_FIX = "scripts/sql/2026-12-12-solana-late-settle-3a985482.sql";
 
 function psqlCommand(command: string) {
@@ -137,6 +138,17 @@ if (!TEST_DB) {
     const r = runGate(["--enforce"]);
     const text = `${r.stdout}${r.stderr}`;
     assert.equal(text.includes(RELEASED_RESEND), false, text);
+  });
+
+  test("decision-log の SQL を当てる前は足りないと出て 1、当てるとその行は消える", () => {
+    const without = runGate(["--enforce"]);
+    const before = `${without.stdout}${without.stderr}`;
+    assert.equal(without.status, 1, before);
+    assert.equal(before.includes(`apply ${DECISION_LOG}`), true, before);
+    applySql(DECISION_LOG);
+    const r = runGate(["--enforce"]);
+    const text = `${r.stdout}${r.stderr}`;
+    assert.equal(text.includes(DECISION_LOG), false, text);
   });
 
   test("12-20 の3本を当てると --enforce は 0", () => {
