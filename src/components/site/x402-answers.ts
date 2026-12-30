@@ -78,10 +78,12 @@ export const CHECK_SELLER: AnswerPage = {
   h1: "How to check an x402 API before paying",
   title: "How to check an x402 API before paying",
   description:
-    "Check an x402 API before your agent pays: read the live 402 with no payment header, then see what vet402 got back from that URL.",
+    "Check an x402 API before your agent pays: one command, three steps, and the purchases vet402 already made from that URL.",
   lead: [
-    "Check an x402 API before paying by calling it once without a payment header, reading PAYMENT-REQUIRED, then seeing whether vet402's own purchases from that URL delivered.",
+    "Check an x402 API before paying by reading the purchases vet402 has made from its URL, then comparing the 402 you hold with the last one that delivered. It takes three steps.",
+    "The decision names the terms of the last purchase whose delivery vet402 confirmed.",
     "If the 402 in hand names a different recipient, asset, network, or scheme, or a higher amount, that offer is different from the one that was delivered.",
+    "The amount is in 6-decimal ledger units: multiply it by 10^12 on BNB Chain and by 10 on Stellar before comparing. On Hedera the amount is a dollar value and the 402 is in tinybars, so the two cannot be compared. On XRPL verified_terms is null. In both cases hold the payment and ask your user.",
   ],
 };
 

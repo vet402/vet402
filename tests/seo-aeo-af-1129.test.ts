@@ -278,9 +278,10 @@ test("refunds page title and H1 answer failed payment queries", () => {
 
 test("check-a-seller names Bazaar and by-resource curl", () => {
   const page = read("src/app/x402/check-a-seller/page.tsx");
-  assert.match(page, /optionalChecks/);
-  assert.match(CHECK_SELLER_SECTIONS.optionalChecks.body, /\/api\/v1\/delivery\/by-resource/);
-  assert.match(CHECK_SELLER_SECTIONS.optionalChecks.body, /curl -sLG/);
+  assert.match(page, /bazaarDelivery/);
+  assert.match(CHECK_SELLER_SECTIONS.bazaarDelivery.title, /Check an x402 Bazaar seller before paying/);
+  assert.match(CHECK_SELLER_SECTIONS.bazaarDelivery.body, /\/api\/v1\/delivery\/by-resource/);
+  assert.match(CHECK_SELLER_SECTIONS.bazaarDelivery.body, /curl -sLG/);
 });
 
 test("llms.txt lists refunds and check-a-seller with updated blurbs", () => {

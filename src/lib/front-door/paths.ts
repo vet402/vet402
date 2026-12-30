@@ -30,7 +30,7 @@ export const NOT_FOUND_PAGE_PATH = "/not-found/page";
  */
 export const PAGES_WITH_MD = [
   "/connect", "/erc-8004", "/errors", "/integrity", "/observatory/methodology", "/track-record", "/x402/agent-payment-safety", "/x402/check-a-seller",
-  "/x402/claude-cursor-spending-limit", "/x402/glossary", "/x402/seller-reputation-api", "/x402/statistics", "/x402/trust-score",
+  "/x402/glossary", "/x402/seller-reputation-api", "/x402/statistics", "/x402/trust-score",
   "/x402/x402-payment-timed-out-retry",
 ] as const;
 export type PageWithMd = (typeof PAGES_WITH_MD)[number];

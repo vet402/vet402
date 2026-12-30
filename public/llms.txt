@@ -143,7 +143,6 @@ Markdown versions of key pages. Lists, terms, definitions and live counts come f
 - https://vet402.com/x402/seller-reputation-api.md: seller reputation API
 - https://vet402.com/x402/trust-score.md: no 0 to 100 trust score
 - https://vet402.com/x402/agent-payment-safety.md: before an AI agent pays an x402 seller
-- https://vet402.com/x402/claude-cursor-spending-limit.md: Claude/Cursor wallet limits
 - https://vet402.com/x402/x402-payment-timed-out-retry.md: x402 timeout retry
 - https://vet402.com/observatory/methodology.md: L0, L1, L2 definitions
 - https://vet402.com/x402/glossary.md: x402 and ERC-8004 terms

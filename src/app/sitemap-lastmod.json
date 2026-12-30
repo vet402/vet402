@@ -101,7 +101,6 @@
   "src/app/x402/chains/[slug]/sellers/page.tsx": "2026-12-26",
   "src/app/x402/chains/page.tsx": "2026-12-28",
   "src/app/x402/check-a-seller/page.tsx": "2026-12-30",
-  "src/app/x402/claude-cursor-spending-limit/page.tsx": "2026-12-30",
   "src/app/x402/x402-payment-timed-out-retry/page.tsx": "2026-12-30",
   "src/app/x402/glossary/page.tsx": "2026-11-30",
   "src/app/x402/page.tsx": "2026-12-30",

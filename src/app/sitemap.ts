@@ -199,12 +199,6 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/x402/trust-score`, lastModified: pageLastMod("src/app/x402/trust-score/page.tsx", REV_2026_11_29), changeFrequency: "monthly", priority: 0.85 },
     { url: `${SITE_URL}/x402/agent-payment-safety`, lastModified: pageLastMod("src/app/x402/agent-payment-safety/page.tsx", REV_2026_11_30), changeFrequency: "monthly", priority: 0.8 },
     {
-      url: `${SITE_URL}/x402/claude-cursor-spending-limit`,
-      lastModified: pageLastMod("src/app/x402/claude-cursor-spending-limit/page.tsx", "2026-12-30"),
-      changeFrequency: "monthly",
-      priority: 0.8,
-    },
-    {
       url: `${SITE_URL}/x402/x402-payment-timed-out-retry`,
       lastModified: pageLastMod("src/app/x402/x402-payment-timed-out-retry/page.tsx", "2026-12-30"),
       changeFrequency: "monthly",
