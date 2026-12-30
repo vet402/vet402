@@ -64,7 +64,32 @@ export type SafePayJournal = {
   list?(): Promise<SafePayJournalRecord[]> | SafePayJournalRecord[];
   /** True when the records outlive this process (0.17.0, optional). A journal that does not say counts as one that does not. */
   durable?(): Promise<boolean> | boolean;
+  /**
+   * Writes `record` only when the key has no record, or has the one with the nonce `after`. True when it was written
+   * (0.17.0, optional, together with `swap`). No other call may write the key between the comparison and the write.
+   */
+  create?(key: string, record: SafePayJournalRecord, after: string | null): Promise<boolean> | boolean;
+  /**
+   * Does what `put` does, but only while the key has the record with this nonce. True when it did (0.17.0, optional,
+   * together with `create`). No other call may write the key between the comparison and the write.
+   */
+  swap?(key: string, record: SafePayJournalRecord, nonce: string): Promise<boolean> | boolean;
 };
+
+/** The two conditional writes of a journal, or null when it does not have both. */
+export function conditionalWrites(journal: SafePayJournal | null): Required<Pick<SafePayJournal, "create" | "swap">> | null {
+  if (typeof journal?.create !== "function" || typeof journal.swap !== "function") return null;
+  return { create: (...args) => journal.create!(...args), swap: (...args) => journal.swap!(...args) };
+}
+
+/** Changes the record of one payment. False when the record under the key is no longer that payment. */
+export async function putOwn(journal: SafePayJournal, key: string, record: SafePayJournalRecord): Promise<boolean> {
+  // A job the caller named has one writer at a time, as the README asks.
+  const once = key.startsWith(REQUEST_KEY_PREFIX) ? conditionalWrites(journal) : null;
+  if (once !== null) return (await once.swap(key, record, record.nonce)) === true;
+  await journal.put(key, record);
+  return true;
+}
 
 /** Start of the key made from a request the caller did not name. */
 export const REQUEST_KEY_PREFIX = "vet402:request:";
@@ -87,6 +112,17 @@ export function createMemoryPaymentJournal(): SafePayJournal {
     },
     put: (key, record) => {
       rows.set(key, { ...record });
+    },
+    create: (key, record, after) => {
+      const r = rows.get(key);
+      if (r !== undefined && r.nonce !== after) return false;
+      rows.set(key, { ...record });
+      return true;
+    },
+    swap: (key, record, nonce) => {
+      if (rows.get(key)?.nonce !== nonce) return false;
+      rows.set(key, { ...record });
+      return true;
     },
     list: () => [...rows].filter(([key]) => !key.startsWith(DELIVERED_KEY_PREFIX)).map(([, r]) => ({ ...r })),
   };

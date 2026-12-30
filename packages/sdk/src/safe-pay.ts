@@ -67,6 +67,7 @@ import { readChallengeHeader, type SellerRequestBody } from "./seller-request.js
 import { decodePaymentRequired, judgeDelivery, readDeclaredOutput, type SafePayDelivery } from "./safe-pay-delivery.js";
 import {
   checkJournalRecord,
+  conditionalWrites,
   defaultPaymentJournal,
   rpcCaller,
   waitForConfirmations,
@@ -525,11 +526,37 @@ function validateOptions(options: SafePayOptions): {
   return { maxMicros: Number(capMicros), maxAttempts, checkTimeoutMs, confirmations, confirmationTimeoutMs };
 }
 
-/** Writes the same record under two request keys (original URL vs alternative actually paid). A is always written first. */
-function journalAliasPut(base: SafePayJournal, alias: [string, string]): SafePayJournal {
+/**
+ * Writes the same record under two request keys (original URL vs alternative actually paid). A is always written first.
+ * `over` says whether the record of A with this nonce was looked at and holds nothing.
+ */
+function journalAliasPut(base: SafePayJournal, alias: [string, string], over: (nonce: string) => boolean): SafePayJournal {
   const [keyA, keyB] = alias;
   const paired = new Set([keyA, keyB]);
+  const once = conditionalWrites(base);
+  const conditional: Partial<SafePayJournal> = once === null ? {} : {
+    create: async (key, record, after) => {
+      if (!paired.has(key)) return once.create(key, record, after);
+      const before = (await base.get(keyA)) ?? null;
+      const known = before !== null && (before.nonce === after || over(before.nonce)) ? before.nonce : null;
+      if (!(await once.create(keyA, record, known))) return false;
+      let written = false;
+      try {
+        written = await once.create(keyB, record, after);
+        return written;
+      } finally {
+        // Another call has the second key, so the first one gets back what it had.
+        if (!written) await once.swap(keyA, before ?? { ...record, state: "unsigned" }, record.nonce);
+      }
+    },
+    swap: async (key, record, nonce) => {
+      if (!paired.has(key)) return once.swap(key, record, nonce);
+      const first = await once.swap(keyA, record, nonce);
+      return (await once.swap(keyB, record, nonce)) || first;
+    },
+  };
   return {
+    ...conditional,
     get: async (key) => {
       const direct = await base.get(key);
       if (direct !== null) return direct;
@@ -633,6 +660,8 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
   const crossChain = await crossChainOf(requestFor(original), {
     journal: requestJournalRaw, startedAtMs: callStart?.atMs ?? Date.now(), also: handedDown(options), keptIn: journal ?? requestJournalRaw,
   });
+  /** The earlier payments of the original request that hold nothing. */
+  const looked: NonNullable<Parameters<typeof readEarlierPayment>[2]> = { rows: new Set(), nonces: new Set() };
   const guardFor = async (target: string): Promise<GuardContext> => ({
     key: await paymentRequestKey(requestFor(target)),
     profile,
@@ -675,7 +704,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
   } else {
     // --- 0b. No key: an earlier payment for the same request in this process ---
     // Read before anything else, so a seller that is down or a changed verdict cannot send this job to another seller.
-    const earlier = await readEarlierPayment(await guardFor(original), true);
+    const earlier = await readEarlierPayment(await guardFor(original), true, looked);
     if (!earlier.ok) {
       previousPayment = earlier.record;
       return stopped(earlier.reason === "previous_payment_settled" ? "already_paid" : "authorization_pending", [earlier.reason, earlier.detail]);
@@ -754,7 +783,7 @@ export async function safePay(url: string | URL, init: RequestInit | undefined, 
       requestJournalRaw === null
         ? null
         : role === "alternative" && fromGuard.key !== toGuard.key
-          ? journalAliasPut(requestJournalRaw, [fromGuard.key, toGuard.key])
+          ? journalAliasPut(requestJournalRaw, [fromGuard.key, toGuard.key], (nonce) => looked.nonces.has(nonce))
           : requestJournalRaw;
     const altJobKeys =
       options.spendLedger !== undefined && role === "alternative" && fromGuard.key !== toGuard.key

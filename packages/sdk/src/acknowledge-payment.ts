@@ -3,7 +3,7 @@
  */
 import { acknowledgeLiveByNonce } from "./payment-guard.js";
 import type { SafePayJournal } from "./safe-pay-journal.js";
-import { recordIsWellFormed } from "./safe-pay-journal.js";
+import { putOwn, recordIsWellFormed } from "./safe-pay-journal.js";
 import type { SpendLedger } from "./spend-ledger.js";
 
 export type AcknowledgePaymentInput = {
@@ -22,8 +22,7 @@ async function ackJournalRow(journal: SafePayJournal, key: string, nonce: string
   if (!recordIsWellFormed(stored) || stored.nonce !== nonce || stored.answerPending !== true) return false;
   const cleared = { ...stored, answerPending: false };
   try {
-    await journal.put(key, cleared);
-    return true;
+    return await putOwn(journal, key, cleared);
   } catch {
     return false;
   }
@@ -72,8 +71,7 @@ async function pathOnJournalRow(journal: SafePayJournal, key: string, nonce: str
   }
   if (!recordIsWellFormed(stored) || stored.nonce !== nonce || stored.answerPending !== true) return false;
   try {
-    await journal.put(key, { ...stored, answerSavedPath: path });
-    return true;
+    return await putOwn(journal, key, { ...stored, answerSavedPath: path });
   } catch {
     return false;
   }

@@ -593,6 +593,26 @@ export function createFileSpendLedger(options) {
         },
     };
 }
+/** Runs `task` while this process holds the lock file at `lockPath`. The lock of a process on this computer that ended is taken over. */
+export async function withFileLock(dir, lockPath, task, waitMs = DEFAULT_LOCK_WAIT_MS) {
+    const fs = await import("node:fs");
+    const started = performance.now();
+    const token = `${process.pid}-${started}-${Math.random().toString(16).slice(2)}`;
+    for (;;) {
+        const step = attemptAcquire(fs, lockPath, `${lockPath}.reclaim`, dir, hostname(), token, {}, { used: false });
+        if (step === "acquired")
+            break;
+        if (step !== "retry" || performance.now() - started >= waitMs)
+            throw new Error(`file_lock_busy: ${lockPath}`);
+        await sleep(DEFAULT_LOCK_POLL_MS);
+    }
+    try {
+        return await task();
+    }
+    finally {
+        releaseLock(fs, lockPath, token);
+    }
+}
 function attemptAcquire(fs, lockPath, reclaimPath, dir, hostname, token, testing, reclaimSwap) {
     if (fs.existsSync(reclaimPath)) {
         return "retry";

@@ -8,6 +8,6 @@
 import { type SafePayJournal } from "./safe-pay-journal.js";
 /**
  * Keeps payment records in `dir`, which is created when missing. Processes that share the directory see each other's
- * payments. Two that start the same request at the same moment can still both sign.
+ * payments, and of two that start the same request at the same moment one signs.
  */
 export declare function createFilePaymentJournal(dir: string): SafePayJournal;

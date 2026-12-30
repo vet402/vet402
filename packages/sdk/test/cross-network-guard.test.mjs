@@ -274,10 +274,12 @@ test("delivery marks: one that is written during the clean-up stays", async () =
     let nonce = null;
     const todo = new Set(moments);
     const real = { stat: fsPromises.stat, rename: fsPromises.rename };
+    // The age is read once to find the file and once more before it is moved. The second one decides.
+    let looks = 0;
     for (const moment of moments) {
       fsPromises[moment] = async (target, ...rest) => {
         const result = await real[moment](target, ...rest);
-        if (target === path && todo.delete(moment)) {
+        if (target === path && (moment !== "stat" || (looks += 1) === 2) && todo.delete(moment)) {
           nonce = nextNonce();
           writeFileSync(path, text.replace(done.nonce, nonce), { mode: 0o600 });
         }
