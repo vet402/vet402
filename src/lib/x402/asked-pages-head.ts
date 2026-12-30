@@ -67,18 +67,18 @@ const fullCheckMd = `[Full check](#${ASKED_FULL_CHECK_FRAGMENT})`;
 
 export const AUTHORIZATION_RESULT_TABLE_ROWS: readonly (readonly string[])[] = [
   [
-    "Result ends in 1 (used or canceled)",
-    `Whether money actually moved is in the PAYMENT-RESPONSE transaction field or ${fullCheckMd}. Do not sign a new payment. Ask the seller for the answer you already paid for.`,
+    "Ends in 1 (used or canceled)",
+    `Do not sign again. Use PAYMENT-RESPONSE or ${fullCheckMd} if you need whether money moved. Ask the seller for what you paid for.`,
   ],
   [
-    "Result ends in 0 and validBefore is still ahead",
-    `Do not sign a new payment from this curl alone. Resend the same PAYMENT-SIGNATURE or wait until validBefore after ${fullCheckMd} confirms payer and nonce.`,
+    "Ends in 0, validBefore still ahead",
+    `Do not sign from this script alone. Resend the same PAYMENT-SIGNATURE or wait, then run ${fullCheckMd} with your payer and nonce.`,
   ],
   [
-    "Result ends in 0 and the finalized block time is past validBefore",
-    `Only when payer and nonce match your signed payment. Run ${fullCheckMd} before you sign a new payment.`,
+    "Ends in 0, block time past validBefore",
+    `When payer and nonce match your payment, run ${fullCheckMd} before a new signature.`,
   ],
-  ["No result or wrong shape", `Do not pay. Use ${fullCheckMd}.`],
+  ["No result or bad shape", `Do not pay. Run ${fullCheckMd}.`],
 ];
 
 /** Same rows as AUTHORIZATION_RESULT_TABLE_ROWS with plain-text Full check (HTML pages). */

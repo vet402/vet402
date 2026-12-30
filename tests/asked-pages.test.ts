@@ -16,8 +16,13 @@ import { TIMED_OUT } from "@/lib/x402-errors/index-columns";
 import {
   AUTHORIZATION_STATE_HEAD_CURL,
   AUTHORIZATION_STATE_HEAD_CURL_UNUSED,
+  AUTHORIZATION_STATE_HEAD_SAMPLE_SPENT,
   SAMPLE_PAYMENT,
+  SAMPLE_PAYER,
+  SAMPLE_NONCE,
+  SAMPLE_UNUSED_NONCE,
   authorizationStateCalldata,
+  authorizationStateHeadData,
 } from "@/lib/x402-errors/commands";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
@@ -43,16 +48,21 @@ const PUBLIC_ASKED_SOURCES = [
   "src/app/errors/x402-keeps-returning-402-after-payment/page.tsx",
 ];
 
-test("authorization head curl data is built from SAMPLE_PAYMENT from and nonce", () => {
+test("authorization head shell builds the same data as SAMPLE_PAYMENT payer and nonce", () => {
   const { from, nonce } = (
     JSON.parse(Buffer.from(SAMPLE_PAYMENT, "base64").toString()) as {
       payload: { authorization: { from: string; nonce: string } };
     }
   ).payload.authorization;
   const built = authorizationStateCalldata(from, nonce);
-  const headData = AUTHORIZATION_STATE_HEAD_CURL.match(/"data":"([^"]+)"/)?.[1];
-  assert.equal(headData, built);
-  assert.notEqual(headData, AUTHORIZATION_STATE_HEAD_CURL_UNUSED.match(/"data":"([^"]+)"/)?.[1]);
+  assert.equal(authorizationStateHeadData(SAMPLE_PAYER, SAMPLE_NONCE), built);
+  assert.equal(authorizationStateHeadData(SAMPLE_PAYER, SAMPLE_UNUSED_NONCE), authorizationStateCalldata(SAMPLE_PAYER, SAMPLE_UNUSED_NONCE));
+  assert.notEqual(authorizationStateHeadData(SAMPLE_PAYER, SAMPLE_NONCE), authorizationStateHeadData(SAMPLE_PAYER, SAMPLE_UNUSED_NONCE));
+  assert.equal(authorizationStateHeadData("0xshort", SAMPLE_NONCE), null);
+  assert.equal(authorizationStateHeadData(SAMPLE_PAYER, "0xshort"), null);
+  assert.ok(AUTHORIZATION_STATE_HEAD_CURL.startsWith("PAYER=0x"));
+  assert.ok(AUTHORIZATION_STATE_HEAD_SAMPLE_SPENT.includes(SAMPLE_PAYER));
+  assert.ok(AUTHORIZATION_STATE_HEAD_CURL_UNUSED.includes(SAMPLE_UNUSED_NONCE));
   for (const f of PUBLIC_ASKED_SOURCES) {
     assert.doesNotMatch(read(f), /0xe94a0102[0-9a-f]{128}/, f);
   }
@@ -85,7 +95,14 @@ test("timeout page and errors index point at the dedicated retry page", () => {
   assert.equal(TIMED_OUT.path, X402_PAYMENT_TIMEOUT_RETRY_PAGE.path);
   const timeoutMd = renderX402PaymentTimeoutRetryMarkdown();
   assert.ok(timeoutMd.includes(AUTHORIZATION_STATE_HEAD_CURL));
-  assert.ok(timeoutMd.indexOf("after-pay") > timeoutMd.indexOf(AUTHORIZATION_STATE_HEAD_CURL));
+  assert.ok(timeoutMd.indexOf("after-pay") > timeoutMd.indexOf("PAYER=0x"));
+  const head = head1200(timeoutMd);
+  assert.ok(head.includes("Resend the same request"));
+  assert.ok(head.includes("PAYMENT-SIGNATURE"));
+});
+
+test("timeout head stays within 1200 characters", () => {
+  assert.ok(head1200(renderX402PaymentTimeoutRetryMarkdown()).length <= 1200);
 });
 
 test("new pages are in sitemap and llms.txt", async () => {

@@ -48,19 +48,50 @@ export function authorizationStateCalldata(payer: string, nonce: string): string
   return `0xe94a0102${payer.slice(2).padStart(64, "0")}${nonce.slice(2)}`;
 }
 
-/** One curl to read authorizationState on Base USDC at a finalized block (paste payer and nonce into data). */
-export const AUTHORIZATION_STATE_HEAD_CURL = `curl -sS -X POST https://mainnet.base.org -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{"to":"${USDC_BASE_MAINNET}","data":"${authorizationStateCalldata(SAMPLE_PAYER, SAMPLE_NONCE)}"},"finalized"]}'`;
+const HEX40 = /^0x[0-9a-fA-F]{40}$/;
+const HEX64 = /^0x[0-9a-fA-F]{64}$/;
 
-export const AUTHORIZATION_STATE_HEAD_CURL_UNUSED = `curl -sS -X POST https://mainnet.base.org -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"eth_call","params":[{"to":"${USDC_BASE_MAINNET}","data":"${authorizationStateCalldata(SAMPLE_PAYER, SAMPLE_UNUSED_NONCE)}"},"finalized"]}'`;
+/** Same data field the head shell builds when PAYER and NONCE pass its length and hex checks. */
+export function authorizationStateHeadData(payer: string, nonce: string): string | null {
+  if (!HEX40.test(payer) || !HEX64.test(nonce)) return null;
+  return authorizationStateCalldata(payer, nonce);
+}
+
+function authorizationStateHeadShell(payerLine: string, nonceLine: string): string {
+  const usdc = USDC_BASE_MAINNET;
+  return `${payerLine}
+${nonceLine}
+ph=\${PAYER#0x}; nh=\${NONCE#0x}
+if [ \${#ph} -ne 40 ] || [ \${#nh} -ne 64 ]; then
+  echo Stop: PAYER is 0x plus 40 hex digits. NONCE is 0x plus 64 hex digits.
+  exit 0
+fi
+hex=\$(printf %s%s "\$ph" "\$nh" | tr -cd 0-9a-fA-F)
+if [ \${#hex} -ne 104 ]; then
+  echo Stop: PAYER and NONCE must be hexadecimal.
+  exit 0
+fi
+D=0xe94a0102\$(printf %064s "\$ph" | tr ' ' 0)\${nh}
+curl -sS -X POST https://mainnet.base.org -H 'content-type: application/json' -d "{\\"jsonrpc\\":\\"2.0\\",\\"id\\":1,\\"method\\":\\"eth_call\\",\\"params\\":[{\\"to\\":\\"${usdc}\\",\\"data\\":\\"\$D\\"},\\"finalized\\"]}"`;
+}
+
+/** Set PAYER and NONCE from your payment, then run. Builds eth_call data in the shell. */
+export const AUTHORIZATION_STATE_HEAD_CURL = authorizationStateHeadShell("PAYER=0x…", "NONCE=0x…");
+
+/** Sample payer and spent nonce (live Base RPC returns a result ending in 1 on a finalized block). */
+export const AUTHORIZATION_STATE_HEAD_SAMPLE_SPENT = authorizationStateHeadShell(`PAYER=${SAMPLE_PAYER}`, `NONCE=${SAMPLE_NONCE}`);
+
+/** Sample payer with an unset nonce (live Base RPC returns a result ending in 0 on a finalized block). */
+export const AUTHORIZATION_STATE_HEAD_CURL_UNUSED = authorizationStateHeadShell(`PAYER=${SAMPLE_PAYER}`, `NONCE=${SAMPLE_UNUSED_NONCE}`);
 
 export const AUTHORIZATION_STATE_HEAD_NOTE =
-  "Selector 0xe94a0102 is authorizationState(address,bytes32) on Base USDC. Pad your payer to 32-byte hex, then append your nonce. On a finalized block, a result suffix of 1 means used or canceled. A suffix of 0 can mean not used yet, or a wrong payer or nonce. Do not sign a new payment from 0 alone. The Full check reads the finalized block timestamp and validBefore when payer and nonce match your payment.";
+  "On Base USDC, selector 0xe94a0102 reads authorizationState at a finalized block. A result ending in 1 means used or canceled. A result ending in 0 is not enough alone. Use Full check with your payer, nonce, and validBefore before you sign again.";
 
 export const AUTHORIZATION_STATE_UNUSED_LEAD =
-  "The curl below uses the same sample payer with an unset nonce. On a finalized block it returns a result ending in 0. Use it only to see the shape of an open slot. Trust used or expired only after the Full check with your payer and nonce.";
+  "The script below sets sample payer and nonce values only. On a finalized block the unset sample nonce returns a result ending in 0. Use it to see the shape of an open slot, not to judge your own payment.";
 
 export const AUTHORIZATION_STATE_HEAD_LIVE =
-  "Live check on 2026-12-30: the payer and nonce from the sample payment above return a result ending in 1. The unset nonce below returns a result ending in 0.";
+  "Sample values only: the spent sample nonce in SAMPLE_PAYMENT returns a result ending in 1 on a finalized block on 2026-12-30. The unset sample nonce below returns a result ending in 0.";
 
 // 貼る値は、引用符つきの終わりの印を持つヒアドキュメントで受ける。中の文字を shell は読まない。
 // macOS の bash と sh（3.2）は貼り付けの始まりと終わりの印を持たず、対話の端末では複数行の貼り付けの行が混ざる。
