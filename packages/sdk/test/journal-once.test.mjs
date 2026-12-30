@@ -77,6 +77,22 @@ for (const [name, make] of [["file", () => stores().journal], ["memory", createM
     assert.equal((await journal.get(a.key)).state, "failed");
   });
 
+  test(`journal once: create and swap write only over the record they name (${name})`, async () => {
+    const journal = make();
+    const a = await begin(BASE, { journal });
+    assert.equal(await a.sign(), true);
+    const mine = await journal.get(a.key);
+    const other = { ...mine, nonce: nextNonce() };
+    for (const after of [null, other.nonce]) {
+      assert.equal(await journal.create(a.key, other, after), false, String(after));
+      assert.deepEqual(await journal.get(a.key), mine, String(after));
+    }
+    assert.equal(await journal.swap(a.key, other, other.nonce), false);
+    assert.deepEqual(await journal.get(a.key), mine);
+    assert.equal(await journal.create(a.key, other, mine.nonce), true);
+    assert.deepEqual(await journal.get(a.key), other);
+  });
+
   test(`journal once: a late write of one call leaves the record of the next (${name})`, async () => {
     for (const end of [(x) => x.claim.release(), (x) => x.claim.hold({ settled: false, txHash: null }), (x) => x.claim.complete(null), (x) => x.claim.dead(), (x) => x.claim.releaseUnsent()]) {
       otherProcess();
