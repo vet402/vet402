@@ -152,6 +152,10 @@ export const SKIP_SOLANA = "vet402 found no Solana accept to check.";
 export const SKIP_SIGNING = "vet402 found no EIP-3009 exact offer on an EVM chain to check.";
 export const SKIP_READINESS = "vet402 found no XRPL or Stellar mainnet account to check.";
 export const SKIP_READINESS_UNREAD = "vet402 could not read the recipient account from a public RPC.";
+/** この検査は 402 の払い方だけを読む。入力の宣言は毎回ここで「見ていない」と言う（2026-12-30）。 */
+export const INPUT_DECLARATION_ID = "input_declaration";
+export const SKIP_INPUT_DECLARATION =
+  "vet402 did not check the input and output your 402 declares. CDP's free validator reads them: POST https://api.cdp.coinbase.com/platform/v2/x402/validate with resource and method. Example: https://vet402.com/docs/get-found";
 export const SKIP_CATALOG = "vet402 could not read the catalog, so this response does not say whether the URL is listed.";
 
 export function fixFor(id: CheckId, status: CheckStatus): string {
