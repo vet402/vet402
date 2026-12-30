@@ -20,6 +20,8 @@ type Props = {
   id: string;
   /** The chain of this request (CAIP-2). The page asks for a signature on this chain and no other. */
   network: string;
+  /** The same listing is also on Base. Only then does the page point a stopped person to a Base approval. */
+  baseListed?: boolean;
   payTo: string;
   amount: string;
   status: string;
@@ -34,10 +36,10 @@ type WalletCheck = { ok: true; serverTimeSec: number; smartAccount: boolean } | 
 type WalletState = "checking" | "ready" | "stopped";
 type Notice = { text: string; error: boolean };
 
-export default function ApproveWallet({ id, network, payTo, amount, status: statusAtLoad, eip3009Nonce, actionToken, expiresAtMs, serverNowMs }: Props) {
+export default function ApproveWallet({ id, network, baseListed = false, payTo, amount, status: statusAtLoad, eip3009Nonce, actionToken, expiresAtMs, serverNowMs }: Props) {
   const chain = approvalChainFor(network);
   const chainLabel = chain?.label ?? network;
-  const say = approveText(chainLabel);
+  const say = approveText(chainLabel, baseListed);
   const [account, setAccount] = useState<string | null>(null);
   const [walletState, setWalletState] = useState<WalletState>("checking");
   const [busy, setBusy] = useState(false);
@@ -83,15 +85,15 @@ export default function ApproveWallet({ id, network, payTo, amount, status: stat
         };
         if (!res.ok || body.ok !== true || typeof body.server_time !== "number") {
           const code = body.code ?? body.error;
-          return { ok: false, text: approveServerText(code, chainLabel), code };
+          return { ok: false, text: approveServerText(code, chainLabel, baseListed), code };
         }
-        if (body.funded === false) return { ok: false, text: approveText(chainLabel).notFunded };
+        if (body.funded === false) return { ok: false, text: approveText(chainLabel, baseListed).notFunded };
         return { ok: true, serverTimeSec: body.server_time, smartAccount: body.code === "eip7702_known_delegate" };
       } catch {
         return { ok: false, text: approveServerText("unavailable", chainLabel) };
       }
     },
-    [actionToken, chainLabel, id],
+    [actionToken, baseListed, chainLabel, id],
   );
 
   const showCheck = useCallback((checked: WalletCheck) => {
@@ -250,7 +252,7 @@ export default function ApproveWallet({ id, network, payTo, amount, status: stat
         const closed = APPROVE_CLOSED_STATUS[code ?? ""];
         if (closed) setStatus(closed);
         if (APPROVE_ACCOUNT_STOP_CODES.has(code ?? "")) setWalletState("stopped");
-        setNotice({ text: approveServerText(code, chain.label), error: true });
+        setNotice({ text: approveServerText(code, chain.label, baseListed), error: true });
       } catch {
         setStatusUnclear(true);
         setNotice({ text: say.sendUnknown, error: true });

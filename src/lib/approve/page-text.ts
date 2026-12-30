@@ -1,8 +1,11 @@
 // 承認ページの文。止まった時は「何が起きたか」と「次に何を押すか」を1つずつ言う。符号だけを画面に出さない。
 import { walletErrorKind, walletErrorText, type ChainSwitchResult } from "@/lib/wallet/eip1193";
 
+/** 同じ店が Base にも載っている時だけ足す出口。載っていない店で出すと行き止まりになる。先に Reject しないと、AI は次の承認を頼めない。 */
+const ASK_FOR_BASE = "press Reject and ask the agent for an approval on Base.";
+
 /** 止まった時の文。chain は承認の行の網の名前（Base・Celo）。 */
-const textFor = (chain: string) => ({
+const textFor = (chain: string, baseListed: boolean) => ({
   noWallet: "No browser wallet was found on this page. Open this page in a browser that has a wallet such as MetaMask, or inside the wallet app's own browser.",
   noAccount: "The wallet did not share an account. Press Connect again and pick one.",
   connectRefused: "The connection was declined in the wallet. Press Connect again to retry.",
@@ -11,7 +14,7 @@ const textFor = (chain: string) => ({
   checking: `Checking this account on ${chain}.`,
   inWallet: "Confirm in the wallet. If no window opened, click the wallet icon in the browser.",
   sending: "Sending the signature to vet402.",
-  notFunded: `This account does not hold enough USDC on ${chain} for this payment. Add USDC on ${chain} and press Check again, or use another account.`,
+  notFunded: `This account does not hold enough USDC on ${chain} for this payment. Add USDC on ${chain} and press Check again, or use another account.${baseListed ? ` If your USDC is on Base, ${ASK_FOR_BASE}` : ""}`,
   noPicker: "This wallet has no account picker for sites. Change the account in the wallet, then press Check again.",
   pickerRefused: "The account was not changed.",
   expired: "This approval has expired and nothing was paid. Ask the agent for a new approval.",
@@ -26,10 +29,11 @@ const textFor = (chain: string) => ({
   sendUnknown: "vet402 did not answer, so it is unclear whether the signature arrived. Reload this page to see the current status.",
 });
 
-export const APPROVE_TEXT = textFor("Base");
+export const APPROVE_TEXT = textFor("Base", false);
 
-export function approveText(chain: string): typeof APPROVE_TEXT {
-  return chain === "Base" ? APPROVE_TEXT : textFor(chain);
+/** baseListed は、Base 以外の承認で、同じ店が Base にも載っている時だけ true。 */
+export function approveText(chain: string, baseListed = false): typeof APPROVE_TEXT {
+  return chain === "Base" ? APPROVE_TEXT : textFor(chain, baseListed);
 }
 
 /** 接続の失敗。利用者が断った時だけ「断った」と言う。 */
@@ -70,14 +74,20 @@ export function approveSignErrorText(error: unknown): string {
 }
 
 /** wallet-check と sign が返す符号ごとの文。 */
-export function approveServerText(code: string | undefined, chain = "Base"): string {
+export function approveServerText(code: string | undefined, chain = "Base", baseListed = false): string {
   switch (code) {
+    case "other_chain_approval_live":
+      // 網は2つだけなので、もう一方の名前は決まる。署名の後に止まった時も嘘にならない文にする。
+      return `You already approved this purchase on ${chain === "Base" ? "Celo" : "Base"}, so nothing from this page was passed to the agent. Go back to the agent. It checks whether that payment was used.`;
     case "eip7702_delegated_wallet":
+      if (chain !== "Base") {
+        return `This account has an EIP-7702 delegation (a smart account) on ${chain}, and vet402 does not take those on ${chain} yet. Nothing was signed. Press Use another account${baseListed ? `, or ${ASK_FOR_BASE}` : "."}`;
+      }
       return "This account cannot approve payments here. It has an EIP-7702 delegation to a contract that is not on vet402's list, so vet402 cannot tell whether the payment would go through. Press Use another account.";
     case "contract_wallet":
       return "This account cannot approve payments here. It is a smart contract wallet, and this payment needs a plain account signature. Press Use another account.";
     case "insufficient_usdc":
-      return approveText(chain).notFunded;
+      return approveText(chain, baseListed).notFunded;
     case "signature_refused_by_usdc":
       return `vet402 asked USDC on ${chain} about this signature and USDC would refuse it, so vet402 did not pass it to the agent. Nothing was paid. Press Use another account.`;
     case "signature_check_unavailable":
@@ -132,6 +142,7 @@ export const APPROVE_ACCOUNT_STOP_CODES: ReadonlySet<string> = new Set([
   "wallet_code_unreadable",
   "insufficient_usdc",
   "signature_refused_by_usdc",
+  "other_chain_approval_live",
 ]);
 
 export function approveTimeLeft(remainingMs: number): string {

@@ -1,6 +1,8 @@
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { canonicalNetwork } from "@/lib/diagnose/assets";
 import type * as schema from "@/lib/db/schema";
 import { decide } from "@/lib/decision/decide";
+import { APPROVAL_BASE } from "./networks";
 import type { SellerFacts } from "@/lib/decision/types";
 import { listPurchaseReceiptsByUrl } from "@/lib/receipts/purchase-receipt-store";
 import { resolve } from "@/lib/resolve/lookup";
@@ -14,6 +16,16 @@ export type ApprovalVet402Record = {
   last_delivered_at: string | null;
   receipts: { purchase_id: string; receipt_sha256: string; href: string }[];
 };
+
+const RECEIPTS_SHOWN = 5;
+/** 網で絞る前に読む本数。ほかの網の新しい領収書に押し出されない分を取る。 */
+const RECEIPTS_READ_ON_CHAIN = 50;
+
+/** 同じ URL と method が Base にも載っているか。 */
+export async function listedOnBase(listingUrl: string, method: "GET" | "POST"): Promise<boolean> {
+  const found = await resolve(listingUrl, { method, network: APPROVAL_BASE.caip2, skipDomainEndpointsOnResourceHit: true });
+  return Boolean(found.resource);
+}
 
 export async function loadApprovalVet402Record(
   db: Db,
@@ -35,7 +47,12 @@ export async function loadApprovalVet402Record(
   if (!decision) return null;
 
   const facts = decision.facts as SellerFacts;
-  const listed = await listPurchaseReceiptsByUrl(db, listingUrl, 5);
+  // 領収書は URL で引くので、網を渡された時は、その網の購入の物だけを残す。
+  const read = await listPurchaseReceiptsByUrl(db, listingUrl, network ? RECEIPTS_READ_ON_CHAIN : RECEIPTS_SHOWN);
+  const listed =
+    read === "missing_table" || !network
+      ? read
+      : read.filter(({ receipt }) => receipt.network !== null && canonicalNetwork(receipt.network) === network).slice(0, RECEIPTS_SHOWN);
   const receipts =
     listed === "missing_table"
       ? []

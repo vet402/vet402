@@ -14,6 +14,16 @@ export function approvalChainClient(chain: ApprovalChain): ReturnType<typeof get
   throw new Error(`approval_chain_without_reader:${chain.caip2}`);
 }
 
+/**
+ * RPC が本当に行の網の物かを確かめた client。CELO_RPC_URL が別の網を指していたら例外。
+ * 別の網を読むと、Celo では委任のある財布を EOA と呼び、使用済みも読めない。Base は今までどおり聞かない。
+ */
+export async function approvalClientOnItsChain(chain: ApprovalChain): Promise<ReturnType<typeof getPublicClient>> {
+  const client = approvalChainClient(chain);
+  if (chain.caip2 !== APPROVAL_BASE.caip2 && (await client.getChainId()) !== chain.chainId) throw new Error("celo_rpc_wrong_chain");
+  return client;
+}
+
 /** 承認の額を持っているかの残高読み。RPC の決まりは approvalChainClient と同じ。 */
 export async function readApprovalUsdcBalance(owner: string, chain: ApprovalChain): Promise<bigint> {
   if (chain.caip2 === APPROVAL_BASE.caip2) return defaultPayerUsdcBalance({ chain: "base", owner });

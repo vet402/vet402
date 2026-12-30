@@ -451,7 +451,7 @@ export function approvalNextTextOn(text: string, chainLabel: string): string {
 
 /** Celo の承認を開ける時（APPROVAL_CELO_ENABLED）だけ tools/list に出す説明。切れている時は TOOL_TEXT のまま。 */
 export const REQUEST_APPROVAL_DESCRIPTION_WITH_CELO =
-  "A person signs this payment in their own wallet. This tool opens the request and does not pay. Required: url or query. Opens a page only when vet402 says ALLOW and the live USDC terms match its last delivered purchase. Otherwise it returns refused with a reason. network picks Base (the default) or Celo (eip155:42220). While one approval is undecided, do not request another for the same purchase, on either chain. max_amount_usd sets the ceiling, at most 5. Give approval_url to the person, then poll get_payment_approval.";
+  "A person signs this payment in their own wallet. This tool opens the request and does not pay. Required: url or query. Opens a page only when vet402 says ALLOW and the live USDC terms match its last delivered purchase. Otherwise it returns refused with a reason. network picks Base (the default) or Celo (eip155:42220). After you request one, do not request another for the same purchase on either chain until get_payment_approval returns next_action request_payment_approval. max_amount_usd sets the ceiling, at most 5. Give approval_url to the person, then poll get_payment_approval.";
 
 /** エラーの語（isError の本文）。 */
 /** Where a URL without its scheme is not completed: paid/check, paid/find, presign, diagnose and the listing badge. */

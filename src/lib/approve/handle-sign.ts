@@ -4,7 +4,7 @@ import type * as schema from "@/lib/db/schema";
 type Db = NodePgDatabase<typeof schema>;
 import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
 import { verifyEip3009Nonce, verifySecretSha256 } from "./secrets";
-import { approveWithSignature, getApprovalById } from "./store";
+import { approveWithSignature, getApprovalForPayer } from "./store";
 import { getAddress } from "viem";
 import { approvalAuthorizationRanOut, canonicalUsdcSignature, parseApprovalSignBody, verifyApprovalSignature } from "./verify-signature";
 import type { UsdcAnswer, UsdcAnswerReader } from "./usdc-accepts";
@@ -21,6 +21,8 @@ export type ApprovalSignDeps = {
 
 const USDC_ANSWER_BUDGET_MS = 6_000;
 
+const OTHER_CHAIN_STOP = { status: 409, code: "other_chain_approval_live" };
+
 const USDC_STOP: Record<Exclude<UsdcAnswer, "accepted">, { status: number; code: string }> = {
   short: { status: 422, code: "insufficient_usdc" },
   refused: { status: 422, code: "signature_refused_by_usdc" },
@@ -36,8 +38,9 @@ export async function handleApprovalSign(
   const parsed = parseApprovalSignBody(body);
   if (parsed === "invalid_body") return { status: 400, code: "invalid_body" };
 
-  const row = await getApprovalById(db, id);
-  if (!row) return { status: 404, code: "not_found" };
+  const found = await getApprovalForPayer(db, id, parsed.authorization.from);
+  if (!found) return { status: 404, code: "not_found" };
+  const { row, otherChain } = found;
   if (row.status === "expired") return { status: 410, code: "expired" };
   if (row.status === "rejected") return { status: 409, code: "rejected" };
   if (row.status === "approved") return { status: 409, code: "already_approved" };
@@ -60,6 +63,9 @@ export async function handleApprovalSign(
   const signature = canonicalUsdcSignature(parsed.signature);
   const chain = approvalChainFor(row.network);
   if (!ok || !signature || !chain) return { status: 400, code: "signature_mismatch" };
+
+  // 同じ財布が、同じ買い物を別の網で承認済み。その署名がまだ使えるので、2本目を作らない。
+  if (otherChain === "live") return OTHER_CHAIN_STOP;
 
   // 画面は署名の前に同じ確認をする（wallet-check）。ここは画面を通らない POST への最後の関門。
   // 読めないときも止める（理由は wallet-code.ts）。
@@ -87,11 +93,16 @@ export async function handleApprovalSign(
     db,
     id,
     { signature, authorization },
-    row.listingUrl,
+    row,
     accepted,
     row.x402Version as 1 | 2,
     resource,
   );
-  if (result === "gone") return { status: 409, code: "not_pending" };
+  if (result === "gone") {
+    // 同時に押された時は、上の読みの後に別の網の承認が入る。別の網の依頼がある時だけ、どちらで止まったかを読み直す。
+    const now = otherChain === null ? null : await getApprovalForPayer(db, id, authorization.from);
+    if (now?.row.status === "pending" && now.otherChain === "live") return OTHER_CHAIN_STOP;
+    return { status: 409, code: "not_pending" };
+  }
   return { status: 200, code: "approved" };
 }

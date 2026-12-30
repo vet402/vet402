@@ -23,6 +23,10 @@ import { requestPaymentApproval } from "../src/lib/approve/request";
 import { getApprovalById, insertApprovalRequest, issueApprovalActionToken } from "../src/lib/approve/store";
 import { getPaymentApproval } from "../src/lib/approve/get";
 import { buildApprovalTypedData } from "../src/lib/approve/typed-data";
+import { approvalChainFor } from "../src/lib/approve/networks";
+import { handleApprovalSign } from "../src/lib/approve/handle-sign";
+import { handleApprovalWalletCheck } from "../src/lib/approve/handle-wallet-check";
+import { loadApprovalVet402Record } from "../src/lib/approve/vet402-record";
 import { KNOWN_DELEGATES } from "../src/lib/approve/known-delegates";
 import { productionAfterPayAnswerDeps } from "../src/lib/after-pay/deps";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
@@ -135,10 +139,10 @@ if (!TEST_DB) {
     __setDbForTests(db);
     await db.execute(sql`TRUNCATE payment_approval_requests, ip_rate_limits`);
     // 同じ URL を Base と Celo の両方で載せる。Base の方が先に見つかる並びにしておく。
-    await db.execute(sql`DELETE FROM x402_endpoints WHERE canonical_url = ${URL_}`);
+    await db.execute(sql`TRUNCATE purchase_receipts, x402_l1_purchases, x402_endpoints CASCADE`);
     for (const [id, network, day] of [[BASE_LISTING, "eip155:8453", "01"], [CELO_LISTING, CELO, "02"]] as const) {
-      await db.execute(sql`INSERT INTO x402_endpoints (id, resource_key, resource_url, canonical_url, method, status, network, resource_id, first_seen_at)
-        VALUES (${id}::uuid, ${id}, ${URL_}, ${URL_}, 'GET', 'active', ${network}, ${resourceId("GET", URL_)}, ${`2026-11-${day}T00:00:00Z`}::timestamptz)`);
+      await db.execute(sql`INSERT INTO x402_endpoints (id, source, resource_key, resource_url, canonical_url, method, status, network, resource_id, first_seen_at)
+        VALUES (${id}::uuid, ${`t${day}`}, 'api.example.org/weather', ${URL_}, ${URL_}, 'GET', 'active', ${network}, ${resourceId("GET", URL_)}, ${`2026-11-${day}T00:00:00Z`}::timestamptz)`);
     }
     const sign = await import("../src/app/api/approve/[id]/sign/route");
     const check = await import("../src/app/api/approve/[id]/wallet-check/route");
@@ -241,16 +245,15 @@ if (!TEST_DB) {
     });
 
     await t.test("a Base signature, a delegated account and a missing CELO_RPC_URL leave the Celo request pending with no header", async () => {
-      const { handleApprovalSign } = await import("../src/lib/approve/handle-sign");
       const { readApprovalWalletCode } = await import("../src/lib/approve/wallet-code");
       const created = await create();
       const row = await stored(created.approval_id);
-      const owner = privateKeyToAccount(generatePrivateKey());
+      const signer = privateKeyToAccount(generatePrivateKey());
       const action_token = (await issueApprovalActionToken(db as never, created.approval_id))!;
       const deps = { readWalletCode: readApprovalWalletCode, readUsdcAnswer: async () => "accepted" as const };
       const send = async (over: { base?: boolean }) => {
-        const data = buildApprovalTypedData({ from: owner.address, payTo: row.payTo, amount: row.amount, nonce: row.eip3009Nonce!, serverTimeSec: Math.floor(Date.now() / 1000), ...(over.base ? {} : { chain: (await import("../src/lib/approve/networks")).APPROVAL_CELO }) });
-        const signature = await owner.sign({ hash: hashTypedData(data as never) });
+        const data = buildApprovalTypedData({ from: signer.address, payTo: row.payTo, amount: row.amount, nonce: row.eip3009Nonce!, serverTimeSec: Math.floor(Date.now() / 1000), ...(over.base ? {} : { chain: (await import("../src/lib/approve/networks")).APPROVAL_CELO }) });
+        const signature = await signer.sign({ hash: hashTypedData(data as never) });
         const out = await handleApprovalSign(db as never, created.approval_id, { signature, authorization: data.message, action_token }, deps);
         const after_ = await stored(created.approval_id);
         assert.deepEqual([after_.status, after_.paymentHeaderValue], ["pending", null], out.code);
@@ -267,6 +270,158 @@ if (!TEST_DB) {
       delete process.env.APPROVAL_CELO_ENABLED;
       process.env.CELO_RPC_URL = celoUrl;
     });
+
+    await t.test("receipts on a Celo page are Celo purchases, also behind newer Base ones", async () => {
+      const add = async (n: number, endpoint: string, network: string) => {
+        const id = `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+        await db.execute(sql`INSERT INTO x402_l1_purchases (id, endpoint_id, status, network, pay_to, asset, amount_units, http_status_paid, payload_non_empty, tx_hash, payer, settlement_verified, attempted_at)
+          VALUES (${id}::uuid, ${endpoint}::uuid, 'settled', ${network}, ${PAY_TO}, 'usdc', '10000', 200, true, ${`0x${String(n).padStart(64, "0")}`}, ${PAY_TO}, true, '2026-11-28T18:01:54Z'::timestamptz)`);
+        await db.execute(sql`INSERT INTO purchase_receipts (receipt_sha256, purchase_id, state_sha256, issued_at, receipt_jcs, kid, sig)
+          VALUES (${String(n).padStart(64, "a")}, ${id}::uuid, 's', now(), ${JSON.stringify({ purchase_id: id, network })}, 'k', 'sig')`);
+        await new Promise((r) => setTimeout(r, 5));
+        return id;
+      };
+      const celoId = await add(1, CELO_LISTING, CELO);
+      const baseIds = [];
+      for (let n = 2; n <= 8; n++) baseIds.push(await add(n, BASE_LISTING, "eip155:8453"));
+      const shown = async (network?: string) => (await loadApprovalVet402Record(db as never, URL_, "GET", network))!.receipts.map((x) => x.purchase_id);
+      assert.deepEqual(await shown(CELO), [celoId]);
+      assert.deepEqual(await shown(), baseIds.slice(-5).reverse(), "Base keeps the five newest of the URL");
+    });
+
+    await t.test("the page offers a Base approval when the same listing is on Base", async () => {
+      const created = await create();
+      const { default: ApprovePage } = await import("../src/app/approve/[id]/page");
+      const { default: ApproveWallet } = await import("../src/app/approve/[id]/ApproveWallet");
+      type El = { type?: unknown; props?: { children?: unknown; baseListed?: boolean } };
+      const walk = (x: unknown): El | null => {
+        if (Array.isArray(x)) return x.map(walk).find(Boolean) ?? null;
+        const e = x as El | null;
+        return !e || typeof e !== "object" ? null : e.type === ApproveWallet ? e : walk(e.props?.children);
+      };
+      const prop = async () => {
+        process.env.DATABASE_URL = TEST_DB;
+        const el = walk(await ApprovePage({ params: Promise.resolve({ id: created.approval_id }) }));
+        delete process.env.DATABASE_URL;
+        return el!.props!.baseListed;
+      };
+      assert.equal(await prop(), true);
+      await db.execute(sql`UPDATE x402_endpoints SET resource_id = 'gone', resource_key = 'gone' WHERE id = ${BASE_LISTING}::uuid`);
+      assert.equal(await prop(), false);
+    });
+
+    await t.test("a row whose token is not its chain's USDC: the wallet check answers 503 and reads nothing", async () => {
+      const created = await create();
+      const action_token = (await issueApprovalActionToken(db as never, created.approval_id))!;
+      await db.execute(sql`UPDATE payment_approval_requests SET asset = ${BASE_USDC} WHERE id = ${created.approval_id}`);
+      const out = await handleApprovalWalletCheck(db as never, created.approval_id, { address: PAY_TO, action_token }, { readWalletCode: async () => assert.fail("not read") });
+      assert.deepEqual(out, { status: 503, code: "unavailable" });
+    });
+
+    // ---- 同じ人・同じ買い物の、もう一方の網 ----
+    const owner = privateKeyToAccount(generatePrivateKey());
+    const plain = { readWalletCode: async () => undefined };
+    const open = async (network: string, over: { url?: string; method?: string } = {}) => {
+      const chain_ = approvalChainFor(network)!;
+      return insertApprovalRequest(db as never, {
+        status: "pending", listingUrl: over.url ?? URL_, method: over.method ?? "GET", network, asset: chain_.usdc, amount: AMOUNT, payTo: PAY_TO,
+        accepted: network === CELO ? ACCEPT : BASE_ACCEPT, x402Version: 2, expiresAt: new Date(Date.now() + 900_000),
+      });
+    };
+    const signed = async (id: string, by = owner) => {
+      const row = await stored(id);
+      const action_token = (await issueApprovalActionToken(db as never, id))!;
+      const data = buildApprovalTypedData({ from: by.address, payTo: row.payTo, amount: row.amount, nonce: row.eip3009Nonce!, serverTimeSec: Math.floor(Date.now() / 1000), chain: approvalChainFor(row.network)! });
+      return { signature: await by.sign({ hash: hashTypedData(data as never) }), authorization: data.message, action_token };
+    };
+    const press = async (id: string, by = owner, via: typeof db = db) => (await handleApprovalSign(via as never, id, await signed(id, by), plain)).code;
+    const look = async (id: string, address = owner.address) =>
+      (await handleApprovalWalletCheck(db as never, id, { address, action_token: (await issueApprovalActionToken(db as never, id))! }, plain)).code;
+    const clean = () => db.execute(sql`TRUNCATE payment_approval_requests`);
+
+    for (const [first, second] of [["eip155:8453", CELO], [CELO, "eip155:8453"]] as const) {
+      await t.test(`signed on ${first}: the same payer cannot sign the same purchase on ${second} while that signature can pay`, async () => {
+        await clean();
+        const [a, b] = [await open(first), await open(second)];
+        assert.equal(await look(b), "eoa");
+        assert.equal(await press(a), "approved");
+        assert.equal(await look(b), "other_chain_approval_live");
+        assert.equal(await press(b), "other_chain_approval_live");
+        assert.deepEqual([(await stored(b)).status, (await stored(b)).paymentHeaderValue], ["pending", null]);
+        // 止めるのは、同じ財布・URL・method・別の網だけ。
+        assert.equal(await press(b, privateKeyToAccount(generatePrivateKey())), "approved", "another payer");
+        assert.equal(await press(await open(second, { url: `${URL_}/2` })), "approved", "another URL");
+        assert.equal(await press(await open(second, { method: "POST" })), "approved", "another method");
+        assert.equal(await press(await open(first)), "approved", "the same chain, as before");
+        // 720 秒を過ぎた署名は、もう使えない。
+        await db.execute(sql`UPDATE payment_approval_requests SET approved_at = now() - interval '715 seconds' WHERE network = ${first}`);
+        const late = await open(second);
+        assert.equal(await press(late), "other_chain_approval_live");
+        await db.execute(sql`UPDATE payment_approval_requests SET approved_at = now() - interval '725 seconds' WHERE network = ${first}`);
+        assert.equal(await look(late), "eoa");
+        assert.equal(await press(late), "approved");
+      });
+    }
+
+    await t.test("both chains pressed at the same moment: one is approved and the other says why", async () => {
+      const clients = [0, 1, 2].map(() => postgres(TEST_DB, { max: 1 }));
+      const [hold, left, right] = clients.map((c) => drizzle(c, { schema }));
+      try {
+        for (let i = 0; i < 10; i++) {
+          await clean();
+          const ids = [await open("eip155:8453"), await open(CELO)];
+          const bodies = [await signed(ids[0]!), await signed(ids[1]!)];
+          let pressed!: Promise<{ code: string }[]>;
+          // 両方の UPDATE が、互いの承認を見る前の見え方で始まるまで、行を押さえておく。
+          await hold!.transaction(async (tx) => {
+            await tx.execute(sql`SELECT 1 FROM payment_approval_requests FOR UPDATE`);
+            pressed = Promise.all([left!, right!].map((via, n) => handleApprovalSign(via as never, ids[n]!, bodies[n], plain)));
+            const giveUpAt = performance.now() + 5_000;
+            for (let waiting = 0; waiting < 2; ) {
+              if (performance.now() > giveUpAt) break; // 片方が UPDATE まで来なければ、下の照合で落とす。
+              await new Promise((r) => setTimeout(r, 10));
+              waiting = Number(((await db.execute(sql`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)) as unknown as { n: number }[])[0]!.n);
+            }
+          });
+          assert.deepEqual((await pressed).map((x) => x.code).sort(), ["approved", "other_chain_approval_live"]);
+          assert.equal((await Promise.all(ids.map(stored))).filter((x) => x.paymentHeaderValue).length, 1);
+        }
+        // 押さえずに、ただ同時に。
+        for (let i = 0; i < 25; i++) {
+          await clean();
+          const ids = [await open("eip155:8453"), await open(CELO)];
+          const bodies = [await signed(ids[0]!), await signed(ids[1]!)];
+          const codes = await Promise.all([left!, right!].map(async (via, n) => (await handleApprovalSign(via as never, ids[n]!, bodies[n], plain)).code));
+          assert.deepEqual(codes.sort(), ["approved", "other_chain_approval_live"]);
+        }
+      } finally {
+        await Promise.all(clients.map((c) => c.end({ timeout: 5 })));
+      }
+    });
+
+    await t.test("with no Celo row, a Base approval sends the same queries in the same order as before", async () => {
+      await clean();
+      const queries: string[] = [];
+      const logged = drizzle(client, { schema, logger: { logQuery: (q) => void queries.push(q.trim().split(/\s+/)[0]!.toLowerCase()) } });
+      const id = await open("eip155:8453");
+      const body = await signed(id);
+      const step = async (run: () => Promise<{ code: string }>) => {
+        queries.length = 0;
+        const { code } = await run();
+        return [code, ...queries];
+      };
+      const check_ = () => handleApprovalWalletCheck(logged as never, id, { address: owner.address, action_token: body.action_token }, plain);
+      const sign_ = () => handleApprovalSign(logged as never, id, body, plain);
+      assert.deepEqual(await step(check_), ["eoa", "select"]);
+      const twice = await Promise.all([sign_(), sign_()]);
+      assert.deepEqual(twice.map((x) => x.code).sort(), ["approved", "not_pending"]);
+      assert.deepEqual(queries.sort(), ["select", "select", "select", "update", "update"], "the check's read, then one read and one write per press");
+      assert.deepEqual(await step(sign_), ["already_approved", "select"]);
+      assert.deepEqual(await step(check_), ["not_pending", "select"]);
+    });
+
+    // 同じ DB を使うほかの試験に、作り物の領収書と出品を残さない。
+    await db.execute(sql`TRUNCATE purchase_receipts, x402_l1_purchases, x402_endpoints, payment_approval_requests CASCADE`);
 
     await t.test("Base's RPC was never asked", () => assert.deepEqual(baseAsked, []));
   });

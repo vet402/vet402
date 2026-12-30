@@ -23,6 +23,7 @@ export type ApprovePageProps = {
   status?: string;
   /** 省いたら Base。 */
   network?: string;
+  baseListed?: boolean;
 };
 
 export async function openApprovePage(props: ApprovePageProps, eth: EthProvider | null, announced: AnnouncedWallet[] = []) {

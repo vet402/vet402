@@ -18,7 +18,7 @@
 // お金の流れ（誰に・いくら・どのチェーン）は変えない。止める方向だけ。
 // ============================================================
 import { getAddress, type Address } from "viem";
-import { approvalChainClient } from "./chain-client";
+import { approvalClientOnItsChain } from "./chain-client";
 import { isKnownDelegate } from "./known-delegates";
 import { APPROVAL_BASE, type ApprovalChain } from "./networks";
 
@@ -101,7 +101,7 @@ export async function checkApprovalWallet(address: string, readCode: ApprovalCod
 
 /** 本番の読み手: 行の網の RPC で eth_getCode（latest）。 */
 export const readApprovalWalletCode: ApprovalCodeReader = async (address, chain) => {
-  return approvalChainClient(chain).getCode({ address, blockTag: "latest" });
+  return (await approvalClientOnItsChain(chain)).getCode({ address, blockTag: "latest" });
 };
 
 /** Base に決めた形（src/lib/x402/next-step.ts が使う）。 */

@@ -1,7 +1,9 @@
 // 承認払いの Celo（2026-12-30）。旗・網の表・照合・署名の検証・読み手・案内・用件からの探し。
 // DB と route と頁を通す試験は approve-celo.pg.test.ts。番号（L8 など）は設計の試験の表の行。
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/approve-celo.test.ts
-import { afterEach, beforeEach, test } from "node:test";
+import { after, afterEach, before, beforeEach, test } from "node:test";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -16,6 +18,7 @@ import { approvalChainClient, readApprovalUsdcBalance } from "../src/lib/approve
 import { APPROVAL_EXPIRY_MARGIN_SEC, APPROVAL_LATEST_VALID_BEFORE_SEC, readApprovalAuthorization } from "../src/lib/approve/authorization-use";
 import { checkApprovalWallet, readApprovalWalletCode } from "../src/lib/approve/wallet-code";
 import { KNOWN_DELEGATES, isKnownDelegate } from "../src/lib/approve/known-delegates";
+import { approvalSignDeps } from "../src/lib/approve/sign-deps";
 import { readUsdcAnswer } from "../src/lib/approve/usdc-accepts";
 import { nextAfterGetApproval, type ApprovalSituation } from "../src/lib/approve/next-action";
 import { getPaymentApproval } from "../src/lib/approve/get";
@@ -39,9 +42,28 @@ const BANNED = [/\b(we|our|us)\b/i, /;/, /[\u2013\u2014]| - /, /,\s*not\b/i, /\b
 
 const saved = { flag: process.env.APPROVAL_CELO_ENABLED, rpc: process.env.CELO_RPC_URL };
 const setEnv = (key: string, value: string | undefined) => void (value === undefined ? delete process.env[key] : (process.env[key] = value));
+/** chainId だけ替えられる偽の RPC。コードは無し（EOA）と答え、eth_call の宛先を控える。 */
+const node = { chainId: 42220, asked: [] as string[], callTo: [] as string[] };
+const rpc = createServer((req, res) => {
+  let raw = "";
+  req.on("data", (c) => (raw += c));
+  req.on("end", () => {
+    const one = (m: { id: number; method: string; params?: { to?: string }[] }) => {
+      node.asked.push(m.method);
+      if (m.method === "eth_call") node.callTo.push(String(m.params?.[0]?.to));
+      return { jsonrpc: "2.0", id: m.id, result: m.method === "eth_chainId" ? `0x${node.chainId.toString(16)}` : "0x" };
+    };
+    const body = JSON.parse(raw);
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(Array.isArray(body) ? body.map(one) : one(body)));
+  });
+});
+before(() => new Promise<void>((r) => rpc.listen(0, "127.0.0.1", r)));
+after(() => void rpc.close());
 beforeEach(() => {
+  Object.assign(node, { chainId: 42220, asked: [], callTo: [] });
   setEnv("APPROVAL_CELO_ENABLED", "true");
-  setEnv("CELO_RPC_URL", "http://127.0.0.1:9");
+  setEnv("CELO_RPC_URL", `http://127.0.0.1:${(rpc.address() as AddressInfo).port}`);
 });
 afterEach(() => {
   setEnv("APPROVAL_CELO_ENABLED", saved.flag);
@@ -166,6 +188,29 @@ test("without CELO_RPC_URL every Celo read throws, no request leaves, and no app
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("a CELO_RPC_URL that answers another chain id opens nothing, and no wallet code is read as Celo's", async () => {
+  for (const chainId of [8453, 1]) {
+    node.chainId = chainId;
+    await assert.rejects(ask({}, [celoAccept()]), /celo_rpc_wrong_chain/);
+    await assert.rejects(async () => readApprovalWalletCode(PAY_TO, APPROVAL_CELO), /celo_rpc_wrong_chain/);
+    assert.equal(((await checkApprovalWallet(PAY_TO, readApprovalWalletCode, APPROVAL_CELO)) as { code?: string }).code, "wallet_code_unreadable");
+  }
+  assert.equal(node.asked.includes("eth_getCode"), false);
+  node.chainId = 42220;
+  assert.deepEqual(await checkApprovalWallet(PAY_TO, readApprovalWalletCode, APPROVAL_CELO), { ok: true, delegated: false });
+  assert.ok((await ask({}, [celoAccept()])).out.ok);
+});
+
+test("the sign route's own readers ask the chain of the row, so a Celo delegate added later is asked about on Celo", async () => {
+  const auth = { from: PAY_TO, to: OTHER, value: "1", validAfter: "0", validBefore: "1", nonce: newEip3009Nonce() };
+  await approvalSignDeps.readUsdcAnswer(auth as never, `0x${"11".repeat(64)}1b`, APPROVAL_CELO);
+  assert.deepEqual(node.callTo, [CELO_USDC]);
+  await approvalSignDeps.readWalletCode(PAY_TO, APPROVAL_CELO);
+  assert.ok(node.asked.includes("eth_getCode"));
+  const route = readFileSync("src/app/api/approve/[id]/sign/route.ts", "utf8");
+  assert.match(route, /handleApprovalSign\(db, id, body, approvalSignDeps\)/);
 });
 
 test("a chain outside the table has no reader and is not read as Base", () => {
@@ -518,6 +563,73 @@ test("a request on a chain outside the table shows no button that could sign", a
   }
 });
 
+test("the way out to Base is shown when the listing is on Base too, starts with Reject, and is absent otherwise", async () => {
+  for (const code of ["eip7702_delegated_wallet", "insufficient_usdc"]) {
+    assert.match(approveServerText(code, "Celo", true), /press Reject and ask the agent for an approval on Base\.$/, code);
+    assert.doesNotMatch(approveServerText(code, "Celo", false), /\bBase\b/, code);
+    assert.match(approveServerText(code, "Celo", false), /\bCelo\b.*another account\.$/, code);
+    for (const rule of BANNED) assert.doesNotMatch(approveServerText(code, "Celo", true), rule);
+    assert.equal(approveServerText(code, "Base", true), approveServerText(code), "Base keeps its sentence");
+  }
+  const realFetch = globalThis.fetch;
+  for (const baseListed of [true, false]) {
+    for (const answer of [{ ok: true, code: "eoa", funded: false, server_time: 1 }, { ok: false, code: "eip7702_delegated_wallet" }]) {
+      globalThis.fetch = (async () => Response.json(answer, { status: answer.ok ? 200 : 422 })) as typeof fetch;
+      const now = Date.now();
+      const w = metamaskLikeWallet({ keys: [generatePrivateKey()], connected: true });
+      const page = await openApprovePage({ id: "a1", network: CELO, baseListed, payTo: PAY_TO, amount: "10000", eip3009Nonce: newEip3009Nonce(), actionToken: "t".repeat(32), expiresAtMs: now + 900_000, serverNowMs: now }, w.eth);
+      try {
+        await page.until(() => page.alertText() !== null, "alert");
+        assert.equal(/approval on Base/.test(page.alertText()!), baseListed, answer.code);
+      } finally {
+        await page.close();
+        globalThis.fetch = realFetch;
+      }
+    }
+  }
+});
+
+test("a purchase approved on the other chain: the page names that chain and offers no signature", async () => {
+  for (const [on, other] of [["Celo", "Base"], ["Base", "Celo"]]) {
+    const text = approveServerText("other_chain_approval_live", on);
+    assert.equal(text, `You already approved this purchase on ${other}, so nothing from this page was passed to the agent. Go back to the agent. It checks whether that payment was used.`);
+    for (const rule of BANNED) assert.doesNotMatch(text, rule);
+  }
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json({ ok: false, code: "other_chain_approval_live" }, { status: 409 })) as typeof fetch;
+  const now = Date.now();
+  const w = metamaskLikeWallet({ keys: [generatePrivateKey()], connected: true });
+  const page = await openApprovePage({ id: "a1", network: CELO, payTo: PAY_TO, amount: "10000", eip3009Nonce: newEip3009Nonce(), actionToken: "t".repeat(32), expiresAtMs: now + 900_000, serverNowMs: now }, w.eth);
+  try {
+    await page.until(() => /already approved this purchase on Base/.test(page.alertText() ?? ""), "alert");
+    assert.equal(page.button("Approve payment")!.disabled, true);
+    assert.deepEqual(w.windows, []);
+  } finally {
+    await page.close();
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("the other chain was approved while the wallet window was open: the page stops this account", async () => {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) =>
+    String(input).endsWith("/wallet-check")
+      ? Response.json({ ok: true, code: "eoa", funded: true, server_time: Math.floor(Date.now() / 1000) })
+      : Response.json({ ok: false, code: "other_chain_approval_live" }, { status: 409 })) as typeof fetch;
+  const now = Date.now();
+  const w = metamaskLikeWallet({ keys: [generatePrivateKey()], connected: true, chain: 42220, known: [42220] });
+  const page = await openApprovePage({ id: "a1", network: CELO, payTo: PAY_TO, amount: "10000", eip3009Nonce: newEip3009Nonce(), actionToken: "t".repeat(32), expiresAtMs: now + 900_000, serverNowMs: now }, w.eth);
+  try {
+    await page.until(() => page.button("Approve payment")?.disabled === false, "ready");
+    await page.press("Approve payment");
+    await page.until(() => /already approved this purchase on Base/.test(page.alertText() ?? ""), "alert");
+    assert.equal(page.button("Approve payment")!.disabled, true);
+  } finally {
+    await page.close();
+    globalThis.fetch = realFetch;
+  }
+});
+
 test("the page's Celo sentences name Celo, never Base, and never send a person to change the network by hand", () => {
   const celo = [
     ...Object.values(approveText("Celo")),
@@ -531,6 +643,7 @@ test("the page's Celo sentences name Celo, never Base, and never send a person t
     for (const rule of BANNED) assert.doesNotMatch(line, rule);
   }
   assert.equal(approveText("Base"), APPROVE_TEXT);
+  assert.match(REQUEST_APPROVAL_DESCRIPTION_WITH_CELO, /on either chain until get_payment_approval returns next_action request_payment_approval\./);
 });
 
 test("the flag is read where a new approval opens and in the tool list, and nowhere an open row is handled", () => {

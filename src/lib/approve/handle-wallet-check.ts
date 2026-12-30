@@ -3,7 +3,7 @@ import type * as schema from "@/lib/db/schema";
 import { verifySecretSha256 } from "./secrets";
 import { withDeadline } from "@/lib/util/deadline";
 import { approvalChainForAsset, type ApprovalChain } from "./networks";
-import { getApprovalById } from "./store";
+import { getApprovalForPayer } from "./store";
 import { parseApprovalActionBody } from "./verify-signature";
 import { checkApprovalWallet, type ApprovalCodeReader } from "./wallet-code";
 
@@ -40,13 +40,16 @@ export async function handleApprovalWalletCheck(
   const address = (body as Record<string, unknown>).address;
   if (typeof address !== "string" || !ADDR.test(address)) return { status: 400, code: "invalid_body" };
 
-  const row = await getApprovalById(db, id);
-  if (!row) return { status: 404, code: "not_found" };
+  const found = await getApprovalForPayer(db, id, address);
+  if (!found) return { status: 404, code: "not_found" };
+  const { row } = found;
   if (!verifySecretSha256(action.action_token, row.actionTokenSha256)) return { status: 403, code: "forbidden" };
   if (row.status !== "pending") return { status: 409, code: "not_pending" };
   const chain = approvalChainForAsset(row);
   // 表に無い網の行を、Base の財布の確認で通さない。
   if (!chain) return { status: 503, code: "unavailable" };
+  // 同じ財布が、同じ買い物を別の網で承認済み。その署名がまだ使えるので、署名を求めない。
+  if (found.otherChain === "live") return { status: 409, code: "other_chain_approval_live" };
 
   const funded = deps.readUsdcBalance
     ? withDeadline(deps.readUsdcBalance(address, chain), BALANCE_BUDGET_MS, "approval_balance")

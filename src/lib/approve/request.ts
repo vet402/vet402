@@ -5,7 +5,7 @@ type Db = NodePgDatabase<typeof schema>;
 import { diagnoseLive } from "@/lib/diagnose/diagnose";
 import type { CheckSellerDeps, CheckSellerFn } from "@/lib/mcp/check-seller-deps";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
-import { approvalChainClient } from "./chain-client";
+import { approvalClientOnItsChain } from "./chain-client";
 import { approvalCeloEnabled } from "./config";
 import { APPROVAL_ACCEPT_MAX_BYTES, APPROVAL_NETWORK, APPROVE_PAGE_BASE } from "./constants";
 import { APPROVAL_BASE, APPROVAL_CELO, approvalChainFor, type ApprovalChain } from "./networks";
@@ -109,8 +109,8 @@ export async function requestPaymentApproval(
   if (!net.ok) return net;
   if (!parsedNet.ok) return { ok: false, refused: true, reason: "Unrecognized network filter.", codes: ["invalid_network"] };
   const { chain } = net;
-  // Celo の RPC が無いなら、誰も承認できない頁を開かない（例外で止まる）。
-  if (chain.caip2 !== APPROVAL_BASE.caip2) approvalChainClient(chain);
+  // Celo の RPC が無いか別の網を指しているなら、誰も承認できない頁を開かない（例外で止まる）。
+  if (chain.caip2 !== APPROVAL_BASE.caip2) await approvalClientOnItsChain(chain);
 
   const seller = await runCheckSeller(deps, {
     url,

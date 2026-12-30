@@ -5,10 +5,10 @@ import Link from "next/link";
 import { getDb } from "@/lib/db/client";
 import { getApprovalById, issueApprovalActionToken } from "@/lib/approve/store";
 import { APPROVAL_BASE, approvalChainFor } from "@/lib/approve/networks";
-import { loadApprovalVet402Record } from "@/lib/approve/vet402-record";
+import { listedOnBase, loadApprovalVet402Record } from "@/lib/approve/vet402-record";
 import { pageMetadata } from "@/lib/seo";
 import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
-import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
+import { isRecordsUnread, readDecoration, readRecord } from "@/lib/public/records-read";
 import ApproveWallet from "./ApproveWallet";
 
 export const dynamic = "force-dynamic";
@@ -70,8 +70,10 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
 
   const actionToken = row.status === "pending" ? await issueApprovalActionToken(db, id) : null;
   const chainLabel = chainLabelOf(row.network);
-  // The /check page has no chain filter and reads the Base listing first, so another chain gets the record page of its own listing.
+  // Another chain links to the record page of its own listing.
   const recordHref = row.network === APPROVAL_BASE.caip2 ? `/check?url=${encodeURIComponent(row.listingUrl)}` : (vet402Record?.record_path ?? null);
+  // Decoration: one more way out for a stopped account. Unread means it is not offered.
+  const baseListed = row.network !== APPROVAL_BASE.caip2 && row.status === "pending" && (await readDecoration(() => listedOnBase(row.listingUrl, row.method === "POST" ? "POST" : "GET"), false));
   const eip3009Nonce = row.eip3009Nonce ?? null;
 
   const serverNowMs = new Date().getTime();
@@ -164,6 +166,7 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
         <ApproveWallet
           id={row.id}
           network={row.network}
+          baseListed={baseListed}
           payTo={row.payTo}
           amount={row.amount}
           status={row.status}

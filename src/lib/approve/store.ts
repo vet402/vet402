@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, gt, isNotNull, lt } from "drizzle-orm";
+import { and, eq, getTableColumns, gt, isNotNull, lt, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "@/lib/db/schema";
 import { paymentApprovalRequests } from "@/lib/db/schema";
 import { encodePaymentHeader } from "@/lib/observatory/x402-payer";
 import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
+import { APPROVAL_EXPIRY_MARGIN_SEC, APPROVAL_LATEST_VALID_BEFORE_SEC } from "./authorization-use";
 import { APPROVAL_HEADER_TTL_MS, APPROVAL_TTL_MS } from "./constants";
 import { newActionToken, newEip3009Nonce, newRetrievalToken } from "./secrets";
 import type { ApprovalSignPayload } from "./verify-signature";
@@ -53,9 +54,46 @@ export async function issueApprovalActionToken(db: Db, id: string): Promise<stri
   return token;
 }
 
+/** 渡した署名がチェーンで使えなくなるまで。これより前に承認した行は、もう一方の網の承認を止めない。 */
+const APPROVAL_LIVE_MS = (APPROVAL_LATEST_VALID_BEFORE_SEC + APPROVAL_EXPIRY_MARGIN_SEC) * 1000;
+const liveSince = (now: Date) => new Date(now.getTime() - APPROVAL_LIVE_MS).toISOString();
+
+/**
+ * 同じ買い物（URL と method）の、別の網の承認。
+ * live は同じ財布の署名がまだ使えうる。open は、まだ署名の無い依頼か、ほかの財布の承認だけがある。null は1つも無い。
+ */
+export type OtherChainApproval = "live" | "open" | null;
+
+/** 行と、別の網の承認を、1回の読みで返す（Base の問い合わせの本数を増やさない）。 */
+export async function getApprovalForPayer(db: Db, id: string, payer: string): Promise<{ row: ApprovalRow; otherChain: OtherChainApproval } | null> {
+  const since = liveSince(new Date());
+  const rows = await db
+    .select({
+      ...getTableColumns(paymentApprovalRequests),
+      otherChain: sql<OtherChainApproval>`(
+        SELECT CASE WHEN bool_or(o.status = 'approved' AND o.payer_address = ${payer.toLowerCase()}) THEN 'live' WHEN count(*) > 0 THEN 'open' END
+        FROM payment_approval_requests o
+        WHERE o.listing_url = payment_approval_requests.listing_url AND o.method = payment_approval_requests.method
+          AND o.network <> payment_approval_requests.network
+          AND ((o.status = 'pending' AND o.expires_at > ${since}::timestamptz) OR (o.status = 'approved' AND o.approved_at > ${since}::timestamptz)))`,
+    })
+    .from(paymentApprovalRequests)
+    .where(eq(paymentApprovalRequests.id, id))
+    .limit(1);
+  if (!rows[0]) return null;
+  const { otherChain, ...read } = rows[0];
+  const row = await settleRow(db, id, read);
+  return row && { row, otherChain: otherChain ?? null };
+}
+
 export async function getApprovalById(db: Db, id: string): Promise<ApprovalRow | null> {
   const rows = await db.select().from(paymentApprovalRequests).where(eq(paymentApprovalRequests.id, id)).limit(1);
-  let row = rows[0];
+  return settleRow(db, id, rows[0]);
+}
+
+/** 読んだ行に、期限切れとヘッダを消す時刻の決まりを当てる。 */
+async function settleRow(db: Db, id: string, read: ApprovalRow | undefined): Promise<ApprovalRow | null> {
+  let row = read;
   if (!row) return null;
   let now = new Date();
   if (row.status === "pending" && row.expiresAt <= now) {
@@ -95,11 +133,32 @@ export async function rejectApproval(db: Db, id: string): Promise<"ok" | "gone">
   return "ok";
 }
 
+/**
+ * 同じ財布・同じ買い物の、別の網の承認が生きていない時だけ真になる条件。UPDATE の WHERE に入れる。
+ * 本番の DB（neon-http）は1文ずつしか送れないので、同時押しもこの1文の中で止める: 両方の網の行を id の順に FOR UPDATE で錠にする。
+ * 後から来た文は、待った後に錠を取った行の最新の値を読むので、先の承認が見える。
+ * 錠を取る読みは CTE に置く。FROM の中の副問い合わせにすると、下の WHERE が錠の内側へ入り、まだ署名の無い行を錠にしなくなる（同時押しで2本とも通る）。
+ * advisory lock では止まらない（文の見え方は、錠を待つ前に決まる。2026-12-30 実測で2本とも通った）。
+ */
+function noLiveApprovalOnOtherChain(id: string, purchase: ApprovalPurchase, payer: string, now: Date) {
+  const since = liveSince(now);
+  return sql`NOT EXISTS (
+    WITH s AS MATERIALIZED (
+      SELECT o.id, o.status, o.payer_address FROM payment_approval_requests o
+      WHERE o.listing_url = ${purchase.listingUrl} AND o.method = ${purchase.method}
+        AND (o.id = ${id} OR (o.network <> ${purchase.network}
+          AND ((o.status = 'pending' AND o.expires_at > ${since}::timestamptz) OR (o.status = 'approved' AND o.approved_at > ${since}::timestamptz))))
+      ORDER BY o.id FOR UPDATE
+    ) SELECT 1 FROM s WHERE s.id <> ${id} AND s.status = 'approved' AND s.payer_address = ${payer.toLowerCase()})`;
+}
+
+export type ApprovalPurchase = { listingUrl: string; method: string; network: string };
+
 export async function approveWithSignature(
   db: Db,
   id: string,
   payload: ApprovalSignPayload,
-  listingUrl: string,
+  purchase: ApprovalPurchase,
   accepted: ChallengeAccept,
   x402Version: 1 | 2,
   resource: Record<string, unknown> | null | undefined,
@@ -110,7 +169,7 @@ export async function approveWithSignature(
     // 行の accepted は、売り手の 402 に書かれたままの accept（v2）。標準の売り手は自分の 402 と欄ごとに比べる。
     acceptedAsWritten: accepted,
     payload: { signature: payload.signature, authorization: payload.authorization },
-    resourceUrl: listingUrl,
+    resourceUrl: purchase.listingUrl,
     ...(resource ? { resource } : {}),
   });
   const now = new Date();
@@ -126,7 +185,12 @@ export async function approveWithSignature(
       headerClearAt,
     })
     .where(
-      and(eq(paymentApprovalRequests.id, id), eq(paymentApprovalRequests.status, "pending"), gt(paymentApprovalRequests.expiresAt, now)),
+      and(
+        eq(paymentApprovalRequests.id, id),
+        eq(paymentApprovalRequests.status, "pending"),
+        gt(paymentApprovalRequests.expiresAt, now),
+        noLiveApprovalOnOtherChain(id, purchase, payload.authorization.from, now),
+      ),
     )
     .returning({ id: paymentApprovalRequests.id });
   if (updated.length === 0) return "gone";
