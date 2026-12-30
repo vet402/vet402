@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { AskedAuthorizationHead } from "@/components/site/AskedAuthorizationHead";
+import { WhatToDoTable } from "@/components/site/WhatToDoTable";
 import { AuthorizationBeforeFullCheck } from "@/components/site/AuthorizationBeforeFullCheck";
 import { AskedPagesRelated } from "@/components/site/AskedPagesRelated";
 import CodeBlock from "@/components/docs/CodeBlock";
@@ -108,24 +109,10 @@ export default async function X402PaymentTimeoutRetryPage() {
           <span>{s.results.title}</span>
         </h2>
         <p className="doc-p">{s.results.body}</p>
-        <table className="doc-table mt-4 w-full">
-          <thead>
-            <tr>
-              <th className="text-left">It prints</th>
-              <th className="text-left">What to do</th>
-            </tr>
-          </thead>
-          <tbody>
-            {TIMEOUT_RESULT_ROWS.map((r) => (
-              <tr key={r.word}>
-                <td>
-                  <code>{r.word}</code>
-                </td>
-                <td>{r.means}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <WhatToDoTable
+          head={["It prints", "What to do"]}
+          rows={TIMEOUT_RESULT_ROWS.map((r) => ({ key: r.word, result: <code>{r.word}</code>, todo: r.means }))}
+        />
 
         <h2 className="sec-head">
           <span className="sec-no">4.</span>
