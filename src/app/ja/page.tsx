@@ -105,7 +105,7 @@ export default async function JaPage() {
             使い始める
           </h2>
           <p className="mt-2">
-            AI アプリに買い物まで任せるなら、ターミナルでこの1行を打ちます。計画が出たら y と Enter を押します。手元に小さな財布ができ、上限は1回 $0.50・24時間 $2 です。上限が効くのは vet402 の支払いの道具だけなので、財布には少しだけ入れてください。Claude Code、Codex、Cursor、Claude Desktop につながります。macOS か Linux と、Node 20 以上が要ります。まず Base の USDC を1ドル分だけ入れます。復元の言葉の控え方とやめ方は{" "}
+            AI アプリに買い物まで任せるなら、ターミナルでこの1行を打ちます。計画が出たら y と Enter を押します。手元に小さな財布ができ、上限は1回 $0.50・24時間 $2 です。上限が効くのは vet402 の支払いの道具だけなので、財布には少しだけ入れてください。Claude Code、Codex、Cursor、Claude Desktop につながります。macOS か Linux と、Node 20 以上が要ります。「Wallet ready.」と出たら、お金を入れる前に復元の言葉を紙に控えます。次に Base の USDC を1ドル分だけ入れ、AI アプリを再起動します。控え方とやめ方は{" "}
             <Link href="/docs/wallet" className="doc-link">
               財布の手順（英語）
             </Link>

@@ -52,7 +52,8 @@ JSON: <url>
 - NO RECORD or NO VERDICT (\`recommendation\` null, \`not_in_catalog\`): ${NO_RECORD_STEP}
 - NOT CHECKED or status other than 200: do not pay. A 402 from vet402.com is about vet402's own limit. A 429 for the minute limit clears after a minute.
 - CHECK THE FULL URL: do not pay on it. Use the JSON call.
-JSON call: \`curl -sLG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}' -d network=eip155:8453\`
+
+JSON call: \`curl -sLG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}' -d 'network=<chain>'\`
 Add \`-d method=<yours>\`. On ALLOW match \`verified_terms\`. Its \`amount\` has 6 decimals: times 10^12 on BNB Chain, times 10 on Stellar, as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. Hedera, XRPL, any other network or null \`verified_terms\`: hold and ask.
 on ALLOW, run the line in \`summary.next\` or:
 \`\`\`
