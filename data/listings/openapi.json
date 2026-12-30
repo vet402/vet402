@@ -10734,11 +10734,10 @@
                             "type": "array"
                           },
                           "recommendation": {
-                            "description": "Present when vet402 answers BLOCK for this URL on the network of this offer. terms_match is then false. Do not pay this offer. reason_codes holds what differs from the record",
+                            "description": "Present when vet402 answers BLOCK for this URL on the network of this offer. terms_match is then false. Do not pay this offer. reason_codes holds what differs from the record, or the BLOCK reasons of that network such as l0_fail when nothing differs.",
                             "enum": [
                               "BLOCK"
                             ],
-                            "or the BLOCK reasons of that network such as l0_fail when nothing differs.": null,
                             "type": "string"
                           },
                           "scheme": {
