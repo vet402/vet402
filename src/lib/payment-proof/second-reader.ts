@@ -33,8 +33,9 @@ type Receipt = Awaited<ReturnType<EvmVerifyClient["getTransactionReceipt"]>>;
 /**
  * 最初の読み手（first）が null と答えた取引を、second に聞く。
  *   missing     second も「無い」と答えた
- *   unreadable  second が答えない・別の網・別の取引を返した・レシートのブロックが first の同じ高さのブロックと一致しない
- *   receipt     second のレシートが、first の持つブロックに入っている
+ *   unreadable  second が答えない・別の網・別の取引を返した・レシートのブロックが first の同じ高さのブロックと一致しない・
+ *               そのブロックの取引の一覧にこの取引が無い
+ *   receipt     first の持つブロックの一覧にこの取引があり、second がそのレシートを返した。レシートの中身（状態・送金の記録）は second の答え
  */
 export async function readReceiptAgain(
   chainId: number,
@@ -53,6 +54,7 @@ export async function readReceiptAgain(
     if (!receipt || receipt.transactionHash?.toLowerCase() !== tx.toLowerCase()) return { kind: "unreadable" };
     const block = await first.getBlock({ blockNumber: receipt.blockNumber });
     if (!block.hash || block.hash.toLowerCase() !== receipt.blockHash?.toLowerCase()) return { kind: "unreadable" };
+    if (!block.transactions.some((t) => (typeof t === "string" ? t : (t as { hash: string }).hash).toLowerCase() === tx.toLowerCase())) return { kind: "unreadable" };
     return { kind: "receipt", receipt };
   } catch {
     return { kind: "unreadable" };

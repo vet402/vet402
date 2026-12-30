@@ -26,7 +26,7 @@ const receipt = {
 
 type Answer = "missing" | "error" | Record<string, unknown>;
 
-function client(answer: Answer, o: { chainId?: number | "error"; blockHash?: string | "error" } = {}) {
+function client(answer: Answer, o: { chainId?: number | "error"; blockHash?: string | "error"; transactions?: string[] } = {}) {
   const calls: string[] = [];
   return {
     calls,
@@ -39,7 +39,7 @@ function client(answer: Answer, o: { chainId?: number | "error"; blockHash?: str
     getBlock: async () => {
       calls.push("block");
       if (o.blockHash === "error") throw new Error("no block");
-      return { number: 123n, hash: o.blockHash ?? BLOCK_HASH, timestamp: 1_700_000_000n };
+      return { number: 123n, hash: o.blockHash ?? BLOCK_HASH, timestamp: 1_700_000_000n, transactions: o.transactions ?? [TX] };
     },
     getTransactionReceipt: async () => {
       calls.push("receipt");
@@ -78,6 +78,8 @@ test("2 番目の答えを使えない時は not_found と言わず、読めな�
     ["2 番目が別の網（レシート有り）", client("missing"), client(receipt, { chainId: 1 })],
     ["2 番目が別の取引を返した", client("missing"), client({ ...receipt, transactionHash: OTHER_HASH })],
     ["ブロックが食い違う", client("missing", { blockHash: OTHER_HASH }), client(receipt)],
+    ["ブロックの取引の一覧にこの取引が無い", client("missing", { transactions: [OTHER_HASH] }), client(receipt)],
+    ["一覧に無い取引を失敗と返した", client("missing", { transactions: [OTHER_HASH] }), client({ ...receipt, status: "reverted" })],
     ["最初の読み手がそのブロックを持たない", client("missing", { blockHash: "error" }), client(receipt)],
   ];
   for (const [name, first, second] of cases) {
@@ -102,7 +104,9 @@ test("失敗した取引は 2 番目のレシートでも failed", async () => {
 
 test("2 番目の読み手は Celo と Arc だけに有る。本番の配線で Celo の 2 番目に聞く", async () => {
   for (const id of [8453, 42161, 43114, 56, 4663]) assert.equal(secondReceiptReaderFor(id), null, String(id));
-  assert.ok(secondReceiptReaderFor(5042));
+  const arc = (secondReceiptReaderFor(5042) as unknown as { transport: { url: string; timeout: number } }).transport;
+  assert.equal(arc.url, "https://rpc.mainnet.arc.io");
+  assert.equal(arc.timeout, 2500);
 
   const prev = process.env.CELO_RPC_URL;
   process.env.CELO_RPC_URL = "https://first.example";
@@ -144,6 +148,13 @@ test("ERC-8004 の網をまたぐ照合: 読めない網が 1 つでもあれば
     assert.equal((await probe("error")).kind, "unavailable");
     assert.equal((await probe("missing")).kind, "not_found");
     assert.equal((await probe(receipt)).kind, "found");
+
+    // 台帳が名指す網（Tempo）を読めず、ほかの網は全部「無い」。
+    const pinned = await probeRollupPaymentTx(TX, null, undefined, {
+      evm: (chain: { chainId: number }) => client("missing", { chainId: chain.chainId }),
+      tempo: () => client("error", { chainId: 4217 }),
+    } as unknown as PaymentProofReaders, { feedbackUri: "https://vet402.com/x.json", lookupPurchaseNetwork: async () => "eip155:4217" });
+    assert.equal(pinned.kind, "unavailable");
   } finally {
     keys.forEach((k, i) => (prev[i] === undefined ? delete process.env[k] : (process.env[k] = prev[i])));
   }
