@@ -52,7 +52,7 @@ test("E-2: docs MCP section leads with hosted vet402.com/mcp and documents 0.3.1
 });
 
 test("E-3: check-a-seller and FAQ integration step lead with GET /api/v1/check", () => {
-  assert.match(file("src/app/x402/check-a-seller/page.tsx"), /\/api\/v1\/check/);
+  assert.match(file("src/app/x402/check-a-seller/page.tsx"), /CHECK_SELLER_COMMAND/);
   assert.match(file("src/components/site/faq-data.ts"), /GET \/api\/v1\/check\?url=/);
 });
 

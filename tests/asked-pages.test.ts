@@ -1,4 +1,4 @@
-// 2026-12-30: two asked-pages answers (still-402, timeout retry).
+// 2026-12-30: asked-pages answers (check-a-seller, still-402, timeout retry).
 import "./helpers/css-module-stub";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -6,8 +6,9 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import sitemap from "@/app/sitemap";
-import { renderX402PaymentTimeoutRetryMarkdown } from "@/lib/markdown/public-pages";
+import { renderCheckASellerMarkdown, renderX402PaymentTimeoutRetryMarkdown } from "@/lib/markdown/public-pages";
 import { SITE_URL } from "@/lib/site-url";
+import { CHECK_SELLER_PROBE_COMMAND_GET } from "@/lib/x402/check-a-seller-sections";
 import { X402_PAYMENT_TIMEOUT_RETRY_PAGE } from "@/lib/x402/x402-payment-timeout-retry-sections";
 import { renderStill402Markdown } from "@/lib/x402-errors/still-402";
 import { TIMED_OUT } from "@/lib/x402-errors/index-columns";
@@ -27,15 +28,20 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const head1200 = (md: string) => md.slice(0, 1200);
 
 const ASKED = [
+  { md: () => renderCheckASellerMarkdown(), probe: CHECK_SELLER_PROBE_COMMAND_GET },
   { md: () => renderStill402Markdown(null), probe: AUTHORIZATION_STATE_HEAD_CURL },
   { md: () => renderX402PaymentTimeoutRetryMarkdown(), probe: AUTHORIZATION_STATE_HEAD_CURL },
 ] as const;
 
+const AUTH_ASKED = ASKED.slice(1);
+
 const PUBLIC_ASKED_SOURCES = [
+  "src/lib/x402/check-a-seller-sections.ts",
   "src/lib/x402/x402-payment-timeout-retry-sections.ts",
   "src/lib/x402-errors/still-402.ts",
   "src/lib/x402/asked-pages-head.ts",
   "src/lib/markdown/public-pages.ts",
+  "src/app/x402/check-a-seller/page.tsx",
   "src/app/x402/x402-payment-timed-out-retry/page.tsx",
   "src/app/errors/x402-keeps-returning-402-after-payment/page.tsx",
 ];
@@ -100,7 +106,7 @@ test("timeout page and errors index point at the dedicated retry page", () => {
 });
 
 test("the first 1200 characters hold the warning and the start of the check", () => {
-  for (const head of ASKED.map((p) => head1200(p.md()))) {
+  for (const head of AUTH_ASKED.map((p) => head1200(p.md()))) {
     assert.match(head, /Do not sign again|before you sign another one/);
     assert.match(head, /Permit2, Circle Gateway and Solana/);
     assert.ok(head.includes("PAYER=0x") && head.includes("curl -sS https://mainnet.base.org"));
@@ -108,7 +114,7 @@ test("the first 1200 characters hold the warning and the start of the check", ()
 });
 
 test("a used nonce is never told as a paid seller, and a new signature waits for EXPIRED UNUSED", () => {
-  for (const md of ASKED.map((p) => p.md())) {
+  for (const md of AUTH_ASKED.map((p) => p.md())) {
     const row = (start: string) => md.split("\n").find((l) => l.startsWith(`| ${start}`)) ?? "";
     assert.match(row("Ends in 1"), /does not show that the seller was paid/);
     assert.match(row("Ends in 0, validBefore still ahead"), /Do not sign a new payment/);
