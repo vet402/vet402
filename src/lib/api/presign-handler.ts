@@ -25,10 +25,11 @@ import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import type { Recommendation } from "@/lib/decision/rules";
 import type { CheckSellerOutput, NextActionV1Out } from "@/lib/mcp/schemas";
 import { otherInputText } from "@/lib/answer-summary/before-pay";
-import { offerNotCheckedText, offersFit, type OfferRecord } from "@/lib/answer-summary/offer-fit";
+import { offerFit, offerNotCheckedText, offersFit, type OfferRecord } from "@/lib/answer-summary/offer-fit";
 import { OFFER_NOT_CHECKED_NEXT, OFFER_NOT_CHECKED_STRUCTURED_NEXT_ACTION, TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, withOfferVerdict } from "@/lib/answer-summary/offer-verdict";
 import { PRESIGN_CALL_HOW, presignCall } from "@/lib/answer-summary/presign-call";
 import { checkUrlOf, otherMethodBlockNext, otherMethodSummary, otherMethodVerdicts, type OtherMethodVerdict } from "@/lib/answer-summary/other-methods";
+import { unreadTwinText } from "@/lib/decision/network-terms";
 import { withLowerAmount } from "@/lib/api/check-answer-notes";
 import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { signedJson } from "@/lib/signing/response-signature";
@@ -139,6 +140,9 @@ export function presignSummary(accepts: readonly PresignAcceptResult[], recommen
 function checkNextActionIsStructured(next: string | NextActionV1Out | null): next is NextActionV1Out {
   return typeof next === "object" && next !== null && "action_kind" in next;
 }
+
+/** 文の next_action にだけ足す。構造化した next_action は、合う offer が無ければもう止めている。 */
+const withUnread = <T,>(next: T, text: string): T | string => (typeof next === "string" ? `${next}${text}` : next);
 
 /** check の文のうち、支払いを止める物の言い方（verdictNextStep）。 */
 const STOPS = /Do not pay|Hold the payment until a person decides/;
@@ -419,7 +423,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const ownOn = new Map(
       await Promise.all(
         [...new Set([...bought, ...twins.map((r) => r.network)])].map(async (network) => {
-          const own = await getCheckSellerCached({ ...listDeps, captureUsageNetwork: undefined }, { url, method: parsed.method ?? undefined, network }).catch(() => null);
+          const own = await getCheckSellerCached({ ...listDeps, captureUsageNetwork: undefined }, { url, method: parsed.method ?? undefined, network }).catch((error: unknown) => (logServerErrorSafe("presign_own_network", error), null));
           return [network, own] as const;
         }),
       ),
@@ -432,6 +436,8 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     );
     // その網の掲載が ALLOW で受取先に制裁の印が無い時だけ、その条件と合う offer を「合う」と言う。BLOCK の網の条件は、違う所の語を出すためだけに使う。
     const termsOn = new Map([...ownOn].filter(([network, own]) => !blockedOn.has(network) || own?.verified_terms).map(([network, own]) => [network, own && (blockedOn.has(network) || (own.recommendation === "ALLOW" && (own.pay_to_flags ?? []).length === 0)) ? own.verified_terms : null] as const));
+    // その網の判定を check?network= からも same_resource_listings からも読めなかった網。termsOn が null なので、その offer は合わない。
+    const unreadOn = new Set([...ownOn].filter(([network, own]) => !own && !twins.some((r) => r.network === network && r.recommendation !== null)).map(([network]) => network));
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision, termsOn, blockedOn);
     const termsMs = performance.now() - tTerms;
     // 合う offer が 1 つも無い時だけ下げ、違うのか比べていないのかを理由の語で分ける。terms_match が null の時は掲載が無く、判定も無い。
@@ -439,11 +445,14 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     const named = networkParsed.pickOpts.network ?? null;
     const judged = named && decision !== null ? acceptsForNetwork(accepts, named, out) : accepts;
     const said = withOfferVerdict(out, offersFit(judged, out)); // 空は not_checked
+    // 読めなかった網の offer に「聞いて」と足す。もう「払わない」と言う offer と、網を名指しした問いには足さない。
+    const unreadNets = named || out.recommendation === "BLOCK" ? [] : [...unreadOn].filter((n) => acceptsOn(accepts, n).some((a) => offerFit(a, out) !== "mismatch"));
+    const unreadText = unreadNets.map((n) => ` ${unreadTwinText(n)}`).join("");
     const others = await otherMethodVerdicts(out, deps, { url, method: parsed.method, network: networkParsed.pickOpts.network }, (input) => getCheckSellerCached({ ...listDeps, captureUsageNetwork: undefined }, input));
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);
     const version = parsed.challenge.x402Version;
     const body: Record<string, unknown> = {
-      summary: presignSummary(accepts, out.recommendation, otherInputText({ url, method: out.method ?? null, listed: out.canonical_url }), others, parsed.method, out, named ? { network: named, note: out.other_network_delivery && !out.verified_terms ? out.other_network_delivery.note : null } : null),
+      summary: presignSummary(accepts, out.recommendation, otherInputText({ url, method: out.method ?? null, listed: out.canonical_url }), others, parsed.method, out, named ? { network: named, note: out.other_network_delivery && !out.verified_terms ? out.other_network_delivery.note : null } : null) + unreadText,
       resource_url: url,
       resource_url_source: source,
       canonical_url: out.canonical_url,
@@ -456,7 +465,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       reason_codes: said.reason_codes,
       ...(out.recommendation === "BLOCK" ? { reasons: out.reasons } : {}),
       truncated: out.truncated,
-      next_action: withLowerAmount((checkNextActionIsStructured(out.next_action) ? null : otherMethodBlockNext(others)) ?? presignNextActionAfterTermsCheck(judged, out.next_action, out.recommendation, out, named !== null)),
+      next_action: withUnread(withLowerAmount((checkNextActionIsStructured(out.next_action) ? null : otherMethodBlockNext(others)) ?? presignNextActionAfterTermsCheck(judged, out.next_action, out.recommendation, out, named !== null)), unreadText),
       spending_halted: out.spending_halted,
       verified_terms: out.verified_terms,
       ...(out.other_network_delivery ? { other_network_delivery: out.other_network_delivery } : {}),

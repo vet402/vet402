@@ -4169,7 +4169,7 @@
         "type": "string"
       },
       "OtherNetworkDelivery": {
-        "description": "Since 2026-12-30. You named a network or a listing id, and the newest delivery was on another network. verified_terms then holds the last purchase on your network from the last 30 days, or null. With no network named, it is present when the newest delivery was on another network where vet402 answers WARN or BLOCK for this URL. verified_terms then covers the network of this listing, and note says that verdict.",
+        "description": "Since 2026-12-30. You named a network or a listing id, and the newest delivery was on another network. verified_terms then holds the last purchase on your network from the last 30 days, or null. With no network named, it is present when the newest delivery was on another network where vet402 answers WARN or BLOCK for this URL, or where vet402 could not read its verdict. verified_terms then covers the network of this listing, and note says which.",
         "properties": {
           "delivered_at": {
             "format": "date-time",

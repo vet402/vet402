@@ -24,7 +24,7 @@ import { otherMethodVerdicts, withOtherMethods } from "@/lib/answer-summary/othe
 import { byCloseness, isCloseListing, isTemplateListing, otherMethodNextStep, readCloseListings, RELATED_LISTINGS_MAX, relatedDeliveredOnHost, relatedForNoRecord, relatedOtherNetworks, type RelatedListing } from "@/lib/resolve/related-listings";
 import { listedPriceOf, listedTermsOf } from "@/lib/answer-summary/listed-terms";
 import { withNetworkCap } from "@/lib/answer-summary/network-cap";
-import { evidenceAgeOnNetwork, scopeToNetwork, twinHold } from "@/lib/decision/network-terms";
+import { evidenceAgeOnNetwork, recordNetworkOf, scopeToNetwork, twinHold } from "@/lib/decision/network-terms";
 import { notDeliveredOf } from "@/lib/answer-summary/attempts";
 import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
@@ -630,12 +630,16 @@ export const SAME_RESOURCE_LISTINGS_MAX = 5;
  * 同じ resource_id（同じ URL と method）の他の出品と、その判定（2026-12-10 監査 r2 高1）。主の判定と並列に読み、
  * 他の出品の読み・判定が落ちても主の答えは落とさない（読めなければ空、判定だけ落ちれば recommendation: null）。
  * 判定の計時（missTiming）は主の判定だけに付ける。
+ * twins は twinHold に渡す判定。一覧を読めなければ null（「他の出品が無い」と分ける）。上限で判定しなかった出品は、その網の物だけその場で判定する。
  */
 type SameResourcePack = {
+  twins: (network: string) => Promise<Parameters<typeof twinHold>[2]>;
   listings: CheckSellerOutput["same_resource_listings"];
   siblingWallets: import("@/lib/api/check-seller-manual-list").SiblingListWallet[];
   related: RelatedListing[];
 };
+
+const NO_SAME_RESOURCE: SameResourcePack = { listings: [], siblingWallets: [], related: [], twins: async () => [] };
 
 type RelatedPack = Pick<SameResourcePack, "related" | "siblingWallets">;
 
@@ -682,16 +686,22 @@ async function sameResourceListingsForCheck(
   resource: { resource_id: string | null; observatory_id: string },
   ownNetwork: string | undefined,
 ): Promise<SameResourcePack> {
-  const empty: SameResourcePack = { listings: [], siblingWallets: [], related: [] };
+  const empty = NO_SAME_RESOURCE;
   if (!resource.resource_id) return empty;
   let rows: { ref: EndpointRef; network: string | null }[];
   try {
     rows = await (deps.sameResourceListings ?? alternateEndpointRowsForResourceId)(resource.resource_id, resource.observatory_id);
   } catch (error) {
     logServerErrorSafe("check_same_resource_listings", error);
-    return empty;
+    return { ...empty, twins: async () => null };
   }
-  const picked = rows.filter((r) => r.ref.observatory_id !== resource.observatory_id).slice(0, SAME_RESOURCE_LISTINGS_MAX);
+  const others = rows.filter((r) => r.ref.observatory_id !== resource.observatory_id);
+  const picked = others.slice(0, SAME_RESOURCE_LISTINGS_MAX);
+  const twins: SameResourcePack["twins"] = async (network) => {
+    const late = others.slice(SAME_RESOURCE_LISTINGS_MAX).filter((r) => r.network && canonicalNetworkId(r.network) === network);
+    const said = await Promise.all(late.map((r) => deps.decide(siblingDecideRequest(r.ref.observatory_id)).catch((error: unknown) => (logServerErrorSafe("check_same_resource_decide", error), null))));
+    return [...listings, ...late.map((r, i) => ({ network: r.network, recommendation: said[i]?.recommendation ?? null }))];
+  };
   const { siblingWalletOf } = await import("@/lib/api/check-seller-manual-list");
   const siblingWallets: SameResourcePack["siblingWallets"] = [];
   // 別の網の記録は、兄弟の判定と並列に読む。
@@ -717,7 +727,7 @@ async function sameResourceListingsForCheck(
     };
   });
   const near = await relatedAfterDecision(deps, await relatedRead, new Map(picked.map((row, i) => [row.ref.observatory_id, deciding[i]!])));
-  return { listings, siblingWallets: [...siblingWallets, ...near.siblingWallets], related: near.related };
+  return { listings, twins, siblingWallets: [...siblingWallets, ...near.siblingWallets], related: near.related };
 }
 
 export type CheckSellerBundle = {
@@ -872,7 +882,7 @@ export async function checkSellerBundle(
   let decision: Awaited<ReturnType<typeof decideFn>> = null;
   let purchases: L1PurchaseRead[] = [];
   let details: Promise<Map<string, ListingDetail> | null> = Promise.resolve(new Map());
-  let sameResource: Promise<SameResourcePack> = Promise.resolve({ listings: [], siblingWallets: [], related: [] });
+  let sameResource: Promise<SameResourcePack> = Promise.resolve(NO_SAME_RESOURCE);
   if (resource) {
     decideReq.observatoryId = resource.observatory_id;
     // decide と l1Purchases は互いに依存しないので並列に読む。l1Purchases の失敗は、直列の時と同じく
@@ -992,8 +1002,9 @@ export async function checkSellerBundle(
     );
   }
   // 網か出品の id を指定した問いには、その網の購入の条件だけ。別の網の配達は other_network_delivery に分ける（2026-12-30）。
-  // 指定が無くても、最後に買った網の掲載が ALLOW でなければ、この掲載の網の条件だけにする（その網の条件で払わせない）。
-  const twin = input.network || pinned ? null : twinHold(decision, listingNetwork, (await sameResource).listings);
+  // 指定が無くても、最後に買った網の掲載が ALLOW でないか、その判定を読めなければ、この掲載の網の条件だけにする（その網の条件で払わせない）。
+  const newest = input.network || pinned ? null : recordNetworkOf(decision);
+  const twin = newest && listingNetwork && canonicalNetworkId(listingNetwork) !== newest ? twinHold(decision, listingNetwork, await (await sameResource).twins(newest)) : null;
   const askedNetwork = input.network ?? (pinned || twin ? listingNetwork : undefined);
   const scope = scopeToNetwork(decision, askedNetwork, twin);
   const vt = scope.terms;

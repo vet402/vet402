@@ -100,11 +100,12 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
             <div>
               <dt className="font-medium">vet402 purchases of this listing</dt>
               <dd>
-                Delivered: {vet402Record.delivered}
+                Delivered: {vet402Record.delivered} across networks
                 {vet402Record.last_delivered_at ? (
                   <>
                     {" "}
                     · Last delivered: {vet402Record.last_delivered_at}
+                    {vet402Record.last_delivered_on ? ` on ${vet402Record.last_delivered_on}` : null}
                   </>
                 ) : null}
                 {vet402Record.receipts.length > 0 ? (

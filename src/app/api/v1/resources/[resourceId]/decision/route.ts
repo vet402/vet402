@@ -396,15 +396,15 @@ async function executeResourceDecisionGet(
    * 網を名指しした問いには、その網の購入の条件だけを渡す。保存するのは絞る前の判定（名簿の照合が全部の受取先を見る）。
    * 前の形で保存した判定の再送も、ここを通るので別の網の条件は出ない。
    */
-  const onNamedNetwork = (result: DecisionResult, hold: { own: string; twin: TwinVerdict } | null): DecisionResult => {
+  const onNamedNetwork = (result: DecisionResult, hold: { own: string | null; twin: TwinVerdict } | null): DecisionResult => {
     const named = networkParsed.pickOpts.network ?? hold?.own;
-    if (!named || result.role !== "payer") return result;
+    if ((!named && !hold) || result.role !== "payer") return result;
     const scope = scopeToNetwork(result, named, hold?.twin);
     const own = { ...result, evidence_age: evidenceAgeOnNetwork(result.evidence_age, scope.other), verified_terms: scope.terms, ...(scope.other ? { other_network_delivery: scope.other } : {}) };
     // allow_without_l1=true は「配達の記録が無くても判定する」という呼び手の指定なので、その網の配達が無い事では下げない。
     return allowWithoutL1 ? own : withNetworkCap(own, scope, networkParsed.pickOpts.network, result.scoredAt);
   };
-  /** 網の指定が無く、最後に買った網がこの掲載の網でない時だけ、その網の同じ URL の掲載の判定を読む（check と同じ決まり）。読めなければ null。 */
+  /** 網の指定が無く、最後に買った網がこの掲載の網でない時だけ、その網の同じ URL の掲載の判定を読む（check と同じ決まり）。読めなければ UNREAD。 */
   const twinOf = async (result: DecisionResult) =>
     networkParsed.pickOpts.network ? null : twinOfDecision(resourceId, result, async () => (await getResourceWithNetwork(resourceId))?.network ?? null, { apiKeyId, session: manualListSession });
 
