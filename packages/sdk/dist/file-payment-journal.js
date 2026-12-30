@@ -13,18 +13,33 @@ async function fileOf(dir, key) {
     return join(dir, `${key.startsWith(DELIVERED_KEY_PREFIX) ? "done-" : ""}${createHash("sha256").update(key).digest("hex")}.json`);
 }
 const MARK_FILE_RE = /^done-[0-9a-f]{64}\.json$/;
+/** Left behind by a process that ended in the middle of a write or of the clean-up. Nothing writes to such a name again. */
+const MARK_LEFTOVER_RE = /^done-[0-9a-f]{64}\.json\.[0-9a-z.]+$/;
 /** A mark is only compared by a call that was running at the delivery, so one that is older than a day goes. Never throws. */
 async function dropOldMarks(dir) {
-    const { readdir, rm, stat } = await import("node:fs/promises");
+    const { link, readdir, rename, rm, stat } = await import("node:fs/promises");
     const { join } = await import("node:path");
+    const isOld = async (path) => Date.now() - (await stat(path)).mtimeMs > HOLD_UNNAMED_MS;
     const names = await readdir(dir).catch(() => []);
     for (const name of names) {
-        if (!MARK_FILE_RE.test(name))
+        const mark = MARK_FILE_RE.test(name);
+        if (!mark && !MARK_LEFTOVER_RE.test(name))
             continue;
         const path = join(dir, name);
         try {
-            if (Date.now() - (await stat(path)).mtimeMs > HOLD_UNNAMED_MS)
+            if (!(await isOld(path)))
+                continue;
+            if (!mark) {
                 await rm(path, { force: true });
+                continue;
+            }
+            // Another process may write this mark right now. So the file is moved first and its age is read again there.
+            const aside = `${path}.${process.pid}.${Math.random().toString(16).slice(2)}`;
+            await rename(path, aside);
+            // A new one goes back, unless an even newer one has taken its place.
+            if (!(await isOld(aside)))
+                await link(aside, path).catch(() => undefined);
+            await rm(aside, { force: true });
         }
         catch {
             // Another process took it, or it stays until the next delivery.

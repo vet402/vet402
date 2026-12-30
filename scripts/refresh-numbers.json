@@ -215,11 +215,11 @@
       "literal": [
         {
           "doc": "docs/ethonline-2026/SUBMISSION_DRAFT.md",
-          "pattern": "`\\{\\{mutations\\}\\}` \\| `<!-- n:sdk_mutations -->`（`npm run refresh-numbers`） \\| 動く（\\d{2}-\\d{2} 記録値 (?<v>\\d+)）"
+          "pattern": "`\\{\\{mutations\\}\\}` \\| `<!-- n:sdk_mutations -->`（`npm run refresh-numbers`） \\| 動く（記録値 (?<v>\\d+)）"
         },
         {
           "doc": "docs/ethonline-2026/SUBMISSION_DRAFT.md",
-          "pattern": "`\\{\\{mutations\\}\\}` \\| `npm run refresh-numbers` → `<!-- n:sdk_mutations -->` \\| (?<v>\\d+)【`refresh-numbers\\.json` \\d{2}-\\d{2}】"
+          "pattern": "`\\{\\{mutations\\}\\}` \\| `npm run refresh-numbers` → `<!-- n:sdk_mutations -->` \\| (?<v>\\d+)【`refresh-numbers\\.json`】"
         }
       ]
     }

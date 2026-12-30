@@ -317,6 +317,7 @@ else console.log(result.status, result.reasonCodes, result.alternatives);
 | `idempotencyKey` | none | Your name for the job. Calls with the same key share one payment (see below) |
 | `paymentJournal` | in memory | Where the signed authorization is recorded per key. `get(key)` and `put(key, record)` |
 | `rpcUrl` | the chain's public RPC | JSON-RPC URL of the payment chain. Read to resolve an unclear or earlier payment. `null` reads nothing. `confirmations` needs it set |
+| `rpcUrls` | public RPCs | After 0.16.0. JSON-RPC URL per chain, such as `{ celo: "https://..." }`. Used to read an earlier payment made on another chain than this call pays on. Not read when `rpcUrl` is `null` |
 | `chainCheckMs` | 4000 | How long the chain is read for a payment whose answer was lost |
 | `allowRepeatPayment` | false | Buys again after an earlier payment for the same request went through without a whole answer |
 | `maxResponseBytes` | 104857600 | Largest answer that is read. What came before the limit is returned |
@@ -388,8 +389,16 @@ const result = await safePay(url, undefined, {
 - Used: the result is `"already_paid"` with the record in `previousPayment`. Nothing new is signed.
 - Unused, and the latest block is still before `validBefore`: the result is `"authorization_pending"` (`journal_authorization_unexpired`). Call again after `validBefore`, at most 600 seconds after signing.
 - Unused, and a block at or past `validBefore` exists: it can no longer settle, so a new payment may be signed (`journal_previous_expired_unused`).
-- `rpcUrl: null`, an RPC that cannot be read, a journal that cannot be read, or a record for another network: `"authorization_pending"` and nothing is signed.
+- `rpcUrl: null`, an RPC that cannot be read, a journal that cannot be read, or a record of a test network when you pay on a main network (and the reverse): `"authorization_pending"` and nothing is signed.
+- After 0.16.0, a record of another main network under the same key is read on its own chain, at the URL in `rpcUrls` or at the public RPC.
 - Without `idempotencyKey`, a payment whose result is unclear, or that went through without an answer, still holds the same request inside this process. The default journal lives in memory, so nothing holds after a restart unless a spend ledger or a durable journal is set.
+
+#### What a journal of your own has to know (after 0.16.0)
+
+- `durable()` is optional. Return `true` when the records outlive the process. A journal that does not say counts as one that does not. A payment on Base does not need it. `createFilePaymentJournal` returns `true`.
+- Keys that start with `done:` are delivery marks. One is written when a payment without a row on a spend ledger was answered, one per request, and a new purchase of the same request writes over it. It holds the wallet, the payee, the amount and the nonce. Its `resource` is `about:blank`, so it does not say which URL was bought.
+- Remove marks that are older than a day. Only a call that was already running at the delivery compares them. `createFilePaymentJournal` keeps them in files named `done-<hash>.json` and removes old ones when it writes the next mark.
+- `list()` may leave the marks out.
 
 ### Waiting for blocks: `confirmations`
 

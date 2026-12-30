@@ -214,7 +214,7 @@ test("the file journal keeps an unresolved payment on disk, owner-only, and drop
   const markText = readFileSync(join(dir, marks[0]!), "utf8");
   const mark = JSON.parse(markText);
   assert.match(mark.idempotencyKey, /^done:[0-9a-f]{64}$/);
-  assert.deepEqual([mark.state, mark.delivered, mark.resource], ["paid", true, ""]);
+  assert.deepEqual([mark.state, mark.delivered, mark.resource], ["paid", true, "about:blank"]);
   assert.deepEqual(Object.keys(mark).sort(), [
     "amount", "asset", "chainId", "delivered", "idempotencyKey", "network", "nonce", "payTo", "payer", "recordedAt", "resource", "state", "txHash", "validAfter", "validBefore",
   ]);

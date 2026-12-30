@@ -1114,12 +1114,13 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
   /** False when a mark could not be written. The record of the payment then stays in its place. */
   const markDelivered = async (txHash: string | null): Promise<boolean> => {
     if (shared === null || row.record === null || (!besidesBase && hadLedgerRow)) return true;
-    // A note that stays after the purchase, so it does not say which URL was bought.
+    // A note that stays after the purchase, so it does not say which URL was bought. The value is still a URL,
+    // because a journal of the caller's own may list the mark next to the payments.
     const { answerPending: _, ...paid } = row.record;
     try {
       for (const key of ctx.crossChain?.ownMarks ?? []) {
         await shared.put(key, {
-          ...paid, resource: "", idempotencyKey: key, recordedAt: new Date().toISOString(), state: "paid", delivered: true, txHash: txHash ?? paid.txHash,
+          ...paid, resource: "about:blank", idempotencyKey: key, recordedAt: new Date().toISOString(), state: "paid", delivered: true, txHash: txHash ?? paid.txHash,
         });
       }
       return true;

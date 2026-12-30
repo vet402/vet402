@@ -5,6 +5,8 @@ import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import fsPromises from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { CHAIN_PROFILES, profileFor } from "../dist/chain-profile.js";
 import { findBuyJobKeySha256, findBuyJobMaterial } from "../dist/find-buy-job.js";
@@ -252,6 +254,78 @@ test("delivery marks do not pile up: one per request, and none older than a day"
   assert.equal(left.includes(first), false);
   assert.equal((await a.journal.get(open.key)).nonce, open.nonce, "an open payment is not touched");
   assert.equal(readdirSync(dir).length, 2);
+});
+
+test("delivery marks: one that is written during the clean-up stays", async () => {
+  const day = 25 * 3_600_000;
+  // The other process writes after the age was read, after the old file was moved, or both times.
+  for (const moments of [["stat"], ["rename"], ["stat", "rename"]]) {
+    const at = moments.join(" and ");
+    const a = stores();
+    const dir = join(a.root, "payments");
+    const done = await deliver(BASE, { journal: a.journal });
+    otherProcess();
+    const [key] = done.crossChain.ownMarks;
+    const [name] = readdirSync(dir);
+    const path = join(dir, name);
+    const text = readFileSync(path, "utf8");
+    const old = new Date(Date.now() - day);
+    utimesSync(path, old, old);
+    let nonce = null;
+    const todo = new Set(moments);
+    const real = { stat: fsPromises.stat, rename: fsPromises.rename };
+    for (const moment of moments) {
+      fsPromises[moment] = async (target, ...rest) => {
+        const result = await real[moment](target, ...rest);
+        if (target === path && todo.delete(moment)) {
+          nonce = nextNonce();
+          writeFileSync(path, text.replace(done.nonce, nonce), { mode: 0o600 });
+        }
+        return result;
+      };
+    }
+    syncBuiltinESMExports();
+    try {
+      await deliver(BASE, { journal: a.journal, resource: "https://seller-d.test/a" });
+    } finally {
+      Object.assign(fsPromises, real);
+      syncBuiltinESMExports();
+    }
+    otherProcess();
+    assert.equal(todo.size, 0, at);
+    assert.equal((await a.journal.get(key)).nonce, nonce, at);
+    assert.equal(readdirSync(dir).length, 2, `${at}: nothing is left behind`);
+  }
+});
+
+test("delivery marks: a file that a stopped process left goes after a day", async () => {
+  const a = stores();
+  const dir = join(a.root, "payments");
+  await deliver(BASE, { journal: a.journal });
+  otherProcess();
+  const [name] = readdirSync(dir);
+  for (const [suffix, age] of [["77.a1b2", 25], ["78.a1b2", 1]]) {
+    writeFileSync(join(dir, `${name}.${suffix}`), "{", { mode: 0o600 });
+    const at = new Date(Date.now() - age * 3_600_000);
+    utimesSync(join(dir, `${name}.${suffix}`), at, at);
+  }
+  await deliver(BASE, { journal: a.journal });
+  assert.deepEqual(readdirSync(dir).sort(), [name, `${name}.78.a1b2`]);
+});
+
+test("a delivery mark in a journal of your own does not answer for another URL", async () => {
+  const rows = new Map();
+  // Lists all it holds, the marks too, as a journal over a database would.
+  const journal = { get: async (key) => rows.get(key) ?? null, put: async (key, record) => { rows.set(key, record); }, list: async () => [...rows.values()] };
+  const buyer = basePurchase({ journal });
+  const paid = await buyer.run();
+  assert.equal(paid.paymentState, "paid");
+  otherProcess();
+  assert.equal([...rows.keys()].filter((key) => key.startsWith("done:")).length, 1);
+  for (const url of ["https://seller-b.test/other", (seen) => seen === "https://seller-b.test/other"]) {
+    const other = await findEarlierPayment({ url, payer: null, paymentJournal: journal, rpcUrl: null });
+    assert.deepEqual([other.paymentState, other.unreadable], ["not_paid", false]);
+  }
 });
 
 test("G1 ledger: both directions, and a 0.16.0 row", async () => {
