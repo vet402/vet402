@@ -1,8 +1,10 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getDb } from "@/lib/db/client";
 import { getApprovalById, issueApprovalActionToken } from "@/lib/approve/store";
+import { APPROVAL_BASE, approvalChainFor } from "@/lib/approve/networks";
 import { loadApprovalVet402Record } from "@/lib/approve/vet402-record";
 import { pageMetadata } from "@/lib/seo";
 import { RecordsUnreadNotice } from "@/components/site/RecordsUnreadNotice";
@@ -11,11 +13,21 @@ import ApproveWallet from "./ApproveWallet";
 
 export const dynamic = "force-dynamic";
 
+/** The title and the page read the same row in one request. */
+const loadRow = cache(async (id: string) => {
+  const db = getDb();
+  return db ? getApprovalById(db, id) : null;
+});
+
+const chainLabelOf = (network: string) => approvalChainFor(network)?.label ?? network;
+
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
+  // An unreadable row keeps the Base wording. The page itself then says the record could not be read.
+  const row = await loadRow(id).catch(() => null);
   return pageMetadata({
     title: "Approve x402 payment",
-    description: "Review vet402's recommendation and sign one Base USDC payment in your browser wallet.",
+    description: `Review vet402's recommendation and sign one ${row ? chainLabelOf(row.network) : "Base"} USDC payment in your browser wallet.`,
     path: `/approve/${id}`,
     noindex: true,
   });
@@ -26,10 +38,10 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
   const loaded = await readRecord(async () => {
     const db = getDb();
     if (!db) return { kind: "no_db" as const };
-    const row = await getApprovalById(db, id);
+    const row = await loadRow(id);
     if (!row) return { kind: "not_found" as const };
     const method = row.method === "POST" ? "POST" : "GET";
-    const vet402Record = await loadApprovalVet402Record(db, row.listingUrl, method);
+    const vet402Record = await loadApprovalVet402Record(db, row.listingUrl, method, row.network === APPROVAL_BASE.caip2 ? undefined : row.network);
     return { kind: "ok" as const, db, row, method, vet402Record };
   });
   if (isRecordsUnread(loaded)) {
@@ -57,6 +69,9 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
   const vet402RecordUnread = false;
 
   const actionToken = row.status === "pending" ? await issueApprovalActionToken(db, id) : null;
+  const chainLabel = chainLabelOf(row.network);
+  // The /check page has no chain filter and reads the Base listing first, so another chain gets the record page of its own listing.
+  const recordHref = row.network === APPROVAL_BASE.caip2 ? `/check?url=${encodeURIComponent(row.listingUrl)}` : (vet402Record?.record_path ?? null);
   const eip3009Nonce = row.eip3009Nonce ?? null;
 
   const serverNowMs = new Date().getTime();
@@ -128,7 +143,7 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
             <dd className="break-all">{row.payTo}</dd>
           </div>
           <div>
-            <dt className="font-medium">Amount (USDC on Base)</dt>
+            <dt className="font-medium">{`Amount (USDC on ${chainLabel})`}</dt>
             <dd>
               {amountUsd} USDC ({row.amount} base units)
             </dd>
@@ -138,14 +153,17 @@ export default async function ApprovePage({ params }: { params: Promise<{ id: st
             <dd>{row.expiresAt.toISOString()}</dd>
           </div>
         </dl>
-        <p className="doc-p mt-4">
-          <Link href={`/check?url=${encodeURIComponent(row.listingUrl)}`} className="link">
-            Open the vet402 check result
-          </Link>{" "}
-          for delivery history and verified terms.
-        </p>
+        {recordHref ? (
+          <p className="doc-p mt-4">
+            <Link href={recordHref} className="link">
+              Open the vet402 check result
+            </Link>{" "}
+            for delivery history and verified terms.
+          </p>
+        ) : null}
         <ApproveWallet
           id={row.id}
+          network={row.network}
           payTo={row.payTo}
           amount={row.amount}
           status={row.status}

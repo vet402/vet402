@@ -11,6 +11,8 @@
 // MetaMask の本番の拡張が Base（0x2105）で配る委任先も、下の1つだけ。
 // ============================================================
 
+import { APPROVAL_BASE, type ApprovalChain } from "./networks";
+
 export type KnownDelegate = {
   address: `0x${string}`;
   name: string;
@@ -21,6 +23,7 @@ export type KnownDelegate = {
   readOn: string;
 };
 
+/** Base で確かめた委任先。 */
 export const KNOWN_DELEGATES: readonly KnownDelegate[] = [
   {
     address: "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B",
@@ -41,6 +44,12 @@ export const KNOWN_DELEGATES: readonly KnownDelegate[] = [
   },
 ];
 
-export function isKnownDelegate(address: string): boolean {
-  return KNOWN_DELEGATES.some((d) => d.address.toLowerCase() === address.toLowerCase());
+/**
+ * 網ごとの表。同じ住所でも、網が違えばコードは別の物でありうる（MetaMask の委任先のコードの指紋は、Base と Celo で違う）。
+ * Celo は、上の条件3（持ち主の鍵の署名を認める）を Celo の USDC でまだ確かめていないので空。委任のある財布は、確かめて足すまで止める。
+ */
+const DELEGATES_BY_CHAIN: Readonly<Record<string, readonly KnownDelegate[]>> = { [APPROVAL_BASE.caip2]: KNOWN_DELEGATES };
+
+export function isKnownDelegate(address: string, chain: ApprovalChain = APPROVAL_BASE): boolean {
+  return (DELEGATES_BY_CHAIN[chain.caip2] ?? []).some((d) => d.address.toLowerCase() === address.toLowerCase());
 }

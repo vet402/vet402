@@ -183,6 +183,7 @@ import {
   METHOD_URL,
   OUTPUT_TEXT,
   recordUrlOf,
+  REQUEST_APPROVAL_DESCRIPTION_WITH_CELO,
   SITE,
   sellerUrlOf,
   TOOL_EMPTY_HINT,
@@ -217,6 +218,7 @@ import {
 } from "@/lib/receipts/purchase-receipt-store";
 import { PURCHASE_RECEIPT_DOCS, PURCHASE_RECEIPT_JWKS_URL } from "@/lib/receipts/purchase-receipt-public";
 import { requestPaymentApproval, USER_CAP_REFUSAL } from "@/lib/approve/request";
+import { approvalCeloEnabled } from "@/lib/approve/config";
 import { requestApprovalFromQuery } from "@/lib/approve/from-query";
 import type { UserApprovalCap } from "@/lib/approve/user-cap";
 import { getPaymentApproval } from "@/lib/approve/get";
@@ -2408,7 +2410,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
     TOOL_NAMES.requestPaymentApproval,
     {
       title: TOOL_TEXT.request_payment_approval.title,
-      description: TOOL_TEXT.request_payment_approval.description,
+      description: approvalCeloEnabled() ? REQUEST_APPROVAL_DESCRIPTION_WITH_CELO : TOOL_TEXT.request_payment_approval.description,
       inputSchema: requestPaymentApprovalInput,
       outputSchema: requestPaymentApprovalOutput,
       annotations: {
@@ -2444,7 +2446,7 @@ export function registerVet402Tools(rawServer: McpServer, deps: McpDeps, state: 
               user_cap: userCap,
             },
             {
-              find: (q) => findSellers(deps, { query: q }),
+              find: (q, pay) => findSellers(deps, { query: q, ...pay }),
               // network・method の断りは find と DB より前（from-query.ts）。DB は候補を試すときに初めて要る。
               request: (input) => {
                 const db = getDb();

@@ -11,8 +11,9 @@
 //         前の署名を一度も外へ渡しておらず、この先も渡さない時だけ（tests/approve-next-action.test.ts が全部の組を見る）。
 // ============================================================
 import { assertReasonCode, type NextActionV1 } from "@/lib/discovery/next-action";
-import { APPROVAL_NEXT_TEXT } from "@/lib/mcp/text";
+import { APPROVAL_NEXT_TEXT, approvalNextTextOn } from "@/lib/mcp/text";
 import type { ApprovalAuthorizationUse } from "./authorization-use";
+import { APPROVAL_BASE, approvalChainFor } from "./networks";
 
 /** 承認の期限 15 分を待ち続けても 30 回で済み、鍵なしの 1 日の枠（100 回）を使い切らない間隔。 */
 export const APPROVAL_POLL_SECONDS = 30;
@@ -71,13 +72,19 @@ export type ApprovalSituation =
   | { kind: "header_withheld" }
   | ApprovalAuthorizationUse;
 
-export function nextAfterGetApproval(
-  row: { id: string; listingUrl: string; method: string; payerAddress: string | null },
-  situation: ApprovalSituation,
-): ApprovalNextFields {
+type NextRow = { id: string; listingUrl: string; method: string; network: string; payerAddress: string | null };
+
+export function nextAfterGetApproval(row: NextRow, situation: ApprovalSituation): ApprovalNextFields {
+  const answer = nextFor(row, situation);
+  if (row.network === APPROVAL_BASE.caip2) return answer;
+  return { ...answer, next_step: approvalNextTextOn(answer.next_step, approvalChainFor(row.network)?.label ?? row.network) };
+}
+
+function nextFor(row: NextRow, situation: ApprovalSituation): ApprovalNextFields {
   const poll = { id: row.id };
   const token = ["retrieval_token"];
-  const again = { url: row.listingUrl, method: row.method };
+  // 省略は Base なので、Base の行には足さない。ほかの網は必ず名乗る（無いと、作り直しが Base の承認になる）。
+  const again = { url: row.listingUrl, method: row.method, ...(row.network === APPROVAL_BASE.caip2 ? {} : { network: row.network }) };
   const afterPay = { ...again, ...(row.payerAddress ? { payer: row.payerAddress } : {}) };
   switch (situation.kind) {
     case "pending":

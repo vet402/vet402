@@ -27,7 +27,7 @@ export const APPROVAL_HANDOUT_MIN_REMAINING_SEC = 60;
 /** 402 の accept を書かれたまま持つ時の上限（UTF-8 のバイト）。base64 にしても、多くのサーバーのヘッダの上限 8 KB に入る。 */
 export const APPROVAL_ACCEPT_MAX_BYTES = 4_096;
 
-/** 承認フローが扱うチェーン（ブラウザは Base USDC の EIP-3009 のみ）。 */
+/** network を省いた承認の網。扱う網の表は networks.ts。 */
 export const APPROVAL_NETWORK = BASE_CAIP2;
 
 export const APPROVE_PAGE_BASE = "https://vet402.com/approve";

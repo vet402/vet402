@@ -8,6 +8,8 @@ import { resolve } from "@/lib/resolve/lookup";
 type Db = NodePgDatabase<typeof schema>;
 
 export type ApprovalVet402Record = {
+  /** 読んだ出品の記録のページ。 */
+  record_path: string;
   delivered: number;
   last_delivered_at: string | null;
   receipts: { purchase_id: string; receipt_sha256: string; href: string }[];
@@ -17,8 +19,10 @@ export async function loadApprovalVet402Record(
   db: Db,
   listingUrl: string,
   method: "GET" | "POST",
+  /** Base 以外の承認の時だけ渡す。渡さないと resolve は Base の出品を先に取り、別の網の記録を出す。 */
+  network?: string,
 ): Promise<ApprovalVet402Record | null> {
-  const found = await resolve(listingUrl, { method });
+  const found = await resolve(listingUrl, { method, ...(network ? { network } : {}) });
   const endpoint = found.resource;
   if (!endpoint) return null;
 
@@ -42,6 +46,7 @@ export async function loadApprovalVet402Record(
         }));
 
   return {
+    record_path: `/observatory/e/${endpoint.observatory_id}`,
     delivered: facts.l1.n_delivered,
     last_delivered_at: decision.evidence_age?.last_delivered_at ?? null,
     receipts,

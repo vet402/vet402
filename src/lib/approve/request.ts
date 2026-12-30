@@ -5,10 +5,13 @@ type Db = NodePgDatabase<typeof schema>;
 import { diagnoseLive } from "@/lib/diagnose/diagnose";
 import type { CheckSellerDeps, CheckSellerFn } from "@/lib/mcp/check-seller-deps";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
+import { approvalChainClient } from "./chain-client";
+import { approvalCeloEnabled } from "./config";
 import { APPROVAL_ACCEPT_MAX_BYTES, APPROVAL_NETWORK, APPROVE_PAGE_BASE } from "./constants";
+import { APPROVAL_BASE, APPROVAL_CELO, approvalChainFor, type ApprovalChain } from "./networks";
 import { nextAfterApprovalRequest, type ApprovalNextFields } from "./next-action";
 import { expiresAtFrom, insertApprovalRequest, mintApprovalInsertSecrets, newApprovalId } from "./store";
-import { acceptedForHeader, pickBasePayable, termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
+import { acceptedForHeader, pickApprovalPayable, termsFromLiveAndCheck, withinOptionalMaxUsd } from "./terms";
 import { pinnedAssetFor, usdAtomic } from "@/lib/diagnose/assets";
 import { withinUserApprovalCap, type UserApprovalCap } from "./user-cap";
 
@@ -59,24 +62,31 @@ export type RequestApprovalIo = {
 
 const DEFAULT_IO: RequestApprovalIo = { readLive: diagnoseLive, insert: insertApprovalRequest };
 
-/** network の入力が Base 以外・読めないときの断り（url の道と query の道で同じ物を使う）。通すときは null。 */
-export function approvalNetworkRefusal(
+/**
+ * 新しい承認を開いてよい網（url の道と query の道で同じ物を使う）。読めない・扱わない網は断り。
+ * 旗を見るのはここだけ。旗が切れていれば、Celo は今までと同じ文で断る。
+ */
+export function approvalNetworkOf(
   network: string | undefined,
-): { ok: false; refused: true; reason: string; codes: string[] } | null {
+): { ok: true; chain: ApprovalChain } | { ok: false; refused: true; reason: string; codes: string[] } {
   const parsedNet = parseListingNetworkQuery(network ?? null);
   if (!parsedNet.ok) {
     return { ok: false, refused: true, reason: "Unrecognized network filter.", codes: ["invalid_network"] };
   }
   const pickNetwork = parsedNet.pickOpts.network ?? APPROVAL_NETWORK;
-  if (pickNetwork !== APPROVAL_NETWORK) {
+  const chain = approvalChainFor(pickNetwork);
+  const celoOn = approvalCeloEnabled();
+  if (!chain || (chain.caip2 !== APPROVAL_BASE.caip2 && !celoOn)) {
     return {
       ok: false,
       refused: true,
-      reason: "Payment approval is supported only on Base (eip155:8453) USDC EIP-3009.",
+      reason: celoOn
+        ? `Payment approval takes USDC (EIP-3009) on Base (${APPROVAL_BASE.caip2}) or Celo (${APPROVAL_CELO.caip2}).`
+        : "Payment approval is supported only on Base (eip155:8453) USDC EIP-3009.",
       codes: ["unsupported_network"],
     };
   }
-  return null;
+  return { ok: true, chain };
 }
 
 function methodOf(method: string | undefined): "GET" | "POST" {
@@ -95,10 +105,12 @@ export async function requestPaymentApproval(
   const url = input.url.trim();
   const method = methodOf(input.method);
   const parsedNet = parseListingNetworkQuery(input.network ?? null);
-  const netRefusal = approvalNetworkRefusal(input.network);
-  if (netRefusal || !parsedNet.ok) {
-    return netRefusal ?? { ok: false, refused: true, reason: "Unrecognized network filter.", codes: ["invalid_network"] };
-  }
+  const net = approvalNetworkOf(input.network);
+  if (!net.ok) return net;
+  if (!parsedNet.ok) return { ok: false, refused: true, reason: "Unrecognized network filter.", codes: ["invalid_network"] };
+  const { chain } = net;
+  // Celo の RPC が無いなら、誰も承認できない頁を開かない（例外で止まる）。
+  if (chain.caip2 !== APPROVAL_BASE.caip2) approvalChainClient(chain);
 
   const seller = await runCheckSeller(deps, {
     url,
@@ -114,34 +126,34 @@ export async function requestPaymentApproval(
     return {
       ok: false,
       refused: true,
-      reason: "Live 402 did not yield payable Base USDC terms.",
+      reason: `Live 402 did not yield payable ${chain.label} USDC terms.`,
       codes: ["live_402_not_payable"],
     };
   }
 
-  const baseTerms = pickBasePayable(live.payableAccepts);
-  if (!baseTerms) {
+  const payable = pickApprovalPayable(live.payableAccepts, chain);
+  if (!payable) {
     return {
       ok: false,
       refused: true,
-      reason: "Live 402 has no Base USDC accept at the verified price.",
-      codes: ["no_base_accept"],
+      reason: `Live 402 has no ${chain.label} USDC accept at the verified price.`,
+      codes: [chain.noAcceptCode],
     };
   }
 
-  const { accept, x402Version } = baseTerms;
+  const { accept, x402Version } = payable;
 
   const terms = termsFromLiveAndCheck(seller, accept, x402Version, null);
   if ("reason" in terms) {
     return { ok: false, refused: true, reason: terms.reason, codes: terms.codes };
   }
 
-  const accepted = acceptedForHeader(baseTerms);
+  const accepted = acceptedForHeader(payable);
   if (!accepted) {
     return {
       ok: false,
       refused: true,
-      reason: `The Base USDC accept in the live 402 cannot be sent back to this seller in a payment header. It is larger than ${APPROVAL_ACCEPT_MAX_BYTES} bytes or has characters vet402 cannot store.`,
+      reason: `The ${chain.label} USDC accept in the live 402 cannot be sent back to this seller in a payment header. It is larger than ${APPROVAL_ACCEPT_MAX_BYTES} bytes or has characters vet402 cannot store.`,
       codes: ["accept_not_returnable"],
     };
   }

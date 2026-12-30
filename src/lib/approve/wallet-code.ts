@@ -18,9 +18,9 @@
 // お金の流れ（誰に・いくら・どのチェーン）は変えない。止める方向だけ。
 // ============================================================
 import { getAddress, type Address } from "viem";
-import { getPublicClient } from "@/lib/chain/client";
-import { BASE_CHAIN_ID } from "@/lib/chain/config";
+import { approvalChainClient } from "./chain-client";
 import { isKnownDelegate } from "./known-delegates";
+import { APPROVAL_BASE, type ApprovalChain } from "./networks";
 
 /** EIP-7702 の委任の印（0xef0100 の後に委任先の 20 バイト）。 */
 export const EIP7702_DELEGATION_PREFIX = "0xef0100";
@@ -34,6 +34,8 @@ export function delegateOf(code: string): Address | null {
 export type WalletCodeKind = "eoa" | "eip7702_delegated" | "contract";
 
 export type WalletCodeReader = (address: Address) => Promise<string | undefined | null>;
+/** chain は承認の行の網。別の網のコードを読むと、この網では委任のある財布を EOA と呼びうる。 */
+export type ApprovalCodeReader = (address: Address, chain: ApprovalChain) => Promise<string | undefined | null>;
 
 export type ApprovalWalletCheck =
   /** delegated は、表にある委任先に委任している財布。署名の後に USDC へ聞く（handle-sign.ts）。 */
@@ -58,34 +60,49 @@ export function classifyWalletCode(code: string | undefined): WalletCodeKind {
   return "contract";
 }
 
-export async function checkApprovalWallet(address: string, readCode: WalletCodeReader): Promise<ApprovalWalletCheck> {
+/** 止めた理由の文。Base は上の文のまま。Celo の表は空なので、「MetaMask の委任先は表にある」と言わない。 */
+function stopped(code: keyof typeof WALLET_CHECK_REASON, chain: ApprovalChain): Extract<ApprovalWalletCheck, { ok: false }> {
+  if (chain.caip2 === APPROVAL_BASE.caip2) return { ok: false, code, reason: WALLET_CHECK_REASON[code] };
+  const reason = {
+    eip7702_delegated_wallet: `This wallet has an EIP-7702 delegation on ${chain.label}. vet402 has no delegation contract on its list for ${chain.label}, so it stops before signing. Use a wallet without a delegation on ${chain.label}.`,
+    contract_wallet: WALLET_CHECK_REASON.contract_wallet,
+    wallet_code_unreadable: `vet402 could not read this wallet's code on ${chain.label}, so it stops before signing. Try again in a minute.`,
+  }[code];
+  return { ok: false, code, reason };
+}
+
+/** chain を省いたら Base。承認の行を扱う呼び手は、行の網を必ず渡す。 */
+export async function checkApprovalWallet(address: string, readCode: ApprovalCodeReader, chain: ApprovalChain = APPROVAL_BASE): Promise<ApprovalWalletCheck> {
   let addr: Address;
   try {
     addr = getAddress(address);
   } catch {
-    return { ok: false, code: "wallet_code_unreadable", reason: WALLET_CHECK_REASON.wallet_code_unreadable };
+    return stopped("wallet_code_unreadable", chain);
   }
   let code: string | undefined | null;
   try {
-    code = await readCode(addr);
+    code = await readCode(addr, chain);
   } catch {
-    return { ok: false, code: "wallet_code_unreadable", reason: WALLET_CHECK_REASON.wallet_code_unreadable };
+    return stopped("wallet_code_unreadable", chain);
   }
   // RPC の result: null は「コードが無い」ではなく「読めなかった」。EOA と呼ばずに止める。
   if (code === null || (code !== undefined && !/^0x[0-9a-fA-F]*$/.test(code))) {
-    return { ok: false, code: "wallet_code_unreadable", reason: WALLET_CHECK_REASON.wallet_code_unreadable };
+    return stopped("wallet_code_unreadable", chain);
   }
   const kind = classifyWalletCode(code);
   if (kind === "eoa") return { ok: true, delegated: false };
   const delegate = delegateOf(code ?? "");
-  if (delegate && isKnownDelegate(delegate)) return { ok: true, delegated: true };
+  if (delegate && isKnownDelegate(delegate, chain)) return { ok: true, delegated: true };
   if (kind === "eip7702_delegated") {
-    return { ok: false, code: "eip7702_delegated_wallet", reason: WALLET_CHECK_REASON.eip7702_delegated_wallet };
+    return stopped("eip7702_delegated_wallet", chain);
   }
-  return { ok: false, code: "contract_wallet", reason: WALLET_CHECK_REASON.contract_wallet };
+  return stopped("contract_wallet", chain);
 }
 
-/** 本番の読み手: Base の RPC で eth_getCode（latest）。 */
-export const readBaseWalletCode: WalletCodeReader = async (address) => {
-  return getPublicClient(BASE_CHAIN_ID).getCode({ address, blockTag: "latest" });
+/** 本番の読み手: 行の網の RPC で eth_getCode（latest）。 */
+export const readApprovalWalletCode: ApprovalCodeReader = async (address, chain) => {
+  return approvalChainClient(chain).getCode({ address, blockTag: "latest" });
 };
+
+/** Base に決めた形（src/lib/x402/next-step.ts が使う）。 */
+export const readBaseWalletCode: WalletCodeReader = (address) => readApprovalWalletCode(address, APPROVAL_BASE);

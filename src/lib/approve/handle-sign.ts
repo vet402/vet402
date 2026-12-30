@@ -8,13 +8,14 @@ import { approveWithSignature, getApprovalById } from "./store";
 import { getAddress } from "viem";
 import { approvalAuthorizationRanOut, canonicalUsdcSignature, parseApprovalSignBody, verifyApprovalSignature } from "./verify-signature";
 import type { UsdcAnswer, UsdcAnswerReader } from "./usdc-accepts";
+import { approvalChainFor } from "./networks";
 import { withDeadline } from "@/lib/util/deadline";
-import { checkApprovalWallet, type WalletCodeReader } from "./wallet-code";
+import { checkApprovalWallet, type ApprovalCodeReader } from "./wallet-code";
 
 export type ApprovalSignDeps = {
-  /** 署名した財布のコードを Base で読む（表に無い委任先とコントラクトの財布を止める）。 */
-  readWalletCode: WalletCodeReader;
-  /** 委任のある財布の署名を、Base の USDC が受けるかを聞く。渡し忘れたら「聞けなかった」と同じに扱う（通さない）。 */
+  /** 署名した財布のコードを、行の網で読む（表に無い委任先とコントラクトの財布を止める）。 */
+  readWalletCode: ApprovalCodeReader;
+  /** 委任のある財布の署名を、行の網の USDC が受けるかを聞く。渡し忘れたら「聞けなかった」と同じに扱う（通さない）。 */
   readUsdcAnswer?: UsdcAnswerReader;
 };
 
@@ -57,11 +58,12 @@ export async function handleApprovalSign(
     nowSec,
   );
   const signature = canonicalUsdcSignature(parsed.signature);
-  if (!ok || !signature) return { status: 400, code: "signature_mismatch" };
+  const chain = approvalChainFor(row.network);
+  if (!ok || !signature || !chain) return { status: 400, code: "signature_mismatch" };
 
   // 画面は署名の前に同じ確認をする（wallet-check）。ここは画面を通らない POST への最後の関門。
   // 読めないときも止める（理由は wallet-code.ts）。
-  const wallet = await checkApprovalWallet(parsed.authorization.from, deps.readWalletCode);
+  const wallet = await checkApprovalWallet(parsed.authorization.from, deps.readWalletCode, chain);
   if (!wallet.ok) {
     return { status: wallet.code === "wallet_code_unreadable" ? 503 : 422, code: wallet.code };
   }
@@ -71,11 +73,11 @@ export async function handleApprovalSign(
 
   if (wallet.delegated) {
     const answer = deps.readUsdcAnswer
-      ? await withDeadline(deps.readUsdcAnswer(authorization, signature), USDC_ANSWER_BUDGET_MS, "approval_usdc_answer").catch(() => "unreadable" as const)
+      ? await withDeadline(deps.readUsdcAnswer(authorization, signature, chain), USDC_ANSWER_BUDGET_MS, "approval_usdc_answer").catch(() => "unreadable" as const)
       : "unreadable";
     if (answer !== "accepted") return USDC_STOP[answer];
     // 聞いている間に委任が替わっていたら、その答えは今の財布の物ではない。もう一度コードを読む。
-    const still = await checkApprovalWallet(authorization.from, deps.readWalletCode);
+    const still = await checkApprovalWallet(authorization.from, deps.readWalletCode, chain);
     if (!still.ok) return { status: still.code === "wallet_code_unreadable" ? 503 : 422, code: still.code };
   }
 
