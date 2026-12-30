@@ -68,7 +68,7 @@ function bashBlocks(text: string): string[] {
 }
 
 function vet402SubcommandFromBlock(block: string): string | null {
-  const m = block.match(/npx(?:\s+-y)?\s+vet402(?:@[\d.]+)?\s+([a-z]+)/);
+  const m = block.match(/npx(?:\s+-y)?\s+vet402(?:@[A-Za-z0-9.]+)?\s+([A-Za-z][A-Za-z0-9-]*)/);
   return m ? m[1]! : null;
 }
 
@@ -81,10 +81,10 @@ function toolCallsInSection(text: string): { tool: string; args: string[] }[] {
   const out: { tool: string; args: string[] }[] = [];
   for (const m of text.matchAll(/```json\n([\s\S]*?)```/g)) {
     const body = m[1]!;
-    const name = /"name":\s*"([a-z][a-z0-9_]*)"/.exec(body)?.[1];
+    const name = /"name":\s*"([A-Za-z][A-Za-z0-9_]*)"/.exec(body)?.[1];
     if (!name) continue;
     const argsBlock = /"arguments":\s*\{([^}]*)\}/s.exec(body)?.[1] ?? "";
-    const args = [...argsBlock.matchAll(/"([a-z_][a-z0-9_]*)":/g)].map((x) => x[1]!);
+    const args = [...argsBlock.matchAll(/"([A-Za-z_][A-Za-z0-9_]*)":/g)].map((x) => x[1]!);
     out.push({ tool: name, args });
   }
   return out;
@@ -99,15 +99,33 @@ const FIRST_LIMITS = (() => {
   return { perPayment: nums[0]!, perDay: nums[1]! };
 })();
 
-test("vet402 README Q&A: CLI subcommands and REST paths exist; setup limits match FIRST_LIMITS", () => {
+function assertVet402Commands(text: string): void {
   const cli = vet402CliSubcommands();
-  assert.ok(cli.has("check") && cli.has("lint") && cli.has("setup"), "cli.ts subcommands");
-  for (const block of bashBlocks(vet402Qa)) {
-    const sub = vet402SubcommandFromBlock(block);
-    if (sub) assert.ok(cli.has(sub), `README CLI subcommand ${sub}`);
-    const path = curlApiPath(block);
-    if (path) assert.ok(OPENAPI.includes(`${path}:`), `openapi path ${path}`);
+  const blocks = bashBlocks(text);
+  const subs = blocks.map(vet402SubcommandFromBlock).filter((x): x is string => x !== null);
+  for (const sub of subs) assert.ok(cli.has(sub), `README CLI subcommand ${sub}`);
+  assert.deepEqual(subs, ["check", "setup", "lint"]);
+  const paths = blocks.map(curlApiPath).filter((x): x is string => x !== null);
+  assert.deepEqual(paths, ["/api/v1/find", "/api/v1/after-pay"]);
+  for (const path of paths) assert.ok(OPENAPI.includes(`${path}:`), `openapi path ${path}`);
+}
+
+function assertMcpCalls(text: string): void {
+  const tools = mcpRegisteredTools();
+  assert.ok(tools.size >= 12, "registered tools");
+  const calls = toolCallsInSection(text);
+  assert.equal(calls.length, (text.match(/```json/g) ?? []).length, "every JSON block is a tool call");
+  assert.ok(calls.length >= 3 && calls.length <= 5, "tool examples count");
+  for (const { tool, args } of calls) {
+    assert.ok(tools.has(tool), `tool ${tool}`);
+    for (const a of args) assert.ok(tools.get(tool)!.has(a), `${tool} arg ${a}`);
   }
+}
+
+test("vet402 README Q&A: CLI subcommands and REST paths exist; setup limits match FIRST_LIMITS", () => {
+  assertVet402Commands(vet402Qa);
+  const mcpLimits = `\`$${FIRST_LIMITS.perPayment}\` per payment and \`$${FIRST_LIMITS.perDay}\` per 24 hours`;
+  assert.ok(mcpQa.includes(mcpLimits), "mcp-server README limits");
   assert.ok(vet402Qa.includes(`$${FIRST_LIMITS.perPayment} per payment, $${FIRST_LIMITS.perDay} per 24 hours`));
   assert.match(vet402Qa, /### Is this x402 API safe to pay\?/);
   assert.match(vet402Qa, /### How do I cap what Claude or Cursor can spend on x402 APIs\?/);
@@ -117,15 +135,7 @@ test("vet402 README Q&A: CLI subcommands and REST paths exist; setup limits matc
 });
 
 test("mcp-server README Q&A: tool names and argument keys are registered", () => {
-  const tools = mcpRegisteredTools();
-  assert.ok(tools.size >= 12, "registered tools");
-  const calls = toolCallsInSection(mcpQa);
-  assert.ok(calls.length >= 3 && calls.length <= 5, "tool examples count");
-  for (const { tool, args } of calls) {
-    assert.ok(tools.has(tool), `tool ${tool}`);
-    const allowed = tools.get(tool)!;
-    for (const a of args) assert.ok(allowed.has(a), `${tool} arg ${a}`);
-  }
+  assertMcpCalls(mcpQa);
 });
 
 test("the answer about a payment with no content never shows a tool call that pays", () => {
@@ -145,18 +155,23 @@ test("sdk README: quick example before Install uses pay and maxUsd", () => {
 });
 
 test("mutation: a wrong vet402 CLI subcommand is rejected", () => {
-  const cli = vet402CliSubcommands();
-  const tampered = vet402Qa.replace("npx vet402 check", "npx vet402 checK");
-  for (const block of bashBlocks(tampered)) {
-    const sub = vet402SubcommandFromBlock(block);
-    if (sub?.includes("checK")) assert.ok(!cli.has(sub));
+  const changes = [
+    ["npx vet402 check https", "npx vet402 checK https"],
+    ["vet402@latest setup --dry-run", "vet402@latest setuo --dry-run"],
+  ] as const;
+  for (const [from, to] of changes) {
+    assert.ok(vet402Qa.includes(from), from);
+    assert.throws(() => assertVet402Commands(vet402Qa.replace(from, to)), /README CLI subcommand (checK|setuo)/);
   }
 });
 
-test("mutation: a wrong MCP tool name is rejected", () => {
-  const tools = mcpRegisteredTools();
-  const tampered = mcpQa.replace('"name": "check_resource_decision"', '"name": "check_resource_decisioN"');
-  for (const { tool } of toolCallsInSection(tampered)) {
-    if (tool === "check_resource_decisioN") assert.ok(!tools.has(tool));
+test("mutation: a wrong MCP tool or argument name is rejected", () => {
+  const changes = [
+    ['"name": "check_resource_decision"', '"name": "check_resource_decisioN"'],
+    ['"mode": "quote"', '"modE": "quote"'],
+  ] as const;
+  for (const [from, to] of changes) {
+    assert.ok(mcpQa.includes(from), from);
+    assert.throws(() => assertMcpCalls(mcpQa.replace(from, to)), /(tool check_resource_decisioN|arg modE)/);
   }
 });
