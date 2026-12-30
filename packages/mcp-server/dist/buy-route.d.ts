@@ -47,6 +47,8 @@ export type PayReading = {
     state: "paid" | "may_have_paid" | "ask";
     /** Set when this call signed: the order that has to be read as "returned" before the money counts as back. */
     signedOrder: string | null;
+    /** Null when the answer does not say it. */
+    signedNow: boolean | null;
     /** `resume_only` found nothing to receive. */
     nothingToResume: boolean;
 };
@@ -54,6 +56,14 @@ export type PayReading = {
 export declare function readProtectPay(raw: unknown): PayReading;
 /** What to tell the caller after `protect_pay`. `order` and `earlier` were read after its answer. */
 export declare function stateAfterProtectPay(pay: PayReading, order: OrderReading, earlier: ToolPaymentState): ToolPaymentState;
+/**
+ * How the summary starts, and what was spent, when the caller asked to buy something again and this call signed nothing.
+ * `payment_state` can then be "paid" for the earlier purchase, and that must not read as a second one.
+ */
+export declare function nothingBoughtAgain(buyAgain: string | null, signedNow: boolean | null): {
+    summaryStart: string;
+    spentUsd: 0;
+} | null;
 /** Agreed with Protect on 2026-12-30. All four have to hold. */
 export type ProtectNeverUsedFacts = {
     /** The spend ledger is on and was read. */
@@ -78,8 +88,8 @@ export type BuyFacts = {
     /** Protect pays from the wallet of this server. True when Protect was never used. */
     sameWallet: boolean;
     order: OrderReading;
-    /** `protect_order` was read again after the content of another order at this seller was asked for. */
-    orderReadAgain: boolean;
+    /** The order and the records were read again after `resume_other` or `resume_and_read`. It happens once in one purchase. */
+    readAgain: boolean;
     /** The `payment_info_hash` of an earlier answer, when the caller wants to buy that again. */
     buyAgain: string | null;
     /** What `earlierPaymentState` says of this request. Leave it "may_have_paid" when that could not be read. */
@@ -92,10 +102,13 @@ export type BuyFacts = {
     refund: "preferred" | "required" | "not_needed";
 };
 /**
- * `resume`: ask `protect_pay` with `resume_only` for the content of this order. `resume_other`: the same for the order in
- * `order.other`, then read `protect_order` once more and decide again with `orderReadAgain`. Neither one buys.
+ * The three that resume call `protect_pay` with `resume_only`, and buy nothing.
+ * - `resume`: for the content of the order that was asked for. It goes to the caller.
+ * - `resume_other`: for an order that stands in the way, in `order.other` or at the same URL without a body and headers.
+ *   Its content is not what was asked for. Then read `protect_order` and the records again and decide with `readAgain`.
+ * - `resume_and_read`: Protect closes the ledger row of an order that is over. Then read and decide in the same way.
  */
-export type BuyAction = "protect" | "direct" | "resume" | "resume_other" | "stop";
+export type BuyAction = "protect" | "direct" | "resume" | "resume_other" | "resume_and_read" | "stop";
 export type BuyRouteRule = {
     id: string;
     when: (f: BuyFacts) => boolean;

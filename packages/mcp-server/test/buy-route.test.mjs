@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BUY_ROUTE_RULES, ORDER_UNREAD, QUOTE_UNCLEAR, chooseBuyRoute, protectNeverUsed, readProtectOrder, readProtectPay, readProtectQuote, readingsWithoutProtect,
-  stateAfterProtectPay,
+  nothingBoughtAgain, stateAfterProtectPay,
 } from "../dist/buy-route.js";
 import { earlierPaymentState } from "../dist/earlier-payment.js";
 import { createFileSpendLedger } from "../../sdk/dist/file-spend-ledger.js";
@@ -35,7 +35,7 @@ const QUOTES = [
   ["?", readProtectQuote(quoteNo("a_new_reason"), 1)],
 ];
 const AXES = {
-  ledger: ["ok", "off", "unreadable"], walletReady: [true, false], sameWallet: [true, false], orderReadAgain: [false, true],
+  ledger: ["ok", "off", "unreadable"], walletReady: [true, false], sameWallet: [true, false], readAgain: [false, true],
   buyAgain: [null, HASH, OTHER_HASH], earlier: ["not_paid", "may_have_paid", "paid"], verdict: ["allow", "warn", "no_record", "block", "not_checked", undefined],
   needsBodyOrHeaders: [false, true], refund: ["preferred", "required", "not_needed", undefined],
 };
@@ -53,14 +53,17 @@ function expected({ o, q, f }) {
   const known = o === "paid" || f.earlier === "paid" ? "paid" : o === "open" || o === "unread" || f.earlier === "may_have_paid" ? "may_have_paid" : "not_paid";
   if (f.ledger !== "ok" || !f.walletReady) return ["stop", "ledger_or_wallet", known];
   if (o === "unread" || !f.sameWallet) return ["stop", "order_unread", "may_have_paid"];
+  if (f.needsBodyOrHeaders && ["open", "paid", "returned"].includes(o)) return [o === "open" && !f.readAgain ? "resume_other" : "stop", "order_of_plain_request", known];
   if (o === "open") return ["resume", "order_open", "answer"];
-  if (o === "open elsewhere") return [f.orderReadAgain ? "stop" : "resume_other", "order_open", known];
+  if (o === "open elsewhere") return [f.readAgain ? "stop" : "resume_other", "order_open", known];
   if (o === "paid" && f.buyAgain !== HASH) return ["resume", "already_paid", "paid"];
   if (o === "returned" && f.buyAgain !== HASH) return ["resume", "money_came_back", known];
+  if (f.earlier !== "not_paid" && o !== "none" && !f.readAgain) return ["resume_and_read", "again_after_reading", known];
   if (f.earlier !== "not_paid") return ["stop", "earlier_payment", known];
   if (!["allow", "warn", "no_record"].includes(f.verdict)) return ["stop", "verdict", known];
-  if (q === "ok" && !f.needsBodyOrHeaders) return ["protect", "protect", "answer"];
   const unclear = q === "?" || q === "order_open";
+  if (o === "none" && f.buyAgain !== null) return ["stop", "again_without_record", unclear ? "may_have_paid" : known];
+  if (q === "ok" && !f.needsBodyOrHeaders) return ["protect", "protect", "answer"];
   if (f.refund === "required" || f.refund === undefined) return ["stop", "refund_required", unclear ? "may_have_paid" : known];
   if (unclear) return ["stop", "quote_unclear", "may_have_paid"];
   if (q === "unreadable" && f.refund === "preferred") return ["stop", "refund_unknown", known];
@@ -83,14 +86,14 @@ test("every combination gets the action, the row and the payment_state of the de
 });
 
 test("each row is needed: without it, some combination is decided another way", () => {
-  assert.equal(BUY_ROUTE_RULES.length, 13);
+  assert.equal(BUY_ROUTE_RULES.length, 16);
   for (const row of BUY_ROUTE_RULES) assert.notEqual(firstWrong(BUY_ROUTE_RULES.filter((r) => r !== row)), null, `${row.id} can be removed`);
 });
 
 test("over all combinations: a row always decides, and not_paid and the direct way need clean records", () => {
   let n = 0;
-  const wrong = { noRow: 0, notPaid: 0, direct: 0, protect: 0 };
-  const seen = { not_paid: 0, direct: 0, protect: 0 };
+  const wrong = { noRow: 0, notPaid: 0, direct: 0, protect: 0, readTwice: 0, otherContent: 0 };
+  const seen = { not_paid: 0, direct: 0, protect: 0, resume: 0, resume_other: 0, resume_and_read: 0 };
   const reasons = new Set();
   // Rows after "verdict" are the ones that go by the quote.
   const goesByQuote = new Set(BUY_ROUTE_RULES.slice(BUY_ROUTE_RULES.findIndex((r) => r.id === "verdict") + 1).map((r) => r.id));
@@ -105,24 +108,31 @@ test("over all combinations: a row always decides, and not_paid and the direct w
       if (!["none", "returned", "open elsewhere"].includes(o) || f.earlier !== "not_paid" || quoteOpen) wrong.notPaid += 1;
     }
     const mayBuy = f.ledger === "ok" && f.walletReady && f.sameWallet && f.earlier === "not_paid" && ["allow", "warn", "no_record"].includes(f.verdict);
+    if (d.act.startsWith("resume")) {
+      seen[d.act] += 1;
+      if (d.act !== "resume" && f.readAgain) wrong.readTwice += 1;
+      // The content that `resume` brings goes to the caller, so the order has to be the one that was asked for.
+      if (d.act === "resume" && (f.needsBodyOrHeaders || o === "open elsewhere")) wrong.otherContent += 1;
+    }
     if (d.act === "direct") {
       seen.direct += 1;
-      if (!mayBuy || o !== "none" || f.refund === "required" || q === "order_open" || q === "?") wrong.direct += 1;
+      if (!mayBuy || f.buyAgain !== null || o !== "none" || f.refund === "required" || q === "order_open" || q === "?") wrong.direct += 1;
     }
     if (d.act === "protect") {
       seen.protect += 1;
-      if (!mayBuy || q !== "ok" || f.needsBodyOrHeaders || !(o === "none" || (["paid", "returned"].includes(o) && f.buyAgain === HASH))) wrong.protect += 1;
+      if (!mayBuy || q !== "ok" || f.needsBodyOrHeaders || !((o === "none" && f.buyAgain === null) || (["paid", "returned"].includes(o) && f.buyAgain === HASH))) wrong.protect += 1;
     }
   }
   assert.equal(n, COUNT);
   assert.ok(n > 23_040);
-  assert.deepEqual(wrong, { noRow: 0, notPaid: 0, direct: 0, protect: 0 });
+  assert.deepEqual(wrong, { noRow: 0, notPaid: 0, direct: 0, protect: 0, readTwice: 0, otherContent: 0 });
   for (const [name, count] of Object.entries(seen)) assert.ok(count > 0, name);
   assert.deepEqual([...reasons].sort(), [
     "A refund was required, and Protect cannot take this now.",
     "An earlier payment for this may still go through.",
     "An earlier payment for this went through, and its answer was not confirmed.",
     "An earlier purchase may still go through.",
+    "An order for this URL without a body or headers is still open.",
     "An order for this is still open.",
     "Another order at this seller is still open.",
     "No refund applies, because Protect cannot send the body or headers of this request.",
@@ -136,8 +146,12 @@ test("over all combinations: a row always decides, and not_paid and the direct w
     "Protect pays from another wallet than this server.",
     "The money comes back if the content is not delivered.",
     "The money for this came back.",
+    "The record of the earlier purchase has to be read again.",
+    "The record of the earlier purchase is not closed yet. Try again later.",
     "The spend ledger or the wallet could not be used.",
+    "There is a record of a purchase at this URL without a body or headers.",
     "This cannot be bought again through Protect now.",
+    "This computer has no record of the purchase that buy_again names. To buy it new, leave out buy_again.",
     "This was already bought.",
     "vet402 advises against this seller.",
     "vet402 could not check this seller.",
@@ -152,19 +166,50 @@ test("with any one row taken out, the direct way still needs an order that was r
 });
 
 const PLAIN = {
-  ledger: "ok", walletReady: true, sameWallet: true, order: readProtectOrder(orderOf("none")), orderReadAgain: false, buyAgain: null, earlier: "not_paid",
+  ledger: "ok", walletReady: true, sameWallet: true, order: readProtectOrder(orderOf("none")), readAgain: false, buyAgain: null, earlier: "not_paid",
   verdict: "allow", quote: readProtectQuote(quoteNo("not_offered"), 1), needsBodyOrHeaders: false, refund: "preferred",
 };
 
 test("a fact that is missing or unknown never pays", () => {
   assert.equal(chooseBuyRoute(PLAIN).act, "direct");
-  for (const k of ["ledger", "walletReady", "sameWallet", "earlier", "verdict", "refund"]) {
-    for (const v of [undefined, null, "?", 1]) assert.equal(chooseBuyRoute({ ...PLAIN, [k]: v }).act, "stop", `${k} ${v}`);
+  for (const k of ["ledger", "walletReady", "sameWallet", "earlier", "verdict", "refund", "buyAgain"]) {
+    for (const v of [undefined, null, "?", 1]) if (k !== "buyAgain" || v !== null) assert.equal(chooseBuyRoute({ ...PLAIN, [k]: v }).act, "stop", `${k} ${v}`);
   }
   assert.equal(chooseBuyRoute({ ...PLAIN, earlier: undefined }).state, "may_have_paid");
   assert.equal(chooseBuyRoute({ ...PLAIN, order: { state: "settled", paymentInfoHash: null, other: null } }).state, "may_have_paid");
   const none = chooseBuyRoute(PLAIN, []);
   assert.deepEqual([none.act, none.state], ["stop", "may_have_paid"]);
+});
+
+test("buy_again: a row that Protect has not closed yet is read again once, and then it buys or stops", () => {
+  const again = { ...PLAIN, order: readProtectOrder(orderOf("paid")), buyAgain: HASH, quote: readProtectQuote(quoteOk, 1) };
+  for (const earlier of ["may_have_paid", "paid"]) {
+    assert.equal(chooseBuyRoute({ ...again, earlier }).act, "resume_and_read");
+    const still = chooseBuyRoute({ ...again, earlier, readAgain: true });
+    assert.deepEqual([still.act, still.rule, still.state], ["stop", "earlier_payment", "paid"]);
+  }
+  assert.equal(chooseBuyRoute({ ...again, readAgain: true }).act, "protect");
+  // Without the flag nobody knows whether it was read again, so it is not.
+  assert.equal(chooseBuyRoute({ ...again, earlier: "paid", readAgain: undefined }).act, "stop");
+});
+
+test("a request with a body or headers is not answered from an order without them", () => {
+  const f = { ...PLAIN, needsBodyOrHeaders: true };
+  const at = (s, over = {}) => { const d = chooseBuyRoute({ ...f, order: readProtectOrder(orderOf(s)), ...over }); return [d.act, d.state]; };
+  assert.deepEqual(at("open"), ["resume_other", "may_have_paid"]);
+  assert.deepEqual(at("open", { readAgain: true }), ["stop", "may_have_paid"]);
+  for (const buyAgain of [null, HASH]) assert.deepEqual([at("paid", { buyAgain }), at("returned", { buyAgain })], [["stop", "paid"], ["stop", "not_paid"]]);
+  assert.deepEqual(at("none"), ["direct", "answer"]);
+});
+
+test("buy_again that bought nothing says so first, and spent 0", () => {
+  const said = { summaryStart: "This call bought nothing. The state below is that of the earlier purchase.", spentUsd: 0 };
+  assert.deepEqual(nothingBoughtAgain(HASH, false), said);
+  assert.deepEqual(nothingBoughtAgain(HASH, readProtectPay({ paid: true, signedNow: false }).signedNow), said);
+  // Nothing asked again, a signature, and an answer that does not say whether it signed.
+  for (const [buyAgain, raw] of [[null, { paid: false, signedNow: false }], [HASH, { paid: true, signedNow: true }], [HASH, { paid: false, signedNow: true }], [HASH, undefined]]) {
+    assert.equal(nothingBoughtAgain(buyAgain, readProtectPay(raw).signedNow), null);
+  }
 });
 
 test("the text of a seller is in no reason", () => {

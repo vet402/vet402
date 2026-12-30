@@ -85,20 +85,22 @@ export type PayReading = {
   state: "paid" | "may_have_paid" | "ask";
   /** Set when this call signed: the order that has to be read as "returned" before the money counts as back. */
   signedOrder: string | null;
+  /** Null when the answer does not say it. */
+  signedNow: boolean | null;
   /** `resume_only` found nothing to receive. */
   nothingToResume: boolean;
 };
 
-const PAY_UNCLEAR: PayReading = { state: "may_have_paid", signedOrder: null, nothingToResume: false };
+const PAY_UNCLEAR: PayReading = { state: "may_have_paid", signedOrder: null, signedNow: null, nothingToResume: false };
 
 /** Reads an answer of `protect_pay`. No answer, an error and an unknown shape all leave the money open. */
 export function readProtectPay(raw: unknown): PayReading {
   const p = fieldsOf(raw);
   if (p === null || typeof p.paid !== "boolean" || typeof p.signedNow !== "boolean" || p.authorizationUncertain !== undefined) return PAY_UNCLEAR;
   // What `previousOrder` says is about another order, and then what was asked for is not paid by this answer.
-  if (p.paid) return p.previousOrder === undefined ? { ...PAY_UNCLEAR, state: "paid" } : PAY_UNCLEAR;
-  if (p.signedNow) return { ...PAY_UNCLEAR, signedOrder: typeof p.paymentInfoHash === "string" && HASH_RE.test(p.paymentInfoHash) ? p.paymentInfoHash : null };
-  return { state: "ask", signedOrder: null, nothingToResume: p.nothingToResume === true };
+  if (p.paid) return p.previousOrder === undefined ? { ...PAY_UNCLEAR, state: "paid", signedNow: p.signedNow } : PAY_UNCLEAR;
+  if (p.signedNow) return { ...PAY_UNCLEAR, signedNow: true, signedOrder: typeof p.paymentInfoHash === "string" && HASH_RE.test(p.paymentInfoHash) ? p.paymentInfoHash : null };
+  return { state: "ask", signedOrder: null, signedNow: false, nothingToResume: p.nothingToResume === true };
 }
 
 /** What to tell the caller after `protect_pay`. `order` and `earlier` were read after its answer. */
@@ -106,6 +108,16 @@ export function stateAfterProtectPay(pay: PayReading, order: OrderReading, earli
   if (pay.state === "ask") return knownState(order, earlier);
   if (pay.state === "may_have_paid" && order.state === "returned" && sameOrder(pay.signedOrder, order)) return knownState(order, earlier);
   return pay.state;
+}
+
+/**
+ * How the summary starts, and what was spent, when the caller asked to buy something again and this call signed nothing.
+ * `payment_state` can then be "paid" for the earlier purchase, and that must not read as a second one.
+ */
+export function nothingBoughtAgain(buyAgain: string | null, signedNow: boolean | null): { summaryStart: string; spentUsd: 0 } | null {
+  return buyAgain !== null && signedNow === false
+    ? { summaryStart: "This call bought nothing. The state below is that of the earlier purchase.", spentUsd: 0 }
+    : null;
 }
 
 // ---- A computer that never used Protect ----
@@ -143,8 +155,8 @@ export type BuyFacts = {
   /** Protect pays from the wallet of this server. True when Protect was never used. */
   sameWallet: boolean;
   order: OrderReading;
-  /** `protect_order` was read again after the content of another order at this seller was asked for. */
-  orderReadAgain: boolean;
+  /** The order and the records were read again after `resume_other` or `resume_and_read`. It happens once in one purchase. */
+  readAgain: boolean;
   /** The `payment_info_hash` of an earlier answer, when the caller wants to buy that again. */
   buyAgain: string | null;
   /** What `earlierPaymentState` says of this request. Leave it "may_have_paid" when that could not be read. */
@@ -158,10 +170,13 @@ export type BuyFacts = {
 };
 
 /**
- * `resume`: ask `protect_pay` with `resume_only` for the content of this order. `resume_other`: the same for the order in
- * `order.other`, then read `protect_order` once more and decide again with `orderReadAgain`. Neither one buys.
+ * The three that resume call `protect_pay` with `resume_only`, and buy nothing.
+ * - `resume`: for the content of the order that was asked for. It goes to the caller.
+ * - `resume_other`: for an order that stands in the way, in `order.other` or at the same URL without a body and headers.
+ *   Its content is not what was asked for. Then read `protect_order` and the records again and decide with `readAgain`.
+ * - `resume_and_read`: Protect closes the ledger row of an order that is over. Then read and decide in the same way.
  */
-export type BuyAction = "protect" | "direct" | "resume" | "resume_other" | "stop";
+export type BuyAction = "protect" | "direct" | "resume" | "resume_other" | "resume_and_read" | "stop";
 
 export type BuyRouteRule = {
   id: string;
@@ -203,6 +218,9 @@ function noRefundBecause(f: BuyFacts): string | null {
 const VERDICTS_THAT_MAY_BUY: readonly BuyVerdict[] = ["allow", "warn", "no_record"];
 const buysThisAgain = (f: BuyFacts): boolean => (f.order.state === "paid" || f.order.state === "returned") && sameOrder(f.buyAgain, f.order);
 
+/** For the rows that stop after Protect was asked: `order_open` and an unclear answer leave an earlier payment open. */
+const knownUnlessUnclear = (f: BuyFacts): "known" | "may_have_paid" => (f.quote.kind !== "ok" && noRefundBecause(f) === null ? "may_have_paid" : "known");
+
 /** S8_IMPL_DESIGN.md §2, in its order. */
 export const BUY_ROUTE_RULES: readonly BuyRouteRule[] = [
   { id: "ledger_or_wallet", when: (f) => f.ledger !== "ok" || f.walletReady !== true, act: "stop", state: "known", reason: () => "The spend ledger or the wallet could not be used." },
@@ -214,20 +232,38 @@ export const BUY_ROUTE_RULES: readonly BuyRouteRule[] = [
     reason: (f) => (f.sameWallet === true ? "An earlier purchase may still go through." : "Protect pays from another wallet than this server."),
   },
   {
+    // Protect finds an order by url and method, so this one was made without the body or headers of this request.
+    id: "order_of_plain_request",
+    when: (f) => f.needsBodyOrHeaders !== false && f.order.other === null && f.order.state !== "none",
+    act: (f) => (f.order.state === "open" && f.readAgain === false ? "resume_other" : "stop"),
+    state: "known",
+    reason: (f) => (f.order.state === "open" ? "An order for this URL without a body or headers is still open." : "There is a record of a purchase at this URL without a body or headers."),
+  },
+  {
     id: "order_open",
     when: (f) => f.order.state === "open",
-    act: (f) => (f.order.other === null ? "resume" : f.orderReadAgain === false ? "resume_other" : "stop"),
+    act: (f) => (f.order.other === null ? "resume" : f.readAgain === false ? "resume_other" : "stop"),
     state: (f) => (f.order.other === null ? "answer" : "known"),
     reason: (f) => (f.order.other === null ? "An order for this is still open." : "Another order at this seller is still open."),
   },
   { id: "already_paid", when: (f) => f.order.state === "paid" && !buysThisAgain(f), act: "resume", state: "known", reason: () => "This was already bought." },
   { id: "money_came_back", when: (f) => f.order.state === "returned" && !buysThisAgain(f), act: "resume", state: "known", reason: () => "The money for this came back." },
   {
+    id: "again_after_reading",
+    when: (f) => buysThisAgain(f) && f.earlier !== "not_paid" && f.readAgain === false,
+    act: "resume_and_read",
+    state: "known",
+    reason: () => "The record of the earlier purchase has to be read again.",
+  },
+  {
     id: "earlier_payment",
     when: (f) => f.earlier !== "not_paid",
     act: "stop",
     state: "known",
-    reason: (f) => (f.earlier === "paid" ? "An earlier payment for this went through, and its answer was not confirmed." : "An earlier payment for this may still go through."),
+    reason: (f) => {
+      if (f.earlier === "paid") return "An earlier payment for this went through, and its answer was not confirmed.";
+      return buysThisAgain(f) ? "The record of the earlier purchase is not closed yet. Try again later." : "An earlier payment for this may still go through.";
+    },
   },
   {
     id: "verdict",
@@ -235,6 +271,13 @@ export const BUY_ROUTE_RULES: readonly BuyRouteRule[] = [
     act: "stop",
     state: "known",
     reason: (f) => (f.verdict === "block" ? "vet402 advises against this seller." : "vet402 could not check this seller."),
+  },
+  {
+    id: "again_without_record",
+    when: (f) => f.buyAgain !== null && f.order.state === "none",
+    act: "stop",
+    state: knownUnlessUnclear,
+    reason: () => "This computer has no record of the purchase that buy_again names. To buy it new, leave out buy_again.",
   },
   {
     id: "protect",
@@ -247,7 +290,7 @@ export const BUY_ROUTE_RULES: readonly BuyRouteRule[] = [
     id: "refund_required",
     when: (f) => f.refund !== "preferred" && f.refund !== "not_needed",
     act: "stop",
-    state: (f) => (noRefundBecause(f) === null ? "may_have_paid" : "known"),
+    state: knownUnlessUnclear,
     reason: () => "A refund was required, and Protect cannot take this now.",
   },
   { id: "quote_unclear", when: (f) => noRefundBecause(f) === null, act: "stop", state: "may_have_paid", reason: () => "Protect gave no clear answer." },
