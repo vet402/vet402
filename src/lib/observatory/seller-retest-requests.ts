@@ -1804,6 +1804,57 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-29",
     amountUnits: "1500",
   },
+  // vet402 が選んだ Celo の4件（2026-12-30・売り手の申し込みではない）。Celo で探した時に出る出品を、Celo で1回ずつ買う。合計 93000（0.093 USDC）。
+  // 402 は 2026-12-30 に未払いで読んだ。どれも Celo USDC の exact が1つあり（extra.name "USDC" / version "2"）、払うのはそれだけ。
+  // 目録と同じ URL（クエリなし）で書き、払う要求には 402 が宣言した見本のクエリが足される（sendDeclaredQuery は書かない）。
+  {
+    id: "webintel-2026-12-30-celo-reuters",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-30",
+    sellerDomain: "api.webintel-api.workers.dev",
+    url: "https://api.webintel-api.workers.dev/api/search/reuters-articles",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xb8491F953e6860D3b5840b73c60883Ff099ceAfA",
+    expiresOn: "2027-01-06",
+    amountUnits: "2000",
+  },
+  {
+    id: "x402-weather-2026-12-30-celo-markets",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-30",
+    sellerDomain: "x402-weather-agent.onrender.com",
+    url: "https://x402-weather-agent.onrender.com/signal/weather-markets",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0x604052C4C5E1b179B24F470aC9eBdFcC2E8ADc51",
+    expiresOn: "2027-01-06",
+    amountUnits: "50000",
+  },
+  {
+    id: "bazaar-rank-2026-12-30-celo-weather",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-30",
+    sellerDomain: "x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev",
+    url: "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/weather-forecast",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xECa891e34b3E5873181Fb779672564E198C55354",
+    expiresOn: "2027-01-06",
+    amountUnits: "1000",
+  },
+  {
+    id: "agent402-2026-12-30-celo-climate",
+    requestedBy: "vet402",
+    requestedOn: "2026-12-30",
+    sellerDomain: "agent402.tools",
+    url: "https://agent402.tools/api/climate-risk-report",
+    method: "GET",
+    network: CELO_CAIP2,
+    payTo: "0xaBF4FAbd7c416fB67202E5f9002389Fc75e2a9D0",
+    expiresOn: "2027-01-06",
+    amountUnits: "40000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
