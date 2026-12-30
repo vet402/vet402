@@ -1855,6 +1855,19 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-06",
     amountUnits: "40000",
   },
+  // 売り手が直したと知らせてきたので、2026-12-29 と同じ要求をもう1回（Base・0.05 USDC・URL だけを送る）。
+  {
+    id: "hurdlerz-2026-12-30-route-r2",
+    requestedOn: "2026-12-30",
+    sellerDomain: "hurdlerz-route.worker.beacon.host",
+    url: "https://hurdlerz-route.worker.beacon.host/v1/route",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xeA7b6D643Fd3F7883936076F99938e23AC0406F6",
+    expiresOn: "2027-01-30",
+    amountUnits: "50000",
+    sendDeclaredQuery: false,
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
