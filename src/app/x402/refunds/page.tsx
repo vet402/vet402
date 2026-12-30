@@ -14,11 +14,17 @@ import { headers } from "next/headers";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
-import { REFUNDS_LEAD_ANSWER, REFUNDS_Q12_ANSWER, REFUNDS_Q12_LEAD } from "@/lib/x402/refunds-answers";
+import {
+  REFUNDS_LEAD_ANSWER,
+  REFUNDS_NOTHING_BACK_ANSWER,
+  REFUNDS_NOTHING_BACK_QUESTION,
+  REFUNDS_Q12_ANSWER,
+  REFUNDS_Q12_LEAD,
+} from "@/lib/x402/refunds-answers";
 
 const REFUNDS_PATH = "/x402/refunds";
 const REFUNDS_PUBLISHED = "2026-11-12";
-const REFUNDS_UPDATED = "2026-12-28";
+const REFUNDS_UPDATED = "2026-12-31";
 
 const REFUNDS_TITLE = "x402 refunds: failed payment and non-delivery";
 const REFUNDS_DESCRIPTION =
@@ -61,6 +67,7 @@ export default async function RefundsPage() {
     ? refundStatsSentence(stats, readAt!)
     : "vet402 publishes settled counts and how often a paid call came back with nothing on State of x402 and GET /api/v1/observatory/state. Cite retrievedAt from that JSON.";
   const FAQ = [
+    { question: REFUNDS_NOTHING_BACK_QUESTION, answer: REFUNDS_NOTHING_BACK_ANSWER },
     {
       question: "Can an x402 payment be refunded?",
       answer:
@@ -135,9 +142,16 @@ export default async function RefundsPage() {
         <h1 className="page-title mt-8">{REFUNDS_TITLE}</h1>
         <p className="doc-p">{REFUNDS_LEAD_ANSWER}</p>
         <p className="doc-p">{REFUNDS_Q12_LEAD}</p>
+        <h2 className="sec-head">
+          <span>{REFUNDS_NOTHING_BACK_QUESTION}</span>
+        </h2>
+        <p className="doc-p">{REFUNDS_NOTHING_BACK_ANSWER}</p>
         <p className="doc-p">
-          When an x402 payment fails or the seller does not deliver after settlement, recovery depends on the payment
-          scheme the seller offered in its 402.
+          To find out which case you are in,{" "}
+          <Link href="/blog/x402-paid-but-no-response" className="doc-link">
+            check the payment you already signed
+          </Link>{" "}
+          before the agent signs another one.
         </p>
         <p className="doc-p">
           By default the exact scheme settles only after the seller&apos;s handler succeeds, so a failed call is not
@@ -252,7 +266,7 @@ export default async function RefundsPage() {
           <span className="sec-no">6.</span>
           <span>Questions</span>
         </h2>
-        {FAQ.map((f) => (
+        {FAQ.slice(1).map((f) => (
           <div key={f.question}>
             <h3 className="doc-p font-semibold">{f.question}</h3>
             <p className="doc-p">{f.answer}</p>
