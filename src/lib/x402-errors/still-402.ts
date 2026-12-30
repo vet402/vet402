@@ -69,7 +69,7 @@ export const STILL_402 = {
       sign: "The error field is invalid_exact_evm_nonce_already_used.",
       money: "It may have, with an earlier request. A nonce is spent when the transfer settles or when the wallet cancels the authorization.",
       check: "Run the authorization check, then look for the transfer to the seller's payTo in the paying wallet.",
-      fix: "Send the seller the hash of the first transfer and ask for the content it paid for.",
+      fix: "If the transfer is there, send the seller its hash and ask for the content. If it is not there, the authorization was canceled and the seller was not paid.",
       slugs: ["invalid-exact-evm-nonce-already-used"],
     },
     {

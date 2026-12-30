@@ -31,7 +31,7 @@ const fullCheckMd = `[Full check](#${ASKED_FULL_CHECK_FRAGMENT})`;
 export const AUTHORIZATION_RESULT_TABLE_ROWS: readonly (readonly string[])[] = [
   [
     "Ends in 1 (used or canceled)",
-    `Do not sign again. A 1 alone does not show that the seller was paid. Confirm the transfer with PAYMENT-RESPONSE or ${fullCheckMd}, then ask the seller for the content.`,
+    `Do not sign again. A 1 alone does not show that the seller was paid. Look for the transfer in PAYMENT-RESPONSE or in the wallet's token transfers. If it is there, ask the seller for the content.`,
   ],
   [
     "Ends in 0, validBefore still ahead",
