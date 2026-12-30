@@ -126,6 +126,6 @@ export function retestFor(
   // 測り直しの頼み方は 1 つ（2026-12-30）: /docs/sellers.md・売り手の頁と同じ申し込みの欄。
   const request_url = `https://vet402.com/sellers/plan${host ? `?host=${encodeURIComponent(host)}` : ""}#free-remeasure`;
   const how =
-    "After you fix the endpoint, open rerun_url for another free unpaid check. To ask for a free test purchase, open request_url and send the form with your host and email. It also takes a URL vet402 has not bought before.";
+    "After you fix the endpoint, open rerun_url for another free unpaid check. To ask for a free test purchase, open request_url and send the form with your host and email, and the full URL and method in the note. It also takes a URL vet402 has not bought before.";
   return { rerun_url, request_url, how };
 }

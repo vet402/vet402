@@ -29,7 +29,7 @@ It sends one unpaid request, checks the format of the 402, and says how to fix e
 
 ## After a fix
 
-Ask for a free re-measure: ${SITE_URL}/sellers/plan#free-remeasure. It takes a URL vet402 has not bought yet too. A person reads new requests each day. When the listing answers with a payment request vet402 can pay, vet402 buys again and publishes the result, whatever comes back. vet402 promises no date.
+Ask for a free re-measure: ${SITE_URL}/sellers/plan#free-remeasure. It takes a URL vet402 has not bought yet too. Put the full URL and its method in the note. A person reads new requests each day. When the listing answers with a payment request vet402 can pay, vet402 buys again and publishes the result, whatever comes back. vet402 promises no date.
 
 What clears a BLOCK:
 

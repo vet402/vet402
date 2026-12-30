@@ -60,10 +60,15 @@ test("/docs/get-found.md: plain words, no promise, no seller's name, curl follow
   for (const line of md.split("\n").filter((l) => l.startsWith("curl"))) assert.match(line, /^curl -sLG? /);
   for (const must of ["promises no date", "does not look at the declared input and output", "/sellers/plan#free-remeasure", "in no catalog"]) assert.ok(md.includes(must), must);
   assert.ok(md.includes(text.GET_FOUND_SERVER_CODE.trim()));
+  // HTTPS の前段の後ろで http の住所を名乗ると diagnose が BLOCK を返す。
+  assert.ok(text.GET_FOUND_SERVER_CODE.includes('app.set("trust proxy", 1)'));
+  for (const must of ["cannot be taken back", "$0.001", "secret settings", "Base Sepolia"]) assert.ok(md.includes(must), must);
+  assert.ok(text.GET_FOUND_ASK_TEXT.includes(`up to ${text.GET_FOUND_FIRST_LIMIT} for the call`));
 });
 
 test("diagnose sends a seller to the one re-measure form", () => {
   const r = retestFor("https://api.example.com:8443/v1/a?b=c", "POST");
+  assert.ok(r.how.includes("full URL and method in the note"));
   assert.equal(r.request_url, "https://vet402.com/sellers/plan?host=api.example.com#free-remeasure");
   assert.equal(retestFor("nope", "GET").request_url, "https://vet402.com/sellers/plan#free-remeasure");
   assert.deepEqual(publicEnglishFaults(r.how), []);

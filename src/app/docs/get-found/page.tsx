@@ -28,7 +28,9 @@ import {
   GET_FOUND_QUEUE_TEXT,
   GET_FOUND_RECORD_CODE,
   GET_FOUND_RECORD_TEXT,
+  GET_FOUND_PROXY_TEXT,
   GET_FOUND_RUN_TEXT,
+  GET_FOUND_TESTNET_TEXT,
   GET_FOUND_SERVER_CODE,
   GET_FOUND_TIMES,
   GET_FOUND_TIMES_TEXT,
@@ -126,6 +128,8 @@ export default function GetFoundDocsPage() {
           <CodeBlock label="Install" code={GET_FOUND_INSTALL} wrap />
           <CodeBlock label="server.mjs" code={GET_FOUND_SERVER_CODE} />
           <p className={P}>{GET_FOUND_RUN_TEXT}</p>
+          <p className={P}>{GET_FOUND_PROXY_TEXT}</p>
+          <p className={P}>{GET_FOUND_TESTNET_TEXT}</p>
           <ul className={`list-disc space-y-2 pl-5 ${P}`}>
             {GET_FOUND_DECLARE_RULES.map((rule) => (
               <li key={rule}>{rule}</li>
@@ -146,7 +150,7 @@ export default function GetFoundDocsPage() {
           <p className={P}>{GET_FOUND_BAZAAR_TEXT}</p>
           <ol className={`list-decimal space-y-2 pl-5 ${P}`}>
             {GET_FOUND_BAZAAR_STEPS.map((step) => (
-              <li key={step}>{step}</li>
+              <li key={step}>{withLinks(step)}</li>
             ))}
           </ol>
           <p className={P}>
