@@ -331,6 +331,29 @@ test("rollup path — tx on no enabled chain → unreadable proof_tx_not_found",
   assert.equal(result.unreadable_reason, "proof_tx_not_found_on_known_chains");
 });
 
+test("rollup path — 1 つの網を読めない → proof_tx_not_found と言わず payment_tx_unreadable", async () => {
+  const keys = ["OBSERVATORY_CELO_L1_ENABLED", "CELO_RPC_URL"] as const;
+  const prev = keys.map((k) => process.env[k]);
+  process.env.OBSERVATORY_CELO_L1_ENABLED = "true";
+  process.env.CELO_RPC_URL = "http://localhost";
+  try {
+    const body = weeklyRollupJson([{ attempted_at: "2026-11-10T00:00:00.000Z", delivered: true, tx_hash: TX }]);
+    const base = evmPaymentReaderMulti(new Map());
+    const result = await runErc8004Check(
+      { agentId: "94639", client: CLIENT, feedbackIndex: "1" },
+      {
+        ...baseDeps(makeLogSlice(body)),
+        paymentReaders: { evm: async (chain: { chainId: number }) => (chain.chainId === 42220 ? null : base.evm(chain)) } as unknown as import("@/lib/payment-proof/chain").PaymentProofReaders,
+      },
+    );
+    assert.ok(!("error" in result));
+    assert.equal(result.verdict, "unreadable");
+    assert.equal(result.unreadable_reason, "payment_tx_unreadable");
+  } finally {
+    keys.forEach((k, i) => (prev[i] === undefined ? delete process.env[k] : (process.env[k] = prev[i])));
+  }
+});
+
 test("rollup path — Arc tx → verified_payment_unlinked_client と proof_chain eip155:5042", async () => {
   const prevArc = process.env.OBSERVATORY_ARC_L1_ENABLED;
   process.env.OBSERVATORY_ARC_L1_ENABLED = "true";
