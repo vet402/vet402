@@ -1,7 +1,7 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test --test-concurrency=2 tests/trust-layer-p1-4-p14z.test.ts
 import { generateKeyPairSync, sign as edSign } from "node:crypto";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { test, afterEach } from "node:test";
+import { after, test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { __setDbForTests } from "@/lib/db/client";
 import { decide } from "@/lib/decision/decide";
@@ -17,6 +17,10 @@ import { protectUnavailableBody, protectUnavailableRetryable } from "@/lib/prote
 import { runSafePayProtectEligibility } from "@/lib/protect/safe-pay-eligibility";
 import { resolveFindListingRegistration } from "@/lib/protect/seller-registration";
 import type { RegistryLoadResult } from "@/lib/protect/registry-snapshot";
+import { failingFetch, fakeDns } from "./helpers/offline-net";
+
+// 名前引きを固定する（外の DNS に頼らない）。
+after(fakeDns());
 
 const saved: Record<string, string | undefined> = {};
 
@@ -170,7 +174,8 @@ test("p14z high1: payer decide returns endpoint pay_to as catalog_pay_to", async
   assert.equal(payer.catalog_pay_to, PAY_TO);
 });
 
-test("p14z high1: payee decide after loadBuyerFacts returns the same catalog_pay_to", async () => {
+test("p14z high1: payee decide after loadBuyerFacts returns the same catalog_pay_to", async (t) => {
+  t.after(failingFetch());
   installDecideFakeDb();
   const payer = await decide({ role: "payer", observatoryId: OBS, operatorBlacklist: false, skipScore: true });
   invalidateDecisionCache();

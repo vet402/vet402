@@ -20,6 +20,8 @@ delete process.env.DATABASE_URL;
 const CLIENT = "0x397558E5D63a894934362E5c3C33Ab5d0170c228" as Address;
 const ZERO_HASH = `0x${"00".repeat(32)}` as Hex;
 const SECRET_MARKER = "SECRET_MARKER";
+/** 身元と受取先の読みの偽物。外の RPC を呼ばない。 */
+const resolvePayTargets = async () => ({ owner: null, agentWallet: null, vet402PayTo: null, matchKind: null, vet402IndexedPayTo: false });
 
 function metaReader() {
   return {
@@ -69,6 +71,7 @@ async function expectUriCause(
     { agentId: "1", client: CLIENT, feedbackIndex: "1" },
     {
       readers: metaReader(),
+      resolvePayTargets,
       findFeedbackLog: async () => sliceWithUri(feedbackURI),
       fetchFeedbackUri: opts.fetchFeedbackUri,
     },
@@ -175,6 +178,7 @@ test("runErc8004Check — 開けたが JSON でないとき detail に not_json"
     { agentId: "1", client: CLIENT, feedbackIndex: "1" },
     {
       readers: metaReader(),
+      resolvePayTargets,
       findFeedbackLog: async () => sliceWithUri(uri, raw),
       fetchFeedbackUri: dataUriReader(),
     },

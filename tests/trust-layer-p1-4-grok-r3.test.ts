@@ -1,5 +1,5 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/trust-layer-p1-4-grok-r3.test.ts
-import { test, afterEach } from "node:test";
+import { after, test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { nextAfterCheck } from "@/lib/discovery/next-action";
 import { findDiscoveryExtendedActive } from "@/lib/find/find-discovery-query";
@@ -14,6 +14,10 @@ import {
 import { filterProtectRowsForResourceKey } from "@/lib/protect/outcomes-read";
 import type { ProtectOutcomeRow } from "@/lib/protect/evidence";
 import { buildFindProtectRankMeta } from "@/lib/protect/find-ranking-meta";
+import { fakeDns } from "./helpers/offline-net";
+
+// 名前引きを固定する（外の DNS に頼らない）。
+after(fakeDns());
 
 const saved: Record<string, string | undefined> = {};
 

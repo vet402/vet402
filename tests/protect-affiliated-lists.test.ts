@@ -1,7 +1,7 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test tests/protect-affiliated-lists.test.ts
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { test, afterEach } from "node:test";
+import { after, test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_PROTECT_AFFILIATED_LIST_URL,
@@ -21,6 +21,10 @@ import {
 import { normalizedUnitKey } from "@/lib/protect/outcome-report";
 import { payerKeyFromAddress } from "@/lib/protect/payer-hash";
 import { VET402_ROBINHOOD_L1_PAYER } from "@/lib/kpi/own-payers";
+import { fakeDns } from "./helpers/offline-net";
+
+// 名前引きを固定する（外の DNS に頼らない）。
+after(fakeDns(["example.com", "vet402.com"]));
 
 const saved: Record<string, string | undefined> = {};
 

@@ -7,7 +7,10 @@ import { NextRequest } from "next/server";
 import { verdictNextStep } from "@/lib/decision/verdict-next-step";
 import { MCP_FIRST_PROMPTS } from "@/lib/docs/mcp-first-prompts";
 import { assertPublicEnglishSurface } from "@/lib/v4/public-english";
+import { failingFetch } from "./helpers/offline-net";
 
+// 試験の後の再試行も外へ出さない（ファイルごとに別プロセスなので戻さない）。
+failingFetch();
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
