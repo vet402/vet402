@@ -33,14 +33,17 @@ export function contentsRow(html: string): { counts: string; lastDelivered: stri
 export function matchHosts(rows: readonly FeedRow[], hosts: readonly PayoutHost[]): Match[] {
   const newest = new Map<string, FeedRow>();
   for (const r of rows) {
-    if (!r.last_delivered_at_30d || !r.last_delivered_pay_to_30d) continue;
+    if (!r.last_delivered_at_30d) continue;
     const host = new URL(r.url).hostname;
     if (r.last_delivered_at_30d > (newest.get(host)?.last_delivered_at_30d ?? "")) newest.set(host, r);
   }
   return hosts.flatMap(({ host, proofs }) => {
     const published = proofs.filter((p) => p.source === "dns" || p.source === "site").map((p) => p.address);
-    const paid = newest.get(host.toLowerCase())?.last_delivered_pay_to_30d;
-    if (published.length === 0 || !paid) return [];
+    const latest = newest.get(host.toLowerCase());
+    if (published.length === 0 || !latest) return [];
+    const paid = latest.last_delivered_pay_to_30d;
+    // 受取先の無い購入を飛ばすと、古い行の一致を最新の一致と言ってしまう。
+    if (!paid) return [{ host, paid: "", result: "differs" }];
     const same = published.some((a) => a === paid || (paid.startsWith("0x") && a.toLowerCase() === paid.toLowerCase()));
     // EVM の外の住所は大文字小文字で別の物になる。小文字だけ同じなら、元の file で確かめる。
     const folded = published.some((a) => a.toLowerCase() === paid.toLowerCase());

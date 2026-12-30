@@ -29,7 +29,8 @@ test("the post says who has an interest, who decided, and what the record does n
 test("the dated values come from one sample and the post is dated the day they were read", () => {
   for (const n of [S.oneAttemptRows, S.feedRows]) assert.ok(md.includes(n.toLocaleString("en-US")), String(n));
   assert.ok(S.matchedHosts > 0 && S.oneAttemptRows > S.feedRows / 2 && S.oneAttemptRows < S.feedRows);
-  assert.ok(md.includes(`"last delivered ${S.lastDelivered}"`) && md.includes(`a delivery at ${S.matchedHosts} of those hosts`));
+  assert.ok(md.includes(`"last delivered ${S.lastDelivered}"`) && md.includes(`a delivery at ${S.matchedHosts} of the hosts that publish an address. At each one, the newest delivered purchase went to an address the seller publishes.`));
+  assert.doesNotMatch(md, /had published/);
   assert.equal(post.publishedAt, S.readAt.slice(0, 10));
   assert.equal(post.dataset?.retrievedAt, S.readAt.slice(0, 10));
 });
@@ -48,7 +49,7 @@ test("the wording rules for public text", () => {
   assert.doesNotMatch(prose, /[—–;]|, not |\b(guarantee|insurance|audited)/i);
 });
 
-const row = (url: string, at: string, payTo: string): FeedRow => ({ url, paid_attempts_30d: 1, last_delivered_at_30d: at, last_delivered_pay_to_30d: payTo });
+const row = (url: string, at: string, payTo: string | null): FeedRow => ({ url, paid_attempts_30d: 1, last_delivered_at_30d: at, last_delivered_pay_to_30d: payTo });
 const site = (address: string, source = "site") => [{ source, address }];
 
 test("refresh: the newest delivery of a host is compared with DNS and site addresses, never with an unsigned manifest", () => {
@@ -67,6 +68,11 @@ test("refresh: the newest delivery of a host is compared with DNS and site addre
     { host: "e.example", proofs: site("0x1") },
   ]);
   assert.deepEqual(got.map((m) => [m.host, m.result]), [["a.example", "same"], ["b.example", "case_unknown"], ["c.example", "differs"]]);
+});
+
+test("refresh: a newest delivery without an address is a difference, even when an older one matches", () => {
+  const rows = [row("https://a.example/1", "2026-12-01T00:00:00Z", "0x1"), row("https://a.example/2", "2026-12-02T00:00:00Z", null)];
+  assert.deepEqual(matchHosts(rows, [{ host: "a.example", proofs: site("0x1") }]), [{ host: "a.example", paid: "", result: "differs" }]);
 });
 
 test("refresh: reads the /contents row of the seller page and stops when it is missing", () => {

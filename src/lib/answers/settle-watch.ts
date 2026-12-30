@@ -43,7 +43,7 @@ export const SETTLE_WATCH_BLOCKS: readonly AnswerBlock[] = [
   },
   {
     kind: "p",
-    text: `On ${day}, I also compared the payout addresses that sellers publish in DNS or in a file on their site, as listed by Settle Watch, with the addresses vet402 paid. In the last 30 days vet402 had a delivery at ${S.matchedHosts} of those hosts, and at each one the newest delivered purchase went to an address the seller had published. A matching address does not show that the content was right.`,
+    text: `On ${day}, I also compared the payout addresses that sellers publish in DNS or in a file on their site, as listed by Settle Watch, with the addresses vet402 paid. In the last 30 days vet402 had a delivery at ${S.matchedHosts} of the hosts that publish an address. At each one, the newest delivered purchase went to an address the seller publishes. A matching address does not show that the content was right.`,
   },
   { kind: "h2", text: "Do the same on your list" },
   { kind: "p", text: "The feed is JSON and needs no API key:" },
