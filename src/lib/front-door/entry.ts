@@ -29,9 +29,8 @@ export const PRESIGN_CURL = presignCall({ method: "GET", network: "eip155:8453",
 export function renderEntryMarkdown(): string {
   return `# vet402
 vet402 test-buys x402 APIs.
-
 ## Before you pay
-Keep its 402's PAYMENT-REQUIRED header.
+Keep the 402's PAYMENT-REQUIRED header.
 Your URL goes last. If it has a ? or a second //, use the JSON call.
 \`\`\`
 ${CHECK_TEXT_CURL}
@@ -39,18 +38,18 @@ ${CHECK_TEXT_CURL}
 Keep -L and the single quotes. No API key in the URL. Write ' as %27.
 \`\`\`
 ALLOW. <reason>
-Method: POST
+Method: <method>
 Last delivery: <date>
-Paid tests: 3 of 3
+Paid tests: <n> of <n>
 Price: <n>, paid to <0x>
 In the 402: <network>, asset <0x>, amount <n>
-Next: <do>
+Next: <step>
 Record: <url>
 JSON: <url>
 \`\`\`
 - ALLOW: pay only when you send that \`Method\` and recipient, asset, network and amount match the 402 you hold (a lower amount passes). Use the \`In the 402\` amount as is. No \`Method\` or \`In the 402\` line: hold and ask. Do as \`Next\` says.
-- WARN: hold and ask your user with the \`reason_codes\` and \`record_url\`. BLOCK: do not pay.
-- NO RECORD or NO VERDICT (JSON: \`recommendation\` null, \`not_in_catalog\`): ${NO_RECORD_STEP}
+- WARN: hold and ask your user with \`reason_codes\`, \`record_url\`. BLOCK: do not pay.
+- NO RECORD or NO VERDICT (\`recommendation\` null, \`not_in_catalog\`): ${NO_RECORD_STEP}
 - NOT CHECKED or status other than 200: do not pay. A 402 from vet402.com is about vet402's own limit. A 429 for the minute limit clears after a minute.
 - CHECK THE FULL URL: do not pay on it. Use the JSON call.
 JSON call: \`curl -sLG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}' -d network=eip155:8453\`
@@ -59,10 +58,10 @@ on ALLOW, run the line in \`summary.next\` or:
 \`\`\`
 ${PRESIGN_CURL}
 \`\`\`
-Set "method", like "POST". In the URL write " as %22. Header with a ': stop. No header: base64 the 402 body. Pay on ALLOW with \`terms_match\` true on yours.
+Set "method", like "POST". In the URL write " as %22. Header with a ': stop. No header: base64 the 402 body. Pay on ALLOW with \`terms_match\` true on your entry.
 ## Find
 \`${FIND_CURL}\`
-\`alternatives\` delivered in the last 30 days, no clearance to pay. Then call the \`url\` once unpaid for its 402, then JSON call with \`call_with.method\` and \`network\`. Text: ${SHORT_FIND_EXAMPLE}. Jobs: /find
+\`alternatives\` delivered in the last 30 days, no clearance to pay. Now call the \`url\` once unpaid for its 402, then JSON call with \`call_with.method\` and \`network\`. Text: ${SHORT_FIND_EXAMPLE}. Jobs: /find
 ## After you paid
 \`curl -sL ${SITE_URL}/api/v1/after-pay -H 'content-type: application/json' -d '{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xWALLET","url":"<URL>"}'\`
 20/min. Text: ${SITE_URL}/tx/<network>/<hash>. No hash: /docs/after-payment.md
