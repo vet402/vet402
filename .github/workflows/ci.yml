@@ -34,16 +34,15 @@ env:
   NPM_CONFIG_IGNORE_SCRIPTS: "true"
 
 jobs:
-  test:
-    name: typecheck + unit tests
+  # 2026-12-31: 旧 test ジョブ（22分級）を static / unit-root×3 / unit-packages に分割。branch 保護の必須名
+  # 「typecheck + unit tests」は下の test まとめ役のまま。
+  static:
+    name: static checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          # 2026-09-07: 末尾の refresh-numbers --check が check: "derive" の id（コミット数・会期のファイル数）を
-          # git から**その場で導出**する。既定の depth 1 では `git rev-list --count HEAD` が 1、
-          # タグ pre-ethonline-2026 も無く `pre-ethonline-2026..HEAD` は fatal（--depth 1 の clone で実測）。
-          # 全履歴とタグが要るのでこのジョブだけ fetch-depth: 0。
+          # 2026-09-07: refresh-numbers --check と derive id が git の全履歴・タグを要する（depth 1 では fatal）。
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -51,48 +50,98 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # TS 7 native tsc ships as optional @typescript/typescript-linux-x64 on ubuntu-latest.
-      # ignore-scripts does not skip optional deps; this step fails fast if the binary tree is missing.
       - name: TypeScript 7 native binary present (linux-x64)
         run: node -e "require.resolve('@typescript/typescript-linux-x64/package.json')"
       - name: npm audit (production deps, high and above)
         run: |
           (npm audit --omit=dev --audit-level=high --json || true) | node scripts/ci-audit-gate.mjs
-      # 2026-08-22: `npm test` に mcp:test を足したが、mcp-server は
-      # @modelcontextprotocol/sdk と zod を**自前の** node_modules に持つ
-      # （このリポは workspaces ではなく、各パッケージが独立した lock を持つ）。
-      # root の npm ci だけでは解決できず、ビルドが TS2307 で落ちる。
-      # 手元では node_modules が既にあるので緑に見えていた——クリーンな
-      # チェックアウトで初めて出る欠陥クラス。sdk / middleware は依存ゼロだが、
-      # 将来の追加で同じ穴が空かないよう4つとも入れる。
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Submission numbers are consistent with scripts/refresh-numbers.json
+        run: node scripts/refresh-numbers.mjs --check
+      - name: Listing drafts drift (observe)
+        run: npm run listings:check -- --observe
+
+  unit-root:
+    name: unit tests (root shard ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # ethonline-commits-en.test.ts などが pre-ethonline-2026..HEAD を全履歴で走らせる。
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
       - name: Install package deps (sdk / middleware / mcp-server / vet402)
         run: |
           npm ci --prefix packages/sdk
           npm ci --prefix packages/middleware
           npm ci --prefix packages/mcp-server
           npm ci --prefix packages/vet402
-      - name: Typecheck
-        run: npm run typecheck
-      - name: Lint
-        run: npm run lint
-      - name: Unit tests (scoring core + SDK)
-        run: npm test
-      # 2026-09-07. 提出物の文書（README / AI_USAGE / SKILL.md / CHANGED_FILES.md）に載る動く数字は
-      # <!-- n:ID -->N<!-- /n --> で囲み、scripts/refresh-numbers.json の定義と突き合わせる。
-      #   check: "derive"   … git だけで出る数字。ここで導出して文書と比べる（上の fetch-depth: 0 が前提）
-      #   check: "recorded" … npm test 数十秒・The Graph の鍵が要る数字。印の値 == 記録値だけを見る
-      # 記録値を動かせるのは `npm run refresh-numbers` だけなので、印だけ直した／JSON だけ直した／
-      # 定義の無い印を足した／check の無い id、のどれもここで赤になる。
-      # derive の導出は JSON の id=as_of（value=日付・end=--refresh を打った瞬間）に固定する
-      # （--until='{{AS_OF_END}}' / pre-ethonline-2026..{{AS_OF_SHA}}）。同じ as_of の間は HEAD が進んでも
-      # 値が変わらないので、文書を含むコミットや後続のコミットで赤にならない（旧設計は「今の HEAD」で
-      # 導出し、コミットごとに 754≠755 の赤が出て refresh → commit → refresh → amend を強いていた）。
-      # 数字を新しくしたいときだけ `npm run refresh-numbers`（fetch + rebase の後に）→ commit。
-      - name: Submission numbers are consistent with scripts/refresh-numbers.json
-        run: node scripts/refresh-numbers.mjs --check
-      # I5: listing drafts are generated from docs/openapi.yaml. Observe-only first: print drift counts, do not fail the job.
-      - name: Listing drafts drift (observe)
-        run: npm run listings:check -- --observe
+      - name: Root unit tests (shard ${{ matrix.shard }}/3)
+        run: |
+          if [ "${{ matrix.shard }}" = "1" ]; then
+            node scripts/report-test-gates.mjs
+          fi
+          npm run test:root-shard
+        env:
+          SHARD: ${{ matrix.shard }}/3
+
+  unit-packages:
+    name: unit tests (packages)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install package deps (sdk / middleware / mcp-server / vet402)
+        run: |
+          npm ci --prefix packages/sdk
+          npm ci --prefix packages/middleware
+          npm ci --prefix packages/mcp-server
+          npm ci --prefix packages/vet402
+      - name: Package unit tests
+        run: npm run ci:unit-packages
+
+  test:
+    name: typecheck + unit tests
+    if: always()
+    needs: [static, unit-root, unit-packages]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All unit jobs must succeed
+        env:
+          RESULT_STATIC: ${{ needs.static.result }}
+          RESULT_UNIT_ROOT: ${{ needs.unit-root.result }}
+          RESULT_UNIT_PACKAGES: ${{ needs.unit-packages.result }}
+        run: |
+          set -eu
+          failed=0
+          for r in "$RESULT_STATIC" "$RESULT_UNIT_ROOT" "$RESULT_UNIT_PACKAGES"; do
+            if [ "$r" != "success" ]; then
+              echo "job result was $r (expected success)"
+              failed=1
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            exit 1
+          fi
+          echo "all unit jobs succeeded"
 
   build:
     name: production build
@@ -144,9 +193,13 @@ jobs:
   # found live, not by a test). This job spins an ephemeral Postgres so those
   # run on every push. Serial (--test-concurrency=1) because the suites TRUNCATE
   # shared tables; --test-force-exit so an open pg pool can't hang the runner.
-  db-tests:
-    name: db-backed integration tests
+  db-shard:
+    name: db-backed integration tests (shard ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       postgres:
         image: postgres:17
@@ -174,10 +227,28 @@ jobs:
         run: npm run db:push -- --force
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/vet402test
-      - name: DB-backed integration tests (incl. L1 fund-path concurrency)
-        run: npm run test:db
+      - name: DB-backed integration tests (shard ${{ matrix.shard }}/2)
+        run: npm run test:db-shard
         env:
+          SHARD: ${{ matrix.shard }}/2
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/vet402test
+
+  db-tests:
+    name: db-backed integration tests
+    if: always()
+    needs: [db-shard]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All db shards must succeed
+        env:
+          RESULT_DB_SHARD: ${{ needs.db-shard.result }}
+        run: |
+          set -eu
+          if [ "$RESULT_DB_SHARD" != "success" ]; then
+            echo "job result was $RESULT_DB_SHARD (expected success)"
+            exit 1
+          fi
+          echo "all db shards succeeded"
 
   # 2026-09-06. `examples/` は CI に一度も入っていなかった。root の `npm test` が走らせるのは
   # tests/ + sdk + middleware + mcp-server だけで、examples の suite はどのジョブからも呼ばれない。
