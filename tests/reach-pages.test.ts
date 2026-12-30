@@ -116,7 +116,7 @@ test("check-a-seller: 先頭に 402 プローブと照合の表があり、4 手
   assert.doesNotMatch(CHECK_SELLER_PROBE_COMMAND, /kizuna-pages/);
   assert.match(
     CHECK_SELLER_STEPS[2]!,
-    /ALLOW when step 2 already allows: go to step 4\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* Unknown, neither good nor bad\..* NOT CHECKED .* decide from step 2 and the limit your user set\./,
+    /ALLOW when step 2 already allows: go to step 4\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* Unknown, neither good nor bad\..* NOT CHECKED .* handle it as NO RECORD\./,
   );
   const md = renderCheckASellerMarkdown();
   const head = md.slice(0, md.indexOf("## Steps in detail"));

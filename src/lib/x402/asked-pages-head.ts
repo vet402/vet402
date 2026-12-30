@@ -36,7 +36,7 @@ export const CHECK_SELLER_HEAD_CHECK_NOTE =
 export const CHECK_SELLER_FIELD_TABLE_HEAD = ["402 field", "What to read", "If it does not match"] as const;
 
 export const CHECK_SELLER_FIELD_TABLE_ROWS: readonly (readonly string[])[] = [
-  ["resource.url", "Same URL you called", "Do not pay"],
+  ["resource.url", "Same https host and path as the URL you called. Many sellers leave out the query string (?q=...), and that alone is fine", "Do not pay"],
   [
     "network",
     "Your wallet's network. eip155:8453 is Base mainnet. eip155:84532 is Base Sepolia, a test network",
