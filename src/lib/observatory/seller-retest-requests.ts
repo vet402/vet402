@@ -1656,10 +1656,10 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
   },
   // 売り手の申し込み2件（2026-12-29 UTC・計13本・Base）。402 は 2026-12-30 に未払いで1本1回読んだ（Base USDC の exact は1つずつ・
   // extra.name "USD Coin" / version "2"）。amountUnits は1本の上限で、402 の額がこれ以下ならその額を払い、超えたら買わない。
-  // 上限の合計は 69500（0.0695 USDC）。
-  //   Hurdlerz: 引数なしで見本の答えが返ると売り手が書いている。402 の schema は matrix を必須とし、見本の値もあるが、URL だけを送る。
+  // 上限の合計は 69453（0.069453 USDC）。
+  // 上限は、目録が 2026-12-30 に宣言していた額（Hurdlerz は目録に無いので 402 の額）。402 がこれより安ければその額を払う。
+  //   Hurdlerz: 402 の説明に、引数を全部省くと見本を解くとある。schema は matrix を必須とするが、URL だけを送る。
   //   x402-bazaar-rank: 目録と同じ URL（クエリなし）で書き、払う要求には 402 が宣言した見本のクエリが足される（sendDeclaredQuery は書かない）。
-  //   額が 1497・1959 のように少し動くので、上限は端数を切り上げた値。/v1/gas-oracle は今 1000、目録では 2000。
   {
     id: "hurdlerz-2026-12-29-route",
     requestedOn: "2026-12-29",
@@ -1692,7 +1692,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     network: BASE_CAIP2,
     payTo: "0xECa891e34b3E5873181Fb779672564E198C55354",
     expiresOn: "2027-01-29",
-    amountUnits: "2000",
+    amountUnits: "1959",
   },
   {
     id: "bazaar-rank-2026-12-29-csv-to-json",
@@ -1725,7 +1725,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     network: BASE_CAIP2,
     payTo: "0xECa891e34b3E5873181Fb779672564E198C55354",
     expiresOn: "2027-01-29",
-    amountUnits: "3000",
+    amountUnits: "2994",
   },
   {
     id: "bazaar-rank-2026-12-29-meta-extract",

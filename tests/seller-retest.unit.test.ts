@@ -1714,7 +1714,7 @@ test("Celo 2026-12-30: four purchases vet402 chose, one each, 0.1115 USDC in tot
   assert.equal(rows.reduce((n, r) => n + BigInt(r.amountUnits!), 0n), 111_500n);
 });
 
-test("測り直し 2026-12-29: Hurdlerz を1本と x402-bazaar-rank を12本・Base で1回ずつ・上限の合計 0.0695 USDC", async () => {
+test("測り直し 2026-12-29: Hurdlerz を1本と x402-bazaar-rank を12本・Base で1回ずつ・上限の合計 0.069453 USDC", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
   const { isAddress } = await import("viem");
@@ -1740,10 +1740,10 @@ test("測り直し 2026-12-29: Hurdlerz を1本と x402-bazaar-rank を12本・B
       sendDeclaredQuery: false,
     },
     rank("evm-block", "/evm/block", "1000"),
-    rank("company-lei", "/company/lei", "2000"),
+    rank("company-lei", "/company/lei", "1959"),
     rank("csv-to-json", "/x402/v2/csv-to-json", "1500"),
     rank("iban-validate", "/x402/v2/iban-validate", "1000"),
-    rank("package-risk", "/package/risk", "3000"),
+    rank("package-risk", "/package/risk", "2994"),
     rank("meta-extract", "/x402/meta-extract", "2000"),
     rank("time", "/time", "1000"),
     rank("gas-oracle", "/v1/gas-oracle", "2000"),
@@ -1757,8 +1757,8 @@ test("測り直し 2026-12-29: Hurdlerz を1本と x402-bazaar-rank を12本・B
     assert.ok(isAddress(r.payTo), r.id);
     assert.equal(sellerRequestGateOf(r).requestedBy, "seller");
   }
-  // オーナーの承認は2件の合計で 0.07 USDC まで。実際に掛かる上限（gate）の合計で確かめる。
+  // 2件の合計は 0.07 USDC まで。実際に掛かる上限（gate）の合計で確かめる。
   const caps = rows.reduce((n, r) => n + sellerRequestGateOf(r).maxAmountUnits, 0n);
-  assert.equal(caps, 69_500n);
+  assert.equal(caps, 69_453n);
   assert.ok(caps <= 70_000n);
 });
