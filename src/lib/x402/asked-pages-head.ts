@@ -51,7 +51,7 @@ export const CHECK_SELLER_FIELD_TABLE_ROWS: readonly (readonly string[])[] = [
   [
     "payTo",
     "Recipient in the 402. Compare to the address the seller publishes on their site or in docs. When the seller publishes no address, ask your user. basescan.org/address/<payTo> shows recent inflows on Base. That is not proof the seller delivered to you",
-    "Do not pay if different from verified_terms",
+    "Do not pay if different from the address the seller publishes, or from verified_terms",
   ],
   ["scheme", "Payment scheme in the 402 (exact is the usual case)", "Do not pay if different from verified_terms"],
   ["verified_terms", "Terms from the last purchase whose delivery vet402 confirmed", "Compare field by field with the 402"],
