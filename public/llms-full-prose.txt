@@ -157,6 +157,10 @@ Full machine-readable schema (OpenAPI 3.1, covering every public endpoint listed
 
 The unscoped `vet402` package on npm bundles `@vet402/sdk` and `@vet402/middleware` for one install (`npm install vet402`, with buyer exports under `vet402/buyer` and seller under `vet402/seller`). To install pieces separately, use `@vet402/sdk` (spend guard), `@vet402/middleware` (x402 request gate), or `@vet402/mcp-server` (local MCP tool). All come from the same repository. safePay, payOrRefuse and the middleware stop at a WARN by default. vet402BeforePay stops at a WARN only when you set refuseWarn. vet402BeforePaymentHook and vet402OnPaymentRequested have no WARN setting: a WARN goes ahead when the payment terms match.
 
+### A wallet for an AI app, in one line
+
+`cd ~ && npx -y vet402@latest setup` makes a small USDC wallet on the user's computer, limits it to $0.50 per payment and $2 per 24 hours, and adds the server vet402-wallet to Claude Code, Codex, Cursor or Claude Desktop. It shows a plan and asks first. An agent without a terminal gets the plan and exit code 2, shows it to the user, and adds `--yes` once they agree. The limits apply to vet402's payment tools and do not stop another program that can read the key file. macOS and Linux, Node 20 or newer. Backup, funding, balance and how to stop: https://vet402.com/docs/wallet.md. The hosted server https://vet402.com/mcp searches and checks and does not pay.
+
 ### Implemented and live
 
 - Address control verified: prove control of a wallet by signature, get a public page and an SVG badge

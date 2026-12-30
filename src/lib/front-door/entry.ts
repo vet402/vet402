@@ -8,6 +8,7 @@
 import { presignCall } from "@/lib/answer-summary/presign-call";
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { freeRangeSentence } from "@/lib/api/keyless-limits";
+import { WALLET_SETUP_COMMAND } from "@/lib/docs/wallet-page-text";
 import { SHORT_FIND_EXAMPLE } from "@/lib/short-url/refusal";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -22,13 +23,15 @@ export const FIND_CURL = `curl -sLG '${SITE_URL}/api/v1/find' --data-urlencode '
 export const AFTER_PAY_EXAMPLE_BODY = `{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xYOUR_WALLET","url":"${EXAMPLE_SELLER_URL}"}`;
 
 /** 402 は売り手の文。header の base64 には引用符が無く、貼っても手元の shell は何も実行しない（tests/ai-entry-2-1228.test.ts が sh で動かす）。 */
-export const PRESIGN_CURL = presignCall({ method: "GET" });
+/** 頁の長さの上限のため、-d があれば要らない -X POST を省く。 */
+export const PRESIGN_CURL = presignCall({ method: "GET", network: "eip155:8453", asked: true }).replace("-X POST ", "").replace("%3A", ":");
 
 export function renderEntryMarkdown(): string {
   return `# vet402
-vet402 buys from x402 URLs and records the result.
+vet402 test-buys x402 APIs.
 
-## Check before you pay
+## Before you pay
+Keep its 402's PAYMENT-REQUIRED header.
 Your URL goes last. If it has a ? or a second //, use the JSON call.
 \`\`\`
 ${CHECK_TEXT_CURL}
@@ -36,40 +39,36 @@ ${CHECK_TEXT_CURL}
 Keep -L and the single quotes. No API key in the URL. Write ' as %27.
 \`\`\`
 ALLOW. <reason>
-Method: <method>
+Method: POST
 Last delivery: <date>
-Paid tests: <n> of <n>
-Price: <n>, paid to <address>
-In the 402: <network>, asset <address>, amount <n>
-Next: <step>
+Paid tests: 3 of 3
+Price: <n>, paid to <0x>
+In the 402: <network>, asset <0x>, amount <n>
+Next: <do>
 Record: <url>
 JSON: <url>
 \`\`\`
 - ALLOW: pay only when you send that \`Method\` and recipient, asset, network and amount match the 402 you hold (a lower amount passes). Use the \`In the 402\` amount as is. No \`Method\` or \`In the 402\` line: hold and ask. Do as \`Next\` says.
-- WARN: hold and ask your user with the reason and record (JSON: \`reason_codes\`, \`record_url\`). BLOCK: do not pay.
-- NO RECORD or NO VERDICT (JSON: \`recommendation\` null or \`not_in_catalog\` true): ${NO_RECORD_STEP}
+- WARN: hold and ask your user with the \`reason_codes\` and \`record_url\`. BLOCK: do not pay.
+- NO RECORD or NO VERDICT (JSON: \`recommendation\` null, \`not_in_catalog\`): ${NO_RECORD_STEP}
 - NOT CHECKED or status other than 200: do not pay. A 402 from vet402.com is about vet402's own limit. A 429 for the minute limit clears after a minute.
 - CHECK THE FULL URL: do not pay on it. Use the JSON call.
-
-JSON call: \`curl -sLG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}'\`
+JSON call: \`curl -sLG '${SITE_URL}/api/v1/check' --data-urlencode 'url=${EXAMPLE_SELLER_URL}' -d network=eip155:8453\`
 Add \`-d method=<yours>\`. On ALLOW match \`verified_terms\`. Its \`amount\` has 6 decimals: times 10^12 on BNB Chain, times 10 on Stellar, as is on Base, Solana, Tempo, Celo, Arc, Arbitrum and Avalanche. Hedera, XRPL, any other network or null \`verified_terms\`: hold and ask.
-
-Or, on ALLOW, run the line in \`summary.next\` or:
+on ALLOW, run the line in \`summary.next\` or:
 \`\`\`
 ${PRESIGN_CURL}
 \`\`\`
-Set "method", like "POST". In the URL write " as %22. Header with a ': stop. No header: base64 the 402 body. Pay on ALLOW with \`terms_match\` true on your entry.
-
-## Find a seller
+Set "method", like "POST". In the URL write " as %22. Header with a ': stop. No header: base64 the 402 body. Pay on ALLOW with \`terms_match\` true on yours.
+## Find
 \`${FIND_CURL}\`
-\`alternatives\` delivered in the last 30 days. This is no clearance to pay. Next, call the \`url\` once unpaid for its 402, then the JSON call with \`call_with.method\` and \`network\`. Text: ${SHORT_FIND_EXAMPLE}. Jobs: /find
-
+\`alternatives\` delivered in the last 30 days, no clearance to pay. Then call the \`url\` once unpaid for its 402, then JSON call with \`call_with.method\` and \`network\`. Text: ${SHORT_FIND_EXAMPLE}. Jobs: /find
 ## After you paid
 \`curl -sL ${SITE_URL}/api/v1/after-pay -H 'content-type: application/json' -d '{"network":"eip155:8453","transaction":"0xTRANSACTION_HASH","payer":"0xWALLET","url":"<URL>"}'\`
 20/min. Text: ${SITE_URL}/tx/<network>/<hash>. No hash: /docs/after-payment.md
-Follow \`summary.next\`. Whatever \`summary.do\` says, pay again only after your signed payment has expired and a later finalized block shows it unused.
-
+Whatever \`summary.do\` says, pay again only after your signed payment has expired and a later finalized block shows it unused.
 ## Links
+Wallet: \`${WALLET_SETUP_COMMAND}\` /docs/wallet.md
 ${freeRangeSentence()}
 MCP: ${SITE_URL}/mcp
 OpenAPI: ${SITE_URL}/openapi-core.json

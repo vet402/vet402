@@ -3,6 +3,8 @@ import type { Metadata } from "next";
 import { isRecordsUnread, readRecord } from "@/lib/public/records-read";
 import { PublicRecordsFailedPage } from "@/components/site/PublicRecordsFailedPage";
 import Link from "next/link";
+import CodeBlock from "@/components/docs/CodeBlock";
+import { WALLET_SETUP_COMMAND } from "@/lib/docs/wallet-page-text";
 import { homeLedgerOf } from "@/components/site/HomeLedger";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { fmt } from "@/lib/observatory/home-example";
@@ -103,7 +105,15 @@ export default async function JaPage() {
             使い始める
           </h2>
           <p className="mt-2">
-            鍵は要りません。売り手の URL を{" "}
+            AI アプリに買い物まで任せるなら、ターミナルでこの1行を打ちます。計画が出たら y と Enter を押します。手元に小さな財布ができ、上限は1回 $0.50・24時間 $2 です。上限が効くのは vet402 の支払いの道具だけなので、財布には少しだけ入れてください。Claude Code、Codex、Cursor、Claude Desktop につながります。macOS か Linux と、Node 20 以上が要ります。まず Base の USDC を1ドル分だけ入れます。復元の言葉の控え方とやめ方は{" "}
+            <Link href="/docs/wallet" className="doc-link">
+              財布の手順（英語）
+            </Link>
+            にあります。
+          </p>
+          <CodeBlock label="財布を作る1行" code={WALLET_SETUP_COMMAND} className="mt-3" />
+          <p className="mt-4">
+            確かめるだけなら、鍵は要りません。売り手の URL を{" "}
             {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- JSON API, not a page (link-api-prefetch test) */}
             <a href="/api/v1/check?url=https://seller.example/api" className="doc-link">
               GET /api/v1/check
