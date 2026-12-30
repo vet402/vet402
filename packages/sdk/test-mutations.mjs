@@ -1380,7 +1380,7 @@ const MUTATIONS = [
     rule: "2つの鍵を両方か無しで",
     file: "src/safe-pay.ts",
     find: "const conditional: Partial<SafePayJournal> = once === null ? {} : {",
-    replace: "const conditional: Partial<SafePayJournal> = once === null || /* MUTANT */ true ? {} : {",
+    replace: "const conditional: Partial<SafePayJournal> = once === null || /* MUTANT */ Date.now() > 0 ? {} : {",
     tests: ONE_WRITER,
   },
   {

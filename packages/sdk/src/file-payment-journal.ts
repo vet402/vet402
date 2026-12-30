@@ -214,7 +214,8 @@ export function setRecordLockPauseAfterPublishForTests(hook: ((path: string) => 
 
 /**
  * Keeps payment records in `dir`, which is created when missing. Processes that share the directory see each other's
- * payments, and of two that start the same request at the same moment one signs.
+ * payments, and of two that start the same request without an `idempotencyKey` at the same moment one signs. A call with
+ * an `idempotencyKey` writes with `put`, so two such calls at the same moment can both sign.
  */
 export function createFilePaymentJournal(dir: string): SafePayJournal {
   if (typeof dir !== "string" || dir.trim() === "") throw new Error("invalid_payment_journal: pass a directory path");
