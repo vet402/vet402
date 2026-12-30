@@ -3,6 +3,8 @@
 // 1 行ずつ、@vet402/sdk 0.16.0 を動かして確かめる（tests/sdk-docs-facts-1228.test.ts）。版を上げたら先にその試験を回す。
 // ============================================================
 
+import { WALLET_SETUP_COMMAND } from "@/lib/docs/wallet-page-text";
+
 export type DocTableData = { label: string; head: readonly string[]; rows: readonly (readonly string[])[] };
 
 export const FALLBACK_NOTE =
@@ -168,12 +170,12 @@ export const PACKAGES: DocTableData = {
   rows: [
     ["Pay an x402 URL from TypeScript", "@vet402/sdk: safePay", "Yes, in your process"],
     ["Check a URL from a terminal or a script, or pay with payOrRefuse", "vet402: npx vet402 check, and vet402/buyer", "For payOrRefuse"],
-    ["Give an MCP client tools that pay", "@vet402/mcp-server, on your machine: find_and_pay, safe_pay, pay_if_trusted", "Yes, in its env"],
-    ["Give an MCP client the check and a payment plan, with no install", "The hosted server https://vet402.com/mcp: check_x402_seller, safe_pay_plan", "No"],
+    ["Give an MCP client tools that pay", "@vet402/mcp-server, on your machine: find_and_pay, safe_pay, pay_if_trusted", "Yes"],
+    ["Give an MCP client the check and a plan, no install", "The hosted server https://vet402.com/mcp: check_x402_seller, safe_pay_plan", "No"],
     ["Judge the wallets that pay your own API", "@vet402/middleware", "No"],
-    ["Look a seller up in the signed public delivery records", "@vet402/check", "No"],
+    ["Read the signed public delivery records", "@vet402/check", "No"],
     ["Check from another language", "GET https://vet402.com/api/v1/check?url=", "No"],
   ],
 };
 export const MCP_TOOLS_NOTE =
-  "find_and_pay and safe_pay are in the local @vet402/mcp-server. The hosted server does not have them, holds no wallet and does not pay. find_and_pay quotes first and signs nothing until you call it with mode=buy and the quote_id.";
+  `find_and_pay and safe_pay are in the local @vet402/mcp-server. To add it: ${WALLET_SETUP_COMMAND} (/docs/wallet). The hosted server has neither, holds no wallet and does not pay. find_and_pay signs nothing until you call it with mode=buy and a quote_id.`;

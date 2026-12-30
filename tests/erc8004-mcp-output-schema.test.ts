@@ -14,6 +14,9 @@ delete process.env.DATABASE_URL;
 const CLIENT = "0x397558E5D63a894934362E5c3C33Ab5d0170c228" as Address;
 const ZERO = `0x${"00".repeat(32)}` as Hex;
 
+/** 身元と受取先の読みの偽物。外の RPC を呼ばない。 */
+const resolvePayTargets = async () => ({ owner: null, agentWallet: null, vet402PayTo: null, matchKind: null, vet402IndexedPayTo: false });
+
 const readers = {
   publicClient: {
     readContract: async ({ functionName }: { functionName: string }) => {
@@ -38,27 +41,27 @@ function assertMcpAccepts(result: Erc8004CheckResult | { error: string }, label:
 }
 
 test("no_proof（feedbackURI が空）を MCP の outputSchema が受ける", async () => {
-  const r = await runErc8004Check({ agentId: "1", client: CLIENT, feedbackIndex: "1" }, { readers, findFeedbackLog: async () => slice("") });
+  const r = await runErc8004Check({ agentId: "1", client: CLIENT, feedbackIndex: "1" }, { readers, resolvePayTargets, findFeedbackLog: async () => slice("") });
   assertMcpAccepts(r, "no_feedback_uri");
 });
 
 test("unreadable（feedbackURI が読めない）を MCP の outputSchema が受ける", async () => {
   const r = await runErc8004Check(
     { agentId: "1", client: CLIENT, feedbackIndex: "1" },
-    { readers, findFeedbackLog: async () => slice("https://example.invalid/f.json"), fetchFeedbackUri: async () => { throw new Error("x"); } },
+    { readers, resolvePayTargets, findFeedbackLog: async () => slice("https://example.invalid/f.json"), fetchFeedbackUri: async () => { throw new Error("x"); } },
   );
   assertMcpAccepts(r, "feedback_uri_unreadable");
 });
 
 test("unreadable（発行記録の走査が締切）を MCP の outputSchema が受ける", async () => {
-  const r = await runErc8004Check({ agentId: "1", client: CLIENT, feedbackIndex: "1" }, { readers, findFeedbackLog: async () => ({ kind: "deadline" as const }) });
+  const r = await runErc8004Check({ agentId: "1", client: CLIENT, feedbackIndex: "1" }, { readers, resolvePayTargets, findFeedbackLog: async () => ({ kind: "deadline" as const }) });
   assertMcpAccepts(r, "feedback_log_not_found_in_time");
 });
 
 test("no_proof（ファイルに支払いが無い）を MCP の outputSchema が受ける", async () => {
   const r = await runErc8004Check(
     { agentId: "1", client: CLIENT, feedbackIndex: "1" },
-    { readers, findFeedbackLog: async () => slice("https://example.invalid/f.json"), fetchFeedbackUri: async () => ({ body: "{}", contentType: "application/json" }) },
+    { readers, resolvePayTargets, findFeedbackLog: async () => slice("https://example.invalid/f.json"), fetchFeedbackUri: async () => ({ body: "{}", contentType: "application/json" }) },
   );
   // feedbackHash が一致しない形でも mismatch・no_proof どちらでも MCP が受けることを見る
   assertMcpAccepts(r, "body without proof");

@@ -1,6 +1,6 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test --test-concurrency=2 tests/trust-layer-p1-4-p14y.test.ts
 import { generateKeyPairSync, sign as edSign } from "node:crypto";
-import { test, afterEach } from "node:test";
+import { after, test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { handleFind } from "@/lib/find/find-handler";
 import type { FindListing } from "@/lib/find/reads";
@@ -31,6 +31,10 @@ import {
 } from "@/lib/protect/seller-registration";
 import { ProtectRegistryUnavailableError } from "@/lib/protect/seller-registration";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
+import { fakeDns } from "./helpers/offline-net";
+
+// 名前引きを固定する（外の DNS に頼らない）。
+after(fakeDns());
 
 const saved: Record<string, string | undefined> = {};
 

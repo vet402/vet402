@@ -5,6 +5,14 @@ Connect vet402 trust tools to Claude Desktop, Cursor, or any MCP client.
 The server is published as [`@vet402/mcp-server`](https://www.npmjs.com/package/@vet402/mcp-server).
 There is nothing to clone or build — your MCP client launches it with `npx` from your home folder.
 
+## Let your AI app pay, in one line
+
+```bash
+cd ~ && npx -y vet402@latest setup
+```
+
+This makes a small wallet with limits ($0.50 per payment, $2 per 24 hours) and adds the server to Claude Code, Codex, Cursor or Claude Desktop, on macOS and Linux. Guide: [vet402.com/docs/wallet](https://vet402.com/docs/wallet). The rest of this page is the setup by hand.
+
 ## Tools
 
 | Tool | What it answers |

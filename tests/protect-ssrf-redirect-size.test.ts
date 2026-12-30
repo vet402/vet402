@@ -1,5 +1,5 @@
 // env -u DATABASE_URL ./node_modules/.bin/tsx --test --test-concurrency=2 tests/protect-ssrf-redirect-size.test.ts
-import { test, afterEach } from "node:test";
+import { after, test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, sign as edSign } from "node:crypto";
 import { createRequire } from "node:module";
@@ -12,6 +12,10 @@ import { loadProtectRegistry, resetProtectRegistryCacheForTests, REGISTRY_SNAPSH
 import { readFeedbackUri, FEEDBACK_URI_MAX_BYTES } from "@/lib/erc8004-check/feedback-uri";
 import { jcsSerialize } from "@/lib/signing/jcs";
 import { UnsafeTargetError } from "@/lib/net/safe-fetch";
+import { fakeDns } from "./helpers/offline-net";
+
+// 名前引きを固定する（外の DNS に頼らない）。
+after(fakeDns(["vet402.com"]));
 
 const MAX_BYTES = 256 * 1024;
 const OVERSIZE_BYTES = 300 * 1024;
