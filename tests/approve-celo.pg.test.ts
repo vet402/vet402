@@ -380,6 +380,7 @@ if (!TEST_DB) {
       [`${URL_}?${TWELVE.join("&")}`, `${URL_}?${[...TWELVE.slice(5).reverse(), ...TWELVE.slice(0, 5)].join("&")}`],
       [`${URL_}?id=1&id=2&b=2`, `${URL_}?id=2&b=2&id=1`],
       [`${URL_}/%7Euser?a=1`, `${URL_}/~user?a=1`],
+      [`${URL_}/a(b),c:d?a=1`, `${URL_}/a%28b%29%2Cc%3Ad?a=1`],
       ["https://BÜCHER.example/w?a=1", "https://xn--bcher-kva.example/w?a=1"],
       ["https://bücher.example/w?a=1", "https://B%C3%BCCHER.example.:443/w/?a=1#x"],
     ] as const;

@@ -61,6 +61,10 @@ test("percent encoding: one character written two ways is one key, in the path a
     ["/%77eather", "/weather"],
     ["/caf%c3%a9", "/café"],
     ["/a b", "/a%20b"],
+    ["/a(b),c:d@e|f;g=h&i", "/a%28b%29%2Cc%3Ad%40e%7Cf%3Bg%3Dh%26i"],
+    // UTF-8 でないバイトや、16 進でない % が同じ path にあっても、ほかの文字はそろう。
+    ["/%7Euser%FF(b)", "/~user%ff%28b%29"],
+    ["/a%zz(b)", "/a%zz%28b%29"],
     ["/w?q=a+b", "/w?q=a%20b"],
     ["/w?q=%7e%2f", "/w?q=~/"],
     ["/w?%71=1", "/w?q=1"],
@@ -68,6 +72,23 @@ test("percent encoding: one character written two ways is one key, in the path a
   different("https://api.example.org/a%2Fb", "https://api.example.org/a/b");
   different("https://api.example.org/a%3Fb=1", "https://api.example.org/a?b=1");
   different("https://api.example.org/a%2541", "https://api.example.org/aA");
+});
+
+test("percent encoding, byte by byte: a character and its %XX are one key, and two different bytes never are", () => {
+  const at = (x: string) => `https://api.example.org/a${x}b`;
+  const hex = (n: number) => `%${n.toString(16).padStart(2, "0")}`;
+  // 書かれたままだと URL の区切りになる文字と、区切りに読み替わる \\ は、%XX と別。
+  const separators = new Set(["/", "?", "#", "\\"]);
+  for (let n = 0x21; n < 0x7f; n++) {
+    const char = String.fromCharCode(n);
+    (separators.has(char) ? different : same)(at(char), at(hex(n)));
+  }
+  // path の 256 バイトと、2重に % で書いた 256 個と、区切りの / は、全部が別の鍵。引数の値の ASCII も同じ。
+  const bytes = Array.from({ length: 256 }, (_, n) => hex(n));
+  const paths = [...bytes, ...bytes.map((x) => x.replace("%", "%25")), "/", "//", ""].map(at);
+  assert.equal(new Set(paths.map(purchaseKey)).size, paths.length);
+  const values = [...bytes.slice(0, 128), ...bytes.slice(0, 128).map((x) => x.replace("%", "%25")), ""].map((x) => `${PLACE}?q=a${x}b&r=1`);
+  assert.equal(new Set(values.map(purchaseKey)).size, values.length);
 });
 
 test("an internationalized host: every spelling of one host is one key", () => {
