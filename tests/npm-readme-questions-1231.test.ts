@@ -1,0 +1,151 @@
+// npm README「質問1つにコマンド1つ」節: 載せた CLI・REST・MCP が src と一致する（2026-12-31）。
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import ts from "typescript";
+
+const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
+
+const VET402_README = read("packages/vet402/README.md");
+const MCP_README = read("packages/mcp-server/README.md");
+const SDK_README = read("packages/sdk/README.md");
+const OPENAPI = read("docs/openapi.yaml");
+
+function section(md: string, heading: string): string {
+  const start = md.indexOf(heading);
+  assert.ok(start >= 0, `missing ${heading}`);
+  const rest = md.slice(start + heading.length);
+  const next = rest.search(/\n## /);
+  return next === -1 ? rest : rest.slice(0, next);
+}
+
+const vet402Qa = section(VET402_README, "## Which command do I need?");
+const mcpQa = section(MCP_README, "## Which tool answers which question?");
+
+/** Subcommands handled in packages/vet402/src/cli.ts `main`. */
+function vet402CliSubcommands(): Set<string> {
+  const src = read("packages/vet402/src/cli.ts");
+  const names = new Set<string>();
+  for (const m of src.matchAll(/if \(cmd === "([a-z]+)"\)/g)) names.add(m[1]!);
+  return names;
+}
+
+function mcpRegisteredTools(): Map<string, Set<string>> {
+  const file = join(process.cwd(), "packages/mcp-server/src/index.ts");
+  const text = read("packages/mcp-server/src/index.ts");
+  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  const tools = new Map<string, Set<string>>();
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      ["tool", "registerTool"].includes(node.expression.name.getText(sf))
+    ) {
+      const nameArg = node.arguments[0];
+      if (!nameArg || !ts.isStringLiteralLike(nameArg)) return;
+      const name = nameArg.text;
+      const schemaArg = node.expression.name.getText(sf) === "tool" ? node.arguments[2] : node.arguments[1];
+      const keys = new Set<string>();
+      if (schemaArg) collectSchemaKeys(schemaArg, sf, keys);
+      tools.set(name, keys);
+    }
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(sf, visit);
+  return tools;
+}
+
+function collectSchemaKeys(node: ts.Node, sf: ts.SourceFile, keys: Set<string>) {
+  if (ts.isPropertyAssignment(node) && ts.isIdentifier(node.name)) {
+    keys.add(node.name.text);
+  }
+  ts.forEachChild(node, (child) => collectSchemaKeys(child, sf, keys));
+}
+
+function bashBlocks(text: string): string[] {
+  return [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]!);
+}
+
+function vet402SubcommandFromBlock(block: string): string | null {
+  const m = block.match(/npx(?:\s+-y)?\s+vet402(?:@[\d.]+)?\s+([a-z]+)/);
+  return m ? m[1]! : null;
+}
+
+function curlApiPath(block: string): string | null {
+  const m = block.match(/https:\/\/vet402\.com(\/api\/v1\/[a-z0-9-]+)/);
+  return m ? m[1]! : null;
+}
+
+function toolCallsInSection(text: string): { tool: string; args: string[] }[] {
+  const out: { tool: string; args: string[] }[] = [];
+  for (const m of text.matchAll(/```json\n([\s\S]*?)```/g)) {
+    const body = m[1]!;
+    const name = /"name":\s*"([a-z][a-z0-9_]*)"/.exec(body)?.[1];
+    if (!name) continue;
+    const argsBlock = /"arguments":\s*\{([^}]*)\}/s.exec(body)?.[1] ?? "";
+    const args = [...argsBlock.matchAll(/"([a-z_][a-z0-9_]*)":/g)].map((x) => x[1]!);
+    out.push({ tool: name, args });
+  }
+  return out;
+}
+
+const FIRST_LIMITS = { perPayment: "0.50", perDay: "2.00" };
+
+test("vet402 README Q&A: CLI subcommands and REST paths exist; setup limits match FIRST_LIMITS", () => {
+  const cli = vet402CliSubcommands();
+  assert.ok(cli.has("check") && cli.has("lint") && cli.has("setup"), "cli.ts subcommands");
+  for (const block of bashBlocks(vet402Qa)) {
+    const sub = vet402SubcommandFromBlock(block);
+    if (sub) assert.ok(cli.has(sub), `README CLI subcommand ${sub}`);
+    const path = curlApiPath(block);
+    if (path) assert.ok(OPENAPI.includes(`${path}:`), `openapi path ${path}`);
+  }
+  assert.match(vet402Qa, /\$0\.50 per payment/);
+  assert.match(vet402Qa, /\$2\.00 per 24 hours/);
+  assert.match(vet402Qa, new RegExp(FIRST_LIMITS.perPayment.replace(".", "\\.")));
+  assert.match(vet402Qa, new RegExp(FIRST_LIMITS.perDay.replace(".", "\\.")));
+  assert.match(vet402Qa, /### Is this x402 API safe to pay\?/);
+  assert.match(vet402Qa, /### How do I cap what Claude or Cursor can spend on x402 APIs\?/);
+  assert.match(vet402Qa, /### How do I find an x402 API that has delivered\?/);
+  assert.match(vet402Qa, /### I paid and got nothing back\. What happened\?/);
+  assert.match(vet402Qa, /### Is my own x402 endpoint set up correctly\?/);
+});
+
+test("mcp-server README Q&A: tool names and argument keys are registered", () => {
+  const tools = mcpRegisteredTools();
+  assert.ok(tools.size >= 12, "registered tools");
+  const calls = toolCallsInSection(mcpQa);
+  assert.ok(calls.length >= 3 && calls.length <= 5, "tool examples count");
+  for (const { tool, args } of calls) {
+    assert.ok(tools.has(tool), `tool ${tool}`);
+    const allowed = tools.get(tool)!;
+    for (const a of args) assert.ok(allowed.has(a), `${tool} arg ${a}`);
+  }
+});
+
+test("sdk README: quick example before Install uses pay and maxUsd", () => {
+  const beforeInstall = SDK_README.split("```bash")[0]!;
+  assert.match(beforeInstall, /import \{ pay \} from "@vet402\/sdk"/);
+  assert.match(beforeInstall, /maxUsd:/);
+  const lines = beforeInstall.match(/```typescript\n([\s\S]*?)```/)?.[1]?.trim().split("\n") ?? [];
+  assert.ok(lines.length > 0 && lines.length <= 15, `typescript quick example lines: ${lines.length}`);
+  assert.match(SDK_README, /^## Check a seller with vet402 before mppx signs/m);
+});
+
+test("mutation: a wrong vet402 CLI subcommand is rejected", () => {
+  const cli = vet402CliSubcommands();
+  const tampered = vet402Qa.replace("npx vet402 check", "npx vet402 checK");
+  for (const block of bashBlocks(tampered)) {
+    const sub = vet402SubcommandFromBlock(block);
+    if (sub?.includes("checK")) assert.ok(!cli.has(sub));
+  }
+});
+
+test("mutation: a wrong MCP tool name is rejected", () => {
+  const tools = mcpRegisteredTools();
+  const tampered = mcpQa.replace('"name": "check_resource_decision"', '"name": "check_resource_decisioN"');
+  for (const { tool } of toolCallsInSection(tampered)) {
+    if (tool === "check_resource_decisioN") assert.ok(!tools.has(tool));
+  }
+});

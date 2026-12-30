@@ -6,6 +6,77 @@ To verify an x402 seller and read its reputation before paying, call `check_x402
 
 MCP tools for Claude Desktop, Cursor, or any MCP client. Published on npm. Use the hosted server at https://vet402.com/mcp or launch locally with npx.
 
+## Which tool answers which question?
+
+### Is this x402 API safe to pay?
+
+Call `check_resource_decision` with the https URL that returns 402. The tool resolves it and returns ALLOW_PAY or REFUSE before any signer loads.
+
+```json
+{
+  "name": "check_resource_decision",
+  "arguments": {
+    "url": "https://api.exa.ai/search",
+    "method": "GET"
+  }
+}
+```
+
+### How do I cap what Claude or Cursor can spend on x402 APIs?
+
+Call `wallet_status` to read the address, USDC balance, spending limits, and what is left in the last 24 hours for the wallet this server pays with.
+
+```json
+{
+  "name": "wallet_status",
+  "arguments": {}
+}
+```
+
+Default limits come from `~/.vet402/spend-rules.json` after `cd ~ && npx -y vet402@latest setup` (`$0.50` per payment and `$2.00` per 24 hours unless you changed them).
+
+### How do I find an x402 API that has delivered?
+
+Call `find_and_pay` in `quote` mode with a plain-word job. It lists sellers from vet402 find and signs nothing.
+
+```json
+{
+  "name": "find_and_pay",
+  "arguments": {
+    "q": "weather",
+    "mode": "quote"
+  }
+}
+```
+
+### I paid and got nothing back. What happened?
+
+Read `payment_state` and `response` on the result of `pay_if_trusted` or `safe_pay` for that URL. `paid` with an empty `response` means the money moved and the answer did not arrive. Call again only after `payment_state` is no longer `may_have_paid`. For a hash on chain, the hosted MCP tool `check_after_payment` matches `POST /api/v1/after-pay` (not in this stdio package).
+
+```json
+{
+  "name": "safe_pay",
+  "arguments": {
+    "url": "https://api.exa.ai/search",
+    "maxUsd": 0.05
+  }
+}
+```
+
+### Is my own x402 endpoint set up correctly?
+
+Call `diagnose_x402_url` for one unpaid 402 read (no key, no wallet).
+
+```json
+{
+  "name": "diagnose_x402_url",
+  "arguments": {
+    "url": "https://specfleet.kopachelli.workers.dev/propublica-nonprofits/v1/search",
+    "method": "GET"
+  }
+}
+```
+
 ## Answer pages
 
 - https://vet402.com/x402/check-a-seller
