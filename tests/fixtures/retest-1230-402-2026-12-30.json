@@ -1,0 +1,3746 @@
+{
+ "hurdlerz-2026-12-29-route": {
+  "x402Version": 2,
+  "error": "Payment required",
+  "resource": {
+   "url": "https://hurdlerz-route.worker.beacon.host/v1/route",
+   "description": "Find the minimum-cost order of 2–13 stops using a directed cost matrix. Choose the finish, set pickup precedence, and get leg costs plus savings vs input order. Exact Held-Karp solver.",
+   "mimeType": "application/json",
+   "serviceName": "Hurdlerz Route",
+   "tags": [
+    "route-optimization",
+    "travel",
+    "logistics"
+   ]
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "amount": "50000",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xeA7b6D643Fd3F7883936076F99938e23AC0406F6",
+    "maxTimeoutSeconds": 120,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "assetTransferMethod": "eip3009"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "matrix": "0,23,7,14,9,24|22,0,17,5,15,10|8,20,0,11,4,17|14,6,12,0,7,8|10,16,5,6,0,20|22,8,18,9,15,0",
+       "before": "2-5,4-5",
+       "end": "0"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "order": [
+        0,
+        2,
+        4,
+        3,
+        5,
+        1,
+        0
+       ],
+       "legs": [
+        7,
+        4,
+        6,
+        8,
+        8,
+        22
+       ],
+       "cost": 55,
+       "exact": true,
+       "stops": 5,
+       "ascendingCost": 100,
+       "saved": 45,
+       "algorithm": "Held-Karp"
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "properties": {
+      "input": {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "const": "GET"
+        },
+        "queryParams": {
+         "type": "object",
+         "properties": {
+          "matrix": {
+           "type": "string",
+           "example": "0,23,7,14,9,24|22,0,17,5,15,10|8,20,0,11,4,17|14,6,12,0,7,8|10,16,5,6,0,20|22,8,18,9,15,0",
+           "description": "Square matrix of integer costs from 0 to 9999999, starting at index 0. Commas between costs, vertical bars between rows, diagonal 0. Use 3–14 rows. Required for custom routes. Omit all parameters to solve the example."
+          },
+          "end": {
+           "type": "string",
+           "default": "0",
+           "description": "0 for round trip, any to choose the final stop, or a fixed final stop index."
+          },
+          "before": {
+           "type": "string",
+           "example": "2-5,4-5",
+           "description": "Optional precedence pairs of nonzero indices. 2-5 means visit 2 before 5. Separate pairs by commas."
+          }
+         },
+         "additionalProperties": false,
+         "required": [
+          "matrix"
+         ]
+        }
+       },
+       "required": [
+        "type",
+        "method",
+        "queryParams"
+       ]
+      },
+      "output": {
+       "type": "object",
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "json"
+        },
+        "example": {
+         "type": "object",
+         "properties": {
+          "order": {
+           "type": "array",
+           "items": {
+            "type": "integer"
+           }
+          },
+          "legs": {
+           "type": "array",
+           "items": {
+            "type": "integer"
+           }
+          },
+          "cost": {
+           "type": "integer"
+          },
+          "exact": {
+           "type": "boolean"
+          },
+          "stops": {
+           "type": "integer"
+          },
+          "ascendingCost": {
+           "type": [
+            "integer",
+            "null"
+           ]
+          },
+          "saved": {
+           "type": [
+            "integer",
+            "null"
+           ]
+          },
+          "algorithm": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "order",
+          "legs",
+          "cost",
+          "exact",
+          "stops",
+          "ascendingCost",
+          "saved",
+          "algorithm"
+         ]
+        }
+       },
+       "required": [
+        "type",
+        "example"
+       ]
+      }
+     },
+     "required": [
+      "input",
+      "output"
+     ]
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-evm-block": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/evm/block",
+   "type": "http",
+   "method": "GET",
+   "description": "Block Number: the latest block number and header (or a given block) on Base, Ethereum, Arbitrum, Polygon or Optimism: hash, parent, timestamp, miner, gas used/limit, base fee and transaction count from a public node. $0.001 per call (USDC or USDT), no account or API key. Or pay by stablecoin transfer with a one-time quote: see /pay.",
+   "serviceName": "Block Number",
+   "tags": [
+    "evm",
+    "rpc",
+    "block number",
+    "latest block",
+    "block header"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "1000",
+    "amount": "1000",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "blockchain",
+      "tags": [
+       "evm",
+       "rpc",
+       "block number",
+       "latest block",
+       "block header"
+      ],
+      "serviceName": "Block Number"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1000",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "1000",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "1000",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "1000",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1000",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1000",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "1000",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:5042",
+    "amount": "1000",
+    "asset": "0x3600000000000000000000000000000000000000",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "chain": "base",
+       "number": "latest"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "chain": "base",
+       "chainId": 8453,
+       "block": 52207800,
+       "as_of": "2026-10-19T12:00:00.000Z",
+       "source": "base.drpc.org",
+       "number": 52207800,
+       "hash": "0x3d6c0a1f8b9e2c4d5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f",
+       "parent_hash": "0x2c5b9f0e7a8d1b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c",
+       "timestamp": 1792411200,
+       "time_utc": "2026-10-19T12:00:00.000Z",
+       "miner": "0x4200000000000000000000000000000000000011",
+       "gas_used": "21345678",
+       "gas_limit": "140000000",
+       "base_fee_per_gas_wei": "12345678",
+       "transactions": 211,
+       "size_bytes": 48213,
+       "errors": [],
+       "note": "Read directly from a public node at the block shown; nothing is cached, estimated or priced in USD. A field the node did not return is null and named in errors."
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [],
+         "properties": {
+          "chain": {
+           "type": "string",
+           "enum": [
+            "ethereum",
+            "base",
+            "arbitrum",
+            "polygon",
+            "optimism"
+           ],
+           "default": "base",
+           "description": "Chain; default base"
+          },
+          "number": {
+           "type": "string",
+           "default": "latest",
+           "description": "Decimal or 0x-hex block number, or latest (default); a block the node does not have yet is refused unpaid"
+          }
+         }
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "required": [
+          "chain",
+          "chainId",
+          "block",
+          "as_of",
+          "errors",
+          "note",
+          "number",
+          "hash",
+          "timestamp"
+         ],
+         "properties": {
+          "chain": {
+           "type": "string",
+           "enum": [
+            "ethereum",
+            "base",
+            "arbitrum",
+            "polygon",
+            "optimism"
+           ]
+          },
+          "chainId": {
+           "type": "integer"
+          },
+          "block": {
+           "type": [
+            "integer",
+            "null"
+           ]
+          },
+          "as_of": {
+           "type": "string"
+          },
+          "source": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "errors": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "note": {
+           "type": "string"
+          },
+          "next": {
+           "type": "array",
+           "items": {
+            "type": "object"
+           }
+          },
+          "number": {
+           "type": [
+            "integer",
+            "null"
+           ]
+          },
+          "hash": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "parent_hash": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "timestamp": {
+           "type": [
+            "integer",
+            "null"
+           ]
+          },
+          "time_utc": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "miner": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "gas_used": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "gas_limit": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "base_fee_per_gas_wei": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "transactions": {
+           "type": [
+            "integer",
+            "null"
+           ]
+          },
+          "size_bytes": {
+           "type": [
+            "integer",
+            "null"
+           ]
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-company-lei": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/company/lei",
+   "type": "http",
+   "method": "GET",
+   "description": "LEI Lookup: verify a company or find its LEI: by lei= the legal name, status, legal form, addresses, registration renewal date, direct and ultimate parent and BIC; by name= (+country) the best 10 matches. GLEIF data. $0.002 per call (USDC or USDT), no account or API key. Or pay by stablecoin transfer with a one-time quote: see /pay.",
+   "serviceName": "LEI Lookup",
+   "tags": [
+    "legal entity identifier",
+    "company registry",
+    "kyb",
+    "lei lookup",
+    "company lookup"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "1959",
+    "amount": "1959",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "data",
+      "tags": [
+       "legal entity identifier",
+       "company registry",
+       "kyb",
+       "lei lookup",
+       "company lookup"
+      ],
+      "serviceName": "LEI Lookup"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1959",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "1959",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "1959",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "1959",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1959",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1959",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "1959",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "lei": "HWUPKR0MPOU8FGXBT394"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "mode": "lei",
+       "as_of": "2026-10-25T09:20:00.000Z",
+       "source": "GLEIF Global LEI Index",
+       "source_url": "https://search.gleif.org/",
+       "attribution": "LEI reference data: GLEIF (Global Legal Entity Identifier Foundation), api.gleif.org, CC0 1.0. This service is not provided, supported or endorsed by GLEIF or any LOU.",
+       "golden_copy_date": "2026-10-25",
+       "lei": "HWUPKR0MPOU8FGXBT394",
+       "legal_name": "Apple Inc.",
+       "other_names": [
+        {
+         "name": "Apple Computer, Inc.",
+         "type": "PREVIOUS_LEGAL_NAME"
+        }
+       ],
+       "entity_status": "ACTIVE",
+       "category": "GENERAL",
+       "legal_form_code": "H1UM",
+       "legal_form_other": null,
+       "jurisdiction": "US-CA",
+       "registration_authority_id": "RA000598",
+       "registered_as": "806592",
+       "creation_date": "1977-01-03",
+       "legal_address": {
+        "lines": [
+         "C/O C T Corporation System"
+        ],
+        "city": "Glendale",
+        "region": "US-CA",
+        "country": "US",
+        "postal_code": "91203"
+       },
+       "headquarters_address": {
+        "lines": [
+         "One Apple Park Way"
+        ],
+        "city": "Cupertino",
+        "region": "US-CA",
+        "country": "US",
+        "postal_code": "95014"
+       },
+       "registration": {
+        "status": "ISSUED",
+        "initial_registration_date": "2012-06-06",
+        "last_update_date": "2026-03-03",
+        "next_renewal_date": "2027-03-08",
+        "managing_lou": "5493001KJTIIGC8Y1R12",
+        "corroboration_level": "FULLY_CORROBORATED"
+       },
+       "successor_entities": [],
+       "bic": [
+        "APLEUS66XXX"
+       ],
+       "direct_parent": {
+        "relationship": "reporting_exception",
+        "reason": "NATURAL_PERSONS",
+        "lei": null,
+        "legal_name": null,
+        "country": null
+       },
+       "ultimate_parent": {
+        "relationship": "reporting_exception",
+        "reason": "NATURAL_PERSONS",
+        "lei": null,
+        "legal_name": null,
+        "country": null
+       },
+       "note": "Registry data exactly as GLEIF publishes it; legal_form_code is the ISO 20275 ELF code. Parents are the relationships reported to GLEIF (reporting_exception = the entity reported why none is given). Not legal advice or a credit check.",
+       "cached": false
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [],
+         "properties": {
+          "lei": {
+           "type": "string",
+           "pattern": "^[A-Za-z0-9]{18}[0-9]{2}$"
+          },
+          "name": {
+           "type": "string",
+           "minLength": 2,
+           "maxLength": 100
+          },
+          "country": {
+           "type": "string",
+           "pattern": "^[A-Za-z]{2}$"
+          }
+         }
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "description": "Shortened to fit the header; full example and schema: https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/openapi.json"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-csv-to-json": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/x402/v2/csv-to-json",
+   "type": "http",
+   "method": "GET",
+   "description": "CSV to JSON: CSV text as JSON: RFC 4180 parsing (quoted fields, escaped quotes, line breaks), the delimiter detected (comma, semicolon, tab, pipe) or given, header row or not, numbers, booleans and empty values typed. The URL may be up to 16 KB. Computed by P0, no network. $0.0015 per call (USDC or USDT), no account or API key. Or pay by stablecoin transfer with a one-time quote: see /pay.",
+   "serviceName": "CSV to JSON",
+   "tags": [
+    "convert csv to json",
+    "csv parser",
+    "csv to json",
+    "csv",
+    "json"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "1497",
+    "amount": "1497",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "developer-tools",
+      "tags": [
+       "convert csv to json",
+       "csv parser",
+       "csv to json",
+       "csv",
+       "json"
+      ],
+      "serviceName": "CSV to JSON"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1497",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "1497",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "1497",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "1497",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1497",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1497",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "1497",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:5042",
+    "amount": "1497",
+    "asset": "0x3600000000000000000000000000000000000000",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:4663",
+    "amount": "1497",
+    "asset": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "Global Dollar",
+     "version": "1"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "csv_string": "name,age\nalice,30\nbob,25"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "data": [
+        {
+         "name": "alice",
+         "age": 30,
+         "city": "Paris",
+         "zip": 75001
+        },
+        {
+         "name": "bob",
+         "age": null,
+         "city": "Oslo, NO",
+         "zip": "0150"
+        }
+       ],
+       "columns": [
+        "name",
+        "age",
+        "city",
+        "zip"
+       ],
+       "row_count": 2,
+       "detected_delimiter": ",",
+       "delimiter_given": false,
+       "has_header": true,
+       "ragged_rows": 0,
+       "rule": "RFC 4180 parsing (quotes, \"\" escapes, line breaks in quoted fields). Delimiter: given, or the one of , ; TAB | that splits the first 20 records into the same field count (>1) most often, earlier candidate on ties. Unquoted plain JSON numbers become numbers, true/false booleans, empty unquoted fields null; quoted fields and everything else stay strings. Blank lines skipped; short rows padded with null."
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [
+          "csv_string"
+         ],
+         "properties": {
+          "csv_string": {
+           "type": "string",
+           "description": "CSV text"
+          },
+          "delimiter": {
+           "type": "string",
+           "description": "Field delimiter (one character, or \\t); detected when omitted"
+          },
+          "has_header": {
+           "type": "boolean",
+           "description": "First row is the header (default true)"
+          }
+         }
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "required": [
+          "data",
+          "columns",
+          "row_count",
+          "detected_delimiter",
+          "rule"
+         ],
+         "properties": {
+          "data": {
+           "type": "array",
+           "items": {
+            "type": "object"
+           },
+           "description": "One object per record, keys = columns"
+          },
+          "columns": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "row_count": {
+           "type": "integer"
+          },
+          "detected_delimiter": {
+           "type": "string",
+           "description": "The delimiter used (given or detected)"
+          },
+          "delimiter_given": {
+           "type": "boolean"
+          },
+          "has_header": {
+           "type": "boolean"
+          },
+          "ragged_rows": {
+           "type": "integer",
+           "description": "Records whose field count differs from the header (padded with null or extra columns)"
+          },
+          "rule": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-iban-validate": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/x402/v2/iban-validate",
+   "type": "http",
+   "method": "GET",
+   "description": "IBAN Check and Bank Code: check an IBAN before a payment: country format, length, BBAN structure and ISO 7064 mod-97 checksum for 85 countries, with country, check digits, BBAN, bank and branch code split out. Never claims the account exists. $0.001 per call (USDC or USDT), no account or API key. Or pay by stablecoin transfer with a one-time quote: see /pay.",
+   "serviceName": "IBAN Check and Bank Code",
+   "tags": [
+    "iban validation",
+    "sepa",
+    "iban check",
+    "iban bank code",
+    "iban"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "1000",
+    "amount": "1000",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "validation",
+      "tags": [
+       "iban validation",
+       "sepa",
+       "iban check",
+       "iban bank code",
+       "iban"
+      ],
+      "serviceName": "IBAN Check and Bank Code"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1000",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "1000",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "1000",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "1000",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1000",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1000",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "1000",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:5042",
+    "amount": "1000",
+    "asset": "0x3600000000000000000000000000000000000000",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:4663",
+    "amount": "1000",
+    "asset": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "Global Dollar",
+     "version": "1"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "iban": "SE3550000000054910000003"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "valid": true,
+       "iban": "SE3550000000054910000003",
+       "iban_print": "SE35 5000 0000 0549 1000 0003",
+       "country_code": "SE",
+       "country_name": "Sweden",
+       "check_digits": "35",
+       "bban": "50000000054910000003",
+       "bank_code": "500",
+       "branch_code": null,
+       "expected_length": 24,
+       "length": 24,
+       "bban_structure": "3n16n1n",
+       "length_valid": true,
+       "format_valid": true,
+       "checksum_valid": true,
+       "error": null,
+       "checks_performed": [
+        "country_format",
+        "length",
+        "bban_structure",
+        "mod97_checksum"
+       ],
+       "registry_checked": false,
+       "as_of": "2026-12-02T10:00:00.000Z",
+       "alias_of": "/validate/iban"
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [
+          "iban"
+         ],
+         "properties": {
+          "iban": {
+           "type": "string",
+           "maxLength": 64,
+           "description": "IBAN to validate (e.g. SE3550000000054910000003), spaces allowed"
+          }
+         }
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "required": [
+          "valid",
+          "iban",
+          "country_code",
+          "bank_code",
+          "branch_code",
+          "error",
+          "alias_of"
+         ],
+         "properties": {
+          "valid": {
+           "type": "boolean",
+           "description": "true only when length, BBAN structure and the mod-97 checksum all pass"
+          },
+          "iban": {
+           "type": "string"
+          },
+          "iban_print": {
+           "type": "string"
+          },
+          "country_code": {
+           "type": "string"
+          },
+          "country_name": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "check_digits": {
+           "type": "string"
+          },
+          "bban": {
+           "type": "string"
+          },
+          "bank_code": {
+           "type": [
+            "string",
+            "null"
+           ],
+           "description": "Bank field of the national format (not a looked-up bank)"
+          },
+          "branch_code": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "expected_length": {
+           "type": "integer"
+          },
+          "length": {
+           "type": "integer"
+          },
+          "bban_structure": {
+           "type": "string"
+          },
+          "length_valid": {
+           "type": "boolean"
+          },
+          "format_valid": {
+           "type": "boolean"
+          },
+          "checksum_valid": {
+           "type": "boolean"
+          },
+          "error": {
+           "type": [
+            "string",
+            "null"
+           ],
+           "description": "The first failed check"
+          },
+          "checks_performed": {
+           "type": "array",
+           "items": {
+            "type": "string"
+           }
+          },
+          "registry_checked": {
+           "type": "boolean",
+           "const": false
+          },
+          "alias_of": {
+           "type": "string"
+          },
+          "as_of": {
+           "type": "string"
+          },
+          "note": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-package-risk": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/package/risk",
+   "type": "http",
+   "method": "GET",
+   "description": "Package Risk: vet a dependency before installing or shipping it: pass ecosystem (npm, PyPI, Go, crates.io, RubyGems, Maven, NuGet), name and exact version to get that version's known vulnerabilities from OSV.dev (ids, CVEs, severity, fixes) and the OpenSSF Scorecard of its source repository. $0.003 per call (USDC or USDT), no account or API key. Or pay by stablecoin transfer with a one-time quote: see /pay.",
+   "serviceName": "Package Risk",
+   "tags": [
+    "package security check",
+    "dependency check",
+    "supply chain security",
+    "package risk",
+    "package vulnerabilities"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "2994",
+    "amount": "2994",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "security",
+      "tags": [
+       "package security check",
+       "dependency check",
+       "supply chain security",
+       "package risk",
+       "package vulnerabilities"
+      ],
+      "serviceName": "Package Risk"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "2994",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "2994",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "2994",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "2994",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "2994",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "2994",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "2994",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:5042",
+    "amount": "2994",
+    "asset": "0x3600000000000000000000000000000000000000",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "ecosystem": "npm",
+       "name": "lodash",
+       "version": "4.17.15"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "ecosystem": "npm",
+       "name": "lodash",
+       "version": "4.17.15",
+       "vulnerable": true,
+       "record_count": 2,
+       "distinct_cves": 2,
+       "max_severity": "HIGH",
+       "by_severity": {
+        "HIGH": 1,
+        "MODERATE": 1
+       },
+       "malicious_reports": 0,
+       "vulnerabilities": [
+        {
+         "id": "GHSA-35jh-r3h4-6jhm",
+         "aliases": [
+          "CVE-2021-23337"
+         ],
+         "summary": "Command Injection in lodash",
+         "severity": "HIGH",
+         "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:H/I:H/A:H",
+         "published": "2021-05-06T16:05:51Z",
+         "modified": "2026-03-05T20:39:45Z",
+         "fixed_in": [
+          "4.17.21"
+         ],
+         "cwe": [
+          "CWE-77"
+         ],
+         "malicious": false,
+         "source": "GitHub Advisory Database",
+         "license": "CC-BY-4.0",
+         "url": "https://osv.dev/vulnerability/GHSA-35jh-r3h4-6jhm"
+        }
+       ],
+       "returned": 2,
+       "truncated": false,
+       "excluded_for_licence": 0,
+       "package_verified": "OSV.dev records for this exact version",
+       "scorecard": {
+        "repo": "github.com/lodash/lodash",
+        "repo_from": "npm registry: repository",
+        "score": 6.6,
+        "date": "2026-10-20T07:35:09Z",
+        "scorecard_version": "v5.5.0",
+        "checks": [
+         {
+          "name": "Code-Review",
+          "score": 7,
+          "reason": "Found 22/30 approved changesets -- score normalized to 7"
+         }
+        ],
+        "source": "OpenSSF Scorecard",
+        "source_url": "https://api.scorecard.dev/projects/github.com/lodash/lodash",
+        "attribution": "OpenSSF Scorecard (https://scorecard.dev), licensed CDLA Permissive 2.0 (https://cdla.dev/permissive-2-0/); check reasons shortened by P0."
+       },
+       "scorecard_reason": null,
+       "as_of": "2026-10-25T09:00:00.000Z",
+       "source": "OSV.dev",
+       "source_url": "https://osv.dev/list?ecosystem=npm&q=lodash"
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [
+          "ecosystem",
+          "name",
+          "version"
+         ],
+         "properties": {
+          "ecosystem": {
+           "type": "string",
+           "enum": [
+            "npm",
+            "PyPI",
+            "Go",
+            "crates.io",
+            "RubyGems",
+            "Maven",
+            "NuGet"
+           ]
+          },
+          "name": {
+           "type": "string",
+           "maxLength": 214
+          },
+          "version": {
+           "type": "string",
+           "maxLength": 64
+          }
+         }
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "description": "Shortened to fit the header; full example and schema: https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/openapi.json"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-meta-extract": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/x402/meta-extract",
+   "type": "http",
+   "method": "GET",
+   "description": "Metadata Extraction: a web page's metadata: title, description, Open Graph and Twitter Card tags, JSON-LD, canonical URL, favicon, RSS/Atom feeds, language, hreflang alternates and robots directives, from one live read of the page (robots.txt obeyed, private addresses refused). $0.002 per call (USDC or USDT), no account or API key. Or pay by stablecoin transfer with a one-time quote: see /pay.",
+   "serviceName": "Metadata Extraction",
+   "tags": [
+    "meta tags",
+    "metadata extraction",
+    "open graph tags",
+    "page metadata",
+    "json-ld"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "1967",
+    "amount": "1967",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "web",
+      "tags": [
+       "meta tags",
+       "metadata extraction",
+       "open graph tags",
+       "page metadata",
+       "json-ld"
+      ],
+      "serviceName": "Metadata Extraction"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1967",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "1967",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "1967",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "1967",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1967",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1967",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "1967",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "url": "https://blog.cloudflare.com/"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "url": "https://blog.cloudflare.com/",
+       "final_url": "https://blog.cloudflare.com/",
+       "status": 200,
+       "title": "Cloudflare Blog",
+       "description": "Technical deep dives, product updates, and insights from the teams that are helping to build a better Internet.",
+       "canonical_url": "https://blog.cloudflare.com/",
+       "language": "en-us",
+       "charset": "UTF-8",
+       "viewport": "width=device-width, initial-scale=1.0",
+       "robots": null,
+       "author": null,
+       "generator": null,
+       "theme_color": null,
+       "favicon": "https://blog.cloudflare.com/favicon.ico",
+       "favicon_source": "link rel=icon",
+       "apple_touch_icon": null,
+       "og": {
+        "title": "Cloudflare Blog",
+        "type": "website",
+        "image": "https://blog.cloudflare.com/_emdash/api/media/file/01KXJHDG7CJT3B3133XAY31N4V.png",
+        "url": "https://blog.cloudflare.com/",
+        "site_name": "Cloudflare Blog",
+        "description": "Technical deep dives, product updates, and insights from the teams that are helping to build a better Internet."
+       },
+       "twitter": {
+        "card": "summary_large_image",
+        "site": "@cloudflare",
+        "creator": null,
+        "title": "Cloudflare Blog",
+        "description": "Technical deep dives, product updates, and insights from the teams that are helping to build a better Internet.",
+        "image": "https://blog.cloudflare.com/_emdash/api/media/file/01KXJHDG7CJT3B3133XAY31N4V.png",
+        "url": "https://blog.cloudflare.com/"
+       },
+       "feeds": [
+        {
+         "type": "rss",
+         "content_type": "application/rss+xml",
+         "title": "Cloudflare Blog",
+         "url": "https://blog.cloudflare.com/rss/"
+        }
+       ],
+       "alternates": [],
+       "json_ld": [
+        {
+         "@context": "https://schema.org",
+         "@type": "WebSite",
+         "@id": "https://blog.cloudflare.com/#website",
+         "name": "Cloudflare Blog",
+         "url": "https://blog.cloudflare.com"
+        }
+       ],
+       "json_ld_errors": [],
+       "x_robots_tag": null,
+       "content_type": "text/html",
+       "html_bytes": 208782,
+       "html_truncated": false,
+       "redirects": [],
+       "checked_at": "2026-12-11T00:16:45.938Z"
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [
+          "url"
+         ],
+         "properties": {
+          "url": {
+           "type": "string",
+           "maxLength": 2048
+          }
+         }
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "description": "Shortened to fit the header; full example and schema: https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/openapi.json"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-time": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/time",
+   "type": "http",
+   "method": "GET",
+   "description": "Current Time: the current UTC time from a server clock, the local time, UTC offset and DST flag in up to 10 IANA time zones (tz=Europe/Berlin,Asia/Tokyo), or to convert a time between zones (at=2026-10-05T09:00&tz=America/New_York&to=Asia/Kolkata), with DST gaps and overlaps flagged. The dst flag is reliable for current rules; historical years may differ. $0.001 per call (USDC or USDT), no account or API key. Or pay by stablecoin transfer with a one-time quote: see /pay.",
+   "serviceName": "Current Time",
+   "tags": [
+    "time zone",
+    "time conversion",
+    "world clock",
+    "current time",
+    "utc"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "1000",
+    "amount": "1000",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "utility",
+      "tags": [
+       "time zone",
+       "time conversion",
+       "world clock",
+       "current time",
+       "utc"
+      ],
+      "serviceName": "Current Time"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1000",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "1000",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "1000",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "1000",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1000",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1000",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "1000",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:5042",
+    "amount": "1000",
+    "asset": "0x3600000000000000000000000000000000000000",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:4663",
+    "amount": "1000",
+    "asset": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "Global Dollar",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:143",
+    "amount": "1000",
+    "asset": "0x754704Bc059F8C67012fEd69BC8A327a5aafb603",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "tz": "Europe/Berlin,Asia/Tokyo"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "utc": "2026-10-05T12:00:00.000Z",
+       "unix": 1791201600,
+       "unix_ms": 1791201600000,
+       "zones": [
+        {
+         "tz": "Europe/Berlin",
+         "local": "2026-10-05T14:00:00",
+         "offset": "+02:00",
+         "offset_minutes": 120,
+         "abbreviation": "GMT+2",
+         "dst": true,
+         "weekday": "Monday"
+        },
+        {
+         "tz": "Asia/Tokyo",
+         "local": "2026-10-05T21:00:00",
+         "offset": "+09:00",
+         "offset_minutes": 540,
+         "abbreviation": "GMT+9",
+         "dst": false,
+         "weekday": "Monday"
+        }
+       ],
+       "conversion": null,
+       "clock": "cloudflare-edge",
+       "note": "Clock: Cloudflare edge server time at the moment of the reply (not an NTP-traceable reference). Zone rules: the IANA tz database built into the runtime (Intl). dst: true when the runtime's own name for that period's civil time is a daylight/summer time (e.g. \"Central European Summer Time\"); where the runtime only has a GMT+hh:mm label for the period, the offset is compared with the lower of the 1 January and 1 July offsets of that year. Reliable for current rules; historical years may differ (measured 27.10.2026 against IANA tzdata: 26 of 73,235 flags differ over 485 zones x 151 instants 1975-2100, all before 2003 and mostly 1991 former-USSR zones; offset_minutes, local and weekday are exact)."
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [],
+         "properties": {
+          "tz": {
+           "type": "string"
+          },
+          "to": {
+           "type": "string"
+          },
+          "at": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "description": "Shortened to fit the header; full example and schema: https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/openapi.json"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-gas-oracle": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/v1/gas-oracle",
+   "type": "http",
+   "method": "GET",
+   "description": "Gas Price: current gas price and gas fees on Ethereum, Base, Arbitrum, Polygon or Optimism before signing a transaction: EIP-1559 base fee of the next block plus slow, standard and fast priority-fee estimates and maxFeePerGas in gwei, computed from eth_feeHistory of the last 20 blocks on Ethereum (default), Base, Arbitrum, Polygon or Optimism, with block number and time. $0.001 per call (USDC or USDT), no account or API key. Or pay by stablecoin transfer with a one-time quote: see /pay.",
+   "serviceName": "Gas Price",
+   "tags": [
+    "gas tracker",
+    "gas price",
+    "gas fees",
+    "ethereum gas price",
+    "base gas price"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "1000",
+    "amount": "1000",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "blockchain",
+      "tags": [
+       "gas tracker",
+       "gas price",
+       "gas fees",
+       "ethereum gas price",
+       "base gas price"
+      ],
+      "serviceName": "Gas Price"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1000",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "1000",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "1000",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "1000",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1000",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1000",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "1000",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:5042",
+    "amount": "1000",
+    "asset": "0x3600000000000000000000000000000000000000",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:4663",
+    "amount": "1000",
+    "asset": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "Global Dollar",
+     "version": "1"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "chain": "ethereum"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "count": 1,
+       "items": [
+        {
+         "type": "gas_oracle",
+         "chain": "ethereum",
+         "chain_id": 1,
+         "unit": "gwei",
+         "baseFeePerGas": 0.219353678,
+         "base_fee_per_gas_wei": "219353678",
+         "base_fee_for_block": 26536793,
+         "estimates": [
+          {
+           "tier": "slow",
+           "percentile": 10,
+           "price": 0.21935525,
+           "maxPriorityFeePerGas": 1.572e-06,
+           "maxFeePerGas": 0.438708928,
+           "price_wei": "219355250",
+           "max_priority_fee_per_gas_wei": "1572",
+           "max_fee_per_gas_wei": "438708928",
+           "blocks_used": 20
+          }
+         ],
+         "block_number": 26536792,
+         "block_time": "2026-12-01T17:35:23.000Z",
+         "latest_block_base_fee_wei": "201196270",
+         "blocks_sampled": 20,
+         "blocks_with_transactions": 20,
+         "oldest_block": 26536773,
+         "raw": {
+          "baseFeePerGas": [
+           "0xd13124e"
+          ],
+          "gasUsedRatio": [
+           0.47910678333333334
+          ],
+          "reward": [
+           [
+            "0x8dbcb"
+           ]
+          ],
+          "rewardPercentiles": [
+           10
+          ]
+         },
+         "source": {
+          "node": "eth.drpc.org",
+          "method": "eth_feeHistory",
+          "block_node": "eth.drpc.org"
+         }
+        }
+       ],
+       "query_time_ms": 808,
+       "checked_at": "2026-12-01T17:35:26.926Z",
+       "note": "Computed by P0 from eth_feeHistory of the last 20 blocks on a public node (no third-party estimator): base fee of the next block; each tier = median over those blocks of the 10th / 50th / 90th percentile priority fee (empty blocks left out); maxFeePerGas = 2 x base fee + priority. An estimate, not a guarantee of inclusion. On Base and Optimism the chain adds a fee for posting the data to Ethereum; it is not in these numbers.",
+       "errors": []
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [],
+         "properties": {
+          "chain": {
+           "type": "string",
+           "enum": [
+            "ethereum",
+            "base",
+            "arbitrum",
+            "polygon",
+            "optimism"
+           ],
+           "default": "ethereum"
+          }
+         }
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "description": "Shortened to fit the header; full example and schema: https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/openapi.json"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-geocode": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/v1/geocode",
+   "type": "http",
+   "method": "GET",
+   "description": "Geocode City to Coordinates: geocode a city name to coordinates (latitude/longitude), or reverse geocode a point to the nearest city: country, US state, population, distance. Coverage: 69692 GeoNames places with 5,000+ people plus capitals, city-level only (no street addresses or timezones); an unknown place is refused before any charge. CC BY 4.0 GeoNames. $0.002 per call (USDC or USDT), no account or API key. Or pay by stablecoin transfer with a one-time quote: see /pay.",
+   "serviceName": "Geocode City to Coordinates",
+   "tags": [
+    "geocoding",
+    "reverse geocoding",
+    "lat long",
+    "geocode",
+    "city to coordinates"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "1970",
+    "amount": "1970",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "geo",
+      "tags": [
+       "geocoding",
+       "reverse geocoding",
+       "lat long",
+       "geocode",
+       "city to coordinates"
+      ],
+      "serviceName": "Geocode City to Coordinates"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1970",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "1970",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "1970",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "1970",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1970",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1970",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "1970",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:5042",
+    "amount": "1970",
+    "asset": "0x3600000000000000000000000000000000000000",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:4663",
+    "amount": "1970",
+    "asset": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "Global Dollar",
+     "version": "1"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "q": "Austin, TX"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "count": 1,
+       "items": [
+        {
+         "type": "geocode",
+         "displayName": "Austin, TX, United States",
+         "lat": 30.27,
+         "lon": -97.74,
+         "address": {
+          "city": "Austin",
+          "state": "TX",
+          "region": "Texas",
+          "country": "United States",
+          "countryCode": "US"
+         },
+         "population": 974447,
+         "precision": "city"
+        }
+       ],
+       "query": {
+        "q": "Austin, TX",
+        "country": null,
+        "state": null,
+        "maxItems": 1
+       },
+       "matched": "Austin",
+       "same_name_places": 2,
+       "coverage": "City-level only: the 69692 places of GeoNames with 5,000+ people plus every national capital; coordinates rounded to 0.01 degree (about 1 km). No street addresses, villages or timezones. Unknown places are refused before any charge.",
+       "source": "GeoNames (geonames.org), CC BY 4.0",
+       "license": "https://creativecommons.org/licenses/by/4.0/",
+       "attribution": "Place data: GeoNames (geonames.org), licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: P0 kept places with 5,000+ people and national capitals, names without accents, coordinates rounded to 0.01 degree.",
+       "note": "Places of that name, most populous first; narrow with country= or state=, or with the country, state or province after a comma in q."
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [],
+         "properties": {
+          "q": {
+           "type": "string"
+          },
+          "lat": {
+           "type": "string"
+          },
+          "lon": {
+           "type": "string"
+          },
+          "maxItems": {
+           "type": "string",
+           "default": "5"
+          },
+          "country": {
+           "type": "string"
+          },
+          "state": {
+           "type": "string"
+          }
+         },
+         "anyOf": [
+          {
+           "required": [
+            "q"
+           ]
+          },
+          {
+           "required": [
+            "lat",
+            "lon"
+           ]
+          }
+         ]
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "description": "Shortened to fit the header; full example and schema: https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/openapi.json"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-npm-package-info": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/x402/npm-package-info",
+   "type": "http",
+   "method": "GET",
+   "description": "npm Package Info: an npm package's details: latest version, licence, description, repository, dependencies and dev dependencies, dist-tags, version count and recent releases with dates, and weekly downloads, read live from the npm registry and npm's download-counts API. $0.0015 per call (USDC or USDT), no account or API key. Or pay by stablecoin transfer with a one-time quote: see /pay.",
+   "serviceName": "npm Package Info",
+   "tags": [
+    "npm package info",
+    "npm package",
+    "package downloads",
+    "npm registry",
+    "dependencies"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "1498",
+    "amount": "1498",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "developer-tools",
+      "tags": [
+       "npm package info",
+       "npm package",
+       "package downloads",
+       "npm registry",
+       "dependencies"
+      ],
+      "serviceName": "npm Package Info"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1498",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "1498",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "1498",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "1498",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1498",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1498",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "1498",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:5042",
+    "amount": "1498",
+    "asset": "0x3600000000000000000000000000000000000000",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "package": "express"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "name": "express",
+       "description": "Fast, unopinionated, minimalist web framework",
+       "latest_version": "5.3.0",
+       "license": "MIT",
+       "author": "TJ Holowaychuk",
+       "homepage": "https://expressjs.com/",
+       "repository": "git+https://github.com/expressjs/express.git",
+       "dependencies": [
+        "qs",
+        "depd",
+        "etag",
+        "once",
+        "send",
+        "vary",
+        "debug",
+        "fresh",
+        "cookie",
+        "router",
+        "accepts",
+        "type-is",
+        "parseurl",
+        "statuses",
+        "encodeurl",
+        "mime-types",
+        "proxy-addr",
+        "body-parser",
+        "escape-html",
+        "http-errors",
+        "on-finished",
+        "content-type",
+        "finalhandler",
+        "range-parser",
+        "serve-static",
+        "cookie-signature",
+        "merge-descriptors",
+        "content-disposition"
+       ],
+       "dev_dependencies": [
+        "ejs",
+        "hbs",
+        "nyc",
+        "after",
+        "mocha",
+        "vhost",
+        "eslint",
+        "marked",
+        "morgan",
+        "supertest",
+        "connect-redis",
+        "cookie-parser",
+        "cookie-session",
+        "express-session",
+        "method-override",
+        "pbkdf2-password"
+       ],
+       "peer_dependencies": [],
+       "deprecated": null,
+       "engines": {
+        "node": ">= 18"
+       },
+       "dist_tags": {
+        "latest-4": "4.22.3",
+        "latest": "5.3.0"
+       },
+       "total_versions": 290,
+       "created": "2010-12-29T19:38:25.450Z",
+       "last_modified": "2026-11-07T17:35:30.254Z",
+       "recent_versions": [
+        {
+         "version": "5.3.0",
+         "published": "2026-10-09T12:56:54.505Z"
+        },
+        {
+         "version": "4.22.3",
+         "published": "2026-09-14T06:46:38.631Z"
+        },
+        {
+         "version": "4.22.2",
+         "published": "2026-05-11T18:50:00.007Z"
+        },
+        {
+         "version": "4.22.1",
+         "published": "2025-12-01T20:50:41.122Z"
+        },
+        {
+         "version": "5.2.1",
+         "published": "2025-12-01T20:49:43.268Z"
+        }
+       ],
+       "weekly_downloads": 195576030,
+       "downloads_period": {
+        "start": "2026-11-24",
+        "end": "2026-11-30"
+       },
+       "not_read": [],
+       "query_time_ms": 636,
+       "checked_at": "2026-12-01T22:46:22.987Z",
+       "sources": [
+        "https://registry.npmjs.org/express/latest",
+        "https://registry.npmjs.org/express",
+        "https://api.npmjs.org/downloads/point/last-week/express"
+       ]
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [
+          "package"
+         ],
+         "properties": {
+          "package": {
+           "type": "string",
+           "maxLength": 214
+          }
+         }
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "description": "Shortened to fit the header; full example and schema: https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/openapi.json"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-weather": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/weather",
+   "type": "http",
+   "method": "GET",
+   "description": "Weather Forecast: current weather and an hourly weather forecast up to 10 days ahead for any city or latitude/longitude worldwide: hourly temperature, wind speed and direction, humidity, pressure, cloud cover, precipitation and weather symbol for the next 1-240 hours from MET Norway, plus active official NWS alerts (event, severity, headline) for points in the United States. CC BY 4.0 attribution in every reply. $0.001 per call (USDC or USDT), no account or API key.",
+   "serviceName": "Weather Forecast",
+   "tags": [
+    "weather forecast",
+    "current weather",
+    "weather",
+    "hourly forecast",
+    "temperature"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "1000",
+    "amount": "1000",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "weather",
+      "tags": [
+       "weather forecast",
+       "current weather",
+       "weather",
+       "hourly forecast",
+       "temperature"
+      ],
+      "serviceName": "Weather Forecast"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1000",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "1000",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "1000",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "1000",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1000",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1000",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "1000",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:5042",
+    "amount": "1000",
+    "asset": "0x3600000000000000000000000000000000000000",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "city": "New York"
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "lat": 40.71,
+       "lon": -74.01,
+       "requested": {
+        "lat": 40.71,
+        "lon": -74.01
+       },
+       "hours": 1,
+       "updatedAt": "2026-10-05T11:19:21Z",
+       "generatedAt": "2026-10-05T12:43:00.000Z",
+       "units": {
+        "tempC": "celsius",
+        "windMs": "m/s",
+        "windFromDeg": "degrees",
+        "humidityPct": "%",
+        "pressureHpa": "hPa",
+        "cloudPct": "%",
+        "precipMm": "mm over precipHours after time"
+       },
+       "points": [
+        {
+         "time": "2026-10-05T12:00:00Z",
+         "tempC": 13.5,
+         "windMs": 3.5,
+         "windFromDeg": 248.7,
+         "humidityPct": 93.8,
+         "pressureHpa": 1015.3,
+         "cloudPct": 3.9,
+         "precipMm": 0,
+         "precipHours": 1,
+         "symbol": "clearsky_day"
+        }
+       ],
+       "alerts": [],
+       "alertsStatus": "ok",
+       "attribution": {
+        "forecast": "Data from MET Norway (The Norwegian Meteorological Institute), licensed under CC BY 4.0 and NLOD 2.0. Changes: P0 selected the requested hours and renamed fields; values are unchanged.",
+        "forecastLicense": "https://creativecommons.org/licenses/by/4.0/",
+        "forecastSource": "https://api.met.no/weatherapi/locationforecast/2.0/documentation",
+        "alerts": "Active alerts from the U.S. National Weather Service (api.weather.gov), public domain. Alert texts are quoted, long description/instruction fields are shortened (truncated:true; full text at the alert url). P0 is not affiliated with or endorsed by NOAA/NWS."
+       },
+       "note": "Forecast, not an observation. Coordinates are rounded to 0.01 degrees (about 1 km). Not for aviation, marine or life-safety decisions; use official sources for warnings."
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [],
+         "properties": {
+          "city": {
+           "type": "string"
+          },
+          "country": {
+           "type": "string"
+          },
+          "state": {
+           "type": "string"
+          },
+          "lat": {
+           "type": "number",
+           "minimum": -90,
+           "maximum": 90
+          },
+          "lon": {
+           "type": "number",
+           "minimum": -180,
+           "maximum": 180
+          },
+          "hours": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 240,
+           "default": 48
+          }
+         }
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "description": "Shortened to fit the header; full example and schema: https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/openapi.json"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "bazaar-rank-2026-12-29-currency-convert": {
+  "x402Version": 2,
+  "resource": {
+   "url": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/x402/currency-convert",
+   "type": "http",
+   "method": "GET",
+   "description": "Currency Converter: convert an amount between two currencies at European Central Bank reference rates: the converted amount, the rate (ECB, or a cross rate via EUR calculated by P0) and its publication date, for about 30 currencies the ECB publishes. ECB data is available free of charge on the ECB website. $0.0015 per call (USDC or USDT), no account or API key. Or pay by stablecoin transfer with a one-time quote: see /pay.",
+   "serviceName": "Currency Converter",
+   "tags": [
+    "currency conversion",
+    "usd to eur",
+    "exchange rate",
+    "currency converter",
+    "convert currency"
+   ],
+   "mimeType": "application/json",
+   "iconUrl": "https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/icon.png"
+  },
+  "accepts": [
+   {
+    "scheme": "exact",
+    "network": "eip155:8453",
+    "maxAmountRequired": "1499",
+    "amount": "1499",
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2",
+     "bazaar": {
+      "category": "finance",
+      "tags": [
+       "currency conversion",
+       "usd to eur",
+       "exchange rate",
+       "currency converter",
+       "convert currency"
+      ],
+      "serviceName": "Currency Converter"
+     }
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1499",
+    "asset": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:137",
+    "amount": "1499",
+    "asset": "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:43114",
+    "amount": "1499",
+    "asset": "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:10",
+    "amount": "1499",
+    "asset": "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42220",
+    "amount": "1499",
+    "asset": "0xcebA9300f2b948710d2653dD7B07f33A8B32118C",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:42161",
+    "amount": "1499",
+    "asset": "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD₮0",
+     "version": "1"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:1",
+    "amount": "1499",
+    "asset": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USD Coin",
+     "version": "2"
+    }
+   },
+   {
+    "scheme": "exact",
+    "network": "eip155:5042",
+    "amount": "1499",
+    "asset": "0x3600000000000000000000000000000000000000",
+    "payTo": "0xECa891e34b3E5873181Fb779672564E198C55354",
+    "maxTimeoutSeconds": 300,
+    "extra": {
+     "name": "USDC",
+     "version": "2"
+    }
+   }
+  ],
+  "extensions": {
+   "bazaar": {
+    "discoverable": true,
+    "info": {
+     "input": {
+      "type": "http",
+      "method": "GET",
+      "queryParams": {
+       "from": "USD",
+       "to": "EUR",
+       "amount": 100
+      }
+     },
+     "output": {
+      "type": "json",
+      "example": {
+       "from": "USD",
+       "to": "EUR",
+       "amount": 100,
+       "rate": 0.917936,
+       "converted_amount": 91.7936,
+       "date": "2026-11-30",
+       "rate_date": "2026-11-30",
+       "rate_source": "ECB euro foreign exchange reference rates (inverse, calculated by P0)",
+       "stale": false,
+       "businessDaysOld": 0,
+       "calculated_by_p0": [
+        "rate",
+        "converted_amount"
+       ],
+       "rounding": "cross rates are rounded to 6 significant digits; any converted amount = amount x unrounded cross rate, computed exactly and rounded half up to 4 decimals",
+       "basis": {
+        "denomination": "EUR",
+        "publicationDate": "2026-11-30",
+        "formula": "rate[Q] = ecb[Q] / ecb[B], where ecb[X] = units of X per 1 EUR in the same ECB publication (ecb[EUR] = 1)",
+        "basePerEur": 1.0894,
+        "quotePerEur": {
+         "EUR": 1
+        },
+        "rounding": "cross rates are rounded to 6 significant digits; any converted amount = amount x unrounded cross rate, computed exactly and rounded half up to 4 decimals"
+       },
+       "sourceUrl": "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html",
+       "free_at_source": "ECB data is available free of charge on the ECB website.",
+       "note": "Reference rates published by the European Central Bank for information purposes only; not transaction rates. Usually updated around 16:00 CET on TARGET working days. ECB data is available free of charge on the ECB website. Fields listed in calculatedByP0 are calculated by P0 from the ECB data; they are not ECB publications."
+      }
+     }
+    },
+    "schema": {
+     "$schema": "https://json-schema.org/draft/2020-12/schema",
+     "type": "object",
+     "required": [
+      "input"
+     ],
+     "properties": {
+      "input": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "type",
+        "method"
+       ],
+       "properties": {
+        "type": {
+         "type": "string",
+         "const": "http"
+        },
+        "method": {
+         "type": "string",
+         "enum": [
+          "GET",
+          "HEAD"
+         ]
+        },
+        "queryParams": {
+         "type": "object",
+         "required": [
+          "from",
+          "to",
+          "amount"
+         ],
+         "properties": {
+          "from": {
+           "type": "string"
+          },
+          "to": {
+           "type": "string"
+          },
+          "amount": {
+           "type": "number"
+          }
+         }
+        }
+       }
+      },
+      "output": {
+       "type": "object",
+       "required": [
+        "type"
+       ],
+       "properties": {
+        "type": {
+         "type": "string"
+        },
+        "example": {
+         "type": "object",
+         "description": "Shortened to fit the header; full example and schema: https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/openapi.json"
+        }
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}
