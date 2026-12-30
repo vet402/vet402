@@ -184,7 +184,7 @@ export function headerChallenge(headers: Headers): { present: boolean; parsed: P
   return { present: true, parsed: text ? parseChallengeText(text) : null };
 }
 
-/** 支払いの道（challengeAcceptsForPay）は完全な一致だけを通す。診断の行は、本文がヘッダの提示の一部だけでも通す。 */
+/** 本文がヘッダの提示の一部だけなら通す。本文にしか無い提示があれば断る。診断の行と支払いの道が同じ基準を使う。 */
 function headerBodyStatus(
   bodyText: string,
   body: ParsedChallenge | null,
