@@ -16,6 +16,7 @@ import { CLAUDE_CURSOR_SPENDING_LIMIT_PAGE } from "@/lib/x402/claude-cursor-spen
 import { X402_PAYMENT_TIMEOUT_RETRY_PAGE } from "@/lib/x402/x402-payment-timeout-retry-sections";
 
 export const ASKED_FULL_CHECK_HEADING = "Full check";
+export const ASKED_FULL_CHECK_FRAGMENT = "full-check";
 
 export {
   AUTHORIZATION_STATE_HEAD_CURL,
@@ -38,30 +39,51 @@ export const CHECK_SELLER_FIELD_TABLE_HEAD = ["402 field", "What to read", "If i
 
 export const CHECK_SELLER_FIELD_TABLE_ROWS: readonly (readonly string[])[] = [
   ["resource.url", "Same URL you called", "Do not pay"],
-  ["network", "Your wallet's network", "Pick another offer, or do not pay"],
+  [
+    "network",
+    "Your wallet's network. eip155:84532 is Base Sepolia, a test network",
+    "Pick another offer, or do not pay",
+  ],
   ["asset", `Official USDC on that network (Base ${USDC_BASE_MAINNET})`, "Do not pay"],
-  ["amount", "Token units in the 402", "Do not pay if higher than verified_terms"],
-  ["payTo", "Recipient in the 402", "Do not pay if different from verified_terms"],
+  [
+    "amount",
+    "Token units in the 402. USDC on Base has 6 decimals: 1000 = 0.001 USDC",
+    "Do not pay if higher than verified_terms",
+  ],
+  [
+    "payTo",
+    "Recipient in the 402. Compare to the address the seller publishes on their site or in docs",
+    "Do not pay if different from verified_terms",
+  ],
+  ["verified_terms", "Terms from the last purchase whose delivery vet402 confirmed", "Compare field by field with the 402"],
+  ["verified_terms (null)", "No delivered terms on record (for example on XRPL)", "Hold the payment and ask your user"],
+  ["not_in_catalog (true)", "vet402 shows no catalog record for this URL", "Hold the payment and ask your user"],
 ];
 
 /** Authorization result rows for timeout and still-402 heads (finalized block). */
 export const AUTHORIZATION_RESULT_TABLE_HEAD = ["RPC result on finalized block", "What to do"] as const;
 
+const fullCheckMd = `[Full check](#${ASKED_FULL_CHECK_FRAGMENT})`;
+
 export const AUTHORIZATION_RESULT_TABLE_ROWS: readonly (readonly string[])[] = [
   [
     "Result ends in 1 (used or canceled)",
-    "Do not sign a new payment. Ask the seller for the answer you already paid for.",
+    `Whether money actually moved is in the PAYMENT-RESPONSE transaction field or ${fullCheckMd}. Do not sign a new payment. Ask the seller for the answer you already paid for.`,
   ],
   [
     "Result ends in 0 and validBefore is still ahead",
-    "Do not sign a new payment from this curl alone. Resend the same PAYMENT-SIGNATURE or wait until validBefore after the Full check confirms payer and nonce.",
+    `Do not sign a new payment from this curl alone. Resend the same PAYMENT-SIGNATURE or wait until validBefore after ${fullCheckMd} confirms payer and nonce.`,
   ],
   [
     "Result ends in 0 and the finalized block time is past validBefore",
-    "Only when payer and nonce match your signed payment. Run the Full check below before you sign a new payment.",
+    `Only when payer and nonce match your signed payment. Run ${fullCheckMd} before you sign a new payment.`,
   ],
-  ["No result or wrong shape", "Do not pay. Use the full check below."],
+  ["No result or wrong shape", `Do not pay. Use ${fullCheckMd}.`],
 ];
+
+/** Same rows as AUTHORIZATION_RESULT_TABLE_ROWS with plain-text Full check (HTML pages). */
+export const AUTHORIZATION_RESULT_TABLE_ROWS_PLAIN: readonly (readonly string[])[] =
+  AUTHORIZATION_RESULT_TABLE_ROWS.map(([a, b]) => [a, b.replace(/\[(.+?)\]\(#full-check\)/g, "$1")]);
 
 export const CLAUDE_CURSOR_LIMIT_TABLE_HEAD = ["Limit", "What it does"] as const;
 

@@ -38,7 +38,7 @@ export const SAMPLE_PAYER = SAMPLE_AUTH.payer;
 /** Nonce from SAMPLE_PAYMENT (spent on Base USDC, live RPC reads used). */
 export const SAMPLE_NONCE = SAMPLE_AUTH.nonce;
 /** Payer from SAMPLE_PAYMENT with an unset nonce (live RPC reads unused on a finalized block). */
-export const SAMPLE_UNUSED_NONCE = "0x00000000000000000000000000000000000000000000000000000000000000dead";
+export const SAMPLE_UNUSED_NONCE = "0x000000000000000000000000000000000000000000000000000000000000dead";
 export const SAMPLE_VALID_BEFORE = SAMPLE_AUTH.validBefore;
 export const SAMPLE_TX = "0xa5eb5e968c7725dd01b48c55a6c5e6f2359062bb3c69bae95a62a26e2d0877a3";
 

@@ -208,26 +208,20 @@ export default async function CheckSellerPage() {
           <span className="sec-no">6.</span>
           <span>{CHECK_SELLER_SECTIONS.compareTerms.title}</span>
         </h2>
+        <p className="doc-p">{CHECK_SELLER_SECTIONS.compareTerms.body}</p>
         <p className="doc-p">
-          <code>verified_terms</code> carries <code>pay_to</code>, <code>asset</code>, <code>amount</code>,{" "}
-          <code>network</code>, and <code>scheme</code> from the last purchase whose delivery vet402 confirmed. Compare
-          those fields with the 402 in hand. A higher amount, or a different recipient, asset, network, or scheme, is a
-          different offer from the one that was delivered. On XRPL, verified_terms is null.
-        </p>
-        <p className="doc-p">
-          The recommendation records past purchases. vet402 does not insure a payment, hold customer funds, or refund
-          one. The 0 to 100 payee, wallet, and agent score APIs were deprecated in September 2026. For a seller check,
-          use <code>GET /api/v1/check?url=</code> or <code>GET /api/v1/resources/{"{resourceId}"}/decision</code>. A
-          score is a separate signal from an L0 to L2 result, as the{" "}
-          <Link href="/faq" className="doc-link">
-            FAQ
-          </Link>{" "}
-          states. How the payment itself moves, including USDC, is{" "}
+          How the payment itself moves, including USDC, is{" "}
           <Link href="/x402/stablecoin-payments" className="doc-link">
             How AI agents pay with stablecoins
           </Link>
           .
         </p>
+
+        <h2 className="sec-head">
+          <span className="sec-no">7.</span>
+          <span>{CHECK_SELLER_SECTIONS.amountOnOtherNetworks.title}</span>
+        </h2>
+        <p className="doc-p">{CHECK_SELLER_SECTIONS.amountOnOtherNetworks.body}</p>
 
         <p className="doc-p">
           Whether sellers deliver after payment is measured in{" "}

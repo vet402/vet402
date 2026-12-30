@@ -5,7 +5,7 @@ import { AskedAuthorizationHead } from "@/components/site/AskedAuthorizationHead
 import { AuthorizationBeforeFullCheck } from "@/components/site/AuthorizationBeforeFullCheck";
 import { AskedPagesRelated } from "@/components/site/AskedPagesRelated";
 import CodeBlock from "@/components/docs/CodeBlock";
-import { ASKED_FULL_CHECK_HEADING } from "@/lib/x402/asked-pages-head";
+import { ASKED_FULL_CHECK_FRAGMENT, ASKED_FULL_CHECK_HEADING } from "@/lib/x402/asked-pages-head";
 import { MONEY_CHECK } from "@/lib/x402-errors/shared-text";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -72,7 +72,7 @@ export default async function X402PaymentTimeoutRetryPage() {
 
         <AuthorizationBeforeFullCheck />
 
-        <h2 className="sec-head">
+        <h2 id={ASKED_FULL_CHECK_FRAGMENT} className="sec-head">
           <span className="sec-no">—</span>
           <span>{ASKED_FULL_CHECK_HEADING}</span>
         </h2>

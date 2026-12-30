@@ -2,7 +2,7 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import { TableScroll } from "@/components/site/TableScroll";
 import {
   AUTHORIZATION_RESULT_TABLE_HEAD,
-  AUTHORIZATION_RESULT_TABLE_ROWS,
+  AUTHORIZATION_RESULT_TABLE_ROWS_PLAIN,
   AUTHORIZATION_STATE_HEAD_CURL,
   AUTHORIZATION_STATE_HEAD_NOTE,
 } from "@/lib/x402/asked-pages-head";
@@ -23,7 +23,7 @@ export function AskedAuthorizationHead() {
             </tr>
           </thead>
           <tbody>
-            {AUTHORIZATION_RESULT_TABLE_ROWS.map((row) => (
+            {AUTHORIZATION_RESULT_TABLE_ROWS_PLAIN.map((row) => (
               <tr key={row[0]}>
                 <td>{row[0]}</td>
                 <td>{row[1]}</td>
