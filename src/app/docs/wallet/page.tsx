@@ -61,7 +61,7 @@ export default function WalletDocsPage() {
 
         <section id="setup" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Set it up</h2>
-          <CodeBlock label="Set up a wallet" code={WALLET_SETUP_COMMAND} />
+          <CodeBlock label="Set up a wallet" code={WALLET_SETUP_COMMAND} wrap />
           <p className={P}>{WALLET_WHAT_HAPPENS}</p>
         </section>
 
@@ -73,7 +73,7 @@ export default function WalletDocsPage() {
 
         <section id="backup" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">Save your recovery words</h2>
-          <CodeBlock label="Show the recovery words" code={`${WALLET_COMMAND} backup`} />
+          <CodeBlock label="Show the recovery words" code={`${WALLET_COMMAND} backup`} wrap />
           <p className={P}>{WALLET_BACKUP_TEXT}</p>
         </section>
 
@@ -90,7 +90,7 @@ export default function WalletDocsPage() {
 
         <section id="balance" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">See the balance</h2>
-          <CodeBlock label="Show the balance" code={WALLET_COMMAND} />
+          <CodeBlock label="Show the balance" code={WALLET_COMMAND} wrap />
           <p className={P}>{WALLET_BALANCE_TEXT}</p>
         </section>
 
@@ -100,7 +100,7 @@ export default function WalletDocsPage() {
             {WALLET_STOP_STEPS.map((step) => (
               <li key={step.text}>
                 {step.text}
-                {step.code ? <CodeBlock label="Disconnect" code={step.code} className="mt-2" /> : null}
+                {step.code ? <CodeBlock label="Disconnect" code={step.code} className="mt-2" wrap /> : null}
               </li>
             ))}
           </ol>
@@ -150,7 +150,7 @@ export default function WalletDocsPage() {
         <section id="existing-key" className="scroll-mt-32 space-y-3">
           <h2 className="sec-head">You already have a key in your settings</h2>
           <p className={P}>{WALLET_KEY_PRESENT_TEXT}</p>
-          <CodeBlock label="Bring your own key" code={`${WALLET_COMMAND} restore`} />
+          <CodeBlock label="Bring your own key" code={`${WALLET_COMMAND} restore`} wrap />
           <p className={P}>
             To write the settings by hand:{" "}
             <a href="/connect#connect-own-key" className="underline">
