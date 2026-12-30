@@ -68,7 +68,9 @@ function assertEnglish(text: string): void {
 }
 
 function assertPartition(body: DiagnoseBody): void {
-  const extra = body.not_checked.map((n) => n.id).filter((id) => id !== "catalog");
+  const extra = body.not_checked.map((n) => n.id).filter((id) => id !== "catalog" && id !== "input_declaration");
+  // 2026-12-30: 入力の宣言は、どの答えでも 1 回だけ「見ていない」と言う。
+  assert.equal(body.not_checked.filter((n) => n.id === "input_declaration").length, 1);
   const ids = [...body.checked, ...extra];
   assert.deepEqual([...ids].sort(), [...CHECK_IDS].sort());
   const overlap = body.checked.filter((id) => body.not_checked.some((n) => n.id === id));
@@ -84,7 +86,7 @@ function assertPartition(body: DiagnoseBody): void {
   else {
     assert.ok(body.retest);
     assert.ok(body.retest.rerun_url.includes(encodeURIComponent(SELLER)));
-    assert.ok(body.retest.request_url.startsWith("https://github.com/vet402/vet402/issues/new"));
+    assert.ok(body.retest.request_url.startsWith("https://vet402.com/sellers/plan?host="));
   }
 }
 

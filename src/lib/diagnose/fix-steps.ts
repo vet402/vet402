@@ -117,23 +117,15 @@ export function retestFor(
   method: "GET" | "POST",
 ): { rerun_url: string; request_url: string; how: string } {
   const rerun_url = `https://vet402.com/api/v1/diagnose?url=${encodeURIComponent(url)}&method=${method}`;
-  let host: string;
+  let host = "";
   try {
-    host = new URL(url).host;
+    host = new URL(url).hostname;
   } catch {
-    host = url;
+    // 読めない URL なら、host の欄が空の申し込みの頁へ。
   }
-  const title = `Retest request: ${host}`;
-  const body = [
-    `URL: ${url}`,
-    `Method: ${method}`,
-    "402 network:",
-    "payTo:",
-    "What changed:",
-    "",
-  ].join("\n");
-  const request_url = `https://github.com/vet402/vet402/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+  // 測り直しの頼み方は 1 つ（2026-12-30）: /docs/sellers.md・売り手の頁と同じ申し込みの欄。
+  const request_url = `https://vet402.com/sellers/plan${host ? `?host=${encodeURIComponent(host)}` : ""}#free-remeasure`;
   const how =
-    "After you fix the endpoint, open the free diagnose link again for another unpaid check. To ask vet402 to purchase again and confirm delivery, open the GitHub issue link and fill in the network, payTo, and what you changed.";
+    "After you fix the endpoint, open rerun_url for another free unpaid check. To ask for a free test purchase, open request_url and send the form with your host and email. It also takes a URL vet402 has not bought before.";
   return { rerun_url, request_url, how };
 }

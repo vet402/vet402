@@ -15,7 +15,7 @@ export const ENTRY_PATH = "/index.md";
 export const ENTRY_ALIASES = ["/index.html.md", "/AGENTS.md", "/skill.md"] as const;
 
 /** /docs/<page>.md で読める頁。index は /docs.md。sdk・sdk-program・python・langchain-test・sellers は文字だけの頁で HTML 版は無い。 */
-export const DOCS_MD_PAGES = ["index", "api", "mcp", "safe-pay", "receipts", "after-payment", "catalogs", "wallet", "sdk", "sdk-program", "python", "langchain", "langchain-test", "sellers"] as const;
+export const DOCS_MD_PAGES = ["index", "api", "mcp", "safe-pay", "receipts", "after-payment", "catalogs", "wallet", "get-found", "sdk", "sdk-program", "python", "langchain", "langchain-test", "sellers"] as const;
 export type DocsMdPage = (typeof DOCS_MD_PAGES)[number];
 
 /** Accept で選ばれた答えだと route に伝える印。付いていたら no-store で返す（同じ URL に HTML もあるため）。 */
