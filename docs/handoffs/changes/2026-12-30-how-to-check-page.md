@@ -8,5 +8,6 @@
 - `read_402.py` は公開の RPC（base-rpc.publicnode.com、1 回 50,000 ブロックまで）に頼る。答えが無い時は「数えていない」と言って止まり、0 件とは言わない。
 - `answers-refresh.ts` は `READ_402_SAMPLE` を書き換えない。台本か売り手の 402 が変わったら、頁の台本をそのまま動かして全部の欄を替える。`tests/how-to-check-page-1230.test.ts` が、載せた出力と今の台本の書式が同じ事を見る。
 - 台本の試験は `tests/_page-script-world.py`（この機械の本物の HTTP サーバー）で動かす。
-- `/docs/python.md` のプログラムを変えた。uv のある機械で全場面を通し、`TESTED_SHA256` を替えた。
+- `/docs/python.md` のプログラムを変えた。uv のある機械で全場面を通し、`TESTED_SHA256` を替えた。120 秒の上限は署名の前だけで、署名の後は 600 秒まで待つ。署名の直前に `buy.py.pending`（URL と offer）を作り、答えを受け取り終えたら消す。残っていれば、中身が何でも（空・壊れた・別の URL）次の回は署名しない。書けない場所でも署名しない。署名した要求を送る前に終わった時は消す。
+- `/docs/python.md` の長さの上限は 1,200 から 1,600 トークンへ（二重払いを防ぐ行の分）。
 - 記事の更新日は `posts.ts` の `BEFORE_PAYING_UPDATED`。

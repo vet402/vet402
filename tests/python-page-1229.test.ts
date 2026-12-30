@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, test } from "node:test";
@@ -15,7 +15,7 @@ import type { McpDeps } from "@/lib/mcp/tools";
 import { createOfficialWorld, relayWorld, NETWORK, SELLER, USDC } from "./_official-x402-seller.mjs";
 
 /** プログラムを変えたら、uv のある機械でこの試験を通してから、出た値に替える。 */
-const TESTED_SHA256 = "a5b8d363364d90ea7c5b19d95b8d8cf3b28ee68d8842ad08e0d38d55a3f4c9f1";
+const TESTED_SHA256 = "53c6c2cfed206365f1442cd98cd2a98e3f98ad445f87cce10132402ea719a305";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Any = any;
@@ -41,6 +41,10 @@ type Setup = {
   presign?: () => Promise<Response>;
   seller?: (url: URL, paid: boolean, next: () => Promise<Response>) => Promise<Response>;
   edit?: [string, string][];
+  /** 同じ buy.py をもう一度動かす時の、共通の名前。 */
+  at?: string;
+  /** 売り手が支払いを受けた後に、プログラムを kill -9 する。 */
+  killWhenPaid?: boolean;
 };
 
 /** vet402 の記録 1 件ぶんの部品。答えを組むのは本物の handlePresign。 */
@@ -80,17 +84,27 @@ async function runProgram(o: Setup = {}) {
     const next = () => real(url.href, init) as Promise<Response>;
     return o.seller ? o.seller(url, h.has("payment-signature") || h.has("x-payment"), next) : next();
   };
-  const relay = await relayWorld(w);
-  const at = join(root, String(++runs));
   let code = PROGRAM;
   for (const [from, to] of o.edit ?? []) {
     assert.equal(code.split(from).length, 2, `the program has "${from}" once`);
     code = code.replace(from, to);
   }
+  const relay = await relayWorld(w);
+  const at = o.at ?? join(root, String(++runs));
+  const pending = `${at}.py.pending`;
   writeFileSync(`${at}.py`, code);
   const child = spawn("uv", ["run", "-q", "--no-project", "--python", "3.12", "--with", `x402[evm,httpx]==${PYTHON_X402_VERSION}`, "python", resolve("tests/_relay_httpx.py"), `${at}.py`], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: tmpdir(), WORLD_RELAY: relay.url, SIGNATURES: `${at}.sig`, EVM_PRIVATE_KEY: w.buyerKey } as unknown as NodeJS.ProcessEnv,
+    detached: true, // uv と python をまとめて止めるため
   });
+  if (o.killWhenPaid) {
+    const watch = setInterval(() => {
+      if (w.moved() === 0n) return;
+      clearInterval(watch);
+      process.kill(-child.pid!, "SIGKILL");
+    }, 20);
+    child.once("close", () => clearInterval(watch));
+  }
   let out = "";
   let err = "";
   child.stdout.on("data", (d) => (out += d));
@@ -98,7 +112,7 @@ async function runProgram(o: Setup = {}) {
   const exit = await new Promise((r) => child.once("close", r));
   await relay.close();
   const signatures = existsSync(`${at}.sig`) ? readFileSync(`${at}.sig`, "utf8").trim().split("\n").length : 0;
-  return { w, out, err, exit, asked, signatures, payments: w.seen.authorizations.length as number, moved: w.moved() as bigint, egress: w.seen.egress as string[] };
+  return { w, pending, left: existsSync(pending), out, err, exit, asked, signatures, payments: w.seen.authorizations.length as number, moved: w.moved() as bigint, egress: w.seen.egress as string[] };
 }
 
 /** 402 の見出しを読み、中身を替えて返す。 */
@@ -108,7 +122,9 @@ async function withOffer(res: Response, change: (offer: Any) => Any): Promise<Re
   return new Response("{}", { status: 402, headers });
 }
 const WITH_V1: [string, string] = ["x402Client().register(NETWORK, ExactEvmScheme(account))", '__import__("x402.mechanisms.evm.exact", fromlist=["x"]).register_exact_evm_client(x402Client(), account)'];
-const DIRECT: [string, string] = ["x402AsyncTransport(client, Vet402Transport())", "x402AsyncTransport(client, httpx.AsyncHTTPTransport())"];
+const DIRECT: [string, string] = ["x402AsyncTransport(client, gate)", "x402AsyncTransport(client, httpx.AsyncHTTPTransport())"];
+
+const allow = async () => Response.json({ recommendation: "ALLOW", matching_accepts: [0], summary: "" });
 
 type Case = [name: string, setup: Setup, signatures: number, payments: number, moved: bigint, says: RegExp];
 const CASES: Case[] = [
@@ -131,11 +147,11 @@ const CASES: Case[] = [
   }, 0, 0, 0n, /^Refused\. No offer in USDC on Base/m],
   ...["-10000", "0", "0.5", "10_000", "１００００"].map((amount): Case => [`an amount of ${amount}`, {
     seller: async (_u, paid, next) => (paid ? next() : withOffer(await next(), (o) => ({ ...o, accepts: [{ ...o.accepts[0], amount }] }))),
-    presign: async () => Response.json({ recommendation: "ALLOW", matching_accepts: [0], summary: "" }),
+    presign: allow,
   }, 0, 0, 0n, /^Refused\. No offer in USDC on Base/m]),
   ["a seller that does not finish", {
-    seller: () => new Promise((r) => setTimeout(() => r(new Response("{}")), 6_000).unref()), edit: [["request), 120)", "request), 1)"]],
-  }, 0, 0, 0n, /TimeoutError/],
+    seller: () => new Promise((r) => setTimeout(() => r(new Response("{}")), 6_000).unref()), edit: [["timeout=120)", "timeout=1)"]],
+  }, 0, 0, 0n, /^Refused\. No answer in 120 s\.$/m],
   ["ALLOW and no offer matches", { presign: async () => Response.json({ recommendation: "ALLOW", matching_accepts: [], summary: "none matches" }) }, 0, 0, 0n, /^Refused\. none matches/m],
   ["price above the record", { record: { amount: "9999" } }, 0, 0, 0n, /^Refused\. Do not pay/m],
   ["version 1 402 in the body", { path: "/v1/quote", edit: [WITH_V1] }, 0, 0, 0n, /^Refused\. The 402 is not x402 version 2/m],
@@ -143,6 +159,11 @@ const CASES: Case[] = [
     path: "/v1/quote", edit: [WITH_V1],
     seller: async (_u, paid, next) => { const res = await next(); return paid ? res : new Response("{}", { status: 402, headers: { "payment-required": b64(await res.json()) } }); },
   }, 0, 0, 0n, /^Refused\. The 402 is not x402 version 2/m],
+  ["a price that x402 itself does not sign", {
+    seller: async (_u, paid, next) => (paid ? next() : withOffer(await next(), (o) => ({ ...o, accepts: [{ ...o.accepts[0], amount: "2000000" }] }))),
+    presign: allow, edit: [["MAX_UNITS = 50_000", "MAX_UNITS = 5_000_000"]],
+  }, 0, 0, 0n, /^No answer\. PaymentError\((?!.*may have paid)/m],
+  ["the seller cannot be reached", { seller: async () => { throw new TypeError("down"); } }, 0, 0, 0n, /^No answer\. (?!.*may have paid)/m],
   ["a 402 that is not x402", { seller: async () => new Response("pay me", { status: 402 }) }, 0, 0, 0n, /^Refused\. The 402 is not x402 version 2/m],
 ];
 
@@ -154,10 +175,125 @@ test("signatures and payments received, case by case", { skip }, async (t) => {
     assert.deepEqual([r.signatures, r.payments, r.moved], [signatures, payments, moved], `${name}\n${r.err}`);
     assert.match(r.err, says, name);
     assert.equal(r.exit, moved > 0n ? 0 : 1, name);
+    assert.equal(r.left, false, name);
     if (moved > 0n) assert.equal(JSON.parse(r.out).ok, true, name);
     assert.deepEqual(r.egress, [], name);
   }
   t.diagnostic(`\n${table.join("\n")}`);
+});
+
+const EARLIER = /^Refused\. An earlier payment has no known result\. /;
+const later = (ms: number) => new Promise<void>((r) => void setTimeout(r, ms).unref());
+
+/** 控えが残った後の 2 回目。売り手にも vet402 にも聞かず、署名もしない。控えを消せば次は払える。 */
+async function secondRunSignsNothing(first: Awaited<ReturnType<typeof runProgram>>, at: string) {
+  assert.deepEqual([first.signatures, first.payments, first.moved, first.left], [1, 1, 10_000n, true], first.err);
+  const note = JSON.parse(readFileSync(first.pending, "utf8"));
+  assert.deepEqual([note.url, note.accepts[0].payTo, note.accepts.length], [URL_IN_PROGRAM, first.w.payTo, 1]);
+  assert.ok(note.accepts[0].maxTimeoutSeconds > 0);
+  const again = await runProgram({ at });
+  assert.match(again.err, EARLIER);
+  for (const words of [again.pending, "payTo", "https://vet402.com/tx/base/<hash>", "maxTimeoutSeconds", "Then delete the file."]) assert.ok(again.err.includes(words), words);
+  assert.deepEqual([again.signatures - 1, again.payments, again.w.seen.seller.length, again.asked.length, again.exit, again.left], [0, 0, 0, 0, 1, true]);
+  rmSync(first.pending);
+  const cleared = await runProgram({ at });
+  assert.deepEqual([cleared.signatures - 1, cleared.payments, cleared.exit, cleared.left], [1, 1, 0, false], cleared.err);
+}
+
+test("a seller that goes silent after the payment: the run says so, and the next one signs nothing", { skip }, async () => {
+  const at = join(root, "silent");
+  const first = await runProgram({
+    at, edit: [["timeout=120)", "timeout=1)"], ["(call, 600)", "(call, 2)"]],
+    seller: async (_u, paid, next) => { const res = await next(); if (paid) await later(30_000); return res; },
+  });
+  assert.equal(first.exit, 1);
+  assert.match(first.err, /^No answer\. TimeoutError\(\)\. The wallet may have paid\. /);
+  assert.ok(first.err.includes(first.pending));
+  await secondRunSignsNothing(first, at);
+});
+
+test("an error status after the payment, and an answer that is cut off: the next run signs nothing", { skip }, async () => {
+  for (const [path, says] of [["boom", /^HTTP 500\. The wallet may have paid\. /], ["cut", /^No answer\. .*The wallet may have paid\. /]] as const) {
+    const at = join(root, path);
+    const first = await runProgram({ at, path: `/v2/${path}` });
+    assert.match(first.err, says);
+    assert.equal(first.exit, 1);
+    await secondRunSignsNothing(first, at);
+  }
+});
+
+test("kill -9 while the paid answer is awaited: the next run signs nothing", { skip }, async () => {
+  const at = join(root, "killed");
+  const first = await runProgram({ at, killWhenPaid: true, seller: async (_u, paid, next) => { const res = await next(); if (paid) await later(30_000); return res; } });
+  assert.equal(first.exit, null);
+  await secondRunSignsNothing(first, at);
+});
+
+test("a paid answer that comes slowly, past the first time limit, is read to its end", { skip }, async () => {
+  const parts = ["{", '"ok"', ":", "true", "}"];
+  const r = await runProgram({
+    edit: [["timeout=120)", "timeout=1)"]],
+    seller: async (_u, paid, next) => {
+      const res = await next();
+      if (!paid) return res;
+      let n = 0;
+      return new Response(new ReadableStream({ pull: async (c) => { await later(500); if (n < parts.length) c.enqueue(Buffer.from(parts[n++]!)); else c.close(); } }), { headers: res.headers });
+    },
+  });
+  assert.deepEqual([r.out, r.exit, r.signatures, r.payments, r.left], ['{"ok":true}\n', 0, 1, 1, false], r.err);
+  assert.match(PROGRAM, /asyncio\.wait\(\{call\}, timeout=120\)[\s\S]*asyncio\.wait_for\(call, 600\)/);
+  assert.match(PROGRAM, /AsyncClient\(transport=transport, timeout=600\)/);
+});
+
+test("a note that is empty, damaged, for another URL or a folder stops the run, and one that cannot be written too", { skip }, async () => {
+  const at = join(root, "left");
+  for (const text of ["", "{", JSON.stringify({ url: "https://other.example/x", accepts: [] })]) {
+    writeFileSync(`${at}.py.pending`, text);
+    const r = await runProgram({ at });
+    assert.match(r.err, EARLIER);
+    assert.deepEqual([r.signatures, r.payments, r.exit, readFileSync(r.pending, "utf8")], [0, 0, 1, text]);
+  }
+  rmSync(`${at}.py.pending`);
+  mkdirSync(`${at}.py.pending`);
+  const folder = await runProgram({ at });
+  assert.match(folder.err, EARLIER);
+  assert.equal(folder.signatures, 0);
+
+  const dir = join(root, "read-only");
+  mkdirSync(dir);
+  writeFileSync(join(dir, "buy.py"), "");
+  chmodSync(dir, 0o555);
+  try {
+    const r = await runProgram({ at: join(dir, "buy") });
+    assert.match(r.err, /^Refused\. .*Permission denied: .*buy\.py\.pending/);
+    assert.deepEqual([r.w.seen.authorizations.length, r.asked.length, r.exit, r.left], [0, 1, 1, false]);
+  } finally {
+    chmodSync(dir, 0o755);
+  }
+});
+
+test("two runs at once: one signs and the other is refused", { skip }, async () => {
+  const at = join(root, "twins");
+  let asked = 0;
+  let both = () => {};
+  const bothAsked = new Promise<void>((r) => (both = r));
+  const setup: Setup = {
+    at,
+    presign: async () => { if (++asked === 2) both(); await bothAsked; return allow(); },
+    seller: async (_u, paid, next) => { const res = await next(); if (paid) await later(2_000); return res; },
+  };
+  const [a, b] = await Promise.all([runProgram(setup), runProgram(setup)]);
+  const [won, lost] = a!.exit === 0 ? [a!, b!] : [b!, a!];
+  assert.deepEqual([won.exit, won.payments, lost.exit, lost.payments], [0, 1, 1, 0], won.err + lost.err);
+  assert.match(lost.err, /^Refused\. .*File exists: .*twins\.py\.pending/);
+  assert.equal(readFileSync(`${at}.sig`, "utf8").trim().split("\n").length, 1);
+  assert.equal(existsSync(won.pending), false);
+});
+
+test("a note that is deleted during the wait does not lose the paid answer", { skip }, async () => {
+  const at = join(root, "deleted");
+  const r = await runProgram({ at, seller: async (_u, paid, next) => { const res = await next(); if (paid) rmSync(`${at}.py.pending`); return res; } });
+  assert.deepEqual([JSON.parse(r.out).ok, r.exit, r.payments], [true, 0, 1], r.err);
 });
 
 test("without the check in place the same seller is paid on BLOCK and on a version 1 402", { skip }, async () => {
@@ -173,7 +309,8 @@ test("one question per 402, none about the paid request, and no secret in it", {
     edit: [['buy("GET", URL)', 'buy("POST", URL, json={"q": "private text"}, headers={"x-api-key": "sk-secret"})']],
   });
   assert.deepEqual([r.signatures, r.payments, r.asked.length, r.exit], [1, 1, 1, 1], r.err);
-  assert.match(r.err, /^HTTP 402/m);
+  assert.match(r.err, /^HTTP 402\. The wallet may have paid\./m);
+  assert.equal(r.left, true);
   const [ask] = r.asked;
   assert.equal(ask!.url, "https://vet402.com/api/v1/check/presign?network=eip155%3A8453");
   assert.deepEqual([ask!.body.url, ask!.body.method, Object.keys(ask!.body), Object.keys(ask!.body.challenge)], [URL_IN_PROGRAM, "POST", ["url", "method", "challenge"], ["x402Version", "accepts"]]);
@@ -185,7 +322,7 @@ test("one question per 402, none about the paid request, and no secret in it", {
 test("after a redirect, vet402 is asked about the address that asks for the payment", { skip }, async () => {
   const elsewhere = `${SELLER}/v2/elsewhere`;
   const seller: Setup["seller"] = async (url, _paid, next) => (url.pathname === "/v2/quote" ? new Response(null, { status: 307, headers: { location: elsewhere } }) : next());
-  const edit: [string, string][] = [["timeout=60)", "timeout=60, follow_redirects=True)"]];
+  const edit: [string, string][] = [["timeout=600)", "timeout=600, follow_redirects=True)"]];
   const stopped = await runProgram({ seller, edit, record: (url) => ({ verdict: url === elsewhere ? "BLOCK" : "ALLOW" }) });
   assert.deepEqual([stopped.signatures, stopped.payments, stopped.asked.map((a) => a.body.url)], [0, 0, [elsewhere]], stopped.err);
   const asWritten = await runProgram({ seller });
@@ -195,10 +332,11 @@ test("after a redirect, vet402 is asked about the address that asks for the paym
 test("the page carries the program that was run, the version that was run, and stays short", () => {
   assert.equal(createHash("sha256").update(PROGRAM).digest("hex"), TESTED_SHA256, "run this file where uv is installed, then set TESTED_SHA256");
   assert.deepEqual([...PAGE.matchAll(/==(\d+\.\d+\.\d+)/g)].map((x) => x[1]), [PYTHON_X402_VERSION, PYTHON_X402_VERSION]);
-  assert.ok(PAGE.length / 3.3 <= 1200, String(PAGE.length / 3.3));
+  // 1,200 から 1,600 へ（2026-12-30）: 払った結果の分からない回の後に、もう一度払わないための行の分。
+  assert.ok(PAGE.length / 3.3 <= 1600, String(PAGE.length / 3.3));
   const prose = PAGE.replace(/```[\s\S]*?```/g, "");
   assert.doesNotMatch(prose, /—|;|\b(?:we|our|us)\b/i);
   assert.doesNotMatch(prose, /pip install vet402|python-sdk/);
   assert.match(prose, /`x402` refuses above 1 USDC until you call `set_spend_controls`/);
-  for (const word of ["ALLOW", "WARN", "BLOCK", "NO RECORD", "NOT CHECKED", "Solana", "`requests`"]) assert.ok(prose.includes(word), word);
+  for (const word of ["ALLOW", "WARN", "BLOCK", "NO RECORD", "NOT CHECKED", "Solana", "`requests`", "`buy.py.pending`"]) assert.ok(prose.includes(word), word);
 });

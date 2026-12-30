@@ -1,6 +1,6 @@
 // /blog/how-to-check-an-x402-api-before-paying の本文。見本の値は samples.ts から。
 import { KEYLESS_DAILY_CHECK_LIMIT_LABEL } from "@/lib/keyless-daily/config";
-import { READ_402_BLOCKS, READ_402_SCRIPT, RPC_MAX_BLOCKS } from "./read-402";
+import { READ_402_BLOCKS, READ_402_SCRIPT } from "./read-402";
 import { READ_402_SAMPLE as R, SELLER_SAMPLE as S } from "./samples";
 import { utcText, type AnswerBlock } from "./types";
 
@@ -114,7 +114,7 @@ export const BEFORE_PAYING_BLOCKS: readonly AnswerBlock[] = [
   { kind: "h2", text: "2. Look up the address on chain" },
   {
     kind: "p",
-    text: `USDC transfers on Base are public. This script reads the 402, then counts recent transfers to each address it names. It covers the last ${count(READ_402_BLOCKS)} blocks, about 2.2 hours at 0.2 seconds per block (measured ${R.readAt.slice(0, 10)}). This RPC allows ${count(RPC_MAX_BLOCKS)} blocks per call. It needs Python 3.9 or later, with no packages, no key and no wallet, and skips offers on other networks or in other tokens. Save it as \`read_402.py\`:`,
+    text: `USDC transfers on Base are public. This script reads the 402, then counts recent transfers to each address it names. It covers the last ${count(READ_402_BLOCKS)} blocks, about 2.2 hours at 0.2 seconds per block (measured ${R.readAt.slice(0, 10)}). It needs Python 3.9 or later, with no packages, no key and no wallet, and skips offers on other networks or in other tokens. Save it as \`read_402.py\`:`,
   },
   { kind: "code", lang: "python", label: "read_402.py", code: READ_402_SCRIPT },
   { kind: "code", lang: "bash", label: "Run read_402.py", code: `python3 read_402.py ${R.url} ${R.method}` },
@@ -132,7 +132,7 @@ export const BEFORE_PAYING_BLOCKS: readonly AnswerBlock[] = [
   { kind: "h2", text: "4. Look up what happened when vet402 paid" },
   { kind: "p", text: "vet402 buys from x402 sellers with its own money and publishes each result:" },
   { kind: "code", lang: "bash", label: "Check a URL with vet402", code: CHECK_SAMPLE_CURL },
-  { kind: "p", text: "If your URL contains &, percent-encode it as %26." },
+  { kind: "p", text: "If your URL contains `&`, percent-encode it as `%26`." },
   {
     kind: "p",
     text: `On ${utcText(S.checkedAt)} this answered \`${S.recommendation}\`, based on a purchase delivered on ${S.deliveredOn}. Your answer can differ: once the last delivery is more than 30 days old, the best answer is \`WARN\` with the reason code \`l1_stale\`, until vet402 buys there again.`,

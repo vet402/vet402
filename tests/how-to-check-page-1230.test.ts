@@ -79,11 +79,11 @@ test("v1 と v2: 版で読む欄を決め、ヘッダーと本文の offer を�
   const copy = (o: object) => run({ seller: { body: JSON.stringify({ x402Version: 2, accepts: [o] }) } }).out.split("\n").filter((l) => l.startsWith("Offer ")).length;
   assert.deepEqual([copy(OFFER), copy({ ...OFFER, payTo: other }), copy({ ...OFFER, amount: "7001" }), copy({ ...OFFER, scheme: "upto" })], [1, 2, 2, 2]);
   // もう一方の版の欄にある額は、読まずに飛ばす。
-  const skipped = "Offer 1: SKIPPED, the amount is not a whole number of token units";
-  assert.equal(run({ offers: [{ ...rest, maxAmountRequired: "1" }] }).out, skipped);
+  const skipped = (v: unknown) => `Offer 1: SKIPPED, no valid price for x402 version '${v}'`;
+  assert.equal(run({ offers: [{ ...rest, maxAmountRequired: "1" }] }).out, skipped(2));
   assert.match(run({ offers: [{ ...OFFER, maxAmountRequired: "1" }] }).out, /: 0\.007 USDC on Base/);
   assert.match(run({ version: 1, offers: [{ ...OFFER, maxAmountRequired: "9000" }] }).out, /: 0\.009 USDC on Base/);
-  assert.equal(run({ version: 1 }).out, skipped);
+  assert.equal(run({ version: 1 }).out, skipped(1));
   // 版と置き場所は、offer の中の文字では変わらない。
   assert.ok(run({ offers: [{ ...OFFER, version: 1, place: "body", maxAmountRequired: "1" }] }).out.startsWith(LINE));
 });
@@ -200,7 +200,7 @@ test("額の桁: 18 桁の単位で書いた額はそのまま大きく出し、
   assert.match(run({ offers: [{ ...OFFER, amount: "1" }] }).out, /: 0\.000001 USDC on Base/);
   for (const amount of ["0.007", "7e3", "-1", "+7", " 7000", "7_000", "７０００", "", "9".repeat(25), "7000\n", null, 0.5, ["7000"]]) {
     const r = run({ offers: [{ ...OFFER, amount }] });
-    assert.equal(r.out, "Offer 1: SKIPPED, the amount is not a whole number of token units", JSON.stringify(amount));
+    assert.equal(r.out, "Offer 1: SKIPPED, no valid price for x402 version '2'", JSON.stringify(amount));
     assert.deepEqual([r.stop, r.code], ["STOP: no offer in USDC on Base", 1]);
   }
 });

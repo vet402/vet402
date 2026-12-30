@@ -61,7 +61,7 @@ def problem(o):
     if not re.fullmatch("0x[0-9a-fA-F]{40}", str(o.get("payTo"))):
         return f"payTo {show(o.get('payTo'))} is not an address"
     if not re.fullmatch("[0-9]{1,24}", str(price(o))):
-        return "the amount is not a whole number of token units"
+        return f"no valid price for x402 version {show(o['version'])}"
 
 if not url.startswith("https://"): stop("plain http")
 status, headers, body = fetch(url, b"{}" if method == "POST" else None, method)

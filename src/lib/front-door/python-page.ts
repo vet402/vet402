@@ -11,7 +11,7 @@ export const PYTHON_PROGRAM = `# /// script
 # requires-python = ">=3.10"
 # dependencies = ["x402[evm,httpx]==${PYTHON_X402_VERSION}"]
 # ///
-import asyncio, base64, json, os, re, sys
+import asyncio, base64, json, os, pathlib, re, sys
 
 import httpx
 from eth_account import Account
@@ -24,22 +24,33 @@ MAX_UNITS = 50_000  # 0.05 USDC
 NETWORK = "eip155:8453"  # Base
 USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 PRESIGN = "https://vet402.com/api/v1/check/presign"
+PENDING = pathlib.Path(__file__ + ".pending").absolute()
+NEXT = f"""See payTo in {PENDING}
+Look for the transfer in the wallet, then at https://vet402.com/tx/base/<hash>
+It can arrive until maxTimeoutSeconds after signing. Then delete the file."""
 
 
 class Refused(Exception):
-    """Nothing was signed for this 402."""
+    """Nothing was signed."""
 
 
 class Vet402Transport(httpx.AsyncHTTPTransport):
     """x402AsyncTransport signs what this returns."""
 
+    signing = sent = False
+
     async def handle_async_request(self, request):
+        paid = x402AsyncTransport.RETRY_KEY in request.extensions
+        self.sent |= paid
         response = await super().handle_async_request(request)
-        if response.status_code != 402 or request.extensions.get(x402AsyncTransport.RETRY_KEY):
+        if response.status_code != 402 or paid:
             return response
         await response.aclose()
         try:
             offer = await passed(request, response.headers.get("payment-required"))
+            with open(PENDING, "x") as f:
+                self.signing = True
+                json.dump({"url": str(request.url), "accepts": offer["accepts"]}, f)
         except Exception as error:
             raise Refused(str(error) or repr(error)) from error
         header = base64.b64encode(json.dumps(offer).encode()).decode()
@@ -69,20 +80,40 @@ async def passed(request, header):
 
 
 async def buy(method, url, **request):
+    if PENDING.exists():
+        raise Refused(f"An earlier payment has no known result. {NEXT}")
     account = Account.from_key(os.environ["EVM_PRIVATE_KEY"])
     client = x402Client().register(NETWORK, ExactEvmScheme(account))
-    transport = x402AsyncTransport(client, Vet402Transport())
-    async with httpx.AsyncClient(transport=transport, timeout=60) as http:
-        return await asyncio.wait_for(http.request(method, url, **request), 120)
+    gate = Vet402Transport()
+    transport = x402AsyncTransport(client, gate)
+    async with httpx.AsyncClient(transport=transport, timeout=600) as http:
+        call = asyncio.create_task(http.request(method, url, **request))
+        try:
+            await asyncio.wait({call}, timeout=120)
+            if not (call.done() or gate.signing):
+                raise Refused("No answer in 120 s.")
+            response = await asyncio.wait_for(call, 600)
+        finally:
+            call.cancel()
+            if gate.signing and not gate.sent:
+                PENDING.unlink(missing_ok=True)  # unsent
+    if gate.sent and response.is_success:
+        PENDING.unlink(missing_ok=True)
+    return response
 
 
 if __name__ == "__main__":
     try:
         response = asyncio.run(buy("GET", URL))
-    except Refused as why:
-        sys.exit(f"Refused. {why}")
-    print(response.text)
-    sys.exit(0 if response.is_success else f"HTTP {response.status_code}")`;
+        print(response.text)
+        why = "" if response.is_success else f"HTTP {response.status_code}."
+    except Refused as error:
+        sys.exit(f"Refused. {error}")
+    except Exception as error:
+        why = f"No answer. {error!r}."
+    if why and PENDING.exists():
+        why += f" The wallet may have paid. {NEXT}"
+    sys.exit(why or 0)`;
 
 export function renderPythonMarkdown(): string {
   return `# Check an x402 seller before you pay, in Python
@@ -102,7 +133,8 @@ It signs when vet402 answers ALLOW and an offer has the recipient, network and a
 On WARN, BLOCK, NO RECORD, NOT CHECKED (no vet402 answer) or a version 1 402 it signs nothing and prints \`Refused.\`
 
 - vet402 receives the URL, method and offers, not your key, headers, body or signature. Not for a URL that holds a key.
-- Each run pays again. After any error but \`Refused\`, the wallet may have paid. Check its transfers.
+- Each run pays again. After a payment with no good answer, \`buy.py.pending\` stays and the next run signs nothing.
+- Run \`buy.py\` twice at once and the second is refused.
 - From \`requests\` or sync code, call \`asyncio.run(buy("POST", url, json={...}))\`.
 - \`x402\` refuses above 1 USDC until you call \`set_spend_controls\`.
 - No Solana.
