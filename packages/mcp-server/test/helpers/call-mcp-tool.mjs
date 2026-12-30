@@ -273,6 +273,8 @@ export function callMcpTool(
         HOME: tempHome,
         [SPEND_TEST_HOME_ENV]: tempHome,
         VOUCH_API_URL: `http://127.0.0.1:${apiPort}/api/v1`,
+        // An approval request must not reach the public server. Nothing listens on this port.
+        VET402_APPROVAL_MCP_URL: "http://127.0.0.1:9/mcp",
         VET402_PAYMENT_JOURNAL: "off",
         [SPEND_DIR_ENV]: defaultSpendDir,
         ...(flowPay ? { VET402_PAYMENT_RPC_URL: `http://127.0.0.1:${apiPort}/rpc`, NODE_TLS_REJECT_UNAUTHORIZED: "0" } : {}),
@@ -616,6 +618,8 @@ export function callMcpToolSequence(
         HOME: tempHome,
         [SPEND_TEST_HOME_ENV]: tempHome,
         VOUCH_API_URL: `http://127.0.0.1:${apiPort}/api/v1`,
+        // An approval request must not reach the public server. Nothing listens on this port.
+        VET402_APPROVAL_MCP_URL: "http://127.0.0.1:9/mcp",
         VET402_PAYMENT_JOURNAL: "off",
         [SPEND_DIR_ENV]: defaultSpendDir,
         ...(flowPay ? { VET402_PAYMENT_RPC_URL: `http://127.0.0.1:${apiPort}/rpc`, NODE_TLS_REJECT_UNAUTHORIZED: "0" } : {}),

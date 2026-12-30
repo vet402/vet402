@@ -11,6 +11,8 @@ const AGENT = 1n;
 const CLIENT_A = "0x397558E5D63a894934362E5c3C33Ab5d0170c228" as Address;
 const CLIENT_B = "0xcbd946d0dc0ad404939f5868d8d6efedada0f7e3" as Address;
 const INDEX = 1n;
+/** 身元と受取先の読みの偽物。外の RPC を呼ばない。 */
+const resolvePayTargets = async () => ({ owner: null, agentWallet: null, vet402PayTo: null, matchKind: null, vet402IndexedPayTo: false });
 
 const ZERO_HASH = `0x${"00".repeat(32)}` as Hex;
 
@@ -80,6 +82,7 @@ test("index のみで client が1人 → 従来どおり解決する", async () 
     {
       readers: metaReader([CLIENT_A]),
       findFeedbackLog: async () => slice,
+      resolvePayTargets,
       fetchFeedbackUri: async () => ({ body: "{}", contentType: "application/json" }),
     },
   );
@@ -197,6 +200,7 @@ test("feedbackURI が空 → no_proof・no_feedback_uri（unreadable にしな�
     {
       readers: metaReader([CLIENT_A]),
       findFeedbackLog: async () => sliceWithUri(""),
+      resolvePayTargets,
       fetchFeedbackUri: async () => {
         fetched += 1;
         return { body: "{}", contentType: "application/json" };
@@ -216,6 +220,7 @@ test("feedbackURI が読めない → unreadable・feedback_uri_unreadable", asy
     {
       readers: metaReader([CLIENT_A]),
       findFeedbackLog: async () => sliceWithUri("https://example.invalid/feedback.json"),
+      resolvePayTargets,
       fetchFeedbackUri: async () => {
         throw new Error("fetch failed");
       },

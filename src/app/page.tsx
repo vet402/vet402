@@ -355,6 +355,7 @@ export default async function Home({ searchParams }: HomeProps) {
                 </ol>
                 <div className={s.connectMore}>
                   <CopyPromptButton text={AGENT_SETUP_PROMPT} label="Copy setup prompt" className={s.btnQuiet} fallbackClassName={s.manualCopy} />
+                  <Link href="/docs/wallet">Wallet setup guide</Link>
                   <Link href="/connect">Python, Express, and more ways</Link>
                 </div>
                 <p className={s.small}>Plugins that check before your agent pays:</p>
