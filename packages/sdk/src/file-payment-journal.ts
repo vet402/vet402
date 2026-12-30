@@ -42,6 +42,23 @@ async function dropIfOld(path: string): Promise<void> {
   await rm(aside, { force: true });
 }
 
+/**
+ * Drops a lock file after a day only when it is not held here anymore. A live process on this computer keeps its lock
+ * even when the file looks old. A dead process on this computer is left for takeover, not for mtime reclaim.
+ */
+async function dropIfOldRecordLock(lockPath: string): Promise<void> {
+  const fs = await import("node:fs");
+  const { recordLockAgeDropAllowed } = await import("./file-spend-ledger.js");
+  try {
+    if (!fs.existsSync(lockPath)) return;
+  } catch {
+    return;
+  }
+  if (!(await isOld(lockPath))) return;
+  if (!recordLockAgeDropAllowed(fs, lockPath)) return;
+  await dropIfOld(lockPath);
+}
+
 /** A mark is only compared by a call that was running at the delivery, so one that is older than a day goes. Never throws. */
 async function dropOldMarks(dir: string): Promise<void> {
   const { readdir } = await import("node:fs/promises");
@@ -54,7 +71,7 @@ async function dropOldMarks(dir: string): Promise<void> {
     try {
       if (!(await isOld(path))) continue;
       // A call that writes this mark holds the same lock, so its mark is never out of its place.
-      if (mark) await withRecordLock(dir, path, () => dropIfOld(path), 0);
+      if (mark) await withRecordLock(dir, path, async () => dropIfOld(path), 0);
       else await dropIfOld(path);
     } catch {
       // Another process took it, or it stays until the next delivery.
@@ -96,6 +113,66 @@ async function writeRecord(path: string, record: SafePayJournalRecord): Promise<
   await rename(part, path);
 }
 
+/**
+ * Writes under a lock that is still this call's. `createLink` uses a link so an existing record is never overwritten.
+ * False when the lock was lost before or after the write.
+ */
+async function writeRecordIfLockHeld(
+  path: string,
+  record: SafePayJournalRecord,
+  lock: string,
+  token: string,
+  createLink: boolean,
+): Promise<boolean> {
+  const { chmod, link, open, rename, unlink } = await import("node:fs/promises");
+  const fs = await import("node:fs");
+  const { lockTokenMatches } = await import("./file-spend-ledger.js");
+  if (!lockTokenMatches(fs, lock, token)) return false;
+  const part = `${path}.${process.pid}.${Math.random().toString(16).slice(2)}`;
+  const file = await open(part, "wx", 0o600);
+  try {
+    await file.writeFile(`${JSON.stringify(record)}\n`);
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+  await chmod(part, 0o600);
+  if (recordLockPauseBeforePublish) await recordLockPauseBeforePublish(path);
+  if (!lockTokenMatches(fs, lock, token)) {
+    await unlink(part).catch(() => undefined);
+    return false;
+  }
+  if (createLink) {
+    try {
+      await link(part, path);
+      await unlink(part).catch(() => undefined);
+    } catch (error) {
+      const code = (error as { code?: string } | null)?.code;
+      if (code === "EEXIST") {
+        await unlink(part).catch(() => undefined);
+        return false;
+      }
+      // Where hard links are missing, a rename is still atomic when nothing is there yet.
+      if (code === "ENOTSUP" || code === "EPERM") {
+        try {
+          await rename(part, path);
+        } catch (renameError) {
+          await unlink(part).catch(() => undefined);
+          if ((renameError as { code?: string } | null)?.code === "EEXIST") return false;
+          throw renameError;
+        }
+      } else {
+        await unlink(part).catch(() => undefined);
+        throw error;
+      }
+    }
+  } else {
+    await rename(part, path);
+  }
+  if (recordLockPauseAfterPublish) await recordLockPauseAfterPublish(path);
+  return lockTokenMatches(fs, lock, token);
+}
+
 /** No payment is behind it, or the payment is over and holds nothing. */
 function isOver(key: string, record: SafePayJournalRecord): boolean {
   if (record.state === "unsigned") return true;
@@ -106,11 +183,33 @@ function isOver(key: string, record: SafePayJournalRecord): boolean {
  * Reads, compares and writes one record while no other call of this package does. The lock is a file next to the record.
  * One that is left over from a process that ended is taken over, and one of another computer after a day.
  */
-async function withRecordLock<T>(dir: string, path: string, task: () => Promise<T>, waitMs?: number): Promise<T> {
-  const { withFileLock } = await import("./file-spend-ledger.js");
+async function withRecordLock<T>(dir: string, path: string, task: (token: string) => Promise<T>, waitMs?: number): Promise<T> {
+  const { withFileLock, lockHeldByLiveLocalProcess } = await import("./file-spend-ledger.js");
+  const fs = await import("node:fs");
   const lock = `${path}.lock`;
-  for (const file of [lock, `${lock}.reclaim`]) await dropIfOld(file).catch(() => undefined);
+  for (const file of [lock, `${lock}.reclaim`]) {
+    if (file.endsWith(".reclaim") && lockHeldByLiveLocalProcess(fs, lock)) continue;
+    await dropIfOldRecordLock(file).catch(() => undefined);
+  }
   return withFileLock(dir, lock, task, waitMs);
+}
+
+/** Tests only. Runs inside a record lock after the record was read and before it is written. */
+let recordLockPauseAfterGet: ((key: string) => Promise<void>) | undefined;
+/** Tests only. Runs after the temp record was synced and before it is published under the request key. */
+let recordLockPauseBeforePublish: ((path: string) => Promise<void>) | undefined;
+let recordLockPauseAfterPublish: ((path: string) => Promise<void>) | undefined;
+
+export function setRecordLockPauseAfterGetForTests(hook: ((key: string) => Promise<void>) | undefined): void {
+  recordLockPauseAfterGet = hook;
+}
+
+export function setRecordLockPauseBeforePublishForTests(hook: ((path: string) => Promise<void>) | undefined): void {
+  recordLockPauseBeforePublish = hook;
+}
+
+export function setRecordLockPauseAfterPublishForTests(hook: ((path: string) => Promise<void>) | undefined): void {
+  recordLockPauseAfterPublish = hook;
 }
 
 /**
@@ -158,28 +257,38 @@ export function createFilePaymentJournal(dir: string): SafePayJournal {
       }
       await makeDir(dir);
       if (!key.startsWith(DELIVERED_KEY_PREFIX)) return writeRecord(path, record);
-      await withRecordLock(dir, path, () => writeRecord(path, record));
+      const lock = `${path}.lock`;
+      await withRecordLock(dir, path, async (token) => {
+        if (!(await writeRecordIfLockHeld(path, record, lock, token, false))) throw new Error("payment_journal_lock_lost");
+      });
       await dropOldMarks(dir);
     },
     create: async (key, record, after) => {
       await makeDir(dir);
       const path = await fileOf(dir, key);
-      return withRecordLock(dir, path, async () => {
+      const lock = `${path}.lock`;
+      return withRecordLock(dir, path, async (token) => {
         const stored = await get(key);
+        if (recordLockPauseAfterGet) await recordLockPauseAfterGet(key);
         if (stored !== null && stored.nonce !== after) return false;
-        await writeRecord(path, record);
-        return true;
+        return writeRecordIfLockHeld(path, record, lock, token, stored === null);
       });
     },
     swap: async (key, record, nonce) => {
       const { rm } = await import("node:fs/promises");
+      const fs = await import("node:fs");
+      const { lockTokenMatches } = await import("./file-spend-ledger.js");
       await makeDir(dir);
       const path = await fileOf(dir, key);
-      return withRecordLock(dir, path, async () => {
+      const lock = `${path}.lock`;
+      return withRecordLock(dir, path, async (token) => {
         if ((await get(key))?.nonce !== nonce) return false;
-        if (isOver(key, record)) await rm(path, { force: true });
-        else await writeRecord(path, record);
-        return true;
+        if (isOver(key, record)) {
+          if (!lockTokenMatches(fs, lock, token)) return false;
+          await rm(path, { force: true });
+          return lockTokenMatches(fs, lock, token);
+        }
+        return writeRecordIfLockHeld(path, record, lock, token, false);
       });
     },
     list: async () => {

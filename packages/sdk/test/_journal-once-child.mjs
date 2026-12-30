@@ -1,9 +1,10 @@
 // One process of the tests in journal-once.test.mjs. It shares a payment folder with the others.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createFilePaymentJournal } from "../dist/file-payment-journal.js";
+import { createFilePaymentJournal, setRecordLockPauseAfterGetForTests, setRecordLockPauseAfterPublishForTests, setRecordLockPauseBeforePublishForTests } from "../dist/file-payment-journal.js";
 import { withFileLock } from "../dist/file-spend-ledger.js";
 
-const { dir, mode, me, go, rounds, lock } = JSON.parse(process.argv[2]);
+const args = JSON.parse(process.argv[2]);
+const { dir, mode, me, go, rounds, lock, key: oneKey, nonce: oneNonce, pause } = args;
 const journal = createFilePaymentJournal(dir);
 const nonceOf = (n) => `0x${`${me}${n.toString(16).padStart(8, "0")}`.padStart(64, "0")}`;
 const recordOf = (key, nonce) => ({
@@ -19,6 +20,29 @@ if (mode === "hold") {
     process.stdout.write("held\n");
     await new Promise((resolve) => { setTimeout(resolve, 90_000); });
   });
+}
+if (mode === "create_one" || mode === "create_pause") {
+  const key = oneKey;
+  if (pause === "after_get") {
+    setRecordLockPauseAfterGetForTests(async (k) => {
+      if (k === key) {
+        process.stdout.write("paused\n");
+        process.kill(process.pid, "SIGSTOP");
+      }
+    });
+  }
+  if (pause === "before_publish" || pause === "after_publish") {
+    const hook = pause === "before_publish" ? setRecordLockPauseBeforePublishForTests : setRecordLockPauseAfterPublishForTests;
+    hook(async (filePath) => {
+      if (filePath.endsWith(".json")) {
+        process.stdout.write("paused\n");
+        process.kill(process.pid, "SIGSTOP");
+      }
+    });
+  }
+  const result = await journal.create(key, recordOf(key, oneNonce), null);
+  process.stdout.write(JSON.stringify({ result, nonce: oneNonce }));
+  process.exit(0);
 }
 writeFileSync(`${go}.ready-${me}`, "");
 while (!existsSync(go) || readFileSync(go, "utf8") === "") await new Promise((resolve) => { setTimeout(resolve, 1); });

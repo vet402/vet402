@@ -1343,8 +1343,8 @@ const MUTATIONS = [
     what: "1日前の錠を残す",
     rule: "古い錠は消える",
     file: "src/file-payment-journal.ts",
-    find: "for (const file of [lock, `${lock}.reclaim`]) await dropIfOld(file)",
-    replace: "for (const file of /* MUTANT */ [] as string[]) await dropIfOld(file)",
+    find: "await dropIfOldRecordLock(file).catch(() => undefined);",
+    replace: "await /* MUTANT */ dropIfOld(file).catch(() => undefined);",
     tests: ONE_WRITER,
   },
   {
@@ -1410,22 +1410,67 @@ const MUTATIONS = [
     replace: "=== /* MUTANT */ \"\") await rename(aside, path);",
     tests: ONE_WRITER,
   },
+  {
+    id: "M154",
+    what: "生きている同じPCの錠をmtimeだけで外す",
+    rule: "錠は生きたPIDを残す",
+    file: "src/file-payment-journal.ts",
+    find: "if (!recordLockAgeDropAllowed(fs, lockPath)) return;",
+    replace: "if (/* MUTANT */ false && !recordLockAgeDropAllowed(fs, lockPath)) return;",
+    tests: ["test/journal-once.test.mjs"],
+  },
+  {
+    id: "M156",
+    what: "無い所へのcreateをlinkではなく上書きで作る",
+    rule: "createはlinkでEEXISTなら失敗",
+    file: "src/file-payment-journal.ts",
+    find: "return writeRecordIfLockHeld(path, record, lock, token, stored === null);",
+    replace: "return writeRecordIfLockHeld(path, record, lock, token, /* MUTANT */ false);",
+    tests: ["test/journal-once.test.mjs"],
+  },
+  {
+    id: "M157",
+    what: "書いた後に錠のtokenを見ない",
+    rule: "書く前後でtokenを確かめる",
+    file: "src/file-payment-journal.ts",
+    find: "  if (recordLockPauseAfterPublish) await recordLockPauseAfterPublish(path);\n  return lockTokenMatches(fs, lock, token);\n}",
+    replace: "  if (recordLockPauseAfterPublish) await recordLockPauseAfterPublish(path);\n  return /* MUTANT */ true;\n}",
+    tests: ["test/journal-once.test.mjs"],
+  },
+  {
+    id: "M158",
+    what: "代わりの売り手の戻しを1回しか試さない",
+    rule: "戻しのswapは最大3回",
+    file: "src/safe-pay.ts",
+    find: "for (let i = 0; i < 3; i += 1) {",
+    replace: "for (let i = 0; i < /* MUTANT */ 1; i += 1) {",
+    tests: ["test/journal-once.test.mjs"],
+  },
 ];
 
 // ---------- 分けて回す（CI 用） ----------
 // `--shard 1/3` は MUTATIONS を順に 1/3 ずつ配る。全部の shard を合わせると全件になる。指定が無ければ全件。
 // 形の違う指定は、1 件も回さずに緑にしないため exit 2。
-const shardArg = process.argv.slice(2);
+const cliArg = process.argv.slice(2);
 let shard = { index: 1, count: 1 };
-if (shardArg.length > 0) {
-  const m = shardArg.length === 2 && shardArg[0] === "--shard" ? /^([1-9]\d?)\/([1-9]\d?)$/.exec(shardArg[1]) : null;
+let onlyIds = null;
+if (cliArg[0] === "--only") {
+  onlyIds = new Set(cliArg.slice(1).filter((id) => /^M\d+$/.test(id)));
+  if (onlyIds.size === 0) {
+    console.error(`usage: node test-mutations.mjs --only M154 [M155 …]  (got: ${cliArg.join(" ")})`);
+    process.exit(2);
+  }
+} else if (cliArg.length > 0) {
+  const m = cliArg.length === 2 && cliArg[0] === "--shard" ? /^([1-9]\d?)\/([1-9]\d?)$/.exec(cliArg[1]) : null;
   shard = { index: Number(m?.[1]), count: Number(m?.[2]) };
   if (!m || shard.index > shard.count || shard.count > MUTATIONS.length) {
-    console.error(`usage: node test-mutations.mjs [--shard <i>/<n>]  (got: ${shardArg.join(" ")})`);
+    console.error(`usage: node test-mutations.mjs [--shard <i>/<n>] | [--only M154 …]  (got: ${cliArg.join(" ")})`);
     process.exit(2);
   }
 }
-const SELECTED = MUTATIONS.filter((_, i) => i % shard.count === shard.index - 1);
+const SELECTED = onlyIds
+  ? MUTATIONS.filter((m) => onlyIds.has(m.id))
+  : MUTATIONS.filter((_, i) => i % shard.count === shard.index - 1);
 
 // ---------- 実行器 ----------
 

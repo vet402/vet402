@@ -607,7 +607,7 @@ export async function withFileLock(dir, lockPath, task, waitMs = DEFAULT_LOCK_WA
         await sleep(DEFAULT_LOCK_POLL_MS);
     }
     try {
-        return await task();
+        return await task(token);
     }
     finally {
         releaseLock(fs, lockPath, token);
@@ -747,4 +747,25 @@ function releaseLock(fs, lockPath, token) {
     catch {
         // Owner changed under us.
     }
+}
+/** True while a lock on this computer is held by a process that is still running. */
+export function lockHeldByLiveLocalProcess(fs, lockPath) {
+    const row = readLockPayload(fs, lockPath);
+    if (row === "absent" || row === null)
+        return false;
+    return row.hostname === hostname() && pidAlive(row.pid);
+}
+/** True when this process still owns the lock file. */
+export function lockTokenMatches(fs, lockPath, token) {
+    const row = readLockPayload(fs, lockPath);
+    return row !== "absent" && row !== null && row.token === token;
+}
+/** True when a lock file may be removed for age. Local locks are dropped only after takeover, not by mtime alone. */
+export function recordLockAgeDropAllowed(fs, lockPath) {
+    if (lockHeldByLiveLocalProcess(fs, lockPath))
+        return false;
+    const row = readLockPayload(fs, lockPath);
+    if (row !== "absent" && row !== null && row.hostname === hostname())
+        return false;
+    return true;
 }

@@ -184,6 +184,39 @@ test("journal once: payOrRefuse names the payment that was there first", async (
   assert.equal((await files.list()).length, 1);
 });
 
+test("journal once: safePay retries rollback when swap throws", async () => {
+  otherProcess();
+  const { journal: files } = stores();
+  const [first, second] = ["https://seller-a.test/api/data", "https://seller-b.test/api/data"];
+  const w = world({
+    [first]: { verdict: "BLOCK", amount: "10000", payTo: payToOf(0), hash: "9".repeat(64), alternatives: [{ url: second, hash: "9".repeat(64) }] },
+    [second]: { verdict: "ALLOW", amount: "10000", payTo: payToOf(1), hash: "9".repeat(64) },
+  });
+  const keys = {};
+  for (const url of [first, second]) keys[url] = await paymentRequestKey({ network: BASE.network, payer: w.signer.address, resource: url, request: { method: "GET" } });
+  let swapThrowsLeft = 2;
+  const swap = files.swap.bind(files);
+  files.swap = async (key, record, nonce) => {
+    if (key === keys[first] && record.state === "unsigned" && swapThrowsLeft > 0) {
+      swapThrowsLeft -= 1;
+      throw new Error("simulated_disk");
+    }
+    return swap(key, record, nonce);
+  };
+  const create = files.create.bind(files);
+  files.create = async (key, record, after) => {
+    if (key === keys[second]) throw new Error("stop_after_second_key");
+    return create(key, record, after);
+  };
+  await assert.rejects(
+    safePay(first, undefined, { account: w.signer, fetch: w.fetchImpl, rpcUrl: null, chainCheckMs: 0, maxUsd: 1, paymentJournal: files }),
+    /stop_after_second_key/,
+  );
+  assert.equal(swapThrowsLeft, 0);
+  assert.equal(await files.get(keys[first]), null);
+  assert.equal(await files.get(keys[second]), null);
+});
+
 test("journal once: safePay that pays another seller holds both requests, or neither", async () => {
   const [first, second] = ["https://seller-a.test/api/data", "https://seller-b.test/api/data"];
   for (const taken of [null, first, second]) {
@@ -396,6 +429,181 @@ test("file journal: the lock of a process that was killed is taken over, the one
   assert.equal(await signing, true);
   assert.equal(existsSync(lock), false);
   assert.equal((await journal.get(call.key)).nonce, call.nonce);
+});
+
+test("file journal: an old mtime does not drop a lock that a live process on this computer holds", async () => {
+  const dir = join(tempDir(), "payments");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const key = `vet402:request:${"0".repeat(64)}`;
+  const nonceA = `0x${"11".repeat(32)}`;
+  const nonceB = `0x${"22".repeat(32)}`;
+  const lock = `${pathOf(dir, key)}.lock`;
+  const child1 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_pause", key, nonce: nonceA, pause: "after_get", me: "1" })], { stdio: ["ignore", "pipe", "inherit"] });
+  let line = "";
+  const paused = new Promise((resolve, reject) => {
+    child1.stdout.on("data", (chunk) => {
+      line += chunk;
+      if (line.includes("paused\n")) resolve();
+    });
+    child1.on("error", reject);
+    child1.on("close", (code) => { if (!line.includes("paused\n")) reject(new Error(`child1 exit ${code}`)); });
+  });
+  await paused;
+  const old = new Date(Date.now() - 25 * 3_600_000);
+  utimesSync(lock, old, old);
+  const child2 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_one", key, nonce: nonceB, me: "2" })], { stdio: ["ignore", "pipe", "inherit"] });
+  let child2Done = false;
+  const second = new Promise((resolve, reject) => {
+    let out = "";
+    child2.stdout.on("data", (c) => { out += c; });
+    child2.on("error", reject);
+    child2.on("close", (code) => {
+      child2Done = true;
+      if (code === 0) resolve(JSON.parse(out.trim()));
+      else reject(new Error(`child2 exit ${code}: ${out}`));
+    });
+  });
+  await new Promise((resolve) => { setTimeout(resolve, 400); });
+  assert.equal(child2Done, false, "the second create waits while the first still holds the lock");
+  process.kill(child1.pid, "SIGCONT");
+  let out1 = "";
+  child1.stdout.on("data", (c) => { out1 += c; });
+  const first = await new Promise((resolve, reject) => {
+    child1.on("close", (code) => (code === 0 ? resolve(JSON.parse(out1.trim().split("\n").pop())) : reject(new Error(`child1 end ${code}`))));
+  });
+  assert.equal(first.result, true);
+  assert.equal((await second).result, false);
+  assert.equal((await createFilePaymentJournal(dir).get(key)).nonce, nonceA);
+});
+
+test("file journal: create stops when the lock is taken before publish", async () => {
+  const dir = join(tempDir(), "payments");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const key = `vet402:request:${"2".repeat(64)}`;
+  const nonceA = `0x${"cc".repeat(32)}`;
+  const nonceB = `0x${"dd".repeat(32)}`;
+  const lock = `${pathOf(dir, key)}.lock`;
+  const child1 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_pause", key, nonce: nonceA, pause: "before_publish", me: "1" })], { stdio: ["ignore", "pipe", "inherit"] });
+  let buf = "";
+  await new Promise((resolve, reject) => {
+    child1.stdout.on("data", (chunk) => {
+      buf += chunk;
+      if (buf.includes("paused\n")) resolve();
+    });
+    child1.on("error", reject);
+  });
+  const old = new Date(Date.now() - 25 * 3_600_000);
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, hostname: `foreign-${hostname()}`, token: "other" }), { mode: 0o600 });
+  utimesSync(lock, old, old);
+  const child2 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_one", key, nonce: nonceB, me: "2" })], { stdio: ["ignore", "pipe", "inherit"] });
+  const second = await new Promise((resolve, reject) => {
+    let out = "";
+    child2.stdout.on("data", (c) => { out += c; });
+    child2.on("error", reject);
+    child2.on("close", (code) => (code === 0 ? resolve(JSON.parse(out.trim())) : reject(new Error(`child2 ${code}`))));
+  });
+  assert.equal(second.result, true);
+  process.kill(child1.pid, "SIGCONT");
+  let out1 = "";
+  child1.stdout.on("data", (c) => { out1 += c; });
+  const first = await new Promise((resolve, reject) => {
+    child1.on("close", (code) => (code === 0 ? resolve(JSON.parse(out1.trim().split("\n").pop())) : reject(new Error(`child1 ${code}`))));
+  });
+  assert.equal(first.result, false);
+  assert.equal((await createFilePaymentJournal(dir).get(key)).nonce, nonceB);
+});
+
+test("file journal: create does not claim success when the lock is stolen after publish", async () => {
+  const dir = join(tempDir(), "payments");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const key = `vet402:request:${"4".repeat(64)}`;
+  const nonceA = `0x${"ab".repeat(32)}`;
+  const lock = `${pathOf(dir, key)}.lock`;
+  const child1 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_pause", key, nonce: nonceA, pause: "after_publish", me: "1" })], { stdio: ["ignore", "pipe", "inherit"] });
+  let buf = "";
+  await new Promise((resolve, reject) => {
+    child1.stdout.on("data", (chunk) => {
+      buf += chunk;
+      if (buf.includes("paused\n")) resolve();
+    });
+    child1.on("error", reject);
+  });
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, hostname: `foreign-${hostname()}`, token: "other" }), { mode: 0o600 });
+  process.kill(child1.pid, "SIGCONT");
+  let out1 = "";
+  child1.stdout.on("data", (c) => { out1 += c; });
+  const first = await new Promise((resolve, reject) => {
+    child1.on("close", (code) => (code === 0 ? resolve(JSON.parse(out1.trim().split("\n").pop())) : reject(new Error(`child1 ${code}`))));
+  });
+  assert.equal(first.result, false);
+  assert.equal((await createFilePaymentJournal(dir).get(key)).nonce, nonceA);
+});
+
+test("file journal: create does not overwrite a record that appears without the lock", async () => {
+  const dir = join(tempDir(), "payments");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const journal = createFilePaymentJournal(dir);
+  const key = `vet402:request:${"3".repeat(64)}`;
+  const nonceA = `0x${"ee".repeat(32)}`;
+  const other = {
+    idempotencyKey: key, resource: "https://seller-a.test/api/data", network: "eip155:8453", chainId: 8453, payer: `0x${"a1".repeat(20)}`, payTo: `0x${"b2".repeat(20)}`,
+    asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "10000", nonce: `0x${"ff".repeat(32)}`, validAfter: "0", validBefore: "9999999999", recordedAt: new Date().toISOString(), state: "signing", txHash: null,
+  };
+  const child1 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_pause", key, nonce: nonceA, pause: "after_get", me: "1" })], { stdio: ["ignore", "pipe", "inherit"] });
+  let buf = "";
+  await new Promise((resolve, reject) => {
+    child1.stdout.on("data", (chunk) => {
+      buf += chunk;
+      if (buf.includes("paused\n")) resolve();
+    });
+    child1.on("error", reject);
+  });
+  await journal.put(key, other);
+  process.kill(child1.pid, "SIGCONT");
+  let out1 = "";
+  child1.stdout.on("data", (c) => { out1 += c; });
+  const first = await new Promise((resolve, reject) => {
+    child1.on("close", (code) => (code === 0 ? resolve(JSON.parse(out1.trim().split("\n").pop())) : reject(new Error(`child1 ${code}`))));
+  });
+  assert.equal(first.result, false);
+  assert.equal((await journal.get(key)).nonce, other.nonce);
+});
+
+test("file journal: after a foreign lock replaces a paused holder, only the second create succeeds", async () => {
+  const dir = join(tempDir(), "payments");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const key = `vet402:request:${"1".repeat(64)}`;
+  const nonceA = `0x${"aa".repeat(32)}`;
+  const nonceB = `0x${"bb".repeat(32)}`;
+  const lock = `${pathOf(dir, key)}.lock`;
+  const child1 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_pause", key, nonce: nonceA, pause: "after_get", me: "1" })], { stdio: ["ignore", "pipe", "inherit"] });
+  let buf = "";
+  await new Promise((resolve, reject) => {
+    child1.stdout.on("data", (chunk) => {
+      buf += chunk;
+      if (buf.includes("paused\n")) resolve();
+    });
+    child1.on("error", reject);
+  });
+  const old = new Date(Date.now() - 25 * 3_600_000);
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, hostname: `foreign-${hostname()}`, token: "other" }), { mode: 0o600 });
+  utimesSync(lock, old, old);
+  const child2 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_one", key, nonce: nonceB, me: "2" })], { stdio: ["ignore", "pipe", "inherit"] });
+  const second = await new Promise((resolve, reject) => {
+    let out = "";
+    child2.stdout.on("data", (c) => { out += c; });
+    child2.on("error", reject);
+    child2.on("close", (code) => (code === 0 ? resolve(JSON.parse(out.trim())) : reject(new Error(`child2 ${code}`))));
+  });
+  assert.equal(second.result, true);
+  process.kill(child1.pid, "SIGCONT");
+  let out1 = "";
+  child1.stdout.on("data", (c) => { out1 += c; });
+  const first = await new Promise((resolve, reject) => {
+    child1.on("close", (code) => (code === 0 ? resolve(JSON.parse(out1.trim().split("\n").pop())) : reject(new Error(`child1 ${code}`))));
+  });
+  assert.equal(first.result, false);
+  assert.equal((await createFilePaymentJournal(dir).get(key)).nonce, nonceB);
 });
 
 test("file journal: the lock of another computer stops the call, and goes after a day", async () => {

@@ -340,9 +340,25 @@ function journalAliasPut(base, alias, over) {
                 return written;
             }
             finally {
-                // Another call has the second key, so the first one gets back what it had.
-                if (!written)
-                    await once.swap(keyA, before ?? { ...record, state: "unsigned" }, record.nonce);
+                // Another call has the second key, so the first one gets back what it had. Retries keep a paid fact off the disk.
+                if (!written) {
+                    const back = before ?? { ...record, state: "unsigned" };
+                    let last;
+                    for (let i = 0; i < 3; i += 1) {
+                        try {
+                            await once.swap(keyA, back, record.nonce);
+                            last = undefined;
+                            break;
+                        }
+                        catch (error) {
+                            last = error;
+                            if (i < 2)
+                                await new Promise((resolve) => { setTimeout(resolve, 10); });
+                        }
+                    }
+                    if (last !== undefined)
+                        throw last;
+                }
             }
         },
         swap: async (key, record, nonce) => {

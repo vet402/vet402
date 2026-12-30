@@ -6,6 +6,9 @@
  * payments have to hold the next call.
  */
 import { type SafePayJournal } from "./safe-pay-journal.js";
+export declare function setRecordLockPauseAfterGetForTests(hook: ((key: string) => Promise<void>) | undefined): void;
+export declare function setRecordLockPauseBeforePublishForTests(hook: ((path: string) => Promise<void>) | undefined): void;
+export declare function setRecordLockPauseAfterPublishForTests(hook: ((path: string) => Promise<void>) | undefined): void;
 /**
  * Keeps payment records in `dir`, which is created when missing. Processes that share the directory see each other's
  * payments, and of two that start the same request at the same moment one signs.
