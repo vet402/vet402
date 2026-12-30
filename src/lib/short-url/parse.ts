@@ -14,7 +14,8 @@ import { isWellFormedSettlementTx } from "@/lib/validation/settlement-tx";
 export const FIND_WORDS_MIN = 3;
 export const FIND_WORDS_MAX = 80;
 
-export type ShortUrlRefusal = "find_words" | "find_url" | "tx_form" | "tx_network";
+/** find_list は断りでなく、/find だけを開いた人への仕事の一覧（200）。 */
+export type ShortUrlRefusal = "find_list" | "find_words" | "find_url" | "tx_form" | "tx_network";
 export type ShortUrlTarget =
   | { kind: "find"; words: string }
   | { kind: "tx"; network: string | null; transaction: string }
@@ -39,6 +40,7 @@ function findTarget(raw: string): ShortUrlTarget {
   if (text === null) return no("find_words");
   if (/^\s*(?:https?:|www\.)|:\/\/?/i.test(text)) return no("find_url");
   const words = text.replace(/[\s_/-]+/gu, " ").trim();
+  if (/^[\s/]*$/.test(text)) return no("find_list");
   if (words.length < FIND_WORDS_MIN || words.length > FIND_WORDS_MAX || !/[\p{L}\p{N}]/u.test(words)) return no("find_words");
   return { kind: "find", words };
 }

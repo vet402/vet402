@@ -24,6 +24,7 @@ import {
 } from "@/lib/observatory/xrpl402-payer";
 import { readXrplTxResponse } from "@/lib/observatory/settlement-verify-xrpl";
 import { STELLAR_PUBNET_CAIP2 } from "@/lib/observatory/stellar402-payer";
+import { readReceiptAgain, secondReceiptReaderFor } from "./second-reader";
 import { SETTLEMENT_TX_FORMS, isWellFormedSettlementTx, type SettlementChain } from "@/lib/validation/settlement-tx";
 
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -32,6 +33,8 @@ const SOLANA_REFERENCE_MIN = 32;
 
 export type PaymentProofReaders = {
   evm?: (chain: EvmPayChain) => EvmVerifyClient | null | Promise<EvmVerifyClient | null>;
+  /** evm が「レシートは無い」と答えた時だけ聞く読み手。null はその網に 2 番目が無い。evm を渡して省くと 2 番目は無い。 */
+  evmAgain?: (chain: EvmPayChain) => EvmVerifyClient | null;
   tempo?: () => EvmVerifyClient | null | Promise<EvmVerifyClient | null>;
   solana?: () => SolanaVerifyRpc | null | Promise<SolanaVerifyRpc | null>;
   xrpl?: () => XrplRpc | null | Promise<XrplRpc | null>;
@@ -164,7 +167,7 @@ async function readMovement(
   readers: PaymentProofReaders | undefined,
   options: ReadPaymentOptions | undefined,
 ): Promise<ChainMovement> {
-  if (network.kind === "evm") return readEvm(network.chain, evmAssetsOf(network.chain, options), tx, payer, readers?.evm);
+  if (network.kind === "evm") return readEvm(network.chain, evmAssetsOf(network.chain, options), tx, payer, readers);
   if (network.kind === "tempo") {
     return readTempo(tx, payer, readers?.tempo, options?.allAcceptedAssets ? [TEMPO_FEE_MANAGER] : []);
   }
@@ -252,6 +255,7 @@ async function readEvmLike(
   payer: string | null,
   client: EvmVerifyClient,
   feeRecipients: readonly string[] = [],
+  second: EvmVerifyClient | null = null,
 ): Promise<ChainMovement> {
   const chainIdPromise = client.getChainId();
   const receiptPromise = client
@@ -266,8 +270,15 @@ async function readEvmLike(
   }
   if (!Number.isFinite(chainId) || chainId !== expectedChainId) return empty("unavailable");
   const got = await receiptPromise;
-  if (!got.ok) return receiptMissing(got.error) ? empty("not_found") : empty("unavailable");
-  const receipt = got.receipt as ReceiptLike | null;
+  let receipt: ReceiptLike | null;
+  if (got.ok) receipt = got.receipt as ReceiptLike | null;
+  else if (!receiptMissing(got.error)) return empty("unavailable");
+  else if (!second) return empty("not_found");
+  else {
+    const again = await readReceiptAgain(expectedChainId, tx, client, second);
+    if (again.kind !== "receipt") return empty(again.kind === "missing" ? "not_found" : "unavailable");
+    receipt = again.receipt as ReceiptLike;
+  }
   if (!receipt) return empty("unavailable");
   const block = decimal(receipt.blockNumber);
   if (receipt.status !== "success") return empty("failed", block);
@@ -312,11 +323,13 @@ async function readEvm(
   assets: readonly string[],
   tx: string,
   payer: string | null,
-  reader: PaymentProofReaders["evm"],
+  readers: PaymentProofReaders | undefined,
 ): Promise<ChainMovement> {
+  const reader = readers?.evm;
   const client = await callReader(() => (reader ? reader(chain) : evmVerifyClientFor(chain)));
   if (!client) return empty("unavailable");
-  return readEvmLike(chain.chainId, assets, [TRANSFER_TOPIC], tx, payer, client);
+  const second = readers?.evmAgain ? readers.evmAgain(chain) : reader ? null : secondReceiptReaderFor(chain.chainId);
+  return readEvmLike(chain.chainId, assets, [TRANSFER_TOPIC], tx, payer, client, [], second);
 }
 
 async function readTempo(

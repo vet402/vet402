@@ -47,6 +47,8 @@ export type SummaryContext = {
   hasGrounds: boolean;
   /** この取引が vet402 自身の公開の購入なら、その事実。そうでない時と、言えない時は null。 */
   own: { payer: string; on: string; delivered: boolean; url: "this" | "another" | "not_compared"; bought: string | null } | null;
+  /** チェーンで見つからないが、vet402 自身の公開の購入記録にある取引。 */
+  recorded?: { on: string; delivered: boolean } | null;
 };
 
 const COMPARE_402 = "Compare money.to and money.amount with the payTo and amount in the 402 you accepted.";
@@ -214,6 +216,14 @@ function asksNowText(c: SummaryContext, moved: Said["moved"]): string {
   return `${asks}${sameTo ? "" : ` This transaction paid ${c.payment.to}, so it may be a payment to another seller.`} The terms can change over time and differ per request.`;
 }
 
+/** 購入記録にある取引を、今チェーンで読めなかった時。呼び手の支払いとは言わず、「まだ無い」とも言わない。 */
+const recordedText = (r: { on: string; delivered: boolean }, chain: string): Said =>
+  yet(
+    `This transaction is in vet402's own purchase record, from ${r.on}, and ${r.delivered ? "content came back" : "vet402 does not count it as delivered"}. vet402 could not read it on ${chain} for this answer.`,
+    "unknown",
+    "Ask again in 30 seconds with the same transaction, or open payment.explorer. If you did not make this payment, find your own transaction hash.",
+  );
+
 function ownText(own: NonNullable<SummaryContext["own"]>, ago: string | null, moved: string): Said {
   const came = own.delivered ? "content came back" : "vet402 does not count it as delivered";
   return {
@@ -241,7 +251,7 @@ export function afterPaySummary(c: SummaryContext): AfterPaymentSummary {
   const f = factsOf(c);
   const chain = publicChainLabel(p.network);
   const paidAt = c.paidAt.state === "read" ? c.paidAt.value : null;
-  const s = c.own ? ownText(c.own, agoText(paidAt, c.asOf), `${f.amount.is === "read" ? amountText(f.amount.value) : "A payment"} moved on ${chain}${paidAt ? ` at ${paidAt}` : ""}.`) : said(f, chain, p.network.startsWith("solana:"), noResponse(c), paidAt);
+  const s = c.own ? ownText(c.own, agoText(paidAt, c.asOf), `${f.amount.is === "read" ? amountText(f.amount.value) : "A payment"} moved on ${chain}${paidAt ? ` at ${paidAt}` : ""}.`) : c.recorded ? recordedText(c.recorded, chain) : said(f, chain, p.network.startsWith("solana:"), noResponse(c), paidAt);
   const last = c.last.state === "read" ? c.last.value : null;
   const live = c.own ? "" : asksNowText(c, s.moved);
   const no402 = live ? NO_402_ASKS_NOW : NO_402;

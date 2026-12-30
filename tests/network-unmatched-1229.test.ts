@@ -16,7 +16,7 @@ const [BASE, CELO, POLYGON] = ["eip155:8453", "eip155:42220", "eip155:137"];
 const PAY_TO = "0x6246eee0355dd7a93c888fe59e1151388a0cc5a1";
 const URL_A = "https://seller.example/v1/quote";
 const id = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
-const DELIVERED = { delivered_date: "2026-12-08", pay_to: PAY_TO, tx_hash: "0xabc", explorer_url: "https://celoscan.io/tx/0xabc", record_url: `https://vet402.com/observatory/e/${id(1)}` };
+const DELIVERED = { delivered_date: "2026-12-08", pay_to: PAY_TO, amount: "0.002 USDC", tx_hash: "0xabc", explorer_url: "https://celoscan.io/tx/0xabc", record_url: `https://vet402.com/observatory/e/${id(1)}` };
 
 /** Celo の掲載は無く、listed の網の掲載だけがある世界。 */
 function deps(listed: Record<string, string | null>, delivered: unknown): McpDeps {
@@ -47,14 +47,14 @@ async function mcp(d: McpDeps): Promise<Any> {
   return structuredContent;
 }
 const both = async (listed: Record<string, string | null>, delivered: unknown) => [await rest(deps(listed, delivered)), await mcp(deps(listed, delivered))];
-const FACT = `No verdict for Celo yet. vet402 paid this URL there on 2026-12-08 and content came back, to payee ${PAY_TO}.`;
+const FACT = `No verdict for Celo yet. vet402 paid this URL there on 2026-12-08 and content came back, to payee ${PAY_TO} for 0.002 USDC.`;
 
 test("届いた購入がある網: 判定は null のまま、日付と払い先を言い、今の 402 と比べる手を言う。Base の ALLOW と WARN は写さない", async () => {
   for (const verdict of ["ALLOW", "WARN", null])
     for (const b of await both({ [BASE]: verdict }, DELIVERED)) {
       assert.deepEqual([b.recommendation, b.network_unmatched, b.summary.do], [null, true, "ask_user"]);
       assert.equal(b.summary.answer, `Ask the person first. ${FACT}`);
-      assert.match(b.summary.next, /^This is one past purchase and no verdict\. Compare the payTo of the 402 you hold now with that payee, and its amount with that transaction \(delivered_on_network\.explorer_url\) and your own limit\. If payTo differs, do not pay\./);
+      assert.match(b.summary.next, /^This is one past purchase and no verdict\. Compare the payTo of the 402 you hold now with that payee, and its amount with 0\.002 USDC and your own limit\. If payTo differs, do not pay\./);
       assert.equal(b.next_action, b.summary.next);
       assert.doesNotMatch(JSON.stringify([b.summary, b.next_action]), /ALLOW|WARN|BLOCK|Base|without a record/);
     }

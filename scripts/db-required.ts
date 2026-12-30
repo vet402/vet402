@@ -8,6 +8,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
+import { approvalCeloEnabled } from "../src/lib/approve/config";
 import { mandateVerifyEnabled } from "../src/lib/mandate/config";
 import { priceReferenceEnabled } from "../src/lib/price-reference/config";
 import { protectDeclarationV2Enabled } from "../src/lib/protect/config";
@@ -50,12 +51,13 @@ export function loadManifest(path = MANIFEST_PATH): RequiredManifest {
 
 /**
  * 旗の当たり方は、アプリがその旗を読む関数をそのまま使う（読み方を二重に書かない）。
- * 3つとも server-only などを import しないので、写しは要らない。
+ * どれも server-only などを import しないので、写しは要らない。
  */
 export const FLAG_READERS: Readonly<Record<string, () => boolean>> = {
   PRICE_REFERENCE_ENABLED: priceReferenceEnabled,
   MANDATE_VERIFY_ENABLED: mandateVerifyEnabled,
   PROTECT_DECLARATION_V2_ENABLED: protectDeclarationV2Enabled,
+  APPROVAL_CELO_ENABLED: approvalCeloEnabled,
 };
 
 /** アプリの読み手は process.env を読むので、その旗だけを env の値に一時的に差し替えて呼ぶ。 */

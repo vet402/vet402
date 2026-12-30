@@ -357,7 +357,7 @@ export async function runErc8004Check(
   if (paymentCheck.unreadable) {
     return baseResult({
       verdict: "unreadable",
-      unreadable_reason: "proof_tx_not_found_on_known_chains",
+      unreadable_reason: paymentCheck.chainUnread ? "payment_tx_unreadable" : "proof_tx_not_found_on_known_chains",
       chain,
       agentId,
       client,
@@ -419,6 +419,8 @@ async function verifyProofOnChain(
   hadPayment: boolean;
   resolvedChain?: string;
   unreadable?: boolean;
+  /** 読めなかった網がある（どの網にも無い、とは言えない）。 */
+  chainUnread?: boolean;
   recipientUnconfirmed?: boolean;
   txFailed?: boolean;
 }> {
@@ -451,7 +453,7 @@ async function verifyProofOnChain(
       checks.tx_exists = "unknown";
       checks.to_matches_agent_payTo_or_wallet = "unknown";
       checks.from_matches_client = "unknown";
-      return { hadPayment: false, unreadable: true };
+      return { hadPayment: false, unreadable: true, chainUnread: true };
     }
     resolvedChain = probe.caip;
     classified = classifyPaymentNetwork(probe.caip);

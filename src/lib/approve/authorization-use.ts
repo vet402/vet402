@@ -10,12 +10,11 @@
 // 比べる時刻はサーバーの時計ではなくブロックの時刻（USDC が比べるのもブロックの時刻）。
 // 状態と時刻は同じブロックで読む。期限の後に APPROVAL_EXPIRY_MARGIN_SEC 待つのは、浅い巻き戻しと時計の揺れの分。
 // ============================================================
-import type { Hex } from "viem";
-import { viemProChainReader } from "@/lib/billing/pro-usdc-confirm";
-import { getPublicClient } from "@/lib/chain/client";
-import { BASE_CHAIN_ID } from "@/lib/chain/config";
-import { BASE_USDC } from "@/lib/observatory/x402-payer";
-import { APPROVAL_AUTH_VALID_BEFORE_SEC, APPROVAL_NETWORK } from "./constants";
+import { parseAbi, type Hex } from "viem";
+import type { getPublicClient } from "@/lib/chain/client";
+import { approvalChainClient } from "./chain-client";
+import { APPROVAL_AUTH_VALID_BEFORE_SEC } from "./constants";
+import { APPROVAL_BASE, approvalChainForAsset, type ApprovalChain } from "./networks";
 import type { ApprovalRow } from "./store";
 
 /** 署名の検証が通す validBefore の最大（検証した時刻からの秒）。tests/approve-next-action.test.ts が検証側と突き合わせる。 */
@@ -25,7 +24,7 @@ const MIN_WAIT_SEC = 5;
 
 /** null は「読めなかった」。used は使用済みか取り消し済み（どちらも同じ署名は二度と使えない）。 */
 export type AuthorizationRead = { used: boolean; blockTimestamp: number } | null;
-export type AuthorizationReader = (input: { payer: Hex; nonce: Hex }) => Promise<AuthorizationRead>;
+export type AuthorizationReader = (input: { payer: Hex; nonce: Hex; chain: ApprovalChain }) => Promise<AuthorizationRead>;
 
 export type ApprovalAuthorizationUse =
   | { kind: "used" }
@@ -36,9 +35,10 @@ export type ApprovalAuthorizationUse =
 
 type AuthorizationRow = Pick<ApprovalRow, "network" | "asset" | "payerAddress" | "eip3009Nonce" | "approvedAt">;
 
-/** チェーンを読むのに要る値。1つでも欠けるか、Base の USDC でなければ null。 */
-export function approvalAuthorizationKey(row: AuthorizationRow): { payer: Hex; nonce: Hex; deadSec: number } | null {
-  if (row.network !== APPROVAL_NETWORK || row.asset.toLowerCase() !== BASE_USDC.toLowerCase()) return null;
+/** チェーンを読むのに要る値。1つでも欠けるか、網と資産が表の1行に合わなければ null。 */
+export function approvalAuthorizationKey(row: AuthorizationRow): { payer: Hex; nonce: Hex; chain: ApprovalChain; deadSec: number } | null {
+  const chain = approvalChainForAsset(row);
+  if (!chain) return null;
   if (!row.payerAddress || !/^0x[0-9a-fA-F]{40}$/.test(row.payerAddress)) return null;
   if (!row.eip3009Nonce || !/^0x[0-9a-fA-F]{64}$/.test(row.eip3009Nonce)) return null;
   const approvedMs = row.approvedAt?.getTime() ?? Number.NaN;
@@ -46,6 +46,7 @@ export function approvalAuthorizationKey(row: AuthorizationRow): { payer: Hex; n
   return {
     payer: row.payerAddress as Hex,
     nonce: row.eip3009Nonce as Hex,
+    chain,
     deadSec: Math.ceil(approvedMs / 1000) + APPROVAL_LATEST_VALID_BEFORE_SEC + APPROVAL_EXPIRY_MARGIN_SEC,
   };
 }
@@ -59,14 +60,32 @@ export function classifyApprovalAuthorization(row: AuthorizationRow, read: Autho
   return { kind: "unused_live", waitSeconds: Math.max(MIN_WAIT_SEC, key.deadSec - read.blockTimestamp) };
 }
 
-/** 本番の読み手: Base の最新ブロックの時刻と、そのブロックでの USDC の authorizationState。 */
-export async function readBaseAuthorization(
-  input: { payer: Hex; nonce: Hex },
-  client: ReturnType<typeof getPublicClient> = getPublicClient(BASE_CHAIN_ID),
+const AUTHORIZATION_STATE_ABI = parseAbi(["function authorizationState(address authorizer, bytes32 nonce) view returns (bool)"]);
+
+/**
+ * 本番の読み手: 行の網の最新ブロックの時刻と、そのブロックでの、その網の USDC の authorizationState。
+ * 読めない時は null か例外で、呼び手はどちらも unreadable にする（「使われていない」と読まない）。
+ */
+export async function readApprovalAuthorization(
+  input: { payer: Hex; nonce: Hex; chain: ApprovalChain },
+  client: ReturnType<typeof getPublicClient> = approvalChainClient(input.chain),
 ): Promise<AuthorizationRead> {
-  const reader = viemProChainReader(client);
-  const [chainId, block] = await Promise.all([client.getChainId(), reader.latestBlock()]);
-  if (chainId !== BASE_CHAIN_ID) return null;
-  const used = await reader.authorizationStateAt(input.payer, input.nonce, block.number);
+  const [chainId, block] = await Promise.all([client.getChainId(), client.getBlock({ blockTag: "latest" })]);
+  // RPC の設定が別の網を指していたら、その網の「未使用」を答えにしない。
+  if (chainId !== input.chain.chainId) return null;
+  if (block.number == null) throw new Error("latest_block_without_number");
+  const used = await client.readContract({
+    address: input.chain.usdc as Hex,
+    abi: AUTHORIZATION_STATE_ABI,
+    functionName: "authorizationState",
+    args: [input.payer, input.nonce],
+    blockNumber: block.number,
+  });
+  if (typeof used !== "boolean") throw new Error("authorization_state_not_boolean");
   return { used, blockTimestamp: Number(block.timestamp) };
+}
+
+/** Base に決めた形。 */
+export function readBaseAuthorization(input: { payer: Hex; nonce: Hex }, client?: ReturnType<typeof getPublicClient>): Promise<AuthorizationRead> {
+  return readApprovalAuthorization({ ...input, chain: APPROVAL_BASE }, client);
 }

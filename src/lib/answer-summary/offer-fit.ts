@@ -18,6 +18,8 @@ export type OfferRecord = {
   verified_pay_to_by_network: readonly { network: string }[];
   /** ある時、条件が null なのは聞かれた網の条件だけが無いから（network-terms.ts）。 */
   other_network_delivery?: unknown;
+  /** 名指しの網に掲載が無い。 */
+  network_unmatched?: unknown;
 };
 
 const CLEAR = new Set(["payee_mismatch", "price_above_declared", "chain_or_asset_mismatch"]);
@@ -44,12 +46,13 @@ export function offersFit(rows: readonly OfferRow[], rec: OfferRecord): OfferFit
 }
 
 function notCheckedReason(row: OfferRow, rec: OfferRecord): string {
-  if (amountUnreadable(row.network)) return "it cannot compare amounts on Hedera or XRPL";
+  if (amountUnreadable(row.network)) return `it cannot compare amounts on ${publicChainLabel(row.network!)}`;
   const unread = purchasesUnread(rec.other_network_delivery) ? `it could not read its purchases on ${row.network ? publicChainLabel(row.network) : "that network"}` : null;
   if (row.reason_codes.includes("payee_unverified_on_rail")) return unread ?? "it shows no delivered purchase on that network now";
   if (!row.network || !row.asset) return "it could not read the offer";
+  if (rec.network_unmatched) return "it has no listing of this URL on that network";
   if (rec.verified_terms === null) return rec.other_network_delivery ? "it cannot compare the price" : "it has no terms on record to compare";
-  if (amountUnreadable(rec.verified_terms.network)) return "it cannot compare amounts on Hedera or XRPL";
+  if (amountUnreadable(rec.verified_terms.network)) return `it cannot compare amounts on ${publicChainLabel(rec.verified_terms.network)}`;
   return row.reason_codes.includes("evidence_unavailable") ? "it could not read the offer" : "it cannot compare the price";
 }
 

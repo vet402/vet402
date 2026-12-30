@@ -227,7 +227,12 @@ export function SellerPlanArticle({
       <p className="doc-p">
         Free, with no plan. vet402 reads each request. When the listing answers with a payment request vet402 can pay,
         vet402 buys from it again with its own wallet and adds that purchase to the public record, whatever comes back.
-        Asking does not change how the verdict is read.
+        Asking does not change how the verdict is read. You can also ask for a URL vet402 has not bought before, on Base or
+        Celo. Put the full URL and its method in the note. New here?{" "}
+        <Link href="/docs/get-found" className="underline">
+          Get your paid API found
+        </Link>
+        .
       </p>
       <p className="doc-p">
         For a re-measure a seller asks for, and only for that one, vet402 can keep a private record of the paid request

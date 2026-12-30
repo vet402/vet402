@@ -869,7 +869,9 @@ export default async function PrivacyPage() {
               tool or a purchase receipt sent to vet402), vet402&apos;s servers send the transaction hash in that
               request to the RPC service vet402 uses for that network: the providers listed above for Base, BNB
               Chain, Arbitrum One, Avalanche C-Chain, Solana and Stellar, and the RPC set in vet402&apos;s
-              configuration for Celo, Arc, Tempo and XRPL. The payer address in the request is compared on
+              configuration for Celo, Arc, Tempo and XRPL. When that RPC has no receipt for a transaction, the hash
+              is also sent to Allnodes PublicNode (<code>celo-rpc.publicnode.com</code>) for Celo, or to the
+              official Arc RPC (<code>rpc.mainnet.arc.io</code>) for Arc. The payer address in the request is compared on
               vet402&apos;s servers and is not sent. The transaction is already public on that chain, but the hash
               comes from the person asking
             </li>

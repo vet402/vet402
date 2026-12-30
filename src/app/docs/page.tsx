@@ -4,6 +4,7 @@ import { DOCS_INDEX_DESCRIPTION, DOCS_INDEX_TITLE } from "@/lib/docs/docs-index"
 import { DOCS_API_OG_TITLE, DOCS_MCP_OG_TITLE } from "@/lib/og/docs-copy";
 import { DOCS_LANGCHAIN_TITLE } from "@/lib/docs/langchain-page-text";
 import { DOCS_RECEIPTS_TITLE } from "@/lib/docs/receipts-page-text";
+import { DOCS_GET_FOUND_TITLE } from "@/lib/docs/get-found-text";
 import { DOCS_WALLET_TITLE } from "@/lib/docs/wallet-page-text";
 import { pageMetadata } from "@/lib/seo";
 
@@ -16,6 +17,7 @@ export const metadata: Metadata = pageMetadata({
 
 const LINKS = [
   { href: "/docs/wallet", label: DOCS_WALLET_TITLE },
+  { href: "/docs/get-found", label: DOCS_GET_FOUND_TITLE },
   { href: "/docs/api", label: DOCS_API_OG_TITLE },
   { href: "/docs/mcp", label: DOCS_MCP_OG_TITLE },
   { href: "/docs/receipts", label: DOCS_RECEIPTS_TITLE },

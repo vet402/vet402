@@ -201,9 +201,9 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
   assert.equal(
     t,
     [
-      "ALLOW. vet402 paid this URL within the 30 day window and content came back.",
+      "ALLOW. vet402 paid this URL on Base within the 30 day window and content came back.",
       "Method: GET",
-      "Last delivery: 2026-12-27 01:35 UTC",
+      "Last delivery: 2026-12-27 01:35 UTC on Base",
       "Paid tests: 3 of 4 delivered in the last 30 days. 1 settled without a usable response",
       "Price: 0.007 USDC on Base, paid to 0x1111111111111111111111111111111111111111 (the last delivered purchase)",
       "In the 402: eip155:8453, asset 0x833589fcd6edb6e08f4c7c32d4f71b54bda02913, amount 7000. Those purchases may have used other query values.",
