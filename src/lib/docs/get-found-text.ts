@@ -30,7 +30,7 @@ import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import { createCdpFacilitatorClient } from "@coinbase/cdp-sdk/x402";
 
-const payTo = process.env.X402_PAY_TO;
+const { X402_PAY_TO: payTo } = process.env;
 if (!payTo) throw new Error("Set X402_PAY_TO to your address on Base");
 
 const server = new x402ResourceServer(createCdpFacilitatorClient())
