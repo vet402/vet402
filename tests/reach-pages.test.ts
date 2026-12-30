@@ -26,6 +26,7 @@ import {
   CHECK_SELLER_COMMAND,
   CHECK_SELLER_COMMAND_NOTE,
   CHECK_SELLER_PROBE_COMMAND,
+  CHECK_SELLER_PROBE_COMMAND_GET,
   CHECK_SELLER_PROBE_NOTE,
   CHECK_SELLER_SECTIONS,
   CHECK_SELLER_STEPS,
@@ -115,7 +116,10 @@ test("check-a-seller: 先頭に 402 プローブと照合の表があり、4 手
   const md = renderCheckASellerMarkdown();
   const head = md.slice(0, md.indexOf("## Steps in detail"));
   assert.ok(
-    head.includes(CHECK_SELLER_PROBE_COMMAND) && head.includes(CHECK_SELLER_COMMAND) && head.includes("| resource.url |"),
+    head.includes(CHECK_SELLER_PROBE_COMMAND_GET) &&
+      head.includes(CHECK_SELLER_PROBE_COMMAND) &&
+      head.includes(CHECK_SELLER_COMMAND) &&
+      head.includes("| resource.url |"),
   );
   assert.ok(md.includes("## Steps in detail"));
   for (const s of CHECK_SELLER_STEPS) assert.ok(md.includes(s), s);

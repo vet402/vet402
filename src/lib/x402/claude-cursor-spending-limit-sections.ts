@@ -2,7 +2,14 @@
 // /x402/claude-cursor-spending-limit（HTML と .md が同じ文を使う）。
 // 入口: CLAUDE_CURSOR_SPENDING_LIMIT_*。上限と setup の実物は packages/vet402 と wallet-page-text。
 // ============================================================
-import { WALLET_COMMAND, WALLET_SETUP_COMMAND } from "@/lib/docs/wallet-page-text";
+import {
+  WALLET_BACKUP_TEXT,
+  WALLET_BALANCE_TEXT,
+  WALLET_COMMAND,
+  WALLET_FUND_TEXT,
+  WALLET_SETUP_COMMAND,
+  WALLET_TRY_TEXT,
+} from "@/lib/docs/wallet-page-text";
 import { SITE_URL } from "@/lib/site-url";
 
 export const CLAUDE_CURSOR_SPENDING_LIMIT_PUBLISHED = "2026-12-30";
@@ -41,7 +48,7 @@ export const CLAUDE_CURSOR_SPENDING_LIMIT_PAGE = {
   description:
     "Run one setup command per app to add vet402-wallet with $0.50 per payment and $2 per 24 hours on Base USDC. Check wallet_status or npx vet402 wallet before you fund.",
   lead: [
-    `${CLAUDE_CURSOR_SETUP_CLAUDE} or ${CLAUDE_CURSOR_SETUP_CURSOR} registers vet402-wallet in that app with default caps from ~/.vet402/spend-rules.json.`,
+    "Run one setup command for the app you use. It registers vet402-wallet with default caps from ~/.vet402/spend-rules.json.",
     "Fund only a small amount of USDC on Base. Any local program on the same computer can read the key file.",
     "The MCP tool wallet_status and the terminal command below show address, balance, limits, and what is left to spend before any payment.",
   ] as const,
@@ -56,7 +63,7 @@ export const CLAUDE_CURSOR_SPENDING_LIMIT_PAGE = {
     },
     rules: {
       title: "Change limits in spend-rules.json",
-      body: `Edit ~/.vet402/spend-rules.json yourself, not through an AI agent. The sample file in section 3 is what first setup writes. Usable rule fields: ${CLAUDE_CURSOR_SPEND_RULES_FIELDS}. Per paid call, pay_if_trusted and check_resource_decision accept an optional ${CLAUDE_CURSOR_MCP_PER_TX_ARG} ceiling in USD (clamped by the server). After you edit the file, restart the app.`,
+      body: `Edit ~/.vet402/spend-rules.json yourself, not through an AI agent. The sample below is what first setup writes. Usable rule fields: ${CLAUDE_CURSOR_SPEND_RULES_FIELDS}. Per paid call, pay_if_trusted and check_resource_decision accept an optional ${CLAUDE_CURSOR_MCP_PER_TX_ARG} ceiling in USD (clamped by the server). After you edit the file, restart the app.`,
     },
     refused: {
       title: "What you see when a limit blocks payment",
@@ -65,11 +72,11 @@ export const CLAUDE_CURSOR_SPENDING_LIMIT_PAGE = {
     limits: {
       title: "What these limits cannot stop",
       body:
-        "The caps apply only while vet402-wallet signs. Another program on the same computer can read ~/.vet402/wallet and pay with no cap. A link above $2 in 24 hours can let you pay up to $5 from another wallet; those payments do not count toward spend-rules.json. Keep the funded balance small.",
+        "The caps apply only while vet402-wallet signs. Another program on the same computer can read ~/.vet402/wallet and pay with no cap. When a payment would exceed spend-rules.json (per payment, per 24 hours, hourly count, or the server per-tx ceiling), vet402-wallet may offer a browser link to approve up to $5 in Base USDC. You sign that approval in the browser from another wallet. It does not add to the totals in ~/.vet402/spend-rules.json. Keep the funded balance small.",
     },
     run: {
       title: "Finish setup and try a paid call",
-      body: "Run setup once with y when asked. Backup before you fund. Step-by-step funding, a test prompt, and removal are on the wallet doc.",
+      body: `Run setup once with y when asked. ${WALLET_BACKUP_TEXT} ${WALLET_FUND_TEXT} ${WALLET_TRY_TEXT} ${WALLET_BALANCE_TEXT} Removal and more detail are on the wallet doc.`,
     },
   },
 } as const;

@@ -86,7 +86,8 @@ test("public asked pages do not name kizuna-pages in commands", () => {
 test("Claude/Cursor page uses the wallet doc for depth, not a duplicate wallet manual", () => {
   const p = CLAUDE_CURSOR_SPENDING_LIMIT_PAGE;
   assert.equal(p.h1, p.title);
-  assert.match(p.lead[0]!, new RegExp(WALLET_SETUP_COMMAND.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(read("src/lib/x402/asked-pages-head.ts"), /CLAUDE_CURSOR_SETUP_TABLE_ROWS/);
+  assert.match(p.sections.run.body, /Send USDC on the Base network/);
   assert.doesNotMatch(read("src/app/docs/wallet/page.tsx"), /claude-cursor-spending-limit/);
 });
 

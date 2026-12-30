@@ -6,6 +6,8 @@ import CodeBlock from "@/components/docs/CodeBlock";
 import {
   CLAUDE_CURSOR_LIMIT_TABLE_HEAD,
   CLAUDE_CURSOR_LIMIT_TABLE_ROWS,
+  CLAUDE_CURSOR_SETUP_TABLE_HEAD,
+  CLAUDE_CURSOR_SETUP_TABLE_ROWS,
 } from "@/lib/x402/asked-pages-head";
 import { articleJsonLd, breadcrumbJsonLd, pageMetadata } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
@@ -71,9 +73,29 @@ export default async function ClaudeCursorSpendingLimitPage() {
             {sentence}
           </p>
         ))}
-        <p className="mt-4 min-h-11">
-          <CodeBlock code={CLAUDE_CURSOR_SETUP_CLAUDE} label="Claude Code setup with limits" />
-        </p>
+        <TableScroll label="Setup command per app">
+          <table className="doc-table mt-4 w-full">
+            <thead>
+              <tr>
+                {CLAUDE_CURSOR_SETUP_TABLE_HEAD.map((h) => (
+                  <th key={h} className="text-left">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {CLAUDE_CURSOR_SETUP_TABLE_ROWS.map((row) => (
+                <tr key={row[0]}>
+                  <td>{row[0]}</td>
+                  <td>
+                    <code>{row[1]}</code>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
         <TableScroll label="Default spending limits">
           <table className="doc-table mt-4 w-full">
             <thead>

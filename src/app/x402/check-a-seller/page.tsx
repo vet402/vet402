@@ -9,6 +9,7 @@ import {
   CHECK_SELLER_COMMAND,
   CHECK_SELLER_COMMAND_NOTE,
   CHECK_SELLER_PROBE_COMMAND,
+  CHECK_SELLER_PROBE_COMMAND_GET,
   CHECK_SELLER_PROBE_NOTE,
   CHECK_SELLER_SECTIONS,
   CHECK_SELLER_STEPS,
@@ -54,7 +55,7 @@ export default async function CheckSellerPage() {
     name: PAGE.h1,
     description: PAGE.description,
     url: `${SITE_URL}${PAGE.path}`,
-    steps: CHECK_SELLER_STEPS.map((text, i) => ({ name: ["Read the 402", "Check the terms", "Read vet402 record", "Compare the 402"][i]!, text })),
+    steps: CHECK_SELLER_STEPS.map((text, i) => ({ name: ["Probe the 402", "Read the table", "Read vet402 record", "Pay"][i]!, text })),
   });
   const article = articleJsonLd({
     headline: PAGE.h1,
@@ -90,8 +91,9 @@ export default async function CheckSellerPage() {
         <h1 className="page-title mt-8">{PAGE.h1}</h1>
         <p className="doc-p">{CHECK_SELLER_HEAD_LEAD[0]}</p>
         <p className="doc-p">{CHECK_SELLER_HEAD_LEAD[1]}</p>
-        <div className="mt-4">
-          <CodeBlock code={CHECK_SELLER_PROBE_COMMAND} label="Read the seller 402 (no payment)" />
+        <div className="mt-4 space-y-4">
+          <CodeBlock code={CHECK_SELLER_PROBE_COMMAND_GET} label="Read the seller 402 with GET (no payment)" />
+          <CodeBlock code={CHECK_SELLER_PROBE_COMMAND} label="Read the seller 402 with POST (no payment)" />
         </div>
         <p className="doc-p">{CHECK_SELLER_PROBE_NOTE}</p>
         <div className="mt-4">
@@ -167,45 +169,12 @@ export default async function CheckSellerPage() {
 
         <h2 className="sec-head">
           <span className="sec-no">3.</span>
-          <span>{CHECK_SELLER_SECTIONS.bazaarDelivery.title}</span>
+          <span>{CHECK_SELLER_SECTIONS.optionalChecks.title}</span>
         </h2>
-        <p className="doc-p">{CHECK_SELLER_SECTIONS.bazaarDelivery.body}</p>
+        <p className="doc-p">{CHECK_SELLER_SECTIONS.optionalChecks.body}</p>
 
         <h2 className="sec-head">
           <span className="sec-no">4.</span>
-          <span>{CHECK_SELLER_SECTIONS.readDecision.title}</span>
-        </h2>
-        <p className="doc-p">
-          When you already hold a <code>resource_id</code>,{" "}
-          <code>GET /api/v1/resources/{"{resourceId}"}/decision</code> returns the L0, L1, and L2 facts for that
-          resource, with an ALLOW, WARN, or BLOCK recommendation. While keyless reads are on, the route answers with no
-          API key, at {keylessDecisionPerMinute()} requests a minute per IP. {KEYLESS_READ_STOP} Reason codes and{" "}
-          <code>verified_terms</code> travel in the same document.
-        </p>
-
-        <h2 className="sec-head">
-          <span className="sec-no">5.</span>
-          <span>{CHECK_SELLER_SECTIONS.purchaseRecord.title}</span>
-        </h2>
-        <p className="doc-p">
-          An observatory endpoint page lists the purchases vet402 made, with the chain, the HTTP status, and the
-          settlement vet402 re-read. Start from the{" "}
-          <Link href="/observatory" className="doc-link">
-            observatory
-          </Link>{" "}
-          or from{" "}
-          <Link href="/observatory/state" className="doc-link">
-            State of x402
-          </Link>
-          . Sellers on Base can open their own results at{" "}
-          <Link href="/sellers" className="doc-link">
-            /sellers
-          </Link>
-          .
-        </p>
-
-        <h2 className="sec-head">
-          <span className="sec-no">6.</span>
           <span>{CHECK_SELLER_SECTIONS.compareTerms.title}</span>
         </h2>
         <p className="doc-p">{CHECK_SELLER_SECTIONS.compareTerms.body}</p>
@@ -218,7 +187,7 @@ export default async function CheckSellerPage() {
         </p>
 
         <h2 className="sec-head">
-          <span className="sec-no">7.</span>
+          <span className="sec-no">5.</span>
           <span>{CHECK_SELLER_SECTIONS.amountOnOtherNetworks.title}</span>
         </h2>
         <p className="doc-p">{CHECK_SELLER_SECTIONS.amountOnOtherNetworks.body}</p>
