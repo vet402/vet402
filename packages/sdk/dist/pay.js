@@ -14,11 +14,11 @@
  *
  * Default: only ALLOW pays. WARN needs allowWarn. A URL vet402 has no record of needs allowUnknown.
  */
-import { CHAIN_PROFILES } from "./chain-profile.js";
+import { profileFor } from "./chain-profile.js";
 import { DEFAULT_API_URL, DEFAULT_REQUEST_TIMEOUT_MS } from "./index.js";
 import { decodeChallenge, DEFAULT_MAX_PER_TX_USD, firstProtocolEligibleAmountMicros, payOrRefuse, } from "./pay-or-refuse.js";
 import { spendLedgerCallStart } from "./spend-ledger.js";
-import { DEFAULT_PAYMENT_RPC_URLS, paymentRequestKey, reportEarlierPayment } from "./payment-guard.js";
+import { assertRpcUrls, callRpcUrl, crossChainOf, paymentRequestKey, reportEarlierPayment, } from "./payment-guard.js";
 import { assertAnswerLimits } from "./paid-answer.js";
 import { assertSellerRequest, readChallengeHeader } from "./seller-request.js";
 import { sameAddress } from "./terms-match.js";
@@ -77,10 +77,9 @@ function assertReplayableBody(body) {
         throw new Error("invalid_body: pass a string, URLSearchParams or bytes, because the request is sent more than once");
 }
 /** Micros of the accept `payOrRefuse` would choose, or null when none can be read. */
-function readOfferMicros(raw, network) {
+function readOfferMicros(raw, profile) {
     if (!raw)
         return null;
-    const profile = CHAIN_PROFILES[network];
     const selected = decodeChallenge(raw, "evm", profile, false);
     if (!selected || !selected.eligible)
         return null;
@@ -147,10 +146,9 @@ function quotedAcceptEarlyRefusal(raw, bound) {
     return null;
 }
 /** The offer `payOrRefuse` would choose on this chain. Null when none can be read. */
-function readOffer(raw, network) {
+function readOffer(raw, profile) {
     if (!raw)
         return null;
-    const profile = CHAIN_PROFILES[network];
     const selected = decodeChallenge(raw, "evm", profile, false);
     if (!selected || !selected.eligible)
         return null;
@@ -190,12 +188,23 @@ export async function pay(url, init, options) {
     const requestTimeoutMs = assertBoundedTimeoutMs(options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS, "invalid_request_timeout_ms");
     const paidResponseTimeoutMs = assertBoundedTimeoutMs(options.paidResponseTimeoutMs ?? DEFAULT_PAID_RESPONSE_TIMEOUT_MS, "invalid_paid_response_timeout_ms");
     const network = options.network ?? "base";
-    if (!Object.hasOwn(CHAIN_PROFILES, network))
-        throw new Error("invalid_network");
+    const profile = profileFor(network);
+    assertRpcUrls(options.rpcUrls);
     assertReplayableBody(init?.body);
     assertAnswerLimits(options);
     const method = (init?.method ?? "GET").toUpperCase();
     assertSellerRequest({ method, headers: init?.headers, body: init?.body });
+    const request = {
+        ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
+        network: profile.network,
+        payer: String(options.account.address),
+        resource,
+        request: { method, body: (init?.body ?? null) },
+    };
+    const journal = options.paymentJournal ?? null;
+    const startedAtMs = callStart?.atMs ?? Date.now();
+    // Read here, before the seller is asked, so a delivery on another chain during this call is seen as a change.
+    const crossChain = journal === null ? options.crossChain : await crossChainOf(request, { journal, startedAtMs, also: options.crossChain });
     const baseFetch = options.fetch ?? globalThis.fetch;
     const apiBase = (options.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
     // Every request to the seller carries the caller's method, headers and body. A URL with no record
@@ -403,17 +412,13 @@ export async function pay(url, init, options) {
     const unsigned = (result) => reportEarlierPayment(result, {
         journal: options.paymentJournal ?? null, spendLedger: options.spendLedger ?? null, jobKeys: options.jobKeys ?? [],
     }, async () => ({
-        network: CHAIN_PROFILES[network].network,
-        payer: String(options.account.address),
-        key: await paymentRequestKey({
-            ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
-            network: CHAIN_PROFILES[network].network,
-            payer: String(options.account.address),
-            resource,
-            request: { method, body: (init?.body ?? null) },
-        }),
-        profile: CHAIN_PROFILES[network],
-        rpcUrl: options.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[network] : options.rpcUrl,
+        network: profile.network,
+        payer: request.payer,
+        key: await paymentRequestKey(request),
+        crossChain: await crossChainOf(request, { journal, startedAtMs, also: crossChain }),
+        profile,
+        rpcUrl: callRpcUrl(profile.name, options.rpcUrl, options.rpcUrls),
+        rpcUrls: options.rpcUrls,
         fetch: guardedFetch,
         journal: options.paymentJournal ?? null,
         scope: options.journalScope ?? null,
@@ -437,7 +442,7 @@ export async function pay(url, init, options) {
         return await refusedEarly("no_payment_request");
     }
     if (options.quotedAccept?.sellerAnsweredFreeOnProbe === true) {
-        const probedMicros = readOfferMicros(first.headers.get("payment-required"), network);
+        const probedMicros = readOfferMicros(first.headers.get("payment-required"), profile);
         const capMicros = BigInt(options.quotedAccept.maxAmountMicros);
         await first.body?.cancel().catch(() => undefined);
         if (probedMicros !== null && probedMicros <= capMicros) {
@@ -459,7 +464,6 @@ export async function pay(url, init, options) {
         return await unsigned(refused(reason));
     }
     const paymentRequired = first.headers.get("payment-required");
-    const profile = CHAIN_PROFILES[network];
     if (paymentRequired !== null) {
         const picked = decodeChallenge(paymentRequired, "evm", profile, false);
         const firstMicros = firstProtocolEligibleAmountMicros(paymentRequired, "evm", profile);
@@ -471,7 +475,7 @@ export async function pay(url, init, options) {
             return await refusedEarly("price_above_declared");
         }
     }
-    const offer = readOffer(paymentRequired, network);
+    const offer = readOffer(paymentRequired, profile);
     const quoted = options.quotedAccept;
     if (offer === null) {
         if (quoted !== undefined) {
@@ -482,7 +486,7 @@ export async function pay(url, init, options) {
         return await refusedEarly("no_eligible_accept");
     }
     if (quoted !== undefined) {
-        const offerMicros = readOfferMicros(first.headers.get("payment-required"), network);
+        const offerMicros = readOfferMicros(first.headers.get("payment-required"), profile);
         if (offerMicros !== null && offerMicros > BigInt(quoted.maxAmountMicros)) {
             return await refusedEarly("quote_exceeded");
         }
@@ -517,6 +521,8 @@ export async function pay(url, init, options) {
             ...(init?.headers == null ? {} : { headers: init.headers }),
             ...(init?.body == null ? {} : { body: init.body }),
             ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+            ...(options.rpcUrls === undefined ? {} : { rpcUrls: options.rpcUrls }),
+            ...(crossChain === undefined ? {} : { crossChain }),
             ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
             ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
             ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),

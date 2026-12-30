@@ -3,7 +3,7 @@ import type { DecisionResult, PayeeScoreResult } from "./index.js";
 import type { Eip3009Authorization, PayerAccount, X402Accept, X402Settlement } from "./x402-pay.js";
 import { type ChainProfile, type ChainProfileName } from "./chain-profile.js";
 import { type SellerRequestBody } from "./seller-request.js";
-import { spendLedgerRequestKey, type AskedPayment, type PaymentState } from "./payment-guard.js";
+import { spendLedgerRequestKey, type AskedPayment, type CrossChain, type PaymentRpcUrls, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournal, SafePayJournalRecord } from "./safe-pay-journal.js";
 import { type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import { type AuthCaptureOptions, type AuthCaptureReceipt } from "./auth-capture.js";
@@ -379,6 +379,8 @@ export type PayOrRefuseBaseInput = {
      * `may_have_paid` のまま残り、同じ要求は署名の期限が過ぎても止まる。
      */
     rpcUrl?: string | null;
+    /** JSON-RPC URL per chain, for earlier payments of the same request on another chain. Default: their public RPC. Not read when `rpcUrl` is null. */
+    rpcUrls?: PaymentRpcUrls;
     /** 答えを失った支払いを、チェーンで何ミリ秒まで読み直すか。既定 4000。0 なら1回だけ読む。 */
     chainCheckMs?: number;
     /** この買い物の名前。同じ名前の呼び出しは1つの支払いを共有する。省略すると、財布・チェーン・メソッド・URL・本文が名前になる。 */
@@ -400,6 +402,8 @@ export type PayOrRefuseBaseInput = {
     responseBodyTimeoutMs?: number;
     /** `safePay` が自分の控えの名前空間を伝えるための口。 */
     journalScope?: object;
+    /** Passed down by the paying functions of this package: what the outer call holds and has seen of the request on other chains. */
+    crossChain?: CrossChain;
     /** Shared spend ledger. When omitted, behavior matches builds without ledger support. */
     spendLedger?: SpendLedger;
     /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */

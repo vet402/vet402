@@ -1,7 +1,7 @@
 import { type BalanceShortfall } from "./wallet-balance.js";
 import { type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import { type SafePayOptions } from "./safe-pay.js";
-import { type PaymentState } from "./payment-guard.js";
+import { type PaymentRpcUrls, type PaymentState } from "./payment-guard.js";
 import type { SafePayJournalRecord } from "./safe-pay-journal.js";
 import type { SafePayReceipt } from "./safe-pay-receipt.js";
 /** How many find rows one call may try. The server returns at most three. Two leaves one retry. */
@@ -43,6 +43,8 @@ export type FindAndPayOptions = {
     signatureStore?: FindAndPaySignatureStore;
     /** JSON-RPC URL read when a signed payment's result is unclear. Default: the chain's public RPC. `null` reads nothing. */
     rpcUrl?: string | null;
+    /** JSON-RPC URL per chain, for earlier payments of the same request on another chain. Default: their public RPC. Not read when `rpcUrl` is null. */
+    rpcUrls?: PaymentRpcUrls;
     /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. */
     chainCheckMs?: number;
     /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */

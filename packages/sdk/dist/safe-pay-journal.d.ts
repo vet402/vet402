@@ -8,7 +8,7 @@
  *
  * Chain reads use the caller's JSON-RPC URL. Nothing here holds keys or sends money.
  */
-import { type ChainProfileName } from "./chain-profile.js";
+import { type KnownChainName } from "./chain-profile.js";
 /** keccak256("AuthorizationUsed(address,bytes32)"), the EIP-3009 event topic. */
 export declare const AUTHORIZATION_USED_TOPIC = "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5";
 /** First 4 bytes of keccak256("authorizationState(address,bytes32)"). */
@@ -59,9 +59,17 @@ export type SafePayJournal = {
     put(key: string, record: SafePayJournalRecord): Promise<void> | void;
     /** Every record it holds (0.13.0, optional). Used to answer for a URL when the paying wallet is not known. */
     list?(): Promise<SafePayJournalRecord[]> | SafePayJournalRecord[];
+    /** True when the records outlive this process (0.17.0, optional). A journal that does not say counts as one that does not. */
+    durable?(): Promise<boolean> | boolean;
 };
 /** Start of the key made from a request the caller did not name. */
 export declare const REQUEST_KEY_PREFIX = "vet402:request:";
+/**
+ * Start of the key of a delivery mark: the last payment of a request that was answered on one chain. A call for the same
+ * request on another chain compares it. It does not start like a request key, so the file
+ * journal keeps it. It is a note next to the payments, not one of them, so `list()` leaves it out.
+ */
+export declare const DELIVERED_KEY_PREFIX = "done:";
 /** How long a request the caller did not name is held. Every authorization has expired long before. */
 export declare const HOLD_UNNAMED_MS: number;
 /** A journal kept in this process's memory. It does not survive a restart, so pass your own for that. */
@@ -95,7 +103,7 @@ export declare function recordIsWellFormed(r: unknown): r is SafePayJournalRecor
  * with an error, never with an older "unused". Only the payer's own signature can change the nonce.
  */
 export declare function checkJournalRecord(record: unknown, ctx: {
-    network: ChainProfileName;
+    network: KnownChainName;
     rpc: RpcCaller | null;
 }): Promise<JournalCheck>;
 export type SafePayConfirmation = {

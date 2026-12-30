@@ -83,15 +83,21 @@ import {
   checkEvmPayment,
   DEFAULT_CHAIN_CHECK_MS,
   SpendLedgerRefusal,
+  assertRpcUrls,
+  callRpcUrl,
   claimPayment,
-  DEFAULT_PAYMENT_RPC_URLS,
+  crossChainOf,
+  EarlierPaymentRefusal,
   journalRecordFromSpendLedgerRow,
   paymentRequestKey,
   reportEarlierPayment,
   spendLedgerRequestKey,
   type AskedPayment,
+  type CrossChain,
   type GuardContext,
   type PaymentClaim,
+  type PaymentRequest,
+  type PaymentRpcUrls,
   type PaymentState,
   type SpendLedgerGuardFacts,
 } from "./payment-guard.js";
@@ -565,6 +571,8 @@ export type PayOrRefuseBaseInput = {
    * `may_have_paid` のまま残り、同じ要求は署名の期限が過ぎても止まる。
    */
   rpcUrl?: string | null;
+  /** JSON-RPC URL per chain, for earlier payments of the same request on another chain. Default: their public RPC. Not read when `rpcUrl` is null. */
+  rpcUrls?: PaymentRpcUrls;
   /** 答えを失った支払いを、チェーンで何ミリ秒まで読み直すか。既定 4000。0 なら1回だけ読む。 */
   chainCheckMs?: number;
   /** この買い物の名前。同じ名前の呼び出しは1つの支払いを共有する。省略すると、財布・チェーン・メソッド・URL・本文が名前になる。 */
@@ -586,6 +594,8 @@ export type PayOrRefuseBaseInput = {
   responseBodyTimeoutMs?: number;
   /** `safePay` が自分の控えの名前空間を伝えるための口。 */
   journalScope?: object;
+  /** Passed down by the paying functions of this package: what the outer call holds and has seen of the request on other chains. */
+  crossChain?: CrossChain;
   /** Shared spend ledger. When omitted, behavior matches builds without ledger support. */
   spendLedger?: SpendLedger;
   /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
@@ -835,6 +845,8 @@ type ReceiptFacts = {
   clockSkewSeconds: number | null;
   /** 署名の番を取った後だけ入る。署名の後に何が投げられても、払ったかもしれない結果を返すための控え。 */
   afterClaim: { claim: PaymentClaim; failed: () => PayOrRefuseResult } | null;
+  /** ほかの網での同じ要求。控えを渡した呼び手の分は、売り手へ行く前に読む。 */
+  crossChain: CrossChain | undefined;
 };
 
 const WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
@@ -1128,13 +1140,14 @@ export function payerDecisionUrl(q: {
  */
 export async function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseResult> {
   const callStart = input.callStart ?? (input.spendLedger === undefined ? undefined : await spendLedgerCallStart(input.spendLedger));
+  const startedAtMs = callStart?.atMs ?? Date.now();
   // 0x の経路の署名者欄は、内部では常に値を持つ（Solana の呼び手には触れたら throw する番兵を置く）。
   // 判定の中で `account` を「無いかもしれない値」として扱わないため——型の上でも EVM の経路は 1 行も変えない。
   const facts: ReceiptFacts = {
     method: "GET", maxPerTxUsd: DEFAULT_MAX_PER_TX_USD, payer: null, authorization: null, svmBlockhash: null, svmMemo: null, svmLastValidBlockHeight: null, svmSignedSlot: null, settlement: null, responseStatus: null,
-    sellerError: null, clockSkewSeconds: null, afterClaim: null,
+    sellerError: null, clockSkewSeconds: null, afterClaim: null, crossChain: input.crossChain,
   };
-  const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT, ...(callStart === undefined ? {} : { callStart }) }, facts).catch(async (error: unknown) => {
+  const first = await decideAndPay({ ...input, account: input.account ?? NO_EVM_ACCOUNT, ...(callStart === undefined ? {} : { callStart }) }, facts, startedAtMs).catch(async (error: unknown) => {
     // 署名の後に投げてはいけない。投げると、払ったかもしれない事が呼び手に伝わらず、上限にも数えられない。
     const signed = facts.authorization !== null || facts.svmBlockhash !== null;
     if (facts.afterClaim === null || !signed) throw error;
@@ -1152,18 +1165,15 @@ export async function payOrRefuse(input: PayOrRefuseInput): Promise<PayOrRefuseR
     const svm = first.rail === "evm" ? null : input.svm;
     const network = svm ? SOLANA_MAINNET : profile.network;
     const payer = String(svm ? svm.account.address : input.account?.address);
+    const request = requestOf(input, network, payer);
     return {
       network,
       payer,
-      key: await paymentRequestKey({
-        ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-        network,
-        payer,
-        resource: input.resource,
-        request: { method: (input.method ?? "GET").toUpperCase(), headers: input.headers, body: input.body ?? null },
-      }),
+      key: await paymentRequestKey(request),
+      crossChain: await crossChainOf(request, { journal: kept.journal, startedAtMs, also: facts.crossChain }),
       profile,
-      rpcUrl: input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : input.rpcUrl,
+      rpcUrl: callRpcUrl(profile.name, input.rpcUrl, input.rpcUrls),
+      rpcUrls: input.rpcUrls,
       svmRpcUrl: svm?.rpcUrl ?? null,
       fetch: input.fetch,
       journal: kept.journal,
@@ -1258,7 +1268,18 @@ function receiptOf(endpoint: string, result: PayOrRefuseResult, facts: ReceiptFa
   };
 }
 
-async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<PayOrRefuseResult> {
+/** 同じ要求かどうかを決める値。どの網の鍵も、ここから作る。 */
+function requestOf(input: PayOrRefuseBaseInput, network: string, payer: string): PaymentRequest {
+  return {
+    ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+    network,
+    payer,
+    resource: input.resource,
+    request: { method: (input.method ?? "GET").toUpperCase(), headers: input.headers, body: input.body ?? null },
+  };
+}
+
+async function decideAndPay(input: DecideInput, facts: ReceiptFacts, startedAtMs: number): Promise<PayOrRefuseResult> {
   const fetchFn = input.fetch;
   if (typeof fetchFn !== "function") {
     throw new Error("invalid_fetch: pass the fetch implementation payOrRefuse should use");
@@ -1368,6 +1389,10 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
   const method = (input.method ?? "GET").toUpperCase();
   assertSellerRequest({ method, headers: input.headers, body: input.body });
   assertPaymentGuardOptions(input);
+  const journal = rail === "evm" ? input.paymentJournal ?? null : null;
+  if (journal !== null) {
+    facts.crossChain = await crossChainOf(requestOf(input, profile.network, String(input.account.address)), { journal, startedAtMs, also: facts.crossChain });
+  }
   const sellerRequest = { method, headers: input.headers, body: input.body ?? null };
   const apiUrl = (input.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, "");
   assertHttpsApiUrl(apiUrl);
@@ -1954,14 +1979,10 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
   // --- 4.9 同じ要求への前の支払い（0.13.0・`payment-guard.ts`）。**署名の直前**に見て、同時に自分の番を取る。
   // 前の署名の結果が決まるまで、新しい署名を作らない。ここまで来た呼び出しだけが署名者の `address` を読む。
   const payer = svm !== null ? svm.account.address : input.account.address;
-  const rpcUrl = input.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : input.rpcUrl;
-  const requestKey = await paymentRequestKey({
-    ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
-    network: accept.network,
-    payer: String(payer),
-    resource: input.resource,
-    request: sellerRequest,
-  });
+  const rpcUrl = callRpcUrl(profile.name, input.rpcUrl, input.rpcUrls);
+  const paymentRequest = { ...requestOf(input, accept.network, String(payer)), request: sellerRequest };
+  const requestKey = await paymentRequestKey(paymentRequest);
+  const crossChain = await crossChainOf(paymentRequest, { journal, startedAtMs, also: facts.crossChain });
   const ledgerRequestKey = await spendLedgerRequestKey(
     requestKey,
     input.idempotencyKey !== undefined,
@@ -1984,7 +2005,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
           resourceId,
           requestKey: ledgerRequestKey,
           named: input.idempotencyKey !== undefined,
-          jobKeys: input.jobKeys ?? [],
+          jobKeys: [...new Set([...(input.jobKeys ?? []), ...crossChain.siblings.map((s) => s.ledgerKey)])],
           tool: input.source ?? null,
           intent: {
             payTo: accept.payTo,
@@ -2002,7 +2023,9 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     rpcUrl,
     svmRpcUrl: svm?.rpcUrl ?? null,
     fetch: fetchFn,
-    journal: rail === "evm" ? input.paymentJournal ?? null : null,
+    journal,
+    rpcUrls: input.rpcUrls,
+    crossChain,
     scope: input.journalScope ?? null,
     named: input.idempotencyKey !== undefined,
     allowRepeatPayment: input.allowRepeatPayment === true,
@@ -2312,11 +2335,12 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts): Promise<Pa
     onSigning,
     fetch: fetchFn,
     sellerWaitOwnedByFetch: input.source === "sdk-pay",
-    onSigned: ({ nonce, authorization }) => {
+    onSigned: async ({ nonce, authorization }) => {
       signedNonce = nonce;
       // 何に署名したか（validBefore を含む認可の全体）を控える。署名そのものは控えない。
       facts.authorization = { ...authorization };
       facts.payer = authorization.from;
+      await claim.signedEvm();
     },
   }).catch(async (error: unknown) => {
     if (error instanceof SpendLedgerRefusal) {
@@ -2485,7 +2509,8 @@ function payOrRefuseFromLedgerRefusal(
   }
   const row = refusal.pendingRow;
   const previousPayment =
-    row === undefined || row.evm === null ? null : earlierPaymentFromLedgerRow(row, callProfile);
+    refusal instanceof EarlierPaymentRefusal ? refusal.record
+    : row === undefined || row.evm === null ? null : earlierPaymentFromLedgerRow(row, callProfile);
   return {
     ...base,
     paymentState: refusal.code === "previous_payment_settled" ? "paid" : "may_have_paid",
@@ -2559,7 +2584,7 @@ function spendLedgerRefuseReasons(refusal: SpendLedgerRefusal): PayRefuseReason[
   }
   const allowed = new Set<string>(PAY_REFUSE_REASONS);
   if (!allowed.has(refusal.code)) return ["spend_ledger_unreadable"];
-  return [refusal.code as PayRefuseReason, ...(refusal.code === "previous_payment_settled" ? answerNotDeliveredCodes(refusal.pendingRow) : [])];
+  return [refusal.code as PayRefuseReason, ...(refusal.code === "previous_payment_settled" ? answerNotDeliveredCodes(refusal instanceof EarlierPaymentRefusal ? refusal.record : refusal.pendingRow) : [])];
 }
 
 /** 署名の前に書く控え。署名そのものは載せない。 */
@@ -2612,6 +2637,7 @@ function assertPaymentGuardOptions(input: PayOrRefuseBaseInput): void {
   if (wait !== undefined && (typeof wait !== "number" || !Number.isInteger(wait) || wait < 0 || wait > 120_000)) {
     throw new Error("invalid_chain_check_ms: pass an integer from 0 through 120000");
   }
+  assertRpcUrls(input.rpcUrls);
   if (input.rpcUrl === undefined || input.rpcUrl === null) return;
   let ok = false;
   try {

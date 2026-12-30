@@ -5,7 +5,7 @@
  * A record of a purchase that was answered is removed, unless the caller named the job, because only unresolved
  * payments have to hold the next call.
  */
-import { HOLD_UNNAMED_MS, recordIsWellFormed, REQUEST_KEY_PREFIX } from "./safe-pay-journal.js";
+import { DELIVERED_KEY_PREFIX, HOLD_UNNAMED_MS, recordIsWellFormed, REQUEST_KEY_PREFIX } from "./safe-pay-journal.js";
 async function fileOf(dir, key) {
     const { join } = await import("node:path");
     const { createHash } = await import("node:crypto");
@@ -19,6 +19,7 @@ export function createFilePaymentJournal(dir) {
     if (typeof dir !== "string" || dir.trim() === "")
         throw new Error("invalid_payment_journal: pass a directory path");
     return {
+        durable: () => true,
         get: async (key) => {
             const { readFile, rm, stat } = await import("node:fs/promises");
             const path = await fileOf(dir, key);
@@ -44,7 +45,8 @@ export function createFilePaymentJournal(dir) {
                 return record;
             // A damaged file may stand for a live payment, so it stops the call. After the time a request is held for, it
             // cannot, and the file goes. A job the caller named stays stopped until the caller looks.
-            if (key.startsWith(REQUEST_KEY_PREFIX) && Date.now() - (await stat(path)).mtimeMs > HOLD_UNNAMED_MS) {
+            const unnamed = key.startsWith(REQUEST_KEY_PREFIX) || key.startsWith(DELIVERED_KEY_PREFIX);
+            if (unnamed && Date.now() - (await stat(path)).mtimeMs > HOLD_UNNAMED_MS) {
                 await rm(path, { force: true });
                 return null;
             }
@@ -110,7 +112,8 @@ export function createFilePaymentJournal(dir) {
                     const record = JSON.parse(await readFile(path, "utf8"));
                     if (!recordIsWellFormed(record))
                         throw new Error("payment_journal_damaged");
-                    records.push(record);
+                    if (!String(record.idempotencyKey).startsWith(DELIVERED_KEY_PREFIX))
+                        records.push(record);
                 }
                 catch (error) {
                     if (error?.code === "ENOENT")

@@ -19,12 +19,19 @@
  * late, too large or empty the request stays held, and `allowRepeatPayment` is the way to buy it again.
  *
  * "The same request" is the wallet, chain, method, URL and body, or `idempotencyKey` when the caller gives one.
+ *
+ * The same request on another chain is the same purchase. So a call also holds and reads the keys that the request has
+ * on the other mainnets ({@link siblingRequestKeys}):
+ * - the ledger row carries them in `jobKeys`, and the row in memory is kept under all of them,
+ * - the record is written under the call's own key, then the other keys are read again, and only then the wallet is asked,
+ * - a payment on a chain besides Base is also written under the Base key after the signature and before it is sent,
+ * - a payment that was answered leaves a delivery mark, so a call that was already running sees it.
  * No signing happens here.
  */
-import { CHAIN_PROFILES, type ChainProfile } from "./chain-profile.js";
+import { CHAIN_PROFILES, type ChainProfile, type KnownChainName } from "./chain-profile.js";
 import { type SafePayJournal, type SafePayJournalRecord } from "./safe-pay-journal.js";
 import { type SellerRequest, type SellerRequestBody } from "./seller-request.js";
-import { SpendLedgerRefusal, type ReservePaymentRuleContext, type SpendLedger, type SpendLedgerCallStart, type SpendLedgerRow } from "./spend-ledger.js";
+import { SpendLedgerRefusal, type ReservePaymentRuleContext, type SpendLedger, type SpendLedgerCallStart, type SpendLedgerRow, type SpendLedgerRowState } from "./spend-ledger.js";
 export { SpendLedgerRefusal };
 /**
  * "paid": the money moved. "may_have_paid": a signed payment exists and may have settled or may still settle.
@@ -33,6 +40,13 @@ export { SpendLedgerRefusal };
 export type PaymentState = "paid" | "may_have_paid" | "not_paid";
 /** Public JSON-RPC endpoints of the chain operator, read only after a payment whose result is unclear. */
 export declare const DEFAULT_PAYMENT_RPC_URLS: Record<keyof typeof CHAIN_PROFILES, string>;
+/** A JSON-RPC URL per chain, for the chains a call reads besides its own. A chain that is left out is read at its public RPC. */
+export type PaymentRpcUrls = Partial<Record<KnownChainName, string>>;
+/** The RPC of the chain a call pays on. `rpcUrl` names it, and `null` reads nothing. */
+export declare function callRpcUrl(name: KnownChainName, rpcUrl: string | null | undefined, rpcUrls: PaymentRpcUrls | undefined): string | null;
+/** The RPC of a chain the call does not pay on. The `rpcUrl` of the call is for another chain, so it is never read here. */
+export declare function otherRpcUrl(name: KnownChainName, rpcUrl: string | null | undefined, rpcUrls: PaymentRpcUrls | undefined): string | null;
+export declare function assertRpcUrls(rpcUrls: unknown): void;
 /** How long the chain is read after a lost answer. A settlement made while the answer was in flight shows up within a few blocks. */
 export declare const DEFAULT_CHAIN_CHECK_MS = 4000;
 export type SvmLive = {
@@ -56,6 +70,24 @@ export type AskedPayment = {
 } | {
     evm: null;
     svm: SvmLive;
+};
+type LiveRow = {
+    inFlight: boolean;
+    atMs: number;
+    record: SafePayJournalRecord | null;
+    svm: SvmLive | null;
+    /** A delivered Solana payment that waits for {@link acknowledgeLiveByNonce}. Solana rows have no journal record to carry this. */
+    svmAnswerPending: boolean;
+    settled: boolean;
+    ledgerRowId: string | null;
+    /** The ledger row of this payment as it was last written, so a later chain read can correct it. */
+    ledgerRow: {
+        ledger: SpendLedger;
+        id: string;
+        state: SpendLedgerRowState;
+        updatedAt: number;
+    } | null;
+    ledgerNotices: string[];
 };
 /** Facts written to the spend ledger at signing time (no rail-specific authorization yet). */
 export type SpendLedgerGuardFacts = {
@@ -90,15 +122,53 @@ export type PaymentCheck = {
     kind: "unverified";
     reason: string;
 };
-export declare function paymentRequestKey(input: {
+export type PaymentRequest = {
     idempotencyKey?: string;
     network: string;
     payer: string;
     resource: string;
     request: SellerRequest;
-}): Promise<string>;
+};
+export declare function paymentRequestKey(input: PaymentRequest): Promise<string>;
 /** The key of one request on the spend ledger. A name is one job per wallet and chain. */
 export declare function spendLedgerRequestKey(key: string, named: boolean, network: string, payer: string): Promise<string>;
+/** The keys one request has on another chain. */
+export type SiblingRequest = {
+    profile: ChainProfile;
+    /** In the journal and in memory. A name is the same on every chain. */
+    key: string;
+    /** On the spend ledger: what goes into `jobKeys`. */
+    ledgerKey: string;
+    /** Of the delivery mark in the journal. */
+    markKey: string;
+};
+/**
+ * The same request on every other mainnet this package knows. Everything that asks "was this already paid" goes through
+ * here, so two chains can never disagree about what "the same request" is. A testnet has no siblings, and neither has a
+ * Solana wallet, because another address pays there.
+ */
+export declare function siblingRequestKeys(input: PaymentRequest): Promise<SiblingRequest[]>;
+/** What one call holds and has seen of its request on the other chains. A function passes it to the one it calls. */
+export type CrossChain = {
+    siblings: SiblingRequest[];
+    /** Where a delivery of this call is marked. Two when `safePay` pays another URL than it was asked for. */
+    ownMarks: string[];
+    /** The marks of the other chains as this call first saw them. */
+    marks: ReadonlyMap<string, SafePayJournalRecord | null>;
+    /** A mark could not be read, so a delivery during this call could not be seen. */
+    unreadable: boolean;
+    /** When the outermost call started. A mark written after it is a delivery during this call. */
+    startedAtMs: number;
+    /** The journal that holds the record of this payment. `safePay` writes a named one itself, and then `GuardContext.journal` is null. */
+    keptIn: SafePayJournal | null;
+};
+/** Never throws for a journal that cannot be read. `also` is what a calling function already knows. */
+export declare function crossChainOf(request: PaymentRequest, args: {
+    journal: SafePayJournal | null;
+    startedAtMs: number;
+    keptIn?: SafePayJournal | null;
+    also?: CrossChain;
+}): Promise<CrossChain>;
 /** Reads whether one EIP-3009 authorization was used. Sends nothing but reads. */
 export declare function checkEvmPayment(args: {
     record: SafePayJournalRecord;
@@ -181,6 +251,10 @@ export type GuardContext = {
     ledgerFacts: SpendLedgerGuardFacts | null;
     /** Read the balance of the wallet right before it is asked to sign, and refuse a payment that it cannot cover. */
     checkBalance?: boolean;
+    /** The RPCs of the other chains. */
+    rpcUrls?: PaymentRpcUrls;
+    /** Left out: the request is looked at on the chain of the call only. A payment besides Base needs it. */
+    crossChain?: CrossChain;
 };
 /** The context of a call that stopped early, with what its key on the spend ledger is made of. */
 export type EarlyStopContext = GuardContext & {
@@ -189,14 +263,36 @@ export type EarlyStopContext = GuardContext & {
 };
 /** The wallet was asked and did not sign, so no payment exists behind this record. */
 export declare function isUnsigned(stored: unknown): boolean;
+/** Another payment for the same request was found after the ledger let this one in. The wallet was not asked. */
+export declare class EarlierPaymentRefusal extends SpendLedgerRefusal {
+    readonly record: SafePayJournalRecord | null;
+    constructor(record: SafePayJournalRecord | null);
+}
+/**
+ * For a named job, whose key is the same on every chain: right before its record is written. Throws for a payment on
+ * another chain that this call has not looked at.
+ */
+export declare function assertNamedKeyFree(stored: unknown, profile: ChainProfile, allowRepeatPayment: boolean, known: (nonce: string) => boolean): void;
+/** For a named job, right after its record was written: false when a payment on another chain wrote over it. */
+export declare function namedKeyIsMine(stored: unknown, record: SafePayJournalRecord, profile: ChainProfile): boolean;
 export declare function linkRequest(ctx: Pick<GuardContext, "key" | "journal" | "scope">, paidKey: string): void;
 /** Drops what this process remembers, once the caller's own journal has settled the question. An in-flight payment stays. */
 export declare function forgetPayment(ctx: Pick<GuardContext, "key" | "journal" | "scope">): void;
+/** The chain an earlier record is read on: the chain of the record. */
+export declare function railOf(ctx: Pick<GuardContext, "profile" | "rpcUrl" | "rpcUrls">, network: string): {
+    profile: ChainProfile;
+    rpcUrl: string | null;
+};
+/** What one look at the earlier payments has settled so far. */
+type Looked = {
+    rows: Set<LiveRow>;
+    nonces: Set<string>;
+};
 /**
  * Looks at one earlier payment. Never signs, never reserves. With `peek` a payment that the caller chose to repeat stays
  * remembered: a call that is refused later must leave it as it was.
  */
-export declare function readEarlierPayment(ctx: GuardContext, peek?: boolean): Promise<EarlierPayment>;
+export declare function readEarlierPayment(ctx: GuardContext, peek?: boolean, looked?: Looked): Promise<EarlierPayment>;
 export type PaymentClaim = {
     /** Writes the record. Called before the wallet signs. Throws when the journal cannot be written. */
     signingEvm(record: Omit<SafePayJournalRecord, "idempotencyKey" | "recordedAt" | "state" | "txHash" | "delivered">): Promise<void>;
@@ -207,6 +303,8 @@ export type PaymentClaim = {
         amount: string;
     }): Promise<void>;
     signedSvm(info: Omit<SvmLive, "signedAtMs">): void;
+    /** Besides Base: writes the record under the Base key too. Called after the signature and before it is sent. Never throws. */
+    signedEvm(): Promise<void>;
     /** Nothing was signed: take back the claim and the record, and leave what was known before this call. */
     release(): Promise<void>;
     /** Solana: signed but the bytes sent to the seller did not match. Does not block the next call. */
@@ -235,6 +333,7 @@ export declare function reconcileSpendLedgerRow(args: {
     row: SpendLedgerRow;
     profile: ChainProfile;
     rpcUrl: string | null;
+    rpcUrls?: PaymentRpcUrls;
     fetch: typeof fetch;
 }): Promise<boolean>;
 /** Checks the earlier payment and takes the request in one step, so two calls cannot both sign. */
@@ -260,6 +359,7 @@ export declare function reportLedgerJob(args: {
     ledger: SpendLedger;
     jobKeys: readonly string[];
     rpcUrl: string | null | undefined;
+    rpcUrls?: PaymentRpcUrls;
     fetch: typeof fetch;
 }): Promise<EarlierPaymentReport>;
 /**
@@ -283,7 +383,7 @@ export type EarlierPaymentQuery = {
     body?: SellerRequestBody | null;
     /** The paying wallet's address. Null when it is not known: every payment for `url` is then looked at. */
     payer: string | null;
-    /** Default: every chain this package pays on. */
+    /** Default: every chain this package knows. A payment for the same request on another mainnet is reported too. */
     network?: ChainProfile["name"];
     idempotencyKey?: string;
     paymentJournal?: SafePayJournal;
@@ -297,7 +397,10 @@ export type EarlierPaymentQuery = {
     spendLedger?: SpendLedger;
     /** Other keys of the payment on the spend ledger, for example from `findBuyJobKeySha256`. */
     jobKeys?: readonly string[];
+    /** The RPC of `network` (default Base). `null` reads no chain. */
     rpcUrl?: string | null;
+    /** The RPCs of the other chains. Default: their public RPC. */
+    rpcUrls?: PaymentRpcUrls;
     /** The Solana RPC. A Solana payment on the spend ledger is read there and nowhere else. */
     svmRpcUrl?: string | null;
     fetch?: typeof fetch;

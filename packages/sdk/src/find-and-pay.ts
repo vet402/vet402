@@ -27,7 +27,7 @@ import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
 import { spendLedgerCallStart, type SpendLedger, type SpendLedgerCallStart } from "./spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay, type SafePayAttempt, type SafePayOptions, type SafePayResult } from "./safe-pay.js";
 import { profileForCaip2 } from "./chain-profile.js";
-import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, reportLedgerJob, type PaymentState } from "./payment-guard.js";
+import { assertRpcUrls, callRpcUrl, checkEvmPayment, otherRpcUrl, reportLedgerJob, type PaymentRpcUrls, type PaymentState } from "./payment-guard.js";
 import { VET402_LIMIT_CODES } from "./vet402-limit.js";
 import type { SafePayJournalRecord } from "./safe-pay-journal.js";
 import type { SafePayReceipt } from "./safe-pay-receipt.js";
@@ -71,6 +71,8 @@ export type FindAndPayOptions = {
   signatureStore?: FindAndPaySignatureStore;
   /** JSON-RPC URL read when a signed payment's result is unclear. Default: the chain's public RPC. `null` reads nothing. */
   rpcUrl?: string | null;
+  /** JSON-RPC URL per chain, for earlier payments of the same request on another chain. Default: their public RPC. Not read when `rpcUrl` is null. */
+  rpcUrls?: PaymentRpcUrls;
   /** How long the chain is read again for a payment whose answer was lost. Default 4000 ms. */
   chainCheckMs?: number;
   /** Limits on the body of the paid answer. Defaults 100 MiB and 120000 ms. */
@@ -253,6 +255,7 @@ function validate(options: FindAndPayOptions): { maxMicros: number; maxCandidate
   if (!Number.isInteger(checkTimeoutMs) || checkTimeoutMs < 1 || checkTimeoutMs > 2_147_483_647) {
     throw new Error("invalid_check_timeout_ms: pass an integer from 1 through 2147483647");
   }
+  assertRpcUrls(options.rpcUrls);
   const capMicros = usdToMicrosFloor(maxUsd);
   if (capMicros === null) throw new Error("invalid_max_usd: pass a positive number");
   return { maxMicros: Number(capMicros), maxCandidates, checkTimeoutMs };
@@ -345,7 +348,7 @@ async function openPayment(
   store: FindAndPaySignatureStore,
   key: string,
   otherKeys: (record: FindAndPaySignedRecord) => string[],
-  chain: { rpcUrl: string | null | undefined; fetch: typeof fetch },
+  chain: { network: SafePayOptions["network"]; rpcUrl: string | null | undefined; rpcUrls: PaymentRpcUrls | undefined; fetch: typeof fetch },
 ): Promise<FindAndPaySignedRecord | undefined> {
   const prior = store.get(key);
   if (prior === undefined || prior.outcome === "expired_unused") return undefined;
@@ -356,7 +359,7 @@ async function openPayment(
   const check = await checkEvmPayment({
     record: { ...authorization, txHash: prior.txHash },
     profile,
-    rpcUrl: chain.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : chain.rpcUrl,
+    rpcUrl: (profile.name === (chain.network ?? "base") ? callRpcUrl : otherRpcUrl)(profile.name, chain.rpcUrl, chain.rpcUrls),
     fetch: chain.fetch,
   });
   if (check.kind !== "used" && check.kind !== "expired_unused") return prior;
@@ -460,7 +463,7 @@ export async function findAndPay(
   // The signature store of this call may be new. The ledger also knows what earlier processes paid for the job.
   const job = jobKey(readSource(source), init, String(options.account.address));
   const earlier = await reportLedgerJob({
-    ledger: options.spendLedger, jobKeys: [await spendJobKeySha256(job)], rpcUrl: options.rpcUrl, fetch: options.fetch ?? globalThis.fetch,
+    ledger: options.spendLedger, jobKeys: [await spendJobKeySha256(job)], rpcUrl: options.rpcUrl, rpcUrls: options.rpcUrls, fetch: options.fetch ?? globalThis.fetch,
   });
   if (earlier.paymentState === "not_paid") return result;
   const reasonCodes = [...new Set([...result.reasonCodes, ...(earlier.reasonCodes ?? [])])];
@@ -502,7 +505,7 @@ async function findAndPayOnce(
   running.add(job);
   jobsInFlight.set(store, running);
   try {
-  const chain = { rpcUrl: options.rpcUrl, fetch: fetchFn };
+  const chain = { network: options.network, rpcUrl: options.rpcUrl, rpcUrls: options.rpcUrls, fetch: fetchFn };
   // Before the list is read, so every return below is for a job without an open payment.
   const open = await openPayment(store, job, (r) => [signatureKey(r.url, init)], chain);
   if (open) return held(open, [], 0, []);
@@ -551,6 +554,7 @@ async function findAndPayOnce(
     ...(options.receiptStore === undefined ? {} : { receiptStore: options.receiptStore }),
     ...(options.onUndelivered === undefined ? {} : { onUndelivered: options.onUndelivered }),
     ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+    ...(options.rpcUrls === undefined ? {} : { rpcUrls: options.rpcUrls }),
     ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
     ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
     ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),

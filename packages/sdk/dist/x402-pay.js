@@ -316,7 +316,7 @@ export function settlementConfirmed(settlement, responseStatus) {
  * asset・payTo の検査を呼び出し側に残すのは、この関数を単体で「安全な支払い」として
  * 再利用させないため。
  *
- * `onSigned` は**署名の直後**に同期で呼ぶ。ここから先は金が生きているので、
+ * `onSigned` は**署名の直後**に呼び、送る前に終わるのを待つ。ここから先は金が生きているので、
  * 再送で落ちても「何に署名したか」を呼び手が先に確定させられる
  * （サーバの attest 経路は authNonce を購入行に保存しない。nonce は SDK の結果と購入行の別列で追う）。
  */
@@ -340,7 +340,7 @@ export async function executeX402Payment(args) {
         ...(args.profile === undefined ? {} : { profile: args.profile }),
     });
     // ここから先は金が生きている。nonce を先に外へ出す。
-    args.onSigned?.({ nonce: authorization.nonce, authorization, signature });
+    await args.onSigned?.({ nonce: authorization.nonce, authorization, signature });
     const header = encodePaymentHeader({
         x402Version: args.x402Version,
         accept,

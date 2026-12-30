@@ -12,8 +12,8 @@ import { createFindBuyQuoteStore, QUOTE_TTL_MS, quoteMatchesJob, validateQuoteId
 import { isSpendRowPending, parseSpendLedgerFile, SpendLedgerRefusal, spendLedgerCallStart, } from "./spend-ledger.js";
 import { LEDGER_BASENAME } from "./file-spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
-import { CHAIN_PROFILES } from "./chain-profile.js";
-import { answerNotDeliveredCodes, DEFAULT_PAYMENT_RPC_URLS, journalRecordFromSpendLedgerRow, reconcileSpendLedgerRow, reportLedgerJob } from "./payment-guard.js";
+import { CHAIN_PROFILES, profileForCaip2 } from "./chain-profile.js";
+import { answerNotDeliveredCodes, callRpcUrl, journalRecordFromSpendLedgerRow, reconcileSpendLedgerRow, reportLedgerJob } from "./payment-guard.js";
 import { findBuyCandidates, MAX_FIND_BUY_CANDIDATES, } from "./find-buy-candidates.js";
 const MAX_CANDIDATES = MAX_FIND_BUY_CANDIDATES;
 const BASE_PROFILE = CHAIN_PROFILES.base;
@@ -50,7 +50,7 @@ function stoppedByEarlierPayment(reason, row, finalUrl) {
         quoteBound: true,
         response: null,
         attempts: [],
-        previousPayment: journalRecordFromSpendLedgerRow(row, CHAIN_PROFILES.base),
+        previousPayment: journalRecordFromSpendLedgerRow(row, profileForCaip2(row.network) ?? BASE_PROFILE),
     };
 }
 /** Pending rows of one job that one call reads on the chain. */
@@ -63,8 +63,9 @@ async function quoteLedgerStop(options, fetchFn, quote) {
         const corrected = await reconcileSpendLedgerRow({
             ledger: options.spendLedger,
             row: seen.row,
-            profile: CHAIN_PROFILES.base,
-            rpcUrl: options.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS.base : options.rpcUrl,
+            profile: BASE_PROFILE,
+            rpcUrl: callRpcUrl(BASE_PROFILE.name, options.rpcUrl, options.rpcUrls),
+            rpcUrls: options.rpcUrls,
             fetch: fetchFn,
         });
         if (!corrected)
@@ -672,7 +673,7 @@ export async function buyFindAndBuy(source, options) {
         return result;
     }
     const earlier = await reportLedgerJob({
-        ledger: options.spendLedger, jobKeys: [jobKey], rpcUrl: options.rpcUrl, fetch: options.fetch ?? globalThis.fetch,
+        ledger: options.spendLedger, jobKeys: [jobKey], rpcUrl: options.rpcUrl, rpcUrls: options.rpcUrls, fetch: options.fetch ?? globalThis.fetch,
     });
     if (earlier.paymentState === "not_paid")
         return result;
@@ -807,6 +808,7 @@ async function buyOnce(source, options) {
         ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
         ...(options.allowWarn === undefined ? {} : { allowWarn: options.allowWarn }),
         ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+        ...(options.rpcUrls === undefined ? {} : { rpcUrls: options.rpcUrls }),
         findBuy,
     };
     const finishPay = (result, signedAfterPay, releaseSessionBudget = true, sellerUrl, protectRefund = findProtectRefund) => ({

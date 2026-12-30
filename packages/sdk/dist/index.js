@@ -20,7 +20,7 @@ export { quoteFindAndBuy, buyFindAndBuy, createFindBuyQuoteStore, createSessionS
 export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger } from "./file-spend-ledger.js";
 export { SpendLedgerRefusal, spendLedgerCallStart, APPROVAL_HOLD_TTL_MS, approvalHoldExpiresAtMs, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
-export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, paymentRequestKey, } from "./payment-guard.js";
+export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, paymentRequestKey, siblingRequestKeys, } from "./payment-guard.js";
 export { acknowledgePayment, recordAnswerSavedPath, } from "./acknowledge-payment.js";
 export { isLocalHost } from "./local-host.js";
 export { findBuyJobKeySha256 } from "./find-buy-job.js";

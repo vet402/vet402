@@ -22,6 +22,10 @@ export function normalizeFindBuySource(source) {
     parsed.hash = "";
     return { kind: "url", value: parsed.toString() };
 }
+/**
+ * The last word is part of the name of the job, not the chain of the payment. It stays "base" on every chain: the same
+ * job is one purchase wherever it is paid, and a name per chain would make two of it. Rows on disk carry this key too.
+ */
 export function findBuyJobMaterial(payer, source) {
     const norm = normalizeFindBuySource(source);
     return `${payer.toLowerCase()}\n${norm.kind}\n${norm.value}\nGET\nbase`;

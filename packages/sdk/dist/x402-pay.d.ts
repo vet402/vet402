@@ -226,7 +226,7 @@ export declare function settlementConfirmed(settlement: X402Settlement | null, r
  * asset・payTo の検査を呼び出し側に残すのは、この関数を単体で「安全な支払い」として
  * 再利用させないため。
  *
- * `onSigned` は**署名の直後**に同期で呼ぶ。ここから先は金が生きているので、
+ * `onSigned` は**署名の直後**に呼び、送る前に終わるのを待つ。ここから先は金が生きているので、
  * 再送で落ちても「何に署名したか」を呼び手が先に確定させられる
  * （サーバの attest 経路は authNonce を購入行に保存しない。nonce は SDK の結果と購入行の別列で追う）。
  */
@@ -252,5 +252,5 @@ export declare function executeX402Payment(args: {
         nonce: string;
         authorization: Eip3009Authorization;
         signature: string;
-    }) => void;
+    }) => void | Promise<void>;
 }): Promise<X402PayResult>;

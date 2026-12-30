@@ -27,7 +27,7 @@ import { DEFAULT_MAX_PER_TX_USD, spendJobKeySha256 } from "./pay-or-refuse.js";
 import { spendLedgerCallStart } from "./spend-ledger.js";
 import { DEFAULT_SAFE_PAY_CHECK_TIMEOUT_MS, safePay } from "./safe-pay.js";
 import { profileForCaip2 } from "./chain-profile.js";
-import { checkEvmPayment, DEFAULT_PAYMENT_RPC_URLS, reportLedgerJob } from "./payment-guard.js";
+import { assertRpcUrls, callRpcUrl, checkEvmPayment, otherRpcUrl, reportLedgerJob } from "./payment-guard.js";
 import { VET402_LIMIT_CODES } from "./vet402-limit.js";
 import { clientIdentityHeaders } from "./user-agent.js";
 /** How many find rows one call may try. The server returns at most three. Two leaves one retry. */
@@ -110,6 +110,7 @@ function validate(options) {
     if (!Number.isInteger(checkTimeoutMs) || checkTimeoutMs < 1 || checkTimeoutMs > 2_147_483_647) {
         throw new Error("invalid_check_timeout_ms: pass an integer from 1 through 2147483647");
     }
+    assertRpcUrls(options.rpcUrls);
     const capMicros = usdToMicrosFloor(maxUsd);
     if (capMicros === null)
         throw new Error("invalid_max_usd: pass a positive number");
@@ -209,7 +210,7 @@ async function openPayment(store, key, otherKeys, chain) {
     const check = await checkEvmPayment({
         record: { ...authorization, txHash: prior.txHash },
         profile,
-        rpcUrl: chain.rpcUrl === undefined ? DEFAULT_PAYMENT_RPC_URLS[profile.name] : chain.rpcUrl,
+        rpcUrl: (profile.name === (chain.network ?? "base") ? callRpcUrl : otherRpcUrl)(profile.name, chain.rpcUrl, chain.rpcUrls),
         fetch: chain.fetch,
     });
     if (check.kind !== "used" && check.kind !== "expired_unused")
@@ -300,7 +301,7 @@ export async function findAndPay(source, init, options) {
     // The signature store of this call may be new. The ledger also knows what earlier processes paid for the job.
     const job = jobKey(readSource(source), init, String(options.account.address));
     const earlier = await reportLedgerJob({
-        ledger: options.spendLedger, jobKeys: [await spendJobKeySha256(job)], rpcUrl: options.rpcUrl, fetch: options.fetch ?? globalThis.fetch,
+        ledger: options.spendLedger, jobKeys: [await spendJobKeySha256(job)], rpcUrl: options.rpcUrl, rpcUrls: options.rpcUrls, fetch: options.fetch ?? globalThis.fetch,
     });
     if (earlier.paymentState === "not_paid")
         return result;
@@ -339,7 +340,7 @@ async function findAndPayOnce(source, init, options) {
     running.add(job);
     jobsInFlight.set(store, running);
     try {
-        const chain = { rpcUrl: options.rpcUrl, fetch: fetchFn };
+        const chain = { network: options.network, rpcUrl: options.rpcUrl, rpcUrls: options.rpcUrls, fetch: fetchFn };
         // Before the list is read, so every return below is for a job without an open payment.
         const open = await openPayment(store, job, (r) => [signatureKey(r.url, init)], chain);
         if (open)
@@ -391,6 +392,7 @@ async function findAndPayOnce(source, init, options) {
             ...(options.receiptStore === undefined ? {} : { receiptStore: options.receiptStore }),
             ...(options.onUndelivered === undefined ? {} : { onUndelivered: options.onUndelivered }),
             ...(options.rpcUrl === undefined ? {} : { rpcUrl: options.rpcUrl }),
+            ...(options.rpcUrls === undefined ? {} : { rpcUrls: options.rpcUrls }),
             ...(options.chainCheckMs === undefined ? {} : { chainCheckMs: options.chainCheckMs }),
             ...(options.maxResponseBytes === undefined ? {} : { maxResponseBytes: options.maxResponseBytes }),
             ...(options.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: options.responseBodyTimeoutMs }),

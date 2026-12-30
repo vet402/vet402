@@ -437,7 +437,7 @@ export function pickExpiredPendingForReconcile(rows: SpendLedgerRow[], nowMs: nu
 
 export function ledgerTestnetForNetwork(network: string): boolean {
   const profile = profileForCaip2(network);
-  if (profile !== null) return !profile.attest;
+  if (profile !== null) return profile.testnet;
   if (network === SOLANA_DEVNET_NETWORK) return true;
   return false;
 }
@@ -445,7 +445,7 @@ export function ledgerTestnetForNetwork(network: string): boolean {
 function countsTowardMainnetTotals(row: SpendLedgerRow): boolean {
   if (row.kind === "approval_hold") return false;
   const profile = profileForCaip2(row.network);
-  if (profile !== null) return profile.attest;
+  if (profile !== null) return !profile.testnet;
   if (row.testnet) return false;
   return true;
 }

@@ -8,7 +8,7 @@ export { quoteFindAndBuy, buyFindAndBuy, createFindBuyQuoteStore, createSessionS
 export { createFilePaymentJournal } from "./file-payment-journal.js";
 export { createFileSpendLedger, type CreateFileSpendLedgerOptions } from "./file-spend-ledger.js";
 export { SpendLedgerRefusal, spendLedgerCallStart, type SpendLedger, type SpendLedgerCallStart, type SpendLedgerRow, type SpendLedgerFailureCode, type ApprovalHoldInput, APPROVAL_HOLD_TTL_MS, approvalHoldExpiresAtMs, LEDGER_VERSION, ledgerRawTextImpliesRulesSeen, spendRulesAreActive, ledgerInfraShouldBlockWhenRulesOptional, classifyLedgerPeekWhenRulesOptional, type LedgerPeekWhenRulesOptional, ledgerTestnetForNetwork, } from "./spend-ledger.js";
-export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, paymentRequestKey, type EarlierPaymentQuery, type EarlierPaymentReport, type PaymentState, } from "./payment-guard.js";
+export { DEFAULT_PAYMENT_RPC_URLS, findEarlierPayment, paymentRequestKey, siblingRequestKeys, type EarlierPaymentQuery, type EarlierPaymentReport, type PaymentRequest, type PaymentRpcUrls, type PaymentState, type SiblingRequest, } from "./payment-guard.js";
 export { acknowledgePayment, recordAnswerSavedPath, type AcknowledgePaymentInput, type RecordAnswerSavedPathInput, } from "./acknowledge-payment.js";
 export { isLocalHost } from "./local-host.js";
 export { findBuyJobKeySha256 } from "./find-buy-job.js";
