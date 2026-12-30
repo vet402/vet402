@@ -14,8 +14,8 @@ import { ACCEPTS_HTML_PATTERN } from "./accept";
 export const ENTRY_PATH = "/index.md";
 export const ENTRY_ALIASES = ["/index.html.md", "/AGENTS.md", "/skill.md"] as const;
 
-/** /docs/<page>.md で読める頁。index は /docs.md。sdk・sdk-program・python・sellers は文字だけの頁で HTML 版は無い。 */
-export const DOCS_MD_PAGES = ["index", "api", "mcp", "safe-pay", "receipts", "after-payment", "catalogs", "sdk", "sdk-program", "python", "sellers"] as const;
+/** /docs/<page>.md で読める頁。index は /docs.md。sdk・sdk-program・python・langchain-test・sellers は文字だけの頁で HTML 版は無い。 */
+export const DOCS_MD_PAGES = ["index", "api", "mcp", "safe-pay", "receipts", "after-payment", "catalogs", "sdk", "sdk-program", "python", "langchain", "langchain-test", "sellers"] as const;
 export type DocsMdPage = (typeof DOCS_MD_PAGES)[number];
 
 /** Accept で選ばれた答えだと route に伝える印。付いていたら no-store で返す（同じ URL に HTML もあるため）。 */
@@ -29,7 +29,7 @@ export const NOT_FOUND_PAGE_PATH = "/not-found/page";
  * （名指しの .md の route は組み立ての時に作られて共有のキャッシュに載るため、そこへは直に送らない）。
  */
 export const PAGES_WITH_MD = [
-  "/erc-8004", "/errors", "/integrity", "/observatory/methodology", "/track-record", "/x402/agent-payment-safety", "/x402/check-a-seller",
+  "/connect", "/erc-8004", "/errors", "/integrity", "/observatory/methodology", "/track-record", "/x402/agent-payment-safety", "/x402/check-a-seller",
   "/x402/glossary", "/x402/seller-reputation-api", "/x402/statistics", "/x402/trust-score",
 ] as const;
 export type PageWithMd = (typeof PAGES_WITH_MD)[number];
@@ -47,14 +47,14 @@ export function namedRecordMarkdownPath(pathname: string): string | null {
 }
 
 /** .md だけが在り、同じ住所の頁が無い物と、人のブラウザを送る頁。道具には .md と同じ文字を返す。 */
-export const TEXT_ONLY_PAGES: Readonly<Record<string, string>> = { "/docs/sdk": "/docs/safe-pay", "/docs/sdk-program": "/docs/safe-pay", "/docs/python": "/docs/safe-pay", "/docs/sellers": "/sellers" };
+export const TEXT_ONLY_PAGES: Readonly<Record<string, string>> = { "/docs/sdk": "/docs/safe-pay", "/docs/sdk-program": "/docs/safe-pay", "/docs/python": "/docs/safe-pay", "/docs/langchain-test": "/docs/langchain", "/docs/sellers": "/sellers" };
 
 /**
  * 文字だけの版が無い公開の頁。`<頁>.md` には、同じ住所から .md を取れば頁が開くと案内する（src/proxy.ts）。
  * tests/ai-entry-1228.test.ts が src/app の頁を全部数え、どの頁もこの表か、上の表か、理由つきの除外に入ると確かめる。
  */
 export const PAGES_WITHOUT_MD: readonly string[] = [
-  "/about", "/accuracy", "/blog", "/check", "/commitments", "/commitments/aggregator-tier", "/connect", "/connect/trade-dispute", "/corrections",
+  "/about", "/accuracy", "/blog", "/check", "/commitments", "/commitments/aggregator-tier", "/connect/trade-dispute", "/corrections",
   "/data/risk", "/decisions", "/demo", "/ethonline", "/faq", "/for/agent-developers", "/for/operators", "/for/wallets", "/how-verdicts-work",
   "/impact", "/integrations", "/ja", "/leaderboard", "/legal/notice", "/legal/privacy", "/legal/terms", "/live", "/memo", "/observatory",
   "/observatory/erc8004", "/observatory/glossary", "/observatory/nearai", "/observatory/state", "/operations", "/operator-log", "/partners",

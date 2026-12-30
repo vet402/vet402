@@ -5,6 +5,8 @@ export type UseTopic = {
   path: readonly string[];
   describes: string;
   not_path: readonly string[];
+  /** 道の語としては広すぎる語。path の語が無くこの語だけで当たった時は、describes に加えて says に当たり、unless に当たらない説明だけ。 */
+  broad?: { path: readonly string[]; says: RegExp; unless: RegExp };
 };
 
 export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
@@ -618,7 +620,10 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "honeypot",
    "rug_pull",
    "rug_check",
-   "rug"
+   "rug",
+   "token_scan",
+   "token_check",
+   "token_security"
   ],
   "path": [
    "honeypot",
@@ -627,10 +632,16 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "rug",
    "rug_check",
    "rugcheck",
-   "token_check"
+   "token_check",
+   "token_scan"
   ],
   "describes": "honeypot|rug\\b|rug.?pull|token risk|token safety|token structural risk",
-  "not_path": []
+  "not_path": [],
+  "broad": {
+   "path": ["scan", "quick"],
+   "says": /\btoken(?:'s)? (?:safety|risk|security|check|report)|\b(?:rug|honeypot)[^.]{0,40}\btokens?\b|\btokens?\b[^.]{0,60}\b(?:rug|honeypot)/i,
+   "unless": /\bnot token safety\b/i
+  }
  },
  "transcription": {
   "ask": [
@@ -641,7 +652,13 @@ export const USE_TOPICS: Readonly<Record<string, UseTopic>> = {
    "audio_transcription",
    "transcribe_audio",
    "audio_to_text",
-   "video_to_text"
+   "video_to_text",
+   "whisper",
+   "mp3_to_text",
+   "file_to_text",
+   "voice_to_text",
+   "recording_to_text",
+   "audio_file"
   ],
   "path": [
    "transcript",
@@ -797,7 +814,7 @@ export function likeTokenOfUse(useKey: string): string | null {
  * fit.ts の hasPhrase と同じ切り方。1語の部分一致（ip が ship に当たる）で候補の枠を使い切らない。
  */
 export function pathRegexOfUse(useKey: string): string | null {
-  const phrases = USE_TOPICS[useKey]?.path ?? [];
+  const phrases = [...(USE_TOPICS[useKey]?.path ?? []), ...(USE_TOPICS[useKey]?.broad?.path ?? [])];
   if (phrases.length === 0) return null;
   return `/(.*[^a-z0-9])?(${phrases.map((p) => p.split("_").join("[^a-z0-9]+")).join("|")})([^a-z0-9]|$)`;
 }

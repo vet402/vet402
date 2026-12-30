@@ -213,7 +213,7 @@ test("送り方: 足りない値の名を言い、値は出さない。分から
     [call({ query: { city: "SECRETVALUE" }, source: "catalog" }), "Send: query city, with example values in the JSON. vet402 cannot tell which are required"],
     [call({ body: { "messages": "SECRETVALUE" }, source: "catalog" }), "Send: body messages, with example values in the JSON. vet402 cannot tell which are required"],
     [call({ body: "SECRETVALUE", source: "catalog" }), "Send: a body, with example values in the JSON. vet402 cannot tell which are required"],
-    [call({ ready: false, declared: d({ unmarked: [need("a1")] }) }), "Send: query a1. The seller does not mark it as required. ready is false until you fill it in"],
+    [call({ ready: false, declared: d({ unmarked: [need("a1")] }) }), "Send: query a1 if your job needs it. The seller does not mark it as required"],
     [call(), "Send: vet402 has no recorded inputs for this one. Read them in the seller's own 402 or docs"],
   ];
   for (const [c, want] of cases) assert.equal(sendLine(c), want);
@@ -295,7 +295,8 @@ test("/tx は after-pay の答えをそのまま文字にし、どの場面で�
       const t = shortTxText(r, { network, transaction }, how, false);
       const lines = t.trimEnd().split("\n");
       const label = r.summary.do === "do_not_pay_again" ? "DO NOT PAY AGAIN." : "DO NOT PAY AGAIN YET.";
-      assert.equal(lines[0], `${label} ${r.summary.answer}`);
+      const moved = { yes: "MONEY MOVED.", no: "NO MONEY MOVED IN THIS TRANSACTION.", unknown: "NOT KNOWN WHETHER MONEY MOVED.", not_checked: "" }[r.summary.money.moved];
+      assert.equal(lines[0], `${moved} ${label} ${r.summary.answer}`);
       assert.ok(lines.includes(`Next: ${r.summary.next}`));
       assert.ok(lines.includes(`Tests: ${r.summary.record.tests}`));
       assert.equal(lines.some((l) => l.startsWith("Paid (")), r.summary.money.moved === "yes");

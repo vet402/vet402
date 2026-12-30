@@ -37,8 +37,7 @@ const holiday = get(["country", "after"], HOLIDAY, { after: "2026-02-01", countr
 test("省ける入力の見本は外し、過ぎた日付は値を出さず、ready は false のまま自分の値を入れてと言う", () => {
   const c = namedUnmarked(holiday, NOW);
   assert.deepEqual(c.query, { country: "C01", after: PAST_DATE_BLANK });
-  assert.equal(c.ready, false);
-  assert.equal(c.ready_with_your_values, true);
+  assert.deepEqual(["ready" in c, c.ready_with_your_values], [false, true]);
   assert.deepEqual(c.declared!.optional, ["language", "subdivision"]);
   assert.match(c.about!, /^These are the seller's example values, so put in your own before you send\./);
   assert.match(c.about!, /The seller marks after as required, and its own description gives a default\./);
@@ -90,9 +89,9 @@ test("性質: 無料の答えで ready が true なのは、替える値が 1 �
 test("必須の印が無い宣言では、見本の値を外さない。値の入った URL も、そのまま送れるとは言わない", () => {
   const unmarked = namedUnmarked(get([], { a: {}, b: {} }, { a: "1", b: "2" }), NOW);
   assert.deepEqual(unmarked.query, { a: "1", b: "2" });
-  assert.equal(unmarked.ready, false);
+  assert.deepEqual(["ready" in unmarked, unmarked.ready_with_your_values], [false, true]);
   const inUrl = namedUnmarked(get(["city"], { city: { type: "string" } }, {}, `${URL_A}?city=Osaka`), NOW);
-  assert.deepEqual([inUrl.ready, inUrl.ready_with_your_values], [false, true]);
+  assert.deepEqual([inUrl.ready, inUrl.ready_with_your_values], [undefined, true]);
   assert.match(inUrl.reason!, /^value_in_url\./);
   const none = namedUnmarked(callWithFromDeclaration({ url: URL_A, method: "GET" }, { declaredSchema: { properties: { input: { properties: { type: { const: "http" } }, additionalProperties: false } } }, declaredInput: null })!, NOW);
   assert.deepEqual([none.ready, none.ready_with_your_values], [true, undefined]);

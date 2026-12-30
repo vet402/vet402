@@ -212,3 +212,27 @@ export function alignedUrlBodyBlindUnsorted(meta: unknown): boolean {
   }
   return true;
 }
+
+/**
+ * 買う要求と同じ要求で 402 を読むより前の行の印（SQL）。分類の読み手（sellers/reader.ts・decision/l1-window-purchases.ts）が
+ * meta の resourceFromOtherRequest に写す。paymentResourceUrlAligned = false だけでは印にしない（成功した行にも付く）。
+ * 条件は全部要る: 未決済の 402・宣言のクエリか本文を足した・同じ要求で読んだ行（termsReadOnPaidRequest）でない・答えの語が下の一覧のどれか。
+ */
+export function resourceFromOtherRequestSql(alias = ""): string {
+  if (alias !== "" && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(alias)) throw new Error("resourceFromOtherRequestSql: alias must be a plain identifier");
+  const p = alias === "" ? "" : `${alias}.`;
+  const m = `${p}raw_response_meta`;
+  return (
+    `coalesce((${p}status = 'settle_failed' AND ${p}http_status_paid = 402 AND coalesce(${p}tx_hash, '') = ''` +
+    ` AND jsonb_typeof(${m}) = 'object' AND ${m}->'paymentShape'->'paymentResourceUrlAligned' = 'false'::jsonb` +
+    ` AND (${m}->>'requestQuery' = 'declared' OR ${m}->>'requestBody' = 'declared')` +
+    ` AND NOT (${m} ? 'termsReadOnPaidRequest')` +
+    ` AND (${m}->>'bodyHead' ~ '"(error|code|reason)"\\s*:\\s*"(payment_resource_mismatch|resource_url_mismatch|resource_mismatch)"'` +
+    ` OR ${m}->>'bodyHead' ~ '"(error|detail|message)"\\s*:\\s*"(Payment verification failed: )?x402 payment payload resource does not match route resource')), false)`
+  );
+}
+
+/** resourceFromOtherRequestSql の印が付いた行。 */
+export function resourceFromOtherRequestOnRow(meta: unknown): boolean {
+  return asRecord(meta)?.resourceFromOtherRequest === true;
+}

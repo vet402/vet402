@@ -201,7 +201,7 @@ const WORDS =
   /\b(again|repeat\w*|retr(?:y|ies)|same call|later|twice|(?:an)?other sellers?|safe to|sign (?:a|one|the) new|new payment|second (?:one|payment|call|purchase)|pay for|before you (?:sign|pay|call)|not_paid|may_have_paid|top up|add funds)\b/i;
 async function sentences(): Promise<string[]> {
   const pages = [
-    renderSdkMarkdown(), renderSdkProgramMarkdown(), await renderDocsMarkdown("safe-pay"), renderAgentPaymentSafetyMarkdown(), JSON.stringify(Mcp, null, 1), D.MCP_TOOLS_NOTE, readFileSync("public/llms.txt", "utf8"),
+    renderSdkMarkdown(), renderSdkProgramMarkdown(), await renderDocsMarkdown("safe-pay"), await renderDocsMarkdown("langchain"), await renderDocsMarkdown("langchain-test"), renderAgentPaymentSafetyMarkdown(), JSON.stringify(Mcp, null, 1), D.MCP_TOOLS_NOTE, readFileSync("public/llms.txt", "utf8"),
     renderX402ErrorsMarkdown(), ...X402_ERRORS.map((e) => renderX402ErrorMarkdown(e, null)), renderStill402Markdown(null),
   ];
   const parts = pages.join("\n").split("\n").flatMap((l) => l.split(" | ")).flatMap((l) => l.split(/(?<=[.?!:])\s+(?=[A-Z`"])/));

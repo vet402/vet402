@@ -3,7 +3,7 @@
 // 入口: DECISION_REGRESSION_SCHEMA、DecisionRegressionInput、DecisionRegressionExpected、DecisionRegressionCase、DecisionRegressionDataset、runDecisionRegressionInput、assertDecisionRegressionCase。
 // ============================================================
 import { decidePayee, decidePayer, type PayerOptions } from "@/lib/decision/rules";
-import { RESEARCH_DATASET_RULES_AT, rulesVersionAt } from "@/lib/decision/rules-version";
+import { l2ExampleMismatchAt, RESEARCH_DATASET_RULES_AT, rulesVersionAt } from "@/lib/decision/rules-version";
 import type { BuyerFacts, SellerFacts } from "@/lib/decision/types";
 
 export const DECISION_REGRESSION_SCHEMA = "vet402.decision-regression/1" as const;
@@ -20,6 +20,7 @@ export type DecisionRegressionInput = {
   l0UnverifiedCause?: string | null;
   l1Timeline?: PayerOptions["l1Timeline"];
   l2ConformNoRequiredKeys?: boolean;
+  l2ExampleMismatch?: boolean;
 };
 
 export type DecisionRegressionExpected = {
@@ -53,6 +54,7 @@ export function runDecisionRegressionInput(input: DecisionRegressionInput): Deci
     if (input.l0UnverifiedCause !== undefined) options.l0UnverifiedCause = input.l0UnverifiedCause;
     if (input.l1Timeline !== undefined) options.l1Timeline = input.l1Timeline;
     if (input.l2ConformNoRequiredKeys !== undefined) options.l2ConformNoRequiredKeys = input.l2ConformNoRequiredKeys;
+    if (input.l2ExampleMismatch !== undefined) options.l2ExampleMismatch = l2ExampleMismatchAt(input.l2ExampleMismatch, options.now ?? RESEARCH_DATASET_RULES_AT);
     const out = decidePayer(input.facts as SellerFacts, options);
     return {
       recommendation: out.recommendation,

@@ -79,6 +79,7 @@ import { GATEWAY_NOT_CHARGED_EXPIRED } from "@/lib/observatory/arc-gateway-words
 import {
   paymentEnvelopeJudgementOnRow,
   paymentResourceDeclaredUnusableOnRow,
+  resourceFromOtherRequestOnRow,
 } from "@/lib/sellers/payment-shape-classification";
 
 /** not_bought = vet402 が署名しなかった行（L1 の結果ではない・2026-09-29）。 */
@@ -306,7 +307,7 @@ const BASE_FIX_MODES: readonly FixMode[] = [
   {
     key: "vet402_error",
     title: "vet402's own run did not finish",
-    what: "vet402's request did not complete on its side (its run was cut off, or a step failed inside vet402).",
+    what: "vet402's run ended before a payment result: the run was cut off, a step failed, a request vet402 sent got no answer, or the request vet402 was about to pay for did not get a 402 with the same terms when sent without a payment.",
     fix: NOTHING_FOR_SELLER,
     side: "vet402",
     effort: 1,
@@ -433,8 +434,8 @@ const BASE_FIX_MODES: readonly FixMode[] = [
   },
   {
     key: "refused_changed_request",
-    title: "A signed payment got 402 again, on a request that differed from the unpaid one",
-    what: "vet402 took the payment terms from the 402 to its unpaid request, then sent the paid request with the body or query the listing declares, which the unpaid request did not carry. The seller answered 402 again (for example \"No matching payment requirements\"). The terms for the paid request may not be the ones vet402 paid, so this page does not count the row as the seller's fault.",
+    title: "A signed payment got 402 again, on a request that differed from the first unpaid one",
+    what: "vet402 sent the paid request with the body or query the listing declares, which its first unpaid request did not carry. The seller answered 402 again (for example \"No matching payment requirements\"). This page does not count the row as the seller's fault.",
     fix: NOT_COUNTED,
     side: "unsorted",
     effort: 3,
@@ -936,6 +937,7 @@ export function modeKeyBeforeSellerEnvelopeOutlet(r: SellerRowFacts, held: HeldR
   // Unpaid signed rows that are not HTTP 200 or 5xx use payment_envelope_shape on mismatch.
   if (ev.signed && !paymentDepositedOnRow(r) && r.httpStatusPaid !== 200) {
     if (!(r.httpStatusPaid !== null && r.httpStatusPaid >= 500)) {
+      if (resourceFromOtherRequestOnRow(r.meta)) return "payment_envelope_shape";
       if (paymentEnvelopeJudgementOnRow(r.meta) === "mismatch") {
         if (paymentResourceDeclaredUnusableOnRow(r.meta)) {
           return "other";
@@ -1318,7 +1320,7 @@ export const STATUS_GLOSS: Readonly<Record<string, string>> = {
   budget_denied: "vet402's budget for the day was used up, so nothing was paid",
   halted: "vet402's operator had halted spending, so nothing was paid",
   payto_operator_self: "the 402 named vet402's own address, so nothing was paid",
-  request_error: "vet402's own run failed before it finished",
+  request_error: "vet402's own run ended before it finished the purchase",
   in_flight: "vet402's run was cut off before it recorded a result",
 };
 

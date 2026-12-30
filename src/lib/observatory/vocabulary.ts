@@ -18,6 +18,7 @@
 // 散文（§1–§7）と矛盾させない: 矛盾したら散文が正しい方ではなく、
 // 両方を直す。tests/observatory-vocabulary.test.ts が両者の対応を検査する。
 // ============================================================
+import { L2_EXAMPLE_KEYS_CONDITION_TEXT } from "@/lib/decision/rules-text";
 import { MIN_CONSECUTIVE_FAILS_TO_PUBLISH } from "@/lib/observatory/l0-probe";
 import {
   EIP3009_CHAINS_TEXT,
@@ -149,7 +150,7 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "l1_not_attempted",
     group: "l1",
     definition:
-      "l1_not_attempted means vet402 has not signed a paid attempt against this resource, so what it sells is unverified rather than refuted. When the same decision document reports spending_halted true, the missing attempt reflects vet402's own spending halt rather than anything about the seller, and facts.l1.last_attempt_at says when vet402 last looked.",
+      "l1_not_attempted means vet402 shows no paid attempt against this resource now, so what it sells is unverified rather than refuted. When the same decision document reports spending_halted true, the missing attempt reflects vet402's own spending halt rather than anything about the seller, and facts.l1.last_attempt_at says when vet402 last looked.",
   },
   {
     // 2026-09-08: settled だが有料応答が 4xx の行を n_attempts に数えるようにした
@@ -172,13 +173,13 @@ export const OBSERVATORY_VOCABULARY: VocabularyTerm[] = [
     term: "mismatch",
     group: "l2",
     definition:
-      "mismatch means the paid response has a non-JSON content type despite declared required keys, or the paid response read in full is not JSON at all, is JSON that is not closed, is JSON but not an object or array, or lacks a key the seller's declared output schema marks as required. Since 2026-09-29 the row's raw_response_meta.l2.reason says which (not_json_body, unparseable, not_object, missing_keys or not_json_content_type), and missing keys are listed only when the body was read as JSON. Until 2026-09-29 vet402 read only the first 16,000 bytes of a paid response, so a longer JSON response could not be parsed and was recorded as a mismatch listing every declared required key as missing; the decision does not count such an older row as a mismatch when a key recorded as missing shows at the top level of the stored start of the body, and does not count an older row with no recorded reason as a mismatch when the listing declares no output now (it reads no_declaration), or when no missing key was recorded and its JSON body ran past the stored start (it reads not_checked). In the decision, a mismatch with recorded missing keys is a BLOCK, and one without is a WARN (l2_mismatch_unexplained).",
+      `mismatch means the paid response has a non-JSON content type despite declared required keys, or the paid response read in full is not JSON at all, is JSON that is not closed, is JSON but not an object or array, or lacks a key the seller's declared output schema marks as required. When the seller's 402 shows an output example and the catalog also declares an output, a missing top-level key of that example is a mismatch too. Since 2026-09-29 the row's raw_response_meta.l2.reason says which (not_json_body, unparseable, not_object, missing_keys or not_json_content_type), and missing keys are listed only when the body was read as JSON. Until 2026-09-29 vet402 read only the first 16,000 bytes of a paid response, so a longer JSON response could not be parsed and was recorded as a mismatch listing every declared required key as missing; the decision does not count such an older row as a mismatch when a key recorded as missing shows at the top level of the stored start of the body, and does not count an older row with no recorded reason as a mismatch when the listing declares no output now (it reads no_declaration), or when no missing key was recorded and its JSON body ran past the stored start (it reads not_checked). In the decision, a mismatch with recorded missing keys is a BLOCK, or a WARN when l2_example_mismatch is next to it, and one without recorded keys is a WARN (l2_mismatch_unexplained). ${L2_EXAMPLE_KEYS_CONDITION_TEXT}`,
   },
   {
     term: "no_declaration",
     group: "l2",
     definition:
-      "no_declaration means the listing's output schema gave vet402 nothing to check the response against: no schema, a schema with no required keys and no example properties, or example properties and a response whose content type is not JSON. An output example in the 402 (extensions.bazaar.info.output.example) counts as a declaration. When the catalog also declares an output, the example's top-level keys are required. When it does not, vet402 checks that the response is a JSON object or array, and the record page reads match (no required keys). It is never counted as a failed delivery.",
+      `no_declaration means the listing's output schema gave vet402 nothing to check the response against: no schema, a schema with no required keys and no example properties, or example properties and a response whose content type is not JSON. An output example in the 402 (extensions.bazaar.info.output.example) counts as a declaration. When the catalog also declares an output, vet402 looks for each top-level key of the example in the response. When it does not, vet402 checks that the response is a JSON object or array, and the record page reads match (no required keys). An example shows one answer and is not a required mark. ${L2_EXAMPLE_KEYS_CONDITION_TEXT} It is never counted as a failed delivery.`,
   },
   {
     term: "not_checked",

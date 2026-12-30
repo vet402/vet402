@@ -8,6 +8,7 @@ import type { EndpointRef } from "@/lib/resolve/lookup";
 import type { BazaarDeliveryField } from "@/lib/delivery/bazaar-field";
 import { publicChainLabel, toCaip2 } from "@/lib/observatory/chains";
 import { unjudgedAttempts, type AfterPaymentSummary, type NullReason } from "@/lib/answer-summary/summary";
+import { shownSellerUrl } from "@/lib/short-url/seller-url";
 import type { AsksNow, AsksNowQuery } from "./live-402";
 import { afterPaySummary, nullReasonsOf, type LastDelivered, type Looked, type SummaryContext } from "./summary";
 
@@ -136,7 +137,7 @@ export type AfterPayResult = {
 export type AfterPayDeliveryRecord = { field: BazaarDeliveryField; purchase_networks: string[] };
 
 /** この取引が vet402 自身の公開の購入である時の、その購入。 */
-export type OwnPurchase = { endpoint_id: string; payer: string | null; attempted_at: string; delivered: boolean };
+export type OwnPurchase = { endpoint_id: string; payer: string | null; attempted_at: string; delivered: boolean; method?: string | null; url?: string | null };
 
 export type AfterPayDeliveryQuery = { url: string; method: string; network: string; endpointId: string | null };
 
@@ -276,7 +277,12 @@ function listingOf(c: AfterPayCandidate, matchedBy: AfterPayListing["matched_by"
 /** delivery の件数は vet402 の過去の購入で、呼び手の要求の結果ではない。その 1 文。 */
 function deliveryAbout(scope: "paid_chain" | "all_chains" | null, network: string | null): string {
   const where = scope === "paid_chain" && network ? ` on ${publicChainLabel(network)}` : scope === "all_chains" ? " on any chain" : "";
-  return `vet402's own past purchases of this listing${where}. It does not say whether the request behind this transaction was answered.`;
+  return `vet402's own past purchases of this listing${where}. ${UNANSWERED}`;
+}
+const UNANSWERED = "It does not say whether the request behind this transaction was answered.";
+
+function ownDeliveryAbout(about: string, delivered: boolean): string {
+  return about.replace(UNANSWERED, `This transaction is one of vet402's own purchases, and ${delivered ? "content came back for it" : "vet402 does not count it as delivered"}.`);
 }
 
 const UNFINISHED: unique symbol = Symbol("unfinished");
@@ -620,7 +626,8 @@ function ownOf(parts: FinishParts, own: Looked<OwnPurchase>): SummaryContext["ow
   // その財布を payer に送った人には、自分の支払いとして答える。
   if (parts.input.payer && sameAddress(caipOf(network), parts.input.payer, from)) return null;
   const ids = parts.urlEndpointIds ?? null;
-  return { payer: from, on: row.attempted_at.slice(0, 10), delivered: row.delivered, url: ids === null ? "not_compared" : ids.includes(row.endpoint_id) ? "this" : "another" };
+  const [bought, method] = [shownSellerUrl(row.url), /^[A-Z]{1,10}$/.test(row.method ?? "") ? `${row.method} ` : ""];
+  return { bought: bought && `${method}${bought}`, payer: from, on: row.attempted_at.slice(0, 10), delivered: row.delivered, url: ids === null ? "not_compared" : ids.includes(row.endpoint_id) ? "this" : "another" };
 }
 
 const REFUND_ABOUT =
@@ -630,10 +637,12 @@ const REFUND_ABOUT_OWN = "This is vet402's own purchase, so there is no text for
 async function finish(parts: FinishParts): Promise<AfterPayResult> {
   const [paidAt, last, ownRead] = await Promise.all([parts.paidAt, parts.last ?? ({ state: "not_looked_up" } as const), parts.own]);
   const own = ownOf(parts, ownRead);
+  // vet402 自身の購入は、その要求に中身が返ったかを知っている。「答えたかは言わない」と並べない。
+  const delivery = own ? { ...parts.delivery, about: ownDeliveryAbout(parts.delivery.about, own.delivered) } : parts.delivery;
   const context: SummaryContext = {
     payment: parts.payment,
     payee: parts.payee,
-    delivery: parts.delivery,
+    delivery,
     payerSent: parts.input.payer !== null,
     severalTransfers: parts.severalTransfers === true,
     severalListings: parts.severalListings === true,
@@ -653,9 +662,9 @@ async function finish(parts: FinishParts): Promise<AfterPayResult> {
     type: AFTER_PAY_TYPE,
     payment: parts.payment,
     payee: parts.payee,
-    delivery: parts.delivery,
+    delivery,
     refund_basis: { about: own ? REFUND_ABOUT_OWN : REFUND_ABOUT, grounds: parts.grounds, summary: own && !parts.ownSummaryToo ? null : refundSummary(parts) },
-    null_reasons: nullReasonsOf({ summary, payment: parts.payment, payee: parts.payee, delivery: parts.delivery }, context),
+    null_reasons: nullReasonsOf({ summary, payment: parts.payment, payee: parts.payee, delivery }, context),
     as_of: parts.asOf,
     documentation: AFTER_PAY_DOCS,
   };

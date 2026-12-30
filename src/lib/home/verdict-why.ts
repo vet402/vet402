@@ -20,7 +20,7 @@ export function verdictWhy(row: Pick<HomeVerdictSampleRow, "topReason" | "delive
     case "l1_stale":
       return "last test is old";
     case "l1_not_attempted":
-      return "not tested yet";
+      return "no paid test shown now";
   }
   if (row.attempts <= 0) return "";
   if (row.counted < row.attempts || row.delivered > row.attempts) return "see the record";

@@ -210,7 +210,7 @@ export function codeExplanation(code: string, a: Pick<Answer, "reasonCodes" | "b
   }
   if (code === "l1_never_delivered" && b?.nCounted != null) detail.push(plural(b.nCounted, "counted paid attempt", "counted paid attempts"));
   if (code === "l1_stale" && b?.daysSinceLastDelivery != null) detail.push(`last delivery ${Math.floor(b.daysSinceLastDelivery)} days ago`);
-  if (code === "l2_mismatch") {
+  if (code === "l2_mismatch" || code === "l2_example_mismatch") {
     const suffix = l2MismatchMissingKeysDetail(a.l2MissingKeys);
     if (suffix) detail.push(suffix);
   }
@@ -330,7 +330,7 @@ export default function DecisionAnswer({
   if (noBasePurchase) {
     return (
       <span className="block text-brand-lift">
-        <strong>No paid test on Base yet.</strong> vet402 has not signed a paid attempt against this URL. That is not a
+        <strong>No paid test on Base shown now.</strong> vet402 shows no paid attempt against this URL now. That is not a
         seller-side failure on this page.{" "}
         <button type="button" onClick={() => void ask()} className={`${TAP} cursor-pointer`}>
           Read the decision API

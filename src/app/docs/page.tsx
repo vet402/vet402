@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { DOCS_INDEX_DESCRIPTION, DOCS_INDEX_TITLE } from "@/lib/docs/docs-index";
 import { DOCS_API_OG_TITLE, DOCS_MCP_OG_TITLE } from "@/lib/og/docs-copy";
+import { DOCS_LANGCHAIN_TITLE } from "@/lib/docs/langchain-page-text";
 import { DOCS_RECEIPTS_TITLE } from "@/lib/docs/receipts-page-text";
 import { pageMetadata } from "@/lib/seo";
 
@@ -17,6 +18,7 @@ const LINKS = [
   { href: "/docs/mcp", label: DOCS_MCP_OG_TITLE },
   { href: "/docs/receipts", label: DOCS_RECEIPTS_TITLE },
   { href: "/docs/safe-pay", label: "Payment plan" },
+  { href: "/docs/langchain", label: DOCS_LANGCHAIN_TITLE },
   { href: "/docs/after-payment", label: "After you pay an x402 seller" },
   { href: "/errors", label: "Look up an x402 payment error" },
   { href: "/docs/catalogs", label: "Show vet402 receipts on an x402 catalog" },

@@ -3,7 +3,7 @@
 // 402 の額と台帳の額を比べる時は、offerAmountOf と ledgerAmountOf を amountVsLastPrice に渡す。数字のまま比べない。
 import { BNB_CAIP2, BNB_USD1_ADDRESS, BNB_USD1_DECIMALS } from "@/lib/chain/bnb";
 import { pinnedAssetFor, RLUSD_ISSUER } from "@/lib/diagnose/assets";
-import { payableAssetsOnNetwork } from "@/lib/find/pay-with";
+import { payableAssetsOnNetwork } from "@/lib/find/payable-assets";
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 
 export type TokenAmount = { units: bigint; decimals: number; symbol: string };
@@ -30,6 +30,8 @@ const USD_6_BY_NETWORK: Readonly<Record<string, Readonly<Record<string, string>>
   "eip155:42220": { "0x48065fbbe25f71c9282ddf5e1cd6d6a887483d5e": "USDT" },
 };
 
+const TEMPO_USDC_E = "0x20C000000000000000000000b9537d11c60E8b50";
+
 function same(network: string, a: string, b: string): boolean {
   return network.startsWith("eip155:") ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
@@ -51,6 +53,24 @@ function assetOf(networkRaw: string, asset: string): { symbol: string; decimals:
   const hit = payableAssetsOnNetwork(network).find((a) => a.ids.some((id) => same(network, id, asset)));
   // 表の USDC と EURC はどの網でも 6 桁で、違う網（Stellar の 7 桁）は pin が桁を持つ。
   return hit ? { symbol: hit.symbol, decimals: pin?.decimals ?? 6 } : null;
+}
+
+/** その網で vet402 が桁まで知っているドル建ての資産。先頭が、資産を言わずに上限だけ送られた時の既定。XRPL は 402 の額が小数なので無い。 */
+export function dollarAssetsOn(networkRaw: string): { id: string; symbol: string }[] {
+  const network = canonicalNetworkId(networkRaw);
+  if (network === "xrpl:0") return [];
+  const ids = [
+    ...payableAssetsOnNetwork(network).flatMap((a) => (a.symbol === "USDC" ? [a.ids[0]!] : [])),
+    ...Object.keys(USD_6_BY_NETWORK[network] ?? {}),
+    ...(network === "eip155:4217" ? [TEMPO_USDC_E] : []),
+    ...(network === BNB_CAIP2 ? [BNB_USD1_ADDRESS] : []),
+  ];
+  // Tempo は、vet402 が払っている USDC.e を先に。
+  const known = ids.flatMap((id) => {
+    const a = assetOf(network, id);
+    return a ? [{ id, symbol: a.symbol }] : [];
+  });
+  return known.sort((a, b) => Number(b.symbol.startsWith("USDC")) - Number(a.symbol.startsWith("USDC")));
 }
 
 /** 整数の最小単位の額（資産そのものの桁）。402 の額は offerAmountOf で読む。 */

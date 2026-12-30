@@ -227,9 +227,10 @@ export async function ownPurchase(q: { network: string; tx: string }): Promise<O
   const rows = rowsOf<OwnPurchase & { tx_hash: string }>(
     await timedDbExecute(() =>
       db.execute(sql`
-        SELECT p.endpoint_id::text AS endpoint_id, p.payer, p.tx_hash, (${sql.raw(deliveredPredicate("p"))}) IS TRUE AS delivered,
+        SELECT p.endpoint_id::text AS endpoint_id, p.payer, p.tx_hash, e.method, e.canonical_url AS url, (${sql.raw(deliveredPredicate("p"))}) IS TRUE AS delivered,
                to_char(p.attempted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at
         FROM x402_l1_purchases p
+        LEFT JOIN x402_endpoints e ON e.id = p.endpoint_id
         WHERE p.tx_hash IS NOT NULL
           AND p.network = ${q.network}
           AND lower(p.tx_hash) = lower(${q.tx})
@@ -240,7 +241,7 @@ export async function ownPurchase(q: { network: string; tx: string }): Promise<O
   const row = rows[0];
   // hex は大小どちらでも同じ取引。base58 は大小で別の取引なので、そのまま一致した時だけ。
   if (!row || (!/^(?:0x)?[0-9a-fA-F]{64}$/.test(q.tx) && row.tx_hash !== q.tx)) return null;
-  return { endpoint_id: row.endpoint_id, payer: row.payer, attempted_at: row.attempted_at, delivered: row.delivered };
+  return { endpoint_id: row.endpoint_id, payer: row.payer, attempted_at: row.attempted_at, delivered: row.delivered, method: row.method, url: row.url };
 }
 
 /** 取引が入ったブロックの時刻。EVM の網だけを読む（ほかの網は not_looked_up）。 */

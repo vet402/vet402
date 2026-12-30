@@ -135,7 +135,7 @@ test("確認待ち1件・配達なし: evidence_age とカードの全マス", (
   assert.equal(age.tier, "none");
   assert.match(age.text, /returned content/);
   assert.match(age.text, /awaiting confirmation on chain/);
-  assert.doesNotMatch(age.text, /has returned content from this URL so far/);
+  assert.doesNotMatch(age.text, /shows no paid test that returned content/);
 
   const card = verdictCardDataFromCheck(
     {
@@ -190,7 +190,7 @@ test("HTTP 502 失敗は確認待ちに数えない", () => {
   fail.sellerView = { bucket: "seller", modeKey: "upstream_5xx", held: null, money: "moved", delivered: false };
   const { out } = decideWithPurchases([fail]);
   assert.equal(out.evidence_age?.awaiting_confirmation, 0);
-  assert.match(out.evidence_age?.text ?? "", /has returned content from this URL so far/);
+  assert.match(out.evidence_age?.text ?? "", /shows no paid test that returned content from this URL now/);
 });
 
 test("待ち無しの evidence_age は従来の awaiting 欄だけ 0", () => {
@@ -266,7 +266,7 @@ test("変異: 待ちの時に none delivered / has returned content so far を�
   };
   const age = evidenceAgeOf(basis, { reason_codes: ["l0_pass", "l1_inconclusive"] }, { in_window: 1, since_last_delivery: 1, newest_at: day(0) });
   assert.doesNotMatch(age.text, /none delivered/);
-  assert.doesNotMatch(age.text, /has returned content from this URL so far/);
+  assert.doesNotMatch(age.text, /shows no paid test that returned content/);
 });
 
 test("変異: 待ちを届いたと数える（delivered=true）と isAwaitingConfirmationRow が落ちる", () => {
@@ -309,10 +309,10 @@ test("確認待ちの欄を外しても判定と l1_basis は同じ（判定は�
   assert.deepEqual(l1BasisOf(facts, options), basis);
 });
 
-test("配達の数が読めない時も、確認待ちがあれば「No paid test yet」と書かない", () => {
+test("配達の数が読めない時も、確認待ちがあれば「No paid test shown now」と書かない", () => {
   const base = { paidAttempts: null, delivered: null, windowDays: null };
   assert.equal(deliveredCallsLabel({ ...base, awaitingConfirmation: 1 }), "1 awaiting confirmation");
-  assert.equal(deliveredCallsLabel({ ...base, awaitingConfirmation: 0 }), "No paid test yet");
+  assert.equal(deliveredCallsLabel({ ...base, awaitingConfirmation: 0 }), "No paid test shown now");
 });
 
 test("前の配達より新しい確認待ちが2件なら、文もカードも2件と書く", () => {

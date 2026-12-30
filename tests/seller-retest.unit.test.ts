@@ -761,7 +761,9 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("routebench-") ||
       r.id.startsWith("tensorust-") ||
       r.id.startsWith("receiptscope-") ||
-      r.id.includes("-2026-12-30-celo-"),
+      r.id.includes("-2026-12-30-celo-") ||
+      r.id.startsWith("hurdlerz-") ||
+      r.id.startsWith("bazaar-rank-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -1036,7 +1038,7 @@ test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manife
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 6]?.id, "cartcheck-2026-12-22-cases-r2");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 7]?.id, "agentguard-2026-12-21-celo-market-brief");
   assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 10]?.id, "zaptoll-2026-12-24-crypto-quote-a");
-  assert.equal(rrFirst + 34, SELLER_RETEST_REQUESTS.length - 1);
+  assert.equal(rrFirst + 47, SELLER_RETEST_REQUESTS.length - 1);
 });
 
 const CELO_RETEST_1221 = [
@@ -1109,6 +1111,19 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
       "vigia-2026-12-30-celo-check",
       "penny-2026-12-30-celo-quote",
       "open-rails-2026-12-30-celo-block",
+      "hurdlerz-2026-12-29-route",
+      "bazaar-rank-2026-12-29-evm-block",
+      "bazaar-rank-2026-12-29-company-lei",
+      "bazaar-rank-2026-12-29-csv-to-json",
+      "bazaar-rank-2026-12-29-iban-validate",
+      "bazaar-rank-2026-12-29-package-risk",
+      "bazaar-rank-2026-12-29-meta-extract",
+      "bazaar-rank-2026-12-29-time",
+      "bazaar-rank-2026-12-29-gas-oracle",
+      "bazaar-rank-2026-12-29-geocode",
+      "bazaar-rank-2026-12-29-npm-package-info",
+      "bazaar-rank-2026-12-29-weather",
+      "bazaar-rank-2026-12-29-currency-convert",
     ],
   );
   for (const c of CELO_RETEST_1221) {
@@ -1307,7 +1322,7 @@ test("approved re-measure 2026-12-24: ZapToll triple plus A-Identity Celo POST a
     return row!;
   });
   assert.deepEqual(
-    SELLER_RETEST_REQUESTS.slice(-25, -19).map((r) => r.id),
+    SELLER_RETEST_REQUESTS.slice(-38, -32).map((r) => r.id),
     [...ids],
   );
   const cryptoUrl = "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL";
@@ -1408,7 +1423,7 @@ test("seller requests 2026-12-23: RowMeridian and Manyshore, one Base GET each, 
       extra: { name: "USD Coin", version: "2", assetTransferMethod: "eip3009" },
     },
   ];
-  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-19, -17).map((r) => r.id), expected.map((e) => e.id));
+  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-32, -30).map((r) => r.id), expected.map((e) => e.id));
 
   let total = 0n;
   for (const e of expected) {
@@ -1452,7 +1467,7 @@ test("seller request 2026-12-24: Agenda Output Verification, one Base POST, 0.01
   const { BASE_CAIP2, BASE_USDC, parseChallenge } = await import("@/lib/observatory/x402-payer");
   const { isAddress } = await import("viem");
 
-  const req = SELLER_RETEST_REQUESTS.at(-17)!;
+  const req = SELLER_RETEST_REQUESTS.at(-30)!;
   assert.equal(req.id, "agenda-2026-12-24-output-verification");
   assert.equal(req.url, "https://output-verification.agendamcp.dpdns.org/v1/agent-output/verification");
   assert.equal(new URL(req.url).hostname, req.sellerDomain);
@@ -1489,8 +1504,8 @@ test("seller request 2026-12-24: Agenda Output Verification, one Base POST, 0.01
 
 test("seller request 2026-12-25: Agenda Output Verification again, the same purchase once after the seller's fix", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  const first = SELLER_RETEST_REQUESTS.at(-17)!;
-  const again = SELLER_RETEST_REQUESTS.at(-16)!;
+  const first = SELLER_RETEST_REQUESTS.at(-30)!;
+  const again = SELLER_RETEST_REQUESTS.at(-29)!;
   assert.equal(first.id, "agenda-2026-12-24-output-verification");
   assert.deepEqual(again, {
     ...first,
@@ -1503,7 +1518,7 @@ test("seller request 2026-12-25: Agenda Output Verification again, the same purc
 
 test("retest list: the two StableDomains requests keep the seller's own query", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  const [drops, valuation] = SELLER_RETEST_REQUESTS.slice(-15, -13);
+  const [drops, valuation] = SELLER_RETEST_REQUESTS.slice(-28, -26);
   const common = {
     requestedOn: "2026-12-25",
     sellerDomain: "stabledomains.net",
@@ -1530,13 +1545,13 @@ test("retest list: the two StableDomains requests keep the seller's own query", 
 test("retest list: the third Agenda row is the second row with a new id", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const second = SELLER_RETEST_REQUESTS.find((r) => r.id === "agenda-2026-12-25-output-verification-r2")!;
-  assert.deepEqual(SELLER_RETEST_REQUESTS.at(-13), { ...second, id: "agenda-2026-12-25-output-verification-r3" });
+  assert.deepEqual(SELLER_RETEST_REQUESTS.at(-26), { ...second, id: "agenda-2026-12-25-output-verification-r3" });
 });
 
 test("Legible Check の 2 行は交換の申し出で、Celo・0.02 USDC・書いた URL のまま 1 回ずつ（2026-12-26 承認の計 0.04）", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const rows = SELLER_RETEST_REQUESTS.filter((r) => r.requestedBy === "exchange");
-  assert.deepEqual(rows, SELLER_RETEST_REQUESTS.slice(-12, -10));
+  assert.deepEqual(rows, SELLER_RETEST_REQUESTS.slice(-25, -23));
   assert.deepEqual(
     rows.map((r) => ({ url: r.url, method: r.method, network: r.network, payTo: r.payTo, amountUnits: r.amountUnits, sendDeclaredQuery: r.sendDeclaredQuery })),
     [
@@ -1556,7 +1571,7 @@ test("Legible Check の 2 行は交換の申し出で、Celo・0.02 USDC・書�
 
 test("402.com.tr の測り直しは、申し込みの例に出た口を Base で1回・0.002 USDC", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  assert.deepEqual(SELLER_RETEST_REQUESTS.at(-10), {
+  assert.deepEqual(SELLER_RETEST_REQUESTS.at(-23), {
     id: "402comtr-2026-12-25-base-block",
     requestedOn: "2026-12-25",
     sellerDomain: "402.com.tr",
@@ -1571,7 +1586,7 @@ test("402.com.tr の測り直しは、申し込みの例に出た口を Base で
 
 test("測り直し 2026-12-26: Tideglass と Routebench を Base で1回ずつ・計 0.04 USDC・申し込みの URL と本文のまま", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  const rows = SELLER_RETEST_REQUESTS.slice(-9, -7);
+  const rows = SELLER_RETEST_REQUESTS.slice(-22, -20);
   const common = { requestedOn: "2026-12-26", network: "eip155:8453", expiresOn: "2027-01-26" };
   assert.deepEqual(rows, [
     {
@@ -1603,7 +1618,7 @@ test("測り直し 2026-12-26: Tideglass と Routebench を Base で1回ずつ�
 
 test("測り直し 2026-12-27: Tensorust を Base で1回・0.05 USDC・申し込みの URL のまま（引数なし）", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  assert.deepEqual(SELLER_RETEST_REQUESTS.at(-7), {
+  assert.deepEqual(SELLER_RETEST_REQUESTS.at(-20), {
     id: "tensorust-2026-12-27-rate-move",
     requestedOn: "2026-12-27",
     sellerDomain: "prices.tensorust.com",
@@ -1620,7 +1635,7 @@ test("測り直し 2026-12-27: Tensorust を Base で1回・0.05 USDC・申し�
 
 test("測り直し 2026-12-28: Tensorust をもう1回と ReceiptScope を1回・合計 0.06 USDC・申し込みの URL のまま", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  const rows = SELLER_RETEST_REQUESTS.slice(-6, -4);
+  const rows = SELLER_RETEST_REQUESTS.slice(-19, -17);
   const common = {
     requestedOn: "2026-12-28",
     method: "GET",
@@ -1653,7 +1668,7 @@ test("測り直し 2026-12-28: Tensorust をもう1回と ReceiptScope を1回�
 test("Celo 2026-12-30: four purchases vet402 chose, one each, 0.1115 USDC in total", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const { isAddress } = await import("viem");
-  const rows = SELLER_RETEST_REQUESTS.slice(-4);
+  const rows = SELLER_RETEST_REQUESTS.slice(-17, -13);
   const common = { requestedBy: "vet402", requestedOn: "2026-12-30", network: "eip155:42220", expiresOn: "2027-01-06" };
   const get = { ...common, method: "GET", sendDeclaredQuery: false };
   assert.deepEqual(rows, [
@@ -1697,4 +1712,53 @@ test("Celo 2026-12-30: four purchases vet402 chose, one each, 0.1115 USDC in tot
     assert.ok(isAddress(r.payTo), r.id);
   }
   assert.equal(rows.reduce((n, r) => n + BigInt(r.amountUnits!), 0n), 111_500n);
+});
+
+test("測り直し 2026-12-29: Hurdlerz を1本と x402-bazaar-rank を12本・Base で1回ずつ・上限の合計 0.069453 USDC", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
+  const { isAddress } = await import("viem");
+  const rows = SELLER_RETEST_REQUESTS.slice(-13);
+  const common = { requestedOn: "2026-12-29", method: "GET", network: "eip155:8453", expiresOn: "2027-01-29" };
+  const host = "x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev";
+  const rank = (id: string, path: string, amountUnits: string) => ({
+    ...common,
+    id: `bazaar-rank-2026-12-29-${id}`,
+    sellerDomain: host,
+    url: `https://${host}${path}`,
+    payTo: "0xECa891e34b3E5873181Fb779672564E198C55354",
+    amountUnits,
+  });
+  assert.deepEqual(rows, [
+    {
+      ...common,
+      id: "hurdlerz-2026-12-29-route",
+      sellerDomain: "hurdlerz-route.worker.beacon.host",
+      url: "https://hurdlerz-route.worker.beacon.host/v1/route",
+      payTo: "0xeA7b6D643Fd3F7883936076F99938e23AC0406F6",
+      amountUnits: "50000",
+      sendDeclaredQuery: false,
+    },
+    rank("evm-block", "/evm/block", "1000"),
+    rank("company-lei", "/company/lei", "1959"),
+    rank("csv-to-json", "/x402/v2/csv-to-json", "1500"),
+    rank("iban-validate", "/x402/v2/iban-validate", "1000"),
+    rank("package-risk", "/package/risk", "2994"),
+    rank("meta-extract", "/x402/meta-extract", "2000"),
+    rank("time", "/time", "1000"),
+    rank("gas-oracle", "/v1/gas-oracle", "2000"),
+    rank("geocode", "/v1/geocode", "2000"),
+    rank("npm-package-info", "/x402/npm-package-info", "1500"),
+    rank("weather", "/weather", "1000"),
+    rank("currency-convert", "/x402/currency-convert", "1500"),
+  ]);
+  for (const r of rows) {
+    assert.equal(new URL(r.url).hostname, r.sellerDomain);
+    assert.ok(isAddress(r.payTo), r.id);
+    assert.equal(sellerRequestGateOf(r).requestedBy, "seller");
+  }
+  // 2件の合計は 0.07 USDC まで。実際に掛かる上限（gate）の合計で確かめる。
+  const caps = rows.reduce((n, r) => n + sellerRequestGateOf(r).maxAmountUnits, 0n);
+  assert.equal(caps, 69_453n);
+  assert.ok(caps <= 70_000n);
 });

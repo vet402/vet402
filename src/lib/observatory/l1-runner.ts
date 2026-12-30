@@ -291,6 +291,7 @@ import {
   L1_BODY_OVER_CAP_REASON,
   L1_PAID_BODY_CAP_BYTES,
   binaryMediaTypeFromCatalog,
+  catalogRequiredMarks,
   checkL2Detailed as checkL2DetailedImpl,
   checkL2WithBinaryDeclaration,
   legacyL2SchemaOf,
@@ -5466,6 +5467,38 @@ function declaredQueryEnabled(network: string): boolean {
 /** node:test の下の既定。差し替えないテストは Arkiv も Arc も読まない。 */
 const skipArkivRulingUnderTest: ArkivRulingCheck = async () => ({ action: "allow", reason: "disabled" });
 
+type PurchaseOneResult = Awaited<ReturnType<typeof purchaseOne>>;
+
+/** 1 つの 402 から選んだ、署名する条件（purchaseOne の termsFromChallenge の答え）。 */
+export type ChallengeTerms = {
+  kind: "terms";
+  challenge: { x402Version: 1 | 2; accepts: unknown[] };
+  mppChallenges: Awaited<ReturnType<typeof parseMppChallengesFromHeaders>>["challenges"];
+  isArcGateway: boolean;
+  hederaTinybars: bigint | null;
+  ledger: ReturnType<typeof buildLedgerPayment>;
+} & Pick<
+  Extract<ReturnType<typeof precheckPurchaseAccept>, { kind: "selected" }>,
+  "isXrpl" | "isStellar" | "accept" | "xrplLaneRefusal" | "stellarLaneRefusal" | "mppSelection" | "stellarSelection"
+>;
+
+/** 額のほかに、払う相手・資産・網・払い方が 2 つの 402 で同じか。額は呼び手が新しい額で全部の関所を通す。 */
+export function sameTermsExceptAmount(a: ChallengeTerms, b: ChallengeTerms): boolean {
+  return (
+    normalizedPayTo(a.accept.payTo) === normalizedPayTo(b.accept.payTo) &&
+    a.ledger.ledgerNetwork === b.ledger.ledgerNetwork &&
+    a.ledger.ledgerAsset.toLowerCase() === b.ledger.ledgerAsset.toLowerCase() &&
+    a.ledger.payerChain === b.ledger.payerChain &&
+    a.isArcGateway === b.isArcGateway
+  );
+}
+
+/** フラグメントは送られないので、要求が同じかを比べる前に落とす。 */
+function urlOnTheWire(url: string): string {
+  const hashAt = url.indexOf("#");
+  return hashAt === -1 ? url : url.slice(0, hashAt);
+}
+
 async function purchaseOne(input: {
   candidate: Candidate;
   /** selectAccept に先に選ばせる network（LANE_NETWORK・settled 済みは除く）。 */
@@ -5698,6 +5731,7 @@ async function purchaseOne(input: {
   const unpaidBody =
     candidate.sellerRequestUnpaid?.body ??
     (method === "POST" ? (operatorExample ?? paySkillsExample ?? "{}") : undefined);
+  const firstStartedAt = Date.now();
   const firstController = new AbortController();
   const firstTimer = setTimeout(() => firstController.abort(), timeoutMs);
   try {
@@ -5731,201 +5765,223 @@ async function purchaseOne(input: {
   } finally {
     clearTimeout(firstTimer);
   }
+  const firstElapsedMs = Date.now() - firstStartedAt;
 
   if (first.status !== 402) {
     await record({ status: "no_402", httpStatusPaid: null, rawResponseMeta: { phase: "unpaid", status: first.status } });
     return { kind: "skipped", settled: false, spent: 0n, skipReason: "no_402" };
   }
 
-  // MPP の challenge（Tempo）は WWW-Authenticate に載る。x402 の封筒は Tempo では読まない
-  // （x402 の accept に署名する経路が Tempo に向かって開かない）。
-  // 読むのは mppx の Challenge.deserializeList（2026-09-17 レビュー #5/#6）。mppx が読めない
-  // ヘッダは署名器も読めない＝ unsignable。**予約より前に**落とす（2026-09-04 監査 P1-2 と同じ規律。
-  // status の語彙は閉じているので no_eligible_accept に載せ、detail に unsignable を残す）。
-  const mppParsed = isTempo ? await parseMppChallengesFromHeaders(first.headers) : { challenges: [], error: null };
-  const mppChallenges = mppParsed.challenges;
-  const challenge = isTempo
-    ? mppChallenges.length > 0
-      ? { x402Version: 2 as const, accepts: [] as never[] }
-      : null
-    : parseChallenge({ bodyText: firstBody, headers: first.headers });
-  if (!challenge) {
-    await record({
-      status: "no_eligible_accept",
-      rawResponseMeta: {
-        phase: "unpaid",
-        note: isTempo ? (mppParsed.error ? "mppx could not deserialize the Payment challenge" : "no MPP Payment challenge") : "unparseable challenge",
-        ...(isTempo ? { protocol: "mpp", ...(mppParsed.error ? { detail: "unsignable", error: mppParsed.error } : {}) } : {}),
-      },
-    });
-    return { kind: "skipped", settled: false, spent: 0n, skipReason: "unparseable_challenge" };
-  }
-
-  if (candidate.sellerRequest) {
-    const gate = validateSellerRequest402(challenge, candidate.sellerRequest);
-    if (!gate.ok) {
+  // 受け取った 402（first / firstBody）から、署名する条件を選んで台帳の額まで決める。上限・宛先・資産・網の照合と行の記録は全部この中。
+  // 買う要求と同じ要求で 402 を読み直した時も、同じ関数をもう一度通す（2026-12-29）。
+  const startPayerLabel = payerLabel;
+  let blindPayerLabel: string | null = null;
+  const termsFromChallenge = async (): Promise<ChallengeTerms | PurchaseOneResult> => {
+    // MPP の challenge（Tempo）は WWW-Authenticate に載る。x402 の封筒は Tempo では読まない
+    // （x402 の accept に署名する経路が Tempo に向かって開かない）。
+    // 読むのは mppx の Challenge.deserializeList（2026-09-17 レビュー #5/#6）。mppx が読めない
+    // ヘッダは署名器も読めない＝ unsignable。**予約より前に**落とす（2026-09-04 監査 P1-2 と同じ規律。
+    // status の語彙は閉じているので no_eligible_accept に載せ、detail に unsignable を残す）。
+    const mppParsed = isTempo ? await parseMppChallengesFromHeaders(first.headers) : { challenges: [], error: null };
+    const mppChallenges = mppParsed.challenges;
+    const challenge = isTempo
+      ? mppChallenges.length > 0
+        ? { x402Version: 2 as const, accepts: [] as never[] }
+        : null
+      : parseChallenge({ bodyText: firstBody, headers: first.headers });
+    if (!challenge) {
       await record({
         status: "no_eligible_accept",
-        rawResponseMeta: tagMeta({
+        rawResponseMeta: {
           phase: "unpaid",
-          reason: gate.reason,
-          ...(gate.detail ?? {}),
-        }),
+          note: isTempo ? (mppParsed.error ? "mppx could not deserialize the Payment challenge" : "no MPP Payment challenge") : "unparseable challenge",
+          ...(isTempo ? { protocol: "mpp", ...(mppParsed.error ? { detail: "unsignable", error: mppParsed.error } : {}) } : {}),
+        },
       });
-      return { kind: "skipped", settled: false, spent: 0n, skipReason: `seller_request_${gate.reason}` };
+      return { kind: "skipped", settled: false, spent: 0n, skipReason: "unparseable_challenge" };
     }
-    if (method === "POST" && candidate.sellerRequestUnpaid?.body) {
-      const declared = declaredRequestBody({ bodyText: firstBody, headers: first.headers });
-      // キーの順番だけ違う JSON は同じ本文（sellerRequestBodiesEqual）。送る本文は下の paidRequestBody で依頼の body のまま。
-      const sellerBodyMismatch =
-        declared?.source === "declared" && !sellerRequestBodiesEqual(candidate.sellerRequestUnpaid.body, declared.body);
-      if (sellerBodyMismatch) {
+
+    if (candidate.sellerRequest) {
+      const gate = validateSellerRequest402(challenge, candidate.sellerRequest);
+      if (!gate.ok) {
         await record({
           status: "no_eligible_accept",
           rawResponseMeta: tagMeta({
             phase: "unpaid",
-            reason: "seller_request_body_mismatch",
-            expectedBody: candidate.sellerRequestUnpaid.body,
-            declaredBody: declared?.body ?? null,
+            reason: gate.reason,
+            ...(gate.detail ?? {}),
           }),
         });
-        return { kind: "skipped", settled: false, spent: 0n, skipReason: "seller_request_body_mismatch" };
+        return { kind: "skipped", settled: false, spent: 0n, skipReason: `seller_request_${gate.reason}` };
+      }
+      if (method === "POST" && candidate.sellerRequestUnpaid?.body) {
+        const declared = declaredRequestBody({ bodyText: firstBody, headers: first.headers });
+        // キーの順番だけ違う JSON は同じ本文（sellerRequestBodiesEqual）。送る本文は下の paidRequestBody で依頼の body のまま。
+        const sellerBodyMismatch =
+          declared?.source === "declared" && !sellerRequestBodiesEqual(candidate.sellerRequestUnpaid.body, declared.body);
+        if (sellerBodyMismatch) {
+          await record({
+            status: "no_eligible_accept",
+            rawResponseMeta: tagMeta({
+              phase: "unpaid",
+              reason: "seller_request_body_mismatch",
+              expectedBody: candidate.sellerRequestUnpaid.body,
+              declaredBody: declared?.body ?? null,
+            }),
+          });
+          return { kind: "skipped", settled: false, spent: 0n, skipReason: "seller_request_body_mismatch" };
+        }
       }
     }
-  }
 
-  // 署名する accept は依頼の network だけ（レーンの優先や壁の並びで別のチェーンに払わない）。
-  const challengeForSelect = candidate.sellerRequest
-    ? { ...challenge, accepts: sellerRequestAccepts(challenge.accepts, candidate.sellerRequest) }
-    : challenge;
+    // 署名する accept は依頼の network だけ（レーンの優先や壁の並びで別のチェーンに払わない）。
+    const challengeForSelect = candidate.sellerRequest
+      ? { ...challenge, accepts: sellerRequestAccepts(challenge.accepts, candidate.sellerRequest) }
+      : challenge;
 
-  const picked = precheckPurchaseAccept({
-    x402Version: challenge.x402Version,
-    selectAccepts: challengeForSelect.accepts,
-    recordedAccepts: challenge.accepts,
-    priceAmount: candidate.priceAmount,
-    priceAsset: candidate.priceAsset ?? null,
-    payTo: candidate.payTo,
-    network: candidate.network,
-    tierAggMaxUnits: candidate.tierAggMaxUnits,
-    pinnedNetwork: candidate.pinnedNetwork,
-    xrplDeclaredPayTos: candidate.xrplDeclaredPayTos,
-    stellarDeclaredPayTos: candidate.stellarDeclaredPayTos,
-    gatewayDeclaredPayTos: candidate.gatewayDeclaredPayTos,
-    arcDeclaredPayTos: candidate.arcDeclaredPayTos,
-    celoDeclaredPayTos: candidate.celoDeclaredPayTos,
-    bnbDeclaredPayTos: candidate.bnbDeclaredPayTos,
-    arbitrumDeclaredPayTos: candidate.arbitrumDeclaredPayTos,
-    avalancheDeclaredPayTos: candidate.avalancheDeclaredPayTos,
-    preferNetworks,
-    xrplLanePreferred,
-    stellarLanePreferred,
-    arcGatewayPreferred,
-    isXrplPrimary,
-    isStellarPrimary,
-    isSolana,
-    isTempo,
-    isHedera,
-    hederaNetwork,
-    isXrpl,
-    isStellar,
-    payerLabel,
-    xrplReady: Boolean(xrplPayer && xrplWallet),
-    xrplClassicAddress: xrplWallet ? xrplWallet.classicAddress : null,
-    selectXrplSecondaryAccept: xrplPayer ? xrplPayer.selectXrplSecondaryAccept : null,
-    selectXrplAccept: xrplPayer ? xrplPayer.selectXrplAccept : null,
-    stellarReady: Boolean(stellarPayer && stellarAddress),
-    stellarAddress,
-    selectStellarAccept: stellarPayer ? stellarPayer.selectStellarAccept : null,
-    solanaPayerAddress: isSolana && solanaKeypair ? solanaKeypair.publicKey.toBase58() : null,
-    mppChallenges,
-  });
-  isXrpl = picked.isXrpl;
-  isStellar = picked.isStellar;
-  payerLabel = picked.payerLabel;
-  if (picked.kind === "tier_agg_lane_cap") {
-    return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "tier_agg_lane_cap" };
-  }
-  if (picked.kind === "gateway_refused") {
-    await record({
-      status: picked.status,
-      rawResponseMeta: tagMeta(picked.meta),
+    const picked = precheckPurchaseAccept({
+      x402Version: challenge.x402Version,
+      selectAccepts: challengeForSelect.accepts,
+      recordedAccepts: challenge.accepts,
+      priceAmount: candidate.priceAmount,
+      priceAsset: candidate.priceAsset ?? null,
+      payTo: candidate.payTo,
+      network: candidate.network,
+      tierAggMaxUnits: candidate.tierAggMaxUnits,
+      pinnedNetwork: candidate.pinnedNetwork,
+      xrplDeclaredPayTos: candidate.xrplDeclaredPayTos,
+      stellarDeclaredPayTos: candidate.stellarDeclaredPayTos,
+      gatewayDeclaredPayTos: candidate.gatewayDeclaredPayTos,
+      arcDeclaredPayTos: candidate.arcDeclaredPayTos,
+      celoDeclaredPayTos: candidate.celoDeclaredPayTos,
+      bnbDeclaredPayTos: candidate.bnbDeclaredPayTos,
+      arbitrumDeclaredPayTos: candidate.arbitrumDeclaredPayTos,
+      avalancheDeclaredPayTos: candidate.avalancheDeclaredPayTos,
+      preferNetworks,
+      xrplLanePreferred,
+      stellarLanePreferred,
+      arcGatewayPreferred,
+      isXrplPrimary,
+      isStellarPrimary,
+      isSolana,
+      isTempo,
+      isHedera,
+      hederaNetwork,
+      isXrpl: isXrplPrimary,
+      isStellar: isStellarPrimary,
+      payerLabel: startPayerLabel,
+      xrplReady: Boolean(xrplPayer && xrplWallet),
+      xrplClassicAddress: xrplWallet ? xrplWallet.classicAddress : null,
+      selectXrplSecondaryAccept: xrplPayer ? xrplPayer.selectXrplSecondaryAccept : null,
+      selectXrplAccept: xrplPayer ? xrplPayer.selectXrplAccept : null,
+      stellarReady: Boolean(stellarPayer && stellarAddress),
+      stellarAddress,
+      selectStellarAccept: stellarPayer ? stellarPayer.selectStellarAccept : null,
+      solanaPayerAddress: isSolana && solanaKeypair ? solanaKeypair.publicKey.toBase58() : null,
+      mppChallenges,
     });
-    return { kind: "skipped", settled: false, spent: 0n, skipReason: picked.skipReason };
-  }
-  if (picked.isArcGateway) isArcGateway = true;
-  if (picked.kind === "pinned_network_not_selected") {
-    return { kind: "skipped", settled: false, spent: 0n, skipReason: "pinned_network_not_selected" };
-  }
-  if (picked.kind === "no_accept") {
-    await record({
-      status: picked.status,
-      rawResponseMeta: picked.meta,
+    const railIsXrpl = picked.isXrpl;
+    const railIsStellar = picked.isStellar;
+    payerLabel = blindPayerLabel ?? picked.payerLabel;
+    if (picked.kind === "tier_agg_lane_cap") {
+      return { kind: "budget_denied", settled: false, spent: 0n, skipReason: "tier_agg_lane_cap" };
+    }
+    if (picked.kind === "gateway_refused") {
+      await record({
+        status: picked.status,
+        rawResponseMeta: tagMeta(picked.meta),
+      });
+      return { kind: "skipped", settled: false, spent: 0n, skipReason: picked.skipReason };
+    }
+    if (picked.kind === "pinned_network_not_selected") {
+      return { kind: "skipped", settled: false, spent: 0n, skipReason: "pinned_network_not_selected" };
+    }
+    if (picked.kind === "no_accept") {
+      await record({
+        status: picked.status,
+        rawResponseMeta: picked.meta,
+      });
+      return { kind: "skipped", settled: false, spent: 0n, skipReason: picked.skipReason };
+    }
+    const accept = picked.accept;
+    const selection = picked.selection;
+    const xrplLaneRefusal = picked.xrplLaneRefusal;
+    const stellarLaneRefusal = picked.stellarLaneRefusal;
+    const mppSelection = picked.mppSelection;
+    const stellarSelection = picked.stellarSelection;
+    const hederaSelection = picked.hederaSelection;
+    // XRPL の IOU は "0.01" のような単位の 10 進文字列（selectXrplAccept が 6 桁 units に落とす）。
+    // EVM / Solana は基本単位の整数文字列。台帳（amount_units / spent_units）は常に 6 桁 units。
+    // Hedera（2026-11-27）: 壁の額は tinybar。台帳の 6 桁へは Hedera ネットワークの為替で切り上げる。為替は予約より前に
+    // 読む（Solana の blockhash と同じ理由: 予約の後の外部 I/O の失敗で「署名した＝数えた」を崩さない）。読めなければ
+    // 行を書かずにレーンを閉じる（我々の側の故障を売り手の行にしない）。
+    let hederaRate: HederaExchangeRate | null = null;
+    const hederaTinybars: bigint | null = isHedera && hederaSelection?.accept ? hederaSelection.tinybars : null;
+    if (isHedera) {
+      try {
+        hederaRate = await readHederaRate(hederaNetwork);
+      } catch (error) {
+        logServerErrorSafe("observatory.l1.hedera_rate", redactedError(error));
+        return { kind: "hedera_lane_unavailable", settled: false, spent: 0n, skipReason: "hedera_rate_unavailable" };
+      }
+      if (hederaTinybars === null) {
+        return { kind: "hedera_lane_unavailable", settled: false, spent: 0n, skipReason: "hedera_selection_lost" };
+      }
+      // 合計の上限（5 HBAR・2026-11-27 オーナー承認）。行は書かない（売り手の落ち度ではない）。レーンを閉じる。
+      if (wouldExceedHederaTotalCap(hederaTotal.spent(), hederaTinybars)) {
+        return { kind: "hedera_lane_unavailable", settled: false, spent: 0n, skipReason: "hedera_total_cap" };
+      }
+    }
+    // 額・台帳の network / asset・残高の chain。予約の DB 読み（resolveBlindPurchasePlan）より前。payTo は変えない。
+    const ledger = buildLedgerPayment({
+      isHedera,
+      isXrpl: railIsXrpl,
+      isStellar: railIsStellar,
+      isTempo,
+      isSolana,
+      hederaRate,
+      hederaTinybars,
+      selection,
+      accept,
+      stellarUsdcClassic: STELLAR_USDC_CLASSIC,
+      stellarUsdcSac: STELLAR_USDC_SAC,
     });
-    return { kind: "skipped", settled: false, spent: 0n, skipReason: picked.skipReason };
-  }
-  const accept = picked.accept;
-  const selection = picked.selection;
-  const xrplLaneRefusal = picked.xrplLaneRefusal;
-  const stellarLaneRefusal = picked.stellarLaneRefusal;
-  const mppSelection = picked.mppSelection;
-  const stellarSelection = picked.stellarSelection;
-  const hederaSelection = picked.hederaSelection;
-  // XRPL の IOU は "0.01" のような単位の 10 進文字列（selectXrplAccept が 6 桁 units に落とす）。
-  // EVM / Solana は基本単位の整数文字列。台帳（amount_units / spent_units）は常に 6 桁 units。
-  // Hedera（2026-11-27）: 壁の額は tinybar。台帳の 6 桁へは Hedera ネットワークの為替で切り上げる。為替は予約より前に
-  // 読む（Solana の blockhash と同じ理由: 予約の後の外部 I/O の失敗で「署名した＝数えた」を崩さない）。読めなければ
-  // 行を書かずにレーンを閉じる（我々の側の故障を売り手の行にしない）。
-  let hederaRate: HederaExchangeRate | null = null;
-  const hederaTinybars: bigint | null = isHedera && hederaSelection?.accept ? hederaSelection.tinybars : null;
-  if (isHedera) {
-    try {
-      hederaRate = await readHederaRate(hederaNetwork);
-    } catch (error) {
-      logServerErrorSafe("observatory.l1.hedera_rate", redactedError(error));
-      return { kind: "hedera_lane_unavailable", settled: false, spent: 0n, skipReason: "hedera_rate_unavailable" };
-    }
-    if (hederaTinybars === null) {
-      return { kind: "hedera_lane_unavailable", settled: false, spent: 0n, skipReason: "hedera_selection_lost" };
-    }
-    // 合計の上限（5 HBAR・2026-11-27 オーナー承認）。行は書かない（売り手の落ち度ではない）。レーンを閉じる。
-    if (wouldExceedHederaTotalCap(hederaTotal.spent(), hederaTinybars)) {
-      return { kind: "hedera_lane_unavailable", settled: false, spent: 0n, skipReason: "hedera_total_cap" };
-    }
-  }
-  // 額・台帳の network / asset・残高の chain。予約の DB 読み（resolveBlindPurchasePlan）より前。payTo は変えない。
-  const {
-    amount,
-    amountUnitsText,
-    hederaMeta,
-    ledgerNetwork,
-    ledgerAsset,
-    payerChain,
-  } = buildLedgerPayment({
-    isHedera,
-    isXrpl,
-    isStellar,
-    isTempo,
-    isSolana,
-    hederaRate,
-    hederaTinybars,
-    selection,
-    accept,
-    stellarUsdcClassic: STELLAR_USDC_CLASSIC,
-    stellarUsdcSac: STELLAR_USDC_SAC,
-  });
+    const read: ChallengeTerms = {
+      kind: "terms",
+      challenge,
+      mppChallenges,
+      isXrpl: railIsXrpl,
+      isStellar: railIsStellar,
+      isArcGateway: picked.isArcGateway,
+      accept,
+      xrplLaneRefusal,
+      stellarLaneRefusal,
+      mppSelection,
+      stellarSelection,
+      hederaTinybars,
+      ledger,
+    };
+    return read;
+  };
+  const firstTerms = await termsFromChallenge();
+  if (firstTerms.kind !== "terms") return firstTerms;
+  let terms: ChallengeTerms = firstTerms;
+  isXrpl = terms.isXrpl;
+  isStellar = terms.isStellar;
+  isArcGateway = terms.isArcGateway;
   const blindPlan = blindSampleAllowed
     ? await resolveBlindPurchasePlan({
         db,
         endpointId: candidate.id,
         defaultAccount: account,
-        acceptNetwork: ledgerNetwork,
+        acceptNetwork: terms.ledger.ledgerNetwork,
         sampleEntropy: blindSampleEntropy,
       })
     : { blind: false as const };
   if (blindPlan.blind) {
     signAccount = blindPlan.signAccount;
     payerLabel = blindPlan.payerLabel;
+    blindPayerLabel = blindPlan.payerLabel;
     httpUserAgent = blindPlan.userAgent;
     requestUserAgentKind = "blind";
     blindRowExtras = { blindUntil: blindPlan.blindUntil, blindSalt: blindPlan.blindSalt };
@@ -5979,7 +6035,7 @@ async function purchaseOne(input: {
   // 封筒の resource.url と同じ）。行には "refused"（宣言は在ったが使わなかった）を残し、ハッシュは付けない。
   // 宣言が無い・規則で使えない（empty / refused）ときは従来の結果のまま。欄の無い行と目録の行は従来と 1 バイトも同じ。
   const declaredPaidRequestUrl: { url: string; source: RequestQuerySource; query: string | null } | null =
-    declaredQueryEnabled(accept.network) && !isTempo
+    declaredQueryEnabled(terms.accept.network) && !isTempo
       ? declaredRequestUrl({ resourceUrl: candidate.resourceUrl, bodyText: firstBody, headers: first.headers })
       : null;
   const declaredQueryOptedOut =
@@ -5987,6 +6043,69 @@ async function purchaseOne(input: {
   const paidRequestUrl: { url: string; source: RequestQuerySource; query: string | null } | null = declaredQueryOptedOut
     ? { url: candidate.resourceUrl, source: "refused", query: null }
     : declaredPaidRequestUrl;
+
+  // 買う要求と同じ要求で 402 を読む（2026-12-29）。最初の無払いの要求と、これから払う要求の URL か本文が違えば（見出しは同じ）、
+  // 払う要求そのものを支払いの見出しなしで 1 回だけ送り、返った 402 に払う。同じなら送らない（1 回の購入で無払いの要求は最大 2 本）。
+  // 読み直した 402 は termsFromChallenge をもう一度通し、この後の枠・予算・残高・予約は全部、読み直した額で掛かる。
+  // 受取先・資産・網・払い方が変わっていれば署名しない。待ちは 2 本の合計で timeoutMs（1 件の最悪の時間を延ばさない）。
+  const paidUrlSent = paidRequestUrl?.url ?? candidate.resourceUrl;
+  const paidBodySent = method === "POST" ? paidRequestBody?.body : undefined;
+  // 読み直しと支払い付きの要求の見出しは、ここで作る（違うのは支払いの見出しだけ）。
+  const paidRequestHeaders = (payment?: { headerName: string; headerValue: string }): Record<string, string> => ({
+    accept: "application/json",
+    "user-agent": httpUserAgent,
+    ...(isTempo ? { "accept-payment": "tempo/charge" } : {}),
+    ...(payment ? { [payment.headerName]: payment.headerValue } : {}),
+    ...(method === "POST" ? { "content-type": "application/json" } : {}),
+  });
+  const paidFetchOptions: SafeFetchCallOptions = {
+    // 2026-09-29 監査 5 周目: 資格情報を載せた要求を http のホップへ運ばない（転送先も含めて）。
+    httpsOnly: true,
+    // 2026-09-17（Issue #29 独立検証）: 宣言本文は売り手のオリジンから出さない。別オリジンへ
+    // 本文を運ぶ転送には従わず 3xx をそのまま記録する（safe-fetch.ts の crossOriginBody）。
+    // `{}` の要求は従来どおり。
+    ...(paidRequestBody?.source === "declared" ||
+    paidRequestBody?.source === "operator_example" ||
+    paidRequestBody?.source === "pay_skills_example"
+      ? { crossOriginBody: "refuse" as const }
+      : {}),
+  };
+  const paidRequestDiffers =
+    urlOnTheWire(paidUrlSent) !== urlOnTheWire(unpaidUrl) || paidBodySent !== unpaidBody;
+  const readTermsOnPaidRequest = async (before: ChallengeTerms): Promise<ChallengeTerms | PurchaseOneResult> => {
+    // 行は request_error（vet402 の側）。売り手についての測定にしない。
+    const recordUnread = async (reason: string, detail: Record<string, unknown>): Promise<PurchaseOneResult> => {
+      await record({ status: "request_error", rawResponseMeta: { phase: "unpaid_same_request", reason, ...detail } });
+      return { kind: "skipped", settled: false, spent: 0n, skipReason: reason };
+    };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(0, timeoutMs - firstElapsedMs));
+    try {
+      first = await fetchImpl(
+        paidUrlSent,
+        {
+          method,
+          signal: controller.signal,
+          redirect: "follow",
+          headers: paidRequestHeaders(),
+          ...(paidBodySent !== undefined ? { body: paidBodySent } : {}),
+        },
+        paidFetchOptions,
+      );
+      firstBody = await readBodyCapped(first, 16_000);
+    } catch (error) {
+      return recordUnread("paid_request_unpaid_error", {
+        ...(error instanceof UnsafeTargetError ? { unsafeTarget: error.reason } : {}),
+        error: String(error).slice(0, 300),
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (first.status !== 402) return recordUnread("paid_request_no_402", { status: first.status });
+    const reread = await termsFromChallenge();
+    if (reread.kind === "terms" && !sameTermsExceptAmount(before, reread)) return recordUnread("paid_request_terms_changed", {});
+    return reread;
+  };
 
   // 必須の入力が送れない出品は、予約と署名の前に買わない（2026-12-16）。retest を含む全列に同じ判定。
   const challengeDoc = challengeDocumentFrom402({ bodyText: firstBody, headers: first.headers });
@@ -6010,6 +6129,25 @@ async function purchaseOne(input: {
         : "required_input_unfilled";
     return { kind: "skipped", settled: false, spent: 0n, skipReason, requiredInputSkip };
   }
+
+  // 買う要求と同じ要求で読んだ 402 の条件に差し替える（違わなければ送らない）。
+  if (paidRequestDiffers) {
+    const reread = await readTermsOnPaidRequest(terms);
+    if (reread.kind !== "terms") return reread;
+    terms = reread;
+  }
+  const { challenge, mppChallenges, accept, xrplLaneRefusal, stellarLaneRefusal, mppSelection, stellarSelection, hederaTinybars } = terms;
+  const { amount, amountUnitsText, hederaMeta, ledgerNetwork, ledgerAsset, payerChain } = terms.ledger;
+  // 読み直した 402 の resource.url は、払う要求の URL を指す。EVM・Solana・Gateway は従来どおり各自の組み立てで返す。
+  // XRPL・Stellar・Hedera は、読み直した時だけ EVM と同じ規則で返す（読み直さない購入の封筒は変えない）。
+  const rereadResource =
+    paidRequestDiffers && (isXrpl || isStellar || isHedera)
+      ? evmV2PaymentSignatureResource({
+          resourceUrl: candidate.resourceUrl,
+          sellerResource: gatewaySellerResource({ bodyText: firstBody, headers: first.headers }),
+        })
+      : undefined;
+  const rereadResourceExtra = rereadResource ? { resource: rereadResource } : {};
 
   // 買い直しの枠（2026-11-29・l1-refresh.ts）: 402 の額がこの回の枠の残りを超えるなら、署名しない・行も書かない。
   // 共有の日次枠の内側のさらに狭い上限（下の checkL1Budget と reserveSpend はそのまま掛かる）。
@@ -6514,6 +6652,7 @@ async function purchaseOne(input: {
         // payload は { signedTxBlob, invoiceId }（2026-09-19）: t54 の facilitator は invoiceId が無いと invalid_payload で断る。
         payload: xrplPayer!.xrplPaymentPayload(accept, signed.signedTxBlob),
         resourceUrl: candidate.resourceUrl,
+        ...rereadResourceExtra,
       });
     } else if (isStellar) {
       // 予約の後・有料の要求の前。署名前に落ちたら署名は売り手に届いていないので、secondary は予約を消して
@@ -6583,6 +6722,7 @@ async function purchaseOne(input: {
         accept,
         payload,
         resourceUrl: candidate.resourceUrl,
+        ...rereadResourceExtra,
       });
     } else if (isHedera) {
       // Hedera（2026-11-27）: 署名はローカル（送信は facilitator）。ここで落ちたら署名した取引は我々の外に出ていないので、
@@ -6607,6 +6747,7 @@ async function purchaseOne(input: {
         accept,
         payload: { transaction: payload.transaction },
         resourceUrl: candidate.resourceUrl,
+        ...rereadResourceExtra,
       });
     } else if (isArcGateway) {
       // BatchEvmScheme は署名するだけ（ブロードキャストしない）。payload が返る前の throw は金が動いていない。
@@ -6759,14 +6900,8 @@ async function purchaseOne(input: {
     // その事実をここで受け取る（最初の 1 回だけ）。下の status の判定で使う。
     let credentialStripped: { from: string; to: string } | null = null;
     // 2026-12-09: fetch に渡す URL とヘッダーをここで 1 回だけ作り、売り手が頼んだ測り直しの行には同じ物を記録する
-    // （seller-request-as-sent.ts・支払いのヘッダーは名前と値の照合で外す）。送る値は従来と同じ。
-    const paidUrlSent = paidRequestUrl?.url ?? candidate.resourceUrl;
-    const paidHeadersSent: Record<string, string> = {
-      accept: "application/json",
-      "user-agent": httpUserAgent,
-      [header.headerName]: header.headerValue,
-      ...(method === "POST" ? { "content-type": "application/json" } : {}),
-    };
+    // （seller-request-as-sent.ts・支払いのヘッダーは名前と値の照合で外す）。
+    const paidHeadersSent = paidRequestHeaders(header);
     const sellerAsSentMeta = sellerRequestAsSentMeta({
       sellerRequest: candidate.sellerRequest,
       userAgentKind: requestUserAgentKind,
@@ -6782,27 +6917,18 @@ async function purchaseOne(input: {
         signal: paidController.signal,
         redirect: "follow",
         headers: paidHeadersSent,
-        ...(paidRequestBody ? { body: paidRequestBody.body } : {}),
+        ...(paidBodySent !== undefined ? { body: paidBodySent } : {}),
       },
         {
+          ...paidFetchOptions,
           // 2026-09-19（横断監査 W1）: この要求が資格情報を載せるヘッダ名を gate へ宣言する。
           // x402 の 2 つ（X-PAYMENT / PAYMENT-SIGNATURE）は safe-fetch の固定名の表にあるが、
           // MPP（Tempo）のヘッダ名は**売り手の challenge** が決める（mppx の `header` パラメータ）
           // ので表に載せようがない。毎回この 1 本を渡し、別オリジンへの転送では必ず落とす。
           sensitiveHeaders: [header.headerName],
-          // 2026-09-29 監査 5 周目: 資格情報を載せた要求を http のホップへ運ばない（転送先も含めて）。
-          httpsOnly: true,
           onCredentialsStripped: (hop) => {
             credentialStripped ??= hop;
           },
-          // 2026-09-17（Issue #29 独立検証）: 宣言本文は売り手のオリジンから出さない。別オリジンへ
-          // 本文を運ぶ転送には従わず 3xx をそのまま記録する（safe-fetch.ts の crossOriginBody）。
-          // `{}` の要求は従来どおり。
-          ...(paidRequestBody?.source === "declared" ||
-          paidRequestBody?.source === "operator_example" ||
-          paidRequestBody?.source === "pay_skills_example"
-            ? { crossOriginBody: "refuse" as const }
-            : {}),
         },
       );
       // 2026-09-29（監査 6 周目・計器）: 上限を 16,000 バイトから L1_PAID_BODY_CAP_BYTES へ上げた。1 バイト余分に
@@ -6906,6 +7032,8 @@ async function purchaseOne(input: {
         reason: l2Schema === "no_declaration" && binaryOnly && d.status !== "match" ? d.reason : d.status === "mismatch" ? d.reason : l2Schema === "match" ? null : d.reason,
         ...declSrc,
         ...(d.binary ? { binary: d.binary } : {}),
+        // 目録は後から変わるので、照合した時の必須の印を残す（判定の missingKeysOnlyInExample が読む）。
+        ...(d.status === "mismatch" && d.missing.length > 0 ? { catalogRequired: catalogRequiredMarks(candidate.declaredSchema) } : {}),
       };
       if (liveOutputExample) {
         // 影は購入の記録を落とさない（点検 3 周目 低）。l2_schema は上の d のまま。
@@ -7118,6 +7246,9 @@ async function purchaseOne(input: {
       // 再計算の取り決め 5 条は declared-input.ts の DeclaredRequestUrl。文字列も 402 の宣言も保存しないので、
       // 出来るのは照合（2 行が同じ要求か・402 を取り直して同じ文字列になるか）まで。
       ...(paidRequestUrl ? { requestQuery: paidRequestUrl.source } : {}),
+      // 払った条件を、買う要求と同じ要求の 402 から読んだ行の印（2026-12-29）。宣言の本文が最初の要求と同じ（`{}` など）で読み直さなかった
+      // 行にも付ける。付けないと、resourceFromOtherRequestSql がこの日より後の行まで vet402 の側に置く。宣言を足さない行には付けない。
+      ...(paidRequestDiffers || paidRequestBody?.source === "declared" || paidRequestUrl?.source === "declared" ? { termsReadOnPaidRequest: true } : {}),
       ...(paidRequestUrl?.query != null
         ? { requestQuerySha256: createHash("sha256").update(paidRequestUrl.query, "utf8").digest("hex") }
         : {}),

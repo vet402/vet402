@@ -5,7 +5,8 @@
 // ============================================================
 import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { settlementPayerPublic } from "@/lib/observatory/blind";
+import { publicPurchaseVisible, settlementPayerPublic } from "@/lib/observatory/blind";
+import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { timedDbExecute } from "@/lib/db/miss-timing";
 import { canonicalUrl, payeeId as toPartyId, resourceId as toResourceId, SHA256_HEX_RE } from "@/lib/ids/canonical";
 import { SOLANA_MAINNET_CAIP2 } from "@/lib/observatory/sol402-payer";
@@ -607,6 +608,30 @@ export async function endpointsByPayee(payeeIdStr: string, limit = 200): Promise
 }
 
 /**
+ * vet402 がこの住所へ実際に払った掲載（公開してよい購入だけ）。402 の 2 番目より後の受取先は payee_id に無いので、住所だけでは引けなかった（2026-12-30）。
+ * raw_accepts の全部は探さない: 索引が無く、本番で 3.5 秒かかる（2026-12-30 の実測。購入の表は 0.01 秒）。
+ */
+export async function endpointsPaidAt(address: string, limit = 200): Promise<{ ref: EndpointRef; payee_id: string }[]> {
+  const db = getDb();
+  if (!db) return [];
+  const evm = address.startsWith("0x");
+  const paid = rowsOf<{ endpoint_id: string; network: string }>(
+    await timedDbExecute(() =>
+      db.execute(sql`
+        SELECT DISTINCT p.endpoint_id::text AS endpoint_id, p.network FROM x402_l1_purchases p
+        WHERE ${evm ? sql`lower(p.pay_to) = ${address.toLowerCase()}` : sql`p.pay_to = ${address}`}
+          AND p.status = 'settled' AND p.network IS NOT NULL AND ${sql.raw(publicPurchaseVisible("p"))}
+        LIMIT ${limit}`),
+    ),
+  );
+  if (paid.length === 0) return [];
+  const ids = sql.join([...new Set(paid.map((p) => p.endpoint_id))].map((id) => sql`${id}::uuid`), sql`, `);
+  const rows = rowsOf<EndpointRow>(await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE id IN (${ids}) ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST`)));
+  const refs = rows.map(toRef);
+  return refs.flatMap((ref) => paid.filter((p) => p.endpoint_id === ref.observatory_id).map((p) => ({ ref, payee_id: toPartyId(canonicalNetworkId(p.network), address) })));
+}
+
+/**
  * resource_key（host+path、小文字）に対する LIKE パターン: 同ホスト配下のパス・
  * サブドメイン配下のパス・サブドメインそのもの。host 内の `_` `%` `\` はリテラル
  * （2026-09-02 監査: 未エスケープで `a_b.example` が `axb.example` に一致していた）。
@@ -758,9 +783,18 @@ async function resolveRaw(q: string, opts: ResolveOpts): Promise<ResolveRaw> {
       const ids = query.value.startsWith("0x")
         ? [toPartyId("eip155:8453", query.value), toPartyId("eip155:137", query.value)]
         : [toPartyId(SOLANA_MAINNET_CAIP2, query.value)];
-      const lists = await Promise.all(ids.map((id) => endpointsByPayee(id)));
-      out.endpoints = lists.flat();
-      out.payees = ids.map((id, i) => ({ payee_id: id, endpoints: lists[i].length })).filter((p) => p.endpoints > 0);
+      const [paid, ...lists] = await Promise.all([endpointsPaidAt(query.value), ...ids.map((id) => endpointsByPayee(id))]);
+      // 目録の先頭の受取先で当たった物を先に、vet402 が払って分かった物を後に。同じ掲載は 1 回だけ。
+      const found = new Map<string, Set<string>>();
+      const refs = new Map<string, EndpointRef>();
+      const add = (payee: string, ref: EndpointRef) => {
+        found.set(payee, (found.get(payee) ?? new Set()).add(ref.observatory_id));
+        if (!refs.has(ref.observatory_id)) refs.set(ref.observatory_id, ref);
+      };
+      ids.forEach((id, i) => lists[i]!.forEach((ref) => add(id, ref)));
+      paid.forEach((p) => add(p.payee_id, p.ref));
+      out.endpoints = [...refs.values()];
+      out.payees = [...found].map(([payee_id, of]) => ({ payee_id, endpoints: of.size }));
       return { out };
     }
     case "payee_id": {

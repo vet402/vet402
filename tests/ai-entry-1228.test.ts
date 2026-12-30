@@ -142,6 +142,8 @@ test("/docs/sdk: 道具には sdk.md と同じ文字、ほかの相手は支払�
   }
   assert.equal(target(await go("/docs/sdk-program", "curl/8.7.1", "*/*")), "/docs/md/sdk-program");
   assert.equal((await go("/docs/sdk-program", PAGE_READERS[0]!, "*/*")).headers.get("location"), "https://vet402.com/docs/safe-pay");
+  assert.equal(target(await go("/docs/langchain-test", "curl/8.7.1", "*/*")), "/docs/md/langchain-test");
+  assert.equal((await go("/docs/langchain-test", PAGE_READERS[0]!, "*/*")).headers.get("location"), "https://vet402.com/docs/langchain");
   assert.equal(target(await go("/docs/python", "curl/8.7.1", "*/*")), "/docs/md/python");
   assert.equal((await go("/docs/python", PAGE_READERS[0]!, "*/*")).headers.get("location"), "https://vet402.com/docs/safe-pay");
 });

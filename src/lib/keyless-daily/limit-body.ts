@@ -3,6 +3,7 @@
 // 入口: keylessDailyLimitFields。
 // ============================================================
 import { SIGNUP_URL } from "@/lib/api/next-step";
+import { SITE_URL } from "@/lib/site-url";
 import { PRO_KEYLESS_PUBLIC_URL, proKeylessLimitClause } from "@/lib/billing/pro-usdc-copy";
 import { KEYLESS_DAILY_CHECK_LIMIT, KEYLESS_DAILY_CHECK_LIMIT_LABEL, KEYLESS_DAILY_MCP_LIMIT } from "./config";
 import { signupUrlWithLimitRef, type LimitRefSource } from "./limit-ref";
@@ -54,3 +55,22 @@ export function keylessDailyLimitFields(payable = false, refSource?: LimitRefSou
     pro_keyless_url: PRO_KEYLESS_PUBLIC_URL,
   };
 }
+
+/**
+ * MCP の上限の結果にだけ足す欄（2026-12-30）。日の枠を掛けない REST の口と、枠が戻る時刻。
+ * どの口に日の枠が無いかは gate.ts（keylessDailyHttpGate を呼ぶ route）が決め、tests/mcp-daily-limit-1230.test.ts が route の実物と照合する。
+ * HTTP の 402・429 の本文は PAYMENT-REQUIRED と 1 バイトも違えられないので、そちらには足さない。
+ */
+export function keylessDailyMcpWayOn(now: Date): { resets_at: string; no_daily_limit: { use: string; call: string }[] } {
+  return {
+    resets_at: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString(),
+    no_daily_limit: [
+      { use: "find a seller", call: `GET ${SITE_URL}/api/v1/find?q=weather` },
+      { use: "compare the 402 you hold", call: `POST ${SITE_URL}/api/v1/check/presign` },
+      { use: "check a payment you made", call: `POST ${SITE_URL}/api/v1/after-pay` },
+      { use: "check a seller over MCP", call: "check_x402_seller" },
+    ],
+  };
+}
+
+export const MCP_WAY_ON = "The count starts again at resets_at (00:00 UTC). no_daily_limit lists calls you can make now without a key. ";

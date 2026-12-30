@@ -17,7 +17,7 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
     "vet402 could not measure a valid HTTP 402 from this URL, and the code names the cause such as not_probed, tls or path_template.",
   l1_delivered:
     "vet402 recorded a non-empty 2xx other than 202 Accepted on a paid test within the 30 day window.",
-  l1_not_attempted: "vet402 has not signed a paid attempt against this URL.",
+  l1_not_attempted: "vet402 shows no paid attempt against this URL now.",
   l1_stale:
     "The last delivery vet402 recorded is older than 30 days or the last signed attempt falls outside the window.",
   l1_inconclusive:
@@ -54,11 +54,13 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
   l2_not_checked:
     "An output declaration exists for this URL but vet402 has not checked a delivered body against it.",
   l2_mismatch: "The latest delivered body did not match the output declaration for this URL.",
+  l2_example_mismatch:
+    "Each missing key comes from the output example of the seller's 402, and neither that 402 nor the catalog marks it as required.",
   l2_mismatch_unexplained:
     "A mismatch is on record without named missing keys, so vet402 cannot say what differed.",
   offer_drifting: "The price, asset, or payTo changed three or more times within 24 hours.",
   payto_changed_unverified:
-    "The payTo of this listing differs from the one vet402 saw before, and vet402 has no delivered purchase to the payTo in use now on that network.",
+    "The payTo of this listing differs from the one vet402 saw before, and vet402 shows no delivered purchase to the payTo in use now on that network.",
   payto_changed_declared:
     "The new payTo of this listing is a signed verified payee wallet, a registration not tied to this seller, so payto_changed_unverified stays.",
   wash_dominated:
