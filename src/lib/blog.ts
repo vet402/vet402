@@ -45,6 +45,8 @@ export type BlogPost = {
   dataset?: { name: string; url: string; retrievedAt: string };
   /** 頁を開くたびに読み直すデータ。読んだ時刻は本文が言う。 */
   liveDataset?: { name: string; url: string };
+  /** 本文が触れる外の頁。本文のリンクは自サイトだけにし、外の頁は本文の下の Sources にまとめる。 */
+  sources?: { label: string; url: string }[];
   /** 記事ごとの関連頁。無ければ既定の4頁を出す。 */
   related?: { href: string; label: string }[];
 };

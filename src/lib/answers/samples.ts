@@ -20,6 +20,21 @@ export const SELLER_SAMPLE = {
   priceUsd: "0.007",
 } as const;
 
+/**
+ * Settle Watch の記事（settle-watch.ts）の値。取り直しは scripts/settle-watch-refresh.ts。手で書き換えない。
+ * 頁の 1 of 1 と、住所が全部一致した事も台本が確かめる。違えば書かずに止まる。
+ */
+export const SETTLE_WATCH_SAMPLE = {
+  readAt: "2026-12-30T00:16Z",
+  /** delivery/sellers.json の全部の行と、30 日の支払いが 1 回の行。 */
+  feedRows: 2701,
+  oneAttemptRows: 2511,
+  /** settlewatch.com の api.exa.ai の頁の /contents の行。 */
+  lastDelivered: "2026-12-28",
+  /** 売り手が DNS か自分の site で受取先を公開していて、vet402 に 30 日の届いた購入がある host。 */
+  matchedHosts: 14,
+} as const;
+
 export const AFTER_PAY_SAMPLE = {
   checkedAt: "2026-12-28T17:02Z",
   network: "eip155:8453",

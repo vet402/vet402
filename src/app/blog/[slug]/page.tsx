@@ -189,6 +189,21 @@ export default async function BlogPostPage({
           </p>
         ) : null}
 
+        {post.sources ? (
+          <section className="mt-8 text-brand">
+            <h2 className="sec-head">Sources</h2>
+            <ul className="doc-p mt-4 list-disc pl-5">
+              {post.sources.map((s) => (
+                <li key={s.url}>
+                  <a href={s.url} className="doc-link inline-flex min-h-11 items-center">
+                    {s.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         {post.related ? (
           <p className="doc-p mt-8">
             Related reading:{" "}

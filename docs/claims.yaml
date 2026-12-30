@@ -3294,3 +3294,17 @@ claims:
     check: null
     why_unverifiable: "tests/approve-real-wallet.pg.test.ts の「a header with too little time left is never handed out」が、断った後の呼び直しと同時の2つの呼び出しで固定する"
     verified_at: 2026-12-23
+  - id: settle_watch_post_rate_of_one
+    surface: src/lib/answers/settle-watch.ts
+    quote: "A rate would turn one good call into 100%."
+    means: "1 件中 1 件を率で書くと 100% になる、という算数。届いた率の主張ではない"
+    check: null
+    why_unverifiable: "割り算の説明で、公開 GET が返す値ではない"
+    verified_at: 2026-12-30
+  - id: settle_watch_post_read_every_page
+    surface: src/lib/answers/settle-watch.ts
+    quote: "Read every page. Pass `next_cursor` back as `?cursor=` until it is null."
+    means: "delivery/sellers.json の読み方の指示。next_cursor が null になるまで読む"
+    check: null
+    why_unverifiable: "読む人への指示で、vet402 の主張ではない。scripts/settle-watch-refresh.ts が同じ読み方で全部の行を読み、total_rows と合わなければ止まる"
+    verified_at: 2026-12-30

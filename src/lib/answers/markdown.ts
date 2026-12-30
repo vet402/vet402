@@ -28,6 +28,8 @@ export function renderAnswerMarkdown(post: BlogPost, blocks: readonly AnswerBloc
     `# ${post.title}`,
     `Published ${post.publishedAt}. Updated ${post.updatedAt}.`,
     answerBlocksMarkdown(blocks),
+    ...(post.dataset ? [`Data: [${post.dataset.name}](${post.dataset.url}) (retrieved ${post.dataset.retrievedAt}, CC BY 4.0).`] : []),
+    ...(post.sources ? ["## Sources", post.sources.map((s) => `- [${s.label}](${s.url})`).join("\n")] : []),
     ...(related ? ["## Related reading", related] : []),
     `HTML: ${SITE_URL}/blog/${post.slug}`,
   ].join("\n\n");

@@ -22,7 +22,6 @@ export const HOME_ROADMAP_NEXT = [
   "See in one line why each search result was picked.",
   "Export your payments as a file for your accounts.",
   "When Protect returns a payment, buy from the next seller with what is left of the budget.",
-  "Set up the wallet, limits and your AI app with one line.",
   "Protect: proof that the answer came from the seller's own server (zkTLS).",
   "Protect: a second judge for backup, then higher limits.",
 ] as const;
