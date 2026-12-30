@@ -102,6 +102,7 @@ const PLAN = `vet402 setup
 This will:
   1. Create a wallet on this computer: ~/.vet402/wallet
   2. Set spending limits: $0.50 per payment, $2.00 per 24 hours
+     Allowed sellers: Any seller
   3. Add the server "vet402-wallet" to: Claude Code, Cursor
   4. Download the server from npm, start it once and read the balance from a public Base RPC. The RPC operator can see the address. Nothing is signed.
 The key stays on this computer. vet402 never receives it and cannot recover it.
@@ -121,6 +122,7 @@ Wallet ready.
   Address   ${a}
   Network   Base. Send USDC on Base only.
   Limits    $0.50 per payment, $2.00 per 24 hours
+  Sellers   Any seller
   Apps      Claude Code: added. Cursor: added.
   Check     The server started and read the wallet. Nothing was signed.
 
@@ -259,15 +261,37 @@ test("2b. --allow-host writes allowHosts on first setup only; bad host is reject
   assert.equal(ok.code, 0, ok.err);
   assert.deepEqual(c.json(".vet402/spend-rules.json").rules.allowHosts, ["api.exa.ai", "*.seller.example"]);
   const before = c.text(".vet402/spend-rules.json");
-  assert.equal(c.run(["setup", "--yes", "--allow-host", "other.example"]).code, 0);
+  const again = c.run(["setup", "--yes", "--allow-host", "other.example"]);
+  assert.equal(again.code, 3);
   assert.equal(c.text(".vet402/spend-rules.json"), before);
-  assert.match(c.run(["setup", "--yes", "--allow-host", "other.example"]).out, /allowHosts was not added/);
+  assert.match(again.out, /allowHosts was not added/);
+  assert.match(again.out, /"allowHosts": \["other\.example"\]/);
 });
 
 test("2c. --no-approval-link registers VET402_APPROVAL_LINK=off on the MCP server", unix, (t) => {
   const c = computer(t, { files: CURSOR });
   assert.equal(c.run(["setup", "--yes", "--no-approval-link"]).code, 0);
   assert.equal(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "off");
+});
+
+test("2d. approval link env: four setup paths", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  assert.equal(c.run(["setup", "--yes", "--no-approval-link"]).code, 0);
+  assert.equal(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "off");
+  assert.equal(c.run(["setup", "--yes"]).code, 0);
+  assert.equal(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "off");
+  const c2 = computer(t, { files: CURSOR });
+  assert.equal(c2.run(["setup", "--yes"]).code, 0);
+  assert.equal(c2.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, undefined);
+  assert.equal(c2.run(["setup", "--yes", "--no-approval-link"]).code, 0);
+  assert.equal(c2.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "off");
+  c2.run(["setup", "--yes"]);
+  const entry = c2.json(".cursor/mcp.json").mcpServers["vet402-wallet"];
+  c2.put(".cursor/mcp.json", `${JSON.stringify({ mcpServers: { "vet402-wallet": { ...entry, env: { ...entry.env, VET402_APPROVAL_LINK: "on" } } } }, null, 2)}\n`);
+  const edited = c2.run(["setup", "--yes", "--no-approval-link"]);
+  assert.equal(edited.code, 3);
+  assert.match(edited.out, /changed by hand|approval links stay on/);
+  assert.equal(c2.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "on");
 });
 
 test("3. a second setup leaves the wallet, the limits and every other setting as they are, also with other limits asked for", unix, (t) => {

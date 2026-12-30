@@ -65,6 +65,7 @@ test("the example of the design: figures and text", async () => {
     used_24h_usd: "1.10",
     can_spend_usd: "0.90",
     unconfirmed: { count: 1, usd: "0.50", protect_count: 1, older_than_24h_usd: "0.00" },
+    allowed_sellers: null,
     problems: [],
     notes: [],
   });
@@ -72,6 +73,7 @@ test("the example of the design: figures and text", async () => {
     `Address     ${ADDRESS}   (Base, USDC)`,
     "Balance     3.42 USDC",
     "Limits      $0.50 per payment, $2.00 per 24 hours",
+    "Sellers     Any seller",
     "Used        $1.10 in the last 24 hours",
     "Can spend   $0.90 now, up to $0.50 per payment",
     "Unconfirmed $0.50 in 1 payment (Protect: 1). It may be paid or returned.",

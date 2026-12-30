@@ -174,5 +174,67 @@ test("createVet402Fetch: pay URL host not on allowHosts signs zero times", async
 test("isAllowHostEntryValid accepts setup-style hosts", () => {
   assert.equal(isAllowHostEntryValid("api.exa.ai"), true);
   assert.equal(isAllowHostEntryValid("*.example.com"), true);
+  assert.equal(isAllowHostEntryValid("xn--bcher-kva.example"), true);
+  assert.equal(isAllowHostEntryValid("203.0.113.10"), true);
   assert.equal(isAllowHostEntryValid(" *.bad "), false);
+  assert.equal(isAllowHostEntryValid("foo:bar"), false);
+  assert.equal(isAllowHostEntryValid("a..b"), false);
+  assert.equal(isAllowHostEntryValid(".example.com"), false);
+  assert.equal(isAllowHostEntryValid("mañana.example.com"), false);
+  assert.equal(isAllowHostEntryValid("2001:db8::1"), false);
+  assert.equal(isAllowHostEntryValid("api.exa.ai.:443"), true);
+});
+
+test("allowHosts: invalid entries refuse invalid_rules instead of matching nothing", () => {
+  for (const host of ["foo:bar", "a..b", ".example.com"]) {
+    const d = evaluateSpendRules({ ...BASE_RULES, allowHosts: [host] }, intent(), [], NOW);
+    assert.equal(d.refusedBy, "invalid_rules", host);
+  }
+});
+
+test("perHost caps: trailing dot and port on map keys do not loosen limits", () => {
+  const rules = {
+    ...BASE_RULES,
+    perHost: { "api.x.com.:443": { maxPerDayUsd: 0.01 } },
+  };
+  assert.equal(evaluateSpendRules(rules, intent({ host: "api.x.com", amountUsd: 0.05 }), [], NOW).refusedBy, "host_max_per_day");
+  assert.equal(
+    evaluateSpendRules(rules, intent({ host: "api.x.com.:443", amountUsd: 0.05 }), [], NOW).refusedBy,
+    "host_max_per_day",
+  );
+});
+
+test("createVet402Fetch: 307 from allowed seller to disallowed seller signs zero times", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "allow-hosts-307-"));
+  dirs.push(dir);
+  const a = "https://a.example/v1/q";
+  const b = "https://b.example/v1/q";
+  const rulesPath = join(dir, "spend-rules.json");
+  writeFileSync(
+    rulesPath,
+    JSON.stringify({ version: 1, rules: { maxPerDayUsd: 10, allowHosts: ["a.example"] } }),
+    { mode: 0o600 },
+  );
+  const ledger = createTestSpendLedger(dir, 10, { rulesPath });
+  const signs = [];
+  const account = countedEvmAccount(signs);
+  const fetchImpl = withAutoResolve(async (url, init = {}) => {
+    const u = String(url);
+    if (u === a && init.redirect === "error") {
+      return new Response(null, { status: 307, headers: { Location: b } });
+    }
+    if (u === b) {
+      return new Response(null, { status: 402, headers: { "payment-required": "stub" } });
+    }
+    return payFetch(okAccept, allowDecision())(url, init);
+  });
+  const vet402Fetch = createVet402Fetch({
+    account,
+    fetch: fetchImpl,
+    spendLedger: ledger,
+    policy: paidPolicy(),
+    maxUsd: 1,
+  });
+  await assert.rejects(vet402Fetch(a), /vet402 refused|no_payment_request|seller_unreachable/);
+  assert.equal(signs.length, 0);
 });

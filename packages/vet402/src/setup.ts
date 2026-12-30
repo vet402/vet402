@@ -16,6 +16,7 @@ import {
   byHand,
   changeApp,
   childEnv,
+  approvalLinkEnvForSetup,
   detectApps,
   keysInSettings,
   kindOf,
@@ -119,10 +120,17 @@ function parseFlags(argv: string[]): Flags | string | null {
 
 async function assertAllowHostsValid(hosts: string[]): Promise<void> {
   if (hosts.length === 0) return;
-  const { isAllowHostEntryValid } = await import("@vet402/sdk");
+  const sdk = await import("@vet402/sdk");
+  if (typeof sdk.isAllowHostEntryValid !== "function") {
+    throw new Error(
+      "This vet402 build cannot check --allow-host entries because @vet402/sdk here is too old. Upgrade vet402 on this computer and run setup again.",
+    );
+  }
   for (const host of hosts) {
-    if (!isAllowHostEntryValid(host)) {
-      throw new Error(`--allow-host ${host} is not a valid hostname or wildcard. Use a full hostname or *.example.com`);
+    if (!sdk.isAllowHostEntryValid(host)) {
+      throw new Error(
+        `--allow-host${typedName(host)} is not a valid hostname or wildcard. That value is not written to your limits. Use a hostname such as api.example.com or a wildcard such as *.example.com.`,
+      );
     }
   }
 }
@@ -233,6 +241,28 @@ function readLimits(path: string): Limits | null {
 }
 
 const showLimits = (l: Limits) => `${l.perPayment === null ? "" : `$${l.perPayment} per payment, `}$${l.perDay} per 24 hours`;
+
+/** allowHosts from the rules file: undefined when there is no file, null when the field is absent. */
+function readAllowHostsField(path: string): string[] | null | undefined {
+  if (kindOf(path) === "none") return undefined;
+  try {
+    const { version, rules } = JSON.parse(readFileSync(path, "utf8")) as { version: unknown; rules: Record<string, unknown> };
+    if (version !== 1 || typeof rules !== "object" || rules === null) return undefined;
+    const raw = rules["allowHosts"];
+    if (raw === undefined) return null;
+    if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string")) return undefined;
+    return raw;
+  } catch {
+    return undefined;
+  }
+}
+
+function showAllowedSellers(stored: string[] | null | undefined, fromFlags: string[]): string {
+  const list = fromFlags.length > 0 ? fromFlags : stored === undefined || stored === null ? null : stored;
+  if (list === null) return "Any seller";
+  if (list.length === 0) return "(none)";
+  return list.join(", ");
+}
 
 type Written = { entries: ServerEntry[]; files: Partial<Record<AppId, FileRecord>> };
 /** What setup wrote. With it an older entry of setup can be told from one that the user changed. */
@@ -450,9 +480,6 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     const root = dirname(paths.rulesFile);
     assertRoot(root);
     await assertAllowHostsValid(flags.allowHosts);
-    const serverExtra: Record<string, string> = flags.noApprovalLink ? { VET402_APPROVAL_LINK: "off" } : {};
-    const entry = deps.entry ?? serverEntry(paths, env, process.execPath, serverExtra);
-    if (!entry) throw new Error("npx was not found next to node. Install Node.js with npm.");
     const record = join(root, "setup.json");
     const written = readWritten(record);
     const saveWritten = () => writeWhole(record, `${JSON.stringify({ version: 1, ...written }, null, 2)}\n`, { replace: true, mode: 0o600 });
@@ -461,7 +488,14 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
       else written.files[app] = file;
       saveWritten();
     };
-    const ctx: AppContext = { home, platform, env, entry, written: written.entries, files: written.files, remember, backupDir: join(root, "backup") };
+    const backupDir = join(root, "backup");
+    const bootEntry = deps.entry ?? serverEntry(paths, env, process.execPath, {});
+    if (!bootEntry) throw new Error("npx was not found next to node. Install Node.js with npm.");
+    const bootCtx: AppContext = { home, platform, env, entry: bootEntry, written: written.entries, files: written.files, remember, backupDir };
+    const serverExtra = approvalLinkEnvForSetup(bootCtx, flags.noApprovalLink);
+    const entry = deps.entry ?? serverEntry(paths, env, process.execPath, serverExtra);
+    if (!entry) throw new Error("npx was not found next to node. Install Node.js with npm.");
+    const ctx: AppContext = { home, platform, env, entry, written: written.entries, files: written.files, remember, backupDir };
     const agreed = (question: string) => consent(flags, interactive, question, say, deps.ask ?? askInTerminal);
 
     if (flags.remove) {
@@ -510,14 +544,17 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
       throw new Error(`limits above ${showLimits(FIRST_LIMITS)} need a person who answers the question in a terminal. Run setup there without --yes.`);
     }
     const limitsBefore = readLimits(paths.rulesFile);
+    const allowHostsBefore = readAllowHostsField(paths.rulesFile);
     const walletBefore = kindOf(paths.dir) !== "none";
     const apps = flags.apps.length > 0 ? flags.apps : detectApps(ctx);
     const seen = apps.map((app) => [app, peek(ctx, app)] as const);
     const pick = (what: string) => names(seen.filter(([, p]) => p === what).map(([app]) => app));
+    const sellersPreview = showAllowedSellers(allowHostsBefore, flags.allowHosts);
 
     say("vet402 setup\n\nThis will:");
     say(walletBefore ? "  1. Keep the wallet on this computer: ~/.vet402/wallet" : "  1. Create a wallet on this computer: ~/.vet402/wallet");
     say(limitsBefore ? `  2. Keep the spending limits: ${showLimits(limitsBefore)}` : `  2. Set spending limits: ${showLimits(wanted)}`);
+    say(`     Allowed sellers: ${sellersPreview}`);
     if (apps.length === 0) say(`  3. Print the settings of the server "${SERVER_NAME}". No supported app was found.`);
     else {
       const lines = [
@@ -535,6 +572,7 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     const answer = await agreed("Set this up? [y/N] ");
     if (answer !== null) return answer;
 
+    let allowHostsConflict = false;
     begin(root);
     prepareNpxFolder(npxFolder(paths.rulesFile));
     for (const name of [basename(paths.rulesFile), basename(record)]) sweep(root, name);
@@ -555,10 +593,16 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
       const rules = { version: 1, rules: rulesBody };
       writeWhole(paths.rulesFile, `${JSON.stringify(rules, null, 2)}\n`, { replace: false, mode: 0o600 });
     } else {
-      if (flags.allowHosts.length > 0) say("Limits found. allowHosts was not added because the limits file already exists.");
-      else say("Limits found. They were not changed.");
+      if (flags.allowHosts.length > 0) {
+        allowHostsConflict = true;
+        const rulesPath = paths.rulesFile.startsWith(`${home}/`) ? `~${paths.rulesFile.slice(home.length)}` : paths.rulesFile;
+        say("Limits found. allowHosts was not added because the limits file already exists.");
+        say(`Add this under "rules" in ${rulesPath}:`);
+        say(`  "allowHosts": ${JSON.stringify(flags.allowHosts)}`);
+      } else say("Limits found. They were not changed.");
     }
     const limits = readLimits(paths.rulesFile) ?? wanted;
+    const allowHostsAfter = readAllowHostsField(paths.rulesFile);
     await step("limits");
 
     // Written before the apps, so that an entry is known as setup's own also after a stop in between.
@@ -583,9 +627,19 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
     say(`  Address   ${wallet.address}`);
     say("  Network   Base. Send USDC on Base only.");
     say(`  Limits    ${showLimits(limits)}`);
+    say(`  Sellers   ${showAllowedSellers(allowHostsAfter, [])}`);
     say(`  Apps      ${results.length === 0 ? "none found. Add the server by hand, see below." : results.map(([app, r]) => appLine(app, r)).join(" ")}`);
     say(`  Check     ${check.ok ? "The server started and read the wallet. Nothing was signed." : `${check.why} Nothing was signed.`}`);
     for (const [app, r] of results) if (r.state === "by_hand" || r.state === "failed" || r.state === "edited") explain(ctx, app, r, false, say);
+    if (flags.noApprovalLink) {
+      for (const [app, r] of results) {
+        if (r.state === "edited") {
+          say(
+            `\n${APP_NAMES[app]}: approval links stay on because the server entry was changed by hand. Add --env VET402_APPROVAL_LINK=off to the "${SERVER_NAME}" entry in that app's MCP settings.`,
+          );
+        }
+      }
+    }
     if (results.length === 0) explain(ctx, null, null, false, say);
     if (env["VOUCH_PAYER_PRIVATE_KEY"]) say("\nVOUCH_PAYER_PRIVATE_KEY is set in this terminal. Unset it before you start an app from here, or the server finds two wallets.");
     say("\nNext:");
@@ -602,6 +656,7 @@ export async function runSetup(argv: string[], out: NodeJS.WritableStream, err: 
       `${noApp ? "Ask your app" : "Restart your app and ask"}: "Use vet402 to get a quote for a weather API. Do not buy."`,
     ];
     next.forEach((line, i) => say(`  ${i + 1}. ${line}`));
+    if (allowHostsConflict) return 3;
     return appsOk && !noApp ? 0 : 3;
   } catch (e) {
     const cannotWrite = writing && isPermission(e);

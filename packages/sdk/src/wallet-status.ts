@@ -35,6 +35,8 @@ export type WalletStatus = {
   address: `0x${string}`;
   rails: WalletRail[];
   limits: { per_payment_usd: string | null; per_24h_usd: string | null };
+  /** null when every seller is allowed; otherwise the allowHosts list from spend rules. */
+  allowed_sellers: string[] | null;
   used_24h_usd: string | null;
   can_spend_usd: string | null;
   unconfirmed: { count: number; usd: string; protect_count: number; older_than_24h_usd: string } | null;
@@ -192,6 +194,7 @@ export async function readWalletStatusForAddress(address: `0x${string}`, input: 
   }
 
   let limits: WalletStatus["limits"] = { per_payment_usd: null, per_24h_usd: null };
+  let allowedSellers: WalletStatus["allowed_sellers"] = null;
   let canSpend: bigint | null = null;
   let used: bigint | null = null;
   let unconfirmed: WalletStatus["unconfirmed"] = null;
@@ -221,6 +224,7 @@ export async function readWalletStatusForAddress(address: `0x${string}`, input: 
     } catch {
       problems.push("spend_rules_invalid");
     }
+    if (rules.allowHosts !== undefined) allowedSellers = rules.allowHosts;
     if (rules.expiresAt !== undefined && nowMs >= Date.parse(rules.expiresAt)) notes.push(RULES_EXPIRED_NOTE);
   }
 
@@ -236,6 +240,7 @@ export async function readWalletStatusForAddress(address: `0x${string}`, input: 
       },
     ],
     limits,
+    allowed_sellers: allowedSellers,
     used_24h_usd: used === null ? null : decimal(used),
     can_spend_usd: canSpend === null ? null : decimal(canSpend),
     unconfirmed,
@@ -273,6 +278,12 @@ function limitsLine(status: WalletStatus): string {
   return "Limits: could not be read.";
 }
 
+function allowedSellersLine(status: WalletStatus): string {
+  if (status.allowed_sellers === null) return "Sellers     Any seller";
+  if (status.allowed_sellers.length === 0) return "Sellers     (none)";
+  return `Sellers     ${status.allowed_sellers.join(", ")}`;
+}
+
 function unconfirmedLine(open: WalletStatus["unconfirmed"]): string {
   if (open === null) return `Unconfirmed: ${UNREAD}`;
   if (open.count === 0) return "Unconfirmed $0.00";
@@ -294,6 +305,7 @@ export function formatWalletStatus(status: WalletStatus): string {
     `Address     ${status.address}   (Base, USDC)`,
     balance === null ? `Balance: ${UNREAD}` : `Balance     ${balance} USDC`,
     limitsLine(status),
+    allowedSellersLine(status),
     status.used_24h_usd === null ? `Used: ${UNREAD}` : `Used        $${status.used_24h_usd} in the last 24 hours`,
     status.can_spend_usd === null
       ? status.problems.includes("spend_ledger_busy")

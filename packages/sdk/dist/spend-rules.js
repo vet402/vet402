@@ -119,7 +119,12 @@ function normalizeRules(rules) {
         const parsed = parseCapsMap(rules.perHost);
         if (parsed === null)
             return null;
-        perHost = parsed;
+        for (const [key, caps] of Object.entries(parsed)) {
+            const normalized = hostKey(key);
+            if (normalized === "")
+                return null;
+            perHost[normalized] = caps;
+        }
     }
     let perResourceId = {};
     if (rules.perResourceId !== undefined) {
@@ -159,18 +164,41 @@ function exceeds(amountUsd, limitUsd) {
 function samePayee(a, b) {
     return a.toLowerCase() === b.toLowerCase();
 }
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+function isIpv4Literal(host) {
+    const parts = host.split(".");
+    if (parts.length !== 4)
+        return false;
+    for (const part of parts) {
+        if (!/^(0|[1-9]\d{0,2})$/.test(part))
+            return false;
+        if (Number(part) > 255)
+            return false;
+    }
+    return true;
+}
+/** ASCII hostname or IPv4 literal for allowHosts and per-host caps (no IPv6, no URL). */
+function isAsciiHostname(host) {
+    if (host === "" || host.includes(":"))
+        return false;
+    if (isIpv4Literal(host))
+        return true;
+    const labels = host.split(".");
+    if (labels.length === 0 || labels.some((label) => label === ""))
+        return false;
+    return labels.every((label) => HOST_LABEL.test(label));
+}
 /** Hostname for per-host caps: drops a trailing `:port` when the suffix is numeric. */
-function hostKey(host) {
-    let trimmed = host.trim();
-    while (trimmed.endsWith("."))
-        trimmed = trimmed.slice(0, -1);
+export function hostKey(host) {
+    const trimmed = host.trim();
     if (trimmed === "")
         return "";
     const lower = trimmed.toLowerCase();
     const colon = lower.lastIndexOf(":");
-    if (colon > 0 && /^\d+$/.test(lower.slice(colon + 1)))
-        return lower.slice(0, colon);
-    return lower;
+    let core = colon > 0 && /^\d+$/.test(lower.slice(colon + 1)) ? lower.slice(0, colon) : lower;
+    while (core.endsWith("."))
+        core = core.slice(0, -1);
+    return core;
 }
 /** One allowHosts entry in the owner's rules file or setup flags. */
 export function isAllowHostEntryValid(entry) {
@@ -185,6 +213,8 @@ export function isAllowHostEntryValid(entry) {
         return false;
     if (/^https?:\/\//i.test(raw))
         return false;
+    if (/[^\x00-\x7F]/.test(raw))
+        return false;
     if (raw.includes("*") && !raw.startsWith("*."))
         return false;
     const keyed = hostKey(raw);
@@ -196,11 +226,11 @@ export function isAllowHostEntryValid(entry) {
             return false;
         if (after.includes("*"))
             return false;
-        return /^[a-z0-9.-]+$/.test(after);
+        return isAsciiHostname(after);
     }
     if (keyed.includes("*"))
         return false;
-    return /^[a-z0-9.-:]+$/.test(keyed);
+    return isAsciiHostname(keyed);
 }
 function parseAllowHostsList(raw) {
     if (raw === undefined)
@@ -266,9 +296,9 @@ function totalWouldExceed(rows, amountUsd, limitUsd) {
     return total > toMicros(limitUsd, "down");
 }
 function capsForKey(map, key, caseInsensitive) {
-    const needle = caseInsensitive ? key.toLowerCase() : key;
+    const needle = caseInsensitive ? hostKey(key) : key;
     for (const [entry, caps] of Object.entries(map)) {
-        const hay = caseInsensitive ? entry.toLowerCase() : entry;
+        const hay = caseInsensitive ? hostKey(entry) : entry;
         if (hay === needle)
             return caps;
     }

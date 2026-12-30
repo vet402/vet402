@@ -76,6 +76,8 @@ export type SpendRuleDecision = {
     /** The first rule that refused, or null when the payment may proceed. */
     refusedBy: SpendRuleRefusal | null;
 };
+/** Hostname for per-host caps: drops a trailing `:port` when the suffix is numeric. */
+export declare function hostKey(host: string): string;
 /** One allowHosts entry in the owner's rules file or setup flags. */
 export declare function isAllowHostEntryValid(entry: string): boolean;
 /**

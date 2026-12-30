@@ -9,6 +9,7 @@ import { balanceShortfall, type BalanceShortfall, type PayerBalance } from "./wa
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import {
   evaluateSpendRules,
+  hostKey,
   type SpendIntent,
   type SpendRecord,
   type SpendRuleRefusal,
@@ -725,12 +726,7 @@ export function usdCapToMicros(capUsd: number): bigint {
 }
 
 function ledgerHostKey(host: string): string {
-  const trimmed = host.trim();
-  if (trimmed === "") return "";
-  const lower = trimmed.toLowerCase();
-  const colon = lower.lastIndexOf(":");
-  if (colon > 0 && /^\d+$/.test(lower.slice(colon + 1))) return lower.slice(0, colon);
-  return lower;
+  return hostKey(host);
 }
 
 function ledgerSamePayee(a: string, b: string): boolean {

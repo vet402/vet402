@@ -7,7 +7,7 @@
 import { profileForCaip2 } from "./chain-profile.js";
 import { balanceShortfall } from "./wallet-balance.js";
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
-import { evaluateSpendRules, } from "./spend-rules.js";
+import { evaluateSpendRules, hostKey, } from "./spend-rules.js";
 import { ledgerRowMatchesPaymentMark } from "./payment-mark.js";
 export const LEDGER_VERSION = 1;
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -625,14 +625,7 @@ export function usdCapToMicros(capUsd) {
     return BigInt(Math.floor(x));
 }
 function ledgerHostKey(host) {
-    const trimmed = host.trim();
-    if (trimmed === "")
-        return "";
-    const lower = trimmed.toLowerCase();
-    const colon = lower.lastIndexOf(":");
-    if (colon > 0 && /^\d+$/.test(lower.slice(colon + 1)))
-        return lower.slice(0, colon);
-    return lower;
+    return hostKey(host);
 }
 function ledgerSamePayee(a, b) {
     return a.toLowerCase() === b.toLowerCase();

@@ -867,6 +867,19 @@ list allows none. A host that does not match refuses with `host_not_allowed`.
 evaluateSpendRules({ maxPerTxUsd: 0.1, requireAllow: true, minDeliveryRate: 0.9 }, { payTo: "0x" + "11".repeat(20), host: "api.example.org", resourceId: "r-1", amountUsd: 0.05, recommendation: "ALLOW", deliveryRate: 0.98 }, [], Date.now())
 ```
 
+Pay only one seller hostname (`~/.vet402/spend-rules.json`):
+
+```json
+{
+  "version": 1,
+  "rules": {
+    "maxPerTxUsd": 0.5,
+    "maxPerDayUsd": 2,
+    "allowHosts": ["api.exa.ai"]
+  }
+}
+```
+
 `payChecked` resolves the URL, reads the payer decision, applies those rules to
 the local decision store, and calls `payOrRefuse` only when the rules allow.
 `delivered` is true when the seller's paid response is 2xx other than 202 and

@@ -404,6 +404,15 @@ export function detectApps(ctx: AppContext): AppId[] {
   return APP_IDS.filter((id) => there[id]);
 }
 
+/** Keeps approval links off across setup runs unless the owner turns them back on by hand. */
+export function approvalLinkEnvForSetup(ctx: AppContext, noApprovalLink: boolean): Record<string, string> {
+  if (noApprovalLink) return { VET402_APPROVAL_LINK: "off" };
+  if ([ctx.entry, ...ctx.written].some((entry) => entry.env.VET402_APPROVAL_LINK === "off")) {
+    return { VET402_APPROVAL_LINK: "off" };
+  }
+  return {};
+}
+
 /** Only the text of the settings is read here, so this is allowed before the user agrees. No app is started. */
 export function peek(ctx: AppContext, app: AppId): "there" | "other_name" | "not_there" | "by_hand" {
   const path = app === "codex" ? codexFile(ctx) : app === "claude-code" ? claudeFile(ctx) : jsonSpot(ctx, app)?.path;

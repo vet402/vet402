@@ -76,6 +76,8 @@ export declare function writeWhole(path: string, data: string | Buffer, how: {
 export declare function sweep(dir: string, name: string): void;
 /** Installed: the command is on the PATH, or the settings folder that the app makes when it first runs is there. */
 export declare function detectApps(ctx: AppContext): AppId[];
+/** Keeps approval links off across setup runs unless the owner turns them back on by hand. */
+export declare function approvalLinkEnvForSetup(ctx: AppContext, noApprovalLink: boolean): Record<string, string>;
 /** Only the text of the settings is read here, so this is allowed before the user agrees. No app is started. */
 export declare function peek(ctx: AppContext, app: AppId): "there" | "other_name" | "not_there" | "by_hand";
 /** The apps that already start a server with a payer key in its settings, and the name of that setting. The value is not read out. */
