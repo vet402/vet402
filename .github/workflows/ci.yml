@@ -53,6 +53,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Not through npm run and not in a shard, so no edit to a shard or to npm's settings can skip it.
+      - name: The split jobs still run everything
+        run: ./node_modules/.bin/tsx --test tests/ci-split-1231.test.ts
       # TS 7 native tsc ships as optional @typescript/typescript-linux-x64 on ubuntu-latest.
       # ignore-scripts does not skip optional deps; this step fails fast if the binary tree is missing.
       - name: TypeScript 7 native binary present (linux-x64)

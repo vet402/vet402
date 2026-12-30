@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 
 const { load: parse } = createRequire(__filename)("js-yaml") as { load: (text: string) => unknown };
 
-type Step = { uses?: string; with?: Record<string, unknown>; run?: string; env?: Record<string, string>; if?: string; shell?: string; "continue-on-error"?: unknown };
+type Step = { uses?: string; with?: Record<string, unknown>; run?: string; env?: Record<string, string>; if?: string; shell?: string; "working-directory"?: string; "continue-on-error"?: unknown };
 type Job = {
   name: string;
   if?: string;
@@ -17,11 +17,13 @@ type Job = {
   strategy?: unknown;
   steps: Step[];
   defaults?: unknown;
+  env?: unknown;
+  container?: unknown;
   "continue-on-error"?: unknown;
 };
 
 const ROOT = join(__dirname, "..");
-const CI = parse(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8")) as { defaults?: unknown; jobs: Record<string, Job> };
+const CI = parse(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8")) as { defaults?: unknown; env?: unknown; jobs: Record<string, Job> };
 const JOBS = CI.jobs;
 const SCRIPTS = (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 
@@ -33,6 +35,7 @@ const PACKAGE_INSTALLS = ["sdk", "middleware", "mcp-server", "vet402"].map((p) =
 const RUNS: Record<string, string[]> = {
   static: [
     "npm ci",
+    "./node_modules/.bin/tsx --test tests/ci-split-1231.test.ts",
     `node -e "require.resolve('@typescript/typescript-linux-x64/package.json')"`,
     "(npm audit --omit=dev --audit-level=high --json || true) | node scripts/ci-audit-gate.mjs",
     "npm run typecheck",
@@ -43,6 +46,13 @@ const RUNS: Record<string, string[]> = {
   "unit-root": ["npm ci", ...PACKAGE_INSTALLS, "node scripts/report-test-gates.mjs", "npm run test:root-shard"],
   "unit-packages": ["npm ci", ...PACKAGE_INSTALLS, "npm run ci:unit-packages"],
   "db-shard": ["npm ci", "npm run db:push -- --force", "npm run test:db-shard"],
+};
+const PG = "postgres://postgres:postgres@localhost:5432/vet402test";
+/** The only settings these jobs may have. One like npm_config_script_shell would turn every `npm run` into nothing. */
+const ENV: Record<string, Record<string, string>> = {
+  "npm run test:root-shard": { SHARD: "${{ matrix.shard }}/3" },
+  "npm run db:push -- --force": { DATABASE_URL: PG },
+  "npm run test:db-shard": { SHARD: "${{ matrix.shard }}/2", TEST_DATABASE_URL: PG },
 };
 const SHARDS: Record<string, number> = { "unit-root": 3, "db-shard": 2 };
 
@@ -76,13 +86,15 @@ for (const gate of GATES) {
 
 test("no part of a required check is skipped, and none can turn a failure into a pass", () => {
   assert.equal(CI.defaults, undefined);
+  assert.deepEqual(CI.env, { NPM_CONFIG_IGNORE_SCRIPTS: "true" });
   assert.deepEqual(GATES.flatMap((g) => g.needs).sort(), Object.keys(RUNS).sort());
   for (const id of [...GATES.map((g) => g.id), ...Object.keys(RUNS)]) {
     const job = JOBS[id];
     if (id in RUNS) assert.equal(job.if, undefined, id);
-    assert.equal(job.defaults, undefined, id);
+    assert.deepEqual([job.defaults, job.env, job.container], [undefined, undefined, undefined], id);
     assert.equal(job["continue-on-error"], undefined, id);
-    for (const step of job.steps) assert.deepEqual([step.if, step.shell, step["continue-on-error"]], [undefined, undefined, undefined], id);
+    for (const step of job.steps) assert.deepEqual([step.if, step.shell, step["continue-on-error"], step["working-directory"]], [undefined, undefined, undefined, undefined], id);
+    if (id in RUNS) for (const step of job.steps) assert.deepEqual(step.env, ENV[step.run?.trim().split("\n").at(-1)?.trim() ?? ""], `${id}: ${step.run}`);
   }
 });
 
@@ -93,7 +105,7 @@ for (const [id, runs] of Object.entries(RUNS)) {
     const total = SHARDS[id];
     if (total === undefined) return assert.equal(job.strategy, undefined);
     assert.deepEqual(job.strategy, { "fail-fast": false, matrix: { shard: Array.from({ length: total }, (_, i) => i + 1) } });
-    assert.equal(job.steps.at(-1)?.env?.SHARD, `\${{ matrix.shard }}/${total}`);
+    assert.equal(ENV[runs.at(-1) ?? ""].SHARD, `\${{ matrix.shard }}/${total}`);
   });
 }
 
@@ -116,6 +128,8 @@ test("the shards of the db tests run the same command as test:db", () => {
   assert.equal(SCRIPTS["test:db-shard"], SCRIPTS["test:db"].replace("--test-force-exit ", "--test-force-exit --test-shard=$SHARD "));
 });
 
-test("a red main still opens an issue when a split job fails", () => {
-  for (const gate of GATES) assert.ok(JOBS["notify-red-main"].needs?.includes(gate.id), gate.id);
+test("the job that reports a red main waits for both required checks", () => {
+  const needs = JOBS["notify-red-main"].needs;
+  assert.ok(Array.isArray(needs));
+  for (const gate of GATES) assert.ok(needs.includes(gate.id), gate.id);
 });
