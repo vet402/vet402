@@ -22,7 +22,14 @@ import type { X402ErrorCounts } from "@/lib/x402-errors/counts";
 import { INDEX_COLUMN_LABELS, INDEX_COLUMNS } from "@/lib/x402-errors/index-columns";
 import { renderX402ErrorsMarkdown } from "@/lib/x402-errors/markdown";
 import { renderStill402Markdown, STILL_402, STILL_402_PATH, STILL_402_SEEN } from "@/lib/x402-errors/still-402";
-import { CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE, CHECK_SELLER_STEPS } from "@/lib/x402/check-a-seller-sections";
+import {
+  CHECK_SELLER_COMMAND,
+  CHECK_SELLER_COMMAND_NOTE,
+  CHECK_SELLER_PROBE_COMMAND,
+  CHECK_SELLER_PROBE_COMMAND_GET,
+  CHECK_SELLER_SECTIONS,
+  CHECK_SELLER_STEPS,
+} from "@/lib/x402/check-a-seller-sections";
 import { REFUNDS_LEAD_ANSWER } from "@/lib/x402/refunds-answers";
 import { WAYS_LEAD, WAYS_TABLE_CHECKED, WAYS_TABLE_HEAD, WAYS_TABLE_ROWS } from "@/lib/x402/ways-to-check-table";
 
@@ -32,11 +39,13 @@ const COUNTS: X402ErrorCounts = { from: "2026-10-29T00:00:00Z", readAt: "2026-12
 const strings = (v: unknown): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === "object" ? Object.values(v).flatMap(strings) : []);
 
 test("困りごとの頁: 題は困りごとの文、冒頭で金の状態を断定せず、確かめる前に署名を勧めない", () => {
-  assert.equal(STILL_402.title, "x402 keeps returning 402 after payment");
-  assert.ok(`${STILL_402.title} | vet402`.length <= 60 && STILL_402.description.length <= 160);
-  assert.match(STILL_402.lead, /does not tell you whether the money moved/);
-  assert.match(STILL_402.lead, /check on chain .* before you sign another one/);
-  const text = strings(STILL_402).join("\n");
+  assert.equal(STILL_402.title, "I paid an x402 API and got 402 again. Did the money move?");
+  // 検索の画面で題が切れても問いが読めるよう、店名の前の題だけを 60 字に収める。
+  assert.ok(STILL_402.title.length <= 60 && STILL_402.description.length <= 160);
+  assert.match(STILL_402.lead[0]!, /does not tell you whether the money moved/);
+  assert.match(STILL_402.lead[1]!, /check on chain .* before you sign another one/);
+  assert.match(STILL_402.lead[1]!, /PAYMENT-RESPONSE|authorization check/i);
+  const text = strings({ ...STILL_402, lead: STILL_402.lead }).join("\n");
   assert.doesNotMatch(text, /\b(retry the payment|pay again|try the payment again)\b/i);
   for (const s of strings(STILL_402).filter((x) => /\bsign (a|one) new\b/i.test(x))) assert.match(s, /EXPIRED UNUSED/, s);
   // 条件を直して署名し直す原因は、その欄だけを読んでも EXPIRED UNUSED を待つと分かる。
@@ -56,7 +65,9 @@ test("困りごとの頁: 原因ごとに 4 つの欄と、実在するエラー
 
 test("困りごとの .md: 2 つの確かめと原因を全部出し、件数は読めた時だけ期間つきで出す", async () => {
   const md = renderStill402Markdown(COUNTS);
-  assert.equal(md.split("\n\n")[1], STILL_402.lead);
+  assert.ok(md.startsWith(`# ${STILL_402.title}\n\n${STILL_402.lead[0]}`));
+  assert.ok(md.indexOf(STILL_402.lead[1]!) > 0 && md.indexOf(STILL_402.lead[1]!) < md.indexOf("0xe94a0102"));
+  assert.ok(md.indexOf("0xe94a0102") < md.indexOf("## Full check"));
   assert.ok(md.includes(AUTHORIZATION_CHECK) && md.includes(AFTER_PAY_CHECK));
   for (const c of STILL_402.causes) {
     assert.ok([c.title, c.sign, c.money, c.check, c.fix].every((s) => md.includes(s)), c.title);
@@ -98,16 +109,30 @@ test("索引と、エラー文の頁と、困りごとの頁がつながり、si
   assert.ok(llms.includes(`https://vet402.com${STILL_402_PATH})`) && llms.includes(`https://vet402.com${STILL_402_PATH}.md`));
 });
 
-test("check-a-seller: 手順 3 行と 1 行のコマンドが .md の先頭にあり、最初の語 5 つの意味を全部言う", () => {
-  assert.equal(CHECK_SELLER_STEPS.length, 3);
+test("check-a-seller: 先頭に 402 プローブと照合の表があり、4 手順は detail に、check コマンドは Check by URL にある", () => {
+  assert.equal(CHECK_SELLER_STEPS.length, 4);
   assert.match(CHECK_SELLER_COMMAND, /^curl -sLG 'https:\/\/vet402\.com\/api\/v1\/check' --data-urlencode 'url=https:\/\/[^'\s]+'$/);
   assert.match(CHECK_SELLER_COMMAND_NOTE, /' as %27/);
-  assert.match(CHECK_SELLER_STEPS[1]!, /ALLOW: go to step 3\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* Unknown, neither good nor bad\..* NOT CHECKED .* do not pay on it\./);
+  assert.doesNotMatch(CHECK_SELLER_PROBE_COMMAND, /kizuna-pages/);
+  assert.match(
+    CHECK_SELLER_STEPS[2]!,
+    /ALLOW: go to step 4\. WARN: hold .* BLOCK: do not pay\. NO RECORD .* Unknown, neither good nor bad\..* NOT CHECKED .* handle it as NO RECORD\./,
+  );
   const md = renderCheckASellerMarkdown();
-  const head = md.slice(0, md.indexOf("## 1."));
-  for (const s of [CHECK_SELLER.lead[0]!, ...CHECK_SELLER_STEPS, CHECK_SELLER_COMMAND, CHECK_SELLER_COMMAND_NOTE]) assert.ok(head.includes(s), s);
+  const head = md.slice(0, md.indexOf("## Steps in detail"));
+  assert.ok(
+    head.includes(CHECK_SELLER_PROBE_COMMAND_GET) &&
+      head.includes(CHECK_SELLER_PROBE_COMMAND) &&
+      head.includes(CHECK_SELLER_COMMAND) &&
+      head.includes("| resource.url |"),
+  );
+  assert.ok(md.includes("## Steps in detail"));
+  for (const s of CHECK_SELLER_STEPS) assert.ok(md.includes(s), s);
+  const checkBlock = md.slice(md.indexOf(`## 2. ${CHECK_SELLER_SECTIONS.checkByUrl.title}`));
+  assert.ok(checkBlock.includes(CHECK_SELLER_COMMAND));
+  assert.ok(checkBlock.includes(CHECK_SELLER_COMMAND_NOTE));
   const page = read("src/app/x402/check-a-seller/page.tsx");
-  assert.ok(page.indexOf("CHECK_SELLER_STEPS.map") < page.indexOf("<PasteCheckEmbed />"));
+  assert.ok(page.indexOf("CHECK_SELLER_FIELD_TABLE_ROWS") < page.indexOf("<PasteCheckEmbed />"));
 });
 
 test("比較の表: 種類で比べ、vet402 の足りない所も書き、製品名を書かない", () => {
@@ -179,7 +204,7 @@ test("エラー文の頁・索引・困りごとの頁: 署名し直す・残高
     const fields = [e.lead, ...e.next, e.signNow ?? "", INDEX_COLUMNS[e.slug]!.next, e.short];
     for (const f of fields) assert.deepEqual(holes(f), [], `${e.slug}: ${f}`);
   }
-  for (const f of [STILL_402.lead, ...STILL_402.next, ...STILL_402.causes.map((c) => c.fix)]) assert.deepEqual(holes(f), [], f);
+  for (const f of [...STILL_402.lead, ...STILL_402.next, ...STILL_402.causes.map((c) => c.fix)]) assert.deepEqual(holes(f), [], f);
 });
 
 test("/x402 の説明と手順の頁は、記録が読めない時も本文を出す。数字が本体の頁だけが読めない画面を出す", () => {

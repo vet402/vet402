@@ -16,6 +16,7 @@ import { AFTER_PAY_CHECK, AUTHORIZATION_CHECK, BALANCE_CHECK, READ_402, READ_402
 import { x402ErrorCountSentence } from "@/lib/x402-errors/count-sentence";
 import type { X402ErrorCounts } from "@/lib/x402-errors/counts";
 import { renderX402ErrorMarkdown, renderX402ErrorsMarkdown } from "@/lib/x402-errors/markdown";
+import { renderStill402Markdown } from "@/lib/x402-errors/still-402";
 import { matchesX402Error } from "@/lib/x402-errors/match";
 import { MONEY_CHECK, x402ErrorDescription, x402ErrorTitle } from "@/lib/x402-errors/shared-text";
 
@@ -588,4 +589,12 @@ test("sitemap・llms.txt・docs の索引に載っている", async () => {
   const llms = readFileSync("public/llms.txt", "utf8");
   assert.ok(llms.includes("https://vet402.com/errors)") && llms.includes("https://vet402.com/errors.md"));
   assert.match(readFileSync("src/app/docs/page.tsx", "utf8"), /href: "\/errors"/);
+});
+
+test("no page takes a used authorization as a paid seller", () => {
+  const texts = [renderStill402Markdown(null), ...X402_ERRORS.map((e) => renderX402ErrorMarkdown(e, null))];
+  for (const md of texts) {
+    for (const line of md.split("\n").filter((l) => /says USED/.test(l))) assert.match(line, /If it is not there, the authorization was canceled and the seller was not paid/);
+    assert.doesNotMatch(md, /USED, treat the purchase as paid/);
+  }
 });
