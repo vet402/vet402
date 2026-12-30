@@ -43,7 +43,13 @@ function runPage(code: string, args: string[], { offers = [OFFER], version = 2, 
     logs,
     hosts: { "seller.example": { status: 402, body: "{}", ...header({ x402Version: version, accepts: offers }), ...seller }, "base-rpc.publicnode.com": {}, "vet402.com": { status: 200, body: JSON.stringify(RECORD) }, ...hosts },
   };
-  const r = spawnSync("python3", ["-I", "tests/_page-script-world.py", ...args], { input: code, encoding: "utf8", timeout: 20_000, env: { ...process.env, WORLD: JSON.stringify(world) } });
+  // Linux は環境変数1つを 128 KiB までしか受け取らないので、場面はファイルで渡す。
+  const dir = mkdtempSync(join(tmpdir(), "page-world-"));
+  const file = join(dir, "world.json");
+  writeFileSync(file, JSON.stringify(world));
+  const r = spawnSync("python3", ["-I", "tests/_page-script-world.py", ...args], { input: code, encoding: "utf8", timeout: 20_000, env: { ...process.env, WORLD_FILE: file } });
+  rmSync(dir, { recursive: true });
+  assert.ifError(r.error);
   const err = r.stderr.trimEnd().split("\n").filter(Boolean);
   const hits = err.filter((l) => l.startsWith("HIT ")).map((l) => JSON.parse(l.slice(4)) as Hit);
   return { out: r.stdout.trimEnd(), stop: err.filter((l) => !l.startsWith("HIT ")).join("\n"), code: r.status, hits };
