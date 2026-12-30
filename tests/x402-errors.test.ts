@@ -553,12 +553,12 @@ test("売り手の 402 は 1 行に畳み、制御文字を見える字にして
   }
 });
 
-test("貼るコード: # の行と履歴に展開される ! が無く、curl は -L つき、支払いのヘッダを送らない", () => {
+test("貼るコード: # の行と履歴に展開される ! が無く、売り手を読む curl は転送を追わず 20 秒で切り、支払いのヘッダを送らない", () => {
   for (const c of [AUTHORIZATION_CHECK, AFTER_PAY_CHECK, READ_402, READ_402_BODY, BALANCE_CHECK]) {
     assert.doesNotMatch(c, /^\s*#/m);
     assert.doesNotMatch(c, /<<(?!'[A-Z_]+')/, "ヒアドキュメントの印は引用符つき");
     assert.doesNotMatch(c, /![^=\s]/, "対話の shell が履歴に展開する");
-    for (const m of c.matchAll(/\bcurl (\S+)/g)) assert.match(m[1]!, /^-s?S?L$|^-sSL$/);
+    for (const m of c.matchAll(/\bcurl (\S+)/g)) assert.match(c.slice(m.index), /^curl -sS --max-time 20 (?!\S*L)[^\n]*--url "\$SELLER"/, m[0]);
     assert.doesNotMatch(c, /payment-signature|x-payment/i);
     if (c !== READ_402) assert.doesNotMatch(c, /\b(grep|sed|cut -|awk)\b/, "JSON を文字の切り貼りで読まない");
     assert.doesNotMatch(c, /JSON=\$PAYMENT|echo "[^"]*\$(NETWORK|ASSET|FROM|NONCE|TX|REASON)\b[^"]*network/, "貼った値はそのまま表示しない");

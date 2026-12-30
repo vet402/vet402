@@ -150,11 +150,20 @@ if (!TEST_DB) {
     batchItem: Record<string, unknown>,
     getBody: Record<string, unknown>,
     label: string,
+    /** 402 の条件を全部送った要素。その時だけ listing_recommendation（記録の判定）が付く。 */
+    sentOffer = false,
   ) {
     const batch = batchAnswerFields(batchItem) as Record<string, unknown>;
     const get = batchAnswerFields(stripVolatile(getBody)) as Record<string, unknown>;
     delete batch.as_of;
     delete get.as_of;
+    if (sentOffer) {
+      assert.ok(typeof get.recommendation === "string", label);
+      assert.equal(batch.listing_recommendation, get.recommendation, label);
+      delete batch.listing_recommendation;
+    } else {
+      assert.equal("listing_recommendation" in batchItem, false, `${label}: 条件を送らない要素には付かない`);
+    }
     assert.deepEqual(batch, get, label);
   }
 
@@ -198,7 +207,7 @@ if (!TEST_DB) {
           },
         },
       ]);
-      compareItemToGet(batch.body.items[0]!, get.body, "pr network base");
+      compareItemToGet(batch.body.items[0]!, get.body, "pr network base", true);
     });
 
     await t.test("要素 network と payment_requirements が食い違うとき payment_requirements を採る", async () => {
@@ -216,7 +225,7 @@ if (!TEST_DB) {
           },
         },
       ]);
-      compareItemToGet(batch.body.items[0]!, get.body, "pr wins");
+      compareItemToGet(batch.body.items[0]!, get.body, "pr wins", true);
     });
 
     await t.test("Base だけの URL で network=celo → unmatched・枠戻し", async () => {

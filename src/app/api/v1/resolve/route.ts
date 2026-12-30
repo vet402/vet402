@@ -3,7 +3,7 @@ import { changesNothing } from "@/lib/api/query-fault";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
-import { resolveForRoute } from "@/lib/resolve/lookup";
+import { resolveForRouteAnyNetwork } from "@/lib/resolve/lookup";
 import { ACCEPTED_QUERY_FORMS, classifyQuery, explainInvalidQuery } from "@/lib/resolve/classify";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { isKeylessRequest, recordClientUsage } from "@/lib/api/client-usage";
@@ -105,7 +105,7 @@ export async function GET(request: NextRequest) {
       ...(methodRaw ? { method: methodRaw.toUpperCase(), methodFallback: true } : {}),
       ...(networkParsed.pickOpts.network ? { network: networkParsed.pickOpts.network } : {}),
     };
-    const { result, usageNetwork } = await resolveForRoute(q, resolveOpts);
+    const { result, usageNetwork } = await resolveForRouteAnyNetwork(q, resolveOpts);
     // 2026-10-07 / 10-11: 鍵なしの呼び出しを、決まった client の名前に寄せて日別の件数で数える（応答の後・失敗しても
     // 応答は変わらない）。数えるのは 200 を返すときだけ（decision と同じ。400 と 503 は枠を消費するが数えない）。
     // このルートは Authorization を読まない（鍵つきでも同じ IP 枠・同じ答え）が、SDK と MCP サーバは鍵が設定されて

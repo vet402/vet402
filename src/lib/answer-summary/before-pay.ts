@@ -16,6 +16,7 @@
 //   どの場合も、上限・網・受取先のつもりの引数を使っていない答えは pay にしない。
 // 条件の照合は presign と承認の口と同じ matchDeclaredPayTerms（規則を 2 か所に書かない）。
 // ============================================================
+import { twinSentence } from "@/lib/decision/network-terms";
 import { resourceId } from "@/lib/ids/canonical";
 import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
 import { isKnownUsdc6, matchDeclaredPayTerms, normalizeAccept, type TermsMismatchReason } from "../../../packages/sdk/src/terms-match";
@@ -27,7 +28,7 @@ import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "./a
 import { otherMethodAnswer, otherMethodCheckNext, type OtherMethodVerdict } from "./other-methods";
 import { networkUnmatchedText, type NetworkUnmatchedInput } from "./network-unmatched";
 import { networkHasVerifiedPayee, offerFit, offerNotCheckedText, type OfferFit, type OfferRow } from "./offer-fit";
-import { OFFER_NOT_CHECKED_NEXT } from "./offer-verdict";
+import { OFFER_NOT_CHECKED_NEXT, takesOfferReason } from "./offer-verdict";
 import { othersText, type Others30d } from "./others";
 import { PRESIGN_CALL_HOW, presignCall } from "./presign-call";
 import { notDeliveredText, type NotDelivered } from "./attempts";
@@ -52,6 +53,8 @@ export type BeforePayInput = {
   verified_pay_to_by_network: readonly { network: string; pay_to: string }[];
   pay_to_flags: readonly unknown[];
   related_listings?: readonly RelatedListing[];
+  /** 聞かれた網と違う網の、もっと新しい配達（network-terms.ts）。 */
+  other_network_delivery?: { network_name: string; delivered_at: string; note: string };
   others_30d?: Others30d;
   /** 掲載の受取先。条件の記録が無い時だけ渡す。 */
   facts?: Record<string, unknown>;
@@ -101,10 +104,13 @@ const ASK_LEAD = "Ask the person first.";
 /** ALLOW の時だけ。届いた事と、中身が正しい事は別。 */
 export const NOT_TESTED = "The answer's correctness was not tested.";
 const pastPurchases = (recommendation: string): string => `Past purchases: ${recommendation}.`;
+const COMPARE_NONE = "vet402 has no terms on that network to compare the 402 with. A delivery on another network does not show what happens on it.";
 const AFTER = "After paying, check the transaction with check_after_payment or POST https://vet402.com/api/v1/after-pay.";
 
 function lastText(input: BeforePayInput): string {
   const vt = input.verified_terms;
+  const other = input.other_network_delivery;
+  if (!vt && other) return other.note;
   if (!vt) {
     // XRPL は、届いた購入があっても verified_terms が null（資産の発行者が台帳に無い）。「届いた記録が無い」とは言わない。
     return (input.delivery?.delivered ?? 0) > 0
@@ -112,6 +118,7 @@ function lastText(input: BeforePayInput): string {
       : "vet402 shows no delivered purchase of this listing now.";
   }
   const price = ledgerAmountOf(vt.network, vt.asset, vt.amount);
+  if (other) return `Its last delivered purchase on ${publicChainLabel(vt.network)} was ${price ? `${amountText(price)} ` : ""}on ${vt.verified_at.slice(0, 10)}. A newer one was on ${other.network_name} on ${other.delivered_at.slice(0, 10)}.${twinSentence(other.note)}`;
   return `Its last delivered purchase here was ${price ? `${amountText(price)} ` : ""}on ${publicChainLabel(vt.network)} on ${vt.verified_at.slice(0, 10)}.`;
 }
 
@@ -237,7 +244,8 @@ export function sentOfferFit(input: BeforePayInput, sent: SentTerms): OfferFit |
 }
 
 function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, vs: SummaryAmountVs): Decided {
-  const strength = strengthText(input.delivery);
+  // 数は、この掲載で買った網を全部合わせた物。
+  const strength = strengthText(input.delivery) + (input.other_network_delivery && input.delivery && input.delivery.paid_attempts > 0 ? " Those counts add up the networks vet402 paid on." : "");
   if (input.pay_to_flags.length > 0) {
     return { answer: `${STOP_LEAD} A recipient on this answer matches an entry of a published sanctions list.`, do: "do_not_pay", next: "Do not pay this URL. pay_to_flags names the entry and its source." };
   }
@@ -268,7 +276,10 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       next: "Do not pay this offer. verified_pay_to_by_network lists the recipients vet402 paid and saw content come back from.",
     };
   }
-  if (input.recommendation === "WARN") {
+  // 記録の判定は ALLOW で、聞かれた網で届いていない事だけで WARN になった答えは、ALLOW と同じ順で offer の食い違いを言う。
+  const networkCapped = input.recommendation === "WARN" && input.verified_terms === null && takesOfferReason(input);
+  const verdictWords = networkCapped ? "vet402 says WARN." : pastPurchases("ALLOW");
+  if (input.recommendation === "WARN" && !networkCapped) {
     if (input.reason_codes.includes("l1_latest_failed")) {
       return { answer: `${STOP_LEAD} vet402 says WARN. Its latest paid call to this seller failed. ${lastText(input)}${strength}`, do: "do_not_pay", next: "Do not pay until a newer delivery is on record, or pick another seller." };
     }
@@ -286,14 +297,17 @@ function decide(input: BeforePayInput, sent: SentTerms, opts: BeforePayOptions, 
       next: `Treat this as uncertain. reasons says why. ${keysStep}${HOLD} ${anotherSeller(input, sent)}`,
     };
   }
-  const allow = `${pastPurchases("ALLOW")} ${lastText(input)}${strength} ${NOT_TESTED}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
+  // 聞かれた網の条件が無い時は、その事を判定の語より先に言う。
+  const noneHere = input.verified_terms === null && input.other_network_delivery !== undefined;
+  const rest = `${strength} ${NOT_TESTED}${otherInputText(opts.asked)}${otherNetworkText(input.related_listings)}`;
+  const allow = `${verdictWords} ${lastText(input)}${rest}`;
   const row = sentOfferRow(input, sent);
   if (row && offerFit(row, input) === "not_checked") return { answer: `${offerNotCheckedText([row], input)} ${allow}`, do: "ask_user", next: OFFER_NOT_CHECKED_NEXT };
   if (input.verified_terms === null && row?.reason_codes.includes("payee_mismatch")) {
     return { answer: `Do not pay this offer. The pay_to you sent is not the recipient listed for this URL. ${allow}`, do: "do_not_pay", next: "Do not pay this offer. Its recipient is not the one in the listing vet402 has for this URL." };
   }
   if (input.verified_terms === null) {
-    return { answer: `${ASK_LEAD} ${allow}`, do: "ask_user", next: `There are no terms on record to compare the 402 with. ${HOLD}` };
+    return { answer: `${ASK_LEAD} ${noneHere ? `${lastText(input)} ${verdictWords}${rest}` : allow}`, do: "ask_user", next: noneHere ? `${COMPARE_NONE} ${HOLD}${networkCapped ? ` ${anotherSeller(input, sent)}` : ""}` : `There are no terms on record to compare the 402 with. ${HOLD}` };
   }
   if (amountUnreadable(sent.network) || amountUnreadable(input.verified_terms.network)) {
     return { answer: `${HOLD_LEAD} ${allow}`, do: "ask_user", next: `The amount of a 402 on Hedera or XRPL cannot be compared with this record. ${HOLD}` };

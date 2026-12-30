@@ -95,9 +95,9 @@ export function productionMcpDeps(): McpDeps {
         windowDays: FIND_WINDOW_DAYS,
         ...ctx,
       }),
-    checkFindRows: (rows) => {
+    checkFindRows: (rows, payNetwork) => {
       db();
-      return checkFindRows(rows);
+      return checkFindRows(rows, payNetwork);
     },
     findUntested: (like, ctx) => readFindUntested(db(), like, ctx),
     verdictAlternativesIndex: () => getVerdictAlternativesIndexCached(db()),

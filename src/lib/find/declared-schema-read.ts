@@ -39,6 +39,8 @@ export type ListingDetail = {
   deliveredByNetwork: Record<string, number>;
   /** 同じ窓で、最後に届いた購入の時刻（ISO 8601 UTC）。 */
   lastDeliveredAt?: string | null;
+  /** その購入の網（CAIP-2）。 */
+  lastDeliveredNetwork?: string | null;
   /** 目録の条件（vet402 が確かめた物ではない）。withTerms で読んだ時だけ。 */
   terms?: StoredTerms;
 };
@@ -53,10 +55,12 @@ export function listingDetailSql(ids: readonly string[], windowDays: number, wit
            d.declared_input AS declared_input,
            ${withTerms ? sql`jsonb_build_object('network', e.network, 'asset', e.price_asset, 'amount', e.price_amount, 'pay_to', e.pay_to, 'raw_accepts', e.raw_accepts, 'last_seen', to_char(e.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))` : sql`NULL::jsonb`} AS terms,
            w.delivered_by_network AS delivered_by_network,
-           to_char(w.last_delivered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_delivered_at
+           to_char(w.last_delivered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_delivered_at,
+           w.last_delivered_network AS last_delivered_network
     FROM x402_endpoints e
     LEFT JOIN LATERAL (
-            SELECT jsonb_object_agg(n.network, n.delivered) AS delivered_by_network, max(n.last_at) AS last_delivered_at
+            SELECT jsonb_object_agg(n.network, n.delivered) AS delivered_by_network, max(n.last_at) AS last_delivered_at,
+                   (array_agg(n.network ORDER BY n.last_at DESC))[1] AS last_delivered_network
               FROM (SELECT coalesce(pu.network, 'unknown') AS network, count(*)::int AS delivered, max(pu.attempted_at) AS last_at
                       FROM x402_l1_purchases pu
                      WHERE pu.endpoint_id = e.id
@@ -103,6 +107,7 @@ export async function readListingDetails(db: Db, observatoryIds: readonly string
       declared: { declaredSchema: r.declared_schema ?? null, declaredInput: r.declared_input ?? null },
       deliveredByNetwork: deliveredByNetworkOf(r.delivered_by_network),
       lastDeliveredAt: typeof r.last_delivered_at === "string" ? r.last_delivered_at : null,
+      lastDeliveredNetwork: typeof r.last_delivered_network === "string" && r.last_delivered_network !== "unknown" ? canonicalNetworkId(r.last_delivered_network) : null,
       ...(r.terms ? { terms: r.terms as StoredTerms } : {}),
     });
   }

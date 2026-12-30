@@ -380,7 +380,7 @@ if (!resource?.resource_id) throw new Error("not in the vet402 catalog");
 const d = await vouch.getDecision(resource.resource_id, { role: "payer" });
 
 // the unpaid 402 of the seller, and the option your wallet is about to sign (x402 v2, USDC on Base)
-const unpaid = await fetch("https://api.exa.ai/search", { method: "POST" });
+const unpaid = await fetch("https://api.exa.ai/search", { method: "POST", redirect: "error", signal: AbortSignal.timeout(20_000) });
 const terms = JSON.parse(atob(unpaid.headers.get("PAYMENT-REQUIRED") ?? "e30="));
 const offer = terms.accepts?.find((a: { network: string }) => a.network === "eip155:8453");
 

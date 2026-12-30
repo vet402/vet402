@@ -121,6 +121,8 @@ export type ResolveResult = {
    * 別の method の行をそこへ出すと、その判定で払ってしまう）。check・presign・diagnose は載せない。
    */
   method_fallback?: MethodFallback;
+  /** 名指しの網の掲載が無く、resource が別の網の掲載の時だけ載る（GET /api/v1/resolve だけ）。 */
+  network_unmatched?: true;
   /** URL の問いで、その URL の掲載が無く、同じホストの別の掲載（endpoints）だけがある時に載る。 */
   exact_match?: false;
   note?: string;
@@ -367,6 +369,8 @@ export function pickListingForQueryUrl<
   const methods = method ? [method.toUpperCase()] : ["GET", "POST"];
   let best: { row: R; size: number; methodRank: number } | null = null;
   for (const row of rows) {
+    // 名指しの網に掲載中の行だけ（クエリの無い問いと同じ）。別の網の掲載の判定を、聞かれた網の答えにしない。
+    if (pickOpts.network && !pickPrimaryListing([row], pickOpts)) continue;
     if (!row.resource_id || !SHA256_HEX_RE.test(row.resource_id)) continue;
     const methodRank = methods.indexOf(row.method.toUpperCase());
     if (methodRank < 0) continue;
@@ -736,6 +740,22 @@ export async function resolveForRoute(
 ): Promise<{ result: ResolveResult; usageNetwork?: string }> {
   const raw = await resolveRaw(q, opts);
   return { result: withNotFound(raw.out), usageNetwork: raw.usageNetwork };
+}
+
+/**
+ * GET /api/v1/resolve だけが使う（2026-12-30）。名指しの網に掲載が無い URL でも、別の網の掲載があればその resource_id を返す。
+ * 返さないと、公開済みの SDK（vet402BeforePay など）は「載っていない URL」と読み、断らずに払う。返せば、続けて聞く
+ * decision?network= が network_unmatched と答え、onLookupError: "refuse" の SDK は止まる。
+ */
+export async function resolveForRouteAnyNetwork(
+  q: string,
+  opts: ResolveOpts = {},
+): Promise<{ result: ResolveResult; usageNetwork?: string }> {
+  const first = await resolveForRoute(q, opts);
+  if (!opts.network || first.result.query.kind !== "url" || first.result.resource) return first;
+  const { network: _network, ...anyNetwork } = opts;
+  const second = await resolveForRoute(q, anyNetwork);
+  return second.result.resource ? { ...second, result: { ...second.result, network_unmatched: true } } : first;
 }
 
 type ResolveRaw = { out: ResolveResult; usageNetwork?: string };

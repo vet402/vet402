@@ -1,16 +1,20 @@
 // ============================================================
-// 表とコードの載る記事の、一覧・検索・構造化データに使う欄。本文は before-paying.ts・paid-no-response.ts・which-work.ts。
-// 入口: ANSWER_POSTS、ANSWER_PATHS、BEFORE_PAYING_SLUG、PAID_NO_RESPONSE_SLUG、WHICH_WORK_SLUG。
+// 表とコードの載る記事の、一覧・検索・構造化データに使う欄。本文は before-paying.ts・paid-no-response.ts・which-work.ts・settle-watch.ts。
+// 入口: ANSWER_POSTS、ANSWER_PATHS、BEFORE_PAYING_SLUG、PAID_NO_RESPONSE_SLUG、WHICH_WORK_SLUG、SETTLE_WATCH_SLUG。
 // 測った数字はここに書かない（一覧と RSS は DB を読まない）。公開の日は PUBLISHED の 1 か所。
 // ============================================================
 import type { BlogPost } from "@/lib/blog";
+import { SETTLE_WATCH_SAMPLE } from "./samples";
 
 export const BEFORE_PAYING_SLUG = "how-to-check-an-x402-api-before-paying";
 export const PAID_NO_RESPONSE_SLUG = "x402-paid-but-no-response";
 export const WHICH_WORK_SLUG = "which-x402-apis-actually-work";
+export const SETTLE_WATCH_SLUG = "settle-watch-delivery";
 
 /** 公開の日（UTC の日付）。変える所はここだけ。 */
 const PUBLISHED = "2026-12-29";
+/** 払う前の記事を書き直した日。 */
+const BEFORE_PAYING_UPDATED = "2026-12-30";
 const link = {
   before: { href: `/blog/${BEFORE_PAYING_SLUG}`, label: "how to check an x402 API before you pay" },
   paid: { href: `/blog/${PAID_NO_RESPONSE_SLUG}`, label: "x402 paid but no response" },
@@ -20,17 +24,17 @@ const link = {
 };
 
 /** `.md` のある記事の住所。proxy と /md の route が読む（src/lib/front-door/paths.ts）。 */
-export const ANSWER_PATHS: readonly string[] = [BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG].map((slug) => `/blog/${slug}`);
+export const ANSWER_PATHS: readonly string[] = [BEFORE_PAYING_SLUG, PAID_NO_RESPONSE_SLUG, WHICH_WORK_SLUG, SETTLE_WATCH_SLUG].map((slug) => `/blog/${slug}`);
 
 export const ANSWER_POSTS: BlogPost[] = [
   {
     slug: BEFORE_PAYING_SLUG,
     title: "How do I check if an x402 API is legit before paying?",
     description:
-      "Read the 402 without paying, then see what vet402 got back from that URL. Sign on ALLOW with matching terms and a price under your cap. No key.",
+      "Read the 402 without paying, look up the payTo address on chain, then see what vet402 got back from that URL. Commands and Python scripts, no key.",
     seoTitle: "How to check an x402 API before you pay",
     publishedAt: PUBLISHED,
-    updatedAt: PUBLISHED,
+    updatedAt: BEFORE_PAYING_UPDATED,
     hasBlocks: true,
     body: [],
     related: [link.which, link.paid, link.safety],
@@ -59,5 +63,35 @@ export const ANSWER_POSTS: BlogPost[] = [
     body: [],
     liveDataset: { name: "vet402 track record", url: "https://vet402.com/api/v1/track-record" },
     related: [link.before, link.paid, { href: "/track-record", label: "the full track record" }],
+  },
+  {
+    slug: SETTLE_WATCH_SLUG,
+    title: "How Settle Watch shows paid delivery beside its grade",
+    description:
+      "Settle Watch grades x402 sellers without paying them and shows vet402's paid purchases in a separate column. How it looks and how to do the same.",
+    seoTitle: "How Settle Watch shows paid delivery",
+    // 公開の日に値を取り直すので、取り直した日が公開の日になる。
+    publishedAt: SETTLE_WATCH_SAMPLE.readAt.slice(0, 10),
+    updatedAt: SETTLE_WATCH_SAMPLE.readAt.slice(0, 10),
+    hasBlocks: true,
+    body: [],
+    dataset: {
+      name: "vet402 seller delivery feed",
+      url: "https://vet402.com/api/v1/delivery/sellers.json",
+      retrievedAt: SETTLE_WATCH_SAMPLE.readAt.slice(0, 10),
+    },
+    sources: [
+      { label: "Settle Watch", url: "https://settlewatch.com" },
+      { label: "the public GitHub issue", url: "https://github.com/benmcalillycreative/x402-trust-board/issues/2" },
+      { label: "the Settle Watch page for api.exa.ai", url: "https://settlewatch.com/seller/api.exa.ai.html" },
+      { label: "the code that reads the feed", url: "https://github.com/benmcalillycreative/x402-trust-board/blob/main/x402trust/vet402.py" },
+      { label: "payout addresses listed by Settle Watch", url: "https://settlewatch.com/payouts.json" },
+      { label: "CC BY 4.0", url: "https://creativecommons.org/licenses/by/4.0/" },
+    ],
+    related: [
+      { href: "/wallets", label: "the wallets vet402 pays from" },
+      { href: "/observatory/methodology", label: "the methodology" },
+      link.which,
+    ],
   },
 ];

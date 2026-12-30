@@ -7,37 +7,53 @@ Put a gate in the code that signs, outside the prompt, and let it refuse unless 
 Save as `gate.py`. It uses the Python standard library, needs no key, signs nothing and pays nothing. It handles USDC on Base and refuses the rest.
 
 ```python
-import base64, json, sys, urllib.error, urllib.request
+import base64, json, os, re, sys, threading, urllib.error, urllib.request
 from decimal import Decimal
 
-url, method, cap = sys.argv[1], sys.argv[2], int(Decimal(sys.argv[3]) * 10**6)
+url, method, cap_usd = sys.argv[1], sys.argv[2], sys.argv[3]
 request_body = json.loads(sys.argv[4]) if len(sys.argv) > 4 else {}
 BASE, USDC = "eip155:8453", "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 
 def stop(why):
     sys.exit("STOP " + why)
 
+def too_slow():
+    print("STOP not finished after 60 seconds", file=sys.stderr, flush=True)
+    os._exit(1)
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):  # a redirect can point inside your own network
+        return None
+
+urllib.request.install_opener(urllib.request.build_opener(NoRedirect))
+timer = threading.Timer(60, too_slow)
+timer.daemon = True
+timer.start()
+
 def send(to, verb, body=None):
     data = None if body is None else json.dumps(body).encode()
     headers = {"content-type": "application/json", "user-agent": "x402-gate"}
     try:
-        r = urllib.request.urlopen(urllib.request.Request(to, data, headers, method=verb), timeout=20)
-    except urllib.error.HTTPError as e:
-        r = e
-    except OSError:
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(to, data, headers, method=verb), timeout=20)
+        except urllib.error.HTTPError as e:
+            r = e
+        return r.status, r.headers, r.read(10_000_000)
+    except Exception:
         stop("no answer from " + to)
-    return r.getcode(), r.headers, r.read(), r.geturl()
 
+if not re.fullmatch("[0-9]{1,9}([.][0-9]{1,18})?", cap_usd):
+    stop("the cap is not a number")
 if not url.startswith("https://"):
     stop("the address is not https")
-code, headers, body, landed = send(url, method, request_body if method != "GET" else None)
-if landed != url:
+code, headers, body = send(url, method, request_body if method != "GET" else None)
+if 300 <= code < 400:
     stop("the seller redirected to another address")
 if code != 402:
     stop(f"the seller answered {code}, so there are no terms to check")
 challenge = headers.get("payment-required") or base64.b64encode(body).decode()
 
-code, _, body, _ = send("https://vet402.com/api/v1/check/presign", "POST",
+code, _, body = send("https://vet402.com/api/v1/check/presign", "POST",
                         {"url": url, "method": method, "challenge": challenge})
 if code != 200:
     stop(f"NOT CHECKED, vet402 answered {code}")
@@ -47,7 +63,8 @@ if answer["recommendation"] != "ALLOW":
 
 for offer in answer["accepts"]:
     if (offer["terms_match"] is True and offer["scheme"] == "exact" and offer["network"] == BASE
-            and offer["asset"].lower() == USDC and int(offer["amount"]) <= cap):
+            and offer["asset"].lower() == USDC and re.fullmatch("[1-9][0-9]{0,23}", str(offer["amount"]))
+            and int(offer["amount"]) <= Decimal(cap_usd) * 10**6):
         print(f"PASS accepts[{offer['index']}] {offer['amount']} units of {offer['asset']} on {offer['network']} to {offer['pay_to']}")
         break
 else:

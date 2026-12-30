@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderAll } from "../scripts/gen-rules-text";
 import { decisionRulesTextAt, publishedDecisionRulesVersion, VERDICT_DOCS } from "@/lib/decision/rules-text";
-import { L2_EXAMPLE_KEYS_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
+import { NAMED_NETWORK_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
 import { BUCKET_DOCS, LATE_LINK_PENDING_MINUTES } from "@/lib/sellers/fix-modes";
 import { reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import { SELLER_EXPORT_COLUMN_NOTES } from "@/lib/sellers/export";
@@ -27,13 +27,14 @@ test("静的な面（llms-full-prose.txt・openapi.yaml・MCP の生成物）は
   }
 });
 
-test("規則 2026-12-30.1 の発効の後に書き出しても、静的な面は今の正典と一致する（L0・L2 兄弟・別チェーン購入の文を含む）", () => {
-  const at = new Date(Date.parse(L2_EXAMPLE_KEYS_RULES_ROW.effectiveAtUtc) + 1_800_000);
+test("規則 2026-12-30.2 の発効の後に書き出しても、静的な面は今の正典と一致する（L0・L2 兄弟・別チェーン購入の文を含む）", () => {
+  const at = new Date(Date.parse(NAMED_NETWORK_RULES_ROW.effectiveAtUtc) + 1_800_000);
   for (const f of renderAll(ROOT, at)) {
     assert.equal(f.current === f.expected, true, `${f.path} が ${at.toISOString()} の正典と食い違う（STALE）`);
   }
-  assert.match(read("public/llms-full-prose.txt"), new RegExp(`Rules ${L2_EXAMPLE_KEYS_RULES_ROW.version.replace(/\./g, "\\.")} `));
+  assert.match(read("public/llms-full-prose.txt"), new RegExp(`Rules ${NAMED_NETWORK_RULES_ROW.version.replace(/\./g, "\\.")} `));
   assert.match(read("public/llms-full-prose.txt"), /shows one answer and is not a required mark\./);
+  assert.match(read("public/llms-full-prose.txt"), /Since rules 2026-12-30\.2, when you name a network, .* and the last delivery was on another network, an ALLOW is given as a WARN with network_not_delivered/);
   assert.match(read("public/llms-full-prose.txt"), /Since rules 2026-12-27\.2, when this listing's pay_to differs/);
   assert.match(read("public/llms-full-prose.txt"), /sibling listing with the same resource, pay_to and network/);
   assert.match(read("public/llms-full-prose.txt"), /no L0 probe of its own/);

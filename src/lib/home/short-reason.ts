@@ -15,6 +15,7 @@ const SHORT: Readonly<Record<string, string>> = {
   l2_mismatch: "The answer did not match its spec.",
   l2_mismatch_unexplained: "The answer did not match its spec.",
   payto_changed_unverified: "The payment address differs from the one vet402 saw before.",
+  network_not_delivered: "vet402 saw no recent delivery on this network.",
   operator_blacklist: OWN_LIST_LINE,
 };
 

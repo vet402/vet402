@@ -26,7 +26,8 @@ import {
   type SellerRowView,
 } from "@/lib/decision/seller-facts";
 import { decidePayer, decidePayee, L2_MISMATCH_UNEXPLAINED, type PayerOptions } from "@/lib/decision/rules";
-import { L2_EXAMPLE_KEYS_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
+import { L2_EXAMPLE_KEYS_RULES_ROW, NAMED_NETWORK_RULES_ROW, rulesVersionAt } from "@/lib/decision/rules-version";
+import { withNetworkCap } from "@/lib/answer-summary/network-cap";
 import { REASON_CODES, FIXED_REASON_CODES, reasonCodeDocOf } from "@/lib/decision/reason-codes";
 import type { BuyerFacts, SellerFacts } from "@/lib/decision/types";
 
@@ -112,7 +113,8 @@ test("版: Integrity 1.3 は 2026-12-05 より前 2026-11-30.1、以後 2026-12-
   assert.equal(rulesVersionAt(new Date("2026-12-25T11:00:00.000Z")), "2026-12-25.1");
   assert.equal(rulesVersionAt(new Date("2026-12-27T18:30:00.000Z")), "2026-12-27.2");
   assert.equal(rulesVersionAt(new Date(Date.parse(L2_EXAMPLE_KEYS_RULES_ROW.effectiveAtUtc) - 1)), "2026-12-27.2");
-  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), L2_EXAMPLE_KEYS_RULES_ROW.version);
+  assert.equal(rulesVersionAt(new Date(Date.parse(NAMED_NETWORK_RULES_ROW.effectiveAtUtc) - 1)), L2_EXAMPLE_KEYS_RULES_ROW.version);
+  assert.equal(rulesVersionAt(new Date("2030-01-01T00:00:00.000Z")), NAMED_NETWORK_RULES_ROW.version);
 });
 
 // ------------------------------------------------------------------
@@ -409,7 +411,10 @@ test("rules.ts（payer）が出しうる語は全部、表にある", () => {
   // 表の payer の語は、どれも実際に出る（死んだ行を載せない）。パターンは代表で確かめる。
   const payerFixed = REASON_CODES.filter((r) => !r.pattern && r.role !== "payee").map((r) => r.code);
   // J4 (2026-11-17): seller_refunded_failures は decide.ts の返金読み取りが付ける（rules.ts 外）。
-  const rulesExternalPayer = new Set(["seller_refunded_failures"]);
+  // 2026-12-30.2: network_not_delivered は答えを組み立てる所（answer-summary/network-cap.ts）が付ける。下で実際に付く事を見る。
+  const capped = withNetworkCap({ recommendation: "ALLOW", reason_codes: [], reasons: [] }, { terms: null, deliveredHere: false, other: {} as never }, "eip155:42220", NAMED_NETWORK_RULES_ROW.effectiveAtUtc);
+  assert.deepEqual(capped.reason_codes, ["network_not_delivered"]);
+  const rulesExternalPayer = new Set(["seller_refunded_failures", "network_not_delivered"]);
   const neverSeen = payerFixed.filter((c) => !seen.has(c) && !rulesExternalPayer.has(c));
   assert.deepEqual(neverSeen, [], `表にあるが出ない語: ${neverSeen.join(", ")}`);
 });

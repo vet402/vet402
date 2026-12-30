@@ -8,7 +8,11 @@ if (!url) {
   console.error("usage: npm run dry-run -- <x402 url>");
   process.exit(2);
 }
-const res = await fetch(url);
+const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(20_000) }).catch(() => null);
+if (!res) {
+  console.error("no usable answer, or a redirect");
+  process.exit(1);
+}
 if (res.status !== 402) {
   console.log(`not a 402: HTTP ${res.status}`);
   process.exit(0);

@@ -639,7 +639,7 @@ function publicSurfaces(): string[] {
   out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/shared-text.ts")));
   out.push(relative(ROOT, join(ROOT, "src/lib/x402-errors/count-sentence.ts")));
   // 2026-12-28: 表とコードの載る記事（/blog の 3 本と .md）。文は lib の配列に在る。
-  for (const f of ["posts", "before-paying", "paid-no-response", "which-work"]) out.push(relative(ROOT, join(ROOT, `src/lib/answers/${f}.ts`)));
+  for (const f of ["posts", "before-paying", "read-402", "paid-no-response", "which-work", "settle-watch"]) out.push(relative(ROOT, join(ROOT, `src/lib/answers/${f}.ts`)));
   // 2026-12-28: 困りごとの頁・索引の 2 欄・比較の表・届いた率の分母の 1 文・返金の答え。
   for (const f of ["x402-errors/still-402", "x402-errors/index-columns", "x402/ways-to-check-table", "x402/refunds-answers", "observatory/delivery-share-note"]) out.push(relative(ROOT, join(ROOT, `src/lib/${f}.ts`)));
   // 2026-12-28: AI の入口（/index.md・/docs/api.md・/docs/sdk.md・無い道・/api の 404 と 400 の案内）。文は lib に在る。
