@@ -58,6 +58,16 @@ test("a host with seller requests gets them, newest first", () => {
   );
 });
 
+test("the 2026-12-29 requests are shown as the sellers' own", () => {
+  assert.deepEqual(
+    publicRetestRequestsForHost("hurdlerz-route.worker.beacon.host").map((r) => [r.id, r.requestedOn, r.displayUrl]),
+    [["hurdlerz-2026-12-29-route", "2026-12-29", "https://hurdlerz-route.worker.beacon.host/v1/route"]],
+  );
+  const rank = publicRetestRequestsForHost("x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev");
+  assert.equal(rank.length, 12);
+  assert.ok(rank.every((r) => r.requestedOn === "2026-12-29" && r.id.startsWith("bazaar-rank-2026-12-29-")));
+});
+
 test("one-off purchases vet402 chose itself are not shown as seller requests", () => {
   for (const host of [
     "search.agent.s.brave.app",
