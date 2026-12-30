@@ -6,8 +6,8 @@ export const INDEX_COLUMN_LABELS = { money: "Did the money move?", next: "Next" 
 
 /** エラー名の付かない時間切れ。専用の頁は無く、行の先は支払いの後の頁の節。 */
 export const TIMED_OUT = {
-  path: "/docs/after-payment",
-  hash: "#timed-out",
+  path: "/x402/x402-payment-timed-out-retry",
+  hash: "",
   text: "Timed out, no answer",
   alsoSeenAs: ["timeout", "timed out", "AbortError", "TimeoutError", "ETIMEDOUT", "ECONNRESET", "fetch failed", "socket hang up"],
   short: "The paid request ended without an answer and without a transaction hash.",

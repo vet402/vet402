@@ -144,7 +144,7 @@ test("api-keys type comment states insert only below MAX_KEYS_PER_OWNER", () => 
 test("the seller check guide gives the daily free count while the daily limit is on", async () => {
   // 2026-12-28: the guide, llms.txt, /index.md and /docs/sdk.md share this one sentence.
   const { freeRangeSentence } = await import("@/lib/api/keyless-limits");
-  assert.match(readFileSync("src/app/x402/check-a-seller/page.tsx", "utf8"), /\{freeRangeSentence\(\)\}/);
+  assert.match(readFileSync("src/app/x402/check-a-seller/page.tsx", "utf8"), /CHECK_SELLER_SECTIONS\.checkByUrl\.body/);
   assert.match(readFileSync("src/lib/x402/check-a-seller-sections.ts", "utf8"), /\$\{freeRangeSentence\(\)\}/);
   const before = process.env.KEYLESS_DAILY_X402;
   try {

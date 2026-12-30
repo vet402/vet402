@@ -134,7 +134,7 @@ test("無料の範囲の 1 文は llms.txt・check-a-seller・入口・SDK の�
   assert.ok(renderEntryMarkdown().includes(s));
   assert.ok(renderSdkMarkdown().includes(s));
   assert.ok(renderApiMarkdown().includes(s));
-  assert.match(read("src/app/x402/check-a-seller/page.tsx"), /\{freeRangeSentence\(\)\}/);
+  assert.match(read("src/app/x402/check-a-seller/page.tsx"), /CHECK_SELLER_SECTIONS\.checkByUrl\.body/);
   assert.match(read("src/lib/x402/check-a-seller-sections.ts"), /\$\{freeRangeSentence\(\)\}/);
 });
 
