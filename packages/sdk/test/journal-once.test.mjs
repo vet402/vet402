@@ -4,7 +4,7 @@
 import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import fsPromises from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
@@ -463,6 +463,18 @@ test("file journal: a new file goes back to its place where links do not work", 
   assert.equal(readdirSync(dir).length, 2);
 });
 
+// The child writes "paused" and stops right after it. Wait for the stop: a SIGCONT that comes before it is lost, and the child then stays stopped for good.
+async function stopped(child) {
+  const until = Date.now() + 20_000;
+  while (!/^T/.test(spawnSync("ps", ["-o", "state=", "-p", String(child.pid)], { encoding: "utf8" }).stdout.trim())) {
+    if (Date.now() > until) throw new Error("the child did not stop");
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+  }
+}
+// A child that is still stopped when its test fails keeps the pipe open, and the run then never ends.
+const pausing = new Set();
+test.after(() => { for (const child of pausing) child.kill("SIGKILL"); });
+
 test("file journal: the lock of a process that was killed is taken over, the one of a running process is not", async (t) => {
   const dir = join(tempDir(), "payments");
   mkdirSync(dir, { mode: 0o700 });
@@ -491,6 +503,7 @@ test("file journal: an old mtime does not drop a lock that a live process on thi
   const nonceB = `0x${"22".repeat(32)}`;
   const lock = `${pathOf(dir, key)}.lock`;
   const child1 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_pause", key, nonce: nonceA, pause: "after_get", me: "1" })], { stdio: ["ignore", "pipe", "inherit"] });
+  pausing.add(child1);
   let line = "";
   const paused = new Promise((resolve, reject) => {
     child1.stdout.on("data", (chunk) => {
@@ -501,6 +514,7 @@ test("file journal: an old mtime does not drop a lock that a live process on thi
     child1.on("close", (code) => { if (!line.includes("paused\n")) reject(new Error(`child1 exit ${code}`)); });
   });
   await paused;
+  await stopped(child1);
   const old = new Date(Date.now() - 25 * 3_600_000);
   utimesSync(lock, old, old);
   const child2 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_one", key, nonce: nonceB, me: "2" })], { stdio: ["ignore", "pipe", "inherit"] });
@@ -536,6 +550,7 @@ test("file journal: create stops when the lock is taken before publish", async (
   const nonceB = `0x${"dd".repeat(32)}`;
   const lock = `${pathOf(dir, key)}.lock`;
   const child1 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_pause", key, nonce: nonceA, pause: "before_publish", me: "1" })], { stdio: ["ignore", "pipe", "inherit"] });
+  pausing.add(child1);
   let buf = "";
   await new Promise((resolve, reject) => {
     child1.stdout.on("data", (chunk) => {
@@ -544,6 +559,7 @@ test("file journal: create stops when the lock is taken before publish", async (
     });
     child1.on("error", reject);
   });
+  await stopped(child1);
   const old = new Date(Date.now() - 25 * 3_600_000);
   writeFileSync(lock, JSON.stringify({ pid: process.pid, hostname: `foreign-${hostname()}`, token: "other" }), { mode: 0o600 });
   utimesSync(lock, old, old);
@@ -572,6 +588,7 @@ test("file journal: create does not claim success when the lock is stolen after 
   const nonceA = `0x${"ab".repeat(32)}`;
   const lock = `${pathOf(dir, key)}.lock`;
   const child1 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_pause", key, nonce: nonceA, pause: "after_publish", me: "1" })], { stdio: ["ignore", "pipe", "inherit"] });
+  pausing.add(child1);
   let buf = "";
   await new Promise((resolve, reject) => {
     child1.stdout.on("data", (chunk) => {
@@ -580,6 +597,7 @@ test("file journal: create does not claim success when the lock is stolen after 
     });
     child1.on("error", reject);
   });
+  await stopped(child1);
   writeFileSync(lock, JSON.stringify({ pid: process.pid, hostname: `foreign-${hostname()}`, token: "other" }), { mode: 0o600 });
   process.kill(child1.pid, "SIGCONT");
   let out1 = "";
@@ -602,6 +620,7 @@ test("file journal: create does not overwrite a record that appears without the 
     asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "10000", nonce: `0x${"ff".repeat(32)}`, validAfter: "0", validBefore: "9999999999", recordedAt: new Date().toISOString(), state: "signing", txHash: null,
   };
   const child1 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_pause", key, nonce: nonceA, pause: "after_get", me: "1" })], { stdio: ["ignore", "pipe", "inherit"] });
+  pausing.add(child1);
   let buf = "";
   await new Promise((resolve, reject) => {
     child1.stdout.on("data", (chunk) => {
@@ -610,6 +629,7 @@ test("file journal: create does not overwrite a record that appears without the 
     });
     child1.on("error", reject);
   });
+  await stopped(child1);
   await journal.put(key, other);
   process.kill(child1.pid, "SIGCONT");
   let out1 = "";
@@ -629,6 +649,7 @@ test("file journal: after a foreign lock replaces a paused holder, only the seco
   const nonceB = `0x${"bb".repeat(32)}`;
   const lock = `${pathOf(dir, key)}.lock`;
   const child1 = spawn(process.execPath, [CHILD, JSON.stringify({ dir, mode: "create_pause", key, nonce: nonceA, pause: "after_get", me: "1" })], { stdio: ["ignore", "pipe", "inherit"] });
+  pausing.add(child1);
   let buf = "";
   await new Promise((resolve, reject) => {
     child1.stdout.on("data", (chunk) => {
@@ -637,6 +658,7 @@ test("file journal: after a foreign lock replaces a paused holder, only the seco
     });
     child1.on("error", reject);
   });
+  await stopped(child1);
   const old = new Date(Date.now() - 25 * 3_600_000);
   writeFileSync(lock, JSON.stringify({ pid: process.pid, hostname: `foreign-${hostname()}`, token: "other" }), { mode: 0o600 });
   utimesSync(lock, old, old);
