@@ -80,6 +80,8 @@ test("failed settlement: one sign, validBefore on FAILED, second call refused wh
       }
       return Promise.resolve(new Response("{}", { status: 200 }));
     }
+    // Only the seller on this machine is real. The Base RPC read after the failure gets no answer.
+    if (!u.startsWith("http://127.0.0.1:")) return Promise.reject(new TypeError("fetch failed"));
     return fetch(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(timeoutMs) });
   };
   const first = await payIfTrusted({

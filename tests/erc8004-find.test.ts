@@ -25,6 +25,8 @@ const CLIENT = "0x1111111111111111111111111111111111111111" as Address;
 const CLIENT_B = "0x2222222222222222222222222222222222222222" as Address;
 const ZERO_HASH = `0x${"00".repeat(32)}` as Hex;
 const CHAIN_ID = 8453;
+/** 身元と受取先の読みの偽物。外の RPC を呼ばない。 */
+const resolvePayTargets = async () => ({ owner: null, agentWallet: null, vet402PayTo: null, matchKind: null, vet402IndexedPayTo: false });
 
 function feedbackIndexOobRevert(): Error {
   const err = new Error('readFeedback reverted: index out of bounds');
@@ -140,6 +142,7 @@ test("表1 — DB 経路が動く（30日以内・findFeedbackLog 注入）", as
         return { kind: "found", log: expected };
       },
       fetchFeedbackUri: async () => ({ body: "{}", contentType: "application/json" }),
+      resolvePayTargets,
     },
   );
   assert.ok(!("error" in result));
@@ -282,6 +285,7 @@ test("表8 — client なし・1人一致と2人以上 ambiguous（従来どお�
       },
       findFeedbackLog: async () => sliceAt(1n, 1n),
       fetchFeedbackUri: async () => ({ body: "{}", contentType: "application/json" }),
+      resolvePayTargets,
     },
   );
   assert.ok(!("error" in ok));
@@ -367,6 +371,7 @@ test("表11 — revoked は readFeedback の isRevoked をそのまま返す", a
       readers,
       findFeedbackLog: async () => sliceAt(1n, 1n),
       fetchFeedbackUri: async () => ({ body: "{}", contentType: "application/json" }),
+      resolvePayTargets,
     },
   );
   assert.ok(!("error" in result));

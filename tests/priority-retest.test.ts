@@ -343,6 +343,7 @@ test("C3-8 refused payments: short amount, another network, another receiver, a 
   const forged = Buffer.from(JSON.stringify(good)).toString("base64");
   const { db } = fakeDb();
   const { deps } = intakeDeps(db);
+  setPayerCodeReaderForTest(async () => undefined);
   const res = await handlePriorityRetest(post({ url: LISTING }, forged), deps);
   assert.equal(res.status, 402);
   assert.equal((await res.json()).error, "signature_does_not_match_from");

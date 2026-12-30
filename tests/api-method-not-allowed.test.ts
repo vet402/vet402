@@ -5,6 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { NextRequest } from "next/server";
 import { API_DOCS_URL } from "@/lib/api/method-not-allowed";
+import { failingFetch } from "./helpers/offline-net";
 
 const ROOT = process.cwd();
 const API_ROOT = join(ROOT, "src/app/api");
@@ -97,11 +98,13 @@ test("disallowed HTTP methods return the shared method_not_allowed JSON", async 
 test("GET routes answer HEAD without 405", async () => {
   const savedDb = process.env.DATABASE_URL;
   delete process.env.DATABASE_URL;
+  const restoreFetch = failingFetch();
   try {
     const { HEAD } = await import("@/app/api/health/route");
     const res = await HEAD(new NextRequest("http://localhost/api/health"));
     assert.notEqual(res.status, 405, "HEAD must not be method_not_allowed on a GET route");
   } finally {
+    restoreFetch();
     if (savedDb === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = savedDb;
   }

@@ -18,7 +18,7 @@
 // 2026-12-29: resource.description, serviceName and tags got the words buyers search for. The fixture was re-recorded, and
 // only those three and the PAYMENT-REQUIRED header that carries them changed. too_slow_retry stays as recorded.
 // Run: env -u DATABASE_URL npx tsx --test tests/paid-check-golden.test.ts
-import { test, beforeEach, afterEach } from "node:test";
+import { after, test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,6 +27,11 @@ import { privateKeyToAccount } from "viem/accounts";
 import { handlePaidCheck, type PaidCheckHandlerDeps } from "@/lib/paid-check/handler";
 import { b64json, USDC, paymentRequirements, type BasePaymentPayload } from "@/lib/x402/base-usdc";
 import type { SettleOutcome } from "@/lib/x402/cdp-facilitator";
+import { setPayerCodeReaderForTest } from "@/lib/x402/next-step";
+
+// 支払元は鍵の財布（コード無し）。外の RPC を呼ばない。
+setPayerCodeReaderForTest(async () => undefined);
+after(() => setPayerCodeReaderForTest(null));
 
 const FIXTURE = join(process.cwd(), "tests/fixtures/paid-check-golden.json");
 const RECORD = process.env.PAID_CHECK_GOLDEN_RECORD === "1";
