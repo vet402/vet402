@@ -27,13 +27,19 @@ export function lastDeliveredL2SchemaOf(
 ): LastDeliveredL2Schema | null {
   if (lastDeliveredAt === null) return null;
   const at = Date.parse(lastDeliveredAt);
+  let best: Record<string, unknown> | null = null;
+  let bestKey = "";
   for (const r of pRows) {
     if (!isDeliveredPurchaseRow(r)) continue;
     const iso = toIsoUtc(r.attempted_at as string | Date | null | undefined);
     if (iso === null || Date.parse(iso) !== at) continue;
-    return parseL2(r.l2_schema);
+    const key = r.attempted_at instanceof Date ? r.attempted_at.toISOString() : String(r.attempted_at ?? "");
+    if (best === null || key > bestKey) {
+      best = r;
+      bestKey = key;
+    }
   }
-  return null;
+  return best ? parseL2(best.l2_schema) : null;
 }
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -60,12 +66,14 @@ export async function readLastDeliveredL2SchemaForEndpoints(
     WHERE ${sql.raw(publicPurchaseVisible("pu"))}
       AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
       AND ${sql.raw(dp)}
-    ORDER BY pu.endpoint_id, pu.l2_schema
+    ORDER BY pu.endpoint_id, pu.attempted_at DESC
   `);
   const rows = (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
+  const seen = new Set<string>();
   for (const r of rows) {
     const id = String(r.endpoint_id);
-    if (out.has(id)) continue;
+    if (seen.has(id)) continue;
+    seen.add(id);
     const l2 = parseL2(r.l2_schema);
     if (l2) out.set(id, l2);
   }

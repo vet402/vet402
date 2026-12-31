@@ -73,12 +73,38 @@ if (!TEST_DB) {
     assert.equal(newerOnly.get(id), "match");
   });
 
-  test("millisecond ISO from find matches purchase rows with sub-millisecond attempted_at", async () => {
+  test("millisecond ISO matches a purchase stored with microseconds", async () => {
     const { db, schema, id } = await seedEndpoint("l2-ms.example/x");
-    await deliveredBuy(db, schema, id, new Date("2026-12-10T00:00:00.123456Z"), "no_declaration");
-    const isoMs = "2026-12-10T00:00:00.123Z";
-    const map = await readLastDeliveredL2SchemaForEndpoints(db, [{ endpointId: id, lastDeliveredAt: isoMs }]);
+    await deliveredBuy(db, schema, id, new Date("2026-12-10T00:00:00.123Z"), "no_declaration");
+    await db.execute(sql`
+      UPDATE x402_l1_purchases
+      SET attempted_at = '2026-12-10 00:00:00.123456+00'::timestamptz
+      WHERE endpoint_id = ${id}::uuid
+    `);
+    const map = await readLastDeliveredL2SchemaForEndpoints(db, [
+      { endpointId: id, lastDeliveredAt: "2026-12-10T00:00:00.123Z" },
+    ]);
     assert.equal(map.get(id), "no_declaration");
+  });
+
+  test("same millisecond bucket keeps the later attempted_at, not the alphabetical l2_schema", async () => {
+    const { db, schema, id } = await seedEndpoint("l2-tie.example/x");
+    await deliveredBuy(db, schema, id, new Date("2026-12-10T00:00:00.123Z"), "match");
+    await deliveredBuy(db, schema, id, new Date("2026-12-10T00:00:00.123Z"), "mismatch");
+    await db.execute(sql`
+      UPDATE x402_l1_purchases
+      SET attempted_at = '2026-12-10 00:00:00.123000+00'::timestamptz
+      WHERE endpoint_id = ${id}::uuid AND l2_schema = 'match'
+    `);
+    await db.execute(sql`
+      UPDATE x402_l1_purchases
+      SET attempted_at = '2026-12-10 00:00:00.123001+00'::timestamptz
+      WHERE endpoint_id = ${id}::uuid AND l2_schema = 'mismatch'
+    `);
+    const map = await readLastDeliveredL2SchemaForEndpoints(db, [
+      { endpointId: id, lastDeliveredAt: "2026-12-10T00:00:00.123Z" },
+    ]);
+    assert.equal(map.get(id), "mismatch");
   });
 
   test("discovery search and resources expose l2 on the same purchase as last_delivered_at", async () => {
@@ -141,6 +167,7 @@ if (!TEST_DB) {
     assert.equal(vet.last_delivered_at, older);
     assert.equal(vet.last_delivered_l2_schema, "mismatch");
 
+    const nullDeliveredId = randomUUID();
     const feedRow: DeliveryFeedRow = {
       endpoint_id: id,
       url: "https://l2-disc.example/x",
@@ -163,11 +190,25 @@ if (!TEST_DB) {
       host: "l2-disc.example",
       policy_allows: [],
     };
+    const feedRowNoDelivery: DeliveryFeedRow = {
+      ...feedRow,
+      endpoint_id: nullDeliveredId,
+      url: "https://l2-disc-null.example/x",
+      host: "l2-disc-null.example",
+      delivered_30d: 9,
+      paid_attempts_30d: 10,
+      last_delivered_at_30d: null,
+      record_url: `https://vet402.com/observatory/e/${nullDeliveredId}`,
+    };
     const column = await buildDiscoveryResourcesColumnEntries(
       {
         db,
-        loadSnapshot: async () => ({ as_of: older, rows: [feedRow] }),
-        readFindStats: async () => new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]),
+        loadSnapshot: async () => ({ as_of: older, rows: [feedRow, feedRowNoDelivery] }),
+        readFindStats: async () =>
+          new Map([
+            [id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }],
+            [nullDeliveredId, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }],
+          ]),
         readCatalog: async () =>
           new Map([
             [
@@ -189,13 +230,34 @@ if (!TEST_DB) {
                 lastUpdated: older,
               },
             ],
+            [
+              nullDeliveredId,
+              {
+                resourceUrl: feedRowNoDelivery.url,
+                method: "GET",
+                description: "x",
+                rawAccepts: feedRow.window_purchase_networks.map(() => ({
+                  scheme: "exact",
+                  network: BASE,
+                  amount: "1000",
+                  asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                  payTo: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  maxTimeoutSeconds: 60,
+                })),
+                declaredSchema: null,
+                declaredInput: null,
+                lastUpdated: older,
+              },
+            ],
           ]),
       },
-      { as_of: older, rows: [feedRow] },
+      { as_of: older, rows: [feedRow, feedRowNoDelivery] },
     );
-    assert.equal(column.entries.length, 1);
-    assert.equal(column.entries[0]!.vet402.last_delivered_at, older);
-    assert.equal(column.entries[0]!.vet402.last_delivered_l2_schema, "mismatch");
+    assert.equal(column.entries.length, 2);
+    const withDelivery = column.entries.find((e) => e.vet402.last_delivered_at === older);
+    const withoutDelivery = column.entries.find((e) => e.vet402.last_delivered_at === null);
+    assert.equal(withDelivery!.vet402.last_delivered_l2_schema, "mismatch");
+    assert.equal(withoutDelivery!.vet402.last_delivered_l2_schema, null);
   });
 
   test("blind purchase at last_delivered_at yields null l2 in search", async () => {
@@ -254,5 +316,61 @@ if (!TEST_DB) {
     if (!disc.ok) return;
     const vet = disc.body.resources[0]!.extensions!.vet402 as { last_delivered_l2_schema: string | null };
     assert.equal(vet.last_delivered_l2_schema, null);
+
+    const feedRow: DeliveryFeedRow = {
+      endpoint_id: id,
+      url: "https://l2-blind.example/x",
+      method: "GET",
+      listing_network: BASE,
+      network: BASE,
+      price_usd: 0.01,
+      listed_in: "bazaar",
+      bazaar_payers_30d: 1,
+      delivered_30d: 9,
+      paid_attempts_30d: 10,
+      settled_not_delivered_30d: 0,
+      last_attempt_at_30d: at,
+      last_delivered_at_30d: at,
+      last_delivered_network_30d: BASE,
+      last_delivered_pay_to_30d: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      last_delivered_tx_30d: "0xabc",
+      record_url: `https://vet402.com/observatory/e/${id}`,
+      window_purchase_networks: [BASE],
+      host: "l2-blind.example",
+      policy_allows: [],
+    };
+    const column = await buildDiscoveryResourcesColumnEntries(
+      {
+        db,
+        loadSnapshot: async () => ({ as_of: at, rows: [feedRow] }),
+        readFindStats: async () => new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]),
+        readCatalog: async () =>
+          new Map([
+            [
+              id,
+              {
+                resourceUrl: feedRow.url,
+                method: "GET",
+                description: "x",
+                rawAccepts: [
+                  {
+                    scheme: "exact",
+                    network: BASE,
+                    amount: "1000",
+                    asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                    payTo: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    maxTimeoutSeconds: 60,
+                  },
+                ],
+                declaredSchema: null,
+                declaredInput: null,
+                lastUpdated: at,
+              },
+            ],
+          ]),
+      },
+      { as_of: at, rows: [feedRow] },
+    );
+    assert.equal(column.entries[0]!.vet402.last_delivered_l2_schema, null);
   });
 }
