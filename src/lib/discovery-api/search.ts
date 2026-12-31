@@ -30,7 +30,7 @@ export type DiscoverySearchResult =
     }
   | { ok: false; status: number; body: Record<string, unknown> };
 
-function observatoryIdFromRecordUrl(recordUrl: unknown): string | null {
+export function observatoryIdFromRecordUrl(recordUrl: unknown): string | null {
   if (typeof recordUrl !== "string") return null;
   const m = /\/e\/([0-9a-f-]{36})$/i.exec(recordUrl);
   return m ? m[1]! : null;
@@ -81,6 +81,14 @@ export async function runDiscoverySearch(input: DiscoverySearchInput): Promise<D
     return { ok: false, status: findRes.status, body: findBody };
   }
 
+  return finishDiscoverySearchFromFindBody(input, findBody);
+}
+
+/** Maps a successful find JSON body to discovery search (used by tests with synthetic alternatives). */
+export async function finishDiscoverySearchFromFindBody(
+  input: DiscoverySearchInput,
+  findBody: Record<string, unknown>,
+): Promise<DiscoverySearchResult> {
   const alternatives = Array.isArray(findBody.alternatives) ? (findBody.alternatives as Record<string, unknown>[]) : [];
   const observatoryIds = alternatives
     .map((a) => observatoryIdFromRecordUrl(a.record_url))
@@ -93,11 +101,18 @@ export async function runDiscoverySearch(input: DiscoverySearchInput): Promise<D
   const postFilters = searchPostFilters(input.filters);
   const resources = [];
   let postFilterCandidates = 0;
+  let omitted = 0;
   for (const alt of alternatives) {
     const observatoryId = observatoryIdFromRecordUrl(alt.record_url);
-    if (!observatoryId) continue;
+    if (!observatoryId) {
+      omitted += 1;
+      continue;
+    }
     const row = catalog.get(observatoryId);
-    if (!row) continue;
+    if (!row) {
+      omitted += 1;
+      continue;
+    }
     const check = alt.check as { recommendation?: "ALLOW" | "WARN" | "BLOCK" | null } | undefined;
     const rec = check?.recommendation ?? null;
     if (rec === "BLOCK") continue;
@@ -117,7 +132,7 @@ export async function runDiscoverySearch(input: DiscoverySearchInput): Promise<D
     if (mapped) resources.push(mapped);
   }
 
-  const filteredPartial = resources.length < postFilterCandidates;
+  const filteredPartial = omitted > 0 || resources.length < postFilterCandidates;
   const partialResults = input.limit_clamped || input.query_trimmed || filteredPartial;
 
   const body: SearchDiscoveryResourcesResponse & { ignored_query?: typeof input.ignored; query_used?: string } = {

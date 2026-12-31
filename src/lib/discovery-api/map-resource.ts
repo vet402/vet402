@@ -1,6 +1,6 @@
 import { canonicalNetworkId } from "@/lib/observatory/chains";
-import { sellerDescription } from "@/lib/find/seller-text";
-import { declaredCallOf } from "@/lib/find/declared-call";
+import { hasInstructionText, sellerDescription } from "@/lib/find/seller-text";
+import { declaredCallOf, type DeclaredCall } from "@/lib/find/declared-call";
 
 /** Same cap as GET /api/v1/find free seller_description (find-handler FREE_DESCRIPTION_CHARS). */
 const FIND_FREE_DESCRIPTION_CHARS = 240;
@@ -57,18 +57,22 @@ function acceptMatchesFilters(accepts: readonly PaymentRequirements[], f: Resour
 }
 
 /** Bazaar info.input from find's declaredCallOf; only when ready to send. */
-function bazaarInfoInput(row: CatalogDiscoveryRow): Record<string, unknown> | undefined {
+function bazaarInfoInput(row: CatalogDiscoveryRow, forcedCall?: DeclaredCall | null): Record<string, unknown> | undefined {
   const method = httpMethod(row.method);
   if (!method) return undefined;
-  const call = declaredCallOf({
-    url: row.resourceUrl,
-    method,
-    declared: { declaredSchema: row.declaredSchema, declaredInput: row.declaredInput },
-  });
+  const call =
+    forcedCall !== undefined
+      ? forcedCall
+      : declaredCallOf({
+          url: row.resourceUrl,
+          method,
+          declared: { declaredSchema: row.declaredSchema, declaredInput: row.declaredInput },
+        });
   if (!call?.ready) return undefined;
   const input: Record<string, unknown> = { method };
   if (call.query && Object.keys(call.query).length > 0) input.queryParams = call.query;
   if (call.body !== null && call.body !== undefined) input.body = call.body;
+  if (hasInstructionText(JSON.stringify(input))) return undefined;
   return input;
 }
 
@@ -112,6 +116,11 @@ export function mapCatalogRowToDiscovery(
     ...(description ? { description } : {}),
     ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
   };
+}
+
+/** Tests: inject a declared call without going through declaredCallOf (sanitization regression). */
+export function discoveryBazaarInfoInputForTest(row: CatalogDiscoveryRow, call: DeclaredCall): Record<string, unknown> | undefined {
+  return bazaarInfoInput(row, call);
 }
 
 /** Filters for discovery search after find (network is applied in find, not here). */

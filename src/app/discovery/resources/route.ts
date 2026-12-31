@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(out.body, {
       status: out.ok ? 200 : out.status,
-      headers: withNoindex({ ...perCaller, "Cache-Control": out.ok ? "public, s-maxage=60, stale-while-revalidate=300" : "no-store" }),
+      headers: withNoindex({ ...perCaller, "Cache-Control": "no-store" }),
     });
   } catch (error) {
     if (error instanceof DeliveryFeedExportBusy) {

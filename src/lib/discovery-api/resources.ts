@@ -95,12 +95,13 @@ async function buildDiscoveryResourcesColumn(
       last_delivered_at: newestLastDeliveredAt(snapshot.rows, feedRow.endpoint_id),
       record_url: feedRow.record_url,
     };
-    if (!mapCatalogRowToDiscovery(cat, vet402, {})) continue;
+    const preview = mapCatalogRowToDiscovery(cat, vet402, {});
+    if (!preview) continue;
     entries.push({
       endpointId: feedRow.endpoint_id,
-      url: feedRow.url,
-      method: feedRow.method,
-      network: feedRow.listing_network,
+      url: cat.resourceUrl,
+      method: (cat.method ?? feedRow.method).trim().toUpperCase(),
+      network: preview.accepts[0]!.network,
       catalog: cat,
       vet402,
     });
@@ -131,7 +132,7 @@ async function checkPageEntries(
           observatoryId: r.endpointId,
           url: r.url,
           method: r.method,
-          network: r.network,
+          network: payNetwork ?? r.network,
         })),
         payNetwork,
       ).then((m) => {
@@ -172,8 +173,9 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
     throw e;
   }
 
-  const items: DiscoveryResource[] = [];
-  for (const entry of pageEntries) {
+  const tagged: { entryIndex: number; resource: DiscoveryResource }[] = [];
+  for (let entryIndex = 0; entryIndex < pageEntries.length; entryIndex++) {
+    const entry = pageEntries[entryIndex]!;
     const check = checks.get(entry.endpointId);
     const rec = check?.recommendation ?? null;
     if (rec === "BLOCK") continue;
@@ -185,16 +187,34 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
       },
       input.filters,
     );
-    if (mapped) items.push(mapped);
+    if (mapped) tagged.push({ entryIndex, resource: mapped });
   }
 
-  const pagination = { limit: input.limit, offset: input.offset, total };
   const extra = {
     ...(input.ignored.length > 0 ? { ignored_query: input.ignored } : {}),
   };
-  const fitted = fitDiscoveryResourcesPage([...items], pagination, extra);
-  const partialResults = fitted.items.length < items.length;
+  const provisional = { limit: input.limit, offset: input.offset, total };
+  const fittedAttempt = fitDiscoveryResourcesPage(
+    tagged.map((t) => t.resource),
+    provisional,
+    extra,
+  );
 
+  if (tagged.length > 0 && fittedAttempt.items.length === 0) {
+    return {
+      ok: false,
+      status: 503,
+      body: { error: "response_too_large", message: "A single listing does not fit in 2 MiB." },
+    };
+  }
+
+  let pageLimit = input.limit;
+  if (fittedAttempt.items.length < tagged.length) {
+    pageLimit = tagged[fittedAttempt.items.length - 1]!.entryIndex + 1;
+  }
+  const pagination = { limit: pageLimit, offset: input.offset, total };
+  const fitted = fitDiscoveryResourcesPage(fittedAttempt.items, pagination, extra);
+  const partialResults = fitted.items.length < tagged.length;
   const body: DiscoveryResourcesResponse & { ignored_query?: typeof input.ignored; partialResults?: boolean } = {
     ...fitted,
     x402Version: DISCOVERY_X402_VERSION,

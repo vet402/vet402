@@ -25,6 +25,7 @@ if (!TEST_DB) {
     assert.ok(Array.isArray(body.items));
     assert.equal(typeof body.pagination.total, "number");
     assert.equal(body.pagination.limit, 5);
+    assert.match(res.headers.get("Cache-Control") ?? "", /no-store/);
   });
 
   test("80% gate and withdrawn listing: only fully eligible seller is listed with purchase counts", async () => {

@@ -24468,7 +24468,7 @@
     },
     "/discovery/resources": {
       "get": {
-        "description": "x402 Bazaar-compatible resource list. Rows use the same eligibility as\n`GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then\nmapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as\n`GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`\n(1 to 100, default 100; values above 100 are clamped to 100) and `offset`. Key-less.\nSame per-IP rate limit as the delivery feed (30 per minute). Responses above 2 MiB\nreturn fewer items so paging stays safe. Unknown query names are ignored (`ignored_query`).\nEntries follow a catalog snapshot: read each seller's live 402 before you pay.\n`pagination.total` counts listings after query filters and before BLOCK verdicts are\napplied. BLOCK rows are dropped from `items` only. If you advance `offset` by the\nrequested `limit` each call, pages do not overlap or skip. If you advance `offset` by\nthe number of returned `items` (AgentKit `fetchAllDiscoveryResources`), you may see the\nsame listing at the start of the next page once for each BLOCK that was omitted.\n",
+        "description": "x402 Bazaar-compatible resource list. Rows use the same eligibility as\n`GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then\nmapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as\n`GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`\n(1 to 100, default 100; values above 100 are clamped to 100) and `offset`. Key-less.\nSame per-IP rate limit as the delivery feed (30 per minute). Unknown query names are ignored (`ignored_query`).\nEntries follow a catalog snapshot: read each seller's live 402 before you pay.\n`pagination.total` counts listings after query filters and before BLOCK verdicts are\napplied. BLOCK rows are dropped from `items` only. `pagination.limit` is the clamped\nrequest limit, except when the JSON body would exceed 2 MiB: trailing listings are\nomitted and `pagination.limit` becomes the number of column entries consumed, through\nthe last returned entry. Advance `offset` by the response `pagination.limit`. That\nwalk does not overlap and does not skip. Advancing by a `limit` you sent that is\ngreater than `pagination.limit` (for example 1000) skips listings. If you advance\n`offset` by the number of returned `items` (AgentKit `fetchAllDiscoveryResources`),\nyou may see the same listing at the start of the next page once for each BLOCK that\nwas omitted. A page whose listings are all BLOCK returns 200 with `items: []`, and a\nclient that stops on an empty page stops there. When the body is shortened for size,\n`partialResults` is true. One listing that alone exceeds 2 MiB returns 503\n`response_too_large`.\n",
         "operationId": "bazaarDiscoveryListResources",
         "parameters": [
           {
@@ -24532,7 +24532,7 @@
             "description": "invalid_query or invalid_network"
           },
           "503": {
-            "description": "observatory_unavailable or check_unreadable"
+            "description": "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 2 MiB."
           }
         },
         "security": [],
@@ -24544,7 +24544,7 @@
     },
     "/discovery/search": {
       "get": {
-        "description": "x402 Bazaar-compatible search. Uses the same candidates, order and check verdicts as\n`GET /api/v1/find` for a job in plain words (`query` maps to `q`). Each resource is built\nfrom the catalog `raw_accepts` only; vet402 fields live under `extensions.vet402`.\nKey-less. Same per-IP rate limit and cache as `GET /api/v1/find`. Unknown query names\nare ignored and listed in `ignored_query` on success. `network` is passed to find as `pay_network`.\n`query` longer than 80 characters is trimmed at a word boundary (`query_used` carries the text used).\nDefault `limit` is 10; values above 10 are clamped (`partialResults` when clamped, trimmed or post-filtered).\nEntries follow a catalog snapshot: read each seller's live 402 before you pay.\n",
+        "description": "x402 Bazaar-compatible search. Uses the same candidates, order and check verdicts as\n`GET /api/v1/find` for a job in plain words (`query` maps to `q`). Each resource is built\nfrom the catalog `raw_accepts` only; vet402 fields live under `extensions.vet402`.\nKey-less. Same per-IP rate limit and cache as `GET /api/v1/find`. Unknown query names\nare ignored and listed in `ignored_query` on success. `network` is passed to find as `pay_network`.\n`query` longer than 80 characters is trimmed at a word boundary (`query_used` carries the text used).\nDefault `limit` is 10; values above 10 are clamped (`partialResults` when clamped, trimmed or post-filtered).\n`cursor` is accepted but there is no next page; responses always return `cursor: null`.\nEntries follow a catalog snapshot: read each seller's live 402 before you pay.\n",
         "operationId": "bazaarDiscoverySearch",
         "parameters": [
           {
@@ -24552,7 +24552,6 @@
             "name": "query",
             "required": true,
             "schema": {
-              "maxLength": 80,
               "minLength": 3,
               "type": "string"
             }
@@ -24617,7 +24616,7 @@
             "description": "invalid_query or invalid_network"
           },
           "503": {
-            "description": "temporarily_unavailable when check verdicts cannot be read"
+            "description": "503 with FIND_CHECK_UNREADABLE (check_unreadable) when check verdicts cannot be read. 503 {\"error\":\"temporarily_unavailable\"} when the database is unavailable. Rate-limit responses are the same Response returned for GET /api/v1/find (publicRateLimit, passed through unchanged)."
           }
         },
         "security": [],

@@ -24,7 +24,7 @@ function normalizeCatalogAccept(raw: unknown): PaymentRequirements | null {
         : null;
   const payTo =
     typeof rec.payTo === "string" ? rec.payTo : typeof rec.recipient === "string" ? rec.recipient : null;
-  if (typeof rec.scheme !== "string") return null;
+  if (typeof rec.scheme !== "string" || rec.scheme === "") return null;
   const scheme = rec.scheme;
   if (!amount || !payTo || typeof rec.asset !== "string") return null;
   const network = normalizeNetwork(rec.network);

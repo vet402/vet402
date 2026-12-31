@@ -22,7 +22,7 @@ export type DiscoveryResourcesColumn = {
 };
 
 let cached: { as_of: string; at: number; column: DiscoveryResourcesColumn } | null = null;
-let inflight: Promise<DiscoveryResourcesColumn> | null = null;
+let inflight: { as_of: string; promise: Promise<DiscoveryResourcesColumn> } | null = null;
 let columnBuildCount = 0;
 
 export function discoveryResourcesColumnBuildCount(): number {
@@ -48,14 +48,16 @@ export function getDiscoveryResourcesColumnCached(
   if (cached && cached.as_of === snapshot.as_of && now - cached.at < DELIVERY_FEED_CACHE_MS) {
     return Promise.resolve(cached.column);
   }
-  if (inflight) return inflight;
-  inflight = (async () => {
+  if (inflight && inflight.as_of === snapshot.as_of) return inflight.promise;
+  const promise = (async () => {
     columnBuildCount += 1;
     const column = await build(snapshot);
     cached = { as_of: snapshot.as_of, at: Date.now(), column };
     return column;
-  })().finally(() => {
-    inflight = null;
+  })();
+  inflight = { as_of: snapshot.as_of, promise };
+  void promise.finally(() => {
+    if (inflight?.promise === promise) inflight = null;
   });
-  return inflight;
+  return promise;
 }
