@@ -1916,11 +1916,11 @@ paths:
         counts listings after query filters and before BLOCK verdicts are applied. BLOCK rows are
         dropped from `items` only, which can make AgentKit-style paging (`offset += items.length`)
         stop early or repeat rows. `pagination.limit` is the clamped request limit, except when
-        the JSON body would exceed 4 MiB on this route: trailing listings are omitted and
+        the JSON body would exceed 4 MB: trailing listings are omitted and
         `pagination.limit` becomes the number of column entries consumed, through the last
         returned entry. Advance `offset` by the response `pagination.limit` to walk without
         overlap. When the body is shortened for size, `partialResults` is true. One listing that
-        alone exceeds 4 MiB returns 503 `response_too_large`.
+        alone exceeds 4 MB returns 503 `response_too_large`.
       security: []
       parameters:
         - in: query
@@ -1950,7 +1950,7 @@ paths:
         "400":
           description: invalid_query or invalid_network
         "503":
-          description: "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 4 MiB."
+          description: "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 4 MB."
 
   /api/v1/delivery/sellers.json:
     get:

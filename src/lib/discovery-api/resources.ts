@@ -24,7 +24,6 @@ import {
   getDiscoveryVerdictsStore,
   isFreshDiscoveryVerdicts,
   parseDiscoveryVerdictsValue,
-  type DiscoveryVerdictCode,
   type DiscoveryVerdictsStore,
 } from "./verdicts-store";
 
@@ -127,37 +126,12 @@ export async function buildDiscoveryResourcesColumnEntries(
   return { as_of: snapshot.as_of, entries };
 }
 
-async function buildDiscoveryResourcesColumn(
-  input: DiscoveryResourcesInput,
-  snapshot: { as_of: string; rows: DeliveryFeedRow[] },
-): Promise<DiscoveryResourcesColumn> {
-  return buildDiscoveryResourcesColumnEntries(input, snapshot);
-}
-
 function filteredColumnEntries(entries: readonly DiscoveryColumnEntry[], filters: DiscoveryFilters): DiscoveryColumnEntry[] {
   const out: DiscoveryColumnEntry[] = [];
   for (const entry of entries) {
     if (mapCatalogRowToDiscovery(entry.catalog, entry.vet402, filters)) out.push(entry);
   }
   return out;
-}
-
-function entriesAfterPrecomputedVerdicts(
-  entries: readonly DiscoveryColumnEntry[],
-  verdicts: Record<string, DiscoveryVerdictCode>,
-): DiscoveryColumnEntry[] {
-  const out: DiscoveryColumnEntry[] = [];
-  for (const entry of entries) {
-    const code = verdicts[entry.endpointId];
-    if (code === undefined || code === "BLOCK") continue;
-    out.push(entry);
-  }
-  return out;
-}
-
-function vet402FromVerdict(code: DiscoveryVerdictCode): { recommendation?: "ALLOW" | "WARN" | "BLOCK" } {
-  if (code === "NONE") return {};
-  return { recommendation: code };
 }
 
 async function checkPageEntries(
@@ -188,17 +162,12 @@ async function checkPageEntries(
   return out;
 }
 
-function effectiveResourcesLimit(limit: number, usePrecomputedVerdicts: boolean): number {
-  const cap = usePrecomputedVerdicts ? 1000 : LEGACY_MAX_RESOURCES_LIMIT;
-  return Math.min(limit, cap);
-}
-
 export async function runDiscoveryResources(input: DiscoveryResourcesInput): Promise<DiscoveryResourcesResult> {
   const nowMs = input.nowMs ?? Date.now();
   const snapshot = input.loadSnapshot ? await input.loadSnapshot() : await getDeliveryFeedSnapshotCached(input.db);
   let column: DiscoveryResourcesColumn;
   try {
-    column = await getDiscoveryResourcesColumnCached(snapshot, (snap) => buildDiscoveryResourcesColumn(input, snap));
+    column = await getDiscoveryResourcesColumnCached(snapshot, (snap) => buildDiscoveryResourcesColumnEntries(input, snap));
   } catch (e) {
     if (e instanceof FindCheckUnreadableError) {
       return { ok: false, status: 503, body: { ...FIND_CHECK_UNREADABLE } };
@@ -209,77 +178,36 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
   const store = input.verdictsStore ?? getDiscoveryVerdictsStore();
   const storedRaw = await store.read();
   const stored = storedRaw ? parseDiscoveryVerdictsValue(storedRaw) : null;
-  const usePrecomputedVerdicts = stored !== null && isFreshDiscoveryVerdicts(stored, nowMs);
+  const verdicts = stored && isFreshDiscoveryVerdicts(stored, nowMs) ? stored : null;
 
-  const pageLimit = effectiveResourcesLimit(input.limit, usePrecomputedVerdicts);
-
-  if (usePrecomputedVerdicts && stored) {
-    const listed = entriesAfterPrecomputedVerdicts(column.entries, stored.verdicts);
-    const filtered = filteredColumnEntries(listed, input.filters);
-    const total = filtered.length;
-    const pageEntries = filtered.slice(input.offset, input.offset + pageLimit);
-    const omitRecommendation = input.filters.network !== null;
-
-    const tagged: { entryIndex: number; resource: DiscoveryResource }[] = [];
-    for (let entryIndex = 0; entryIndex < pageEntries.length; entryIndex++) {
-      const entry = pageEntries[entryIndex]!;
-      const code = stored.verdicts[entry.endpointId]!;
-      const vetExtras = omitRecommendation ? entry.vet402 : { ...vet402FromVerdict(code), ...entry.vet402 };
-      const mapped = mapCatalogRowToDiscovery(entry.catalog, vetExtras, input.filters);
-      if (mapped) tagged.push({ entryIndex, resource: mapped });
-    }
-
-    const extra = {
-      ...(input.ignored.length > 0 ? { ignored_query: input.ignored } : {}),
-    };
-    const provisional = { limit: pageLimit, offset: input.offset, total };
-    const fittedAttempt = fitDiscoveryResourcesPage(
-      tagged.map((t) => t.resource),
-      provisional,
-      tagged.length > 1 ? { ...extra, partialResults: true } : extra,
-    );
-
-    if (tagged.length > 0 && fittedAttempt.items.length === 0) {
-      return {
-        ok: false,
-        status: 503,
-        body: {
-          error: "response_too_large",
-          message: `A single listing does not fit in ${DISCOVERY_RESOURCES_MAX_BODY_BYTES} bytes.`,
-        },
-      };
-    }
-
-    let responseLimit = pageLimit;
-    if (fittedAttempt.items.length < tagged.length) {
-      responseLimit = tagged[fittedAttempt.items.length - 1]!.entryIndex + 1;
-    }
-    const pagination = { limit: responseLimit, offset: input.offset, total };
-    const partialResults = fittedAttempt.items.length < tagged.length;
-    const body = {
-      x402Version: DISCOVERY_X402_VERSION,
-      items: fittedAttempt.items,
-      pagination,
-      verdicts_as_of: stored.as_of,
-      ...extra,
-      ...(partialResults ? { partialResults: true } : {}),
-    };
-    return { ok: true, body };
-  }
-
-  const filtered = filteredColumnEntries(column.entries, input.filters);
+  const pageLimit = verdicts ? input.limit : Math.min(input.limit, LEGACY_MAX_RESOURCES_LIMIT);
+  // 作り置きがあれば、BLOCK とまだ判定していない出品を先に外す。切った後に外すと頁が欠け、短い頁で止まる読み手が残りを読めない。
+  const listed = verdicts ? column.entries.filter((e) => (verdicts.verdicts[e.endpointId] ?? "BLOCK") !== "BLOCK") : column.entries;
+  const filtered = filteredColumnEntries(listed, input.filters);
   const total = filtered.length;
   const pageEntries = filtered.slice(input.offset, input.offset + pageLimit);
 
   let checks: Map<string, { recommendation: "ALLOW" | "WARN" | "BLOCK" | null }>;
-  try {
-    const checker: FindRowsChecker = input.checkRows ?? checkFindRows;
-    checks = pageEntries.length > 0 ? await checkPageEntries(pageEntries, checker, input.filters.network) : new Map();
-  } catch (e) {
-    if (e instanceof FindCheckUnreadableError) {
-      return { ok: false, status: 503, body: { ...FIND_CHECK_UNREADABLE } };
+  if (verdicts) {
+    // 作り置きは出品全体の判定。網を名指しされた答えに、別の網の ALLOW を付けない。
+    checks = new Map(
+      input.filters.network
+        ? []
+        : pageEntries.map((e) => {
+            const code = verdicts.verdicts[e.endpointId]!;
+            return [e.endpointId, { recommendation: code === "NONE" ? null : code }];
+          }),
+    );
+  } else {
+    try {
+      const checker: FindRowsChecker = input.checkRows ?? checkFindRows;
+      checks = pageEntries.length > 0 ? await checkPageEntries(pageEntries, checker, input.filters.network) : new Map();
+    } catch (e) {
+      if (e instanceof FindCheckUnreadableError) {
+        return { ok: false, status: 503, body: { ...FIND_CHECK_UNREADABLE } };
+      }
+      throw e;
     }
-    throw e;
   }
 
   const tagged: { entryIndex: number; resource: DiscoveryResource }[] = [];
@@ -300,13 +228,14 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
   }
 
   const extra = {
+    ...(verdicts ? { verdicts_as_of: verdicts.as_of } : {}),
     ...(input.ignored.length > 0 ? { ignored_query: input.ignored } : {}),
   };
   const provisional = { limit: pageLimit, offset: input.offset, total };
   const fittedAttempt = fitDiscoveryResourcesPage(
     tagged.map((t) => t.resource),
     provisional,
-    tagged.length > 1 ? { ...extra, partialResults: true } : extra,
+    tagged.length > 1 ? { ...extra, partialResults: true } : extra, // 短くした頁に付く欄の分も入れて測る（1件は短くできない）
   );
 
   if (tagged.length > 0 && fittedAttempt.items.length === 0) {
@@ -326,7 +255,7 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
   }
   const pagination = { limit: responseLimit, offset: input.offset, total };
   const partialResults = fittedAttempt.items.length < tagged.length;
-  const body: DiscoveryResourcesResponse & { ignored_query?: typeof input.ignored; partialResults?: boolean } = {
+  const body: DiscoveryResourcesResponse & { ignored_query?: typeof input.ignored; partialResults?: boolean; verdicts_as_of?: string } = {
     x402Version: DISCOVERY_X402_VERSION,
     items: fittedAttempt.items,
     pagination,

@@ -34,9 +34,8 @@ async function checkColumnVerdicts(
   for (let i = 0; i < entries.length; i += DISCOVERY_RESOURCES_CHECK_BATCH_SIZE) {
     if (Date.now() > deadlineMs) return null;
     const batch = entries.slice(i, i + DISCOVERY_RESOURCES_CHECK_BATCH_SIZE);
-    let mapped: Map<string, { recommendation: "ALLOW" | "WARN" | "BLOCK" | null }>;
-    try {
-      mapped = await readChecks(() =>
+    const read = () =>
+      readChecks(() =>
         checker(
           batch.map((r) => ({
             observatoryId: r.endpointId,
@@ -51,10 +50,15 @@ async function checkColumnVerdicts(
           return slice;
         }),
       );
+    // 1 束の一時の失敗で 1 時間分を捨てない。読み直しは 1 度だけ。
+    let mapped: Awaited<ReturnType<typeof read>>;
+    try {
+      mapped = await read().catch((e) => {
+        if (e instanceof FindCheckUnreadableError) return read();
+        throw e;
+      });
     } catch (e) {
-      if (e instanceof FindCheckUnreadableError) {
-        return null;
-      }
+      if (e instanceof FindCheckUnreadableError) return null;
       throw e;
     }
     for (const row of batch) {
