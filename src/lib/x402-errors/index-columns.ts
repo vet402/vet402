@@ -24,7 +24,7 @@ export const SERVER_ERROR = {
   short: "The seller answered the paid request with a server error.",
   raisedBy: "The seller's server",
   money: "It may have, or it may still move.",
-  next: "Look for a hash in PAYMENT-RESPONSE. Without one, run the authorization check. Sign again after it says EXPIRED UNUSED.",
+  next: "Look for a hash in PAYMENT-RESPONSE. With one, do not sign another payment. Without one, run the authorization check. Sign again after it says EXPIRED UNUSED.",
 } as const;
 
 export const INDEX_COLUMNS: Record<string, { money: string; next: string }> = {

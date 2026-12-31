@@ -210,7 +210,7 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
       "Next: Pay only if what you are about to send matches this record: same recipient, token, network, and amount (or lower). Payment can still fail after you pay.",
       "Record: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
       "JSON: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fx",
-      "Already paid this URL? Do not pay again on this answer. First POST its network and transaction hash to https://vet402.com/api/v1/after-pay. No hash: https://vet402.com/docs/after-payment.md",
+      "Already paid this URL? Do not pay again on this answer. First POST that payment's network and hash to https://vet402.com/api/v1/after-pay. No hash: https://vet402.com/docs/after-payment.md",
       "",
     ].join("\n"),
   );
