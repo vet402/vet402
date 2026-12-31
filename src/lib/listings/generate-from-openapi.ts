@@ -35,8 +35,28 @@ function operationById(spec: OpenApiRoot, operationId: string) {
   throw new Error(`operationId not found in openapi: ${operationId}`);
 }
 
+/** The components an operation points to, followed until no new one is named, so the subset resolves alone. */
+function referencedComponents(spec: OpenApiRoot, operation: unknown): Record<string, Record<string, unknown>> {
+  const all = (spec.components ?? {}) as Record<string, Record<string, unknown>>;
+  const out: Record<string, Record<string, unknown>> = {};
+  const queue: unknown[] = [operation];
+  while (queue.length > 0) {
+    const text = JSON.stringify(queue.pop()) ?? "";
+    for (const m of text.matchAll(/"\$ref":"#\/components\/([^/"]+)\/([^"]+)"/g)) {
+      const [, kind, name] = m as unknown as [string, string, string];
+      if (out[kind]?.[name] !== undefined) continue;
+      const value = all[kind]?.[name];
+      if (value === undefined) throw new Error(`openapi: #/components/${kind}/${name} is not defined`);
+      (out[kind] ??= {})[name] = value;
+      queue.push(value);
+    }
+  }
+  return out;
+}
+
 function paySkillsOpenApiSubset(spec: OpenApiRoot, operationId: string): Record<string, unknown> {
   const hit = operationById(spec, operationId);
+  const components = referencedComponents(spec, hit.operation);
   return {
     openapi: spec.openapi,
     info: {
@@ -49,6 +69,7 @@ function paySkillsOpenApiSubset(spec: OpenApiRoot, operationId: string): Record<
         [hit.method.toLowerCase()]: hit.operation,
       },
     },
+    ...(Object.keys(components).length > 0 ? { components } : {}),
   };
 }
 
