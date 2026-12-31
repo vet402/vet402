@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // Packed @vet402/mcp-server must clear answerPending via @vet402/sdk, not ../../sdk/dist.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -18,7 +19,7 @@ after(() => {
 });
 
 function unpack(tgz, destName, stage) {
-  const unpackDir = mkdtempSync(join(stage, "u-"));
+  const unpackDir = trackMkdtemp(mkdtempSync(join(stage, "u-")));
   execFileSync("tar", ["xzf", tgz, "-C", unpackDir]);
   const vetDir = join(stage, "node_modules", "@vet402");
   mkdirSync(vetDir, { recursive: true });
@@ -26,7 +27,7 @@ function unpack(tgz, destName, stage) {
 }
 
 test("packed mcp-server dist has no monorepo sdk relative imports", () => {
-  const stage = mkdtempSync(join(tmpdir(), "pack-stage-"));
+  const stage = testMkdtemp("pack-stage-");
   dirs.push(stage);
   const sdkTgz = execFileSync("npm", ["pack", "--pack-destination", stage], { cwd: SDK_ROOT, encoding: "utf8" })
     .trim()
