@@ -9616,11 +9616,6 @@
             "description": "Plan upgrade required. A free key cannot read history.\nPay 49 USDC once on Base. The body names how to pay.\n"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Get score history (Pro+)",
         "tags": [
           "Scores"
@@ -9710,11 +9705,6 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: trust score by ERC-8004 agent ID",
         "tags": [
           "Scores"
@@ -9884,11 +9874,6 @@
             "description": "facilitator_unconfigured (`charged: false`, settle was not started). too_slow_retry and stripe_unreadable (`charged: \"unknown\"`): send the same signature again to read the result. `settlement_unknown` (`charged: \"unknown\"`) means the settle result was not known on this request. The row stays open and later requests return 202 until the chain decides, without a second settle. `pro_grant_pending` (`charged: true`) means the transaction is known and Pro is not applied yet; send the same signature again to finish. It is not charged a second time. `temporarily_unavailable` means the tables or the chain could not be read in time (`charged: \"unknown\"` once a signature was read). `pro_usdc_not_ready` means a table or column is not in this database yet.\n"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Buy 30 days of Pro with one USDC payment on Base",
         "tags": [
           "Watchlist"
@@ -12652,11 +12637,6 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Report what actually happened after a trust score verdict",
         "tags": [
           "Outcomes"
@@ -13663,11 +13643,6 @@
             "description": "Store unavailable"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Adjacency graph around one payTo wallet (facts only)",
         "tags": [
           "Scores"
@@ -17861,11 +17836,6 @@
             "description": "Store unavailable"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Remove this key's observatory watch on a wallet",
         "tags": [
           "Observatory"
@@ -17924,11 +17894,6 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Preview the canonical message to claim delist alerts for a payee wallet",
         "tags": [
           "Observatory"
@@ -17998,11 +17963,6 @@
             "description": "Store unavailable"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Register for endpoint.delisted events on a claimed payee wallet",
         "tags": [
           "Observatory"
@@ -18551,11 +18511,6 @@
             "description": "Store unavailable"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Deterministic history predicates for a payTo wallet",
         "tags": [
           "Scores"
@@ -18608,11 +18563,6 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: trust score for a payee (payment-receiving wallet)",
         "tags": [
           "Payees"
@@ -18660,11 +18610,6 @@
             "description": "Verdict surface unavailable"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: cached payee verdict at settle time, nothing is computed",
         "tags": [
           "Scores"
@@ -18897,11 +18842,6 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Attest an x402 payment settlement",
         "tags": [
           "Settlements"
@@ -21997,11 +21937,6 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: batch trust score lookup",
         "tags": [
           "Scores"
@@ -24356,11 +24291,6 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: trust score by wallet address",
         "tags": [
           "Scores"
@@ -24400,11 +24330,6 @@
             "description": "Watchlist store unavailable"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "List this key's watches",
         "tags": [
           "Watchlist"
@@ -24526,11 +24451,6 @@
             "description": "Watchlist store unavailable"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Watch an agent or wallet (per-plan cap, Free 10, Pro 50, Scale 500)",
         "tags": [
           "Watchlist"
@@ -24666,11 +24586,6 @@
             "description": "Watchlist store unavailable; `results` lists what was done before it stopped"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Add up to 100 seller hosts to change alerts in one call",
         "tags": [
           "Watchlist"
@@ -24721,11 +24636,6 @@
             "description": "Watchlist store unavailable"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Remove a watch this key owns",
         "tags": [
           "Watchlist"
@@ -24765,11 +24675,6 @@
             "$ref": "#/components/responses/Unauthorized"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "List this key's webhook endpoints",
         "tags": [
           "Webhooks"
@@ -24898,11 +24803,6 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Register a webhook endpoint (per-plan cap, Free 1, Pro 5, Scale 25)",
         "tags": [
           "Webhooks"
@@ -24938,11 +24838,6 @@
             "description": "Not found (or not owned by this key — indistinguishable on purpose)"
           }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
         "summary": "Remove a webhook endpoint this key owns",
         "tags": [
           "Webhooks"
