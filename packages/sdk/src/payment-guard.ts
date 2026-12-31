@@ -29,6 +29,7 @@
  * No signing happens here.
  */
 import { CHAIN_PROFILES, isMainnetBesidesBase, profileForCaip2, type ChainProfile, type KnownChainName } from "./chain-profile.js";
+import { inclusiveLogChunks } from "./inclusive-log-chunks.js";
 import {
   AUTHORIZATION_USED_TOPIC,
   checkJournalRecord,
@@ -299,20 +300,128 @@ async function readMark(journal: SafePayJournal, key: string): Promise<SafePayJo
   return stored;
 }
 
-/** Best effort: the transaction that used this authorization. Null when the RPC does not serve the logs. */
-async function findSettlementTx(rpc: ReturnType<typeof rpcCaller>, record: SafePayJournalRecord, profile: ChainProfile): Promise<string | null> {
+const PUBLIC_LOG_SPAN = 2_000n;
+
+export type SettlementSeen =
+  | { kind: "used"; txHash: `0x${string}` }
+  | { kind: "unused" }
+  | { kind: "unavailable"; reason: "logs_rejected" | "logs_timeout" | "logs_failed" };
+
+function classifyLogError(err: unknown): "logs_rejected" | "logs_timeout" | "logs_failed" {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/timeout|timed out/i.test(message)) return "logs_timeout";
+  if (/range|limit|too many|exceed|10_000|10000|2_000|2000/i.test(message)) return "logs_rejected";
+  return "logs_failed";
+}
+
+export async function findSettlementTx(
+  client: {
+    getBlockNumber(): Promise<bigint>;
+    getLogs(q: { fromBlock: bigint; toBlock: bigint; address: string; topics: string[] }): Promise<
+      { transactionHash: `0x${string}`; topics?: unknown[] }[]
+    >;
+  },
+  profile: { blockSeconds: number; logBlocks: number },
+  filter: {
+    address: string;
+    topics: string[];
+    nonceMatches(log: { transactionHash: `0x${string}`; topics?: unknown[] }): boolean;
+  },
+  nowSec: number,
+  earliestSec: number | null,
+  clock: { nowMs?: () => number; budgetMs?: number } = {},
+): Promise<SettlementSeen> {
+  const nowMs = clock.nowMs ?? Date.now;
+  const budgetMs = clock.budgetMs ?? 8_000;
+  const started = nowMs();
+  const remain = () => budgetMs - (nowMs() - started);
+  const guard = async <T>(p: Promise<T>): Promise<T> => {
+    const ms = remain();
+    if (ms <= 0) throw new Error("timeout");
+    void p.catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), ms);
+    });
+    try {
+      return await Promise.race([p, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   try {
-    const head = Number(BigInt(String(await rpc("eth_blockNumber", []))));
-    const ageSec = Math.max(0, (Date.now() - Date.parse(record.recordedAt)) / 1000);
-    const from = Math.max(0, head - Math.min(profile.logBlocks, Math.ceil(ageSec / profile.blockSeconds) + 150));
-    const logs = await rpc("eth_getLogs", [{
-      address: record.asset,
-      fromBlock: `0x${from.toString(16)}`,
-      toBlock: "latest",
-      topics: [AUTHORIZATION_USED_TOPIC, `0x${record.payer.slice(2).toLowerCase().padStart(64, "0")}`, record.nonce.toLowerCase()],
-    }]);
-    const tx = Array.isArray(logs) ? (logs[0] as { transactionHash?: unknown } | undefined)?.transactionHash : undefined;
-    return typeof tx === "string" && /^0x[0-9a-fA-F]{64}$/.test(tx) ? tx : null;
+    const head = await guard(client.getBlockNumber());
+    const cap = BigInt(profile.logBlocks);
+    let fromBlock = head + 1n - cap;
+    if (fromBlock < 0n) fromBlock = 0n;
+    if (earliestSec != null && profile.blockSeconds > 0) {
+      const skewSec = 100;
+      const ageSec = Math.max(0, nowSec - earliestSec) + skewSec;
+      const ageBlocks = BigInt(Math.ceil(ageSec / profile.blockSeconds)) + 150n;
+      const narrowed = head + 1n - ageBlocks;
+      if (narrowed > fromBlock) fromBlock = narrowed;
+    }
+    const ranges = inclusiveLogChunks(fromBlock, head, PUBLIC_LOG_SPAN).reverse();
+    for (const range of ranges) {
+      if (remain() <= 0) return { kind: "unavailable", reason: "logs_timeout" };
+      let logs: { transactionHash: `0x${string}`; topics?: unknown[] }[];
+      try {
+        logs = await guard(
+          client.getLogs({ ...range, address: filter.address, topics: filter.topics }),
+        );
+      } catch (err) {
+        return { kind: "unavailable", reason: classifyLogError(err) };
+      }
+      const hit = logs.find((log) => filter.nonceMatches(log));
+      if (hit) return { kind: "used", txHash: hit.transactionHash };
+    }
+    return { kind: "unused" };
+  } catch (err) {
+    return { kind: "unavailable", reason: classifyLogError(err) };
+  }
+}
+
+async function findSettlementTxViaRpc(
+  rpc: ReturnType<typeof rpcCaller>,
+  record: SafePayJournalRecord,
+  profile: ChainProfile,
+): Promise<string | null> {
+  try {
+    const payerTopic = `0x${record.payer.slice(2).toLowerCase().padStart(64, "0")}`;
+    const topics = [AUTHORIZATION_USED_TOPIC, payerTopic, record.nonce.toLowerCase()];
+    const earliestSec = Math.floor(Date.parse(record.recordedAt) / 1000);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const client = {
+      getBlockNumber: async () => BigInt(String(await rpc("eth_blockNumber", []))),
+      getLogs: async (q: { fromBlock: bigint; toBlock: bigint; address: string; topics: string[] }) => {
+        const raw = await rpc("eth_getLogs", [{
+          address: q.address,
+          fromBlock: `0x${q.fromBlock.toString(16)}`,
+          toBlock: `0x${q.toBlock.toString(16)}`,
+          topics: q.topics,
+        }]);
+        if (!Array.isArray(raw)) throw new Error("getLogs did not return an array");
+        return raw as { transactionHash: `0x${string}`; topics?: unknown[] }[];
+      },
+    };
+    const topicEq = (logTopics: unknown[] | undefined): boolean => {
+      if (!Array.isArray(logTopics) || logTopics.length < topics.length) return false;
+      return topics.every((want, i) => String(logTopics[i]).toLowerCase() === want.toLowerCase());
+    };
+    const seen = await findSettlementTx(
+      client,
+      profile,
+      {
+        address: record.asset,
+        topics,
+        nonceMatches: (log) =>
+          /^0x[0-9a-fA-F]{64}$/.test(log.transactionHash) && topicEq(log.topics),
+      },
+      nowSec,
+      earliestSec,
+    );
+    if (seen.kind === "used") return seen.txHash;
+    return null;
   } catch {
     return null;
   }
@@ -337,7 +446,7 @@ export async function checkEvmPayment(args: {
     check = await checkJournalRecord(args.record, { network: args.profile.name, rpc });
   }
   if (check.kind === "used" && check.txHash === null && rpc !== null) {
-    return { kind: "used", txHash: await findSettlementTx(rpc, args.record, args.profile) };
+    return { kind: "used", txHash: await findSettlementTxViaRpc(rpc, args.record, args.profile) };
   }
   return check;
 }

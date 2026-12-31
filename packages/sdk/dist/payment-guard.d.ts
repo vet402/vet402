@@ -172,6 +172,40 @@ export declare function crossChainOf(request: PaymentRequest, args: {
     keptIn?: SafePayJournal | null;
     also?: CrossChain;
 }): Promise<CrossChain>;
+export type SettlementSeen = {
+    kind: "used";
+    txHash: `0x${string}`;
+} | {
+    kind: "unused";
+} | {
+    kind: "unavailable";
+    reason: "logs_rejected" | "logs_timeout" | "logs_failed";
+};
+export declare function findSettlementTx(client: {
+    getBlockNumber(): Promise<bigint>;
+    getLogs(q: {
+        fromBlock: bigint;
+        toBlock: bigint;
+        address: string;
+        topics: string[];
+    }): Promise<{
+        transactionHash: `0x${string}`;
+        topics?: unknown[];
+    }[]>;
+}, profile: {
+    blockSeconds: number;
+    logBlocks: number;
+}, filter: {
+    address: string;
+    topics: string[];
+    nonceMatches(log: {
+        transactionHash: `0x${string}`;
+        topics?: unknown[];
+    }): boolean;
+}, nowSec: number, earliestSec: number | null, clock?: {
+    nowMs?: () => number;
+    budgetMs?: number;
+}): Promise<SettlementSeen>;
 /** Reads whether one EIP-3009 authorization was used. Sends nothing but reads. */
 export declare function checkEvmPayment(args: {
     record: SafePayJournalRecord;

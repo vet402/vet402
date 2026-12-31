@@ -63,6 +63,7 @@ import { matchDeclaredPayTerms, normalizeAccept as normalizeTermsAccept, sameAdd
 import { deliveryRateOf } from "./delivery-rate.js";
 // 支払いチェーンの定数表（Tokyo B3）。import を持たない定数だけのモジュールなので静的 import でよい。
 import { CHAIN_PROFILES, profileFor, profileForCaip2 } from "./chain-profile.js";
+import { inclusiveLogChunks } from "./inclusive-log-chunks.js";
 // vet402 の API へ名乗る User-Agent（0.7.1）。import を持たない定数だけのモジュールなので静的 import でよい。
 // **売り手への要求には使わない**（402 の取得と支払いつきの再送は今までの形のまま）。
 import { clientIdentityHeaders } from "./user-agent.js";
@@ -227,12 +228,75 @@ export const ERC20_TRANSFER_EVENT = {
     ],
 };
 const ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
-/** `chainFromBlock` 省略時に遡るブロック数（Base / Base Sepolia の 2 秒ブロックで約 5.5 時間）。 */
-export const DEFAULT_CHAIN_LOOKBACK_BLOCKS = 10000n;
-/** `getLogs` 1本あたりのブロック数（両端を含む）。 */
-export const CHAIN_LOGS_SPAN = 1000n;
+/** 既定の遡りの壁時計（秒）。鎖の `blockSeconds` でブロック数に換算する。 */
+export const CHAIN_LOOKBACK_WALL_SECONDS = 20_000;
+/** 1回の評価で遡れるブロック数の上限（鎖共通）。 */
+export const DEFAULT_CHAIN_LOOKBACK_BLOCKS = 100000n;
+/** `getLogs` 1本あたりのブロック数（両端を含む）。公開の読み先は 2,000 まで。 */
+export const CHAIN_LOGS_SPAN = 2000n;
 /** 1回の評価で読む上限。これを超える範囲は読まずに `chain_evidence_unavailable`。 */
 export const MAX_CHAIN_SCAN_BLOCKS = 100000n;
+/** `chainFromBlock` 省略時の遡りブロック数（20,000 秒 ÷ blockSeconds を切り上げ、上限 {@link MAX_CHAIN_SCAN_BLOCKS}）。 */
+export function defaultChainLookbackBlocks(blockSeconds) {
+    if (!(blockSeconds > 0))
+        return DEFAULT_CHAIN_LOOKBACK_BLOCKS;
+    const blocks = BigInt(Math.ceil(CHAIN_LOOKBACK_WALL_SECONDS / blockSeconds));
+    return blocks > MAX_CHAIN_SCAN_BLOCKS ? MAX_CHAIN_SCAN_BLOCKS : blocks;
+}
+const CHAIN_SCAN_BUDGET_MS = 8_000;
+export function chainScanFromBlock(args) {
+    if (args.chainFromBlock != null) {
+        const start = args.chainFromBlock < 0n ? 0n : args.chainFromBlock;
+        const span = args.head >= start ? args.head - start + 1n : 0n;
+        if (span > MAX_CHAIN_SCAN_BLOCKS)
+            return "over_cap";
+        return start;
+    }
+    let blocks = defaultChainLookbackBlocks(args.blockSeconds);
+    if (args.notBeforeSec != null
+        && args.notBeforeSec <= 10_000_000_000
+        && args.blockSeconds > 0) {
+        const skewSec = 100;
+        const ageSec = Math.max(0, args.nowSec - args.notBeforeSec) + skewSec;
+        blocks = BigInt(Math.ceil(ageSec / args.blockSeconds));
+        if (blocks < 1n)
+            blocks = 1n;
+        if (blocks > MAX_CHAIN_SCAN_BLOCKS)
+            blocks = MAX_CHAIN_SCAN_BLOCKS;
+    }
+    const start = args.head + 1n - blocks;
+    return start < 0n ? 0n : start;
+}
+export async function readTransferLogs(readLogs, fromBlock, head, nowMs = Date.now) {
+    const started = nowMs();
+    const logs = [];
+    const ranges = inclusiveLogChunks(fromBlock, head, CHAIN_LOGS_SPAN).reverse();
+    for (const range of ranges) {
+        const ms = CHAIN_SCAN_BUDGET_MS - (nowMs() - started);
+        if (ms <= 0)
+            return { ok: false, reason: "chain_evidence_unavailable" };
+        const width = range.toBlock - range.fromBlock + 1n;
+        if (width < 1n || width > CHAIN_LOGS_SPAN) {
+            return { ok: false, reason: "chain_evidence_unavailable" };
+        }
+        let timer;
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error("timeout")), ms);
+        });
+        try {
+            const readPromise = readLogs(range.fromBlock, range.toBlock);
+            void readPromise.catch(() => { });
+            logs.push(...(await Promise.race([readPromise, timeout])));
+        }
+        catch {
+            return { ok: false, reason: "chain_evidence_unavailable" };
+        }
+        finally {
+            clearTimeout(timer);
+        }
+    }
+    return { ok: true, logs };
+}
 /**
  * 署名した後に `paid` と数えなかったときの理由。売り手が `success: true` と申告したのに取引 id が無い、
  * または支払いつき再送が 2xx 以外だったときは、決済の失敗ではなく「確かめられない」なので
@@ -1004,7 +1068,8 @@ async function decideAndPay(input, facts, startedAtMs) {
     // D1-a（Tokyo B3）: 支払いチェーンの受領。宣言したときだけ、2系統で読む。
     let chain = null;
     if (input.policy?.evidence?.minChainReceipts !== undefined) {
-        const read = await readChainReceipts(input.chainReader, input.chainReaderCrossCheck, profile, payeeAddr, input.policy.evidence.chainFromBlock);
+        const notBeforeSec = input.policy.evidence.notBeforeSec !== undefined ? input.policy.evidence.notBeforeSec : null;
+        const read = await readChainReceipts(input.chainReader, input.chainReaderCrossCheck, profile, payeeAddr, input.policy.evidence.chainFromBlock, notBeforeSec);
         if (read === null) {
             return refuse([...pathReasons, ...serverReasons, "evidence_unavailable", "chain_evidence_unavailable"], evidenceVerdictSource, decision);
         }
@@ -2159,7 +2224,7 @@ function assertChainReaders(rail, primary, cross, profile) {
  * topic2 が payee・額 > 0・ブロックがその回の範囲内。額 0 の `Transfer` は誰でも作れる（アドレス汚染）ので数えない。
  * 同じ受領は `transactionHash:logIndex` で1件に畳む。
  */
-async function readChainReceipts(primary, cross, profile, payee, chainFromBlock) {
+async function readChainReceipts(primary, cross, profile, payee, chainFromBlock, notBeforeSec) {
     try {
         const [chainA, headA, chainB, headB] = await Promise.all([
             primary.getChainId(),
@@ -2173,8 +2238,17 @@ async function readChainReceipts(primary, cross, profile, payee, chainFromBlock)
             return null;
         // 2系統は同じ範囲を読む（head が1ブロックずれただけで集合が食い違わないように、小さい方で揃える）。
         const toBlock = headA < headB ? headA : headB;
-        const lookbackStart = toBlock - DEFAULT_CHAIN_LOOKBACK_BLOCKS + 1n;
-        const fromBlock = chainFromBlock !== undefined ? BigInt(chainFromBlock) : lookbackStart > 0n ? lookbackStart : 0n;
+        const explicitFrom = chainFromBlock !== undefined ? BigInt(chainFromBlock) : null;
+        const scanStart = chainScanFromBlock({
+            head: toBlock,
+            chainFromBlock: explicitFrom,
+            blockSeconds: profile.blockSeconds,
+            nowSec: Math.floor(Date.now() / 1000),
+            notBeforeSec,
+        });
+        if (scanStart === "over_cap")
+            return null;
+        const fromBlock = scanStart;
         if (fromBlock > toBlock)
             return { receipts: 0, toBlock, queriedAt: new Date().toISOString() };
         if (toBlock - fromBlock + 1n > MAX_CHAIN_SCAN_BLOCKS)
@@ -2195,35 +2269,36 @@ async function readChainReceipts(primary, cross, profile, payee, chainFromBlock)
 async function scanTransfers(reader, profile, payee, fromBlock, toBlock) {
     const payeeTopic = `0x${payee.toLowerCase().replace(/^0x/, "").padStart(64, "0")}`;
     const seen = new Set();
-    for (let start = fromBlock; start <= toBlock; start += CHAIN_LOGS_SPAN) {
-        const end = start + CHAIN_LOGS_SPAN - 1n < toBlock ? start + CHAIN_LOGS_SPAN - 1n : toBlock;
-        const logs = await reader.getLogs({
-            address: profile.asset,
-            event: ERC20_TRANSFER_EVENT,
-            args: { to: payee },
-            fromBlock: start,
-            toBlock: end,
-        });
+    const read = await readTransferLogs((start, end) => reader.getLogs({
+        address: profile.asset,
+        event: ERC20_TRANSFER_EVENT,
+        args: { to: payee },
+        fromBlock: start,
+        toBlock: end,
+    }).then((logs) => {
         if (!Array.isArray(logs))
             throw new Error("chain reader: getLogs did not return an array");
-        for (const raw of logs) {
-            if (!isPlainObject(raw))
-                continue;
-            const log = raw;
-            const topics = Array.isArray(log.topics) ? log.topics.map((t) => String(t).toLowerCase()) : [];
-            if (!sameAddress(log.address, profile.asset))
-                continue;
-            if (topics[0] !== ERC20_TRANSFER_TOPIC || topics[2] !== payeeTopic)
-                continue;
-            const block = typeof log.blockNumber === "bigint" ? log.blockNumber : typeof log.blockNumber === "number" ? BigInt(log.blockNumber) : null;
-            if (block === null || block < start || block > end)
-                continue;
-            if (typeof log.data !== "string" || !/^0x[0-9a-fA-F]{1,64}$/.test(log.data) || BigInt(log.data) <= 0n)
-                continue;
-            if (typeof log.transactionHash !== "string" || log.transactionHash === "")
-                continue;
-            seen.add(`${log.transactionHash.toLowerCase()}:${String(log.logIndex)}`);
-        }
+        return logs;
+    }), fromBlock, toBlock);
+    if (!read.ok)
+        throw new Error("chain_evidence_unavailable");
+    for (const raw of read.logs) {
+        if (!isPlainObject(raw))
+            continue;
+        const log = raw;
+        const topics = Array.isArray(log.topics) ? log.topics.map((t) => String(t).toLowerCase()) : [];
+        if (!sameAddress(log.address, profile.asset))
+            continue;
+        if (topics[0] !== ERC20_TRANSFER_TOPIC || topics[2] !== payeeTopic)
+            continue;
+        const block = typeof log.blockNumber === "bigint" ? log.blockNumber : typeof log.blockNumber === "number" ? BigInt(log.blockNumber) : null;
+        if (block === null || block < fromBlock || block > toBlock)
+            continue;
+        if (typeof log.data !== "string" || !/^0x[0-9a-fA-F]{1,64}$/.test(log.data) || BigInt(log.data) <= 0n)
+            continue;
+        if (typeof log.transactionHash !== "string" || log.transactionHash === "")
+            continue;
+        seen.add(`${log.transactionHash.toLowerCase()}:${String(log.logIndex)}`);
     }
     return seen;
 }

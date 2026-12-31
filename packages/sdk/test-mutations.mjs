@@ -39,6 +39,7 @@ const VERDICT = "src/verdict-shape.ts";
 /** 2つの網の守り（cross-network-guard.test.mjs）。 */
 /** その変異を落とす試験。`tests` を持つ変異はこれだけを回す（落とす試験がここに無ければ SURVIVED になる）。持たない変異は全部を回す。 */
 const TWO_CHAINS = ["test/cross-network-guard.test.mjs", "test/cross-network-open-door.test.mjs", "test/base-parity.test.mjs"];
+const LOG_READS = [...TWO_CHAINS, "test/chain-profile-block-time.test.mjs"];
 const ONE_WRITER = ["test/journal-once.test.mjs"];
 const GUARD = "src/payment-guard.ts";
 const CHAIN = "src/chain-profile.ts";
@@ -1034,12 +1035,21 @@ const MUTATIONS = [
   },
   {
     id: "M112",
-    what: "一度に読む幅を 9000 と決める",
+    what: "遡る上限を 9000 と決める",
     rule: "G5 取引を探す幅",
     file: GUARD,
-    find: "Math.min(profile.logBlocks,",
-    replace: "Math.min(/* MUTANT */ 9_000,",
-    tests: TWO_CHAINS,
+    find: "const cap = BigInt(profile.logBlocks);",
+    replace: "const cap = BigInt(/* MUTANT */ 9_000);",
+    tests: LOG_READS,
+  },
+  {
+    id: "M162",
+    what: "1回の getLogs の幅を 9000 に広げる",
+    rule: "G5 取引を探す幅",
+    file: GUARD,
+    find: "const PUBLIC_LOG_SPAN = 2_000n;",
+    replace: "const PUBLIC_LOG_SPAN = /* MUTANT */ 9_000n;",
+    tests: LOG_READS,
   },
   {
     id: "M113",

@@ -593,8 +593,7 @@ two sets are identical.
 - `network: "base-sepolia"` only. On mainnet it throws `invalid_evidence_policy`, because a payee can
   create its own receipts.
 - An integer `>= 0`. Zero-value transfers are not counted.
-- The default window is the last 10,000 blocks. `evidence.chainFromBlock` sets the first block. A window
-  above 100,000 blocks is not read.
+- The default window, when `evidence.notBeforeSec` is omitted, is the last `ceil(20,000 s / blockSeconds)` blocks, capped at 100,000 blocks (20,000 s of wall clock on each chain). When the caller passes `evidence.notBeforeSec` (Unix seconds the caller actually has), the scan starts 100 seconds before that instant and never exceeds 100,000 blocks. Omit the field when the time is unknown. `evidence.chainFromBlock` sets the first block. A window above 100,000 blocks is not read.
 - Refusals: `insufficient_chain_evidence` (read, below the floor), or `evidence_unavailable` with
   `chain_evidence_unavailable` (a reader failed, answered for another chain, or the two disagreed).
 - A floor of 1 or more counts as an evidence floor for `requireVet402Allow: false`.
