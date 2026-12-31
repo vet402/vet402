@@ -18,6 +18,7 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 export const maxDuration = 300;
 
 export async function GET(request: NextRequest) {
+  const routeStartedAtMs = Date.now();
   if (!authorizeCron(request)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
@@ -41,10 +42,13 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const routeStartedAtMs = Date.now();
   try {
     const summary = await runL1Batch(laneMode === "own_chain" ? { onlyOwnChain: true } : {});
-    const sellerRequestProbes = await probeRecentSellerRequests({ routeStartedAtMs });
+    // 購入は終わっている。この確認がどう失敗しても、購入の答えは変えない。
+    const sellerRequestProbes = await probeRecentSellerRequests({ routeStartedAtMs }).catch((error: unknown) => {
+      logServerErrorSafe("cron.l1-purchase.seller-request-probe", error);
+      return { skipped: "failed", probed: 0, failed: 0 };
+    });
     return NextResponse.json({ ok: true, ...summary, sellerRequestProbes });
   } catch (error) {
     logServerErrorSafe("cron.l1-purchase", error);
