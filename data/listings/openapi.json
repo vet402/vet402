@@ -11417,11 +11417,15 @@
                           "record_url": {
                             "format": "uri",
                             "type": "string"
+                          },
+                          "result_unseen": {
+                            "type": "integer"
                           }
                         },
                         "required": [
                           "host",
                           "paid_attempts",
+                          "result_unseen",
                           "delivered",
                           "delivery_rate_pct",
                           "chains",
@@ -11492,6 +11496,10 @@
                     "rate_formula": {
                       "type": "string"
                     },
+                    "result_unseen": {
+                      "description": "Purchases whose answer vet402 could not see. Left out of the rate.",
+                      "type": "integer"
+                    },
                     "retrieved_at": {
                       "format": "date-time",
                       "type": "string"
@@ -11507,6 +11515,7 @@
                     "period_start",
                     "period_end",
                     "paid_attempts",
+                    "result_unseen",
                     "delivered",
                     "delivery_rate_pct",
                     "seller_host_count",
