@@ -5,7 +5,7 @@
 // 書くのはこのファイルの決まった語だけで、要求の URL・問い合わせ・IP・User-Agent・鍵・識別子は書かない。
 // ブラウザの口（/api/v1/site-events）は SITE_EVENTS に無い event を断るので、ここの event は外から足せない。
 //
-// 旗 ENTRY_STEPS_ENABLED が "true" の時だけ書く。プライバシーの頁に説明が載るまで切っておく。
+// 旗 ENTRY_STEPS_ENABLED が "true" の時だけ書く。説明は /legal/privacy の Site usage counts（2026-12-31）。
 // ============================================================
 import { sql } from "drizzle-orm";
 import { clientUsageLabel, isKeylessRequest, isOwnPageRequest } from "@/lib/api/client-usage";

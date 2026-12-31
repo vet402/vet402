@@ -207,7 +207,8 @@ export function findAlternativesSql(
     ORDER BY wilson_lb DESC,
              delivered_30d DESC,
              last_attempt_at DESC,
-             resource_key ASC
+             resource_key ASC,
+             id ASC
     LIMIT ${limit}::int`;
 }
 

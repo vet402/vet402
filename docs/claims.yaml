@@ -845,18 +845,74 @@ claims:
     verified_at: 2026-12-20
   - id: privacy_funnel_events_one_row_per_mcp_call
     surface: src/app/legal/privacy/page.tsx
-    quote: "header, vet402 stores one row per call with the UTC day, the tool name and when it happened. The caller is stored only as"
-    means: "MCP の check_x402_seller・find_x402_sellers・safe_pay_plan 呼び出しごとに funnel_events へ UTC 日・tool_name・occurred_at と caller_hash（その UTC 日と有効 API 鍵 id または Mcp-Session-Id の HMAC-SHA256。生鍵・セッション文字列・IP は保存しない）を 1 行書く（src/lib/kpi/funnel-events.ts）"
+    quote: "For requests with a session id, vet402 also stores one row when the connection opens, when the tool list is read, when a tool answers, and when either of those two requests fails"
+    means: "MCP の tools/call 3 道具（funnel-events.ts）と、セッション版での接続・tools/list・tools/call 各段（mcp-steps.ts）を funnel_events に UTC 日・occurred_at・caller_hash・固定ラベル（tool_name）で 1 行ずつ書く。生鍵・セッション文字列・IP・道具の入力は保存しない"
     check: null
-    why_unverifiable: "保存の約束で公開 GET では確かめられない。tests/funnel-events-privacy.test.ts がプライバシー頁の記述と実装（3 道具・HMAC・caller_hash）を固定する"
-    verified_at: 2026-12-19
+    why_unverifiable: "保存の約束で公開 GET では確かめられない。tests/funnel-events-privacy.test.ts と tests/privacy-usage-1231.test.ts が頁の記述を、tests/mcp-steps-1230.pg.test.ts が段の行を固定する"
+    verified_at: 2026-12-31
   - id: privacy_funnel_events_purged_by_daily_job
     surface: src/app/legal/privacy/page.tsx
-    quote: "UTC days are deleted by the daily purge job"
-    means: "毎日の purge-logs（src/lib/cron/log-retention.ts）が FUNNEL_EVENT_RETENTION_DAYS より古い UTC 日の funnel_events 行を消す"
+    quote: "including the rows for connection steps, are deleted once they are older than 35"
+    means: "毎日の purge-logs（src/lib/cron/log-retention.ts）が FUNNEL_EVENT_RETENTION_DAYS（35）より古い UTC 日の funnel_events 行（接続段の / 付き tool_name を含む）を消す"
     check: null
-    why_unverifiable: "削除の約束で公開 GET では確かめられない。tests/funnel-events-privacy.test.ts が保持日数の定数参照を固定し、tests/funnel-events-retention.pg.test.ts が day カラムでの削除を固定する"
-    verified_at: 2026-12-19
+    why_unverifiable: "削除の約束で公開 GET では確かめられない。tests/funnel-events-privacy.test.ts と tests/privacy-usage-1231.test.ts が保持の記述を固定し、tests/funnel-events-retention.pg.test.ts が day カラムでの削除を固定する"
+    verified_at: 2026-12-31
+  - id: privacy_funnel_events_tools_call_one_row
+    surface: src/app/legal/privacy/page.tsx
+    quote: "header, vet402 stores one row per call with the UTC day, the tool name and when it happened. The caller is stored only as"
+    means: "MCP の check_x402_seller・find_x402_sellers・safe_pay_plan の各 tools/call で funnel_events に 1 行（src/lib/kpi/funnel-events.ts）"
+    check: null
+    why_unverifiable: "保存の約束で公開 GET では確かめられない。tests/funnel-events-privacy.test.ts が頁の記述を固定する"
+    verified_at: 2026-12-31
+  - id: privacy_funnel_mcp_session_id_issue
+    surface: src/app/legal/privacy/page.tsx
+    quote: "UTC days are deleted by the daily purge job. When a client connects to"
+    means: "セッション版 MCP で initialize が付ける Mcp-Session-Id と接続段の funnel_events 行（src/lib/kpi/mcp-steps.ts・issueMcpSessionId）"
+    check: null
+    why_unverifiable: "公開 GET では確かめられない。tests/privacy-usage-1231.test.ts と tests/mcp-steps-1230.pg.test.ts が固定する"
+    verified_at: 2026-12-31
+  - id: privacy_site_events_entry_steps_counts
+    surface: src/app/legal/privacy/page.tsx
+    quote: "servers also add these counts per UTC day to"
+    means: "ENTRY_STEPS_ENABLED 時に site_events_daily へ mcp_step・entry_refused・entry_first_call・entry_call を日次合計で書く（src/lib/kpi/entry-counts.ts）。URL・IP・UA・識別子は書かない"
+    check: null
+    why_unverifiable: "保存の約束で公開 GET では確かめられない。tests/privacy-usage-1231.test.ts と tests/mcp-steps-1230.pg.test.ts が固定する"
+    verified_at: 2026-12-31
+  - id: privacy_retention_weekly_and_first_entry_daily
+    surface: src/app/legal/privacy/page.tsx
+    quote: "For weekly key-less caller counts, the pseudonymized digests, carry bits, and that week&apos;s salt are removed when vet402 closes the UTC week. The five aggregate counts for each closed week and the daily count of first entries remain without an expiry date."
+    means: "Retention 節: 週次の疑似化データを消したあと keyless_caller_weekly の 5 件数と site_events_daily の entry_first_call 合計は期限なしで残す"
+    check: null
+    why_unverifiable: "ポリシー上の事実の記述。tests/privacy-usage-1231.test.ts が固定する"
+    verified_at: 2026-12-31
+  - id: privacy_legal_basis_weekly_keyless_daily_counts
+    surface: src/app/legal/privacy/page.tsx
+    quote: "The interest is counting whether key-less use is recurring and which entry it starts with. vet402 limits this to weekly pseudonymized digests, bloom positions and daily counts"
+    means: "週次鍵なし呼び手カウントの正当な利益（Art. 6(1)(f)）が entry_first_call の日次合計を含むことを明記"
+    check: null
+    why_unverifiable: "法的記述。tests/privacy-usage-1231.test.ts が固定する"
+    verified_at: 2026-12-31
+  - id: privacy_rights_weekly_table_and_first_entries
+    surface: src/app/legal/privacy/page.tsx
+    quote: "only the five aggregate counts for that week remain in the weekly table. They hold no hash and cannot be linked to a particular caller. The daily count of first entries also remains"
+    means: "Your rights 節: 週を閉じた後に残るのは週次表の 5 件数と初入口の日次合計だけで、いずれもハッシュ・IP・UA を持たない"
+    check: null
+    why_unverifiable: "ポリシー上の事実の記述。tests/privacy-usage-1231.test.ts が固定する"
+    verified_at: 2026-12-31
+  - id: privacy_payment_proof_rpc_providers_list
+    surface: src/app/legal/privacy/page.tsx
+    quote: "send the transaction hash in that request or feedback to the RPC service vet402 uses for that network: the providers listed above for Base, Arbitrum One, Avalanche C-Chain, Solana and Stellar, the BNB Chain public dataseed"
+    means: "支払い証明の読み先一覧（payment-proof/chain.ts）を SafePay と ERC-8004 feedback の支払い名指しを含めて開示"
+    check: null
+    why_unverifiable: "委託先の記述。tests/privacy-usage-1231.test.ts と tests/legal-r4-disclosures.test.ts が固定する"
+    verified_at: 2026-12-31
+  - id: privacy_bnb_dataseed_payment_proof_hash
+    surface: src/app/legal/privacy/page.tsx
+    quote: "The hash of a payment that someone asks vet402 to check can also be sent to it, as described under Chain RPC services for payment proofs."
+    means: "BNB dataseed・Arbitrum・Avalanche の各 RPC 項目末: 支払い証明用に呼び手の取引ハッシュが送られうる"
+    check: null
+    why_unverifiable: "委託先の記述。tests/privacy-usage-1231.test.ts が 3 項目に同じ文があることを固定する"
+    verified_at: 2026-12-31
   - id: privacy_decision_log_consent_only
     surface: src/app/legal/privacy/page.tsx
     quote: "Without that agreement no entry is written"
@@ -2553,11 +2609,11 @@ claims:
     verified_at: 2026-11-29
   - id: privacy_site_events_no_identifiers
     surface: src/app/legal/privacy/page.tsx
-    quote: "vet402 reads the User-Agent and origin headers only to skip bots and requests from other sites, and stores no IP address, User-Agent text, full URL, query, cookie or identifier with these counts, so a count cannot be tied to a person"
-    means: "site_events_daily は bot 除去と同サイト判定のために UA と Origin を読むが保存しない。IP・識別子・生 URL は持たない（src/lib/site-events.ts）"
+    quote: "For these page counts, vet402 reads the User-Agent and origin headers only to skip bots and requests from other sites, and stores no IP address, User-Agent text, full URL, query, cookie or identifier with these counts, so a count cannot be tied to a person"
+    means: "site_events_daily の頁ビュー系は bot 除去と同サイト判定のために UA と Origin を読むが保存しない。IP・識別子・生 URL は持たない（src/lib/site-events.ts）"
     check: null
-    why_unverifiable: "実装の記述。根拠は src/lib/site-events.ts の shouldCount と upsert、tests/site-events.test.ts"
-    verified_at: 2026-11-09
+    why_unverifiable: "実装の記述。根拠は src/lib/site-events.ts の shouldCount と upsert、tests/site-events.test.ts と tests/privacy-usage-1231.test.ts"
+    verified_at: 2026-12-31
   - id: legal_r4_terms_l1_dispute_l0_only
     surface: src/app/legal/terms/page.tsx
     quote: "the signed route re-runs the L0 probe only"
@@ -2633,11 +2689,11 @@ claims:
     verified_at: 2026-11-16
   - id: privacy_weekly_keyless_caller_counts_retention_only_three
     surface: src/app/legal/privacy/page.tsx
-    quote: "When vet402 closes a UTC week it deletes that week&apos;s salt, digests, and carry bits for that week. Only five counts remain"
-    means: "UTC 週を閉じるとその週のソルト・ダイジェスト・carry bits を消し、週あたり 5 種類の件数（ユニーク呼び手・週内 2 UTC 日以上・前週も呼んだとマークされた人・合計の呼び出し・最も多い呼び手の呼び出し）だけが keyless_caller_weekly に残る"
+    quote: "When vet402 closes a UTC week it deletes that week&apos;s salt, digests, and carry bits for that week. Only five counts remain in the weekly table"
+    means: "UTC 週を閉じるとその週のソルト・ダイジェスト・carry bits を消し、週あたり 5 種類の件数だけが keyless_caller_weekly に残る。site_events_daily の entry_first_call による週の初入口の日次合計は別に残る（entry-counts.ts）"
     check: null
-    why_unverifiable: "サーバの中の処理の記述で公開 GET では確かめられない。根拠は src/lib/api/keyless-callers-close.ts の closeCompletedKeylessWeeks。tests/keyless-callers.pg.test.ts が週次クローズで行とソルトの削除を、tests/wo1-keyless-calls.pg.test.ts が合計と最も多い呼び手の件数の保存を固定する"
-    verified_at: 2026-11-16
+    why_unverifiable: "サーバの中の処理の記述で公開 GET では確かめられない。根拠は src/lib/api/keyless-callers-close.ts と src/lib/kpi/entry-counts.ts。tests/keyless-callers.pg.test.ts・tests/privacy-usage-1231.test.ts が固定する"
+    verified_at: 2026-12-31
   - id: privacy_weekly_keyless_caller_counts_bloom_carry_not_prior_salt
     surface: src/app/legal/privacy/page.tsx
     quote: "does not keep the previous week&apos;s salt"
@@ -2647,11 +2703,11 @@ claims:
     verified_at: 2026-11-16
   - id: privacy_weekly_keyless_caller_counts_erasure_only_three_remain
     surface: src/app/legal/privacy/page.tsx
-    quote: "only the five aggregate counts for that week remain"
-    means: "週を閉じた後は当該週の 5 件数だけが残り、ハッシュは含まず特定の呼び手に結び付けられない（IP と UA は元から保存しない）"
+    quote: "only the five aggregate counts for that week remain in the weekly table. They hold no hash and cannot be linked to a particular caller. The daily count of first entries also remains"
+    means: "週を閉じた後は当該週の 5 件数だけが keyless_caller_weekly に残り、初入口の日次合計（entry_first_call）は site_events_daily に残る。いずれもハッシュ・IP・UA は持たない"
     check: null
-    why_unverifiable: "ポリシー上の事実の記述。根拠は keyless-callers-close の削除と keyless_caller_weekly の 5 列のみ。tests/keyless-callers.pg.test.ts が IP/UA 列の不在を固定する"
-    verified_at: 2026-11-16
+    why_unverifiable: "ポリシー上の事実の記述。tests/privacy-usage-1231.test.ts と tests/keyless-callers.pg.test.ts が固定する"
+    verified_at: 2026-12-31
   # 2026-10-21: public/llms.txt を走査に加えた。抽出器は .txt を TSX として読み、バッククォートを文字列の境界にするため、断定は文ではなく断片になる。引用はその断片とファイルの両方にある短い範囲。
   - id: llms_pinned_purchase_reservation
     surface: public/llms-full-prose.txt

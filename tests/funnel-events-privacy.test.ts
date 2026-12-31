@@ -12,7 +12,10 @@ test("privacy page: funnel_events collection and retention match implementation"
   const privacy = readFileSync(new URL("../src/app/legal/privacy/page.tsx", import.meta.url), "utf8");
   const start = privacy.indexOf("MCP tool funnel events");
   assert.ok(start >= 0);
-  const li = privacy.slice(privacy.lastIndexOf("<li>", start), privacy.indexOf("</li>", start)).replace(/\s+/g, " ");
+  const li = privacy
+    .slice(privacy.lastIndexOf("<li>", start), privacy.indexOf("</li>", start))
+    .replace(/&apos;/g, "'")
+    .replace(/\s+/g, " ");
   assert.match(li, /funnel_events/);
   assert.match(li, /check_x402_seller/);
   assert.match(li, /find_x402_sellers/);
@@ -27,7 +30,11 @@ test("privacy page: funnel_events collection and retention match implementation"
 
   const retentionStart = privacy.indexOf("MCP tool funnel event rows");
   assert.ok(retentionStart >= 0);
-  const retention = privacy.slice(retentionStart, privacy.indexOf("</p>", retentionStart)).replace(/\s+/g, " ");
-  assert.match(retention, /FUNNEL_EVENT_RETENTION_DAYS\.toString\(\)/);
+  const retention = privacy
+    .slice(retentionStart, privacy.indexOf("</p>", retentionStart))
+    .replace(/&apos;/g, "'")
+    .replace(/\s+/g, " ");
+  assert.match(retention, /including the rows for connection steps/);
+  assert.match(retention, /older than 35\s+UTC days/);
   assert.doesNotMatch(retention, /\b(we|our|us)\b/i);
 });
