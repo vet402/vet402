@@ -251,7 +251,9 @@ function fit(full: CheckGithubRepoOutput): CheckGithubRepoOutput {
 
 export function repoCheckOutput(r: RepoCheck, hasText: HasInstructions): CheckGithubRepoOutput {
   const has = withToolNames(hasText);
-  const skipped = (Object.entries(r.skipped) as [RepoSkipReason, number][]).map(([reason, n]) => ({ reason, count: n })).sort((a, b) => b.count - a.count);
+  const skipped = (Object.entries(r.skipped) as [RepoSkipReason, number][])
+    .map(([reason, n]) => ({ reason, count: n }))
+    .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
   const partly = r.stoppedBy !== null || r.filesCutAtMatchLimit > 0 || r.filesWithLongLines > 0 || r.versionsLeftOut > 0 || skipped.some((s) => LEFT_UNSEEN.has(s.reason));
   const name = `${r.repo.owner}/${r.repo.repo}`;
   const out: CheckGithubRepoOutput = {
@@ -276,7 +278,12 @@ export function repoCheckOutput(r: RepoCheck, hasText: HasInstructions): CheckGi
     findings_total: r.findingsTotal,
     findings_outside_x402_code: r.findingsElsewhere,
     findings: [...r.rules]
-      .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || b.count - a.count)
+      .sort(
+        (a, b) =>
+          SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] ||
+          b.count - a.count ||
+          a.id.localeCompare(b.id),
+      )
       .map((f) => ({
         rule: f.id,
         severity: f.severity,
@@ -289,7 +296,12 @@ export function repoCheckOutput(r: RepoCheck, hasText: HasInstructions): CheckGi
       status: sdkStatus(r),
       packages_total: r.packages.length,
       packages: [...r.packages]
-        .sort((a, b) => RESULT_ORDER[a.status] - RESULT_ORDER[b.status])
+        .sort(
+          (a, b) =>
+            RESULT_ORDER[a.status] - RESULT_ORDER[b.status] ||
+            a.name.localeCompare(b.name) ||
+            a.lockfile.localeCompare(b.lockfile),
+        )
         .slice(0, SIZES[0].packages)
         .map((p) => ({
           name: safeRepoText(p.name, 120, has),

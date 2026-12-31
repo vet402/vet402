@@ -182,7 +182,7 @@ export async function readRetestOutcomes(db: Exec, ids: readonly string[]): Prom
       sql`, `,
     )})
       AND ${sql.raw(publicPurchaseVisible("pu"))}
-    ORDER BY pu.attempted_at DESC
+    ORDER BY pu.attempted_at DESC, pu.id DESC
   `);
   for (const r of rowsOf(raw)) {
     const id = String(r.request_id);

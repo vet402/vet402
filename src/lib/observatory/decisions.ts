@@ -133,7 +133,7 @@ export async function getDecisionFeed(days: number, limit = 200): Promise<Decisi
       AND ${sql.raw(notPayerUnfundedPredicate("pu"))}
       AND ${sql.raw(publicPurchaseVisible("pu"))}
       AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
-    ORDER BY pu.attempted_at DESC
+    ORDER BY pu.attempted_at DESC, pu.id DESC
     LIMIT ${cap}
   `);
   const rows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as Record<
@@ -206,7 +206,7 @@ export async function getLatestSettledReceipts(limit = 5): Promise<SettledReceip
     WHERE pu.status = 'settled' AND pu.tx_hash IS NOT NULL
       AND ${sql.raw(publicPurchaseVisible("pu"))}
       AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
-    ORDER BY pu.attempted_at DESC
+    ORDER BY pu.attempted_at DESC, pu.id DESC
     LIMIT ${cap}
   `);
   const rows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as Record<

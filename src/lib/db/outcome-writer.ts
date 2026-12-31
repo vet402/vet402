@@ -364,7 +364,12 @@ export async function getOutcomesForWallet(
         .selectDistinctOn([verdictOutcomes.outcomeType], columns)
         .from(verdictOutcomes)
         .where(and(onWallet, sql`${verdictOutcomes.source} <> 'auto'`))
-        .orderBy(verdictOutcomes.outcomeType, desc(verdictOutcomes.detectedAt)),
+        .orderBy(
+          verdictOutcomes.outcomeType,
+          desc(verdictOutcomes.detectedAt),
+          verdictOutcomes.source,
+          desc(verdictOutcomes.id),
+        ),
     ]);
     const kept = new Set([...observed, ...fromPayers].map((r) => `${r.outcomeType}|${r.source}`));
     const rows = [...observed, ...fromPayers, ...disclosed.filter((r) => !kept.has(`${r.outcomeType}|${r.source}`))];

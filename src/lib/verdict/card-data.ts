@@ -176,7 +176,7 @@ export function verdictCardDataFromCheck(check: CheckJson, checkedUrl: string, c
   const decisiveSet = new Set(decisive);
   const ordered = [...codes].sort((a, b) => {
     const rank = (c: string) => (decisiveSet.has(c) ? 0 : negatives.includes(c) ? 1 : 2);
-    return rank(a) - rank(b);
+    return rank(a) - rank(b) || a.localeCompare(b);
   });
   const reasonCodes = ordered.slice(0, 8).map((code) => ({
     code,

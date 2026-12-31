@@ -52,6 +52,14 @@ export interface LeaderboardRow {
  */
 export const LEADERBOARD_WINDOW_DAYS = 30;
 
+/** Public board order: score, then stable subject key (ties must not depend on DB return order). */
+export function compareLeaderboardRows(a: LeaderboardRow, b: LeaderboardRow): number {
+  const sa = Number.isFinite(a.trustScore) ? a.trustScore : 0;
+  const sb = Number.isFinite(b.trustScore) ? b.trustScore : 0;
+  if (sb !== sa) return sb - sa;
+  return a.identity.localeCompare(b.identity);
+}
+
 export async function fetchLeaderboard(limit = 25): Promise<LeaderboardRow[]> {
   const db = getDb();
   if (!db) return [];
@@ -73,7 +81,7 @@ export async function fetchLeaderboard(limit = 25): Promise<LeaderboardRow[]> {
         -- as IDs only. Its rows must never put a seller address on the public leaderboard.
         AND COALESCE(signals->'benchmark'->>'set', '') <> 'l1_delivered'
         AND created_at > now() - (${LEADERBOARD_WINDOW_DAYS} || ' days')::interval
-      ORDER BY COALESCE(agent_id::text, wallet), created_at DESC
+      ORDER BY COALESCE(agent_id::text, wallet), created_at DESC, id DESC
     `);
     const latest =
       (rows as unknown as { rows?: Record<string, unknown>[] }).rows ??
@@ -96,7 +104,7 @@ export async function fetchLeaderboard(limit = 25): Promise<LeaderboardRow[]> {
               : String(r.benchmark_label),
         };
       })
-      .sort((a, b) => b.trustScore - a.trustScore)
+      .sort(compareLeaderboardRows)
       .slice(0, limit);
   } catch (error) {
     if (isMissingSchemaError(error)) return [];

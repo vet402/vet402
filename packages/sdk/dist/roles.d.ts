@@ -1,0 +1,2 @@
+export { ROLES_FILE_VERSION, ROLE_NAME_RE, rolesPaths, isRoleAllowHostValid, normalizeRoleAllowHost, parseHumanUsdToAtomic, formatUsdFromAtomic, parseRolesFileJson, parseRoleStopText, loadRoles, rolePolicyProblem, utcDayId, assertKeyFileUsable, } from "./roles-config.js";
+export type { RolesPaths, RolesFileFailure, LoadedRole, LoadedRolesState, LoadRolesResult, ParseStopFileResult, } from "./roles-config.js";

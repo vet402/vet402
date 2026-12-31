@@ -42,7 +42,7 @@ export async function readLastDeliveredL2SchemaForEndpoints(
     WHERE ${sql.raw(publicPurchaseVisible("pu"))}
       AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
       AND ${sql.raw(dp)}
-    ORDER BY pu.endpoint_id, pu.attempted_at DESC
+    ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC
   `);
   const rows = (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
   const seen = new Set<string>();

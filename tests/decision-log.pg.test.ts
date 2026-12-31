@@ -215,7 +215,6 @@ if (!TEST_DB) {
   process.env.API_KEY_PEPPER = process.env.API_KEY_PEPPER ?? "decision-log-pepper";
 
   describe("decision log routes", { concurrency: 1 }, async () => {
-    const FIXED_NOW = Date.parse("2026-12-30T15:00:00.000Z");
 
     test("five keyed routes: consent, Celo, Base, replay, and no-log outcomes", async (t) => {
       const fx = await setupRouteFixture(t);
@@ -878,8 +877,8 @@ if (!TEST_DB) {
           (${keyA.id}::uuid, ${DECISION_LOG_CHAIN}, now(), 'https://example.com/a'),
           (${keyB.id}::uuid, ${DECISION_LOG_CHAIN}, now(), 'https://example.com/b')
       `);
-      const old181 = new Date(FIXED_NOW - 181 * MS_PER_DAY).toISOString();
-      const kept179 = new Date(FIXED_NOW - 179 * MS_PER_DAY).toISOString();
+      const old181 = new Date(Date.now() - 181 * MS_PER_DAY).toISOString();
+      const kept179 = new Date(Date.now() - 179 * MS_PER_DAY).toISOString();
       await db.execute(sql`
         INSERT INTO decision_log_entries (decided_at, api_key_id, key_hash, chain, seller_url, verdict, entry)
         VALUES

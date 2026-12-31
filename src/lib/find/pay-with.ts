@@ -242,7 +242,7 @@ export function payWithSql(ids: readonly string[], pw: PayWith, windowDays: numb
         AND ${DELIVERED}
         AND pu.network = ANY(${nets})
         AND ${paidAsset}
-      ORDER BY pu.endpoint_id, pu.attempted_at DESC
+      ORDER BY pu.endpoint_id, pu.attempted_at DESC, pu.id DESC
     )
     SELECT acc.id::text AS id,
            acc.network, acc.asset, acc.amount, acc.pay_to, acc.scheme,

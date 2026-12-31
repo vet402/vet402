@@ -17,6 +17,7 @@ import type { LintDeclaration, LintResult } from "./lint.js";
 import type { AuditResult } from "./audit.js";
 import { INIT_USAGE, runInit } from "./init.js";
 import { SETUP_USAGE, WALLET_USAGE, runSetup, runWallet, type SetupDeps } from "./setup.js";
+import { runRole } from "./role.js";
 
 const CHECK_USAGE = "usage: npx vet402 check <url> [--json]";
 const DAILY_LIMIT_HELP =
@@ -218,6 +219,7 @@ export async function main(argv: string[], out = process.stdout, err = process.s
   if (cmd === "init") return runInit(argv.slice(1), out, err);
   if (cmd === "setup") return runSetup(argv.slice(1), out, err, deps);
   if (cmd === "wallet") return runWallet(argv.slice(1), out, err, deps);
+  if (cmd === "role") return runRole(argv.slice(1), out, err, { env: deps.env, home: deps.home });
   err.write(`${CHECK_USAGE}\n${LINT_USAGE}\n${AUDIT_USAGE}\n${INIT_USAGE}\n${SETUP_USAGE}\n${WALLET_USAGE}\n`);
   return 3;
 }

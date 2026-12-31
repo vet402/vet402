@@ -77,7 +77,7 @@ async function recentProbesByEndpoint(db: NonNullable<ReturnType<typeof getDb>>,
     WITH ranked AS (
       SELECT endpoint_id::text AS endpoint_id, verdict, probed_at, dialect, fail_reason,
              price_consistent, metadata_consistent,
-             row_number() OVER (PARTITION BY endpoint_id ORDER BY probed_at DESC) AS rn
+             row_number() OVER (PARTITION BY endpoint_id ORDER BY probed_at DESC, id DESC) AS rn
       FROM x402_l0_probes
       WHERE endpoint_id IN (${idList}) AND probed_at > now() - interval '30 days'
     )
@@ -85,7 +85,7 @@ async function recentProbesByEndpoint(db: NonNullable<ReturnType<typeof getDb>>,
            dialect, fail_reason, price_consistent, metadata_consistent
     FROM ranked
     WHERE rn <= 2
-    ORDER BY endpoint_id, probed_at DESC
+    ORDER BY endpoint_id, rn
   `);
   for (const r of rowsOf(raw)) {
     const id = String(r.endpoint_id);

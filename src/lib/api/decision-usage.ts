@@ -346,7 +346,11 @@ export function publishMonthlyRelations(stored: PublishedRow[]): MonthlyRelation
     }
     relations.push({ owner_relation, owners, calls, hook_calls: hookCalls, batch_calls: batchCalls });
   }
-  relations.sort((a, b) => (RELATION_ORDER[a.owner_relation ?? ""] ?? 4) - (RELATION_ORDER[b.owner_relation ?? ""] ?? 4));
+  relations.sort(
+    (a, b) =>
+      (RELATION_ORDER[a.owner_relation ?? ""] ?? 4) - (RELATION_ORDER[b.owner_relation ?? ""] ?? 4) ||
+      String(a.owner_relation ?? "").localeCompare(String(b.owner_relation ?? "")),
+  );
   return relations;
 }
 

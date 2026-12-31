@@ -234,8 +234,18 @@ export default async function RwaAddressPage({ params }: { params: Promise<{ add
   const replayOk = facts.tokens.every((t) => t.replayed_raw === t.raw);
   // SPEC patch 022: corporate actions of the tokens in this record, split by whether the wallet held the token then.
   const actions = facts.tokens.flatMap((t) => (t.corporate_actions ?? []).map((a) => ({ ...a, symbol: t.symbol })));
-  const actionsHeld = actions.filter((a) => a.held === true).sort((a, b) => a.block - b.block);
-  const actionsNotHeld = actions.filter((a) => a.held !== true).sort((a, b) => a.block - b.block);
+  const actionsHeld = actions
+    .filter((a) => a.held === true)
+    .sort(
+      (a, b) =>
+        a.block - b.block || a.tx.localeCompare(b.tx) || a.effective_at.localeCompare(b.effective_at),
+    );
+  const actionsNotHeld = actions
+    .filter((a) => a.held !== true)
+    .sort(
+      (a, b) =>
+        a.block - b.block || a.tx.localeCompare(b.tx) || a.effective_at.localeCompare(b.effective_at),
+    );
   const actionsRead = facts.tokens.some((t) => t.corporate_actions !== undefined);
 
   return (

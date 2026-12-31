@@ -436,10 +436,10 @@ const NEXT_BUY_COLUMNS = sql`
            (SELECT count(*) = ${NON_SETTLING_COOLDOWN_STREAK} AND count(*) FILTER (WHERE rc.status IN ('settled', 'settle_claimed')) = 0
               FROM (SELECT nc.status FROM x402_l1_purchases nc
                     WHERE nc.endpoint_id = e.id AND nc.status IN (${COOLDOWN_LIST}) AND ${sql.raw(publicPurchaseVisible("nc"))}
-                    ORDER BY nc.attempted_at DESC LIMIT ${NON_SETTLING_COOLDOWN_STREAK}) rc) AS nb_cooldown,
-           (SELECT lp.verdict FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id ORDER BY lp.probed_at DESC LIMIT 1) AS nb_l0,
+                    ORDER BY nc.attempted_at DESC, nc.id DESC LIMIT ${NON_SETTLING_COOLDOWN_STREAK}) rc) AS nb_cooldown,
+           (SELECT lp.verdict FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id ORDER BY lp.probed_at DESC, lp.id DESC LIMIT 1) AS nb_l0,
            (SELECT to_char(max(lp.probed_at) AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id) AS nb_l0_at,
-           (SELECT left(lp.fail_reason, 60) FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id ORDER BY lp.probed_at DESC LIMIT 1) AS nb_l0_reason,
+           (SELECT left(lp.fail_reason, 60) FROM x402_l0_probes lp WHERE lp.endpoint_id = e.id ORDER BY lp.probed_at DESC, lp.id DESC LIMIT 1) AS nb_l0_reason,
            -- 動的な優先（2026-12-09・l1-priority）。公開の読み手なので盲検中の購入行は実績に数えない（publicOnly）。
            (e.id IN (${dynamicPriorityIdsSql({ publicOnly: true })})) AS nb_dynamic_priority`;
 
@@ -580,10 +580,11 @@ export async function readSellerDetailListingsSlice(
     return { endpointId: String(r.endpoint_id), resourceKey: String(r.resource_key), at };
   });
   keys.sort((x, y) => {
-    if (x.at && y.at) return y.at.localeCompare(x.at) || x.resourceKey.localeCompare(y.resourceKey);
+    if (x.at && y.at)
+      return y.at.localeCompare(x.at) || x.resourceKey.localeCompare(y.resourceKey) || x.endpointId.localeCompare(y.endpointId);
     if (x.at) return -1;
     if (y.at) return 1;
-    return x.resourceKey.localeCompare(y.resourceKey);
+    return x.resourceKey.localeCompare(y.resourceKey) || x.endpointId.localeCompare(y.endpointId);
   });
   const pageIds = keys.slice(offset, offset + limit).map((k) => k.endpointId);
   if (pageIds.length === 0) return [];
@@ -661,7 +662,7 @@ function withdrawnRoutesOf(raw: Record<string, unknown>[]): NonNullable<SellerDe
     if (word !== "withdrawn" && !open) continue;
     out.push({ endpointId: String(r.endpoint_id), resourceKey: String(r.resource_key) });
   }
-  out.sort((a, b) => a.resourceKey.localeCompare(b.resourceKey));
+  out.sort((a, b) => a.resourceKey.localeCompare(b.resourceKey) || a.endpointId.localeCompare(b.endpointId));
   return out;
 }
 
@@ -679,11 +680,11 @@ const WITHDRAWN_ROUTES_SELECT = sql`
          ) AS l1_open
   FROM x402_endpoints e
   LEFT JOIN LATERAL (
-    SELECT array_agg(v.verdict ORDER BY v.probed_at DESC) AS verdicts
+    SELECT array_agg(v.verdict ORDER BY v.probed_at DESC, v.id DESC) AS verdicts
     FROM (
-      SELECT verdict, probed_at FROM x402_l0_probes p
+      SELECT verdict, probed_at, id FROM x402_l0_probes p
       WHERE p.endpoint_id = e.id
-      ORDER BY probed_at DESC
+      ORDER BY probed_at DESC, id DESC
       LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
     ) v
   ) lp ON true

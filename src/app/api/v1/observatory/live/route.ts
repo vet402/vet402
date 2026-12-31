@@ -73,7 +73,7 @@ export async function GET(request: NextRequest) {
               WHERE pu.attempted_at > to_timestamp(${cursor / 1000})
                 AND ${sql.raw(publicPurchaseVisible("pu"))}
                 AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
-            ) ev ORDER BY at ASC LIMIT 100
+            ) ev ORDER BY at ASC, kind ASC, resource_key ASC, a ASC, b ASC LIMIT 100
           `);
           const rows = (Array.isArray(raw) ? raw : (raw as { rows?: unknown[] }).rows ?? []) as {
             kind: string;

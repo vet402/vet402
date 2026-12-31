@@ -63,7 +63,7 @@ export async function computePayToGraph(payTo: string): Promise<PayToGraph | nul
     JOIN my_hosts h ON split_part(e.resource_key, '/', 1) = h.host
     WHERE e.pay_to IS NOT NULL AND e.pay_to <> ${wallet}
     GROUP BY 1, 2
-    ORDER BY endpoints DESC
+    ORDER BY endpoints DESC, host ASC, pay_to ASC
     LIMIT 100
   `);
   const sharesHostWith = ((Array.isArray(shareRaw) ? shareRaw : (shareRaw as { rows?: unknown[] }).rows ?? []) as Record<string, unknown>[]).map((r) => ({

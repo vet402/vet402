@@ -258,7 +258,7 @@ export async function readBazaarPriceDrift(db: Exec): Promise<BazaarPriceDrift> 
       SELECT probed_at, http_status, has_402_challenge, accepts_valid, price_consistent, raw_response_meta
       FROM x402_l0_probes p
       WHERE p.endpoint_id = l.id
-      ORDER BY p.probed_at DESC
+      ORDER BY p.probed_at DESC, p.id DESC
       LIMIT 1
     ) p ON true
     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9
@@ -299,7 +299,7 @@ export async function readBazaarPriceDrift(db: Exec): Promise<BazaarPriceDrift> 
       SELECT http_status, has_402_challenge, accepts_valid, price_consistent, raw_response_meta
       FROM x402_l0_probes p
       WHERE p.endpoint_id = l.id AND p.probed_at >= w.ws AND p.probed_at < w.ws + interval '1 week'
-      ORDER BY p.probed_at DESC
+      ORDER BY p.probed_at DESC, p.id DESC
       LIMIT 1
     ) p ON true
     GROUP BY 1, 2, 3, 4, 5, 6, 7, 8
