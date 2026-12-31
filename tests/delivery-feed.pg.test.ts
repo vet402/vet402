@@ -230,6 +230,91 @@ if (!TEST_DB) {
     assert.equal(j.items[0]!.delivery, "delivered");
   });
 
+  test("delivery-feed: export 枠が埋まっていても 200", async () => {
+    const { sql } = await import("drizzle-orm");
+    const { getDb } = await import("@/lib/db/client");
+    const { acquireExportSlot, EXPORT_SLOT_KEY } = await import("@/lib/api/export-guard");
+    const { GET } = await import("@/app/api/v1/observatory/delivery-feed/route");
+    const db = getDb()!;
+    await db.execute(sql`DELETE FROM ip_rate_limits WHERE bucket_key = ${EXPORT_SLOT_KEY}`);
+    const held = await acquireExportSlot();
+    assert.equal(held.ok, true);
+    try {
+      const res = await GET(
+        new NextRequest("https://vet402.com/api/v1/observatory/delivery-feed?limit=5", {
+          headers: { "x-forwarded-for": "198.18.33.1" },
+        }),
+      );
+      assert.equal(res.status, 200);
+    } finally {
+      if (held.ok) await held.release();
+    }
+  });
+
+  test("delivery-feed: next_url を3頁たどって重複・欠けなし", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { GET } = await import("@/app/api/v1/observatory/delivery-feed/route");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases, ip_rate_limits`);
+    const [ep] = await db
+      .insert(schema.x402Endpoints)
+      .values({
+        resourceKey: "feed-ready.example/api",
+        resourceUrl: "https://feed-ready.example/api",
+        network: "eip155:8453",
+        method: "GET",
+        payTo: `0x${"d".repeat(40)}`,
+      })
+      .returning();
+    const base = new Date("2026-11-10T08:00:00.000Z").getTime();
+    let n = 0;
+    for (let i = 0; i < 25; i++) {
+      const hash = `0x${(++n).toString(16).padStart(64, "0")}`;
+      await db.insert(schema.x402L1Purchases).values({
+        endpointId: ep.id,
+        status: "settled",
+        httpStatusPaid: 200,
+        txHash: hash,
+        attemptedAt: new Date(base + i * 120_000),
+        network: "eip155:8453",
+        spentUnits: "1000",
+        amountUnits: "1000",
+        settlementVerified: true,
+        payloadNonEmpty: true,
+      });
+    }
+    const ids: string[] = [];
+    let pages = 0;
+    let url: string | null = "https://vet402.com/api/v1/observatory/delivery-feed?limit=7";
+    for (let page = 0; page < 10 && url; page++) {
+      const res = await GET(
+        new NextRequest(url, { headers: { "x-forwarded-for": `198.18.34.${page + 1}` } }),
+      );
+      pages += 1;
+      assert.equal(res.status, 200, `page ${page}`);
+      const j = (await res.json()) as {
+        items: { purchase_id: string }[];
+        next: string | null;
+        next_url: string | null;
+      };
+      for (const row of j.items) {
+        assert.ok(!ids.includes(row.purchase_id), "duplicate");
+        ids.push(row.purchase_id);
+      }
+      if (j.next === null) {
+        assert.equal(j.next_url, null);
+        break;
+      }
+      assert.ok(j.next_url?.includes(`after=${encodeURIComponent(j.next)}`));
+      assert.ok(j.next_url?.includes("limit=7"));
+      url = j.next_url;
+    }
+    assert.equal(ids.length, 25);
+    assert.equal(pages, 4, "25 rows at 7 a page");
+  });
+
   test("delivery-feed: 壊れたカーソルは 400", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
