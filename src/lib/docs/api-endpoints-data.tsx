@@ -834,7 +834,10 @@ api.example.com,521e929e-…,api.example.com/v1/x,delivered,,,,,2026-09-29T00:02
   "named_min_rate_pct": 80,
   "hosts_below_named_rate": { "host_count": 3, "paid_attempts": 110, "delivered": 12 },
   "hosts_not_named_reason": "vet402 is checking whether its own request caused the low rate.",
-  "below_threshold_note": "Hosts with fewer than 20 paid purchase attempts in the window are not listed in the table."
+  "below_threshold_note": "Hosts with fewer than 20 paid purchase attempts in the window are not listed in the table.",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "cite": "vet402, https://vet402.com/delivery/results"
 }`,
   },
   {

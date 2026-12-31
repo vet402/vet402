@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders, sharedCacheRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
-import { deliveryResultsApiBody, readDeliveryResults } from "@/lib/delivery/delivery-results";
+import { DELIVERY_RESULTS_LICENSE, deliveryResultsApiBody, readDeliveryResults } from "@/lib/delivery/delivery-results";
 import { DELIVERY_FEED_RATE_PER_MIN } from "@/lib/delivery/sellers-feed";
 import { getDb } from "@/lib/db/client";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
@@ -42,6 +42,7 @@ export async function GET(request: NextRequest) {
         ...shared,
         "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600",
         "x-robots-tag": "noindex",
+        Link: `<${DELIVERY_RESULTS_LICENSE.license_url}>; rel="license"`,
         "x-vet402-retrieved-at": body.retrieved_at,
       },
     });
