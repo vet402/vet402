@@ -14,7 +14,7 @@
 import { normalizeAccept, type TermsDecision } from "../../../packages/sdk/src/terms-match";
 import { termsDecisionForCheckOutput } from "@/lib/api/terms-decision";
 import { matchOffer, readOffer } from "@/lib/api/terms-in-ledger-units";
-import { PAY_TO_ON_PUBLIC_SANCTIONS_LIST } from "@/lib/decision/payto-sanctions-enforce";
+import { mergePayToSanctionsReasons, PAY_TO_ON_PUBLIC_SANCTIONS_LIST } from "@/lib/decision/payto-sanctions-enforce";
 import { payToFlagsOf } from "@/lib/payto-flags/ofac-sdn";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { getCheckSellerCached, type CheckSellerCacheTiming } from "@/lib/api/check-seller-cache";
@@ -323,6 +323,26 @@ export function presignRecommendation<T extends string | null | undefined>(
   return base;
 }
 
+/**
+ * 402 の受取先のどれかが公開の SDN と一致する時の答え。判定・理由・文・次の一手をここで一度にそろえる。
+ * 掲載がもう BLOCK なら、その「払わない」の文は残し、理由の語だけ足す。残りの offer を勧める文は残さない。
+ */
+export function withSanctionedOffer<
+  T extends { summary: string; recommendation: Recommendation | null; reason_codes: string[]; reasons?: CheckSellerOutput["reasons"]; next_action: string | NextActionV1Out | null },
+>(answer: T, rows: readonly PresignAcceptResult[], listing: Recommendation | null): T {
+  const stop = rows.filter((a) => a.reason_codes.includes(PAY_TO_ON_PUBLIC_SANCTIONS_LIST));
+  if (stop.length === 0) return answer;
+  const reason_codes = answer.reason_codes.includes(PAY_TO_ON_PUBLIC_SANCTIONS_LIST) ? answer.reason_codes : [...answer.reason_codes, PAY_TO_ON_PUBLIC_SANCTIONS_LIST];
+  const said = { ...answer, recommendation: presignRecommendation(rows, answer.recommendation), reason_codes, reasons: mergePayToSanctionsReasons(answer.reasons ?? [], reason_codes) };
+  if (listing === "BLOCK") return said;
+  const text = `Do not pay this 402. ${stop.length === 1 ? "The recipient" : "Each recipient"} in ${acceptNames(stop)} matches an entry on a public sanctions list vet402 reads (OFAC SDN digital currency addresses).`;
+  return {
+    ...said,
+    summary: text,
+    next_action: checkNextActionIsStructured(answer.next_action) ? { ...TERMS_MISMATCH_STRUCTURED_NEXT_ACTION, reason_code: PAY_TO_ON_PUBLIC_SANCTIONS_LIST } : `${text} Tell your user.`,
+  };
+}
+
 /** accept ごとに SDK と同じ照合をかける。payTo が公開の SDN と一致する時は、decision が null でも BLOCK と pay_to_on_public_sanctions_list を返す。一致しない時、decision が null（カタログに無い）なら照合しない。termsOn は、その網で買った記録がある網の条件。blockedOn は、その網の掲載が BLOCK の網と、その BLOCK の理由の語。 */
 export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDecision | null, termsOn: ReadonlyMap<string, CheckSellerOutput["verified_terms"]> = new Map(), blockedOn: ReadonlyMap<string, readonly string[]> = new Map()): PresignAcceptResult[] {
   return rawAccepts.map((raw, index) => {
@@ -491,15 +511,14 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     // 網を名指しした時は、別の網の offer が合っても、名指しの網の答えにしない。
     const named = networkParsed.pickOpts.network ?? null;
     const judged = named && decision !== null ? acceptsForNetwork(accepts, named, out) : accepts;
-    const offerSaid = withOfferVerdict(out, offersFit(judged, out)); // 空は not_checked
-    const said = { ...offerSaid, recommendation: presignRecommendation(accepts, offerSaid.recommendation) };
+    const said = withOfferVerdict(out, offersFit(judged, out)); // 空は not_checked
     // 読めなかった網の offer に「聞いて」と足す。もう「払わない」と言う offer と、網を名指しした問いには足さない。
     const unreadNets = named || out.recommendation === "BLOCK" ? [] : [...unreadOn].filter((n) => acceptsOn(accepts, n).some((a) => offerFit(a, out) !== "mismatch"));
     const unreadText = unreadNets.map((n) => ` ${unreadTwinText(n)}`).join("");
     const others = await otherMethodVerdicts(out, deps, { url, method: parsed.method, network: networkParsed.pickOpts.network }, (input) => getCheckSellerCached({ ...listDeps, captureUsageNetwork: undefined }, input));
     const innerTiming = formatPresignCheckTiming(cacheMs, cachePath, termsMs, cacheTiming.miss);
     const version = parsed.challenge.x402Version;
-    const body: Record<string, unknown> = {
+    const answer = {
       summary: presignSummary(accepts, out.recommendation, otherInputText({ url, method: out.method ?? null, listed: out.canonical_url }), others, parsed.method, out, named ? { network: named, note: out.other_network_delivery && !out.verified_terms ? out.other_network_delivery.note : unlistedDeliveryNote(out, acceptsOn(accepts, named), named) } : null) + unreadText,
       resource_url: url,
       resource_url_source: source,
@@ -530,6 +549,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
       as_of: out.as_of,
       alternatives: out.alternatives,
     };
+    const body: Record<string, unknown> = withSanctionedOffer(answer, accepts, out.recommendation);
     const signStart = performance.now();
     return respond(request, 200, body, signStart, innerTiming);
   } catch (error) {

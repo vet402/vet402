@@ -20,7 +20,7 @@ import {
 } from "@/lib/payto-flags/ofac-sdn";
 import { buildDecision, type DecisionResult, type DecisionSubject } from "@/lib/decision/decide";
 import type { SellerFacts } from "@/lib/decision/types";
-import { compareAccepts, presignRecommendation } from "@/lib/api/presign-handler";
+import { compareAccepts, presignRecommendation, withSanctionedOffer } from "@/lib/api/presign-handler";
 import { checkSeller, type McpDeps } from "@/lib/mcp/tools";
 import { checkSellerOutput } from "@/lib/mcp/schemas";
 import { payOrRefuse } from "../packages/sdk/dist/pay-or-refuse.js";
@@ -311,4 +311,14 @@ test("compareAccepts: 2件のうち2件目の payTo だけが SDN なら、応�
   assert.deepEqual(rows[1].reason_codes, ["resource_uncatalogued", "pay_to_on_public_sanctions_list"]);
   assert.equal(presignRecommendation(rows, "ALLOW"), "BLOCK");
   assert.equal(presignRecommendation([rows[0]], "ALLOW"), "ALLOW");
+  // 文と次の一手も、残りの offer を勧めない。
+  const pay = { summary: "accepts[0] matches. Pay it.", recommendation: "ALLOW" as const, reason_codes: ["l1_settled_30d"], next_action: "Pay accepts[0]." };
+  const text = "Do not pay this 402. The recipient in accepts[1] matches an entry on a public sanctions list vet402 reads (OFAC SDN digital currency addresses).";
+  const said = withSanctionedOffer(pay, rows, "ALLOW") as typeof pay & { reasons: { code: string }[] };
+  assert.deepEqual([said.recommendation, said.summary, said.next_action], ["BLOCK", text, `${text} Tell your user.`]);
+  assert.deepEqual(said.reason_codes, ["l1_settled_30d", "pay_to_on_public_sanctions_list"]);
+  assert.deepEqual(said.reasons.map((r) => r.code), ["pay_to_on_public_sanctions_list"]);
+  assert.equal(withSanctionedOffer(pay, [rows[0]], "ALLOW"), pay);
+  const stopped = withSanctionedOffer({ ...pay, summary: "Do not pay.", recommendation: "BLOCK" as const }, rows, "BLOCK");
+  assert.deepEqual([stopped.recommendation, stopped.summary], ["BLOCK", "Do not pay."]);
 });

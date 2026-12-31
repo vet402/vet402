@@ -106,9 +106,9 @@ async function check(path: string, extra = ""): Promise<Body> {
   assert.equal(res.status, 200, await res.clone().text());
   return (await res.json()) as Body;
 }
-async function presign(path: string, nets: Net[], network?: string, amounts: Partial<Record<Net, string>> = {}, payTo?: string): Promise<Body> {
+async function presign(path: string, nets: Net[], network?: string, amounts: Partial<Record<Net, string>> = {}, payTo?: string | Partial<Record<Net, string>>): Promise<Body> {
   fresh();
-  const accepts = nets.map((n) => ({ scheme: "exact", network: n, asset: NET[n].asset, amount: amounts[n] ?? NET[n].amount, payTo: payTo ?? NET[n].payTo }));
+  const accepts = nets.map((n) => ({ scheme: "exact", network: n, asset: NET[n].asset, amount: amounts[n] ?? NET[n].amount, payTo: (typeof payTo === "string" ? payTo : payTo?.[n]) ?? NET[n].payTo }));
   const res = await handlePresign(
     new Request("https://vet402.com/api/v1/check/presign", { method: "POST", headers: { "Content-Type": "application/json", ...ip() }, body: JSON.stringify({ challenge: { x402Version: 2, accepts }, url: urlOf(path), method: "GET", ...(network ? { network } : {}) }) }),
     mcpDeps(),
@@ -509,6 +509,12 @@ test("presign（網の指定なし）: 同じ URL の Celo の掲載が BLOCK �
   const lifted = await presign("/other-warn", [CELO], undefined, {}, LISTED);
   assert.deepEqual([lifted.accepts[0]!.recommendation, lifted.accepts[0]!.terms_match, lifted.recommendation], ["BLOCK", false, "BLOCK"]);
   assert.ok(lifted.accepts[0]!.reason_codes.includes("pay_to_on_public_sanctions_list"));
+  // 払える offer と、一覧に在る受取先の offer が並ぶ 402。文も次の一手も「払わない」だけを言う。
+  const mixed = await presign("/both", [BASE, CELO], undefined, {}, { [CELO]: LISTED });
+  const stop = "Do not pay this 402. The recipient in accepts[1] matches an entry on a public sanctions list vet402 reads (OFAC SDN digital currency addresses).";
+  assert.deepEqual([mixed.accepts[0]!.terms_match, mixed.recommendation, mixed.listing_recommendation, mixed.summary, mixed.next_action], [true, "BLOCK", "ALLOW", stop, `${stop} Tell your user.`]);
+  assert.ok((mixed.reason_codes as string[]).includes("pay_to_on_public_sanctions_list"));
+  assert.deepEqual((mixed.reasons as { code: string }[]).map((r) => r.code).includes("pay_to_on_public_sanctions_list"), true);
   const good = await presign("/both", [CELO]);
   assert.deepEqual([good.accepts[0]!.terms_match, good.recommendation], [true, "ALLOW"], "その網の掲載が ALLOW なら、今までどおり合う");
 });

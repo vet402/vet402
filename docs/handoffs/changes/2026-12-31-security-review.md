@@ -43,3 +43,5 @@
 - 版 2026-12-31.1 の発効は 2026-12-31T08:30Z。本番に出るまでの間に発行した領収書は、その時に動いていた版 2026-12-30.2 を署名の中に持つ。BLOCK そのものは時刻で待たない（掲載中の受取先との一致は 12/31 の時点で 0 件）。
 - `tests/decision-neutrality.test.ts` は、判定を書き換えてよい所を制裁の1か所に限り、その呼び方と「印が無ければ同じ物を返す」事を見る。
 - ホームの短い理由の表にもこの語の1文を足した（`src/lib/home/short-reason.ts`）。
+
+presign は、402 の受取先のどれか1つが一覧に在れば、判定・理由・summary・next_action を `withSanctionedOffer` の1か所でそろえる。払える offer が並んでいても、文も次の一手も「払わない」だけを言う（試験: payto-flags・check-named-network-1230.pg の mixed）。
