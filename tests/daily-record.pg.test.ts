@@ -21,6 +21,7 @@ if (!TEST_DB) {
 } else {
   assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
+  applyDailyRecordSignaturesSql(TEST_DB);
 
   after(async () => {
     const { getDb } = await import("@/lib/db/client");
@@ -113,6 +114,223 @@ if (!TEST_DB) {
     assert.equal(n, 1);
     await assert.rejects(async () => {
       await db.execute(sql`UPDATE daily_record_signatures SET message = 'x' WHERE day = '2026-12-11'`);
+    });
+  });
+
+  const today = () => new Date().toISOString().slice(0, 10);
+
+  async function seedTwoReceipts() {
+    const { privateKey } = generateKeyPairSync("ed25519");
+    process.env.VET402_RESPONSE_SIGNING_KEY = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+    const { resetResponseSigningCacheForTests } = await import("@/lib/signing/response-signature");
+    resetResponseSigningCacheForTests();
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(
+      sql`TRUNCATE daily_record_signatures, purchase_receipts, ledger_anchors, x402_l1_purchases, x402_endpoints, ip_rate_limits`,
+    );
+    const [ep] = await db
+      .insert(schema.x402Endpoints)
+      .values({
+        resourceKey: "pqdaily.example/api",
+        resourceUrl: "https://pqdaily.example/api",
+        network: "eip155:8453",
+        method: "GET",
+        payTo: `0x${"d".repeat(40)}`,
+      })
+      .returning();
+    const day = today();
+    const at = new Date();
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const [row] = await db
+        .insert(schema.x402L1Purchases)
+        .values({
+          endpointId: ep.id,
+          status: "settled",
+          network: "eip155:8453",
+          asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          payTo: `0x${"d".repeat(40)}`,
+          amountUnits: "1000",
+          spentUnits: "1000",
+          payer: `0x${"e".repeat(40)}`,
+          txHash: `0x${String(i + 3).repeat(64)}`,
+          httpStatusPaid: 200,
+          payloadNonEmpty: true,
+          contentTypeMatch: true,
+          attemptedAt: new Date(at.getTime() + i * 60_000),
+          settlementVerified: true,
+        })
+        .returning();
+      ids.push(row.id);
+    }
+    const { issuePurchaseReceipts } = await import("@/lib/receipts/purchase-receipt-store");
+    const issued = await issuePurchaseReceipts(db);
+    assert.equal(issued.issued, 2);
+    return { db, sql, purchaseId: ids[0], ids, day };
+  }
+
+  test("12/10 より前: 署名が無いと not_covered、署名後は ok・merkle_root_in_payload false", async () => {
+    if (!(await mldsaEnv())) assert.fail("ML-DSA-65 requires Node 24.7+");
+    const { db, purchaseId, day } = await seedTwoReceipts();
+    const { setMerkleRootLineFromDayForTests } = await import("@/lib/receipts/inclusion-proof");
+    const { anchorDay } = await import("@/lib/observatory/anchors");
+    const { readInclusionProof } = await import("@/lib/receipts/inclusion-proof-store");
+    const { signMissingDailyRecords, parseDailyRecordMessage } = await import("@/lib/signing/daily-record");
+    setMerkleRootLineFromDayForTests("2099-01-01");
+    try {
+      await anchorDay(day);
+      const before = await readInclusionProof(db, purchaseId);
+      assert.deepEqual(before, { status: "not_covered", day });
+      const signed = await signMissingDailyRecords(db);
+      assert.equal(signed.signed.length, 1);
+      const after = await readInclusionProof(db, purchaseId);
+      assert.equal(after.status, "ok");
+      if (after.status !== "ok") return;
+      assert.equal(after.bundle.merkle_root_in_payload, false);
+      assert.ok(after.bundle.daily_signature_url?.includes("/anchors/signature"));
+      const row = await readInclusionProof(db, purchaseId);
+      assert.equal(row.status, "ok");
+      const { readDailyRecordSignature } = await import("@/lib/signing/daily-record");
+      const sig = await readDailyRecordSignature(db, day);
+      assert.ok(sig && sig !== "missing_table");
+      const parsed = parseDailyRecordMessage(sig.message);
+      assert.equal(parsed?.merkle_root, after.bundle.merkle_root);
+    } finally {
+      setMerkleRootLineFromDayForTests(undefined);
+    }
+  });
+
+  test("12/10 以降: merkle_root_in_payload true、署名の有無で daily_signature_url だけ変わる", async () => {
+    if (!(await mldsaEnv())) assert.fail("ML-DSA-65 requires Node 24.7+");
+    const { db, purchaseId, day } = await seedTwoReceipts();
+    const { setMerkleRootLineFromDayForTests } = await import("@/lib/receipts/inclusion-proof");
+    const { anchorDay } = await import("@/lib/observatory/anchors");
+    const { readInclusionProof } = await import("@/lib/receipts/inclusion-proof-store");
+    const { signMissingDailyRecords } = await import("@/lib/signing/daily-record");
+    setMerkleRootLineFromDayForTests(day);
+    try {
+      await anchorDay(day);
+    } finally {
+      setMerkleRootLineFromDayForTests(undefined);
+    }
+    const unsigned = await readInclusionProof(db, purchaseId);
+    assert.equal(unsigned.status, "ok");
+    if (unsigned.status !== "ok") return;
+    assert.equal(unsigned.bundle.merkle_root_in_payload, true);
+    assert.equal(unsigned.bundle.daily_signature_url, null);
+    await signMissingDailyRecords(db);
+    const signed = await readInclusionProof(db, purchaseId);
+    assert.equal(signed.status, "ok");
+    if (signed.status !== "ok") return;
+    assert.equal(signed.bundle.merkle_root_in_payload, true);
+    assert.ok(signed.bundle.daily_signature_url?.includes("/anchors/signature"));
+    const { proof, merkle_root, leaf_count, receipt } = unsigned.bundle;
+    assert.deepEqual(
+      { proof, merkle_root, leaf_count, receipt: receipt.receipt_sha256 },
+      {
+        proof: signed.bundle.proof,
+        merkle_root: signed.bundle.merkle_root,
+        leaf_count: signed.bundle.leaf_count,
+        receipt: signed.bundle.receipt.receipt_sha256,
+      },
+    );
+  });
+
+  test("signMissingDailyRecords: 1日が壊れても他は署名・INSERT 失敗も他は署名", async () => {
+    if (!(await mldsaEnv())) assert.fail("ML-DSA-65 requires Node 24.7+");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    const days = ["2026-12-07", "2026-12-08", "2026-12-09"] as const;
+    await db.execute(sql`TRUNCATE daily_record_signatures, ledger_anchors`);
+    const { createHash } = await import("node:crypto");
+    let prev: string | null = null;
+    for (const day of days) {
+      const payload = `{"v":1,"day":"${day}"}`;
+      const root: string = createHash("sha256").update(prev ?? "genesis").update("\n").update(payload).digest("hex");
+      await db.execute(
+        sql`INSERT INTO ledger_anchors (day, root_hash, prev_root, entry_count, sealed_payload) VALUES (${day}, ${root}, ${prev}, 0, ${payload})`,
+      );
+      prev = root;
+    }
+    const day08 = await db.execute(sql`SELECT sealed_payload, prev_root FROM ledger_anchors WHERE day = '2026-12-08'`);
+    const rows08 = (Array.isArray(day08) ? day08 : ((day08 as { rows?: unknown[] }).rows ?? [])) as {
+      sealed_payload: string;
+      prev_root: string | null;
+    }[];
+    const row08 = rows08[0];
+    const goodRoot08 = createHash("sha256")
+      .update(row08.prev_root ?? "genesis")
+      .update("\n")
+      .update(row08.sealed_payload)
+      .digest("hex");
+    const badRoot = createHash("sha256").update("wrong").digest("hex");
+    await db.execute(sql`UPDATE ledger_anchors SET root_hash = ${badRoot} WHERE day = '2026-12-08'`);
+    const { signMissingDailyRecords } = await import("@/lib/signing/daily-record");
+    const first = await signMissingDailyRecords(db, 10);
+    assert.deepEqual(first.signed.sort(), ["2026-12-07", "2026-12-09"]);
+    assert.equal(first.unsigned.find((u) => u.day === "2026-12-08")?.reason, "sealed_payload_root_mismatch");
+
+    await db.execute(sql`UPDATE ledger_anchors SET root_hash = ${goodRoot08} WHERE day = '2026-12-08'`);
+    await db.execute(sql`TRUNCATE daily_record_signatures`);
+    await db.execute(sql`DROP FUNCTION IF EXISTS daily_record_signatures_block_insert_test() CASCADE`);
+    await db.execute(sql`
+      CREATE FUNCTION daily_record_signatures_block_insert_test() RETURNS trigger AS $$
+      BEGIN
+        RAISE EXCEPTION 'daily_record_signatures test insert blocked';
+      END;
+      $$ LANGUAGE plpgsql
+    `);
+    await db.execute(sql`
+      CREATE TRIGGER daily_record_signatures_block_test
+      BEFORE INSERT ON daily_record_signatures
+      FOR EACH ROW WHEN (NEW.day = '2026-12-09')
+      EXECUTE FUNCTION daily_record_signatures_block_insert_test()
+    `);
+    try {
+      const second = await signMissingDailyRecords(db, 10);
+      assert.deepEqual(second.signed.sort(), ["2026-12-07", "2026-12-08"]);
+      assert.equal(second.unsigned.some((u) => u.day === "2026-12-09"), true);
+    } finally {
+      await db.execute(sql`DROP TRIGGER IF EXISTS daily_record_signatures_block_test ON daily_record_signatures`);
+      await db.execute(sql`DROP FUNCTION IF EXISTS daily_record_signatures_block_insert_test() CASCADE`);
+    }
+  });
+
+  test("sealed_payload が null の日は署名されない", async () => {
+    if (!(await mldsaEnv())) assert.fail("ML-DSA-65 requires Node 24.7+");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE daily_record_signatures, ledger_anchors`);
+    await db.execute(
+      sql`INSERT INTO ledger_anchors (day, root_hash, prev_root, entry_count, sealed_payload) VALUES ('2026-12-12', ${"f".repeat(64)}, NULL, 0, NULL)`,
+    );
+    const { signMissingDailyRecords } = await import("@/lib/signing/daily-record");
+    const out = await signMissingDailyRecords(db);
+    assert.equal(out.signed.length, 0);
+    assert.equal(out.unsigned.length, 0);
+  });
+
+  test("daily_record_signatures の DELETE は trigger で拒否される", async () => {
+    if (!(await mldsaEnv())) assert.fail("ML-DSA-65 requires Node 24.7+");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    const payload = '{"v":1}';
+    const { createHash } = await import("node:crypto");
+    const root = createHash("sha256").update("genesis").update("\n").update(payload).digest("hex");
+    await db.execute(sql`TRUNCATE daily_record_signatures, ledger_anchors`);
+    await db.execute(
+      sql`INSERT INTO ledger_anchors (day, root_hash, prev_root, entry_count, sealed_payload) VALUES ('2026-12-13', ${root}, NULL, 0, ${payload})`,
+    );
+    const { signMissingDailyRecords } = await import("@/lib/signing/daily-record");
+    assert.equal((await signMissingDailyRecords(db)).signed.length, 1);
+    await assert.rejects(async () => {
+      await db.execute(sql`DELETE FROM daily_record_signatures WHERE day = '2026-12-13'`);
     });
   });
 

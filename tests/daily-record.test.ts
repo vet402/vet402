@@ -1,8 +1,9 @@
 // ML-DSA-65 日次台帳署名（2026-12-31）。鍵は試験内で生成する。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, generateKeyPairSync, sign, verify } from "node:crypto";
+import { createHash, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
 import { appendMerkleRootLine, buildReceiptMerkleTree, merkleRootLine } from "@/lib/receipts/inclusion-proof";
+import { jcsSerialize } from "@/lib/signing/jcs";
 import {
   buildDailyRecordMessage,
   kidFromMldsaPublicKey,
@@ -19,19 +20,27 @@ import {
 import {
   buildDailyRecordMessageCli,
   dailyRecordPinnedKeyWellFormed,
+  nodeSupportsMldsa65,
   PINNED_DAILY_RECORD_KEYS,
+  run,
+  verifyAll,
+  verifyProofBundle,
   verifyDailyRecordChecks,
   type DailyRecordPinnedKey,
+  type DayHead,
+  type ProofBundle,
 } from "../cli/verify-proof";
+
+function requireMldsa(): void {
+  if (!mldsa65SupportedInNode()) assert.fail("ML-DSA-65 requires Node 24.7+");
+}
 
 function testMldsaKey(): {
   privateDerB64: string;
   publicKey: ReturnType<typeof generateKeyPairSync>["publicKey"];
   pinned: DailyRecordPinnedKey;
 } {
-  if (!mldsa65SupportedInNode()) {
-    throw new Error("ML-DSA-65 not supported in this Node");
-  }
+  requireMldsa();
   const { privateKey, publicKey } = generateKeyPairSync("ml-dsa-65");
   const privateDerB64 = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
   const raw = Buffer.from((publicKey.export({ format: "jwk" }) as { pub: string }).pub, "base64url");
@@ -48,6 +57,115 @@ function testMldsaKey(): {
 
 const shaHex = (s: string) => createHash("sha256").update(s).digest("hex");
 const shas = (n: number) => Array.from({ length: n }, (_, i) => shaHex(`r-${i}`));
+
+const DAY = "2026-12-10";
+const PRE_10 = "2026-12-09";
+const PREV = shaHex("prev");
+const PURCHASE = "11111111-1111-4111-8111-111111111111";
+
+function edKey(): { priv: KeyObject; kid: string; x: string } {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const x = (publicKey.export({ format: "jwk" }) as { x: string }).x;
+  const kid = createHash("sha256").update(Buffer.from(x, "base64url")).digest("hex").slice(0, 16);
+  return { priv: privateKey, kid, x };
+}
+
+function signedReceipt(priv: KeyObject, kid: string, purchaseId: string, day: string) {
+  const receipt = { type: "purchase_receipt.v1", purchase_id: purchaseId, amount_paid: "1000", issued_at: `${day}T11:00:00.000Z` };
+  const text = `vet402-purchase-receipt.v1.${jcsSerialize(receipt)}`;
+  return {
+    receipt,
+    receipt_sha256: shaHex(text),
+    signature: { alg: "ed25519", kid, value: sign(null, Buffer.from(text, "utf8"), priv).toString("base64url") },
+  };
+}
+
+function sealedWorld(day: string, withMerkleLine: boolean) {
+  const { priv, kid } = edKey();
+  const r1 = signedReceipt(priv, kid, PURCHASE, day);
+  const r2 = signedReceipt(priv, kid, "22222222-2222-4222-8222-222222222222", day);
+  const rs = [r1.receipt_sha256, r2.receipt_sha256].sort();
+  const tree = buildReceiptMerkleTree(rs);
+  let payload =
+    `{"v":1,"day":"${day}","rows":[]}\n` + rs.map((s) => `purchase-receipt:v1:${s}`).join("\n");
+  if (withMerkleLine) payload = appendMerkleRootLine(payload, day, rs);
+  const target = r1;
+  const bundle: ProofBundle = {
+    purchase_id: PURCHASE,
+    day,
+    receipt: target,
+    proof: tree.proofs[tree.digests.indexOf(target.receipt_sha256)],
+    merkle_root: tree.root,
+    leaf_count: tree.digests.length,
+    merkle_root_in_payload: withMerkleLine,
+    daily_signature_url: "https://evil.example/fake-signature",
+  };
+  const root = createHash("sha256").update(PREV).update("\n").update(payload).digest("hex");
+  const pubX = (priv.export({ format: "jwk" }) as { x: string }).x;
+  return { payload, bundle, root, tree, priv, kid, pinnedEd: { kid, x: pubX, valid_from: null, valid_until: null } };
+}
+
+function dailyDoc(
+  day: string,
+  root: string,
+  tree: ReturnType<typeof buildReceiptMerkleTree>,
+  inPayload: boolean,
+  pinned: DailyRecordPinnedKey,
+  privateDerB64: string,
+) {
+  resetDailyRecordSigningCacheForTests();
+  process.env.VET402_DAILY_RECORD_MLDSA_KEY = privateDerB64;
+  const message = buildDailyRecordMessage({
+    day,
+    root_hash: root,
+    prev_root: PREV,
+    merkle_root: tree.digests.length ? tree.root : null,
+    leaf_count: tree.digests.length,
+    merkle_root_in_payload: inPayload,
+  });
+  const loaded = loadDailyRecordSigningKey();
+  assert.ok(loaded);
+  const signed = signDailyRecordMessage(message, loaded!);
+  assert.ok(signed);
+  return { message, alg: "ML-DSA-65" as const, kid: pinned.kid, signature: signed!.signature };
+}
+
+async function verifyHarness(o: {
+  bundle: ProofBundle;
+  payload: string;
+  head: DayHead;
+  pinnedEd: { kid: string; x: string; valid_from: string | null; valid_until: string | null };
+  dailyKeys?: DailyRecordPinnedKey[];
+  dailySignature?: ReturnType<typeof dailyDoc> | null;
+}) {
+  return verifyAll({
+    purchaseId: o.bundle.purchase_id,
+    bundle: o.bundle,
+    servedJwks: { keys: [{ kid: o.pinnedEd.kid, x: o.pinnedEd.x }] },
+    dayPayload: o.payload,
+    head: o.head,
+    rpc: async () => null,
+    requireOnchain: false,
+    pinnedKeys: [o.pinnedEd],
+    dailyKeys: o.dailyKeys ?? [],
+    dailySignature: o.dailySignature ?? null,
+    getCommitments: async () => ({}),
+    heldReceipt: null,
+    anchors: undefined,
+    nowMs: Date.parse(`${o.bundle.day}T00:00:00Z`) + 86_400_000 + 12 * 3_600_000,
+  });
+}
+
+function withNodeVersion<T>(version: string, fn: () => T): T {
+  const desc = Object.getOwnPropertyDescriptor(process.versions, "node");
+  Object.defineProperty(process.versions, "node", { value: version, configurable: true, enumerable: true });
+  try {
+    return fn();
+  } finally {
+    if (desc) Object.defineProperty(process.versions, "node", desc);
+    else delete (process.versions as { node?: string }).node;
+  }
+}
 
 test("JCS message: receipts, no receipts, no sealed payload, merkle line mismatch", () => {
   const prev = shaHex("prev");
@@ -124,7 +242,8 @@ test("missing, broken, and wrong-type signing keys do not sign", () => {
   assert.equal(loadDailyRecordSigningKey(), null);
 });
 
-test("signature verifies and one-byte changes fail", { skip: !mldsa65SupportedInNode() }, () => {
+test("signature verifies and one-byte changes fail", () => {
+  requireMldsa();
   const { privateDerB64, publicKey, pinned } = testMldsaKey();
   resetDailyRecordSigningCacheForTests();
   process.env.VET402_DAILY_RECORD_MLDSA_KEY = privateDerB64;
@@ -153,7 +272,15 @@ test("signature verifies and one-byte changes fail", { skip: !mldsa65SupportedIn
     daily: { message, alg: "ML-DSA-65", kid: pinned.kid, signature: signed!.signature },
     dailyKeys: [pinned],
     head: { day: "2026-12-10", rootHash: shaHex("r"), prevRoot: null },
-    bundle: { purchase_id: "p", day: "2026-12-10", receipt: { receipt: {}, receipt_sha256: shaHex("x"), signature: { alg: "ed25519", kid: "k", value: "v" } }, proof: [], merkle_root: shaHex("m"), leaf_count: 0, merkle_root_in_payload: false },
+    bundle: {
+      purchase_id: "p",
+      day: "2026-12-10",
+      receipt: { receipt: {}, receipt_sha256: shaHex("x"), signature: { alg: "ed25519", kid: "k", value: "v" } },
+      proof: [],
+      merkle_root: shaHex("m"),
+      leaf_count: 0,
+      merkle_root_in_payload: false,
+    },
     receiptLineCount: 0,
     rootLineCount: 0,
     rebuiltMerkle: null,
@@ -174,4 +301,321 @@ test("signature verifies and one-byte changes fail", { skip: !mldsa65SupportedIn
   const fields = merkleFieldsFromSealedPayload(`{"v":1}\npurchase-receipt:v1:${shas(1)[0]}`);
   assert.equal(fields.ok, true);
   assert.equal(fields.ok && fields.merkle_root_in_payload, false);
+});
+
+test("verifyAll: 12/10 以降は日次の3行が PASS で、鍵なしと同じ全体結果", async () => {
+  requireMldsa();
+  const mldsa = testMldsaKey();
+  const w = sealedWorld(DAY, true);
+  const head: DayHead = { day: DAY, rootHash: w.root, prevRoot: PREV, anchoredTx: null };
+  const daily = dailyDoc(DAY, w.root, w.tree, true, mldsa.pinned, mldsa.privateDerB64);
+
+  const without = await verifyHarness({ bundle: w.bundle, payload: w.payload, head, pinnedEd: w.pinnedEd, dailyKeys: [] });
+  const withDaily = await verifyHarness({
+    bundle: w.bundle,
+    payload: w.payload,
+    head,
+    pinnedEd: w.pinnedEd,
+    dailyKeys: [mldsa.pinned],
+    dailySignature: daily,
+  });
+
+  for (const name of ["daily_record_message", "daily_record_message_exact", "daily_record_signature"] as const) {
+    assert.ok(withDaily.lines.some((l) => l.startsWith(`PASS ${name} `)), name);
+  }
+  assert.equal(without.verdict, withDaily.verdict);
+  assert.equal(without.code, withDaily.code);
+});
+
+test("verifyAll: 日次まわりの改ざんで全体が mismatch", async () => {
+  requireMldsa();
+  const mldsa = testMldsaKey();
+  const w = sealedWorld(DAY, true);
+  const head: DayHead = { day: DAY, rootHash: w.root, prevRoot: PREV, anchoredTx: null };
+  const daily = dailyDoc(DAY, w.root, w.tree, true, mldsa.pinned, mldsa.privateDerB64);
+
+  const tamperCases: { label: string; daily?: typeof daily; bundle?: ProofBundle; keys?: DailyRecordPinnedKey[] }[] = [
+    {
+      label: "signature char",
+      daily: { ...daily, signature: `${daily.signature.slice(0, -1)}x` },
+    },
+    { label: "leaf_count in message", daily: { ...daily, message: daily.message.replace(`"leaf_count":2`, `"leaf_count":3`) } },
+    {
+      label: "merkle_root in message",
+      daily: {
+        ...daily,
+        message: daily.message.replace(`"merkle_root":"${w.tree.root}"`, `"merkle_root":"${"a".repeat(64)}"`),
+      },
+    },
+    {
+      label: "merkle_root_in_payload in message",
+      daily: { ...daily, message: daily.message.replace(`"merkle_root_in_payload":true`, `"merkle_root_in_payload":false`) },
+    },
+    { label: "day in message", daily: { ...daily, message: daily.message.replace(`"day":"${DAY}"`, `"day":"2026-12-11"`) } },
+    {
+      label: "other key",
+      keys: [
+        (() => {
+          const o = testMldsaKey();
+          return o.pinned;
+        })(),
+      ],
+    },
+    { label: "null signature", daily: null as unknown as typeof daily },
+    {
+      label: "valid_until past",
+      keys: [{ ...mldsa.pinned, valid_until: `${DAY}T00:00:00.000Z` }],
+    },
+  ];
+
+  for (const c of tamperCases) {
+    const r = await verifyHarness({
+      bundle: c.bundle ?? w.bundle,
+      payload: w.payload,
+      head,
+      pinnedEd: w.pinnedEd,
+      dailyKeys: c.keys ?? [mldsa.pinned],
+      dailySignature: c.daily === undefined ? daily : c.daily,
+    });
+    assert.equal(r.verdict, "mismatch", c.label);
+  }
+});
+
+test("verifyProofBundle: 束の leaf_count と merkle_root_in_payload を嘘にしても文が正しければ日次の message は PASS", async () => {
+  requireMldsa();
+  const mldsa = testMldsaKey();
+  const w = sealedWorld(DAY, true);
+  const head: DayHead = { day: DAY, rootHash: w.root, prevRoot: PREV, anchoredTx: null };
+  const daily = dailyDoc(DAY, w.root, w.tree, true, mldsa.pinned, mldsa.privateDerB64);
+  const lyingBundle: ProofBundle = {
+    ...w.bundle,
+    leaf_count: 99,
+    merkle_root_in_payload: false,
+  };
+  const lines = w.payload.split("\n");
+  const receiptCount = lines.filter((l) => l.startsWith("purchase-receipt:v1:")).length;
+  const rootCount = lines.filter((l) => l.startsWith("merkle-root:v1:")).length;
+  const checks = verifyDailyRecordChecks({
+    daily,
+    dailyKeys: [mldsa.pinned],
+    head,
+    bundle: lyingBundle,
+    receiptLineCount: receiptCount,
+    rootLineCount: rootCount,
+    rebuiltMerkle: w.tree.root,
+  });
+  assert.equal(checks.find((c) => c.name === "daily_record_message")?.pass, true);
+  assert.equal(checks.find((c) => c.name === "daily_record_message_exact")?.pass, true);
+  assert.equal(checks.find((c) => c.name === "daily_record_signature")?.pass, true);
+
+  const pre = sealedWorld(PRE_10, false);
+  const preHead: DayHead = { day: PRE_10, rootHash: pre.root, prevRoot: PREV, anchoredTx: null };
+  const preDaily = dailyDoc(PRE_10, pre.root, pre.tree, false, mldsa.pinned, mldsa.privateDerB64);
+  const preLying: ProofBundle = { ...pre.bundle, merkle_root_in_payload: true, leaf_count: 0 };
+  const preChecks = verifyDailyRecordChecks({
+    daily: preDaily,
+    dailyKeys: [mldsa.pinned],
+    head: preHead,
+    bundle: preLying,
+    receiptLineCount: 2,
+    rootLineCount: 0,
+    rebuiltMerkle: pre.tree.root,
+  });
+  assert.equal(preChecks.find((c) => c.name === "daily_record_message")?.pass, true);
+});
+
+test("12/10 より前: 鍵なしは covered_day が FAIL、正しい署名で通り、違えば落ちる", async () => {
+  requireMldsa();
+  const mldsa = testMldsaKey();
+  const w = sealedWorld(PRE_10, false);
+  const head: DayHead = { day: PRE_10, rootHash: w.root, prevRoot: PREV, anchoredTx: null };
+  const daily = dailyDoc(PRE_10, w.root, w.tree, false, mldsa.pinned, mldsa.privateDerB64);
+
+  const noKey = verifyProofBundle({
+    purchaseId: w.bundle.purchase_id,
+    bundle: w.bundle,
+    servedJwks: null,
+    dayPayload: w.payload,
+    head,
+    pinnedKeys: [],
+    dailyKeys: [],
+  });
+  assert.equal(noKey.checks.find((c) => c.name === "covered_day")?.pass, false);
+
+  const ok = await verifyHarness({
+    bundle: w.bundle,
+    payload: w.payload,
+    head,
+    pinnedEd: w.pinnedEd,
+    dailyKeys: [mldsa.pinned],
+    dailySignature: daily,
+  });
+  assert.match(ok.verdict, /^ok /);
+
+  const bundleOnly = verifyProofBundle({
+    purchaseId: w.bundle.purchase_id,
+    bundle: w.bundle,
+    servedJwks: null,
+    dayPayload: w.payload,
+    head,
+    pinnedKeys: [],
+    dailyKeys: [mldsa.pinned],
+  });
+  assert.equal(bundleOnly.checks.find((c) => c.name === "covered_day")?.pass, true);
+
+  const bad = await verifyHarness({
+    bundle: w.bundle,
+    payload: w.payload,
+    head,
+    pinnedEd: w.pinnedEd,
+    dailyKeys: [mldsa.pinned],
+    dailySignature: { ...daily, signature: `${daily.signature.slice(0, -1)}x` },
+  });
+  assert.equal(bad.verdict, "mismatch");
+});
+
+test("Node が ML-DSA 非対応のとき SKIP 行、12/10 以降は鍵なしと同じ、以前の日は通らない", async () => {
+  requireMldsa();
+  const mldsa = testMldsaKey();
+  const post = sealedWorld(DAY, true);
+  const postHead: DayHead = { day: DAY, rootHash: post.root, prevRoot: PREV, anchoredTx: null };
+  const postDaily = dailyDoc(DAY, post.root, post.tree, true, mldsa.pinned, mldsa.privateDerB64);
+
+  const pre = sealedWorld(PRE_10, false);
+  const preHead: DayHead = { day: PRE_10, rootHash: pre.root, prevRoot: PREV, anchoredTx: null };
+  const preDaily = dailyDoc(PRE_10, pre.root, pre.tree, false, mldsa.pinned, mldsa.privateDerB64);
+
+  const rPost = await withNodeVersion("20.0.0", () =>
+    verifyHarness({
+      bundle: post.bundle,
+      payload: post.payload,
+      head: postHead,
+      pinnedEd: post.pinnedEd,
+      dailyKeys: [mldsa.pinned],
+      dailySignature: postDaily,
+    }),
+  );
+  const rPostNoKeys = await withNodeVersion("20.0.0", () =>
+    verifyHarness({ bundle: post.bundle, payload: post.payload, head: postHead, pinnedEd: post.pinnedEd, dailyKeys: [] }),
+  );
+  assert.ok(rPost.lines.some((l) => l.startsWith("SKIP daily_record_signature")));
+  assert.equal(rPost.verdict, rPostNoKeys.verdict);
+  assert.equal(nodeSupportsMldsa65(), true);
+
+  const rPre = await withNodeVersion("20.0.0", () =>
+    verifyHarness({
+      bundle: pre.bundle,
+      payload: pre.payload,
+      head: preHead,
+      pinnedEd: pre.pinnedEd,
+      dailyKeys: [mldsa.pinned],
+      dailySignature: preDaily,
+    }),
+  );
+  assert.ok(rPre.lines.some((l) => l.startsWith("SKIP daily_record_signature")));
+  assert.equal(rPre.verdict, "mismatch");
+  assert.equal(
+    withNodeVersion("20.0.0", () =>
+      verifyProofBundle({
+        purchaseId: pre.bundle.purchase_id,
+        bundle: pre.bundle,
+        servedJwks: null,
+        dayPayload: pre.payload,
+        head: preHead,
+        pinnedKeys: [],
+        dailyKeys: [mldsa.pinned],
+      }).checks.find((c) => c.name === "covered_day")?.pass,
+    ),
+    false,
+  );
+});
+
+test("run: daily_signature_url を開かず base の signature だけ。503 は error、404 は mismatch", async () => {
+  requireMldsa();
+  const mldsa = testMldsaKey();
+  const w = sealedWorld(DAY, true);
+  const head: DayHead = { day: DAY, rootHash: w.root, prevRoot: PREV, anchoredTx: null };
+  const daily = dailyDoc(DAY, w.root, w.tree, true, mldsa.pinned, mldsa.privateDerB64);
+  const base = "https://vet402.example.test";
+  const urls: string[] = [];
+
+  const mkFetch =
+    (sigStatus: number): typeof fetch =>
+    (async (input: string | URL | Request) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.includes("/proof")) {
+        return new Response(JSON.stringify(w.bundle), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("/.well-known/vet402-keys.json")) {
+        return new Response(JSON.stringify({ keys: [] }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("/observatory/anchors/day")) {
+        return new Response(w.payload, { status: 200, headers: { "content-type": "text/plain" } });
+      }
+      if (url.includes("/observatory/anchors?")) {
+        const chainHeads: DayHead[] = [
+          { day: "2026-12-07", rootHash: "7".repeat(64), prevRoot: null, anchoredTx: null },
+          { day: "2026-12-08", rootHash: "8".repeat(64), prevRoot: "7".repeat(64), anchoredTx: null },
+          { day: "2026-12-09", rootHash: "9".repeat(64), prevRoot: "8".repeat(64), anchoredTx: null },
+          head,
+        ];
+        return new Response(JSON.stringify({ anchors: chainHeads }), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("/observatory/anchors/signature")) {
+        if (sigStatus === 200) {
+          return new Response(JSON.stringify(daily), { status: 200, headers: { "content-type": "application/json" } });
+        }
+        return new Response("x", { status: sigStatus });
+      }
+      if (url.includes("/commitments")) {
+        return new Response(JSON.stringify({}), { status: 200, headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`unexpected ${url}`);
+    }) as typeof fetch;
+
+  const origFetch = globalThis.fetch;
+  const origLog = console.log;
+  const out: string[] = [];
+  globalThis.fetch = mkFetch(200);
+  console.log = (...a: unknown[]) => out.push(a.join(" "));
+  try {
+    const code = await run(PURCHASE, base, { dailyKeys: [mldsa.pinned], pinnedKeys: [] });
+    assert.equal(code, 1);
+    assert.ok(urls.some((u) => u.startsWith(`${base}/api/v1/observatory/anchors/signature`)));
+    assert.equal(urls.some((u) => u.includes("evil.example")), false);
+  } finally {
+    globalThis.fetch = origFetch;
+    console.log = origLog;
+  }
+
+  urls.length = 0;
+  out.length = 0;
+  globalThis.fetch = mkFetch(404);
+  console.log = (...a: unknown[]) => out.push(a.join(" "));
+  try {
+    const code404 = await run(PURCHASE, base, { dailyKeys: [mldsa.pinned], pinnedKeys: [] });
+    assert.equal(code404, 1);
+    assert.equal(out.at(-1), "mismatch");
+  } finally {
+    globalThis.fetch = origFetch;
+    console.log = origLog;
+  }
+
+  out.length = 0;
+  globalThis.fetch = mkFetch(503);
+  console.log = (...a: unknown[]) => out.push(a.join(" "));
+  try {
+    let err: unknown = null;
+    try {
+      await run(PURCHASE, base, { dailyKeys: [mldsa.pinned], pinnedKeys: [] });
+    } catch (e) {
+      err = e;
+    }
+    assert.ok(err);
+    assert.match(String(err), /HTTP 503/);
+  } finally {
+    globalThis.fetch = origFetch;
+    console.log = origLog;
+  }
 });
