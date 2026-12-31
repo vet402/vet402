@@ -53,6 +53,8 @@ import type { DeliveryFeedRow } from "@/lib/delivery/sellers-feed";
 import { DISCOVERY_RESOURCES_MAX_BODY_BYTES, discoveryResourcesBodyBytes } from "@/lib/discovery-api/response-bytes";
 import { NextRequest } from "next/server";
 
+const readLastDeliveredL2Empty = async () => new Map<string, "match">();
+
 // Official Bazaar discovery shapes (copied for tests).
 // Source: x402-foundation/x402 typescript/packages/extensions/src/bazaar/facilitatorClient.ts
 
@@ -197,6 +199,7 @@ function searchInput(over: Partial<Parameters<typeof runDiscoverySearch>[0]> = {
     ignored: [],
     deps: { findAlternatives: async () => ({ fetchedAt, listings: [] }), checkRows: async () => new Map(), db: null },
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     ...over,
   };
 }
@@ -205,6 +208,30 @@ test("response shape matches official DiscoveryResource and SearchDiscoveryResou
   const mapped = mapCatalogRowToDiscovery(catalogRow(), { recommendation: "ALLOW", record_url: "https://vet402.com/observatory/e/x" }, {});
   assert.ok(mapped);
   assertSearchBody({ x402Version: 2, resources: [mapped], pagination: { limit: 1, cursor: null } });
+});
+
+test("vet402 extension carries last_delivered_l2_schema without large body growth", () => {
+  const base = mapCatalogRowToDiscovery(
+    catalogRow(),
+    { delivered_30d: 8, paid_attempts_30d: 10, last_delivered_at: fetchedAt, record_url: "https://vet402.com/observatory/e/x" },
+    {},
+  );
+  const withL2 = mapCatalogRowToDiscovery(
+    catalogRow(),
+    {
+      delivered_30d: 8,
+      paid_attempts_30d: 10,
+      last_delivered_at: fetchedAt,
+      last_delivered_l2_schema: "match",
+      record_url: "https://vet402.com/observatory/e/x",
+    },
+    {},
+  );
+  assert.ok(base && withL2);
+  const baseBytes = discoveryResourcesBodyBytes({ x402Version: 2, items: [base!], pagination: { limit: 1, offset: 0, total: 1 } });
+  const withBytes = discoveryResourcesBodyBytes({ x402Version: 2, items: [withL2!], pagination: { limit: 1, offset: 0, total: 1 } });
+  assert.ok(withBytes - baseBytes < 40, `delta ${withBytes - baseBytes}`);
+  assert.equal((withL2!.extensions as { vet402: { last_delivered_l2_schema: string } }).vet402.last_delivered_l2_schema, "match");
 });
 
 test("find and discovery search return the same resource order for the same query", async () => {
@@ -539,6 +566,7 @@ test("resources: network filter does not shrink unfiltered total (column cache)"
     limit: 100,
     offset: 0,
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => snap,
     readCatalog: async () => catalog,
     readFindStats: async () => stats,
@@ -578,6 +606,7 @@ test("resources column cache: five reads share one snapshot build", async () => 
     limit: 1,
     offset: 0,
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => {
       snapshotReads += 1;
       return snap;
@@ -618,6 +647,7 @@ test("resources checks only the page in batches of 25", async () => {
     limit: 100,
     offset: 0,
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
     readCatalog: async () => catalog,
     readFindStats: async () => stats,
@@ -653,6 +683,7 @@ test("resources pagination: BLOCK after slice keeps total; limit paging has no g
     filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
     ignored: [],
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
     readCatalog: async () => catalog,
     readFindStats: async () => stats,
@@ -689,6 +720,7 @@ test("check unreadable: discovery resources answers 503", async () => {
     limit: 10,
     offset: 0,
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
     readCatalog: async () => new Map([[id, catalogRow({ resourceUrl: rows[0]!.url })]]),
     readFindStats: async () => new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]),
@@ -736,6 +768,7 @@ test("AgentKit-style paging across 2300 resources with 7% BLOCK and fresh precom
     limit: 0,
     offset: 0,
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
     readCatalog: async () => catalog,
     readFindStats: async () => stats,
@@ -812,6 +845,7 @@ test("stale or missing precomputed verdicts keep legacy limit and per-page check
     ignored: [],
     offset: 0,
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
     readCatalog: async () => catalog,
     readFindStats: async () => stats,
@@ -856,6 +890,7 @@ test("wrong version or broken precomputed verdicts keep legacy limit and per-pag
     limit: 1000,
     offset: 0,
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
     readCatalog: async () => catalog,
     readFindStats: async () => stats,
@@ -915,6 +950,7 @@ test("discovery verdicts cron keeps the previous value when a batch fails or the
   const started = Date.parse(fetchedAt);
   const common = {
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     startedAtMs: started,
     budgetMs: 270_000,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
@@ -1021,6 +1057,7 @@ test("fresh precomputed verdicts: network filter omits recommendation but still 
     limit: 10,
     offset: 0,
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
     readCatalog: async () => catalog,
     readFindStats: async () => stats,
@@ -1075,6 +1112,7 @@ test("AgentKit-style paging across 1900 resources with sparse BLOCK stays within
     limit: 0,
     offset: 0,
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
     readCatalog: async () => catalog,
     readFindStats: async () => stats,
@@ -1125,6 +1163,7 @@ test("resources byte-trimmed page sets pagination.limit to consumed column entri
     filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
     ignored: [],
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
     readCatalog: async () => catalog,
     readFindStats: async () => stats,
@@ -1167,6 +1206,7 @@ test("single listing over 4 MB returns 503 response_too_large", async () => {
     limit: 1,
     offset: 0,
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
     readCatalog: async () => catalog,
     readFindStats: async () => stats,
@@ -1237,6 +1277,7 @@ test("resources check rows use catalog resourceUrl and method", async () => {
     limit: 1,
     offset: 0,
     db: {} as never,
+    readLastDeliveredL2: readLastDeliveredL2Empty,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows: [row] }),
     readCatalog: async () => catalog,
     readFindStats: async () => stats,

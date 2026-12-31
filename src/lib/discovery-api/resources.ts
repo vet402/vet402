@@ -9,6 +9,10 @@ import {
   type FindRowsChecker,
 } from "@/lib/find/find-checks";
 import { readCatalogDiscoveryRows } from "./catalog-read";
+import {
+  readLastDeliveredL2SchemaForEndpoints,
+  type LastDeliveredL2Schema,
+} from "@/lib/delivery/last-delivered-l2-schema";
 import { passesFindDeliveredRate, readEndpointFindDeliveryStats } from "./find-eligibility";
 import { mapCatalogRowToDiscovery } from "./map-resource";
 import type { DiscoveryFilters } from "./query";
@@ -39,6 +43,7 @@ export type DiscoveryResourcesInput = {
   checkRows?: FindRowsChecker;
   loadSnapshot?: () => Promise<{ as_of: string; rows: DeliveryFeedRow[] }>;
   readFindStats?: (ids: readonly string[]) => Promise<Map<string, import("./find-eligibility").EndpointFindDeliveryStats>>;
+  readLastDeliveredL2?: (ids: readonly string[]) => Promise<Map<string, LastDeliveredL2Schema>>;
   verdictsStore?: DiscoveryVerdictsStore;
   nowMs?: number;
 };
@@ -77,7 +82,7 @@ function newestLastDeliveredAt(rows: DeliveryFeedRow[], endpointId: string): str
 }
 
 export async function buildDiscoveryResourcesColumnEntries(
-  input: Pick<DiscoveryResourcesInput, "db" | "readCatalog" | "readFindStats" | "loadSnapshot">,
+  input: Pick<DiscoveryResourcesInput, "db" | "readCatalog" | "readFindStats" | "readLastDeliveredL2" | "loadSnapshot">,
   snapshot: { as_of: string; rows: DeliveryFeedRow[] },
 ): Promise<DiscoveryResourcesColumn> {
   const base = uniqueEndpoints(snapshot.rows);
@@ -92,6 +97,11 @@ export async function buildDiscoveryResourcesColumnEntries(
     if (!stats || !passesFindDeliveredRate(stats)) continue;
     eligible.push(row);
   }
+
+  const eligibleIds = eligible.map((r) => r.endpoint_id);
+  const l2ByEndpoint = input.readLastDeliveredL2
+    ? await input.readLastDeliveredL2(eligibleIds)
+    : await readLastDeliveredL2SchemaForEndpoints(input.db, eligibleIds);
 
   const catalog = input.readCatalog
     ? await input.readCatalog(eligible.map((r) => r.endpoint_id))
@@ -109,6 +119,7 @@ export async function buildDiscoveryResourcesColumnEntries(
       delivered_30d: stats.delivered30d,
       paid_attempts_30d: stats.paidAttempts30d,
       last_delivered_at: newestLastDeliveredAt(snapshot.rows, feedRow.endpoint_id),
+      last_delivered_l2_schema: l2ByEndpoint.get(feedRow.endpoint_id) ?? null,
       record_url: feedRow.record_url,
     };
     const preview = mapCatalogRowToDiscovery(cat, vet402, {});

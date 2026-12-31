@@ -97,6 +97,10 @@ export const BAZAAR_VET402_FIELDS: DocTableData = {
     ["delivered_30d", "Purchases by vet402 in the last 30 days that returned content."],
     ["paid_attempts_30d", "Payment attempts by vet402 in the last 30 days. Compare with delivered_30d."],
     ["last_delivered_at", "ISO time of the latest delivered purchase, when known."],
+    [
+      "last_delivered_l2_schema",
+      "match, mismatch, no_declaration or not_checked on that last delivered purchase (shape check against the seller declaration).",
+    ],
     ["record_url", "Public page with the purchases behind these numbers."],
   ],
 };

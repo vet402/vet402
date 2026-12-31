@@ -3,6 +3,10 @@ import { FIND_CHECK_UNREADABLE } from "@/lib/find/find-checks";
 import { withNetworkAlias } from "@/lib/find/network-alias";
 import type { getDb } from "@/lib/db/client";
 import { EXTERNAL_CATALOG_PAGE_MAX_BYTES, readExternalJson } from "@/lib/net/read-external-response";
+import {
+  readLastDeliveredL2SchemaForEndpoints,
+  type LastDeliveredL2Schema,
+} from "@/lib/delivery/last-delivered-l2-schema";
 import { readCatalogDiscoveryRows } from "./catalog-read";
 import { mapCatalogRowToDiscovery, searchPostFilters } from "./map-resource";
 import { SEARCH_ALLOWED, type DiscoveryFilters } from "./query";
@@ -19,6 +23,7 @@ export type DiscoverySearchInput = {
   deps: FindDeps;
   db: NonNullable<ReturnType<typeof getDb>>;
   readCatalog?: (ids: readonly string[]) => Promise<Map<string, import("./map-resource").CatalogDiscoveryRow>>;
+  readLastDeliveredL2?: (ids: readonly string[]) => Promise<Map<string, LastDeliveredL2Schema>>;
 };
 
 export type DiscoverySearchResult =
@@ -101,6 +106,10 @@ export async function finishDiscoverySearchFromFindBody(
     ? await input.readCatalog(observatoryIds)
     : await readCatalogDiscoveryRows(input.db, observatoryIds);
 
+  const l2ByEndpoint = input.readLastDeliveredL2
+    ? await input.readLastDeliveredL2(observatoryIds)
+    : await readLastDeliveredL2SchemaForEndpoints(input.db, observatoryIds);
+
   const postFilters = searchPostFilters(input.filters);
   const resources = [];
   let postFilterCandidates = 0;
@@ -128,6 +137,7 @@ export async function finishDiscoverySearchFromFindBody(
         delivered_30d: typeof alt.delivered_30d === "number" ? alt.delivered_30d : undefined,
         paid_attempts_30d: typeof alt.paid_attempts_30d === "number" ? alt.paid_attempts_30d : undefined,
         last_delivered_at: typeof alt.last_delivered_at === "string" ? alt.last_delivered_at : null,
+        last_delivered_l2_schema: observatoryId ? (l2ByEndpoint.get(observatoryId) ?? null) : null,
         record_url: recordUrl,
       },
       postFilters,

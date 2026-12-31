@@ -11494,7 +11494,30 @@
                           "host": {
                             "type": "string"
                           },
+                          "l2_schema_compared_count": {
+                            "description": "Purchases in the window whose l2_schema is match, mismatch or no_declaration.",
+                            "type": "integer"
+                          },
+                          "l2_schema_match_count": {
+                            "description": "Purchases in the window whose l2_schema is match.",
+                            "type": "integer"
+                          },
+                          "last_purchase_at": {
+                            "description": "Latest attempted_at among paid attempts in the window for this host.",
+                            "format": "date-time",
+                            "nullable": true,
+                            "type": "string"
+                          },
                           "paid_attempts": {
+                            "type": "integer"
+                          },
+                          "paid_latency_median_ms": {
+                            "description": "Median latency_ms on settled purchases with a value in the window.",
+                            "nullable": true,
+                            "type": "integer"
+                          },
+                          "paid_latency_sample_count": {
+                            "description": "Count of settled purchases with latency_ms in the window.",
                             "type": "integer"
                           },
                           "record_url": {
@@ -11512,7 +11535,12 @@
                           "delivered",
                           "delivery_rate_pct",
                           "chains",
-                          "record_url"
+                          "record_url",
+                          "paid_latency_median_ms",
+                          "paid_latency_sample_count",
+                          "l2_schema_match_count",
+                          "l2_schema_compared_count",
+                          "last_purchase_at"
                         ],
                         "type": "object"
                       },
