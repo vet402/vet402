@@ -833,6 +833,23 @@ app.use("/api/paid", createExpressGate({
         </p>
       </DocBodySection>
 
+      <DocBodySection id="consented-decision-log" title="Consented decision log (Celo)" className="space-y-3">
+        <p className="text-[0.8125rem] text-brand">
+          A key holder can agree to store one Celo decision per counted verdict in{" "}
+          <code className="text-brand-deep">decision_log_entries</code>. The agreement is per key on Celo only.
+        </p>
+        <p className="text-[0.8125rem] text-brand">
+          After paying, the same key can call{" "}
+          <code className="text-brand-deep">POST /api/v1/decision-log/payment</code> with the transaction hash.
+          vet402 stores the hash when the on chain payment matches the catalog accept and the block time is within 24
+          hours after the decision.
+        </p>
+        <p className="text-[0.8125rem] text-brand">
+          The route does not change verdicts, ranking or billing. It writes only{" "}
+          <code className="text-brand-deep">tx_hash</code> on the matching row.
+        </p>
+      </DocBodySection>
+
       <DocBodySection id="endpoints" title="Endpoints" className="space-y-5">
         <ApiEndpointsSection />
       </DocBodySection>
