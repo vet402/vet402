@@ -3498,6 +3498,7 @@
               "invalid_purchase_id",
               "not_enabled",
               "not_covered",
+              "not_signed",
               "not_sealed_yet",
               "proof_unavailable",
               "feed_unavailable",
@@ -7488,6 +7489,59 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/.well-known/vet402-daily-record-keys.json": {
+      "get": {
+        "description": "Public keys for GET /api/v1/observatory/anchors/signature. Separate from\n/.well-known/vet402-keys.json (Ed25519 purchase receipt keys). When no key\nis configured, keys is an empty array.\n",
+        "operationId": "getVet402DailyRecordKeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "keys": {
+                      "items": {
+                        "properties": {
+                          "alg": {
+                            "example": "ML-DSA-65",
+                            "type": "string"
+                          },
+                          "kid": {
+                            "type": "string"
+                          },
+                          "public_key": {
+                            "type": "string"
+                          },
+                          "valid_from": {
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "valid_until": {
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Public key set"
+          }
+        },
+        "security": [],
+        "summary": "ML-DSA-65 public keys for daily ledger record signatures",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/badge/agent/{agentId}": {
       "get": {
         "description": "The agent counterpart of `/api/badge/{address}`, with the same rules: a\nclaim exists or it does not, no score in the badge, `.svg` suffix\naccepted, 60 requests per minute per IP.\n",
@@ -14309,6 +14363,78 @@
         ]
       }
     },
+    "/api/v1/observatory/anchors/signature": {
+      "get": {
+        "description": "The canonical JCS message and ML-DSA-65 (FIPS 204) signature of one UTC day\nwhose sealed bytes are already in ledger_anchors. The message binds day,\nroot_hash, prev_root, merkle_root, leaf_count, and whether merkle_root came\nfrom the merkle-root line in the sealed payload. 30 requests per minute per IP.\n",
+        "operationId": "getLedgerAnchorDailySignature",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "alg": {
+                      "example": "ML-DSA-65",
+                      "type": "string"
+                    },
+                    "day": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "kid": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "public_key_url": {
+                      "type": "string"
+                    },
+                    "signature": {
+                      "type": "string"
+                    },
+                    "signed_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The signed message and signature"
+          },
+          "400": {
+            "description": "invalid_day or unknown query parameter"
+          },
+          "404": {
+            "description": "not_signed when the day has no ML-DSA signature yet"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Observatory unavailable"
+          }
+        },
+        "security": [],
+        "summary": "ML-DSA-65 signature over one sealed ledger day",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/observatory/anchors/tx": {
       "post": {
         "description": "After scripts/anchor-base.mjs broadcasts a 0-value self-transaction on Base mainnet\n(chainId 8453) with calldata `vet402-anchor:v1:YYYY-MM-DD:<rootHash>`, this route\nfetches the tx from RPC, checks receipt status, self-send, signer and calldata, then\nstores the tx hash in ledger_anchors.anchored_tx when it was still null. Operator\nonly, with a Bearer secret. Returns 503 when the secret or the signer address is not configured.\n",
@@ -19853,7 +19979,7 @@
     },
     "/api/v1/receipts/{purchaseId}/proof": {
       "get": {
-        "description": "Proof that one receipt of one purchase (the current one, or the one named\nby receipt_sha256) is a leaf of the tree whose root is the line\nmerkle-root:v1:<root> in the day payload sealed for receipt.anchor.day.\nLeaves are the day's receipt_sha256 values in ascending order, leaf =\nsha256(0x00 || digest), node = sha256(0x01 || min(a, b) || max(a, b)), an\nodd node is carried up. The proof is built from the sealed bytes, not from\nthe receipts table. Days before the first day that carries the line, and\ndays sealed without it, answer 404 not_covered.\nnpx tsx cli/verify-proof.ts <purchaseId> [--receipt-file <saved copy>]\nchecks the signature with a key pinned in its source, rebuilds the day root\nitself, and reads the day's anchor transaction on Base (from\n0xd9dEe7E9382a73b365845CC8A989DF26b2386354 to itself) to compare its day\nand root. For days from 2026-12-07 it also requires each transaction\nof that address from the 2026-12-07 anchor (nonce 117) to its current\nnonce to be explained by the /anchors list it fetched, so a second anchor\nof a day with another root is a mismatch. While /anchors shows no anchor\nfor the day, it still reads that address from nonce 117: an anchor of the\nday on Base with another root is a mismatch, and with no anchor of the day\non Base it prints ok (not yet anchored on Base). It fails when there is\nstill no anchor 48 hours after the day ended. retry (exit 4) means Base\nalready has an anchor that /anchors (cached for up to three hours) does\nnot list yet; four hours after that anchor's block time it is a mismatch. Receipts are vet402's own purchase records; a\nseller or third party who saved one can confirm vet402 did not rewrite it\nlater. No key.\n30 requests per minute per IP.\n",
+        "description": "Proof that one receipt of one purchase (the current one, or the one named\nby receipt_sha256) is a leaf of the tree whose root is the line\nmerkle-root:v1:<root> in the day payload sealed for receipt.anchor.day.\nLeaves are the day's receipt_sha256 values in ascending order, leaf =\nsha256(0x00 || digest), node = sha256(0x01 || min(a, b) || max(a, b)), an\nodd node is carried up. The proof is built from the sealed bytes, not from\nthe receipts table. Days before the first day that carries the line, and\ndays sealed without it, answer 404 not_covered. A day before 2026-12-10 is\nanswered once it has a signature at /api/v1/observatory/anchors/signature,\nwith merkle_root from the signed message and merkle_root_in_payload false.\nnpx tsx cli/verify-proof.ts <purchaseId> [--receipt-file <saved copy>]\nchecks the signature with a key pinned in its source, rebuilds the day root\nitself, and reads the day's anchor transaction on Base (from\n0xd9dEe7E9382a73b365845CC8A989DF26b2386354 to itself) to compare its day\nand root. For days from 2026-12-07 it also requires each transaction\nof that address from the 2026-12-07 anchor (nonce 117) to its current\nnonce to be explained by the /anchors list it fetched, so a second anchor\nof a day with another root is a mismatch. While /anchors shows no anchor\nfor the day, it still reads that address from nonce 117: an anchor of the\nday on Base with another root is a mismatch, and with no anchor of the day\non Base it prints ok (not yet anchored on Base). It fails when there is\nstill no anchor 48 hours after the day ended. retry (exit 4) means Base\nalready has an anchor that /anchors (cached for up to three hours) does\nnot list yet; four hours after that anchor's block time it is a mismatch. Receipts are vet402's own purchase records; a\nseller or third party who saved one can confirm vet402 did not rewrite it\nlater. No key.\n30 requests per minute per IP.\n",
         "operationId": "getPurchaseReceiptProof",
         "parameters": [
           {
@@ -19906,6 +20032,10 @@
                       },
                       "type": "object"
                     },
+                    "daily_signature_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "day": {
                       "format": "date",
                       "type": "string"
@@ -19925,6 +20055,9 @@
                     "merkle_root": {
                       "pattern": "^[0-9a-f]{64}$",
                       "type": "string"
+                    },
+                    "merkle_root_in_payload": {
+                      "type": "boolean"
                     },
                     "proof": {
                       "items": {
@@ -19965,7 +20098,7 @@
             "description": "invalid_query, or invalid_purchase_id (purchaseId is neither a uuid nor <network>:<transaction>, or receipt_sha256 is not 64 lowercase hex)"
           },
           "404": {
-            "description": "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)"
+            "description": "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line and the day has no ML-DSA-65 signature that covers its receipts), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)"
           },
           "409": {
             "description": "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)"

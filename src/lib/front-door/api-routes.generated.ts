@@ -43,6 +43,8 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: "GET", path: "/api/v1/observatory/ledger-corrections", summary: "Ledger corrections, added and not rewritten", key: false, needs: [] },
   { method: "POST", path: "/api/v1/observatory/ledger-corrections", summary: "Add a ledger correction (self with a bearer token, third_party with a signature)", key: false, needs: [] },
   { method: "GET", path: "/api/v1/observatory/anchors/day", summary: "The canonical JSON of one sealed day, byte for byte", key: false, needs: ["day"] },
+  { method: "GET", path: "/api/v1/observatory/anchors/signature", summary: "ML-DSA-65 signature over one sealed ledger day", key: false, needs: ["day"] },
+  { method: "GET", path: "/.well-known/vet402-daily-record-keys.json", summary: "ML-DSA-65 public keys for daily ledger record signatures", key: false, needs: [] },
   { method: "GET", path: "/api/v1/observatory/blind/salts", summary: "Blind purchase salts after wallet retirement", key: false, needs: ["day"] },
   { method: "GET", path: "/api/v1/observatory/nearai", summary: "Latest NEAR AI Cloud TEE attestation re-verification", key: false, needs: [] },
   { method: "GET", path: "/api/v1/observatory/nearai/anchors", summary: "NEAR AI TEE day-root chain metadata", key: false, needs: [] },

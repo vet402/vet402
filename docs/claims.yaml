@@ -16,6 +16,8 @@
 
 # 断定語を含むが、網羅・頻度の主張ではない用法。理由必須。
 allow_phrases:
+  - phrase: "vet402-daily-record"
+    why: "鍵のファイルの名前（/.well-known/vet402-daily-record-keys.json）と、署名する文の type。頻度の主張ではない"
   - phrase: "-only"
     why: "read-only / append-only / allow-only / API-only のような複合語。範囲を狭める語であって、網羅や頻度を主張しない"
   - phrase: "the 0 to 100 score routes are retired"

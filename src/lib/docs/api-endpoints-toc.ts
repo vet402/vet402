@@ -81,6 +81,8 @@ export const API_ENDPOINT_TOC: readonly ApiEndpointTocItem[] = [
   { method: "GET", path: "/api/v1/graph/payto/:address" },
   { method: "GET", path: "/api/v1/observatory/anchors" },
   { method: "GET", path: "/api/v1/observatory/anchors/day" },
+  { method: "GET", path: "/api/v1/observatory/anchors/signature" },
+  { method: "GET", path: "/.well-known/vet402-daily-record-keys.json" },
   { method: "POST", path: "/api/v1/observatory/anchors/tx" },
   { method: "GET", path: "/api/v1/observatory/nearai" },
   { method: "GET", path: "/api/v1/observatory/nearai/anchors" },

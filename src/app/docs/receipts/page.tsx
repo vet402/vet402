@@ -278,13 +278,14 @@ export default function ReceiptsDocsPage() {
             The last line is one of: ok (on-chain), ok (not yet anchored on Base), fail (not anchored on Base within 48h of
             the day&apos;s end), retry (exit 4), not_covered (exit 5), mismatch, or error (a value could not be read).
             not_covered means vet402 answered that the receipt&apos;s day is before 2026-12-10, the first day whose payload
-            carries a merkle-root line, so there is no proof for this CLI to check. It is not an error and not a failed check.
+            carries a merkle-root line, and has no ML-DSA-65 signature, so there is no proof for this CLI to check. It is not an error and not a failed check.
             For such a day, check the purchase-receipt line in the day payload with scripts/verify-receipt.ts. retry means Base already has an
             anchor that /anchors does not list yet, for a day after its newest anchored day or for the day you check. /anchors is cached for up to three hours, so this
             can appear for a few hours after each daily anchor. Run the CLI again later; four hours after that anchor&apos;s
             block time it is a mismatch instead. retry also appears right after a day is sealed (10:30 UTC the next day) while
             the cached /anchors does not have that day yet; four hours after the seal it is a mismatch. A proof for a day before
-            2026-12-10 is a mismatch, because I publish proofs only from that day, and an anchor of a day before the starting
+            2026-12-10 is a mismatch unless you pass --daily-key-file with the ML-DSA-65 public key you saved and that
+            day&apos;s signature passes, and an anchor of a day before the starting
             anchor that was sent after it is a mismatch too, unless it repeats that day&apos;s earlier anchor with the same root
             (the second 2026-08-14 anchor is one). An ok line also says when the receipt was not
             compared with a saved copy, and when the anchor came more than 48 hours after the day ended, because a late anchor
