@@ -15,8 +15,11 @@ import {
 } from "@/lib/discovery-api/query";
 import { catalogAcceptsOf } from "@/lib/discovery-api/accepts";
 import { mapCatalogRowToDiscovery, type CatalogDiscoveryRow } from "@/lib/discovery-api/map-resource";
-import { resetDiscoveryResourcesCacheForTest } from "@/lib/discovery-api/resources-cache";
-import { runDiscoveryResources } from "@/lib/discovery-api/resources";
+import {
+  discoveryResourcesColumnBuildCount,
+  resetDiscoveryResourcesCacheForTest,
+} from "@/lib/discovery-api/resources-column-cache";
+import { DISCOVERY_RESOURCES_CHECK_BATCH_SIZE, runDiscoveryResources } from "@/lib/discovery-api/resources";
 import { discoveryFindRequestUrl, runDiscoverySearch } from "@/lib/discovery-api/search";
 import type {
   DiscoveryResource,
@@ -51,6 +54,28 @@ async function fetchAllDiscoveryResourcesLikeAgentKit(
     items.push(...body.items);
     offset += body.items.length;
     if (body.items.length === 0 || offset >= body.pagination.total) break;
+  }
+  return { items, calls };
+}
+
+/** Paging that advances offset by the requested limit each time (not returned item count). */
+async function fetchAllDiscoveryResourcesByLimit(
+  fetchPage: (limit: number, offset: number) => Promise<{ status: number; body: DiscoveryResourcesResponse | null }>,
+  pageLimit = 100,
+): Promise<{ items: DiscoveryResource[]; calls: number }> {
+  const items: DiscoveryResource[] = [];
+  let offset = 0;
+  let calls = 0;
+  let total = Number.POSITIVE_INFINITY;
+  for (;;) {
+    calls += 1;
+    const { status, body } = await fetchPage(pageLimit, offset);
+    if (status === 400 || status === 429) throw new Error(`abort_${status}`);
+    assert.ok(body);
+    total = body.pagination.total;
+    items.push(...body.items);
+    offset += pageLimit;
+    if (offset >= total) break;
   }
   return { items, calls };
 }
@@ -360,7 +385,7 @@ test("post-filter scheme sets partialResults on discovery search", async () => {
   assert.equal(disc.body.partialResults, true);
 });
 
-function feedRow(endpointId: string, n: number, block = false): DeliveryFeedRow {
+function feedRow(endpointId: string, n: number): DeliveryFeedRow {
   return {
     endpoint_id: endpointId,
     url: `https://seller-${n}.example/v1/x`,
@@ -382,11 +407,138 @@ function feedRow(endpointId: string, n: number, block = false): DeliveryFeedRow 
     window_purchase_networks: ["eip155:8453"],
     host: `seller-${n}.example`,
     policy_allows: [],
-    ...(block ? {} : {}),
   };
 }
 
-test("resources pagination: BLOCK after slice does not shrink page or duplicate ids", async () => {
+test("resources: network filter does not shrink unfiltered total (column cache)", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const baseId = "11111111-1111-4111-8111-111111111101";
+  const solId = "11111111-1111-4111-8111-111111111102";
+  const rows = [feedRow(baseId, 0), feedRow(solId, 1)];
+  rows[1] = { ...rows[1]!, listing_network: "solana:mainnet", network: "solana:mainnet" };
+  const solAccepts = [
+    {
+      scheme: "exact",
+      network: "solana:mainnet",
+      amount: "1000",
+      asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      payTo: "So11111111111111111111111111111111111111112",
+      maxTimeoutSeconds: 60,
+    },
+  ];
+  const catalog = new Map([
+    [baseId, catalogRow({ resourceUrl: rows[0]!.url })],
+    [solId, catalogRow({ resourceUrl: rows[1]!.url, rawAccepts: solAccepts })],
+  ]);
+  const stats = new Map([
+    [baseId, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }],
+    [solId, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }],
+  ]);
+  const checkRows = async (batch: readonly { observatoryId: string }[]) => {
+    const m = new Map<string, { recommendation: "ALLOW"; reason_codes: string[]; checked_at: string }>();
+    for (const r of batch) m.set(r.observatoryId, { recommendation: "ALLOW", reason_codes: [], checked_at: fetchedAt });
+    return m;
+  };
+  const snap = { as_of: fetchedAt, rows };
+  const common = {
+    ignored: [],
+    limit: 100,
+    offset: 0,
+    db: {} as never,
+    loadSnapshot: async () => snap,
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+    checkRows,
+  };
+  const filtered = await runDiscoveryResources({
+    ...common,
+    filters: { type: null, network: "base", payTo: null, scheme: null, extensions: null },
+  });
+  const all = await runDiscoveryResources({
+    ...common,
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+  });
+  assert.equal(filtered.ok, true);
+  assert.equal(all.ok, true);
+  if (!filtered.ok || !all.ok) return;
+  assert.equal(filtered.body.pagination.total, 1);
+  assert.equal(all.body.pagination.total, 2);
+});
+
+test("resources column cache: five reads share one snapshot build", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const id = "11111111-1111-4111-8111-111111111199";
+  const rows = [feedRow(id, 0)];
+  const catalog = new Map([[id, catalogRow({ resourceUrl: rows[0]!.url })]]);
+  const stats = new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]);
+  let snapshotReads = 0;
+  const snap = { as_of: fetchedAt, rows };
+  const checkRows = async (batch: readonly { observatoryId: string }[]) => {
+    const m = new Map<string, { recommendation: "ALLOW"; reason_codes: string[]; checked_at: string }>();
+    for (const r of batch) m.set(r.observatoryId, { recommendation: "ALLOW", reason_codes: [], checked_at: fetchedAt });
+    return m;
+  };
+  const common: Parameters<typeof runDiscoveryResources>[0] = {
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    limit: 1,
+    offset: 0,
+    db: {} as never,
+    loadSnapshot: async () => {
+      snapshotReads += 1;
+      return snap;
+    },
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+    checkRows,
+  };
+  for (let i = 0; i < 5; i++) await runDiscoveryResources(common);
+  assert.equal(snapshotReads, 5);
+  assert.equal(discoveryResourcesColumnBuildCount(), 1);
+  await Promise.all(Array.from({ length: 5 }, () => runDiscoveryResources(common)));
+  assert.equal(discoveryResourcesColumnBuildCount(), 1);
+});
+
+test("resources checks only the page in batches of 25", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const total = 120;
+  const rows: DeliveryFeedRow[] = [];
+  const catalog = new Map<string, CatalogDiscoveryRow>();
+  const stats = new Map<string, { paidAttempts30d: number; delivered30d: number; resultUnseen30d: number }>();
+  const batchSizes: number[] = [];
+  for (let i = 0; i < total; i++) {
+    const id = `33333333-3333-4333-8333-${String(i).padStart(12, "0")}`;
+    rows.push(feedRow(id, i));
+    catalog.set(id, catalogRow({ resourceUrl: rows[i]!.url }));
+    stats.set(id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 });
+  }
+  const checkRows = async (batch: readonly { observatoryId: string }[]) => {
+    batchSizes.push(batch.length);
+    const m = new Map<string, { recommendation: "ALLOW"; reason_codes: string[]; checked_at: string }>();
+    for (const r of batch) m.set(r.observatoryId, { recommendation: "ALLOW", reason_codes: [], checked_at: fetchedAt });
+    return m;
+  };
+  const out = await runDiscoveryResources({
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    limit: 100,
+    offset: 0,
+    db: {} as never,
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+    checkRows,
+  });
+  assert.equal(out.ok, true);
+  if (!out.ok) return;
+  assert.equal(batchSizes.reduce((a, b) => a + b, 0), 100);
+  for (const n of batchSizes) {
+    assert.ok(n <= DISCOVERY_RESOURCES_CHECK_BATCH_SIZE);
+  }
+  assert.deepEqual(batchSizes, [25, 25, 25, 25]);
+});
+
+test("resources pagination: BLOCK after slice keeps total; limit paging has no gaps", async () => {
   resetDiscoveryResourcesCacheForTest();
   const ids = ["11111111-1111-4111-8111-111111111101", "11111111-1111-4111-8111-111111111102", "11111111-1111-4111-8111-111111111103"];
   const rows = ids.map((id, i) => feedRow(id, i));
@@ -403,11 +555,9 @@ test("resources pagination: BLOCK after slice does not shrink page or duplicate 
     }
     return m;
   };
-  const common: Parameters<typeof runDiscoveryResources>[0] = {
+  const common: Omit<Parameters<typeof runDiscoveryResources>[0], "limit" | "offset"> = {
     filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
     ignored: [],
-    limit: 0,
-    offset: 0,
     db: {} as never,
     loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
     readCatalog: async () => catalog,
@@ -419,11 +569,41 @@ test("resources pagination: BLOCK after slice does not shrink page or duplicate 
   assert.equal(page0.ok, true);
   assert.equal(page1.ok, true);
   if (!page0.ok || !page1.ok) return;
-  assert.equal(page0.body.items.length, 2);
-  assert.equal(page0.body.pagination.total, 2);
-  assert.equal(page1.body.items.length, 0);
-  const all = [...page0.body.items, ...page1.body.items].map((i) => i.resource);
-  assert.equal(new Set(all).size, all.length);
+  assert.equal(page0.body.pagination.total, 3);
+  assert.equal(page0.body.items.length, 1);
+  assert.equal(page1.body.items.length, 1);
+  const byLimit = await fetchAllDiscoveryResourcesByLimit(async (limit, offset) => {
+    const out = await runDiscoveryResources({ ...common, limit, offset });
+    assert.equal(out.ok, true);
+    if (!out.ok) return { status: 500, body: null };
+    return { status: 200, body: out.body };
+  }, 2);
+  const urls = byLimit.items.map((i) => i.resource);
+  assert.equal(urls.length, 2);
+  assert.equal(new Set(urls).size, 2);
+});
+
+test("check unreadable: discovery resources answers 503", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const id = "11111111-1111-4111-8111-111111111188";
+  const rows = [feedRow(id, 0)];
+  const out = await runDiscoveryResources({
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    limit: 10,
+    offset: 0,
+    db: {} as never,
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => new Map([[id, catalogRow({ resourceUrl: rows[0]!.url })]]),
+    readFindStats: async () => new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]),
+    checkRows: async () => {
+      throw new FindCheckUnreadableError();
+    },
+  });
+  assert.equal(out.ok, false);
+  if (out.ok) return;
+  assert.equal(out.status, 503);
+  assert.equal(out.body.reason, FIND_CHECK_UNREADABLE.reason);
 });
 
 test("find 80% gate excludes low-rate endpoints from resources", () => {
@@ -431,10 +611,10 @@ test("find 80% gate excludes low-rate endpoints from resources", () => {
   assert.equal(passesFindDeliveredRate({ paidAttempts30d: 10, delivered30d: 8, resultUnseen30d: 0 }), true);
 });
 
-test("AgentKit-style paging across 2750 resources stays within per-minute cap", async () => {
+test("AgentKit-style paging across 1900 resources with sparse BLOCK stays within per-minute cap", async () => {
   resetDiscoveryResourcesCacheForTest();
-  const total = 2750;
-  const blockEvery = 400;
+  const total = 1900;
+  const blockIndices = new Set([100, 450, 800, 1200, 1750]);
   const rows: DeliveryFeedRow[] = [];
   const catalog = new Map<string, CatalogDiscoveryRow>();
   const stats = new Map<string, { paidAttempts30d: number; delivered30d: number; resultUnseen30d: number }>();
@@ -449,7 +629,7 @@ test("AgentKit-style paging across 2750 resources stays within per-minute cap", 
     for (const r of batch) {
       const n = Number(r.observatoryId.slice(-12));
       m.set(r.observatoryId, {
-        recommendation: n % blockEvery === 0 ? "BLOCK" : "ALLOW",
+        recommendation: blockIndices.has(n) ? "BLOCK" : "ALLOW",
         reason_codes: [],
         checked_at: fetchedAt,
       });
@@ -473,9 +653,18 @@ test("AgentKit-style paging across 2750 resources stays within per-minute cap", 
     if (!out.ok) return { status: 500, body: null };
     return { status: 200, body: out.body };
   });
-  const blocked = Math.floor((total - 1) / blockEvery) + 1;
-  assert.equal(items.length, total - blocked);
-  assert.equal(new Set(items.map((i) => i.resource)).size, items.length);
+  const urls = items.map((i) => i.resource);
+  assert.equal(new Set(urls).size, total - blockIndices.size);
+  assert.ok(urls.length - new Set(urls).size <= blockIndices.size);
+  assert.ok(calls <= 30);
   assert.ok(calls <= DELIVERY_FEED_RATE_PER_MIN);
+  const byLimit = await fetchAllDiscoveryResourcesByLimit(async (limit, offset) => {
+    const out = await runDiscoveryResources({ ...common, limit, offset });
+    assert.equal(out.ok, true);
+    if (!out.ok) return { status: 500, body: null };
+    return { status: 200, body: out.body };
+  });
+  assert.equal(byLimit.items.length, total - blockIndices.size);
+  assert.equal(new Set(byLimit.items.map((i) => i.resource)).size, byLimit.items.length);
   assert.ok(discoveryResourcesBodyBytes({ x402Version: 2, items: items.slice(0, 1), pagination: { limit: 1, offset: 0, total } }) < DISCOVERY_RESOURCES_MAX_BODY_BYTES);
 });

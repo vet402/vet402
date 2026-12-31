@@ -1,6 +1,7 @@
-// createdb -T vouch_test cur_disc && env -u DATABASE_URL TEST_DATABASE_URL=postgres://localhost/cur_disc ./node_modules/.bin/tsx --test --test-concurrency=2 tests/discovery-api.pg.test.ts
+// createdb -T vouch_test cur_disc && env -u DATABASE_URL TEST_DATABASE_URL=postgres://localhost/cur_disc ./node_modules/.bin/tsx --test --test-concurrency=2 --test-force-exit tests/discovery-api.pg.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { sql } from "drizzle-orm";
 import { GET } from "@/app/discovery/resources/route";
 import { NextRequest } from "next/server";
 
@@ -24,5 +25,81 @@ if (!TEST_DB) {
     assert.ok(Array.isArray(body.items));
     assert.equal(typeof body.pagination.total, "number");
     assert.equal(body.pagination.limit, 5);
+  });
+
+  test("80% gate and withdrawn listing: only fully eligible seller is listed with purchase counts", async () => {
+    const schema = await import("@/lib/db/schema");
+    const { getDb } = await import("@/lib/db/client");
+    const { resetDeliveryFeedCacheForTest } = await import("@/lib/delivery/sellers-feed-cache");
+    const { resetDiscoveryResourcesCacheForTest } = await import("@/lib/discovery-api/resources-column-cache");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases, ip_rate_limits`);
+    resetDeliveryFeedCacheForTest();
+    resetDiscoveryResourcesCacheForTest();
+
+    const mk = async (key: string, status: "active" | "inactive") => {
+      const url = `https://${key}.disc-elig.test/v1/x`;
+      const [ep] = await db
+        .insert(schema.x402Endpoints)
+        .values({
+          resourceKey: key,
+          resourceUrl: url,
+          canonicalUrl: url,
+          source: "cdp_bazaar",
+          method: "GET",
+          network: "eip155:8453",
+          payTo: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          priceAmount: "1000",
+          priceAsset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+          status,
+          lastSeenAt: new Date(),
+          rawAccepts: [
+            {
+              scheme: "exact",
+              network: "eip155:8453",
+              amount: "1000",
+              asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+              payTo: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            },
+          ],
+        })
+        .returning();
+      return ep.id as string;
+    };
+
+    const fullId = await mk("full-rate", "active");
+    const halfId = await mk("half-rate", "active");
+    const withdrawnId = await mk("withdrawn", "inactive");
+
+    const purchase = async (endpointId: string, delivered: boolean, n: number) => {
+      for (let i = 0; i < n; i++) {
+        await db.insert(schema.x402L1Purchases).values({
+          endpointId,
+          attemptedAt: new Date(),
+          status: "settled",
+          network: "eip155:8453",
+          httpStatusPaid: delivered ? 200 : 400,
+          payloadNonEmpty: delivered,
+          spentUnits: "1000",
+          amountUnits: "1000",
+        });
+      }
+    };
+
+    await purchase(fullId, true, 10);
+    await purchase(halfId, true, 5);
+    await purchase(halfId, false, 5);
+    await purchase(withdrawnId, true, 10);
+
+    const req = new NextRequest("http://localhost/discovery/resources?limit=100&offset=0");
+    const res = await GET(req);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.items.length, 1);
+    const vet = body.items[0]?.extensions?.vet402;
+    assert.ok(vet);
+    assert.equal(vet.delivered_30d, 10);
+    assert.equal(vet.paid_attempts_30d, 10);
+    assert.equal(body.items[0]?.resource, "https://full-rate.disc-elig.test/v1/x");
   });
 }

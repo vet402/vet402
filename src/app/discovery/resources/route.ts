@@ -4,7 +4,9 @@ import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import { getDb } from "@/lib/db/client";
+import { exportBusyResponse } from "@/lib/api/export-guard";
 import { DELIVERY_FEED_RATE_PER_MIN } from "@/lib/delivery/sellers-feed";
+import { DeliveryFeedExportBusy } from "@/lib/delivery/sellers-feed-cache";
 import { parseDiscoveryResourcesQuery } from "@/lib/discovery-api/query";
 import { runDiscoveryResources } from "@/lib/discovery-api/resources";
 
@@ -38,18 +40,25 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const out = await runDiscoveryResources({
-    limit: parsed.limit,
-    offset: parsed.offset,
-    filters: parsed.filters,
-    ignored: parsed.ignored,
-    db,
-  });
+  try {
+    const out = await runDiscoveryResources({
+      limit: parsed.limit,
+      offset: parsed.offset,
+      filters: parsed.filters,
+      ignored: parsed.ignored,
+      db,
+    });
 
-  return NextResponse.json(out.body, {
-    status: out.ok ? 200 : out.status,
-    headers: withNoindex({ ...perCaller, "Cache-Control": out.ok ? "public, s-maxage=60, stale-while-revalidate=300" : "no-store" }),
-  });
+    return NextResponse.json(out.body, {
+      status: out.ok ? 200 : out.status,
+      headers: withNoindex({ ...perCaller, "Cache-Control": out.ok ? "public, s-maxage=60, stale-while-revalidate=300" : "no-store" }),
+    });
+  } catch (error) {
+    if (error instanceof DeliveryFeedExportBusy) {
+      return exportBusyResponse(error, withNoindex(perCaller));
+    }
+    throw error;
+  }
 }
 
 const __disallowed = exportDisallowedMethodHandlers(["GET"]);

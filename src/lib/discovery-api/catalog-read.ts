@@ -25,7 +25,8 @@ export async function readCatalogDiscoveryRows(db: Db, observatoryIds: readonly 
            e.declared_input AS declared_input,
            to_char(e.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_updated
     FROM x402_endpoints e
-    WHERE e.id = ANY(${uuidArray(observatoryIds)})`);
+    WHERE e.id = ANY(${uuidArray(observatoryIds)})
+      AND e.status = 'active'::text`);
   for (const r of rowsOf(raw)) {
     const last = typeof r.last_updated === "string" ? r.last_updated : "";
     if (!last) continue;

@@ -1903,6 +1903,11 @@ paths:
         Same per-IP rate limit as the delivery feed (30 per minute). Responses above 2 MiB
         return fewer items so paging stays safe. Unknown query names are ignored (`ignored_query`).
         Entries follow a catalog snapshot: read each seller's live 402 before you pay.
+        `pagination.total` counts listings after query filters and before BLOCK verdicts are
+        applied. BLOCK rows are dropped from `items` only. If you advance `offset` by the
+        requested `limit` each call, pages do not overlap or skip. If you advance `offset` by
+        the number of returned `items` (AgentKit `fetchAllDiscoveryResources`), you may see the
+        same listing at the start of the next page once for each BLOCK that was omitted.
       security: []
       parameters:
         - in: query
