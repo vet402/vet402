@@ -10,7 +10,7 @@ import { SITE_URL } from "@/lib/site-url";
 /** tests/sdk-docs-facts-1228.test.ts が、公開中の package の型で検査し、答えの届き方ごとに動かす。 */
 export const SDK_PAGE_EXAMPLE = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
 
-// Create once, full path
+// Once, full path
 const paymentJournal = createFilePaymentJournal("/home/me/payments");
 const result = await safePay("https://api.example.com/v1/quote", undefined, {
   account,
@@ -55,6 +55,6 @@ Use one \`idempotencyKey\` per purchase. Keep the \`createFilePaymentJournal\` f
 
 At the limit nothing is signed (\`degraded\`, \`keyless_daily_limit\`). Pass \`apiKey\` (/signup). One free call per seller it checks. ${freeRangeSentence()}
 
-24h cap: \`spendLedger\` /docs/safe-pay.md
+24h pay cap: \`spendLedger\` /docs/safe-pay.md
 `;
 }

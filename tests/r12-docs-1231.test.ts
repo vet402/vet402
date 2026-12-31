@@ -12,7 +12,7 @@ import { TIMED_OUT_TEXT } from "@/lib/x402-errors/shared-text";
 
 test("SDK の短い頁に、24時間の上限の付け方の行き先がある", () => {
   const md = renderSdkMarkdown();
-  assert.match(md, /24h cap: `spendLedger` \/docs\/safe-pay\.md/);
+  assert.match(md, /24h pay cap: `spendLedger` \/docs\/safe-pay\.md/);
 });
 
 test("/errors の表で 500 を貼った人が、ハッシュの有無の両方を書いた記事に着く", () => {
@@ -22,6 +22,7 @@ test("/errors の表で 500 を貼った人が、ハッシュの有無の両方�
   for (const q of ["500", "HTTP 500", "500 Internal Server Error", "503 Service Unavailable", "502", "bad gateway"]) assert.equal(matchesX402Error(q, SERVER_ERROR), true, q);
   // 応答の中の数にたまたま 500 があるだけの文では出さない。
   assert.equal(matchesX402Error('{"error":"insufficient_funds","amount":"500"}', SERVER_ERROR), false);
+  assert.match(SERVER_ERROR.next, /With one, do not sign another payment\./);
   assert.match(SERVER_ERROR.next, /Sign again after it says EXPIRED UNUSED\.$/);
 });
 
