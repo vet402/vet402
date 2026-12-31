@@ -779,10 +779,13 @@ test("A5 the Japanese commercial-transactions notice carries the priority re-mea
   const sec = disclosure.slice(prioStart, disclosure.indexOf("{L.env}", prioStart));
   assert.match(sec, /priorityRetestPriceLabel\(\)/);
   assert.match(sec, /USDC on Base \(\{CHAIN\}\), paid over x402/);
+  assert.match(disclosure, /const CHAIN = "eip155:8453"/);
   assert.match(sec, /first hourly run after the paid request/);
   assert.match(sec, /for up to \{PRIORITY_HOURS\} hours/);
+  assert.match(disclosure, /const PRIORITY_HOURS = "24"/);
   assert.match(sec, /section 17 of the Terms/);
   assert.match(sec, /within \{PRIORITY_REFUND_DAYS\} days/);
+  assert.match(disclosure, /const PRIORITY_REFUND_DAYS = "7"/);
   assert.doesNotMatch(sec.replace(/\{\/\*[\s\S]*?\*\/\}/g, ""), /\b(we|our|us)\b/i);
   assert.match(
     disclosure,
