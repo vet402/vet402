@@ -7,6 +7,10 @@
 //   2. the journal is read under those keys too
 //   3. the delivery marks of the other chain are read, once when the call starts and once before the wallet is asked
 //   4. a delivery without a ledger row writes one mark
+// With a journal that has `create` and `swap`, as the file journal has, also:
+//   5. the delivery marks of Base are read at the same two moments
+//   6. every delivery writes one mark
+//   7. safePay reads the record of the first request once more, right before it writes it for another seller
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -28,8 +32,8 @@ async function keysOn(network, resource, named) {
 }
 
 /** Takes away the allowed differences and counts them. Everything that is left must be equal. */
-function withoutAllowed(scene, was, celo, base, named) {
-  const seen = { siblingReads: 0, markReads: 0, markWrites: 0 };
+function withoutAllowed(scene, was, celo, base, named, once) {
+  const seen = { siblingReads: 0, markReads: 0, ownMarkReads: 0, firstReads: 0, markWrites: 0 };
   const jobKeys = (o) => {
     if (!Array.isArray(o?.jobKeys)) return o;
     const extra = o.jobKeys.filter((k) => celo.some((c) => c.ledger === k));
@@ -38,8 +42,11 @@ function withoutAllowed(scene, was, celo, base, named) {
   };
   const events = [];
   const old = was.events.map((e) => JSON.stringify(e));
-  for (const e of scene.events) {
+  for (const [i, e] of scene.events.entries()) {
+    const next = scene.events[i + 1];
     if (e.journal === "get" && celo.some((c) => c.mark === e.key)) seen.markReads += 1;
+    else if (once && e.journal === "get" && base.some((b) => b.mark === e.key)) seen.ownMarkReads += 1;
+    else if (once && base.length > 1 && e.journal === "get" && e.key === base[0].key && next.journal === "put" && next.key === e.key && next.record.state === "signing") seen.firstReads += 1;
     else if (e.journal === "put" && base.some((b) => b.mark === e.key)) {
       assert.equal(e.record.state, "paid");
       assert.equal(e.record.delivered, true);
@@ -63,15 +70,17 @@ test("the sample has every function in every situation", () => {
   assert.equal(Object.keys(before).length, 58);
 });
 
-for (const [name, was] of Object.entries(before)) {
-  test(`base parity: ${name}`, async () => {
+for (const [name, was] of Object.entries(before)) for (const once of [false, true]) {
+  // findAndPay and findAndBuy take no journal.
+  if (once && !was.events.some((e) => e.journal)) continue;
+  test(`base parity: ${name}${once ? " (conditional writes)" : ""}`, async () => {
     const [fn, situation] = name.split(": ");
     const named = situation.startsWith("named");
     const urls = situation.startsWith("alternative") ? [SELLER, ALTERNATIVE] : [SELLER];
     const celo = await Promise.all(urls.map((u) => keysOn("eip155:42220", u, named)));
     const base = await Promise.all(urls.map((u) => keysOn("eip155:8453", u, named)));
-    const now = JSON.parse(JSON.stringify(await runScene(join(here, "../dist"), fn, situation)));
-    const { scene, seen } = withoutAllowed(now, was, celo, base, named);
+    const now = JSON.parse(JSON.stringify(await runScene(join(here, "../dist"), fn, situation, { conditional: once })));
+    const { scene, seen } = withoutAllowed(now, was, celo, base, named, once);
     assert.deepEqual(scene, was);
 
     const payments = was.events.filter((e) => e.wallet?.primaryType === "TransferWithAuthorization").length;
@@ -80,10 +89,12 @@ for (const [name, was] of Object.entries(before)) {
     const delivered = was.events.filter((e) => e.result?.status === "paid").length;
     const rowless = situation === "ledger_busy" || situation.includes("no_ledger");
     assert.equal(seen.jobKeys ?? 0, reserved > 0 ? urls.length : 0, "the ledger names the request on the other chain");
-    if (!withJournal || named) assert.equal(seen.markReads + seen.markWrites, 0);
+    assert.equal(seen.firstReads, once && urls.length > 1 ? payments : 0);
+    if (!withJournal || named) assert.equal(seen.markReads + seen.ownMarkReads + seen.markWrites, 0);
     else {
       assert.equal(seen.markReads, 2 + (urls.length - 1) * payments + urls.length * payments, "one read when a call starts, one before the wallet");
-      assert.equal(seen.markWrites, rowless ? delivered : 0, "only a delivery without a ledger row is marked");
+      assert.equal(seen.ownMarkReads, once ? seen.markReads : 0);
+      assert.equal(seen.markWrites, rowless || once ? delivered * (once ? urls.length : 1) : 0, once ? "every delivery is marked" : "only a delivery without a ledger row is marked");
     }
     if (named) assert.ok(seen.siblingReads <= 2 * payments, `${seen.siblingReads} reads of a named record`);
   });

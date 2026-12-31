@@ -608,6 +608,24 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
   };
 }
 
+/** Runs `task` while this process holds the lock file at `lockPath`. The lock of a process on this computer that ended is taken over. */
+export async function withFileLock<T>(dir: string, lockPath: string, task: (token: string) => Promise<T>, waitMs = DEFAULT_LOCK_WAIT_MS): Promise<T> {
+  const fs = await import("node:fs");
+  const started = performance.now();
+  const token = `${process.pid}-${started}-${Math.random().toString(16).slice(2)}`;
+  for (;;) {
+    const step = attemptAcquire(fs, lockPath, `${lockPath}.reclaim`, dir, hostname(), token, {}, { used: false });
+    if (step === "acquired") break;
+    if (step !== "retry" || performance.now() - started >= waitMs) throw new Error(`file_lock_busy: ${lockPath}`);
+    await sleep(DEFAULT_LOCK_POLL_MS);
+  }
+  try {
+    return await task(token);
+  } finally {
+    releaseLock(fs, lockPath, token);
+  }
+}
+
 type AcquireStep = "acquired" | "retry" | SpendLedgerRefusal;
 
 function attemptAcquire(
@@ -750,4 +768,25 @@ function releaseLock(fs: NodeFs, lockPath: string, token: string): void {
   } catch {
     // Owner changed under us.
   }
+}
+
+/** True while a lock on this computer is held by a process that is still running. */
+export function lockHeldByLiveLocalProcess(fs: NodeFs, lockPath: string): boolean {
+  const row = readLockPayload(fs, lockPath);
+  if (row === "absent" || row === null) return false;
+  return row.hostname === hostname() && pidAlive(row.pid);
+}
+
+/** True when this process still owns the lock file. */
+export function lockTokenMatches(fs: NodeFs, lockPath: string, token: string): boolean {
+  const row = readLockPayload(fs, lockPath);
+  return row !== "absent" && row !== null && row.token === token;
+}
+
+/** True when a lock file may be removed for age. Local locks are dropped only after takeover, not by mtime alone. */
+export function recordLockAgeDropAllowed(fs: NodeFs, lockPath: string): boolean {
+  if (lockHeldByLiveLocalProcess(fs, lockPath)) return false;
+  const row = readLockPayload(fs, lockPath);
+  if (row !== "absent" && row !== null && row.hostname === hostname()) return false;
+  return true;
 }

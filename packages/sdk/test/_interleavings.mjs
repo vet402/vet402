@@ -29,20 +29,22 @@ function memoizeDigest() {
 /**
  * calls: [{ chain: "base" | "celo", row }]. `row: false` is a call without a spend ledger.
  * failures: the copy and the delivery mark may also fail to be written.
+ * once: the journal has `create` and `swap`. `"steps"` runs them the way the file journal does: lock, read, write, unlock.
  * Returns what was seen: `states`, `double` (two signatures of which neither call started after the other was answered),
- * `lost` (a signature that can still settle and is in no record), `bought` (one signature or more at the end).
+ * `lost` (a signature that can still settle and is in no record), `twiceBought` (ends with two signatures or more),
+ * `nobody` (ends without a signature although no wallet refused: every call was stopped).
  */
-export async function explore(calls, { failures = false, named = false, maxStates = 400_000 } = {}) {
+export async function explore(calls, { failures = false, named = false, once = true, maxStates = 400_000 } = {}) {
   memoizeDigest();
   mock.timers.enable({ apis: ["Date"], now: T0 });
   const guards = await Promise.all(calls.map((_, i) => import(`../dist/payment-guard.js?process=${i}`)));
   const seen = new Set();
-  const found = { states: 0, double: [], lost: [], twiceBought: 0, finished: 0 };
+  const found = { states: 0, double: [], lost: [], twiceBought: 0, nobody: 0, finished: 0 };
   try {
     const todo = [[]];
     while (todo.length > 0) {
       const prefix = todo.pop();
-      const w = start(calls, guards, { failures, named });
+      const w = start(calls, guards, { failures, named, once });
       await w.settled();
       for (const step of prefix) await w.take(step);
       for (;;) {
@@ -55,6 +57,7 @@ export async function explore(calls, { failures = false, named = false, maxState
         if (next.length === 0) {
           found.finished += 1;
           if (w.signedCount() > 1) found.twiceBought += 1;
+          if (w.signedCount() === 0 && !w.refusedByWallet()) found.nobody += 1;
           break;
         }
         for (const other of next.slice(1)) todo.push([...w.path, other]);
@@ -68,7 +71,7 @@ export async function explore(calls, { failures = false, named = false, maxState
   return found;
 }
 
-function start(calls, guards, { failures, named }) {
+function start(calls, guards, { failures, named, once }) {
   const store = new Map();
   let ledger = { version: 1, rows: [], rulesSeen: false };
   const path = [];
@@ -83,8 +86,10 @@ function start(calls, guards, { failures, named }) {
     return p;
   });
 
-  const gate = (p, label, options, act) => new Promise((resolve, reject) => {
-    p.waiting = { label, options, act, resolve, reject };
+  const locks = new Map();
+  const always = () => true;
+  const gate = (p, label, options, act, ready = always) => new Promise((resolve, reject) => {
+    p.waiting = { label, options, act, ready, resolve, reject };
     p.wake?.();
   });
   const settled = async () => {
@@ -110,6 +115,27 @@ function start(calls, guards, { failures, named }) {
         });
       },
     };
+    const over = (key, record) =>
+      record.state === "unsigned" || (record.state === "paid" && record.delivered && !record.answerPending && key.startsWith("vet402:request:"));
+    const write = (key, record) => (over(key, record) ? store.delete(key) : store.set(key, { ...record }));
+    const conditional = (name, allowed) => async (key, record, nonce) => {
+      if (once !== "steps") {
+        return gate(p, `${name} ${key}`, ["ok"], () => {
+          if (!allowed(store.get(key), nonce)) return false;
+          write(key, record);
+          return true;
+        });
+      }
+      await gate(p, `lock ${key}`, ["ok"], () => { locks.set(key, p.i); }, () => !locks.has(key));
+      const mine = await gate(p, `read ${key}`, ["ok"], () => allowed(store.get(key), nonce));
+      if (mine) await gate(p, `write ${key}`, ["ok"], () => { write(key, record); });
+      await gate(p, `unlock ${key}`, ["ok"], () => { locks.delete(key); });
+      return mine;
+    };
+    if (once !== false) {
+      journal.create = conditional("create", (stored, after) => stored === undefined || stored.nonce === after);
+      journal.swap = conditional("swap", (stored, nonce) => stored?.nonce === nonce);
+    }
     const kept = {
       reservePayment: (input) => gate(p, "reserve", ["ok"], () => {
         const got = reservePaymentOnLedger(ledger, { ...input, rules: null, rulesEnforced: false });
@@ -181,7 +207,8 @@ function start(calls, guards, { failures, named }) {
     path,
     settled,
     signedCount: () => signed.size,
-    choices: () => players.flatMap((p) => (p.waiting === null ? [] : p.waiting.options.map((option) => [p.i, option]))),
+    refusedByWallet: () => path.some(([, option]) => option === "refuse"),
+    choices: () => players.flatMap((p) => (p.waiting === null || !p.waiting.ready() ? [] : p.waiting.options.map((option) => [p.i, option]))),
     take: async ([i, option]) => {
       const p = players[i];
       const { label, act, resolve, reject } = p.waiting;
@@ -192,7 +219,9 @@ function start(calls, guards, { failures, named }) {
       let out;
       try {
         out = act(option);
-        p.history.push(`${label} ${option} ${JSON.stringify(out ?? null, (k, v) => (k === "recordedAt" || k === "atMs" || k === "updatedAt" || k === "at" ? undefined : v))}`);
+        // Whether a mark is older than the call decides what it means.
+        const newer = label.startsWith("get done:") && out !== null && Date.parse(out.recordedAt) >= p.startedAt ? "newer " : "";
+        p.history.push(`${label} ${option} ${newer}${JSON.stringify(out ?? null, (k, v) => (k === "recordedAt" || k === "atMs" || k === "updatedAt" || k === "at" ? undefined : v))}`);
         resolve(out);
       } catch (error) {
         p.history.push(`${label} ${option} threw`);
@@ -205,7 +234,7 @@ function start(calls, guards, { failures, named }) {
       [...store].sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, r]) =>
         [k, r.nonce, r.state, k.startsWith("done:") ? players.map((p) => p.startedAt !== null && Date.parse(r.recordedAt) >= p.startedAt) : 0]),
       ledger.rows.map((r) => [r.id, r.state]),
-      players.map((p) => [p.history, [...p.knew]]),
+      players.map((p) => [p.history, [...p.knew]]), [...locks],
       [...open], [...answered],
     ]),
     judge: (found) => {

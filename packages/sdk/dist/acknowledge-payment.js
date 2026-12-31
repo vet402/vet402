@@ -2,7 +2,7 @@
  * Clear `answerPending` after the caller received the answer (MCP stdio write finished).
  */
 import { acknowledgeLiveByNonce } from "./payment-guard.js";
-import { recordIsWellFormed } from "./safe-pay-journal.js";
+import { putOwn, recordIsWellFormed } from "./safe-pay-journal.js";
 async function ackJournalRow(journal, key, nonce) {
     let stored;
     try {
@@ -15,8 +15,7 @@ async function ackJournalRow(journal, key, nonce) {
         return false;
     const cleared = { ...stored, answerPending: false };
     try {
-        await journal.put(key, cleared);
-        return true;
+        return await putOwn(journal, key, cleared);
     }
     catch {
         return false;
@@ -64,8 +63,7 @@ async function pathOnJournalRow(journal, key, nonce, path) {
     if (!recordIsWellFormed(stored) || stored.nonce !== nonce || stored.answerPending !== true)
         return false;
     try {
-        await journal.put(key, { ...stored, answerSavedPath: path });
-        return true;
+        return await putOwn(journal, key, { ...stored, answerSavedPath: path });
     }
     catch {
         return false;
