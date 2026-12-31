@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { errorBody, RATE_LIMITED_MESSAGE, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders } from "@/lib/api/ip-rate-limit";
@@ -22,7 +23,9 @@ export async function GET(request: NextRequest) {
   if (!limited.allowed) {
     const status = limited.unavailable ? 503 : 429;
     return NextResponse.json(
-      { error: limited.unavailable ? "temporarily_unavailable" : "rate_limited" },
+      limited.unavailable
+        ? errorBody({ error: "temporarily_unavailable", message: RECORDS_UNREADABLE_MESSAGE })
+        : errorBody({ error: "rate_limited", message: RATE_LIMITED_MESSAGE }),
       { status, headers: withNoindex({ ...perCaller, "Cache-Control": "no-store" }) },
     );
   }
@@ -35,7 +38,7 @@ export async function GET(request: NextRequest) {
   const db = getDb();
   if (!db) {
     return NextResponse.json(
-      { error: "observatory_unavailable" },
+      errorBody({ error: "observatory_unavailable", message: RECORDS_UNREADABLE_MESSAGE }),
       { status: 503, headers: withNoindex({ ...perCaller, "Cache-Control": "no-store" }) },
     );
   }

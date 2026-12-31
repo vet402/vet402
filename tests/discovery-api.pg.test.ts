@@ -6,12 +6,14 @@ import { GET } from "@/app/discovery/resources/route";
 import { GET as SEARCH } from "@/app/discovery/search/route";
 import { DELIVERY_FEED_RATE_PER_MIN } from "@/lib/delivery/sellers-feed";
 import { NextRequest } from "next/server";
+import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
 if (!TEST_DB) {
   test("discovery resources route (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
 } else {
+  assertTestDatabaseIsNotProduction(TEST_DB);
   process.env.DATABASE_URL = TEST_DB;
 
   beforeEach(async () => {
