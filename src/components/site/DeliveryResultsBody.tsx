@@ -3,7 +3,6 @@ import { TableScroll } from "@/components/site/TableScroll";
 import {
   DELIVERY_RESULTS_API_PATH,
   DELIVERY_RESULTS_CHECK_LINK,
-  DELIVERY_RESULTS_PATH,
   DELIVERY_RESULTS_TITLE,
 } from "@/lib/delivery/delivery-results-copy";
 import {
@@ -32,6 +31,7 @@ const HOST_HEAD = ["Host", "Paid attempts", "Delivered", "Rate", "Chains", "Reco
 
 export function DeliveryResultsBody({ data }: { data: DeliveryResults }) {
   const b = data.hosts_below_threshold;
+  const low = data.hosts_below_named_rate;
   return (
     <>
       <div className="page-meta">
@@ -99,7 +99,7 @@ export function DeliveryResultsBody({ data }: { data: DeliveryResults }) {
         <h2 className="sec-head">
           <span className="sec-no">2.</span>
           <span>
-            Hosts with {DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts (named when delivery happened at least once, zero-delivery hosts omitted)
+            Hosts with {DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts and content back in {data.named_min_rate_pct}% or more
           </span>
         </h2>
         <p className="doc-p">{data.below_threshold_note}</p>
@@ -134,11 +134,11 @@ export function DeliveryResultsBody({ data }: { data: DeliveryResults }) {
           </table>
         </TableScroll>
         <p className="doc-p">
-          Below threshold: {fmt(b.host_count)} hosts, {fmt(b.paid_attempts)} paid attempts, {fmt(b.delivered)} delivered.
+          Hosts with fewer than {DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}: {fmt(b.host_count)} hosts, {fmt(b.paid_attempts)} paid attempts, {fmt(b.delivered)} delivered.
         </p>
         <p className="doc-p">
-          Hosts with {DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts and zero deliveries (not named):{" "}
-          {fmt(data.hosts_without_delivery_not_named)}. {data.hosts_without_delivery_reason}
+          Hosts with {DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts and a rate under {data.named_min_rate_pct}%, listed here without names:{" "}
+          {fmt(low.host_count)} hosts, {fmt(low.paid_attempts)} paid attempts, {fmt(low.delivered)} delivered. {data.hosts_not_named_reason}
         </p>
       </section>
 
@@ -149,17 +149,12 @@ export function DeliveryResultsBody({ data }: { data: DeliveryResults }) {
         </h2>
         <p className="doc-p">
           <Link href={DELIVERY_RESULTS_CHECK_LINK} className="underline min-h-11 min-w-11 inline-flex items-center">
-            GET /api/v1/check?url=
+            /api/v1/check?url=
           </Link>{" "}
           reads vet402&apos;s record for one seller URL.
         </p>
       </section>
 
-      <p className="doc-p text-brand-muted">
-        <Link href={DELIVERY_RESULTS_PATH} className="underline">
-          {DELIVERY_RESULTS_PATH}
-        </Link>
-      </p>
     </>
   );
 }

@@ -1959,7 +1959,8 @@ paths:
         hosts. The window is the 30 UTC days ending at the most recent Monday 00:00 UTC
         (start inclusive, end exclusive), so the figures advance once a week. Hosts with
         fewer than 20 paid attempts in the window are summarized but not named in the table.
-        Hosts with 20 or more attempts and zero deliveries are counted but not named.
+        Hosts with 20 or more attempts and a rate under 80% are counted but not named, because
+        vet402 is still checking whether its own request caused the low rate.
         Same population and delivery rules as GET /api/v1/observatory/state and the delivery
         feed. 30 requests per minute per IP. Page mirror at /delivery/results.
       security: []
@@ -1982,8 +1983,9 @@ paths:
                   - seller_host_count
                   - hosts
                   - hosts_below_threshold
-                  - hosts_without_delivery_not_named
-                  - hosts_without_delivery_reason
+                  - named_min_rate_pct
+                  - hosts_below_named_rate
+                  - hosts_not_named_reason
                   - below_threshold_note
                 properties:
                   lead: { type: string }
@@ -2014,8 +2016,15 @@ paths:
                       host_count: { type: integer }
                       paid_attempts: { type: integer }
                       delivered: { type: integer }
-                  hosts_without_delivery_not_named: { type: integer }
-                  hosts_without_delivery_reason: { type: string }
+                  named_min_rate_pct: { type: integer }
+                  hosts_below_named_rate:
+                    type: object
+                    required: [host_count, paid_attempts, delivered]
+                    properties:
+                      host_count: { type: integer }
+                      paid_attempts: { type: integer }
+                      delivered: { type: integer }
+                  hosts_not_named_reason: { type: string }
                   below_threshold_note: { type: string }
         "429":
           description: rate_limited

@@ -99,7 +99,7 @@ if (!TEST_DB) {
     assert.equal(r.seller_host_count, 2);
   });
 
-  test("19 attempts stay below threshold; 20th enters table; zero-delivery host stays unnamed", async () => {
+  test("19 attempts stay below threshold; 20th enters table; a low-rate host stays unnamed", async () => {
     const { listing, buy, read, hostRows } = await setup();
     const named = await listing("named.example/x");
     const silent = await listing("silent.example/x");
@@ -113,7 +113,7 @@ if (!TEST_DB) {
     assert.equal(r.hosts_below_threshold.paid_attempts, 19);
     assert.ok(r.hosts.some((h) => h.host === "named.example"));
     assert.ok(!r.hosts.some((h) => h.host === "silent.example"));
-    assert.equal(r.hosts_without_delivery_not_named, 1);
+    assert.deepEqual(r.hosts_below_named_rate, { host_count: 1, paid_attempts: 25, delivered: 0 });
     assert.equal(r.hosts.filter((h) => h.host === "named.example").length, 1);
   });
 

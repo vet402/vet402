@@ -11374,7 +11374,7 @@
     },
     "/api/v1/delivery/results.json": {
       "get": {
-        "description": "Key-less JSON summary of how often vet402 received content after paying x402 seller\nhosts. The window is the 30 UTC days ending at the most recent Monday 00:00 UTC\n(start inclusive, end exclusive), so the figures advance once a week. Hosts with\nfewer than 20 paid attempts in the window are summarized but not named in the table.\nHosts with 20 or more attempts and zero deliveries are counted but not named.\nSame population and delivery rules as GET /api/v1/observatory/state and the delivery\nfeed. 30 requests per minute per IP. Page mirror at /delivery/results.\n",
+        "description": "Key-less JSON summary of how often vet402 received content after paying x402 seller\nhosts. The window is the 30 UTC days ending at the most recent Monday 00:00 UTC\n(start inclusive, end exclusive), so the figures advance once a week. Hosts with\nfewer than 20 paid attempts in the window are summarized but not named in the table.\nHosts with 20 or more attempts and a rate under 80% are counted but not named, because\nvet402 is still checking whether its own request caused the low rate.\nSame population and delivery rules as GET /api/v1/observatory/state and the delivery\nfeed. 30 requests per minute per IP. Page mirror at /delivery/results.\n",
         "operationId": "getDeliveryResults",
         "responses": {
           "200": {
@@ -11431,6 +11431,25 @@
                       },
                       "type": "array"
                     },
+                    "hosts_below_named_rate": {
+                      "properties": {
+                        "delivered": {
+                          "type": "integer"
+                        },
+                        "host_count": {
+                          "type": "integer"
+                        },
+                        "paid_attempts": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "host_count",
+                        "paid_attempts",
+                        "delivered"
+                      ],
+                      "type": "object"
+                    },
                     "hosts_below_threshold": {
                       "properties": {
                         "delivered": {
@@ -11450,14 +11469,14 @@
                       ],
                       "type": "object"
                     },
-                    "hosts_without_delivery_not_named": {
-                      "type": "integer"
-                    },
-                    "hosts_without_delivery_reason": {
+                    "hosts_not_named_reason": {
                       "type": "string"
                     },
                     "lead": {
                       "type": "string"
+                    },
+                    "named_min_rate_pct": {
+                      "type": "integer"
                     },
                     "paid_attempts": {
                       "type": "integer"
@@ -11493,8 +11512,9 @@
                     "seller_host_count",
                     "hosts",
                     "hosts_below_threshold",
-                    "hosts_without_delivery_not_named",
-                    "hosts_without_delivery_reason",
+                    "named_min_rate_pct",
+                    "hosts_below_named_rate",
+                    "hosts_not_named_reason",
                     "below_threshold_note"
                   ],
                   "type": "object"

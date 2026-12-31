@@ -12,28 +12,34 @@ import { deliveredPredicate, inconclusivePredicate, settledResultUnseenPredicate
 import {
   l1PublicAggregateStatusInClause,
   notDeliveryLedgerPurchaseSql,
-  PAID_ATTEMPT_STATUSES,
 } from "@/lib/observatory/l1-public-aggregate";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { censusHostSql } from "@/lib/observatory/retest-sellers-sql";
 import { toCaip2 } from "@/lib/observatory/chains";
-import { pct1 } from "@/lib/util/pct";
 import { toIsoUtc } from "@/lib/util/iso-utc";
 import { SITE_URL } from "@/lib/site-url";
 
-function hostRecordUrl(host: string): string {
-  return `${SITE_URL}/sellers/${encodeURIComponent(host)}`;
-}
 import {
   DELIVERY_RESULTS_BELOW_THRESHOLD_NOTE,
   DELIVERY_RESULTS_LEAD,
   DELIVERY_RESULTS_TITLE,
   DELIVERY_RESULTS_UNREAD,
-  DELIVERY_RESULTS_ZERO_DELIVERY_REASON,
+  DELIVERY_RESULTS_NOT_NAMED_REASON,
 } from "./delivery-results-copy";
+import { FIND_MIN_DELIVERED_RATE } from "@/lib/find/rank";
 import { deliveryResultsPeriod, type DeliveryResultsPeriod } from "./delivery-results-window";
 
 export const DELIVERY_RESULTS_MIN_HOST_ATTEMPTS = 20;
+
+/**
+ * 名前を出す下限（%）。/api/v1/find が候補に残す下限と同じ値を使う。
+ * これより低い店は、vet402 の側の条件（鍵が要る・入力が違う等）が原因かを確かめ終えていないので、数だけ出す。
+ */
+export const DELIVERY_RESULTS_NAMED_MIN_PCT = Math.round(FIND_MIN_DELIVERED_RATE * 100);
+
+function hostRecordUrl(host: string): string {
+  return `${SITE_URL}/sellers/${encodeURIComponent(host)}`;
+}
 
 export type DeliveryResultsHostRow = {
   host: string;
@@ -60,8 +66,9 @@ export type DeliveryResultsPayload = {
     paid_attempts: number;
     delivered: number;
   };
-  hosts_without_delivery_not_named: number;
-  hosts_without_delivery_reason: string;
+  named_min_rate_pct: number;
+  hosts_below_named_rate: { host_count: number; paid_attempts: number; delivered: number };
+  hosts_not_named_reason: string;
   below_threshold_note: string;
 };
 
@@ -89,7 +96,6 @@ type RawOverall = {
   hosts_below: number;
   below_paid: number;
   below_delivered: number;
-  zero_delivery_hosts: number;
 };
 
 function rowsOf(raw: unknown): Record<string, unknown>[] {
@@ -158,27 +164,29 @@ export function deliveryResultsHostAggregateSql(period: DeliveryResultsPeriod): 
   `;
 }
 
-function buildHosts(raw: RawHost[]): { listed: DeliveryResultsHostRow[]; zeroNamed: number } {
-  let zeroNamed = 0;
+function buildHosts(raw: RawHost[]): { listed: DeliveryResultsHostRow[]; notNamed: DeliveryResultsPayload["hosts_below_named_rate"] } {
+  const notNamed = { host_count: 0, paid_attempts: 0, delivered: 0 };
   const listed: DeliveryResultsHostRow[] = [];
   for (const r of raw) {
-    const rate = hostDeliveryRatePct(r);
-    if (r.paid_attempts >= DELIVERY_RESULTS_MIN_HOST_ATTEMPTS && r.delivered === 0) {
-      zeroNamed++;
+    if (r.paid_attempts < DELIVERY_RESULTS_MIN_HOST_ATTEMPTS) continue;
+    // 丸めた % でなく整数で比べる（79.96% を 80.0% として名前を出さない）。
+    if (r.delivered * 100 < DELIVERY_RESULTS_NAMED_MIN_PCT * r.paid_attempts) {
+      notNamed.host_count++;
+      notNamed.paid_attempts += r.paid_attempts;
+      notNamed.delivered += r.delivered;
       continue;
     }
-    if (r.paid_attempts < DELIVERY_RESULTS_MIN_HOST_ATTEMPTS) continue;
     listed.push({
       host: r.host,
       paid_attempts: r.paid_attempts,
       delivered: r.delivered,
-      delivery_rate_pct: rate,
+      delivery_rate_pct: hostDeliveryRatePct(r),
       chains: canonicalChains(r.chains),
       record_url: hostRecordUrl(r.host),
     });
   }
   listed.sort(compareHosts);
-  return { listed, zeroNamed };
+  return { listed, notNamed };
 }
 
 export function buildDeliveryResults(
@@ -194,7 +202,7 @@ export function buildDeliveryResults(
     awaitingReread: overall.awaiting_reread,
     settledResultUnseen: overall.result_unseen,
   });
-  const { listed, zeroNamed } = buildHosts(hostRows);
+  const { listed, notNamed } = buildHosts(hostRows);
   const payload: DeliveryResults = {
     lead: DELIVERY_RESULTS_LEAD,
     retrieved_at: retrievedAt,
@@ -211,8 +219,9 @@ export function buildDeliveryResults(
       paid_attempts: overall.below_paid,
       delivered: overall.below_delivered,
     },
-    hosts_without_delivery_not_named: zeroNamed,
-    hosts_without_delivery_reason: DELIVERY_RESULTS_ZERO_DELIVERY_REASON,
+    named_min_rate_pct: DELIVERY_RESULTS_NAMED_MIN_PCT,
+    hosts_below_named_rate: notNamed,
+    hosts_not_named_reason: DELIVERY_RESULTS_NOT_NAMED_REASON,
     below_threshold_note: DELIVERY_RESULTS_BELOW_THRESHOLD_NOTE,
     period,
   };
@@ -267,7 +276,6 @@ export async function readDeliveryResults(db: Db | null = getDb(), now: Date = n
     hosts_below,
     below_paid,
     below_delivered,
-    zero_delivery_hosts: 0,
   };
 
   return buildDeliveryResults(overall, hostRows, retrievedAt, period);
@@ -280,7 +288,7 @@ export function deliveryResultsApiBody(data: DeliveryResults): DeliveryResultsPa
 }
 
 export function formatDeliveryRatePct(n: number | null): string {
-  return n === null ? "—" : `${n.toFixed(1)}%`;
+  return n === null ? "-" : `${n.toFixed(1)}%`;
 }
 
 export function renderDeliveryResultsMarkdown(data: DeliveryResults | null): string {
@@ -300,7 +308,7 @@ export function renderDeliveryResultsMarkdown(data: DeliveryResults | null): str
     `| ---: | ---: | ---: | ---: |`,
     `| ${data.paid_attempts} | ${data.delivered} | ${formatDeliveryRatePct(data.delivery_rate_pct)} | ${data.seller_host_count} |`,
     "",
-    `## Hosts (${DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts, named when delivery happened at least once)`,
+    `## Hosts (${DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts, content came back in ${DELIVERY_RESULTS_NAMED_MIN_PCT}% or more)`,
     "",
     `| Host | Paid attempts | Delivered | Rate | Chains | Record |`,
     `| --- | ---: | ---: | ---: | --- | --- |`,
@@ -312,10 +320,10 @@ export function renderDeliveryResultsMarkdown(data: DeliveryResults | null): str
   }
   lines.push(
     "",
-    `Below threshold: ${data.hosts_below_threshold.host_count} hosts, ${data.hosts_below_threshold.paid_attempts} paid attempts, ${data.hosts_below_threshold.delivered} delivered.`,
+    `Hosts with fewer than ${DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}: ${data.hosts_below_threshold.host_count} hosts, ${data.hosts_below_threshold.paid_attempts} paid attempts, ${data.hosts_below_threshold.delivered} delivered.`,
     data.below_threshold_note,
     "",
-    `Hosts with ${DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts and zero deliveries (not named): ${data.hosts_without_delivery_not_named}. ${data.hosts_without_delivery_reason}`,
+    `Hosts with ${DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts and a rate under ${data.named_min_rate_pct}%, listed here without names: ${data.hosts_below_named_rate.host_count} hosts, ${data.hosts_below_named_rate.paid_attempts} paid attempts, ${data.hosts_below_named_rate.delivered} delivered. ${data.hosts_not_named_reason}`,
     "",
     `Check one URL before paying: ${SITE_URL}/api/v1/check?url=`,
     "",
@@ -323,4 +331,4 @@ export function renderDeliveryResultsMarkdown(data: DeliveryResults | null): str
   return lines.join("\n");
 }
 
-export { PAID_ATTEMPT_STATUSES, deliveredPredicate, publicPurchaseVisible, notDeliveryLedgerPurchaseSql, pct1 };
+export { deliveredPredicate, publicPurchaseVisible, notDeliveryLedgerPurchaseSql };

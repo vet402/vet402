@@ -33,21 +33,21 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const period = deliveryResultsPeriod(new Date("2026-12-31T12:00:00.000Z"));
 const sampleHosts = [
   { host: "high.example", paid_attempts: 25, delivered: 20, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453"] },
-  { host: "low.example", paid_attempts: 20, delivered: 10, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453", "eip155:10"] },
+  { host: "edge.example", paid_attempts: 20, delivered: 16, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453"] },
+  { host: "low.example", paid_attempts: 5000, delivered: 3999, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453", "eip155:10"] },
   { host: "zero.example", paid_attempts: 30, delivered: 0, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453"] },
   { host: "small.example", paid_attempts: 19, delivered: 19, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453"] },
 ];
 const overall = {
-  paid_attempts: 94,
-  delivered: 49,
+  paid_attempts: 5094,
+  delivered: 4054,
   result_unseen: 0,
   inconclusive: 0,
   awaiting_reread: 0,
-  seller_host_count: 4,
+  seller_host_count: 5,
   hosts_below: 1,
   below_paid: 19,
   below_delivered: 19,
-  zero_delivery_hosts: 1,
 };
 const record = buildDeliveryResults(overall, sampleHosts, "2026-12-31T12:00:00.000Z", period);
 const html = renderToStaticMarkup(createElement(DeliveryResultsBody, { data: record })).replaceAll("&#x27;", "'");
@@ -64,21 +64,23 @@ test("window ends on the most recent Monday 00:00 UTC and spans 30 days", () => 
 
 test("page, Markdown and JSON carry the same numbers", () => {
   const api = deliveryResultsApiBody(record);
-  assert.equal(api.paid_attempts, 94);
-  assert.equal(api.delivered, 49);
-  assert.equal(api.delivery_rate_pct, deliveredRates({ attempts: 94, delivered: 49, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 }).deliveredOfAttemptsPct);
+  assert.equal(api.paid_attempts, 5094);
+  assert.equal(api.delivered, 4054);
+  assert.equal(api.delivery_rate_pct, deliveredRates({ attempts: 5094, delivered: 4054, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 }).deliveredOfAttemptsPct);
   assert.equal(api.hosts.length, 2);
   assert.equal(api.hosts[0]!.host, "high.example");
-  assert.equal(api.hosts[1]!.host, "low.example");
-  assert.equal(api.hosts_without_delivery_not_named, 1);
+  assert.equal(api.hosts[1]!.host, "edge.example"); // 80% ちょうどは入る
+  // 79.98% は 80.0% に丸まるが、名前は出さない
+  assert.deepEqual(api.hosts_below_named_rate, { host_count: 2, paid_attempts: 5030, delivered: 3999 });
+  assert.equal(api.named_min_rate_pct, 80);
   assert.deepEqual(api.hosts_below_threshold, { host_count: 1, paid_attempts: 19, delivered: 19 });
   for (const h of api.hosts) {
     assert.ok(md.includes(`| ${h.host} | ${h.paid_attempts} | ${h.delivered} | ${formatDeliveryRatePct(h.delivery_rate_pct)}`));
     assert.ok(html.includes(h.host));
   }
-  assert.ok(!md.includes("zero.example"));
-  assert.ok(!html.includes("zero.example"));
-  assert.ok(!md.includes("small.example"));
+  for (const hidden of ["zero.example", "low.example", "small.example"]) {
+    for (const text of [md, html, JSON.stringify(api)]) assert.ok(!text.includes(hidden), hidden);
+  }
 });
 
 test("the query uses the public population and delivery predicates", () => {
@@ -109,7 +111,7 @@ test("public words: no we, em dash, semicolon, ', not ', guarantee, insurance or
     DELIVERY_RESULTS_TITLE,
     DELIVERY_RESULTS_UNREAD,
     record.below_threshold_note,
-    record.hosts_without_delivery_reason,
+    record.hosts_not_named_reason,
   ].join("\n");
   assert.doesNotMatch(text, /\b(we|our|us|guarantee\w*|insurance)\b|—|;|, not /i);
   assert.doesNotMatch(text, /\b(only|every|always|never|daily)\b/i);
