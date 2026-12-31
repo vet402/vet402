@@ -4,6 +4,7 @@ import { authorizeCron } from "@/lib/cron/auth";
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
 import { resolveL1PurchaseLane } from "@/lib/observatory/l1-purchase-lane";
 import { runL1Batch } from "@/lib/observatory/l1-runner";
+import { probeRecentSellerRequests } from "@/lib/observatory/seller-request-probe";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
@@ -40,9 +41,11 @@ export async function GET(request: NextRequest) {
     );
   }
 
+  const routeStartedAtMs = Date.now();
   try {
     const summary = await runL1Batch(laneMode === "own_chain" ? { onlyOwnChain: true } : {});
-    return NextResponse.json({ ok: true, ...summary });
+    const sellerRequestProbes = await probeRecentSellerRequests({ routeStartedAtMs });
+    return NextResponse.json({ ok: true, ...summary, sellerRequestProbes });
   } catch (error) {
     logServerErrorSafe("cron.l1-purchase", error);
     return NextResponse.json({ ok: false, error: "l1_failed" }, { status: 500 });

@@ -781,13 +781,21 @@ async function closeForRefund(db: Exec, row: PriorityRetestRow, status: "expired
 }
 
 /** L0 の測り先を目録の行から読む（毎時の L0 と同じ材料: 宣言の受け取り先・網・額・資産）。無ければ null。 */
-async function loadProbeTargetFrom(db: Exec, endpointId: string): Promise<Parameters<typeof probeEndpoint>[0] | null> {
+export async function loadProbeTargetFrom(
+  db: Exec,
+  endpointId: string,
+): Promise<Parameters<typeof probeEndpoint>[0] | null> {
   const { loadProbeTargetForEndpoint } = await import("./declaration-current");
   return loadProbeTargetForEndpoint(db as { execute: (q: SQL) => Promise<unknown> }, endpointId);
 }
 
-/** L0 の結果を毎時の L0 と同じ書き方（insertProbeWithTransition）で x402_l0_probes に書く。申し込みの id を印に残す。 */
-async function writeProbeRow(db: Exec, endpointId: string, result: ProbeResult, requestId: string): Promise<void> {
+/** L0 の結果を毎時の L0 と同じ書き方（insertProbeWithTransition）で x402_l0_probes に書く。rawResponseMeta は呼び手が足す印だけ渡す。 */
+export async function writeProbeWithTransitionRow(
+  db: Exec,
+  endpointId: string,
+  result: ProbeResult,
+  extraRawMeta: Record<string, unknown>,
+): Promise<void> {
   const { insertProbeWithTransition } = await import("./probe-transition");
   await insertProbeWithTransition(db as unknown as ProbeWriterDb, {
     endpointId,
@@ -801,10 +809,14 @@ async function writeProbeRow(db: Exec, endpointId: string, result: ProbeResult, 
     metadataConsistent: result.metadataConsistent,
     latencyMs: result.latencyMs,
     failReason: result.failReason,
-    rawResponseMeta: { ...(result.rawResponseMeta ?? {}), trigger: "priority_retest", priorityRetestId: requestId },
+    rawResponseMeta: { ...(result.rawResponseMeta ?? {}), ...extraRawMeta },
   });
   const { invalidateDecisionCache } = await import("@/lib/decision/cache");
   invalidateDecisionCache(endpointId);
+}
+
+async function writeProbeRow(db: Exec, endpointId: string, result: ProbeResult, requestId: string): Promise<void> {
+  await writeProbeWithTransitionRow(db, endpointId, result, { trigger: "priority_retest", priorityRetestId: requestId });
 }
 
 export async function runPriorityRetest(deps: PriorityRetestDeps = {}): Promise<PriorityRetestSummary> {
