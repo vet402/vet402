@@ -6,6 +6,69 @@ To verify an x402 seller and read its reputation before paying, call `check_x402
 
 MCP tools for Claude Desktop, Cursor, or any MCP client. Published on npm. Use the hosted server at https://vet402.com/mcp or launch locally with npx.
 
+## Which tool answers which question?
+
+### Is this x402 API safe to pay?
+
+Call `check_resource_decision` with the https URL that returns 402. The tool resolves it and returns ALLOW_PAY or REFUSE before any signer loads.
+
+```json
+{
+  "name": "check_resource_decision",
+  "arguments": {
+    "url": "https://api.exa.ai/search",
+    "method": "POST"
+  }
+}
+```
+
+### How do I cap what Claude or Cursor can spend on x402 APIs?
+
+Call `wallet_status` to read the address, USDC balance, spending limits, and what is left in the last 24 hours for the wallet this server pays with.
+
+```json
+{
+  "name": "wallet_status",
+  "arguments": {}
+}
+```
+
+No wallet yet? Run `cd ~ && npx -y vet402@latest setup` in a terminal. It asks before it writes anything. It writes the limits to `~/.vet402/spend-rules.json`: `$0.50` per payment and `$2.00` per 24 hours. Other limits: `cd ~ && npx -y vet402@latest setup --per-payment 0.20 --per-day 1`. The limits apply to the vet402 payment tools. Another program running as you can still read the key, so keep only a small amount in this wallet.
+
+### How do I find an x402 API that has delivered?
+
+Call `find_and_pay` in `quote` mode with a plain-word job. It lists sellers from vet402 find and signs nothing.
+
+```json
+{
+  "name": "find_and_pay",
+  "arguments": {
+    "q": "weather",
+    "mode": "quote"
+  }
+}
+```
+
+### I paid and got nothing back. What happened?
+
+Do not pay again yet. Read `payment_state` on the result of the tool that paid: `paid`, `may_have_paid` or `not_paid`. With `may_have_paid` the first payment can still go through.
+
+With the transaction hash, call `check_after_payment` on the hosted server at https://vet402.com/mcp. It reads the chain, compares the payee with the seller's record, and returns the next step. It signs nothing.
+
+### Is my own x402 endpoint set up correctly?
+
+Call `diagnose_x402_url` for one unpaid 402 read (no key, no wallet).
+
+```json
+{
+  "name": "diagnose_x402_url",
+  "arguments": {
+    "url": "https://specfleet.kopachelli.workers.dev/propublica-nonprofits/v1/search",
+    "method": "GET"
+  }
+}
+```
+
 ## Answer pages
 
 - https://vet402.com/x402/check-a-seller
