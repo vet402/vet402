@@ -22,6 +22,7 @@ import {
   type DiscoveryVerdictsStore,
   type DiscoveryVerdictsValue,
 } from "@/lib/discovery-api/verdicts-store";
+import { runDiscoveryVerdictsCron } from "@/lib/discovery-api/verdicts-cron";
 import { GET as discoveryVerdictsCronGET } from "@/app/api/cron/discovery-verdicts/route";
 import { catalogAcceptsOf } from "@/lib/discovery-api/accepts";
 import {
@@ -345,6 +346,7 @@ function memoryVerdictsStore(initial: DiscoveryVerdictsValue | null = null): Dis
     read: async () => current,
     write: async (v) => {
       current = v;
+      return v;
     },
   };
 }
@@ -835,12 +837,159 @@ test("stale or missing precomputed verdicts keep legacy limit and per-page check
   __setDiscoveryVerdictsStoreForTest(null);
 });
 
+test("wrong version or broken precomputed verdicts keep legacy limit and per-page checks", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const id = "55555555-5555-4555-8555-555555555501";
+  const rows = [feedRow(id, 0)];
+  const catalog = new Map([[id, catalogRow({ resourceUrl: rows[0]!.url })]]);
+  const stats = new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]);
+  let checkCalls = 0;
+  const checkRows = async (batch: readonly { observatoryId: string }[]) => {
+    checkCalls += 1;
+    const m = new Map<string, { recommendation: "ALLOW"; reason_codes: string[]; checked_at: string }>();
+    for (const r of batch) m.set(r.observatoryId, { recommendation: "ALLOW", reason_codes: [], checked_at: fetchedAt });
+    return m;
+  };
+  const base = {
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    limit: 1000,
+    offset: 0,
+    db: {} as never,
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+    checkRows,
+    nowMs: Date.parse(fetchedAt),
+  };
+  const fresh = await runDiscoveryResources({
+    ...base,
+    verdictsStore: memoryVerdictsStore({
+      v: DISCOVERY_VERDICTS_VERSION,
+      as_of: fetchedAt,
+      verdicts: { [id]: "ALLOW" },
+    }),
+  });
+  assert.equal(fresh.ok, true);
+  if (!fresh.ok) return;
+  assert.equal(checkCalls, 0);
+  assert.equal(fresh.body.verdicts_as_of, fetchedAt);
+  assert.equal(fresh.body.pagination.limit, 1000);
+
+  const broken: unknown[] = [
+    { v: 2, as_of: fetchedAt, verdicts: { [id]: "ALLOW" } },
+    { v: 1, as_of: fetchedAt, verdicts: { [id]: "NOPE" } },
+    { v: 1, as_of: "not-a-date", verdicts: { [id]: "ALLOW" } },
+    { v: 1, as_of: fetchedAt, verdicts: ["ALLOW"] },
+    { v: 1, as_of: fetchedAt, verdicts: { "": "ALLOW" } },
+    { v: 1, as_of: fetchedAt, verdicts: null },
+    null,
+  ];
+  for (const raw of broken) {
+    checkCalls = 0;
+    const out = await runDiscoveryResources({
+      ...base,
+      verdictsStore: {
+        read: async () => raw as DiscoveryVerdictsValue | null,
+        write: async (v: DiscoveryVerdictsValue) => v,
+      },
+    });
+    assert.equal(out.ok, true, JSON.stringify(raw));
+    if (!out.ok) return;
+    assert.equal(checkCalls, 1, JSON.stringify(raw));
+    assert.equal(out.body.pagination.limit, LEGACY_MAX_RESOURCES_LIMIT, JSON.stringify(raw));
+    assert.equal(out.body.verdicts_as_of, undefined, JSON.stringify(raw));
+  }
+});
+
+test("discovery verdicts cron keeps the previous value when a batch fails or the budget is spent", async () => {
+  const id = "55555555-5555-4555-8555-555555555501";
+  const previous: DiscoveryVerdictsValue = {
+    v: DISCOVERY_VERDICTS_VERSION,
+    as_of: fetchedAt,
+    verdicts: { [id]: "WARN" },
+  };
+  const rows = [feedRow(id, 0)];
+  const catalog = new Map([[id, catalogRow({ resourceUrl: rows[0]!.url })]]);
+  const stats = new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]);
+  const started = Date.parse(fetchedAt);
+  const common = {
+    db: {} as never,
+    startedAtMs: started,
+    budgetMs: 270_000,
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+  };
+
+  const unread = memoryVerdictsStore(previous);
+  const unreadOut = await runDiscoveryVerdictsCron({
+    ...common,
+    store: unread,
+    nowMs: () => started,
+    checkRows: async () => {
+      throw new FindCheckUnreadableError();
+    },
+  });
+  assert.equal(unreadOut.ok, false);
+  assert.deepEqual(unread.value(), previous);
+
+  const past = memoryVerdictsStore(previous);
+  let pastChecks = 0;
+  const pastOut = await runDiscoveryVerdictsCron({
+    ...common,
+    store: past,
+    nowMs: () => started + 270_000 + 1,
+    checkRows: async () => {
+      pastChecks += 1;
+      throw new Error("budget already spent");
+    },
+  });
+  assert.equal(pastOut.ok, false);
+  if (!pastOut.ok) assert.equal(pastOut.error, "incomplete_or_timeout");
+  assert.equal(pastChecks, 0);
+  assert.deepEqual(past.value(), previous);
+
+  const crossed = memoryVerdictsStore(previous);
+  let ticks = 0;
+  const crossedOut = await runDiscoveryVerdictsCron({
+    ...common,
+    store: crossed,
+    nowMs: () => {
+      ticks += 1;
+      return ticks === 1 ? started : started + 270_000 + 1;
+    },
+    checkRows: async (batch) => {
+      const m = new Map<string, { recommendation: "BLOCK"; reason_codes: string[]; checked_at: string }>();
+      for (const r of batch) m.set(r.observatoryId, { recommendation: "BLOCK", reason_codes: [], checked_at: fetchedAt });
+      return m;
+    },
+  });
+  assert.equal(crossedOut.ok, false);
+  if (!crossedOut.ok) assert.equal(crossedOut.error, "incomplete_or_timeout");
+  assert.deepEqual(crossed.value(), previous);
+
+  const exploded = memoryVerdictsStore(previous);
+  // readChecks は DB の失敗も「読めない」にまとめるので、投げずに失敗を返す。
+  const explodedOut = await runDiscoveryVerdictsCron({
+    ...common,
+    store: exploded,
+    nowMs: () => started,
+    checkRows: async () => {
+      throw new Error("db down");
+    },
+  });
+  assert.equal(explodedOut.ok, false);
+  assert.deepEqual(exploded.value(), previous);
+});
+
 test("fresh precomputed verdicts: network filter omits recommendation but still drops BLOCK", async () => {
   resetDiscoveryResourcesCacheForTest();
   const allowId = "66666666-6666-4666-8666-666666666601";
   const blockId = "66666666-6666-4666-8666-666666666602";
-  const rows = [feedRow(allowId, 0), feedRow(blockId, 1)];
-  rows[1] = { ...rows[1]!, listing_network: "solana:mainnet", network: "solana:mainnet" };
+  const solId = "66666666-6666-4666-8666-666666666603";
+  const rows = [feedRow(allowId, 0), feedRow(blockId, 1), feedRow(solId, 2)];
+  for (const i of [1, 2]) rows[i] = { ...rows[i]!, listing_network: "solana:mainnet", network: "solana:mainnet" };
   const solAccepts = [
     {
       scheme: "exact",
@@ -854,15 +1003,17 @@ test("fresh precomputed verdicts: network filter omits recommendation but still 
   const catalog = new Map([
     [allowId, catalogRow({ resourceUrl: rows[0]!.url })],
     [blockId, catalogRow({ resourceUrl: rows[1]!.url, rawAccepts: solAccepts })],
+    [solId, catalogRow({ resourceUrl: rows[2]!.url, rawAccepts: solAccepts })],
   ]);
   const stats = new Map([
     [allowId, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }],
     [blockId, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }],
+    [solId, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }],
   ]);
   const store = memoryVerdictsStore({
     v: DISCOVERY_VERDICTS_VERSION,
     as_of: fetchedAt,
-    verdicts: { [allowId]: "ALLOW", [blockId]: "BLOCK" },
+    verdicts: { [allowId]: "ALLOW", [blockId]: "BLOCK", [solId]: "ALLOW" },
   });
   const out = await runDiscoveryResources({
     filters: { type: null, network: "solana:mainnet", payTo: null, scheme: null, extensions: null },
@@ -881,8 +1032,9 @@ test("fresh precomputed verdicts: network filter omits recommendation but still 
   });
   assert.equal(out.ok, true);
   if (!out.ok) return;
-  assert.equal(out.body.pagination.total, 0);
-  assert.equal(out.body.items.length, 0);
+  assert.equal(out.body.pagination.total, 1);
+  assert.deepEqual(out.body.items.map((i) => i.resource), [rows[2]!.url]);
+  assert.equal((out.body.items[0]!.extensions?.vet402 as { recommendation?: string } | undefined)?.recommendation, undefined);
   __setDiscoveryVerdictsStoreForTest(null);
 });
 
@@ -1002,7 +1154,7 @@ test("resources byte-trimmed page sets pagination.limit to consumed column entri
   );
 });
 
-test("single listing over 4 MiB returns 503 response_too_large", async () => {
+test("single listing over 4 MB returns 503 response_too_large", async () => {
   __setDiscoveryVerdictsStoreForTest(null);
   resetDiscoveryResourcesCacheForTest();
   const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01";

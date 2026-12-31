@@ -14,7 +14,8 @@ export type DiscoveryVerdictsValue = {
 
 export type DiscoveryVerdictsStore = {
   read(): Promise<DiscoveryVerdictsValue | null>;
-  write(v: DiscoveryVerdictsValue): Promise<void>;
+  /** 預け先に残っている値を返す（同じ枠の 2 度目は、先に書いた値）。 */
+  write(v: DiscoveryVerdictsValue): Promise<DiscoveryVerdictsValue>;
 };
 
 const VERDICT_CODES = new Set<DiscoveryVerdictCode>(["ALLOW", "WARN", "BLOCK", "NONE"]);
@@ -53,7 +54,7 @@ async function verdictsOfSlot(slot: string): Promise<DiscoveryVerdictsValue> {
 verdictsOfSlot.toString = () => "discovery-verdicts-slot";
 const slotCache = unstable_cache(verdictsOfSlot, [`discovery:verdicts:v${DISCOVERY_VERDICTS_VERSION}`], { revalidate: false });
 
-let held: { at: number; value: DiscoveryVerdictsValue | null } | null = null;
+let held: { at: number; value: DiscoveryVerdictsValue } | null = null;
 
 const productionStore: DiscoveryVerdictsStore = {
   async read() {
@@ -63,18 +64,19 @@ const productionStore: DiscoveryVerdictsStore = {
     for (let back = 0; value === null && back <= DISCOVERY_VERDICTS_MAX_AGE_MS; back += SLOT_MS) {
       value = await slotCache(slotAt(now - back)).then(parseDiscoveryVerdictsValue, () => null);
     }
-    held = { at: now, value };
+    // 「無い」は覚えない。書かれた直後に、別のプロセスでも読めるようにする。
+    if (value) held = { at: now, value };
     return value;
   },
   async write(v) {
     const slot = slotAt(Date.parse(v.as_of));
     writing.set(slot, v);
     try {
-      await slotCache(slot);
+      return await slotCache(slot);
     } finally {
       writing.delete(slot);
+      held = null;
     }
-    held = null;
   },
 };
 

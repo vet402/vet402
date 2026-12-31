@@ -7,7 +7,7 @@ import {
   FindCheckUnreadableError,
   type FindRowsChecker,
 } from "@/lib/find/find-checks";
-import { buildDiscoveryResourcesColumnEntries, DISCOVERY_RESOURCES_CHECK_BATCH_SIZE } from "./resources";
+import { buildDiscoveryResourcesColumnEntries, DISCOVERY_RESOURCES_CHECK_BATCH_SIZE, type DiscoveryResourcesInput } from "./resources";
 import { getDiscoveryVerdictsStore, type DiscoveryVerdictsStore, type DiscoveryVerdictsValue, DISCOVERY_VERDICTS_VERSION } from "./verdicts-store";
 import type { DiscoveryColumnEntry } from "./resources-column-cache";
 
@@ -19,7 +19,8 @@ export type DiscoveryVerdictsCronInput = {
   checkRows?: FindRowsChecker;
   startedAtMs?: number;
   budgetMs?: number;
-};
+  nowMs?: () => number;
+} & Pick<DiscoveryResourcesInput, "loadSnapshot" | "readCatalog" | "readFindStats">;
 
 export type DiscoveryVerdictsCronResult =
   | { ok: true; endpoints: number; as_of: string }
@@ -29,10 +30,11 @@ async function checkColumnVerdicts(
   entries: readonly DiscoveryColumnEntry[],
   checker: FindRowsChecker,
   deadlineMs: number,
+  now: () => number,
 ): Promise<Record<string, DiscoveryVerdictsValue["verdicts"][string]> | null> {
   const verdicts: Record<string, DiscoveryVerdictsValue["verdicts"][string]> = {};
   for (let i = 0; i < entries.length; i += DISCOVERY_RESOURCES_CHECK_BATCH_SIZE) {
-    if (Date.now() > deadlineMs) return null;
+    if (now() > deadlineMs) return null;
     const batch = entries.slice(i, i + DISCOVERY_RESOURCES_CHECK_BATCH_SIZE);
     const read = () =>
       readChecks(() =>
@@ -65,23 +67,27 @@ async function checkColumnVerdicts(
       const rec = mapped.get(row.endpointId)?.recommendation ?? null;
       verdicts[row.endpointId] = rec === null ? "NONE" : rec;
     }
+    if (now() > deadlineMs) return null;
   }
   return verdicts;
 }
 
 export async function runDiscoveryVerdictsCron(input: DiscoveryVerdictsCronInput): Promise<DiscoveryVerdictsCronResult> {
-  const startedAtMs = input.startedAtMs ?? Date.now();
+  const now = input.nowMs ?? Date.now;
+  const startedAtMs = input.startedAtMs ?? now();
   const deadlineMs = startedAtMs + (input.budgetMs ?? DISCOVERY_VERDICTS_CRON_BUDGET_MS);
   const store = input.store ?? getDiscoveryVerdictsStore();
   const checker = input.checkRows ?? checkFindRows;
 
   let entries: DiscoveryColumnEntry[];
   try {
-    const snapshot = await getDeliveryFeedSnapshotCached(input.db);
+    const snapshot = input.loadSnapshot ? await input.loadSnapshot() : await getDeliveryFeedSnapshotCached(input.db);
     const column = await buildDiscoveryResourcesColumnEntries(
       {
         db: input.db,
         loadSnapshot: async () => snapshot,
+        readCatalog: input.readCatalog,
+        readFindStats: input.readFindStats,
       },
       snapshot,
     );
@@ -93,16 +99,17 @@ export async function runDiscoveryVerdictsCron(input: DiscoveryVerdictsCronInput
     throw e;
   }
 
-  const verdicts = await checkColumnVerdicts(entries, checker, deadlineMs);
-  if (!verdicts) {
+  const verdicts = await checkColumnVerdicts(entries, checker, deadlineMs, now);
+  if (!verdicts || now() > deadlineMs) {
     return { ok: false, error: "incomplete_or_timeout" };
   }
 
   const value: DiscoveryVerdictsValue = {
     v: DISCOVERY_VERDICTS_VERSION,
-    as_of: new Date().toISOString(),
+    as_of: new Date(now()).toISOString(),
     verdicts,
   };
-  await store.write(value);
-  return { ok: true, endpoints: entries.length, as_of: value.as_of };
+  // 同じ 1 時間の 2 度目は、先に書いた値が残る。返すのは残っている値の時刻。
+  const kept = await store.write(value);
+  return { ok: true, endpoints: Object.keys(kept.verdicts).length, as_of: kept.as_of };
 }
