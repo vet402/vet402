@@ -75,6 +75,13 @@ export type DeliveryResultsPayload = {
   below_threshold_note: string;
 };
 
+/** 公開の JSON にだけ足す欄。使う人が、出典つきで再配布してよいと読めるようにする（2026-12-31）。 */
+export const DELIVERY_RESULTS_LICENSE = {
+  license: "CC-BY-4.0",
+  license_url: "https://creativecommons.org/licenses/by/4.0/",
+  cite: "vet402, https://vet402.com/delivery/results",
+} as const;
+
 export type DeliveryResults = DeliveryResultsPayload & { period: DeliveryResultsPeriod };
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
@@ -289,9 +296,9 @@ export async function readDeliveryResults(db: Db | null = getDb(), now: Date = n
 }
 
 /** 頁・Markdown・試験用。JSON ルートは period を落とした形でもよいが、頁では period を使う。 */
-export function deliveryResultsApiBody(data: DeliveryResults): DeliveryResultsPayload {
+export function deliveryResultsApiBody(data: DeliveryResults): DeliveryResultsPayload & typeof DELIVERY_RESULTS_LICENSE {
   const { period: _p, ...body } = data;
-  return body;
+  return { ...body, ...DELIVERY_RESULTS_LICENSE };
 }
 
 export function formatDeliveryRatePct(n: number | null): string {

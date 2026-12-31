@@ -80,7 +80,19 @@
         "summary": "The same facts JSON, paid per call over x402 v2 in USDC on Base via CDP",
         "tags": [
           "RWA"
-        ]
+        ],
+        "x-payment-info": {
+          "price": {
+            "amount": "0.01",
+            "currency": "USD",
+            "mode": "fixed"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        }
       }
     }
   },
