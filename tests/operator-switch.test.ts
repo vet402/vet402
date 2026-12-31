@@ -1,4 +1,4 @@
-// 登記前は今の公開文言のまま（2026-12-31 に、支払いの設定6通りで main の描画と全文一致を確かめた）。登記後は operator-legal-copy の注入で切り替えを試験する。
+// 登記前は、英語の /legal/notice の4文の主語を vet402 に変えた所だけが main と違う（その変更の前に、支払いの設定6通りで main の描画と全文一致を確かめた）。登記後は operator-legal-copy の注入で切り替えを試験する。
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "next/dist/server/node-environment-baseline";
