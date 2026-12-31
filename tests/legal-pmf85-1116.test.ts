@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { operatorTermsRevision } from "@/lib/operator-legal-copy";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const squash = (s: string) => s.replace(/\s+/g, " ");
@@ -103,22 +104,28 @@ test("terms and privacy: revision and last-updated dates match the November 2026
     LEGAL_TERMS_PRIVACY_DISPLAY,
     LEGAL_PRIVACY_DISPLAY,
   } = await import("@/lib/legal/document-dates");
-  for (const [f, display, dateConst, expected] of [
-    ["src/app/legal/terms/page.tsx", LEGAL_TERMS_PRIVACY_DISPLAY, "LEGAL_TERMS_PRIVACY_DISPLAY", legalDay()],
-    ["src/app/legal/privacy/page.tsx", LEGAL_PRIVACY_DISPLAY, "LEGAL_PRIVACY_DISPLAY", legalDay()],
-  ] as const) {
-    const src = read(f);
-    assert.match(src, new RegExp(`\\{${dateConst}\\}`));
-    assert.equal(display, expected);
-    for (const stale of [
-      "September 29, 2026",
-      "November 2, 2026",
-      "November 9, 2026",
-      "September 2026",
-      "October 2026",
-    ]) {
-      assert.doesNotMatch(src, new RegExp(stale.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-    }
+  const operatorCopy = read("src/lib/operator-legal-copy.ts");
+  const staleDates = [
+    "September 29, 2026",
+    "November 2, 2026",
+    "November 9, 2026",
+    "September 2026",
+    "October 2026",
+  ] as const;
+  const termsSrc = read("src/app/legal/terms/page.tsx");
+  assert.match(termsSrc, /operatorTermsRevision\(operatorCtx\)/);
+  assert.equal(operatorTermsRevision(), LEGAL_TERMS_PRIVACY_DISPLAY);
+  assert.equal(LEGAL_TERMS_PRIVACY_DISPLAY, legalDay());
+  for (const stale of staleDates) {
+    const esc = stale.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    assert.doesNotMatch(termsSrc, new RegExp(esc));
+    assert.doesNotMatch(operatorCopy, new RegExp(esc));
+  }
+  const privacySrc = read("src/app/legal/privacy/page.tsx");
+  assert.match(privacySrc, /\{LEGAL_PRIVACY_DISPLAY\}/);
+  assert.equal(LEGAL_PRIVACY_DISPLAY, legalDay());
+  for (const stale of staleDates) {
+    assert.doesNotMatch(privacySrc, new RegExp(stale.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
 });
 

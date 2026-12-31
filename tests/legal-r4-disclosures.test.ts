@@ -23,26 +23,42 @@ import { LEGAL_PRIVACY_DISPLAY, LEGAL_PRIVACY_LAST_MODIFIED, LEGAL_REVISION_DAY 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const squash = (s: string) => s.replace(/\s+/g, " ");
 
+const NOTICE_PAGE = "src/app/legal/notice/page.tsx";
+const DISCLOSURE_SRC = "src/components/legal/CommercialTransactionsDisclosure.tsx";
+const OPERATOR_LEGAL_COPY_SRC = "src/lib/operator-legal-copy.ts";
+
+/** 2026-12-31: 特商法の表記・運営者行は CommercialTransactionsDisclosure と operator-legal-copy へ移った。 */
+function stripSrcComments(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+}
+
+function noticeDisclosureCorpus(): string {
+  return squash(
+    stripSrcComments(read(NOTICE_PAGE)) + read(DISCLOSURE_SRC) + read(OPERATOR_LEGAL_COPY_SRC),
+  );
+}
+
 test("notice: carries the Specified Commercial Transactions disclosure and no longer says it does not apply", () => {
-  const notice = squash(read("src/app/legal/notice/page.tsx"));
-  assert.match(notice, /Disclosure under Japan&apos;s Act on Specified Commercial Transactions/);
+  const notice = noticeDisclosureCorpus();
+  const disclosure = read(DISCLOSURE_SRC);
+  assert.match(notice, /Disclosure under Japan's Act on Specified Commercial Transactions/);
   assert.match(notice, /id="commercial-transactions"/);
   assert.match(notice, /proviso to Article 11 of the Act/);
   assert.doesNotMatch(notice, /do not currently apply/);
   assert.doesNotMatch(notice, /good faith/);
-  for (const label of [
-    "Seller",
-    "Contact",
-    "Price",
-    "Other charges",
-    "Payment method",
-    "When you pay",
-    "When the service is provided",
-    "Cancellation",
-    "Refunds",
-    "Operating environment",
+  for (const row of [
+    'seller: "Seller"',
+    'contact: "Contact"',
+    'price: "Price"',
+    'other: "Other charges"',
+    'payMethod: "Payment method"',
+    'whenPay: "When you pay"',
+    'whenProvided: "When the service is provided"',
+    'cancel: "Cancellation"',
+    'refunds: "Refunds"',
+    'env: "Operating environment"',
   ]) {
-    assert.ok(notice.includes(`>${label}</dt>`), `disclosure row missing: ${label}`);
+    assert.match(disclosure, new RegExp(row.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `disclosure row missing: ${row}`);
   }
   // 価格は BILLING_PLANS から描画する（手書きの数字を置かない）。
   assert.match(notice, /BILLING_PLANS\[id\]/);

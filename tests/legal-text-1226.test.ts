@@ -12,6 +12,10 @@ import { LEGAL_TEXT_INTEGRITY_NO_PAID_RESULTS_EFFECTIVE_MS } from "@/lib/legal/d
 const AFTER_LEGAL_TEXT = new Date(LEGAL_TEXT_INTEGRITY_NO_PAID_RESULTS_EFFECTIVE_MS);
 import { FAQS } from "@/components/site/faq-data";
 import { SUPPORT_EMAIL } from "@/lib/support";
+import { CommercialTransactionsDisclosure } from "@/components/legal/CommercialTransactionsDisclosure";
+import { prepaidConfigured } from "@/lib/billing/plans";
+import { keylessDailyEnabled } from "@/lib/keyless-daily/config";
+import { paidCheckRails } from "@/lib/paid-check/config";
 
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -98,7 +102,28 @@ const SURFACES: { label: string; haystack: () => string | Promise<string> }[] = 
         .join(" "),
   },
   { label: "partners", haystack: () => read("src/app/partners/page.tsx") },
-  { label: "notice", haystack: () => stripTags(read("src/app/legal/notice/page.tsx")) },
+  {
+    label: "notice",
+    // 特商法の英文は CommercialTransactionsDisclosure にあり、同ファイルに JA 定数が共存するため公開の英文は描画結果だけを見る。
+    haystack: () => {
+      const rails = paidCheckRails();
+      const baseOverage = rails.base !== null;
+      const solanaOverage = rails.solana !== null;
+      const overageOffered = keylessDailyEnabled() && (baseOverage || solanaOverage);
+      return stripTags(
+        renderToStaticMarkup(
+          CommercialTransactionsDisclosure({
+            locale: "en",
+            prepaidEnabled: prepaidConfigured(),
+            overageOffered,
+            baseOverage,
+            solanaOverage,
+            rails,
+          }),
+        ),
+      );
+    },
+  },
   { label: "terms", haystack: () => stripTags(read("src/app/legal/terms/page.tsx")) },
   { label: "privacy", haystack: () => stripTags(read("src/app/legal/privacy/page.tsx")) },
   {

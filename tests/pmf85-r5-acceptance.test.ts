@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { operatorNoticeRevision } from "@/lib/operator-legal-copy";
 import { beforePaySnippets } from "@/lib/find/snippets";
 import {
   CONNECT_KEYLESS_CHECK_CURL,
@@ -115,10 +116,11 @@ test("F: seven-day roll-up matches the daily table sums for the same UTC window"
 test("G: /legal/notice revision and last updated use LEGAL_NOTICE_DISPLAY", async () => {
   const { LEGAL_NOTICE_DISPLAY, LEGAL_NOTICE_LAST_MODIFIED, LEGAL_REVISION_DAY } = await import("@/lib/legal/document-dates");
   const notice = read("src/app/legal/notice/page.tsx");
-  assert.match(notice, /LEGAL_NOTICE_DISPLAY/);
-  assert.match(notice, new RegExp(`Last updated: \\{LEGAL_NOTICE_DISPLAY\\}`));
+  assert.match(notice, /operatorNoticeRevision\(operatorCtx\)/);
+  assert.match(notice, /Last updated: \{operatorNoticeRevision\(operatorCtx\)\}/);
   assert.doesNotMatch(notice, /Last updated: November 8, 2026/);
-  assert.match(notice, /<span>\{LEGAL_NOTICE_DISPLAY\}<\/span>/);
+  assert.match(notice, /<span className="text-signal">\{operatorNoticeRevision\(operatorCtx\)\}<\/span>/);
   assert.equal(LEGAL_NOTICE_LAST_MODIFIED, LEGAL_REVISION_DAY);
+  assert.equal(operatorNoticeRevision(), LEGAL_NOTICE_DISPLAY);
   assert.equal(LEGAL_NOTICE_DISPLAY, legalDay()); // 2026-12-27: 売り手プランと Pro（USDC）の払い方・提供の時期・返金を足した
 });

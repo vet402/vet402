@@ -20,6 +20,8 @@ import { invalidPayeeAddressHtml } from "@/lib/payee/invalid-address-page";
 const FROZEN_PAPER_FRAME_PAGES = new Set([
   "src/app/tokyo/page.tsx",
   "src/app/ethonline/page.tsx",
+  // 2026-12-31: 登記後だけ出る /ja/legal/notice は英語の /legal/notice と同じ rfc-doc 枠を使う。
+  "src/app/ja/legal/notice/page.tsx",
 ]);
 
 const PAPER_MARKERS = [
