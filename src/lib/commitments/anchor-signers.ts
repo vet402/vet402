@@ -8,6 +8,11 @@ export type AnchorSignerRow = {
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+function isRealAnchorDay(day: string): boolean {
+  const t = Date.parse(`${day}T12:00:00Z`);
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === day;
+}
+
 function addDay(day: string): string {
   const t = Date.parse(`${day}T12:00:00Z`) + 86_400_000;
   return new Date(t).toISOString().slice(0, 10);
@@ -18,8 +23,12 @@ export function validateAnchorSigners(list: readonly AnchorSignerRow[]): void {
   for (let i = 0; i < list.length; i += 1) {
     const row = list[i]!;
     if (!/^0x[0-9a-fA-F]{40}$/.test(row.address)) throw new Error(`anchor signer ${i} address is invalid`);
-    if (row.firstDay !== null && !DAY_RE.test(row.firstDay)) throw new Error(`anchor signer ${i} firstDay is invalid`);
-    if (row.lastDay !== null && !DAY_RE.test(row.lastDay)) throw new Error(`anchor signer ${i} lastDay is invalid`);
+    if (row.firstDay !== null && (!DAY_RE.test(row.firstDay) || !isRealAnchorDay(row.firstDay))) {
+      throw new Error(`anchor signer ${i} firstDay is invalid`);
+    }
+    if (row.lastDay !== null && (!DAY_RE.test(row.lastDay) || !isRealAnchorDay(row.lastDay))) {
+      throw new Error(`anchor signer ${i} lastDay is invalid`);
+    }
     if (!Number.isInteger(row.fromNonce) || row.fromNonce < 0) throw new Error(`anchor signer ${i} fromNonce is invalid`);
     if (row.firstDay !== null && row.lastDay !== null && row.firstDay > row.lastDay) throw new Error(`anchor signer ${i} firstDay is after lastDay`);
     if (i > 0) {

@@ -1,3 +1,4 @@
+import { trackMkdtempChild } from "./mkdtemp-track-child.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import { countedEvmAccount, payFetch, paidPolicy, PAYEE, RESOURCE } from "../../
 
 const RPC_TEST = "https://rpc.test.invalid";
 
-const spendDir = mkdtempSync(join(tmpdir(), "mcp-open-recover-"));
+const spendDir = trackMkdtempChild(mkdtempSync(join(tmpdir(), "mcp-open-recover-")));
 const env = { [SPEND_DIR_ENV]: spendDir, [SPEND_RULES_ENV]: "off" };
 let firstFailed = false;
 try {

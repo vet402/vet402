@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // MCP stdio: after a full response, the same safe_pay request may pay again (design table row 1).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +17,7 @@ test.beforeEach(() => {
 });
 
 test("safe_pay stdio: same request after the first answer signs a second payment", async () => {
-  const home = mkdtempSync(join(tmpdir(), "ap-stdio-"));
+  const home = testMkdtemp("ap-stdio-");
   const journalDir = join(home, "payments");
   mkdirSync(journalDir, { recursive: true });
   const env = {

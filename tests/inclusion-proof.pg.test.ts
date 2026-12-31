@@ -12,9 +12,9 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { trackedMkdtempSync } from "./_vet402-tmp";
 import { promisify } from "node:util";
 import { NextRequest } from "next/server";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
@@ -193,7 +193,7 @@ if (!TEST_DB) {
     const keyArgs: string[] = [];
     if (pinned) {
       const { getResponseSigningJwks } = await import("@/lib/signing/response-signature");
-      const file = join(mkdtempSync(join(tmpdir(), "vt-proof-keys-")), "keys.json");
+      const file = join(trackedMkdtempSync("vt-proof-keys-"), "keys.json");
       writeFileSync(file, JSON.stringify(getResponseSigningJwks()));
       keyArgs.push("--trust-key-file", file);
     }
@@ -269,7 +269,7 @@ if (!TEST_DB) {
       const saved = (await (
         await oneGET(new NextRequest(`http://localhost/api/v1/receipts/${ids[0]}`), { params: Promise.resolve({ purchaseId: ids[0] }) })
       ).json()) as { current: { receipt: unknown; receipt_sha256: string } };
-      const copyFile = join(mkdtempSync(join(tmpdir(), "vt-proof-copy-")), "receipt.json");
+      const copyFile = join(trackedMkdtempSync("vt-proof-copy-"), "receipt.json");
       writeFileSync(copyFile, JSON.stringify(saved.current));
       const onchain = await cli(ids[0], base, [...refArgs, "--receipt-file", copyFile]);
       assert.equal(onchain.code, 0, onchain.out);
