@@ -130,11 +130,20 @@ if (!TEST_DB) {
 
   test("GET /discovery/resources answers 429 only after the per-minute limit", async () => {
     const get = () => GET(new NextRequest("http://localhost/discovery/resources?limit=1"));
-    // 分の境をまたぐと数え直しになるので、境まで 20 秒を切っていたら次の分を待つ。
-    const left = 60_000 - (Date.now() % 60_000);
-    if (left < 20_000) await new Promise((r) => setTimeout(r, left + 200));
-    for (let i = 0; i < DELIVERY_FEED_RATE_PER_MIN; i++) assert.equal((await get()).status, 200, `request ${i + 1}`);
-    const res = await get();
+    const minuteNow = () => Math.floor(Date.now() / 60_000);
+    const burst = async () => {
+      const minute = minuteNow();
+      for (let i = 0; i < DELIVERY_FEED_RATE_PER_MIN; i++) assert.equal((await get()).status, 200, `request ${i + 1}`);
+      return { res: await get(), sameMinute: minute === minuteNow() };
+    };
+    let got = await burst();
+    if (!got.sameMinute) {
+      // 分をまたぐと数え直しになる。その回は捨てて、次の分の頭からもう一度測る。
+      await new Promise((r) => setTimeout(r, 60_200 - (Date.now() % 60_000)));
+      got = await burst();
+    }
+    assert.ok(got.sameMinute);
+    const res = got.res;
     assert.equal(res.status, 429);
     assert.equal((await res.json()).error, "rate_limited");
     assert.equal(res.headers.get("cache-control"), "no-store");
