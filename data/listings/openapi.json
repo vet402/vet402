@@ -11372,6 +11372,151 @@
         ]
       }
     },
+    "/api/v1/delivery/results.json": {
+      "get": {
+        "description": "Key-less JSON summary of how often vet402 received content after paying x402 seller\nhosts. The window is the 30 UTC days ending at the most recent Monday 00:00 UTC\n(start inclusive, end exclusive), so the figures advance once a week. Hosts with\nfewer than 20 paid attempts in the window are summarized but not named in the table.\nHosts with 20 or more attempts and zero deliveries are counted but not named.\nSame population and delivery rules as GET /api/v1/observatory/state and the delivery\nfeed. 30 requests per minute per IP. Page mirror at /delivery/results.\n",
+        "operationId": "getDeliveryResults",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "below_threshold_note": {
+                      "type": "string"
+                    },
+                    "delivered": {
+                      "type": "integer"
+                    },
+                    "delivery_rate_pct": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "hosts": {
+                      "items": {
+                        "properties": {
+                          "chains": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "delivered": {
+                            "type": "integer"
+                          },
+                          "delivery_rate_pct": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "host": {
+                            "type": "string"
+                          },
+                          "paid_attempts": {
+                            "type": "integer"
+                          },
+                          "record_url": {
+                            "format": "uri",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "host",
+                          "paid_attempts",
+                          "delivered",
+                          "delivery_rate_pct",
+                          "chains",
+                          "record_url"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "hosts_below_threshold": {
+                      "properties": {
+                        "delivered": {
+                          "type": "integer"
+                        },
+                        "host_count": {
+                          "type": "integer"
+                        },
+                        "paid_attempts": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "host_count",
+                        "paid_attempts",
+                        "delivered"
+                      ],
+                      "type": "object"
+                    },
+                    "hosts_without_delivery_not_named": {
+                      "type": "integer"
+                    },
+                    "hosts_without_delivery_reason": {
+                      "type": "string"
+                    },
+                    "lead": {
+                      "type": "string"
+                    },
+                    "paid_attempts": {
+                      "type": "integer"
+                    },
+                    "period_end": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "period_start": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "rate_formula": {
+                      "type": "string"
+                    },
+                    "retrieved_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "seller_host_count": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "lead",
+                    "retrieved_at",
+                    "rate_formula",
+                    "period_start",
+                    "period_end",
+                    "paid_attempts",
+                    "delivered",
+                    "delivery_rate_pct",
+                    "seller_host_count",
+                    "hosts",
+                    "hosts_below_threshold",
+                    "hosts_without_delivery_not_named",
+                    "hosts_without_delivery_reason",
+                    "below_threshold_note"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Delivery results envelope"
+          },
+          "429": {
+            "description": "rate_limited"
+          },
+          "503": {
+            "description": "observatory_unavailable or temporarily_unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Delivery results by seller host for a fixed 30-day window (JSON)",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/delivery/sellers.json": {
       "get": {
         "description": "Key-less JSON feed of active listings with at least one signed purchase attempt in\nthe last 30 days. One row per URL, method and chain vet402 paid on in the window.\nRows sort by url, method and network ascending. Up to 2,000 rows per page; use\nnext_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license\nand rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose\n`network` is that paid chain), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,\n`operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short\nchecked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the\nvet402 repository, `listed_in` `operator`); each entry names its reason and date, and\nsellers cannot pay or ask to be added.\nAny other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.\nCDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.\n`last_delivered_tx_30d` on a row can name a purchase copied from the public delivery\nledger. `GET /api/v1/observatory/delivery.csv` leaves those purchases out, so a\ntransaction shown here can be missing there.\n",

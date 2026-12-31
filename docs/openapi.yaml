@@ -1949,6 +1949,79 @@ paths:
         "503":
           description: "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 2 MiB."
 
+  /api/v1/delivery/results.json:
+    get:
+      operationId: getDeliveryResults
+      tags: [Observatory]
+      summary: "Delivery results by seller host for a fixed 30-day window (JSON)"
+      description: |
+        Key-less JSON summary of how often vet402 received content after paying x402 seller
+        hosts. The window is the 30 UTC days ending at the most recent Monday 00:00 UTC
+        (start inclusive, end exclusive), so the figures advance once a week. Hosts with
+        fewer than 20 paid attempts in the window are summarized but not named in the table.
+        Hosts with 20 or more attempts and zero deliveries are counted but not named.
+        Same population and delivery rules as GET /api/v1/observatory/state and the delivery
+        feed. 30 requests per minute per IP. Page mirror at /delivery/results.
+      security: []
+      responses:
+        "200":
+          description: Delivery results envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - lead
+                  - retrieved_at
+                  - rate_formula
+                  - period_start
+                  - period_end
+                  - paid_attempts
+                  - delivered
+                  - delivery_rate_pct
+                  - seller_host_count
+                  - hosts
+                  - hosts_below_threshold
+                  - hosts_without_delivery_not_named
+                  - hosts_without_delivery_reason
+                  - below_threshold_note
+                properties:
+                  lead: { type: string }
+                  retrieved_at: { type: string, format: date-time }
+                  rate_formula: { type: string }
+                  period_start: { type: string, format: date-time }
+                  period_end: { type: string, format: date-time }
+                  paid_attempts: { type: integer }
+                  delivered: { type: integer }
+                  delivery_rate_pct: { type: number, nullable: true }
+                  seller_host_count: { type: integer }
+                  hosts:
+                    type: array
+                    items:
+                      type: object
+                      required: [host, paid_attempts, delivered, delivery_rate_pct, chains, record_url]
+                      properties:
+                        host: { type: string }
+                        paid_attempts: { type: integer }
+                        delivered: { type: integer }
+                        delivery_rate_pct: { type: number, nullable: true }
+                        chains: { type: array, items: { type: string } }
+                        record_url: { type: string, format: uri }
+                  hosts_below_threshold:
+                    type: object
+                    required: [host_count, paid_attempts, delivered]
+                    properties:
+                      host_count: { type: integer }
+                      paid_attempts: { type: integer }
+                      delivered: { type: integer }
+                  hosts_without_delivery_not_named: { type: integer }
+                  hosts_without_delivery_reason: { type: string }
+                  below_threshold_note: { type: string }
+        "429":
+          description: rate_limited
+        "503":
+          description: observatory_unavailable or temporarily_unavailable
+
   /api/v1/delivery/sellers.json:
     get:
       operationId: getDeliverySellersFeed

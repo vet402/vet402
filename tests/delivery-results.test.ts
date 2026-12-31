@@ -1,0 +1,144 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { DeliveryResultsBody } from "@/components/site/DeliveryResultsBody";
+import {
+  buildDeliveryResults,
+  deliveredPredicate,
+  deliveryResultsApiBody,
+  deliveryResultsHostAggregateSql,
+  deliveryResultsWindowClause,
+  formatDeliveryRatePct,
+  notDeliveryLedgerPurchaseSql,
+  publicPurchaseVisible,
+  readDeliveryResults,
+  renderDeliveryResultsMarkdown,
+} from "@/lib/delivery/delivery-results";
+import { deliveryResultsPeriod, utcMondayStart } from "@/lib/delivery/delivery-results-window";
+import {
+  DELIVERY_RESULTS_DESCRIPTION,
+  DELIVERY_RESULTS_LEAD,
+  DELIVERY_RESULTS_PATH,
+  DELIVERY_RESULTS_TITLE,
+  DELIVERY_RESULTS_UNREAD,
+} from "@/lib/delivery/delivery-results-copy";
+import { deliveredRates } from "@/lib/observatory/delivered-rates";
+
+const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
+
+const period = deliveryResultsPeriod(new Date("2026-12-31T12:00:00.000Z"));
+const sampleHosts = [
+  { host: "high.example", paid_attempts: 25, delivered: 20, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453"] },
+  { host: "low.example", paid_attempts: 20, delivered: 10, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453", "eip155:10"] },
+  { host: "zero.example", paid_attempts: 30, delivered: 0, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453"] },
+  { host: "small.example", paid_attempts: 19, delivered: 19, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453"] },
+];
+const overall = {
+  paid_attempts: 94,
+  delivered: 49,
+  result_unseen: 0,
+  inconclusive: 0,
+  awaiting_reread: 0,
+  seller_host_count: 4,
+  hosts_below: 1,
+  below_paid: 19,
+  below_delivered: 19,
+  zero_delivery_hosts: 1,
+};
+const record = buildDeliveryResults(overall, sampleHosts, "2026-12-31T12:00:00.000Z", period);
+const html = renderToStaticMarkup(createElement(DeliveryResultsBody, { data: record })).replaceAll("&#x27;", "'");
+const md = renderDeliveryResultsMarkdown(record);
+
+test("window ends on the most recent Monday 00:00 UTC and spans 30 days", () => {
+  assert.equal(period.periodEnd, "2026-12-28T00:00:00.000Z");
+  assert.equal(period.periodStart, "2026-11-28T00:00:00.000Z");
+  assert.equal(utcMondayStart(new Date("2026-12-28T00:00:00.000Z")).toISOString(), "2026-12-28T00:00:00.000Z");
+  const clause = deliveryResultsWindowClause(period);
+  assert.match(clause, />= '2026-11-28T00:00:00.000Z'/);
+  assert.match(clause, /< '2026-12-28T00:00:00.000Z'/);
+});
+
+test("page, Markdown and JSON carry the same numbers", () => {
+  const api = deliveryResultsApiBody(record);
+  assert.equal(api.paid_attempts, 94);
+  assert.equal(api.delivered, 49);
+  assert.equal(api.delivery_rate_pct, deliveredRates({ attempts: 94, delivered: 49, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 }).deliveredOfAttemptsPct);
+  assert.equal(api.hosts.length, 2);
+  assert.equal(api.hosts[0]!.host, "high.example");
+  assert.equal(api.hosts[1]!.host, "low.example");
+  assert.equal(api.hosts_without_delivery_not_named, 1);
+  assert.deepEqual(api.hosts_below_threshold, { host_count: 1, paid_attempts: 19, delivered: 19 });
+  for (const h of api.hosts) {
+    assert.ok(md.includes(`| ${h.host} | ${h.paid_attempts} | ${h.delivered} | ${formatDeliveryRatePct(h.delivery_rate_pct)}`));
+    assert.ok(html.includes(h.host));
+  }
+  assert.ok(!md.includes("zero.example"));
+  assert.ok(!html.includes("zero.example"));
+  assert.ok(!md.includes("small.example"));
+});
+
+test("the query uses the public population and delivery predicates", () => {
+  const q = new PgDialect().sqlToQuery(deliveryResultsHostAggregateSql(period)).sql;
+  assert.match(q, /pu\.blind_until IS NULL OR pu\.blind_until <= now\(\)/);
+  assert.match(q, /vet402_delivery_ledger/);
+  assert.ok(q.includes(deliveredPredicate("pu")));
+  assert.ok(q.includes(publicPurchaseVisible("pu")));
+  assert.ok(q.includes(notDeliveryLedgerPurchaseSql("pu")));
+});
+
+test("page, Markdown and API read through one cached function", () => {
+  for (const f of ["src/app/delivery/results/page.tsx", "src/app/delivery/results.md/route.ts"]) {
+    assert.match(read(f), /getDeliveryResultsCached\(\)/, f);
+  }
+  assert.match(read("src/lib/observatory/cached-reads.ts"), /readDeliveryResults/);
+  assert.match(read("src/app/api/v1/delivery/results.json/route.ts"), /deliveryResultsApiBody\(await readDeliveryResults\(\)\)/);
+});
+
+test("public words: no we, em dash, semicolon, ', not ', guarantee, insurance or only/every/always/never/daily/all as absolutes", () => {
+  const text = [
+    md,
+    html
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&[#\w]+;/g, " "),
+    DELIVERY_RESULTS_LEAD,
+    DELIVERY_RESULTS_DESCRIPTION,
+    DELIVERY_RESULTS_TITLE,
+    DELIVERY_RESULTS_UNREAD,
+    record.below_threshold_note,
+    record.hosts_without_delivery_reason,
+  ].join("\n");
+  assert.doesNotMatch(text, /\b(we|our|us|guarantee\w*|insurance)\b|—|;|, not /i);
+  assert.doesNotMatch(text, /\b(only|every|always|never|daily)\b/i);
+  assert.doesNotMatch(text, /\ball\b/i);
+});
+
+test("GET /api/v1/delivery/results.json without a database is 503 with no numbers", async () => {
+  const saved = process.env.DATABASE_URL;
+  delete process.env.DATABASE_URL;
+  try {
+    const { NextRequest } = await import("next/server");
+    const { GET } = await import("@/app/api/v1/delivery/results.json/route");
+    const res = await GET(new NextRequest("http://localhost/api/v1/delivery/results.json"));
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { error: "observatory_unavailable" });
+  } finally {
+    if (saved !== undefined) process.env.DATABASE_URL = saved;
+  }
+});
+
+test("no database: read throws and Markdown shows no digit", async () => {
+  await assert.rejects(readDeliveryResults(null), /not configured/);
+  const unread = renderDeliveryResultsMarkdown(null).replace(/https?:\/\/\S+/g, "").replaceAll("vet402", "").replaceAll("x402", "");
+  assert.doesNotMatch(unread, /\d/);
+});
+
+test("surface links include the page and API next to the delivery feed", () => {
+  assert.ok(read("src/app/sitemap.ts").includes("/delivery/results`"));
+  for (const u of [DELIVERY_RESULTS_PATH, `${DELIVERY_RESULTS_PATH}.md`, "/api/v1/delivery/results.json"]) {
+    assert.ok(read("public/llms.txt").includes(u), u);
+  }
+});
