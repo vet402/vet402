@@ -41,7 +41,7 @@ This will:
 Dry run. Nothing was written.
 ```
 
-Captured 2026-12-31 UTC. Run it without `--dry-run` to create the wallet. It asks before it writes anything. Add `--per-payment 0.20 --per-day 1` to set your own limits. The limits apply to the vet402 payment tools. Another program running as you can still read the key, so keep only a small amount in this wallet.
+Captured 2026-12-31 UTC. Run it without `--dry-run` to create the wallet. It asks before it writes anything. Add `--per-payment 0.20 --per-day 1` to set your own limits. The limits apply to the vet402 payment tools. Another program running as you can still read the key, so keep a small amount in this wallet.
 
 ### How do I find an x402 API that has delivered?
 
