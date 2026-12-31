@@ -46,3 +46,8 @@ test("double-encoded check url answers invalid_url, do_not_pay, and a once-encod
   // Other bad values keep the usual refusal.
   for (const bad of ["news", "http%3A%2F%2Fnews.halowerk.com", "%E0%A4%A"]) assert.equal(doubleEncodedUrlCheck(bad, null), null, bad);
 });
+
+test("a url encoded once does not get the encoded-twice answer", async () => {
+  assert.equal(doubleEncodedUrlCheck("https://news.halowerk.com/news", null), null);
+  assert.equal(doubleEncodedUrlCheck("https://news.halowerk.com/a%2Fb?q=https%3A%2F%2Fx.example", null), null);
+});

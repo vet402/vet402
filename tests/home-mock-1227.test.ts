@@ -850,6 +850,27 @@ test("when the second seller cannot be read, the first answer stays on screen", 
   );
 });
 
+test("a modifier click keeps the job link, and a plain click searches on the page", async () => {
+  await withApi(
+    async () => Response.json({ alternatives: [] }),
+    async (seen) => {
+      const m = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: LATEST }));
+      const click = async (init: MouseEventInit) => {
+        const e = new m.box.ownerDocument.defaultView!.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init });
+        // jsdom has no navigation, so the page never leaves here.
+        await React.act(async () => { jobLinkOf(m.box, "news").dispatchEvent(e); });
+        await settle();
+        return e.defaultPrevented;
+      };
+      assert.equal(await click({ metaKey: true }), false);
+      assert.equal(seen.length, 0);
+      assert.equal(await click({}), true);
+      assert.equal(seen.length, 1);
+      await m.done();
+    },
+  );
+});
+
 test("pressing the same example twice asks once", async () => {
   await withApi(
     async () => { await new Promise((r) => setTimeout(r, 20)); return Response.json({ alternatives: [] }); },
