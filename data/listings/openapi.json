@@ -24775,7 +24775,7 @@
     },
     "/discovery/resources": {
       "get": {
-        "description": "x402 Bazaar-compatible resource list. Rows use the same eligibility as\n`GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then\nmapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as\n`GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`\n(1 to 100, default 100; values above 100 are clamped to 100) and `offset`. Key-less.\nSame per-IP rate limit as the delivery feed (30 per minute). Unknown query names are ignored (`ignored_query`).\nEntries follow a catalog snapshot: read each seller's live 402 before you pay.\n`pagination.total` counts listings after query filters and before BLOCK verdicts are\napplied. BLOCK rows are dropped from `items` only. `pagination.limit` is the clamped\nrequest limit, except when the JSON body would exceed 2 MiB: trailing listings are\nomitted and `pagination.limit` becomes the number of column entries consumed, through\nthe last returned entry. Advance `offset` by the response `pagination.limit`. That\nwalk does not overlap and does not skip. Advancing by a `limit` you sent that is\ngreater than `pagination.limit` (for example 1000) skips listings. If you advance\n`offset` by the number of returned `items` (AgentKit `fetchAllDiscoveryResources`),\nyou may see the same listing at the start of the next page once for each BLOCK that\nwas omitted. A page whose listings are all BLOCK returns 200 with `items: []`, and a\nclient that stops on an empty page stops there. When the body is shortened for size,\n`partialResults` is true. One listing that alone exceeds 2 MiB returns 503\n`response_too_large`.\n",
+        "description": "x402 Bazaar-compatible resource list. Rows use the same eligibility as\n`GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then\nmapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as\n`GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`\nand `offset`. When precomputed verdicts are fresh (see `verdicts_as_of`), `limit` is 1\nto 1000 (default 100). Without them, `limit` is 1 to 100 (default 100; values above\n100 clamp). Key-less. Same per-IP rate limit as the delivery feed (30 per minute).\nUnknown query names are ignored (`ignored_query`). Entries follow a catalog snapshot:\nread each seller's live 402 before you pay.\n`metadata.description` repeats `description`, because AgentKit 0.10.4 reads it there.\nWhen `verdicts_as_of` is present, BLOCK listings and listings not yet in the precomputed\nverdict set are removed before filters and pagination, so `pagination.total` matches\nrows you can walk without gaps (except the last page may be short). `extensions.vet402.recommendation`\ncomes from those verdicts. With a `network` query filter, BLOCK rows are still removed\nbut `recommendation` is omitted (verdicts are for the whole listing, not one chain).\nWithout `verdicts_as_of`, behavior matches the previous release: `pagination.total`\ncounts listings after query filters and before BLOCK verdicts are applied. BLOCK rows are\ndropped from `items` only, which can make AgentKit-style paging (`offset += items.length`)\nstop early or repeat rows. `pagination.limit` is the clamped request limit, except when\nthe JSON body would exceed 4 MB: trailing listings are omitted and\n`pagination.limit` becomes the number of column entries consumed, through the last\nreturned entry. Advance `offset` by the response `pagination.limit` to walk without\noverlap. When the body is shortened for size, `partialResults` is true. One listing that\nalone exceeds 4 MB returns 503 `response_too_large`.\n",
         "operationId": "bazaarDiscoveryListResources",
         "parameters": [
           {
@@ -24817,6 +24817,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
+              "maximum": 1000,
               "minimum": 1,
               "type": "integer"
             }
@@ -24832,13 +24833,13 @@
         ],
         "responses": {
           "200": {
-            "description": "DiscoveryResourcesResponse"
+            "description": "DiscoveryResourcesResponse (optional `verdicts_as_of` ISO timestamp when precomputed verdicts are used)"
           },
           "400": {
             "description": "invalid_query or invalid_network"
           },
           "503": {
-            "description": "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 2 MiB."
+            "description": "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 4 MB."
           }
         },
         "security": [],
