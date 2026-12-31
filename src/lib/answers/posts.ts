@@ -1,7 +1,7 @@
 // ============================================================
 // 表とコードの載る記事の、一覧・検索・構造化データに使う欄。本文は before-paying.ts・paid-no-response.ts・which-work.ts・settle-watch.ts・histor.ts。
 // 入口: ANSWER_POSTS、ANSWER_PATHS、BEFORE_PAYING_SLUG、PAID_NO_RESPONSE_SLUG、WHICH_WORK_SLUG、SETTLE_WATCH_SLUG、HISTOR_SLUG。
-// 測った数字はここに書かない（一覧と RSS は DB を読まない）。公開の日は PUBLISHED の 1 か所。
+// 測った数字はここに書かない（一覧と RSS は DB を読まない）。公開の日は PUBLISHED（別の日に出した記事は、その記事の行）。
 // ============================================================
 import type { BlogPost } from "@/lib/blog";
 import { SETTLE_WATCH_SAMPLE } from "./samples";
@@ -12,7 +12,7 @@ export const WHICH_WORK_SLUG = "which-x402-apis-actually-work";
 export const SETTLE_WATCH_SLUG = "settle-watch-delivery";
 export const HISTOR_SLUG = "histor-mcp-tool-changes";
 
-/** 公開の日（UTC の日付）。変える所はここだけ。 */
+/** 最初の 3 本の公開の日（UTC の日付）。 */
 const PUBLISHED = "2026-12-29";
 /** 払う前の記事を書き直した日。 */
 const BEFORE_PAYING_UPDATED = "2026-12-30";

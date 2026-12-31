@@ -3380,12 +3380,12 @@ claims:
     check: null
     why_unverifiable: "読む人への指示で、vet402 の主張ではない。scripts/settle-watch-refresh.ts が同じ読み方で全部の行を読み、total_rows と合わなければ止まる"
     verified_at: 2026-12-30
-  - id: histor_post_four_purchases
+  - id: histor_post_three_purchases
     surface: src/lib/answers/histor.ts
     quote: "All three settled on Base, and all three returned an answer."
     means: "histor-check の購入 3 件（2026-10-24・10-30・11-06 UTC）が Base で決済され、中身が返った。過去の決まった 3 件の話で、今後の約束ではない"
     check: null
-    why_unverifiable: "日付の決まった過去の購入で、記録の頁 /observatory/e/9b20da03-8a1d-4d72-905a-2ae5bd9b54c4 に 1 件ずつ出る。2027-01-01 に台帳を読み、3 件とも settled を確かめた"
+    why_unverifiable: "日付の決まった過去の購入で、記録の頁 /observatory/e/9b20da03-8a1d-4d72-905a-2ae5bd9b54c4 に 1 件ずつ出る。2027-01-01 に台帳を読み、3 件とも settled、支払いを付けた呼び出しの答えが HTTP 200 だったことを確かめた"
     verified_at: 2027-01-01
   - id: histor_post_eight_transfers
     surface: src/lib/answers/histor.ts
