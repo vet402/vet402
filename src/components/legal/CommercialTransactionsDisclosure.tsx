@@ -318,7 +318,7 @@ export function CommercialTransactionsDisclosure(props: {
           <dd className="mt-1">
             {isJa
               ? JA.whenProvided
-              : "The paid monthly quota applies to your account as soon as Stripe tells us the payment succeeded. The Billing page shows the new plan once that notice arrives."}
+              : "The paid monthly quota applies to your account as soon as Stripe reports that the payment succeeded. The Billing page shows the new plan once that notice arrives."}
           </dd>
         </div>
         <div>
@@ -358,7 +358,7 @@ export function CommercialTransactionsDisclosure(props: {
               </>
             ) : (
               <>
-                The service is digital and is provided as soon as payment succeeds, so we do not refund unused lookups or unused time on a cancelled period, except where the law requires a refund. Details are in{" "}
+                The service is digital and is provided as soon as payment succeeds, so vet402 does not refund unused lookups or unused time on a cancelled period, except where the law requires a refund. Details are in{" "}
                 <a className="doc-link" href="/legal/terms#paid-subscriptions">
                   section 16 of the Terms
                 </a>
@@ -419,7 +419,7 @@ export function CommercialTransactionsDisclosure(props: {
                       const pack = PREPAID_PACKS[id];
                       return (
                         <li key={id}>
-                          {prepaidPackPriceLabel(id)} (US${pack.usd}): {pack.credits.toLocaleString(planLocale)} lookups, valid{" "}
+                          {prepaidPackPriceLabel(id)} ({usdPrice(pack.usd)}): {pack.credits.toLocaleString(planLocale)} lookups, valid{" "}
                           {pack.validityDays} days from purchase
                         </li>
                       );

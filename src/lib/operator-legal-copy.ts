@@ -89,9 +89,9 @@ export function operatorSellerLineJa(override?: OperatorLegalContext): string {
 }
 
 const ART11_EN =
-  "We will provide these without delay on request (proviso to Article 11 of the Act). Ask by email at";
+  "vet402 provides these without delay on request (proviso to Article 11 of the Act). Ask by email at";
 const ART11_TAIL_EN =
-  "and we reply by email. No reason for the request is needed.";
+  "and the answer comes by email. No reason for the request is needed.";
 
 const ART11_JA =
   "請求があれば遅滞なく開示します（特定商取引法第11条のただし書き）。メールは";
