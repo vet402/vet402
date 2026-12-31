@@ -286,11 +286,13 @@ if (!TEST_DB) {
       });
     }
     const ids: string[] = [];
+    let pages = 0;
     let url: string | null = "https://vet402.com/api/v1/observatory/delivery-feed?limit=7";
     for (let page = 0; page < 10 && url; page++) {
       const res = await GET(
         new NextRequest(url, { headers: { "x-forwarded-for": `198.18.34.${page + 1}` } }),
       );
+      pages += 1;
       assert.equal(res.status, 200, `page ${page}`);
       const j = (await res.json()) as {
         items: { purchase_id: string }[];
@@ -310,6 +312,7 @@ if (!TEST_DB) {
       url = j.next_url;
     }
     assert.equal(ids.length, 25);
+    assert.equal(pages, 4, "25 rows at 7 a page");
   });
 
   test("delivery-feed: 壊れたカーソルは 400", async () => {

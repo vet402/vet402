@@ -10,7 +10,34 @@
 ## 鍵の宣言（`security` を書いていない操作は全体の既定 = 鍵が要る）
 
 route の実装と突き合わせた。鍵を読まないのに既定に頼っていたのは3つで、`security: []` を足した: `mandate/verify`・`parent-order-ref/verify`・`verify-agreed-terms`（どれも `publicRateLimit` だけ）。
-残りは `authenticateApiRequest` か `authorizeApiRequest` を呼ぶので既定のまま: agents score・history、wallets score、payees score・history-flags・verdict-fast、scores/batch、payments/x402、events outcome、webhooks、watchlist、graph/payto、observatory/watch。`billing/pro/usdc` は `src/lib/billing/pro-usdc-handler.ts` の中で鍵を読む。
+残りは鍵を読むので既定のまま。同じ宣言を操作ごとに書き足しても、x402scan の検査器（@agentcash/discovery 1.7.5）の警告は変わらなかった（HTTP の bearer を読まない）ので、書き足さない。
+
+| 方法 | 口 | 宣言 | 実装の行 |
+| --- | --- | --- | --- |
+| GET | `/api/v1/agents/{agentId}/score` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| GET | `/api/v1/wallets/{address}/score` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| GET | `/api/v1/payees/{address}/score` | 鍵が要る（既定） | `await authorizeApiRequest(request, 1)` |
+| POST | `/api/v1/scores/batch` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| POST | `/api/v1/payments/x402` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| GET | `/api/v1/agents/{agentId}/history` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| POST | `/api/v1/events/{trustEventId}/outcome` | 鍵が要る（既定） | `await authorizeApiRequest(request, 1)` |
+| GET | `/api/v1/webhooks` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| POST | `/api/v1/webhooks` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| DELETE | `/api/v1/webhooks/{id}` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| GET | `/api/v1/watchlist` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| POST | `/api/v1/watchlist` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| POST | `/api/v1/watchlist/sellers` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| DELETE | `/api/v1/watchlist/{id}` | 鍵が要る（既定） | `await authenticateApiRequest(request)` |
+| GET | `/api/v1/graph/payto/{address}` | 鍵が要る（既定） | `await authorizeApiRequest(request, 1)` |
+| POST | `/api/v1/mandate/verify` | 鍵なし（`security: []`） | `await publicRateLimit(request, "mandate-verify", RL_LIMIT, RL_WINDOW_MS)` |
+| POST | `/api/v1/parent-order-ref/verify` | 鍵なし（`security: []`） | `await publicRateLimit(request, "parent-order-ref-verify", RL_LIMIT, RL_WINDOW_MS)` |
+| POST | `/api/v1/verify-agreed-terms` | 鍵なし（`security: []`） | `await publicRateLimit(request, "verify-agreed-terms", RL_LIMIT, RL_WINDOW_MS)` |
+| GET | `/api/v1/payees/{address}/history-flags` | 鍵が要る（既定） | `await authorizeApiRequest(request, 1)` |
+| GET | `/api/v1/payees/{address}/verdict-fast` | 鍵が要る（既定） | `await authorizeApiRequest(request, 1)` |
+| GET | `/api/v1/observatory/watch` | 鍵が要る（既定） | `await authorizeApiRequest(request, 1)` |
+| POST | `/api/v1/observatory/watch` | 鍵が要る（既定） | `await authorizeApiRequest(request, 1)` |
+| DELETE | `/api/v1/observatory/watch` | 鍵が要る（既定） | `await authorizeApiRequest(request, 1)` |
+| POST | `/api/v1/billing/pro/usdc` | 鍵が要る（既定） | `await (deps.authenticate ?? authenticateApiRequest)(request)` |
 
 ## acquireExportSlot の分け方
 

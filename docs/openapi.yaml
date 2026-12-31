@@ -50,7 +50,7 @@ info:
     email: support@vet402.com
   x-guidance: >-
     GET https://vet402.com/api/v1/check?url=<seller URL> before paying.
-    Free search GET /api/v1/find?q=<job>. The same answers past the free daily calls, paid with x402 on Base:
+    Free search GET /api/v1/find?q=<job>. The same answers with no daily limit, paid with x402 on Base:
     /api/v1/paid/check and /api/v1/paid/find.
     Small schema https://vet402.com/openapi-core.json.
   license:
@@ -1648,9 +1648,13 @@ paths:
         returned. Any other query parameter, or a duplicate name, is 400
         `invalid_query`. A bad cursor is 400 `invalid_after`. A bad `limit` is
         400 `invalid_limit`. A bad `delivery` list is 400 `invalid_delivery`.
+        The 400 for another name says which one to use: `cursor`, `page_token`,
+        `starting_after` and `next` point to `after`, `page_size` and `per_page`
+        point to `limit`.
 
         The response body has `items` (objects whose keys are the delivery.csv
-        column names), `next`, `next_url` (or null), `retrievedAt`, `definitions`, and
+        column names), `next`, `next_url` (or null), `retrievedAt`, `definitions`
+        (the same text as the delivery.csv column notes), and
         `license` (`CC-BY-4.0`). IP-throttled to 30/min. The JSON pages run apart from the one-at-a-time CSV exports.
         Definitions:
         `https://vet402.com/observatory/methodology#delivery-values`.
@@ -4596,7 +4600,14 @@ paths:
           description: The find document (same shape as GET /api/v1/find). X-Payment-Status is settled when a payment was just taken, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). charged false when no seller matched and nothing was settled.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/FindDocument" }
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/FindDocument"
+                  - type: object
+                    properties:
+                      charged:
+                        type: boolean
+                        description: false when no seller matched and nothing was settled.
         "400":
           description: invalid_query or invalid_url. Nothing was settled.
         "401":
