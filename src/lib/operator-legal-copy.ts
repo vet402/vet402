@@ -48,6 +48,10 @@ const SOLE_PROP_TAX_TERMS_MIDDLE =
 const SOLE_PROP_TAX_PRICING_MIDDLE =
   "vet402 operates as a consumption-tax-exempt sole proprietorship in Japan and is not registered as a qualified invoice issuer.";
 
+function operatorUntilSentence(registeredOn: string): string {
+  return `Until ${registeredOn}, vet402 was operated by ${OPERATOR_FORMER_NAME_EN}, a sole proprietorship in Japan.`;
+}
+
 /** Lead sentence of "How vet402 is operated" (English), without the trailing product sentence. */
 export function operatorHowOperatedIntro(
   override?: OperatorLegalContext,
@@ -61,7 +65,7 @@ export function operatorHowOperatedIntro(
   if (locale === "ja") {
     return `vet402（旧称 Vouch）は ${OPERATOR_LEGAL_NAME_JA}（${OPERATOR_LEGAL_NAME_EN}）が開発・運営しています。${facts.registeredOn} までは、日本の個人事業である ${OPERATOR_FORMER_NAME_EN} が運営していました。製品名は 2026年8月に変わりました。`;
   }
-  return `vet402 (formerly known as Vouch) is developed and operated by ${OPERATOR_LEGAL_NAME_EN}（${OPERATOR_LEGAL_NAME_JA}）, a company established in Japan. Until ${facts.registeredOn}, vet402 was operated by ${OPERATOR_FORMER_NAME_EN}, a sole proprietorship in Japan. The product was renamed in August 2026.`;
+  return `vet402 (formerly known as Vouch) is developed and operated by ${OPERATOR_LEGAL_NAME_EN}（${OPERATOR_LEGAL_NAME_JA}）, a company established in Japan. ${operatorUntilSentence(facts.registeredOn!)} The product was renamed in August 2026.`;
 }
 
 /** Seller line under Japan's Act on Specified Commercial Transactions (English). */
@@ -197,5 +201,5 @@ export function operatorTransitionSentence(override?: OperatorLegalContext): str
   const { registered, facts } = resolveContext(override);
   assertOperatorRegistrationComplete(override);
   if (!registered) return null;
-  return `Until ${facts.registeredOn}, vet402 was operated by ${OPERATOR_FORMER_NAME_EN}, a sole proprietorship in Japan. vet402 is operated by ${OPERATOR_LEGAL_NAME_EN}（${OPERATOR_LEGAL_NAME_JA}）.`;
+  return `${operatorUntilSentence(facts.registeredOn!)} vet402 is operated by ${OPERATOR_LEGAL_NAME_EN}（${OPERATOR_LEGAL_NAME_JA}）.`;
 }

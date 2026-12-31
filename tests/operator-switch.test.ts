@@ -57,7 +57,6 @@ const ROUTE_FIXTURE_MAP: Record<string, string> = {
   "src-app-llms-full.txt-route.ts": "src/app/llms-full.txt/route.ts",
   "src-app-about-page.tsx": "src/app/about/page.tsx",
   "src-app-ja-page.tsx": "src/app/ja/page.tsx",
-  "src-app-security-page.tsx": "src/app/security/page.tsx",
 };
 
 function squash(html: string): string {
@@ -209,6 +208,42 @@ test("登記後: 英語と日本語のプラン価格の数値が同じ", async 
   assert.ok(ja.includes(overagePriceUsdcLabel()));
 });
 
+test("登記前: 鍵なし支払い方法に No card とカードはありませんがある", () => {
+  const rails = paidCheckRails();
+  const prepaidEnabled = prepaidConfigured();
+  const en = squash(
+    renderToStaticMarkup(
+      CommercialTransactionsDisclosure({
+        locale: "en",
+        prepaidEnabled,
+        overageOffered: true,
+        baseOverage: true,
+        solanaOverage: false,
+        rails,
+      }),
+    ),
+  );
+  const ja = squash(
+    renderToStaticMarkup(
+      CommercialTransactionsDisclosure({
+        locale: "ja",
+        prepaidEnabled,
+        overageOffered: true,
+        baseOverage: true,
+        solanaOverage: false,
+        rails,
+        showSectionHeading: false,
+      }),
+    ),
+  );
+  assert.ok(en.includes("Payment method.</strong> No card."));
+  assert.ok(
+    en.includes("No card. /api/v1/check takes USDC on Base (eip155:8453) over x402 only."),
+  );
+  assert.ok(ja.includes("カードはありません。"));
+  assert.ok(ja.includes("/api/v1/check は x402 で Base（eip155:8453）の USDC だけを受けます。"));
+});
+
 test("登記前: Legal Notice の特商法ブロックは origin/main 固定ハッシュと一致", async () => {
   const store = { forceStatic: true, route: "/legal/notice" } as unknown as Parameters<
     typeof workAsyncStorage.run
@@ -246,17 +281,47 @@ test("登記前: 触っていない route のソースは origin/main 固定フ�
   }
 });
 
-test("llms-full.txt は登記前でも operator 公開名のみ（origin/main の行パターン）", async () => {
+// Fixture operator-switch-llms-full-origin-main.txt: env -u DATABASE_URL npx tsx で GET /llms-full.txt の本文（登記前・この枝の描画）。
+test("llms-full.txt は日付と件数を除いた本文が固定の比べ物と一致", async () => {
   const res = await getLlmsFull(
     new Request("https://vet402.com/llms-full.txt") as import("next/server").NextRequest,
   );
   const body = await res.text();
-  assert.equal(readFileSync("src/app/llms-full.txt/route.ts", "utf8"), readOriginMainFixture("src-app-llms-full.txt-route.ts"));
+  const norm = (s: string) => s.replace(/\d{4}-\d{2}-\d{2}/g, "DATE").replace(/\b\d+\b/g, "N");
+  assert.equal(
+    readFileSync("src/app/llms-full.txt/route.ts", "utf8"),
+    readOriginMainFixture("src-app-llms-full.txt-route.ts"),
+  );
   assert.equal(body.includes("vet402 Inc"), false);
   assert.equal(body.includes("株式会社vet402"), false);
-  const withoutDates = body.replace(/\d{4}-\d{2}-\d{2}/g, "DATE").replace(/\b\d+\b/g, "N");
-  assert.ok(withoutDates.includes("operatorPublicNameEn") === false);
-  assert.ok(withoutDates.length > 500);
+  const expected = readFileSync(
+    `${ROOT}/tests/fixtures/operator-switch-llms-full-origin-main.txt`,
+    "utf8",
+  );
+  assert.equal(norm(body), norm(expected));
+});
+
+// Fixture operator-switch-terms-origin-main.html: env -u DATABASE_URL npx tsx で TermsPageContent() を squash した HTML（登記前・この枝の描画）。
+test("登記前: /legal/terms の描画は固定 HTML と一致し、移行文は出ない", async () => {
+  const store = { forceStatic: true, route: "/legal/terms" } as unknown as Parameters<
+    typeof workAsyncStorage.run
+  >[0];
+  const root = await workAsyncStorage.run(store, () => TermsPageContent());
+  const html = squash(renderToStaticMarkup(root));
+  const expected = squash(
+    readFileSync(`${ROOT}/tests/fixtures/operator-switch-terms-origin-main.html`, "utf8"),
+  );
+  assert.equal(html, expected);
+  assert.ok(html.includes(MAIN_TERMS_TAX.replaceAll("'", "&#x27;")));
+  assert.equal(html.includes("vet402 was operated by KIZUNA Creation"), false);
+  assert.equal(html.includes("vet402 Inc（株式会社vet402）"), false);
+});
+
+test("登記後の日本語の税は taxSentenceJa そのもの", () => {
+  assert.equal(
+    operatorNoticePriceTaxParagraph(SAMPLE_REGISTERED_OPERATOR_CTX, "ja"),
+    "表示価格は米ドルです。各請求期間に請求する額は、表示された全額です。表示された米ドル価格に消費税は含まれています。 適用される価格は、支払う時に Billing の頁に出ている価格です。",
+  );
 });
 
 test("登記後の notice 全文で KIZUNA と sole proprietorship は移行の1文だけ", async () => {
@@ -304,4 +369,7 @@ test("登記後の日本語特商法頁が描画できる", async () => {
   assert.match(html, /販売事業者/);
   assert.equal(html.includes('id="commercial-transactions"'), true);
   assert.equal(html.includes('sec-head">特定商取引法に基づく表記'), false);
+  assert.ok(html.includes("最終更新: 2026-12-31"));
+  assert.ok(html.includes("表示された米ドル価格に消費税は含まれています。"));
+  assert.equal(html.includes("日本の消費税はチェックアウトで上乗せしません"), false);
 });

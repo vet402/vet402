@@ -16,6 +16,7 @@
 | src/app/legal/terms/page.tsx | operatorTermsTaxParagraph の import | つないだ | operator-notation の既知の例外 |
 | src/components/site/PricingPageDetails.tsx | 税の文 | つないだ | operatorPricingTaxSentences |
 | src/components/legal/CommercialTransactionsDisclosure.tsx | Seller 行 | つないだ | operatorSellerLineEn / operatorSellerLineJa |
+| src/app/security/page.tsx | 法人ではない、という現在形 | つないだ | 登記後だけ会社名と roadmap の文言を切り替え |
 | docs/handoffs/changes/2026-12-26-operator-name.md | KIZUNA / sole proprietorship | 触らない | 歴史の事実 |
 | docs/handoffs/changes/2026-12-03-eval-d1-operator-notation.md | KIZUNA Creation | 触らない | 歴史の事実 |
 | docs/handoffs/CHANGELOG.md | KIZUNA Creation | 触らない | 歴史の事実 |

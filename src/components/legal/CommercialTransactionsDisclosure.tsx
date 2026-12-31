@@ -97,7 +97,7 @@ const JA = {
   paidSolanaClosed: "MPP での Solana の USDC 払いは、いま閉じています。",
   paidOverageNote:
     "無料枠を超えた鍵なしの check は別の購入で、払い方は下の専用の行にあります。",
-  keylessPayBase: "/api/v1/check は x402 で Base（eip155:8453）の USDC だけを受けます。",
+  keylessPayBase: `/api/v1/check は x402 で Base（${CHAIN}）の USDC だけを受けます。`,
   keylessPay429: "/api/v1/check は上限の先で 429 を返します（支払いはありません）。",
   keylessDecisionBoth: "x402 の Base の USDC、または MPP の Solana の USDC",
   keylessDecisionBase: "x402 の Base の USDC",
@@ -224,7 +224,7 @@ export function CommercialTransactionsDisclosure(props: {
         : baseOverage
           ? "USDC on Base over x402."
           : "USDC on Solana over MPP.";
-    return `${base} /api/v1/decision and /api/v1/resources/{id}/decision take ${decision} The /check page takes no payment.`;
+    return `No card. ${base} /api/v1/decision and /api/v1/resources/{id}/decision take ${decision} The /check page takes no payment.`;
   };
 
   const keylessPayMethodsJa = () => {
@@ -235,7 +235,7 @@ export function CommercialTransactionsDisclosure(props: {
         : baseOverage
           ? JA.keylessDecisionBase
           : JA.keylessDecisionSolana;
-    return `${base} /api/v1/decision と /api/v1/resources/{id}/decision は ${decision}。${JA.keylessCheckPage}`;
+    return `カードはありません。 ${base} /api/v1/decision と /api/v1/resources/{id}/decision は ${decision}。${JA.keylessCheckPage}`;
   };
 
   return (
@@ -565,7 +565,7 @@ export function CommercialTransactionsDisclosure(props: {
                 <strong>{JA.priorityPay(CHAIN)}</strong>
               ) : (
                 <>
-                  <strong>Payment method.</strong> USDC on Base (eip155:8453), paid over x402 (an EIP-3009 authorization that the payer signs, settled through the CDP x402 facilitator). No card. The payment is taken when vet402 settles the signed authorization, after the checks described in section 17 of the Terms.
+                  <strong>Payment method.</strong> USDC on Base ({CHAIN}), paid over x402 (an EIP-3009 authorization that the payer signs, settled through the CDP x402 facilitator). No card. The payment is taken when vet402 settles the signed authorization, after the checks described in section 17 of the Terms.
                 </>
               )}
             </p>
