@@ -222,6 +222,8 @@ async function runSellerRequestProbes(
           counts.failed++;
           continue;
         }
+        // 読み込みを待つ間に開始の締め切りを過ぎたら、新しい HTTP は始めない。
+        if (!canStartAnother()) return;
         const request = probeFn(target);
         const limited = await withTotalLimit(request, L0_PROBE_REQUEST_LIMIT_MS);
         if (limited === TOTAL_LIMIT_EXCEEDED) {

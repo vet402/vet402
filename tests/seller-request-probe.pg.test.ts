@@ -317,6 +317,41 @@ if (!TEST_DB) {
     assert.equal(hits, 0);
   });
 
+  test("loadTarget が開始打ち切りをまたいだら HTTP を始めない", async () => {
+    const { probeRecentSellerRequests, L1_PURCHASE_SELLER_PROBE_START_CUTOFF_MS } = await import("@/lib/observatory/seller-request-probe");
+    const { ensureSellerRetestEndpoint } = await import("@/lib/observatory/seller-retest");
+    const { SELLER_RETEST_TEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+    const req = SELLER_RETEST_TEST_REQUESTS[0]!;
+    const endpointId = await ensureSellerRetestEndpoint(db, req, PAYER);
+    await db.insert(schema.x402L1Purchases).values({
+      endpointId, status: "settled", payer: PAYER, network: chain, spentUnits: "5000", amountUnits: "5000",
+      attemptedAt: new Date(Date.now() - 60_000), rawResponseMeta: { sellerRequestId: req.id },
+    });
+    const started = Date.now();
+    let now = started;
+    let hits = 0;
+    const s = await probeRecentSellerRequests({
+      routeStartedAtMs: started,
+      nowMs: () => now,
+      loadProbeTarget: async () => {
+        now = started + L1_PURCHASE_SELLER_PROBE_START_CUTOFF_MS + 1_000;
+        return { endpointId, resourceUrl: "https://example.test/r", method: "GET" } as never;
+      },
+      resolveProbeTarget: async (_row, base) => base,
+      probe: async () => {
+        hits++;
+        return { verdict: "pass", latencyMs: 1, rawResponseMeta: {} } as never;
+      },
+    });
+    assert.equal(hits, 0);
+    assert.equal(s.probed, 0);
+  });
+
   test("測った後 l0_unverified_not_probed が判定から消える", async () => {
     const { probeRecentSellerRequests } = await import("@/lib/observatory/seller-request-probe");
     const { ensureSellerRetestEndpoint } = await import("@/lib/observatory/seller-retest");
