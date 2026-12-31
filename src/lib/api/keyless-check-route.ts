@@ -23,6 +23,16 @@ import type { CheckSellerDeps } from "@/lib/mcp/tools";
 import { warmResponseSigningKey } from "@/lib/signing/response-signature";
 import { decisionUsageChainOfFresh200, recordDecisionUsage } from "@/lib/api/decision-usage";
 import { hookUsageChainOf, hookUsageNetworkForCount, persistHookUsage } from "@/lib/api/hook-usage";
+import {
+  DECISION_LOG_CHAIN,
+  decisionLogCanonicalSellerUrl,
+  decisionLogFromFreshCheck200,
+  decisionLogPayTo,
+  decisionLogPayToFromPresignRequest,
+  decisionLogVerdict,
+  persistDecisionLog,
+  recordDecisionLog,
+} from "@/lib/api/decision-log";
 import { isNoVerdictAnswer } from "@/lib/api/no-verdict-answer";
 import { recordKeyedClientUsage, recordPaidClientUsage } from "@/lib/api/client-usage-keyed";
 import { keylessDailyHttpGate, manualListKeyIdOf, resolveApiKeyAttempt, type ApiKeyAttempt } from "@/lib/keyless-daily/gate";
@@ -266,6 +276,7 @@ export async function handleKeylessCheckRoute(
 
   const usage: { network?: string } = {};
   let hookCountNetwork = "";
+  let presignChallenge: unknown = null;
   if (tracksHookUsage) {
     const selectedNetwork = await presignSelectedNetworkForHookCount(request);
     hookCountNetwork = hookUsageNetworkForCount(selectedNetwork, new URL(request.url).searchParams.get("network"));
@@ -279,6 +290,10 @@ export async function handleKeylessCheckRoute(
     manualListSession,
     captureUsageNetwork: (network: string) => {
       usage.network = network;
+    },
+    // 判定の記録の受取先に使う。本文は handler が上限つきで1回だけ読むので、ここでは複製しない。
+    capturePresignChallenge: (challenge: unknown) => {
+      presignChallenge = challenge;
     },
   };
   // 鍵なしの /check だけ、本文に無料の鍵への道を入れる（handleCheck の署名の前）。presign と decision は変えない。
@@ -369,17 +384,46 @@ export async function handleKeylessCheckRoute(
             )
           : "";
       if (chain) recordDecisionUsage(apiKeyId, chain);
+      const replay = res.headers.get("Idempotent-Replay") === "true";
+      const logSpec = decisionLogFromFreshCheck200(parsedBody, usage.network, replay);
+      const sellerUrl = decisionLogCanonicalSellerUrl(parsedBody);
+      if (logSpec && sellerUrl) {
+        const entry = gateRoute === "rest:check" ? "check" : "decision";
+        recordDecisionLog({
+          apiKeyId,
+          sellerUrl,
+          entry,
+          ...logSpec,
+          payTo: decisionLogPayTo(parsedBody, undefined),
+        });
+      }
     }
   }
   if (tracksHookUsage && res.status === 200) {
     const bodyForHook = parsedBody;
     const networkForHook = hookCountNetwork;
+    const challengeForLog = presignChallenge;
+    const presignReplay = res.headers.get("Idempotent-Replay") === "true";
     runAfterResponse(async () => {
       try {
         const apiKeyId = await loadKeyId();
         if (!apiKeyId) return;
         const chain = hookUsageChainOf(200, bodyForHook, networkForHook);
         if (chain) await persistHookUsage(apiKeyId, chain);
+        if (!presignReplay && chain === DECISION_LOG_CHAIN) {
+          const verdict = decisionLogVerdict(bodyForHook);
+          const sellerUrl = decisionLogCanonicalSellerUrl(bodyForHook);
+          if (verdict && sellerUrl) {
+            await persistDecisionLog({
+              apiKeyId,
+              chain,
+              sellerUrl,
+              verdict,
+              entry: "presign",
+              payTo: decisionLogPayTo(bodyForHook, decisionLogPayToFromPresignRequest({ challenge: challengeForLog }, networkForHook)),
+            });
+          }
+        }
       } catch (error) {
         logAndSwallowSafe("presign.hook_usage.after_response")(error);
       }

@@ -18,6 +18,7 @@ const SELLER_PLAN_FOLLOWUPS = [
 ] as const;
 const PAYMENT_CORE = "scripts/sql/2026-12-11-payment-core.sql";
 const RELEASED_RESEND = "scripts/sql/2026-12-12-payment-core-released-resend.sql";
+const DECISION_LOG = "scripts/sql/2026-12-30-decision-log.sql";
 const SOLANA_DATA_FIX = "scripts/sql/2026-12-12-solana-late-settle-3a985482.sql";
 
 function psqlCommand(command: string) {
@@ -139,13 +140,21 @@ if (!TEST_DB) {
     assert.equal(text.includes(RELEASED_RESEND), false, text);
   });
 
-  test("12-20 の3本を当てると --enforce は 0", () => {
+  // 他に足りない物が無い状態で、decision-log の SQL だけが 1 と 0 を分ける事を見る。
+  const FLAGS_OFF = { MANDATE_VERIFY_ENABLED: "", PROTECT_DECLARATION_V2_ENABLED: "", PRICE_REFERENCE_ENABLED: "" };
+
+  test("12-20 の3本を当てても、decision-log の SQL が無ければ --enforce は 1", () => {
     for (const file of SELLER_PLAN_FOLLOWUPS) applySql(file);
-    const r = runGate(["--enforce"], {
-      MANDATE_VERIFY_ENABLED: "",
-      PROTECT_DECLARATION_V2_ENABLED: "",
-      PRICE_REFERENCE_ENABLED: "",
-    });
+    const r = runGate(["--enforce"], FLAGS_OFF);
+    const text = `${r.stdout}${r.stderr}`;
+    assert.equal(r.status, 1, text);
+    const asked = new Set([...text.matchAll(/apply (scripts\/sql\/\S+\.sql)/g)].map((m) => m[1]));
+    assert.deepEqual([...asked], [DECISION_LOG], text);
+  });
+
+  test("decision-log の SQL も当てると --enforce は 0", () => {
+    applySql(DECISION_LOG);
+    const r = runGate(["--enforce"], FLAGS_OFF);
     assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
   });
 

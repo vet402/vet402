@@ -49,6 +49,8 @@ export type PurgeLogsResult = {
    */
   sellerPageViewsDeleted: number | null;
   funnelEventsDeleted: number | null;
+  /** decision_log_entries rows older than DECISION_LOG_ENTRY_RETENTION_DAYS. null when the table is missing. */
+  decisionLogEntriesDeleted: number | null;
 };
 
 /** 日次の呼び手の回数の行を残す日数。塩は UTC の当日だけ残し、回数の行は 90 日残す。 */
@@ -62,6 +64,9 @@ export const SELLER_PAGE_VIEW_RETENTION_DAYS = 400;
 
 /** funnel_events の保持日数（trust layer P1a）。 */
 export const FUNNEL_EVENT_RETENTION_DAYS = 35;
+
+/** decision_log_entries の保持日数（同意した鍵の Celo 判定の 1 件記録）。 */
+export const DECISION_LOG_ENTRY_RETENTION_DAYS = 180;
 
 function cutoffDate(days: number): Date {
   return new Date(Date.now() - days * MS_PER_DAY);
@@ -247,12 +252,23 @@ export async function purgeExpiredLogs(): Promise<PurgeLogsResult> {
     if (!isMissingSchemaError(error)) throw error;
   }
 
+  let decisionLogEntriesDeleted: number | null = null;
+  try {
+    const decisionLogCutoff = new Date(Date.now() - DECISION_LOG_ENTRY_RETENTION_DAYS * MS_PER_DAY).toISOString();
+    decisionLogEntriesDeleted = sqlDeleteCount(
+      await db.execute(sql`DELETE FROM decision_log_entries WHERE decided_at < ${decisionLogCutoff}::timestamptz`),
+    );
+  } catch (error) {
+    if (!isMissingSchemaError(error)) throw error;
+  }
+
   return {
     sellerPageViewsDeleted,
     lookupCallersDeleted,
     keylessDecisionCallerDaysDeleted,
     keylessDailyUsageDeleted,
     funnelEventsDeleted,
+    decisionLogEntriesDeleted,
     unlinkedTrustEventsDeleted: sqlDeleteCount(unlinkedDeleted),
     trustEventsDeleted: sqlDeleteCount(freeDeleted) + sqlDeleteCount(paidDeleted),
     sessionsDeleted: sessionsDeleted.length,
