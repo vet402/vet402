@@ -402,7 +402,11 @@ if (d.recommendation === "ALLOW" && d.degraded === false && sameTerms) {
 
         <h3 className="text-[1.0625rem] font-semibold text-brand-deep">SDK: payee wallet score</h3>
         <p className="text-[0.8125rem] text-brand">
-          This sample checks the payee wallet score. It does not call the resource decision. A
+          To pay one URL with a cap for each call and for 24 hours, use{" "}
+          <a href="/docs/safe-pay" className="doc-link">
+            safePay
+          </a>
+          . This sample checks the payee wallet score. It does not call the resource decision. A
           wallet score can read ALLOW when the decision for one URL paid to that wallet reads WARN
           or BLOCK. Call getDecision for that URL. Pay only when recommendation is ALLOW and
           degraded is false. The payTo, asset, amount and network of the 402 you hold must also match

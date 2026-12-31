@@ -11183,7 +11183,7 @@ components:
             last_price: 0.01 USDC
             last_paid_to: '0x2222222222222222222222222222222222222222'
             last_delivered_at: '2026-12-27T06:30:00.000Z'
-        already_paid: Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay
+        already_paid: 'Already paid this URL? Do not pay again on this answer. First POST that payment''s network and hash to https://vet402.com/api/v1/after-pay. No hash: https://vet402.com/docs/after-payment.md'
         how_to_read: "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. settled: the money moved. delivered: content also came back. A 202 counts in result_unseen. Empty pay_to_flags: no match on the sanctions lists vet402 reads. Empty same_host_listings: looked up when a URL has no listing."
         evidence_age:
           last_delivered_at: '2026-12-27T06:30:00.000Z'
@@ -11275,7 +11275,7 @@ components:
             last_price: 0.01 USDC
             last_paid_to: '0x2222222222222222222222222222222222222222'
             last_delivered_at: '2026-12-27T06:30:00.000Z'
-        already_paid: Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay
+        already_paid: 'Already paid this URL? Do not pay again on this answer. First POST that payment''s network and hash to https://vet402.com/api/v1/after-pay. No hash: https://vet402.com/docs/after-payment.md'
         how_to_read: "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. settled: the money moved. delivered: content also came back. A 202 counts in result_unseen. Empty pay_to_flags: no match on the sanctions lists vet402 reads. Empty same_host_listings: looked up when a URL has no listing."
         evidence_age:
           last_delivered_at: '2026-12-27T06:30:00.000Z'

@@ -16,6 +16,17 @@ export const TIMED_OUT = {
   next: "Run the authorization check. Sign again after it says EXPIRED UNUSED.",
 } as const;
 
+/** 本文に x402 のエラー名が無い 5xx。行の先は、ハッシュのある時と無い時の両方を書いた記事。 */
+export const SERVER_ERROR = {
+  path: "/blog/x402-paid-but-no-response",
+  text: "HTTP 500 after paying",
+  alsoSeenAs: ["HTTP 502", "HTTP 503", "HTTP 504", "Internal Server Error", "Bad Gateway", "Service Unavailable", "Gateway Timeout"],
+  short: "The seller answered the paid request with a server error.",
+  raisedBy: "The seller's server",
+  money: "It may have, or it may still move.",
+  next: "Look for a hash in PAYMENT-RESPONSE. With one, do not sign another payment. Without one, run the authorization check. Sign again after it says EXPIRED UNUSED.",
+} as const;
+
 export const INDEX_COLUMNS: Record<string, { money: string; next: string }> = {
   "unexpected-settle-error": { money: "It may have. The code does not say.", next: "Run the authorization check. Sign again after it says EXPIRED UNUSED." },
   "settlement-pending": { money: "It may have, or it may still move.", next: "Look up the transaction hash and wait for a final result." },
