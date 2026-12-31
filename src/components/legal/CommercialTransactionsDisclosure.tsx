@@ -318,7 +318,7 @@ export function CommercialTransactionsDisclosure(props: {
           <dd className="mt-1">
             {isJa
               ? JA.whenProvided
-              : "The paid monthly quota applies to your account as soon as Stripe tells us the payment succeeded. The Billing page shows the new plan once that notice arrives."}
+              : "The paid monthly quota applies to your account as soon as Stripe reports that the payment succeeded. The Billing page shows the new plan once that notice arrives."}
           </dd>
         </div>
         <div>
