@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // Two servers that share one spend folder, as two apps on one computer do: one request at the same time is one purchase.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -21,7 +22,7 @@ const TOOLS = {
 };
 
 async function twoServers(t, slow) {
-  const home = mkdtempSync(join(tmpdir(), "overlap-"));
+  const home = testMkdtemp("overlap-");
   const clients = [];
   t.after(async () => {
     await Promise.all(clients.map((c) => c.close()));

@@ -3,10 +3,10 @@
 // A sample that no longer matches the packages, the chain or the seller fails here.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { trackedMkdtempSync } from "./_vet402-tmp";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { CONNECT_CHOICES } from "@/lib/connect/snippets";
@@ -50,13 +50,13 @@ async function run(code: string, opts: { path?: string; payTo?: `0x${string}`; g
     ...imports,
     `export default async ({ ${names.join(", ")} }: any, console: any, process: any) => {`,
     // A sample that keeps payment records writes them to its own temporary directory.
-    body.replace(/^export /gm, "").replaceAll('"/home/me/payments"', JSON.stringify(mkdtempSync(join(tmpdir(), "vet402-journal-")))),
+    body.replace(/^export /gm, "").replaceAll('"/home/me/payments"', JSON.stringify(trackedMkdtempSync("vet402-journal-"))),
     opts.after ?? "",
     `};`,
   ].join("\n");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }, reportDiagnostics: true });
   assert.deepEqual(js.diagnostics?.map((d) => ts.flattenDiagnosticMessageText(d.messageText, " ")), []);
-  const file = join(mkdtempSync(join(tmpdir(), "vet402-sample-")), "sample.mjs");
+  const file = join(trackedMkdtempSync("vet402-sample-"), "sample.mjs");
   writeFileSync(file, js.outputText);
 
   const lines: string[] = [];
@@ -133,7 +133,8 @@ const parts: [string, string, { path?: string; payTo?: `0x${string}`; given?: Re
 for (const [where, code, opts] of parts) {
   test(`${where}: runs and pays once`, async () => {
     const home = process.cwd();
-    process.chdir(mkdtempSync(join(tmpdir(), "vet402-cwd-")));
+    const cwdDir = trackedMkdtempSync("vet402-cwd-");
+    process.chdir(cwdDir);
     try {
       const { w, value } = await run(code, opts);
       assert.equal(w.moved(), PRICE);
@@ -141,6 +142,11 @@ for (const [where, code, opts] of parts) {
       else assert.equal(value.ok, true);
     } finally {
       process.chdir(home);
+      try {
+        rmSync(cwdDir, { recursive: true, force: true });
+      } catch {
+        /* owned 側が終了時に消す */
+      }
     }
   });
 }

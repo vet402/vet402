@@ -2,9 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { trackedMkdtempSync } from "./_vet402-tmp";
 
 test("anchor-base の redactUrls は https・wss の URL を伏せる", async () => {
   const { redactUrls } = (await import("../scripts/anchor-base.mjs")) as { redactUrls: (e: unknown) => string };
@@ -14,7 +14,7 @@ test("anchor-base の redactUrls は https・wss の URL を伏せる", async ()
 });
 
 test("priority-retest-refunds は形の崩れた接続の文字列でも、その文字列を出さない", () => {
-  const dir = mkdtempSync(join(tmpdir(), "refunds-"));
+  const dir = trackedMkdtempSync("refunds-");
   const f = join(dir, "db.env");
   writeFileSync(f, "DATABASE_URL=postgres://u:FAKEPW_redact@host:notaport/db\n");
   const r = spawnSync("npx", ["tsx", "scripts/priority-retest-refunds.ts", "--db-url-file", f], { encoding: "utf8", env: { ...process.env, DATABASE_URL: "" } });

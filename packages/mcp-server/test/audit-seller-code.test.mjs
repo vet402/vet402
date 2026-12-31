@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,7 +37,7 @@ test("a relative path starts where the app started the server", async () => {
 });
 
 test("a server started with cd ~: a relative path starts at VET402_START_DIR, and at the home folder without it", { skip: process.platform === "win32" }, async (t) => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "vet402-audit-")));
+  const base = realpathSync(testMkdtemp("vet402-audit-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
   const home = join(base, "home"), project = join(base, "project");
   cpSync(FIXTURES, join(home, "code"), { recursive: true });

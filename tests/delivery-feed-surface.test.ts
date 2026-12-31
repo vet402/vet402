@@ -66,10 +66,38 @@ test("#8–#9 next start で /docs/mcp と registry-auth（build 済みのとき
     },
     stdio: "ignore",
   });
-  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  await wait(4000);
+  const waitForOk = async (url: string, init?: RequestInit) => {
+    const deadline = Date.now() + 60_000;
+    const retryable = (err: unknown) => {
+      const e = err as { name?: string; code?: string; cause?: { code?: string } };
+      if (e.name === "AbortError" || e.name === "TimeoutError") return true;
+      const code = e.code ?? e.cause?.code ?? "";
+      return code === "ECONNREFUSED" || code === "ECONNRESET";
+    };
+    let lastStatus = 0;
+    for (;;) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      try {
+        const res = await fetch(url, {
+          ...init,
+          signal: AbortSignal.timeout(Math.min(5_000, remaining)),
+        });
+        lastStatus = res.status;
+        if (res.status === 200) return res;
+        await res.body?.cancel();
+      } catch (err) {
+        if (!retryable(err)) throw err;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    assert.equal(lastStatus, 200);
+    throw new Error(`timed out waiting for 200 from ${url}`);
+  };
   try {
-    const mcp = await fetch(`http://127.0.0.1:${port}/docs/mcp`);
+    const mcp = await waitForOk(`http://127.0.0.1:${port}/docs/mcp`, {
+      headers: { accept: "text/html" },
+    });
     assert.equal(mcp.status, 200);
     const html = await mcp.text();
     assert.ok(html.includes('id="feed"'));

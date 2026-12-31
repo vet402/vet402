@@ -5,7 +5,10 @@
 // カーソルは attempted_at のマイクロ秒テキストと purchase_id（corrections と同型の落とし穴を避ける）。
 // ============================================================
 import { sql } from "drizzle-orm";
+import { executeWithLocalStatementTimeout } from "@/lib/db/execute-with-statement-timeout";
 import { type getDb } from "@/lib/db/client";
+import { SITE_URL } from "@/lib/site-url";
+import { plainName } from "@/lib/api/ignored-query";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { notDeliveryLedgerPurchaseSql } from "@/lib/observatory/l1-public-aggregate";
 import { asyncResultDeliveredPredicate, heldReasonSql } from "@/lib/observatory/delivery";
@@ -21,6 +24,8 @@ type AppDb = NonNullable<ReturnType<typeof getDb>>;
 export const DELIVERY_FEED_WINDOW_DAYS = 366;
 export const DELIVERY_FEED_DEFAULT_LIMIT = 500;
 export const DELIVERY_FEED_MAX_LIMIT = 1000;
+/** Per-query cap while paging (export CSV uses the global export slot instead). */
+export const DELIVERY_FEED_STATEMENT_TIMEOUT_MS = 10_000;
 
 export { DELIVERY_CSV_COLUMN_NOTES as DELIVERY_FEED_DEFINITIONS };
 
@@ -86,6 +91,29 @@ export function parseDeliveryFeedLimit(raw: string | null): number | "invalid" {
   return n;
 }
 
+/** Wrong query names this route suggests in 400 invalid_query (did_you_mean). */
+export function deliveryFeedQueryGuess(name: string): string | null {
+  const p = plainName(name);
+  if (p === "cursor" || p === "pagetoken" || p === "startingafter" || p === "next") return "after";
+  if (p === "pagesize" || p === "perpage") return "limit";
+  return null;
+}
+
+export function buildDeliveryFeedNextUrl(opts: {
+  next: string | null;
+  limit: number;
+  delivery: ReadonlySet<DeliveryValue> | null;
+}): string | null {
+  if (opts.next === null) return null;
+  const url = new URL(`${SITE_URL}/api/v1/observatory/delivery-feed`);
+  url.searchParams.set("after", opts.next);
+  url.searchParams.set("limit", String(opts.limit));
+  if (opts.delivery !== null && opts.delivery.size > 0) {
+    url.searchParams.set("delivery", [...opts.delivery].sort().join(","));
+  }
+  return url.toString();
+}
+
 export function parseDeliveryFeedDelivery(raw: string | null): ReadonlySet<DeliveryValue> | null | "invalid" {
   if (raw === null) return null;
   if (raw === "") return "invalid";
@@ -109,12 +137,16 @@ const rowsOf = <T>(raw: unknown) =>
 
 async function deliveryFeedWindowStartIso(db: AppDb): Promise<string> {
   const rows = rowsOf<{ window_start: string }>(
-    await db.execute(sql`
+    await executeWithLocalStatementTimeout(
+      db,
+      DELIVERY_FEED_STATEMENT_TIMEOUT_MS,
+      sql`
       SELECT to_char(
         (now() - make_interval(days => ${DELIVERY_FEED_WINDOW_DAYS}::int)) AT TIME ZONE 'utc',
         'YYYY-MM-DD"T"HH24:MI:SS"Z"'
       ) AS window_start
-    `),
+    `,
+    ),
   );
   return rows[0]?.window_start ?? "";
 }
@@ -139,7 +171,10 @@ async function fetchDeliveryFeedBatch(
     after === null
       ? sql`true`
       : sql`(pu.attempted_at, pu.id) > (${after.attemptedAt}::timestamptz, ${after.purchaseId}::uuid)`;
-  const raw = await db.execute(sql`
+  const raw = await executeWithLocalStatementTimeout(
+    db,
+    DELIVERY_FEED_STATEMENT_TIMEOUT_MS,
+    sql`
     SELECT pu.id::text AS purchase_id,
            to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at,
            to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS attempted_at_us,
@@ -171,7 +206,8 @@ async function fetchDeliveryFeedBatch(
       AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
     ORDER BY pu.attempted_at ASC, pu.id ASC
     LIMIT ${limit}
-  `);
+  `,
+  );
   return rowsOf<DeliveryFeedDbRow>(raw);
 }
 

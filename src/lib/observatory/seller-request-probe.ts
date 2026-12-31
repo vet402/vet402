@@ -124,7 +124,7 @@ export async function selectSellerRequestProbeCandidates(db: PriorityRetestDb, l
               WHERE p.endpoint_id = pu.endpoint_id
                 AND p.probed_at > pu.attempted_at
             )
-          ORDER BY pu.endpoint_id, pu.attempted_at ASC
+          ORDER BY pu.endpoint_id, pu.attempted_at DESC
         ) one_per_endpoint
         ORDER BY attempted_at DESC
         LIMIT ${limit}

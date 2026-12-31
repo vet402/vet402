@@ -2,9 +2,9 @@
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { trackedMkdtempSync } from "./_vet402-tmp";
 import sitemap from "@/app/sitemap";
 import { GET as getIndexMd } from "@/app/errors.md/route";
 import { GET as getErrorMd } from "@/app/errors/md/[slug]/route";
@@ -184,7 +184,7 @@ function header(change: { accepted?: Record<string, unknown>; payload?: unknown;
 }
 
 /** 偽のサーバー（別のプロセス）。/<場合の名> の JSON の通りに答え、届いた本文を残す。台本は本物の HTTP で話す。 */
-const SERVED = mkdtempSync(join(tmpdir(), "x402-errors-rpc-"));
+const SERVED = trackedMkdtempSync("x402-errors-rpc-");
 const SERVER = `
 process.stdin.on("end", () => process.exit()).resume();
 const { appendFileSync, readFileSync } = require("node:fs");
@@ -212,7 +212,7 @@ function runCode(shell: string, code: string, answer: Answer, mode: "-c" | "stdi
   const id = `${process.pid}-${served++}`;
   writeFileSync(join(SERVED, id), JSON.stringify(answer));
   writeFileSync(join(SERVED, `${id}.calls`), "");
-  const dir = mkdtempSync(join(tmpdir(), "x402-errors-"));
+  const dir = trackedMkdtempSync("x402-errors-");
   writeFileSync(join(dir, "answer"), answer.any ?? "");
   writeFileSync(join(dir, "curl"), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${join(SERVED, id)}.calls"\ncat "${dir}/answer"\n`);
   chmodSync(join(dir, "curl"), 0o755);
@@ -385,7 +385,7 @@ test("売り手の値は画面を偽れず、生の JSON は読まない", () =>
 });
 
 test("貼った値の中の文字を shell は読まない: 台本でも標準入力でも、1 行でも整形した JSON でも", () => {
-  const ran = join(mkdtempSync(join(tmpdir(), "x402-errors-")), "ran");
+  const ran = join(trackedMkdtempSync("x402-errors-"), "ran");
   const run = `touch ${ran}`;
   const words = `x'; ${run}; : ' $(${run}) \`${run}\`\nEND_OF_PAYMENT\nEND_OF_RESPONSE\nEND_OF_TX\nEND_OF_SELLER\n${run}\n`;
   const json = { x402Version: 2, resource: { description: words, [words]: words } };
@@ -426,7 +426,7 @@ test("保存して動かす方法と、python3 が要ることを頁に出す。
   assert.match(MONEY_CHECK.paste, /save the whole block with a text editor as check\.sh and run sh check\.sh/);
   assert.match(MONEY_CHECK.paste, /need python3\. Without it, treat the payment as open and do not sign again/);
   assert.ok(renderX402ErrorMarkdown(X402_ERRORS[0]!, null).includes(MONEY_CHECK.paste));
-  const bin = mkdtempSync(join(tmpdir(), "x402-errors-bin-"));
+  const bin = trackedMkdtempSync("x402-errors-bin-");
   for (const shell of SHELLS) {
     const real = spawnSync("sh", ["-c", `command -v ${shell}`], { encoding: "utf8" }).stdout.trim();
     for (const code of [AUTHORIZATION_CHECK, AFTER_PAY_CHECK, BALANCE_CHECK]) {
@@ -449,7 +449,7 @@ test("どの確かめも、-c・標準入力・ファイルで同じ答えにな
 });
 
 test("攻撃の入力: 記録の 189 件・全部の位置の切断・乱数の書き換え・欄の消去と重複・43 通りの打ち違え", () => {
-  const dir = mkdtempSync(join(tmpdir(), "x402-errors-attack-"));
+  const dir = trackedMkdtempSync("x402-errors-attack-");
   const code = /<<'END_OF_CHECK'[^\n]*\n([\s\S]*?)\nEND_OF_CHECK\n/.exec(AUTHORIZATION_CHECK)![1]!;
   writeFileSync(join(dir, "check.py"), code);
   const fixtures = "tests/fixtures/x402-errors";

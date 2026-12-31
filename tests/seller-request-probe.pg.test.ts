@@ -548,6 +548,91 @@ if (!TEST_DB) {
     assert.ok(Date.now() - started < 4_000);
   });
 
+  test("同じ出品に未測定の購入が2件あっても11件以上待つときも、新しい購入から漏れなく選ぶ", async () => {
+    const { selectSellerRequestProbeCandidates, SELLER_REQUEST_PROBE_MAX_PER_RUN } = await import("@/lib/observatory/seller-request-probe");
+    const { ensureSellerRetestEndpoint } = await import("@/lib/observatory/seller-retest");
+    const { SELLER_RETEST_TEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+    const dualReq = SELLER_RETEST_TEST_REQUESTS[0]!;
+    const dualEndpointId = await ensureSellerRetestEndpoint(db, dualReq, PAYER);
+    const dualOlder = new Date(Date.now() - 3 * 3_600_000);
+    const dualNewer = new Date(Date.now() - 30 * 60_000);
+    const [olderRow] = await db
+      .insert(schema.x402L1Purchases)
+      .values({
+        endpointId: dualEndpointId,
+        status: "settled",
+        payer: PAYER,
+        network: chain,
+        spentUnits: "5000",
+        amountUnits: "5000",
+        attemptedAt: dualOlder,
+        txHash: "0x" + "a1".repeat(32),
+        rawResponseMeta: { sellerRequestId: dualReq.id },
+      })
+      .returning();
+    const [newerRow] = await db
+      .insert(schema.x402L1Purchases)
+      .values({
+        endpointId: dualEndpointId,
+        status: "settled",
+        payer: PAYER,
+        network: chain,
+        spentUnits: "5000",
+        amountUnits: "5000",
+        attemptedAt: dualNewer,
+        txHash: "0x" + "a2".repeat(32),
+        rawResponseMeta: { sellerRequestId: dualReq.id },
+      })
+      .returning();
+    const otherReqs = SELLER_RETEST_TEST_REQUESTS.slice(1, SELLER_REQUEST_PROBE_MAX_PER_RUN + 1);
+    const otherIds: string[] = [];
+    const base = Date.now() - 2 * 3_600_000;
+    for (let i = 0; i < otherReqs.length; i++) {
+      const req = otherReqs[i]!;
+      const endpointId = await ensureSellerRetestEndpoint(db, req, PAYER);
+      otherIds.push(endpointId);
+      await db.insert(schema.x402L1Purchases).values({
+        endpointId,
+        status: "settled",
+        payer: PAYER,
+        network: chain,
+        spentUnits: "5000",
+        amountUnits: "5000",
+        attemptedAt: new Date(base + i * 60_000),
+        txHash: `0x${String(i + 10).padStart(64, "0")}`,
+        rawResponseMeta: { sellerRequestId: req.id },
+      });
+    }
+    const dualPick = await selectSellerRequestProbeCandidates(db, 1);
+    assert.equal(dualPick.length, 1);
+    assert.equal(dualPick[0]!.endpointId, dualEndpointId);
+    assert.equal(dualPick[0]!.purchaseId, String(newerRow!.id));
+    assert.notEqual(dualPick[0]!.purchaseId, String(olderRow!.id));
+    const batch1 = await selectSellerRequestProbeCandidates(db);
+    assert.equal(batch1.length, SELLER_REQUEST_PROBE_MAX_PER_RUN);
+    assert.equal(batch1[0]!.endpointId, dualEndpointId);
+    const seen = new Set(batch1.map((r) => r.endpointId));
+    assert.equal(seen.size, SELLER_REQUEST_PROBE_MAX_PER_RUN);
+    assert.ok(seen.has(dualEndpointId));
+    assert.ok(!seen.has(otherIds[0]!));
+    for (const row of batch1) {
+      await db.insert(schema.x402L0Probes).values({
+        endpointId: row.endpointId,
+        method: "GET",
+        verdict: "pass",
+        probedAt: new Date(),
+      });
+    }
+    const batch2 = await selectSellerRequestProbeCandidates(db);
+    assert.equal(batch2.length, 1);
+    assert.equal(batch2[0]!.endpointId, otherIds[0]);
+  });
+
   test("失敗が続く古い10件があっても、いちばん新しい購入は次の回に測られる。停止中と自動禁止の掲載は候補に入らない", async () => {
     const { selectSellerRequestProbeCandidates, SELLER_REQUEST_PROBE_MAX_PER_RUN } = await import("@/lib/observatory/seller-request-probe");
     const { ensureSellerRetestEndpoint } = await import("@/lib/observatory/seller-retest");
