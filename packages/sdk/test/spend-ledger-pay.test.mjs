@@ -540,10 +540,15 @@ test("§7 test 6: SIGKILL after send with chain used → previous_payment_settle
     const body = JSON.parse(String(init?.body ?? "{}"));
     const method = body.method;
     if (method === "eth_getLogs") {
+      const topics = Array.isArray(body.params?.[0]?.topics) ? body.params[0].topics : [];
       return {
         ok: true,
         status: 200,
-        json: async () => ({ jsonrpc: "2.0", id: 1, result: [{ transactionHash: "0x" + "44".repeat(32) }] }),
+        json: async () => ({
+          jsonrpc: "2.0",
+          id: 1,
+          result: [{ transactionHash: "0x" + "44".repeat(32), topics }],
+        }),
         headers: new Map(),
       };
     }

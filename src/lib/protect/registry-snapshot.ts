@@ -1,15 +1,18 @@
-import { createPublicKey, verify as edVerify, type KeyObject } from "node:crypto";
+import type { KeyObject } from "node:crypto";
 import { safeFetch } from "@/lib/net/safe-fetch";
-import { jcsSerialize } from "@/lib/signing/jcs";
+import {
+  SNAPSHOT_SIG,
+  signedSnapshotPayload,
+  snapshotPublicKeyFromEnv,
+  verifySnapshotEd25519,
+} from "@/lib/protect/snapshot-signature";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
 export const REGISTRY_SNAPSHOT_TYPE = "registry_snapshot.v1";
 export const SNAPSHOT_SKEW_SECONDS = 300;
-const SNAPSHOT_MAX_BYTES = 256 * 1024;
+/** Protect は登録の写しをこの大きさまでにすると約束している（2026-12-31）。 */
+export const SNAPSHOT_MAX_BYTES = 1024 * 1024;
 const ADDR = /^0x[0-9a-fA-F]{40}$/;
-const SIG = /^0x[0-9a-fA-F]{128}$/;
-
-const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
 export type ProtectRegistryActive = ReadonlyMap<string, string>;
 
@@ -24,42 +27,15 @@ export function resetProtectRegistryCacheForTests(): void {
   cached = null;
 }
 
-function snapshotPublicKeyFromEnv(): KeyObject | null {
-  const raw = process.env.PROTECT_REGISTRY_SNAPSHOT_PUBLIC_KEY?.trim();
-  if (!raw) return null;
-  let keyBytes: Buffer | null = null;
-  if (/^0x[0-9a-fA-F]{64}$/.test(raw)) keyBytes = Buffer.from(raw.slice(2), "hex");
-  else if (/^[A-Za-z0-9+/=_-]+$/.test(raw)) {
-    const b = Buffer.from(raw.replace(/-/g, "+").replace(/_/g, "/"), "base64");
-    if (b.length === 32) keyBytes = b;
-    else if (b.length === 44 && b.subarray(0, 12).equals(SPKI_ED25519_PREFIX)) keyBytes = b.subarray(12);
-  }
-  if (!keyBytes) return null;
-  try {
-    return createPublicKey({ key: Buffer.concat([SPKI_ED25519_PREFIX, keyBytes]), format: "der", type: "spki" });
-  } catch {
-    return null;
-  }
-}
-
-function signedBytes(body: Record<string, unknown>): Buffer {
-  const { signature: _s, ...rest } = body;
-  return Buffer.from(jcsSerialize(rest), "utf8");
-}
+export { snapshotPublicKeyFromEnv };
 
 export function verifyRegistrySnapshot(json: unknown, pub: KeyObject, nowSec: number): ProtectRegistryActive | null {
   if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
   const o = json as Record<string, unknown>;
   if (o.type !== REGISTRY_SNAPSHOT_TYPE) return null;
   if (!Number.isInteger(o.asOf) || !Array.isArray(o.items) || typeof o.signature !== "string") return null;
-  if (!SIG.test(o.signature)) return null;
-  let good = false;
-  try {
-    good = edVerify(null, signedBytes(o), pub, Buffer.from((o.signature as string).slice(2), "hex"));
-  } catch {
-    good = false;
-  }
-  if (!good) return null;
+  if (!SNAPSHOT_SIG.test(o.signature)) return null;
+  if (!verifySnapshotEd25519(o, pub)) return null;
   if (Math.abs(nowSec - (o.asOf as number)) > SNAPSHOT_SKEW_SECONDS) return null;
   const active = new Map<string, string>();
   for (const it of o.items) {

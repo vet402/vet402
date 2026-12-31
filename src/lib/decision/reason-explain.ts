@@ -241,6 +241,7 @@ function evidenceForCode(
     code === "l1_not_attempted" ||
     code === "l2_undeclared" ||
     code === "operator_blacklist" ||
+    code === "pay_to_on_public_sanctions_list" ||
     code === "l1_waived_by_operator"
   ) {
     return [];

@@ -24,6 +24,17 @@ const TWO_SIGNERS: readonly AnchorSignerRow[] = [
   { address: NEW, firstDay: "2026-12-30", lastDay: null, fromNonce: 0, fromBlock: null },
 ];
 
+const ONE: readonly AnchorSignerRow[] = [{ address: OLD, firstDay: null, lastDay: null, fromNonce: 117, fromBlock: 67_690_658 }];
+
+test("固定の一覧: 2026-12-29 までは前の財布、2026-12-30 からは今の財布", () => {
+  for (const f of [anchorSignerFor, srcAnchorSignerFor]) {
+    assert.equal(f("2026-12-29").address, "0xd9dEe7E9382a73b365845CC8A989DF26b2386354");
+    assert.equal(f("2026-12-30").address, "0xDCa32C99BD3706eDf7952a1A47385d9C008CDce9");
+    assert.equal(f("2027-06-01").address, "0xDCa32C99BD3706eDf7952a1A47385d9C008CDce9");
+  }
+  assert.equal(ANCHOR_SIGNERS.at(-1)!.fromNonce, 0);
+});
+
 test("CLI と src の一覧が一致する", () => {
   assert.deepEqual(ANCHOR_SIGNERS, SRC_ANCHOR_SIGNERS);
   assert.equal(anchorSignerFor("2026-12-10").address, srcAnchorSignerFor("2026-12-10").address);
@@ -243,11 +254,11 @@ test("行の中で始まりが終わりより後の一覧は、画面側も CLI 
 
 test("1 行の一覧は、形の外れた日でも投げずにその財布を返す（切り替え前と同じ）", async () => {
   for (const day of ["not-a-day", "9999-99-99", "0000-00-00", "2026-12-31"]) {
-    assert.equal(srcAnchorSignerFor(day).address, OLD);
-    assert.equal(anchorSignerFor(day).address, OLD);
+    assert.equal(srcAnchorSignerFor(day, ONE).address, OLD);
+    assert.equal(anchorSignerFor(day, ONE).address, OLD);
   }
   const rpc = async () => assert.fail("RPC を呼んではいけない");
-  const r = await verifyBaseAnchor({ txHash: "", day: "not-a-day", dayRoot: "00", rpc });
+  const r = await verifyBaseAnchor({ txHash: "", day: "not-a-day", dayRoot: "00", rpc, signers: ONE });
   assert.deepEqual(r, { status: "not_anchored", detail: "no anchoredTx for not-a-day yet" });
 });
 

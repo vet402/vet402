@@ -1622,7 +1622,6 @@ export const paymentApprovalRequests = pgTable(
     index("payment_approval_requests_header_clear_idx")
       .on(t.headerClearAt)
       .where(sql`${t.status} = 'approved' AND ${t.paymentHeaderValue} IS NOT NULL`),
-    index("payment_approval_requests_listing_url_idx").using("hash", t.listingUrl),
     index("payment_approval_requests_payer_approved_idx")
       .on(t.payerAddress, t.approvedAt)
       .where(sql`${t.status} = 'approved'`),
@@ -2608,6 +2607,25 @@ export const protectOutcomePayersInternal = pgTable(
     index("protect_outcome_payers_internal_payer_key_idx").on(t.payerKey),
   ],
 );
+
+/**
+ * protect_terms_snapshot — signed Protect seller terms (S14 A2). Single row id = 1.
+ * SQL: scripts/sql/2026-12-31-protect-terms-snapshot.sql
+ */
+export const protectTermsSnapshot = pgTable("protect_terms_snapshot", {
+  id: integer("id").primaryKey().default(1),
+  schemaVersion: integer("schema_version").notNull().default(1),
+  acceptingNew: boolean("accepting_new").notNull().default(false),
+  asOf: bigint("as_of", { mode: "number" }),
+  validUntil: bigint("valid_until", { mode: "number" }),
+  items: jsonb("items").notNull().default([]),
+  originTrust: jsonb("origin_trust").notNull().default({}),
+  firstFetchAt: timestamp("first_fetch_at", { withTimezone: true }),
+  lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+  failStreak: integer("fail_streak").notNull().default(0),
+  droppedCounts: jsonb("dropped_counts").notNull().default({}),
+  alertSentAt: timestamp("alert_sent_at", { withTimezone: true }),
+});
 
 /**
  * protect_declaration_registrations — seller declaration.v2 acceptance criteria (P2-1).

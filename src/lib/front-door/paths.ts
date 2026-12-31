@@ -60,7 +60,7 @@ export const PAGES_WITHOUT_MD: readonly string[] = [
   "/impact", "/integrations", "/ja", "/ja/legal/notice", "/leaderboard", "/legal/notice", "/legal/privacy", "/legal/terms", "/live", "/memo", "/observatory",
   "/observatory/erc8004", "/observatory/glossary", "/observatory/nearai", "/observatory/state", "/operations", "/operator-log", "/partners",
   "/payee", "/playground", "/pricing", "/reliability", "/reports", "/research/paying-sellers", "/rwa", "/security", "/sellers",
-  "/sellers/fix-first", "/sellers/plan", "/signup", "/stats", "/status", "/tokyo", "/trust", "/updates", "/usage/monthly", "/wallets", "/watch",
+  "/sellers/fix-first", "/sellers/plan", "/sellers/protect", "/signup", "/stats", "/status", "/tokyo", "/trust", "/updates", "/usage/monthly", "/wallets", "/watch",
   "/x402", "/x402/bazaar-price-drift", "/x402/chains", "/x402/refunds", "/x402/report/2026-11", "/x402/report/solana/2026-11",
   "/x402/seller-disputes", "/x402/stablecoin-payments", "/x402/ways-to-check-a-seller",
 ];

@@ -110,6 +110,7 @@ export type SpendLedgerGuardFacts = {
         quoteIssuedAtMs?: number;
     };
     callStart?: SpendLedgerCallStart;
+    repeatOfRowId?: string;
 };
 export type PaymentCheck = {
     kind: "used";
@@ -151,9 +152,9 @@ export declare function siblingRequestKeys(input: PaymentRequest): Promise<Sibli
 /** What one call holds and has seen of its request on the other chains. A function passes it to the one it calls. */
 export type CrossChain = {
     siblings: SiblingRequest[];
-    /** Where a delivery of this call is marked. Two when `safePay` pays another URL than it was asked for. */
+    /** Where a delivery of this call is marked, on its own chain. Two when `safePay` pays another URL than it was asked for. */
     ownMarks: string[];
-    /** The marks of the other chains as this call first saw them. */
+    /** The marks of the other chains, and of its own when the journal has conditional writes, as this call first saw them. */
     marks: ReadonlyMap<string, SafePayJournalRecord | null>;
     /** A mark could not be read, so a delivery during this call could not be seen. */
     unreadable: boolean;
@@ -172,6 +173,40 @@ export declare function crossChainOf(request: PaymentRequest, args: {
     keptIn?: SafePayJournal | null;
     also?: CrossChain;
 }): Promise<CrossChain>;
+export type SettlementSeen = {
+    kind: "used";
+    txHash: `0x${string}`;
+} | {
+    kind: "unused";
+} | {
+    kind: "unavailable";
+    reason: "logs_rejected" | "logs_timeout" | "logs_failed";
+};
+export declare function findSettlementTx(client: {
+    getBlockNumber(): Promise<bigint>;
+    getLogs(q: {
+        fromBlock: bigint;
+        toBlock: bigint;
+        address: string;
+        topics: string[];
+    }): Promise<{
+        transactionHash: `0x${string}`;
+        topics?: unknown[];
+    }[]>;
+}, profile: {
+    blockSeconds: number;
+    logBlocks: number;
+}, filter: {
+    address: string;
+    topics: string[];
+    nonceMatches(log: {
+        transactionHash: `0x${string}`;
+        topics?: unknown[];
+    }): boolean;
+}, nowSec: number, earliestSec: number | null, clock?: {
+    nowMs?: () => number;
+    budgetMs?: number;
+}): Promise<SettlementSeen>;
 /** Reads whether one EIP-3009 authorization was used. Sends nothing but reads. */
 export declare function checkEvmPayment(args: {
     record: SafePayJournalRecord;

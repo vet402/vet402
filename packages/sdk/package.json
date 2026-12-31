@@ -62,7 +62,8 @@
     "viem": "^2.55.1"
   },
   "overrides": {
-    "jayson": "^5.0.0"
+    "jayson": "^5.0.0",
+    "ws": "^8.23.4"
   },
   "description": "Check an x402 seller before paying: independent trust and reputation records. payOrRefuse pays on a supported chain only after every check passes.",
   "license": "MIT",

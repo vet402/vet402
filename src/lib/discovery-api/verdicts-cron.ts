@@ -20,7 +20,7 @@ export type DiscoveryVerdictsCronInput = {
   startedAtMs?: number;
   budgetMs?: number;
   nowMs?: () => number;
-} & Pick<DiscoveryResourcesInput, "loadSnapshot" | "readCatalog" | "readFindStats">;
+} & Pick<DiscoveryResourcesInput, "loadSnapshot" | "readCatalog" | "readFindStats" | "readLastDeliveredL2">;
 
 export type DiscoveryVerdictsCronResult =
   | { ok: true; endpoints: number; as_of: string }
@@ -88,6 +88,7 @@ export async function runDiscoveryVerdictsCron(input: DiscoveryVerdictsCronInput
         loadSnapshot: async () => snapshot,
         readCatalog: input.readCatalog,
         readFindStats: input.readFindStats,
+        readLastDeliveredL2: input.readLastDeliveredL2,
       },
       snapshot,
     );

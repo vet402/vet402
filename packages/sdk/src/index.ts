@@ -234,9 +234,12 @@ export {
   type AuthCaptureRecovery,
 } from "./auth-capture.js";
 
+/** Reads a rules file the way a payment does: the same shape and the same file permissions. */
+export { loadSpendRulesFile, type SpendRulesFileLoadResult } from "./spend-rules-file.js";
 // 手元の支出の決まり（2026-11-08）。vet402 には渡さない。判定の正は test/p1-spend-rules-acceptance.test.mjs。
 export {
   evaluateSpendRules,
+  isAllowHostEntryValid,
   SPEND_RULE_REFUSALS,
   type SpendRules,
   type SpendIntent,

@@ -29,9 +29,11 @@
  * No signing happens here.
  */
 import { CHAIN_PROFILES, isMainnetBesidesBase, profileForCaip2, type ChainProfile, type KnownChainName } from "./chain-profile.js";
+import { inclusiveLogChunks } from "./inclusive-log-chunks.js";
 import {
   AUTHORIZATION_USED_TOPIC,
   checkJournalRecord,
+  conditionalWrites,
   DELIVERED_KEY_PREFIX,
   HOLD_UNNAMED_MS,
   recordIsWellFormed,
@@ -154,6 +156,7 @@ export type SpendLedgerGuardFacts = {
   intent: ReservePaymentRuleContext;
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
   callStart?: SpendLedgerCallStart;
+  repeatOfRowId?: string;
 };
 
 const live = new Map<string, LiveRow>();
@@ -241,9 +244,9 @@ export async function siblingRequestKeys(input: PaymentRequest): Promise<Sibling
 /** What one call holds and has seen of its request on the other chains. A function passes it to the one it calls. */
 export type CrossChain = {
   siblings: SiblingRequest[];
-  /** Where a delivery of this call is marked. Two when `safePay` pays another URL than it was asked for. */
+  /** Where a delivery of this call is marked, on its own chain. Two when `safePay` pays another URL than it was asked for. */
   ownMarks: string[];
-  /** The marks of the other chains as this call first saw them. */
+  /** The marks of the other chains, and of its own when the journal has conditional writes, as this call first saw them. */
   marks: ReadonlyMap<string, SafePayJournalRecord | null>;
   /** A mark could not be read, so a delivery during this call could not be seen. */
   unreadable: boolean;
@@ -273,7 +276,9 @@ export async function crossChainOf(
   const marks = new Map(args.also?.marks ?? []);
   let unreadable = args.also?.unreadable ?? false;
   // A named job keeps its record after the delivery, under one key for every chain, so it needs no mark.
-  for (const { markKey } of args.journal === null || named ? [] : siblings) {
+  const read = siblings.map((s) => s.markKey);
+  if (siblings.length > 0 && conditionalWrites(args.journal) !== null) read.push(ownMark);
+  for (const markKey of args.journal === null || named ? [] : read) {
     if (marks.has(markKey)) continue;
     try {
       marks.set(markKey, await readMark(args.journal!, markKey));
@@ -296,20 +301,128 @@ async function readMark(journal: SafePayJournal, key: string): Promise<SafePayJo
   return stored;
 }
 
-/** Best effort: the transaction that used this authorization. Null when the RPC does not serve the logs. */
-async function findSettlementTx(rpc: ReturnType<typeof rpcCaller>, record: SafePayJournalRecord, profile: ChainProfile): Promise<string | null> {
+const PUBLIC_LOG_SPAN = 2_000n;
+
+export type SettlementSeen =
+  | { kind: "used"; txHash: `0x${string}` }
+  | { kind: "unused" }
+  | { kind: "unavailable"; reason: "logs_rejected" | "logs_timeout" | "logs_failed" };
+
+function classifyLogError(err: unknown): "logs_rejected" | "logs_timeout" | "logs_failed" {
+  const message = err instanceof Error ? err.message : String(err);
+  if (/timeout|timed out/i.test(message)) return "logs_timeout";
+  if (/range|limit|too many|exceed|10_000|10000|2_000|2000/i.test(message)) return "logs_rejected";
+  return "logs_failed";
+}
+
+export async function findSettlementTx(
+  client: {
+    getBlockNumber(): Promise<bigint>;
+    getLogs(q: { fromBlock: bigint; toBlock: bigint; address: string; topics: string[] }): Promise<
+      { transactionHash: `0x${string}`; topics?: unknown[] }[]
+    >;
+  },
+  profile: { blockSeconds: number; logBlocks: number },
+  filter: {
+    address: string;
+    topics: string[];
+    nonceMatches(log: { transactionHash: `0x${string}`; topics?: unknown[] }): boolean;
+  },
+  nowSec: number,
+  earliestSec: number | null,
+  clock: { nowMs?: () => number; budgetMs?: number } = {},
+): Promise<SettlementSeen> {
+  const nowMs = clock.nowMs ?? Date.now;
+  const budgetMs = clock.budgetMs ?? 8_000;
+  const started = nowMs();
+  const remain = () => budgetMs - (nowMs() - started);
+  const guard = async <T>(p: Promise<T>): Promise<T> => {
+    const ms = remain();
+    if (ms <= 0) throw new Error("timeout");
+    void p.catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), ms);
+    });
+    try {
+      return await Promise.race([p, timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   try {
-    const head = Number(BigInt(String(await rpc("eth_blockNumber", []))));
-    const ageSec = Math.max(0, (Date.now() - Date.parse(record.recordedAt)) / 1000);
-    const from = Math.max(0, head - Math.min(profile.logBlocks, Math.ceil(ageSec / profile.blockSeconds) + 150));
-    const logs = await rpc("eth_getLogs", [{
-      address: record.asset,
-      fromBlock: `0x${from.toString(16)}`,
-      toBlock: "latest",
-      topics: [AUTHORIZATION_USED_TOPIC, `0x${record.payer.slice(2).toLowerCase().padStart(64, "0")}`, record.nonce.toLowerCase()],
-    }]);
-    const tx = Array.isArray(logs) ? (logs[0] as { transactionHash?: unknown } | undefined)?.transactionHash : undefined;
-    return typeof tx === "string" && /^0x[0-9a-fA-F]{64}$/.test(tx) ? tx : null;
+    const head = await guard(client.getBlockNumber());
+    const cap = BigInt(profile.logBlocks);
+    let fromBlock = head + 1n - cap;
+    if (fromBlock < 0n) fromBlock = 0n;
+    if (earliestSec != null && profile.blockSeconds > 0) {
+      const skewSec = 100;
+      const ageSec = Math.max(0, nowSec - earliestSec) + skewSec;
+      const ageBlocks = BigInt(Math.ceil(ageSec / profile.blockSeconds)) + 150n;
+      const narrowed = head + 1n - ageBlocks;
+      if (narrowed > fromBlock) fromBlock = narrowed;
+    }
+    const ranges = inclusiveLogChunks(fromBlock, head, PUBLIC_LOG_SPAN).reverse();
+    for (const range of ranges) {
+      if (remain() <= 0) return { kind: "unavailable", reason: "logs_timeout" };
+      let logs: { transactionHash: `0x${string}`; topics?: unknown[] }[];
+      try {
+        logs = await guard(
+          client.getLogs({ ...range, address: filter.address, topics: filter.topics }),
+        );
+      } catch (err) {
+        return { kind: "unavailable", reason: classifyLogError(err) };
+      }
+      const hit = logs.find((log) => filter.nonceMatches(log));
+      if (hit) return { kind: "used", txHash: hit.transactionHash };
+    }
+    return { kind: "unused" };
+  } catch (err) {
+    return { kind: "unavailable", reason: classifyLogError(err) };
+  }
+}
+
+async function findSettlementTxViaRpc(
+  rpc: ReturnType<typeof rpcCaller>,
+  record: SafePayJournalRecord,
+  profile: ChainProfile,
+): Promise<string | null> {
+  try {
+    const payerTopic = `0x${record.payer.slice(2).toLowerCase().padStart(64, "0")}`;
+    const topics = [AUTHORIZATION_USED_TOPIC, payerTopic, record.nonce.toLowerCase()];
+    const earliestSec = Math.floor(Date.parse(record.recordedAt) / 1000);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const client = {
+      getBlockNumber: async () => BigInt(String(await rpc("eth_blockNumber", []))),
+      getLogs: async (q: { fromBlock: bigint; toBlock: bigint; address: string; topics: string[] }) => {
+        const raw = await rpc("eth_getLogs", [{
+          address: q.address,
+          fromBlock: `0x${q.fromBlock.toString(16)}`,
+          toBlock: `0x${q.toBlock.toString(16)}`,
+          topics: q.topics,
+        }]);
+        if (!Array.isArray(raw)) throw new Error("getLogs did not return an array");
+        return raw as { transactionHash: `0x${string}`; topics?: unknown[] }[];
+      },
+    };
+    const topicEq = (logTopics: unknown[] | undefined): boolean => {
+      if (!Array.isArray(logTopics) || logTopics.length < topics.length) return false;
+      return topics.every((want, i) => String(logTopics[i]).toLowerCase() === want.toLowerCase());
+    };
+    const seen = await findSettlementTx(
+      client,
+      profile,
+      {
+        address: record.asset,
+        topics,
+        nonceMatches: (log) =>
+          /^0x[0-9a-fA-F]{64}$/.test(log.transactionHash) && topicEq(log.topics),
+      },
+      nowSec,
+      earliestSec,
+    );
+    if (seen.kind === "used") return seen.txHash;
+    return null;
   } catch {
     return null;
   }
@@ -334,7 +447,7 @@ export async function checkEvmPayment(args: {
     check = await checkJournalRecord(args.record, { network: args.profile.name, rpc });
   }
   if (check.kind === "used" && check.txHash === null && rpc !== null) {
-    return { kind: "used", txHash: await findSettlementTx(rpc, args.record, args.profile) };
+    return { kind: "used", txHash: await findSettlementTxViaRpc(rpc, args.record, args.profile) };
   }
   return check;
 }
@@ -655,7 +768,10 @@ function rememberedAt(ctx: GuardContext): string {
   return own;
 }
 
-/** A delivery on another chain that is newer than the start of this call. One that was there before does not hold a new purchase. */
+/** What this process delivered in the last millisecond it delivered in. A call that starts in the same one comes after it. */
+let lastDelivered = { atMs: Number.NaN, nonces: new Set<string>() };
+
+/** A delivery that is newer than the start of this call. One that was there before does not hold a new purchase. */
 function deliveredDuringCall(ctx: GuardContext): EarlierPayment | null {
   const cross = ctx.crossChain;
   if (cross === undefined || ctx.named || ctx.allowRepeatPayment) return null;
@@ -663,6 +779,7 @@ function deliveredDuringCall(ctx: GuardContext): EarlierPayment | null {
   for (const mark of cross.marks.values()) {
     const at = mark === null ? Number.NaN : Date.parse(mark.recordedAt);
     // A time that is still to come is from a clock that was set back. The second read of the marks compares payments, not times.
+    if (at === cross.startedAtMs && lastDelivered.nonces.has(mark!.nonce)) continue;
     if (at >= cross.startedAtMs && at <= Date.now()) return { ok: false, reason: "previous_payment_settled", detail: settledDetail(mark), record: mark };
   }
   return null;
@@ -983,6 +1100,7 @@ async function reserveOnSpendLedger(
     allowRepeatPayment: ctx.allowRepeatPayment,
     ...(facts.findBuy === undefined ? {} : { findBuy: facts.findBuy }),
     ...(facts.callStart === undefined ? {} : { callStart: facts.callStart }),
+    ...(facts.repeatOfRowId === undefined ? {} : { repeatOfRowId: facts.repeatOfRowId }),
     ...(payerBalance === null ? {} : { payerBalance }),
   };
   const reconcileExpired = (row: SpendLedgerRow) => chainOutcomeForPendingRow(ctx, row);
@@ -1067,6 +1185,8 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
   const siblings = ctx.crossChain?.siblings ?? [];
   /** The journal of an unnamed request. Copies and marks are only for those: a name is one key on every chain. */
   const shared = ctx.named || siblings.length === 0 ? null : ctx.journal;
+  /** Conditional writes for the record of an unnamed request. A name has one writer at a time, as the README asks. */
+  const once = ctx.named ? null : conditionalWrites(ctx.journal);
   let hadLedgerRow = false;
   const copied: string[] = [];
 
@@ -1092,11 +1212,19 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
       const stored: unknown = await reread(() => journal.get(place.key));
       if (speaksFor(stored, ctx.allowRepeatPayment, known)) throw new EarlierPaymentRefusal(isJournalRecord(stored) ? stored : null);
     }
-    for (const { markKey } of siblings) {
+    const marks = siblings.map((s) => s.markKey);
+    if (once !== null) marks.push(...(ctx.crossChain?.ownMarks ?? []));
+    for (const markKey of marks) {
       const mark = await reread(() => readMark(journal, markKey));
       const first = ctx.crossChain?.marks.get(markKey) ?? null;
       if (mark !== null && mark.nonce !== first?.nonce && !ctx.allowRepeatPayment) throw new EarlierPaymentRefusal(mark);
     }
+  };
+
+  /** Changes this call's record, and leaves the one of another call as it is. */
+  const writeOwn = async (journal: SafePayJournal, record: SafePayJournalRecord): Promise<void> => {
+    if (once === null) await journal.put(ctx.key, record);
+    else await once.swap(ctx.key, record, row.record!.nonce);
   };
 
   /** Takes back the record of a payment that was not signed. */
@@ -1105,7 +1233,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
     if (row.record === null || ctx.journal === null) return;
     try {
       if (ctx.named && siblings.length > 0 && !namedKeyIsMine(await ctx.journal.get(ctx.key), row.record, ctx.profile)) return;
-      await ctx.journal.put(ctx.key, replaced ?? { ...row.record, state: "unsigned" });
+      await writeOwn(ctx.journal, replaced ?? { ...row.record, state: "unsigned" });
     } catch {
       // See above.
     }
@@ -1113,14 +1241,18 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
 
   /** False when a mark could not be written. The record of the payment then stays in its place. */
   const markDelivered = async (txHash: string | null): Promise<boolean> => {
-    if (shared === null || row.record === null || (!besidesBase && hadLedgerRow)) return true;
+    // A call without a ledger does not see the row there. With conditional writes the mark tells it.
+    if (shared === null || row.record === null || (!besidesBase && hadLedgerRow && once === null)) return true;
     // A note that stays after the purchase, so it does not say which URL was bought. The value is still a URL,
     // because a journal of the caller's own may list the mark next to the payments.
     const { answerPending: _, ...paid } = row.record;
+    const at = new Date();
+    if (at.getTime() !== lastDelivered.atMs) lastDelivered = { atMs: at.getTime(), nonces: new Set() };
+    lastDelivered.nonces.add(paid.nonce);
     try {
       for (const key of ctx.crossChain?.ownMarks ?? []) {
         await shared.put(key, {
-          ...paid, resource: "about:blank", idempotencyKey: key, recordedAt: new Date().toISOString(), state: "paid", delivered: true, txHash: txHash ?? paid.txHash,
+          ...paid, resource: "about:blank", idempotencyKey: key, recordedAt: at.toISOString(), state: "paid", delivered: true, txHash: txHash ?? paid.txHash,
         });
       }
       return true;
@@ -1132,6 +1264,10 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
   const removeCopies = async (): Promise<void> => {
     for (const key of copied) {
       try {
+        if (once !== null) {
+          await once.swap(key, { ...row.record!, idempotencyKey: key, state: "unsigned" }, row.record!.nonce);
+          continue;
+        }
         const stored: unknown = await shared!.get(key);
         if (isJournalRecord(stored) && stored.nonce === row.record?.nonce) await shared!.put(key, { ...stored, state: "unsigned" });
       } catch {
@@ -1145,7 +1281,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
     row.record = { ...row.record, ...patch };
     // After the signature the record in memory still guards this process, so a failed update does not hide the result.
     try {
-      await ctx.journal?.put(ctx.key, row.record);
+      if (ctx.journal !== null) await writeOwn(ctx.journal, row.record);
     } catch {
       // Memory holds it.
     }
@@ -1175,7 +1311,15 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
           const stored: unknown = await ctx.journal.get(ctx.key);
           if (ctx.named && siblings.length > 0) assertNamedKeyFree(stored, ctx.profile, ctx.allowRepeatPayment, (n) => looked.nonces.has(n));
           replaced = isJournalRecord(stored) ? stored : null;
-          await ctx.journal.put(ctx.key, record);
+          if (once === null) await ctx.journal.put(ctx.key, record);
+          else {
+            const known = (nonce: string): boolean => looked.nonces.has(nonce);
+            if (speaksFor(stored, ctx.allowRepeatPayment, known)) throw new EarlierPaymentRefusal(replaced);
+            if ((await once.create(ctx.key, record, replaced?.nonce ?? null)) !== true) {
+              const other: unknown = await Promise.resolve(ctx.journal.get(ctx.key)).catch(() => null);
+              throw new EarlierPaymentRefusal(isJournalRecord(other) ? other : null);
+            }
+          }
         } catch (err) {
           if (err instanceof EarlierPaymentRefusal) throw err;
           if (row.ledgerRowId !== null) await finishLedgerRow(ctx, row, "released");
@@ -1233,7 +1377,7 @@ export async function claimPayment(ctx: GuardContext): Promise<{ earlier: Earlie
       await finishLedgerRow(ctx, row, { kind: "hold_unknown", sent: false });
       if (row.record !== null && ctx.journal !== null) {
         try {
-          await ctx.journal.put(ctx.key, replaced ?? { ...row.record, state: "unsigned" });
+          await writeOwn(ctx.journal, replaced ?? { ...row.record, state: "unsigned" });
         } catch {
           // See above.
         }
@@ -1571,4 +1715,5 @@ function sameUrl(wanted: string): (url: string) => boolean {
 export function resetPaymentGuardForTests(): void {
   live.clear();
   aliases.clear();
+  lastDelivered = { atMs: Number.NaN, nonces: new Set() };
 }

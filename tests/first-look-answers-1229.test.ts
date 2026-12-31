@@ -387,7 +387,8 @@ test("openapi: presign の値の意味と、増えた欄が載っている", () 
   assert.match(post.description, /Each accept has scheme, network, amount \(maxAmountRequired in x402 v1\), asset and payTo\./);
   const answer = post.responses["200"].content["application/json"].schema.properties;
   assert.match(answer.spending_halted.description, /vet402's own test purchases are paused, or it could not read that\. No sign against the seller\./);
-  assert.ok(spec.paths["/api/v1/find"].get.responses["200"].content["application/json"].schema.properties.fewer_than_limit);
+  assert.equal(spec.paths["/api/v1/find"].get.responses["200"].content["application/json"].schema.$ref, "#/components/schemas/FindDocument");
+  assert.ok(spec.components.schemas.FindDocument.properties.fewer_than_limit);
   assert.ok(spec.components.schemas.CheckSellerDocument.properties.truncated_fields);
   assert.match(JSON.stringify(spec.components.schemas.CheckSellerDocument.properties.delivery), /delivered_on_asked_network/);
   assert.match(JSON.stringify(spec.paths["/api/v1/resolve"].get.parameters), /domain is read as another name for q/);

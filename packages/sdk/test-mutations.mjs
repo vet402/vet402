@@ -39,6 +39,7 @@ const VERDICT = "src/verdict-shape.ts";
 /** 2つの網の守り（cross-network-guard.test.mjs）。 */
 /** その変異を落とす試験。`tests` を持つ変異はこれだけを回す（落とす試験がここに無ければ SURVIVED になる）。持たない変異は全部を回す。 */
 const TWO_CHAINS = ["test/cross-network-guard.test.mjs", "test/cross-network-open-door.test.mjs", "test/base-parity.test.mjs"];
+const ONE_WRITER = ["test/journal-once.test.mjs"];
 const GUARD = "src/payment-guard.ts";
 const CHAIN = "src/chain-profile.ts";
 const JOURNAL = "src/safe-pay-journal.ts";
@@ -802,8 +803,8 @@ const MUTATIONS = [
     what: "署名の前に別網の記録を読み直さない",
     rule: "G1 控えの順番",
     file: GUARD,
-    find: "      if (speaksFor(stored, ctx.allowRepeatPayment, known)) throw",
-    replace: "      if (/* MUTANT */ stored === 0 && speaksFor(stored, ctx.allowRepeatPayment, known)) throw",
+    find: "known)) throw new EarlierPaymentRefusal(isJournalRecord(stored) ? stored : null);\n    }",
+    replace: "known) && /* MUTANT */ stored === 0) throw new EarlierPaymentRefusal(isJournalRecord(stored) ? stored : null);\n    }",
     tests: TWO_CHAINS,
   },
   {
@@ -874,16 +875,16 @@ const MUTATIONS = [
     what: "印を書かない",
     rule: "G1 印",
     file: GUARD,
-    find: "    if (shared === null || row.record === null || (!besidesBase && hadLedgerRow)) return true;",
+    find: "    if (shared === null || row.record === null || (!besidesBase && hadLedgerRow && once === null)) return true;",
     replace: "    if (shared === null || row.record === null || /* MUTANT */ hadLedgerRow || !hadLedgerRow) return true;",
     tests: TWO_CHAINS,
   },
   {
     id: "M95",
-    what: "台帳に行のある Base でも印を書く",
+    what: "条件つき書き込みの無い控えにも、台帳に行のある Base の印を書く",
     rule: "Base を変えない",
     file: GUARD,
-    find: "(!besidesBase && hadLedgerRow)) return true;",
+    find: "(!besidesBase && hadLedgerRow && once === null)) return true;",
     replace: "/* MUTANT */ false) return true;",
     tests: TWO_CHAINS,
   },
@@ -1033,12 +1034,21 @@ const MUTATIONS = [
   },
   {
     id: "M112",
-    what: "一度に読む幅を 9000 と決める",
+    what: "遡る上限を 9000 と決める",
     rule: "G5 取引を探す幅",
     file: GUARD,
-    find: "Math.min(profile.logBlocks,",
-    replace: "Math.min(/* MUTANT */ 9_000,",
-    tests: TWO_CHAINS,
+    find: "const cap = BigInt(profile.logBlocks);",
+    replace: "const cap = BigInt(/* MUTANT */ 9_000);",
+    tests: [...TWO_CHAINS, "test/chain-profile-block-time.test.mjs"],
+  },
+  {
+    id: "M162",
+    what: "1回の getLogs の幅を 9000 に広げる",
+    rule: "G5 取引を探す幅",
+    file: GUARD,
+    find: "const PUBLIC_LOG_SPAN = 2_000n;",
+    replace: "const PUBLIC_LOG_SPAN = /* MUTANT */ 9_000n;",
+    tests: [...TWO_CHAINS, "test/chain-profile-block-time.test.mjs"],
   },
   {
     id: "M113",
@@ -1207,8 +1217,8 @@ const MUTATIONS = [
     what: "古い印を片付けない",
     rule: "印は1日で消える",
     file: FILE_JOURNAL,
-    find: "      if (key.startsWith(DELIVERED_KEY_PREFIX)) await dropOldMarks(dir);",
-    replace: "      /* MUTANT */",
+    find: "      await dropOldMarks(dir);",
+    replace: "      if (/* MUTANT */ dir === \"\") await dropOldMarks(dir);",
     tests: TWO_CHAINS,
   },
   {
@@ -1225,8 +1235,8 @@ const MUTATIONS = [
     what: "別名へ移した後に日時を見直さない",
     rule: "印は1日で消える",
     file: FILE_JOURNAL,
-    find: "if (!(await isOld(aside))) await link",
-    replace: "if (/* MUTANT */ aside === \"\") await link",
+    find: "if (!(await isOld(aside))) {",
+    replace: "if (/* MUTANT */ aside === \"\") {",
     tests: TWO_CHAINS,
   },
   {
@@ -1238,29 +1248,272 @@ const MUTATIONS = [
     replace: "...paid, /* MUTANT */ idempotencyKey",
     tests: TWO_CHAINS,
   },
+  {
+    id: "M135",
+    what: "控えを無い時だけ作らない",
+    rule: "無い時だけ作る",
+    file: "src/payment-guard.ts",
+    find: "if (once === null) await ctx.journal.put(ctx.key, record);",
+    replace: "if (once === null || ctx.key !== /* MUTANT */ \"\") await ctx.journal.put(ctx.key, record);",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M136",
+    what: "今ある控えが何かを見ずに置き換える",
+    rule: "無い時だけ作る",
+    file: "src/payment-guard.ts",
+    find: "if (speaksFor(stored, ctx.allowRepeatPayment, known)) throw new EarlierPaymentRefusal(replaced);",
+    replace: "if (/* MUTANT */ false && speaksFor(stored, ctx.allowRepeatPayment, known)) throw new EarlierPaymentRefusal(replaced);",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M137",
+    what: "作れなくても財布に頼む",
+    rule: "無い時だけ作る",
+    file: "src/payment-guard.ts",
+    find: "if ((await once.create(ctx.key, record, replaced?.nonce ?? null)) !== true) {",
+    replace: "if ((await once.create(ctx.key, record, replaced?.nonce ?? null)) !== true && ctx.key === /* MUTANT */ \"\") {",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M138",
+    what: "控えを誰の物でも書き換える",
+    rule: "自分の物だけ戻す・消す",
+    file: "src/payment-guard.ts",
+    find: "if (once === null) await journal.put(ctx.key, record);",
+    replace: "if (once === null || ctx.key !== /* MUTANT */ \"\") await journal.put(ctx.key, record);",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M139",
+    what: "財布の前に自分の網の印を読まない",
+    rule: "自分の網の印も読む",
+    file: "src/payment-guard.ts",
+    find: "if (once !== null) marks.push(...(ctx.crossChain?.ownMarks ?? []));",
+    replace: "if (/* MUTANT */ false) marks.push(...(ctx.crossChain?.ownMarks ?? []));",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M140",
+    what: "始めに自分の網の印を読まない",
+    rule: "自分の網の印も読む",
+    file: "src/payment-guard.ts",
+    find: "if (siblings.length > 0 && conditionalWrites(args.journal) !== null) read.push(ownMark);",
+    replace: "if (/* MUTANT */ false) read.push(ownMark);",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M141",
+    what: "台帳の行があると印を書かない",
+    rule: "台帳の行があっても印を書く",
+    file: "src/payment-guard.ts",
+    find: "(!besidesBase && hadLedgerRow && once === null)",
+    replace: "(!besidesBase && hadLedgerRow /* MUTANT */)",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M142",
+    what: "同じミリ秒の次の購入を止める",
+    rule: "次の購入は通る",
+    file: "src/payment-guard.ts",
+    find: "if (at === cross.startedAtMs && lastDelivered.nonces.has(mark!.nonce)) continue;",
+    replace: "if (/* MUTANT */ false) continue;",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M143",
+    what: "ファイルの控えを上書きで作る",
+    rule: "無い時だけ作る",
+    file: "src/file-payment-journal.ts",
+    find: "if (stored !== null && stored.nonce !== after) return false;",
+    replace: "if (/* MUTANT */ stored === undefined) return false;",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M144",
+    what: "ファイルの控えを誰の物でも書き換える",
+    rule: "自分の物だけ戻す・消す",
+    file: "src/file-payment-journal.ts",
+    find: "if ((await get(key))?.nonce !== nonce) return false;",
+    replace: "if (/* MUTANT */ nonce === \"\") return false;",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M145",
+    what: "ファイルの控えに錠を使わない",
+    rule: "読む・比べる・書くを1人ずつ",
+    file: "src/file-payment-journal.ts",
+    find: "return withFileLock(dir, lock, task, waitMs);",
+    replace: "return dir === /* MUTANT */ \"\" ? withFileLock(dir, lock, task, waitMs) : task();",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M146",
+    what: "1日前の錠を残す",
+    rule: "古い錠は消える",
+    file: "src/file-payment-journal.ts",
+    find: "await dropIfOldRecordLock(file).catch(() => undefined);",
+    replace: "await /* MUTANT */ dropIfOld(file).catch(() => undefined);",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M147",
+    what: "メモリの控えを上書きで作る",
+    rule: "無い時だけ作る",
+    file: "src/safe-pay-journal.ts",
+    find: "if (r !== undefined && r.nonce !== after) return false;",
+    replace: "if (/* MUTANT */ false) return false;",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M148",
+    what: "メモリの控えを誰の物でも書き換える",
+    rule: "自分の物だけ戻す・消す",
+    file: "src/safe-pay-journal.ts",
+    find: "if (rows.get(key)?.nonce !== nonce) return false;",
+    replace: "if (/* MUTANT */ false) return false;",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M149",
+    what: "受け取りの知らせが新しい控えを消す",
+    rule: "自分の物だけ戻す・消す",
+    file: "src/safe-pay-journal.ts",
+    find: "if (once !== null) return (await once.swap(key, record, record.nonce)) === true;",
+    replace: "if (/* MUTANT */ false) return true;",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M150",
+    what: "代わりの売り手の時に条件つき書き込みを隠す",
+    rule: "2つの鍵を両方か無しで",
+    file: "src/safe-pay.ts",
+    find: "const conditional: Partial<SafePayJournal> = once === null ? {} : {",
+    replace: "const conditional: Partial<SafePayJournal> = once === null || /* MUTANT */ Date.now() > 0 ? {} : {",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M151",
+    what: "2つ目が取れなくても1つ目を残す",
+    rule: "2つの鍵を両方か無しで",
+    file: "src/safe-pay.ts",
+    find: "await takeBack(keyA, before ?? unsigned, record.nonce);",
+    replace: "/* MUTANT */",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M152",
+    what: "印を錠なしで書く",
+    rule: "新しい印はいつも見える",
+    file: "src/file-payment-journal.ts",
+    find: "await withRecordLock(dir, path, async (token) => {\n        if (!(await writeRecordIfLockHeld(path, record, lock, token, false))) throw new Error(\"payment_journal_lock_lost\");\n      });",
+    replace: "await /* MUTANT */ writeRecord(path, record);",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M153",
+    what: "リンクの使えない所で新しい印を戻さない",
+    rule: "新しい印はいつも見える",
+    file: "src/file-payment-journal.ts",
+    find: "!== \"EEXIST\") await rename(aside, path);",
+    replace: "=== /* MUTANT */ \"\") await rename(aside, path);",
+    tests: ONE_WRITER,
+  },
+  {
+    id: "M154",
+    what: "生きている同じPCの錠をmtimeだけで外す",
+    rule: "錠は生きたPIDを残す",
+    file: "src/file-payment-journal.ts",
+    find: "if (!recordLockAgeDropAllowed(fs, lockPath)) return;",
+    replace: "if (/* MUTANT */ false && !recordLockAgeDropAllowed(fs, lockPath)) return;",
+    tests: ["test/journal-once.test.mjs"],
+  },
+  {
+    id: "M156",
+    what: "無い所へのcreateをlinkではなく上書きで作る",
+    rule: "createはlinkでEEXISTなら失敗",
+    file: "src/file-payment-journal.ts",
+    find: "return writeRecordIfLockHeld(path, record, lock, token, stored === null);",
+    replace: "return writeRecordIfLockHeld(path, record, lock, token, /* MUTANT */ false);",
+    tests: ["test/journal-once.test.mjs"],
+  },
+  {
+    id: "M157",
+    what: "書いた後に錠のtokenを見ない",
+    rule: "書く前後でtokenを確かめる",
+    file: "src/file-payment-journal.ts",
+    find: "  if (recordLockPauseAfterPublish) await recordLockPauseAfterPublish(path);\n  return lockTokenMatches(fs, lock, token);\n}",
+    replace: "  if (recordLockPauseAfterPublish) await recordLockPauseAfterPublish(path);\n  return /* MUTANT */ true;\n}",
+    tests: ["test/journal-once.test.mjs"],
+  },
+  {
+    id: "M158",
+    what: "代わりの売り手の戻しを1回しか試さない",
+    rule: "戻しのswapは最大3回",
+    file: "src/safe-pay.ts",
+    find: "for (let i = 0; i < 3; i += 1) {",
+    replace: "for (let i = 0; i < /* MUTANT */ 1; i += 1) {",
+    tests: ["test/journal-once.test.mjs"],
+  },
+  {
+    id: "M159",
+    what: "壊れた古い控えをどかさずに作る",
+    rule: "壊れた控えは1日で支払いを止めなくなる",
+    file: "src/file-payment-journal.ts",
+    find: "        if (stored === null) {\n",
+    replace: "        if (/* MUTANT */ false) {\n",
+    tests: ["test/journal-once.test.mjs"],
+  },
+  {
+    id: "M160",
+    what: "戻しのswapのfalseを成功と見る",
+    rule: "2つの鍵を両方か無しで",
+    file: "src/safe-pay.ts",
+    find: "if ((await once!.swap(key, back, nonce)) === true) return;",
+    replace: "await once!.swap(key, back, nonce); /* MUTANT */ return;",
+    tests: ["test/journal-once.test.mjs"],
+  },
+  {
+    id: "M161",
+    what: "2つ目の鍵に残った自分の記録を戻さない",
+    rule: "2つの鍵を両方か無しで",
+    file: "src/safe-pay.ts",
+    find: "await takeBack(keyB, unsigned, record.nonce);",
+    replace: "/* MUTANT */",
+    tests: ["test/journal-once.test.mjs"],
+  },
 ];
 
 // ---------- 分けて回す（CI 用） ----------
 // `--shard 1/3` は MUTATIONS を順に 1/3 ずつ配る。全部の shard を合わせると全件になる。指定が無ければ全件。
 // 形の違う指定は、1 件も回さずに緑にしないため exit 2。
-const shardArg = process.argv.slice(2);
+const cliArg = process.argv.slice(2);
 let shard = { index: 1, count: 1 };
-if (shardArg.length > 0) {
-  const m = shardArg.length === 2 && shardArg[0] === "--shard" ? /^([1-9]\d?)\/([1-9]\d?)$/.exec(shardArg[1]) : null;
+let onlyIds = null;
+if (cliArg[0] === "--only") {
+  onlyIds = new Set(cliArg.slice(1).filter((id) => /^M\d+$/.test(id)));
+  if (onlyIds.size === 0) {
+    console.error(`usage: node test-mutations.mjs --only M154 [M155 …]  (got: ${cliArg.join(" ")})`);
+    process.exit(2);
+  }
+} else if (cliArg.length > 0) {
+  const m = cliArg.length === 2 && cliArg[0] === "--shard" ? /^([1-9]\d?)\/([1-9]\d?)$/.exec(cliArg[1]) : null;
   shard = { index: Number(m?.[1]), count: Number(m?.[2]) };
   if (!m || shard.index > shard.count || shard.count > MUTATIONS.length) {
-    console.error(`usage: node test-mutations.mjs [--shard <i>/<n>]  (got: ${shardArg.join(" ")})`);
+    console.error(`usage: node test-mutations.mjs [--shard <i>/<n>] | [--only M154 …]  (got: ${cliArg.join(" ")})`);
     process.exit(2);
   }
 }
-const SELECTED = MUTATIONS.filter((_, i) => i % shard.count === shard.index - 1);
+const SELECTED = onlyIds
+  ? MUTATIONS.filter((m) => onlyIds.has(m.id))
+  : MUTATIONS.filter((_, i) => i % shard.count === shard.index - 1);
 
 // ---------- 実行器 ----------
 
 const TEST_FILES = (await readdir(join(ROOT, "test")))
   .filter((f) => f.endsWith(".test.mjs"))
   .map((f) => `test/${f}`);
-const HEAVY = new Set(["spend-ledger-pay", "find-and-buy", "cross-network-guard", "spend-ledger-file"].map((f) => `test/${f}.test.mjs`));
+const HEAVY = new Set(["spend-ledger-pay", "find-and-buy", "cross-network-guard", "spend-ledger-file", "journal-once"].map((f) => `test/${f}.test.mjs`));
 const LIGHT = TEST_FILES.filter((f) => !HEAVY.has(f));
 if (LIGHT.length === 0 || LIGHT.length + HEAVY.size !== TEST_FILES.length) throw new Error("HEAVY has to name some of the test files, and only files that are there");
 const TSC = join(ROOT, "node_modules", ".bin", "tsc");

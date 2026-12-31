@@ -2,7 +2,7 @@
  * Load spend rules from a owner-only JSON file. Stricter than {@link evaluateSpendRules}:
  * unknown fields refuse, and `maxPerDayUsd` is required.
  */
-import type { SpendRules } from "./spend-rules.js";
+import { isAllowHostEntryValid, type SpendRules } from "./spend-rules.js";
 
 export const SPEND_RULES_FILE_VERSION = 1 as const;
 
@@ -21,6 +21,7 @@ const RULE_KEYS = new Set([
   "perHost",
   "perResourceId",
   "denyPayTo",
+  "allowHosts",
   "requireAllow",
   "minDeliveryRate",
   "expiresAt",
@@ -94,6 +95,12 @@ export function parseSpendRulesFileJson(parsed: unknown): SpendRules | null {
   if (rules.denyPayTo !== undefined) {
     if (!Array.isArray(rules.denyPayTo) || rules.denyPayTo.some((v) => typeof v !== "string")) return null;
   }
+  let allowHosts: SpendRules["allowHosts"];
+  if (rules.allowHosts !== undefined) {
+    if (!Array.isArray(rules.allowHosts) || rules.allowHosts.some((v) => typeof v !== "string")) return null;
+    if (rules.allowHosts.some((v) => !isAllowHostEntryValid(v))) return null;
+    allowHosts = rules.allowHosts.map((v) => v.trim());
+  }
   let perPayee: SpendRules["perPayee"];
   if (rules.perPayee !== undefined) {
     const parsedPayee = parseCapsMap(rules.perPayee, true);
@@ -122,6 +129,7 @@ export function parseSpendRulesFileJson(parsed: unknown): SpendRules | null {
     ...(rules.requireAllow === true ? { requireAllow: true } : {}),
     ...(rules.expiresAt !== undefined ? { expiresAt: rules.expiresAt } : {}),
     ...(rules.denyPayTo !== undefined ? { denyPayTo: [...rules.denyPayTo] } : {}),
+    ...(allowHosts !== undefined ? { allowHosts } : {}),
     ...(perPayee !== undefined ? { perPayee } : {}),
     ...(perHost !== undefined ? { perHost } : {}),
     ...(perResourceId !== undefined ? { perResourceId } : {}),

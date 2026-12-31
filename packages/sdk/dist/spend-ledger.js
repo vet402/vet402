@@ -7,7 +7,7 @@
 import { profileForCaip2 } from "./chain-profile.js";
 import { balanceShortfall } from "./wallet-balance.js";
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
-import { evaluateSpendRules, } from "./spend-rules.js";
+import { evaluateSpendRules, hostCapForSpendRules, hostKey, } from "./spend-rules.js";
 import { ledgerRowMatchesPaymentMark } from "./payment-mark.js";
 export const LEDGER_VERSION = 1;
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -504,7 +504,7 @@ function keysForCollision(row) {
     return [...new Set(keys)];
 }
 export function pendingCollisionRefusalCode(collision, allowRepeatPayment) {
-    if (collision.state === "settled" && !allowRepeatPayment)
+    if (collision.state === "settled")
         return "previous_payment_settled";
     return "previous_payment_pending";
 }
@@ -575,12 +575,23 @@ export function finishedPaymentsOnLedger(rows, nowMs) {
         .filter((row) => row.kind !== "approval_hold" && row.state === "settled" && !isSpendRowPending(row, nowMs))
         .map((row) => row.id);
 }
+/**
+ * Payments that still hold their request although the call that made them is over: settled without an answer, settled with an
+ * answer nobody acknowledged, or unknown. A reserved row is left out, because its call can still be running.
+ */
+export function heldPaymentsOnLedger(rows, nowMs) {
+    return rows
+        .filter((row) => row.kind !== "approval_hold" && row.state !== "reserved" && isSpendRowPending(row, nowMs))
+        .map((row) => row.id);
+}
 /** Take this first in a paying call, before anything that waits. Never throws. */
 export async function spendLedgerCallStart(ledger) {
     const atMs = Date.now();
     try {
         const listed = await ledger.listFinishedPayments?.();
-        return { atMs, finishedIds: listed?.ok === true ? listed.ids : null };
+        if (listed?.ok !== true)
+            return { atMs, finishedIds: null };
+        return { atMs, finishedIds: listed.ids, ...(listed.heldIds === undefined || listed.heldIds.length === 0 ? {} : { heldIds: listed.heldIds }) };
     }
     catch {
         return { atMs, finishedIds: null };
@@ -592,13 +603,21 @@ function settledDuringCall(row, start) {
         return false;
     return start.finishedIds === null ? row.updatedAt >= start.atMs : !start.finishedIds.includes(row.id);
 }
-export function findPendingCollision(rows, requestKey, jobKeys, nowMs, allowRepeatPayment = false, findBuy, callStart) {
+/** A repeat purchase passes the payments whose own call was over when it started, once they are settled, and the row it repeats. */
+function skipSettledRowForRepeat(row, allowRepeatPayment, callStart, repeatOfRowId) {
+    if (!allowRepeatPayment || row.state !== "settled")
+        return false;
+    if (!settledDuringCall(row, callStart))
+        return true;
+    return row.id === repeatOfRowId || callStart?.heldIds?.includes(row.id) === true;
+}
+export function findPendingCollision(rows, requestKey, jobKeys, nowMs, allowRepeatPayment = false, findBuy, callStart, repeatOfRowId) {
     const probe = new Set([requestKey, ...jobKeys]);
     for (const row of rows) {
         const during = settledDuringCall(row, callStart);
         if (!during && !isSpendRowPending(row, nowMs))
             continue;
-        if (allowRepeatPayment && row.state === "settled")
+        if (skipSettledRowForRepeat(row, allowRepeatPayment, callStart, repeatOfRowId))
             continue;
         if (!during
             && findBuy !== undefined
@@ -625,14 +644,7 @@ export function usdCapToMicros(capUsd) {
     return BigInt(Math.floor(x));
 }
 function ledgerHostKey(host) {
-    const trimmed = host.trim();
-    if (trimmed === "")
-        return "";
-    const lower = trimmed.toLowerCase();
-    const colon = lower.lastIndexOf(":");
-    if (colon > 0 && /^\d+$/.test(lower.slice(colon + 1)))
-        return lower.slice(0, colon);
-    return lower;
+    return hostKey(host);
 }
 function ledgerSamePayee(a, b) {
     return a.toLowerCase() === b.toLowerCase();
@@ -728,7 +740,7 @@ function bigintSpendRulesRefusal(rules, rows, amountMicros, intent, nowMs) {
         }
     }
     const host = intent.host;
-    const hostCap = host !== "" ? capsForRulesKey(rules.perHost, host, true) : undefined;
+    const hostCap = host !== "" ? hostCapForSpendRules(rules, host) : undefined;
     if (hostCap?.maxPerDayUsd !== undefined) {
         const sum = sumLedgerMicrosFiltered(rows, nowMs, DAY_MS, { host });
         if (sum === null)
@@ -767,6 +779,11 @@ function bigintSpendRulesRefusal(rules, rows, amountMicros, intent, nowMs) {
     }
     return null;
 }
+function repeatOfRowIdInvalid(input) {
+    if (input.allowRepeatPayment !== true || input.repeatOfRowId === undefined)
+        return false;
+    return typeof input.repeatOfRowId !== "string" || input.repeatOfRowId.length < 1;
+}
 function reserveFieldsValid(input) {
     if (!isLedgerHost(input.host))
         return false;
@@ -802,6 +819,9 @@ function heldFromBalance(rows, input, readAtMs) {
 }
 export function reservePaymentOnLedger(ledger, input) {
     const amountMicros = parseMicrosString(input.amountMicros);
+    if (repeatOfRowIdInvalid(input)) {
+        return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+    }
     if (amountMicros === null || !reserveFieldsValid(input)) {
         return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
     }
@@ -818,7 +838,7 @@ export function reservePaymentOnLedger(ledger, input) {
             };
         }
     }
-    const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat, input.findBuy, input.callStart);
+    const collision = findPendingCollision(base.rows, input.requestKey, input.jobKeys, input.nowMs, allowRepeat, input.findBuy, input.callStart, input.repeatOfRowId);
     if (collision !== null) {
         if (collision.kind === "approval_hold" && isApprovalHoldActive(collision, input.nowMs)) {
             return { ok: false, refusal: new SpendLedgerRefusal("approval_pending", { pendingRow: collision }) };

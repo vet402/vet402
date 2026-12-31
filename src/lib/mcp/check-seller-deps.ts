@@ -19,6 +19,8 @@ export type CheckSellerDeps = RelatedListingReaders & {
   resolve: typeof resolveFn;
   resolveForRoute?: typeof resolveForRouteFn;
   captureUsageNetwork?: (network: string) => void;
+  /** presign の handler が読んだ 402。判定の記録の受取先に使う（本文を2回読まないため）。 */
+  capturePresignChallenge?: (challenge: unknown) => void;
   decide: typeof decideFn;
   /** 売り手の宣言（call_with の材料）。無い・読めないときは call_with を付けずに答える。 */
   listingDetails?: import("@/lib/find/declared-schema-read").ListingDetailReader;

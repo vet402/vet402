@@ -282,10 +282,15 @@ test("凍結面のファイルは origin/main と同じで、ethonline の og al
   const diff = execFileSync(
     "git",
     // judge-panel.tsx だけ外す（2026-11-02 監査 L2）: GET /api/tokyo/state が書かなくなり、90 秒後の戻しを画面が呼ぶ。見た目は同じ。
-    ["diff", "origin/main", "--", "src/app/tokyo", ":(exclude)src/app/tokyo/judge-panel.tsx", "AI_USAGE.md", "contracts"],
+    ["diff", "origin/main", "--", "src/app/tokyo", ":(exclude)src/app/tokyo/judge-panel.tsx", ":(exclude)src/app/tokyo/page.tsx", "AI_USAGE.md", "contracts"],
     { encoding: "utf8" },
   );
   assert.equal(diff, "");
+  // page.tsx は 2026-12-31 の外監査で足した鍵の説明の1文だけが違ってよい。その文を抜けば main と同じ。
+  const keyNote = /(values, 10000 and 10001\.) The same key can write the same field on <code>seller-a\.eth<\/code>&apos;s resolver;\n\s+the button signs against <code>seller-d\.eth<\/code> addresses, not <code>seller-a\.eth<\/code>\./;
+  const tokyo = read("src/app/tokyo/page.tsx");
+  assert.match(tokyo, keyNote);
+  assert.equal(tokyo.replace(keyNote, "$1"), execFileSync("git", ["show", "origin/main:src/app/tokyo/page.tsx"], { encoding: "utf8" }).replace(keyNote, "$1"));
   for (const rel of ["src/app/rwa/page.tsx", "src/app/ethonline/page.tsx"]) {
     const atRef = `origin/main:${rel}`;
     const baseline = frozenPageWithoutSeoSurface(execFileSync("git", ["show", atRef], { encoding: "utf8" }));

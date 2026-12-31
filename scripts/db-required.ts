@@ -12,6 +12,7 @@ import { approvalCeloEnabled } from "../src/lib/approve/config";
 import { mandateVerifyEnabled } from "../src/lib/mandate/config";
 import { priceReferenceEnabled } from "../src/lib/price-reference/config";
 import { protectDeclarationV2Enabled } from "../src/lib/protect/config";
+import { protectTermsFetchEnabled } from "../src/lib/protect-terms/config";
 
 export type Need =
   | { kind: "table"; name: string }
@@ -19,6 +20,7 @@ export type Need =
   | { kind: "index"; name: string; contains?: string }
   | { kind: "primary_key"; table: string; columns: string[] }
   | { kind: "check"; name: string; contains: string }
+  | { kind: "foreign_key"; name: string; table: string; references: string; onDelete?: "cascade" }
   /** public schema の関数。pg_get_functiondef の本文に contains があるか。 */
   | { kind: "function"; name: string; contains: string };
 
@@ -57,6 +59,7 @@ export const FLAG_READERS: Readonly<Record<string, () => boolean>> = {
   PRICE_REFERENCE_ENABLED: priceReferenceEnabled,
   MANDATE_VERIFY_ENABLED: mandateVerifyEnabled,
   PROTECT_DECLARATION_V2_ENABLED: protectDeclarationV2Enabled,
+  PROTECT_TERMS_FETCH_ENABLED: protectTermsFetchEnabled,
   APPROVAL_CELO_ENABLED: approvalCeloEnabled,
 };
 
@@ -130,6 +133,10 @@ function needLabel(need: Need): string {
       return `primary_key ${need.table}(${need.columns.join(",")})`;
     case "check":
       return `check ${need.name} contains ${need.contains}`;
+    case "foreign_key":
+      return need.onDelete
+        ? `foreign_key ${need.name} on ${need.table} -> ${need.references} ON DELETE ${need.onDelete}`
+        : `foreign_key ${need.name} on ${need.table} -> ${need.references}`;
     case "function":
       return `function ${need.name} contains ${need.contains}`;
   }
@@ -185,6 +192,26 @@ async function needPresent(sql: postgres.TransactionSql, need: Need): Promise<bo
       WHERE n.nspname = 'public' AND p.proname = ${need.name} AND p.prokind = 'f'
     `;
     return rows.some((r) => Boolean(r.def && r.def.includes(need.contains)));
+  }
+  if (need.kind === "foreign_key") {
+    const [row] = await sql<{ ok: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1
+          FROM pg_constraint con
+          JOIN pg_class c ON c.oid = con.conrelid
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          JOIN pg_class ref ON ref.oid = con.confrelid
+          JOIN pg_namespace refn ON refn.oid = ref.relnamespace
+         WHERE n.nspname = 'public'
+           AND c.relname = ${need.table}
+           AND refn.nspname = 'public'
+           AND ref.relname = ${need.references}
+           AND con.contype = 'f'
+           AND con.conname = ${need.name}
+           ${need.onDelete === "cascade" ? sql`AND con.confdeltype = 'c'` : sql``}
+      ) AS ok
+    `;
+    return row?.ok === true;
   }
   const [row] = await sql<{ def: string | null }[]>`
     SELECT pg_get_constraintdef(con.oid) AS def

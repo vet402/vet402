@@ -92,6 +92,7 @@ export declare function callPublicApprovalMcp(args: {
 /** Hostname for browser approval links (vet402.com in production; tests with a local MCP mock use the same host). */
 export declare function approvalSiteHostname(env: Record<string, string | undefined>): string;
 export declare function isTrustedApprovalUrl(url: string, env: Record<string, string | undefined>): boolean;
+export declare function sellerRefusedSummary(structured: Record<string, unknown>): string;
 /**
  * One unpaid request to the seller, for an approval link after a refusal above the ceiling. It signs nothing and sends
  * no payment header. Undefined for a URL that cannot be paid, and when the seller does not ask this payee's price, or asks no more than the ceiling.

@@ -302,11 +302,11 @@ What this covers:
 
 - Calls in one process, for 24 hours, with no setup.
 - Calls in other processes when you pass `paymentJournal` with storage that outlives the process. `createFilePaymentJournal("/home/me/payments")` keeps one owner-only file per request in that directory. Pass an absolute path, because a run started in another folder does not find records under a relative one. Without a journal a restarted process knows nothing about the earlier payment and can pay again.
-- `allowRepeatPayment: true` also buys again after a paid answer that was never acknowledged (`holdUntilAcknowledged`). It still signs nothing while an earlier payment can settle.
-- When you use a file journal alone, two processes that start the same request at the same instant can both sign. Pass a spend ledger (`spendLedger` / `createFileSpendLedger`) so only one reservation can succeed.
+- `allowRepeatPayment: true` also buys again after a paid answer that was never acknowledged (`holdUntilAcknowledged`). It still signs nothing while an earlier payment can settle. With a spend ledger, a payment of another call that was still running when this one started, and settles meanwhile, holds the request. To buy again anyway, pass `repeatOfRowId` with that row's id on the ledger.
+- After 0.16.0, of two calls that start the same request without an `idempotencyKey` at the same moment and share a `createFilePaymentJournal` folder, one pays and the other stops with `previous_payment_pending`, or with `previous_payment_settled` when the payment finished in the meantime. To buy the same thing several times at once, give each purchase its own `idempotencyKey`. A payment on Solana has no journal record, so it needs a spend ledger (`spendLedger` / `createFileSpendLedger`) for this.
 - When spend rules are not active and the spend ledger file cannot be used, the payment still goes ahead and the reason (`spend_ledger_unreadable`, `spend_ledger_unwritable` or `spend_ledger_busy`) is added to `decision.reason_codes`. When spend rules are active, the same failure stops the payment before a signature. If the ledger shows that spend rules were used, the payment stops.
 - The MCP tool `find_and_pay` returns a quote only when `mode` is omitted. That call does not sign. To pay, call it again with `mode` set to `buy` and the `quote_id` from the quote.
-- Two processes that start at the same moment can both read an empty journal and both pay. Run one writer at a time per job, or take a lock in your storage.
+- With an `idempotencyKey`, or with a journal of your own that has no `create` and `swap`, two processes that start at the same moment can both read an empty journal and both pay. Run one writer at a time per job, or use a spend ledger.
 - The spend ledger also remembers a payment whose result was unclear, on Base and on Solana, so the next call reads the chain for it after a restart. A Solana payment is looked up at `svm.rpcUrl` and never at `rpcUrl`. `paymentJournal` holds EVM payments only.
 - Upgrade everything that shares one spend ledger together. That is every process with the SDK or `@vet402/mcp-server` on the same ledger folder. A field that a version does not know is left out when a row is read. A known field with a wrong value makes the ledger unreadable.
 - A Solana payment is reported as not paid only when the chain has passed the transaction's last valid block and shows no successful transaction with the same content. Failed transactions, and other transactions that carry the same memo, do not count. When the RPC cannot answer, the state stays `"may_have_paid"`.
@@ -448,9 +448,11 @@ const result = await safePay(url, undefined, {
 #### What a journal of your own has to know (after 0.16.0)
 
 - `durable()` is optional. Return `true` when the records outlive the process. A journal that does not say counts as one that does not. A payment on Base does not need it. `createFilePaymentJournal` returns `true`.
-- Keys that start with `done:` are delivery marks. One is written when a payment without a row on a spend ledger was answered, one per request, and a new purchase of the same request writes over it. It holds the wallet, the payee, the amount and the nonce. Its `resource` is `about:blank`, so it does not say which URL was bought.
+- Keys that start with `done:` are delivery marks. One is written when a payment without an `idempotencyKey` was answered, one per request, and a new purchase of the same request writes over it. A journal without `create` and `swap` gets one only for a payment that has no row on a spend ledger. It holds the wallet, the payee, the amount and the nonce. Its `resource` is `about:blank`, so it does not say which URL was bought.
 - Remove marks that are older than a day. Only a call that was already running at the delivery compares them. `createFilePaymentJournal` keeps them in files named `done-<hash>.json` and removes old ones when it writes the next mark.
 - `list()` may leave the marks out.
+- `create(key, record, after)` and `swap(key, record, nonce)` are optional and work together. `create` writes the record when the key has none, or has the one with the nonce `after`, and returns whether it did. `swap` does what `put` does, but only while the key has the record with that nonce, and returns whether it did. Each has to compare and write in one step, such as one SQL statement with a condition. With both, of the calls that start the same request without an `idempotencyKey` at the same moment one asks the wallet. A call with an `idempotencyKey` keeps using `put`. With one of them or none, the journal is used through `put` as before.
+- When you wrap a `createFilePaymentJournal` to see its writes, wrap `create` and `swap` too. The record of a request without an `idempotencyKey` no longer goes through `put`.
 
 ### Waiting for blocks: `confirmations`
 
@@ -591,8 +593,7 @@ two sets are identical.
 - `network: "base-sepolia"` only. On mainnet it throws `invalid_evidence_policy`, because a payee can
   create its own receipts.
 - An integer `>= 0`. Zero-value transfers are not counted.
-- The default window is the last 10,000 blocks. `evidence.chainFromBlock` sets the first block. A window
-  above 100,000 blocks is not read.
+- The default window, when `evidence.notBeforeSec` is omitted, is the last `ceil(20,000 s / blockSeconds)` blocks, capped at 100,000 blocks (20,000 s of wall clock on each chain). When the caller passes `evidence.notBeforeSec` (Unix seconds the caller actually has), the scan starts 100 seconds before that instant and never exceeds 100,000 blocks. Omit the field when the time is unknown. `evidence.chainFromBlock` sets the first block. A window above 100,000 blocks is not read.
 - Refusals: `insufficient_chain_evidence` (read, below the floor), or `evidence_unavailable` with
   `chain_evidence_unavailable` (a reader failed, answered for another chain, or the two disagreed).
 - A floor of 1 or more counts as an evidence floor for `requireVet402Allow: false`.
@@ -656,6 +657,7 @@ console.log(formatWalletStatus(status));
 - The key file is one line, `0x` and 64 hex digits, with the permissions 600 or 400. Any other file is refused, and
   `readWalletStatus` then throws a `WalletFileError` with a `reason` such as `wallet_file_unsafe`.
 - A value that could not be read is `null` with a code in `problems`. It does not mean zero.
+- `allowed_sellers` is `null` for every seller and also when the rules file could not be read. Use `spend_rules_invalid` (or `spend_rules_unreadable` / `spend_rules_missing`) in `problems` to tell them apart. With `spend_rules_invalid` nothing can be paid. An empty array means that no seller can be paid.
 - `can_spend_usd` is the smaller of the balance and what the spending limits leave for the last 24 hours. Limits for one
   seller, host or resource are not part of it.
 - The balance is read from `rpcUrl`, or from a public RPC of Base. The operator of that RPC sees the address.
@@ -869,14 +871,32 @@ try {
 `evaluateSpendRules` answers from the rules you wrote, the one payment, your own
 record of payments, and the clock. A rule you leave out is not applied. The day
 is the last 24 hours and the hour is the last 60 minutes. A total that lands on
-the limit passes. Checks run in a fixed order: invalid rules, expiry, denied
-payee, per-payment cap, ALLOW requirement, delivery-rate floor, payee caps,
-`perHost` caps, `perResourceId` caps, then overall daily and hourly caps. Host
-caps use the URL hostname (a non-default port does not open a separate bucket)
-and match without case. `perResourceId` keys match the resource id exactly.
+the limit passes. Refusal order: invalid_rules → rules_expired → host_not_allowed →
+deny_pay_to → max_per_tx → require_allow → min_delivery_rate →
+payee_max_per_day → payee_max_count_per_hour → host_max_per_day →
+host_max_count_per_hour → resource_max_per_day → resource_max_count_per_hour →
+max_per_day → max_count_per_hour. Host caps use the URL hostname (a non-default
+port does not open a separate bucket) and match without case. `perResourceId`
+keys match the resource id exactly. Optional `allowHosts` is a list of seller
+hostnames (or `*.example.com` wildcards for subdomains only). When the field is
+missing, every host is allowed. An empty list allows none. A host that does not
+match refuses with `host_not_allowed`.
 
 ```ts
 evaluateSpendRules({ maxPerTxUsd: 0.1, requireAllow: true, minDeliveryRate: 0.9 }, { payTo: "0x" + "11".repeat(20), host: "api.example.org", resourceId: "r-1", amountUsd: 0.05, recommendation: "ALLOW", deliveryRate: 0.98 }, [], Date.now())
+```
+
+Pay only one seller hostname (`~/.vet402/spend-rules.json`):
+
+```json
+{
+  "version": 1,
+  "rules": {
+    "maxPerTxUsd": 0.5,
+    "maxPerDayUsd": 2,
+    "allowHosts": ["api.exa.ai"]
+  }
+}
 ```
 
 `payChecked` resolves the URL, reads the payer decision, applies those rules to

@@ -51,11 +51,15 @@ export type SearchDiscoveryResourcesResponse = {
   } | null;
 };
 
+export type LastDeliveredL2Schema = "match" | "mismatch" | "no_declaration" | "not_checked";
+
 export type Vet402DiscoveryExtension = {
   recommendation?: "ALLOW" | "WARN" | "BLOCK";
   delivered_30d?: number;
   paid_attempts_30d?: number;
   last_delivered_at?: string | null;
+  /** l2_schema on the purchase counted as last delivered (same window as delivered_30d). */
+  last_delivered_l2_schema?: LastDeliveredL2Schema | null;
   record_url?: string;
 };
 

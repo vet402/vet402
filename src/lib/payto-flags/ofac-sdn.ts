@@ -1,6 +1,6 @@
 // ============================================================
-// pay_to_flags (2026-12-07, observe only): is a payTo vet402 shows on a decision listed as a digital
-// currency address on OFAC's Specially Designated Nationals (SDN) list?
+// pay_to_flags: is a payTo vet402 shows on a decision listed as a digital currency address on OFAC's
+// Specially Designated Nationals (SDN) list?
 //
 // Source: https://www.treasury.gov/ofac/downloads/sdn.csv (US Treasury, public, no key, no fee, a US
 // government work, so not under copyright). The SDN row's Remarks carry "Digital Currency Address - <CUR>
@@ -8,9 +8,8 @@
 // module bundles. The daily surface-canary workflow re-reads the live list and opens an issue when the
 // committed snapshot no longer matches (no Vercel cron, no DB table).
 //
-// Observe only: the flags are shown next to the decision. decidePayer does not read them and no
-// ALLOW / WARN / BLOCK changes because of them. A match is a lookup in a public list, not a sanctions
-// screening verdict (DECISION_DISCLAIMER still applies).
+// When pay_to_flags is not empty, buildDecision sets recommendation to BLOCK with pay_to_on_public_sanctions_list.
+// A match is a lookup in a public list, not a sanctions screening verdict (DECISION_DISCLAIMER still applies).
 // ============================================================
 import snapshot from "./ofac-sdn-snapshot.json";
 

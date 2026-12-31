@@ -85,6 +85,7 @@ test("目録の別の網の受取先も、答えに載せる前に制裁の名�
   const out = await checkSeller(deps, { url, network: CELO });
   assert.equal((out as { listed_terms?: { pay_to: string } }).listed_terms!.pay_to, listedOnSdn);
   assert.equal(out.pay_to_flags.length, 1);
+  assert.equal(out.recommendation, "BLOCK");
   assert.equal(beforePaySummary(out as never, { mouth: "rest" }).do, "do_not_pay");
 });
 

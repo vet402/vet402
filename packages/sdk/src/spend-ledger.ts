@@ -9,6 +9,8 @@ import { balanceShortfall, type BalanceShortfall, type PayerBalance } from "./wa
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import {
   evaluateSpendRules,
+  hostCapForSpendRules,
+  hostKey,
   type SpendIntent,
   type SpendRecord,
   type SpendRuleRefusal,
@@ -545,7 +547,7 @@ export function pendingCollisionRefusalCode(
   collision: SpendLedgerRow,
   allowRepeatPayment: boolean,
 ): "previous_payment_pending" | "previous_payment_settled" {
-  if (collision.state === "settled" && !allowRepeatPayment) return "previous_payment_settled";
+  if (collision.state === "settled") return "previous_payment_settled";
   return "previous_payment_pending";
 }
 
@@ -623,6 +625,8 @@ export type SpendLedgerCallStart = {
   atMs: number;
   /** Ids of the payments that were finished. Null when the ledger could not say, and then `atMs` is compared. */
   finishedIds: readonly string[] | null;
+  /** Ids of the payments that still held their request after their own call had ended. Only a repeat purchase looks at them. */
+  heldIds?: readonly string[];
 };
 
 /** The rows of {@link SpendLedger.listFinishedPayments}: settled, and not holding their request any more. */
@@ -632,12 +636,23 @@ export function finishedPaymentsOnLedger(rows: readonly SpendLedgerRow[], nowMs:
     .map((row) => row.id);
 }
 
+/**
+ * Payments that still hold their request although the call that made them is over: settled without an answer, settled with an
+ * answer nobody acknowledged, or unknown. A reserved row is left out, because its call can still be running.
+ */
+export function heldPaymentsOnLedger(rows: readonly SpendLedgerRow[], nowMs: number): string[] {
+  return rows
+    .filter((row) => row.kind !== "approval_hold" && row.state !== "reserved" && isSpendRowPending(row, nowMs))
+    .map((row) => row.id);
+}
+
 /** Take this first in a paying call, before anything that waits. Never throws. */
 export async function spendLedgerCallStart(ledger: SpendLedger): Promise<SpendLedgerCallStart> {
   const atMs = Date.now();
   try {
     const listed = await ledger.listFinishedPayments?.();
-    return { atMs, finishedIds: listed?.ok === true ? listed.ids : null };
+    if (listed?.ok !== true) return { atMs, finishedIds: null };
+    return { atMs, finishedIds: listed.ids, ...(listed.heldIds === undefined || listed.heldIds.length === 0 ? {} : { heldIds: listed.heldIds }) };
   } catch {
     return { atMs, finishedIds: null };
   }
@@ -649,6 +664,18 @@ function settledDuringCall(row: SpendLedgerRow, start: SpendLedgerCallStart | un
   return start.finishedIds === null ? row.updatedAt >= start.atMs : !start.finishedIds.includes(row.id);
 }
 
+/** A repeat purchase passes the payments whose own call was over when it started, once they are settled, and the row it repeats. */
+function skipSettledRowForRepeat(
+  row: SpendLedgerRow,
+  allowRepeatPayment: boolean,
+  callStart: SpendLedgerCallStart | undefined,
+  repeatOfRowId: string | undefined,
+): boolean {
+  if (!allowRepeatPayment || row.state !== "settled") return false;
+  if (!settledDuringCall(row, callStart)) return true;
+  return row.id === repeatOfRowId || callStart?.heldIds?.includes(row.id) === true;
+}
+
 export function findPendingCollision(
   rows: SpendLedgerRow[],
   requestKey: string,
@@ -657,12 +684,13 @@ export function findPendingCollision(
   allowRepeatPayment = false,
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number },
   callStart?: SpendLedgerCallStart,
+  repeatOfRowId?: string,
 ): SpendLedgerRow | null {
   const probe = new Set([requestKey, ...jobKeys]);
   for (const row of rows) {
     const during = settledDuringCall(row, callStart);
     if (!during && !isSpendRowPending(row, nowMs)) continue;
-    if (allowRepeatPayment && row.state === "settled") continue;
+    if (skipSettledRowForRepeat(row, allowRepeatPayment, callStart, repeatOfRowId)) continue;
     if (
       !during
       && findBuy !== undefined
@@ -706,6 +734,8 @@ export type ReservePaymentInput = {
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
   /** From {@link spendLedgerCallStart}. Without it, a payment that finished during the call does not hold it. */
   callStart?: SpendLedgerCallStart;
+  /** With {@link allowRepeatPayment}, the settled row id this purchase replaces. Other rows still hold. */
+  repeatOfRowId?: string;
   /** What the wallet holds, when the caller read it. A ledger that does not know this field reserves as before. */
   payerBalance?: PayerBalance;
 };
@@ -725,12 +755,7 @@ export function usdCapToMicros(capUsd: number): bigint {
 }
 
 function ledgerHostKey(host: string): string {
-  const trimmed = host.trim();
-  if (trimmed === "") return "";
-  const lower = trimmed.toLowerCase();
-  const colon = lower.lastIndexOf(":");
-  if (colon > 0 && /^\d+$/.test(lower.slice(colon + 1))) return lower.slice(0, colon);
-  return lower;
+  return hostKey(host);
 }
 
 function ledgerSamePayee(a: string, b: string): boolean {
@@ -831,7 +856,7 @@ function bigintSpendRulesRefusal(
     }
   }
   const host = intent.host;
-  const hostCap = host !== "" ? capsForRulesKey(rules.perHost, host, true) : undefined;
+  const hostCap = host !== "" ? hostCapForSpendRules(rules, host) : undefined;
   if (hostCap?.maxPerDayUsd !== undefined) {
     const sum = sumLedgerMicrosFiltered(rows, nowMs, DAY_MS, { host });
     if (sum === null) return "invalid_rules";
@@ -861,6 +886,11 @@ function bigintSpendRulesRefusal(
     if (countLedgerRows(rows, nowMs, HOUR_MS) + 1 > rules.maxCountPerHour) return "max_count_per_hour";
   }
   return null;
+}
+
+function repeatOfRowIdInvalid(input: ReservePaymentInput): boolean {
+  if (input.allowRepeatPayment !== true || input.repeatOfRowId === undefined) return false;
+  return typeof input.repeatOfRowId !== "string" || input.repeatOfRowId.length < 1;
 }
 
 function reserveFieldsValid(input: ReservePaymentInput): boolean {
@@ -898,6 +928,9 @@ export function reservePaymentOnLedger(
   input: ReservePaymentInput,
 ): ReservePaymentResult {
   const amountMicros = parseMicrosString(input.amountMicros);
+  if (repeatOfRowIdInvalid(input)) {
+    return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
+  }
   if (amountMicros === null || !reserveFieldsValid(input)) {
     return { ok: false, refusal: new SpendLedgerRefusal("spend_ledger_unreadable") };
   }
@@ -927,6 +960,7 @@ export function reservePaymentOnLedger(
     allowRepeat,
     input.findBuy,
     input.callStart,
+    input.repeatOfRowId,
   );
   if (collision !== null) {
     if (collision.kind === "approval_hold" && isApprovalHoldActive(collision, input.nowMs)) {
@@ -1275,8 +1309,10 @@ export type SpendLedger = {
    */
   listOpenPayments?(): Promise<{ ok: true; rows: SpendLedgerRow[] } | { ok: false }>;
   /**
-   * Ids of the settled payments that do not hold their request any more. Reads only, and does not wait for a writer.
+   * Ids of the settled payments that do not hold their request any more, and in `heldIds` of those that
+   * still do although the call that made them is over.
+   * Reads only, and does not wait for a writer.
    * Without this method {@link spendLedgerCallStart} has only the time to compare.
    */
-  listFinishedPayments?(): Promise<{ ok: true; ids: string[] } | { ok: false }>;
+  listFinishedPayments?(): Promise<{ ok: true; ids: string[]; heldIds?: string[] } | { ok: false }>;
 };

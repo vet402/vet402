@@ -44,6 +44,7 @@ import type { NetworkTerms, OtherNetworkDelivery } from "./network-terms";
 import type { CallerPolicy } from "./caller-policy";
 import type { VerdictAlternative } from "@/lib/alternatives/types";
 import { payToFlagsForPayer, type PayToFlag } from "@/lib/payto-flags/ofac-sdn";
+import { withPayToSanctionsBlock } from "@/lib/decision/payto-sanctions-enforce";
 
 export const DECISION_DISCLAIMER =
   "Scores are opinions; L0–L2 are measurement records. This is not credit assessment, KYC, sanctions screening, or certification.";
@@ -125,7 +126,7 @@ export type DecisionResult = {
   /**
    * 2026-12-07（observe のみ）: この文書に載る payTo（verified_terms・verified_pay_to_by_network・facts.payees）のうち、
    * OFAC SDN の公開一覧に暗号資産の宛先として載っているもの。どの一覧・出所 URL・取得日を 1 件ずつ。無ければ []。payee は常に []。
-   * 判定（recommendation・reason_codes）はこれを読まない。
+   * 空でないとき recommendation は BLOCK（pay_to_on_public_sanctions_list）。届いた数は変えない。
    */
   pay_to_flags: PayToFlag[];
   evidence: Evidence[];
@@ -299,8 +300,14 @@ export function buildDecision(input: BuildInput): DecisionResult {
         newest_at: timeline?.newest_awaiting_confirmation_at ?? null,
       },
     );
+    const pay_to_flags = payToFlagsForPayer(input);
+    const blocked = withPayToSanctionsBlock({
+      recommendation: d.recommendation,
+      reason_codes: d.reason_codes,
+      pay_to_flags,
+    });
     const reasons = explainReasons({
-      codes: d.reason_codes,
+      codes: blocked.reason_codes,
       role: "payer",
       basis: l1_basis,
       observatoryId: input.subject.observatory_id,
@@ -320,8 +327,8 @@ export function buildDecision(input: BuildInput): DecisionResult {
       role: "payer",
       payer: null,
       ...(input.termsByNetwork?.length ? { terms_by_network: input.termsByNetwork } : {}),
-      recommendation: d.recommendation,
-      reason_codes: d.reason_codes,
+      recommendation: blocked.recommendation,
+      reason_codes: blocked.reason_codes,
       reasons,
       facts: f,
       // 下位コードは `l1_not_attempted` が実際に載っているときだけ。既に試行がある
@@ -335,8 +342,7 @@ export function buildDecision(input: BuildInput): DecisionResult {
       verified_terms: input.verifiedTerms ?? null,
       catalog_pay_to: null,
       verified_pay_to_by_network: input.verifiedPayToByNetwork ? input.verifiedPayToByNetwork.map((v) => ({ ...v })) : [],
-      // 見せるだけ。decidePayer の後に作り、d を書き換えない。
-      pay_to_flags: payToFlagsForPayer(input),
+      pay_to_flags,
       evidence,
       score: input.score ? { ...input.score, deprecated: true, superseded_by: "recommendation", note: DECISION_SCORE_NOTE } : null,
       // 2026-09-29 監査 7 周目: L0 が unverified（未プローブ・測れていない）は WARN。測れていない入力なので degraded は立てる

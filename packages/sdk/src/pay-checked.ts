@@ -112,6 +112,8 @@ export type PayCheckedInput = {
   paymentJournal?: SafePayJournal;
   /** Buy again although an earlier payment for the same request went through without an answer. Default false. */
   allowRepeatPayment?: boolean;
+  /** With `allowRepeatPayment`, the ledger row id of the purchase being repeated. */
+  repeatOfRowId?: string;
 } & ({ account: PayerAccount; svm?: undefined } | { svm: SvmPayOptions; account?: undefined });
 
 /** Why `payChecked` did not pay, when the reason is not a spend rule. */
@@ -1099,6 +1101,7 @@ async function executePayment(
     ...(input.responseBodyTimeoutMs === undefined ? {} : { responseBodyTimeoutMs: input.responseBodyTimeoutMs }),
     ...(input.paymentJournal === undefined ? {} : { paymentJournal: input.paymentJournal }),
     ...(input.allowRepeatPayment === undefined ? {} : { allowRepeatPayment: input.allowRepeatPayment }),
+    ...(input.allowRepeatPayment === true && input.repeatOfRowId !== undefined ? { repeatOfRowId: input.repeatOfRowId } : {}),
     ...(input.spendLedger === undefined ? {} : { spendLedger: input.spendLedger }),
     ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
     ...(input.idempotencyKey === undefined || input.idempotencyKey === "" ? {} : { idempotencyKey: input.idempotencyKey, journalScope: storeScope(store) }),

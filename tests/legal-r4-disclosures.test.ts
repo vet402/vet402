@@ -12,7 +12,7 @@
 // 6. 規約: 手法のリンクは /observatory/methodology、「verified payee」を名乗らせない、
 //    §13 に L1 異議の扱い（実装にあることだけ）。
 // ============================================================
-import { legalDay } from "./helpers/legal-day";
+import { legalDay, legalPrivacyDay } from "./helpers/legal-day";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -21,7 +21,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CommercialTransactionsDisclosure } from "@/components/legal/CommercialTransactionsDisclosure";
 import { paidCheckRails } from "@/lib/paid-check/config";
 import { BILLING_PLANS } from "@/lib/billing/plans";
-import { LEGAL_PRIVACY_DISPLAY, LEGAL_PRIVACY_LAST_MODIFIED, LEGAL_REVISION_DAY } from "@/lib/legal/document-dates";
+import { LEGAL_PRIVACY_DISPLAY, LEGAL_PRIVACY_LAST_MODIFIED } from "@/lib/legal/document-dates";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const squash = (s: string) => s.replace(/\s+/g, " ");
@@ -124,8 +124,8 @@ test("privacy: seller notices, controller identity, storage countries, security 
   assert.doesNotMatch(privacy, /plausible/i);
   assert.match(privacy, new RegExp(`Revision: <span className="text-signal">\\{LEGAL_PRIVACY_DISPLAY\\}`));
   assert.match(privacy, /Last updated: \{LEGAL_PRIVACY_DISPLAY\}/);
-  assert.equal(LEGAL_PRIVACY_DISPLAY, legalDay());
-  assert.equal(LEGAL_PRIVACY_LAST_MODIFIED, LEGAL_REVISION_DAY);
+  assert.equal(LEGAL_PRIVACY_DISPLAY, legalPrivacyDay());
+  assert.equal(LEGAL_PRIVACY_LAST_MODIFIED, "2026-12-31");
   assert.match(privacy, /<strong>Avalanche public C-Chain RPC<\/strong> \(<code>api\.avax\.network<\/code>\)/);
   assert.match(privacy, /bsc-rpc\.publicnode\.com/);
   // 2026-12-30: 支払いの読みの 2 番目の読み手（src/lib/payment-proof/second-reader.ts）。
