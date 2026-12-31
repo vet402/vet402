@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- With `allowRepeatPayment: true` and `callStart`, a payment of another call that was still running when this one started, and settles meanwhile, holds the request (`previous_payment_settled`). A settled payment whose call was over by then does not. An earlier payment that can still settle stops the call as before (`previous_payment_pending`), also with `repeatOfRowId`. Pass `repeatOfRowId` with the ledger row id of the purchase you repeat to pay again in that case. A value that is not a non-empty string throws `invalid_repeat_of_row_id`. `payOrRefuse`, `pay`, `payChecked` and `safePay` take the option.
 - The same request on Base and on Celo counts as one purchase: an open payment on one chain holds the request on the other. The SDK does not pay on Celo yet, and `network: "celo"` is refused with `invalid_network`.
 - New option `rpcUrls` on `payOrRefuse`, `pay`, `safePay`, `findAndPay`, `buyFindAndBuy` and `findEarlierPayment`: a JSON-RPC URL per chain, to read an earlier payment on the chain it was made on. Default: the public RPC of that chain. `payOrRefuse`, `pay`, `safePay` and `findAndPay` throw `invalid_rpc_urls` for a value that is not an http(s) URL.
 - A `SafePayJournal` of your own can add the optional `durable()`, which says whether its records outlive the process.

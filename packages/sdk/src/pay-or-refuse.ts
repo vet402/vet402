@@ -637,6 +637,11 @@ export type PayOrRefuseBaseInput = {
   };
   /** When set, {@link reservePaymentOnLedger} blocks repeat buys for the same delivered job within 24h. */
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
+  /**
+   * With {@link allowRepeatPayment}, the ledger row id of the purchase being repeated. A different payment that settled
+   * while this call runs still holds the request.
+   */
+  repeatOfRowId?: string;
 };
 
 /**
@@ -2097,6 +2102,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts, startedAtMs
           },
           ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
           ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
+          ...(input.allowRepeatPayment === true && input.repeatOfRowId !== undefined ? { repeatOfRowId: input.repeatOfRowId } : {}),
         };
   const guard: GuardContext = {
     key: requestKey,
@@ -2712,6 +2718,10 @@ function assertPaymentGuardOptions(input: PayOrRefuseBaseInput): void {
   }
   if (input.allowRepeatPayment !== undefined && typeof input.allowRepeatPayment !== "boolean") {
     throw new Error("invalid_allow_repeat_payment: pass true or false");
+  }
+  const repeated = input.repeatOfRowId;
+  if (input.allowRepeatPayment === true && repeated !== undefined && (typeof repeated !== "string" || repeated === "")) {
+    throw new Error("invalid_repeat_of_row_id: pass the id of a row on the spend ledger");
   }
   assertAnswerLimits(input);
   const wait = input.chainCheckMs;

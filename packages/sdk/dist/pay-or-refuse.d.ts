@@ -450,6 +450,11 @@ export type PayOrRefuseBaseInput = {
         jobKey: string;
         quoteIssuedAtMs?: number;
     };
+    /**
+     * With {@link allowRepeatPayment}, the ledger row id of the purchase being repeated. A different payment that settled
+     * while this call runs still holds the request.
+     */
+    repeatOfRowId?: string;
 };
 /**
  * 支払いチェーンの受領を読む口（viem `PublicClient` の部分集合）。`getLogs` は ERC-20 `Transfer` を

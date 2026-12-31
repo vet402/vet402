@@ -843,6 +843,7 @@ async function reserveOnSpendLedger(ctx, liveRow, railFacts, payerBalance) {
         allowRepeatPayment: ctx.allowRepeatPayment,
         ...(facts.findBuy === undefined ? {} : { findBuy: facts.findBuy }),
         ...(facts.callStart === undefined ? {} : { callStart: facts.callStart }),
+        ...(facts.repeatOfRowId === undefined ? {} : { repeatOfRowId: facts.repeatOfRowId }),
         ...(payerBalance === null ? {} : { payerBalance }),
     };
     const reconcileExpired = (row) => chainOutcomeForPendingRow(ctx, row);

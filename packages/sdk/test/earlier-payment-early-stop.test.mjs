@@ -13,7 +13,7 @@ import { CHAIN_STATES, earlierPaymentWorld, EVM_RPC, ledgerRows, tempFolder, URL
 
 const JOB = { q: "weather" };
 const open = (folder) => createFileSpendLedger({ dir: folder.spend, rulesPath: null });
-const common = (c) => ({ fetch: c.w.fetch, chainCheckMs: 0, spendLedger: c.ledger, ...(c.repeat ? { allowRepeatPayment: true } : {}) });
+const common = (c) => ({ fetch: c.w.fetch, chainCheckMs: 0, spendLedger: c.ledger, ...(c.repeat ? { allowRepeatPayment: true } : {}), ...(c.repeatOf === undefined ? {} : { repeatOfRowId: c.repeatOf }) });
 const buyer = (c) => ({ account: c.w.account, fetch: c.w.fetch, spendDir: c.folder.spend, spendLedger: c.ledger, maxUsd: 0.05 });
 
 const ENTRIES = {
@@ -129,6 +129,34 @@ for (const name of REPEATABLE) {
       const r = await entry.call(c);
       assert.deepEqual([c.w.signs, r.paymentState], [2, "paid"], JSON.stringify(reasonsOf(r)));
     });
+  }
+}
+
+// Another call is still paying when this one starts, and its payment settles before this one reserves.
+for (const name of REPEATABLE) {
+  for (const rail of ENTRIES[name].rails) {
+    for (const named of [false, true]) {
+      test(`${name}, ${rail}: a payment settles during a repeat purchase, ${named ? "and repeatOfRowId names it: bought again" : "stopped"}`, async (t) => {
+        const c = await unclear(t, ENTRIES[name], rail);
+        editRows(c, (rows) => rows.map((row) => ({ ...row, state: "reserved" })));
+        const [{ id }] = ledgerRows(c.folder.spend);
+        const inner = c.w.fetch;
+        let settled = false;
+        c.w.fetch = async (input, init) => {
+          if (!settled) {
+            settled = true;
+            editRows(c, (rows) => rows.map((row) => ({ ...row, state: "settled", delivered: true })));
+          }
+          return inner(input, init);
+        };
+        Object.assign(c.w, { chain: "used", seller: "ok" });
+        c.repeat = true;
+        if (named) c.repeatOf = id;
+        const r = await ENTRIES[name].call(c);
+        assert.equal(settled, true);
+        assert.equal(c.w.signs, named ? 2 : 1, JSON.stringify(reasonsOf(r)));
+      });
+    }
   }
 }
 

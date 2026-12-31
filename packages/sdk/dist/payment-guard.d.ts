@@ -110,6 +110,7 @@ export type SpendLedgerGuardFacts = {
         quoteIssuedAtMs?: number;
     };
     callStart?: SpendLedgerCallStart;
+    repeatOfRowId?: string;
 };
 export type PaymentCheck = {
     kind: "used";

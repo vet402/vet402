@@ -156,6 +156,7 @@ export type SpendLedgerGuardFacts = {
   intent: ReservePaymentRuleContext;
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
   callStart?: SpendLedgerCallStart;
+  repeatOfRowId?: string;
 };
 
 const live = new Map<string, LiveRow>();
@@ -1099,6 +1100,7 @@ async function reserveOnSpendLedger(
     allowRepeatPayment: ctx.allowRepeatPayment,
     ...(facts.findBuy === undefined ? {} : { findBuy: facts.findBuy }),
     ...(facts.callStart === undefined ? {} : { callStart: facts.callStart }),
+    ...(facts.repeatOfRowId === undefined ? {} : { repeatOfRowId: facts.repeatOfRowId }),
     ...(payerBalance === null ? {} : { payerBalance }),
   };
   const reconcileExpired = (row: SpendLedgerRow) => chainOutcomeForPendingRow(ctx, row);
