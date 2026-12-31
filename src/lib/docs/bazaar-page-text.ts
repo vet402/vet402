@@ -13,13 +13,15 @@ export const DOCS_BAZAAR_DESCRIPTION =
 export const BAZAAR_LEAD =
   "vet402 serves Bazaar-shaped discovery at its site root so tools can list and search x402 APIs using delivery data from vet402 purchases.";
 
-export const BAZAAR_AGENTKIT_INSTALL = "npm install @coinbase/agentkit";
+export const BAZAAR_AGENTKIT_INSTALL = "npm install @coinbase/agentkit@0.10.4";
 
 export const BAZAAR_AGENTKIT = `import { AgentKit, CdpEvmWalletProvider, x402ActionProvider } from "@coinbase/agentkit";
 
 const walletProvider = await CdpEvmWalletProvider.configureWithWallet({
-  apiKeyName: process.env.CDP_API_KEY_NAME!,
-  apiKeyPrivateKey: process.env.CDP_API_KEY_PRIVATE_KEY!.replace(/\\\\n/g, "\\n"),
+  apiKeyId: process.env.CDP_API_KEY_ID,
+  apiKeySecret: process.env.CDP_API_KEY_SECRET,
+  walletSecret: process.env.CDP_WALLET_SECRET,
+  networkId: "base-mainnet", // the default is base-sepolia, which returns no services here
 });
 
 const agentKit = await AgentKit.from({
@@ -31,7 +33,7 @@ const discover = agentKit
   .getActions()
   .find((action) => action.name === "X402ActionProvider_discover_x402_services")!;
 
-// Base URL for discovery (GET .../discovery/resources). Not for x402 /verify or /settle.
+// AgentKit reads the list from this base URL. The payment itself goes to each seller's own facilitator.
 const result = await discover.invoke({
   facilitator: "${SITE_URL}",
   keyword: "weather",
@@ -89,14 +91,14 @@ export const BAZAAR_VET402_FIELDS: DocTableData = {
   head: ["Field", "Meaning"],
   rows: [
     ["recommendation", "ALLOW or WARN from vet402 checks. BLOCK listings are omitted from search."],
-    ["delivered_30d", "Completed vet402 purchases that returned a body in the last 30 days (example counts on the wire)."],
-    ["paid_attempts_30d", "Paid attempts in the last 30 days. Compare with delivered_30d for a delivery ratio."],
+    ["delivered_30d", "Purchases by vet402 in the last 30 days that returned content."],
+    ["paid_attempts_30d", "Payment attempts by vet402 in the last 30 days. Compare with delivered_30d."],
     ["last_delivered_at", "ISO time of the latest delivered purchase, when known."],
-    ["record_url", "Observatory record for vet402's delivery evidence on this URL."],
+    ["record_url", "Public page with the purchases behind these numbers."],
   ],
 };
 
 export const BAZAAR_NOTES: readonly string[] = [
   `Discovery host: use ${SITE_URL} for GET /discovery/search and GET /discovery/resources. Do not configure an x402 payment client or resource server to call ${SITE_URL}/verify or /settle. Those routes are not on vet402.`,
-  `Accepts in discovery are a saved snapshot. Before you pay, read the seller's live 402 response or call ${SITE_URL}/api/v1/check?url= with the resource URL.`,
+  `The payment terms in accepts are a saved copy. Before you pay, read the seller's live 402 response or call ${SITE_URL}/api/v1/check?url= with the resource URL.`,
 ];
