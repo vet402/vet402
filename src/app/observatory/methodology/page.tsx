@@ -85,6 +85,7 @@ import { PRIORITY_RETEST_PAUSED, priorityRetestPriceLabel } from "@/lib/observat
 import { SELLER_RETEST_MAX_PER_RUN } from "@/lib/observatory/seller-retest-requests";
 import { TEMPO_REQUIRED_CONFIRMATIONS } from "@/lib/observatory/settlement-verify-tempo";
 import { MERKLE_ROOT_LINE_FROM_DAY, MERKLE_ROOT_LINE_PREFIX } from "@/lib/receipts/inclusion-proof";
+import { getDailyRecordPublicKeys } from "@/lib/signing/daily-record";
 import { ANCHOR_COMMITMENTS_TAG } from "@/lib/observatory/anchor-base";
 import { RULE_CHANGE_PRIORITY_PER_HOST } from "@/lib/observatory/l0-rule-change";
 import { DECLARATION_NOT_CURRENT_MIN_STRONG_PASSES } from "@/lib/observatory/declaration-current";
@@ -148,6 +149,7 @@ export default async function ObservatoryMethodologyPage() {
   // JSX ブロックコメントを置くとその偽コメントの終端になって走査範囲が動くので、置かない。
   // Decorative: L1 settlement tier counts in §6.
   const l1Tiers = await readDecoration(() => getObservatoryStatsCached().then((st) => st.l1), null);
+  const dailyRecordKeys = getDailyRecordPublicKeys();
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const breadcrumb = breadcrumbJsonLd([
     { name: "Home", path: "/" },
@@ -1690,6 +1692,30 @@ export default async function ObservatoryMethodologyPage() {
           {MERKLE_ROOT_LINE_FROM_DAY}, a day with receipts ends with one more line,{" "}
           <code>{MERKLE_ROOT_LINE_PREFIX}&lt;root&gt;</code>, the Merkle root of that day&apos;s receipts.
         </p>
+        <p className="doc-p">
+          vet402 seals a UTC day at 10:30 UTC on the next day. Until then, a receipt of that day carries its Ed25519
+          signature alone.
+        </p>
+        {dailyRecordKeys.length > 0 ? (
+          <>
+            <h3 className="doc-p font-semibold" id="daily-record-signature">
+              Signature over a sealed day (ML-DSA-65)
+            </h3>
+            <p className="doc-p">
+              After a UTC day is sealed, vet402 signs that day once with ML-DSA-65 (FIPS 204) over a canonical JSON message at{" "}
+              <code>/api/v1/observatory/anchors/signature?day=YYYY-MM-DD</code>. The message binds{" "}
+              <code>day</code>, <code>root_hash</code>, <code>prev_root</code>, the receipt Merkle{" "}
+              <code>merkle_root</code>, <code>leaf_count</code>, and whether that root appeared on the{" "}
+              sealed bytes. Public keys live at{" "}
+              <code>/.well-known/vet402-daily-record-keys.json</code> (not mixed into{" "}
+              <code>/.well-known/vet402-keys.json</code>).
+              To check one receipt, fetch its proof, rebuild the day root from{" "}
+              <code>/api/v1/observatory/anchors/day</code>, and verify the ML-DSA signature with{" "}
+              <code>npx tsx cli/verify-proof.ts</code> and <code>--daily-key-file</code> (Node 24.7 or
+              newer).
+            </p>
+          </>
+        ) : null}
         <p className="doc-p">
           Every number here moves, so a measurement without its retrieval date is not a
           measurement. Cite it as:{" "}
