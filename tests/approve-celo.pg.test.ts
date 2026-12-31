@@ -374,9 +374,20 @@ if (!TEST_DB) {
       rewritten((u) => `${u.href}#x`),
       rewritten((u) => `HTTPS://${u.host.toUpperCase()}.:443${u.pathname}/?b=2&a=1#x`),
     ];
-    for (const other of SPELLINGS) {
-      await t.test(`the same URL written ${other} is the same purchase, whichever is signed first`, async () => {
-        for (const [first, second] of [[WRITTEN, other], [other, WRITTEN]]) {
+    // 引数の数・同じ名前の繰り返し・% の書き方・国際化ドメイン。
+    const TWELVE = Array.from({ length: 12 }, (_, i) => `p${i}=${i}`);
+    const PAIRS = [
+      [`${URL_}?${TWELVE.join("&")}`, `${URL_}?${[...TWELVE.slice(5).reverse(), ...TWELVE.slice(0, 5)].join("&")}`],
+      [`${URL_}?id=1&id=2&b=2`, `${URL_}?id=2&b=2&id=1`],
+      [`${URL_}/%7Euser?a=1`, `${URL_}/~user?a=1`],
+      [`${URL_}/a(b),c:d?a=1`, `${URL_}/a%28b%29%2Cc%3Ad?a=1`],
+      ["https://BÜCHER.example/w?a=1", "https://xn--bcher-kva.example/w?a=1"],
+      ["https://bücher.example/w?a=1", "https://B%C3%BCCHER.example.:443/w/?a=1#x"],
+    ] as const;
+    const SAME = [...SPELLINGS.map((other) => [WRITTEN, other] as const), ...PAIRS];
+    for (const [written, other] of SAME) {
+      await t.test(`${written} and ${other} are the same purchase, whichever is signed first`, async () => {
+        for (const [first, second] of [[written, other], [other, written]] as const) {
           for (const [one, two] of [["eip155:8453", CELO], [CELO, "eip155:8453"]] as const) {
             await clean();
             const [a, b] = [await open(one, { url: first }), await open(two, { url: second })];
@@ -384,19 +395,42 @@ if (!TEST_DB) {
             assert.equal(await look(b), "other_chain_approval_live");
             assert.equal(await press(b), "other_chain_approval_live");
             assert.equal((await stored(a)).listingUrl, first, "the URL is kept as written");
-            assert.equal(await press(await open(two, { url: `${WRITTEN}0` })), "approved", "another query value is another purchase");
+            assert.equal(await press(await open(two, { url: `${written}0` })), "approved", "another query value is another purchase");
           }
         }
       });
     }
 
     await t.test("opened and signed on the other chain while this signature is being checked: this one stops", async () => {
-      for (const [mine, theirs] of [[WRITTEN, SPELLINGS[0]!], [`${WRITTEN}#x`, WRITTEN]] as const) {
+      for (const [mine, theirs] of [[WRITTEN, SPELLINGS[0]!], [`${WRITTEN}#x`, WRITTEN], ...PAIRS, ...PAIRS.map(([x, y]) => [y, x] as const)] as const) {
         await clean();
         const id = await open("eip155:8453", { url: mine });
         const readWalletCode = async () => void assert.equal(await press(await open(CELO, { url: theirs })), "approved");
         assert.equal((await handleApprovalSign(db as never, id, await signed(id), { readWalletCode })).code, "other_chain_approval_live");
       }
+    });
+
+    await t.test("another purchase signed on the other chain while this signature is being checked: this one is approved", async () => {
+      for (const times of [1, 2]) {
+        await clean();
+        const id = await open("eip155:8453", { url: WRITTEN });
+        const readWalletCode = async () => {
+          for (let i = 0; i < times; i++) assert.equal(await press(await open(CELO, { url: `${WRITTEN}&page=${i}` })), "approved");
+          return undefined;
+        };
+        assert.equal((await handleApprovalSign(db as never, id, await signed(id), { readWalletCode })).code, "approved");
+      }
+    });
+
+    await t.test("70,000 open requests for the same host on the other chain: the signature is saved, and the same purchase still stops", async () => {
+      await clean();
+      const [mine, again, theirs] = [await open("eip155:8453", { url: PAIRS[0][0] }), await open("eip155:8453", { url: PAIRS[0][0] }), await open(CELO, { url: PAIRS[0][1] })];
+      await db.execute(sql`INSERT INTO payment_approval_requests (id, status, listing_url, method, network, asset, amount, pay_to, accepted, x402_version, expires_at)
+        SELECT 'many-' || n, 'pending', ${URL_} || '?n=' || n, 'GET', ${CELO}, ${CELO_USDC}, ${AMOUNT}, ${PAY_TO}, '{}'::jsonb, 2, now() + interval '15 minutes' FROM generate_series(1, 70000) n`);
+      assert.equal(await press(mine), "approved");
+      assert.equal(await press(theirs), "other_chain_approval_live");
+      assert.equal(await press(again), "approved", "the same chain, as before");
+      await clean();
     });
 
     await t.test("signing does not wait for another payer's approved row on the other chain", async () => {
@@ -422,9 +456,10 @@ if (!TEST_DB) {
       const clients = [0, 1, 2].map(() => postgres(TEST_DB, { max: 1 }));
       const [hold, left, right] = clients.map((c) => drizzle(c, { schema }));
       try {
-        for (let i = 0; i < 14; i++) {
+        for (let i = 0; i < SAME.length; i++) {
           await clean();
-          const ids = [await open("eip155:8453", { url: WRITTEN }), await open(CELO, { url: [WRITTEN, ...SPELLINGS][i % 7]! })];
+          const [one, two] = SAME[i % SAME.length]!;
+          const ids = [await open("eip155:8453", { url: one }), await open(CELO, { url: two })];
           const bodies = [await signed(ids[0]!), await signed(ids[1]!)];
           let pressed!: Promise<{ code: string }[]>;
           // 両方の UPDATE が、互いの承認を見る前の見え方で始まるまで、行を押さえておく。
@@ -442,9 +477,10 @@ if (!TEST_DB) {
           assert.equal((await Promise.all(ids.map(stored))).filter((x) => x.paymentHeaderValue).length, 1);
         }
         // 押さえずに、ただ同時に。
-        for (let i = 0; i < 25; i++) {
+        for (let i = 0; i < 3 * SAME.length; i++) {
           await clean();
-          const ids = [await open("eip155:8453", { url: WRITTEN }), await open(CELO, { url: [WRITTEN, ...SPELLINGS][i % 7]! })];
+          const [one, two] = SAME[i % SAME.length]!;
+          const ids = [await open("eip155:8453", { url: one }), await open(CELO, { url: two })];
           const bodies = [await signed(ids[0]!), await signed(ids[1]!)];
           const codes = await Promise.all([left!, right!].map(async (via, n) => (await handleApprovalSign(via as never, ids[n]!, bodies[n], plain)).code));
           assert.deepEqual(codes.sort(), ["approved", "other_chain_approval_live"]);
