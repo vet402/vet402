@@ -259,6 +259,15 @@ export function valueLooksLikeFieldDescription(field: Rec | null, v: unknown): b
   return false;
 }
 
+/** 宣言の値の欄に書かれていた説明文。値としては使わず、note に添える。 */
+function describedText(field: Rec | null): string | undefined {
+  const examples = own(field, "examples");
+  for (const v of [own(field, "const"), own(field, "example"), Array.isArray(examples) ? examples[0] : undefined, own(field, "default")]) {
+    if (typeof v === "string" && v.trim() !== "" && valueLooksLikeFieldDescription(field, v)) return v;
+  }
+  return undefined;
+}
+
 /** 宣言に書いてある値。const・example・examples の1つ目・default の順。enum からは選ばない。 */
 function declaredValue(field: Rec | null): unknown {
   const examples = own(field, "examples");
@@ -489,11 +498,17 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
     }
   };
   if (!queryOk) annotate(q.inputs, queryProps, (n) => query.get(n));
-  const withNote = (item: RequiredInput): RequiredInput => {
-    const note = item.note ? null : sellerNote(described.get(item.name));
+  const headerProps = rec(own(headerSchema, "properties"));
+  const noted = (props: Rec | null, sampleText?: Map<string, unknown>) => (item: RequiredInput): RequiredInput => {
+    const note = item.note ? null : sellerNote(sampleText?.get(item.name) ?? describedText(rec(own(props, item.name))));
     return note ? { ...item, note } : item;
   };
-  q.inputs = q.inputs.map(withNote);
+  const noteQuery = noted(queryProps, described);
+  const noteBody = noted(bodyProps);
+  const noteHeader = noted(headerProps);
+  q.inputs = q.inputs.map(noteQuery);
+  b.inputs = b.inputs.map(noteBody);
+  h.inputs = h.inputs.map(noteHeader);
   if (body === null) annotate(b.inputs, bodyProps, () => undefined);
 
   const required = [...p, ...h.inputs, ...q.inputs, ...b.inputs].slice(0, MAX_REQUIRED_INPUTS);
@@ -529,7 +544,7 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
   const bodyOpen = openOf(bodyUnmarked, "body", listedIn(bodyProps).filter((n) => own(bodyRec, n) === undefined), bodyProps);
   annotate(bodyOpen, bodyProps, () => undefined);
   const headerOpen = openOf(headerUnmarked, "header", headerListed, rec(own(headerSchema, "properties")));
-  const unmarked = [...[...queryOpen, ...describedOpen].map(withNote), ...bodyOpen, ...headerOpen].slice(0, MAX_UNMARKED);
+  const unmarked = [...[...queryOpen, ...describedOpen].map(noteQuery), ...bodyOpen.map(noteBody), ...headerOpen.map(noteHeader)].slice(0, MAX_UNMARKED);
 
   // GET なのに入力を本文に書いた宣言。同じ名前が URL かクエリにあれば足りる。
   const bodyNames = sendsBody ? [] : requiredOf(bodySchema).length > 0 || Array.isArray(own(bodySchema, "required")) ? requiredOf(bodySchema) : listedIn(bodyProps);

@@ -79,12 +79,11 @@ for (const verb of [...JOB_VERBS, ...Object.keys(USES_OF_ACTION)]) {
 const verbOf = (token: string): string => ACTION_FORMS.get(token) ?? token;
 
 /** summarize と並んだ時、用途の表に無く standalone 対象として読む情報（weather だけ）。 */
-const SUMMARIZE_INFO_OBJECTS = new Set(["weather"]);
+export const SUMMARIZE_INFO_OBJECTS = new Set(["weather"]);
 
 /** summarize と並んだ時、要約の対象になる情報の用途（渡す物の pdf などは含めない）。 */
 const SUMMARIZE_INFO_USES = new Set([
   "news",
-  "weather",
   "stock price",
   "crypto price",
   "bitcoin price",
@@ -465,6 +464,14 @@ function mergeJob(
   const objects: string[] = [];
   const seenTerm = new Set<string>();
   let uses = requiredUses(tokens, spans);
+  // weather は用途の表に無いので、並んだ summarize だけを順位用にする（上限の枠を summarize に取らせない）。
+  if (
+    uses.some((u) => u.key === "summarize") &&
+    !spans.some((s) => SUMMARIZE_OBJECT_USES.has(s.key) || SUMMARIZE_INFO_USES.has(s.key)) &&
+    tokens.some((t) => SUMMARIZE_INFO_OBJECTS.has(t))
+  ) {
+    uses = uses.map((u) => (u.key === "summarize" ? { ...u, required: false } : u));
+  }
   // 要る用途は、上限の数の中に必ず残す（読む物と、答えに出す語をそろえる）。
   const main = uses.find((u) => u.required)?.key;
   for (const e of events) {
@@ -475,13 +482,6 @@ function mergeJob(
     terms.push(e.term);
     if (e.kind === "action") actions.push(e.term);
     else if (e.kind === "object") objects.push(e.term);
-  }
-  if (
-    uses.some((u) => u.key === "summarize") &&
-    !spans.some((s) => SUMMARIZE_OBJECT_USES.has(s.key)) &&
-    (uses.some((u) => SUMMARIZE_INFO_USES.has(u.key)) || objects.some((o) => SUMMARIZE_INFO_OBJECTS.has(o)))
-  ) {
-    uses = uses.map((u) => (u.key === "summarize" ? { ...u, required: false } : u));
   }
   if (actions.length === 0) {
     return {

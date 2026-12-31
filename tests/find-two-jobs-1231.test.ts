@@ -8,7 +8,7 @@ import type { FindListing } from "@/lib/find/reads";
 import { declaredCallOf, valueLooksLikeFieldDescription } from "@/lib/find/declared-call";
 import { callWithFromDeclaration, namedUnmarked } from "@/lib/find/call-with";
 import { sendLine } from "@/lib/short-url/find-answer";
-import { handleFind } from "@/lib/find/find-handler";
+import { FIND_USES_RULE, handleFind } from "@/lib/find/find-handler";
 import { findSellers, type McpDeps } from "@/lib/mcp/tools";
 import { searchLikePattern } from "@/lib/observatory/reader";
 import { assertFindSellersOk } from "./helpers/find-origin-main-legacy";
@@ -53,10 +53,8 @@ for (const q of infoSummarizeCases) {
     const job = jobOf(q);
     const uses = job.uses;
     const required = uses.filter((u) => u.required).map((u) => u.key);
-    const infoLed =
-      required.some((k) => k !== "summarize") ||
-      (q === "weather summary" && job.objects.includes("weather"));
-    assert.ok(infoLed, q);
+    if (q === "weather summary") assert.ok(job.objects.includes("weather") && job.terms.includes("weather"), q);
+    else assert.ok(required.some((k) => k !== "summarize"), q);
     assert.equal(uses.some((u) => u.key === "summarize" && u.required), false, q);
   });
 }
@@ -203,4 +201,64 @@ test("valueLooksLikeFieldDescription leaves ambiguous values alone", () => {
   const field = { type: "string", description: "City name" };
   assert.equal(valueLooksLikeFieldDescription(field, "Tokyo"), false);
   assert.equal(valueLooksLikeFieldDescription(field, "City name"), true);
+});
+for (const q of ["weather summary", "summarize weather", "summary of weather", "please summarize the weekly weather report now"]) {
+  test(`weather is the word that must match for ${q}`, () => {
+    const job = jobOf(q);
+    assert.ok(job.terms.includes("weather"), job.terms.join(","));
+    assert.equal(job.uses?.some((u) => u.required), false);
+    assert.notEqual(listingFit({ url: "https://summary.example/summarize", description: "Summarize any document" }, job).kind, "full");
+    assert.equal(listingFit({ url: "https://weather.example/weather", description: "Weather in Osaka" }, job).kind, "full");
+  });
+}
+
+test("the published rule names every information use the code treats this way", () => {
+  for (const use of ["news", "stock price", "crypto price", "bitcoin price", "ethereum price", "sec filing", "company", "reddit", "tweet", "sentiment"]) {
+    assert.ok(FIND_USES_RULE.includes(use), use);
+    for (const q of [`${use} summary`, `summarize ${use}`, `summary of ${use}`]) {
+      const uses = jobOf(q).uses ?? [];
+      assert.equal(uses.find((u) => u.required)?.key, use, q);
+      assert.equal(uses.find((u) => u.key === "summarize")?.required, false, q);
+    }
+  }
+  assert.match(FIND_USES_RULE, /Summarize is different beside news, .* or the word weather: that word must match in any word order/);
+});
+
+const LIMIT_NOTE = "Number of articles to summarize (default: 5, max: 20)";
+for (const place of ["queryParams", "body", "headers"] as const) {
+  test(`a description in the schema example of ${place} becomes the note of a required input`, () => {
+    const type = place === "headers" ? "string" : "integer";
+    const call = declaredCallOf({
+      url: "https://seller.example/v1/news",
+      method: place === "body" ? "POST" : "GET",
+      declared: {
+        declaredSchema: {
+          type: "object",
+          properties: { input: { type: "object", properties: { [place]: { type: "object", required: ["limit"], properties: { limit: { type, example: LIMIT_NOTE } } } } } },
+        },
+        declaredInput: null,
+      },
+    } as never)!;
+    const all = [...(call.required ?? []), ...(call.unmarked ?? [])].filter((i) => i.name === "limit");
+    assert.equal(call.ready, false, JSON.stringify(call));
+    assert.equal(all.length, 1, JSON.stringify(call));
+    assert.equal(all[0]!.example, undefined);
+    assert.match(String(all[0]!.note), /Number of articles to summarize/);
+  });
+}
+
+test("a plain city example is still sent as the value", () => {
+  const call = declaredCallOf({
+    url: "https://seller.example/v1/weather",
+    method: "GET",
+    declared: {
+      declaredSchema: {
+        type: "object",
+        properties: { input: { type: "object", properties: { queryParams: { type: "object", required: ["city"], properties: { city: { type: "string", description: "City name", example: "Tokyo" } } } } } },
+      },
+      declaredInput: null,
+    },
+  } as never)!;
+  assert.equal(call.ready, true);
+  assert.deepEqual(call.query, { city: "Tokyo" });
 });
