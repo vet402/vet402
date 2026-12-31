@@ -32,7 +32,7 @@
     "hono": "^4.13.26",
     "cross-spawn": "^7.1.2",
     "jayson": "^5.0.0",
-    "ws": "^8.23.1"
+    "ws": "^8.23.4"
   },
   "description": "MCP server to check an x402 seller before paying: verify its reputation from vet402's own purchases. Hosted at vet402.com/mcp or run locally with npx.",
   "license": "MIT",
