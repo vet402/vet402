@@ -2,9 +2,10 @@ import { handleFind, type FindDeps } from "@/lib/find/find-handler";
 import { FIND_CHECK_UNREADABLE } from "@/lib/find/find-checks";
 import { withNetworkAlias } from "@/lib/find/network-alias";
 import type { getDb } from "@/lib/db/client";
+import { EXTERNAL_CATALOG_PAGE_MAX_BYTES, readExternalJson } from "@/lib/net/read-external-response";
 import { readCatalogDiscoveryRows } from "./catalog-read";
 import { mapCatalogRowToDiscovery, searchPostFilters } from "./map-resource";
-import type { DiscoveryFilters } from "./query";
+import { SEARCH_ALLOWED, type DiscoveryFilters } from "./query";
 import { DISCOVERY_X402_VERSION, type SearchDiscoveryResourcesResponse } from "./x402-types";
 
 export type DiscoverySearchInput = {
@@ -67,12 +68,14 @@ export async function runDiscoverySearch(input: DiscoverySearchInput): Promise<D
     return {
       ok: false,
       status: 400,
-      body: { error: "invalid_query", message: findUrl.conflict, allowed: ["query", "network", "pay_network", "limit", "type", "payTo", "scheme", "extensions", "cursor"] },
+      body: { error: "invalid_query", message: findUrl.conflict, allowed: [...SEARCH_ALLOWED] },
     };
   }
 
   const findRes = await handleFind(new Request(findUrl), input.deps, { allowLimit: true, completeUrl: true, shortRule: true });
-  const findBody = (await findRes.json()) as Record<string, unknown>;
+  const findRead = await readExternalJson(findRes, EXTERNAL_CATALOG_PAGE_MAX_BYTES);
+  if (!findRead.ok) return { ok: false, status: 503, body: { error: "temporarily_unavailable" } };
+  const findBody = findRead.value as Record<string, unknown>;
 
   if (findRes.status === 503 && findBody.reason === FIND_CHECK_UNREADABLE.reason) {
     return { ok: false, status: 503, body: { ...FIND_CHECK_UNREADABLE } };

@@ -32,6 +32,8 @@ export const API_ENDPOINT_TOC: readonly ApiEndpointTocItem[] = [
   { method: "POST", path: "/api/v1/check/presign" },
   { method: "POST", path: "/api/v1/check/batch" },
   { method: "GET", path: "/api/v1/find?url=https%3A%2F%2Fapi.example.com%2Fv1%2Fweather" },
+  { method: "GET", path: "/discovery/search?query=weather" },
+  { method: "GET", path: "/discovery/resources" },
   { method: "GET", path: "/api/v1/paid/find?q=weather" },
   { method: "GET", path: "/api/v1/diagnose?url=https%3A%2F%2Fseller.example%2Fpaid" },
   { method: "GET", path: "/api/v1/receipts?url=https%3A%2F%2Fseller.example%2Fpaid" },

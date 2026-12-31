@@ -1,4 +1,4 @@
-# Discovery search (2026-12-31)
+## 2026-12-31 Discovery search
 
 ## What shipped
 
