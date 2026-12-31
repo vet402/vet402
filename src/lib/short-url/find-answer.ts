@@ -5,7 +5,7 @@
 // ============================================================
 import { NO_RECORD_STEP } from "@/lib/decision/verdict-next-step";
 import { sampleInputs, type CallWith } from "@/lib/find/call-with";
-import { describedWithoutExampleNames, type RequiredInput } from "@/lib/find/declared-call";
+import type { RequiredInput } from "@/lib/find/declared-call";
 import { NONE_FITS_ALL_WORDS } from "@/lib/find/find-help";
 import { searchAgainOf, splitJobsOf, splitJobsText } from "@/lib/find/terms";
 import { KNOWN_JOBS } from "@/lib/find/topics";
@@ -65,11 +65,6 @@ export function sendLine(c: CallWith): string {
   const required = c.declared?.required ?? [];
   if (required.length > 0) {
     const needs = placed(required, c.declared?.required_total ?? required.length);
-    const described = c.declared ? describedWithoutExampleNames(c.declared) : [];
-    if (described.length > 0) {
-      const names = nameList(described);
-      return `Send: ${needs}. The seller describes ${names} but gives no example value. ready is false until you choose a value for each`;
-    }
     if (c.ready) return `Send: ${needs}. ready is true, and the JSON has an example value for each`;
     if (c.ready_with_your_values) return `Send: ${needs}, with your own values. The JSON has an example for each`;
     const missing = required.filter((r) => r.example === undefined);

@@ -5,7 +5,7 @@ import { jobOf, searchedAs, unreadWordsOf } from "@/lib/find/terms";
 import { listingFit, listingMatchesUse } from "@/lib/find/fit";
 import { rankFindAlternatives } from "@/lib/find/rank";
 import type { FindListing } from "@/lib/find/reads";
-import { declaredCallOf, describedWithoutExampleNames, valueLooksLikeFieldDescription } from "@/lib/find/declared-call";
+import { declaredCallOf, valueLooksLikeFieldDescription } from "@/lib/find/declared-call";
 import { callWithFromDeclaration, namedUnmarked } from "@/lib/find/call-with";
 import { sendLine } from "@/lib/short-url/find-answer";
 import { handleFind } from "@/lib/find/find-handler";
@@ -128,38 +128,54 @@ test("MCP find and REST share query_terms for news summary api", async () => {
   );
 });
 
-test("description text in example is not sent as query and is listed in unmarked", () => {
-  const qDesc = "Topic or search query, e.g. 'AI regulation' or 'climate change'";
-  const limitDesc = "Number of articles to summarize (default: 5, max: 20)";
-  const fieldQ = { type: "string", description: qDesc, example: qDesc };
-  const fieldLimit = { type: "integer", description: limitDesc, example: limitDesc };
-  const schema = {
+const Q_TEXT = "Topic or search query, e.g. 'AI regulation', 'semiconductor exports'";
+const LIMIT_TEXT = "Number of articles to summarize (default: 5, max: 20)";
+
+test("実物（AiScale・2026-12-31 の 402）: 見本の欄の説明文を値として出さず、説明として添える", () => {
+  // 売り手の宣言は queryParams に説明文を書き、schema の properties は空。
+  const declaredSchema = {
     type: "object",
     properties: {
       input: {
         type: "object",
-        properties: {
-          queryParams: {
-            type: "object",
-            required: ["q", "limit"],
-            properties: { q: fieldQ, limit: fieldLimit },
-          },
-        },
+        properties: { type: { type: "string", const: "http" }, method: { type: "string", enum: ["GET"] }, queryParams: { type: "object", properties: {} } },
+        required: ["type", "method"],
+        additionalProperties: false,
       },
     },
+    required: ["input"],
+  };
+  const declared = { declaredSchema, declaredInput: { type: "http", method: "GET", queryParams: { q: Q_TEXT, limit: LIMIT_TEXT } } };
+  const url = "https://seller.example/api/v1/news/summary";
+  const c = declaredCallOf({ url, method: "GET", declared })!;
+  assert.equal(c.query, null);
+  assert.equal(c.ready, false);
+  assert.match(c.reason!, /^required_not_marked/);
+  assert.deepEqual(c.unmarked?.map((u) => [u.name, u.example]), [["q", undefined], ["limit", undefined]]);
+  assert.match(c.unmarked![0]!.note!, /Topic or search query/);
+  const call = namedUnmarked(callWithFromDeclaration(newsRow(url, "News Summary", "x"), declared)!);
+  assert.notEqual(call.ready_with_your_values, true);
+  assert.equal(sendLine(call), "Send: the inputs you need of query q, limit. The seller marks none as required");
+  // 本物の見本なら、今までどおり値として出す。
+  const real = declaredCallOf({ url, method: "GET", declared: { declaredSchema, declaredInput: { queryParams: { q: "AI regulation", limit: "5" } } } })!;
+  assert.deepEqual(real.query, { q: "AI regulation", limit: "5" });
+});
+
+test("必須と書かれた入力の見本が説明文の時は、必須のまま「選んで」と言う", () => {
+  const schema = {
+    type: "object",
+    properties: { input: { type: "object", properties: { queryParams: {
+      type: "object", required: ["q", "limit"],
+      properties: { q: { type: "string", description: Q_TEXT, example: Q_TEXT }, limit: { type: "integer", example: LIMIT_TEXT } },
+    } } } },
   };
   const c = declaredCallOf({ url: "https://seller.example/v1/news", method: "GET", declared: { declaredSchema: schema, declaredInput: null } })!;
   assert.equal(c.query, null);
   assert.equal(c.ready, false);
-  assert.equal("ready_with_your_values" in c, false);
-  assert.ok(c.unmarked?.some((u) => u.name === "q" && u.note?.includes("AI regulation")));
-  assert.ok(c.unmarked?.some((u) => u.name === "limit"));
-  assert.deepEqual(describedWithoutExampleNames(c), ["q", "limit"]);
-  const row = newsRow("https://seller.example/v1/news", "News API", "x");
-  const call = namedUnmarked(callWithFromDeclaration(row, { declaredSchema: schema, declaredInput: null })!);
-  assert.equal(call.ready_with_your_values, undefined);
-  assert.match(sendLine(call), /describes q.*limit but gives no example value/);
-  assert.doesNotMatch(sendLine(call), /JSON has an example/);
+  assert.deepEqual(c.required.map((r) => [r.name, r.example]), [["q", undefined], ["limit", undefined]]);
+  assert.match(c.reason!, /^values_needed\. Choose a value for: q, limit/);
+  const call = namedUnmarked(callWithFromDeclaration(newsRow("https://seller.example/v1/news", "News API", "x"), { declaredSchema: schema, declaredInput: null })!);
+  assert.match(sendLine(call), /ready is false until you fill in query q, limit/);
 });
 
 test("real examples still fill query and allow ready_with_your_values", () => {

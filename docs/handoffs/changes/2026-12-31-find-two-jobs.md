@@ -14,3 +14,5 @@
 ## 試験
 
 - `tests/find-two-jobs-1231.test.ts`
+
+監督の足し: 実物の売り手（説明文を queryParams に書き、schema の properties は空）では最初の版が効かなかったので、欄の宣言が無い見本も文の形で見分ける。説明文だった入力は必須でなければ unmarked、必須なら required のまま、説明を note に添える。

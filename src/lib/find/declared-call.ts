@@ -244,7 +244,8 @@ const DESCRIPTION_HINT = /\be\.g\.|\(default\b|for example\b/i;
 
 /** 見本の欄に売り手の説明文が入っているなど、値として送ってはいけない文字。 */
 export function valueLooksLikeFieldDescription(field: Rec | null, v: unknown): boolean {
-  if (field === null) return false;
+  // 欄の宣言が無い見本（queryParams に名前と説明文だけを書く売り手）は、文の形だけで見る。
+  if (field === null) return typeof v === "string" && DESCRIPTION_HINT.test(v);
   const typeHint = typeOf(field);
   if (typeof v === "string") {
     const s = v.trim();
@@ -265,12 +266,6 @@ function declaredValue(field: Rec | null): unknown {
     if (isUsableValue(v) && isChoice(field, v) && !valueLooksLikeFieldDescription(field, v)) return v;
   }
   return undefined;
-}
-
-/** 説明だけで見本が無い入力の名（無料の文の口用）。 */
-export function describedWithoutExampleNames(declared: { required: RequiredInput[]; unmarked?: RequiredInput[] }): string[] {
-  const required = new Set(declared.required.map((r) => r.name));
-  return [...(declared.unmarked ?? [])].filter((u) => required.has(u.name) && u.note).map((u) => u.name);
 }
 
 const TYPES = new Set(["string", "number", "integer", "boolean", "object", "array", "null"]);
@@ -462,23 +457,13 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
       return fits(field, v) && !valueLooksLikeFieldDescription(field, v);
     }),
   );
-  const describedPlaceholders: RequiredInput[] = [];
   for (const name of queryRequired) {
     if (inUrl(name) || query.has(name)) continue;
-    const field = rec(own(queryProps, name));
-    const raw = [own(field, "const"), own(field, "example"), own(field, "default")].find(
-      (v) => v !== undefined && isUsableValue(v) && isChoice(field, v),
-    );
-    if (raw !== undefined && valueLooksLikeFieldDescription(field, raw)) {
-      const item = describe("query", "", name, field);
-      const note = sellerNote(typeof raw === "string" ? raw : own(field, "description"));
-      if (note) item.note = note;
-      describedPlaceholders.push(item);
-      continue;
-    }
-    const v = declaredValue(field);
+    const v = declaredValue(rec(own(queryProps, name)));
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") query.set(name, v);
   }
+  // 見本の欄に説明文が入っていた入力。値としては出さず、その文を説明として添える。
+  const described = new Map(sample.filter(([k, v]) => valueLooksLikeFieldDescription(rec(own(queryProps, k)), v)));
   const queryMissing = queryRequired.some((n) => !inUrl(n) && !query.has(n));
   const queryWhy = bytes([...query]) > MAX_EXAMPLE_BYTES ? "long" : firstWhy([...query], ([k, v]) => (safeName(k) ? whyNotExample(k, v) : "unreadable"));
   const queryWithheld = queryWhy !== null;
@@ -504,6 +489,11 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
     }
   };
   if (!queryOk) annotate(q.inputs, queryProps, (n) => query.get(n));
+  const withNote = (item: RequiredInput): RequiredInput => {
+    const note = item.note ? null : sellerNote(described.get(item.name));
+    return note ? { ...item, note } : item;
+  };
+  q.inputs = q.inputs.map(withNote);
   if (body === null) annotate(b.inputs, bodyProps, () => undefined);
 
   const required = [...p, ...h.inputs, ...q.inputs, ...b.inputs].slice(0, MAX_REQUIRED_INPUTS);
@@ -533,10 +523,13 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
     on ? listed.filter(safeName).slice(0, MAX_UNMARKED).map((n) => describe(place, "", n, rec(own(props, n)))) : [];
   const queryOpen = openOf(queryUnmarked, "query", listedIn(queryProps).filter((n) => !queryHas(n)), queryProps);
   annotate(queryOpen, queryProps, (n) => query.get(n));
+  const describedOpen = [...described.keys()]
+    .filter((n) => safeName(n) && !queryRequired.includes(n) && !queryOpen.some((u) => u.name === n))
+    .map((n) => describe("query", "", n, rec(own(queryProps, n))));
   const bodyOpen = openOf(bodyUnmarked, "body", listedIn(bodyProps).filter((n) => own(bodyRec, n) === undefined), bodyProps);
   annotate(bodyOpen, bodyProps, () => undefined);
   const headerOpen = openOf(headerUnmarked, "header", headerListed, rec(own(headerSchema, "properties")));
-  const unmarked = [...describedPlaceholders, ...queryOpen, ...bodyOpen, ...headerOpen].slice(0, MAX_UNMARKED);
+  const unmarked = [...[...queryOpen, ...describedOpen].map(withNote), ...bodyOpen, ...headerOpen].slice(0, MAX_UNMARKED);
 
   // GET なのに入力を本文に書いた宣言。同じ名前が URL かクエリにあれば足りる。
   const bodyNames = sendsBody ? [] : requiredOf(bodySchema).length > 0 || Array.isArray(own(bodySchema, "required")) ? requiredOf(bodySchema) : listedIn(bodyProps);
@@ -569,7 +562,7 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
   else if (unclear) reason = UNCLEAR;
   else if (sendsBody && body === null && bodyUnmarked && bodyOpen.length === 0)
     reason = "body_not_declared. The seller's declaration does not describe the body of this request.";
-  else if (queryUnmarked || bodyUnmarked || headerUnmarked) reason = REQUIRED_NOT_MARKED;
+  else if (queryUnmarked || bodyUnmarked || headerUnmarked || describedOpen.length > 0) reason = REQUIRED_NOT_MARKED;
   else if (queryWithheld) reason = `example_withheld. vet402 does not repeat the example the seller declares for this request. ${WITHHELD_WHY}`;
   else if (!querySaid) reason = UNCLEAR;
   else if (method === null) reason = "method_unknown. The catalog row has no HTTP method.";
