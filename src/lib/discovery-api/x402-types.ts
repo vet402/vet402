@@ -21,6 +21,7 @@ export type DiscoveryResource = {
   accepts: PaymentRequirements[];
   lastUpdated: string;
   description?: string;
+  metadata?: { description?: string };
   mimeType?: string;
   serviceName?: string;
   tags?: string[];

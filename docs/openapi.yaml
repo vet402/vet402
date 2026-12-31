@@ -1907,6 +1907,7 @@ paths:
         100 clamp). Key-less. Same per-IP rate limit as the delivery feed (30 per minute).
         Unknown query names are ignored (`ignored_query`). Entries follow a catalog snapshot:
         read each seller's live 402 before you pay.
+        `metadata.description` repeats `description`, because AgentKit 0.10.4 reads it there.
         When `verdicts_as_of` is present, BLOCK listings and listings not yet in the precomputed
         verdict set are removed before filters and pagination, so `pagination.total` matches
         rows you can walk without gaps (except the last page may be short). `extensions.vet402.recommendation`
