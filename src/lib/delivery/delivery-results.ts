@@ -15,7 +15,7 @@ import {
 } from "@/lib/observatory/l1-public-aggregate";
 import { publicPurchaseVisible } from "@/lib/observatory/blind";
 import { censusHostSql } from "@/lib/observatory/retest-sellers-sql";
-import { toCaip2 } from "@/lib/observatory/chains";
+import { chainLabel, toCaip2 } from "@/lib/observatory/chains";
 import { toIsoUtc } from "@/lib/util/iso-utc";
 import { SITE_URL } from "@/lib/site-url";
 
@@ -291,6 +291,16 @@ export function formatDeliveryRatePct(n: number | null): string {
   return n === null ? "-" : `${n.toFixed(1)}%`;
 }
 
+/** 頁と md に出す期間。終わりの月曜は含まないので、前日までと書く。 */
+export function deliveryResultsPeriodText(data: Pick<DeliveryResultsPayload, "period_start" | "period_end">): string {
+  const last = new Date(Date.parse(data.period_end) - 86_400_000).toISOString().slice(0, 10);
+  return `${data.period_start.slice(0, 10)} to ${last} (UTC days, both included)`;
+}
+
+export function chainNames(chains: readonly string[]): string {
+  return chains.map((c) => chainLabel(c)).join(", ");
+}
+
 export function renderDeliveryResultsMarkdown(data: DeliveryResults | null): string {
   if (!data) {
     return `# ${DELIVERY_RESULTS_TITLE}\n\n${DELIVERY_RESULTS_UNREAD}\n`;
@@ -300,7 +310,7 @@ export function renderDeliveryResultsMarkdown(data: DeliveryResults | null): str
     "",
     data.lead,
     "",
-    `Read at ${data.retrieved_at}. Window ${data.period_start} to ${data.period_end} UTC (start inclusive, end exclusive).`,
+    `Period: ${deliveryResultsPeriodText(data)}. Read at ${data.retrieved_at}.`,
     "",
     "## Overall",
     "",
@@ -315,15 +325,15 @@ export function renderDeliveryResultsMarkdown(data: DeliveryResults | null): str
   ];
   for (const h of data.hosts) {
     lines.push(
-      `| ${h.host} | ${h.paid_attempts} | ${h.delivered} | ${formatDeliveryRatePct(h.delivery_rate_pct)} | ${h.chains.join(", ")} | ${h.record_url} |`,
+      `| ${h.host} | ${h.paid_attempts} | ${h.delivered} | ${formatDeliveryRatePct(h.delivery_rate_pct)} | ${chainNames(h.chains)} | ${h.record_url} |`,
     );
   }
   lines.push(
     "",
-    `Hosts with fewer than ${DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}: ${data.hosts_below_threshold.host_count} hosts, ${data.hosts_below_threshold.paid_attempts} paid attempts, ${data.hosts_below_threshold.delivered} delivered.`,
+    `Hosts with fewer than ${DELIVERY_RESULTS_MIN_HOST_ATTEMPTS} paid attempts: ${data.hosts_below_threshold.host_count}. Their paid attempts: ${data.hosts_below_threshold.paid_attempts}, delivered: ${data.hosts_below_threshold.delivered}.`,
     data.below_threshold_note,
     "",
-    `Hosts with ${DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts and a rate under ${data.named_min_rate_pct}%, listed here without names: ${data.hosts_below_named_rate.host_count} hosts, ${data.hosts_below_named_rate.paid_attempts} paid attempts, ${data.hosts_below_named_rate.delivered} delivered. ${data.hosts_not_named_reason}`,
+    `Hosts with ${DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts and a rate under ${data.named_min_rate_pct}%, counted here without names: ${data.hosts_below_named_rate.host_count}. Their paid attempts: ${data.hosts_below_named_rate.paid_attempts}, delivered: ${data.hosts_below_named_rate.delivered}. ${data.hosts_not_named_reason}`,
     "",
     `Check one URL before paying: ${SITE_URL}/api/v1/check?url=`,
     "",
