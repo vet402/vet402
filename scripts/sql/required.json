@@ -228,6 +228,12 @@
         { "kind": "index", "name": "payment_approval_requests_payer_approved_idx" }
       ],
       "when": { "env": "APPROVAL_CELO_ENABLED", "value": "true" }
+    },
+    {
+      "file": "scripts/sql/2026-12-31-daily-record-signatures.sql",
+      "needs": [],
+      "reason": "表が無い間は日次署名を作らないだけで、ほかの動きは変わらない（signMissingDailyRecords が表の有無を見る）。",
+      "when": "always"
     }
   ]
 }

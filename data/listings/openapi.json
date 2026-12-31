@@ -3498,6 +3498,7 @@
               "invalid_purchase_id",
               "not_enabled",
               "not_covered",
+              "not_signed",
               "not_sealed_yet",
               "proof_unavailable",
               "feed_unavailable",
@@ -7488,6 +7489,59 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/.well-known/vet402-daily-record-keys.json": {
+      "get": {
+        "description": "Public keys for GET /api/v1/observatory/anchors/signature. Separate from\n/.well-known/vet402-keys.json (Ed25519 purchase receipt keys). When no key\nis configured, keys is an empty array.\n",
+        "operationId": "getVet402DailyRecordKeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "keys": {
+                      "items": {
+                        "properties": {
+                          "alg": {
+                            "example": "ML-DSA-65",
+                            "type": "string"
+                          },
+                          "kid": {
+                            "type": "string"
+                          },
+                          "public_key": {
+                            "type": "string"
+                          },
+                          "valid_from": {
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "valid_until": {
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Public key set"
+          }
+        },
+        "security": [],
+        "summary": "ML-DSA-65 public keys for daily ledger record signatures",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/badge/agent/{agentId}": {
       "get": {
         "description": "The agent counterpart of `/api/badge/{address}`, with the same rules: a\nclaim exists or it does not, no score in the badge, `.svg` suffix\naccepted, 60 requests per minute per IP.\n",
@@ -11372,6 +11426,180 @@
         ]
       }
     },
+    "/api/v1/delivery/results.json": {
+      "get": {
+        "description": "Key-less JSON summary of how often vet402 received content after paying x402 seller\nhosts. The window is the 30 UTC days ending at the most recent Monday 00:00 UTC\n(start inclusive, end exclusive), so the figures advance once a week. Hosts with\nfewer than 20 paid attempts in the window are summarized but not named in the table.\nHosts with 20 or more attempts and a rate under 80% are counted but not named, because\nvet402 is still checking whether its own request caused the low rate.\nSame population and delivery rules as GET /api/v1/observatory/state and the delivery\nfeed. 30 requests per minute per IP. Page mirror at /delivery/results.\n",
+        "operationId": "getDeliveryResults",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "below_threshold_note": {
+                      "type": "string"
+                    },
+                    "delivered": {
+                      "type": "integer"
+                    },
+                    "delivery_rate_pct": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "hosts": {
+                      "items": {
+                        "properties": {
+                          "chains": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "delivered": {
+                            "type": "integer"
+                          },
+                          "delivery_rate_pct": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "host": {
+                            "type": "string"
+                          },
+                          "paid_attempts": {
+                            "type": "integer"
+                          },
+                          "record_url": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "result_unseen": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "host",
+                          "paid_attempts",
+                          "result_unseen",
+                          "delivered",
+                          "delivery_rate_pct",
+                          "chains",
+                          "record_url"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "hosts_below_named_rate": {
+                      "properties": {
+                        "delivered": {
+                          "type": "integer"
+                        },
+                        "host_count": {
+                          "type": "integer"
+                        },
+                        "paid_attempts": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "host_count",
+                        "paid_attempts",
+                        "delivered"
+                      ],
+                      "type": "object"
+                    },
+                    "hosts_below_threshold": {
+                      "properties": {
+                        "delivered": {
+                          "type": "integer"
+                        },
+                        "host_count": {
+                          "type": "integer"
+                        },
+                        "paid_attempts": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "host_count",
+                        "paid_attempts",
+                        "delivered"
+                      ],
+                      "type": "object"
+                    },
+                    "hosts_not_named_reason": {
+                      "type": "string"
+                    },
+                    "lead": {
+                      "type": "string"
+                    },
+                    "named_min_rate_pct": {
+                      "type": "integer"
+                    },
+                    "paid_attempts": {
+                      "type": "integer"
+                    },
+                    "period_end": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "period_start": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "rate_formula": {
+                      "type": "string"
+                    },
+                    "result_unseen": {
+                      "description": "Purchases whose answer vet402 could not see. Left out of the rate.",
+                      "type": "integer"
+                    },
+                    "retrieved_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "seller_host_count": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "lead",
+                    "retrieved_at",
+                    "rate_formula",
+                    "period_start",
+                    "period_end",
+                    "paid_attempts",
+                    "result_unseen",
+                    "delivered",
+                    "delivery_rate_pct",
+                    "seller_host_count",
+                    "hosts",
+                    "hosts_below_threshold",
+                    "named_min_rate_pct",
+                    "hosts_below_named_rate",
+                    "hosts_not_named_reason",
+                    "below_threshold_note"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Delivery results envelope"
+          },
+          "429": {
+            "description": "rate_limited"
+          },
+          "503": {
+            "description": "observatory_unavailable or temporarily_unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Delivery results by seller host for a fixed 30-day window (JSON)",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/delivery/sellers.json": {
       "get": {
         "description": "Key-less JSON feed of active listings with at least one signed purchase attempt in\nthe last 30 days. One row per URL, method and chain vet402 paid on in the window.\nRows sort by url, method and network ascending. Up to 2,000 rows per page; use\nnext_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license\nand rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose\n`network` is that paid chain), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,\n`operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short\nchecked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the\nvet402 repository, `listed_in` `operator`); each entry names its reason and date, and\nsellers cannot pay or ask to be added.\nAny other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.\nCDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.\n`last_delivered_tx_30d` on a row can name a purchase copied from the public delivery\nledger. `GET /api/v1/observatory/delivery.csv` leaves those purchases out, so a\ntransaction shown here can be missing there.\n",
@@ -14130,6 +14358,78 @@
         },
         "security": [],
         "summary": "The canonical JSON of one sealed day, byte for byte",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/api/v1/observatory/anchors/signature": {
+      "get": {
+        "description": "The canonical JCS message and ML-DSA-65 (FIPS 204) signature of one UTC day\nwhose sealed bytes are already in ledger_anchors. The message binds day,\nroot_hash, prev_root, merkle_root, leaf_count, and whether merkle_root came\nfrom the merkle-root line in the sealed payload. 30 requests per minute per IP.\n",
+        "operationId": "getLedgerAnchorDailySignature",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "alg": {
+                      "example": "ML-DSA-65",
+                      "type": "string"
+                    },
+                    "day": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "kid": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "public_key_url": {
+                      "type": "string"
+                    },
+                    "signature": {
+                      "type": "string"
+                    },
+                    "signed_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The signed message and signature"
+          },
+          "400": {
+            "description": "invalid_day or unknown query parameter"
+          },
+          "404": {
+            "description": "not_signed when the day has no ML-DSA signature yet"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Observatory unavailable"
+          }
+        },
+        "security": [],
+        "summary": "ML-DSA-65 signature over one sealed ledger day",
         "tags": [
           "Observatory"
         ]
@@ -19679,7 +19979,7 @@
     },
     "/api/v1/receipts/{purchaseId}/proof": {
       "get": {
-        "description": "Proof that one receipt of one purchase (the current one, or the one named\nby receipt_sha256) is a leaf of the tree whose root is the line\nmerkle-root:v1:<root> in the day payload sealed for receipt.anchor.day.\nLeaves are the day's receipt_sha256 values in ascending order, leaf =\nsha256(0x00 || digest), node = sha256(0x01 || min(a, b) || max(a, b)), an\nodd node is carried up. The proof is built from the sealed bytes, not from\nthe receipts table. Days before the first day that carries the line, and\ndays sealed without it, answer 404 not_covered.\nnpx tsx cli/verify-proof.ts <purchaseId> [--receipt-file <saved copy>]\nchecks the signature with a key pinned in its source, rebuilds the day root\nitself, and reads the day's anchor transaction on Base (from\n0xd9dEe7E9382a73b365845CC8A989DF26b2386354 to itself) to compare its day\nand root. For days from 2026-12-07 it also requires each transaction\nof that address from the 2026-12-07 anchor (nonce 117) to its current\nnonce to be explained by the /anchors list it fetched, so a second anchor\nof a day with another root is a mismatch. While /anchors shows no anchor\nfor the day, it still reads that address from nonce 117: an anchor of the\nday on Base with another root is a mismatch, and with no anchor of the day\non Base it prints ok (not yet anchored on Base). It fails when there is\nstill no anchor 48 hours after the day ended. retry (exit 4) means Base\nalready has an anchor that /anchors (cached for up to three hours) does\nnot list yet; four hours after that anchor's block time it is a mismatch. Receipts are vet402's own purchase records; a\nseller or third party who saved one can confirm vet402 did not rewrite it\nlater. No key.\n30 requests per minute per IP.\n",
+        "description": "Proof that one receipt of one purchase (the current one, or the one named\nby receipt_sha256) is a leaf of the tree whose root is the line\nmerkle-root:v1:<root> in the day payload sealed for receipt.anchor.day.\nLeaves are the day's receipt_sha256 values in ascending order, leaf =\nsha256(0x00 || digest), node = sha256(0x01 || min(a, b) || max(a, b)), an\nodd node is carried up. The proof is built from the sealed bytes, not from\nthe receipts table. Days before the first day that carries the line, and\ndays sealed without it, answer 404 not_covered. A day before 2026-12-10 is\nanswered once it has a signature at /api/v1/observatory/anchors/signature,\nwith merkle_root from the signed message and merkle_root_in_payload false.\nnpx tsx cli/verify-proof.ts <purchaseId> [--receipt-file <saved copy>]\nchecks the signature with a key pinned in its source, rebuilds the day root\nitself, and reads the day's anchor transaction on Base (from\n0xd9dEe7E9382a73b365845CC8A989DF26b2386354 to itself) to compare its day\nand root. For days from 2026-12-07 it also requires each transaction\nof that address from the 2026-12-07 anchor (nonce 117) to its current\nnonce to be explained by the /anchors list it fetched, so a second anchor\nof a day with another root is a mismatch. While /anchors shows no anchor\nfor the day, it still reads that address from nonce 117: an anchor of the\nday on Base with another root is a mismatch, and with no anchor of the day\non Base it prints ok (not yet anchored on Base). It fails when there is\nstill no anchor 48 hours after the day ended. retry (exit 4) means Base\nalready has an anchor that /anchors (cached for up to three hours) does\nnot list yet; four hours after that anchor's block time it is a mismatch. Receipts are vet402's own purchase records; a\nseller or third party who saved one can confirm vet402 did not rewrite it\nlater. No key.\n30 requests per minute per IP.\n",
         "operationId": "getPurchaseReceiptProof",
         "parameters": [
           {
@@ -19732,6 +20032,10 @@
                       },
                       "type": "object"
                     },
+                    "daily_signature_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "day": {
                       "format": "date",
                       "type": "string"
@@ -19751,6 +20055,9 @@
                     "merkle_root": {
                       "pattern": "^[0-9a-f]{64}$",
                       "type": "string"
+                    },
+                    "merkle_root_in_payload": {
+                      "type": "boolean"
                     },
                     "proof": {
                       "items": {
@@ -19791,7 +20098,7 @@
             "description": "invalid_query, or invalid_purchase_id (purchaseId is neither a uuid nor <network>:<transaction>, or receipt_sha256 is not 64 lowercase hex)"
           },
           "404": {
-            "description": "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)"
+            "description": "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line and the day has no ML-DSA-65 signature that covers its receipts), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)"
           },
           "409": {
             "description": "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)"
@@ -24468,7 +24775,7 @@
     },
     "/discovery/resources": {
       "get": {
-        "description": "x402 Bazaar-compatible resource list. Rows use the same eligibility as\n`GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then\nmapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as\n`GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`\n(1 to 100, default 100; values above 100 are clamped to 100) and `offset`. Key-less.\nSame per-IP rate limit as the delivery feed (30 per minute). Unknown query names are ignored (`ignored_query`).\nEntries follow a catalog snapshot: read each seller's live 402 before you pay.\n`pagination.total` counts listings after query filters and before BLOCK verdicts are\napplied. BLOCK rows are dropped from `items` only. `pagination.limit` is the clamped\nrequest limit, except when the JSON body would exceed 2 MiB: trailing listings are\nomitted and `pagination.limit` becomes the number of column entries consumed, through\nthe last returned entry. Advance `offset` by the response `pagination.limit`. That\nwalk does not overlap and does not skip. Advancing by a `limit` you sent that is\ngreater than `pagination.limit` (for example 1000) skips listings. If you advance\n`offset` by the number of returned `items` (AgentKit `fetchAllDiscoveryResources`),\nyou may see the same listing at the start of the next page once for each BLOCK that\nwas omitted. A page whose listings are all BLOCK returns 200 with `items: []`, and a\nclient that stops on an empty page stops there. When the body is shortened for size,\n`partialResults` is true. One listing that alone exceeds 2 MiB returns 503\n`response_too_large`.\n",
+        "description": "x402 Bazaar-compatible resource list. Rows use the same eligibility as\n`GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then\nmapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as\n`GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`\nand `offset`. When precomputed verdicts are fresh (see `verdicts_as_of`), `limit` is 1\nto 1000 (default 100). Without them, `limit` is 1 to 100 (default 100; values above\n100 clamp). Key-less. Same per-IP rate limit as the delivery feed (30 per minute).\nUnknown query names are ignored (`ignored_query`). Entries follow a catalog snapshot:\nread each seller's live 402 before you pay.\n`metadata.description` repeats `description`, because AgentKit 0.10.4 reads it there.\nWhen `verdicts_as_of` is present, BLOCK listings and listings not yet in the precomputed\nverdict set are removed before filters and pagination, so `pagination.total` matches\nrows you can walk without gaps (except the last page may be short). `extensions.vet402.recommendation`\ncomes from those verdicts. With a `network` query filter, BLOCK rows are still removed\nbut `recommendation` is omitted (verdicts are for the whole listing, not one chain).\nWithout `verdicts_as_of`, behavior matches the previous release: `pagination.total`\ncounts listings after query filters and before BLOCK verdicts are applied. BLOCK rows are\ndropped from `items` only, which can make AgentKit-style paging (`offset += items.length`)\nstop early or repeat rows. `pagination.limit` is the clamped request limit, except when\nthe JSON body would exceed 4 MB: trailing listings are omitted and\n`pagination.limit` becomes the number of column entries consumed, through the last\nreturned entry. Advance `offset` by the response `pagination.limit` to walk without\noverlap. When the body is shortened for size, `partialResults` is true. One listing that\nalone exceeds 4 MB returns 503 `response_too_large`.\n",
         "operationId": "bazaarDiscoveryListResources",
         "parameters": [
           {
@@ -24510,6 +24817,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
+              "maximum": 1000,
               "minimum": 1,
               "type": "integer"
             }
@@ -24525,13 +24833,13 @@
         ],
         "responses": {
           "200": {
-            "description": "DiscoveryResourcesResponse"
+            "description": "DiscoveryResourcesResponse (optional `verdicts_as_of` ISO timestamp when precomputed verdicts are used)"
           },
           "400": {
             "description": "invalid_query or invalid_network"
           },
           "503": {
-            "description": "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 2 MiB."
+            "description": "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 4 MB."
           }
         },
         "security": [],

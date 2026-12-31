@@ -194,7 +194,10 @@ test("承認払いの索引は、APPROVAL_CELO_ENABLED が点いている時だ�
 
 test("needs が空の SQL は「確かめていない」に出る", async () => {
   const { unverifiedFiles, loadManifest } = await import("../scripts/db-required");
-  assert.deepEqual(unverifiedFiles(loadManifest(), {}), ["scripts/sql/2026-12-12-solana-late-settle-3a985482.sql"]);
+  assert.deepEqual(unverifiedFiles(loadManifest(), {}), [
+    "scripts/sql/2026-12-12-solana-late-settle-3a985482.sql",
+    "scripts/sql/2026-12-31-daily-record-signatures.sql",
+  ]);
 });
 
 test("PRICE_REFERENCE_ENABLED off・capability tags の表が無くても find はタグ抜きで続く", async () => {

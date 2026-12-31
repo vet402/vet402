@@ -29,7 +29,7 @@ export const NOT_FOUND_PAGE_PATH = "/not-found/page";
  * （名指しの .md の route は組み立ての時に作られて共有のキャッシュに載るため、そこへは直に送らない）。
  */
 export const PAGES_WITH_MD = [
-  "/connect", "/erc-8004", "/errors", "/integrity", "/observatory/methodology", "/track-record", "/x402/agent-payment-safety", "/x402/check-a-seller",
+  "/connect", "/delivery/results", "/erc-8004", "/errors", "/integrity", "/observatory/methodology", "/track-record", "/x402/agent-payment-safety", "/x402/check-a-seller",
   "/x402/glossary", "/x402/seller-reputation-api", "/x402/statistics", "/x402/trust-score",
   "/x402/x402-payment-timed-out-retry",
 ] as const;

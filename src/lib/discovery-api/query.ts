@@ -51,7 +51,8 @@ export type ResourcesQuery =
     }
   | { ok: false; status: 400; body: Record<string, unknown> };
 
-export const MAX_RESOURCES_LIMIT = 100;
+export const LEGACY_MAX_RESOURCES_LIMIT = 100;
+export const MAX_RESOURCES_LIMIT = 1000;
 
 function duplicateKeys(params: URLSearchParams): string | null {
   const seen = new Set<string>();

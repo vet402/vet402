@@ -103,6 +103,7 @@ Each page below carries FAQPage JSON-LD. A page that prints counts also prints t
 - [Wallets vet402 pays from](https://vet402.com/wallets): each wallet that signed a purchase row in the ledger, by chain, with first and last use and a block explorer link. Signed JSON: https://vet402.com/api/v1/wallets
 - [L0 probe CSV](https://vet402.com/api/v1/observatory/l0/export.csv) (about 40 MB, do not load into a model). For one URL use GET /api/v1/check
 - [Seller delivery feed JSON](https://vet402.com/api/v1/delivery/sellers.json) (about 1.3 MB, do not load into a model)
+- [Delivery results by host](https://vet402.com/delivery/results): paid attempts and deliveries by seller host in a fixed 30-day window ending each Monday UTC. JSON: https://vet402.com/api/v1/delivery/results.json
 - [Know Your Seller JSON for one host](https://vet402.com/api/v1/kys?host=): public records vet402 already publishes for that host, in one JSON. It is not identity verification.
 - [Pre-payment allowlist YAML (draft)](https://vet402.com/api/v1/policy/pay-permissions.yml): delivery-derived `pay-permissions.yml` shape for agents, from the same snapshot and network rule as the seller delivery feed. Spec: https://github.com/vet402/vet402/blob/main/docs/pay-permissions-policy.md (about 0.6 MB, do not load into a model)
 - [Pre-payment intent JSON (draft)](https://vet402.com/api/v1/policy/intent.json): same allowlist in JSON for intent-review UIs (draft). (about 0.6 MB, do not load into a model)
@@ -149,6 +150,7 @@ Markdown versions of key pages, with the same lists, terms and counts as the HTM
 - https://vet402.com/integrity.md: integrity terms and failure attribution
 - https://vet402.com/x402/statistics.md: paid purchase counts from the observatory state
 - https://vet402.com/track-record.md: how often content came back when vet402 sent a payment
+- https://vet402.com/delivery/results.md: delivery results by seller host in a fixed 30-day window
 - https://vet402.com/erc-8004.md: ERC-8004 and payTo match counts
 - https://vet402.com/errors.md: x402 error texts, with a Markdown page for each
 - https://vet402.com/errors/x402-keeps-returning-402-after-payment.md: 402 again after payment
@@ -173,7 +175,7 @@ Markdown versions of key pages, with the same lists, terms and counts as the HTM
 
 - https://vet402.com/.well-known/api-catalog: RFC 9727 linkset for public API endpoints and OpenAPI
 - OpenAPI 3.1 for the core routes: check, presign, find, after-pay, resolve, decision, track-record (about 7,000 tokens): https://vet402.com/openapi-core.json
-- OpenAPI 3.1, every public route: https://vet402.com/openapi.json (about 140,000 tokens, do not load into a model) and https://vet402.com/openapi.yaml (about 190,000 tokens, do not load into a model)
+- OpenAPI 3.1, every public route: https://vet402.com/openapi.json (about 155,000 tokens, do not load into a model) and https://vet402.com/openapi.yaml (about 210,000 tokens, do not load into a model)
 - Protect bridge (for the Protect service only, with its own Bearer key): GET /api/v1/protect-bridge/trust and POST /api/v1/protect-bridge/outcomes.
 
 
@@ -189,19 +191,15 @@ Every number on this site moves, so it is published with the schedule that moves
 - L0 probes: scheduled at 10:30 UTC, and the operator adds runs. Further runs at 00:30 UTC, 02:30 UTC, 06:30 UTC, 14:30 UTC, 18:30 UTC and 22:30 UTC probe listings with no L0 probe in the last 7 days first. The daily metrics rollup: 10:30 UTC.
 - L1 purchases: several runs a day. The scheduled run is 12:00 UTC. The operator adds runs at 00:00, 06:00 and 18:00 UTC, and further runs at 03:30, 09:30, 15:30 and 21:30 UTC. A separate run at 13:30 UTC buys the listings on the long-wait list and waits 60 seconds for the paid answer. Read the time of each attempt from the ledger (`/api/v1/observatory/export.csv`) rather than from this list. On-chain settlement re-read: daily, 14:00 UTC. Most `settle_claimed` rows move to `settled` (or `settle_claim_refuted`) at the first re-read after the attempt, but a row stays at `settle_claimed` while the chain read cannot settle it either way, so some rows wait far longer than a day. Read the current count, the counts older than 1 and 7 days and the oldest attempt from `l1.awaitingReread`, `l1.awaitingRereadOlderThan1d`, `l1.awaitingRereadOlderThan7d` and `l1.awaitingRereadOldestAttemptAt` on `/api/v1/observatory/state` rather than assuming a day.
   - Caches: the longest a copy you receive can lag the database, per surface. A shared-cache copy is served fresh for `s-maxage` and, with `stale-while-revalidate`, for that much longer while a fresh one is computed, so the most it can lag is the sum of the two. The `Age` response header says how long the copy you received sat in the cache. The `Cache-Control` values below are what each route sets: the CDN removes `s-maxage` and `stale-while-revalidate` from the copy you receive and keeps `max-age`, so the header you see can read just `public`. A page and the JSON can therefore show different numbers for a while after a run. Compare their retrieval times.
-  - HTML pages that print observatory or /sellers aggregates (/, /observatory, /observatory/state, /sellers, /track-record), /blog/which-x402-apis-actually-work and the pages under /errors/: rendered on every request, reading the aggregates through a 5-minute data cache (300 s). A read after the window is served the older copy once while the fresh one is computed, so after a quiet spell one page view can be older than 5 minutes.
+  - HTML pages that print observatory or /sellers aggregates (/, /observatory, /observatory/state, /sellers, /track-record, /delivery/results), /blog/which-x402-apis-actually-work and the pages under /errors/: rendered on every request, reading the aggregates through a 5-minute data cache (300 s). A read after the window is served the older copy once while the fresh one is computed, so after a quiet spell one page view can be older than 5 minutes.
   - `GET /api/v1/resources/{resourceId}/decision`: no `Cache-Control`. Each server instance reuses a decision it computed for up to 5 minutes, so a copy can be up to 5 minutes old.
   - `GET /api/v1/observatory/state`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old. On a miss the aggregates come from the same 5-minute data cache as the HTML pages, so a copy can be older by that much, or more once after a quiet spell. `retrievedAt` in the body is when the aggregates were read.
-  - `GET /api/v1/observatory/decisions`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
-  - `GET /api/v1/observatory/l0/export.csv`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
-  - `GET /api/v1/sellers/export.csv`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
-  - `GET /api/v1/kys`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
+  - `GET /api/v1/observatory/decisions`, `GET /api/v1/observatory/l0/export.csv`, `GET /api/v1/sellers/export.csv`, `GET /api/v1/kys`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
   - `GET /api/v1/accuracy`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
   - `GET /api/v1/observatory/endpoints/{id}/purchases`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
-  - `GET /api/v1/track-record`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
+  - `GET /api/v1/observatory/delivery-feed`, `GET /api/v1/track-record`, `GET /api/v1/delivery/results.json`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
   - `GET /api/v1/observatory/purchases-by-day`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
   - `GET /api/v1/observatory/delivery.csv`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.
-  - `GET /api/v1/observatory/delivery-feed`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
   - `GET /api/v1/observatory/export.csv`, `/history`, `/anchors`, `/traceable-by-chain`, `/backtest`, `/concentration`, `/delivery-by-protocol`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.
   - `GET /api/v1/census/summary`: `Cache-Control: public, max-age=300, s-maxage=300, stale-while-revalidate=3600`. A copy can be up to 65 minutes old.
   - key-less object reads (`/api/v1/resolve`, `/resources/{id}`, `/endpoints/{id}`, `/endpoints/{id}/payees`, `/payees/{address}/endpoints`, `/observatory/endpoints/{id}/facts`, `/observatory/corrections`): `Cache-Control: public, max-age=60, s-maxage=60, stale-while-revalidate=300`. A copy can be up to 6 minutes old.

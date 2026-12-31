@@ -1,0 +1,5 @@
+## 2026-12-31 財布を日付で替えられるようにした
+
+- `src/lib/commitments/anchor-signers.ts` holds the ordered list of anchor wallets, each with a day range and starting nonce. `anchorSignerFor(day)` picks the wallet for that day. `/commitments` and GET `/api/v1/commitments` still expose the last row as the current signer, so published answers stay the same while only one wallet is listed.
+- `cli/verify-proof.ts` keeps the same list without importing `src/`. `verifyBaseAnchor` expects the wallet for the proof day. `checkSignerHistory` walks every listed wallet, enforces day ranges, and merges pass, pending, error, and mismatch like before (one wallet keeps the same detail string).
+- `scripts/anchor-base.mjs` `recoverScanStart` scans from nonce 0 on the current wallet when the newest registered anchor on the list was sent by a legacy wallet.

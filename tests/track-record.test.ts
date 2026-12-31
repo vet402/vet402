@@ -144,7 +144,7 @@ test("page, Markdown and API read through one function", () => {
   assert.ok(read("src/app/sitemap.ts").includes("/track-record`"));
   for (const u of ["/track-record)", "/track-record.md", "/api/v1/track-record"]) assert.ok(read("public/llms.txt").includes(u));
   assert.match(read("public/llms.txt"), /5-minute data cache/);
-  assert.match(read("src/lib/observatory/freshness.ts"), /\(\/, \/observatory, \/observatory\/state, \/sellers, \/track-record\)/);
+  assert.match(read("src/lib/observatory/freshness.ts"), /\(\/, \/observatory, \/observatory\/state, \/sellers, \/track-record, \/delivery\/results\)/);
 });
 
 test("public words: no we, em dash, semicolon, ', not ', guarantee, insurance or audited", () => {
