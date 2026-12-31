@@ -24465,6 +24465,167 @@
           "Webhooks"
         ]
       }
+    },
+    "/discovery/resources": {
+      "get": {
+        "description": "x402 Bazaar-compatible resource list. Rows use the same eligibility as\n`GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then\nmapped to DiscoveryResource. Pagination uses `limit` (1 to 100, default 100) and\n`offset`. Key-less. Same per-IP rate limit as the delivery feed (30 per minute).\n",
+        "operationId": "bazaarDiscoveryListResources",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "network",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "payTo",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scheme",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "extensions",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "DiscoveryResourcesResponse"
+          },
+          "400": {
+            "description": "invalid_query or invalid_network"
+          },
+          "503": {
+            "description": "observatory_unavailable or check_unreadable"
+          }
+        },
+        "security": [],
+        "summary": "Bazaar discovery list from the delivery feed row set",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
+    "/discovery/search": {
+      "get": {
+        "description": "x402 Bazaar-compatible search. Uses the same candidates, order and check verdicts as\n`GET /api/v1/find` for a job in plain words (`query` maps to `q`). Each resource is built\nfrom the catalog `raw_accepts` only; vet402 fields live under `extensions.vet402`.\nKey-less. Same per-IP rate limit and cache as `GET /api/v1/find`. Unknown query names\nreturn 400 with `not_read` or `ignored_query` on success.\n",
+        "operationId": "bazaarDiscoverySearch",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "query",
+            "required": true,
+            "schema": {
+              "maxLength": 80,
+              "minLength": 3,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "network",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "payTo",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scheme",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "extensions",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 10,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SearchDiscoveryResourcesResponse"
+          },
+          "400": {
+            "description": "invalid_query or invalid_network"
+          },
+          "503": {
+            "description": "temporarily_unavailable when check verdicts cannot be read"
+          }
+        },
+        "security": [],
+        "summary": "Bazaar discovery search over vet402 find rankings",
+        "tags": [
+          "Observatory"
+        ]
+      }
     }
   },
   "security": [

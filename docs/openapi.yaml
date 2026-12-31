@@ -1840,6 +1840,93 @@ paths:
         "503":
           description: Store unavailable, or another export is running (`export_busy`, with `Retry-After`)
 
+  /discovery/search:
+    get:
+      operationId: bazaarDiscoverySearch
+      tags: [Observatory]
+      summary: Bazaar discovery search over vet402 find rankings
+      description: |
+        x402 Bazaar-compatible search. Uses the same candidates, order and check verdicts as
+        `GET /api/v1/find` for a job in plain words (`query` maps to `q`). Each resource is built
+        from the catalog `raw_accepts` only; vet402 fields live under `extensions.vet402`.
+        Key-less. Same per-IP rate limit and cache as `GET /api/v1/find`. Unknown query names
+        return 400 with `not_read` or `ignored_query` on success.
+      security: []
+      parameters:
+        - in: query
+          name: query
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 80 }
+        - in: query
+          name: type
+          schema: { type: string }
+        - in: query
+          name: network
+          schema: { type: string }
+        - in: query
+          name: payTo
+          schema: { type: string }
+        - in: query
+          name: scheme
+          schema: { type: string }
+        - in: query
+          name: extensions
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 10 }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: SearchDiscoveryResourcesResponse
+        "400":
+          description: invalid_query or invalid_network
+        "503":
+          description: temporarily_unavailable when check verdicts cannot be read
+
+  /discovery/resources:
+    get:
+      operationId: bazaarDiscoveryListResources
+      tags: [Observatory]
+      summary: Bazaar discovery list from the delivery feed row set
+      description: |
+        x402 Bazaar-compatible resource list. Rows use the same eligibility as
+        `GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then
+        mapped to DiscoveryResource. Pagination uses `limit` (1 to 100, default 100) and
+        `offset`. Key-less. Same per-IP rate limit as the delivery feed (30 per minute).
+      security: []
+      parameters:
+        - in: query
+          name: type
+          schema: { type: string }
+        - in: query
+          name: network
+          schema: { type: string }
+        - in: query
+          name: payTo
+          schema: { type: string }
+        - in: query
+          name: scheme
+          schema: { type: string }
+        - in: query
+          name: extensions
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: DiscoveryResourcesResponse
+        "400":
+          description: invalid_query or invalid_network
+        "503":
+          description: observatory_unavailable or check_unreadable
+
   /api/v1/delivery/sellers.json:
     get:
       operationId: getDeliverySellersFeed
