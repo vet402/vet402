@@ -197,6 +197,26 @@ test("重なり・隙間のある一覧は投げる", () => {
   );
 });
 
+test("行の中で始まりが終わりより後の一覧は、画面側も CLI も投げる", () => {
+  const row = (address: string, firstDay: string | null, lastDay: string | null) => ({ address, firstDay, lastDay, fromNonce: 0, fromBlock: null });
+  const gap = [row(OLD, "2026-12-30", "2026-12-01"), row(NEW, "2026-12-02", null)];
+  const overlap = [row(OLD, null, "2027-01-01"), row(NEW, "2027-01-02", "2026-12-29"), row(OLD, "2026-12-30", null)];
+  for (const list of [gap, overlap]) {
+    assert.throws(() => validateAnchorSigners(list), /firstDay is after lastDay/);
+    assert.throws(() => cliValidateAnchorSigners(list), /firstDay is after lastDay/);
+  }
+});
+
+test("1 行の一覧は、形の外れた日でも投げずにその財布を返す（切り替え前と同じ）", async () => {
+  for (const day of ["not-a-day", "9999-99-99", "0000-00-00", "2026-12-31"]) {
+    assert.equal(srcAnchorSignerFor(day).address, OLD);
+    assert.equal(anchorSignerFor(day).address, OLD);
+  }
+  const rpc = async () => assert.fail("RPC を呼んではいけない");
+  const r = await verifyBaseAnchor({ txHash: "", day: "not-a-day", dayRoot: "00", rpc });
+  assert.deepEqual(r, { status: "not_anchored", detail: "no anchoredTx for not-a-day yet" });
+});
+
 test("1 行の一覧で今の checkSignerHistory の detail と一致", async () => {
   const days = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"];
   const txs = days.map((day, i) => anchor(OLD, day, 117 + i, 1_000_000 + i * 43_200));

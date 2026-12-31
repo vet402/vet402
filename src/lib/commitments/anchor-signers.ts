@@ -13,11 +13,6 @@ function addDay(day: string): string {
   return new Date(t).toISOString().slice(0, 10);
 }
 
-function dayBefore(day: string): string {
-  const t = Date.parse(`${day}T12:00:00Z`) - 86_400_000;
-  return new Date(t).toISOString().slice(0, 10);
-}
-
 export function validateAnchorSigners(list: readonly AnchorSignerRow[]): void {
   if (list.length === 0) throw new Error("anchor signer list is empty");
   for (let i = 0; i < list.length; i += 1) {
@@ -26,6 +21,7 @@ export function validateAnchorSigners(list: readonly AnchorSignerRow[]): void {
     if (row.firstDay !== null && !DAY_RE.test(row.firstDay)) throw new Error(`anchor signer ${i} firstDay is invalid`);
     if (row.lastDay !== null && !DAY_RE.test(row.lastDay)) throw new Error(`anchor signer ${i} lastDay is invalid`);
     if (!Number.isInteger(row.fromNonce) || row.fromNonce < 0) throw new Error(`anchor signer ${i} fromNonce is invalid`);
+    if (row.firstDay !== null && row.lastDay !== null && row.firstDay > row.lastDay) throw new Error(`anchor signer ${i} firstDay is after lastDay`);
     if (i > 0) {
       const prev = list[i - 1]!;
       if (prev.lastDay === null) throw new Error(`anchor signer ${i - 1} lastDay must be set when another signer follows`);
@@ -39,24 +35,16 @@ export function validateAnchorSigners(list: readonly AnchorSignerRow[]): void {
   }
 }
 
-function rangeOf(row: AnchorSignerRow, index: number, list: readonly AnchorSignerRow[]): { from: string; to: string } {
-  const from = row.firstDay ?? (index === 0 ? "0000-01-01" : (() => {
-    const prev = list[index - 1]!;
-    return prev.lastDay === null ? "0000-01-01" : addDay(prev.lastDay);
-  })());
-  const to = row.lastDay ?? "9999-12-31";
-  return { from, to };
-}
+/** null は端が無い。 */
+const ownsDay = (day: string, row: AnchorSignerRow): boolean =>
+  (row.firstDay === null || day >= row.firstDay) && (row.lastDay === null || day <= row.lastDay);
 
 /** 日 D を受け持つ刻む財布の行。一覧が重なる・隙間があると validate で落ちる。 */
 export function anchorSignerFor(day: string, list: readonly AnchorSignerRow[] = ANCHOR_SIGNERS): AnchorSignerRow {
   validateAnchorSigners(list);
-  if (!DAY_RE.test(day)) throw new Error(`invalid day ${day}`);
-  for (let i = 0; i < list.length; i += 1) {
-    const row = list[i]!;
-    const { from, to } = rangeOf(row, i, list);
-    if (day >= from && day <= to) return row;
-  }
+  const row = list.find((r) => ownsDay(day, r));
+  if (list.length > 1 && !DAY_RE.test(day)) throw new Error(`invalid day ${day}`);
+  if (row) return row;
   throw new Error(`no anchor signer owns day ${day}`);
 }
 

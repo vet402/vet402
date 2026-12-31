@@ -77,6 +77,7 @@ export function validateAnchorSigners(list: readonly AnchorSignerRow[]): void {
   if (list.length === 0) throw new Error("anchor signer list is empty");
   for (let i = 0; i < list.length; i += 1) {
     const row = list[i]!;
+    if (row.firstDay !== null && row.lastDay !== null && row.firstDay > row.lastDay) throw new Error(`anchor signer ${i} firstDay is after lastDay`);
     if (i > 0) {
       const prev = list[i - 1]!;
       if (prev.lastDay === null) throw new Error(`anchor signer ${i - 1} lastDay must be set when another signer follows`);
@@ -88,26 +89,16 @@ export function validateAnchorSigners(list: readonly AnchorSignerRow[]): void {
   }
 }
 
-function anchorSignerRange(row: AnchorSignerRow, index: number, list: readonly AnchorSignerRow[]): { from: string; to: string } {
-  const from = row.firstDay ?? (index === 0 ? "0000-01-01" : anchorDayAfter(list[index - 1]!.lastDay!));
-  const to = row.lastDay ?? "9999-12-31";
-  return { from, to };
-}
+/** null は端が無い。 */
+const ownsAnchorDay = (day: string, row: AnchorSignerRow): boolean =>
+  (row.firstDay === null || day >= row.firstDay) && (row.lastDay === null || day <= row.lastDay);
 
 export function anchorSignerFor(day: string, list: readonly AnchorSignerRow[] = ANCHOR_SIGNERS): AnchorSignerRow {
   validateAnchorSigners(list);
-  if (!ANCHOR_DAY_RE.test(day)) throw new Error(`invalid day ${day}`);
-  for (let i = 0; i < list.length; i += 1) {
-    const row = list[i]!;
-    const { from, to } = anchorSignerRange(row, i, list);
-    if (day >= from && day <= to) return row;
-  }
+  const row = list.find((r) => ownsAnchorDay(day, r));
+  if (list.length > 1 && !ANCHOR_DAY_RE.test(day)) throw new Error(`invalid day ${day}`);
+  if (row) return row;
   throw new Error(`no anchor signer owns day ${day}`);
-}
-
-function dayInAnchorSignerRange(day: string, row: AnchorSignerRow, index: number, list: readonly AnchorSignerRow[]): boolean {
-  const { from, to } = anchorSignerRange(row, index, list);
-  return day >= from && day <= to;
 }
 
 export const BASE_CHAIN_ID = "0x2105";
@@ -406,8 +397,8 @@ export async function verifyBaseAnchor(input: {
 }): Promise<BaseAnchorResult> {
   const { txHash, day, dayRoot, rpc } = input;
   const signers = input.signers ?? ANCHOR_SIGNERS;
-  const expectedSigner = anchorSignerFor(day, signers).address;
   if (!txHash) return { status: "not_anchored", detail: `no anchoredTx for ${day} yet` };
+  const expectedSigner = anchorSignerFor(day, signers).address;
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) return { status: "mismatch", detail: `anchoredTx is not a tx hash: ${txHash}` };
   const chainId = String((await rpc("eth_chainId", [])) ?? "").toLowerCase();
   if (chainId !== BASE_CHAIN_ID) return { status: "mismatch", detail: `the RPC is on chain ${chainId}, not Base (${BASE_CHAIN_ID})` };
@@ -646,7 +637,7 @@ async function checkSignerHistoryForWallet(
   // 後の財布は、まだ何も送っていない日がある。前の財布（始まりが過去の固定の nonce）には許さない。
   if (signerIndex > 0 && end <= signerRow.fromNonce) {
     for (const [d] of listed) {
-      if (dayInAnchorSignerRange(d, signerRow, signerIndex, signers)) {
+      if (ownsAnchorDay(d, signerRow)) {
         return bad(`the anchor vet402 lists for ${d} (${listed.get(d)!.tx}) but ${signer} has sent no transactions from nonce ${signerRow.fromNonce} yet`);
       }
     }
@@ -668,7 +659,7 @@ async function checkSignerHistoryForWallet(
     if (t) listedTx.set(d, t);
   });
   for (const [d, v] of hinted) {
-    if (!dayInAnchorSignerRange(d, signerRow, signerIndex, signers)) continue;
+    if (!ownsAnchorDay(d, signerRow)) continue;
     const owner = anchorSignerFor(d, signers).address;
     const t = listedTx.get(d);
     if (!t || !t.succeeded || t.anchor?.day !== d) return bad(`the anchor vet402 lists for ${d} (${v.tx}) is not a successful anchor of ${d} from ${owner}`);
@@ -682,7 +673,7 @@ async function checkSignerHistoryForWallet(
   const start = listedStart === null ? floor : Math.min(floor, listedStart);
   if (end <= start) return bad(`the signer's nonce now is ${end}, not past the starting anchor (nonce ${start})`);
   for (const [d, t] of listedTx) {
-    if (!dayInAnchorSignerRange(d, signerRow, signerIndex, signers)) continue;
+    if (!ownsAnchorDay(d, signerRow)) continue;
     if (t.nonce < start || t.nonce >= end) return bad(`the anchor vet402 lists for ${d} has nonce ${t.nonce}, outside the checked range ${start}..${end - 1}`);
     known.set(t.nonce, t);
   }
@@ -771,7 +762,7 @@ async function checkSignerHistoryForWallet(
     const t = known.get(k);
     if (!t) return bad(`nonce ${k} of ${signer} not readable on Base`);
     if (!t.anchor) return bad(`${describe(t)} (the anchor wallet sends only anchors)`);
-    if (!dayInAnchorSignerRange(t.anchor.day, signerRow, signerIndex, signers)) {
+    if (!ownsAnchorDay(t.anchor.day, signerRow)) {
       return bad(`${describe(t)}, but ${signer} does not anchor days outside its assigned range`);
     }
     if (!t.succeeded) {
