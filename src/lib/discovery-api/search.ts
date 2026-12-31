@@ -23,7 +23,9 @@ export type DiscoverySearchInput = {
   deps: FindDeps;
   db: NonNullable<ReturnType<typeof getDb>>;
   readCatalog?: (ids: readonly string[]) => Promise<Map<string, import("./map-resource").CatalogDiscoveryRow>>;
-  readLastDeliveredL2?: (ids: readonly string[]) => Promise<Map<string, LastDeliveredL2Schema>>;
+  readLastDeliveredL2?: (
+    wanted: readonly { endpointId: string; lastDeliveredAt: string }[],
+  ) => Promise<Map<string, LastDeliveredL2Schema>>;
 };
 
 export type DiscoverySearchResult =
@@ -106,9 +108,15 @@ export async function finishDiscoverySearchFromFindBody(
     ? await input.readCatalog(observatoryIds)
     : await readCatalogDiscoveryRows(input.db, observatoryIds);
 
+  const wantedL2 = alternatives.flatMap((alt) => {
+    const observatoryId = observatoryIdFromRecordUrl(alt.record_url);
+    const lastDeliveredAt = typeof alt.last_delivered_at === "string" ? alt.last_delivered_at : null;
+    if (!observatoryId || lastDeliveredAt === null) return [];
+    return [{ endpointId: observatoryId, lastDeliveredAt }];
+  });
   const l2ByEndpoint = input.readLastDeliveredL2
-    ? await input.readLastDeliveredL2(observatoryIds)
-    : await readLastDeliveredL2SchemaForEndpoints(input.db, observatoryIds);
+    ? await input.readLastDeliveredL2(wantedL2)
+    : await readLastDeliveredL2SchemaForEndpoints(input.db, wantedL2);
 
   const postFilters = searchPostFilters(input.filters);
   const resources = [];

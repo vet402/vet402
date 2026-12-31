@@ -53,7 +53,9 @@ import type { DeliveryFeedRow } from "@/lib/delivery/sellers-feed";
 import { DISCOVERY_RESOURCES_MAX_BODY_BYTES, discoveryResourcesBodyBytes } from "@/lib/discovery-api/response-bytes";
 import { NextRequest } from "next/server";
 
-const readLastDeliveredL2Empty = async () => new Map<string, "match">();
+const readLastDeliveredL2Empty = async (
+  _wanted?: readonly { endpointId: string; lastDeliveredAt: string }[],
+) => new Map<string, "match" | "mismatch" | "no_declaration" | "not_checked">();
 
 // Official Bazaar discovery shapes (copied for tests).
 // Source: x402-foundation/x402 typescript/packages/extensions/src/bazaar/facilitatorClient.ts
@@ -232,6 +234,94 @@ test("vet402 extension carries last_delivered_l2_schema without large body growt
   const withBytes = discoveryResourcesBodyBytes({ x402Version: 2, items: [withL2!], pagination: { limit: 1, offset: 0, total: 1 } });
   assert.ok(withBytes - baseBytes < 40, `delta ${withBytes - baseBytes}`);
   assert.equal((withL2!.extensions as { vet402: { last_delivered_l2_schema: string } }).vet402.last_delivered_l2_schema, "match");
+});
+
+test("resources column build calls readLastDeliveredL2 once per snapshot build", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const rows = [feedRow(id, 0)];
+  let l2Reads = 0;
+  const out = await runDiscoveryResources({
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    limit: 1,
+    offset: 0,
+    db: {} as never,
+    readLastDeliveredL2: async (wanted) => {
+      l2Reads += 1;
+      assert.ok(Array.isArray(wanted));
+      return new Map();
+    },
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => new Map([[id, catalogRow({ resourceUrl: rows[0]!.url })]]),
+    readFindStats: async () => new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]),
+    checkRows: async (batch) => {
+      const m = new Map<string, { recommendation: "ALLOW"; reason_codes: string[]; checked_at: string }>();
+      for (const r of batch) m.set(r.observatoryId, { recommendation: "ALLOW", reason_codes: [], checked_at: fetchedAt });
+      return m;
+    },
+  });
+  assert.equal(out.ok, true);
+  assert.equal(l2Reads, 1);
+});
+
+test("discovery search calls readLastDeliveredL2 once with last_delivered_at pairs", async () => {
+  const endpointId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  let l2Reads = 0;
+  let wantedCapture: { endpointId: string; lastDeliveredAt: string }[] = [];
+  const disc = await finishDiscoverySearchFromFindBody(
+    searchInput({
+      readCatalog: async () => new Map([[endpointId, catalogRow()]]),
+      readLastDeliveredL2: async (wanted) => {
+        l2Reads += 1;
+        wantedCapture = [...wanted];
+        return new Map([[endpointId, "mismatch"]]);
+      },
+    }),
+    {
+      alternatives: [
+        {
+          record_url: `https://vet402.com/observatory/e/${endpointId}`,
+          check: { recommendation: "ALLOW" },
+          delivered_30d: 8,
+          paid_attempts_30d: 10,
+          last_delivered_at: "2026-12-01T00:00:00.000Z",
+        },
+      ],
+    },
+  );
+  assert.equal(disc.ok, true);
+  assert.equal(l2Reads, 1);
+  assert.deepEqual(wantedCapture, [{ endpointId, lastDeliveredAt: "2026-12-01T00:00:00.000Z" }]);
+  if (!disc.ok) return;
+  const vet = disc.body.resources[0]!.extensions!.vet402 as { last_delivered_l2_schema: string | null };
+  assert.equal(vet.last_delivered_l2_schema, "mismatch");
+});
+
+test("last_delivered_l2_schema stays null when last_delivered_at is null", async () => {
+  const endpointId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const disc = await finishDiscoverySearchFromFindBody(
+    searchInput({
+      readCatalog: async () => new Map([[endpointId, catalogRow()]]),
+      readLastDeliveredL2: async (wanted) => {
+        assert.equal(wanted.length, 0);
+        return new Map();
+      },
+    }),
+    {
+      alternatives: [
+        {
+          record_url: `https://vet402.com/observatory/e/${endpointId}`,
+          check: { recommendation: "ALLOW" },
+          last_delivered_at: null,
+        },
+      ],
+    },
+  );
+  assert.equal(disc.ok, true);
+  if (!disc.ok) return;
+  const vet = disc.body.resources[0]!.extensions!.vet402 as { last_delivered_l2_schema: string | null };
+  assert.equal(vet.last_delivered_l2_schema, null);
 });
 
 test("find and discovery search return the same resource order for the same query", async () => {

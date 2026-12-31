@@ -142,6 +142,15 @@ if (!TEST_DB) {
         { latencyMs: 200, l2Schema: "no_declaration" },
       );
     }
+    const emptyLatency = await listing("metrics-no-latency.example/x");
+    for (let i = 0; i < 20; i++) {
+      await buy(
+        emptyLatency,
+        new Date(Date.parse("2026-12-02T00:00:00.000Z") + i * 3_600_000).toISOString(),
+        200,
+        { latencyMs: null, l2Schema: "match", status: "settled" },
+      );
+    }
 
     const r = await read();
     const row = r.hosts.find((h) => h.host === "metrics.example");
@@ -152,6 +161,11 @@ if (!TEST_DB) {
     assert.equal(row!.l2_schema_compared_count, 22);
     assert.equal(row!.last_purchase_at, "2026-12-13T00:00:00.000Z");
     assert.ok(!r.hosts.some((h) => h.host === "metrics-blind.example"));
+    const empty = r.hosts.find((h) => h.host === "metrics-no-latency.example");
+    assert.ok(empty, "listed host with no latency values");
+    assert.equal(empty!.paid_latency_median_ms, null);
+    assert.equal(empty!.paid_latency_sample_count, 0);
+    assert.equal(empty!.l2_schema_match_count, 20);
   });
 
   test("period anchor moves on Monday", async () => {

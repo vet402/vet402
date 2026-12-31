@@ -10,7 +10,7 @@ export function l2SchemaComparedSql(puAlias: string): string {
 
 /** Public copy: what latency_ms measures on this page (one sentence, no semicolons). */
 export const DELIVERY_RESULTS_LATENCY_MS_NOTE =
-  "Median paid latency_ms uses settled purchases with a recorded latency_ms. latency_ms runs from the start of the purchase attempt to the end of reading the paid response body, or to the point where vet402 stopped reading past its size cap.";
+  "Median paid latency_ms is the median over settled purchases with a recorded latency_ms in the fixed 30-day window, measured from the start of the purchase attempt to the end of reading the paid response body, or to the point where vet402 stopped reading past its size cap.";
 
 export function medianLatencyMs(v: unknown): number | null {
   if (v === null || v === undefined) return null;

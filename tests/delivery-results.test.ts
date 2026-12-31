@@ -45,6 +45,18 @@ const sampleHosts = [
   { host: "low.example", paid_attempts: 5000, delivered: 3999, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453", "eip155:10"], ...metrics, paid_latency_median_ms: null, paid_latency_sample_count: 0 },
   { host: "zero.example", paid_attempts: 30, delivered: 0, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453"], ...metrics, paid_latency_median_ms: null, paid_latency_sample_count: 0 },
   { host: "small.example", paid_attempts: 19, delivered: 19, result_unseen: 0, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453"], ...metrics },
+  {
+    host: "nolat.example",
+    paid_attempts: 20,
+    delivered: 20,
+    result_unseen: 0,
+    inconclusive: 0,
+    awaiting_reread: 0,
+    chains: ["eip155:8453"],
+    ...metrics,
+    paid_latency_median_ms: null,
+    paid_latency_sample_count: 0,
+  },
 ];
 const overall = {
   paid_attempts: 5094,
@@ -79,23 +91,35 @@ test("page, Markdown and JSON carry the same numbers", () => {
   assert.equal(api.license_url, "https://creativecommons.org/licenses/by/4.0/");
   assert.equal(api.cite, "vet402, https://vet402.com/delivery/results");
   assert.equal(api.delivery_rate_pct, deliveredRates({ attempts: 5094, delivered: 4054, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 }).deliveredOfAttemptsPct);
-  assert.equal(api.hosts.length, 2);
-  assert.equal(api.hosts[0]!.host, "high.example");
-  assert.equal(api.hosts[1]!.host, "edge.example"); // 80% ちょうどは入る
+  assert.equal(api.hosts.length, 3);
+  assert.equal(api.hosts[0]!.host, "nolat.example");
+  assert.equal(api.hosts[1]!.host, "high.example");
+  assert.equal(api.hosts[2]!.host, "edge.example"); // 80% ちょうどは入る
   // 79.98% は 80.0% に丸まるが、名前は出さない
   assert.deepEqual(api.hosts_below_named_rate, { host_count: 2, paid_attempts: 5030, delivered: 3999 });
   assert.equal(api.named_min_rate_pct, 80);
   assert.deepEqual(api.hosts_below_threshold, { host_count: 1, paid_attempts: 19, delivered: 19 });
   for (const h of api.hosts) {
     assert.ok(md.includes(`| ${h.host} | ${h.paid_attempts} | ${h.delivered} | ${formatDeliveryRatePct(h.delivery_rate_pct)}`));
-    assert.equal(h.paid_latency_median_ms, h.host === "edge.example" ? 800 : 400);
-    assert.equal(h.paid_latency_sample_count, 20);
+    const latencyMedian = h.host === "edge.example" ? 800 : h.host === "nolat.example" ? null : 400;
+    const latencySamples = h.host === "nolat.example" ? 0 : 20;
+    assert.equal(h.paid_latency_median_ms, latencyMedian);
+    assert.equal(h.paid_latency_sample_count, latencySamples);
     assert.equal(h.l2_schema_match_count, 12);
     assert.equal(h.l2_schema_compared_count, 15);
     assert.equal(h.last_purchase_at, "2026-12-20T12:00:00.000Z");
     assert.ok(html.includes(h.host));
-    assert.ok(html.includes(String(h.paid_latency_median_ms)));
+    if (latencyMedian !== null) assert.ok(html.includes(String(latencyMedian)));
   }
+  const nolat = api.hosts.find((h) => h.host === "nolat.example");
+  assert.ok(nolat);
+  assert.equal(nolat!.paid_latency_median_ms, null);
+  assert.equal(nolat!.paid_latency_sample_count, 0);
+  assert.ok(
+    md.includes(`| nolat.example | 20 | 20 | ${formatDeliveryRatePct(nolat!.delivery_rate_pct)} | - | 0 |`),
+  );
+  assert.ok(html.includes("nolat.example"));
+  assert.equal(html.includes(">null<"), false);
   assert.ok(md.includes(DELIVERY_RESULTS_LATENCY_MS_NOTE));
   assert.ok(html.includes(DELIVERY_RESULTS_LATENCY_MS_NOTE));
   for (const hidden of ["zero.example", "low.example", "small.example"]) {

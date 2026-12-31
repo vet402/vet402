@@ -43,7 +43,9 @@ export type DiscoveryResourcesInput = {
   checkRows?: FindRowsChecker;
   loadSnapshot?: () => Promise<{ as_of: string; rows: DeliveryFeedRow[] }>;
   readFindStats?: (ids: readonly string[]) => Promise<Map<string, import("./find-eligibility").EndpointFindDeliveryStats>>;
-  readLastDeliveredL2?: (ids: readonly string[]) => Promise<Map<string, LastDeliveredL2Schema>>;
+  readLastDeliveredL2?: (
+    wanted: readonly { endpointId: string; lastDeliveredAt: string }[],
+  ) => Promise<Map<string, LastDeliveredL2Schema>>;
   verdictsStore?: DiscoveryVerdictsStore;
   nowMs?: number;
 };
@@ -98,10 +100,18 @@ export async function buildDiscoveryResourcesColumnEntries(
     eligible.push(row);
   }
 
-  const eligibleIds = eligible.map((r) => r.endpoint_id);
+  const lastDeliveredAtByEndpoint = new Map<string, string | null>();
+  const wantedL2: { endpointId: string; lastDeliveredAt: string }[] = [];
+  for (const row of eligible) {
+    const lastDeliveredAt = newestLastDeliveredAt(snapshot.rows, row.endpoint_id);
+    lastDeliveredAtByEndpoint.set(row.endpoint_id, lastDeliveredAt);
+    if (lastDeliveredAt !== null) {
+      wantedL2.push({ endpointId: row.endpoint_id, lastDeliveredAt });
+    }
+  }
   const l2ByEndpoint = input.readLastDeliveredL2
-    ? await input.readLastDeliveredL2(eligibleIds)
-    : await readLastDeliveredL2SchemaForEndpoints(input.db, eligibleIds);
+    ? await input.readLastDeliveredL2(wantedL2)
+    : await readLastDeliveredL2SchemaForEndpoints(input.db, wantedL2);
 
   const catalog = input.readCatalog
     ? await input.readCatalog(eligible.map((r) => r.endpoint_id))
@@ -118,7 +128,7 @@ export async function buildDiscoveryResourcesColumnEntries(
     const vet402 = {
       delivered_30d: stats.delivered30d,
       paid_attempts_30d: stats.paidAttempts30d,
-      last_delivered_at: newestLastDeliveredAt(snapshot.rows, feedRow.endpoint_id),
+      last_delivered_at: lastDeliveredAtByEndpoint.get(feedRow.endpoint_id) ?? null,
       last_delivered_l2_schema: l2ByEndpoint.get(feedRow.endpoint_id) ?? null,
       record_url: feedRow.record_url,
     };
