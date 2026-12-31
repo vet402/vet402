@@ -28,6 +28,11 @@ import {
 } from "./delivery-results-copy";
 import { FIND_MIN_DELIVERED_RATE } from "@/lib/find/rank";
 import { deliveryResultsPeriod, type DeliveryResultsPeriod } from "./delivery-results-window";
+import {
+  DELIVERY_RESULTS_LATENCY_MS_NOTE,
+  l2SchemaComparedSql,
+  medianLatencyMs,
+} from "./delivery-results-metrics";
 
 export const DELIVERY_RESULTS_MIN_HOST_ATTEMPTS = 20;
 
@@ -50,7 +55,14 @@ export type DeliveryResultsHostRow = {
   delivery_rate_pct: number | null;
   chains: string[];
   record_url: string;
+  paid_latency_median_ms: number | null;
+  paid_latency_sample_count: number;
+  l2_schema_match_count: number;
+  l2_schema_compared_count: number;
+  last_purchase_at: string | null;
 };
+
+export { DELIVERY_RESULTS_LATENCY_MS_NOTE };
 
 export type DeliveryResultsPayload = {
   lead: string;
@@ -94,6 +106,11 @@ type RawHost = {
   inconclusive: number;
   awaiting_reread: number;
   chains: string[] | null;
+  paid_latency_median_ms: number | null;
+  paid_latency_sample_count: number;
+  l2_schema_match_count: number;
+  l2_schema_compared_count: number;
+  last_purchase_at: string | null;
 };
 
 type RawOverall = {
@@ -156,6 +173,7 @@ export function deliveryResultsHostAggregateSql(period: DeliveryResultsPeriod): 
   const rup = settledResultUnseenPredicate(pu);
   const statusIn = l1PublicAggregateStatusInClause();
   const window = deliveryResultsWindowClause(period, pu);
+  const l2Compared = l2SchemaComparedSql(pu);
   return sql`
     SELECT ${censusHostSql(sql`e.resource_key`)} AS host,
            count(*)::int AS paid_attempts,
@@ -163,7 +181,13 @@ export function deliveryResultsHostAggregateSql(period: DeliveryResultsPeriod): 
            count(*) FILTER (WHERE ${sql.raw(rup)})::int AS result_unseen,
            count(*) FILTER (WHERE ${sql.raw(ip)})::int AS inconclusive,
            count(*) FILTER (WHERE ${sql.raw(`${pu}.status`)} = 'settle_claimed')::int AS awaiting_reread,
-           array_agg(DISTINCT ${sql.raw(`${pu}.network`)}) FILTER (WHERE ${sql.raw(`${pu}.network`)} IS NOT NULL) AS chains
+           array_agg(DISTINCT ${sql.raw(`${pu}.network`)}) FILTER (WHERE ${sql.raw(`${pu}.network`)} IS NOT NULL) AS chains,
+           (percentile_cont(0.5) WITHIN GROUP (ORDER BY ${sql.raw(`${pu}.latency_ms`)})
+              FILTER (WHERE ${sql.raw(`${pu}.status`)} = 'settled' AND ${sql.raw(`${pu}.latency_ms`)} IS NOT NULL)) AS paid_latency_median_ms,
+           count(*) FILTER (WHERE ${sql.raw(`${pu}.status`)} = 'settled' AND ${sql.raw(`${pu}.latency_ms`)} IS NOT NULL)::int AS paid_latency_sample_count,
+           count(*) FILTER (WHERE ${sql.raw(`${pu}.l2_schema`)} = 'match')::int AS l2_schema_match_count,
+           count(*) FILTER (WHERE ${sql.raw(l2Compared)})::int AS l2_schema_compared_count,
+           max(${sql.raw(`${pu}.attempted_at`)})::text AS last_purchase_at
     FROM x402_l1_purchases AS ${sql.raw(pu)}
     INNER JOIN x402_endpoints e ON e.id = ${sql.raw(`${pu}.endpoint_id`)}
     WHERE ${sql.raw(publicPurchaseVisible(pu))}
@@ -196,6 +220,11 @@ function buildHosts(raw: RawHost[]): { listed: DeliveryResultsHostRow[]; notName
       delivery_rate_pct: hostDeliveryRatePct(r),
       chains: canonicalChains(r.chains),
       record_url: hostRecordUrl(r.host),
+      paid_latency_median_ms: r.paid_latency_median_ms,
+      paid_latency_sample_count: r.paid_latency_sample_count,
+      l2_schema_match_count: r.l2_schema_match_count,
+      l2_schema_compared_count: r.l2_schema_compared_count,
+      last_purchase_at: r.last_purchase_at,
     });
   }
   listed.sort(compareHosts);
@@ -257,6 +286,11 @@ export async function readDeliveryResults(db: Db | null = getDb(), now: Date = n
     inconclusive: int(r.inconclusive),
     awaiting_reread: int(r.awaiting_reread),
     chains: (r.chains as string[] | null) ?? null,
+    paid_latency_median_ms: medianLatencyMs(r.paid_latency_median_ms),
+    paid_latency_sample_count: int(r.paid_latency_sample_count),
+    l2_schema_match_count: int(r.l2_schema_match_count),
+    l2_schema_compared_count: int(r.l2_schema_compared_count),
+    last_purchase_at: toIsoUtc(r.last_purchase_at as string | null),
   }));
 
   let paid_attempts = 0;
@@ -338,14 +372,18 @@ export function renderDeliveryResultsMarkdown(data: DeliveryResults | null): str
     "",
     deliveryResultsRateNote(data.result_unseen),
     "",
+    DELIVERY_RESULTS_LATENCY_MS_NOTE,
+    "",
     `## Hosts (${DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts, content came back in ${DELIVERY_RESULTS_NAMED_MIN_PCT}% or more)`,
     "",
-    `| Host | Paid attempts | Delivered | Rate | Chains | Record |`,
-    `| --- | ---: | ---: | ---: | --- | --- |`,
+    `| Host | Paid attempts | Delivered | Rate | Median latency (ms) | Latency samples | L2 match | L2 compared | Last purchase | Chains | Record |`,
+    `| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |`,
   ];
   for (const h of data.hosts) {
+    const lat = h.paid_latency_median_ms === null ? "-" : String(h.paid_latency_median_ms);
+    const lastPurch = h.last_purchase_at ?? "-";
     lines.push(
-      `| ${h.host} | ${h.paid_attempts} | ${h.delivered} | ${formatDeliveryRatePct(h.delivery_rate_pct)} | ${chainNames(h.chains)} | ${h.record_url} |`,
+      `| ${h.host} | ${h.paid_attempts} | ${h.delivered} | ${formatDeliveryRatePct(h.delivery_rate_pct)} | ${lat} | ${h.paid_latency_sample_count} | ${h.l2_schema_match_count} | ${h.l2_schema_compared_count} | ${lastPurch} | ${chainNames(h.chains)} | ${h.record_url} |`,
     );
   }
   lines.push(

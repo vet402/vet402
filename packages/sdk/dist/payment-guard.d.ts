@@ -151,9 +151,9 @@ export declare function siblingRequestKeys(input: PaymentRequest): Promise<Sibli
 /** What one call holds and has seen of its request on the other chains. A function passes it to the one it calls. */
 export type CrossChain = {
     siblings: SiblingRequest[];
-    /** Where a delivery of this call is marked. Two when `safePay` pays another URL than it was asked for. */
+    /** Where a delivery of this call is marked, on its own chain. Two when `safePay` pays another URL than it was asked for. */
     ownMarks: string[];
-    /** The marks of the other chains as this call first saw them. */
+    /** The marks of the other chains, and of its own when the journal has conditional writes, as this call first saw them. */
     marks: ReadonlyMap<string, SafePayJournalRecord | null>;
     /** A mark could not be read, so a delivery during this call could not be seen. */
     unreadable: boolean;

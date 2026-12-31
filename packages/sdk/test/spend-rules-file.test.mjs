@@ -30,6 +30,12 @@ const VALID = {
   rules: { maxPerDayUsd: 5, maxPerTxUsd: 0.5, requireAllow: true },
 };
 
+test("parseSpendRulesFileJson accepts allowHosts and rejects bad entries", () => {
+  const body = { version: 1, rules: { maxPerDayUsd: 1, allowHosts: ["api.exa.ai", "*.example.com"] } };
+  assert.deepEqual(parseSpendRulesFileJson(body)?.allowHosts, ["api.exa.ai", "*.example.com"]);
+  assert.equal(parseSpendRulesFileJson({ version: 1, rules: { maxPerDayUsd: 1, allowHosts: ["*.com"] } }), null);
+});
+
 test("parseSpendRulesFileJson rejects unknown fields and maxPerDayUSD typo", () => {
   assert.ok(parseSpendRulesFileJson(VALID));
   assert.equal(parseSpendRulesFileJson({ ...VALID, extra: true }), null);

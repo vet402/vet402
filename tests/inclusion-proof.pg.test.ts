@@ -104,14 +104,16 @@ if (!TEST_DB) {
   /** 公開の 4 つの route を、そのまま HTTP で出す（CLI は本番と同じ URL の形で取りに来る）。 */
   /** 差し替えの Base RPC が返す tx（null なら tx が無い）。CLI には常に --rpc <手元>/rpc を渡し、本物の Base には出ない。 */
   /**
-   * 刻む財布の取引: ブロック 0 に nonce 117（2026-12-07 の刻印・一覧の 12-07 の行が指す）、ブロック 1 に nonce 118（この日の刻印・tx、
-   * hash は TX_HASH）、after があればブロック 2 に nonce 119。財布の nonce はブロックごとに数える（一覧に無い nonce を探す二分探索のため）。
+   * 刻む財布は 2 つ。2026-12-29 までの財布: ブロック 0 に nonce 117（2026-12-07 の刻印・一覧の 12-07 の行が指す）。
+   * 2026-12-30 からの財布（今日の担当）: ブロック 1 に nonce 0（この日の刻印・tx、hash は TX_HASH）、after があればブロック 2 に nonce 1。
+   * nonce は本物の RPC と同じく住所とブロックごとに数える（一覧に無い nonce を探す二分探索のため）。
    */
   const TX_HASH = `0x${"ab".repeat(32)}`;
   const D1207_HASH = `0x${"9a".repeat(32)}`;
   const D1207_ROOT = "7".repeat(64);
   const AFTER_HASH = `0x${"bc".repeat(32)}`;
   const OP = "0xd9dee7e9382a73b365845cc8a989df26b2386354";
+  const OP_NOW = "0xdca32c99bd3706edf7952a1a47385d9c008cdce9";
   const fakeChain: { tx: Record<string, unknown> | null; status: string; after: Record<string, unknown> | null } = {
     tx: null,
     status: "0x1",
@@ -119,14 +121,14 @@ if (!TEST_DB) {
   };
   function fakeRpc(method: string, params: unknown[]): unknown {
     const d1207 = { from: OP, to: OP, value: "0x0", input: `0x${Buffer.from(`vet402-anchor:v1:2026-12-07:${D1207_ROOT}`, "utf8").toString("hex")}` };
-    const rows: [string, number, Record<string, unknown> | null, string][] = [
-      [D1207_HASH, 0, d1207, "0x1"],
-      [TX_HASH, 1, fakeChain.tx, fakeChain.status],
-      [AFTER_HASH, 2, fakeChain.after, "0x1"],
+    const rows: [string, number, Record<string, unknown> | null, string, string, number][] = [
+      [D1207_HASH, 0, d1207, "0x1", OP, 117],
+      [TX_HASH, 1, fakeChain.tx, fakeChain.status, OP_NOW, 0],
+      [AFTER_HASH, 2, fakeChain.after, "0x1", OP_NOW, 1],
     ];
     const live = rows.filter((r) => r[2] !== null);
-    const view = ([hash, i, tx]: (typeof rows)[number]) => ({ hash, blockNumber: `0x${i.toString(16)}`, nonce: `0x${(117 + i).toString(16)}`, ...tx });
-    const countAt = (b: number) => Math.max(0, ...live.filter((r) => r[1] <= b).map((r) => 118 + r[1]));
+    const view = ([hash, i, tx, , , nonce]: (typeof rows)[number]) => ({ hash, blockNumber: `0x${i.toString(16)}`, nonce: `0x${nonce.toString(16)}`, ...tx });
+    const countAt = (owner: string, b: number) => Math.max(0, ...live.filter((r) => r[4] === owner && r[1] <= b).map((r) => r[5] + 1));
     const p0 = String(params[0] ?? "");
     switch (method) {
       case "eth_chainId":
@@ -134,7 +136,7 @@ if (!TEST_DB) {
       case "eth_blockNumber":
         return "0x3";
       case "eth_getTransactionCount":
-        return `0x${countAt(params[1] === "latest" ? 3 : Number(BigInt(String(params[1])))).toString(16)}`;
+        return `0x${countAt(p0.toLowerCase(), params[1] === "latest" ? 3 : Number(BigInt(String(params[1])))).toString(16)}`;
       case "eth_getTransactionByHash": {
         const r = live.find((x) => x[0] === p0);
         return r ? view(r) : null;
@@ -253,7 +255,7 @@ if (!TEST_DB) {
       const { sql } = await import("drizzle-orm");
       const txHash = TX_HASH;
       await getDb()!.execute(sql`UPDATE ledger_anchors SET anchored_tx = ${txHash} WHERE day = ${today}`);
-      const op = "0xd9dee7e9382a73b365845cc8a989df26b2386354";
+      const op = OP_NOW;
       const calldata = (root: string, day = today) => `0x${Buffer.from(`vet402-anchor:v1:${day}:${root}`, "utf8").toString("hex")}`;
       fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata(anchored.rootHash) };
       fakeChain.status = "0x1";
@@ -303,7 +305,7 @@ if (!TEST_DB) {
       fakeChain.tx = null;
       const notYet = await cli(ids[0], base, [...refArgs, "--receipt-file", copyFile]);
       assert.equal(notYet.code, 0, notYet.out); // Base にも無い: ok (not yet anchored)、走査したと書く
-      assert.match(notYet.out.trim().split("\n").at(-1) ?? "", /^ok \(not yet anchored on Base\).*since nonce 117/);
+      assert.match(notYet.out.trim().split("\n").at(-1) ?? "", /^ok \(not yet anchored on Base\).*since nonce 0/);
       await getDb()!.execute(sql`UPDATE ledger_anchors SET anchored_tx = ${txHash} WHERE day = ${today}`);
       fakeChain.tx = { from: op, to: op, value: "0x0", input: calldata(anchored.rootHash) };
       // Base の root が違う（vet402 が /anchors の root を作り直しても、Base の刻印と合わなければ落ちる）。

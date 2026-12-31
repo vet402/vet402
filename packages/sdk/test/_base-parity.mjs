@@ -26,7 +26,8 @@ export function applies(fn, situation) {
   return true;
 }
 
-export async function runScene(distDir, fn, situation) {
+/** `conditional`: the journal has `create` and `swap`. A write through them is noted down as the write it is. */
+export async function runScene(distDir, fn, situation, { conditional = false } = {}) {
   const load = (file) => import(pathToFileURL(resolve(distDir, file)).href);
   const sdk = await load("index.js");
   const guard = await load("payment-guard.js");
@@ -80,15 +81,30 @@ export async function runScene(distDir, fn, situation) {
     };
 
     const files = sdk.createFilePaymentJournal(join(root, "payments"));
+    const note = (key, record) => events.push({ journal: "put", key, record: { ...record } });
+    const conditionalOf = {
+      create: async (key, record, after) => {
+        const written = await files.create(key, record, after);
+        if (written) note(key, record);
+        return written;
+      },
+      swap: async (key, record, nonce) => {
+        const written = await files.swap(key, record, nonce);
+        if (written) note(key, record);
+        return written;
+      },
+    };
     const journal = {
-      ...files,
+      list: files.list,
+      ...(files.durable ? { durable: files.durable } : {}),
+      ...(conditional ? conditionalOf : {}),
       get: async (key) => {
         const record = await files.get(key);
         events.push({ journal: "get", key, record });
         return record;
       },
       put: async (key, record) => {
-        events.push({ journal: "put", key, record: { ...record } });
+        note(key, record);
         await files.put(key, record);
       },
     };

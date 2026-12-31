@@ -213,6 +213,7 @@ test("wallet_status: the figures, the schema, and nothing written", async () => 
       address: ADDRESS,
       rails: [{ network: "eip155:8453", asset: "USDC", address: ADDRESS, balance: "3.42", balance_error: null }],
       limits: { per_payment_usd: "0.50", per_24h_usd: "2.00" },
+      allowed_sellers: null,
       used_24h_usd: "0.00", can_spend_usd: "2.00",
       unconfirmed: { count: 0, usd: "0.00", protect_count: 0, older_than_24h_usd: "0.00" },
       problems: [], notes: [],

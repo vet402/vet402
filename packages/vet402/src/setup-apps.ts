@@ -119,6 +119,7 @@ export function serverEntry(
   paths: { keyFile: string; rulesFile: string; spendDir: string },
   env: Record<string, string | undefined>,
   execPath = process.execPath,
+  extraEnv: Record<string, string> = {},
 ): ServerEntry | null {
   // npx puts its own cache folders on the PATH, and fnm makes a folder for each shell. Both go away.
   const passing = /[\\/](?:node_modules|_npx|fnm_multishells)(?:[\\/]|$)/;
@@ -135,6 +136,7 @@ export function serverEntry(
       VET402_SPEND_RULES: paths.rulesFile,
       VET402_SPEND_DIR: paths.spendDir,
       PATH: [...new Set([dirname(node), dirname(npx), "/usr/local/bin", "/usr/bin", "/bin"])].join(":"),
+      ...extraEnv,
     },
   };
 }
@@ -400,6 +402,15 @@ export function detectApps(ctx: AppContext): AppId[] {
     vscode: false, // It keeps servers in more than one place, so it is served on request: --app vscode
   };
   return APP_IDS.filter((id) => there[id]);
+}
+
+/** Keeps approval links off across setup runs unless the owner turns them back on by hand. */
+export function approvalLinkEnvForSetup(ctx: AppContext, noApprovalLink: boolean): Record<string, string> {
+  if (noApprovalLink) return { VET402_APPROVAL_LINK: "off" };
+  if ([ctx.entry, ...ctx.written].some((entry) => entry.env.VET402_APPROVAL_LINK === "off")) {
+    return { VET402_APPROVAL_LINK: "off" };
+  }
+  return {};
 }
 
 /** Only the text of the settings is read here, so this is allowed before the user agrees. No app is started. */

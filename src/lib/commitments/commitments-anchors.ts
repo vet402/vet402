@@ -7,7 +7,7 @@
 // verifyAnchorBaseTx で確かめる（別の財布や別の日の取引を拾わない）。
 // ============================================================
 import { unstable_cache } from "next/cache";
-import { isAddress, type Address, type Hex } from "viem";
+import type { Address, Hex } from "viem";
 import { sql } from "drizzle-orm";
 import {
   ANCHOR_BASE_CHAIN_ID,
@@ -18,6 +18,7 @@ import {
 } from "@/lib/observatory/anchor-base";
 import { getDb } from "@/lib/db/client";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
+import { anchorSignerFor } from "@/lib/commitments/anchor-signers";
 import { COMMITMENTS_HISTORY, type CommitmentsHistoryEntry } from "@/lib/commitments/commitments-canon";
 
 /** 日次の錨定の定時（Mac mini の launchd・20:15 JST）。封印は 10:30 UTC。 */
@@ -50,12 +51,12 @@ export class CommitmentsAnchorUnreadable extends Error {
   }
 }
 
-/** 錨定の取引が、この指紋を最初に刻んだものか。rows は day の昇順で渡す。 */
+/** 錨定の取引が、この指紋を最初に刻んだものか。rows は day の昇順で渡す。刻む財布は日で決まる（既定は固定の一覧）。 */
 export async function findFirstCommitmentsAnchor(
   hash: string,
   rows: readonly AnchoredDayRow[],
   rpc: AnchorBaseRpc,
-  signer: Address,
+  signerOf: (day: string) => Address = (day) => anchorSignerFor(day).address as Address,
 ): Promise<CommitmentsFirstAnchor | null> {
   const want = hash.toLowerCase();
   for (const row of rows.slice(0, COMMITMENTS_ANCHOR_SCAN_LIMIT)) {
@@ -64,7 +65,7 @@ export async function findFirstCommitmentsAnchor(
     // ledger_anchors に入る tx は登録時に確かめてある。読めないのは RPC の失敗なので、「刻まれていない」として返さず投げる（null を cache に残さない）。
     if (!tx) throw new CommitmentsAnchorUnreadable(txHash);
     if (parseAnchorCommitmentsHash(tx.input) !== want) continue;
-    const verified = await verifyAnchorBaseTx(txHash, row.day, row.rootHash, signer, rpc);
+    const verified = await verifyAnchorBaseTx(txHash, row.day, row.rootHash, signerOf(row.day), rpc);
     if (!verified.ok && (verified.error === "anchor_tx_receipt_failed" || verified.error === "anchor_tx_not_found")) {
       throw new CommitmentsAnchorUnreadable(txHash);
     }
@@ -92,15 +93,13 @@ async function anchoredDaysFrom(fromDay: string, limit: number): Promise<Anchore
 }
 
 async function readHistoryRows(): Promise<CommitmentsHistoryRow[]> {
-  const signerRaw = (process.env.ANCHOR_BASE_SIGNER ?? "").trim();
-  if (!isAddress(signerRaw)) return COMMITMENTS_HISTORY.map((e) => ({ ...e, firstAnchor: null }));
   const rpcUrl = (process.env.ANCHOR_BASE_RPC_URL ?? DEFAULT_RPC).trim() || DEFAULT_RPC;
   const rpc = createAnchorBaseRpc(rpcUrl);
   const out: CommitmentsHistoryRow[] = [];
   for (const entry of COMMITMENTS_HISTORY) {
     // その日の 11:15 UTC の錨定は前日（とそれ以前の残り）を刻むので、公開日の2日前から読む。
     const rows = await anchoredDaysFrom(addUtcDays(entry.publishedOn, -2), COMMITMENTS_ANCHOR_SCAN_LIMIT);
-    out.push({ ...entry, firstAnchor: await findFirstCommitmentsAnchor(entry.hash, rows, rpc, signerRaw as Address) });
+    out.push({ ...entry, firstAnchor: await findFirstCommitmentsAnchor(entry.hash, rows, rpc) });
   }
   return out;
 }

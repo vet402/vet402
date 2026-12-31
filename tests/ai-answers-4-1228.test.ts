@@ -90,7 +90,7 @@ const diagnose = (called: string, resource: string | null, accepts = [accept()])
 };
 const resourceRow = (b: ReturnType<typeof judgeChallenge>) => b.checks.find((c) => c.id === "resource_url")!;
 
-test("402 の resource がクエリだけ違う: WARN。何が違うかを言う。承認払いが読む提示は変えない", () => {
+test("402 の resource がクエリだけ違う: WARN。何が違うかを言う。承認払いはクエリだけの差なら同じ提示を通す", () => {
   for (const resource of [URL_A, `${URL_A}?from=EUR`]) {
     const { body, payable } = diagnose(`${URL_A}?from=USD`, resource);
     assert.equal(body.verdict, "WARN");
@@ -98,12 +98,13 @@ test("402 の resource がクエリだけ違う: WARN。何が違うかを言う
     assert.match(resourceRow(body).fix, /differs from the URL you asked about in its query string\./);
     assert.match(resourceRow(body).how_to_fix!, /with its query/);
     assert.equal(body.recommended_accept!.payTo, SELLER);
-    assert.deepEqual(payable, []);
+    assert.equal(payable.length, 1);
+    assert.equal(payable[0]!.payTo, SELLER);
   }
   assert.equal(diagnose(`${URL_A}?from=USD`, `${URL_A}?from=USD`).body.verdict, "ALLOW");
   const v1 = diagnose(`${URL_A}?from=USD`, null, [accept({ resource: URL_A })]);
   assert.equal(v1.body.verdict, "WARN");
-  assert.deepEqual(v1.payable, []);
+  assert.equal(v1.payable.length, 1);
 });
 
 test("402 の resource がほかの所を指す: BLOCK のまま。どこが違うかと、提示を勧めない理由を言う", () => {

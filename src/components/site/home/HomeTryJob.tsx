@@ -15,6 +15,7 @@ import { searchText, urlOf } from "@/lib/home/typed-url";
 import { buyPrompt } from "@/lib/home/buy-prompt";
 import { CopyPromptButton } from "@/components/site/home/CopyPromptButton";
 import { SplitUrl } from "@/components/site/home/SplitUrl";
+import { findJobPath } from "@/lib/home/find-job-path";
 import { HOME_LIMITS, jobsWithin, type HomeJob } from "@/lib/home/home-jobs";
 
 /**
@@ -410,14 +411,19 @@ export function HomeTryJob({
         ) : null}
         <div className={s.tryChips}>
           {JOBS.map((job) => (
-            <button
+            <Link
               key={job}
-              type="button"
+              href={findJobPath(job)}
+              prefetch={false}
               className={s.chip}
-              onClick={() => pick(job)}
+              onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                pick(job);
+              }}
             >
               {job}
-            </button>
+            </Link>
           ))}
           <span className={s.limits} role="group" aria-label="Max">
             <span>Max</span>
@@ -470,9 +476,19 @@ function JobChips({
   return (
     <div className={s.jobChips}>
       {names.map((name) => (
-        <button key={name} type="button" className={s.chip} onClick={() => onPick(name)}>
+        <Link
+          key={name}
+          href={findJobPath(name)}
+          prefetch={false}
+          className={s.chip}
+          onClick={(e) => {
+            if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            onPick(name);
+          }}
+        >
           {name}
-        </button>
+        </Link>
       ))}
     </div>
   );

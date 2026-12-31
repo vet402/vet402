@@ -102,6 +102,7 @@ const PLAN = `vet402 setup
 This will:
   1. Create a wallet on this computer: ~/.vet402/wallet
   2. Set spending limits: $0.50 per payment, $2.00 per 24 hours
+     Allowed sellers: Any seller
   3. Add the server "vet402-wallet" to: Claude Code, Cursor
   4. Download the server from npm, start it once and read the balance from a public Base RPC. The RPC operator can see the address. Nothing is signed.
 The key stays on this computer. vet402 never receives it and cannot recover it.
@@ -121,6 +122,7 @@ Wallet ready.
   Address   ${a}
   Network   Base. Send USDC on Base only.
   Limits    $0.50 per payment, $2.00 per 24 hours
+  Sellers   Any seller
   Apps      Claude Code: added. Cursor: added.
   Check     The server started and read the wallet. Nothing was signed.
 
@@ -239,7 +241,7 @@ test("2. limits: the range, the form, and no raise without a person who answers"
 
 test("2. lower limits are allowed without a terminal. Unknown flags are a usage error", unix, (t) => {
   const c = computer(t, { files: CURSOR });
-  for (const argv of [["--force"], ["--app"], ["--yes", "--dry-run"], ["--remove", "--per-day", "1"], ["--yes=1"], ["--per-day", "1", "--per-day", "2"]]) {
+  for (const argv of [["--force"], ["--app"], ["--yes", "--dry-run"], ["--remove", "--per-day", "1"], ["--remove", "--allow-host", "x.example"], ["--yes=1"], ["--per-day", "1", "--per-day", "2"]]) {
     const r = c.run(["setup", ...argv]);
     assert.equal(r.code, 3, String(argv));
     assert.match(r.err, /^usage: cd ~ && npx -y vet402@latest setup/);
@@ -248,6 +250,118 @@ test("2. lower limits are allowed without a terminal. Unknown flags are a usage 
   assert.deepEqual(c.json(".vet402/spend-rules.json").rules, { maxPerTxUsd: 0.1, maxPerDayUsd: 0.3 });
   assert.equal(statSync(join(c.home, ".vet402/spend-rules.json")).mode & 0o777, 0o600);
   assert.equal(statSync(join(c.home, ".vet402")).mode & 0o777, 0o700);
+});
+
+test("2e. with existing limits, --allow-host shows stored sellers in the plan and the hand-add line before consent", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  assert.equal(c.run(["setup", "--yes", "--allow-host", "api.exa.ai"]).code, 0);
+  const dry = c.run(["setup", "--dry-run", "--allow-host", "other.example"]);
+  assert.equal(dry.code, 0);
+  assert.match(dry.out, /Allowed sellers: api\.exa\.ai/);
+  assert.doesNotMatch(dry.out, /Allowed sellers: other\.example/);
+  assert.match(dry.out, /--allow-host does not change allowHosts/);
+  assert.match(dry.out, /"allowHosts": \["other\.example"\]/);
+  const plain = c.run(["setup", "--allow-host", "other.example"]);
+  assert.equal(plain.code, 2);
+  assert.match(plain.out, /Allowed sellers: api\.exa\.ai/);
+  assert.match(plain.out, /--allow-host does not change allowHosts/);
+});
+
+test("2f. broken allowHosts in an existing file shows could not be read in the plan", unix, (t) => {
+  const badStar = (allowHosts) =>
+    JSON.stringify({ version: 1, rules: { maxPerTxUsd: 0.5, maxPerDayUsd: 2, allowHosts } }, null, 2) + "\n";
+  for (const [label, body] of [
+    ["*.com", badStar(["*.com"])],
+    ["mixed types", badStar(["api.exa.ai", 1])],
+    ["another field is broken", JSON.stringify({ version: 1, rules: { maxPerTxUsd: 0.5, maxPerDayUsd: 2, allowHosts: ["api.exa.ai"], denyPayTo: [1] } })],
+    ["another field is broken, no list", JSON.stringify({ version: 1, rules: { maxPerTxUsd: 0.5, maxPerDayUsd: 2, denyPayTo: [1] } })],
+  ]) {
+    const c = computer(t, { files: { ...CURSOR, ".vet402/spend-rules.json": body } });
+    mkdirSync(join(c.home, ".vet402/wallet"), { recursive: true });
+    c.put(".vet402/wallet/wallet.json", '{"address":"0x' + "11".repeat(20) + '","createdAt":"2026-01-01T00:00:00.000Z"}\n');
+    c.put(".vet402/wallet/base.key", "0x" + "22".repeat(32));
+    const dry = c.run(["setup", "--dry-run", "--allow-host", "evil.example"]);
+    assert.equal(dry.code, 0, label);
+    assert.match(dry.out, /Allowed sellers: could not be read/);
+    assert.doesNotMatch(dry.out, /Allowed sellers: (?:\*\.com|api\.exa\.ai)/);
+    assert.doesNotMatch(dry.out, /Allowed sellers: Any seller/);
+    const plain = c.run(["setup", "--allow-host", "evil.example"]);
+    assert.equal(plain.code, 2, label);
+    assert.match(plain.out, /Allowed sellers: could not be read/);
+  }
+});
+
+test("2g. first setup dry-run with --allow-host previews flags as the seller list", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  const dry = c.run(["setup", "--dry-run", "--allow-host", "api.exa.ai"]);
+  assert.equal(dry.code, 0);
+  assert.match(dry.out, /Allowed sellers: api\.exa\.ai/);
+  assert.doesNotMatch(dry.out, /Allowed sellers: Any seller/);
+});
+
+test("2h. --no-approval-link shows Approval links: off in the plan before consent", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  const withFlag = c.run(["setup", "--dry-run", "--no-approval-link"]);
+  assert.equal(withFlag.code, 0);
+  assert.match(withFlag.out, /Approval links: off/);
+  assert.equal(c.run(["setup", "--yes", "--no-approval-link"]).code, 0);
+  const carry = c.run(["setup", "--dry-run"]);
+  assert.equal(carry.code, 0);
+  assert.match(carry.out, /Approval links: off/);
+});
+
+test("2i. the plan does not promise approval links off for an entry the user changed", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  assert.equal(c.run(["setup", "--yes"]).code, 0);
+  const settings = c.json(".cursor/mcp.json");
+  settings.mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK = "on";
+  c.put(".cursor/mcp.json", JSON.stringify(settings));
+  const dry = c.run(["setup", "--dry-run", "--no-approval-link"]);
+  assert.equal(dry.code, 0);
+  assert.match(dry.out, /Approval links: off in the entries that setup writes\. An entry you changed by hand stays as it is\./);
+  assert.equal(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "on");
+});
+
+test("2b. --allow-host writes allowHosts on first setup only; bad host is rejected", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  const bad = c.run(["setup", "--yes", "--allow-host", "*.com"]);
+  assert.equal(bad.code, 3);
+  assert.match(bad.err, /not a valid hostname/);
+  const ok = c.run(["setup", "--yes", "--allow-host", "api.exa.ai", "--allow-host", "*.seller.example"]);
+  assert.equal(ok.code, 0, ok.err);
+  assert.deepEqual(c.json(".vet402/spend-rules.json").rules.allowHosts, ["api.exa.ai", "*.seller.example"]);
+  const before = c.text(".vet402/spend-rules.json");
+  const again = c.run(["setup", "--yes", "--allow-host", "other.example"]);
+  assert.equal(again.code, 3);
+  assert.equal(c.text(".vet402/spend-rules.json"), before);
+  assert.match(again.out, /allowHosts was not added/);
+  assert.match(again.out, /"allowHosts": \["other\.example"\]/);
+});
+
+test("2c. --no-approval-link registers VET402_APPROVAL_LINK=off on the MCP server", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  assert.equal(c.run(["setup", "--yes", "--no-approval-link"]).code, 0);
+  assert.equal(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "off");
+});
+
+test("2d. approval link env: four setup paths", unix, (t) => {
+  const c = computer(t, { files: CURSOR });
+  assert.equal(c.run(["setup", "--yes", "--no-approval-link"]).code, 0);
+  assert.equal(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "off");
+  assert.equal(c.run(["setup", "--yes"]).code, 0);
+  assert.equal(c.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "off");
+  const c2 = computer(t, { files: CURSOR });
+  assert.equal(c2.run(["setup", "--yes"]).code, 0);
+  assert.equal(c2.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, undefined);
+  assert.equal(c2.run(["setup", "--yes", "--no-approval-link"]).code, 0);
+  assert.equal(c2.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "off");
+  c2.run(["setup", "--yes"]);
+  const entry = c2.json(".cursor/mcp.json").mcpServers["vet402-wallet"];
+  c2.put(".cursor/mcp.json", `${JSON.stringify({ mcpServers: { "vet402-wallet": { ...entry, env: { ...entry.env, VET402_APPROVAL_LINK: "on" } } } }, null, 2)}\n`);
+  const edited = c2.run(["setup", "--yes", "--no-approval-link"]);
+  assert.equal(edited.code, 3);
+  assert.match(edited.out, /changed by hand|approval links stay on/);
+  assert.equal(c2.json(".cursor/mcp.json").mcpServers["vet402-wallet"].env.VET402_APPROVAL_LINK, "on");
 });
 
 test("3. a second setup leaves the wallet, the limits and every other setting as they are, also with other limits asked for", unix, (t) => {

@@ -2,7 +2,7 @@
  * Load spend rules from a owner-only JSON file. Stricter than {@link evaluateSpendRules}:
  * unknown fields refuse, and `maxPerDayUsd` is required.
  */
-import type { SpendRules } from "./spend-rules.js";
+import { type SpendRules } from "./spend-rules.js";
 export declare const SPEND_RULES_FILE_VERSION: 1;
 export type SpendRulesFileFailure = "spend_rules_unreadable" | "spend_rules_invalid" | "spend_rules_missing";
 export type SpendRulesFileLoadResult = {

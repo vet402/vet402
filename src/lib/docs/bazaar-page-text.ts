@@ -93,15 +93,19 @@ export const BAZAAR_VET402_FIELDS: DocTableData = {
   label: "extensions.vet402 on each discovery resource",
   head: ["Field", "Meaning"],
   rows: [
-    ["recommendation", "ALLOW or WARN from vet402 checks. BLOCK listings are omitted from both routes."],
+    ["recommendation", "ALLOW or WARN. Both routes omit BLOCK listings."],
     ["delivered_30d", "Purchases by vet402 in the last 30 days that returned content."],
-    ["paid_attempts_30d", "Payment attempts by vet402 in the last 30 days. Compare with delivered_30d."],
-    ["last_delivered_at", "ISO time of the latest delivered purchase, when known."],
-    ["record_url", "Public page with the purchases behind these numbers."],
+    ["paid_attempts_30d", "Payment attempts by vet402 in the last 30 days."],
+    ["last_delivered_at", "Latest delivered purchase time, when known."],
+    [
+      "last_delivered_l2_schema",
+      "Its shape check: match, mismatch, no_declaration, not_checked or null.",
+    ],
+    ["record_url", "Public page with these purchases."],
   ],
 };
 
 export const BAZAAR_NOTES: readonly string[] = [
   `Discovery host: use ${SITE_URL} for GET /discovery/search and GET /discovery/resources. Do not configure an x402 payment client or resource server to call ${SITE_URL}/verify or /settle. Those routes are not on vet402.`,
-  `The payment terms in accepts are a saved copy. Before you pay, read the seller's live 402 response or call ${SITE_URL}/api/v1/check?url= with the resource URL.`,
+  `The payment terms in accepts are a saved copy. Before you pay, read the seller's live 402 response or call ${SITE_URL}/api/v1/check?url=<resource URL>.`,
 ];

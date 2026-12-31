@@ -7,7 +7,7 @@
 // 消すもの（その持ち主 = api_keys.user_id の鍵すべてについて）:
 //   accounts の行（メールアドレス）・api_keys の行・dashboard_sessions・webhooks・watchlist_entries・
 //   x402_payee_watchers・customer_lists（その鍵の自分用の一覧。全体の blacklist は api_key_id が NULL なので入らない）・
-//   api_key_entry・key_onboarding_mail
+//   api_key_entry・key_onboarding_mail・decision_log_consents・decision_log_entries（同意した鍵の Celo 判定の 1 件記録）
 // 切り離すもの:
 //   decision_usage_daily と hook_usage_daily … 鍵ごとに新しい uuid、持ち主は 1 つの新しい uuid（owner_snapshot）。件数と区分は残る
 //   trust_events（問い合わせの記録）… api_key_id を NULL にする。行は保持期間どおり purge-logs が消す
@@ -59,12 +59,19 @@ async function hookUsageDailyPresent(db: NonNullable<ReturnType<typeof getDb>>):
   return row?.ok === true;
 }
 
+async function decisionLogTablesPresent(db: NonNullable<ReturnType<typeof getDb>>): Promise<boolean> {
+  const row = rowsOf(
+    await db.execute(sql`SELECT to_regclass('public.decision_log_entries') IS NOT NULL AS ok`),
+  )[0] as { ok: boolean } | undefined;
+  return row?.ok === true;
+}
+
 async function paymentAuthorizationsPresent(db: NonNullable<ReturnType<typeof getDb>>): Promise<boolean> {
   const row = rowsOf(await db.execute(sql`SELECT to_regclass('payment_authorizations') IS NOT NULL AS ok`))[0];
   return row?.ok === true;
 }
 
-function accountDeletionSql(ownerId: string, withHook: boolean, withPayments: boolean): SQL {
+function accountDeletionSql(ownerId: string, withHook: boolean, withDecisionLog: boolean, withPayments: boolean): SQL {
   // released も数える。断った署名でも、期限までは払い手がチェーンに出せる。failed になれば外れる。
   const paymentOpen = withPayments
     ? sql`
@@ -90,6 +97,12 @@ function accountDeletionSql(ownerId: string, withHook: boolean, withPayments: bo
          AND EXISTS (SELECT 1 FROM go)
          AND api_key_id NOT IN (SELECT old_id FROM assigned)
       RETURNING 1
+    ),`
+    : sql``;
+  const decisionLogGone = withDecisionLog
+    ? sql`
+    consent_gone AS (
+      DELETE FROM decision_log_consents WHERE api_key_id IN (SELECT old_id FROM assigned) RETURNING 1
     ),`
     : sql``;
   const usageRowsCount = withHook
@@ -139,6 +152,7 @@ function accountDeletionSql(ownerId: string, withHook: boolean, withPayments: bo
       RETURNING 1
     ),
     ${hookRekeyed}
+    ${decisionLogGone}
     logs_unlinked AS (
       UPDATE trust_events SET api_key_id = NULL
        WHERE api_key_id IN (SELECT old_id FROM assigned)
@@ -179,7 +193,10 @@ export async function deleteAccountForOwner(ownerId: string): Promise<AccountDel
   const db = getDb();
   if (!db) throw new Error("DATABASE_URL is not configured");
   const withHook = await hookUsageDailyPresent(db);
-  const raw = await db.execute(accountDeletionSql(ownerId, withHook, await paymentAuthorizationsPresent(db)));
+  const withDecisionLog = await decisionLogTablesPresent(db);
+  const raw = await db.execute(
+    accountDeletionSql(ownerId, withHook, withDecisionLog, await paymentAuthorizationsPresent(db)),
+  );
 
   const row = rowsOf(raw)[0] ?? {};
   if (num(row.blocked) > 0) return { status: "billing_attached" };

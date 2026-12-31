@@ -13,6 +13,21 @@ import { CHAIN_PROFILES, isMainnetBesidesBase } from "./chain-profile.js";
 export const AUTHORIZATION_USED_TOPIC = "0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5";
 /** First 4 bytes of keccak256("authorizationState(address,bytes32)"). */
 export const AUTHORIZATION_STATE_SELECTOR = "0xe94a0102";
+/** The two conditional writes of a journal, or null when it does not have both. */
+export function conditionalWrites(journal) {
+    if (typeof journal?.create !== "function" || typeof journal.swap !== "function")
+        return null;
+    return { create: (...args) => journal.create(...args), swap: (...args) => journal.swap(...args) };
+}
+/** Changes the record of one payment. False when the record under the key is no longer that payment. */
+export async function putOwn(journal, key, record) {
+    // A job the caller named has one writer at a time, as the README asks.
+    const once = key.startsWith(REQUEST_KEY_PREFIX) ? conditionalWrites(journal) : null;
+    if (once !== null)
+        return (await once.swap(key, record, record.nonce)) === true;
+    await journal.put(key, record);
+    return true;
+}
 /** Start of the key made from a request the caller did not name. */
 export const REQUEST_KEY_PREFIX = "vet402:request:";
 /**
@@ -33,6 +48,19 @@ export function createMemoryPaymentJournal() {
         },
         put: (key, record) => {
             rows.set(key, { ...record });
+        },
+        create: (key, record, after) => {
+            const r = rows.get(key);
+            if (r !== undefined && r.nonce !== after)
+                return false;
+            rows.set(key, { ...record });
+            return true;
+        },
+        swap: (key, record, nonce) => {
+            if (rows.get(key)?.nonce !== nonce)
+                return false;
+            rows.set(key, { ...record });
+            return true;
         },
         list: () => [...rows].filter(([key]) => !key.startsWith(DELIVERED_KEY_PREFIX)).map(([, r]) => ({ ...r })),
     };

@@ -65,9 +65,16 @@ export const ANCHOR_SIGNERS: readonly AnchorSignerRow[] = [
   {
     address: "0xd9dEe7E9382a73b365845CC8A989DF26b2386354",
     firstDay: null,
-    lastDay: null,
+    lastDay: "2026-12-29",
     fromNonce: 117,
     fromBlock: 67_690_658,
+  },
+  {
+    address: "0xDCa32C99BD3706eDf7952a1A47385d9C008CDce9",
+    firstDay: "2026-12-30",
+    lastDay: null,
+    fromNonce: 0,
+    fromBlock: 77_595_926,
   },
 ];
 

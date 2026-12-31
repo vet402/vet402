@@ -67,8 +67,7 @@ const DAILY_RECORD_TYPE = "vet402-daily-record.v1";
 const ML_DSA_ALG = "ML-DSA-65";
 
 /**
- * 日次の台帳 root を Base に刻む財布（src/lib/commitments/commitments-copy.ts の COMMITMENTS_ANCHOR_SIGNER、/commitments の頁が
- * 公開している値）。/anchors からは取らない。packages/rwa/addresses.ts の ANCHOR_OPERATOR（0x973c…）は RwaAnchor を刻む別の財布で、
+ * 2026-12-29 の分まで日次の台帳 root を Base に刻んでいた財布（ANCHOR_SIGNERS の1行目。2026-12-30 からは2行目）。/anchors からは取らない。packages/rwa/addresses.ts の ANCHOR_OPERATOR（0x973c…）は RwaAnchor を刻む別の財布で、
  * 2026-11-23〜12-07 の台帳の刻印はすべてこの財布から出ている（2026-12-08 に Base で読んで確認）。
  */
 export const ANCHOR_SIGNER = "0xd9dEe7E9382a73b365845CC8A989DF26b2386354";
@@ -145,9 +144,16 @@ export const ANCHOR_SIGNERS: readonly AnchorSignerRow[] = [
   {
     address: ANCHOR_SIGNER,
     firstDay: null,
-    lastDay: null,
+    lastDay: "2026-12-29",
     fromNonce: NONCE_CHECK_FROM_NONCE,
     fromBlock: NONCE_CHECK_FROM_BLOCK,
+  },
+  {
+    address: "0xDCa32C99BD3706eDf7952a1A47385d9C008CDce9",
+    firstDay: "2026-12-30",
+    lastDay: null,
+    fromNonce: 0,
+    fromBlock: 77_595_926,
   },
 ];
 
@@ -1151,6 +1157,8 @@ export async function verifyAll(input: {
   anchors?: readonly DayHead[];
   /** 配列でまとめて叩く RPC。無ければ rpc を 1 回ずつ叩く。 */
   rpcBatch?: JsonRpcBatch;
+  /** 刻む財布の一覧。試験だけが渡す（既定は固定の ANCHOR_SIGNERS）。 */
+  signers?: readonly AnchorSignerRow[];
   nonceCheckFromDay?: string;
   nowMs?: number;
 }): Promise<{ lines: string[]; code: number; verdict: string }> {
@@ -1191,7 +1199,7 @@ export async function verifyAll(input: {
   let noAnchorSinceNonce: number | null = null;
   if (bundleOk) {
     try {
-      anchor = await verifyBaseAnchor({ txHash: input.head?.anchoredTx, day: input.bundle.day, dayRoot: r.dayRoot, rpc: input.rpc });
+      anchor = await verifyBaseAnchor({ txHash: input.head?.anchoredTx, day: input.bundle.day, dayRoot: r.dayRoot, rpc: input.rpc, signers: input.signers });
       const tag = anchor.status === "on_chain" ? "PASS" : anchor.status === "mismatch" ? "FAIL" : "SKIP";
       lines.push(`${tag} base_anchor ${anchor.detail}`);
       if (anchor.status === "on_chain" && anchor.commitments) {
@@ -1214,6 +1222,7 @@ export async function verifyAll(input: {
           nowMs: input.nowMs ?? Date.now(),
           day: input.bundle.day,
           dayRoot: r.dayRoot,
+          signers: input.signers,
         });
         const tag2 = c.status === "pass" ? "PASS" : c.status === "pending" ? "WAIT" : c.status === "error" ? "ERROR" : "FAIL";
         lines.push(`${tag2} anchor_nonce ${c.detail}`);
@@ -1271,6 +1280,8 @@ export async function run(
     dailyKeys?: readonly DailyRecordPinnedKey[];
     heldReceipt?: HeldReceipt | null;
     nonceCheckFromDay?: string;
+    /** 試験だけが渡す（コマンドの引数からは変えられない）。 */
+    signers?: readonly AnchorSignerRow[];
   } = {},
 ): Promise<number> {
   // 写しがあれば、その写しの証明を頼む（出し直された後でも、写しそのものが日に入っていたかを確かめる）。
@@ -1344,6 +1355,7 @@ export async function run(
     heldReceipt: held,
     anchors: anchorsBody.anchors,
     nonceCheckFromDay: opts.nonceCheckFromDay,
+    signers: opts.signers,
   });
   for (const l of out.lines) console.log(l);
   return out.code;

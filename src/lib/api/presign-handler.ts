@@ -410,6 +410,7 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     return respond(request, parsed.status, parsed.body, signStart, "");
   }
 
+  deps.capturePresignChallenge?.(parsed.challenge);
   const { url, source } = resourceUrlOf(parsed.challenge, parsed.url);
   if (!url) {
     const signStart = performance.now();
