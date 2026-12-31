@@ -59,7 +59,11 @@ export type ProtectFindRanking = {
   protectSupportedFor?: (listing: FindListing) => boolean;
 };
 
-function cmpListing(a: FindListing, b: FindListing, protect?: ProtectFindRanking): number {
+/** 同じ URL の掲載が同点の時に、先に選ぶ物の点（大きい方）。払う網の名指しがある時だけ渡す。 */
+export type TiePreference = (row: FindListing) => number;
+
+/** 同点は最後に掲載の id で決める。決めないと、DB が返した順で答えが変わる（2026-12-31）。 */
+function cmpListing(a: FindListing, b: FindListing, protect?: ProtectFindRanking, prefer?: TiePreference): number {
   if (protect?.enabled) {
     const pa = protect.lowerBoundFor(a);
     const pb = protect.lowerBoundFor(b);
@@ -75,7 +79,11 @@ function cmpListing(a: FindListing, b: FindListing, protect?: ProtectFindRanking
   const ta = a.lastAttemptAt ? Date.parse(a.lastAttemptAt) : 0;
   const tb = b.lastAttemptAt ? Date.parse(b.lastAttemptAt) : 0;
   if (tb !== ta) return tb - ta;
-  return a.resourceKey.localeCompare(b.resourceKey);
+  const key = a.resourceKey.localeCompare(b.resourceKey);
+  if (key !== 0) return key;
+  const preferred = prefer ? prefer(b) - prefer(a) : 0;
+  if (preferred !== 0) return preferred;
+  return a.observatoryId < b.observatoryId ? -1 : a.observatoryId > b.observatoryId ? 1 : 0;
 }
 
 export type RankDropped = { noPaidTest: number; lowRate: number; sameUrl: number };
@@ -91,6 +99,7 @@ export function rankFindAlternatives(
   maxAlternatives: number = FIND_MAX_ALTERNATIVES,
   job?: JobRoles | null,
   protectRanking?: ProtectFindRanking | null,
+  prefer?: TiePreference,
 ): RankResult {
   const protect = protectRanking?.enabled ? protectRanking : undefined;
   const dropped: RankDropped = { noPaidTest: 0, lowRate: 0, sameUrl: 0 };
@@ -102,7 +111,7 @@ export function rankFindAlternatives(
       byResourceKey.set(key, s);
       continue;
     }
-    if (cmpListing(s, prev, protect) < 0) {
+    if (cmpListing(s, prev, protect, prefer) < 0) {
       byResourceKey.set(key, s);
     }
   }
@@ -137,12 +146,12 @@ export function rankFindAlternatives(
       .sort((a, b) => {
         if (b.fit.score !== a.fit.score) return b.fit.score - a.fit.score;
         if (a.fit.exact !== b.fit.exact) return a.fit.exact ? -1 : 1;
-        return cmpListing(a.s, b.s, protect);
+        return cmpListing(a.s, b.s, protect, prefer);
       });
     return { alternatives: kept.slice(0, Math.min(maxAlternatives, kept.length)).map((row) => row.s), dropped };
   }
 
-  eligible.sort((a, b) => cmpListing(a, b, protect));
+  eligible.sort((a, b) => cmpListing(a, b, protect, prefer));
   const cap = Math.max(1, Math.min(maxAlternatives, eligible.length));
   return {
     alternatives: eligible.slice(0, cap),
