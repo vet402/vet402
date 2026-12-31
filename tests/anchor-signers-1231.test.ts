@@ -246,3 +246,35 @@ test("recoverScanStart: 登録済みが前の財布の刻印なら現行財布�
     lo: 0n,
   });
 });
+test("始まりの刻印に届かない前の財布は、一覧に受け持つ日の刻印が無くても通さない", async () => {
+  const { batch } = multiChain([anchor(NEW, "2026-12-31", 0, 1_100_000)]);
+  const L: DayHead[] = [{ day: "2026-12-07", rootHash: rootOf("2026-12-07"), prevRoot: null, anchoredTx: null }];
+  for (const signers of [ANCHOR_SIGNERS, TWO_SIGNERS]) {
+    const r = await checkSignerHistory({ fromDay: "2026-12-07", anchors: L, batch, nowMs: NOW, signers });
+    assert.equal(r.status, "mismatch");
+    assert.match(r.detail, /not past the starting anchor \(nonce 117\)/);
+  }
+});
+
+test("始まりの nonce は、確かめている日を受け持つ財布の物を返す", async () => {
+  const reach = anchor(OLD, "2026-12-07", 117, 800_000);
+  const { batch } = multiChain([reach]);
+  for (const [day, start] of [["2026-12-28", 117], ["2026-12-31", 0]] as const) {
+    const r = await checkSignerHistory({ fromDay: "2026-12-07", anchors: [reachRow(reach)], batch, nowMs: NOW, signers: TWO_SIGNERS, day, dayRoot: rootOf(day) });
+    assert.equal(r.status, "pass", r.detail);
+    assert.equal(r.start, start);
+  }
+});
+
+test("verifyBaseAnchor は、その日を受け持つ財布からの刻印だけを認める", async () => {
+  for (const [day, from, want] of [
+    ["2026-12-29", OLD, "on_chain"],
+    ["2026-12-30", NEW, "on_chain"],
+    ["2026-12-29", NEW, "mismatch"],
+    ["2026-12-30", OLD, "mismatch"],
+  ] as const) {
+    const t = anchor(from, day, 5, 1_000_000);
+    const r = await verifyBaseAnchor({ txHash: t.hash, day, dayRoot: t.root!, rpc: multiChain([t]).rpc, signers: TWO_SIGNERS });
+    assert.equal(r.status, want, `${day} ${from}`);
+  }
+});

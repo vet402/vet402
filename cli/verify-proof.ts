@@ -555,6 +555,23 @@ export type HistoryResult = { status: "pass" | "mismatch" | "pending" | "error";
 /** 一覧に載っていない末尾の刻印を待つ長さ（その刻印のブロック時刻から）。一覧は CDN に最大 3 時間残る。過ぎれば失敗。 */
 export const PENDING_LISTING_HOURS = 4;
 
+/** 財布ごとの結果を 1 つにする。悪い方を取る（mismatch・error・pending・pass の順）。start は確かめている日を受け持つ財布の始まり。 */
+function mergeSignerHistoryResults(results: readonly HistoryResult[], owner: number): HistoryResult {
+  const pick = (status: HistoryResult["status"]) => results.find((r) => r.status === status);
+  const mismatch = pick("mismatch");
+  if (mismatch) return mismatch;
+  const error = pick("error");
+  if (error) return error;
+  const pending = pick("pending");
+  if (pending) return pending;
+  if (results.length === 1) return results[0]!;
+  const detail = results
+    .map((r) => r.detail)
+    .filter((d) => d.length > 0)
+    .join("; ");
+  return { status: "pass", detail, start: results[owner]?.start };
+}
+
 /**
  * 照合の始まる nonce（fromNonce と、一覧の fromDay の刻印の nonce の小さい方。fromNonce は固定の 117 で、後ろへはずらせない）から、
  * 刻む財布の今の nonce − 1 まで、
@@ -568,22 +585,6 @@ export const PENDING_LISTING_HOURS = 4;
  * （確かめる人ごとに一覧を出し分けても、どの一覧でも落ちる）。
  * tx を nonce で引く RPC は無いので、一覧の tx を手がかりに置き、残りの nonce はブロックごとの nonce を並べて二分探索する（配列でまとめて叩く）。
  */
-function mergeSignerHistoryResults(results: readonly HistoryResult[]): HistoryResult {
-  const pick = (status: HistoryResult["status"]) => results.find((r) => r.status === status);
-  const mismatch = pick("mismatch");
-  if (mismatch) return mismatch;
-  const error = pick("error");
-  if (error) return error;
-  const pending = pick("pending");
-  if (pending) return pending;
-  if (results.length === 1) return results[0]!;
-  const detail = results
-    .map((r) => r.detail)
-    .filter((d) => d.length > 0)
-    .join("; ");
-  return { status: "pass", detail, start: results[0]?.start };
-}
-
 export async function checkSignerHistory(input: {
   fromDay: string;
   /** 始まりの下限（固定の 117）。省くと NONCE_CHECK_FROM_NONCE。一覧はこれより後ろへ始まりをずらせない。 */
@@ -605,7 +606,7 @@ export async function checkSignerHistory(input: {
     for (let i = 0; i < signers.length; i += 1) {
       results.push(await checkSignerHistoryForWallet(input, signers[i]!, i, signers));
     }
-    return mergeSignerHistoryResults(results);
+    return mergeSignerHistoryResults(results, input.day === undefined ? 0 : signers.indexOf(anchorSignerFor(input.day, signers)));
   } catch (e) {
     if (e instanceof RpcUnreadableError) return { status: "error", detail: e.message };
     throw e;
@@ -642,7 +643,8 @@ async function checkSignerHistoryForWallet(
   const [endHex] = await batch([{ method: "eth_getTransactionCount", params: [signer, hexOfNum(latest)] }]);
   const end = hexNum(endHex ?? "0x0");
 
-  if (end <= signerRow.fromNonce) {
+  // 後の財布は、まだ何も送っていない日がある。前の財布（始まりが過去の固定の nonce）には許さない。
+  if (signerIndex > 0 && end <= signerRow.fromNonce) {
     for (const [d] of listed) {
       if (dayInAnchorSignerRange(d, signerRow, signerIndex, signers)) {
         return bad(`the anchor vet402 lists for ${d} (${listed.get(d)!.tx}) but ${signer} has sent no transactions from nonce ${signerRow.fromNonce} yet`);
