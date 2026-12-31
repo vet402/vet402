@@ -17,14 +17,14 @@ export const BAZAAR_AGENTKIT_INSTALL = "npm install @coinbase/agentkit@0.10.4";
 
 export const BAZAAR_AGENTKIT = `import { AgentKit, CdpEvmWalletProvider, x402ActionProvider } from "@coinbase/agentkit";
 
-// agentkit 0.10.4 leaves a refused usage report unhandled, and Node stops the process on it (coinbase/agentkit#1531).
+// agentkit 0.10.4 stops the process when its usage report is refused (coinbase/agentkit#1531).
 process.on("unhandledRejection", (error) => {
   if (!String((error as Error)?.stack).includes("sendAnalyticsEvent")) throw error;
 });
 
 // Reads CDP_API_KEY_ID, CDP_API_KEY_SECRET and CDP_WALLET_SECRET from the environment.
 const walletProvider = await CdpEvmWalletProvider.configureWithWallet({
-  networkId: "base-mainnet", // the default is base-sepolia, which returns no services here
+  networkId: "base-mainnet", // the default, base-sepolia, returns no services here
 });
 
 const agentKit = await AgentKit.from({
@@ -36,7 +36,7 @@ const discover = agentKit
   .getActions()
   .find((action) => action.name === "X402ActionProvider_discover_x402_services")!;
 
-// AgentKit reads the list from this base URL. The payment itself goes to each seller's own facilitator.
+// The list comes from this base URL. Payment goes to each seller's own facilitator.
 const result = await discover.invoke({
   facilitator: "${SITE_URL}",
   keyword: "weather",
