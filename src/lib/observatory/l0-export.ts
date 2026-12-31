@@ -76,11 +76,11 @@ export async function readL0Export(): Promise<{ fetchedAt: string; rows: L0Expor
            to_char(lp.last_probed_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_probed_at
     FROM x402_endpoints e
     LEFT JOIN LATERAL (
-      SELECT array_agg(v.verdict ORDER BY v.probed_at DESC) AS verdicts, max(v.probed_at) AS last_probed_at
+      SELECT array_agg(v.verdict ORDER BY v.probed_at DESC, v.id DESC) AS verdicts, max(v.probed_at) AS last_probed_at
       FROM (
-        SELECT verdict, probed_at FROM x402_l0_probes p
+        SELECT verdict, probed_at, id FROM x402_l0_probes p
         WHERE p.endpoint_id = e.id
-        ORDER BY probed_at DESC
+        ORDER BY probed_at DESC, id DESC
         LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
       ) v
     ) lp ON true

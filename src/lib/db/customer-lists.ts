@@ -229,7 +229,7 @@ export async function listCustomerEntries(apiKeyId: string): Promise<CustomerLis
     .select()
     .from(customerLists)
     .where(inArray(customerLists.apiKeyId, keyIds))
-    .orderBy(desc(customerLists.createdAt));
+    .orderBy(desc(customerLists.createdAt), desc(customerLists.id));
 
   return rows.map((row) => ({
     id: row.id,

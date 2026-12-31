@@ -376,7 +376,11 @@ async function pastPayeeOf(payment: PaymentProof, candidates: AfterPayCandidate[
   const hits = (await deps.pastPayees({ endpointIds, network })).filter(
     (p) => endpointIds.includes(p.endpoint_id) && sameAddress(network, p.pay_to, to),
   );
-  hits.sort((a, b) => (b.last_settled_at ?? "").localeCompare(a.last_settled_at ?? ""));
+  hits.sort(
+    (a, b) =>
+      (b.last_settled_at ?? "").localeCompare(a.last_settled_at ?? "") ||
+      String(a.endpoint_id).localeCompare(String(b.endpoint_id)),
+  );
   return hits[0] ?? null;
 }
 

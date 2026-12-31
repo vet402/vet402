@@ -73,7 +73,7 @@ export async function readDisputeNow(
       SELECT probed_at, verdict, fail_reason
       FROM x402_l0_probes p
       WHERE p.endpoint_id = l.id
-      ORDER BY p.probed_at DESC
+      ORDER BY p.probed_at DESC, p.id DESC
       LIMIT 1
     ) p ON true
     WHERE l.host = ${suffix} OR right(l.host, ${suffix.length + 1}) = ${`.${suffix}`}

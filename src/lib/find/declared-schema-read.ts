@@ -60,7 +60,7 @@ export function listingDetailSql(ids: readonly string[], windowDays: number, wit
     FROM x402_endpoints e
     LEFT JOIN LATERAL (
             SELECT jsonb_object_agg(n.network, n.delivered) AS delivered_by_network, max(n.last_at) AS last_delivered_at,
-                   (array_agg(n.network ORDER BY n.last_at DESC))[1] AS last_delivered_network
+                   (array_agg(n.network ORDER BY n.last_at DESC, n.network ASC))[1] AS last_delivered_network
               FROM (SELECT coalesce(pu.network, 'unknown') AS network, count(*)::int AS delivered, max(pu.attempted_at) AS last_at
                       FROM x402_l1_purchases pu
                      WHERE pu.endpoint_id = e.id

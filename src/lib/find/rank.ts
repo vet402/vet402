@@ -63,7 +63,7 @@ export type ProtectFindRanking = {
 export type TiePreference = (row: FindListing) => number;
 
 /** 同点は最後に掲載の id で決める。決めないと、DB が返した順で答えが変わる（2026-12-31）。 */
-function cmpListing(a: FindListing, b: FindListing, protect?: ProtectFindRanking, prefer?: TiePreference): number {
+export function cmpListing(a: FindListing, b: FindListing, protect?: ProtectFindRanking, prefer?: TiePreference): number {
   if (protect?.enabled) {
     const pa = protect.lowerBoundFor(a);
     const pb = protect.lowerBoundFor(b);
@@ -75,13 +75,18 @@ function cmpListing(a: FindListing, b: FindListing, protect?: ProtectFindRanking
   const wa = wilsonLower(a.delivered30d, findJudgedAttempts(a));
   const wb = wilsonLower(b.delivered30d, findJudgedAttempts(b));
   if (wb !== wa) return wb - wa;
-  if (b.delivered30d !== a.delivered30d) return b.delivered30d - a.delivered30d;
+  const da = Number.isFinite(a.delivered30d) ? a.delivered30d : 0;
+  const db = Number.isFinite(b.delivered30d) ? b.delivered30d : 0;
+  if (db !== da) return db - da;
   const ta = a.lastAttemptAt ? Date.parse(a.lastAttemptAt) : 0;
   const tb = b.lastAttemptAt ? Date.parse(b.lastAttemptAt) : 0;
-  if (tb !== ta) return tb - ta;
+  const fa = Number.isFinite(ta) ? ta : 0;
+  const fb = Number.isFinite(tb) ? tb : 0;
+  if (fb !== fa) return fb - fa;
   const key = a.resourceKey.localeCompare(b.resourceKey);
   if (key !== 0) return key;
-  const preferred = prefer ? prefer(b) - prefer(a) : 0;
+  const preferredRaw = prefer ? prefer(b) - prefer(a) : 0;
+  const preferred = Number.isFinite(preferredRaw) ? preferredRaw : 0;
   if (preferred !== 0) return preferred;
   return a.observatoryId < b.observatoryId ? -1 : a.observatoryId > b.observatoryId ? 1 : 0;
 }

@@ -125,6 +125,6 @@ export async function getTrustEventLogs(apiKeyId: string, limit = 50) {
     })
     .from(trustEvents)
     .where(eq(trustEvents.apiKeyId, apiKeyId))
-    .orderBy(desc(trustEvents.createdAt))
+    .orderBy(desc(trustEvents.createdAt), desc(trustEvents.id))
     .limit(limit);
 }

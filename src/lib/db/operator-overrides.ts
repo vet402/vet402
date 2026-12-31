@@ -66,7 +66,7 @@ export async function listOperatorOverrides(limit = 200): Promise<OperatorOverri
     const rows = await db
       .select()
       .from(operatorOverrides)
-      .orderBy(desc(operatorOverrides.createdAt))
+      .orderBy(desc(operatorOverrides.createdAt), desc(operatorOverrides.id))
       .limit(safeLimit);
     return rows.map((r) => ({
       wallet: r.wallet,

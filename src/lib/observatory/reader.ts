@@ -243,7 +243,7 @@ export async function getObservatoryOverview(
       FROM (
         SELECT verdict, probed_at FROM x402_l0_probes p
         WHERE p.endpoint_id = e.id
-        ORDER BY probed_at DESC
+        ORDER BY probed_at DESC, id DESC
         LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
       ) v
     ) lp ON true
@@ -340,7 +340,12 @@ export async function getObservatoryOverview(
       // 主カタログ（Bazaar）の取得健全性だけをここで出す——別カタログの「取得が不完全」を
       // 主カタログの件数に貼るのが、直そうとしている不具合そのもの。
       .where(eq(x402CatalogSnapshots.source, CATALOG_SOURCE))
-      .orderBy(desc(x402CatalogSnapshots.snapshotDate))
+      .orderBy(
+        desc(x402CatalogSnapshots.snapshotDate),
+        desc(x402CatalogSnapshots.fetchedCount),
+        desc(x402CatalogSnapshots.totalCount),
+        desc(x402CatalogSnapshots.id),
+      )
       .limit(1);
 
     return { rows, page, pageSize, totalEndpoints, latestSnapshot: snap ?? null, verdictCounts };
@@ -681,7 +686,7 @@ export async function readEndpointDetailWithLookup(
       })
       .from(x402L0Probes)
       .where(eq(x402L0Probes.endpointId, id))
-      .orderBy(desc(x402L0Probes.probedAt))
+      .orderBy(desc(x402L0Probes.probedAt), desc(x402L0Probes.id))
       .limit(30);
 
     const events = await db
@@ -882,7 +887,7 @@ export async function getEndpointL0BadgeSummary(id: string): Promise<EndpointL0B
       .select({ verdict: x402L0Probes.verdict, probedAt: x402L0Probes.probedAt })
       .from(x402L0Probes)
       .where(eq(x402L0Probes.endpointId, id))
-      .orderBy(desc(x402L0Probes.probedAt))
+      .orderBy(desc(x402L0Probes.probedAt), desc(x402L0Probes.id))
       .limit(30);
     return {
       catalogStatus: e.status,
@@ -1345,11 +1350,11 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
                lp.verdicts AS verdicts, lp.last_probed_at
         FROM x402_endpoints e
         LEFT JOIN LATERAL (
-          SELECT array_agg(v.verdict ORDER BY v.probed_at DESC) AS verdicts, max(v.probed_at) AS last_probed_at
+          SELECT array_agg(v.verdict ORDER BY v.probed_at DESC, v.id DESC) AS verdicts, max(v.probed_at) AS last_probed_at
           FROM (
-            SELECT verdict, probed_at FROM x402_l0_probes p
+            SELECT verdict, probed_at, id FROM x402_l0_probes p
             WHERE p.endpoint_id = e.id
-            ORDER BY probed_at DESC
+            ORDER BY probed_at DESC, id DESC
             LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
           ) v
         ) lp ON true
@@ -1616,7 +1621,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
         entry.settledAmountPayeeOnly += Number(row.settled_amount_payee_only ?? 0);
         folded.set(chain, entry);
       }
-      l1.byChain = [...folded.values()].sort((a, b) => b.attempts - a.attempts);
+      l1.byChain = [...folded.values()].sort((a, b) => b.attempts - a.attempts || a.chain.localeCompare(b.chain));
 
       const facRaw = await db.execute(sql`
         SELECT ${sql.raw(l1FacilitatorIdSql("pu"))} AS facilitator,
@@ -1629,7 +1634,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
           AND ${sql.raw(notDeliveryLedgerPurchaseSql("pu"))}
           AND pu.status IN (${sql.raw(l1PublicAggregateStatusInClause())})
         GROUP BY 1
-        ORDER BY attempts DESC
+        ORDER BY attempts DESC, facilitator ASC
       `);
       const facRows = (Array.isArray(facRaw) ? facRaw : (facRaw as { rows?: unknown[] }).rows ?? []) as {
         facilitator: string;
@@ -1713,7 +1718,7 @@ export async function getObservatoryStats(): Promise<ObservatoryStats> {
       SELECT DISTINCT ON (source)
              source, snapshot_date, total_count, fetched_count, complete
       FROM x402_catalog_snapshots
-      ORDER BY source, snapshot_date DESC
+      ORDER BY source, snapshot_date DESC, fetched_count DESC, total_count DESC, id DESC
     `);
     const snapRows = (Array.isArray(snapRaw) ? snapRaw : (snapRaw as { rows?: unknown[] }).rows ?? []) as {
       source: string;
@@ -1829,7 +1834,7 @@ export async function getObservatoryStatsByChain(
           FROM (
             SELECT verdict FROM x402_l0_probes p
             WHERE p.endpoint_id = e.id
-            ORDER BY probed_at DESC
+            ORDER BY probed_at DESC, id DESC
             LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
           ) v
         ) lp ON true
@@ -1876,7 +1881,9 @@ export async function getObservatoryStatsByChain(
       byChain.set(chain, entry);
     }
 
-    return [...byChain.values()].sort((a, b) => b.totalEndpoints - a.totalEndpoints);
+    return [...byChain.values()].sort(
+      (a, b) => b.totalEndpoints - a.totalEndpoints || a.chain.localeCompare(b.chain),
+    );
   } catch (error) {
     if (isMissingSchemaError(error)) return [];
     throw error;
@@ -2061,12 +2068,12 @@ export async function getUnverifiedBreakdown(): Promise<UnverifiedBreakdown> {
         SELECT e.id, lp.verdicts, lp.reasons
         FROM x402_endpoints e
         LEFT JOIN LATERAL (
-          SELECT array_agg(v.verdict ORDER BY v.probed_at DESC) AS verdicts,
-                 array_agg(v.fail_reason ORDER BY v.probed_at DESC) AS reasons
+          SELECT array_agg(v.verdict ORDER BY v.probed_at DESC, v.id DESC) AS verdicts,
+                 array_agg(v.fail_reason ORDER BY v.probed_at DESC, v.id DESC) AS reasons
           FROM (
-            SELECT verdict, fail_reason, probed_at FROM x402_l0_probes p
+            SELECT verdict, fail_reason, probed_at, id FROM x402_l0_probes p
             WHERE p.endpoint_id = e.id
-            ORDER BY probed_at DESC
+            ORDER BY probed_at DESC, id DESC
             LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
           ) v
         ) lp ON true
@@ -2177,7 +2184,7 @@ export async function getSitemapEndpoints(opts: { withL1Purchase?: boolean } = {
         FROM (
           SELECT verdict, probed_at FROM x402_l0_probes p
           WHERE p.endpoint_id = e.id
-          ORDER BY probed_at DESC
+          ORDER BY probed_at DESC, id DESC
           LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
         ) v
       ) lp ON true
@@ -2185,7 +2192,7 @@ export async function getSitemapEndpoints(opts: { withL1Purchase?: boolean } = {
         AND (lp.verdicts)[1] = 'pass'
         AND lp.last_probed_at >= now() - (${SITEMAP_MEASURED_WITHIN_DAYS} * interval '1 day')
         ${purchased}
-      ORDER BY lp.last_probed_at DESC
+      ORDER BY lp.last_probed_at DESC, e.id ASC
       LIMIT ${SITEMAP_ENDPOINT_LIMIT}
     `);
     const rows = (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as {

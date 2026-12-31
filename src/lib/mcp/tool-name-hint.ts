@@ -13,7 +13,7 @@ export function nearestTool(name: string, tools: readonly string[]): string | nu
   const asked = words(name.replace(/([a-z])([A-Z])/g, "$1_$2"));
   const ranked = tools
     .map((tool) => ({ tool, shared: words(tool).filter((w) => asked.includes(w)).length, distance: editDistance(tool, name.toLowerCase()) }))
-    .sort((a, b) => b.shared - a.shared || a.distance - b.distance);
+    .sort((a, b) => b.shared - a.shared || a.distance - b.distance || a.tool.localeCompare(b.tool));
   const best = ranked[0];
   return best && (best.shared > 0 || best.distance <= 3) ? best.tool : null;
 }

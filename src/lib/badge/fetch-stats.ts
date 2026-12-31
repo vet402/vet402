@@ -81,7 +81,7 @@ export async function readBadgeFetches(days: number): Promise<{
         sql`SELECT day::text, referer_host, badge_kind, fetches::int
             FROM badge_fetch_daily
             WHERE day >= ((now() AT TIME ZONE 'UTC')::date - (${clamped}::int - 1))
-            ORDER BY day DESC, fetches DESC`,
+            ORDER BY day DESC, fetches DESC, referer_host ASC, badge_kind ASC`,
       ),
     );
     return { days: clamped, rows };

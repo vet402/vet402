@@ -15,13 +15,19 @@ export type PickVerdictAlternativesInput = {
   match: UseMatchKeys;
 };
 
-/** Delivered count, then latest delivery, then URL. No facilitator, chain, wallet or price term. */
+/** Delivered count, then latest delivery, then URL, then endpointId. No facilitator, chain, wallet or price term. */
 function cmpRow(a: VerdictAlternativesIndexRow, b: VerdictAlternativesIndexRow): number {
-  if (b.deliveredCount !== a.deliveredCount) return b.deliveredCount - a.deliveredCount;
+  const ca = Number.isFinite(a.deliveredCount) ? a.deliveredCount : 0;
+  const cb = Number.isFinite(b.deliveredCount) ? b.deliveredCount : 0;
+  if (cb !== ca) return cb - ca;
   const ta = Date.parse(a.lastDeliveredAt);
   const tb = Date.parse(b.lastDeliveredAt);
-  if (Number.isFinite(tb) && Number.isFinite(ta) && tb !== ta) return tb - ta;
-  return a.resourceUrl.localeCompare(b.resourceUrl);
+  const fa = Number.isFinite(ta) ? ta : 0;
+  const fb = Number.isFinite(tb) ? tb : 0;
+  if (fb !== fa) return fb - fa;
+  const url = a.resourceUrl.localeCompare(b.resourceUrl);
+  if (url !== 0) return url;
+  return a.endpointId.localeCompare(b.endpointId);
 }
 
 /**

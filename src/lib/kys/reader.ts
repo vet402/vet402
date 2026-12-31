@@ -135,9 +135,11 @@ export async function readKysSellerRecord(db: Db, host: string): Promise<KysSell
         AND ${sql.raw(deliveredPredicate("pu"))}
         AND ${sql.raw(publicPurchaseVisible("pu"))}
         AND pu.pay_to IS NOT NULL AND pu.network IS NOT NULL
-      ORDER BY pu.network, CASE WHEN pu.pay_to ~* '^0x' THEN lower(pu.pay_to) ELSE pu.pay_to END, pu.attempted_at DESC
+      ORDER BY pu.network, CASE WHEN pu.pay_to ~* '^0x' THEN lower(pu.pay_to) ELSE pu.pay_to END, pu.attempted_at DESC, pu.id DESC
     ) latest
-    ORDER BY attempted_ts DESC LIMIT ${KYS_VERIFIED_PAY_TO_SQL_LIMIT}
+    ORDER BY attempted_ts DESC,
+             network,
+             CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END LIMIT ${KYS_VERIFIED_PAY_TO_SQL_LIMIT}
   `);
   const l1AllP = countL1ForHost(db, host, null);
   const l130P = countL1ForHost(db, host, 30);

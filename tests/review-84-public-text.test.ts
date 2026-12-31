@@ -286,9 +286,9 @@ test("unverified の内訳は method が null でも別枠にせず、otherNotRe
   assert.equal(sql.includes("e.method"), false);
   assert.match(
     sql,
-    /array_agg\(v\.verdict ORDER BY v\.probed_at DESC\)\s+AS verdicts,\s+array_agg\(v\.fail_reason ORDER BY v\.probed_at DESC\)\s+AS reasons/,
+    /array_agg\(v\.verdict ORDER BY v\.probed_at DESC, v\.id DESC\)\s+AS verdicts,\s+array_agg\(v\.fail_reason ORDER BY v\.probed_at DESC, v\.id DESC\)\s+AS reasons/,
   );
-  assert.match(sql, /SELECT verdict, fail_reason, probed_at FROM x402_l0_probes p/);
+  assert.match(sql, /SELECT verdict, fail_reason, probed_at, id FROM x402_l0_probes p/);
   assert.equal(/array_agg\(v\.verdict\)/.test(sql), false);
   assert.equal(/array_agg\(v\.fail_reason\)/.test(sql), false);
 
@@ -320,14 +320,14 @@ test("getUnverifiedBreakdown の array_agg は probed_at の新しい順で、OR
   const start = sqlFn.indexOf("export async function getUnverifiedBreakdown");
   const end = sqlFn.indexOf("export async function getEndpointNames");
   const sql = sqlFn.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, "").replace(/--[^\n]*/g, "");
-  assert.match(sql, /array_agg\(v\.verdict ORDER BY v\.probed_at DESC\)/);
-  assert.match(sql, /array_agg\(v\.fail_reason ORDER BY v\.probed_at DESC\)/);
-  assert.match(sql, /SELECT verdict, fail_reason, probed_at FROM x402_l0_probes p/);
+  assert.match(sql, /array_agg\(v\.verdict ORDER BY v\.probed_at DESC, v\.id DESC\)/);
+  assert.match(sql, /array_agg\(v\.fail_reason ORDER BY v\.probed_at DESC, v\.id DESC\)/);
+  assert.match(sql, /SELECT verdict, fail_reason, probed_at, id FROM x402_l0_probes p/);
   const broken = sql
-    .replaceAll("array_agg(v.verdict ORDER BY v.probed_at DESC)", "array_agg(v.verdict)")
-    .replaceAll("array_agg(v.fail_reason ORDER BY v.probed_at DESC)", "array_agg(v.fail_reason)");
-  assert.equal(/array_agg\(v\.verdict ORDER BY v\.probed_at DESC\)/.test(broken), false);
-  assert.equal(/array_agg\(v\.fail_reason ORDER BY v\.probed_at DESC\)/.test(broken), false);
+    .replaceAll("array_agg(v.verdict ORDER BY v.probed_at DESC, v.id DESC)", "array_agg(v.verdict)")
+    .replaceAll("array_agg(v.fail_reason ORDER BY v.probed_at DESC, v.id DESC)", "array_agg(v.fail_reason)");
+  assert.equal(/array_agg\(v\.verdict ORDER BY v\.probed_at DESC, v\.id DESC\)/.test(broken), false);
+  assert.equal(/array_agg\(v\.fail_reason ORDER BY v\.probed_at DESC, v\.id DESC\)/.test(broken), false);
   assert.equal(sql === broken, false);
 });
 

@@ -71,7 +71,7 @@ async function rowsByResourceIds(ids: string[]): Promise<AfterPayCandidate[]> {
     await timedDbExecute(() =>
       db.execute(sql`${SELECT}
         WHERE resource_id IN (SELECT jsonb_array_elements_text(${JSON.stringify(ids)}::jsonb))
-        ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST LIMIT ${ROWS_MAX}`),
+        ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST, id ASC LIMIT ${ROWS_MAX}`),
     ),
   );
   return rows.map(candidateOfRow);
@@ -102,7 +102,7 @@ async function listingsByPayee(payeeId: string): Promise<AfterPayCandidate[]> {
   const rows = rowsOf<Row>(
     await timedDbExecute(() =>
       db.execute(sql`${SELECT} WHERE payee_id = ${payeeId}
-        ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST LIMIT ${ROWS_MAX}`),
+        ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST, id ASC LIMIT ${ROWS_MAX}`),
     ),
   );
   return rows.map(candidateOfRow);
@@ -214,7 +214,7 @@ export async function lastDelivered(q: { endpointIds: string[]; network: string 
           AND p.pay_to IS NOT NULL
           AND ${sql.raw(deliveredPredicate("p"))}
           AND ${sql.raw(publicPurchaseVisible("p"))}
-        ORDER BY p.attempted_at DESC LIMIT 1`),
+        ORDER BY p.attempted_at DESC, p.id DESC LIMIT 1`),
     ),
   );
   return rows[0] ?? null;

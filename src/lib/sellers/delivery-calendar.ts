@@ -73,6 +73,6 @@ export function buildDeliveryCalendar(
     const resourceKey = list[0]?.resourceKey ?? endpointId;
     calendarRows.push({ endpointId, resourceKey, cells });
   }
-  calendarRows.sort((a, b) => a.resourceKey.localeCompare(b.resourceKey));
+  calendarRows.sort((a, b) => a.resourceKey.localeCompare(b.resourceKey) || a.endpointId.localeCompare(b.endpointId));
   return { days, rows: calendarRows.slice(0, 8) };
 }

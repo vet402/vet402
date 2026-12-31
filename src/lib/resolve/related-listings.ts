@@ -141,8 +141,11 @@ export function otherMethodNextStep(rows: readonly RelatedListing[] | undefined)
   return `vet402 lists this URL with ${row.method}. For that record, check it again with method=${row.method}: ${row.check_url}`;
 }
 
-const newestFirst = (a: { last_delivered_at: string }, b: { last_delivered_at: string }) =>
-  a.last_delivered_at < b.last_delivered_at ? 1 : a.last_delivered_at > b.last_delivered_at ? -1 : 0;
+const newestFirst = (a: LastDelivery, b: LastDelivery) => {
+  if (a.last_delivered_at < b.last_delivered_at) return 1;
+  if (a.last_delivered_at > b.last_delivered_at) return -1;
+  return a.observatory_id.localeCompare(b.observatory_id);
+};
 
 /** 型つきの経路に、聞かれた経路が当てはまるか。文字の区切りは完全一致。当たれば一致した文字の区切りの数、外れは -1。 */
 export function pathTemplateScore(templateKey: string, requestKey: string): number {
@@ -182,7 +185,7 @@ export function rankNearListings(
     .filter((row) => row.resource_key !== key && (!method || row.method.toUpperCase() === asked[0]))
     .map((row) => ({ row, score: pathTemplateScore(row.resource_key, key) }))
     .filter((x) => x.score >= 0)
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => b.score - a.score || a.row.observatory_id.localeCompare(b.row.observatory_id));
   return [
     ...sameUrl.map((row) => ({ relation: "other_method" as const, row })),
     ...templates.map(({ row }) => ({ relation: "path_template" as const, row })),
@@ -237,9 +240,12 @@ export async function readNearListings(url: string): Promise<NearListingRow[]> {
   return rowsOf<NearListingRow>(await timedDbExecute(() => db.execute(query)));
 }
 
-/** 経路の近い順。同じ近さなら元の順。 */
-export function byCloseness<T extends { url: string }>(asked: string, rows: readonly T[]): T[] {
-  return rows.map((row) => ({ row, score: pathCloseness(asked, row.url) })).sort((a, b) => b.score - a.score).map((x) => x.row);
+/** 経路の近い順。同じ近さなら observatory_id の昇順。 */
+export function byCloseness<T extends { url: string; observatory_id: string }>(asked: string, rows: readonly T[]): T[] {
+  return rows
+    .map((row) => ({ row, score: pathCloseness(asked, row.url) }))
+    .sort((a, b) => b.score - a.score || a.row.observatory_id.localeCompare(b.row.observatory_id))
+    .map((x) => x.row);
 }
 
 /** 1 つの読みで返す掲載の上限と、最後の区切りを探す時に見る行の上限（1 つのホストに 8 万件ある）。 */
@@ -294,7 +300,7 @@ export async function readLastDeliveries(observatoryIds: readonly string[]): Pro
           WHERE pu.endpoint_id IN (${ids})
             AND ${sql.raw(deliveredPredicate("pu"))}
             AND ${sql.raw(publicPurchaseVisible("pu"))}
-          ORDER BY pu.endpoint_id, pu.network, pu.attempted_at DESC
+          ORDER BY pu.endpoint_id, pu.network, pu.attempted_at DESC, pu.id DESC
         )
         SELECT last.endpoint_id::text AS observatory_id, last.network,
                to_char(last.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_delivered_at,
@@ -361,7 +367,7 @@ export async function relatedForNoRecord(
     }
     const deliveredHost = host
       .flatMap((row) => (latest.has(row.observatory_id) ? [{ row, d: latest.get(row.observatory_id)! }] : []))
-      .sort((a, b) => newestFirst(a.d, b.d))
+      .sort((a, b) => newestFirst(a.d, b.d) || a.row.observatory_id.localeCompare(b.row.observatory_id))
       .map((x) => x.row);
     // 経路の近い掲載は、届いた記録が無くても、ほかの同じホストの掲載より先に出す。
     const close = byCloseness(input.url, host.filter((h) => isClosePath(input.url, h.url)));

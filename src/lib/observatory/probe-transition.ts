@@ -22,7 +22,7 @@ async function readNewestVerdicts(db: Db, endpointId: string, limit = 10): Promi
     .select({ verdict: x402L0Probes.verdict })
     .from(x402L0Probes)
     .where(eq(x402L0Probes.endpointId, endpointId))
-    .orderBy(desc(x402L0Probes.probedAt))
+    .orderBy(desc(x402L0Probes.probedAt), desc(x402L0Probes.id))
     .limit(limit);
   return rows.map((r) => r.verdict);
 }

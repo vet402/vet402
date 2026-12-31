@@ -82,7 +82,7 @@ async function latestEvent(
     .select({ newValue: x402DelistingEvents.newValue })
     .from(x402DelistingEvents)
     .where(sql`${x402DelistingEvents.endpointId} = ${endpointId}::uuid AND ${x402DelistingEvents.eventType} = ${eventType}`)
-    .orderBy(desc(x402DelistingEvents.createdAt))
+    .orderBy(desc(x402DelistingEvents.createdAt), desc(x402DelistingEvents.id))
     .limit(1);
   return row ?? null;
 }
@@ -124,7 +124,7 @@ export async function recordEndpointEventsAfterProbe(
     .select({ verdict: x402L0Probes.verdict, meta: x402L0Probes.rawResponseMeta })
     .from(x402L0Probes)
     .where(eq(x402L0Probes.endpointId, endpointId))
-    .orderBy(desc(x402L0Probes.probedAt))
+    .orderBy(desc(x402L0Probes.probedAt), desc(x402L0Probes.id))
     .limit(endpointDownFailThreshold() + 1);
   const prev = prior[1];
   const curMeta = probe.rawResponseMeta;
@@ -136,7 +136,7 @@ export async function recordEndpointEventsAfterProbe(
           .select({ meta: x402L0Probes.rawResponseMeta })
           .from(x402L0Probes)
           .where(sql`${x402L0Probes.endpointId} = ${endpointId}::uuid AND ${x402L0Probes.verdict} = 'pass'`)
-          .orderBy(desc(x402L0Probes.probedAt))
+          .orderBy(desc(x402L0Probes.probedAt), desc(x402L0Probes.id))
           .offset(1)
           .limit(20)).filter((p) => !termsUndecided(p.meta))
       : [];

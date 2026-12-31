@@ -28,7 +28,12 @@ export function notDeliveredOf(rows: readonly AttemptRow[], counts: Counts, now:
     const g = groups.get(key) ?? { status: r.status, http_status: r.http_status ?? null, count: 0 };
     groups.set(key, { ...g, count: g.count + 1 });
   }
-  return [...groups.values()].sort((a, b) => b.count - a.count);
+  return [...groups.values()].sort(
+    (a, b) =>
+      b.count - a.count ||
+      a.status.localeCompare(b.status) ||
+      String(a.http_status).localeCompare(String(b.http_status)),
+  );
 }
 
 const resultText = (g: NotDelivered): string =>

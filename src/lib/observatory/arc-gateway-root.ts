@@ -64,6 +64,8 @@ const HEX32 = /^0x[0-9a-fA-F]{64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export type GatewayDaySourceRow = {
+  /** Purchase row id for stable sort when attemptedAt ties. */
+  id?: string;
   attemptedAt: string;
   resourceUrl: string;
   method: string | null;
@@ -111,7 +113,9 @@ function text(value: unknown): string | null {
 export function buildGatewayDayRecords(day: string, rows: readonly GatewayDaySourceRow[]): { ok: true; document: GatewayDayDocument } | { ok: false; reason: "empty" | "missing_hash" | "bad_day" } {
   if (!DAY.test(day)) return { ok: false, reason: "bad_day" };
   if (rows.length === 0) return { ok: false, reason: "empty" };
-  const ordered = [...rows].sort((a, b) => a.attemptedAt.localeCompare(b.attemptedAt));
+  const ordered = [...rows].sort(
+    (a, b) => a.attemptedAt.localeCompare(b.attemptedAt) || (a.id ?? "").localeCompare(b.id ?? ""),
+  );
   const records: GatewayDayRecord[] = [];
   for (const row of ordered) {
     const gw = row.circleGateway;

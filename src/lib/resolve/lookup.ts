@@ -605,7 +605,7 @@ export async function endpointsByPayee(payeeIdStr: string, limit = 200): Promise
   if (!db) return [];
   const rows = rowsOf<EndpointRow>(
     await timedDbExecute(() =>
-      db.execute(sql`${ENDPOINT_SELECT} WHERE payee_id = ${payeeIdStr} ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST LIMIT ${Math.min(Math.max(limit, 1), 500)}`),
+      db.execute(sql`${ENDPOINT_SELECT} WHERE payee_id = ${payeeIdStr} ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST, id ASC LIMIT ${Math.min(Math.max(limit, 1), 500)}`),
     ),
   );
   return rows.map(toRef);
@@ -630,7 +630,7 @@ export async function endpointsPaidAt(address: string, limit = 200): Promise<{ r
   );
   if (paid.length === 0) return [];
   const ids = sql.join([...new Set(paid.map((p) => p.endpoint_id))].map((id) => sql`${id}::uuid`), sql`, `);
-  const rows = rowsOf<EndpointRow>(await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE id IN (${ids}) ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST`)));
+  const rows = rowsOf<EndpointRow>(await timedDbExecute(() => db.execute(sql`${ENDPOINT_SELECT} WHERE id IN (${ids}) ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST, id ASC`)));
   const refs = rows.map(toRef);
   return refs.flatMap((ref) => paid.filter((p) => p.endpoint_id === ref.observatory_id).map((p) => ({ ref, payee_id: toPartyId(canonicalNetworkId(p.network), address) })));
 }
@@ -653,7 +653,7 @@ export async function endpointsByDomain(domain: string, limit = 200): Promise<En
   const rows = rowsOf<EndpointRow>(
     await timedDbExecute(() =>
       db.execute(sql`${ENDPOINT_SELECT} WHERE resource_key = ${host} OR resource_key LIKE ${underHost} OR resource_key LIKE ${underSub} OR resource_key LIKE ${subOnly}
-      ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST LIMIT ${Math.min(Math.max(limit, 1), 500)}`),
+      ORDER BY status = 'active' DESC, last_seen_at DESC NULLS LAST, id ASC LIMIT ${Math.min(Math.max(limit, 1), 500)}`),
     ),
   );
   return rows.map(toRef);
@@ -672,7 +672,7 @@ export async function payeesByEndpoint(ref: string): Promise<{ payee_id: string;
       WHERE payee_id IS NOT NULL AND (
         ${where} OR endpoint_hash = (SELECT endpoint_hash FROM x402_endpoints WHERE ${where} LIMIT 1)
       )
-      GROUP BY payee_id ORDER BY n DESC LIMIT 100
+      GROUP BY payee_id ORDER BY n DESC, payee_id ASC LIMIT 100
     `),
     ),
   );

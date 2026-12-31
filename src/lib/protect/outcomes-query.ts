@@ -44,7 +44,7 @@ export async function loadProtectOutcomesForHost(host: string): Promise<Outcomes
           OR lower(origin) = ${`https://${h}`}
           OR lower(origin) = ${`http://${h}`}
         )
-      ORDER BY decided_at DESC
+      ORDER BY decided_at DESC, id DESC
       LIMIT 2000
     `);
     const mapped = rowsOf<Record<string, unknown>>(raw).map(mapRow);

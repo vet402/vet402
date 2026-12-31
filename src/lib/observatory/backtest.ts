@@ -69,7 +69,7 @@ export async function computeSpendGuardBacktest(): Promise<BacktestResult> {
                FROM (
                  SELECT p.verdict FROM x402_l0_probes p
                  WHERE p.endpoint_id = pu.endpoint_id AND p.probed_at < pu.attempted_at
-                 ORDER BY p.probed_at DESC LIMIT 2
+                 ORDER BY p.probed_at DESC, p.id DESC LIMIT 2
                ) t
              ) AS two_consecutive_l0_fails
       FROM x402_l1_purchases pu

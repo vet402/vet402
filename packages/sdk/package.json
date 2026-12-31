@@ -20,6 +20,10 @@
     "./wallet": {
       "types": "./dist/wallet.d.ts",
       "import": "./dist/wallet.js"
+    },
+    "./roles": {
+      "types": "./dist/roles.d.ts",
+      "import": "./dist/roles.js"
     }
   },
   "scripts": {
