@@ -66,6 +66,7 @@ import { matchDeclaredPayTerms, normalizeAccept as normalizeTermsAccept, sameAdd
 import { deliveryRateOf } from "./delivery-rate.js";
 // 支払いチェーンの定数表（Tokyo B3）。import を持たない定数だけのモジュールなので静的 import でよい。
 import { CHAIN_PROFILES, profileFor, profileForCaip2, type ChainProfile, type ChainProfileName } from "./chain-profile.js";
+import { inclusiveLogChunks } from "./inclusive-log-chunks.js";
 // vet402 の API へ名乗る User-Agent（0.7.1）。import を持たない定数だけのモジュールなので静的 import でよい。
 // **売り手への要求には使わない**（402 の取得と支払いつきの再送は今までの形のまま）。
 import { clientIdentityHeaders } from "./user-agent.js";
@@ -372,10 +373,15 @@ export type PayEvidencePolicy = {
   minChainReceipts?: number;
   /**
    * `minChainReceipts` を数え始めるブロック（含む）。省略は「2系統の head の小さい方から
-   * {@link DEFAULT_CHAIN_LOOKBACK_BLOCKS} ブロック」。`getLogs` は {@link CHAIN_LOGS_SPAN} ブロックずつに分けて引く
-   * （公開 RPC の範囲上限。Base Sepolia の公開 RPC は 1,000・2026-09-25 実測）。
+   * {@link defaultChainLookbackBlocks}（20,000 秒 ÷ blockSeconds）」。`getLogs` は {@link CHAIN_LOGS_SPAN} ブロックずつに分けて引く
+   * （公開 RPC の範囲上限。1 回の幅は両端を含めて {@link CHAIN_LOGS_SPAN}、2_000）。
    */
   chainFromBlock?: number | bigint;
+  /**
+   * `minChainReceipts` の読み始めを、この Unix 秒の 100 秒前にする。呼び手が確かに持っているときだけ渡す。
+   * 無いときは省略する（推測の時刻を渡さない）。読み幅は 100,000 block で頭打ちにする。
+   */
+  notBeforeSec?: number | null;
   /**
    * 段 2.5（ENSIP-29）で**有効だった証明の数**の下限（Tokyo B6・§3.3.3 G1）。`payeeName` と `ens` を渡した
    * 呼び出しでだけ宣言できる（それ以外は呼び出し側エラー `invalid_evidence_policy`）。0 以上の整数。
@@ -631,6 +637,11 @@ export type PayOrRefuseBaseInput = {
   };
   /** When set, {@link reservePaymentOnLedger} blocks repeat buys for the same delivered job within 24h. */
   findBuy?: { jobKey: string; quoteIssuedAtMs?: number };
+  /**
+   * With {@link allowRepeatPayment}, the ledger row id of the purchase being repeated. A different payment that settled
+   * while this call runs still holds the request.
+   */
+  repeatOfRowId?: string;
 };
 
 /**
@@ -660,12 +671,85 @@ export const ERC20_TRANSFER_EVENT = {
   ],
 } as const;
 const ERC20_TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
-/** `chainFromBlock` 省略時に遡るブロック数（Base / Base Sepolia の 2 秒ブロックで約 5.5 時間）。 */
-export const DEFAULT_CHAIN_LOOKBACK_BLOCKS = 10_000n;
-/** `getLogs` 1本あたりのブロック数（両端を含む）。 */
-export const CHAIN_LOGS_SPAN = 1_000n;
+/** 既定の遡りの壁時計（秒）。鎖の `blockSeconds` でブロック数に換算する。 */
+export const CHAIN_LOOKBACK_WALL_SECONDS = 20_000;
+/** 1回の評価で遡れるブロック数の上限（鎖共通）。 */
+export const DEFAULT_CHAIN_LOOKBACK_BLOCKS = 100_000n;
+/** `getLogs` 1本あたりのブロック数（両端を含む）。公開の読み先は 2,000 まで。 */
+export const CHAIN_LOGS_SPAN = 2_000n;
 /** 1回の評価で読む上限。これを超える範囲は読まずに `chain_evidence_unavailable`。 */
 export const MAX_CHAIN_SCAN_BLOCKS = 100_000n;
+
+/** `chainFromBlock` 省略時の遡りブロック数（20,000 秒 ÷ blockSeconds を切り上げ、上限 {@link MAX_CHAIN_SCAN_BLOCKS}）。 */
+export function defaultChainLookbackBlocks(blockSeconds: number): bigint {
+  if (!(blockSeconds > 0)) return DEFAULT_CHAIN_LOOKBACK_BLOCKS;
+  const blocks = BigInt(Math.ceil(CHAIN_LOOKBACK_WALL_SECONDS / blockSeconds));
+  return blocks > MAX_CHAIN_SCAN_BLOCKS ? MAX_CHAIN_SCAN_BLOCKS : blocks;
+}
+
+const CHAIN_SCAN_BUDGET_MS = 8_000;
+
+export function chainScanFromBlock(args: {
+  head: bigint;
+  chainFromBlock: bigint | null;
+  blockSeconds: number;
+  nowSec: number;
+  notBeforeSec: number | null;
+}): bigint | "over_cap" {
+  if (args.chainFromBlock != null) {
+    const start = args.chainFromBlock < 0n ? 0n : args.chainFromBlock;
+    const span = args.head >= start ? args.head - start + 1n : 0n;
+    if (span > MAX_CHAIN_SCAN_BLOCKS) return "over_cap";
+    return start;
+  }
+  let blocks = defaultChainLookbackBlocks(args.blockSeconds);
+  if (
+    args.notBeforeSec != null
+    && args.notBeforeSec <= 10_000_000_000
+    && args.blockSeconds > 0
+  ) {
+    const skewSec = 100;
+    const ageSec = Math.max(0, args.nowSec - args.notBeforeSec) + skewSec;
+    blocks = BigInt(Math.ceil(ageSec / args.blockSeconds));
+    if (blocks < 1n) blocks = 1n;
+    if (blocks > MAX_CHAIN_SCAN_BLOCKS) blocks = MAX_CHAIN_SCAN_BLOCKS;
+  }
+  const start = args.head + 1n - blocks;
+  return start < 0n ? 0n : start;
+}
+
+export async function readTransferLogs(
+  readLogs: (fromBlock: bigint, toBlock: bigint) => Promise<unknown[]>,
+  fromBlock: bigint,
+  head: bigint,
+  nowMs: () => number = Date.now,
+): Promise<{ ok: true; logs: unknown[] } | { ok: false; reason: "chain_evidence_unavailable" }> {
+  const started = nowMs();
+  const logs: unknown[] = [];
+  const ranges = inclusiveLogChunks(fromBlock, head, CHAIN_LOGS_SPAN).reverse();
+  for (const range of ranges) {
+    const ms = CHAIN_SCAN_BUDGET_MS - (nowMs() - started);
+    if (ms <= 0) return { ok: false, reason: "chain_evidence_unavailable" };
+    const width = range.toBlock - range.fromBlock + 1n;
+    if (width < 1n || width > CHAIN_LOGS_SPAN) {
+      return { ok: false, reason: "chain_evidence_unavailable" };
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), ms);
+    });
+    try {
+      const readPromise = readLogs(range.fromBlock, range.toBlock);
+      void readPromise.catch(() => {});
+      logs.push(...(await Promise.race([readPromise, timeout])));
+    } catch {
+      return { ok: false, reason: "chain_evidence_unavailable" };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { ok: true, logs };
+}
 
 /** `payOrRefuse` が出した1件の決定。拒否でも通過でも同じ形で残る。 */
 export type PayDecisionRecord = {
@@ -1697,12 +1781,15 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts, startedAtMs
   // D1-a（Tokyo B3）: 支払いチェーンの受領。宣言したときだけ、2系統で読む。
   let chain: { receipts: number } | null = null;
   if (input.policy?.evidence?.minChainReceipts !== undefined) {
+    const notBeforeSec =
+      input.policy.evidence.notBeforeSec !== undefined ? input.policy.evidence.notBeforeSec : null;
     const read = await readChainReceipts(
       input.chainReader as ChainReceiptReader,
       input.chainReaderCrossCheck as ChainReceiptReader,
       profile,
       payeeAddr,
       input.policy.evidence.chainFromBlock,
+      notBeforeSec,
     );
     if (read === null) {
       return refuse(
@@ -2015,6 +2102,7 @@ async function decideAndPay(input: DecideInput, facts: ReceiptFacts, startedAtMs
           },
           ...(input.findBuy === undefined ? {} : { findBuy: input.findBuy }),
           ...(input.callStart === undefined ? {} : { callStart: input.callStart }),
+          ...(input.allowRepeatPayment === true && input.repeatOfRowId !== undefined ? { repeatOfRowId: input.repeatOfRowId } : {}),
         };
   const guard: GuardContext = {
     key: requestKey,
@@ -2631,6 +2719,10 @@ function assertPaymentGuardOptions(input: PayOrRefuseBaseInput): void {
   if (input.allowRepeatPayment !== undefined && typeof input.allowRepeatPayment !== "boolean") {
     throw new Error("invalid_allow_repeat_payment: pass true or false");
   }
+  const repeated = input.repeatOfRowId;
+  if (input.allowRepeatPayment === true && repeated !== undefined && (typeof repeated !== "string" || repeated === "")) {
+    throw new Error("invalid_repeat_of_row_id: pass the id of a row on the spend ledger");
+  }
   assertAnswerLimits(input);
   const wait = input.chainCheckMs;
   if (wait !== undefined && (typeof wait !== "number" || !Number.isInteger(wait) || wait < 0 || wait > 120_000)) {
@@ -2957,6 +3049,7 @@ async function readChainReceipts(
   profile: ChainProfile,
   payee: string,
   chainFromBlock: number | bigint | undefined,
+  notBeforeSec: number | null,
 ): Promise<{ receipts: number; toBlock: bigint; queriedAt: string } | null> {
   try {
     const [chainA, headA, chainB, headB] = await Promise.all([
@@ -2969,9 +3062,16 @@ async function readChainReceipts(
     if (typeof headA !== "bigint" || typeof headB !== "bigint") return null;
     // 2系統は同じ範囲を読む（head が1ブロックずれただけで集合が食い違わないように、小さい方で揃える）。
     const toBlock = headA < headB ? headA : headB;
-    const lookbackStart = toBlock - DEFAULT_CHAIN_LOOKBACK_BLOCKS + 1n;
-    const fromBlock =
-      chainFromBlock !== undefined ? BigInt(chainFromBlock) : lookbackStart > 0n ? lookbackStart : 0n;
+    const explicitFrom = chainFromBlock !== undefined ? BigInt(chainFromBlock) : null;
+    const scanStart = chainScanFromBlock({
+      head: toBlock,
+      chainFromBlock: explicitFrom,
+      blockSeconds: profile.blockSeconds,
+      nowSec: Math.floor(Date.now() / 1000),
+      notBeforeSec,
+    });
+    if (scanStart === "over_cap") return null;
+    const fromBlock = scanStart;
     if (fromBlock > toBlock) return { receipts: 0, toBlock, queriedAt: new Date().toISOString() };
     if (toBlock - fromBlock + 1n > MAX_CHAIN_SCAN_BLOCKS) return null;
     const [a, b] = await Promise.all([
@@ -2995,28 +3095,33 @@ async function scanTransfers(
 ): Promise<Set<string>> {
   const payeeTopic = `0x${payee.toLowerCase().replace(/^0x/, "").padStart(64, "0")}`;
   const seen = new Set<string>();
-  for (let start = fromBlock; start <= toBlock; start += CHAIN_LOGS_SPAN) {
-    const end = start + CHAIN_LOGS_SPAN - 1n < toBlock ? start + CHAIN_LOGS_SPAN - 1n : toBlock;
-    const logs = await reader.getLogs({
-      address: profile.asset,
-      event: ERC20_TRANSFER_EVENT,
-      args: { to: payee },
-      fromBlock: start,
-      toBlock: end,
-    });
-    if (!Array.isArray(logs)) throw new Error("chain reader: getLogs did not return an array");
-    for (const raw of logs) {
-      if (!isPlainObject(raw)) continue;
-      const log = raw as Record<string, unknown>;
-      const topics = Array.isArray(log.topics) ? log.topics.map((t) => String(t).toLowerCase()) : [];
-      if (!sameAddress(log.address, profile.asset)) continue;
-      if (topics[0] !== ERC20_TRANSFER_TOPIC || topics[2] !== payeeTopic) continue;
-      const block = typeof log.blockNumber === "bigint" ? log.blockNumber : typeof log.blockNumber === "number" ? BigInt(log.blockNumber) : null;
-      if (block === null || block < start || block > end) continue;
-      if (typeof log.data !== "string" || !/^0x[0-9a-fA-F]{1,64}$/.test(log.data) || BigInt(log.data) <= 0n) continue;
-      if (typeof log.transactionHash !== "string" || log.transactionHash === "") continue;
-      seen.add(`${log.transactionHash.toLowerCase()}:${String(log.logIndex)}`);
-    }
+  const read = await readTransferLogs(
+    (start, end) =>
+      reader.getLogs({
+        address: profile.asset,
+        event: ERC20_TRANSFER_EVENT,
+        args: { to: payee },
+        fromBlock: start,
+        toBlock: end,
+      }).then((logs) => {
+        if (!Array.isArray(logs)) throw new Error("chain reader: getLogs did not return an array");
+        return logs;
+      }),
+    fromBlock,
+    toBlock,
+  );
+  if (!read.ok) throw new Error("chain_evidence_unavailable");
+  for (const raw of read.logs) {
+    if (!isPlainObject(raw)) continue;
+    const log = raw as Record<string, unknown>;
+    const topics = Array.isArray(log.topics) ? log.topics.map((t) => String(t).toLowerCase()) : [];
+    if (!sameAddress(log.address, profile.asset)) continue;
+    if (topics[0] !== ERC20_TRANSFER_TOPIC || topics[2] !== payeeTopic) continue;
+    const block = typeof log.blockNumber === "bigint" ? log.blockNumber : typeof log.blockNumber === "number" ? BigInt(log.blockNumber) : null;
+    if (block === null || block < fromBlock || block > toBlock) continue;
+    if (typeof log.data !== "string" || !/^0x[0-9a-fA-F]{1,64}$/.test(log.data) || BigInt(log.data) <= 0n) continue;
+    if (typeof log.transactionHash !== "string" || log.transactionHash === "") continue;
+    seen.add(`${log.transactionHash.toLowerCase()}:${String(log.logIndex)}`);
   }
   return seen;
 }

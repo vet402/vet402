@@ -123,7 +123,7 @@ test("欄の表は、頁が名指しする版の型の欄と同じ。古い記�
   const alias = checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(file)!)!)[0]!;
   const real = checker.getDeclaredTypeOfSymbol(alias).getProperties().map((p) => p.name);
   // ほかの vet402 の package が使う欄。頁に説明は載せない。
-  const inner = ["holdUntilAcknowledged", "journalScope", "jobKeys", "quotedAccept", "findBuy", "callStart"];
+  const inner = ["holdUntilAcknowledged", "journalScope", "jobKeys", "quotedAccept", "findBuy", "callStart", "repeatOfRowId"];
   const listed = D.SAFE_PAY_OPTIONS.rows.flatMap((r) => r[0]!.replace(/\([^)]*\)/g, "").split(",").map((s) => s.trim()));
   assert.deepEqual([...listed, ...inner].sort(), real.sort());
   assert.match(D.OPTIONS_NOTES[1]!, /^No option sets the oldest record you accept\./);

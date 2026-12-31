@@ -865,25 +865,42 @@ test("G4 rpcUrls takes http(s) URLs under chain names", async () => {
 
 // ---------- G5: finding the settlement ----------
 
-test("G5 finds a Celo settlement 900 blocks back", async () => {
+test("G5 finds a Celo settlement 900 blocks back and chunks Base getLogs at 2000", async () => {
   const txHash = `0x${"7".repeat(64)}`;
+  const head = 1_000_000n;
   const record = (profile, ageSec) => expired(profile, { recordedAt: new Date(Date.now() - ageSec * 1000).toISOString() });
   const lookup = async (profile, ageSec, blocksBack) => {
     const r = record(profile, ageSec);
-    let from = null;
+    const ranges = [];
     const rpc = rpcOf(profile, { used: [r.nonce], logs: (q) => {
-      from = Number(q.fromBlock);
+      const from = typeof q.fromBlock === "string" ? BigInt(q.fromBlock) : BigInt(q.fromBlock);
+      const to = q.toBlock === "latest" ? head : typeof q.toBlock === "string" ? BigInt(q.toBlock) : BigInt(q.toBlock);
+      ranges.push({ fromBlock: from, toBlock: to });
       assert.equal(q.topics[0], AUTHORIZATION_USED_TOPIC);
-      return 1_000_000 - blocksBack >= from ? [{ transactionHash: txHash }] : [];
+      const hitFrom = head - BigInt(blocksBack);
+      return hitFrom >= from && hitFrom <= to ? [{ transactionHash: txHash, topics: q.topics }] : [];
     } });
     const seen = await checkEvmPayment({ record: r, profile, rpcUrl: "https://rpc.example", fetch: fetchOf({ "https://rpc.example": rpc }) });
-    return { seen, blocks: 1_000_000 - from };
+    ranges.sort((a, b) => (a.fromBlock < b.fromBlock ? -1 : a.fromBlock > b.fromBlock ? 1 : 0));
+    const blocks = ranges.reduce((sum, range) => sum + Number(range.toBlock - range.fromBlock + 1n), 0);
+    return { seen, blocks, ranges };
   };
   assert.deepEqual((await lookup(CELO, 1000, 900)).seen, { kind: "used", txHash });
   assert.ok((await lookup(CELO, 80_000, 900)).blocks <= 5_000, "the public RPC reads 5000 blocks at a time");
-  const base = await lookup(BASE, 1000, 600);
-  assert.ok(base.blocks >= 650 && base.blocks <= 652, "Base is read as before");
-  assert.equal((await lookup(BASE, 80_000, 900)).blocks, 9_000);
+  const slackSeconds = 100;
+  const ageBlocks = 5_150;
+  const base = await lookup(BASE, 1000, ageBlocks);
+  const expected = Math.ceil((1000 + slackSeconds) / CHAIN_PROFILES.base.blockSeconds) + 150;
+  assert.ok(base.blocks >= expected && base.blocks <= expected + Math.ceil(2 / CHAIN_PROFILES.base.blockSeconds));
+  const wide = await lookup(BASE, 80_000, 90_000);
+  assert.equal(wide.blocks, 90_000, "total Base coverage stays at logBlocks");
+  assert.ok(wide.ranges.length > 1);
+  for (const range of wide.ranges) {
+    assert.ok(range.toBlock - range.fromBlock + 1n <= 2_000n);
+  }
+  for (let i = 1; i < wide.ranges.length; i++) {
+    assert.equal(wide.ranges[i].fromBlock, wide.ranges[i - 1].toBlock + 1n);
+  }
 });
 
 // ---------- G6: the name of the chain ----------

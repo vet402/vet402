@@ -19,6 +19,8 @@ after(fakeDns(["vet402.com"]));
 
 const MAX_BYTES = 256 * 1024;
 const OVERSIZE_BYTES = 300 * 1024;
+/** 登録の写しだけは 1 MiB まで（Protect がこの大きさまでと約束・2026-12-31）。 */
+const REGISTRY_MAX_BYTES = 1_048_576;
 const PUBLIC = "https://vet402.com";
 const AFFILIATED_JSON = JSON.stringify({ addresses: [], paymentInfoHashes: [] });
 
@@ -161,7 +163,7 @@ test("affiliated-lists: 2 redirects and 256KiB valid JSON pass, 3 redirects and 
   JSON.parse(overJson);
 });
 
-test("registry-snapshot: 2 redirects and 256KiB valid JSON pass, 3 redirects and 300KiB valid JSON fail", async () => {
+test("registry-snapshot: 2 redirects and 1MiB valid JSON pass, 3 redirects and 1MiB+1 valid JSON fail", async () => {
   const snapshot = signedRegistrySnapshot();
 
   const passRedirectHits = { n: 0 };
@@ -179,14 +181,14 @@ test("registry-snapshot: 2 redirects and 256KiB valid JSON pass, 3 redirects and
   if (rejectRedirect.ok === false) assert.equal(rejectRedirect.reason, "unavailable");
 
   resetProtectRegistryCacheForTests();
-  const atLimitJson = padJson(snapshot, MAX_BYTES);
+  const atLimitJson = padJson(snapshot, REGISTRY_MAX_BYTES);
   const underHits = { n: 0 };
   installUndiciFetch(bodyFetch(() => atLimitJson, underHits));
   const under = await loadProtectRegistry();
   assert.equal(under.ok, true);
 
   resetProtectRegistryCacheForTests();
-  const overJson = padJson(snapshot, OVERSIZE_BYTES);
+  const overJson = padJson(snapshot, REGISTRY_MAX_BYTES + 1);
   const overHits = { n: 0 };
   installUndiciFetch(bodyFetch(() => overJson, overHits));
   const over = await loadProtectRegistry();

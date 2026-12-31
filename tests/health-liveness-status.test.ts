@@ -69,6 +69,14 @@ test("warn and error use different HTTP codes", async () => {
   assert.notEqual(livenessPublicStatus(degraded.status), livenessPublicStatus(down.status));
 });
 
+test("deep checks: protect_terms_fetch runs only when FETCH is enabled", () => {
+  const deep = readFileSync(join(process.cwd(), "src/lib/health/deep-checks.ts"), "utf8");
+  const block = deep.slice(deep.indexOf("protectTermsFetchEnabled"), deep.indexOf("return {", deep.indexOf("protectTermsFetchEnabled")));
+  assert.match(block, /protectTermsFetchEnabled\(\)/);
+  assert.match(block, /protectTermsMonitorStale/);
+  assert.ok(block.indexOf("protectTermsFetchEnabled") < block.indexOf("protectTermsMonitorStale"));
+});
+
 test("deep checks: a missing score input is not fatal, a missing score is", () => {
   assert.equal(deepFailureIsCritical("scoring", "degraded"), false);
   assert.equal(deepFailureIsCritical("scoring", "error"), true);
@@ -84,6 +92,8 @@ test("deep checks: a missing score input is not fatal, a missing score is", () =
   assert.equal(deepFailureIsCritical("settlements_index", "lagging"), true);
   assert.equal(deepFailureIsCritical("settlements_index", "error"), false);
   assert.equal(deepFailureIsCritical("block_interval", "drift:base"), false);
+  assert.equal(deepFailureIsCritical("protect_terms_fetch", "stale"), true);
+  assert.equal(deepFailureIsCritical("protect_terms_fetch", "off"), false);
 });
 
 test("a degraded probe is memoised on the short TTL, not the success minute", () => {

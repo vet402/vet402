@@ -107,7 +107,8 @@ export function earlierPaymentWorld({ rail = "evm", amount = "10000", verdict = 
     } else if (method === "eth_blockNumber") {
       result = "0x10";
     } else if (method === "eth_getLogs") {
-      result = [{ transactionHash: `0x${"77".repeat(32)}` }];
+      const topics = Array.isArray(params[0]?.topics) ? params[0].topics : [];
+      result = [{ transactionHash: `0x${"77".repeat(32)}`, topics }];
     }
     return json(200, { jsonrpc: "2.0", id, result });
   };

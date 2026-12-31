@@ -2609,6 +2609,25 @@ export const protectOutcomePayersInternal = pgTable(
 );
 
 /**
+ * protect_terms_snapshot — signed Protect seller terms (S14 A2). Single row id = 1.
+ * SQL: scripts/sql/2026-12-31-protect-terms-snapshot.sql
+ */
+export const protectTermsSnapshot = pgTable("protect_terms_snapshot", {
+  id: integer("id").primaryKey().default(1),
+  schemaVersion: integer("schema_version").notNull().default(1),
+  acceptingNew: boolean("accepting_new").notNull().default(false),
+  asOf: bigint("as_of", { mode: "number" }),
+  validUntil: bigint("valid_until", { mode: "number" }),
+  items: jsonb("items").notNull().default([]),
+  originTrust: jsonb("origin_trust").notNull().default({}),
+  firstFetchAt: timestamp("first_fetch_at", { withTimezone: true }),
+  lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
+  failStreak: integer("fail_streak").notNull().default(0),
+  droppedCounts: jsonb("dropped_counts").notNull().default({}),
+  alertSentAt: timestamp("alert_sent_at", { withTimezone: true }),
+});
+
+/**
  * protect_declaration_registrations — seller declaration.v2 acceptance criteria (P2-1).
  * SQL: scripts/sql/2026-12-19-protect-declarations.sql
  */

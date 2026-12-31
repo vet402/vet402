@@ -52,9 +52,9 @@ export declare const CHAIN_PROFILES: {
         readonly testnet: false;
         /** この版で支払いに使ってよいか。 */
         readonly payable: true;
-        /** ブロックの間隔（秒）と、一度に読む記録の幅（ブロック数）。 */
-        readonly blockSeconds: 2;
-        readonly logBlocks: 9000;
+        /** ブロック間隔（秒）。logBlocks は遡る上限（ブロック数）で、1 回の eth_getLogs の幅ではない。1 回の幅は両端を含めて 2_000。 */
+        readonly blockSeconds: 0.2;
+        readonly logBlocks: 90000;
     };
     readonly "base-sepolia": {
         readonly name: "base-sepolia";
@@ -70,8 +70,9 @@ export declare const CHAIN_PROFILES: {
         readonly attest: false;
         readonly testnet: true;
         readonly payable: true;
-        readonly blockSeconds: 2;
-        readonly logBlocks: 9000;
+        /** ブロック間隔（秒）。logBlocks は遡る上限（ブロック数）で、1 回の eth_getLogs の幅ではない。1 回の幅は両端を含めて 2_000。 */
+        readonly blockSeconds: 0.2;
+        readonly logBlocks: 90000;
     };
     readonly celo: {
         readonly name: "celo";

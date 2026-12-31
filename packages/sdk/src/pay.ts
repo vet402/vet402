@@ -129,6 +129,8 @@ export type PayOptions = {
   spendLedger?: SpendLedger;
   /** From `spendLedgerCallStart(spendLedger)`, for a caller that does other work first. Default: taken when this function starts. */
   callStart?: SpendLedgerCallStart;
+  /** With `allowRepeatPayment`, the ledger row id of the purchase being repeated. */
+  repeatOfRowId?: string;
   /**
    * Reads the USDC balance of the wallet right before it is asked to sign. When it is below the price, or below the price
    * plus what earlier payments on `spendLedger` can still take, nothing is signed and nothing is reserved: the reason code
@@ -672,6 +674,7 @@ export async function pay(url: string | URL, init: RequestInit | undefined, opti
       ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
       ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
       ...(callStart === undefined ? {} : { callStart }),
+      ...(options.allowRepeatPayment === true && options.repeatOfRowId !== undefined ? { repeatOfRowId: options.repeatOfRowId } : {}),
       ...(options.checkBalance === true ? { checkBalance: true } : {}),
       ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
       ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),

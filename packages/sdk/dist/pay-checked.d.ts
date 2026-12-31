@@ -57,6 +57,8 @@ export type PayCheckedInput = {
     paymentJournal?: SafePayJournal;
     /** Buy again although an earlier payment for the same request went through without an answer. Default false. */
     allowRepeatPayment?: boolean;
+    /** With `allowRepeatPayment`, the ledger row id of the purchase being repeated. */
+    repeatOfRowId?: string;
 } & ({
     account: PayerAccount;
     svm?: undefined;

@@ -39,6 +39,7 @@ export function deepFailureIsCritical(check: string, value: string): boolean {
   if (check === "block_schedule" && value === "drift") return true;
   if (check === "scoring" && value === "error") return true;
   if (check === "settlements_index" && value === "lagging") return true;
+  if (check === "protect_terms_fetch" && value === "stale") return true;
   return false;
 }
 
@@ -264,6 +265,18 @@ export async function runDeepHealthChecks(): Promise<DeepHealthResult> {
     checks.spending_halt = halt.halted ? "halted" : "off";
   } catch {
     checks.spending_halt = "unknown";
+  }
+
+  const { protectTermsFetchEnabled } = await import("@/lib/protect-terms/config");
+  if (protectTermsFetchEnabled()) {
+    try {
+      const { protectTermsMonitorStale } = await import("@/lib/protect-terms/store");
+      const terms = await protectTermsMonitorStale();
+      checks.protect_terms_fetch = terms;
+      if (deepFailureIsCritical("protect_terms_fetch", checks.protect_terms_fetch)) criticalFailure = true;
+    } catch {
+      checks.protect_terms_fetch = "error";
+    }
   }
 
   return {

@@ -537,6 +537,7 @@ export async function pay(url, init, options) {
             ...(options.decisionStore === undefined ? {} : { decisionStore: options.decisionStore }),
             ...(options.spendLedger === undefined ? {} : { spendLedger: options.spendLedger }),
             ...(callStart === undefined ? {} : { callStart }),
+            ...(options.allowRepeatPayment === true && options.repeatOfRowId !== undefined ? { repeatOfRowId: options.repeatOfRowId } : {}),
             ...(options.checkBalance === true ? { checkBalance: true } : {}),
             ...(options.jobKeys === undefined ? {} : { jobKeys: options.jobKeys }),
             ...(options.quotedAccept === undefined ? {} : { quotedAccept: options.quotedAccept }),

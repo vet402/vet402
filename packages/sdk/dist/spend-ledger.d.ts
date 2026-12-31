@@ -134,15 +134,22 @@ export type SpendLedgerCallStart = {
     atMs: number;
     /** Ids of the payments that were finished. Null when the ledger could not say, and then `atMs` is compared. */
     finishedIds: readonly string[] | null;
+    /** Ids of the payments that still held their request after their own call had ended. Only a repeat purchase looks at them. */
+    heldIds?: readonly string[];
 };
 /** The rows of {@link SpendLedger.listFinishedPayments}: settled, and not holding their request any more. */
 export declare function finishedPaymentsOnLedger(rows: readonly SpendLedgerRow[], nowMs: number): string[];
+/**
+ * Payments that still hold their request although the call that made them is over: settled without an answer, settled with an
+ * answer nobody acknowledged, or unknown. A reserved row is left out, because its call can still be running.
+ */
+export declare function heldPaymentsOnLedger(rows: readonly SpendLedgerRow[], nowMs: number): string[];
 /** Take this first in a paying call, before anything that waits. Never throws. */
 export declare function spendLedgerCallStart(ledger: SpendLedger): Promise<SpendLedgerCallStart>;
 export declare function findPendingCollision(rows: SpendLedgerRow[], requestKey: string, jobKeys: string[], nowMs: number, allowRepeatPayment?: boolean, findBuy?: {
     jobKey: string;
     quoteIssuedAtMs?: number;
-}, callStart?: SpendLedgerCallStart): SpendLedgerRow | null;
+}, callStart?: SpendLedgerCallStart, repeatOfRowId?: string): SpendLedgerRow | null;
 /** Caller context for spend rules. Amount for caps is always taken from {@link ReservePaymentInput.amountMicros}. */
 export type ReservePaymentRuleContext = Omit<SpendIntent, "amountUsd">;
 export type ReservePaymentInput = {
@@ -171,6 +178,8 @@ export type ReservePaymentInput = {
     };
     /** From {@link spendLedgerCallStart}. Without it, a payment that finished during the call does not hold it. */
     callStart?: SpendLedgerCallStart;
+    /** With {@link allowRepeatPayment}, the settled row id this purchase replaces. Other rows still hold. */
+    repeatOfRowId?: string;
     /** What the wallet holds, when the caller read it. A ledger that does not know this field reserves as before. */
     payerBalance?: PayerBalance;
 };
@@ -313,12 +322,15 @@ export type SpendLedger = {
         ok: false;
     }>;
     /**
-     * Ids of the settled payments that do not hold their request any more. Reads only, and does not wait for a writer.
+     * Ids of the settled payments that do not hold their request any more, and in `heldIds` of those that
+     * still do although the call that made them is over.
+     * Reads only, and does not wait for a writer.
      * Without this method {@link spendLedgerCallStart} has only the time to compare.
      */
     listFinishedPayments?(): Promise<{
         ok: true;
         ids: string[];
+        heldIds?: string[];
     } | {
         ok: false;
     }>;

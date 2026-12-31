@@ -180,10 +180,15 @@ export type PayEvidencePolicy = {
     minChainReceipts?: number;
     /**
      * `minChainReceipts` を数え始めるブロック（含む）。省略は「2系統の head の小さい方から
-     * {@link DEFAULT_CHAIN_LOOKBACK_BLOCKS} ブロック」。`getLogs` は {@link CHAIN_LOGS_SPAN} ブロックずつに分けて引く
-     * （公開 RPC の範囲上限。Base Sepolia の公開 RPC は 1,000・2026-09-25 実測）。
+     * {@link defaultChainLookbackBlocks}（20,000 秒 ÷ blockSeconds）」。`getLogs` は {@link CHAIN_LOGS_SPAN} ブロックずつに分けて引く
+     * （公開 RPC の範囲上限。1 回の幅は両端を含めて {@link CHAIN_LOGS_SPAN}、2_000）。
      */
     chainFromBlock?: number | bigint;
+    /**
+     * `minChainReceipts` の読み始めを、この Unix 秒の 100 秒前にする。呼び手が確かに持っているときだけ渡す。
+     * 無いときは省略する（推測の時刻を渡さない）。読み幅は 100,000 block で頭打ちにする。
+     */
+    notBeforeSec?: number | null;
     /**
      * 段 2.5（ENSIP-29）で**有効だった証明の数**の下限（Tokyo B6・§3.3.3 G1）。`payeeName` と `ens` を渡した
      * 呼び出しでだけ宣言できる（それ以外は呼び出し側エラー `invalid_evidence_policy`）。0 以上の整数。
@@ -445,6 +450,11 @@ export type PayOrRefuseBaseInput = {
         jobKey: string;
         quoteIssuedAtMs?: number;
     };
+    /**
+     * With {@link allowRepeatPayment}, the ledger row id of the purchase being repeated. A different payment that settled
+     * while this call runs still holds the request.
+     */
+    repeatOfRowId?: string;
 };
 /**
  * 支払いチェーンの受領を読む口（viem `PublicClient` の部分集合）。`getLogs` は ERC-20 `Transfer` を
@@ -481,12 +491,30 @@ export declare const ERC20_TRANSFER_EVENT: {
         readonly type: "uint256";
     }];
 };
-/** `chainFromBlock` 省略時に遡るブロック数（Base / Base Sepolia の 2 秒ブロックで約 5.5 時間）。 */
-export declare const DEFAULT_CHAIN_LOOKBACK_BLOCKS = 10000n;
-/** `getLogs` 1本あたりのブロック数（両端を含む）。 */
-export declare const CHAIN_LOGS_SPAN = 1000n;
+/** 既定の遡りの壁時計（秒）。鎖の `blockSeconds` でブロック数に換算する。 */
+export declare const CHAIN_LOOKBACK_WALL_SECONDS = 20000;
+/** 1回の評価で遡れるブロック数の上限（鎖共通）。 */
+export declare const DEFAULT_CHAIN_LOOKBACK_BLOCKS = 100000n;
+/** `getLogs` 1本あたりのブロック数（両端を含む）。公開の読み先は 2,000 まで。 */
+export declare const CHAIN_LOGS_SPAN = 2000n;
 /** 1回の評価で読む上限。これを超える範囲は読まずに `chain_evidence_unavailable`。 */
 export declare const MAX_CHAIN_SCAN_BLOCKS = 100000n;
+/** `chainFromBlock` 省略時の遡りブロック数（20,000 秒 ÷ blockSeconds を切り上げ、上限 {@link MAX_CHAIN_SCAN_BLOCKS}）。 */
+export declare function defaultChainLookbackBlocks(blockSeconds: number): bigint;
+export declare function chainScanFromBlock(args: {
+    head: bigint;
+    chainFromBlock: bigint | null;
+    blockSeconds: number;
+    nowSec: number;
+    notBeforeSec: number | null;
+}): bigint | "over_cap";
+export declare function readTransferLogs(readLogs: (fromBlock: bigint, toBlock: bigint) => Promise<unknown[]>, fromBlock: bigint, head: bigint, nowMs?: () => number): Promise<{
+    ok: true;
+    logs: unknown[];
+} | {
+    ok: false;
+    reason: "chain_evidence_unavailable";
+}>;
 /** `payOrRefuse` が出した1件の決定。拒否でも通過でも同じ形で残る。 */
 export type PayDecisionRecord = {
     recommendation: "ALLOW" | "REFUSE" | "WARN" | "BLOCK" | "unknown";
