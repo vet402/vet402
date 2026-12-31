@@ -5,7 +5,7 @@
 - `GET /api/v1/observatory/delivery-feed` から全体1本の export スロットを外し、`statement_timeout`（10秒）と IP 30回/分で DB を守る。
 - 応答に `next_url`（完全 URL、`limit`・`delivery` 継承）を追加。`next` は維持。
 - 余分なクエリ名の案内: `cursor` / `page_token` / `starting_after` / `next` → `after`、`page_size` / `per_page` → `limit`（`guess` on route）。
-- OpenAPI・`api-endpoints-data`・試験を同期。`info.contact.email`・`info.x-guidance`と、paid/check・paid/find・rwa/paid/base/facts の 200 の schema（無料の口と同じ `FindDocument`・`RwaFactsDocument` を参照）。
+- OpenAPI・`api-endpoints-data`・試験を同期。`info.contact.email` と `info.x-guidance` を足した。paid/check の 200 は `CheckSellerDocument` に任意の `history` を足したもの。paid/find の 200 は `FindDocument` に任意の `charged` を足したもの。無料の rwa と `rwa/paid/base/facts` の 200 は `RwaFactsDocument`。
 
 ## 鍵の宣言（`security` を書いていない操作は全体の既定 = 鍵が要る）
 
