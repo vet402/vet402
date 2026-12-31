@@ -210,7 +210,11 @@ test("find and discovery search return the same resource order for the same quer
   };
 
   const query = "search";
-  const findRes = await handleFind(new Request(`https://vet402.com/api/v1/find?q=${query}`), findDeps);
+  const findRes = await handleFind(new Request(`https://vet402.com/api/v1/find?q=${query}`), findDeps, {
+    allowLimit: true,
+    completeUrl: true,
+    shortRule: true,
+  });
   const findBody = await findRes.json();
   const findUrls = (findBody.alternatives as { url: string }[]).map((a) => a.url);
 

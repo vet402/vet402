@@ -197,7 +197,7 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
   const fittedAttempt = fitDiscoveryResourcesPage(
     tagged.map((t) => t.resource),
     provisional,
-    { ...extra, partialResults: true }, // 短くした頁に付く欄の分も入れて測る
+    tagged.length > 1 ? { ...extra, partialResults: true } : extra, // 短くした頁に付く欄の分も入れて測る（1件は短くできない）
   );
 
   if (tagged.length > 0 && fittedAttempt.items.length === 0) {

@@ -1,8 +1,10 @@
-// createdb -T vouch_test cur_disc && env -u DATABASE_URL TEST_DATABASE_URL=postgres://localhost/cur_disc ./node_modules/.bin/tsx --test --test-concurrency=2 --test-force-exit tests/discovery-api.pg.test.ts
+// createdb -T vouch_test cur_disc && env -u DATABASE_URL TEST_DATABASE_URL=postgres://localhost/cur_disc ./node_modules/.bin/tsx --test --test-concurrency=1 --test-force-exit tests/discovery-api.pg.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
 import { GET } from "@/app/discovery/resources/route";
+import { GET as SEARCH } from "@/app/discovery/search/route";
+import { DELIVERY_FEED_RATE_PER_MIN } from "@/lib/delivery/sellers-feed";
 import { NextRequest } from "next/server";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -106,6 +108,32 @@ if (!TEST_DB) {
     assert.equal(res.status, 200, JSON.stringify(body));
     assert.equal(body.pagination.limit, 100);
     assert.match(JSON.stringify(body.ignored_query), /"pay_network"/);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+  });
+
+  test("GET /discovery/search answers through its real route, with and without a chain", async () => {
+    for (const q of ["query=weather", "query=weather&network=eip155:8453"]) {
+      const res = await SEARCH(new NextRequest(`http://localhost/discovery/search?${q}`));
+      const body = await res.json();
+      assert.equal(res.status, 200, JSON.stringify(body));
+      assert.ok(Array.isArray(body.resources));
+      assert.equal(body.pagination.cursor, null);
+    }
+    const bad = await SEARCH(new NextRequest("http://localhost/discovery/search?query=weather&network=nope"));
+    assert.equal(bad.status, 400);
+  });
+
+  test("GET /discovery/resources answers 429 only after the per-minute limit", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    await getDb()!.execute(sql`TRUNCATE ip_rate_limits`); // 前の試験の分を数えない
+    const get = () => GET(new NextRequest("http://localhost/discovery/resources?limit=1"));
+    // 分の境をまたぐと数え直しになるので、境まで 20 秒を切っていたら次の分を待つ。
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 20_000) await new Promise((r) => setTimeout(r, left + 200));
+    for (let i = 0; i < DELIVERY_FEED_RATE_PER_MIN; i++) assert.equal((await get()).status, 200, `request ${i + 1}`);
+    const res = await get();
+    assert.equal(res.status, 429);
+    assert.equal((await res.json()).error, "rate_limited");
     assert.equal(res.headers.get("cache-control"), "no-store");
   });
 }
