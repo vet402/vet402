@@ -6,6 +6,7 @@ import {
   DELIVERY_RESULTS_TITLE,
 } from "@/lib/delivery/delivery-results-copy";
 import {
+  DELIVERY_RESULTS_LATENCY_MS_NOTE,
   DELIVERY_RESULTS_MIN_HOST_ATTEMPTS,
   chainNames,
   deliveryResultsPeriodText,
@@ -19,7 +20,22 @@ function fmt(n: number): string {
   return n.toLocaleString("en-US");
 }
 
-const HOST_HEAD = ["Host", "Rate", "Paid attempts", "Delivered", "Chains"] as const;
+const HOST_HEAD = [
+  "Host",
+  "Rate",
+  "Paid attempts",
+  "Delivered",
+  "Median latency (ms)",
+  "Latency samples",
+  "L2 match",
+  "L2 compared",
+  "Last purchase",
+  "Chains",
+] as const;
+
+function fmtLatency(n: number | null): string {
+  return n === null ? "-" : fmt(n);
+}
 
 export function DeliveryResultsBody({ data }: { data: DeliveryResults }) {
   const b = data.hosts_below_threshold;
@@ -86,6 +102,7 @@ export function DeliveryResultsBody({ data }: { data: DeliveryResults }) {
           </table>
         </TableScroll>
         <p className="doc-p">{deliveryResultsRateNote(data.result_unseen)}</p>
+        <p className="doc-p">{DELIVERY_RESULTS_LATENCY_MS_NOTE}</p>
       </section>
 
       <section className="space-y-3">
@@ -102,7 +119,7 @@ export function DeliveryResultsBody({ data }: { data: DeliveryResults }) {
             <thead>
               <tr>
                 {HOST_HEAD.map((h, i) => (
-                  <th key={h} scope="col" className={i === 0 || i === 4 ? undefined : "num"}>
+                  <th key={h} scope="col" className={i === 0 || i === 9 ? undefined : "num"}>
                     {h}
                   </th>
                 ))}
@@ -119,6 +136,11 @@ export function DeliveryResultsBody({ data }: { data: DeliveryResults }) {
                   <td className="num">{formatDeliveryRatePct(h.delivery_rate_pct)}</td>
                   <td className="num">{fmt(h.paid_attempts)}</td>
                   <td className="num">{fmt(h.delivered)}</td>
+                  <td className="num">{fmtLatency(h.paid_latency_median_ms)}</td>
+                  <td className="num">{fmt(h.paid_latency_sample_count)}</td>
+                  <td className="num">{fmt(h.l2_schema_match_count)}</td>
+                  <td className="num">{fmt(h.l2_schema_compared_count)}</td>
+                  <td className="num">{h.last_purchase_at ? <time dateTime={h.last_purchase_at}>{h.last_purchase_at}</time> : "-"}</td>
                   <td>{chainNames(h.chains)}</td>
                 </tr>
               ))}

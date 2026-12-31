@@ -2018,7 +2018,19 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [host, paid_attempts, result_unseen, delivered, delivery_rate_pct, chains, record_url]
+                      required:
+                        - host
+                        - paid_attempts
+                        - result_unseen
+                        - delivered
+                        - delivery_rate_pct
+                        - chains
+                        - record_url
+                        - paid_latency_median_ms
+                        - paid_latency_sample_count
+                        - l2_schema_match_count
+                        - l2_schema_compared_count
+                        - last_purchase_at
                       properties:
                         host: { type: string }
                         paid_attempts: { type: integer }
@@ -2027,6 +2039,24 @@ paths:
                         delivery_rate_pct: { type: number, nullable: true }
                         chains: { type: array, items: { type: string } }
                         record_url: { type: string, format: uri }
+                        paid_latency_median_ms:
+                          type: integer
+                          nullable: true
+                          description: Median latency_ms on settled purchases with a value in the window.
+                        paid_latency_sample_count:
+                          type: integer
+                          description: Count of settled purchases with latency_ms in the window.
+                        l2_schema_match_count:
+                          type: integer
+                          description: Purchases in the window whose l2_schema is match.
+                        l2_schema_compared_count:
+                          type: integer
+                          description: Purchases in the window whose l2_schema is match, mismatch or no_declaration.
+                        last_purchase_at:
+                          type: string
+                          format: date-time
+                          nullable: true
+                          description: Latest attempted_at among paid attempts in the window for this host.
                   hosts_below_threshold:
                     type: object
                     required: [host_count, paid_attempts, delivered]
