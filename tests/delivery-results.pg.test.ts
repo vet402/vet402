@@ -77,7 +77,7 @@ if (!TEST_DB) {
     const multiA = await listing("multi.example/path1");
     const multiB = await listing("multi.example/path2");
 
-    await buy(inHost, "2026-11-29T00:00:00.000Z", 200);
+    await buy(inHost, PERIOD_START, 200);
     await buy(inHost, "2026-12-27T23:59:59.000Z", 200);
     await buy(edgeHost, PERIOD_END, 200);
     await buy(outHost, "2026-11-27T23:59:59.000Z", 200);

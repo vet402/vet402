@@ -1978,6 +1978,7 @@ paths:
                   - period_start
                   - period_end
                   - paid_attempts
+                  - result_unseen
                   - delivered
                   - delivery_rate_pct
                   - seller_host_count
@@ -1994,6 +1995,7 @@ paths:
                   period_start: { type: string, format: date-time }
                   period_end: { type: string, format: date-time }
                   paid_attempts: { type: integer }
+                  result_unseen: { type: integer, description: "Purchases whose answer vet402 could not see. Left out of the rate." }
                   delivered: { type: integer }
                   delivery_rate_pct: { type: number, nullable: true }
                   seller_host_count: { type: integer }
@@ -2001,10 +2003,11 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [host, paid_attempts, delivered, delivery_rate_pct, chains, record_url]
+                      required: [host, paid_attempts, result_unseen, delivered, delivery_rate_pct, chains, record_url]
                       properties:
                         host: { type: string }
                         paid_attempts: { type: integer }
+                        result_unseen: { type: integer }
                         delivered: { type: integer }
                         delivery_rate_pct: { type: number, nullable: true }
                         chains: { type: array, items: { type: string } }

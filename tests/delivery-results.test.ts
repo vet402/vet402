@@ -144,3 +144,13 @@ test("surface links include the page and API next to the delivery feed", () => {
     assert.ok(read("public/llms.txt").includes(u), u);
   }
 });
+
+test("the floor for naming a host uses the denominator of the shown rate", () => {
+  const row = { host: "unseen.example", paid_attempts: 22, delivered: 16, result_unseen: 2, inconclusive: 0, awaiting_reread: 0, chains: ["eip155:8453"] };
+  const one = (r: typeof row) => buildDeliveryResults({ ...overall, result_unseen: r.result_unseen }, [r], "2026-12-31T12:00:00.000Z", period);
+  // 16 / (22 - 2) = 80.0%
+  assert.deepEqual(one(row).hosts.map((h) => [h.host, h.delivery_rate_pct, h.result_unseen]), [["unseen.example", 80, 2]]);
+  assert.equal(one({ ...row, result_unseen: 1 }).hosts.length, 0);
+  assert.equal(one({ ...row, delivered: 0, result_unseen: 22 }).hosts.length, 0);
+  assert.match(renderDeliveryResultsMarkdown(one(row)), /could not see: 2 in this period/);
+});

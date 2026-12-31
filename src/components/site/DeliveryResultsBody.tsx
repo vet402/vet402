@@ -9,6 +9,7 @@ import {
   DELIVERY_RESULTS_MIN_HOST_ATTEMPTS,
   chainNames,
   deliveryResultsPeriodText,
+  deliveryResultsRateNote,
   formatDeliveryRatePct,
   type DeliveryResults,
 } from "@/lib/delivery/delivery-results";
@@ -84,6 +85,7 @@ export function DeliveryResultsBody({ data }: { data: DeliveryResults }) {
             </tbody>
           </table>
         </TableScroll>
+        <p className="doc-p">{deliveryResultsRateNote(data.result_unseen)}</p>
       </section>
 
       <section className="space-y-3">

@@ -44,6 +44,8 @@ function hostRecordUrl(host: string): string {
 export type DeliveryResultsHostRow = {
   host: string;
   paid_attempts: number;
+  /** 答えを見られなかった購入。率の分母から除く。 */
+  result_unseen: number;
   delivered: number;
   delivery_rate_pct: number | null;
   chains: string[];
@@ -57,6 +59,7 @@ export type DeliveryResultsPayload = {
   period_start: string;
   period_end: string;
   paid_attempts: number;
+  result_unseen: number;
   delivered: number;
   delivery_rate_pct: number | null;
   seller_host_count: number;
@@ -170,7 +173,9 @@ function buildHosts(raw: RawHost[]): { listed: DeliveryResultsHostRow[]; notName
   for (const r of raw) {
     if (r.paid_attempts < DELIVERY_RESULTS_MIN_HOST_ATTEMPTS) continue;
     // 丸めた % でなく整数で比べる（79.96% を 80.0% として名前を出さない）。
-    if (r.delivered * 100 < DELIVERY_RESULTS_NAMED_MIN_PCT * r.paid_attempts) {
+    // 分母は表の率と同じ（答えを見られなかった購入を除く）。
+    const judged = Math.max(0, r.paid_attempts - r.result_unseen);
+    if (judged === 0 || r.delivered * 100 < DELIVERY_RESULTS_NAMED_MIN_PCT * judged) {
       notNamed.host_count++;
       notNamed.paid_attempts += r.paid_attempts;
       notNamed.delivered += r.delivered;
@@ -179,6 +184,7 @@ function buildHosts(raw: RawHost[]): { listed: DeliveryResultsHostRow[]; notName
     listed.push({
       host: r.host,
       paid_attempts: r.paid_attempts,
+      result_unseen: r.result_unseen,
       delivered: r.delivered,
       delivery_rate_pct: hostDeliveryRatePct(r),
       chains: canonicalChains(r.chains),
@@ -210,6 +216,7 @@ export function buildDeliveryResults(
     period_start: period.periodStart,
     period_end: period.periodEnd,
     paid_attempts: overall.paid_attempts,
+    result_unseen: overall.result_unseen,
     delivered: overall.delivered,
     delivery_rate_pct: rates.deliveredOfAttemptsPct,
     seller_host_count: overall.seller_host_count,
@@ -297,6 +304,10 @@ export function deliveryResultsPeriodText(data: Pick<DeliveryResultsPayload, "pe
   return `${data.period_start.slice(0, 10)} to ${last} (UTC days, both included)`;
 }
 
+export function deliveryResultsRateNote(unseen: number): string {
+  return `Rate is delivered divided by paid attempts, leaving out purchases whose answer vet402 could not see: ${unseen.toLocaleString("en-US")} in this period.`;
+}
+
 export function chainNames(chains: readonly string[]): string {
   return chains.map((c) => chainLabel(c)).join(", ");
 }
@@ -317,6 +328,8 @@ export function renderDeliveryResultsMarkdown(data: DeliveryResults | null): str
     `| Paid attempts | Delivered | Rate | Seller hosts |`,
     `| ---: | ---: | ---: | ---: |`,
     `| ${data.paid_attempts} | ${data.delivered} | ${formatDeliveryRatePct(data.delivery_rate_pct)} | ${data.seller_host_count} |`,
+    "",
+    deliveryResultsRateNote(data.result_unseen),
     "",
     `## Hosts (${DELIVERY_RESULTS_MIN_HOST_ATTEMPTS}+ paid attempts, content came back in ${DELIVERY_RESULTS_NAMED_MIN_PCT}% or more)`,
     "",
