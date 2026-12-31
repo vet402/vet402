@@ -67,7 +67,9 @@
     "verify",
     "verify-seller",
     "check-before-paying",
-    "x402-seller"
+    "x402-seller",
+    "spending-limit",
+    "agent-wallet"
   ],
   "files": [
     "dist",

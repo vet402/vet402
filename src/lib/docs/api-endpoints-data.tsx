@@ -417,6 +417,18 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   },
   {
     method: "GET",
+    path: "/discovery/search?query=weather",
+    note: `x402 Bazaar search format over the same candidates, order and check verdicts as GET /api/v1/find. query is a job in plain words. Optional filters are network, type, payTo, scheme and extensions. limit is 1 to ${FIND_LIMIT_MAX}, and there is no next page. Payment terms come from the seller's 402 as vet402 stored it, so read the live 402 before you pay. vet402's verdict and delivery counts are under extensions.vet402. No key. Same per-IP limit as GET /api/v1/find.`,
+    response: `{ "x402Version": 2, "resources": [ { "resource": "https://api.example.com/v1/weather", "type": "http", "accepts": [ … ], "extensions": { "vet402": { "recommendation": "ALLOW", "delivered_30d": 8, "paid_attempts_30d": 10, "record_url": "…" } } } ], "partialResults": false, "pagination": { "limit": 10, "cursor": null } }`,
+  },
+  {
+    method: "GET",
+    path: "/discovery/resources",
+    note: "x402 Bazaar list format for the sellers in GET /api/v1/delivery/sellers.json that delivered in at least 80% of vet402's paid tests over 30 days. limit is 1 to 100. Advance offset by pagination.limit of the answer. Sellers with a BLOCK verdict are left out of items. Read each seller's live 402 before you pay. No key. Same per-IP limit as the delivery feed.",
+    response: `{ "x402Version": 2, "items": [ … ], "pagination": { "limit": 100, "offset": 0, "total": 1901 } }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/paid/find?q=weather",
     note: `Which x402 API will actually deliver for this task? Ask in plain words, for example "which weather API delivers", and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ordered by fit and then by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC per search on Base. No account, no API key.`,
     response: `HTTP 200 with the find document and X-Payment-Status settled after payment, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). HTTP 200 with charged false when alternatives is empty. HTTP 402 with PAYMENT-REQUIRED when the header is absent or refused before settle. A resend works until 24 hours after the signature expires (then HTTP 410 resend_window_over) and up to 10 times for each caller IP (then HTTP 429 resend_limit_reached). HTTP 409 payment_bound_to_another_request when the same authorization is sent with a different q or url. HTTP 503 answer_unavailable (charged unknown, no new payment terms) when the answer could not be written after settle. Send the same header again. Optional pay_network and pay_asset work as on GET /api/v1/find, and the payment is bound to the whole query string including them.`,

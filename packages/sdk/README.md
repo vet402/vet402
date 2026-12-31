@@ -9,6 +9,22 @@ To verify an x402 seller and read its reputation before paying, call `resolve` a
 
 TypeScript, Node 20+, ESM, one runtime dependency (`@x402/evm`).
 
+Check the seller, then pay only inside your cap (`maxUsd` defaults to $1):
+
+```typescript
+import { pay } from "@vet402/sdk";
+import { privateKeyToAccount } from "viem/accounts";
+
+const account = privateKeyToAccount(process.env.BUYER_PRIVATE_KEY as `0x${string}`);
+const result = await pay(
+  "https://specfleet.kopachelli.workers.dev/propublica-nonprofits/v1/search",
+  undefined,
+  { account, maxUsd: 0.05 },
+);
+if (result.status === "paid") console.log(await result.response?.text());
+else console.log(result.status, result.paymentState, result.reasonCodes);
+```
+
 ## Answer pages
 
 - https://vet402.com/x402/check-a-seller
