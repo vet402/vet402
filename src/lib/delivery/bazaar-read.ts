@@ -5,7 +5,7 @@
 import type { getDb } from "@/lib/db/client";
 import { canonicalUrl } from "@/lib/ids/canonical";
 import { toCaip2 } from "@/lib/observatory/chains";
-import { getDeliveryFeedSnapshotCached } from "./sellers-feed-cache";
+import { getDeliveryFeedSnapshotWaiting } from "./sellers-feed-cache";
 import type { DeliveryFeedRow, DeliveryFeedSnapshot } from "./sellers-feed";
 import { compareFeedRows } from "./sellers-feed-query";
 import {
@@ -99,7 +99,7 @@ export async function readBazaarDeliveryByResourceUrl(
   rawUrl: string,
   methodHint?: string | null,
 ): Promise<{ snapshot: DeliveryFeedSnapshot; canonicalUrl: string; delivery: BazaarDeliveryField | null } | null> {
-  const snapshot = await getDeliveryFeedSnapshotCached(db);
+  const snapshot = await getDeliveryFeedSnapshotWaiting(db);
   const index = buildBazaarFeedRowIndex(snapshot.rows);
   const methods =
     methodHint != null && methodHint !== ""
@@ -145,7 +145,7 @@ export async function readBazaarDeliveryAnnotateBatch(
   db: Db,
   keys: BazaarAnnotateKey[],
 ): Promise<{ snapshot: DeliveryFeedSnapshot; byIndex: Map<number, BazaarDeliveryField | null>; reasonByIndex: Map<number, string> }> {
-  const snapshot = await getDeliveryFeedSnapshotCached(db);
+  const snapshot = await getDeliveryFeedSnapshotWaiting(db);
   const index = buildBazaarFeedRowIndex(snapshot.rows);
   const byIndex = new Map<number, BazaarDeliveryField | null>();
   const reasonByIndex = new Map<number, string>();
