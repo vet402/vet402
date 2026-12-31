@@ -407,10 +407,11 @@ const DEMAND = [
   "/api/v1/check?url=https%3A%2F%2Fa.example", "/api/v1/find?q=weather", "/api/v1/decision?url=x", "/api/v1/resources/abc/decision", "/api/v1/resources/abc/decision?method=GET",
   "/api/v1/diagnose?url=x", "/api/v1/resolve?url=x", "/api/v1/after-pay", "/api/v1/after-pay/refund-basis", "/api/v1/receipts?url=x", "/api/v1/receipts/abc", "/api/v1/evidence/abc",
   "/api/v1/delivery/sellers.json", "/api/v1/delivery/results.json", "/api/badge/listing?url=x", "/api/v1/check/presign",
+  "/api/v1/paid/check?url=x", "/api/v1/paid/find?q=x",
 ];
 const CLOSED = [
   "/api/v1/check/batch", "/api/v1/checkout", "/api/v1/decisions", "/api/v1/finder", "/api/v1/resources/abc", "/api/v1/resources/abc/decisions", "/api/v1/after-pay/wallet?address=0x1", "/api/v1/after-payment",
-  "/api/v1/paid/check?url=x", "/api/v1/paid/find?q=x", "/api/v1/billing/pro/usdc", "/api/v1/billing/seller-plan", "/api/v1/keys", "/api/admin/x", "/api/v1/webhooks", "/api/v1/watchlist", "/api/v1/health", "/api/health",
+  "/api/v1/paid/checks", "/api/v1/paid/other", "/api/v1/rwa/paid/base/facts/0x1", "/api/v1/billing/pro/usdc", "/api/v1/billing/seller-plan", "/api/v1/keys", "/api/admin/x", "/api/v1/webhooks", "/api/v1/watchlist", "/api/v1/health", "/api/health",
   "/api/v1/sellers/export.csv", "/api/v1/track-records", "/api/badge/listings", "/dashboard/keys",
 ];
 

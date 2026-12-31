@@ -89,12 +89,15 @@ export const TRACK_RECORD_ALLOWS = exact("/api/v1/track-record");
 
 /**
  * 鍵なしで 1 回ずつ読む口。`*` と ON_DEMAND_READERS にだけ開ける。どれも IP ごとの毎分の枠がある。
- * 閉じたまま: check/batch（鍵が要る）、paid と billing（支払い）、after-pay/wallet（財布ごとの月の一覧）、書き込み、管理、health、dashboard。
+ * 2026-12-31: 売っている2つ（paid/check・paid/find）も開けた。閉じていると、robots を守る一覧や道具が 402 を読めず、買えない口として扱う。
+ * 閉じたまま: check/batch（鍵が要る）、billing と rwa の支払い、after-pay/wallet（財布ごとの月の一覧）、書き込み、管理、health、dashboard。
  */
 export const ON_DEMAND_READ_ALLOWS = [
   ...exact("/api/v1/check"),
   "/api/v1/check/presign$",
   ...exact("/api/v1/find"),
+  ...exact("/api/v1/paid/check"),
+  ...exact("/api/v1/paid/find"),
   ...exact("/api/v1/decision"),
   ...exact("/api/v1/resources/*/decision"),
   ...exact("/api/v1/diagnose"),

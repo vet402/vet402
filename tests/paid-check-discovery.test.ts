@@ -260,7 +260,24 @@ test("openapi documents paid/check as a paid operation (x402scan: x-payment-info
   const spec = load(readFileSync("docs/openapi.yaml", "utf8")) as any;
   const op = spec.paths["/api/v1/paid/check"].get;
   assert.deepEqual(op["x-payment-info"].price, { mode: "fixed", currency: "USD", amount: "0.002" });
-  assert.ok(op["x-payment-info"].protocols.includes("x402"));
+  // x402scan の読み取り（@agentcash/discovery）は、文字列の並びだと価格も支払い方式も落とす。どの有料の口もオブジェクトで書く。
+  const priced: Record<string, unknown> = {};
+  for (const [path, item] of Object.entries(spec.paths) as [string, Record<string, Record<string, unknown>>][]) {
+    for (const [method, o] of Object.entries(item)) {
+      const info = o?.["x-payment-info"] as { price: unknown; protocols: Record<string, unknown>[] } | undefined;
+      if (!info) continue;
+      priced[`${method} ${path}`] = info.price;
+      assert.ok(info.protocols.length > 0 && info.protocols.every((p) => typeof p === "object" && p !== null && Object.keys(p).length === 1), path);
+      assert.deepEqual(info.protocols[0], { x402: {} }, path);
+    }
+  }
+  assert.deepEqual(priced, {
+    "get /api/v1/paid/check": { mode: "fixed", currency: "USD", amount: "0.002" },
+    "get /api/v1/paid/find": { mode: "fixed", currency: "USD", amount: "0.002" },
+    "get /api/v1/rwa/paid/base/facts/{address}": { mode: "fixed", currency: "USD", amount: "0.01" },
+    "post /api/v1/billing/pro/keyless": { mode: "fixed", currency: "USD", amount: "49" },
+    "post /api/v1/billing/seller-plan": { mode: "dynamic", currency: "USD", min: "29", max: "299" },
+  });
   assert.ok(op.responses["402"]);
   assert.deepEqual(op.security, []);
   const dexter = spec.paths["/api/v1/rwa/paid/facts/{address}"].get.description as string;
