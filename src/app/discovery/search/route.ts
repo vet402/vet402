@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { errorBody, RECORDS_UNREADABLE_MESSAGE } from "@/lib/api/error-body";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { publicRateLimit } from "@/lib/api/public-route";
 import { RESOLVE_KEYLESS_LIMIT, RESOLVE_KEYLESS_WINDOW_MS } from "@/lib/api/keyless-limits";
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
   const db = getDb();
   if (!db) {
     return NextResponse.json(
-      { error: "temporarily_unavailable" },
+      errorBody({ error: "temporarily_unavailable", message: RECORDS_UNREADABLE_MESSAGE }),
       { status: 503, headers: withNoindex({ ...gate.headers, "Cache-Control": "no-store" }) },
     );
   }
