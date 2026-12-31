@@ -132,7 +132,7 @@ export function operatorResponsibleLines(
     locale === "en"
       ? "Any item not listed here is provided without delay on request (proviso to Article 11 of the Act)."
       : "ここに無い項目は、請求があれば遅滞なく示します（特定商取引法第11条のただし書き）。";
-  const disclosed = `${parts.join(locale === "en" ? ", " : "、")}。${missing}`;
+  const disclosed = `${parts.join(locale === "en" ? ", " : "、")}${locale === "en" ? ". " : "。"}${missing}`;
   return { disclosed };
 }
 

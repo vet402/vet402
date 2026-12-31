@@ -62,6 +62,12 @@ export async function JaLegalNoticePageContent(operatorCtx?: OperatorLegalContex
           suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: safeJsonLd(breadcrumb) }}
         />
+        <div className="doc-head doc-head-compact">
+          <div className="doc-head-col">
+            <span>Independent Measurement</span>
+            <span>Instrument: legal notice</span>
+          </div>
+        </div>
         <div>
           <p className="text-[0.8125rem] text-brand-lift">
             <Link href="/legal/notice" hrefLang="en" className="doc-link">

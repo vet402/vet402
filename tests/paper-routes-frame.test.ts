@@ -82,6 +82,7 @@ test("paper app page list matches rfc-doc methodology set", () => {
     "src/app/legal/terms/page.tsx",
     "src/app/legal/privacy/page.tsx",
     "src/app/legal/notice/page.tsx",
+    "src/app/ja/legal/notice/page.tsx",
   ]));
 });
 

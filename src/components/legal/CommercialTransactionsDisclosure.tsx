@@ -24,6 +24,10 @@ const PRIORITY_HOURS = "24";
 const PRIORITY_REFUND_DAYS = "7";
 const CHAIN = "eip155:8453";
 
+/** Prices as US$20. The en-CA style writes the currency with its country. */
+const usdPrice = (usd: number) =>
+  new Intl.NumberFormat("en-CA", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(usd);
+
 const JA = {
   other:
     "vet402 からの追加費用はありません。カード発行会社の通貨換算その他の手数料と、インターネット接続の費用は、支払う人の負担です。",
@@ -48,7 +52,7 @@ const JA = {
   prepaidLead: (days: number) =>
     `月間枠を使ったあとに Billing で買える、任意の1回払いのパックです。各パックは、購入から ${days} 日で期限が切れる、決まった回数の API lookup を付与します。`,
   prepaidItem: (label: string, usd: number, credits: string, days: number) =>
-    `${label}（US$${usd}）: ${credits} 回の lookup。購入から ${days} 日有効`,
+    `${label}（${usdPrice(usd)}）: ${credits} 回の lookup。購入から ${days} 日有効`,
   prepaidTail:
     "前払いの lookup は、その口座の月間枠を使い切ったあとにだけ使います。期限を過ぎると繰り越さず、法律が返金を求める場合を除き、現金とは交換しません。",
   sellerPlan: (tiers: string, days: string) =>
@@ -81,14 +85,15 @@ const JA = {
     `支払い方法。Base（${chain}）の USDC を x402 で払います（支払う人が署名する EIP-3009 の認可を、CDP の x402 facilitator が settle する）。カードはありません。利用規約第17節の確認のあと、vet402 が署名済み認可を settle した時に支払いを受け取ります。`,
   priorityWhen: (hours: string) =>
     `提供時期: L0（掲載の 402 応答の無料の確認）は、有料の要求のあとの最初の毎時実行で動きます。L1（vet402 による実際の有料購入）は、L0 のあとの毎時実行で、有料の要求から ${hours} 時間まで試みます。`,
-  priorityRefund: (hours: string, days: string) =>
-    `返金: 利用規約第17節のとおりです。要求が expired（${hours} 時間以内に有料の L1 を試みなかった）または refused（支払いのあと掲載が目録から外れた、または vet402 が支払いを記録も確認もできなかった）で閉じたとき、vet402 の運営者が、有料の要求から ${days} 日以内に、支払った財布へ Base で同じ額の USDC を手で返します。done に達した要求は返金しません。`,
+  priorityRefundTail: (hours: string, days: string) =>
+    `のとおりです。要求が expired（${hours} 時間以内に有料の L1 を試みなかった）または refused（支払いのあと掲載が目録から外れた、または vet402 が支払いを記録も確認もできなかった）で閉じたとき、vet402 の運営者が、有料の要求から ${days} 日以内に、支払った財布へ Base で同じ額の USDC を手で返します。done に達した要求は返金しません。`,
   keylessPrice: (price: string, free: string) =>
     `価格: 1回の check あたり ${price} USDC。それが全額です。1つの IP から UTC の1日に /api/v1/check、/api/v1/decision、/api/v1/resources/{id}/decision へ出した最初の ${free} 回の無料のあと、それらの鍵なし呼び出しのそれぞれに、vet402 がその URL の判定を持っているときだけ求めます。判定の無い URL は無料の応答です。/check の頁と MCP の道具に有料の段はありません。vet402 はほかの料金を足しません。`,
   keylessWhenX402: "x402 では、その応答が判定を載せた 200 のときだけ支払いを受け取ります。",
   keylessWhenMpp:
     "MPP では呼び出しの前に USDC を送り、判定を返せなかった呼び出しの支払いは、返金の行のとおり、申し出により返金します。",
-  env: "API: 任意の HTTPS クライアント。ダッシュボード: JavaScript とクッキーを有効にした、主要なウェブブラウザの現行版（ログインに必須のクッキーが1つ。プライバシーポリシーを見てください）。",
+  env: "API: 任意の HTTPS クライアント。ダッシュボード: JavaScript とクッキーを有効にした、主要なウェブブラウザの現行版（ログインに必須のクッキーが1つ。",
+  envTail: "を見てください）。",
   paidBaseNone: "有料の seller check と有料の seller search は、いま Base では支払いを受けません。",
   paidSolanaBaseNull:
     "/api/v1/paid/check の有料 seller check は、MPP で Solana の USDC で払えます。RWA facts record は Base の USDC です。",
@@ -113,7 +118,7 @@ const LABELS = {
     contact: "Contact",
     contactSuffix: "(email)",
     price: "Price",
-    perMonth: (name: string, usd: number, limit: string) => `${name}: US$${usd} per month (${limit} lookups a month)`,
+    perMonth: (name: string, usd: number, limit: string) => `${name}: ${usdPrice(usd)} per month (${limit} lookups a month)`,
     other: "Other charges",
     payMethod: "Payment method",
     whenPay: "When you pay",
@@ -134,7 +139,7 @@ const LABELS = {
     contact: "連絡先",
     contactSuffix: "（メール）",
     price: "販売価格",
-    perMonth: (name: string, usd: number, limit: string) => `${name}: 月額 US$${usd}（月 ${limit} 回の API lookup）`,
+    perMonth: (name: string, usd: number, limit: string) => `${name}: 月額 ${usdPrice(usd)}（月 ${limit} 回の API lookup）`,
     other: "その他の費用",
     payMethod: "支払い方法",
     whenPay: "支払い時期",
@@ -301,7 +306,7 @@ export function CommercialTransactionsDisclosure(props: {
           <dd className="mt-1">
             {isJa
               ? JA.payMethod
-              : "Payment through Stripe Checkout (payment card, and any other method Stripe offers on that page). We do not see or store card numbers."}
+              : "Payment through Stripe Checkout (payment card, and any other method Stripe offers on that page). vet402 does not see or store card numbers."}
           </dd>
         </div>
         <div>
@@ -581,7 +586,13 @@ export function CommercialTransactionsDisclosure(props: {
             </p>
             <p>
               {isJa ? (
-                <strong>{JA.priorityRefund(PRIORITY_HOURS, PRIORITY_REFUND_DAYS)}</strong>
+                <strong>
+                  返金:{" "}
+                  <a className="doc-link" href="/legal/terms#priority-re-measure">
+                    利用規約第17節
+                  </a>
+                  {JA.priorityRefundTail(PRIORITY_HOURS, PRIORITY_REFUND_DAYS)}
+                </strong>
               ) : (
                 <>
                   <strong>Refunds:</strong> As in{" "}
@@ -636,7 +647,13 @@ export function CommercialTransactionsDisclosure(props: {
           <dt className="text-brand-deep">{L.env}</dt>
           <dd className="mt-1">
             {isJa ? (
-              JA.env
+              <>
+                {JA.env}
+                <a className="doc-link" href="/legal/privacy">
+                  プライバシーポリシー
+                </a>
+                {JA.envTail}
+              </>
             ) : (
               <>
                 API: any HTTPS client. Dashboard: a current version of a major web browser with JavaScript and cookies enabled (one strictly necessary login cookie; see the{" "}

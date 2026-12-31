@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import "next/dist/server/node-environment-baseline";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BILLING_PLANS, PREPAID_PACKS } from "@/lib/billing/plans";
 import { OPERATOR_IS_REGISTERED } from "@/lib/operator";
@@ -239,7 +240,7 @@ test("false のとき /ja/legal/notice は notFound", async () => {
 });
 
 test("登記前: /legal/notice・/legal/terms・/llms-full.txt に会社名と移行の文は出ない", async () => {
-  const draw = async (route: string, page: () => Promise<React.ReactElement> | React.ReactElement) =>
+  const draw = async (route: string, page: () => Promise<ReactElement> | ReactElement) =>
     squash(renderToStaticMarkup(await workAsyncStorage.run({ forceStatic: true, route } as unknown as Parameters<typeof workAsyncStorage.run>[0], page)));
   const terms = await draw("/legal/terms", () => TermsPageContent());
   assert.ok(terms.includes(MAIN_TERMS_TAX.replaceAll("'", "&#x27;")));
@@ -305,4 +306,21 @@ test("登記後の日本語特商法頁が描画できる", async () => {
   assert.ok(html.includes("最終更新: 2026-12-31"));
   assert.ok(html.includes("表示された米ドル価格に消費税は含まれています。"));
   assert.equal(html.includes("日本の消費税はチェックアウトで上乗せしません"), false);
+});
+
+test("登記後に代表者だけ出す時、英語は英語の句点・日本語は日本語の句点でただし書きへ続く", () => {
+  const ctx: OperatorLegalContext = {
+    ...SAMPLE_REGISTERED_OPERATOR_CTX,
+    facts: { ...SAMPLE_REGISTERED_OPERATOR_CTX.facts!, representative: "Yamada Taro", address: null, phone: null },
+  };
+  const en = squash(renderToStaticMarkup(CommercialTransactionsDisclosure({ locale: "en", operatorCtx: ctx, prepaidEnabled: false, overageOffered: true, baseOverage: true, solanaOverage: false, rails: paidCheckRails() })));
+  const ja = squash(renderToStaticMarkup(CommercialTransactionsDisclosure({ locale: "ja", operatorCtx: ctx, prepaidEnabled: false, overageOffered: true, baseOverage: true, solanaOverage: false, rails: paidCheckRails() })));
+  assert.ok(en.includes("Yamada Taro. Any item not listed here is provided without delay"));
+  assert.ok(ja.includes("Yamada Taro。ここに無い項目は、請求があれば遅滞なく示します"));
+});
+
+test("日本語の特商法にも、英語と同じプライバシーポリシーと利用規約第17節へのリンクがある", () => {
+  const ja = squash(renderToStaticMarkup(CommercialTransactionsDisclosure({ locale: "ja", operatorCtx: SAMPLE_REGISTERED_OPERATOR_CTX, prepaidEnabled: false, overageOffered: true, baseOverage: true, solanaOverage: false, rails: paidCheckRails() })));
+  assert.match(ja, /<a class="doc-link" href="\/legal\/privacy">プライバシーポリシー<\/a>を見てください）。/);
+  assert.match(ja, /返金: <a class="doc-link" href="\/legal\/terms#priority-re-measure">利用規約第17節<\/a>のとおりです。/);
 });

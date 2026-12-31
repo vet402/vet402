@@ -17,6 +17,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CommercialTransactionsDisclosure } from "@/components/legal/CommercialTransactionsDisclosure";
+import { paidCheckRails } from "@/lib/paid-check/config";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { LEGAL_PRIVACY_DISPLAY, LEGAL_PRIVACY_LAST_MODIFIED, LEGAL_REVISION_DAY } from "@/lib/legal/document-dates";
 
@@ -40,25 +43,26 @@ function noticeDisclosureCorpus(): string {
 
 test("notice: carries the Specified Commercial Transactions disclosure and no longer says it does not apply", () => {
   const notice = noticeDisclosureCorpus();
-  const disclosure = read(DISCLOSURE_SRC);
   assert.match(notice, /Disclosure under Japan's Act on Specified Commercial Transactions/);
   assert.match(notice, /id="commercial-transactions"/);
   assert.match(notice, /proviso to Article 11 of the Act/);
   assert.doesNotMatch(notice, /do not currently apply/);
   assert.doesNotMatch(notice, /good faith/);
-  for (const row of [
-    'seller: "Seller"',
-    'contact: "Contact"',
-    'price: "Price"',
-    'other: "Other charges"',
-    'payMethod: "Payment method"',
-    'whenPay: "When you pay"',
-    'whenProvided: "When the service is provided"',
-    'cancel: "Cancellation"',
-    'refunds: "Refunds"',
-    'env: "Operating environment"',
+  // 見出しは描画した英語の HTML で見る（定数があるだけでは、頁に出たことにならない）。
+  const html = renderToStaticMarkup(CommercialTransactionsDisclosure({ locale: "en", prepaidEnabled: false, overageOffered: true, baseOverage: true, solanaOverage: false, rails: paidCheckRails() }));
+  for (const label of [
+    "Seller",
+    "Contact",
+    "Price",
+    "Other charges",
+    "Payment method",
+    "When you pay",
+    "When the service is provided",
+    "Cancellation",
+    "Refunds",
+    "Operating environment",
   ]) {
-    assert.match(disclosure, new RegExp(row.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `disclosure row missing: ${row}`);
+    assert.ok(html.includes(`>${label}</dt>`), `disclosure row missing: ${label}`);
   }
   // 価格は BILLING_PLANS から描画する（手書きの数字を置かない）。
   assert.match(notice, /BILLING_PLANS\[id\]/);
