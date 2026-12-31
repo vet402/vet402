@@ -458,7 +458,9 @@ test("declaredSchemaSql uses uuid[] on endpoint ids", () => {
 
 test("openapi documents call and max_usd on GET /api/v1/find", () => {
   const yaml = readFileSync("docs/openapi.yaml", "utf8");
-  const slice = yaml.slice(yaml.indexOf("  /api/v1/find:"), yaml.indexOf("  /api/v1/paid/find:"));
+  const doc = yaml.slice(yaml.indexOf("\n    FindDocument:\n"), yaml.indexOf("\n    RwaFactsDocument:\n"));
+  assert.ok(doc.length > 0, "FindDocument is before RwaFactsDocument in components");
+  const slice = yaml.slice(yaml.indexOf("  /api/v1/find:"), yaml.indexOf("  /api/v1/paid/find:")) + doc;
   assert.match(slice, /name: call/);
   assert.match(slice, /plain_get/);
   assert.match(slice, /name: max_usd/);
