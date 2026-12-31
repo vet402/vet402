@@ -66,6 +66,10 @@ test("page, Markdown and JSON carry the same numbers", () => {
   const api = deliveryResultsApiBody(record);
   assert.equal(api.paid_attempts, 5094);
   assert.equal(api.delivered, 4054);
+  // 再配布してよい条件と出典の書き方を、公開の JSON が自分で言う。
+  assert.equal(api.license, "CC-BY-4.0");
+  assert.equal(api.license_url, "https://creativecommons.org/licenses/by/4.0/");
+  assert.equal(api.cite, "vet402, https://vet402.com/delivery/results");
   assert.equal(api.delivery_rate_pct, deliveredRates({ attempts: 5094, delivered: 4054, inconclusive: 0, awaitingReread: 0, settledResultUnseen: 0 }).deliveredOfAttemptsPct);
   assert.equal(api.hosts.length, 2);
   assert.equal(api.hosts[0]!.host, "high.example");

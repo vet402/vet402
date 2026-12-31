@@ -114,6 +114,7 @@ const CONSOLE_CALL_RE = /\bconsole\s*\.\s*(?:error|warn|log|info|debug|trace)\s*
 const CONSOLE_SAMPLE_FILES: Record<string, number> = {
   "src/components/docs/ApiDocsRest.tsx": 6,
   "src/lib/docs/langchain-page-text.ts": 2,
+  "src/lib/docs/bazaar-page-text.ts": 2,
   "src/lib/front-door/sdk-program-page.ts": 1,
 };
 

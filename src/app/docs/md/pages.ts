@@ -6,6 +6,7 @@
 import type { ReactNode } from "react";
 import AfterPaymentPage from "@/app/docs/after-payment/page";
 import CatalogsPage from "@/app/docs/catalogs/page";
+import BazaarDocsPage from "@/app/docs/bazaar/page";
 import LangchainDocsPage from "@/app/docs/langchain/page";
 import McpDocsPage from "@/app/docs/mcp/page";
 import GetFoundDocsPage from "@/app/docs/get-found/page";
@@ -29,6 +30,7 @@ const PAGES: Record<Exclude<DocsMdPage, "api" | "sdk" | "sdk-program" | "python"
   mcp: McpDocsPage,
   "safe-pay": SafePayDocsPage,
   langchain: LangchainDocsPage,
+  bazaar: BazaarDocsPage,
   receipts: ReceiptsDocsPage,
   "after-payment": AfterPaymentPage,
   catalogs: CatalogsPage,

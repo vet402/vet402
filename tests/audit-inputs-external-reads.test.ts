@@ -49,6 +49,7 @@ const EXEMPT_FETCH: Readonly<Record<string, string>> = {
   "src/lib/chain/routescan.ts": "相手: Routescan API。",
   "src/lib/connect/snippets.ts": "ドキュメント用サンプル文字列（実行しない）。",
   "src/lib/docs/langchain-page-text.ts": "ドキュメント用サンプル文字列（サーバーでは実行しない。本文の上限は safePay の maxResponseBytes）。",
+  "src/lib/docs/bazaar-page-text.ts": "ドキュメント用サンプル文字列（サーバーでは実行しない。discovery の例示 JSON）。",
   "src/lib/docs/safe-pay-page-text.ts": "相手: Circle 公開ドキュメント。",
   "src/lib/find/find-handler.ts": "相手: vet402 自サービス（badQuery 再読）。",
   "src/lib/front-door/python-page.ts": "ドキュメント用サンプル文字列（サーバーでは実行しない）。",
