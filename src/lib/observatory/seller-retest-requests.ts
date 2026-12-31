@@ -2078,6 +2078,21 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-31",
     amountUnits: "2000",
   },
+  // 受取先が12月に替わった掲載を、今の受取先で1回だけ買い直す（Base・0.002 USDC・オーナー承認 2027-01-01）。
+  // 新しい受取先が自分の物だと、売り手がメールで答えた。402 は同じ日に未払いで読んだ。本文は 402 の宣言の例のまま。
+  {
+    id: "boternity-2027-01-01-x402-ping",
+    requestedBy: "vet402",
+    requestedOn: "2027-01-01",
+    sellerDomain: "boternity.com",
+    url: "https://boternity.com/agent-services/x402-ping",
+    method: "POST",
+    body: '{"echo":"integration test 42"}',
+    network: BASE_CAIP2,
+    payTo: "0xC38df5C342281de85120d97df5eB1FD6F0233B9a",
+    expiresOn: "2027-02-01",
+    amountUnits: "2000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */
