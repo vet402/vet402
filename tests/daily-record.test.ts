@@ -624,6 +624,28 @@ test("verifyAll: head が null で日次署名欠如のとき retry にならず
   assert.ok(okRetry.lines.some((l) => l.startsWith("retry ")));
 });
 
+test("verifyAll: 一覧にこの日の行がまだ無く日次署名が正しければ retry、署名か文か封印が違えば mismatch", async () => {
+  requireMldsa();
+  const mldsa = testMldsaKey();
+  const w = sealedWorld(DAY, true);
+  const good = dailyDoc(DAY, w.root, w.tree, true, mldsa.pinned, mldsa.privateDerB64);
+  const anchors: DayHead[] = [{ day: "2026-12-09", rootHash: PREV, prevRoot: null, anchoredTx: null }];
+  const go = (dailySignature: typeof good) =>
+    verifyHarness({ bundle: w.bundle, payload: w.payload, head: null, pinnedEd: w.pinnedEd, dailyKeys: [mldsa.pinned], dailySignature, anchors });
+  const ok = await go(good);
+  assert.ok(ok.lines.some((l) => l.startsWith("retry ")), ok.lines.join("\n"));
+  assert.ok(!/^ok /.test(ok.verdict));
+  assert.ok(ok.lines.some((l) => l.startsWith("PASS daily_record_message ") && l.includes("no row for this day yet")));
+
+  const flipped = (good.signature[0] === "A" ? "B" : "A") + good.signature.slice(1);
+  const otherRoot = dailyDoc(DAY, "5".repeat(64), w.tree, true, mldsa.pinned, mldsa.privateDerB64); // 鍵は本物、root が封印と違う
+  for (const bad of [{ ...good, signature: flipped }, otherRoot]) {
+    const r = await go(bad);
+    assert.equal(r.verdict, "mismatch");
+    assert.ok(!r.lines.some((l) => l.startsWith("retry ")));
+  }
+});
+
 test("run: daily_signature_url を開かず base の signature だけ。503 は error、404 は mismatch", async () => {
   requireMldsa();
   const mldsa = testMldsaKey();

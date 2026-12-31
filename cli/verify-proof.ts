@@ -252,6 +252,8 @@ export function verifyDailyRecordChecks(input: {
   /** 封印したバイト列にある merkle-root の行の数（vet402 の答えの merkle_root_in_payload を信じない） */
   rootLineCount: number;
   rebuiltMerkle: string | null;
+  /** 封印したバイト列。一覧にこの日の行がまだ無い時（head が null）、日の root をここから作り直す。 */
+  dayPayload?: string;
 }): Check[] {
   const checks: Check[] = [];
   const add = (name: string, pass: boolean, detail: string) => checks.push({ name, pass, detail });
@@ -276,7 +278,14 @@ export function verifyDailyRecordChecks(input: {
   } catch {
     parsed = null;
   }
-  const head = input.head;
+  // 封印の直後は一覧にこの日の行がまだ無い。その間は、署名された文の prev_root と封印したバイト列から root を作り直して比べる。
+  // 一覧との照合は済んでいないので、verifyAll は day_root の失敗のまま retry を返す（ok にはならない）。
+  const signedPrev = parsed?.prev_root;
+  const head: Pick<DayHead, "day" | "rootHash" | "prevRoot"> | null =
+    input.head ??
+    (input.dayPayload !== undefined && (signedPrev === null || (typeof signedPrev === "string" && HEX64.test(signedPrev)))
+      ? { day: input.bundle.day, rootHash: dayRootOf(signedPrev, input.dayPayload), prevRoot: signedPrev }
+      : null);
   const merkleInPayload = input.rootLineCount > 0;
   const expectedMerkle = input.rebuiltMerkle;
   const expectedLeaf = input.receiptLineCount;
@@ -294,7 +303,11 @@ export function verifyDailyRecordChecks(input: {
   add(
     "daily_record_message",
     messageOk,
-    messageOk ? "message fields match the day payload and anchor head" : "daily record message does not match recomputed values",
+    messageOk
+      ? input.head
+        ? "message fields match the day payload and anchor head"
+        : "message fields match the day payload; the anchor list has no row for this day yet"
+      : "daily record message does not match recomputed values",
   );
   const expectedMessage =
     head && messageOk
@@ -1036,6 +1049,7 @@ export async function verifyAll(input: {
       receiptLineCount: receiptLines.length,
       rootLineCount: payloadLines.filter((l) => l.startsWith(ROOT_LINE)).length,
       rebuiltMerkle: rebuilt,
+      dayPayload: input.dayPayload,
     });
     for (const c of dailyChecks) lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
     dailyFailed = dailyChecks.some((c) => !c.pass);

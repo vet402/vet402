@@ -366,6 +366,7 @@ export type DailyRecordPublicKey = {
   valid_until: string | null;
 };
 
+/** 使い終えた日次署名の公開鍵。well-known はこれを消さずに返す。今の鍵は env。 */
 export const HISTORICAL_DAILY_RECORD_KEYS: readonly DailyRecordPublicKey[] = [];
 
 export function getDailyRecordPublicKeys(): DailyRecordPublicKey[] {
