@@ -11426,6 +11426,180 @@
         ]
       }
     },
+    "/api/v1/delivery/results.json": {
+      "get": {
+        "description": "Key-less JSON summary of how often vet402 received content after paying x402 seller\nhosts. The window is the 30 UTC days ending at the most recent Monday 00:00 UTC\n(start inclusive, end exclusive), so the figures advance once a week. Hosts with\nfewer than 20 paid attempts in the window are summarized but not named in the table.\nHosts with 20 or more attempts and a rate under 80% are counted but not named, because\nvet402 is still checking whether its own request caused the low rate.\nSame population and delivery rules as GET /api/v1/observatory/state and the delivery\nfeed. 30 requests per minute per IP. Page mirror at /delivery/results.\n",
+        "operationId": "getDeliveryResults",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "below_threshold_note": {
+                      "type": "string"
+                    },
+                    "delivered": {
+                      "type": "integer"
+                    },
+                    "delivery_rate_pct": {
+                      "nullable": true,
+                      "type": "number"
+                    },
+                    "hosts": {
+                      "items": {
+                        "properties": {
+                          "chains": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "delivered": {
+                            "type": "integer"
+                          },
+                          "delivery_rate_pct": {
+                            "nullable": true,
+                            "type": "number"
+                          },
+                          "host": {
+                            "type": "string"
+                          },
+                          "paid_attempts": {
+                            "type": "integer"
+                          },
+                          "record_url": {
+                            "format": "uri",
+                            "type": "string"
+                          },
+                          "result_unseen": {
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "host",
+                          "paid_attempts",
+                          "result_unseen",
+                          "delivered",
+                          "delivery_rate_pct",
+                          "chains",
+                          "record_url"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "hosts_below_named_rate": {
+                      "properties": {
+                        "delivered": {
+                          "type": "integer"
+                        },
+                        "host_count": {
+                          "type": "integer"
+                        },
+                        "paid_attempts": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "host_count",
+                        "paid_attempts",
+                        "delivered"
+                      ],
+                      "type": "object"
+                    },
+                    "hosts_below_threshold": {
+                      "properties": {
+                        "delivered": {
+                          "type": "integer"
+                        },
+                        "host_count": {
+                          "type": "integer"
+                        },
+                        "paid_attempts": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "host_count",
+                        "paid_attempts",
+                        "delivered"
+                      ],
+                      "type": "object"
+                    },
+                    "hosts_not_named_reason": {
+                      "type": "string"
+                    },
+                    "lead": {
+                      "type": "string"
+                    },
+                    "named_min_rate_pct": {
+                      "type": "integer"
+                    },
+                    "paid_attempts": {
+                      "type": "integer"
+                    },
+                    "period_end": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "period_start": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "rate_formula": {
+                      "type": "string"
+                    },
+                    "result_unseen": {
+                      "description": "Purchases whose answer vet402 could not see. Left out of the rate.",
+                      "type": "integer"
+                    },
+                    "retrieved_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "seller_host_count": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "lead",
+                    "retrieved_at",
+                    "rate_formula",
+                    "period_start",
+                    "period_end",
+                    "paid_attempts",
+                    "result_unseen",
+                    "delivered",
+                    "delivery_rate_pct",
+                    "seller_host_count",
+                    "hosts",
+                    "hosts_below_threshold",
+                    "named_min_rate_pct",
+                    "hosts_below_named_rate",
+                    "hosts_not_named_reason",
+                    "below_threshold_note"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Delivery results envelope"
+          },
+          "429": {
+            "description": "rate_limited"
+          },
+          "503": {
+            "description": "observatory_unavailable or temporarily_unavailable"
+          }
+        },
+        "security": [],
+        "summary": "Delivery results by seller host for a fixed 30-day window (JSON)",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/delivery/sellers.json": {
       "get": {
         "description": "Key-less JSON feed of active listings with at least one signed purchase attempt in\nthe last 30 days. One row per URL, method and chain vet402 paid on in the window.\nRows sort by url, method and network ascending. Up to 2,000 rows per page; use\nnext_cursor to continue. License CC-BY-4.0 (`x-vet402-license`, `Link` rel=license\nand rel=describedby). Filters: `network` (chain id vet402 recognizes; keeps rows whose\n`network` is that paid chain), `min_delivered` (0 to 100000), `listed_in` (`bazaar`, `circle`, `mpp`,\n`operator`) and `cursor`. Besides the catalogs it reads, vet402 also measures a short\nchecked-in list of sellers it adds itself (src/lib/observatory/operator-listings.ts in the\nvet402 repository, `listed_in` `operator`); each entry names its reason and date, and\nsellers cannot pay or ask to be added.\nAny other query returns 400. 30 requests per minute per IP. Process cache 300 seconds.\nCDN `Cache-Control`: `public, s-maxage=300, stale-while-revalidate=600`.\n`last_delivered_tx_30d` on a row can name a purchase copied from the public delivery\nledger. `GET /api/v1/observatory/delivery.csv` leaves those purchases out, so a\ntransaction shown here can be missing there.\n",
@@ -24601,7 +24775,7 @@
     },
     "/discovery/resources": {
       "get": {
-        "description": "x402 Bazaar-compatible resource list. Rows use the same eligibility as\n`GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then\nmapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as\n`GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`\n(1 to 100, default 100; values above 100 are clamped to 100) and `offset`. Key-less.\nSame per-IP rate limit as the delivery feed (30 per minute). Unknown query names are ignored (`ignored_query`).\nEntries follow a catalog snapshot: read each seller's live 402 before you pay.\n`pagination.total` counts listings after query filters and before BLOCK verdicts are\napplied. BLOCK rows are dropped from `items` only. `pagination.limit` is the clamped\nrequest limit, except when the JSON body would exceed 2 MiB: trailing listings are\nomitted and `pagination.limit` becomes the number of column entries consumed, through\nthe last returned entry. Advance `offset` by the response `pagination.limit`. That\nwalk does not overlap and does not skip. Advancing by a `limit` you sent that is\ngreater than `pagination.limit` (for example 1000) skips listings. If you advance\n`offset` by the number of returned `items` (AgentKit `fetchAllDiscoveryResources`),\nyou may see the same listing at the start of the next page once for each BLOCK that\nwas omitted. A page whose listings are all BLOCK returns 200 with `items: []`, and a\nclient that stops on an empty page stops there. When the body is shortened for size,\n`partialResults` is true. One listing that alone exceeds 2 MiB returns 503\n`response_too_large`.\n",
+        "description": "x402 Bazaar-compatible resource list. Rows use the same eligibility as\n`GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then\nmapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as\n`GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`\nand `offset`. When precomputed verdicts are fresh (see `verdicts_as_of`), `limit` is 1\nto 1000 (default 100). Without them, `limit` is 1 to 100 (default 100; values above\n100 clamp). Key-less. Same per-IP rate limit as the delivery feed (30 per minute).\nUnknown query names are ignored (`ignored_query`). Entries follow a catalog snapshot:\nread each seller's live 402 before you pay.\n`metadata.description` repeats `description`, because AgentKit 0.10.4 reads it there.\nWhen `verdicts_as_of` is present, BLOCK listings and listings not yet in the precomputed\nverdict set are removed before filters and pagination, so `pagination.total` matches\nrows you can walk without gaps (except the last page may be short). `extensions.vet402.recommendation`\ncomes from those verdicts. With a `network` query filter, BLOCK rows are still removed\nbut `recommendation` is omitted (verdicts are for the whole listing, not one chain).\nWithout `verdicts_as_of`, behavior matches the previous release: `pagination.total`\ncounts listings after query filters and before BLOCK verdicts are applied. BLOCK rows are\ndropped from `items` only, which can make AgentKit-style paging (`offset += items.length`)\nstop early or repeat rows. `pagination.limit` is the clamped request limit, except when\nthe JSON body would exceed 4 MB: trailing listings are omitted and\n`pagination.limit` becomes the number of column entries consumed, through the last\nreturned entry. Advance `offset` by the response `pagination.limit` to walk without\noverlap. When the body is shortened for size, `partialResults` is true. One listing that\nalone exceeds 4 MB returns 503 `response_too_large`.\n",
         "operationId": "bazaarDiscoveryListResources",
         "parameters": [
           {
@@ -24643,6 +24817,7 @@
             "in": "query",
             "name": "limit",
             "schema": {
+              "maximum": 1000,
               "minimum": 1,
               "type": "integer"
             }
@@ -24658,13 +24833,13 @@
         ],
         "responses": {
           "200": {
-            "description": "DiscoveryResourcesResponse"
+            "description": "DiscoveryResourcesResponse (optional `verdicts_as_of` ISO timestamp when precomputed verdicts are used)"
           },
           "400": {
             "description": "invalid_query or invalid_network"
           },
           "503": {
-            "description": "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 2 MiB."
+            "description": "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 4 MB."
           }
         },
         "security": [],

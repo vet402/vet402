@@ -109,7 +109,7 @@ if (!TEST_DB) {
     assert.equal(body.items[0]?.resource, "https://full-rate.disc-elig.test/v1/x");
   });
 
-  test("GET /discovery/resources clamps limit=1000 to 100 and never lets a shared cache keep the answer", async () => {
+  test("GET /discovery/resources without fresh precomputed verdicts clamps limit=1000 to 100 and never caches the answer", async () => {
     const res = await GET(new NextRequest("http://localhost/discovery/resources?limit=1000&pay_network=nope"));
     const body = await res.json();
     assert.equal(res.status, 200, JSON.stringify(body));

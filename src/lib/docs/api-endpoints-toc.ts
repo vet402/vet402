@@ -60,6 +60,7 @@ export const API_ENDPOINT_TOC: readonly ApiEndpointTocItem[] = [
   { method: "GET", path: "/api/v1/kys?host=shop.example" },
   { method: "GET", path: "/api/v1/judgments/:file" },
   { method: "GET", path: "/api/v1/delivery/sellers.json" },
+  { method: "GET", path: "/api/v1/delivery/results.json" },
   { method: "GET", path: "/api/v1/policy/pay-permissions.yml" },
   { method: "GET", path: "/api/v1/policy/intent.json" },
   { method: "GET", path: "/api/v1/delivery/by-resource?url=" },

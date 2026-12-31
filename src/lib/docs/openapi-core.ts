@@ -198,7 +198,7 @@ export function coreOpenApi(spec: Json): Json {
     info: {
       title: "vet402 core API",
       version: (spec.info as Json).version,
-      description: `Seven routes: check a seller before paying, compare its 402, find a seller, check a payment after paying. A failure at any status has the body Error. ${freeRangeSentence()} The full file with every public route is ${SITE_URL}/openapi.json (about 140,000 tokens) and ${SITE_URL}/openapi.yaml (about 190,000 tokens).`,
+      description: `Seven routes: check a seller before paying, compare its 402, find a seller, check a payment after paying. A failure at any status has the body Error. ${freeRangeSentence()} The full file with every public route is ${SITE_URL}/openapi.json (about 155,000 tokens) and ${SITE_URL}/openapi.yaml (about 210,000 tokens).`,
     },
     servers: [{ url: SITE_URL }],
     paths: Object.fromEntries(Object.entries(CORE_ROUTES).map(([path, { method }]) => [path, { [method]: coreOperation(spec, path) }])),
