@@ -1,11 +1,11 @@
-# feed-ready (2026-12-31)
+## 2026-12-31 配達データの頁を、CSV の書き出しと別に出す
 
 ## 何を
 
-- `GET /api/v1/observatory/delivery-feed` から全体1本の export スロットを外し、`statement_timeout`（30s）と IP 30回/分で DB を守る。
+- `GET /api/v1/observatory/delivery-feed` から全体1本の export スロットを外し、`statement_timeout`（10秒）と IP 30回/分で DB を守る。
 - 応答に `next_url`（完全 URL、`limit`・`delivery` 継承）を追加。`next` は維持。
 - 余分なクエリ名の案内: `cursor` / `page_token` / `starting_after` / `next` → `after`、`page_size` / `per_page` → `limit`（`guess` on route）。
-- OpenAPI・`api-endpoints-data`・試験を同期。`info.contact.email`・`info.x-guidance`・操作ごとの `security`・paid 系の `x-payment-info.protocols` と 200 schema。
+- OpenAPI・`api-endpoints-data`・試験を同期。`info.contact.email`・`info.x-guidance`・操作ごとの `security`と、paid/check・paid/find の 200 の schema。
 
 ## acquireExportSlot の分け方
 
@@ -19,7 +19,3 @@
 
 - `tests/delivery-feed-query.test.ts` — `cursor` → `did_you_mean: after`、`next_url` 組み立て
 - `tests/delivery-feed.pg.test.ts` — export 枠占有中も 200、`next_url` で3頁以上
-
-## x402scan
-
-ローカルで `data/listings/openapi.json` を HTTP 配信し `@agentcash/discovery` の L2 を確認すること（`agc2` 道具）。目標: `L2_ROUTE_COUNT_HIGH` のみ。

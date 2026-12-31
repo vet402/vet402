@@ -25,7 +25,7 @@ export const DELIVERY_FEED_WINDOW_DAYS = 366;
 export const DELIVERY_FEED_DEFAULT_LIMIT = 500;
 export const DELIVERY_FEED_MAX_LIMIT = 1000;
 /** Per-query cap while paging (export CSV uses the global export slot instead). */
-export const DELIVERY_FEED_STATEMENT_TIMEOUT_MS = 30_000;
+export const DELIVERY_FEED_STATEMENT_TIMEOUT_MS = 10_000;
 
 export { DELIVERY_CSV_COLUMN_NOTES as DELIVERY_FEED_DEFINITIONS };
 

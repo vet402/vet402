@@ -1678,7 +1678,7 @@ paths:
 
         The response body has `items` (objects whose keys are the delivery.csv
         column names), `next`, `next_url` (or null), `retrievedAt`, `definitions`, and
-        `license` (`CC-BY-4.0`). IP-throttled to 30/min. JSON pages use a statement timeout, not the CSV export slot.
+        `license` (`CC-BY-4.0`). IP-throttled to 30/min. The JSON pages run apart from the one-at-a-time CSV exports.
         Definitions:
         `https://vet402.com/observatory/methodology#delivery-values`.
       security: []
@@ -1708,7 +1708,7 @@ paths:
         "429":
           description: Rate limited
         "503":
-          description: Observatory store unavailable or the page query hit the statement timeout.
+          description: Observatory store unavailable. Try again.
 
   /api/v1/observatory/l0/export.csv:
     get:
@@ -2023,6 +2023,9 @@ paths:
                   - hosts_below_named_rate
                   - hosts_not_named_reason
                   - below_threshold_note
+                  - license
+                  - license_url
+                  - cite
                 properties:
                   lead: { type: string }
                   retrieved_at: { type: string, format: date-time }
@@ -2064,6 +2067,9 @@ paths:
                       delivered: { type: integer }
                   hosts_not_named_reason: { type: string }
                   below_threshold_note: { type: string }
+                  license: { type: string, example: "CC-BY-4.0" }
+                  license_url: { type: string, format: uri }
+                  cite: { type: string, description: "The attribution to show when you reuse these figures." }
         "429":
           description: rate_limited
         "503":
@@ -3336,7 +3342,7 @@ paths:
         price: { mode: fixed, currency: USD, amount: "0.002" }
         protocols:
           - x402: {}
-          - mpp: {}
+          - mpp: { method: solana, intent: charge, currency: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" }
       parameters:
         - in: query
           name: url
@@ -7502,6 +7508,10 @@ paths:
         are not accepted. An EOA with an EIP-7702 delegation can pay when its own
         key signs and the delegate contract accepts that signature.
       security: []
+      x-payment-info:
+        price: { mode: fixed, currency: USD, amount: "0.01" }
+        protocols:
+          - x402: {}
       parameters:
         - in: path
           name: address
@@ -11069,6 +11079,10 @@ paths:
       tags: [Watchlist]
       summary: Buy 30 days of Pro with one USDC payment and no API key
       security: []
+      x-payment-info:
+        price: { mode: fixed, currency: USD, amount: "49" }
+        protocols:
+          - x402: {}
       description: |
         No API key. No `PAYMENT-SIGNATURE` returns 402. Terms are x402 v2,
         scheme `exact`, network `eip155:8453`, asset USDC
@@ -11221,6 +11235,10 @@ paths:
       tags: [Watchlist]
       summary: Buy 30 days of the seller plan for one proven host
       security: []
+      x-payment-info:
+        price: { mode: dynamic, currency: USD, min: "29", max: "299" }
+        protocols:
+          - x402: {}
       description: |
         No API key. vet402 sets the price for 30 days from Base USDC paid to
         the host in the last 30 days. Under 500 USD the amount is `29000000`.

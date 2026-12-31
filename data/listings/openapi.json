@@ -9763,7 +9763,19 @@
         "summary": "Buy 30 days of Pro with one USDC payment and no API key",
         "tags": [
           "Watchlist"
-        ]
+        ],
+        "x-payment-info": {
+          "price": {
+            "amount": "49",
+            "currency": "USD",
+            "mode": "fixed"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        }
       }
     },
     "/api/v1/billing/pro/keyless/recover": {
@@ -9940,7 +9952,20 @@
         "summary": "Buy 30 days of the seller plan for one proven host",
         "tags": [
           "Watchlist"
-        ]
+        ],
+        "x-payment-info": {
+          "price": {
+            "currency": "USD",
+            "max": "299",
+            "min": "29",
+            "mode": "dynamic"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        }
       }
     },
     "/api/v1/billing/seller-plan/proof": {
@@ -11456,6 +11481,10 @@
                     "below_threshold_note": {
                       "type": "string"
                     },
+                    "cite": {
+                      "description": "The attribution to show when you reuse these figures.",
+                      "type": "string"
+                    },
                     "delivered": {
                       "type": "integer"
                     },
@@ -11550,6 +11579,14 @@
                     "lead": {
                       "type": "string"
                     },
+                    "license": {
+                      "example": "CC-BY-4.0",
+                      "type": "string"
+                    },
+                    "license_url": {
+                      "format": "uri",
+                      "type": "string"
+                    },
                     "named_min_rate_pct": {
                       "type": "integer"
                     },
@@ -11595,7 +11632,10 @@
                     "named_min_rate_pct",
                     "hosts_below_named_rate",
                     "hosts_not_named_reason",
-                    "below_threshold_note"
+                    "below_threshold_note",
+                    "license",
+                    "license_url",
+                    "cite"
                   ],
                   "type": "object"
                 }
@@ -15194,7 +15234,7 @@
     },
     "/api/v1/observatory/delivery-feed": {
       "get": {
-        "description": "The same population and column meanings as\n`/api/v1/observatory/delivery.csv`, in JSON pages for diff polling.\nEvery row is `settled`. The rolling window is the last 366 days. The\nwindow is fixed: there is no `days` query. Rows are read in\n`attempted_at` ascending order with `purchase_id` as a tie-breaker.\n\nQuery `after` is an opaque cursor from the prior page `next` or `next_url` field. It\nencodes the stored `attempted_at` time with microsecond precision and\nthe row `purchase_id`. When `after` points before the window start,\nvet402 answers from the window start and sets `windowStart` in the\nbody. `limit` is a decimal integer from 1 to 1000, default 500.\n`delivery` is an optional comma-separated list of `delivered`,\n`no_body_observed`, and `not_established`. When omitted, all three are\nreturned. Any other query parameter, or a duplicate name, is 400\n`invalid_query`. A bad cursor is 400 `invalid_after`. A bad `limit` is\n400 `invalid_limit`. A bad `delivery` list is 400 `invalid_delivery`.\n\nThe response body has `items` (objects whose keys are the delivery.csv\ncolumn names), `next`, `next_url` (or null), `retrievedAt`, `definitions`, and\n`license` (`CC-BY-4.0`). IP-throttled to 30/min. JSON pages use a statement timeout, not the CSV export slot.\nDefinitions:\n`https://vet402.com/observatory/methodology#delivery-values`.\n",
+        "description": "The same population and column meanings as\n`/api/v1/observatory/delivery.csv`, in JSON pages for diff polling.\nEvery row is `settled`. The rolling window is the last 366 days. The\nwindow is fixed: there is no `days` query. Rows are read in\n`attempted_at` ascending order with `purchase_id` as a tie-breaker.\n\nQuery `after` is an opaque cursor from the prior page `next` or `next_url` field. It\nencodes the stored `attempted_at` time with microsecond precision and\nthe row `purchase_id`. When `after` points before the window start,\nvet402 answers from the window start and sets `windowStart` in the\nbody. `limit` is a decimal integer from 1 to 1000, default 500.\n`delivery` is an optional comma-separated list of `delivered`,\n`no_body_observed`, and `not_established`. When omitted, all three are\nreturned. Any other query parameter, or a duplicate name, is 400\n`invalid_query`. A bad cursor is 400 `invalid_after`. A bad `limit` is\n400 `invalid_limit`. A bad `delivery` list is 400 `invalid_delivery`.\n\nThe response body has `items` (objects whose keys are the delivery.csv\ncolumn names), `next`, `next_url` (or null), `retrievedAt`, `definitions`, and\n`license` (`CC-BY-4.0`). IP-throttled to 30/min. The JSON pages run apart from the one-at-a-time CSV exports.\nDefinitions:\n`https://vet402.com/observatory/methodology#delivery-values`.\n",
         "operationId": "exportObservatoryDeliveryFeed",
         "parameters": [
           {
@@ -15246,7 +15286,7 @@
             "description": "Rate limited"
           },
           "503": {
-            "description": "Observatory store unavailable or the page query hit the statement timeout."
+            "description": "Observatory store unavailable. Try again."
           }
         },
         "security": [],
@@ -18056,7 +18096,11 @@
               "x402": {}
             },
             {
-              "mpp": {}
+              "mpp": {
+                "currency": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                "intent": "charge",
+                "method": "solana"
+              }
             }
           ]
         }
@@ -21608,7 +21652,19 @@
         "summary": "The same facts JSON, paid per call over x402 v2 in USDC on Base via CDP",
         "tags": [
           "RWA"
-        ]
+        ],
+        "x-payment-info": {
+          "price": {
+            "amount": "0.01",
+            "currency": "USD",
+            "mode": "fixed"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        }
       }
     },
     "/api/v1/rwa/paid/facts/{address}": {

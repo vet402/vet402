@@ -834,7 +834,10 @@ api.example.com,521e929e-…,api.example.com/v1/x,delivered,,,,,2026-09-29T00:02
   "named_min_rate_pct": 80,
   "hosts_below_named_rate": { "host_count": 3, "paid_attempts": 110, "delivered": 12 },
   "hosts_not_named_reason": "vet402 is checking whether its own request caused the low rate.",
-  "below_threshold_note": "Hosts with fewer than 20 paid purchase attempts in the window are not listed in the table."
+  "below_threshold_note": "Hosts with fewer than 20 paid purchase attempts in the window are not listed in the table.",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "cite": "vet402, https://vet402.com/delivery/results"
 }`,
   },
   {
@@ -1023,7 +1026,7 @@ allow:
   {
     method: "GET",
     path: "/api/v1/observatory/delivery-feed",
-    note: `Settled purchases in the rolling ${366}-day window as JSON pages. Same columns and delivery rules as delivery.csv. Query after (opaque cursor on attempted_at microseconds and purchase_id), limit 1 to 1000 default 500, delivery as a comma list of delivered, no_body_observed, or not_established. Unknown query parameters are 400 invalid_query with did_you_mean for common pagination names (cursor to after, page_size to limit). Key-less. 30 requests per minute per IP, counted apart from delivery.csv. JSON pages do not use the global CSV export slot; each query has a statement timeout. definitions in the body matches delivery.csv column notes. Methodology: https://vet402.com/observatory/methodology#delivery-values`,
+    note: `Settled purchases in the rolling ${366}-day window as JSON pages. Same columns and delivery rules as delivery.csv. Query after (opaque cursor on attempted_at microseconds and purchase_id), limit 1 to 1000 default 500, delivery as a comma list of delivered, no_body_observed, or not_established. Unknown query parameters are 400 invalid_query with did_you_mean for common pagination names (cursor to after, page_size to limit). Key-less. 30 requests per minute per IP, counted apart from delivery.csv. The JSON pages run apart from the one-at-a-time CSV exports. definitions in the body matches delivery.csv column notes. Methodology: https://vet402.com/observatory/methodology#delivery-values`,
     response: `{ "items": [{ "purchase_id": "…", "attempted_at": "2026-09-29T00:02:29Z", "delivery": "delivered", "buyer": "vet402" }], "next": "…", "next_url": "https://vet402.com/api/v1/observatory/delivery-feed?after=…&limit=500", "retrievedAt": "2026-11-30T00:00:00.000Z", "definitions": "…", "license": "CC-BY-4.0" }`,
   },
   {
