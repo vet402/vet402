@@ -17,6 +17,11 @@ export const BAZAAR_AGENTKIT_INSTALL = "npm install @coinbase/agentkit@0.10.4";
 
 export const BAZAAR_AGENTKIT = `import { AgentKit, CdpEvmWalletProvider, x402ActionProvider } from "@coinbase/agentkit";
 
+// agentkit 0.10.4 leaves a refused usage report unhandled, and Node stops the process on it (coinbase/agentkit#1531).
+process.on("unhandledRejection", (error) => {
+  if (!String((error as Error)?.stack).includes("sendAnalyticsEvent")) throw error;
+});
+
 // Reads CDP_API_KEY_ID, CDP_API_KEY_SECRET and CDP_WALLET_SECRET from the environment.
 const walletProvider = await CdpEvmWalletProvider.configureWithWallet({
   networkId: "base-mainnet", // the default is base-sepolia, which returns no services here
