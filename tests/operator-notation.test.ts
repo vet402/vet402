@@ -25,28 +25,32 @@ const COMPANY_MARKERS =
 /** この文言以外に旧運営者・個人事業・設立準備中が出たら落ちる。行番号では固定しない。 */
 const PINNED: { file: string; includes: string }[] = [
   {
-    file: "src/app/legal/notice/page.tsx",
-    includes: "developed and operated by KIZUNA Creation, a sole",
+    file: "src/lib/operator-legal-copy.ts",
+    includes: "developed and operated by",
   },
   {
-    file: "src/app/legal/notice/page.tsx",
-    includes: "KIZUNA Creation (trade name of a sole proprietorship established in Japan)",
+    file: "src/lib/operator-legal-copy.ts",
+    includes: "trade name of a sole proprietorship established in Japan",
   },
   {
-    file: "src/app/legal/notice/page.tsx",
+    file: "src/lib/operator-legal-copy.ts",
     includes: "consumption-tax-exempt sole proprietorship",
+  },
+  {
+    file: "src/lib/operator-legal-copy.ts",
+    includes: "（日本における個人事業の屋号）",
+  },
+  {
+    file: "src/lib/operator-legal-copy.ts",
+    includes: "日本の個人事業である",
   },
   {
     file: "src/app/legal/terms/page.tsx",
-    includes: "consumption-tax-exempt sole proprietorship",
+    includes: "operatorTermsTaxParagraph",
   },
   {
     file: "src/components/site/PricingPageDetails.tsx",
-    includes: "operates as a consumption-tax-exempt sole",
-  },
-  {
-    file: "src/components/site/PricingPageDetails.tsx",
-    includes: "proprietorship in Japan",
+    includes: "operatorPricingTaxSentences",
   },
 ];
 
@@ -163,7 +167,7 @@ test("src に会社の名乗りが無い（operator.ts の登記後定数だけ�
   const hits: string[] = [];
   for (const file of files) {
     const fileRel = rel(file);
-    if (fileRel === "src/lib/operator.ts") continue;
+    if (fileRel === "src/lib/operator.ts" || fileRel === "src/lib/operator-legal-copy.ts") continue;
     const text = readFileSync(file, "utf8");
     if (COMPANY_MARKERS.test(text)) hits.push(fileRel);
   }

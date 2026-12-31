@@ -33,8 +33,10 @@ test("pricing page details render per-key limits from shared constants", async (
 });
 
 test("terms §16 and legal notice describe consumption-tax exemption and no qualified invoice", () => {
-  const terms = squash(read("src/app/legal/terms/page.tsx"));
-  const notice = squash(read("src/app/legal/notice/page.tsx"));
+  const operatorCopy = read("src/lib/operator-legal-copy.ts");
+  const disclosure = read("src/components/legal/CommercialTransactionsDisclosure.tsx");
+  const terms = squash(read("src/app/legal/terms/page.tsx") + operatorCopy);
+  const notice = squash(read("src/app/legal/notice/page.tsx") + disclosure + operatorCopy);
   for (const src of [terms, notice]) {
     assert.match(src, /consumption-tax-exempt|consumption tax is not added/i);
     assert.match(src, /qualified invoice/i);

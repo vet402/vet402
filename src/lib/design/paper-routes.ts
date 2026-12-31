@@ -20,7 +20,7 @@ export function normalizePathname(pathname: string): string {
 export function isPaperRoute(pathname: string): boolean {
   const p = normalizePathname(pathname);
   if (PAPER_EXACT.has(p)) return true;
-  if (p.startsWith("/legal/")) return true;
+  if (p.startsWith("/legal/") || p === "/ja/legal/notice") return true;
   return false;
 }
 
@@ -33,4 +33,5 @@ export const PAPER_APP_PAGE_PATHS = [
   "src/app/legal/terms/page.tsx",
   "src/app/legal/privacy/page.tsx",
   "src/app/legal/notice/page.tsx",
+  "src/app/ja/legal/notice/page.tsx",
 ] as const;

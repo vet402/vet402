@@ -57,7 +57,7 @@ export const TEXT_ONLY_PAGES: Readonly<Record<string, string>> = { "/docs/sdk": 
 export const PAGES_WITHOUT_MD: readonly string[] = [
   "/about", "/accuracy", "/blog", "/check", "/commitments", "/commitments/aggregator-tier", "/connect/trade-dispute", "/corrections",
   "/data/risk", "/decisions", "/demo", "/ethonline", "/faq", "/for/agent-developers", "/for/operators", "/for/wallets", "/how-verdicts-work",
-  "/impact", "/integrations", "/ja", "/leaderboard", "/legal/notice", "/legal/privacy", "/legal/terms", "/live", "/memo", "/observatory",
+  "/impact", "/integrations", "/ja", "/ja/legal/notice", "/leaderboard", "/legal/notice", "/legal/privacy", "/legal/terms", "/live", "/memo", "/observatory",
   "/observatory/erc8004", "/observatory/glossary", "/observatory/nearai", "/observatory/state", "/operations", "/operator-log", "/partners",
   "/payee", "/playground", "/pricing", "/reliability", "/reports", "/research/paying-sellers", "/rwa", "/security", "/sellers",
   "/sellers/fix-first", "/sellers/plan", "/sellers/protect", "/signup", "/stats", "/status", "/tokyo", "/trust", "/updates", "/usage/monthly", "/wallets", "/watch",

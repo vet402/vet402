@@ -11,6 +11,7 @@ import { deliveryResultsPeriod } from "@/lib/delivery/delivery-results-window";
 import { fetchLeaderboard } from "@/lib/db/leaderboard";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { SITE_URL } from "@/lib/site-url";
+import { OPERATOR_IS_REGISTERED, OPERATOR_REGISTERED_FACTS } from "@/lib/operator";
 import { solanaReportSitemapRows } from "@/lib/reports/solana-delivery-report";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { X402_ERRORS, x402ErrorPath } from "@/lib/x402-errors/catalog";
@@ -271,6 +272,16 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "yearly",
       priority: 0.3,
     },
+    ...(OPERATOR_IS_REGISTERED
+      ? [
+          {
+            url: `${SITE_URL}/ja/legal/notice`,
+            lastModified: OPERATOR_REGISTERED_FACTS.registeredOn ?? LEGAL_NOTICE_LAST_MODIFIED,
+            changeFrequency: "yearly" as const,
+            priority: 0.3,
+          },
+        ]
+      : []),
     { url: `${SITE_URL}/about`, lastModified: CREDENTIALS.revision, changeFrequency: "monthly", priority: 0.5 },
   ];
 

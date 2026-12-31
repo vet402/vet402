@@ -1,6 +1,16 @@
 /** Flip to true on the day the company is registered in Japan; one edit switches every public surface. */
 export const OPERATOR_IS_REGISTERED = false;
 
+/** Facts filled in on the registration day (null until then). */
+export const OPERATOR_REGISTERED_FACTS = {
+  registeredOn: null as string | null,
+  representative: null as string | null,
+  address: null as string | null,
+  phone: null as string | null,
+  taxSentenceEn: null as string | null,
+  taxSentenceJa: null as string | null,
+};
+
 /** English legal name after registration (only stored here until then). */
 export const OPERATOR_LEGAL_NAME_EN = "vet402 Inc" as const;
 

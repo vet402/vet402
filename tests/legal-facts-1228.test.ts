@@ -6,7 +6,6 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import "next/dist/server/node-environment-baseline";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { URL_PREFIX_USAGE_ROUTE } from "@/lib/api/client-usage";
 import { callerHashHex } from "@/lib/api/keyless-callers";
@@ -85,23 +84,13 @@ test("privacy: Dexter and Robinhood Chain wording follows the USDG lane flag", (
 
 /** Renders the "Paid calls without a subscription" row of the Legal Notice with the current environment. */
 async function paidRoutesPayment(): Promise<string> {
-  const { default: LegalNoticePage } = await import("@/app/legal/notice/page");
+  const { LegalNoticePageContent } = await import("@/app/legal/notice/page");
   const store = { forceStatic: true, route: "/legal/notice" } as unknown as Parameters<typeof workAsyncStorage.run>[0];
-  const root = await workAsyncStorage.run(store, () => LegalNoticePage());
-  const find = (node: ReactNode): ReactElement | null => {
-    if (Array.isArray(node)) {
-      for (const child of node) {
-        const hit = find(child);
-        if (hit) return hit;
-      }
-      return null;
-    }
-    if (!isValidElement<{ id?: string; children?: ReactNode }>(node)) return null;
-    return node.props.id === "paid-calls-without-subscription" ? node : find(node.props.children);
-  };
-  const row = find(root);
-  assert.ok(row);
-  const p = renderToStaticMarkup(row).match(/<p><strong>Payment:<\/strong>.*?<\/p>/);
+  const root = await workAsyncStorage.run(store, async () => await LegalNoticePageContent());
+  const html = renderToStaticMarkup(root);
+  const row = html.match(/id="paid-calls-without-subscription"[\s\S]*?<\/div>\s*<div/)?.[0] ?? "";
+  assert.ok(row.length > 0, "paid-calls-without-subscription row missing from Legal Notice HTML");
+  const p = row.match(/<p><strong>Payment:<\/strong>.*?<\/p>/);
   assert.ok(p);
   return p[0].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
 }

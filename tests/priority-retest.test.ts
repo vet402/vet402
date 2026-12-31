@@ -774,16 +774,23 @@ test("A4 one paused flag: the seller page, /sellers/plan and the docs/api card a
 });
 
 test("A5 the Japanese commercial-transactions notice carries the priority re-measure with its own refund rule", () => {
-  const src = readFileSync("src/app/legal/notice/page.tsx", "utf8");
-  const sec = src.slice(src.indexOf('id="priority-re-measure"'), src.indexOf("Operating environment"));
+  const disclosure = readFileSync("src/components/legal/CommercialTransactionsDisclosure.tsx", "utf8");
+  const prioStart = disclosure.indexOf('id="priority-re-measure"');
+  const sec = disclosure.slice(prioStart, disclosure.indexOf("{L.env}", prioStart));
   assert.match(sec, /priorityRetestPriceLabel\(\)/);
-  assert.match(sec, /USDC on Base \(eip155:8453\), paid over x402/);
+  assert.match(sec, /USDC on Base \(\{CHAIN\}\), paid over x402/);
+  assert.match(disclosure, /const CHAIN = "eip155:8453"/);
   assert.match(sec, /first hourly run after the paid request/);
-  assert.match(sec, /for up to 24\s+hours/);
+  assert.match(sec, /for up to \{PRIORITY_HOURS\} hours/);
+  assert.match(disclosure, /const PRIORITY_HOURS = "24"/);
   assert.match(sec, /section 17 of the Terms/);
-  assert.match(sec, /within 7 days/);
+  assert.match(sec, /within \{PRIORITY_REFUND_DAYS\} days/);
+  assert.match(disclosure, /const PRIORITY_REFUND_DAYS = "7"/);
   assert.doesNotMatch(sec.replace(/\{\/\*[\s\S]*?\*\/\}/g, ""), /\b(we|our|us)\b/i);
-  assert.match(src, /This no-refund rule covers the subscriptions and prepaid packs only\. It does not\s+apply to the paid priority re-measure/);
+  assert.match(
+    disclosure,
+    /This no-refund rule covers the subscriptions and prepaid packs only\. It does not apply to the paid priority re-measure/,
+  );
 });
 
 test("A8b a signed POST the facilitator rejects (no balance) never reaches the heavy purchase check (2026-12-09 proof audit)", async () => {

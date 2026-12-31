@@ -17,19 +17,39 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CommercialTransactionsDisclosure } from "@/components/legal/CommercialTransactionsDisclosure";
+import { paidCheckRails } from "@/lib/paid-check/config";
 import { BILLING_PLANS } from "@/lib/billing/plans";
 import { LEGAL_PRIVACY_DISPLAY, LEGAL_PRIVACY_LAST_MODIFIED } from "@/lib/legal/document-dates";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const squash = (s: string) => s.replace(/\s+/g, " ");
 
+const NOTICE_PAGE = "src/app/legal/notice/page.tsx";
+const DISCLOSURE_SRC = "src/components/legal/CommercialTransactionsDisclosure.tsx";
+const OPERATOR_LEGAL_COPY_SRC = "src/lib/operator-legal-copy.ts";
+
+/** 2026-12-31: 特商法の表記・運営者行は CommercialTransactionsDisclosure と operator-legal-copy へ移った。 */
+function stripSrcComments(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+}
+
+function noticeDisclosureCorpus(): string {
+  return squash(
+    stripSrcComments(read(NOTICE_PAGE)) + read(DISCLOSURE_SRC) + read(OPERATOR_LEGAL_COPY_SRC),
+  );
+}
+
 test("notice: carries the Specified Commercial Transactions disclosure and no longer says it does not apply", () => {
-  const notice = squash(read("src/app/legal/notice/page.tsx"));
-  assert.match(notice, /Disclosure under Japan&apos;s Act on Specified Commercial Transactions/);
+  const notice = noticeDisclosureCorpus();
+  assert.match(notice, /Disclosure under Japan's Act on Specified Commercial Transactions/);
   assert.match(notice, /id="commercial-transactions"/);
   assert.match(notice, /proviso to Article 11 of the Act/);
   assert.doesNotMatch(notice, /do not currently apply/);
   assert.doesNotMatch(notice, /good faith/);
+  // 見出しは描画した英語の HTML で見る（定数があるだけでは、頁に出たことにならない）。
+  const html = renderToStaticMarkup(CommercialTransactionsDisclosure({ locale: "en", prepaidEnabled: false, overageOffered: true, baseOverage: true, solanaOverage: false, rails: paidCheckRails() }));
   for (const label of [
     "Seller",
     "Contact",
@@ -42,7 +62,7 @@ test("notice: carries the Specified Commercial Transactions disclosure and no lo
     "Refunds",
     "Operating environment",
   ]) {
-    assert.ok(notice.includes(`>${label}</dt>`), `disclosure row missing: ${label}`);
+    assert.ok(html.includes(`>${label}</dt>`), `disclosure row missing: ${label}`);
   }
   // 価格は BILLING_PLANS から描画する（手書きの数字を置かない）。
   assert.match(notice, /BILLING_PLANS\[id\]/);

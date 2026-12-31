@@ -1,4 +1,9 @@
-import { operatorPublicNameEn } from "@/lib/operator";
+import {
+  OPERATOR_IS_REGISTERED,
+  OPERATOR_LEGAL_NAME_EN,
+  OPERATOR_LEGAL_NAME_JA,
+  operatorPublicNameEn,
+} from "@/lib/operator";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -155,7 +160,10 @@ export default async function SecurityPage() {
         <section className="space-y-2">
           <h2 className="sec-head">Not yet</h2>
           <p className="doc-p">
-            vet402 is not a separate legal entity yet. A contracted third-party penetration test is drafted in{" "}
+            {OPERATOR_IS_REGISTERED
+              ? `${OPERATOR_LEGAL_NAME_EN}（${OPERATOR_LEGAL_NAME_JA}） operates vet402.`
+              : "vet402 is not a separate legal entity yet."}{" "}
+            A contracted third-party penetration test is drafted in{" "}
             <a
               className="doc-link"
               href="https://github.com/vet402/vet402/blob/main/docs/PENTEST_SCOPE.md"
@@ -172,8 +180,10 @@ export default async function SecurityPage() {
             >
               docs/INCIDENT_RUNBOOK.md
             </a>{" "}
-            (30 minutes for pages, 60 minutes for API). Those are targets, not a customer SLA. Incorporation and an
-            external test remain on the roadmap before vet402 claims a fuller operational envelope.
+            (30 minutes for pages, 60 minutes for API). Those are targets, not a customer SLA.{" "}
+            {OPERATOR_IS_REGISTERED
+              ? "An external test remains on the roadmap before vet402 claims a fuller operational envelope."
+              : "Incorporation and an external test remain on the roadmap before vet402 claims a fuller operational envelope."}
           </p>
         </section>
       </article>
