@@ -113,7 +113,8 @@ export function mapCatalogRowToDiscovery(
     x402Version: DISCOVERY_X402_VERSION,
     accepts,
     lastUpdated: row.lastUpdated,
-    ...(description ? { description } : {}),
+    // AgentKit 0.10.4 は v2 の説明を metadata.description だけから読み、無い行を捨てる（PayAI も両方に置く）。
+    ...(description ? { description, metadata: { description } } : {}),
     ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
   };
 }

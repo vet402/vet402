@@ -808,6 +808,37 @@ api.example.com,521e929e-…,api.example.com/v1/x,delivered,,,,,2026-09-29T00:02
   },
   {
     method: "GET",
+    path: "/api/v1/delivery/results.json",
+    note: "Delivery results by seller host for a fixed 30-day window ending at the most recent Monday 00:00 UTC. Key-less, 30/min. Hosts with fewer than 20 paid attempts in the window are summarized but not listed by name. Hosts with 20+ attempts and a rate under 80% are counted but not named. Page: /delivery/results.",
+    response: `{
+  "lead": "See which x402 seller hosts returned content when vet402 paid them, in a fixed 30-day window that updates each Monday UTC.",
+  "retrieved_at": "2026-12-31T12:00:00.000Z",
+  "rate_formula": "ratio-pct1-v2",
+  "period_start": "2026-11-28T00:00:00.000Z",
+  "period_end": "2026-12-28T00:00:00.000Z",
+  "paid_attempts": 1200,
+  "result_unseen": 0,
+  "delivered": 950,
+  "delivery_rate_pct": 79.2,
+  "seller_host_count": 80,
+  "hosts": [{
+    "host": "api.example.com",
+    "paid_attempts": 40,
+    "result_unseen": 0,
+    "delivered": 38,
+    "delivery_rate_pct": 95.0,
+    "chains": ["eip155:8453"],
+    "record_url": "https://vet402.com/sellers/api.example.com"
+  }],
+  "hosts_below_threshold": { "host_count": 12, "paid_attempts": 90, "delivered": 70 },
+  "named_min_rate_pct": 80,
+  "hosts_below_named_rate": { "host_count": 3, "paid_attempts": 110, "delivered": 12 },
+  "hosts_not_named_reason": "vet402 is checking whether its own request caused the low rate.",
+  "below_threshold_note": "Hosts with fewer than 20 paid purchase attempts in the window are not listed in the table."
+}`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/delivery/sellers.json",
     note: "Delivery feed: one row per URL, method and chain vet402 paid on in the last 30 days. Key-less, 30/min, process cache 300 seconds. CC-BY-4.0. Filters: network, min_delivered (0 to 100000), listed_in (bazaar | circle | mpp | operator), cursor. See /docs/mcp#feed.",
     response: `{

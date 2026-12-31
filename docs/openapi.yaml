@@ -1902,22 +1902,26 @@ paths:
         `GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then
         mapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as
         `GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`
-        (1 to 100, default 100; values above 100 are clamped to 100) and `offset`. Key-less.
-        Same per-IP rate limit as the delivery feed (30 per minute). Unknown query names are ignored (`ignored_query`).
-        Entries follow a catalog snapshot: read each seller's live 402 before you pay.
-        `pagination.total` counts listings after query filters and before BLOCK verdicts are
-        applied. BLOCK rows are dropped from `items` only. `pagination.limit` is the clamped
-        request limit, except when the JSON body would exceed 2 MiB: trailing listings are
-        omitted and `pagination.limit` becomes the number of column entries consumed, through
-        the last returned entry. Advance `offset` by the response `pagination.limit`. That
-        walk does not overlap and does not skip. Advancing by a `limit` you sent that is
-        greater than `pagination.limit` (for example 1000) skips listings. If you advance
-        `offset` by the number of returned `items` (AgentKit `fetchAllDiscoveryResources`),
-        you may see the same listing at the start of the next page once for each BLOCK that
-        was omitted. A page whose listings are all BLOCK returns 200 with `items: []`, and a
-        client that stops on an empty page stops there. When the body is shortened for size,
-        `partialResults` is true. One listing that alone exceeds 2 MiB returns 503
-        `response_too_large`.
+        and `offset`. When precomputed verdicts are fresh (see `verdicts_as_of`), `limit` is 1
+        to 1000 (default 100). Without them, `limit` is 1 to 100 (default 100; values above
+        100 clamp). Key-less. Same per-IP rate limit as the delivery feed (30 per minute).
+        Unknown query names are ignored (`ignored_query`). Entries follow a catalog snapshot:
+        read each seller's live 402 before you pay.
+        `metadata.description` repeats `description`, because AgentKit 0.10.4 reads it there.
+        When `verdicts_as_of` is present, BLOCK listings and listings not yet in the precomputed
+        verdict set are removed before filters and pagination, so `pagination.total` matches
+        rows you can walk without gaps (except the last page may be short). `extensions.vet402.recommendation`
+        comes from those verdicts. With a `network` query filter, BLOCK rows are still removed
+        but `recommendation` is omitted (verdicts are for the whole listing, not one chain).
+        Without `verdicts_as_of`, behavior matches the previous release: `pagination.total`
+        counts listings after query filters and before BLOCK verdicts are applied. BLOCK rows are
+        dropped from `items` only, which can make AgentKit-style paging (`offset += items.length`)
+        stop early or repeat rows. `pagination.limit` is the clamped request limit, except when
+        the JSON body would exceed 4 MB: trailing listings are omitted and
+        `pagination.limit` becomes the number of column entries consumed, through the last
+        returned entry. Advance `offset` by the response `pagination.limit` to walk without
+        overlap. When the body is shortened for size, `partialResults` is true. One listing that
+        alone exceeds 4 MB returns 503 `response_too_large`.
       security: []
       parameters:
         - in: query
@@ -1937,17 +1941,102 @@ paths:
           schema: { type: string }
         - in: query
           name: limit
-          schema: { type: integer, minimum: 1 }
+          schema: { type: integer, minimum: 1, maximum: 1000 }
         - in: query
           name: offset
           schema: { type: integer, minimum: 0 }
       responses:
         "200":
-          description: DiscoveryResourcesResponse
+          description: DiscoveryResourcesResponse (optional `verdicts_as_of` ISO timestamp when precomputed verdicts are used)
         "400":
           description: invalid_query or invalid_network
         "503":
-          description: "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 2 MiB."
+          description: "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 4 MB."
+
+  /api/v1/delivery/results.json:
+    get:
+      operationId: getDeliveryResults
+      tags: [Observatory]
+      summary: "Delivery results by seller host for a fixed 30-day window (JSON)"
+      description: |
+        Key-less JSON summary of how often vet402 received content after paying x402 seller
+        hosts. The window is the 30 UTC days ending at the most recent Monday 00:00 UTC
+        (start inclusive, end exclusive), so the figures advance once a week. Hosts with
+        fewer than 20 paid attempts in the window are summarized but not named in the table.
+        Hosts with 20 or more attempts and a rate under 80% are counted but not named, because
+        vet402 is still checking whether its own request caused the low rate.
+        Same population and delivery rules as GET /api/v1/observatory/state and the delivery
+        feed. 30 requests per minute per IP. Page mirror at /delivery/results.
+      security: []
+      responses:
+        "200":
+          description: Delivery results envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - lead
+                  - retrieved_at
+                  - rate_formula
+                  - period_start
+                  - period_end
+                  - paid_attempts
+                  - result_unseen
+                  - delivered
+                  - delivery_rate_pct
+                  - seller_host_count
+                  - hosts
+                  - hosts_below_threshold
+                  - named_min_rate_pct
+                  - hosts_below_named_rate
+                  - hosts_not_named_reason
+                  - below_threshold_note
+                properties:
+                  lead: { type: string }
+                  retrieved_at: { type: string, format: date-time }
+                  rate_formula: { type: string }
+                  period_start: { type: string, format: date-time }
+                  period_end: { type: string, format: date-time }
+                  paid_attempts: { type: integer }
+                  result_unseen: { type: integer, description: "Purchases whose answer vet402 could not see. Left out of the rate." }
+                  delivered: { type: integer }
+                  delivery_rate_pct: { type: number, nullable: true }
+                  seller_host_count: { type: integer }
+                  hosts:
+                    type: array
+                    items:
+                      type: object
+                      required: [host, paid_attempts, result_unseen, delivered, delivery_rate_pct, chains, record_url]
+                      properties:
+                        host: { type: string }
+                        paid_attempts: { type: integer }
+                        result_unseen: { type: integer }
+                        delivered: { type: integer }
+                        delivery_rate_pct: { type: number, nullable: true }
+                        chains: { type: array, items: { type: string } }
+                        record_url: { type: string, format: uri }
+                  hosts_below_threshold:
+                    type: object
+                    required: [host_count, paid_attempts, delivered]
+                    properties:
+                      host_count: { type: integer }
+                      paid_attempts: { type: integer }
+                      delivered: { type: integer }
+                  named_min_rate_pct: { type: integer }
+                  hosts_below_named_rate:
+                    type: object
+                    required: [host_count, paid_attempts, delivered]
+                    properties:
+                      host_count: { type: integer }
+                      paid_attempts: { type: integer }
+                      delivered: { type: integer }
+                  hosts_not_named_reason: { type: string }
+                  below_threshold_note: { type: string }
+        "429":
+          description: rate_limited
+        "503":
+          description: observatory_unavailable or temporarily_unavailable
 
   /api/v1/delivery/sellers.json:
     get:

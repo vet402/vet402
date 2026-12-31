@@ -12,13 +12,20 @@ import { readCatalogDiscoveryRows } from "./catalog-read";
 import { passesFindDeliveredRate, readEndpointFindDeliveryStats } from "./find-eligibility";
 import { mapCatalogRowToDiscovery } from "./map-resource";
 import type { DiscoveryFilters } from "./query";
+import { LEGACY_MAX_RESOURCES_LIMIT } from "./query";
 import {
   getDiscoveryResourcesColumnCached,
   type DiscoveryColumnEntry,
   type DiscoveryResourcesColumn,
 } from "./resources-column-cache";
-import { fitDiscoveryResourcesPage } from "./response-bytes";
+import { DISCOVERY_RESOURCES_MAX_BODY_BYTES, fitDiscoveryResourcesPage } from "./response-bytes";
 import { DISCOVERY_X402_VERSION, type DiscoveryResource, type DiscoveryResourcesResponse } from "./x402-types";
+import {
+  getDiscoveryVerdictsStore,
+  isFreshDiscoveryVerdicts,
+  parseDiscoveryVerdictsValue,
+  type DiscoveryVerdictsStore,
+} from "./verdicts-store";
 
 export const DISCOVERY_RESOURCES_CHECK_BATCH_SIZE = 25;
 
@@ -32,10 +39,19 @@ export type DiscoveryResourcesInput = {
   checkRows?: FindRowsChecker;
   loadSnapshot?: () => Promise<{ as_of: string; rows: DeliveryFeedRow[] }>;
   readFindStats?: (ids: readonly string[]) => Promise<Map<string, import("./find-eligibility").EndpointFindDeliveryStats>>;
+  verdictsStore?: DiscoveryVerdictsStore;
+  nowMs?: number;
 };
 
 export type DiscoveryResourcesResult =
-  | { ok: true; body: DiscoveryResourcesResponse & { ignored_query?: DiscoveryResourcesInput["ignored"]; partialResults?: boolean } }
+  | {
+      ok: true;
+      body: DiscoveryResourcesResponse & {
+        ignored_query?: DiscoveryResourcesInput["ignored"];
+        partialResults?: boolean;
+        verdicts_as_of?: string;
+      };
+    }
   | { ok: false; status: number; body: Record<string, unknown> };
 
 function uniqueEndpoints(rows: DeliveryFeedRow[]): DeliveryFeedRow[] {
@@ -60,8 +76,8 @@ function newestLastDeliveredAt(rows: DeliveryFeedRow[], endpointId: string): str
   return best;
 }
 
-async function buildDiscoveryResourcesColumn(
-  input: DiscoveryResourcesInput,
+export async function buildDiscoveryResourcesColumnEntries(
+  input: Pick<DiscoveryResourcesInput, "db" | "readCatalog" | "readFindStats" | "loadSnapshot">,
   snapshot: { as_of: string; rows: DeliveryFeedRow[] },
 ): Promise<DiscoveryResourcesColumn> {
   const base = uniqueEndpoints(snapshot.rows);
@@ -147,10 +163,11 @@ async function checkPageEntries(
 }
 
 export async function runDiscoveryResources(input: DiscoveryResourcesInput): Promise<DiscoveryResourcesResult> {
+  const nowMs = input.nowMs ?? Date.now();
   const snapshot = input.loadSnapshot ? await input.loadSnapshot() : await getDeliveryFeedSnapshotCached(input.db);
   let column: DiscoveryResourcesColumn;
   try {
-    column = await getDiscoveryResourcesColumnCached(snapshot, (snap) => buildDiscoveryResourcesColumn(input, snap));
+    column = await getDiscoveryResourcesColumnCached(snapshot, (snap) => buildDiscoveryResourcesColumnEntries(input, snap));
   } catch (e) {
     if (e instanceof FindCheckUnreadableError) {
       return { ok: false, status: 503, body: { ...FIND_CHECK_UNREADABLE } };
@@ -158,19 +175,39 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
     throw e;
   }
 
-  const filtered = filteredColumnEntries(column.entries, input.filters);
+  const store = input.verdictsStore ?? getDiscoveryVerdictsStore();
+  const storedRaw = await store.read();
+  const stored = storedRaw ? parseDiscoveryVerdictsValue(storedRaw) : null;
+  const verdicts = stored && isFreshDiscoveryVerdicts(stored, nowMs) ? stored : null;
+
+  const pageLimit = verdicts ? input.limit : Math.min(input.limit, LEGACY_MAX_RESOURCES_LIMIT);
+  // 作り置きがあれば、BLOCK とまだ判定していない出品を先に外す。切った後に外すと頁が欠け、短い頁で止まる読み手が残りを読めない。
+  const listed = verdicts ? column.entries.filter((e) => (verdicts.verdicts[e.endpointId] ?? "BLOCK") !== "BLOCK") : column.entries;
+  const filtered = filteredColumnEntries(listed, input.filters);
   const total = filtered.length;
-  const pageEntries = filtered.slice(input.offset, input.offset + input.limit);
+  const pageEntries = filtered.slice(input.offset, input.offset + pageLimit);
 
   let checks: Map<string, { recommendation: "ALLOW" | "WARN" | "BLOCK" | null }>;
-  try {
-    const checker: FindRowsChecker = input.checkRows ?? checkFindRows;
-    checks = pageEntries.length > 0 ? await checkPageEntries(pageEntries, checker, input.filters.network) : new Map();
-  } catch (e) {
-    if (e instanceof FindCheckUnreadableError) {
-      return { ok: false, status: 503, body: { ...FIND_CHECK_UNREADABLE } };
+  if (verdicts) {
+    // 作り置きは出品全体の判定。網を名指しされた答えに、別の網の ALLOW を付けない。
+    checks = new Map(
+      input.filters.network
+        ? []
+        : pageEntries.map((e) => {
+            const code = verdicts.verdicts[e.endpointId]!;
+            return [e.endpointId, { recommendation: code === "NONE" ? null : code }];
+          }),
+    );
+  } else {
+    try {
+      const checker: FindRowsChecker = input.checkRows ?? checkFindRows;
+      checks = pageEntries.length > 0 ? await checkPageEntries(pageEntries, checker, input.filters.network) : new Map();
+    } catch (e) {
+      if (e instanceof FindCheckUnreadableError) {
+        return { ok: false, status: 503, body: { ...FIND_CHECK_UNREADABLE } };
+      }
+      throw e;
     }
-    throw e;
   }
 
   const tagged: { entryIndex: number; resource: DiscoveryResource }[] = [];
@@ -191,9 +228,10 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
   }
 
   const extra = {
+    ...(verdicts ? { verdicts_as_of: verdicts.as_of } : {}),
     ...(input.ignored.length > 0 ? { ignored_query: input.ignored } : {}),
   };
-  const provisional = { limit: input.limit, offset: input.offset, total };
+  const provisional = { limit: pageLimit, offset: input.offset, total };
   const fittedAttempt = fitDiscoveryResourcesPage(
     tagged.map((t) => t.resource),
     provisional,
@@ -204,17 +242,20 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
     return {
       ok: false,
       status: 503,
-      body: { error: "response_too_large", message: "A single listing does not fit in 2 MiB." },
+      body: {
+        error: "response_too_large",
+        message: `A single listing does not fit in ${DISCOVERY_RESOURCES_MAX_BODY_BYTES} bytes.`,
+      },
     };
   }
 
-  let pageLimit = input.limit;
+  let responseLimit = pageLimit;
   if (fittedAttempt.items.length < tagged.length) {
-    pageLimit = tagged[fittedAttempt.items.length - 1]!.entryIndex + 1;
+    responseLimit = tagged[fittedAttempt.items.length - 1]!.entryIndex + 1;
   }
-  const pagination = { limit: pageLimit, offset: input.offset, total };
+  const pagination = { limit: responseLimit, offset: input.offset, total };
   const partialResults = fittedAttempt.items.length < tagged.length;
-  const body: DiscoveryResourcesResponse & { ignored_query?: typeof input.ignored; partialResults?: boolean } = {
+  const body: DiscoveryResourcesResponse & { ignored_query?: typeof input.ignored; partialResults?: boolean; verdicts_as_of?: string } = {
     x402Version: DISCOVERY_X402_VERSION,
     items: fittedAttempt.items,
     pagination,

@@ -24,6 +24,7 @@
   "src/app/dashboard/settlements/page.tsx": "2026-12-28",
   "src/app/data/risk/page.tsx": "2026-12-03",
   "src/app/decisions/page.tsx": "2026-12-26",
+  "src/app/delivery/results/page.tsx": "2026-12-31",
   "src/app/demo/page.tsx": "2026-12-09",
   "src/app/docs/after-payment/page.tsx": "2026-12-30",
   "src/app/docs/api/page.tsx": "2026-12-28",

@@ -8,12 +8,22 @@ import { FIND_CHECK_UNREADABLE, FindCheckUnreadableError, type FindRowsChecker }
 import { DELIVERY_FEED_RATE_PER_MIN } from "@/lib/delivery/sellers-feed";
 import { passesFindDeliveredRate } from "@/lib/discovery-api/find-eligibility";
 import {
+  LEGACY_MAX_RESOURCES_LIMIT,
   MAX_RESOURCES_LIMIT,
   parseDiscoveryResourcesQuery,
   parseDiscoverySearchQuery,
   SEARCH_DEFAULT_LIMIT,
   SEARCH_MAX_LIMIT,
 } from "@/lib/discovery-api/query";
+import {
+  __setDiscoveryVerdictsStoreForTest,
+  DISCOVERY_VERDICTS_MAX_AGE_MS,
+  DISCOVERY_VERDICTS_VERSION,
+  type DiscoveryVerdictsStore,
+  type DiscoveryVerdictsValue,
+} from "@/lib/discovery-api/verdicts-store";
+import { runDiscoveryVerdictsCron } from "@/lib/discovery-api/verdicts-cron";
+import { GET as discoveryVerdictsCronGET } from "@/app/api/cron/discovery-verdicts/route";
 import { catalogAcceptsOf } from "@/lib/discovery-api/accepts";
 import {
   discoveryBazaarInfoInputForTest,
@@ -41,6 +51,7 @@ import type {
 import { hasInstructionText } from "@/lib/find/seller-text";
 import type { DeliveryFeedRow } from "@/lib/delivery/sellers-feed";
 import { DISCOVERY_RESOURCES_MAX_BODY_BYTES, discoveryResourcesBodyBytes } from "@/lib/discovery-api/response-bytes";
+import { NextRequest } from "next/server";
 
 // Official Bazaar discovery shapes (copied for tests).
 // Source: x402-foundation/x402 typescript/packages/extensions/src/bazaar/facilitatorClient.ts
@@ -320,13 +331,35 @@ test("search default limit is 10 and values above 10 clamp", () => {
   assert.equal(c.limit_clamped, true);
 });
 
-test("resources limit above 100 clamps pagination.limit", () => {
-  const p = parseDiscoveryResourcesQuery(new URLSearchParams("limit=500"));
+test("resources limit above 1000 clamps parsed limit", () => {
+  const p = parseDiscoveryResourcesQuery(new URLSearchParams("limit=5000"));
   assert.equal(p.ok, true);
   if (!p.ok) return;
   assert.equal(p.limit, MAX_RESOURCES_LIMIT);
   assert.equal(p.limit_clamped, true);
 });
+
+function memoryVerdictsStore(initial: DiscoveryVerdictsValue | null = null): DiscoveryVerdictsStore & { value(): DiscoveryVerdictsValue | null } {
+  let current = initial;
+  return {
+    value: () => current,
+    read: async () => current,
+    write: async (v) => {
+      current = v;
+      return v;
+    },
+  };
+}
+
+function verdictsForTotal(total: number, blockPct: number, fetchedAtIso: string): DiscoveryVerdictsValue {
+  const verdicts: DiscoveryVerdictsValue["verdicts"] = {};
+  const blockEvery = Math.max(1, Math.round(100 / blockPct));
+  for (let i = 0; i < total; i++) {
+    const id = `44444444-4444-4444-8444-${String(i).padStart(12, "0")}`;
+    verdicts[id] = i % blockEvery === 0 ? "BLOCK" : "ALLOW";
+  }
+  return { v: DISCOVERY_VERDICTS_VERSION, as_of: fetchedAtIso, verdicts };
+}
 
 test("unknown query parameters are ignored into ignored_query", () => {
   const s = parseDiscoverySearchQuery(new URLSearchParams("query=weather&foo=1"));
@@ -384,6 +417,15 @@ test("bazaar info.input is omitted when declared query or body has instruction t
     }),
     undefined,
   );
+});
+
+test("the description is also in metadata.description, where AgentKit 0.10.4 reads v2 listings", () => {
+  const mapped = mapCatalogRowToDiscovery(catalogRow({ description: "Weather forecast by city" }), {}, {});
+  assert.equal(mapped?.description, "Weather forecast by city");
+  assert.deepEqual(mapped?.metadata, { description: "Weather forecast by city" });
+  const none = mapCatalogRowToDiscovery(catalogRow({ description: null }), {}, {});
+  assert.ok(none);
+  assert.equal(Object.hasOwn(none, "description") || Object.hasOwn(none, "metadata"), false);
 });
 
 test("seller instruction text is sanitized in discovery description", () => {
@@ -462,6 +504,7 @@ function feedRow(endpointId: string, n: number): DeliveryFeedRow {
 }
 
 test("resources: network filter does not shrink unfiltered total (column cache)", async () => {
+  __setDiscoveryVerdictsStoreForTest(null);
   resetDiscoveryResourcesCacheForTest();
   const baseId = "11111111-1111-4111-8111-111111111101";
   const solId = "11111111-1111-4111-8111-111111111102";
@@ -664,7 +707,344 @@ test("find 80% gate excludes low-rate endpoints from resources", () => {
   assert.equal(passesFindDeliveredRate({ paidAttempts30d: 10, delivered30d: 8, resultUnseen30d: 0 }), true);
 });
 
+test("AgentKit-style paging across 2300 resources with 7% BLOCK and fresh precomputed verdicts", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const total = 2300;
+  const blockPct = 7;
+  const rows: DeliveryFeedRow[] = [];
+  const catalog = new Map<string, CatalogDiscoveryRow>();
+  const stats = new Map<string, { paidAttempts30d: number; delivered30d: number; resultUnseen30d: number }>();
+  const verdicts = verdictsForTotal(total, blockPct, fetchedAt);
+  let allowed = 0;
+  for (let i = 0; i < total; i++) {
+    const id = `44444444-4444-4444-8444-${String(i).padStart(12, "0")}`;
+    rows.push(feedRow(id, i));
+    catalog.set(id, catalogRow({ resourceUrl: rows[i]!.url }));
+    stats.set(id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 });
+    if (verdicts.verdicts[id] !== "BLOCK") allowed += 1;
+  }
+  const store = memoryVerdictsStore(verdicts);
+  __setDiscoveryVerdictsStoreForTest(store);
+  let checkCalls = 0;
+  const checkRows = async () => {
+    checkCalls += 1;
+    throw new Error("checkRows must not run when precomputed verdicts are fresh");
+  };
+  const common: Parameters<typeof runDiscoveryResources>[0] = {
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    limit: 0,
+    offset: 0,
+    db: {} as never,
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+    checkRows: checkRows as FindRowsChecker,
+    verdictsStore: store,
+    nowMs: Date.parse(fetchedAt),
+  };
+  try {
+    const { items, calls } = await fetchAllDiscoveryResourcesLikeAgentKit(async (limit, offset) => {
+      const out = await runDiscoveryResources({ ...common, limit, offset });
+      assert.equal(out.ok, true);
+      if (!out.ok) return { status: 500, body: null };
+      return { status: 200, body: out.body };
+    }, 1000);
+    assert.equal(checkCalls, 0);
+    const urls = items.map((i) => i.resource);
+    assert.equal(urls.length, allowed);
+    assert.equal(new Set(urls).size, allowed);
+    assert.ok(calls <= 5);
+    const byLimit = await fetchAllDiscoveryResourcesByLimit(async (limit, offset) => {
+      const out = await runDiscoveryResources({ ...common, limit, offset });
+      assert.equal(out.ok, true);
+      if (!out.ok) return { status: 500, body: null };
+      return { status: 200, body: out.body };
+    }, 20);
+    assert.equal(byLimit.items.length, allowed);
+    assert.equal(new Set(byLimit.items.map((i) => i.resource)).size, allowed);
+    const sample = await runDiscoveryResources({ ...common, limit: 1000, offset: 0 });
+    assert.equal(sample.ok, true);
+    if (sample.ok) {
+      assert.equal(sample.body.verdicts_as_of, fetchedAt);
+      assert.ok(
+        discoveryResourcesBodyBytes({
+          x402Version: 2,
+          items: sample.body.items,
+          pagination: sample.body.pagination,
+          verdicts_as_of: sample.body.verdicts_as_of,
+        }) <= DISCOVERY_RESOURCES_MAX_BODY_BYTES,
+      );
+    }
+    const sizes = sample.ok
+      ? sample.body.items.map((item) => discoveryResourcesBodyBytes({ x402Version: 2, items: [item], pagination: { limit: 1, offset: 0, total: 1 } }))
+      : [];
+    if (sizes.length > 0) {
+      const avg = sizes.reduce((a, b) => a + b, 0) / sizes.length;
+      assert.ok(avg < 2000, `average row bytes ${avg}`);
+      assert.ok(Math.max(...sizes) < 6000, `max row bytes ${Math.max(...sizes)}`);
+    }
+  } finally {
+    __setDiscoveryVerdictsStoreForTest(null);
+  }
+});
+
+test("stale or missing precomputed verdicts keep legacy limit and per-page checks", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const id = "55555555-5555-4555-8555-555555555501";
+  const rows = [feedRow(id, 0)];
+  const catalog = new Map([[id, catalogRow({ resourceUrl: rows[0]!.url })]]);
+  const stats = new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]);
+  const staleStore = memoryVerdictsStore({
+    v: DISCOVERY_VERDICTS_VERSION,
+    as_of: new Date(Date.parse(fetchedAt) - DISCOVERY_VERDICTS_MAX_AGE_MS - 1000).toISOString(),
+    verdicts: { [id]: "ALLOW" },
+  });
+  let checkCalls = 0;
+  const checkRows = async (batch: readonly { observatoryId: string }[]) => {
+    checkCalls += 1;
+    const m = new Map<string, { recommendation: "ALLOW"; reason_codes: string[]; checked_at: string }>();
+    for (const r of batch) m.set(r.observatoryId, { recommendation: "ALLOW", reason_codes: [], checked_at: fetchedAt });
+    return m;
+  };
+  const common = {
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    offset: 0,
+    db: {} as never,
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+    checkRows,
+    verdictsStore: staleStore,
+    nowMs: Date.parse(fetchedAt),
+  };
+  const parsed = parseDiscoveryResourcesQuery(new URLSearchParams("limit=1000"));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  const out = await runDiscoveryResources({ ...common, limit: parsed.limit });
+  assert.equal(out.ok, true);
+  if (!out.ok) return;
+  assert.equal(checkCalls, 1);
+  assert.equal(out.body.pagination.limit, LEGACY_MAX_RESOURCES_LIMIT);
+  assert.equal(out.body.verdicts_as_of, undefined);
+
+  __setDiscoveryVerdictsStoreForTest(memoryVerdictsStore(null));
+  checkCalls = 0;
+  const out2 = await runDiscoveryResources({ ...common, limit: parsed.limit, verdictsStore: memoryVerdictsStore(null) });
+  assert.equal(out2.ok, true);
+  assert.equal(checkCalls, 1);
+  __setDiscoveryVerdictsStoreForTest(null);
+});
+
+test("wrong version or broken precomputed verdicts keep legacy limit and per-page checks", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const id = "55555555-5555-4555-8555-555555555501";
+  const rows = [feedRow(id, 0)];
+  const catalog = new Map([[id, catalogRow({ resourceUrl: rows[0]!.url })]]);
+  const stats = new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]);
+  let checkCalls = 0;
+  const checkRows = async (batch: readonly { observatoryId: string }[]) => {
+    checkCalls += 1;
+    const m = new Map<string, { recommendation: "ALLOW"; reason_codes: string[]; checked_at: string }>();
+    for (const r of batch) m.set(r.observatoryId, { recommendation: "ALLOW", reason_codes: [], checked_at: fetchedAt });
+    return m;
+  };
+  const base = {
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    limit: 1000,
+    offset: 0,
+    db: {} as never,
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+    checkRows,
+    nowMs: Date.parse(fetchedAt),
+  };
+  const fresh = await runDiscoveryResources({
+    ...base,
+    verdictsStore: memoryVerdictsStore({
+      v: DISCOVERY_VERDICTS_VERSION,
+      as_of: fetchedAt,
+      verdicts: { [id]: "ALLOW" },
+    }),
+  });
+  assert.equal(fresh.ok, true);
+  if (!fresh.ok) return;
+  assert.equal(checkCalls, 0);
+  assert.equal(fresh.body.verdicts_as_of, fetchedAt);
+  assert.equal(fresh.body.pagination.limit, 1000);
+
+  const broken: unknown[] = [
+    { v: 2, as_of: fetchedAt, verdicts: { [id]: "ALLOW" } },
+    { v: 1, as_of: fetchedAt, verdicts: { [id]: "NOPE" } },
+    { v: 1, as_of: "not-a-date", verdicts: { [id]: "ALLOW" } },
+    { v: 1, as_of: fetchedAt, verdicts: ["ALLOW"] },
+    { v: 1, as_of: fetchedAt, verdicts: { "": "ALLOW" } },
+    { v: 1, as_of: fetchedAt, verdicts: null },
+    null,
+  ];
+  for (const raw of broken) {
+    checkCalls = 0;
+    const out = await runDiscoveryResources({
+      ...base,
+      verdictsStore: {
+        read: async () => raw as DiscoveryVerdictsValue | null,
+        write: async (v: DiscoveryVerdictsValue) => v,
+      },
+    });
+    assert.equal(out.ok, true, JSON.stringify(raw));
+    if (!out.ok) return;
+    assert.equal(checkCalls, 1, JSON.stringify(raw));
+    assert.equal(out.body.pagination.limit, LEGACY_MAX_RESOURCES_LIMIT, JSON.stringify(raw));
+    assert.equal(out.body.verdicts_as_of, undefined, JSON.stringify(raw));
+  }
+});
+
+test("discovery verdicts cron keeps the previous value when a batch fails or the budget is spent", async () => {
+  const id = "55555555-5555-4555-8555-555555555501";
+  const previous: DiscoveryVerdictsValue = {
+    v: DISCOVERY_VERDICTS_VERSION,
+    as_of: fetchedAt,
+    verdicts: { [id]: "WARN" },
+  };
+  const rows = [feedRow(id, 0)];
+  const catalog = new Map([[id, catalogRow({ resourceUrl: rows[0]!.url })]]);
+  const stats = new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]);
+  const started = Date.parse(fetchedAt);
+  const common = {
+    db: {} as never,
+    startedAtMs: started,
+    budgetMs: 270_000,
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+  };
+
+  const unread = memoryVerdictsStore(previous);
+  const unreadOut = await runDiscoveryVerdictsCron({
+    ...common,
+    store: unread,
+    nowMs: () => started,
+    checkRows: async () => {
+      throw new FindCheckUnreadableError();
+    },
+  });
+  assert.equal(unreadOut.ok, false);
+  assert.deepEqual(unread.value(), previous);
+
+  const past = memoryVerdictsStore(previous);
+  let pastChecks = 0;
+  const pastOut = await runDiscoveryVerdictsCron({
+    ...common,
+    store: past,
+    nowMs: () => started + 270_000 + 1,
+    checkRows: async () => {
+      pastChecks += 1;
+      throw new Error("budget already spent");
+    },
+  });
+  assert.equal(pastOut.ok, false);
+  if (!pastOut.ok) assert.equal(pastOut.error, "incomplete_or_timeout");
+  assert.equal(pastChecks, 0);
+  assert.deepEqual(past.value(), previous);
+
+  const crossed = memoryVerdictsStore(previous);
+  let ticks = 0;
+  const crossedOut = await runDiscoveryVerdictsCron({
+    ...common,
+    store: crossed,
+    nowMs: () => {
+      ticks += 1;
+      return ticks === 1 ? started : started + 270_000 + 1;
+    },
+    checkRows: async (batch) => {
+      const m = new Map<string, { recommendation: "BLOCK"; reason_codes: string[]; checked_at: string }>();
+      for (const r of batch) m.set(r.observatoryId, { recommendation: "BLOCK", reason_codes: [], checked_at: fetchedAt });
+      return m;
+    },
+  });
+  assert.equal(crossedOut.ok, false);
+  if (!crossedOut.ok) assert.equal(crossedOut.error, "incomplete_or_timeout");
+  assert.deepEqual(crossed.value(), previous);
+
+  const exploded = memoryVerdictsStore(previous);
+  // readChecks は DB の失敗も「読めない」にまとめるので、投げずに失敗を返す。
+  const explodedOut = await runDiscoveryVerdictsCron({
+    ...common,
+    store: exploded,
+    nowMs: () => started,
+    checkRows: async () => {
+      throw new Error("db down");
+    },
+  });
+  assert.equal(explodedOut.ok, false);
+  assert.deepEqual(exploded.value(), previous);
+});
+
+test("fresh precomputed verdicts: network filter omits recommendation but still drops BLOCK", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const allowId = "66666666-6666-4666-8666-666666666601";
+  const blockId = "66666666-6666-4666-8666-666666666602";
+  const solId = "66666666-6666-4666-8666-666666666603";
+  const rows = [feedRow(allowId, 0), feedRow(blockId, 1), feedRow(solId, 2)];
+  for (const i of [1, 2]) rows[i] = { ...rows[i]!, listing_network: "solana:mainnet", network: "solana:mainnet" };
+  const solAccepts = [
+    {
+      scheme: "exact",
+      network: "solana:mainnet",
+      amount: "1000",
+      asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      payTo: "So11111111111111111111111111111111111111112",
+      maxTimeoutSeconds: 60,
+    },
+  ];
+  const catalog = new Map([
+    [allowId, catalogRow({ resourceUrl: rows[0]!.url })],
+    [blockId, catalogRow({ resourceUrl: rows[1]!.url, rawAccepts: solAccepts })],
+    [solId, catalogRow({ resourceUrl: rows[2]!.url, rawAccepts: solAccepts })],
+  ]);
+  const stats = new Map([
+    [allowId, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }],
+    [blockId, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }],
+    [solId, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }],
+  ]);
+  const store = memoryVerdictsStore({
+    v: DISCOVERY_VERDICTS_VERSION,
+    as_of: fetchedAt,
+    verdicts: { [allowId]: "ALLOW", [blockId]: "BLOCK", [solId]: "ALLOW" },
+  });
+  const out = await runDiscoveryResources({
+    filters: { type: null, network: "solana:mainnet", payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    limit: 10,
+    offset: 0,
+    db: {} as never,
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+    verdictsStore: store,
+    nowMs: Date.parse(fetchedAt),
+    checkRows: async () => {
+      throw new Error("no checks");
+    },
+  });
+  assert.equal(out.ok, true);
+  if (!out.ok) return;
+  assert.equal(out.body.pagination.total, 1);
+  assert.deepEqual(out.body.items.map((i) => i.resource), [rows[2]!.url]);
+  assert.equal((out.body.items[0]!.extensions?.vet402 as { recommendation?: string } | undefined)?.recommendation, undefined);
+  __setDiscoveryVerdictsStoreForTest(null);
+});
+
+test("discovery-verdicts cron without authorization returns 403", async () => {
+  const res = await discoveryVerdictsCronGET(new NextRequest("http://localhost/api/cron/discovery-verdicts"));
+  assert.equal(res.status, 403);
+});
+
 test("AgentKit-style paging across 1900 resources with sparse BLOCK stays within per-minute cap", async () => {
+  __setDiscoveryVerdictsStoreForTest(null);
   resetDiscoveryResourcesCacheForTest();
   const total = 1900;
   const blockIndices = new Set([100, 450, 800, 1200, 1750]);
@@ -728,11 +1108,12 @@ function acceptsWithPad(mib: number) {
 }
 
 test("resources byte-trimmed page sets pagination.limit to consumed column entries", async () => {
+  __setDiscoveryVerdictsStoreForTest(null);
   resetDiscoveryResourcesCacheForTest();
   const ids = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02"];
   const rows = ids.map((id, i) => feedRow(id, i));
   const catalog = new Map(
-    ids.map((id, i) => [id, catalogRow({ resourceUrl: rows[i]!.url, rawAccepts: acceptsWithPad(1.5) })]),
+    ids.map((id, i) => [id, catalogRow({ resourceUrl: rows[i]!.url, rawAccepts: acceptsWithPad(2.2) })]),
   );
   const stats = new Map(ids.map((id) => [id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]));
   const checkRows = async (batch: readonly { observatoryId: string }[]) => {
@@ -773,11 +1154,12 @@ test("resources byte-trimmed page sets pagination.limit to consumed column entri
   );
 });
 
-test("single listing over 2 MiB returns 503 response_too_large", async () => {
+test("single listing over 4 MB returns 503 response_too_large", async () => {
+  __setDiscoveryVerdictsStoreForTest(null);
   resetDiscoveryResourcesCacheForTest();
   const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01";
   const rows = [feedRow(id, 0)];
-  const catalog = new Map([[id, catalogRow({ resourceUrl: rows[0]!.url, rawAccepts: acceptsWithPad(2.2) })]]);
+  const catalog = new Map([[id, catalogRow({ resourceUrl: rows[0]!.url, rawAccepts: acceptsWithPad(4.2) })]]);
   const stats = new Map([[id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]]);
   const out = await runDiscoveryResources({
     filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
