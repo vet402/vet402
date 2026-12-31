@@ -30,12 +30,29 @@ test("CLI と src の一覧が一致する", () => {
 });
 
 test("壊れた住所・fromNonce・日は src と CLI の両方が断る", () => {
-  const bad = { address: "nope", firstDay: null, lastDay: null, fromNonce: -1, fromBlock: null };
-  assert.throws(() => validateAnchorSigners([bad]), /address is invalid/);
-  assert.throws(() => cliValidateAnchorSigners([bad]), /address is invalid/);
-  const badDay = { address: OLD, firstDay: "9999-99-99", lastDay: null, fromNonce: 0, fromBlock: null };
-  assert.throws(() => validateAnchorSigners([badDay]), /firstDay is invalid/);
-  assert.throws(() => cliValidateAnchorSigners([badDay]), /firstDay is invalid/);
+  const good = { address: OLD, firstDay: "2024-02-29", lastDay: null, fromNonce: 0, fromBlock: null };
+  validateAnchorSigners([good]);
+  cliValidateAnchorSigners([good]);
+
+  const badAddress = { address: "nope", firstDay: null, lastDay: null, fromNonce: 0, fromBlock: null };
+  assert.throws(() => validateAnchorSigners([badAddress]), /address is invalid/);
+  assert.throws(() => cliValidateAnchorSigners([badAddress]), /address is invalid/);
+
+  const badNonce = { address: OLD, firstDay: null, lastDay: null, fromNonce: -1, fromBlock: null };
+  assert.throws(() => validateAnchorSigners([badNonce]), /fromNonce is invalid/);
+  assert.throws(() => cliValidateAnchorSigners([badNonce]), /fromNonce is invalid/);
+
+  const badFrac = { address: OLD, firstDay: null, lastDay: null, fromNonce: 1.5, fromBlock: null };
+  assert.throws(() => validateAnchorSigners([badFrac]), /fromNonce is invalid/);
+  assert.throws(() => cliValidateAnchorSigners([badFrac]), /fromNonce is invalid/);
+
+  const badFirst = { address: OLD, firstDay: "2026-02-31", lastDay: null, fromNonce: 0, fromBlock: null };
+  assert.throws(() => validateAnchorSigners([badFirst]), /firstDay is invalid/);
+  assert.throws(() => cliValidateAnchorSigners([badFirst]), /firstDay is invalid/);
+
+  const badLast = { address: OLD, firstDay: "2026-12-01", lastDay: "2026-02-31", fromNonce: 0, fromBlock: null };
+  assert.throws(() => validateAnchorSigners([badLast]), /lastDay is invalid/);
+  assert.throws(() => cliValidateAnchorSigners([badLast]), /lastDay is invalid/);
 });
 
 const hexOf = (s: string) => `0x${Buffer.from(s, "utf8").toString("hex")}`;
