@@ -96,10 +96,10 @@ export const BAZAAR_VET402_FIELDS: DocTableData = {
     ["recommendation", "ALLOW or WARN. Both routes omit BLOCK listings."],
     ["delivered_30d", "Purchases by vet402 in the last 30 days that returned content."],
     ["paid_attempts_30d", "Payment attempts by vet402 in the last 30 days."],
-    ["last_delivered_at", "Time of the latest delivered purchase, when known."],
+    ["last_delivered_at", "Latest delivered purchase time, when known."],
     [
       "last_delivered_l2_schema",
-      "Its shape check: match, mismatch, no_declaration or not_checked.",
+      "Its shape check: match, mismatch, no_declaration, not_checked or null.",
     ],
     ["record_url", "Public page with these purchases."],
   ],
