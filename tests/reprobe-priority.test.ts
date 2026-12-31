@@ -266,10 +266,20 @@ test("優先 SQL: 組の順（宣言ずれ → 旧規則 → 異議）、異議�
   assert.ok(q.params.includes(PRIORITY_MIN_PROBE_AGE_MINUTES));
 });
 
+test("probe-runner selectPriority: FETCH off uses two plans without protect-terms SQL", () => {
+  const src = read("src/lib/observatory/probe-runner.ts");
+  const block = src.slice(src.indexOf("const selectPriority"), src.indexOf("let selected:", src.indexOf("const selectPriority")));
+  const m = block.match(/termsQueue[\s\S]*?\?\s*(\[[\s\S]*?\])\s*:\s*(\[[\s\S]*?\]);/);
+  assert.ok(m);
+  assert.match(m![1], /\[true, true\],\s*\[true, false\],\s*\[false, true\],\s*\[false, false\]/);
+  assert.match(m![2], /\[true, false\],\s*\[false, false\]/);
+  assert.doesNotMatch(m![2], /\[true, true\]/);
+});
+
 test("probe-runner は優先の段を、fail-closed のリースの下で、普通の列より前に終える（配線が外れたら落ちる）", () => {
   const src = read("src/lib/observatory/probe-runner.ts");
   const body = src.slice(src.indexOf("export async function runL0ProbeBatch"));
-  const select = body.indexOf("await selectReprobePriority(db, priorityCap, true)");
+  const select = body.indexOf("selectReprobePriority(db, priorityCap, formTable");
   const lease = body.indexOf("await acquireLeaseFailClosed(PRIORITY_LEASE_NAME, PRIORITY_LEASE_TTL_SECONDS)");
   const rest = body.indexOf("fillPriorityByDomain(fetchCandidatePage");
   const exclude = body.indexOf("${excludePriority}");

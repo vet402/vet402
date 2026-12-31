@@ -12,6 +12,7 @@ import type { NeonHttpDatabase } from "drizzle-orm/neon-http";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { payeeId } from "@/lib/ids/canonical";
 import { getDb } from "@/lib/db/client";
+import { protectTermsFetchEnabled } from "@/lib/protect-terms/config";
 import type * as schema from "@/lib/db/schema";
 import { isMissingSchemaError, isQueryCanceledError } from "@/lib/db/pg-errors";
 import { insertProbeWithTransition } from "./probe-transition";
@@ -217,17 +218,26 @@ export async function runL0ProbeBatch(
   if (priorityLease?.acquired) {
     releasePriority = priorityLease.release;
     const selectPriority = async (): Promise<Candidate[]> => {
-      try {
-        return await selectReprobePriority(db, priorityCap, true);
-      } catch (error) {
-        if (!isMissingSchemaError(error)) throw error;
+      const termsQueue = protectTermsFetchEnabled();
+      const plans: Array<[boolean, boolean]> = termsQueue
+        ? [
+            [true, true],
+            [true, false],
+            [false, true],
+            [false, false],
+          ]
+        : [
+            [true, false],
+            [false, false],
+          ];
+      for (const [formTable, terms] of plans) {
         try {
-          return await selectReprobePriority(db, priorityCap, false);
-        } catch (error2) {
-          if (!isMissingSchemaError(error2)) throw error2;
-          return [];
+          return await selectReprobePriority(db, priorityCap, formTable, undefined, terms);
+        } catch (error) {
+          if (!isMissingSchemaError(error)) throw error;
         }
       }
+      return [];
     };
     // 選定は L0_PROBE_PRIORITY_SELECT_CAP_MS で打ち切る。超えたらこの回の優先の段は飛ばす（次の回で選び直す）。
     let selected: Candidate[] | typeof TOTAL_LIMIT_EXCEEDED;
