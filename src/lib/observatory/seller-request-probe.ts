@@ -67,6 +67,7 @@ export type SellerRequestProbeDeps = {
   nowMs?: () => number;
   routeStartedAtMs?: number;
   routeReturnDeadlineMs?: number;
+  laneHoldMs?: number;
   probeStartCutoffMs?: number;
   probe?: (target: Parameters<typeof probeEndpoint>[0]) => Promise<ProbeResult>;
   fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
@@ -92,7 +93,7 @@ function eligibleSellerRequestPurchaseSql(): SQL {
   )`;
 }
 
-/** 候補 SELECT（1 文・statement_timeout 付き）。endpoint ごとに 1 購入行・attempted_at 古い順・最大 10。 */
+/** 候補 SELECT（1 文・statement_timeout 付き）。endpoint ごとに 1 購入行・attempted_at 新しい順・最大 10（失敗が続く古い行が、いま買った行の枠をふさがない）。 */
 export async function selectSellerRequestProbeCandidates(db: PriorityRetestDb, limit = SELLER_REQUEST_PROBE_MAX_PER_RUN): Promise<SellerRequestProbeRow[]> {
   const rows = rowsOf<Record<string, unknown>>(
     await executeWithLocalStatementTimeout(
@@ -125,7 +126,7 @@ export async function selectSellerRequestProbeCandidates(db: PriorityRetestDb, l
             )
           ORDER BY pu.endpoint_id, pu.attempted_at ASC
         ) one_per_endpoint
-        ORDER BY attempted_at ASC
+        ORDER BY attempted_at DESC
         LIMIT ${limit}
       `,
     ),
@@ -156,13 +157,28 @@ async function defaultResolveProbeTarget(
   };
 }
 
+/** 購入の答えを待たせない: DB の待ちも含めて、返す締め切りが来たらそこまでの数で返す。 */
 export async function probeRecentSellerRequests(deps: SellerRequestProbeDeps = {}): Promise<SellerRequestProbeSummary> {
-  const db = deps.db === undefined ? getDb() : deps.db;
-  if (!db) return { skipped: "no_db", probed: 0, failed: 0, reason: undefined };
   const nowMs = deps.nowMs ?? Date.now;
   const routeStartedAtMs = deps.routeStartedAtMs ?? nowMs();
   const returnDeadline = deps.routeReturnDeadlineMs ?? routeStartedAtMs + L1_PURCHASE_ROUTE_RETURN_DEADLINE_MS;
-  const probeCutoff = deps.probeStartCutoffMs ?? routeStartedAtMs + L1_PURCHASE_SELLER_PROBE_START_CUTOFF_MS;
+  const counts = { probed: 0, failed: 0 };
+  const work = runSellerRequestProbes({ ...deps, routeStartedAtMs, routeReturnDeadlineMs: returnDeadline }, counts);
+  const done = await withTotalLimit(work, returnDeadline - nowMs());
+  if (done !== TOTAL_LIMIT_EXCEEDED) return done;
+  work.catch(() => {});
+  return { skipped: null, ...counts, reason: "route_return_deadline" };
+}
+
+async function runSellerRequestProbes(
+  deps: SellerRequestProbeDeps & { routeStartedAtMs: number; routeReturnDeadlineMs: number },
+  counts: { probed: number; failed: number },
+): Promise<SellerRequestProbeSummary> {
+  const db = deps.db === undefined ? getDb() : deps.db;
+  if (!db) return { skipped: "no_db", probed: 0, failed: 0, reason: undefined };
+  const nowMs = deps.nowMs ?? Date.now;
+  const returnDeadline = deps.routeReturnDeadlineMs;
+  const probeCutoff = deps.probeStartCutoffMs ?? deps.routeStartedAtMs + L1_PURCHASE_SELLER_PROBE_START_CUTOFF_MS;
   if (nowMs() >= probeCutoff) {
     return { skipped: null, probed: 0, failed: 0, reason: "route_probe_cutoff" };
   }
@@ -183,9 +199,7 @@ export async function probeRecentSellerRequests(deps: SellerRequestProbeDeps = {
       writeProbeWithTransitionRow(db, endpointId, result, { trigger: "seller_request", sellerRequestId }));
   const resolveTarget = deps.resolveProbeTarget ?? defaultResolveProbeTarget;
 
-  const laneHoldMs = L0_PROBE_REQUEST_LIMIT_MS + L0_PROBE_DB_BUDGET_MS;
-  let probed = 0;
-  let failed = 0;
+  const laneHoldMs = deps.laneHoldMs ?? L0_PROBE_REQUEST_LIMIT_MS + L0_PROBE_DB_BUDGET_MS;
   let next = 0;
 
   const outOfTime = () => nowMs() >= returnDeadline;
@@ -200,25 +214,25 @@ export async function probeRecentSellerRequests(deps: SellerRequestProbeDeps = {
       try {
         const base = await loadTarget(row.endpointId);
         if (!base) {
-          failed++;
+          counts.failed++;
           continue;
         }
         const target = await resolveTarget(row, base);
         if (!target) {
-          failed++;
+          counts.failed++;
           continue;
         }
         const request = probeFn(target);
         const limited = await withTotalLimit(request, L0_PROBE_REQUEST_LIMIT_MS);
         if (limited === TOTAL_LIMIT_EXCEEDED) {
           request.catch(() => {});
-          failed++;
+          counts.failed++;
           continue;
         }
         await writeProbe(row.endpointId, limited, row.sellerRequestId);
-        probed++;
+        counts.probed++;
       } catch (error) {
-        failed++;
+        counts.failed++;
         logServerErrorSafe("seller-request-probe.item", error);
       }
     }
@@ -229,5 +243,5 @@ export async function probeRecentSellerRequests(deps: SellerRequestProbeDeps = {
     await Promise.all(Array.from({ length: workers }, () => worker()));
   }
 
-  return { skipped: null, probed, failed };
+  return { skipped: null, ...counts };
 }

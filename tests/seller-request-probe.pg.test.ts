@@ -130,7 +130,7 @@ if (!TEST_DB) {
     await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
     const req = SELLER_RETEST_TEST_REQUESTS[1]!;
     const endpointId = await ensureSellerRetestEndpoint(db, req, PAYER);
-    const attemptedAt = new Date("2026-12-30T12:00:00Z");
+    const attemptedAt = new Date(Date.now() - 2 * 3_600_000);
     await db.insert(schema.x402L1Purchases).values({
       endpointId,
       status: "settled",
@@ -146,7 +146,7 @@ if (!TEST_DB) {
       endpointId,
       method: "GET",
       verdict: "pass",
-      probedAt: new Date("2026-12-30T13:00:00Z"),
+      probedAt: new Date(Date.now() - 3_600_000),
     });
     let hits = 0;
     const s = await probeRecentSellerRequests({ fetchImpl: async () => { hits++; return new Response("{}", { status: 402 }); } });
@@ -456,7 +456,7 @@ if (!TEST_DB) {
     await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
     const req = SELLER_RETEST_TEST_REQUESTS[2]!;
     const endpointId = await ensureSellerRetestEndpoint(db, req, PAYER);
-    const attemptedAt = new Date("2026-12-30T10:00:00Z");
+    const attemptedAt = new Date(Date.now() - 2 * 3_600_000);
     await db.insert(schema.x402L1Purchases).values({
       endpointId,
       status: "settled",
@@ -471,7 +471,7 @@ if (!TEST_DB) {
       endpointId,
       method: "GET",
       verdict: "pass",
-      probedAt: new Date("2026-12-30T11:00:00Z"),
+      probedAt: new Date(Date.now() - 3_600_000),
     });
     assert.equal((await selectSellerRequestProbeCandidates(db)).length, 0);
     const c = rowCount(
@@ -482,6 +482,64 @@ if (!TEST_DB) {
       `),
     );
     assert.equal(c, 1);
+  });
+
+  test("DB の書き込みが返らなくても、返す締め切りで数だけ返す", async () => {
+    const { probeRecentSellerRequests } = await import("@/lib/observatory/seller-request-probe");
+    const { ensureSellerRetestEndpoint } = await import("@/lib/observatory/seller-retest");
+    const { SELLER_RETEST_TEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+    const req = SELLER_RETEST_TEST_REQUESTS[0]!;
+    const endpointId = await ensureSellerRetestEndpoint(db, req, PAYER);
+    await db.insert(schema.x402L1Purchases).values({
+      endpointId, status: "settled", payer: PAYER, network: chain, spentUnits: "5000", amountUnits: "5000",
+      attemptedAt: new Date(Date.now() - 60_000), rawResponseMeta: { sellerRequestId: req.id },
+    });
+    const started = Date.now();
+    let wrote = 0;
+    const out = await probeRecentSellerRequests({
+      routeStartedAtMs: started,
+      routeReturnDeadlineMs: started + 1_500,
+      laneHoldMs: 100,
+      probe: async () => ({ verdict: "pass" }) as never,
+      writeProbe: () => { wrote++; return new Promise(() => {}); },
+    });
+    assert.equal(wrote, 1, "書き込みまで進んでいる");
+    assert.deepEqual(out, { skipped: null, probed: 0, failed: 0, reason: "route_return_deadline" });
+    assert.ok(Date.now() - started < 4_000);
+  });
+
+  test("失敗が続く古い10件があっても、いちばん新しい購入は次の回に測られる。停止中と自動禁止の掲載は候補に入らない", async () => {
+    const { selectSellerRequestProbeCandidates, SELLER_REQUEST_PROBE_MAX_PER_RUN } = await import("@/lib/observatory/seller-request-probe");
+    const { ensureSellerRetestEndpoint } = await import("@/lib/observatory/seller-retest");
+    const { SELLER_RETEST_TEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+    const { getDb } = await import("@/lib/db/client");
+    const schema = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l0_probes, x402_l1_purchases`);
+    const reqs = SELLER_RETEST_TEST_REQUESTS.slice(0, SELLER_REQUEST_PROBE_MAX_PER_RUN + 1);
+    const ids: string[] = [];
+    for (let i = 0; i < reqs.length; i++) {
+      const endpointId = await ensureSellerRetestEndpoint(db, reqs[i]!, PAYER);
+      ids.push(endpointId);
+      await db.insert(schema.x402L1Purchases).values({
+        endpointId, status: "settled", payer: PAYER, network: chain, spentUnits: "5000", amountUnits: "5000",
+        attemptedAt: new Date(Date.now() - (reqs.length - i) * 60_000), txHash: `0x${String(i).padStart(64, "0")}`,
+        rawResponseMeta: { sellerRequestId: reqs[i]!.id },
+      });
+    }
+    const first = await selectSellerRequestProbeCandidates(db);
+    assert.equal(first.length, SELLER_REQUEST_PROBE_MAX_PER_RUN);
+    assert.equal(first[0]!.endpointId, ids.at(-1));
+    await db.execute(sql`UPDATE x402_endpoints SET status = 'delisted' WHERE id = ${ids.at(-1)}::uuid`);
+    await db.execute(sql`UPDATE x402_endpoints SET automated_access_prohibited = true WHERE id = ${ids.at(-2)}::uuid`);
+    const left = (await selectSellerRequestProbeCandidates(db)).map((r) => r.endpointId);
+    assert.deepEqual(left, ids.slice(0, -2).reverse());
   });
 }
 
