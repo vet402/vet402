@@ -36,6 +36,8 @@ export type DiscoveryResourcesResponse = {
     offset: number;
     total: number;
   };
+  /** Present when responses use precomputed discovery verdicts (within freshness window). */
+  verdicts_as_of?: string;
 };
 
 export type SearchDiscoveryResourcesResponse = {

@@ -1,7 +1,7 @@
-import { BAZAAR_DELIVERY_MAX_BODY_BYTES } from "@/lib/delivery/bazaar-field";
 import { DISCOVERY_X402_VERSION, type DiscoveryResourcesResponse } from "./x402-types";
 
-export const DISCOVERY_RESOURCES_MAX_BODY_BYTES = BAZAAR_DELIVERY_MAX_BODY_BYTES;
+/** Vercel response ceiling is 4.5 MiB; discovery full-list pages stay below that. */
+export const DISCOVERY_RESOURCES_MAX_BODY_BYTES = 4_000_000;
 
 export function discoveryResourcesBodyBytes(body: DiscoveryResourcesResponse): number {
   return Buffer.byteLength(JSON.stringify(body), "utf8");

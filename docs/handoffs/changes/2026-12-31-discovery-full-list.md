@@ -1,0 +1,4 @@
+## 2026-12-31 Discovery resources full list
+
+- **What**: Precomputed discovery verdicts on an hourly cron (`GET /api/cron/discovery-verdicts`, Vercel schedule minute 25, `maxDuration` 300). Values live in the Next.js data cache (`unstable_cache` tag `discovery:verdicts`) as `{ v: 1, as_of, verdicts }`. Fresh within 6 hours, `GET /discovery/resources` drops BLOCK and not-yet-verdicted rows before filters and pagination, serves up to `limit=1000` and up to 4 MiB per response, adds `verdicts_as_of`, and does not run `checkFindRows` on the request path. Stale or missing precompute keeps the prior behavior (`limit` 100, per-page checks). `network=` still filters accepts but omits `recommendation` while using the same verdict set for BLOCK removal.
+- **Why**: Coinbase AgentKit stops paging when a `limit=1000` page returns fewer than 1000 rows; per-request checks on 100 rows plus in-page BLOCK drops hid most of the catalog.
