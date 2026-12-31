@@ -3,7 +3,7 @@
 //
 // 証明は封印したバイト列（ledger_anchors.sealed_payload）から作る。今の受領証の表から木を作り直さない:
 // 封印した後に受領証が増えても、証明は封印したときの root に対するものでなければ検算が通らない。
-// 封印したバイト列に merkle-root の行が無い日（行を足す前に封印した日）は証明を出さない（後から root を作らない）。
+// 封印したバイト列に merkle-root の行が無い日（行を足す前に封印した日）は、日次の ML-DSA 署名が無ければ証明を出さない。
 // 表は読むだけ。
 // ============================================================
 import { sql } from "drizzle-orm";
@@ -15,6 +15,11 @@ import {
   readMerkleLinesFromPayload,
 } from "@/lib/receipts/inclusion-proof";
 import { listPurchaseReceiptsByPurchase, type PublishedPurchaseReceipt } from "@/lib/receipts/purchase-receipt-store";
+import {
+  dailySignatureUrl,
+  parseDailyRecordMessage,
+  readDailyRecordSignature,
+} from "@/lib/signing/daily-record";
 
 type Exec = Pick<NonNullable<ReturnType<typeof getDb>>, "execute">;
 
@@ -30,6 +35,8 @@ export type InclusionProofBundle = {
   proof: string[];
   merkle_root: string;
   leaf_count: number;
+  merkle_root_in_payload: boolean;
+  daily_signature_url: string | null;
   anchor: {
     day: string;
     root_hash: string;
@@ -44,12 +51,12 @@ export type InclusionProofResult =
   | { status: "ok"; bundle: InclusionProofBundle }
   | { status: "invalid" }
   | { status: "not_found"; receiptsEnabled: boolean }
-  /** 受領証の日が MERKLE_ROOT_LINE_FROM_DAY より前、または封印したバイト列に merkle-root の行が無い */
+  /** 受領証の日が MERKLE_ROOT_LINE_FROM_DAY より前で日次署名も無い、または merkle-root の行が無い */
   | { status: "not_covered"; day: string }
   /** その日をまだ封印していない（日 D は D+1 の 10:30 UTC に封印） */
   | { status: "not_sealed_yet"; day: string }
   /** 封印したバイト列が無い・行が木と合わない・受領証の行が無い（整合性の食い違い。作り直さない） */
-  | { status: "inconsistent"; day: string; reason: "no_sealed_payload" | "root_line_mismatch" | "receipt_line_missing" };
+  | { status: "inconsistent"; day: string; reason: "no_sealed_payload" | "root_line_mismatch" | "receipt_line_missing" | "daily_record_mismatch" };
 
 /**
  * 1 つの購入の受領証について、その発行日の封印した木での証明を返す。receiptSha256 を渡せばその受領証（前の版を含む）、
@@ -65,7 +72,6 @@ export async function readInclusionProof(db: Exec, purchaseId: string, receiptSh
   const current = receiptSha256 ? receipts.find((r) => r.receipt_sha256 === receiptSha256) : receipts[0];
   if (!current) return { status: "not_found", receiptsEnabled: true };
   const day = current.anchor.day;
-  if (!dayCarriesMerkleRoot(day)) return { status: "not_covered", day };
 
   const headRows = rowsOf<{ root_hash: string; prev_root: string | null; anchored_tx: string | null; sealed_payload: string | null }>(
     await db.execute(sql`
@@ -75,6 +81,55 @@ export async function readInclusionProof(db: Exec, purchaseId: string, receiptSh
   if (headRows.length === 0) return { status: "not_sealed_yet", day };
   const head = headRows[0];
   if (head.sealed_payload === null) return { status: "inconsistent", day, reason: "no_sealed_payload" };
+
+  const dailySigRow = await readDailyRecordSignature(db, day);
+  const hasDailySig = dailySigRow !== null && dailySigRow !== "missing_table";
+  const dailyUrl = hasDailySig ? dailySignatureUrl(day) : null;
+
+  if (!dayCarriesMerkleRoot(day)) {
+    if (!hasDailySig) return { status: "not_covered", day };
+    const parsed = parseDailyRecordMessage(dailySigRow.message);
+    if (!parsed || parsed.day !== day) return { status: "inconsistent", day, reason: "daily_record_mismatch" };
+    const headRoot = String(head.root_hash);
+    const headPrev = head.prev_root === null ? null : String(head.prev_root);
+    if (parsed.root_hash !== headRoot || parsed.prev_root !== headPrev) {
+      return { status: "inconsistent", day, reason: "daily_record_mismatch" };
+    }
+    const { receiptSha256s } = readMerkleLinesFromPayload(head.sealed_payload);
+    if (!receiptSha256s.includes(current.receipt_sha256)) {
+      return { status: "inconsistent", day, reason: "receipt_line_missing" };
+    }
+    if (receiptSha256s.length === 0 || parsed.merkle_root === null) {
+      return { status: "not_covered", day };
+    }
+    const tree = buildReceiptMerkleTree(receiptSha256s);
+    if (tree.root !== parsed.merkle_root) return { status: "inconsistent", day, reason: "daily_record_mismatch" };
+    const at = tree.digests.indexOf(current.receipt_sha256);
+    const nextRows = rowsOf<{ prev_root: string | null }>(
+      await db.execute(sql`SELECT prev_root FROM ledger_anchors WHERE day > ${day} ORDER BY day ASC LIMIT 1`),
+    );
+    return {
+      status: "ok",
+      bundle: {
+        purchase_id: purchaseId.toLowerCase(),
+        day,
+        receipt: current,
+        leaf: merkleLeafOf(current.receipt_sha256),
+        proof: tree.proofs[at],
+        merkle_root: parsed.merkle_root,
+        leaf_count: tree.digests.length,
+        merkle_root_in_payload: false,
+        daily_signature_url: dailyUrl,
+        anchor: {
+          day,
+          root_hash: headRoot,
+          prev_root: headPrev,
+          anchored_tx: head.anchored_tx === null ? null : String(head.anchored_tx),
+          chain_root: nextRows[0]?.prev_root ?? null,
+        },
+      },
+    };
+  }
 
   const { receiptSha256s, merkleRoot } = readMerkleLinesFromPayload(head.sealed_payload);
   if (merkleRoot === null) return { status: "not_covered", day };
@@ -96,6 +151,8 @@ export async function readInclusionProof(db: Exec, purchaseId: string, receiptSh
       proof: tree.proofs[at],
       merkle_root: tree.root,
       leaf_count: tree.digests.length,
+      merkle_root_in_payload: true,
+      daily_signature_url: dailyUrl,
       anchor: {
         day,
         root_hash: String(head.root_hash),

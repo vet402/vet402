@@ -7488,6 +7488,59 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/.well-known/vet402-daily-record-keys.json": {
+      "get": {
+        "description": "Public keys for GET /api/v1/observatory/anchors/signature. Separate from\n/.well-known/vet402-keys.json (Ed25519 purchase receipt keys). When no key\nis configured, keys is an empty array.\n",
+        "operationId": "getVet402DailyRecordKeys",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "keys": {
+                      "items": {
+                        "properties": {
+                          "alg": {
+                            "example": "ML-DSA-65",
+                            "type": "string"
+                          },
+                          "kid": {
+                            "type": "string"
+                          },
+                          "public_key": {
+                            "type": "string"
+                          },
+                          "valid_from": {
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          },
+                          "valid_until": {
+                            "format": "date",
+                            "nullable": true,
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Public key set"
+          }
+        },
+        "security": [],
+        "summary": "ML-DSA-65 public keys for daily ledger record signatures",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/badge/agent/{agentId}": {
       "get": {
         "description": "The agent counterpart of `/api/badge/{address}`, with the same rules: a\nclaim exists or it does not, no score in the badge, `.svg` suffix\naccepted, 60 requests per minute per IP.\n",
@@ -14135,6 +14188,78 @@
         ]
       }
     },
+    "/api/v1/observatory/anchors/signature": {
+      "get": {
+        "description": "The canonical JCS message and ML-DSA-65 (FIPS 204) signature for one UTC day\nwhose sealed bytes are already in ledger_anchors. The message binds day,\nroot_hash, prev_root, merkle_root, leaf_count, and whether merkle_root came\nfrom the merkle-root line in the sealed payload. 30 requests per minute per IP.\n",
+        "operationId": "getLedgerAnchorDailySignature",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "alg": {
+                      "example": "ML-DSA-65",
+                      "type": "string"
+                    },
+                    "day": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "kid": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "public_key_url": {
+                      "type": "string"
+                    },
+                    "signature": {
+                      "type": "string"
+                    },
+                    "signed_at": {
+                      "format": "date-time",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The signed message and signature"
+          },
+          "400": {
+            "description": "invalid_day or unknown query parameter"
+          },
+          "404": {
+            "description": "not_signed when the day has no ML-DSA signature yet"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Observatory unavailable"
+          }
+        },
+        "security": [],
+        "summary": "ML-DSA-65 signature over one sealed ledger day",
+        "tags": [
+          "Observatory"
+        ]
+      }
+    },
     "/api/v1/observatory/anchors/tx": {
       "post": {
         "description": "After scripts/anchor-base.mjs broadcasts a 0-value self-transaction on Base mainnet\n(chainId 8453) with calldata `vet402-anchor:v1:YYYY-MM-DD:<rootHash>`, this route\nfetches the tx from RPC, checks receipt status, self-send, signer and calldata, then\nstores the tx hash in ledger_anchors.anchored_tx when it was still null. Operator\nonly, with a Bearer secret. Returns 503 when the secret or the signer address is not configured.\n",
@@ -19732,6 +19857,10 @@
                       },
                       "type": "object"
                     },
+                    "daily_signature_url": {
+                      "nullable": true,
+                      "type": "string"
+                    },
                     "day": {
                       "format": "date",
                       "type": "string"
@@ -19751,6 +19880,9 @@
                     "merkle_root": {
                       "pattern": "^[0-9a-f]{64}$",
                       "type": "string"
+                    },
+                    "merkle_root_in_payload": {
+                      "type": "boolean"
                     },
                     "proof": {
                       "items": {

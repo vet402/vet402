@@ -2556,6 +2556,71 @@ paths:
         "429": { description: Rate limited }
         "503": { description: Observatory unavailable }
 
+  /api/v1/observatory/anchors/signature:
+    get:
+      operationId: getLedgerAnchorDailySignature
+      tags: [Observatory]
+      summary: ML-DSA-65 signature over one sealed ledger day
+      description: |
+        The canonical JCS message and ML-DSA-65 (FIPS 204) signature for one UTC day
+        whose sealed bytes are already in ledger_anchors. The message binds day,
+        root_hash, prev_root, merkle_root, leaf_count, and whether merkle_root came
+        from the merkle-root line in the sealed payload. 30 requests per minute per IP.
+      security: []
+      parameters:
+        - name: day
+          in: query
+          required: true
+          schema: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}$" }
+      responses:
+        "200":
+          description: The signed message and signature
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  day: { type: string, format: date }
+                  message: { type: string }
+                  alg: { type: string, example: ML-DSA-65 }
+                  kid: { type: string }
+                  signature: { type: string }
+                  signed_at: { type: string, format: date-time }
+                  public_key_url: { type: string }
+        "400": { description: invalid_day or unknown query parameter }
+        "404": { description: not_signed when the day has no ML-DSA signature yet }
+        "429": { description: Rate limited }
+        "503": { description: Observatory unavailable }
+
+  /.well-known/vet402-daily-record-keys.json:
+    get:
+      operationId: getVet402DailyRecordKeys
+      tags: [Observatory]
+      summary: ML-DSA-65 public keys for daily ledger record signatures
+      description: |
+        Public keys for GET /api/v1/observatory/anchors/signature. Separate from
+        /.well-known/vet402-keys.json (Ed25519 purchase receipt keys). When no key
+        is configured, keys is an empty array.
+      security: []
+      responses:
+        "200":
+          description: Public key set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        alg: { type: string, example: ML-DSA-65 }
+                        kid: { type: string }
+                        public_key: { type: string }
+                        valid_from: { type: string, format: date, nullable: true }
+                        valid_until: { type: string, format: date, nullable: true }
+
   /api/v1/observatory/blind/salts:
     get:
       operationId: getBlindPurchaseSaltsForDay
@@ -5288,6 +5353,8 @@ paths:
                   proof: { type: array, items: { type: string, pattern: "^[0-9a-f]{64}$" } }
                   merkle_root: { type: string, pattern: "^[0-9a-f]{64}$" }
                   leaf_count: { type: integer, minimum: 1 }
+                  merkle_root_in_payload: { type: boolean }
+                  daily_signature_url: { type: string, nullable: true }
                   anchor:
                     type: object
                     properties:

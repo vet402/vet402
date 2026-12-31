@@ -1472,6 +1472,23 @@ export const ledgerAnchors = pgTable(
 );
 
 /**
+ * daily_record_signatures — 日次台帳行の ML-DSA-65 署名（2026-12-31）。追記だけ。
+ * scripts/sql/2026-12-31-daily-record-signatures.sql
+ */
+export const dailyRecordSignatures = pgTable(
+  "daily_record_signatures",
+  {
+    day: text("day").notNull(),
+    alg: text("alg").notNull(),
+    kid: text("kid").notNull(),
+    message: text("message").notNull(),
+    signature: text("signature").notNull(),
+    signedAt: timestamp("signed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.kid], name: "daily_record_signatures_pkey" })],
+);
+
+/**
  * ledger_corrections — 台帳の訂正（2026-11-10 公平審査 3.8 の 6c）。追記だけ。
  *
  * 提案者は self（運用者のトークン）か third_party（許可したアドレスの EIP-191 署名）。

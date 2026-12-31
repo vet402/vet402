@@ -6,6 +6,7 @@ import {
   utcDayString,
 } from "@/lib/observatory/metrics-rollup";
 import { anchorThrough as defaultAnchorThrough } from "@/lib/observatory/anchors";
+import { signMissingDailyRecords as defaultSignMissingDailyRecords } from "@/lib/signing/daily-record";
 import { ensurePriorMonthFrozenIfDue as defaultEnsurePriorMonthFrozenIfDue } from "@/lib/observatory/monthly-freeze";
 import { getDb } from "@/lib/db/client";
 import { sealTradeDisputeDay as defaultSealTradeDisputeDay } from "@/lib/observatory/trade-dispute-store";
@@ -14,6 +15,7 @@ import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
 let anchorThroughFn: typeof defaultAnchorThrough = defaultAnchorThrough;
+let signMissingDailyRecordsFn: typeof defaultSignMissingDailyRecords = defaultSignMissingDailyRecords;
 let ensurePriorMonthFrozenIfDueFn: typeof defaultEnsurePriorMonthFrozenIfDue = defaultEnsurePriorMonthFrozenIfDue;
 let sealTradeDisputeDayFn: typeof defaultSealTradeDisputeDay = defaultSealTradeDisputeDay;
 let sealNearAiDayFn: typeof defaultSealNearAiDay = defaultSealNearAiDay;
@@ -22,6 +24,7 @@ let metricsRollupCronRollupsFn: typeof defaultMetricsRollupCronRollups = default
 export function setMetricsRollupE6DepsForTests(
   deps: {
     anchorThrough?: typeof defaultAnchorThrough;
+    signMissingDailyRecords?: typeof defaultSignMissingDailyRecords;
     ensurePriorMonthFrozenIfDue?: typeof defaultEnsurePriorMonthFrozenIfDue;
     sealTradeDisputeDay?: typeof defaultSealTradeDisputeDay;
     sealNearAiDay?: typeof defaultSealNearAiDay;
@@ -30,6 +33,7 @@ export function setMetricsRollupE6DepsForTests(
 ): void {
   if (!deps) {
     anchorThroughFn = defaultAnchorThrough;
+    signMissingDailyRecordsFn = defaultSignMissingDailyRecords;
     ensurePriorMonthFrozenIfDueFn = defaultEnsurePriorMonthFrozenIfDue;
     sealTradeDisputeDayFn = defaultSealTradeDisputeDay;
     sealNearAiDayFn = defaultSealNearAiDay;
@@ -37,6 +41,7 @@ export function setMetricsRollupE6DepsForTests(
     return;
   }
   if (deps.anchorThrough) anchorThroughFn = deps.anchorThrough;
+  if (deps.signMissingDailyRecords) signMissingDailyRecordsFn = deps.signMissingDailyRecords;
   if (deps.ensurePriorMonthFrozenIfDue) ensurePriorMonthFrozenIfDueFn = deps.ensurePriorMonthFrozenIfDue;
   if (deps.sealTradeDisputeDay) sealTradeDisputeDayFn = deps.sealTradeDisputeDay;
   if (deps.sealNearAiDay) sealNearAiDayFn = deps.sealNearAiDay;
@@ -81,6 +86,12 @@ export async function GET(request: NextRequest) {
       }
     }
     const anchor = anchors[anchors.length - 1] ?? null;
+    try {
+      const db = getDb();
+      if (db) await signMissingDailyRecordsFn(db);
+    } catch (error) {
+      logServerErrorSafe("cron.metrics-rollup.daily-record-signature", error);
+    }
     try {
       const e6 = await sealTradeDisputeDayFn(shiftDay(utcDayString(), -1));
       if (e6.status === "conflict_frozen") {

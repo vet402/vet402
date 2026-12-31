@@ -33,7 +33,7 @@
 // Usage: npx tsx cli/verify-proof.ts <purchaseId> [--receipt-file receipt.json | --receipt-sha256 <hex>]
 //          [--base https://vet402.com] [--rpc https://mainnet.base.org] [--require-onchain] [--trust-key-file keys.json]
 //          [--nonce-check-from <YYYY-MM-DD>]
-import { createHash, createPublicKey, verify } from "node:crypto";
+import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const PREFIX = "vet402-purchase-receipt.v1.";
@@ -51,6 +51,20 @@ export type PinnedKey = { kid: string; x: string; valid_from: string | null; val
 export const PINNED_SIGNING_KEYS: readonly PinnedKey[] = [
   { kid: "33029d55879f679b", x: "uwSSBs_zJtP7eVOQPiOiCuUq8DYRorsB2gbNsYNRojw", valid_from: null, valid_until: null },
 ];
+
+export type DailyRecordPinnedKey = {
+  alg: string;
+  kid: string;
+  public_key: string;
+  valid_from: string | null;
+  valid_until: string | null;
+};
+
+/** ML-DSA-65 daily ledger record keys pinned in source (empty until production keys are added). */
+export const PINNED_DAILY_RECORD_KEYS: readonly DailyRecordPinnedKey[] = [];
+
+const DAILY_RECORD_TYPE = "vet402-daily-record.v1";
+const ML_DSA_ALG = "ML-DSA-65";
 
 /**
  * 日次の台帳 root を Base に刻む財布（src/lib/commitments/commitments-copy.ts の COMMITMENTS_ANCHOR_SIGNER、/commitments の頁が
@@ -99,6 +113,16 @@ export type ProofBundle = {
   receipt: { receipt: Record<string, unknown>; receipt_sha256: string; signature: { alg: string; kid: string; value: string } };
   proof: string[];
   merkle_root: string;
+  leaf_count?: number;
+  merkle_root_in_payload?: boolean;
+  daily_signature_url?: string | null;
+};
+export type DailySignatureDoc = {
+  message: string;
+  alg: string;
+  kid: string;
+  signature: string;
+  signed_at?: string;
 };
 export type DayHead = { day: string; rootHash: string; prevRoot: string | null; anchoredTx?: string | null };
 export type Check = { name: string; pass: boolean; detail: string };
@@ -173,6 +197,137 @@ export function dayRootOf(prevRoot: string | null, dayPayload: string): string {
 export function pinnedKeyIsWellFormed(k: PinnedKey): boolean {
   const raw = Buffer.from(k.x, "base64url");
   return raw.length === 32 && createHash("sha256").update(raw).digest("hex").slice(0, 16) === k.kid;
+}
+
+export function nodeSupportsMldsa65(): boolean {
+  const parts = process.versions.node.split(".").map((x) => Number(x));
+  const major = parts[0] ?? 0;
+  const minor = parts[1] ?? 0;
+  return major > 24 || (major === 24 && minor >= 7);
+}
+
+export function dailyRecordPinnedKeyWellFormed(k: DailyRecordPinnedKey): boolean {
+  if (k.alg !== ML_DSA_ALG) return false;
+  try {
+    const raw = Buffer.from(k.public_key, "base64url");
+    return raw.length === 1952 && createHash("sha256").update(raw).digest("hex").slice(0, 16) === k.kid;
+  } catch {
+    return false;
+  }
+}
+
+export function buildDailyRecordMessageCli(fields: {
+  day: string;
+  root_hash: string;
+  prev_root: string | null;
+  merkle_root: string | null;
+  leaf_count: number;
+  merkle_root_in_payload: boolean;
+}): string {
+  return jcs({
+    type: DAILY_RECORD_TYPE,
+    day: fields.day,
+    root_hash: fields.root_hash,
+    prev_root: fields.prev_root,
+    merkle_root: fields.merkle_root,
+    leaf_count: fields.leaf_count,
+    merkle_root_in_payload: fields.merkle_root_in_payload,
+  });
+}
+
+/** 自分で保存した ML-DSA 公開鍵の束を読む。 */
+export function loadDailyRecordKeyFile(path: string): DailyRecordPinnedKey[] {
+  const jwks = JSON.parse(readFileSync(path, "utf8")) as { keys?: DailyRecordPinnedKey[] };
+  return (jwks.keys ?? []).filter(
+    (k) => typeof k.kid === "string" && typeof k.public_key === "string" && typeof k.alg === "string",
+  );
+}
+
+export function verifyDailyRecordChecks(input: {
+  daily: DailySignatureDoc | null;
+  dailyKeys: readonly DailyRecordPinnedKey[];
+  head: DayHead | null;
+  bundle: ProofBundle;
+  receiptLineCount: number;
+  rebuiltMerkle: string | null;
+}): Check[] {
+  const checks: Check[] = [];
+  const add = (name: string, pass: boolean, detail: string) => checks.push({ name, pass, detail });
+  if (input.dailyKeys.length === 0) return checks;
+  if (!input.daily) {
+    add("daily_record_signature", false, "no daily signature response to check");
+    return checks;
+  }
+  if (!nodeSupportsMldsa65()) {
+    add("daily_record_signature", false, "this Node cannot verify ML-DSA-65 (need 24.7 or newer)");
+    return checks;
+  }
+  const key = input.dailyKeys.find((k) => k.kid === input.daily!.kid) ?? null;
+  const fromDay = key?.valid_from ? key.valid_from.slice(0, 10) : null;
+  const untilDay = key?.valid_until ? key.valid_until.slice(0, 10) : null;
+  const inWindow =
+    key !== null && (fromDay === null || input.bundle.day >= fromDay) && (untilDay === null || input.bundle.day < untilDay);
+  add(
+    "daily_record_key",
+    key !== null && dailyRecordPinnedKeyWellFormed(key) && inWindow,
+    key === null ? `kid ${input.daily.kid} is not a pinned daily record key` : `pinned kid ${key.kid}`,
+  );
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    parsed = JSON.parse(input.daily.message) as Record<string, unknown>;
+  } catch {
+    parsed = null;
+  }
+  const head = input.head;
+  const merkleInPayload = input.bundle.merkle_root_in_payload !== false;
+  const expectedMerkle = input.rebuiltMerkle;
+  const expectedLeaf = input.receiptLineCount;
+  const messageOk =
+    parsed !== null &&
+    parsed.type === DAILY_RECORD_TYPE &&
+    parsed.day === input.bundle.day &&
+    head !== null &&
+    head.day === input.bundle.day &&
+    parsed.root_hash === head.rootHash &&
+    (parsed.prev_root === head.prevRoot || (parsed.prev_root === null && head.prevRoot === null)) &&
+    parsed.merkle_root === expectedMerkle &&
+    parsed.leaf_count === expectedLeaf &&
+    parsed.merkle_root_in_payload === merkleInPayload;
+  add(
+    "daily_record_message",
+    messageOk,
+    messageOk ? "message fields match the day payload and anchor head" : "daily record message does not match recomputed values",
+  );
+  const expectedMessage =
+    head && messageOk
+      ? buildDailyRecordMessageCli({
+          day: input.bundle.day,
+          root_hash: head.rootHash,
+          prev_root: head.prevRoot,
+          merkle_root: expectedMerkle,
+          leaf_count: expectedLeaf,
+          merkle_root_in_payload: merkleInPayload,
+        })
+      : "";
+  add(
+    "daily_record_message_exact",
+    expectedMessage !== "" && input.daily.message === expectedMessage,
+    input.daily.message === expectedMessage ? "message string matches JCS" : "message string differs from local JCS",
+  );
+  let sigOk = false;
+  if (key && input.daily.alg === ML_DSA_ALG) {
+    try {
+      const pub = createPublicKey({
+        key: { kty: "AKP", alg: ML_DSA_ALG, pub: key.public_key },
+        format: "jwk",
+      }) as KeyObject;
+      sigOk = verify(null, Buffer.from(input.daily.message, "utf8"), pub, Buffer.from(input.daily.signature, "base64url"));
+    } catch {
+      sigOk = false;
+    }
+  }
+  add("daily_record_signature", sigOk, sigOk ? `ML-DSA-65 verified with kid ${input.daily.kid}` : "ML-DSA-65 signature did not verify");
+  return checks;
 }
 
 /** 取ってきた材料だけで確かめる（ネットワークに出ない）。 */
@@ -269,7 +424,16 @@ export function verifyProofBundle(input: {
     }
   }
   const proofDay = proofFromDay();
-  add("covered_day", bundle.day >= proofDay, bundle.day >= proofDay ? `${bundle.day} is on or after ${proofDay}` : `vet402 serves no proofs for days before ${proofDay}`);
+  const dailyCovered = typeof bundle.daily_signature_url === "string" && bundle.daily_signature_url.length > 0;
+  add(
+    "covered_day",
+    bundle.day >= proofDay || dailyCovered,
+    bundle.day >= proofDay || dailyCovered
+      ? dailyCovered && bundle.day < proofDay
+        ? `${bundle.day} is before ${proofDay} but carries a daily ML-DSA signature`
+        : `${bundle.day} is on or after ${proofDay}`
+      : `vet402 serves no proofs for days before ${proofDay}`,
+  );
   add("signature", sigOk, key ? `checked with pinned kid ${key.kid}` : "no pinned key to check with");
 
   // 葉は作り直した値から（証明が名指す receipt_sha256 を信じない）。
@@ -280,7 +444,10 @@ export function verifyProofBundle(input: {
   const receiptLines = lines.filter((l) => l.startsWith(RECEIPT_LINE)).map((l) => l.slice(RECEIPT_LINE.length));
   const rootLines = lines.filter((l) => l.startsWith(ROOT_LINE));
   const ownLine = recomputed !== "" && receiptLines.filter((r) => r === recomputed).length === 1;
-  const rootLineOk = rootLines.length === 1 && lines[lines.length - 1] === ROOT_LINE + bundle.merkle_root;
+  const merkleInPayload = bundle.merkle_root_in_payload !== false;
+  const rootLineOk = merkleInPayload
+    ? rootLines.length === 1 && lines[lines.length - 1] === ROOT_LINE + bundle.merkle_root
+    : rootLines.length === 0;
   const rebuilt = receiptLines.every((r) => HEX64.test(r)) ? merkleRootOf(receiptLines) : null;
   add(
     "day_lines",
@@ -834,6 +1001,8 @@ export async function verifyAll(input: {
   rpc: JsonRpc;
   requireOnchain: boolean;
   pinnedKeys?: readonly PinnedKey[];
+  dailyKeys?: readonly DailyRecordPinnedKey[];
+  dailySignature?: DailySignatureDoc | null;
   getCommitments: () => Promise<CommitmentsDoc>;
   heldReceipt?: HeldReceipt | null;
   /** 財布の全 tx を照らす /anchors の一覧（照合の始まる日から今まで）。無ければ確かめない（NOTE に出す）。 */
@@ -846,13 +1015,31 @@ export async function verifyAll(input: {
   const lines: string[] = [];
   const r = verifyProofBundle(input);
   for (const c of r.checks) lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
+  let bundleOk = r.ok;
+  if (input.dailyKeys && input.dailyKeys.length > 0) {
+    const receiptLines = input.dayPayload
+      .split("\n")
+      .filter((l) => l.startsWith(RECEIPT_LINE))
+      .map((l) => l.slice(RECEIPT_LINE.length));
+    const rebuilt = receiptLines.every((h) => HEX64.test(h)) ? merkleRootOf(receiptLines) : null;
+    const dailyChecks = verifyDailyRecordChecks({
+      daily: input.dailySignature ?? null,
+      dailyKeys: input.dailyKeys,
+      head: input.head,
+      bundle: input.bundle,
+      receiptLineCount: typeof input.bundle.leaf_count === "number" ? input.bundle.leaf_count : receiptLines.length,
+      rebuiltMerkle: rebuilt,
+    });
+    for (const c of dailyChecks) lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
+    bundleOk = bundleOk && dailyChecks.every((c) => c.pass);
+  }
   let anchor: BaseAnchorResult | null = null;
   let extraOk = true;
   let nonceChecked = false;
   let listPending = false;
   let error: string | null = null;
   let noAnchorSinceNonce: number | null = null;
-  if (r.ok) {
+  if (bundleOk) {
     try {
       anchor = await verifyBaseAnchor({ txHash: input.head?.anchoredTx, day: input.bundle.day, dayRoot: r.dayRoot, rpc: input.rpc });
       const tag = anchor.status === "on_chain" ? "PASS" : anchor.status === "mismatch" ? "FAIL" : "SKIP";
@@ -896,7 +1083,7 @@ export async function verifyAll(input: {
   }
   // 封印の直後、/anchors の一覧が封印前のまま CDN に残り、その日の行が無い（head が null）。他の確かめが全部通り、
   // 一覧の最新日より後の日で、封印から STALE_LIST_AFTER_SEAL_HOURS 以内なら retry。過ぎれば従来どおり mismatch。
-  if (!r.ok && input.head === null) {
+  if (!bundleOk && input.head === null) {
     const failed = r.checks.filter((c) => !c.pass).map((c) => c.name);
     const listMax = (input.anchors ?? []).reduce((m, a) => (a.day > m ? a.day : m), "");
     const sealMs = Date.parse(`${input.bundle.day}T00:00:00Z`) + 86_400_000 + SEAL_UTC_MINUTES * 60_000;
@@ -910,7 +1097,7 @@ export async function verifyAll(input: {
     }
   }
   lines.push(notCheckedNote(nonceChecked));
-  const v = finalVerdict(r.ok, anchor, input.requireOnchain, {
+  const v = finalVerdict(bundleOk, anchor, input.requireOnchain, {
     day: input.bundle.day,
     extraOk,
     heldChecked: r.heldChecked,
@@ -926,7 +1113,15 @@ export async function verifyAll(input: {
 export async function run(
   purchaseId: string,
   base: string,
-  opts: { rpc?: JsonRpc; rpcBatch?: JsonRpcBatch; requireOnchain?: boolean; pinnedKeys?: readonly PinnedKey[]; heldReceipt?: HeldReceipt | null; nonceCheckFromDay?: string } = {},
+  opts: {
+    rpc?: JsonRpc;
+    rpcBatch?: JsonRpcBatch;
+    requireOnchain?: boolean;
+    pinnedKeys?: readonly PinnedKey[];
+    dailyKeys?: readonly DailyRecordPinnedKey[];
+    heldReceipt?: HeldReceipt | null;
+    nonceCheckFromDay?: string;
+  } = {},
 ): Promise<number> {
   // 写しがあれば、その写しの証明を頼む（出し直された後でも、写しそのものが日に入っていたかを確かめる）。
   const held = opts.heldReceipt ?? null;
@@ -974,6 +1169,15 @@ export async function run(
     throw new Error(`vet402's /anchors did not return days back to ${from} (oldest returned: ${listedDays[0] ?? "none"}); the check of the anchor wallet cannot start`);
   }
   const head = anchorsBody.anchors.find((a) => a.day === bundle.day) ?? null;
+  const dailyKeys = opts.dailyKeys ?? PINNED_DAILY_RECORD_KEYS;
+  let dailySignature: DailySignatureDoc | null = null;
+  if (dailyKeys.length > 0) {
+    const sigUrl =
+      (typeof bundle.daily_signature_url === "string" && bundle.daily_signature_url) ||
+      `${base}/api/v1/observatory/anchors/signature?day=${encodeURIComponent(bundle.day)}`;
+    const sigRes = await fetch(sigUrl);
+    if (sigRes.ok) dailySignature = (await sigRes.json()) as DailySignatureDoc;
+  }
   const out = await verifyAll({
     purchaseId,
     bundle,
@@ -984,6 +1188,8 @@ export async function run(
     rpcBatch: opts.rpcBatch,
     requireOnchain: opts.requireOnchain === true,
     pinnedKeys: opts.pinnedKeys,
+    dailyKeys,
+    dailySignature,
     getCommitments: async () => (await getJson(`${base}/api/v1/commitments`)) as CommitmentsDoc,
     heldReceipt: held,
     anchors: anchorsBody.anchors,
@@ -997,11 +1203,12 @@ if (process.argv[1] && /verify-proof\.ts$/.test(process.argv[1])) {
   const id = process.argv[2];
   if (!id || id.startsWith("--")) {
     console.error(
-      "usage: npx tsx cli/verify-proof.ts <purchaseId> [--receipt-file receipt.json | --receipt-sha256 <hex>] [--base https://vet402.com] [--rpc https://mainnet.base.org] [--require-onchain] [--trust-key-file keys.json] [--nonce-check-from YYYY-MM-DD]",
+      "usage: npx tsx cli/verify-proof.ts <purchaseId> [--receipt-file receipt.json | --receipt-sha256 <hex>] [--base https://vet402.com] [--rpc https://mainnet.base.org] [--require-onchain] [--trust-key-file keys.json] [--daily-key-file daily-keys.json] [--nonce-check-from YYYY-MM-DD]",
     );
     process.exit(2);
   }
   const keyFile = arg("trust-key-file");
+  const dailyKeyFile = arg("daily-key-file");
   const receiptFile = arg("receipt-file");
   const receiptSha = arg("receipt-sha256");
   const nonceFrom = arg("nonce-check-from");
@@ -1014,10 +1221,12 @@ if (process.argv[1] && /verify-proof\.ts$/.test(process.argv[1])) {
     heldReceipt = { body: receiptFile ? loadHeldReceiptBody(receiptFile) : null, receiptSha256: receiptSha ? receiptSha.toLowerCase() : null };
   }
   if (keyFile) console.log(`INFO signing keys pinned from ${keyFile} (not from vet402)`);
+  if (dailyKeyFile) console.log(`INFO daily record keys pinned from ${dailyKeyFile} (not from vet402)`);
   run(id, arg("base") ?? "https://vet402.com", {
     rpcBatch: fetchJsonRpcBatch(arg("rpc") ?? DEFAULT_BASE_RPC),
     requireOnchain: process.argv.includes("--require-onchain"),
     pinnedKeys: keyFile ? loadTrustedKeyFile(keyFile) : undefined,
+    dailyKeys: dailyKeyFile ? loadDailyRecordKeyFile(dailyKeyFile) : undefined,
     heldReceipt,
     nonceCheckFromDay: nonceFrom ? parseNonceCheckFrom(nonceFrom) : undefined,
   })
