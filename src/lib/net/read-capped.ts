@@ -21,7 +21,7 @@
  * - 切り詰めが UTF-8 の途中で起きた場合、末尾は U+FFFD になる（JSON.parse は
  *   どのみち失敗するので、呼び手の分岐は切り詰め前と変わらない）。
  */
-export async function readBodyCapped(response: Response, maxBytes: number): Promise<string> {
+export async function readBodyCapped(response: Request | Response, maxBytes: number): Promise<string> {
   if (maxBytes <= 0) return "";
 
   const body = response.body as ReadableStream<Uint8Array> | null | undefined;
@@ -71,7 +71,7 @@ export async function readBodyCapped(response: Response, maxBytes: number): Prom
  * - `error` は本文の読み取りの失敗（中断・切断）。無ければ null。失敗の前に受け取った分は `text`・`bytes` に残る。
  */
 export async function readBodyCappedDetailed(
-  response: Response,
+  response: Request | Response,
   maxBytes: number,
 ): Promise<{ text: string; bytes: number; raw: Uint8Array; error: unknown | null }> {
   if (maxBytes <= 0) return { text: "", bytes: 0, raw: new Uint8Array(0), error: null };
