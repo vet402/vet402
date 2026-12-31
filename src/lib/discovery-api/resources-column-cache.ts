@@ -56,8 +56,10 @@ export function getDiscoveryResourcesColumnCached(
     return column;
   })();
   inflight = { as_of: snapshot.as_of, promise };
-  void promise.finally(() => {
+  // finally だと失敗が受け手の無い promise に写り、未処理の例外になる。両方をここで受ける。
+  const clear = () => {
     if (inflight?.promise === promise) inflight = null;
-  });
+  };
+  void promise.then(clear, clear);
   return promise;
 }

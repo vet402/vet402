@@ -22,6 +22,7 @@ import {
 } from "@/lib/discovery-api/map-resource";
 import {
   discoveryResourcesColumnBuildCount,
+  getDiscoveryResourcesColumnCached,
   resetDiscoveryResourcesCacheForTest,
 } from "@/lib/discovery-api/resources-column-cache";
 import { DISCOVERY_RESOURCES_CHECK_BATCH_SIZE, runDiscoveryResources } from "@/lib/discovery-api/resources";
@@ -860,4 +861,21 @@ test("resources check rows use catalog resourceUrl and method", async () => {
   assert.equal(seen[0]!.url, resourceUrl);
   assert.equal(seen[0]!.method, "GET");
   assert.equal(out.body.items[0]!.resource, resourceUrl);
+});
+test("resources column: a failed build reaches the caller once, leaves no unhandled rejection, and the next call builds again", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const unhandled: unknown[] = [];
+  const onUnhandled = (e: unknown) => unhandled.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    const snapshot = { as_of: "2026-12-31T00:00:00.000Z", rows: [] } as unknown as Parameters<typeof getDiscoveryResourcesColumnCached>[0];
+    await assert.rejects(getDiscoveryResourcesColumnCached(snapshot, async () => Promise.reject(new Error("db down"))), /db down/);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(unhandled, []);
+    const column = await getDiscoveryResourcesColumnCached(snapshot, async (s) => ({ as_of: s.as_of, entries: [] }));
+    assert.equal(column.as_of, snapshot.as_of);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    resetDiscoveryResourcesCacheForTest();
+  }
 });
