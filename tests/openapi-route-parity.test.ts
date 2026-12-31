@@ -61,6 +61,7 @@ const ALLOWLIST = new Set([
   "/api/v1/guarantee/quote", // DORMANT — must stay undiscoverable until enabled
   "/api/v1/site-events", // first-party page metrics beacon from vet402.com pages, not a public data API
   "/api/v1/sellers/fix-first-board", // hydrates /sellers/fix-first client-side for smaller first HTML, not an integrator API
+  "/api/v1/sellers/protect/read-402", // flag-gated seller signup page relay; 404 when off; not in the public contract until enabled
   "/api/v1/reports/csv/{month}", // internal handler; public URL is /api/v1/reports/{month}.csv via next.config rewrite
   "/api/approve/{id}/reject", // human approval page only, browser POST from /approve/[id]
   "/api/approve/{id}/sign", // human approval page only, browser POST from /approve/[id]

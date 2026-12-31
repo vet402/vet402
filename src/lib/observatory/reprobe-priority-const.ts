@@ -23,6 +23,10 @@ export const PRIORITY_CLASS = { declarationDrift: 0, ruleChange: 1, dispute: 2 }
  * delisted は普通の列から外れるので、外れる前の 2 回の fail が BLOCK（l0_fail）のまま残り、売り手が直しても変わらなかった。
  */
 export const DELISTED_FAIL_PRIORITY_CLASS = 3;
+
+/** Protect seller terms: reprobe active listings whose latest L0 probe is older than this (S14 A2). */
+export const PROTECT_TERMS_PRIORITY_CLASS = 4;
+export const PROTECT_TERMS_STALE_PROBE_HOURS = 20;
 /** delisted_at がこの日数以内の出品だけ測り直す。 */
 export const DELISTED_FAIL_REPROBE_DAYS = 30;
 /** delisted の公開 fail は、最新プローブからこの時間以上たったものだけ（1 出品 1 日 1 回まで）。 */

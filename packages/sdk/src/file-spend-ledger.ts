@@ -12,6 +12,7 @@ import {
   isMaxPerDaySpendRule,
   ledgerInfraShouldBlockWhenRulesOptional,
   finishedPaymentsOnLedger,
+  heldPaymentsOnLedger,
   openPaymentsOnLedger,
   parseSpendLedgerFile,
   pickExpiredPendingForReconcile,
@@ -585,7 +586,9 @@ export function createFileSpendLedger(options: CreateFileSpendLedgerOptions): Sp
     },
     listFinishedPayments: async () => {
       const rows = await readRowsWithoutLock();
-      return rows === null ? { ok: false as const } : { ok: true as const, ids: finishedPaymentsOnLedger(rows, clock()) };
+      if (rows === null) return { ok: false as const };
+      const nowMs = clock();
+      return { ok: true as const, ids: finishedPaymentsOnLedger(rows, nowMs), heldIds: heldPaymentsOnLedger(rows, nowMs) };
     },
     recordAnswerSavedPath: async (input) => {
       try {

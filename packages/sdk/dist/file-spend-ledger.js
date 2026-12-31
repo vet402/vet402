@@ -3,7 +3,7 @@
  */
 import { hostname } from "node:os";
 import { waitBeforeReadingPaymentStores } from "./answer-ack-clearing.js";
-import { acknowledgeAnswerOnLedger, recordAnswerSavedPathOnLedger, emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, finishedPaymentsOnLedger, openPaymentsOnLedger, parseSpendLedgerFile, pickExpiredPendingForReconcile, beginApprovalHoldOnLedger, finalizeApprovalHoldOnLedger, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
+import { acknowledgeAnswerOnLedger, recordAnswerSavedPathOnLedger, emptySpendLedgerFile, finishPaymentIfUnchangedOnLedger, finishPaymentOnLedger, isMaxPerDaySpendRule, ledgerInfraShouldBlockWhenRulesOptional, finishedPaymentsOnLedger, heldPaymentsOnLedger, openPaymentsOnLedger, parseSpendLedgerFile, pickExpiredPendingForReconcile, beginApprovalHoldOnLedger, finalizeApprovalHoldOnLedger, reservePaymentOnLedger, spendRulesAreActive, SpendLedgerRefusal, } from "./spend-ledger.js";
 import { loadSpendRulesFile } from "./spend-rules-file.js";
 export const LEDGER_BASENAME = "ledger-v1.json";
 export const LOCK_BASENAME = "ledger.lock";
@@ -568,7 +568,10 @@ export function createFileSpendLedger(options) {
         },
         listFinishedPayments: async () => {
             const rows = await readRowsWithoutLock();
-            return rows === null ? { ok: false } : { ok: true, ids: finishedPaymentsOnLedger(rows, clock()) };
+            if (rows === null)
+                return { ok: false };
+            const nowMs = clock();
+            return { ok: true, ids: finishedPaymentsOnLedger(rows, nowMs), heldIds: heldPaymentsOnLedger(rows, nowMs) };
         },
         recordAnswerSavedPath: async (input) => {
             try {

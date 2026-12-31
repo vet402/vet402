@@ -255,6 +255,14 @@
       "needs": [],
       "reason": "表が無い間は日次署名を作らないだけで、ほかの動きは変わらない（signMissingDailyRecords が表の有無を見る）。",
       "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-31-protect-terms-snapshot.sql",
+      "needs": [
+        { "kind": "table", "name": "protect_terms_snapshot" },
+        { "kind": "check", "name": "protect_terms_snapshot_singleton", "contains": "id = 1" }
+      ],
+      "when": { "env": "PROTECT_TERMS_FETCH_ENABLED", "value": "true" }
     }
   ]
 }

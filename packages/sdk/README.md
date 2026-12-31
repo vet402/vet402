@@ -302,7 +302,7 @@ What this covers:
 
 - Calls in one process, for 24 hours, with no setup.
 - Calls in other processes when you pass `paymentJournal` with storage that outlives the process. `createFilePaymentJournal("/home/me/payments")` keeps one owner-only file per request in that directory. Pass an absolute path, because a run started in another folder does not find records under a relative one. Without a journal a restarted process knows nothing about the earlier payment and can pay again.
-- `allowRepeatPayment: true` also buys again after a paid answer that was never acknowledged (`holdUntilAcknowledged`). It still signs nothing while an earlier payment can settle.
+- `allowRepeatPayment: true` also buys again after a paid answer that was never acknowledged (`holdUntilAcknowledged`). It still signs nothing while an earlier payment can settle. With a spend ledger, a payment of another call that was still running when this one started, and settles meanwhile, holds the request. To buy again anyway, pass `repeatOfRowId` with that row's id on the ledger.
 - After 0.16.0, of two calls that start the same request without an `idempotencyKey` at the same moment and share a `createFilePaymentJournal` folder, one pays and the other stops with `previous_payment_pending`, or with `previous_payment_settled` when the payment finished in the meantime. To buy the same thing several times at once, give each purchase its own `idempotencyKey`. A payment on Solana has no journal record, so it needs a spend ledger (`spendLedger` / `createFileSpendLedger`) for this.
 - When spend rules are not active and the spend ledger file cannot be used, the payment still goes ahead and the reason (`spend_ledger_unreadable`, `spend_ledger_unwritable` or `spend_ledger_busy`) is added to `decision.reason_codes`. When spend rules are active, the same failure stops the payment before a signature. If the ledger shows that spend rules were used, the payment stops.
 - The MCP tool `find_and_pay` returns a quote only when `mode` is omitted. That call does not sign. To pay, call it again with `mode` set to `buy` and the `quote_id` from the quote.
@@ -593,8 +593,7 @@ two sets are identical.
 - `network: "base-sepolia"` only. On mainnet it throws `invalid_evidence_policy`, because a payee can
   create its own receipts.
 - An integer `>= 0`. Zero-value transfers are not counted.
-- The default window is the last 10,000 blocks. `evidence.chainFromBlock` sets the first block. A window
-  above 100,000 blocks is not read.
+- The default window, when `evidence.notBeforeSec` is omitted, is the last `ceil(20,000 s / blockSeconds)` blocks, capped at 100,000 blocks (20,000 s of wall clock on each chain). When the caller passes `evidence.notBeforeSec` (Unix seconds the caller actually has), the scan starts 100 seconds before that instant and never exceeds 100,000 blocks. Omit the field when the time is unknown. `evidence.chainFromBlock` sets the first block. A window above 100,000 blocks is not read.
 - Refusals: `insufficient_chain_evidence` (read, below the floor), or `evidence_unavailable` with
   `chain_evidence_unavailable` (a reader failed, answered for another chain, or the two disagreed).
 - A floor of 1 or more counts as an evidence floor for `requireVet402Allow: false`.

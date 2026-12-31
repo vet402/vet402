@@ -99,10 +99,11 @@ test("on Solana the overlapping call signs nothing either", async (t) => {
   assert.deepEqual([first.paymentState, second.paymentState, w.signs], ["paid", "paid", 1], codes(second));
 });
 
-test("allowRepeatPayment still pays in that case", async (t) => {
+test("allowRepeatPayment does not pay when another call settled during this one", async (t) => {
   const { w, by, overlapped } = buyers(t);
   const [, second] = await overlapped(by.payOrRefuse, { allowRepeatPayment: true });
-  assert.deepEqual([second.status, w.signs], ["paid", 2], codes(second));
+  assert.equal(w.signs, 1, codes(second));
+  assert.ok(second.decision.reason_codes.includes("previous_payment_settled"), codes(second));
 });
 
 test("a call that starts after the answer arrived buys again, also in the same millisecond", async (t) => {

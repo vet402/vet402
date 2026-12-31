@@ -36,6 +36,8 @@ import {
   DELISTED_FAIL_MIN_PROBE_AGE_HOURS,
   DELISTED_FAIL_PRIORITY_CLASS,
   DELISTED_FAIL_REPROBE_DAYS,
+  PROTECT_TERMS_PRIORITY_CLASS,
+  PROTECT_TERMS_STALE_PROBE_HOURS,
   DISPUTE_PRIORITY_DAYS,
   PRIORITY_CLASS,
   PRIORITY_LEASE_NAME,
@@ -53,6 +55,8 @@ export {
   DELISTED_FAIL_MIN_PROBE_AGE_HOURS,
   DELISTED_FAIL_PRIORITY_CLASS,
   DELISTED_FAIL_REPROBE_DAYS,
+  PROTECT_TERMS_PRIORITY_CLASS,
+  PROTECT_TERMS_STALE_PROBE_HOURS,
   ENDPOINT_LEASE_TTL_SECONDS,
   PRIORITY_REQUEST_TOTAL_MS,
   PRIORITY_PER_DOMAIN,
@@ -271,7 +275,36 @@ function delistedFailSql(): SQL {
  * 異議は前の 2 組が、組 (c) は前の 3 組が使わなかった枠だけを使う。delisted の出品は組 (c) にだけ入る。formTable が false のときは署名付き異議だけ
  * （record_subscriptions がまだ無い DB）。
  */
-export function reprobePrioritySql(limit: number, formTable: boolean, offset = 0): SQL {
+function protectTermsPrioritySql(): SQL {
+  return sql`(
+    e.status = 'active'
+    AND latest.probed_at IS NOT NULL
+    AND latest.probed_at < now() - make_interval(hours => ${PROTECT_TERMS_STALE_PROBE_HOURS})
+    AND EXISTS (
+      SELECT 1
+      FROM protect_terms_snapshot pts
+      CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(pts.items) = 'array' THEN pts.items ELSE '[]'::jsonb END
+      ) elem
+      WHERE pts.id = 1
+        AND pts.accepting_new = true
+        AND pts.valid_until IS NOT NULL
+        AND pts.valid_until >= floor(extract(epoch FROM now()))::bigint
+        AND elem->>'origin' = (
+          CASE
+            WHEN e.resource_url ~ '^https?://'
+              THEN 'https://' || lower(split_part(split_part(e.resource_url, '://', 2), '/', 1))
+            ELSE NULL
+          END
+        )
+    )
+  )`;
+}
+
+export function reprobePrioritySql(limit: number, formTable: boolean, offset = 0, protectTermsQueue = false): SQL {
+  const protectCase = protectTermsQueue
+    ? sql`WHEN ${protectTermsPrioritySql()} THEN ${PROTECT_TERMS_PRIORITY_CLASS}::int`
+    : sql``;
   const host = sql`lower(split_part(split_part(cand.resource_url, '://', 2), '/', 1))`;
   return sql`
     WITH cand AS (
@@ -324,6 +357,7 @@ export function reprobePrioritySql(limit: number, formTable: boolean, offset = 0
           WHEN rc.rule_change_reprobe
             AND NOT (e.last_seen_at > now() - make_interval(days => ${SETTLEMENT_WINDOW_DAYS})) THEN ${PRIORITY_CLASS.ruleChange}::int
           WHEN disp.dispute_at IS NOT NULL THEN ${PRIORITY_CLASS.dispute}::int
+          ${protectCase}
         END AS priority_class
       ) cls ON true
       WHERE (e.status = 'active' OR ${delistedWindowSql()})
@@ -391,12 +425,14 @@ export async function selectReprobePriority(
   limit: number,
   formTable: boolean,
   pageSize: number = PRIORITY_PAGE_SIZE,
+  protectTermsQueue = false,
 ): Promise<PriorityCandidate[]> {
   const cap = Math.min(Math.max(Math.trunc(limit) || 0, 0), REPROBE_PRIORITY_LIMIT);
   if (cap === 0) return [];
   // SQL はホスト単位で 5 件に切る。登録ドメイン単位の 5 件はここで切り、落ちた分は次の頁で埋める。
   return fillPriorityByDomain(
-    async (offset, size) => rowsOf(await db.execute(reprobePrioritySql(size, formTable, offset))).map(mapCandidate),
+    async (offset, size) =>
+      rowsOf(await db.execute(reprobePrioritySql(size, formTable, offset, protectTermsQueue))).map(mapCandidate),
     {
       perDomain: PRIORITY_PER_DOMAIN,
       limit: cap,

@@ -50,9 +50,9 @@ export const CHAIN_PROFILES = {
     testnet: false,
     /** この版で支払いに使ってよいか。 */
     payable: true,
-    /** ブロックの間隔（秒）と、一度に読む記録の幅（ブロック数）。 */
-    blockSeconds: 2,
-    logBlocks: 9_000,
+    /** ブロック間隔（秒）。logBlocks は遡る上限（ブロック数）で、1 回の eth_getLogs の幅ではない。1 回の幅は両端を含めて 2_000。 */
+    blockSeconds: 0.2,
+    logBlocks: 90_000,
   },
   "base-sepolia": {
     name: "base-sepolia",
@@ -65,8 +65,9 @@ export const CHAIN_PROFILES = {
     attest: false,
     testnet: true,
     payable: true,
-    blockSeconds: 2,
-    logBlocks: 9_000,
+    /** ブロック間隔（秒）。logBlocks は遡る上限（ブロック数）で、1 回の eth_getLogs の幅ではない。1 回の幅は両端を含めて 2_000。 */
+    blockSeconds: 0.2,
+    logBlocks: 90_000,
   },
   celo: {
     name: "celo",
