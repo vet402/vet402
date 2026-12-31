@@ -1906,8 +1906,7 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     amountUnits: "50000",
     sendDeclaredQuery: false,
   },
-  // 売り手の申し込み 12 件（2026-12-30〜31 UTC・Base・合計 0.128 USDC）。penny-evidence は 503「Snapshot expired」で 402 を読めないので入れない。
-  // 402 は 2026-12-31 に未払いで 1 本 1 回読んだ。購入は 2027-01-01 00:00 UTC 以降（売り手の希望・マージは 1/1 3:02 JST より後）。
+  // 売り手の申し込み 12 件（2026-12-30〜31 UTC・Base・合計 0.128 USDC）。penny-evidence は 503「Snapshot expired」で 402 を読めないので入れない。402 は 2026-12-31 に未払いで 1 本 1 回読んだ。購入は 2027-01-01 00:00 UTC 以降（売り手の希望・マージは 1/1 3:02 JST より後）。
   // x402-bazaar-rank の /time は bazaar-rank-2026-12-29-time と同じ URL なので id に -r2 を付ける。宣言の例クエリは前の 9 本と同様に付く（sendDeclaredQuery は書かない）。
   {
     id: "packlens-2026-12-30-withdrawals",
