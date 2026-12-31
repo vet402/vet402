@@ -8442,7 +8442,7 @@
     },
     "title": "vet402 API",
     "version": "1.0.0",
-    "x-guidance": "GET https://vet402.com/api/v1/check?url=<seller URL> before paying. Free search GET /api/v1/find?q=<job>. The same answers past the free daily calls, paid with x402 on Base: /api/v1/paid/check and /api/v1/paid/find. Small schema https://vet402.com/openapi-core.json.",
+    "x-guidance": "GET https://vet402.com/api/v1/check?url=<seller URL> before paying. Free search GET /api/v1/find?q=<job>. The same answers with no daily limit, paid with x402 on Base: /api/v1/paid/check and /api/v1/paid/find. Small schema https://vet402.com/openapi-core.json.",
     "x-vet402-listings": {
       "bazaar": [
         {
@@ -15672,7 +15672,7 @@
     },
     "/api/v1/observatory/delivery-feed": {
       "get": {
-        "description": "The same population and column meanings as\n`/api/v1/observatory/delivery.csv`, in JSON pages for diff polling.\nEvery row is `settled`. The rolling window is the last 366 days. The\nwindow is fixed: there is no `days` query. Rows are read in\n`attempted_at` ascending order with `purchase_id` as a tie-breaker.\n\nQuery `after` is an opaque cursor from the prior page `next` or `next_url` field. It\nencodes the stored `attempted_at` time with microsecond precision and\nthe row `purchase_id`. When `after` points before the window start,\nvet402 answers from the window start and sets `windowStart` in the\nbody. `limit` is a decimal integer from 1 to 1000, default 500.\n`delivery` is an optional comma-separated list of `delivered`,\n`no_body_observed`, and `not_established`. When omitted, all three are\nreturned. Any other query parameter, or a duplicate name, is 400\n`invalid_query`. A bad cursor is 400 `invalid_after`. A bad `limit` is\n400 `invalid_limit`. A bad `delivery` list is 400 `invalid_delivery`.\n\nThe response body has `items` (objects whose keys are the delivery.csv\ncolumn names), `next`, `next_url` (or null), `retrievedAt`, `definitions`, and\n`license` (`CC-BY-4.0`). IP-throttled to 30/min. The JSON pages run apart from the one-at-a-time CSV exports.\nDefinitions:\n`https://vet402.com/observatory/methodology#delivery-values`.\n",
+        "description": "The same population and column meanings as\n`/api/v1/observatory/delivery.csv`, in JSON pages for diff polling.\nEvery row is `settled`. The rolling window is the last 366 days. The\nwindow is fixed: there is no `days` query. Rows are read in\n`attempted_at` ascending order with `purchase_id` as a tie-breaker.\n\nQuery `after` is an opaque cursor from the prior page `next` or `next_url` field. It\nencodes the stored `attempted_at` time with microsecond precision and\nthe row `purchase_id`. When `after` points before the window start,\nvet402 answers from the window start and sets `windowStart` in the\nbody. `limit` is a decimal integer from 1 to 1000, default 500.\n`delivery` is an optional comma-separated list of `delivered`,\n`no_body_observed`, and `not_established`. When omitted, all three are\nreturned. Any other query parameter, or a duplicate name, is 400\n`invalid_query`. A bad cursor is 400 `invalid_after`. A bad `limit` is\n400 `invalid_limit`. A bad `delivery` list is 400 `invalid_delivery`.\nThe 400 for another name says which one to use: `cursor`, `page_token`,\n`starting_after` and `next` point to `after`, `page_size` and `per_page`\npoint to `limit`.\n\nThe response body has `items` (objects whose keys are the delivery.csv\ncolumn names), `next`, `next_url` (or null), `retrievedAt`, `definitions`\n(the same text as the delivery.csv column notes), and\n`license` (`CC-BY-4.0`). IP-throttled to 30/min. The JSON pages run apart from the one-at-a-time CSV exports.\nDefinitions:\n`https://vet402.com/observatory/methodology#delivery-values`.\n",
         "operationId": "exportObservatoryDeliveryFeed",
         "parameters": [
           {
@@ -18583,7 +18583,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FindDocument"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/FindDocument"
+                    },
+                    {
+                      "properties": {
+                        "charged": {
+                          "description": "false when no seller matched and nothing was settled.",
+                          "type": "boolean"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },

@@ -1,4 +1,467 @@
 {
+  "components": {
+    "schemas": {
+      "RwaFactsDocument": {
+        "properties": {
+          "address": {
+            "description": "EIP-55",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "as_of_block": {
+            "type": "integer"
+          },
+          "chain_id": {
+            "enum": [
+              4663
+            ],
+            "type": "integer"
+          },
+          "disclaimer": {
+            "type": "string"
+          },
+          "events_summary": {
+            "properties": {
+              "other_unparsed": {
+                "type": "integer"
+              },
+              "transfer": {
+                "type": "integer"
+              },
+              "univ3": {
+                "type": "integer"
+              },
+              "univ4": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "evidence": {
+            "properties": {
+              "fixture_ids": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "txs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "gaps": {
+            "items": {
+              "enum": [
+                "alchemy_unavailable",
+                "balance_mismatch",
+                "corporate_actions_not_read",
+                "exited_positions_not_scanned",
+                "feed_stale",
+                "history_not_walked",
+                "incomplete_history",
+                "mdd_pending",
+                "multiplier_history_mismatch",
+                "no_feed",
+                "other_unparsed",
+                "unknown_cost_lots"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "identity_binding": {
+            "enum": [
+              "unknown",
+              "declared",
+              "bound"
+            ],
+            "type": "string"
+          },
+          "lookalikes": {
+            "description": "SPEC patch 021. Tokens that copy a Stock Token or USDG, met in the wallet's transfers. Never counted.",
+            "items": {
+              "properties": {
+                "amount_raw": {
+                  "type": "string"
+                },
+                "counted": {
+                  "enum": [
+                    false
+                  ],
+                  "type": "boolean"
+                },
+                "counterparty": {
+                  "type": "string"
+                },
+                "direction": {
+                  "enum": [
+                    "received",
+                    "sent"
+                  ],
+                  "type": "string"
+                },
+                "first_seen_block": {
+                  "type": "integer"
+                },
+                "found_by": {
+                  "enum": [
+                    "alchemy",
+                    "receipts",
+                    "recent_logs",
+                    "fixture"
+                  ],
+                  "type": "string"
+                },
+                "imitates": {
+                  "description": "the canonical ticker or USDG it copies",
+                  "nullable": true,
+                  "type": "string"
+                },
+                "mimics": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "name_raw": {
+                  "type": "string"
+                },
+                "needs_review": {
+                  "description": "Stock Token proxy code outside Robinhood's list, left for a human",
+                  "type": "boolean"
+                },
+                "reasons": {
+                  "items": {
+                    "enum": [
+                      "symbol_copies_stock_token",
+                      "symbol_disguises_stock_token",
+                      "name_copies_stock_token",
+                      "name_claims_robinhood_stock_token",
+                      "imitates_usdg",
+                      "hidden_characters",
+                      "confusable_characters",
+                      "code_hash_differs",
+                      "reference_code_not_listed",
+                      "mimics_counterparty",
+                      "not_canonical_address"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "symbol_raw": {
+                  "description": "on-chain symbol, non-ASCII shown as ⟨U+XXXX⟩",
+                  "type": "string"
+                },
+                "token": {
+                  "description": "EIP-55",
+                  "type": "string"
+                },
+                "transfers_seen": {
+                  "type": "integer"
+                },
+                "tx": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "lookalikes_scope": {
+            "properties": {
+              "complete": {
+                "description": "true only when every ERC-20 transfer to and from the wallet up to as_of_block was read",
+                "type": "boolean"
+              },
+              "not_scanned": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "searched": {
+                "items": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "from_block": {
+                      "nullable": true,
+                      "type": "integer"
+                    },
+                    "source": {
+                      "enum": [
+                        "alchemy",
+                        "receipts",
+                        "recent_logs",
+                        "fixture"
+                      ],
+                      "type": "string"
+                    },
+                    "to_block": {
+                      "nullable": true,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "tokens_judged": {
+                "type": "integer"
+              },
+              "tokens_not_judged": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "mdd_usd": {
+            "nullable": true,
+            "type": "string"
+          },
+          "method_version": {
+            "example": "rwa-recon-0.3",
+            "type": "string"
+          },
+          "r0": {
+            "enum": [
+              "present"
+            ],
+            "type": "string"
+          },
+          "r1_status": {
+            "enum": [
+              "reconstructed",
+              "partial",
+              "unverified"
+            ],
+            "type": "string"
+          },
+          "r2": {
+            "enum": [
+              "no_declaration"
+            ],
+            "type": "string"
+          },
+          "realized_status": {
+            "enum": [
+              "complete",
+              "partial",
+              "none"
+            ],
+            "type": "string"
+          },
+          "realized_usd": {
+            "description": "Sum over tokens of FIFO realized; null when no sale could be priced against a known cost",
+            "nullable": true,
+            "type": "string"
+          },
+          "scope": {
+            "properties": {
+              "history_not_walked": {
+                "description": "tokens seen only inside walked transactions (gap history_not_walked)",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "registry_source": {
+                "type": "string"
+              },
+              "registry_taken_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "registry_tokens": {
+                "example": 195,
+                "type": "integer"
+              },
+              "rule": {
+                "type": "string"
+              },
+              "scanned": {
+                "description": "tokens whose own transfer history was walked",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "tokens": {
+            "items": {
+              "properties": {
+                "canonical": {
+                  "type": "boolean"
+                },
+                "corporate_actions": {
+                  "description": "SPEC patch 022. Every UIMultiplierUpdated of this token from genesis to\n`as_of_block`, oldest first. Absent when the read failed (gap\n`corporate_actions_not_read`). Realized PnL is on raw amounts, so it does not move.\n",
+                  "items": {
+                    "properties": {
+                      "block": {
+                        "type": "integer"
+                      },
+                      "effective_at": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "held": {
+                        "description": "the wallet held the token right after the update; null when its history was not walked",
+                        "nullable": true,
+                        "type": "boolean"
+                      },
+                      "multiplier_after": {
+                        "type": "string"
+                      },
+                      "multiplier_before": {
+                        "description": "uiMultiplier, 18 decimals, integer string",
+                        "type": "string"
+                      },
+                      "ratio": {
+                        "description": "multiplier_after / multiplier_before, a number and never a label",
+                        "type": "string"
+                      },
+                      "time": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "tx": {
+                        "type": "string"
+                      },
+                      "wallet_raw_at": {
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "wallet_shares_after": {
+                        "nullable": true,
+                        "type": "string"
+                      },
+                      "wallet_shares_before": {
+                        "nullable": true,
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "events_summary": {
+                  "type": "object"
+                },
+                "feed": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "feed_answer": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "feed_updated_at": {
+                  "format": "date-time",
+                  "nullable": true,
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "raw": {
+                  "description": "uint256 as a decimal string",
+                  "type": "string"
+                },
+                "realized_status": {
+                  "enum": [
+                    "complete",
+                    "partial",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                "realized_usd": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "replayed_raw": {
+                  "description": "What replaying this token's classified events leaves the address holding",
+                  "type": "string"
+                },
+                "shares_ui": {
+                  "description": "raw × uiMultiplier / 1e18, 8 decimals",
+                  "type": "string"
+                },
+                "stale": {
+                  "nullable": true,
+                  "type": "boolean"
+                },
+                "stale_reasons": {
+                  "items": {
+                    "enum": [
+                      "age",
+                      "paused"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "symbol": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                },
+                "usd": {
+                  "description": "null while the feed is stale or when the token has no feed",
+                  "nullable": true,
+                  "type": "string"
+                },
+                "usd_reason": {
+                  "enum": [
+                    "feed_stale",
+                    "no_feed"
+                  ],
+                  "nullable": true,
+                  "type": "string"
+                },
+                "weekend": {
+                  "type": "boolean"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "unrealized_usd": {
+            "description": "USD mark of everything held; null unless every held token has a fresh feed",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "chain_id",
+          "as_of",
+          "method_version",
+          "r1_status",
+          "scope",
+          "tokens",
+          "events_summary",
+          "realized_usd",
+          "realized_status",
+          "gaps",
+          "disclaimer"
+        ],
+        "type": "object"
+      }
+    }
+  },
   "info": {
     "title": "vet402 API",
     "version": "1.0.0"
