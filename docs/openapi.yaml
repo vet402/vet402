@@ -47,6 +47,11 @@ info:
   contact:
     name: vet402 API Support
     url: https://vet402.com/docs/api
+    email: support@vet402.com
+  x-guidance: >-
+    GET https://vet402.com/api/v1/check?url=<seller URL> before paying.
+    Free search GET /api/v1/find?q=<job>. Paid x402 on Base: /api/v1/paid/check and /api/v1/paid/find.
+    Small schema https://vet402.com/openapi-core.json.
   license:
     name: Proprietary
   # Draft listings for pay.sh, MCP registry, CDP Bazaar, and x402.org ecosystem.
@@ -186,6 +191,8 @@ paths:
         `GET /api/v1/resources/{resourceId}/decision`. The score's value is
         unchanged; since 2026-09-29 the response says so itself
         (`deprecated`, `deprecation`, and the `Deprecation` / `Link` headers).
+      security:
+        - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/AgentId"
         - $ref: "#/components/parameters/VerifyWallet"
@@ -284,6 +291,8 @@ paths:
         `GET /api/v1/resources/{resourceId}/decision?role=payee&payer={address}`.
         The score's value is unchanged; since 2026-09-29 the response says so
         itself (`deprecated`, `deprecation`, and the `Deprecation` / `Link` headers).
+      security:
+        - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/WalletAddress"
       responses:
@@ -335,6 +344,8 @@ paths:
         Never 404s for an unfamiliar wallet — a wallet with little or no receiving
         history still returns `200` with `dataDepth: "thin"`, so integrators can decide
         how much to trust a thin-data score rather than being blocked outright.
+      security:
+        - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/WalletAddress"
       responses:
@@ -488,6 +499,8 @@ paths:
         Score up to 25 agents in a single request. Deprecated since
         2026-09-02 like the single score routes; since 2026-09-29 the response
         carries `deprecated`, `deprecation` and the `Deprecation` / `Link` headers.
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -543,6 +556,8 @@ paths:
         **2026-09-21T00:00:00Z** and the response then carries
         `legacyMessage: true`; after that date it proves nothing (the row is
         recorded unscored) and the response carries `legacyMessageExpired`.
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -591,6 +606,8 @@ paths:
       tags: [Scores]
       summary: Get score history (Pro+)
       description: Returns historical score snapshots. Requires Pro or Scale plan.
+      security:
+        - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/AgentId"
         - name: limit
@@ -673,6 +690,8 @@ paths:
         belonging to another API key is refused as `404` — the same answer as an
         id that does not exist, so this endpoint cannot be used to discover
         whether a guessed id names a real verdict.
+      security:
+        - bearerAuth: []
       parameters:
         - name: trustEventId
           in: path
@@ -729,6 +748,8 @@ paths:
       tags: [Webhooks]
       summary: List this key's webhook endpoints
       description: Signing secrets are never returned — they are shown once at registration.
+      security:
+        - bearerAuth: []
       responses:
         "200":
           description: The key's endpoints and the full list of subscribable events
@@ -754,6 +775,8 @@ paths:
         never retrievable again. `url` must be https to a public host and is
         SSRF-validated here AND at every delivery (a DNS record can change
         between the two). `events` must be a non-empty subset of the event list.
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -830,6 +853,8 @@ paths:
       description: |
         Stops deliveries to one webhook endpoint registered with this API key. The id comes from
         GET /api/v1/webhooks. An id that belongs to another key answers 404, the same as an unknown id.
+      security:
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -854,6 +879,8 @@ paths:
         Standing watches this key owns. A watch is re-scanned on a schedule and
         a change in recommendation is delivered as a `watch.verdict_changed`
         webhook — nothing is pushed here, and scores are never pushed at all.
+      security:
+        - bearerAuth: []
       responses:
         "200":
           description: The key's watches
@@ -877,6 +904,8 @@ paths:
       description: |
         Register a target to re-scan. Register a webhook subscribed to
         `watch.verdict_changed` first, or the watch has nowhere to report to.
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -957,6 +986,8 @@ paths:
         single seller watch (Free 3, Pro 50, Scale 500). Once the cap is reached, the remaining
         hosts are reported as `limit_reached` and nothing more is written. Each host in the request
         draws one unit of the key's quota. Available when seller change alerts are enabled.
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1022,6 +1053,8 @@ paths:
       description: |
         Removes one watch this API key added. The id comes from GET /api/v1/watchlist. An id that
         belongs to another key answers 404, the same as an unknown id.
+      security:
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -1632,7 +1665,7 @@ paths:
         window is fixed: there is no `days` query. Rows are read in
         `attempted_at` ascending order with `purchase_id` as a tie-breaker.
 
-        Query `after` is an opaque cursor from the prior page `next` field. It
+        Query `after` is an opaque cursor from the prior page `next` or `next_url` field. It
         encodes the stored `attempted_at` time with microsecond precision and
         the row `purchase_id`. When `after` points before the window start,
         vet402 answers from the window start and sets `windowStart` in the
@@ -1644,11 +1677,9 @@ paths:
         400 `invalid_limit`. A bad `delivery` list is 400 `invalid_delivery`.
 
         The response body has `items` (objects whose keys are the delivery.csv
-        column names), `next` (cursor or null), `retrievedAt`, `definitions`
-        (the same text as `x-vet402-column-notes` on delivery.csv), and
-        `license` (`CC-BY-4.0`). IP-throttled to 30/min, counted apart from delivery.csv. Reads the store one
-        export at a time across all callers (503 `export_busy` with
-        `Retry-After`). Definitions:
+        column names), `next`, `next_url` (or null), `retrievedAt`, `definitions`, and
+        `license` (`CC-BY-4.0`). IP-throttled to 30/min. JSON pages use a statement timeout, not the CSV export slot.
+        Definitions:
         `https://vet402.com/observatory/methodology#delivery-values`.
       security: []
       parameters:
@@ -1677,7 +1708,7 @@ paths:
         "429":
           description: Rate limited
         "503":
-          description: Observatory store unavailable, or another export is running (`export_busy`, with `Retry-After`)
+          description: Observatory store unavailable or the page query hit the statement timeout.
 
   /api/v1/observatory/l0/export.csv:
     get:
@@ -2497,6 +2528,8 @@ paths:
         Endpoints the wallet receives on (with vet402's own paid-attempt
         tallies) and other payTo values receiving on the same hosts. Adjacency
         facts only — no inference. API key required (1 unit).
+      security:
+        - bearerAuth: []
       responses:
         "200": { description: Graph with embedded definition string }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -3301,7 +3334,9 @@ paths:
       security: []
       x-payment-info:
         price: { mode: fixed, currency: USD, amount: "0.002" }
-        protocols: [x402, mpp]
+        protocols:
+          - x402: {}
+          - mpp: {}
       parameters:
         - in: query
           name: url
@@ -3318,7 +3353,10 @@ paths:
           schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
       responses:
         "200":
-          description: "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, `unknown`, `unused_prepaid`, or `not_settled`. On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then. On `unused_prepaid`, the MPP refund row is open: send no new payment, and the body has `already_paid: true`, `detail` and `prepaid`. On `not_settled` for a landed MPP payment with no verdict, read `prepaid.status`. A no-record answer carries `charged: false`."
+          description: "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, `unknown`, `unused_prepaid`, or `not_settled`. On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then. On `unused_prepaid`, the MPP refund row is open: send no new payment, and the body has `already_paid: true`, `detail` and `prepaid`. On `not_settled` for a landed MPP payment with no verdict, read `prepaid.status`. A no-record answer carries `charged: false`. Body matches CheckSellerDocument plus optional history."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CheckSellerDocument" }
         "400":
           description: invalid_query, invalid_url or invalid_method (charged false)
         "401":
@@ -4776,7 +4814,8 @@ paths:
       security: []
       x-payment-info:
         price: { mode: fixed, currency: USD, amount: "0.002" }
-        protocols: [x402]
+        protocols:
+          - x402: {}
       parameters:
         - in: query
           name: q
@@ -4795,7 +4834,7 @@ paths:
           description: base64 JSON PaymentPayload (x402 v2, EIP-3009).
       responses:
         "200":
-          description: The find document. X-Payment-Status is settled when a payment was just taken, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). charged false when no seller matched and nothing was settled.
+          description: The find document (same shape as GET /api/v1/find). X-Payment-Status is settled when a payment was just taken, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). charged false when no seller matched and nothing was settled.
         "400":
           description: invalid_query or invalid_url. Nothing was settled.
         "401":
@@ -8201,6 +8240,8 @@ paths:
         mismatches; recorded payTo mismatches), with counts and the exact
         definition embedded. Facts
         summarized — weighting is the caller's. API key required (1 unit).
+      security:
+        - bearerAuth: []
       responses:
         "200": { description: "Flags, counts, definition" }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -8222,6 +8263,8 @@ paths:
         `cache_cold` (treat as not-ALLOW; warm via the full /score endpoint).
         In-handler p95 is pinned under 1ms by the test suite. API key
         required (1 unit). See docs/verify-at-settle.md.
+      security:
+        - bearerAuth: []
       responses:
         "200":
           description: A pinned verdict (`hit`) or an honest `cache_cold`
@@ -9502,6 +9545,8 @@ paths:
         before that is refused since 2026-09-21 with
         `signature_message_legacy_expired`. Always fetch the current
         message from the GET preview instead of building it locally.
+      security:
+        - bearerAuth: []
       parameters:
         - name: wallet
           in: query
@@ -9538,6 +9583,8 @@ paths:
         EIP-191 signature over the preview message proves control of the
         receiving wallet. Max 20 wallets per key. Register a webhook subscribed
         to `endpoint.delisted` or the watch has nowhere to report.
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -9576,6 +9623,8 @@ paths:
       description: |
         Stops endpoint.delisted events for one wallet registered with this API key. Send the wallet
         address in the JSON body. Watches of other keys stay as they are.
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -10958,6 +11007,8 @@ paths:
         Purchases are counted on `GET /api/v1/usage/weekly` as `pro_usdc_30d`,
         without vet402's own wallets (`is_own_wallet`) and without keys labeled
         self, and not in `paid_ledger`.
+      security:
+        - bearerAuth: []
       parameters:
         - in: header
           name: PAYMENT-SIGNATURE

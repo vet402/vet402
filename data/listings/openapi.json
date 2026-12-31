@@ -7428,6 +7428,7 @@
   },
   "info": {
     "contact": {
+      "email": "support@vet402.com",
       "name": "vet402 API Support",
       "url": "https://vet402.com/docs/api"
     },
@@ -7437,6 +7438,7 @@
     },
     "title": "vet402 API",
     "version": "1.0.0",
+    "x-guidance": "GET https://vet402.com/api/v1/check?url=<seller URL> before paying. Free search GET /api/v1/find?q=<job>. Paid x402 on Base: /api/v1/paid/check and /api/v1/paid/find. Small schema https://vet402.com/openapi-core.json.",
     "x-vet402-listings": {
       "bazaar": [
         {
@@ -9614,6 +9616,11 @@
             "description": "Plan upgrade required. A free key cannot read history.\nPay 49 USDC once on Base. The body names how to pay.\n"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Get score history (Pro+)",
         "tags": [
           "Scores"
@@ -9703,6 +9710,11 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: trust score by ERC-8004 agent ID",
         "tags": [
           "Scores"
@@ -9860,6 +9872,11 @@
             "description": "facilitator_unconfigured (`charged: false`, settle was not started). too_slow_retry and stripe_unreadable (`charged: \"unknown\"`): send the same signature again to read the result. `settlement_unknown` (`charged: \"unknown\"`) means the settle result was not known on this request. The row stays open and later requests return 202 until the chain decides, without a second settle. `pro_grant_pending` (`charged: true`) means the transaction is known and Pro is not applied yet; send the same signature again to finish. It is not charged a second time. `temporarily_unavailable` means the tables or the chain could not be read in time (`charged: \"unknown\"` once a signature was read). `pro_usdc_not_ready` means a table or column is not in this database yet.\n"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Buy 30 days of Pro with one USDC payment on Base",
         "tags": [
           "Watchlist"
@@ -12595,6 +12612,11 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Report what actually happened after a trust score verdict",
         "tags": [
           "Outcomes"
@@ -13601,6 +13623,11 @@
             "description": "Store unavailable"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Adjacency graph around one payTo wallet (facts only)",
         "tags": [
           "Scores"
@@ -15167,7 +15194,7 @@
     },
     "/api/v1/observatory/delivery-feed": {
       "get": {
-        "description": "The same population and column meanings as\n`/api/v1/observatory/delivery.csv`, in JSON pages for diff polling.\nEvery row is `settled`. The rolling window is the last 366 days. The\nwindow is fixed: there is no `days` query. Rows are read in\n`attempted_at` ascending order with `purchase_id` as a tie-breaker.\n\nQuery `after` is an opaque cursor from the prior page `next` field. It\nencodes the stored `attempted_at` time with microsecond precision and\nthe row `purchase_id`. When `after` points before the window start,\nvet402 answers from the window start and sets `windowStart` in the\nbody. `limit` is a decimal integer from 1 to 1000, default 500.\n`delivery` is an optional comma-separated list of `delivered`,\n`no_body_observed`, and `not_established`. When omitted, all three are\nreturned. Any other query parameter, or a duplicate name, is 400\n`invalid_query`. A bad cursor is 400 `invalid_after`. A bad `limit` is\n400 `invalid_limit`. A bad `delivery` list is 400 `invalid_delivery`.\n\nThe response body has `items` (objects whose keys are the delivery.csv\ncolumn names), `next` (cursor or null), `retrievedAt`, `definitions`\n(the same text as `x-vet402-column-notes` on delivery.csv), and\n`license` (`CC-BY-4.0`). IP-throttled to 30/min, counted apart from delivery.csv. Reads the store one\nexport at a time across all callers (503 `export_busy` with\n`Retry-After`). Definitions:\n`https://vet402.com/observatory/methodology#delivery-values`.\n",
+        "description": "The same population and column meanings as\n`/api/v1/observatory/delivery.csv`, in JSON pages for diff polling.\nEvery row is `settled`. The rolling window is the last 366 days. The\nwindow is fixed: there is no `days` query. Rows are read in\n`attempted_at` ascending order with `purchase_id` as a tie-breaker.\n\nQuery `after` is an opaque cursor from the prior page `next` or `next_url` field. It\nencodes the stored `attempted_at` time with microsecond precision and\nthe row `purchase_id`. When `after` points before the window start,\nvet402 answers from the window start and sets `windowStart` in the\nbody. `limit` is a decimal integer from 1 to 1000, default 500.\n`delivery` is an optional comma-separated list of `delivered`,\n`no_body_observed`, and `not_established`. When omitted, all three are\nreturned. Any other query parameter, or a duplicate name, is 400\n`invalid_query`. A bad cursor is 400 `invalid_after`. A bad `limit` is\n400 `invalid_limit`. A bad `delivery` list is 400 `invalid_delivery`.\n\nThe response body has `items` (objects whose keys are the delivery.csv\ncolumn names), `next`, `next_url` (or null), `retrievedAt`, `definitions`, and\n`license` (`CC-BY-4.0`). IP-throttled to 30/min. JSON pages use a statement timeout, not the CSV export slot.\nDefinitions:\n`https://vet402.com/observatory/methodology#delivery-values`.\n",
         "operationId": "exportObservatoryDeliveryFeed",
         "parameters": [
           {
@@ -15219,7 +15246,7 @@
             "description": "Rate limited"
           },
           "503": {
-            "description": "Observatory store unavailable, or another export is running (`export_busy`, with `Retry-After`)"
+            "description": "Observatory store unavailable or the page query hit the statement timeout."
           }
         },
         "security": [],
@@ -17794,6 +17821,11 @@
             "description": "Store unavailable"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Remove this key's observatory watch on a wallet",
         "tags": [
           "Observatory"
@@ -17852,6 +17884,11 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Preview the canonical message to claim delist alerts for a payee wallet",
         "tags": [
           "Observatory"
@@ -17921,6 +17958,11 @@
             "description": "Store unavailable"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Register for endpoint.delisted events on a claimed payee wallet",
         "tags": [
           "Observatory"
@@ -17964,7 +18006,14 @@
         ],
         "responses": {
           "200": {
-            "description": "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, `unknown`, `unused_prepaid`, or `not_settled`. On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then. On `unused_prepaid`, the MPP refund row is open: send no new payment, and the body has `already_paid: true`, `detail` and `prepaid`. On `not_settled` for a landed MPP payment with no verdict, read `prepaid.status`. A no-record answer carries `charged: false`."
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckSellerDocument"
+                }
+              }
+            },
+            "description": "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, `unknown`, `unused_prepaid`, or `not_settled`. On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then. On `unused_prepaid`, the MPP refund row is open: send no new payment, and the body has `already_paid: true`, `detail` and `prepaid`. On `not_settled` for a landed MPP payment with no verdict, read `prepaid.status`. A no-record answer carries `charged: false`. Body matches CheckSellerDocument plus optional history."
           },
           "400": {
             "description": "invalid_query, invalid_url or invalid_method (charged false)"
@@ -18003,8 +18052,12 @@
             "mode": "fixed"
           },
           "protocols": [
-            "x402",
-            "mpp"
+            {
+              "x402": {}
+            },
+            {
+              "mpp": {}
+            }
           ]
         }
       }
@@ -18047,7 +18100,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The find document. X-Payment-Status is settled when a payment was just taken, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). charged false when no seller matched and nothing was settled."
+            "description": "The find document (same shape as GET /api/v1/find). X-Payment-Status is settled when a payment was just taken, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). charged false when no seller matched and nothing was settled."
           },
           "400": {
             "description": "invalid_query or invalid_url. Nothing was settled."
@@ -18083,7 +18136,9 @@
             "mode": "fixed"
           },
           "protocols": [
-            "x402"
+            {
+              "x402": {}
+            }
           ]
         }
       }
@@ -18452,6 +18507,11 @@
             "description": "Store unavailable"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Deterministic history predicates for a payTo wallet",
         "tags": [
           "Scores"
@@ -18504,6 +18564,11 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: trust score for a payee (payment-receiving wallet)",
         "tags": [
           "Payees"
@@ -18551,6 +18616,11 @@
             "description": "Verdict surface unavailable"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: cached payee verdict at settle time, nothing is computed",
         "tags": [
           "Scores"
@@ -18783,6 +18853,11 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Attest an x402 payment settlement",
         "tags": [
           "Settlements"
@@ -21866,6 +21941,11 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: batch trust score lookup",
         "tags": [
           "Scores"
@@ -24220,6 +24300,11 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Use /api/v1/check to decide before paying. Use this only if existing code reads the deprecated score: trust score by wallet address",
         "tags": [
           "Scores"
@@ -24259,6 +24344,11 @@
             "description": "Watchlist store unavailable"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "List this key's watches",
         "tags": [
           "Watchlist"
@@ -24380,6 +24470,11 @@
             "description": "Watchlist store unavailable"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Watch an agent or wallet (per-plan cap, Free 10, Pro 50, Scale 500)",
         "tags": [
           "Watchlist"
@@ -24515,6 +24610,11 @@
             "description": "Watchlist store unavailable; `results` lists what was done before it stopped"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Add up to 100 seller hosts to change alerts in one call",
         "tags": [
           "Watchlist"
@@ -24565,6 +24665,11 @@
             "description": "Watchlist store unavailable"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Remove a watch this key owns",
         "tags": [
           "Watchlist"
@@ -24604,6 +24709,11 @@
             "$ref": "#/components/responses/Unauthorized"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "List this key's webhook endpoints",
         "tags": [
           "Webhooks"
@@ -24732,6 +24842,11 @@
             "$ref": "#/components/responses/RateLimited"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Register a webhook endpoint (per-plan cap, Free 1, Pro 5, Scale 25)",
         "tags": [
           "Webhooks"
@@ -24767,6 +24882,11 @@
             "description": "Not found (or not owned by this key — indistinguishable on purpose)"
           }
         },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "summary": "Remove a webhook endpoint this key owns",
         "tags": [
           "Webhooks"

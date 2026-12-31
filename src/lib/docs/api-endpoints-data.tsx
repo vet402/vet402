@@ -1023,8 +1023,8 @@ allow:
   {
     method: "GET",
     path: "/api/v1/observatory/delivery-feed",
-    note: `Settled purchases in the rolling ${366}-day window as JSON pages. Same columns and delivery rules as delivery.csv. Query after (opaque cursor on attempted_at microseconds and purchase_id), limit 1 to 1000 default 500, delivery as a comma list of delivered, no_body_observed, or not_established. Unknown query parameters are 400 invalid_query. Key-less. 30 requests per minute per IP, counted apart from delivery.csv. One export slot across CSV exports. definitions in the body matches delivery.csv column notes. Methodology: https://vet402.com/observatory/methodology#delivery-values`,
-    response: `{ "items": [{ "purchase_id": "…", "attempted_at": "2026-09-29T00:02:29Z", "delivery": "delivered", "buyer": "vet402" }], "next": "…", "retrievedAt": "2026-11-30T00:00:00.000Z", "definitions": "…", "license": "CC-BY-4.0" }`,
+    note: `Settled purchases in the rolling ${366}-day window as JSON pages. Same columns and delivery rules as delivery.csv. Query after (opaque cursor on attempted_at microseconds and purchase_id), limit 1 to 1000 default 500, delivery as a comma list of delivered, no_body_observed, or not_established. Unknown query parameters are 400 invalid_query with did_you_mean for common pagination names (cursor to after, page_size to limit). Key-less. 30 requests per minute per IP, counted apart from delivery.csv. JSON pages do not use the global CSV export slot; each query has a statement timeout. definitions in the body matches delivery.csv column notes. Methodology: https://vet402.com/observatory/methodology#delivery-values`,
+    response: `{ "items": [{ "purchase_id": "…", "attempted_at": "2026-09-29T00:02:29Z", "delivery": "delivered", "buyer": "vet402" }], "next": "…", "next_url": "https://vet402.com/api/v1/observatory/delivery-feed?after=…&limit=500", "retrievedAt": "2026-11-30T00:00:00.000Z", "definitions": "…", "license": "CC-BY-4.0" }`,
   },
   {
     method: "GET",
