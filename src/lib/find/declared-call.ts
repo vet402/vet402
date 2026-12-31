@@ -240,13 +240,37 @@ function isUsableValue(v: unknown): boolean {
   return true;
 }
 
+const DESCRIPTION_HINT = /\be\.g\.|\(default\b|for example\b/i;
+
+/** 見本の欄に売り手の説明文が入っているなど、値として送ってはいけない文字。 */
+export function valueLooksLikeFieldDescription(field: Rec | null, v: unknown): boolean {
+  if (field === null) return false;
+  const typeHint = typeOf(field);
+  if (typeof v === "string") {
+    const s = v.trim();
+    if (DESCRIPTION_HINT.test(s)) return true;
+    const desc = own(field, "description");
+    if (typeof desc === "string" && desc.trim().replace(/\s+/g, " ") === s.replace(/\s+/g, " ")) return true;
+    if ((typeHint === "number" || typeHint === "integer") && (v === "" || !/^-?\d+(\.\d+)?$/.test(s))) return true;
+    return false;
+  }
+  if ((typeHint === "number" || typeHint === "integer") && typeof v !== "number") return true;
+  return false;
+}
+
 /** 宣言に書いてある値。const・example・examples の1つ目・default の順。enum からは選ばない。 */
 function declaredValue(field: Rec | null): unknown {
   const examples = own(field, "examples");
   for (const v of [own(field, "const"), own(field, "example"), Array.isArray(examples) ? examples[0] : undefined, own(field, "default")]) {
-    if (isUsableValue(v) && isChoice(field, v)) return v;
+    if (isUsableValue(v) && isChoice(field, v) && !valueLooksLikeFieldDescription(field, v)) return v;
   }
   return undefined;
+}
+
+/** 説明だけで見本が無い入力の名（無料の文の口用）。 */
+export function describedWithoutExampleNames(declared: { required: RequiredInput[]; unmarked?: RequiredInput[] }): string[] {
+  const required = new Set(declared.required.map((r) => r.name));
+  return [...(declared.unmarked ?? [])].filter((u) => required.has(u.name) && u.note).map((u) => u.name);
 }
 
 const TYPES = new Set(["string", "number", "integer", "boolean", "object", "array", "null"]);
@@ -432,10 +456,27 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
 
   // クエリ: 保存済みの見本に、宣言の値で足りない必須を足す。1つでも欠けるか出せない値があれば、まとめて使わない。
   // 選択肢に無い見本の値は使わない。
-  const query = new Map<string, string | number | boolean>(sample.filter(([k, v]) => fits(rec(own(queryProps, k)), v)));
+  const query = new Map<string, string | number | boolean>(
+    sample.filter(([k, v]) => {
+      const field = rec(own(queryProps, k));
+      return fits(field, v) && !valueLooksLikeFieldDescription(field, v);
+    }),
+  );
+  const describedPlaceholders: RequiredInput[] = [];
   for (const name of queryRequired) {
     if (inUrl(name) || query.has(name)) continue;
-    const v = declaredValue(rec(own(queryProps, name)));
+    const field = rec(own(queryProps, name));
+    const raw = [own(field, "const"), own(field, "example"), own(field, "default")].find(
+      (v) => v !== undefined && isUsableValue(v) && isChoice(field, v),
+    );
+    if (raw !== undefined && valueLooksLikeFieldDescription(field, raw)) {
+      const item = describe("query", "", name, field);
+      const note = sellerNote(typeof raw === "string" ? raw : own(field, "description"));
+      if (note) item.note = note;
+      describedPlaceholders.push(item);
+      continue;
+    }
+    const v = declaredValue(field);
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") query.set(name, v);
   }
   const queryMissing = queryRequired.some((n) => !inUrl(n) && !query.has(n));
@@ -495,7 +536,7 @@ function build(input: { url: string; method: string | null; declared: DeclaredCa
   const bodyOpen = openOf(bodyUnmarked, "body", listedIn(bodyProps).filter((n) => own(bodyRec, n) === undefined), bodyProps);
   annotate(bodyOpen, bodyProps, () => undefined);
   const headerOpen = openOf(headerUnmarked, "header", headerListed, rec(own(headerSchema, "properties")));
-  const unmarked = [...queryOpen, ...bodyOpen, ...headerOpen].slice(0, MAX_UNMARKED);
+  const unmarked = [...describedPlaceholders, ...queryOpen, ...bodyOpen, ...headerOpen].slice(0, MAX_UNMARKED);
 
   // GET なのに入力を本文に書いた宣言。同じ名前が URL かクエリにあれば足りる。
   const bodyNames = sendsBody ? [] : requiredOf(bodySchema).length > 0 || Array.isArray(own(bodySchema, "required")) ? requiredOf(bodySchema) : listedIn(bodyProps);

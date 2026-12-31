@@ -78,6 +78,26 @@ for (const verb of [...JOB_VERBS, ...Object.keys(USES_OF_ACTION)]) {
 }
 const verbOf = (token: string): string => ACTION_FORMS.get(token) ?? token;
 
+/** summarize と並んだ時、用途の表に無く standalone 対象として読む情報（weather だけ）。 */
+const SUMMARIZE_INFO_OBJECTS = new Set(["weather"]);
+
+/** summarize と並んだ時、要約の対象になる情報の用途（渡す物の pdf などは含めない）。 */
+const SUMMARIZE_INFO_USES = new Set([
+  "news",
+  "weather",
+  "stock price",
+  "crypto price",
+  "bitcoin price",
+  "ethereum price",
+  "sec filing",
+  "company",
+  "reddit",
+  "tweet",
+  "sentiment",
+]);
+/** summarize this pdf のように、渡す物そのものを指す用途。これがある時は従来どおり summarize を先頭で読む。 */
+const SUMMARIZE_OBJECT_USES = new Set(["pdf", "markdown", "youtube", "transcription", "screenshot"]);
+
 /** 1語だけで用途を指す語。ほかの用途・対象・動作が文に無いときだけ読む（bitcoin news は news のまま）。 */
 const LONE_WORDS: Readonly<Record<string, string>> = {
   bitcoin: "bitcoin price",
@@ -377,7 +397,8 @@ function firstPrepIndex(tokens: string[]): number {
 
 /**
  * 要る用途は1つだけ。最初の前置詞より前の用途のうち、英語の主になる最後の1つ（company jobs は jobs）。
- * 前に無ければ全部の中の最後。summarize は動詞なので、先頭にあればそれ（summarize this pdf）。残りは順位を上げるだけ。
+ * 前に無ければ全部の中の最後。summarize は動詞なので、先頭にあればそれ（summarize this pdf）。
+ * news summary のように情報の用途と summarize が並ぶ時は、情報の側を必須にし、summarize は順位だけ（語順は問わない）。
  */
 function requiredUses(tokens: string[], spans: UseSpan[]): JobUse[] {
   const seen = new Set<string>();
@@ -385,7 +406,16 @@ function requiredUses(tokens: string[], spans: UseSpan[]): JobUse[] {
   const prepAt = firstPrepIndex(tokens);
   const before = unique.filter((s) => prepAt < 0 || s.start < prepAt);
   const named = before.length > 0 ? before : unique;
-  const main = named[0]?.key === "summarize" ? named[0] : named.at(-1);
+  const keys = new Set(unique.map((s) => s.key));
+  const infoSpans = unique.filter((s) => SUMMARIZE_INFO_USES.has(s.key));
+  let main: UseSpan | undefined;
+  if (keys.has("summarize") && infoSpans.length > 0 && !unique.some((s) => SUMMARIZE_OBJECT_USES.has(s.key))) {
+    const infoBefore = infoSpans.filter((s) => prepAt < 0 || s.start < prepAt);
+    const infoNamed = infoBefore.length > 0 ? infoBefore : infoSpans;
+    main = infoNamed.at(-1);
+  } else {
+    main = named[0]?.key === "summarize" ? named[0] : named.at(-1);
+  }
   return unique.map((s) => ({ key: s.key, required: s === main }));
 }
 
@@ -434,7 +464,7 @@ function mergeJob(
   const actions: string[] = [];
   const objects: string[] = [];
   const seenTerm = new Set<string>();
-  const uses = requiredUses(tokens, spans);
+  let uses = requiredUses(tokens, spans);
   // 要る用途は、上限の数の中に必ず残す（読む物と、答えに出す語をそろえる）。
   const main = uses.find((u) => u.required)?.key;
   for (const e of events) {
@@ -445,6 +475,13 @@ function mergeJob(
     terms.push(e.term);
     if (e.kind === "action") actions.push(e.term);
     else if (e.kind === "object") objects.push(e.term);
+  }
+  if (
+    uses.some((u) => u.key === "summarize") &&
+    !spans.some((s) => SUMMARIZE_OBJECT_USES.has(s.key)) &&
+    (uses.some((u) => SUMMARIZE_INFO_USES.has(u.key)) || objects.some((o) => SUMMARIZE_INFO_OBJECTS.has(o)))
+  ) {
+    uses = uses.map((u) => (u.key === "summarize" ? { ...u, required: false } : u));
   }
   if (actions.length === 0) {
     return {
