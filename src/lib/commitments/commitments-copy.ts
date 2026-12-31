@@ -1,9 +1,10 @@
 // /commitments の頁と GET /api/v1/commitments が同じ文を出す（公開英語: we/our/us・ダッシュ・セミコロンを使わない）。
 import { ANCHOR_MESSAGE_PREFIX, ANCHOR_COMMITMENTS_TAG } from "@/lib/observatory/anchor-base";
+import { commitmentsAnchorSigner } from "@/lib/commitments/anchor-signers";
 
 export const COMMITMENTS_API_PATH = "/api/v1/commitments";
 export const COMMITMENTS_CANONICAL_URL = `https://vet402.com${COMMITMENTS_API_PATH}?format=canonical`;
-export const COMMITMENTS_ANCHOR_SIGNER = "0xd9dEe7E9382a73b365845CC8A989DF26b2386354";
+export const COMMITMENTS_ANCHOR_SIGNER = commitmentsAnchorSigner();
 
 export const COMMITMENTS_FINGERPRINT_INTRO =
   "The commitments are kept as one JSON document. Its fingerprint is the sha256 of that document after RFC 8785 canonicalization (JCS). The daily Base anchor carries the fingerprint next to the ledger root, so a later edit to the commitments produces a fingerprint that does not match the one already on chain.";
