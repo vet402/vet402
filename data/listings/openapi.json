@@ -24510,7 +24510,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "maximum": 100,
               "minimum": 1,
               "type": "integer"
             }
@@ -24595,7 +24594,6 @@
             "in": "query",
             "name": "limit",
             "schema": {
-              "maximum": 10,
               "minimum": 1,
               "type": "integer"
             }

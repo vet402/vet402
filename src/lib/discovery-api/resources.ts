@@ -197,7 +197,7 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
   const fittedAttempt = fitDiscoveryResourcesPage(
     tagged.map((t) => t.resource),
     provisional,
-    extra,
+    { ...extra, partialResults: true }, // 短くした頁に付く欄の分も入れて測る
   );
 
   if (tagged.length > 0 && fittedAttempt.items.length === 0) {
@@ -213,11 +213,12 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
     pageLimit = tagged[fittedAttempt.items.length - 1]!.entryIndex + 1;
   }
   const pagination = { limit: pageLimit, offset: input.offset, total };
-  const fitted = fitDiscoveryResourcesPage(fittedAttempt.items, pagination, extra);
-  const partialResults = fitted.items.length < tagged.length;
+  const partialResults = fittedAttempt.items.length < tagged.length;
   const body: DiscoveryResourcesResponse & { ignored_query?: typeof input.ignored; partialResults?: boolean } = {
-    ...fitted,
     x402Version: DISCOVERY_X402_VERSION,
+    items: fittedAttempt.items,
+    pagination,
+    ...extra,
     ...(partialResults ? { partialResults: true } : {}),
   };
   return { ok: true, body };

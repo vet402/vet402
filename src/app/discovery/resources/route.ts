@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
     const status = limited.unavailable ? 503 : 429;
     return NextResponse.json(
       { error: limited.unavailable ? "temporarily_unavailable" : "rate_limited" },
-      { status, headers: withNoindex(perCaller) },
+      { status, headers: withNoindex({ ...perCaller, "Cache-Control": "no-store" }) },
     );
   }
 
@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
   if (!db) {
     return NextResponse.json(
       { error: "observatory_unavailable" },
-      { status: 503, headers: withNoindex(perCaller) },
+      { status: 503, headers: withNoindex({ ...perCaller, "Cache-Control": "no-store" }) },
     );
   }
 
@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     if (error instanceof DeliveryFeedExportBusy) {
-      return exportBusyResponse(error, withNoindex(perCaller));
+      return exportBusyResponse(error, withNoindex({ ...perCaller, "Cache-Control": "no-store" }));
     }
     throw error;
   }

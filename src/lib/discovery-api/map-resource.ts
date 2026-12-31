@@ -104,7 +104,7 @@ export function mapCatalogRowToDiscovery(
   if (vet402.record_url) vet.record_url = vet402.record_url;
   if (Object.keys(vet).length > 0) extensions.vet402 = vet;
 
-  if (filters.extensions && !(filters.extensions in extensions)) return null;
+  if (filters.extensions && !Object.hasOwn(extensions, filters.extensions)) return null;
 
   const description = sellerDescription(row.description, FIND_FREE_DESCRIPTION_CHARS) ?? undefined;
   return {

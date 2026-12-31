@@ -1,4 +1,5 @@
 import { canonicalNetworkId } from "@/lib/observatory/chains";
+import { hasInstructionText } from "@/lib/find/seller-text";
 import type { PaymentRequirements } from "./x402-types";
 
 function asRecord(v: unknown): Record<string, unknown> | null {
@@ -24,12 +25,13 @@ function normalizeCatalogAccept(raw: unknown): PaymentRequirements | null {
         : null;
   const payTo =
     typeof rec.payTo === "string" ? rec.payTo : typeof rec.recipient === "string" ? rec.recipient : null;
-  if (typeof rec.scheme !== "string" || rec.scheme === "") return null;
-  const scheme = rec.scheme;
+  if (typeof rec.scheme !== "string" || rec.scheme.trim() === "") return null;
+  const scheme = rec.scheme.trim();
   if (!amount || !payTo || typeof rec.asset !== "string") return null;
   const network = normalizeNetwork(rec.network);
   if (!network) return null;
-  const extra = asRecord(rec.extra) ?? undefined;
+  const declaredExtra = asRecord(rec.extra);
+  const extra = declaredExtra && !hasInstructionText(JSON.stringify(declaredExtra)) ? declaredExtra : undefined;
   return {
     scheme,
     network: canonicalNetworkId(network),

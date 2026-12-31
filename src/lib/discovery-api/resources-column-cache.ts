@@ -52,7 +52,8 @@ export function getDiscoveryResourcesColumnCached(
   const promise = (async () => {
     columnBuildCount += 1;
     const column = await build(snapshot);
-    cached = { as_of: snapshot.as_of, at: Date.now(), column };
+    // 遅れて終わった古い写しで、新しい写しを上書きしない
+    if (!cached || snapshot.as_of >= cached.as_of) cached = { as_of: snapshot.as_of, at: Date.now(), column };
     return column;
   })();
   inflight = { as_of: snapshot.as_of, promise };

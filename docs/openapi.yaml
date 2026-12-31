@@ -1878,7 +1878,7 @@ paths:
           schema: { type: string }
         - in: query
           name: limit
-          schema: { type: integer, minimum: 1, maximum: 10 }
+          schema: { type: integer, minimum: 1 }
         - in: query
           name: cursor
           schema: { type: string }
@@ -1935,7 +1935,7 @@ paths:
           schema: { type: string }
         - in: query
           name: limit
-          schema: { type: integer, minimum: 1, maximum: 100 }
+          schema: { type: integer, minimum: 1 }
         - in: query
           name: offset
           schema: { type: integer, minimum: 0 }

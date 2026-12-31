@@ -10,7 +10,6 @@ export const SEARCH_ALLOWED = [
   "query",
   "type",
   "network",
-  "pay_network",
   "payTo",
   "scheme",
   "extensions",
@@ -93,7 +92,7 @@ function parseFilters(params: URLSearchParams): DiscoveryFilters | "invalid" | "
     if (name === "type") {
       if (type !== null) return "invalid";
       type = value;
-    } else if (name === "network" || name === "pay_network") {
+    } else if (name === "network") {
       if (network !== null) return "invalid";
       if (!isKnownNetworkFilterInput(value)) return "invalid_network";
       network = canonicalNetworkId(value);

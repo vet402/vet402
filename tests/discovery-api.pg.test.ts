@@ -15,12 +15,8 @@ if (!TEST_DB) {
   test("GET /discovery/resources returns DiscoveryResourcesResponse on template DB", async () => {
     const req = new NextRequest("http://localhost/discovery/resources?limit=5&offset=0");
     const res = await GET(req);
-    assert.ok(res.status === 200 || res.status === 503);
     const body = await res.json();
-    if (res.status === 503) {
-      assert.ok(body.error);
-      return;
-    }
+    assert.equal(res.status, 200, JSON.stringify(body));
     assert.equal(typeof body.x402Version, "number");
     assert.ok(Array.isArray(body.items));
     assert.equal(typeof body.pagination.total, "number");
@@ -102,5 +98,14 @@ if (!TEST_DB) {
     assert.equal(vet.delivered_30d, 10);
     assert.equal(vet.paid_attempts_30d, 10);
     assert.equal(body.items[0]?.resource, "https://full-rate.disc-elig.test/v1/x");
+  });
+
+  test("GET /discovery/resources clamps limit=1000 to 100 and never lets a shared cache keep the answer", async () => {
+    const res = await GET(new NextRequest("http://localhost/discovery/resources?limit=1000&pay_network=nope"));
+    const body = await res.json();
+    assert.equal(res.status, 200, JSON.stringify(body));
+    assert.equal(body.pagination.limit, 100);
+    assert.match(JSON.stringify(body.ignored_query), /"pay_network"/);
+    assert.equal(res.headers.get("cache-control"), "no-store");
   });
 }
