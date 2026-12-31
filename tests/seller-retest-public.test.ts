@@ -71,6 +71,7 @@ test("the 2026-12-29 and 2026-12-30 requests are shown as the sellers' own", () 
   const rank = publicRetestRequestsForHost("x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev");
   assert.equal(rank.length, 20);
   assert.equal(rank.filter((r) => r.id.startsWith("bazaar-rank-2026-12-29-")).length, 12);
+  assert.ok(rank.filter((r) => r.id.startsWith("bazaar-rank-2026-12-29-")).every((r) => r.requestedOn === "2026-12-29"));
   const rankDec30 = rank.filter((r) => r.id.startsWith("bazaar-rank-2026-12-30-"));
   assert.equal(rankDec30.length, 8);
   assert.deepEqual(

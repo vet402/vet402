@@ -1557,6 +1557,7 @@ test("seller request 2026-12-25: Agenda Output Verification again, the same purc
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const first = retestRow(SELLER_RETEST_REQUESTS, "agenda-2026-12-24-output-verification");
   const again = retestRow(SELLER_RETEST_REQUESTS, "agenda-2026-12-25-output-verification-r2");
+  assertRetestNext(SELLER_RETEST_REQUESTS, "agenda-2026-12-24-output-verification", "agenda-2026-12-25-output-verification-r2");
   assert.deepEqual(again, {
     ...first,
     id: "agenda-2026-12-25-output-verification-r2",
