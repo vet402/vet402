@@ -1,6 +1,6 @@
 import type { DeliveryFeedRow } from "@/lib/delivery/sellers-feed";
 import { type Db as FeedDb } from "@/lib/delivery/sellers-feed";
-import { getDeliveryFeedSnapshotCached } from "@/lib/delivery/sellers-feed-cache";
+import { getDeliveryFeedSnapshotWaiting } from "@/lib/delivery/sellers-feed-cache";
 import {
   checkFindRows,
   readChecks,
@@ -185,7 +185,7 @@ async function checkPageEntries(
 
 export async function runDiscoveryResources(input: DiscoveryResourcesInput): Promise<DiscoveryResourcesResult> {
   const nowMs = input.nowMs ?? Date.now();
-  const snapshot = input.loadSnapshot ? await input.loadSnapshot() : await getDeliveryFeedSnapshotCached(input.db);
+  const snapshot = input.loadSnapshot ? await input.loadSnapshot() : await getDeliveryFeedSnapshotWaiting(input.db);
   let column: DiscoveryResourcesColumn;
   try {
     column = await getDiscoveryResourcesColumnCached(snapshot, (snap) => buildDiscoveryResourcesColumnEntries(input, snap));

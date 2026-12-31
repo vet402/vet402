@@ -7,6 +7,9 @@ import { acquireExportSlot } from "@/lib/api/export-guard";
 import { readDeliverySellersFeedSnapshot, type DeliveryFeedSnapshot } from "./sellers-feed";
 
 export const DELIVERY_FEED_CACHE_MS = 300_000;
+/** 発見の口が、埋まっている export の枠を待つ上限と間隔。CSV 1 本は数秒で終わる。 */
+export const DELIVERY_FEED_WAIT_MS = 8_000;
+const DELIVERY_FEED_RETRY_MS = 400;
 
 export class DeliveryFeedExportBusy extends Error {
   readonly unavailable: boolean;
@@ -73,4 +76,20 @@ export async function getDeliveryFeedSnapshotCached(db: Db): Promise<DeliveryFee
     inflight = null;
   });
   return inflight;
+}
+
+/**
+ * 控えの無いサーバーで枠が埋まっている時、すぐ断らずに少し待つ（エージェントが最初に当たる口のため）。
+ * 枠は 1 本のまま。DB が読めない時と、待っても空かない時は今までどおり断る。
+ */
+export async function getDeliveryFeedSnapshotWaiting(db: Db, waitMs = DELIVERY_FEED_WAIT_MS): Promise<DeliveryFeedSnapshot> {
+  const until = Date.now() + waitMs;
+  for (;;) {
+    try {
+      return await getDeliveryFeedSnapshotCached(db);
+    } catch (error) {
+      if (!(error instanceof DeliveryFeedExportBusy) || error.unavailable || Date.now() + DELIVERY_FEED_RETRY_MS > until) throw error;
+      await new Promise((resolve) => setTimeout(resolve, DELIVERY_FEED_RETRY_MS));
+    }
+  }
 }
