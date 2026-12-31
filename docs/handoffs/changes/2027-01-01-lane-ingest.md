@@ -1,0 +1,5 @@
+## 2027-01-01 Robinhood Chain public purchase records ingest on a schedule
+
+- **What**: `GET /api/cron/ingest-evm-lane` reads the published `vet402-delivery` Robinhood roots JSON (same URL as payer reconcile), validates it with a 4 MiB cap and no redirects, and writes purchases through `ingestEvmLaneRobinhood`. Vercel runs it daily at 01:20 UTC.
+- **Why**: Purchases through 2026-12-29 were on the public file while production `x402_l1_purchases` for `eip155:4663` stopped at 2026-12-01 because ingest was still a manual script.
+- **Impact**: Idempotent ingest leaves row counts stable. Endpoint listing fields follow the latest valid record per URL only. After a run, if the public file’s newest purchase day is still ahead of the database, the cron answers HTTP 500 and logs `observatory.evm-lane-ingest.lag`. Leaves without a `record` are counted in the JSON body but not written.

@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { canonicalUrl, endpointHash, payeeId, resourceId } from "@/lib/ids/canonical";
 import { x402Endpoints, x402L1Purchases } from "@/lib/db/schema";
-import { normalizeResourceKey } from "./catalog-source";
+import { isImportableResourceUrl, normalizeResourceKey } from "./catalog-source";
 import { chainLabel, toCaip2 } from "./chains";
 
 /** vet402-delivery の data/evm/roots/robinhood.json と同じ kind。 */
@@ -153,38 +153,82 @@ export type EvmLaneIngestResult = {
   scanned: number;
   inserted: number;
   skipped: number;
+  /** 形が壊れていて書かなかった record の件数。 */
+  invalidSkipped: number;
 };
 
-export async function ingestEvmLaneRobinhood(
-  db: NonNullable<ReturnType<typeof import("@/lib/db/client").getDb>>,
-  roots: EvmLaneRootsFile,
-): Promise<EvmLaneIngestResult> {
-  if (roots.lane !== "robinhood" || toCaip2(roots.chain) !== ROBINHOOD_CAIP2) {
-    throw new Error(`evm-lane-ingest: roots lane/chain mismatch (lane=${roots.lane} chain=${roots.chain})`);
+const EVM_LANE_ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
+const EVM_LANE_TX_RE = /^0x[0-9a-fA-F]{64}$/;
+
+/** 1 件の vet402-evm-purchase record の形（URL・method・payTo・asset・額・tx・時刻）。 */
+export function validateEvmLanePurchaseRecord(
+  rec: unknown,
+): { ok: true; record: EvmLanePurchaseRecord } | { ok: false } {
+  if (typeof rec !== "object" || rec === null) return { ok: false };
+  const r = rec as Record<string, unknown>;
+  if (r.kind !== "vet402-evm-purchase") return { ok: false };
+  if (typeof r.resource !== "string" || !isImportableResourceUrl(r.resource) || !r.resource.startsWith("https://")) {
+    return { ok: false };
   }
-  const rows = mapEvmLaneIngestRows(roots);
-  let inserted = 0;
-  let skipped = 0;
+  if (r.method !== "GET" && r.method !== "POST") return { ok: false };
+  if (typeof r.payTo !== "string" || !EVM_LANE_ADDR_RE.test(r.payTo)) return { ok: false };
+  if (typeof r.asset !== "string" || !EVM_LANE_ADDR_RE.test(r.asset)) return { ok: false };
+  if (typeof r.amountAtomic !== "string" || !/^[1-9]\d*$/.test(r.amountAtomic)) return { ok: false };
+  if (typeof r.at !== "string" || Number.isNaN(Date.parse(r.at))) return { ok: false };
+  if (typeof r.payer !== "string" || !EVM_LANE_ADDR_RE.test(r.payer)) return { ok: false };
+  if (r.settlementTx !== null && (typeof r.settlementTx !== "string" || !EVM_LANE_TX_RE.test(r.settlementTx))) {
+    return { ok: false };
+  }
+  const network = toCaip2(typeof r.chain === "string" ? r.chain : "");
+  if (network !== ROBINHOOD_CAIP2) return { ok: false };
+  return { ok: true, record: rec as EvmLanePurchaseRecord };
+}
 
-  for (const { record: rec, verdict, status } of rows) {
-    const network = toCaip2(rec.chain) ?? ROBINHOOD_CAIP2;
-    const resourceUrl = rec.resource;
-    const method = rec.method === "POST" ? "POST" : "GET";
-    const resourceKey = normalizeResourceKey(resourceUrl);
-    const ids = canonicalUrl(resourceUrl);
-    const rid = resourceId(method, resourceUrl);
-    const ehash = endpointHash(resourceUrl);
-    const pid = payeeId(network, rec.payTo);
-    const accepts = [
-      {
-        scheme: "exact",
-        network,
-        amount: rec.amountAtomic,
-        asset: rec.asset,
-        payTo: rec.payTo,
-      },
-    ];
+function latestRecordAtByResourceKey(rows: EvmLaneIngestRow[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const { record: rec } of rows) {
+    const key = normalizeResourceKey(rec.resource);
+    const prev = out.get(key);
+    if (!prev || rec.at > prev) out.set(key, rec.at);
+  }
+  return out;
+}
 
+async function maxAttemptedAtForEvmLaneResourceKey(
+  db: NonNullable<ReturnType<typeof import("@/lib/db/client").getDb>>,
+  resourceKey: string,
+): Promise<string | null> {
+  const raw = await db.execute(sql`
+    SELECT max(p.attempted_at)::text AS max_at
+    FROM x402_l1_purchases p
+    INNER JOIN x402_endpoints e ON e.id = p.endpoint_id
+    WHERE e.resource_key = ${resourceKey} AND e.source = ${EVM_LANE_ENDPOINT_SOURCE}
+  `);
+  const row = (Array.isArray(raw) ? raw[0] : (raw as unknown as { rows?: { max_at: string | null }[] }).rows?.[0]) as
+    | { max_at: string | null }
+    | undefined;
+  const maxAt = row?.max_at;
+  return typeof maxAt === "string" && maxAt.length > 0 ? maxAt : null;
+}
+
+async function ensureEvmLaneEndpointId(
+  db: NonNullable<ReturnType<typeof import("@/lib/db/client").getDb>>,
+  rec: EvmLanePurchaseRecord,
+  accepts: { scheme: string; network: string; amount: string; asset: string; payTo: string }[],
+  listingFields: {
+    resourceKey: string;
+    resourceUrl: string;
+    method: "GET" | "POST";
+    network: string;
+    ids: ReturnType<typeof canonicalUrl>;
+    rid: string;
+    ehash: string;
+    pid: string;
+  },
+  updateListing: boolean,
+): Promise<string> {
+  const { resourceKey, resourceUrl, method, network, ids, rid, ehash, pid } = listingFields;
+  if (updateListing) {
     const ep = await db
       .insert(x402Endpoints)
       .values({
@@ -224,9 +268,101 @@ export async function ingestEvmLaneRobinhood(
         },
       })
       .returning();
-
     const endpointId = ep[0]?.id;
     if (!endpointId) throw new Error("evm-lane-ingest: endpoint insert returned no id");
+    return endpointId;
+  }
+
+  const inserted = await db
+    .insert(x402Endpoints)
+    .values({
+      resourceKey,
+      resourceUrl,
+      source: EVM_LANE_ENDPOINT_SOURCE,
+      method,
+      network,
+      payTo: rec.payTo,
+      priceAmount: rec.amountAtomic,
+      priceAsset: rec.asset,
+      rawAccepts: accepts,
+      status: "active",
+      delistedAt: null,
+      canonicalUrl: ids?.url ?? null,
+      resourceId: rid,
+      endpointHash: ehash,
+      payeeId: pid,
+    })
+    .onConflictDoNothing({
+      target: [x402Endpoints.resourceKey, x402Endpoints.source],
+    })
+    .returning();
+  const fromInsert = inserted[0]?.id;
+  if (fromInsert) return fromInsert;
+  const existing = await db.execute(sql`
+    SELECT id::text FROM x402_endpoints
+    WHERE resource_key = ${resourceKey} AND source = ${EVM_LANE_ENDPOINT_SOURCE}
+    LIMIT 1
+  `);
+  const row = (Array.isArray(existing) ? existing[0] : (existing as unknown as { rows?: { id: string }[] }).rows?.[0]) as
+    | { id: string }
+    | undefined;
+  if (!row?.id) throw new Error("evm-lane-ingest: endpoint missing after conflict");
+  return row.id;
+}
+
+export async function ingestEvmLaneRobinhood(
+  db: NonNullable<ReturnType<typeof import("@/lib/db/client").getDb>>,
+  roots: EvmLaneRootsFile,
+): Promise<EvmLaneIngestResult> {
+  if (roots.lane !== "robinhood" || toCaip2(roots.chain) !== ROBINHOOD_CAIP2) {
+    throw new Error(`evm-lane-ingest: roots lane/chain mismatch (lane=${roots.lane} chain=${roots.chain})`);
+  }
+  const mapped = mapEvmLaneIngestRows(roots);
+  const rows: EvmLaneIngestRow[] = [];
+  let invalidSkipped = 0;
+  for (const row of mapped) {
+    const v = validateEvmLanePurchaseRecord(row.record);
+    if (!v.ok) {
+      invalidSkipped++;
+      continue;
+    }
+    rows.push({ ...row, record: v.record });
+  }
+  rows.sort((a, b) => a.record.at.localeCompare(b.record.at));
+  const latestAtByKey = latestRecordAtByResourceKey(rows);
+  let inserted = 0;
+  let skipped = 0;
+
+  for (const { record: rec, verdict, status } of rows) {
+    const network = toCaip2(rec.chain) ?? ROBINHOOD_CAIP2;
+    const resourceUrl = rec.resource;
+    const method = rec.method === "POST" ? "POST" : "GET";
+    const resourceKey = normalizeResourceKey(resourceUrl);
+    const ids = canonicalUrl(resourceUrl);
+    const rid = resourceId(method, resourceUrl);
+    const ehash = endpointHash(resourceUrl);
+    const pid = payeeId(network, rec.payTo);
+    const accepts = [
+      {
+        scheme: "exact",
+        network,
+        amount: rec.amountAtomic,
+        asset: rec.asset,
+        payTo: rec.payTo,
+      },
+    ];
+
+    const isBatchLatest = latestAtByKey.get(resourceKey) === rec.at;
+    const dbLatestAt = await maxAttemptedAtForEvmLaneResourceKey(db, resourceKey);
+    const updateListing =
+      isBatchLatest && (dbLatestAt === null || Date.parse(rec.at) >= Date.parse(dbLatestAt));
+    const endpointId = await ensureEvmLaneEndpointId(
+      db,
+      rec,
+      accepts,
+      { resourceKey, resourceUrl, method, network, ids, rid, ehash, pid },
+      updateListing,
+    );
 
     const { http, payload } = deliveredFlags(status, rec.httpStatus);
     const spent = status === "settled" ? rec.amountAtomic : "0";
@@ -292,7 +428,7 @@ export async function ingestEvmLaneRobinhood(
     inserted++;
   }
 
-  return { scanned: rows.length, inserted, skipped };
+  return { scanned: rows.length, inserted, skipped, invalidSkipped };
 }
 
 /** l1.byChain の結合キー（chainLabel → chainIdentity と同じ系列）。 */
