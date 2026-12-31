@@ -1,0 +1,1 @@
+{ "name": "@vet402/protect", "version": "9.9.9", "private": true, "type": "module", "bin": { "vet402-protect": "main.mjs" } }
