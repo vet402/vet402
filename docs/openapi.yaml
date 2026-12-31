@@ -2437,6 +2437,7 @@ paths:
         Bazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body
         limit 2 MiB. Each returned item is the input object plus `delivery` (object or null).
         URL and method are taken from `resource` and `extensions.bazaar.info.input.method`.
+        An item without `resource` is read by its `url` field.
         An item without a method is looked up as GET, then as POST. When `delivery` is null,
         `delivery_reason` says why.
         Network disambiguation uses `accepts[0].network` when several feed rows share URL and method.

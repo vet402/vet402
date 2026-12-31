@@ -60,7 +60,7 @@ Feed rows are keyed by canonical URL, method and the chain vet402 paid on (`netw
 | Method | Path | Role |
 | --- | --- | --- |
 | GET | `/api/v1/delivery/by-resource?url=` | Return `delivery` for one resource URL. Optional `method` query. |
-| POST | `/api/v1/delivery/annotate` | JSON body `{ "items": [ … Bazaar items … ] }`, at most 100 items, body limit 2 MiB. Each item is returned with a `delivery` field added. |
+| POST | `/api/v1/delivery/annotate` | JSON body `{ "items": [ … Bazaar items … ] }`, at most 100 items, body limit 2 MiB. Each item is returned with a `delivery` field added. An item without `resource` is read by its `url` field. |
 
 Both routes work without an API key. Rate limits are separate per route: `GET /api/v1/delivery/by-resource` uses bucket `delivery-bazaar` (30 requests per minute per IP), `POST /api/v1/delivery/annotate` uses `delivery-bazaar-annotate` (30 per minute per IP). `GET /api/v1/delivery/sellers.json` uses `delivery-sellers` (30 per minute per IP).
 
