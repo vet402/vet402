@@ -17,10 +17,8 @@ export const BAZAAR_AGENTKIT_INSTALL = "npm install @coinbase/agentkit@0.10.4";
 
 export const BAZAAR_AGENTKIT = `import { AgentKit, CdpEvmWalletProvider, x402ActionProvider } from "@coinbase/agentkit";
 
+// Reads CDP_API_KEY_ID, CDP_API_KEY_SECRET and CDP_WALLET_SECRET from the environment.
 const walletProvider = await CdpEvmWalletProvider.configureWithWallet({
-  apiKeyId: process.env.CDP_API_KEY_ID,
-  apiKeySecret: process.env.CDP_API_KEY_SECRET,
-  walletSecret: process.env.CDP_WALLET_SECRET,
   networkId: "base-mainnet", // the default is base-sepolia, which returns no services here
 });
 
