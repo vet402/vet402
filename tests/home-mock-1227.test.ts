@@ -826,6 +826,8 @@ async function withApi(answer: (url: string) => Response | Promise<Response>, ru
 }
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 40)); });
 const press = (el: Element) => act(async () => { (el as HTMLElement).click(); });
+/** The job words are links to /find/<job>. With JavaScript a press searches on the page. */
+const jobLinkOf = (box: Element, label: string) => [...box.querySelectorAll(`a[href="/find/${label}"]`)].find((a) => a.textContent === label)! as HTMLElement;
 const buttonOf = (box: Element, label: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === label)!;
 
 test("when the second seller cannot be read, the first answer stays on screen", async () => {
@@ -839,7 +841,7 @@ test("when the second seller cannot be read, the first answer stays on screen", 
           : Response.json({ error: "x402" }, { status: 402 }),
     async () => {
       const m = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: LATEST }));
-      await press(buttonOf(m.box, "news"));
+      await press(jobLinkOf(m.box, "news"));
       await settle();
       assert.equal(m.box.querySelector(".stamp b")!.textContent, "WARN");
       assert.doesNotMatch(m.box.textContent!, /Free keyless limit/);
@@ -853,11 +855,11 @@ test("pressing the same example twice asks once", async () => {
     async () => { await new Promise((r) => setTimeout(r, 20)); return Response.json({ alternatives: [] }); },
     async (seen) => {
       const m = await mount(React.createElement(HomeTryJob, { s: css, first: null, latest: LATEST }));
-      await press(buttonOf(m.box, "news"));
-      await press(buttonOf(m.box, "news"));
+      await press(jobLinkOf(m.box, "news"));
+      await press(jobLinkOf(m.box, "news"));
       await settle();
       assert.equal(seen.length, 1);
-      await press(buttonOf(m.box, "news"));
+      await press(jobLinkOf(m.box, "news"));
       await settle();
       assert.equal(seen.length, 2, "a finished search can be asked again");
       await m.done();
