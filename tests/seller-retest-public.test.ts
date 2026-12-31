@@ -68,6 +68,14 @@ test("the 2026-12-29 and 2026-12-30 requests are shown as the sellers' own", () 
       ["hurdlerz-2026-12-29-route", "2026-12-29", "https://hurdlerz-route.worker.beacon.host/v1/route"],
     ],
   );
+  assert.deepEqual(
+    publicRetestRequestsForHost("shop.lordevo.com").map((r) => [r.id, r.requestedOn]),
+    [
+      ["lordevo-2026-12-31-dns-lookup", "2026-12-31"],
+      ["lordevo-2026-12-31-email-auth", "2026-12-31"],
+      ["lordevo-2026-12-31-page-markdown", "2026-12-31"],
+    ],
+  );
   const rank = publicRetestRequestsForHost("x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev");
   assert.equal(rank.length, 20);
   assert.equal(rank.filter((r) => r.id.startsWith("bazaar-rank-2026-12-29-")).length, 12);

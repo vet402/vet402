@@ -2044,6 +2044,40 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     expiresOn: "2027-01-30",
     amountUnits: "1000",
   },
+  // Lordevo が 2026-12-31 にメールで頼んだ買い直し3件（Base・合計 0.0061 USDC）。402 は同じ日に未払いで読んだ。宣言の例クエリが要るので sendDeclaredQuery は書かない。
+  {
+    id: "lordevo-2026-12-31-dns-lookup",
+    requestedOn: "2026-12-31",
+    sellerDomain: "shop.lordevo.com",
+    url: "https://shop.lordevo.com/api/quick/dns-lookup",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x0876A79Bb5A88Bf338E6b47b4530359527b01d73",
+    expiresOn: "2027-01-31",
+    amountUnits: "2000",
+  },
+  {
+    id: "lordevo-2026-12-31-email-auth",
+    requestedOn: "2026-12-31",
+    sellerDomain: "shop.lordevo.com",
+    url: "https://shop.lordevo.com/api/quick/email-auth",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x0876A79Bb5A88Bf338E6b47b4530359527b01d73",
+    expiresOn: "2027-01-31",
+    amountUnits: "2100",
+  },
+  {
+    id: "lordevo-2026-12-31-page-markdown",
+    requestedOn: "2026-12-31",
+    sellerDomain: "shop.lordevo.com",
+    url: "https://shop.lordevo.com/api/quick/page-markdown",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0x0876A79Bb5A88Bf338E6b47b4530359527b01d73",
+    expiresOn: "2027-01-31",
+    amountUnits: "2000",
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */

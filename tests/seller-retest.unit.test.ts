@@ -792,7 +792,8 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("turnstitch-") ||
       r.id.startsWith("variant-tally-") ||
       r.id.startsWith("packlens-") ||
-      r.id.startsWith("rowlens-"),
+      r.id.startsWith("rowlens-") ||
+      r.id.startsWith("lordevo-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -1176,6 +1177,9 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
       "bazaar-rank-2026-12-30-time-r2",
       "bazaar-rank-2026-12-30-uuid-generator",
       "bazaar-rank-2026-12-30-current-weather",
+      "lordevo-2026-12-31-dns-lookup",
+      "lordevo-2026-12-31-email-auth",
+      "lordevo-2026-12-31-page-markdown",
     ],
   );
   for (const c of CELO_RETEST_1221) {
@@ -1982,4 +1986,41 @@ test("seller requests retest-0101: twelve new Base rows (penny-evidence omitted)
   }
   assert.equal(rows.reduce((n, r) => n + BigInt(r.amountUnits!), 0n), 128_000n);
   assertRetestNext(SELLER_RETEST_REQUESTS, "bazaar-rank-2026-12-30-uuid-generator", "bazaar-rank-2026-12-30-current-weather");
+});
+
+test("seller requests lordevo 2026-12-31: three Base rows, 0.0061 USDC total, one purchase each", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
+  const { getAddress } = await import("viem");
+  const payTo = "0x0876A79Bb5A88Bf338E6b47b4530359527b01d73";
+  assert.equal(getAddress(payTo), payTo);
+  const expected: SellerRetestRequest[] = (
+    [
+      ["dns-lookup", "2000"],
+      ["email-auth", "2100"],
+      ["page-markdown", "2000"],
+    ] as const
+  ).map(([name, amountUnits]) => ({
+    id: `lordevo-2026-12-31-${name}`,
+    requestedOn: "2026-12-31",
+    sellerDomain: "shop.lordevo.com",
+    url: `https://shop.lordevo.com/api/quick/${name}`,
+    method: "GET",
+    network: "eip155:8453",
+    payTo,
+    expiresOn: "2027-01-31",
+    amountUnits,
+  }));
+  const rows = retestRowsFrom(SELLER_RETEST_REQUESTS, "lordevo-2026-12-31-dns-lookup", 3);
+  assert.deepEqual(rows, expected);
+  assert.equal(SELLER_RETEST_REQUESTS.filter((r) => r.sellerDomain === "shop.lordevo.com").length, 3);
+  assertRetestNext(SELLER_RETEST_REQUESTS, "bazaar-rank-2026-12-30-current-weather", "lordevo-2026-12-31-dns-lookup");
+  assert.equal(rows.reduce((sum, r) => sum + BigInt(r.amountUnits!), 0n), 6_100n);
+  for (const r of rows) {
+    const gate = sellerRequestGateOf(r);
+    assert.equal(gate.requestedBy, "seller");
+    assert.equal(gate.expectedPayTo, payTo);
+    assert.equal(gate.maxAmountUnits, BigInt(r.amountUnits!));
+    assert.equal(r.sendDeclaredQuery, undefined);
+  }
 });
