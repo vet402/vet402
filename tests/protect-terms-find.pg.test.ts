@@ -158,11 +158,12 @@ if (!TEST_DB) {
     const { canonicalUrl, resourceId, endpointHash } = await import("@/lib/ids/canonical");
     const N = 520;
     const named = ["ok", "stale", "block", "flags", "badhash", "unknown"] as const;
+    // Every row ties, so the name decides who is in the pool of 500. pt-* sorts before wx* with or without the hyphen (Linux collations skip it).
     for (let n = 1; n <= N; n++) {
       const url =
         n <= named.length
           ? `https://pt-${named[n - 1]}.example.com/api`
-          : `https://pt${n}.example.com/api`;
+          : `https://wx${n}.example.com/api`;
       const c = canonicalUrl(url)!;
       const rid = resourceId("GET", c.url);
       const eh = endpointHash(c.url);
@@ -200,7 +201,7 @@ if (!TEST_DB) {
       "pt-unknown.example.com": { verdict: "ALLOW" },
     };
     for (const n of [7, 42, 99, 200, 400]) {
-      special[`pt${n}.example.com`] = { verdict: "ALLOW" };
+      special[`wx${n}.example.com`] = { verdict: "ALLOW" };
     }
 
     await db.execute(sql`
