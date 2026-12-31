@@ -106,6 +106,7 @@ if (!TEST_DB) {
           '0xcccccccccccccccccccccccccccccccccccccccc', ${BASE})`);
       const insert = async (id: string) => {
         await insertPurchase({ id, endpointId, attemptedAt: at, network: BASE });
+        await db.execute(sql`UPDATE x402_l1_purchases SET amount_units = ${id === high ? "2" : "1"} WHERE id = ${id}::uuid`);
       };
       await insert(low);
       await insert(high);
@@ -115,8 +116,9 @@ if (!TEST_DB) {
       await insert(high);
       await insert(low);
       const second = await lastDelivered({ endpointIds: [endpointId], network: BASE });
-      assert.equal(first?.id, high);
-      assert.equal(second?.id, high);
+      assert.equal(first?.amount_units, "2");
+      assert.ok(!("id" in first!), "the row id stays out of the answer");
+      assert.equal(second?.amount_units, "2");
     } finally {
       await deletePurchases([low, high]);
       await db.execute(sql`DELETE FROM x402_endpoints WHERE id = ${endpointId}::uuid`);

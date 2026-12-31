@@ -206,8 +206,7 @@ export async function lastDelivered(q: { endpointIds: string[]; network: string 
   const rows = rowsOf<LastDelivered>(
     await timedDbExecute(() =>
       db.execute(sql`
-        SELECT p.id::text AS id,
-               CASE WHEN p.pay_to ILIKE '0x%' THEN lower(p.pay_to) ELSE p.pay_to END AS pay_to, p.asset, p.amount_units,
+        SELECT CASE WHEN p.pay_to ILIKE '0x%' THEN lower(p.pay_to) ELSE p.pay_to END AS pay_to, p.asset, p.amount_units,
                to_char(p.attempted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS delivered_at
         FROM x402_l1_purchases p
         WHERE p.endpoint_id = ANY(${uuidArray(q.endpointIds)})

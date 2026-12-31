@@ -17,13 +17,7 @@ import type { AsksNow } from "./live-402";
 import { factsOf, paymentNullReason, type AfterPayFacts } from "./facts";
 
 /** vet402 自身がこの出品へ同じ網で払い、届いた購入のうち最後の 1 件。 */
-export type LastDelivered = {
-  id?: string;
-  pay_to: string;
-  asset: string | null;
-  amount_units: string | null;
-  delivered_at: string;
-};
+export type LastDelivered = { pay_to: string; asset: string | null; amount_units: string | null; delivered_at: string };
 
 /** 読みの結果: 値、読んで無かった（null）、読んでいない、読み終わらなかった。 */
 export type Looked<T> = { state: "read"; value: T | null } | { state: "not_looked_up" } | { state: "could_not_read" };

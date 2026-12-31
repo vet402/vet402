@@ -182,7 +182,7 @@ export async function loadFeedWindowRows(db: Db): Promise<{ flat: Record<string,
            p.receipt_error_reason, p.example_input
     FROM active a
     LEFT JOIN purchases p ON p.endpoint_id = a.endpoint_id
-    ORDER BY a.resource_url, a.method, a.network NULLS FIRST, p.attempted_at DESC NULLS LAST, p.tx_hash NULLS LAST, p.id DESC NULLS LAST, a.endpoint_id ASC
+    ORDER BY a.resource_url, a.method, a.network NULLS FIRST, p.attempted_at DESC NULLS LAST, p.tx_hash NULLS LAST, a.endpoint_id ASC
   `);
   return { flat: rowsOf(raw), windowSqlMs: performance.now() - t0 };
 }

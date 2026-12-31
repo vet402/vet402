@@ -237,7 +237,13 @@ export async function readPaidCheckSellerVerdictHistory(
       if (evidence !== 0) return evidence;
       return String(a.id).localeCompare(String(b.id));
     })
-    .slice(0, PAID_CHECK_SELLER_HISTORY_MAX_CHANGES);
+    .slice(0, PAID_CHECK_SELLER_HISTORY_MAX_CHANGES)
+    // The row id only settles the order. It is not part of the answer.
+    .map((change) => {
+      const shown = { ...change };
+      delete shown.id;
+      return shown;
+    });
 
   return { changes: merged, window: { days: PAID_CHECK_SELLER_HISTORY_WINDOW_DAYS }, asOf: asOf.toISOString() };
 }
