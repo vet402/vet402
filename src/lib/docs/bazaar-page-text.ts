@@ -90,7 +90,7 @@ export const BAZAAR_VET402_FIELDS: DocTableData = {
   label: "extensions.vet402 on each discovery resource",
   head: ["Field", "Meaning"],
   rows: [
-    ["recommendation", "ALLOW or WARN from vet402 checks. BLOCK listings are omitted from search."],
+    ["recommendation", "ALLOW or WARN from vet402 checks. BLOCK listings are omitted from both routes."],
     ["delivered_30d", "Purchases by vet402 in the last 30 days that returned content."],
     ["paid_attempts_30d", "Payment attempts by vet402 in the last 30 days. Compare with delivered_30d."],
     ["last_delivered_at", "ISO time of the latest delivered purchase, when known."],
