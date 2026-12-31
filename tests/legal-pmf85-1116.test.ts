@@ -1,5 +1,5 @@
 // 2026-11-16 PMF85 legal copy: terms §0, signup line, privacy (no third-party analytics as of 2026-11-29 U2), survival §12, dates, weekly key-less counts.
-import { legalDay } from "./helpers/legal-day";
+import { legalDay, legalPrivacyDay } from "./helpers/legal-day";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -105,7 +105,7 @@ test("terms and privacy: revision and last-updated dates match the November 2026
   } = await import("@/lib/legal/document-dates");
   for (const [f, display, dateConst, expected] of [
     ["src/app/legal/terms/page.tsx", LEGAL_TERMS_PRIVACY_DISPLAY, "LEGAL_TERMS_PRIVACY_DISPLAY", legalDay()],
-    ["src/app/legal/privacy/page.tsx", LEGAL_PRIVACY_DISPLAY, "LEGAL_PRIVACY_DISPLAY", legalDay()],
+    ["src/app/legal/privacy/page.tsx", LEGAL_PRIVACY_DISPLAY, "LEGAL_PRIVACY_DISPLAY", legalPrivacyDay()],
   ] as const) {
     const src = read(f);
     assert.match(src, new RegExp(`\\{${dateConst}\\}`));

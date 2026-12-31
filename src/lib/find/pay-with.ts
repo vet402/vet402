@@ -334,11 +334,14 @@ export async function rankPayable(
   const allFit = rankFindAlternatives([...pool], excludeUrl, RANK_ALL, job, protectRanking).alternatives;
   const ids = [...new Set(pool.map((s) => s.observatoryId))];
   const records = await reader(ids, payWith);
+  const deliveredHere = (s: FindListing) => (records.get(s.observatoryId)?.deliveredOnAsset30d ?? 0) > 0;
+  // 同じ URL の掲載が同点なら、その網で届いた掲載を選ぶ。
+  const prefer = (s: FindListing) => (deliveredHere(s) ? 1 : 0);
   const payablePool = pool.filter((s) => records.has(s.observatoryId));
   const payRankedBeforeCall =
     payablePool.length === 0
       ? []
-      : rankFindAlternatives(payablePool, excludeUrl, RANK_ALL, job, protectRanking).alternatives;
+      : rankFindAlternatives(payablePool, excludeUrl, RANK_ALL, job, protectRanking, prefer).alternatives;
   const payableKeysBefore = new Set(payRankedBeforeCall.map((s) => s.resourceKey.toLowerCase()));
   const notPayable = allFit.filter((s) => !payableKeysBefore.has(s.resourceKey.toLowerCase())).length;
   let rankInput = payablePool;
@@ -351,9 +354,8 @@ export async function rankPayable(
   const ranked =
     rankInput.length === 0
       ? []
-      : rankFindAlternatives(rankInput, excludeUrl, RANK_ALL, job, protectRanking).alternatives;
+      : rankFindAlternatives(rankInput, excludeUrl, RANK_ALL, job, protectRanking, prefer).alternatives;
   // その網と資産で届いた実績のある行を先に。中の順は今までの順位のまま（2026-12-30: 実績 0 の行が 1 位だった）。
-  const deliveredHere = (s: FindListing) => (records.get(s.observatoryId)?.deliveredOnAsset30d ?? 0) > 0;
   const payRanked = [...ranked.filter(deliveredHere), ...ranked.filter((s) => !deliveredHere(s))];
   return {
     alternatives: payRanked.slice(0, Math.max(0, cap)),

@@ -387,7 +387,7 @@ export default async function PrivacyPage() {
               <code>lp_view</code>) is the name in that tag if it is one of <code>x</code>, <code>github</code>,{" "}
               <code>npm</code>, <code>linkedin</code>, <code>discord</code>, <code>telegram</code>,{" "}
               <code>newsletter</code>, <code>docs</code> or <code>youtube</code>. On every other visit, the source group of that view is <code>internal</code>. Another value in that tag is not sent or
-              stored with this count. The browser reports this to vet402.com itself. vet402 reads
+              stored with this count. The browser reports these page counts to vet402.com itself. For these page counts, vet402 reads
               the User-Agent and origin headers only to skip bots and requests from other sites, and
               stores no IP address, User-Agent text, full URL, query, cookie or identifier with these
               counts, so a count cannot be tied to a person. When <code>/sellers/plan</code> is opened with a{" "}
@@ -398,7 +398,15 @@ export default async function PrivacyPage() {
               <code>host</code>, including empty or not on the list, are not counted that way. For a host on the seller list, vet402 also keeps
               a count of visits to the seller page for that host per UTC day in <code>seller_page_views_daily</code>,
               holding that day, the host name and the count, with no IP address, User Agent, hash, cookie
-              or identifier, and a scheduled job deletes rows older than 400 days
+              or identifier, and a scheduled job deletes rows older than 400 days. vet402&apos;s servers also add these counts per UTC day to{" "}
+              <code>site_events_daily</code>. (1) MCP steps outside a session, and MCP requests stopped by the per-minute limit: the step, tool
+              name and failure reason. (2) 400 and 404 answers of the check, presign, find and decision APIs, and of a seller URL put after{" "}
+              https://vet402.com/: the API route, status and reason. (3) The first of the check, decision and MCP entries that answered a key-less
+              caller in a UTC week, and whether that caller was marked as active the previous week. (4) Answers at https://vet402.com/find/ followed
+              by search words. Each count also holds a client name from a fixed list and, except for (3), whether an API key was sent. vet402 picks
+              that name from the User-Agent header and, for MCP, from the name the client sends. The reasons are fixed words written by vet402. The
+              URL, the search words, the IP address, the User-Agent text and any identifier are not stored with these counts. They are kept without an
+              expiry date.
             </li>
             <li>
               <strong>Public usage stats</strong> (<code>/stats</code> and <code>/api/v1/stats/public</code>,
@@ -418,6 +426,8 @@ export default async function PrivacyPage() {
               that account.
               Starting 2026-12-09 (03:00 UTC), a daily scheduled job deletes the rows for UTC days before the previous day
             </li>
+            {/* 2026-12-12 / 2026-12-31: keyless_decision_caller_days（src/lib/api/weekly-pro-meter.ts）。塩は日替わり。
+                週の「初めての入口」は site_events_daily の entry_first_call（src/lib/kpi/entry-counts.ts）。 */}
             <li>
               <strong>Key-less caller counts by UTC day</strong> (<code>keyless_decision_caller_days</code>, since
               2026-12-12): for key-less calls that got an answer on check, decision, resource decision and MCP tools, a
@@ -425,8 +435,8 @@ export default async function PrivacyPage() {
               changes, so the same caller cannot be tied across days. The IP address and User-Agent are not stored. Count
               rows older than 90 days are deleted. vet402 monitors, the site and crawlers are left out
             </li>
-            {/* 2026-12-18 trust layer P1a: funnel_events（src/lib/kpi/funnel-events.ts）。tools/call の 3 道具だけ。
-                purge は src/lib/cron/log-retention.ts の FUNNEL_EVENT_RETENTION_DAYS。 */}
+            {/* 2026-12-18 trust layer P1a / 2026-12-31: funnel_events（src/lib/kpi/funnel-events.ts の tools/call 3 道具、
+                src/lib/kpi/mcp-steps.ts の接続段）。purge は log-retention.ts の FUNNEL_EVENT_RETENTION_DAYS。 */}
             <li>
               <strong>MCP tool funnel events</strong> (<code>funnel_events</code>, since 2026-12-18): when someone calls
               the MCP tools <code>check_x402_seller</code>, <code>find_x402_sellers</code> or <code>safe_pay_plan</code>{" "}
@@ -436,7 +446,13 @@ export default async function PrivacyPage() {
               together with either the internal id of a valid API key or the <code>Mcp-Session-Id</code> header (up to
               128 characters). The raw API key, the session id text and the IP address are not stored. vet402 uses these
               rows to count how those tools are used in the discovery funnel. Rows older than{" "}
-              {FUNNEL_EVENT_RETENTION_DAYS.toString()} UTC days are deleted by the daily purge job
+              {FUNNEL_EVENT_RETENTION_DAYS.toString()} UTC days are deleted by the daily purge job. When a client connects to{" "}
+              https://vet402.com/mcp or https://vet402.com/mcp/pay with a protocol version that has sessions, vet402 answers with a random{" "}
+              <code>Mcp-Session-Id</code>. Crawlers and vet402&apos;s own checks get none. The id is used only for counting. For requests with a
+              session id, vet402 also stores one row when the connection opens, when the tool list is read, when a tool answers, and when either of
+              those two requests fails. Each row holds the UTC day, the time, a <code>caller_hash</code> made from the session id, and a fixed label.
+              The label names the step and, depending on the step, the tool, a client name from a fixed list, whether an API key was sent, or a failure
+              reason from a fixed list. The tool input is not stored. These rows are deleted on the same 35-day schedule.
             </li>
             <li>
               <strong>Weekly key-less caller counts</strong>: for key-less API requests, vet402 uses a
@@ -446,11 +462,12 @@ export default async function PrivacyPage() {
               on, and the number of calls on each date. It also keeps whether bloom-filter positions carried from the prior
               week mark the caller as active the previous week. During the week it writes those positions into the following week&apos;s
               table and does not keep the previous week&apos;s salt. When vet402 closes a UTC week it deletes
-              that week&apos;s salt, digests, and carry bits for that week. Only five counts remain: how
+              that week&apos;s salt, digests, and carry bits for that week. Only five counts remain in the weekly table: how
               many distinct callers, how many called the key-less API on 2 or more UTC days in the week,
               how many were marked as also calling the key-less API the previous week, how many calls were made in
               total, and how many calls the most active caller made. Those counts hold no
-              hash, IP address, or User-Agent and are kept without an expiry date.
+              hash, IP address, or User-Agent and are kept without an expiry date. The daily count of first entries described under{" "}
+              <strong>Site usage counts</strong> also remains. It holds no hash, IP address or User-Agent.
             </li>
             {/* 2026-10-26 Takeshi 承認。レビュー: 公開は持ち主の人数。締まった月だけを、
                 翌月 3 日 00:00 UTC 以降の最初の読み取りで固定する。削除すると鍵 id は新しい
@@ -615,8 +632,8 @@ export default async function PrivacyPage() {
             </li>
             <li>
               <strong>Legitimate interests</strong> (Art. 6(1)(f)) for weekly key-less caller counts. The
-              interest is counting whether key-less use is recurring. vet402 limits this to weekly
-              pseudonymized digests and bloom positions and does not store the raw IP address or User-Agent.
+              interest is counting whether key-less use is recurring and which entry it starts with. vet402 limits this to weekly
+              pseudonymized digests, bloom positions and daily counts, and does not store the raw IP address or User-Agent.
             </li>
             <li>
               <strong>Legitimate interests</strong> (Art. 6(1)(f)) for the one reminder about an unused API
@@ -714,7 +731,7 @@ export default async function PrivacyPage() {
           </p>
           <p>
             For weekly key-less caller counts, the pseudonymized digests, carry bits, and that week&apos;s
-            salt are removed when vet402 closes the UTC week. The five aggregate counts for each closed week
+            salt are removed when vet402 closes the UTC week. The five aggregate counts for each closed week and the daily count of first entries
             remain without an expiry date.
           </p>
           <p>
@@ -753,8 +770,8 @@ export default async function PrivacyPage() {
             under <strong>Payment approval links</strong> above.
           </p>
           <p>
-            MCP tool funnel event rows in <code>funnel_events</code> are deleted once they are older than{" "}
-            {FUNNEL_EVENT_RETENTION_DAYS.toString()} UTC days.
+            MCP tool funnel event rows in <code>funnel_events</code>, including the rows for connection steps, are deleted once they are older than 35
+            UTC days.
           </p>
           <p>
             Rows in <code>decision_log_entries</code> are deleted once they are older than{" "}
@@ -864,7 +881,8 @@ export default async function PrivacyPage() {
               BNB Chain. Read by vet402&apos;s servers to re-check the payments vet402 made on BNB Chain: the
               receipt of each settlement transaction it checks. Those reads carry transaction hashes. The receipts
               include vet402&apos;s payer address, the seller payout address and the amount. These are already
-              public on BNB Chain. No visitor data is sent to it.
+              public on BNB Chain. No visitor data is sent to it. The hash of a payment that someone asks vet402 to check can also be sent to it, as
+              described under Chain RPC services for payment proofs.
             </li>
             {/* 2026-10-22: Arbitrum One の購入レーン。ARBITRUM_RPC_URL は Offchain Labs の公開 RPC（arb1.arbitrum.io）。
                 購入元の残高・決済の照合・遅延回収・売り手の受取先あてのネイティブ USDC の索引で読む。 */}
@@ -874,7 +892,8 @@ export default async function PrivacyPage() {
               authorization vet402 signed has been used, for the payments vet402 recovers, and for the index of USDC
               payments that listed sellers receive. Those reads carry vet402&apos;s payer address, transaction hashes
               and the payout addresses of listed sellers. Their responses include the addresses of other payers to
-              those sellers. These are already public on Arbitrum One. No visitor data is sent to it.
+              those sellers. These are already public on Arbitrum One. No visitor data is sent to it. The hash of a payment that someone asks vet402 to
+              check can also be sent to it, as described under Chain RPC services for payment proofs.
             </li>
             {/* 2026-10-26: Avalanche C-Chain の購入レーン。AVALANCHE_RPC_URL は公開 RPC（api.avax.network）。
                 購入元の残高・決済の照合・遅延回収・売り手の受取先あてのネイティブ USDC の索引で読む。 */}
@@ -884,17 +903,19 @@ export default async function PrivacyPage() {
               authorization vet402 signed has been used, for the payments vet402 recovers, and for the index of USDC
               payments that listed sellers receive. Those reads carry vet402&apos;s payer address, transaction hashes
               and the payout addresses of listed sellers. Their responses include the addresses of other payers to
-              those sellers. These are already public on Avalanche C-Chain. No visitor data is sent to it.
+              those sellers. These are already public on Avalanche C-Chain. No visitor data is sent to it. The hash of a payment that someone asks
+              vet402 to check can also be sent to it, as described under Chain RPC services for payment proofs.
             </li>
             {/* 2026-12-09: 支払いの証明（src/lib/payment-proof/chain.ts）は呼び手が送った取引ハッシュをその網の RPC へ送る。
                 払い手は送らず、サーバーの中で受領証の送り手と比べるだけ。 */}
             <li>
               <strong>Chain RPC services for payment proofs.</strong> When someone asks vet402 to check a payment
               (<code>/api/v1/payment-proof</code>, the after-payment check, the <code>check_payment_proof</code> MCP
-              tool or a purchase receipt sent to vet402), vet402&apos;s servers send the transaction hash in that
-              request to the RPC service vet402 uses for that network: the providers listed above for Base, BNB
-              Chain, Arbitrum One, Avalanche C-Chain, Solana and Stellar, and the RPC set in vet402&apos;s
-              configuration for Celo, Arc, Tempo and XRPL. When that RPC has no receipt for a transaction, the hash
+              tool, a purchase receipt or a SafePay report sent to vet402, or a check of an ERC-8004 feedback that names a payment), vet402&apos;s
+              servers send the transaction hash in that request or feedback to the RPC service vet402 uses for that network: the providers listed
+              above for Base, Arbitrum One, Avalanche C-Chain, Solana and Stellar, the BNB Chain public dataseed (<code>bsc-dataseed.bnbchain.org</code>)
+              for BNB Chain, and the RPC set in vet402&apos;s configuration for Celo, Arc, Tempo and XRPL.
+              When that RPC has no receipt for a transaction, the hash
               is also sent to Allnodes PublicNode (<code>celo-rpc.publicnode.com</code>) for Celo, or to the
               official Arc RPC (<code>rpc.mainnet.arc.io</code>) for Arc. The payer address in the request is compared on
               vet402&apos;s servers and is not sent. The transaction is already public on that chain, but the hash
@@ -1254,8 +1275,8 @@ export default async function PrivacyPage() {
           <p>
             For weekly key-less caller counts, vet402 does not store an IP address or User-Agent. While a
             week is still open, pseudonymized digests and that week&apos;s salt may remain. After vet402
-            closes the week, only the five aggregate counts for that week remain; they hold no hash and
-            cannot be linked to a particular caller.
+            closes the week, only the five aggregate counts for that week remain in the weekly table. They hold no hash and
+            cannot be linked to a particular caller. The daily count of first entries also remains, with no hash, IP address or User-Agent.
           </p>
           <p>
             To exercise any of these, email{" "}
