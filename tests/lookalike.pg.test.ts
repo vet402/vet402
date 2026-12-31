@@ -55,5 +55,6 @@ if (!TEST_DB) {
     assert.equal(out.status, "candidates");
     assert.ok(out.candidates.some((c) => c.resource_url === earlierUrl));
     assert.equal(out.candidates[0]?.reason_code, "lookalike_candidate");
+    assert.deepEqual(Object.keys(out.candidates[0]!).sort(), ["first_seen_at", "parts", "reason_code", "resource_url", "similarity"]);
   });
 }

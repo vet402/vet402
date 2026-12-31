@@ -16,7 +16,6 @@ import {
 } from "@/lib/lookalike/similarity";
 
 export type LookalikeCandidate = {
-  id: string;
   resource_url: string;
   first_seen_at: string;
   similarity: number;
@@ -165,7 +164,7 @@ export async function readLookalikeCandidates(rawUrl: string): Promise<Lookalike
     `),
   );
 
-  const scored: LookalikeCandidate[] = [];
+  const scored: (LookalikeCandidate & { id: string })[] = [];
   for (const row of rows) {
     const other = toEndpoint(row);
     if (!isLookalikePair(subject, other, config)) continue;
@@ -181,7 +180,14 @@ export async function readLookalikeCandidates(rawUrl: string): Promise<Lookalike
   }
 
   scored.sort(compareLookalikeRows);
-  const top = scored.slice(0, config.maxCandidates);
+  // The row id only settles the order. It is not part of the answer.
+  const top = scored.slice(0, config.maxCandidates).map((row): LookalikeCandidate => ({
+    resource_url: row.resource_url,
+    first_seen_at: row.first_seen_at,
+    similarity: row.similarity,
+    parts: row.parts,
+    reason_code: row.reason_code,
+  }));
 
   return {
     url: urlOut,
