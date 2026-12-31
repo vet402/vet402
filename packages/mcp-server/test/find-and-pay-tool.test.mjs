@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // find_and_pay: MCP tool over SDK quoteFindAndBuy / buyFindAndBuy.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -27,7 +28,7 @@ const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 const FIND_Q = "weather";
 
 function freshHome() {
-  return mkdtempSync(join(tmpdir(), "fap-home-"));
+  return testMkdtemp("fap-home-");
 }
 
 function setup() {
@@ -265,7 +266,7 @@ test("stdio tools/list includes find_and_pay", async () => {
 });
 
 test("B dual process same q: 10 rounds one sign total each", () => {
-  const root = mkdtempSync(join(tmpdir(), "fap-mp-"));
+  const root = testMkdtemp("fap-mp-");
   const worker = join(dirname(fileURLToPath(import.meta.url)), "find-and-pay-dual-mp-worker.mjs");
   const out = spawnSync(process.execPath, [worker, root, "10"], { encoding: "utf8", timeout: 120_000 });
   assert.equal(out.status, 0, out.stderr || out.stdout);

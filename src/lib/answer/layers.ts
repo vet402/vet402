@@ -59,6 +59,7 @@ export const LAYER_ROWS = {
   dialect_mismatch: r("terms", "by_effect"),
   data_thin: r("terms", "by_effect"),
   operator_blacklist: r("terms", "by_effect"),
+  pay_to_on_public_sanctions_list: r("terms", "by_effect"),
   // role=payee（買い手の判定）。売り手の層には載せない。
   sybil_high: r(null, null),
   retry_burst: r(null, null),

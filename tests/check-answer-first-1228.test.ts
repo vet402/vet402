@@ -449,7 +449,7 @@ test("鍵の月の枠を使い切った decision の 429 も、調べていな�
 test("もう払った人の 1 行: check の答えと、先頭 URL の文字の答えが同じ文", async () => {
   assert.equal(
     ALREADY_PAID_LINE,
-    "Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay",
+    "Already paid this URL? Do not pay again on this answer. First POST that payment's network and hash to https://vet402.com/api/v1/after-pay. No hash: https://vet402.com/docs/after-payment.md",
   );
   for (const listed of [true, false]) {
     const url = freshUrl();

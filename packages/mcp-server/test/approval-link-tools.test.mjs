@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // S2 acceptance tests 32–41: approval links via tools/call (safe_pay + pay_if_trusted).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -33,7 +34,7 @@ const WRONG_BASE_ASSET = "0x1111111111111111111111111111111111111111";
 /** Filled by #35 previous_payment_settled tools/call case for the final report. */
 let previousPaymentSettledToolsCallShape = null;
 function startPinnedSeller(amountAtomic = "60000", asset = okAccept.asset) {
-  const dir = mkdtempSync(join(tmpdir(), "appr-seller-"));
+  const dir = testMkdtemp("appr-seller-");
   execSync(
     `openssl req -x509 -newkey rsa:2048 -keyout "${dir}/key.pem" -out "${dir}/cert.pem" -days 1 -nodes -subj /CN=localhost`,
     { stdio: "ignore" },
@@ -81,8 +82,8 @@ test.beforeEach(() => {
 });
 
 function spendLayout() {
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-tools-"));
-  const rulesDir = mkdtempSync(join(tmpdir(), "appr-tools-r-"));
+  const spendDir = testMkdtemp("appr-tools-");
+  const rulesDir = testMkdtemp("appr-tools-r-");
   const rulesPath = rulesCapPerTx(rulesDir, 0.04);
   return { spendDir, rulesPath };
 }
@@ -165,7 +166,7 @@ test("#33 VET402_APPROVAL_LINK=off and no rules keep legacy JSON byte-stable on 
     assert.ok(pit.payload.refuse_reasons.includes("spend_rule_refused"));
     assert.ok(sp.payload.reason_codes.includes("spend_rule_refused"));
 
-    const noRulesDir = mkdtempSync(join(tmpdir(), "appr-norules-"));
+    const noRulesDir = testMkdtemp("appr-norules-");
     const noRulesEnv = {
       [SPEND_DIR_ENV]: noRulesDir,
       VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY,
@@ -219,14 +220,14 @@ test("#34 max_amount_usd tracks micros; 5.000001 is not_eligible with zero MCP c
     { micros: 5_000_000, usd: 5 },
   ];
   for (const { micros, usd } of cases) {
-    const rulesPath = rulesCapPerTx(mkdtempSync(join(tmpdir(), "appr-micro-r-")), Math.max(usd / 2, 1e-9));
+    const rulesPath = rulesCapPerTx(testMkdtemp("appr-micro-r-"), Math.max(usd / 2, 1e-9));
     const mock = await startMockPublicApprovalMcp(async (args) => {
       assert.equal(args.max_amount_usd, usd);
       return okApprovalBody(mock, `cap_${micros}`);
     });
     try {
       const sellerUsd = micros / 1_000_000;
-      const spEnv = baseEnv(mkdtempSync(join(tmpdir(), "appr-micro-")), rulesPath, mock);
+      const spEnv = baseEnv(testMkdtemp("appr-micro-"), rulesPath, mock);
       const sp = await callMcpTool("safe_pay", { url: SHARED_URL, maxUsd: sellerUsd }, spEnv, { payFlow: true, sellerUsd });
       assert.equal(mock.state.calls, 1);
       assert.deepEqual(Object.keys(mock.state.lastArgs).sort(), ["max_amount_usd", "method", "network", "url"]);
@@ -235,8 +236,8 @@ test("#34 max_amount_usd tracks micros; 5.000001 is not_eligible with zero MCP c
       await mock.close();
     }
   }
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-cap-"));
-  const rulesPath = rulesCapPerTx(mkdtempSync(join(tmpdir(), "appr-cap-r-")), 5);
+  const spendDir = testMkdtemp("appr-cap-");
+  const rulesPath = rulesCapPerTx(testMkdtemp("appr-cap-r-"), 5);
   const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
   const env = baseEnv(spendDir, rulesPath, mock);
   try {
@@ -262,8 +263,8 @@ test("#34 max_amount_usd tracks micros; 5.000001 is not_eligible with zero MCP c
 });
 
 test("#34 pay_if_trusted sends max_amount_usd for a capped refusal", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-pit34-"));
-  const rulesPath = rulesCapPerTx(mkdtempSync(join(tmpdir(), "appr-pit34-r-")), 0.03);
+  const spendDir = testMkdtemp("appr-pit34-");
+  const rulesPath = rulesCapPerTx(testMkdtemp("appr-pit34-r-"), 0.03);
   const mock = await startMockPublicApprovalMcp(async (args) => {
     assert.equal(args.max_amount_usd, 0.06);
     return okApprovalBody(mock, "pit_micro");
@@ -305,7 +306,7 @@ function rulesOpenMaxTx(rulesDir) {
 }
 
 async function bootstrapPaidPaymentRow(spendDir, env, toolName, toolArgs) {
-  const openRules = rulesOpenMaxTx(mkdtempSync(join(tmpdir(), "appr-boot-r-")));
+  const openRules = rulesOpenMaxTx(testMkdtemp("appr-boot-r-"));
   const paid = await callMcpTool(toolName, toolArgs, { ...env, [SPEND_RULES_ENV]: openRules }, { payFlow: true });
   if (toolName === "pay_if_trusted") {
     assert.equal(paid.payload.decision, "PAID");
@@ -368,9 +369,9 @@ test("#35 ineligible refusals perform zero approval MCP calls", async () => {
       cases.push({ env: baseEnv(spendDir, rulesPath, mock), reason: "invalid_rules_shape", reasonField: "refuse_reasons", code: "spend_rules_invalid" });
     }
     {
-      const spendDir = mkdtempSync(join(tmpdir(), "appr-35uw-"));
+      const spendDir = testMkdtemp("appr-35uw-");
       chmodSync(spendDir, 0o500);
-      const rulesPath = rulesCapPerTx(mkdtempSync(join(tmpdir(), "appr-35uw-r-")), 0.04);
+      const rulesPath = rulesCapPerTx(testMkdtemp("appr-35uw-r-"), 0.04);
       cases.push({
         env: baseEnv(spendDir, rulesPath, mock),
         reason: "ledger_unwritable",
@@ -865,9 +866,9 @@ test("#38 concurrent tools/call on the same request uses one approval MCP call",
 });
 
 test("#39 unreadable spend dir yields hold_unwritable without approval MCP calls", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-39-"));
+  const spendDir = testMkdtemp("appr-39-");
   chmodSync(spendDir, 0o500);
-  const rulesPath = rulesCapPerTx(mkdtempSync(join(tmpdir(), "appr-39-r-")), 0.04);
+  const rulesPath = rulesCapPerTx(testMkdtemp("appr-39-r-"), 0.04);
   const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
   const env = baseEnv(spendDir, rulesPath, mock);
   try {
@@ -1099,7 +1100,7 @@ test("pay_if_trusted: when the server waives the verdict, a WARN above the ceili
 test("pay_if_trusted: without spend rules a price above the ceiling asks the seller nothing", async () => {
   const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock));
   try {
-    const env = { [SPEND_DIR_ENV]: mkdtempSync(join(tmpdir(), "appr-norules-")), VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY, VET402_APPROVAL_MCP_URL: mock.mcpUrl, ...OVER_CAP };
+    const env = { [SPEND_DIR_ENV]: testMkdtemp("appr-norules-"), VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY, VET402_APPROVAL_MCP_URL: mock.mcpUrl, ...OVER_CAP };
     const out = await overCapTools.pay_if_trusted(env);
     assert.ok(out.payload.refuse_reasons.includes("price_above_ceiling"));
     assert.deepEqual([out.sellerStats.unpaidGets, out.signCount, mock.state.calls], [0, 0, 0]);
@@ -1115,7 +1116,7 @@ test("a server whose ledger setting stops every payment still reads the ledger i
     find_and_pay: { q: "weather", mode: "buy" },
   };
   for (const [ledger, state] of [[null, "not_paid"], ["{", "may_have_paid"]]) {
-    const home = mkdtempSync(join(tmpdir(), "appr-home-"));
+    const home = testMkdtemp("appr-home-");
     mkdirSync(join(home, "spend"), { mode: 0o700 });
     if (ledger !== null) writeFileSync(join(home, "spend", "ledger-v1.json"), ledger, { mode: 0o600 });
     const env = { [SPEND_TEST_HOME_ENV]: home, [SPEND_DIR_ENV]: "0", VOUCH_PAYER_PRIVATE_KEY: `0x${"11".repeat(32)}` };

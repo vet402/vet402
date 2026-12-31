@@ -114,7 +114,7 @@ if (!TEST_DB) {
     assert.equal(r.status, 1, text);
     assert.equal(text.includes(`apply ${RELEASED_RESEND}`), true, text);
     assert.match(text, /function payment_authorizations_guard contains OLD\.product = 'pro_usdc'/);
-    assert.equal(text.includes(`確かめていない SQL 1 本: ${SOLANA_DATA_FIX}`), true, text);
+    assert.equal(text.includes(`確かめていない SQL 2 本: ${SOLANA_DATA_FIX}, scripts/sql/2026-12-31-daily-record-signatures.sql`), true, text);
   });
 
   test("別の schema に新しい版があっても public の前の版なら足りない", () => {

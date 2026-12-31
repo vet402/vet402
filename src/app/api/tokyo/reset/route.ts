@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function POST(request: Request) {
-  const limited = await tokyoRateLimit(request, TOKYO_LIMITS.reset, "allow");
+  const limited = await tokyoRateLimit(request, TOKYO_LIMITS.reset, "refuse");
   if (limited) return limited;
   return handleReset(request, realButtonDeps(), { check: new URL(request.url).searchParams.get("check") !== "0" });
 }

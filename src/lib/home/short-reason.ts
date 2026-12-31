@@ -17,6 +17,7 @@ const SHORT: Readonly<Record<string, string>> = {
   payto_changed_unverified: "The payment address differs from the one vet402 saw before.",
   network_not_delivered: "vet402 saw no recent delivery on this network.",
   operator_blacklist: OWN_LIST_LINE,
+  pay_to_on_public_sanctions_list: "The payment address is on a public sanctions list.",
 };
 
 type Reason = { code: string; max_recommendation?: string };

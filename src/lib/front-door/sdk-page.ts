@@ -10,7 +10,7 @@ import { SITE_URL } from "@/lib/site-url";
 /** tests/sdk-docs-facts-1228.test.ts が、公開中の package の型で検査し、答えの届き方ごとに動かす。 */
 export const SDK_PAGE_EXAMPLE = `import { createFilePaymentJournal, safePay } from "@vet402/sdk";
 
-// Create once, with an absolute path
+// Once, full path
 const paymentJournal = createFilePaymentJournal("/home/me/payments");
 const result = await safePay("https://api.example.com/v1/quote", undefined, {
   account,
@@ -26,7 +26,7 @@ else report(result.status, result.reasonCodes, result.paymentState);`;
 export function renderSdkMarkdown(): string {
   return `# @vet402/sdk: pay x402 URLs
 
-\`npm install @vet402/sdk viem\` (Node 20+ ESM). Program: ${SITE_URL}/docs/sdk-program.md Python: /docs/python.md LangChain: /docs/langchain.md
+\`npm install @vet402/sdk viem\` (Node 20+ ESM). More: ${SITE_URL}/docs/sdk-program.md · /docs/python.md · /docs/langchain.md · /docs/bazaar.md
 
 \`\`\`
 ${SDK_PAGE_EXAMPLE}
@@ -44,7 +44,7 @@ ${SDK_PAGE_EXAMPLE}
 
 - \`status\`: \`paid\`, \`refused\`, \`failed\`, \`degraded\`, \`already_paid\`, \`authorization_pending\` or \`no_payment_required\`. \`paid\` means the money moved and a 2xx answer came.
 - \`paymentState\`: \`paid\`, \`may_have_paid\` or \`not_paid\`. Try another seller on \`not_paid\`, unless an earlier call returned \`may_have_paid\`. On \`may_have_paid\`, repeat the same call later (Retries).
-- vet402 gets the transaction and URL.
+- vet402 gets the hash and URL.
 - \`response\` can be partial on \`failed\`, and empty on \`paid\` (\`answer_empty\`).
 
 ## Retries
@@ -55,6 +55,6 @@ Use one \`idempotencyKey\` per purchase. Keep the \`createFilePaymentJournal\` f
 
 At the limit nothing is signed (\`degraded\`, \`keyless_daily_limit\`). Pass \`apiKey\` (/signup). One free call per seller it checks. ${freeRangeSentence()}
 
-/docs/safe-pay.md
+24h pay cap: \`spendLedger\` /docs/safe-pay.md
 `;
 }

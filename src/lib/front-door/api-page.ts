@@ -15,7 +15,7 @@ export function renderApiMarkdown(): string {
   const keyed = live.filter((r) => r.key);
   return `# vet402 API routes
 
-Base URL: ${SITE_URL}. One line per route, from the OpenAPI file. Request and answer fields for check, presign, find, after-pay, resolve, decision and track-record: ${SITE_URL}/openapi-core.json. The full file: ${SITE_URL}/openapi.json (about 140,000 tokens) and ${SITE_URL}/openapi.yaml (about 190,000 tokens). Page for people: ${SITE_URL}/docs/api.
+Base URL: ${SITE_URL}. One line per route, from the OpenAPI file. Request and answer fields for check, presign, find, after-pay, resolve, decision and track-record: ${SITE_URL}/openapi-core.json. The full file: ${SITE_URL}/openapi.json (about 155,000 tokens) and ${SITE_URL}/openapi.yaml (about 210,000 tokens). Page for people: ${SITE_URL}/docs/api.
 
 ## Start with these
 

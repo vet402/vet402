@@ -96,7 +96,9 @@
     "verify",
     "verify-seller",
     "check-before-paying",
-    "x402-seller"
+    "x402-seller",
+    "x402-client",
+    "spending-limit"
   ],
   "files": [
     "dist",

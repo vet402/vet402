@@ -228,7 +228,7 @@ test("枠の表が落ちたとき: state は通して押せない理由の1行�
   });
 });
 
-test("枠の表が落ちたとき: reset は通して自分の理由を返す（temporarily_unavailable にしない）", async () => {
+test("枠の表が落ちたとき: reset は rate-limit で 503（通さない）", async () => {
   await withStoreDown(async () => {
     const { POST } = await import("@/app/api/tokyo/reset/route");
     const res = await POST(
@@ -239,7 +239,7 @@ test("枠の表が落ちたとき: reset は通して自分の理由を返す（
       }),
     );
     assert.equal(res.status, 503);
-    assert.equal(((await res.json()) as { error: string }).error, "button_disabled");
+    assert.equal(((await res.json()) as { error: string }).error, "temporarily_unavailable");
   });
 });
 

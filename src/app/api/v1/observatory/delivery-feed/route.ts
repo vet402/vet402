@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders, sharedCacheRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 import { getDb } from "@/lib/db/client";
-import { acquireExportSlot, exportBusyResponse, rejectUnknownQuery } from "@/lib/api/export-guard";
+import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { withNoindex } from "@/lib/api/public-read-robots";
 import {
+  buildDeliveryFeedNextUrl,
   DELIVERY_FEED_DEFINITIONS,
   decodeDeliveryFeedCursor,
+  deliveryFeedQueryGuess,
   listDeliveryFeedPage,
   parseDeliveryFeedDelivery,
   parseDeliveryFeedLimit,
@@ -16,7 +18,7 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 
 /**
  * GET /api/v1/observatory/delivery-feed — settled 行の JSON 頁送り（delivery.csv と同じ列・同じ窓の上限）。
- * 鍵なし。export スロットは delivery.csv と同じ。レート制限は別の鍵で 30 回/分、Cache-Control は 300 秒（下の定数）。
+ * 鍵なし。DB は statement_timeout と IP 30 回/分。CSV export と違い export スロットは使わない。
  */
 
 // 1 頁は最大 1000 行と小さいので、delivery.csv（6 回/分）とは別の鍵で 30 回/分。差分を追う機械が頁を送れる数。
@@ -38,6 +40,7 @@ export async function GET(request: NextRequest) {
 
   const badQuery = rejectUnknownQuery(request.nextUrl.searchParams, ["after", "limit", "delivery"], perCaller, {
     path: "/api/v1/observatory/delivery-feed",
+    guess: deliveryFeedQueryGuess,
     accepts: (q) =>
       (!q.has("after") || decodeDeliveryFeedCursor(q.get("after")!) !== null) &&
       parseDeliveryFeedLimit(q.get("limit")) !== "invalid" &&
@@ -70,9 +73,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: perCaller });
   }
 
-  const slot = await acquireExportSlot();
-  if (!slot.ok) return exportBusyResponse(slot, perCaller);
-
   try {
     const retrievedAt = new Date().toISOString();
     const page = await listDeliveryFeedPage(db, {
@@ -80,9 +80,15 @@ export async function GET(request: NextRequest) {
       limit: limitParsed,
       delivery: deliveryParsed,
     });
+    const nextUrl = buildDeliveryFeedNextUrl({
+      next: page.next,
+      limit: limitParsed,
+      delivery: deliveryParsed,
+    });
     const body: Record<string, unknown> = {
       items: page.items,
       next: page.next,
+      next_url: nextUrl,
       retrievedAt,
       definitions: DELIVERY_FEED_DEFINITIONS,
       license: "CC-BY-4.0",
@@ -100,8 +106,6 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     logServerErrorSafe("observatory_delivery_feed", error);
     return NextResponse.json({ error: "observatory_unavailable" }, { status: 503, headers: perCaller });
-  } finally {
-    await slot.release();
   }
 }
 

@@ -1019,7 +1019,7 @@ export const checkSellerOutput = z
     pay_to_flags: z
       .array(payToFlagSchema)
       .describe(
-        "Since 2026-12-07, shown only. Each payTo on this answer that is listed as a digital currency address on the public OFAC SDN list, with the list, its source URL and when vet402 read it. recommendation does not read it. Empty when nothing matched or the URL is not in the catalog.",
+        "Since 2026-12-07. Each payTo on this answer that is listed as a digital currency address on the public OFAC SDN list, with the list, its source URL and when vet402 read it. When not empty, recommendation is BLOCK with pay_to_on_public_sanctions_list. Empty when nothing matched or the URL is not in the catalog.",
       ),
     spending_halted: z.boolean().nullable(),
     freshness: z.object({ l0: z.string().nullable(), l1: z.string().nullable(), l2: z.string().nullable() }).strict().nullable(),

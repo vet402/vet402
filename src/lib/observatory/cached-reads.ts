@@ -34,7 +34,9 @@
 // ============================================================
 import { unstable_cache } from "next/cache";
 import { HOME_FIRST_ANSWER_MAX_AGE_MS, PUBLIC_READ_REVALIDATE } from "./public-read-revalidate";
+import { readDeliveryResults, type DeliveryResults } from "@/lib/delivery/delivery-results";
 import { freshTrackRecord, readTrackRecord, type TrackRecord } from "./track-record";
+import { getDb } from "@/lib/db/client";
 import {
   getChainScope,
   getCoverageShare,
@@ -179,3 +181,14 @@ const trackRecordCached = unstable_cache(() => readTrackRecord(), ["observatory:
  */
 export const getTrackRecordCached = (): Promise<TrackRecord> =>
   freshTrackRecord(trackRecordCached, readTrackRecord, HOME_FIRST_ANSWER_MAX_AGE_MS);
+
+const deliveryResultsCached = unstable_cache(() => readDeliveryResults(getDb()), ["delivery:results:v1"], {
+  revalidate: PUBLIC_READ_REVALIDATE,
+  tags: ["observatory"],
+});
+
+/** /delivery/results と /delivery/results.md。GET /api/v1/delivery/results.json は readDeliveryResults を直接読む。 */
+export async function getDeliveryResultsCached(): Promise<DeliveryResults> {
+  const copy = await deliveryResultsCached();
+  return Date.now() - Date.parse(copy.retrieved_at) <= HOME_FIRST_ANSWER_MAX_AGE_MS ? copy : readDeliveryResults(getDb());
+}

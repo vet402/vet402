@@ -77,6 +77,7 @@
   "src/app/api/v1/census/summary/route.ts": 3,
   "src/app/api/v1/commitments/route.ts": 1,
   "src/app/api/v1/delivery/sellers.json/route.ts": 5,
+  "src/app/api/v1/delivery/results.json/route.ts": 3,
   "src/app/api/v1/demo/verify/route.ts": 15,
   "src/app/api/v1/erc8004/check/route.ts": 3,
   "src/app/api/v1/events/[trustEventId]/outcome/route.ts": 11,

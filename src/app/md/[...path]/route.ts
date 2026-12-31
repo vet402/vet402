@@ -4,6 +4,7 @@
 // ============================================================
 import * as answerPage from "@/app/blog/md/[slug]/route";
 import * as connect from "@/app/connect.md/route";
+import * as deliveryResults from "@/app/delivery/results.md/route";
 import * as erc8004 from "@/app/erc-8004.md/route";
 import * as errors from "@/app/errors.md/route";
 import * as errorPage from "@/app/errors/md/[slug]/route";
@@ -28,6 +29,7 @@ export const dynamic = "force-dynamic";
 
 const PAGES: Record<PageWithMd, () => Response | Promise<Response>> = {
   "/connect": connect.GET,
+  "/delivery/results": deliveryResults.GET,
   "/erc-8004": erc8004.GET,
   "/errors": errors.GET,
   "/integrity": integrity.GET,

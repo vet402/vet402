@@ -23,6 +23,7 @@ import {
   LISTED_PAYTO_RULES_ROW,
   L2_EXAMPLE_KEYS_RULES_ROW,
   NAMED_NETWORK_RULES_ROW,
+  PAY_TO_SANCTIONS_BLOCK_RULES_ROW,
   L2_BINARY_DECLARATION_RULES_ROW,
   L2_SIBLING_DELIVERY_RULES_ROW,
   rulesVersionAt,
@@ -113,6 +114,10 @@ export const L2_EXAMPLE_KEYS_RULE_TEXT =
 export const NAMED_NETWORK_RULE_TEXT =
   `Since rules ${NAMED_NETWORK_RULES_ROW.version}, when you name a network, vet402 has no delivered purchase of the listing on it in the last ${L1_FRESH_DAYS} days, and the last delivery was on another network, an ALLOW is given as a WARN with network_not_delivered, and listing_recommendation keeps the verdict on the record. In a seller search the network you name is pay_network. A request that names no network, or that passes allow_without_l1=true, is not changed this way. `;
 
+/** 2026-12-31.1 で足す文。発効より前の版の文には入れない。 */
+export const PAY_TO_SANCTIONS_BLOCK_RULE_TEXT =
+  `Since rules ${PAY_TO_SANCTIONS_BLOCK_RULES_ROW.version}, when pay_to_flags is not empty, recommendation is BLOCK with pay_to_on_public_sanctions_list. Delivery counts and the other reason_codes stay. `;
+
 function rulesCoreText(rulesVersion: string): string {
   return (
   `Rules ${rulesVersion} (rules_version). ${PURCHASE_CLASSIFICATION_TEXT} ` +
@@ -128,6 +133,7 @@ function rulesCoreText(rulesVersion: string): string {
   (ruleRowIn(rulesVersion, CROSS_NETWORK_PURCHASE_RULES_ROW) ? CROSS_NETWORK_PURCHASE_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, LISTED_PAYTO_RULES_ROW) ? LISTED_PAYTO_RULE_TEXT : "") +
   (ruleRowIn(rulesVersion, NAMED_NETWORK_RULES_ROW) ? NAMED_NETWORK_RULE_TEXT : "") +
+  (ruleRowIn(rulesVersion, PAY_TO_SANCTIONS_BLOCK_RULES_ROW) ? PAY_TO_SANCTIONS_BLOCK_RULE_TEXT : "") +
   "A failure where no money moved is at most a WARN (l1_never_delivered when nothing was ever delivered). " +
   `When no result came back and it is not yet known whether money moved (an empty 2xx with no settlement linked, a receipt still awaiting on-chain verification, or a signed attempt that failed less than ${LATE_LINK_PENDING_MINUTES} minutes ago), ` +
   "l1_empty_2xx_settlement_unknown makes it a WARN, never an ALLOW, until it settles. " +
@@ -164,7 +170,7 @@ export const VERDICT_WARN_PREFIX =
 /** 判定の 3 語の説明（/docs/api#verdicts の箇条書き）。 */
 export const VERDICT_DOCS: Readonly<Record<"BLOCK" | "WARN" | "ALLOW", string>> = {
   BLOCK:
-    `The record shows a reason not to pay: the L0 probe failed twice in a row (l0_fail), money moved without delivery ${TWO} or more times on the seller's side (l1_paid_not_delivered), the body lacks declared keys (l2_mismatch without l2_example_mismatch), wash volume, or your own block list.`,
+    `The record shows a reason not to pay: the L0 probe failed twice in a row (l0_fail), money moved without delivery ${TWO} or more times on the seller's side (l1_paid_not_delivered), the body lacks declared keys (l2_mismatch without l2_example_mismatch), wash volume, a recipient on a public sanctions list (pay_to_on_public_sanctions_list), or your own block list.`,
   WARN: `${VERDICT_WARN_PREFIX} ${VERDICT_WARN_PAYMENT_GUARDS_SENTENCE}`,
   ALLOW: `Needs a passing L0 probe, a delivery within ${L1_FRESH_DAYS} days, and no BLOCK or WARN reason. Compare the 402 you get with verified_terms before you pay.`,
 };

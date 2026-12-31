@@ -15,7 +15,7 @@ export const ENTRY_PATH = "/index.md";
 export const ENTRY_ALIASES = ["/index.html.md", "/AGENTS.md", "/skill.md"] as const;
 
 /** /docs/<page>.md で読める頁。index は /docs.md。sdk・sdk-program・python・langchain-test・sellers は文字だけの頁で HTML 版は無い。 */
-export const DOCS_MD_PAGES = ["index", "api", "mcp", "safe-pay", "receipts", "after-payment", "catalogs", "wallet", "get-found", "sdk", "sdk-program", "python", "langchain", "langchain-test", "sellers"] as const;
+export const DOCS_MD_PAGES = ["index", "api", "mcp", "safe-pay", "receipts", "after-payment", "catalogs", "wallet", "get-found", "sdk", "sdk-program", "python", "langchain", "langchain-test", "bazaar", "sellers"] as const;
 export type DocsMdPage = (typeof DOCS_MD_PAGES)[number];
 
 /** Accept で選ばれた答えだと route に伝える印。付いていたら no-store で返す（同じ URL に HTML もあるため）。 */
@@ -29,7 +29,7 @@ export const NOT_FOUND_PAGE_PATH = "/not-found/page";
  * （名指しの .md の route は組み立ての時に作られて共有のキャッシュに載るため、そこへは直に送らない）。
  */
 export const PAGES_WITH_MD = [
-  "/connect", "/erc-8004", "/errors", "/integrity", "/observatory/methodology", "/track-record", "/x402/agent-payment-safety", "/x402/check-a-seller",
+  "/connect", "/delivery/results", "/erc-8004", "/errors", "/integrity", "/observatory/methodology", "/track-record", "/x402/agent-payment-safety", "/x402/check-a-seller",
   "/x402/glossary", "/x402/seller-reputation-api", "/x402/statistics", "/x402/trust-score",
   "/x402/x402-payment-timed-out-retry",
 ] as const;

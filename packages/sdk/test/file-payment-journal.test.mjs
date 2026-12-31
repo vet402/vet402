@@ -1,9 +1,10 @@
 import "./_fresh-guard.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
+import { writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { testMkdtemp } from "./helpers/mkdtemp-track.mjs";
 import { createFilePaymentJournal } from "../dist/index.js";
 
 test("ENOTDIR journal path: get is null, list is [], put throws", async () => {
@@ -34,7 +35,7 @@ test("ENOTDIR journal path: get is null, list is [], put throws", async () => {
 });
 
 test("a directory journal reads and writes records", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "fpj-"));
+  const dir = testMkdtemp("fpj-");
   const j = createFilePaymentJournal(dir);
   const row = {
     idempotencyKey: "job",

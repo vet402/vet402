@@ -325,7 +325,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
     method: "GET",
     path: "/api/v1/check?url=https%3A%2F%2Fapi.example.com%2Fx402",
     primaryIntegration: true,
-    note: `Key-less REST twin of MCP check_x402_seller. summary comes first with answer, do and next. This route does not read the payTo, asset or amount of a 402, so an ALLOW gives do compare_first: pay only when the 402 you hold matches verified_terms (a lower amount passes). No record gives do ask_user: ${NO_RECORD_STEP} An answer with no verified_terms gives ask_user too, or do_not_pay. listed_terms then holds the seller's own listing, which vet402 has not confirmed with a purchase. already_paid says what to do when you already paid the URL. Then comes the record (recommendation, delivery, the newest purchase and the last one that delivered, verified_terms, verified_pay_to_by_network, pay_to_flags, alternatives when WARN or BLOCK). pay_to_flags (since 2026-12-07) lists each payTo in the answer that is a digital currency address on the public OFAC SDN list, with the source URL and the date vet402 read the list. It is shown only and does not change recommendation. check reads vet402 purchase records. related_listings (since 2026-12-28) holds up to three records of different listings near this URL, each opening with a sentence that says so: the same URL on another network, the same URL with another method, a path pattern that this URL fits, or another URL on the same host. They do not change recommendation. GET /api/v1/diagnose fetches the URL now and checks the format of the 402 response. When not_in_catalog is true, diagnose_url links to diagnose for that URL. Optional method= narrows the HTTP method like /resolve. With network, verified_terms is a purchase on that chain or null, other_network_delivery names a newer delivery on another chain, and delivery.delivered_on_asked_network is how many of delivered were on that chain. truncated_fields names the lists that truncated cut short. Counts against the same per-IP limit as /resolve (${keylessResolvePerMinute()} requests per minute per IP). Without a key, the first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} calls per IP each UTC day are free, counted together with the decision routes. The /check page and the MCP tools have a separate count. After that the call answers 402 keyless_daily_limit with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 when no Base payment rail is configured, and a paid call is settled only when it answers 200 with a verdict. A call with a valid API key is not counted. An invalid Bearer key is treated as keyless: the account block list does not apply, the response carries x-vet402-key: invalid, and the 200 body carries api_key with status invalid and used false. Only a valid key can apply the account block list. Responses carry RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, and RateLimit-Policy on 200 and 429. Answers are not CDN-cached (Cache-Control private, no-store) because the remaining limit is per caller. Unknown or duplicate query parameters are 400 invalid_query (allowed lists url and method). url must be https (http gives invalid_url), and a domain name and path without https:// is read as https. A bad method gives invalid_method. 503 temporarily_unavailable when the store cannot be read. When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt. POST /api/v1/receipts/verify checks it. When the variable is unset, receipt is omitted and the rest of the body stays as it is.`,
+    note: `Key-less REST twin of MCP check_x402_seller. summary comes first with answer, do and next. This route does not read the payTo, asset or amount of a 402, so an ALLOW gives do compare_first: pay only when the 402 you hold matches verified_terms (a lower amount passes). No record gives do ask_user: ${NO_RECORD_STEP} An answer with no verified_terms gives ask_user too, or do_not_pay. listed_terms then holds the seller's own listing, which vet402 has not confirmed with a purchase. already_paid says what to do when you already paid the URL. Then comes the record (recommendation, delivery, the newest purchase and the last one that delivered, verified_terms, verified_pay_to_by_network, pay_to_flags, alternatives when WARN or BLOCK). pay_to_flags (since 2026-12-07) lists each payTo in the answer that is a digital currency address on the public OFAC SDN list, with the source URL and the date vet402 read the list. When not empty, recommendation is BLOCK with pay_to_on_public_sanctions_list. check reads vet402 purchase records. related_listings (since 2026-12-28) holds up to three records of different listings near this URL, each opening with a sentence that says so: the same URL on another network, the same URL with another method, a path pattern that this URL fits, or another URL on the same host. They do not change recommendation. GET /api/v1/diagnose fetches the URL now and checks the format of the 402 response. When not_in_catalog is true, diagnose_url links to diagnose for that URL. Optional method= narrows the HTTP method like /resolve. With network, verified_terms is a purchase on that chain or null, other_network_delivery names a newer delivery on another chain, and delivery.delivered_on_asked_network is how many of delivered were on that chain. truncated_fields names the lists that truncated cut short. Counts against the same per-IP limit as /resolve (${keylessResolvePerMinute()} requests per minute per IP). Without a key, the first ${KEYLESS_DAILY_CHECK_LIMIT_LABEL} calls per IP each UTC day are free, counted together with the decision routes. The /check page and the MCP tools have a separate count. After that the call answers 402 keyless_daily_limit with x402 payment terms ($0.002 in USDC on Base, no MPP on this route), or 429 when no Base payment rail is configured, and a paid call is settled only when it answers 200 with a verdict. A call with a valid API key is not counted. An invalid Bearer key is treated as keyless: the account block list does not apply, the response carries x-vet402-key: invalid, and the 200 body carries api_key with status invalid and used false. Only a valid key can apply the account block list. Responses carry RateLimit-Limit, RateLimit-Remaining, RateLimit-Reset, and RateLimit-Policy on 200 and 429. Answers are not CDN-cached (Cache-Control private, no-store) because the remaining limit is per caller. Unknown or duplicate query parameters are 400 invalid_query (allowed lists url and method). url must be https (http gives invalid_url), and a domain name and path without https:// is read as https. A bad method gives invalid_method. 503 temporarily_unavailable when the store cannot be read. When VET402_RECEIPT_SIGNER_KEY is set, the body also carries receipt. POST /api/v1/receipts/verify checks it. When the variable is unset, receipt is omitted and the rest of the body stays as it is.`,
     response: `{ "summary": { "answer": "Compare the 402 first. Past purchases: ALLOW. …", "do": "compare_first", "next": "…", "record": { … } }, "already_paid": "…", "not_in_catalog": false, "recommendation": "ALLOW", "delivery": { "paid_attempts": 3, "delivered": 3, "settled_not_delivered": 0, "result_unseen": 0, "window_days": 30 }, "l1_purchases": [ … ], "as_of": "…" }`,
   },
   {
@@ -417,6 +417,18 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   },
   {
     method: "GET",
+    path: "/discovery/search?query=weather",
+    note: `x402 Bazaar search format over the same candidates, order and check verdicts as GET /api/v1/find. query is a job in plain words. Optional filters are network, type, payTo, scheme and extensions. limit is 1 to ${FIND_LIMIT_MAX}, and there is no next page. Payment terms come from the seller's 402 as vet402 stored it, so read the live 402 before you pay. vet402's verdict and delivery counts are under extensions.vet402. No key. Same per-IP limit as GET /api/v1/find.`,
+    response: `{ "x402Version": 2, "resources": [ { "resource": "https://api.example.com/v1/weather", "type": "http", "accepts": [ … ], "extensions": { "vet402": { "recommendation": "ALLOW", "delivered_30d": 8, "paid_attempts_30d": 10, "record_url": "…" } } } ], "partialResults": false, "pagination": { "limit": 10, "cursor": null } }`,
+  },
+  {
+    method: "GET",
+    path: "/discovery/resources",
+    note: "x402 Bazaar list format for the sellers in GET /api/v1/delivery/sellers.json that delivered in at least 80% of vet402's paid tests over 30 days. limit is 1 to 100. Advance offset by pagination.limit of the answer. Sellers with a BLOCK verdict are left out of items. Read each seller's live 402 before you pay. No key. Same per-IP limit as the delivery feed.",
+    response: `{ "x402Version": 2, "items": [ … ], "pagination": { "limit": 100, "offset": 0, "total": 1901 } }`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/paid/find?q=weather",
     note: `Which x402 API will actually deliver for this task? Ask in plain words, for example "which weather API delivers", and get up to 3 APIs vet402 paid for with its own money in the last 30 days, each 80%+ delivered, ordered by fit and then by delivery, with price, network and how to call it. No match, no charge. 0.002 USDC per search on Base. No account, no API key.`,
     response: `HTTP 200 with the find document and X-Payment-Status settled after payment, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). HTTP 200 with charged false when alternatives is empty. HTTP 402 with PAYMENT-REQUIRED when the header is absent or refused before settle. A resend works until 24 hours after the signature expires (then HTTP 410 resend_window_over) and up to 10 times for each caller IP (then HTTP 429 resend_limit_reached). HTTP 409 payment_bound_to_another_request when the same authorization is sent with a different q or url. HTTP 503 answer_unavailable (charged unknown, no new payment terms) when the answer could not be written after settle. Send the same header again. Optional pay_network and pay_asset work as on GET /api/v1/find, and the payment is bound to the whole query string including them.`,
@@ -442,7 +454,7 @@ export function apiDocEndpoints(at: Date = new Date()): ApiDocEndpoint[] {
   {
     method: "GET",
     path: "/api/v1/receipts/:purchaseId/proof",
-    note: "Merkle proof that a receipt of one purchase is in the ledger payload sealed for its UTC day. The current receipt by default, or an earlier one with ?receipt_sha256=. The day payload ends with the line merkle-root:v1:<root>. The leaves are that day's receipt_sha256 values in ascending order, leaf = sha256(0x00 || digest), node = sha256(0x01 || min(a, b) || max(a, b)), and an odd node is carried up. The proof comes from the sealed bytes, not from the receipts table. Check it with npx tsx cli/verify-proof.ts <purchaseId> --receipt-file <a copy you saved>. The CLI checks the signature with a key pinned in its source, rebuilds the tree and the day root itself, and reads the day's anchor transaction on Base (from 0xd9dEe7E9382a73b365845CC8A989DF26b2386354 to itself) to compare its day and root. For days from 2026-12-07 it also requires the /anchors list it fetched to explain each transaction of that address from the 2026-12-07 anchor (nonce 117) to its current nonce, so a second anchor of a day with another root is a mismatch. It runs that check also while /anchors shows no anchor for the day, so an anchor of the day on Base with another root is a mismatch rather than ok (not yet anchored on Base). The last line is ok (on-chain), ok (not yet anchored on Base), fail (not anchored on Base within 48h of the day's end), retry (Base has an anchor for a day after the newest anchored day on /anchors, which is cached for up to three hours; run again later, and four hours after that anchor it is a mismatch), mismatch, or error. 404 not_covered when the sealed payload has no merkle-root line, not_sealed_yet before 10:30 UTC on the next day. No key. 30 requests per minute per IP.",
+    note: "Merkle proof that a receipt of one purchase is in the ledger payload sealed for its UTC day. The current receipt by default, or an earlier one with ?receipt_sha256=. The day payload ends with the line merkle-root:v1:<root>. The leaves are that day's receipt_sha256 values in ascending order, leaf = sha256(0x00 || digest), node = sha256(0x01 || min(a, b) || max(a, b)), and an odd node is carried up. The proof comes from the sealed bytes, not from the receipts table. Check it with npx tsx cli/verify-proof.ts <purchaseId> --receipt-file <a copy you saved>. The CLI checks the signature with a key pinned in its source, rebuilds the tree and the day root itself, and reads the day's anchor transaction on Base (from 0xd9dEe7E9382a73b365845CC8A989DF26b2386354 to itself) to compare its day and root. For days from 2026-12-07 it also requires the /anchors list it fetched to explain each transaction of that address from the 2026-12-07 anchor (nonce 117) to its current nonce, so a second anchor of a day with another root is a mismatch. It runs that check also while /anchors shows no anchor for the day, so an anchor of the day on Base with another root is a mismatch rather than ok (not yet anchored on Base). The last line is ok (on-chain), ok (not yet anchored on Base), fail (not anchored on Base within 48h of the day's end), retry (Base has an anchor for a day after the newest anchored day on /anchors, which is cached for up to three hours; run again later, and four hours after that anchor it is a mismatch), mismatch, or error. A day before 2026-12-10 is answered once it has an ML-DSA-65 signature, with merkle_root from the signed message and merkle_root_in_payload false. 404 not_covered when the sealed payload has no merkle-root line and no such signature covers it, not_sealed_yet before 10:30 UTC on the next day. No key. 30 requests per minute per IP.",
     response: `{ "purchase_id": "…", "day": "2026-12-10", "receipt": { "type": "purchase_receipt.v1", … }, "leaf": "…", "proof": ["…"], "merkle_root": "…", "leaf_count": 3, "anchor": { "day": "2026-12-10", "root_hash": "…", "prev_root": "…", "anchored_tx": null, "chain_root": null } }`,
   },
   {
@@ -796,6 +808,40 @@ api.example.com,521e929e-…,api.example.com/v1/x,delivered,,,,,2026-09-29T00:02
   },
   {
     method: "GET",
+    path: "/api/v1/delivery/results.json",
+    note: "Delivery results by seller host for a fixed 30-day window ending at the most recent Monday 00:00 UTC. Key-less, 30/min. Hosts with fewer than 20 paid attempts in the window are summarized but not listed by name. Hosts with 20+ attempts and a rate under 80% are counted but not named. Page: /delivery/results.",
+    response: `{
+  "lead": "See which x402 seller hosts returned content when vet402 paid them, in a fixed 30-day window that updates each Monday UTC.",
+  "retrieved_at": "2026-12-31T12:00:00.000Z",
+  "rate_formula": "ratio-pct1-v2",
+  "period_start": "2026-11-28T00:00:00.000Z",
+  "period_end": "2026-12-28T00:00:00.000Z",
+  "paid_attempts": 1200,
+  "result_unseen": 0,
+  "delivered": 950,
+  "delivery_rate_pct": 79.2,
+  "seller_host_count": 80,
+  "hosts": [{
+    "host": "api.example.com",
+    "paid_attempts": 40,
+    "result_unseen": 0,
+    "delivered": 38,
+    "delivery_rate_pct": 95.0,
+    "chains": ["eip155:8453"],
+    "record_url": "https://vet402.com/sellers/api.example.com"
+  }],
+  "hosts_below_threshold": { "host_count": 12, "paid_attempts": 90, "delivered": 70 },
+  "named_min_rate_pct": 80,
+  "hosts_below_named_rate": { "host_count": 3, "paid_attempts": 110, "delivered": 12 },
+  "hosts_not_named_reason": "vet402 is checking whether its own request caused the low rate.",
+  "below_threshold_note": "Hosts with fewer than 20 paid purchase attempts in the window are not listed in the table.",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "cite": "vet402, https://vet402.com/delivery/results"
+}`,
+  },
+  {
+    method: "GET",
     path: "/api/v1/delivery/sellers.json",
     note: "Delivery feed: one row per URL, method and chain vet402 paid on in the last 30 days. Key-less, 30/min, process cache 300 seconds. CC-BY-4.0. Filters: network, min_delivered (0 to 100000), listed_in (bazaar | circle | mpp | operator), cursor. See /docs/mcp#feed.",
     response: `{
@@ -819,6 +865,7 @@ api.example.com,521e929e-…,api.example.com/v1/x,delivered,,,,,2026-09-29T00:02
     "delivered_30d": 2,
     "settled_not_delivered_30d": 0,
     "last_attempt_at_30d": "2026-10-27T00:00:00Z",
+    "last_delivered_at": "2026-10-26T00:00:00Z",
     "last_delivered_at_30d": "2026-10-26T00:00:00Z",
     "last_delivered_network_30d": "eip155:8453",
     "last_delivered_pay_to_30d": "0x0000000000000000000000000000000000000001",
@@ -979,8 +1026,8 @@ allow:
   {
     method: "GET",
     path: "/api/v1/observatory/delivery-feed",
-    note: `Settled purchases in the rolling ${366}-day window as JSON pages. Same columns and delivery rules as delivery.csv. Query after (opaque cursor on attempted_at microseconds and purchase_id), limit 1 to 1000 default 500, delivery as a comma list of delivered, no_body_observed, or not_established. Unknown query parameters are 400 invalid_query. Key-less. 30 requests per minute per IP, counted apart from delivery.csv. One export slot across CSV exports. definitions in the body matches delivery.csv column notes. Methodology: https://vet402.com/observatory/methodology#delivery-values`,
-    response: `{ "items": [{ "purchase_id": "…", "attempted_at": "2026-09-29T00:02:29Z", "delivery": "delivered", "buyer": "vet402" }], "next": "…", "retrievedAt": "2026-11-30T00:00:00.000Z", "definitions": "…", "license": "CC-BY-4.0" }`,
+    note: `Settled purchases in the rolling ${366}-day window as JSON pages. Same columns and delivery rules as delivery.csv. Query after (opaque cursor on attempted_at microseconds and purchase_id), limit 1 to 1000 default 500, delivery as a comma list of delivered, no_body_observed, or not_established. Unknown query parameters are 400 invalid_query with did_you_mean for common pagination names (cursor, page_token, starting_after and next point to after, page_size and per_page point to limit). Key-less. 30 requests per minute per IP, counted apart from delivery.csv. The JSON pages run apart from the one-at-a-time CSV exports. definitions in the body matches delivery.csv column notes. Methodology: https://vet402.com/observatory/methodology#delivery-values`,
+    response: `{ "items": [{ "purchase_id": "…", "attempted_at": "2026-09-29T00:02:29Z", "delivery": "delivered", "buyer": "vet402" }], "next": "…", "next_url": "https://vet402.com/api/v1/observatory/delivery-feed?after=…&limit=500", "retrievedAt": "2026-11-30T00:00:00.000Z", "definitions": "…", "license": "CC-BY-4.0" }`,
   },
   {
     method: "GET",
@@ -1005,6 +1052,18 @@ allow:
     path: "/api/v1/observatory/anchors/day",
     note: "The canonical JSON of one sealed day, byte for byte, as stored when the day was sealed. sha256 of the previous root, a newline and this body equals that day's root in /anchors and the prevRoot of the next sealed day. view=current serves the rows as they are now. A day with no sealed root answers 404 no_head_for_day. 10 requests per minute per IP. CC-BY-4.0.",
     response: `HTTP 200. The day JSON. x-vet402-day-root, x-vet402-prev-root, x-vet402-chain-root and x-vet402-day-verification headers.`,
+  },
+  {
+    method: "GET",
+    path: "/api/v1/observatory/anchors/signature",
+    note: "The ML-DSA-65 (FIPS 204) signature over one sealed UTC day. message is the signed text: day, root_hash, prev_root, merkle_root and leaf_count of that day's receipts, and whether the sealed bytes carry the merkle root line. signature is base64url. The public key is in /.well-known/vet402-daily-record-keys.json. A day without a signature answers 404 not_signed. day is required. 30 requests per minute per IP.",
+    response: `{ "day": "2026-12-28", "message": "{…}", "alg": "ML-DSA-65", "kid": "…", "signature": "…", "signed_at": "…", "public_key_url": "https://vet402.com/.well-known/vet402-daily-record-keys.json" }`,
+  },
+  {
+    method: "GET",
+    path: "/.well-known/vet402-daily-record-keys.json",
+    note: "The ML-DSA-65 public keys for the signatures at /api/v1/observatory/anchors/signature. kid is the first 16 hex characters of sha256 over the raw public key. Purchase receipts use the Ed25519 keys in /.well-known/vet402-keys.json. keys is empty while no key is set.",
+    response: `{ "keys": [ { "alg": "ML-DSA-65", "kid": "…", "public_key": "…", "valid_from": null, "valid_until": null } ] }`,
   },
   {
     method: "POST",

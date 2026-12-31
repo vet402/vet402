@@ -250,6 +250,12 @@
         { "kind": "index", "name": "decision_log_entries_decided_at_idx" }
       ],
       "when": "always"
+    },
+    {
+      "file": "scripts/sql/2026-12-31-daily-record-signatures.sql",
+      "needs": [],
+      "reason": "表が無い間は日次署名を作らないだけで、ほかの動きは変わらない（signMissingDailyRecords が表の有無を見る）。",
+      "when": "always"
     }
   ]
 }

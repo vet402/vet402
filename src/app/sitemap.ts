@@ -7,6 +7,7 @@ import {
   LEGAL_PRIVACY_LAST_MODIFIED,
   LEGAL_TERMS_PRIVACY_LAST_MODIFIED,
 } from "@/lib/legal/document-dates";
+import { deliveryResultsPeriod } from "@/lib/delivery/delivery-results-window";
 import { fetchLeaderboard } from "@/lib/db/leaderboard";
 import { getObservatoryStatsCached } from "@/lib/observatory/cached-reads";
 import { SITE_URL } from "@/lib/site-url";
@@ -115,6 +116,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/docs/receipts`, lastModified: pageLastMod("src/app/docs/receipts/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/docs/safe-pay`, lastModified: pageLastMod("src/app/docs/safe-pay/page.tsx", "2026-12-06"), changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/docs/langchain`, lastModified: pageLastMod("src/app/docs/langchain/page.tsx", "2026-12-30"), changeFrequency: "monthly", priority: 0.7 },
+    { url: `${SITE_URL}/docs/bazaar`, lastModified: pageLastMod("src/app/docs/bazaar/page.tsx", "2026-12-31"), changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/docs/wallet`, lastModified: pageLastMod("src/app/docs/wallet/page.tsx", "2026-12-30"), changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/docs/get-found`, lastModified: pageLastMod("src/app/docs/get-found/page.tsx", "2026-12-30"), changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE_URL}/docs/after-payment`, lastModified: pageLastMod("src/app/docs/after-payment/page.tsx", "2026-12-11"), changeFrequency: "monthly", priority: 0.7 },
@@ -210,6 +212,7 @@ async function coreStaticSitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/integrity`, lastModified: pageLastMod("src/app/integrity/page.tsx", "2026-11-27"), changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/reliability`, lastModified: pageLastMod("src/app/reliability/page.tsx", "2026-11-30"), changeFrequency: "daily", priority: 0.7 },
     { url: `${SITE_URL}/track-record`, lastModified: ledgerDay, changeFrequency: "daily", priority: 0.8 },
+    { url: `${SITE_URL}/delivery/results`, lastModified: deliveryResultsPeriod().periodEnd.slice(0, 10), changeFrequency: "weekly", priority: 0.8 },
     { url: `${SITE_URL}/how-verdicts-work`, lastModified: pageLastMod("src/app/how-verdicts-work/page.tsx", "2026-12-09"), changeFrequency: "monthly", priority: 0.7 },
     { url: `${SITE_URL}/security`, lastModified: pageLastMod("src/app/security/page.tsx", REV_2026_11_30), changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/erc-8004`, lastModified: pageLastMod("src/app/erc-8004/page.tsx", REV_2026_11_30), changeFrequency: "daily", priority: 0.9 },

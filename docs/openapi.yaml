@@ -47,6 +47,12 @@ info:
   contact:
     name: vet402 API Support
     url: https://vet402.com/docs/api
+    email: support@vet402.com
+  x-guidance: >-
+    GET https://vet402.com/api/v1/check?url=<seller URL> before paying.
+    Free search GET /api/v1/find?q=<job>. The same answers with no daily limit, paid with x402 on Base:
+    /api/v1/paid/check and /api/v1/paid/find.
+    Small schema https://vet402.com/openapi-core.json.
   license:
     name: Proprietary
   # Draft listings for pay.sh, MCP registry, CDP Bazaar, and x402.org ecosystem.
@@ -1632,7 +1638,7 @@ paths:
         window is fixed: there is no `days` query. Rows are read in
         `attempted_at` ascending order with `purchase_id` as a tie-breaker.
 
-        Query `after` is an opaque cursor from the prior page `next` field. It
+        Query `after` is an opaque cursor from the prior page `next` or `next_url` field. It
         encodes the stored `attempted_at` time with microsecond precision and
         the row `purchase_id`. When `after` points before the window start,
         vet402 answers from the window start and sets `windowStart` in the
@@ -1642,13 +1648,15 @@ paths:
         returned. Any other query parameter, or a duplicate name, is 400
         `invalid_query`. A bad cursor is 400 `invalid_after`. A bad `limit` is
         400 `invalid_limit`. A bad `delivery` list is 400 `invalid_delivery`.
+        The 400 for another name says which one to use: `cursor`, `page_token`,
+        `starting_after` and `next` point to `after`, `page_size` and `per_page`
+        point to `limit`.
 
         The response body has `items` (objects whose keys are the delivery.csv
-        column names), `next` (cursor or null), `retrievedAt`, `definitions`
-        (the same text as `x-vet402-column-notes` on delivery.csv), and
-        `license` (`CC-BY-4.0`). IP-throttled to 30/min, counted apart from delivery.csv. Reads the store one
-        export at a time across all callers (503 `export_busy` with
-        `Retry-After`). Definitions:
+        column names), `next`, `next_url` (or null), `retrievedAt`, `definitions`
+        (the same text as the delivery.csv column notes), and
+        `license` (`CC-BY-4.0`). IP-throttled to 30/min. The JSON pages run apart from the one-at-a-time CSV exports.
+        Definitions:
         `https://vet402.com/observatory/methodology#delivery-values`.
       security: []
       parameters:
@@ -1677,7 +1685,7 @@ paths:
         "429":
           description: Rate limited
         "503":
-          description: Observatory store unavailable, or another export is running (`export_busy`, with `Retry-After`)
+          description: Observatory store unavailable. Try again.
 
   /api/v1/observatory/l0/export.csv:
     get:
@@ -1840,6 +1848,210 @@ paths:
         "503":
           description: Store unavailable, or another export is running (`export_busy`, with `Retry-After`)
 
+  /discovery/search:
+    get:
+      operationId: bazaarDiscoverySearch
+      tags: [Observatory]
+      summary: Bazaar discovery search over vet402 find rankings
+      description: |
+        x402 Bazaar-compatible search. Uses the same candidates, order and check verdicts as
+        `GET /api/v1/find` for a job in plain words (`query` maps to `q`). Each resource is built
+        from the catalog `raw_accepts` only; vet402 fields live under `extensions.vet402`.
+        Key-less. Same per-IP rate limit and cache as `GET /api/v1/find`. Unknown query names
+        are ignored and listed in `ignored_query` on success. `network` keeps the
+        listings you can pay on that chain with that chain's first payable asset, or the default
+        dollar asset when that chain has none, the same rule as `network` on `GET /api/v1/find`.
+        `query` longer than 80 characters is trimmed at a word boundary (`query_used` carries the text used).
+        Default `limit` is 10; values above 10 are clamped (`partialResults` when clamped, trimmed or post-filtered).
+        `cursor` is accepted but there is no next page; responses always return `cursor: null`.
+        Entries follow a catalog snapshot: read each seller's live 402 before you pay.
+      security: []
+      parameters:
+        - in: query
+          name: query
+          required: true
+          schema: { type: string, minLength: 3 }
+        - in: query
+          name: type
+          schema: { type: string }
+        - in: query
+          name: network
+          schema: { type: string }
+        - in: query
+          name: payTo
+          schema: { type: string }
+        - in: query
+          name: scheme
+          schema: { type: string }
+        - in: query
+          name: extensions
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1 }
+        - in: query
+          name: cursor
+          schema: { type: string }
+      responses:
+        "200":
+          description: SearchDiscoveryResourcesResponse
+        "400":
+          description: invalid_query or invalid_network
+        "503":
+          description: "503 with FIND_CHECK_UNREADABLE (check_unreadable) when check verdicts cannot be read. 503 {\"error\":\"temporarily_unavailable\"} when the database is unavailable. Rate-limit responses are the same Response returned for GET /api/v1/find (publicRateLimit, passed through unchanged)."
+
+  /discovery/resources:
+    get:
+      operationId: bazaarDiscoveryListResources
+      tags: [Observatory]
+      summary: Bazaar discovery list from the delivery feed row set
+      description: |
+        x402 Bazaar-compatible resource list. Rows use the same eligibility as
+        `GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then
+        mapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as
+        `GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`
+        and `offset`. When precomputed verdicts are fresh (see `verdicts_as_of`), `limit` is 1
+        to 1000 (default 100). Without them, `limit` is 1 to 100 (default 100; values above
+        100 clamp). Key-less. Same per-IP rate limit as the delivery feed (30 per minute).
+        Unknown query names are ignored (`ignored_query`). Entries follow a catalog snapshot:
+        read each seller's live 402 before you pay.
+        `metadata.description` repeats `description`, because AgentKit 0.10.4 reads it there.
+        When `verdicts_as_of` is present, BLOCK listings and listings not yet in the precomputed
+        verdict set are removed before filters and pagination, so `pagination.total` matches
+        rows you can walk without gaps (except the last page may be short). `extensions.vet402.recommendation`
+        comes from those verdicts. With a `network` query filter, BLOCK rows are still removed
+        but `recommendation` is omitted (verdicts are for the whole listing, not one chain).
+        Without `verdicts_as_of`, behavior matches the previous release: `pagination.total`
+        counts listings after query filters and before BLOCK verdicts are applied. BLOCK rows are
+        dropped from `items` only, which can make AgentKit-style paging (`offset += items.length`)
+        stop early or repeat rows. `pagination.limit` is the clamped request limit, except when
+        the JSON body would exceed 4 MB: trailing listings are omitted and
+        `pagination.limit` becomes the number of column entries consumed, through the last
+        returned entry. Advance `offset` by the response `pagination.limit` to walk without
+        overlap. When the body is shortened for size, `partialResults` is true. One listing that
+        alone exceeds 4 MB returns 503 `response_too_large`.
+      security: []
+      parameters:
+        - in: query
+          name: type
+          schema: { type: string }
+        - in: query
+          name: network
+          schema: { type: string }
+        - in: query
+          name: payTo
+          schema: { type: string }
+        - in: query
+          name: scheme
+          schema: { type: string }
+        - in: query
+          name: extensions
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 1000 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: DiscoveryResourcesResponse (optional `verdicts_as_of` ISO timestamp when precomputed verdicts are used)
+        "400":
+          description: invalid_query or invalid_network
+        "503":
+          description: "429 rate_limited when the per-IP delivery-feed limit is exceeded. 503 temporarily_unavailable when that limiter is down. 503 observatory_unavailable when the database is missing. 503 FIND_CHECK_UNREADABLE (check_unreadable) when a page verdict cannot be read. 503 export_busy with Retry-After when a delivery export is running (same as GET /api/v1/delivery/sellers.json). 503 response_too_large when one listing does not fit in 4 MB."
+
+  /api/v1/delivery/results.json:
+    get:
+      operationId: getDeliveryResults
+      tags: [Observatory]
+      summary: "Delivery results by seller host for a fixed 30-day window (JSON)"
+      description: |
+        Key-less JSON summary of how often vet402 received content after paying x402 seller
+        hosts. The window is the 30 UTC days ending at the most recent Monday 00:00 UTC
+        (start inclusive, end exclusive), so the figures advance once a week. Hosts with
+        fewer than 20 paid attempts in the window are summarized but not named in the table.
+        Hosts with 20 or more attempts and a rate under 80% are counted but not named, because
+        vet402 is still checking whether its own request caused the low rate.
+        Same population and delivery rules as GET /api/v1/observatory/state and the delivery
+        feed. 30 requests per minute per IP. Page mirror at /delivery/results.
+      security: []
+      responses:
+        "200":
+          description: Delivery results envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - lead
+                  - retrieved_at
+                  - rate_formula
+                  - period_start
+                  - period_end
+                  - paid_attempts
+                  - result_unseen
+                  - delivered
+                  - delivery_rate_pct
+                  - seller_host_count
+                  - hosts
+                  - hosts_below_threshold
+                  - named_min_rate_pct
+                  - hosts_below_named_rate
+                  - hosts_not_named_reason
+                  - below_threshold_note
+                  - license
+                  - license_url
+                  - cite
+                properties:
+                  lead: { type: string }
+                  retrieved_at: { type: string, format: date-time }
+                  rate_formula: { type: string }
+                  period_start: { type: string, format: date-time }
+                  period_end: { type: string, format: date-time }
+                  paid_attempts: { type: integer }
+                  result_unseen: { type: integer, description: "Purchases whose answer vet402 could not see. Left out of the rate." }
+                  delivered: { type: integer }
+                  delivery_rate_pct: { type: number, nullable: true }
+                  seller_host_count: { type: integer }
+                  hosts:
+                    type: array
+                    items:
+                      type: object
+                      required: [host, paid_attempts, result_unseen, delivered, delivery_rate_pct, chains, record_url]
+                      properties:
+                        host: { type: string }
+                        paid_attempts: { type: integer }
+                        result_unseen: { type: integer }
+                        delivered: { type: integer }
+                        delivery_rate_pct: { type: number, nullable: true }
+                        chains: { type: array, items: { type: string } }
+                        record_url: { type: string, format: uri }
+                  hosts_below_threshold:
+                    type: object
+                    required: [host_count, paid_attempts, delivered]
+                    properties:
+                      host_count: { type: integer }
+                      paid_attempts: { type: integer }
+                      delivered: { type: integer }
+                  named_min_rate_pct: { type: integer }
+                  hosts_below_named_rate:
+                    type: object
+                    required: [host_count, paid_attempts, delivered]
+                    properties:
+                      host_count: { type: integer }
+                      paid_attempts: { type: integer }
+                      delivered: { type: integer }
+                  hosts_not_named_reason: { type: string }
+                  below_threshold_note: { type: string }
+                  license: { type: string, example: "CC-BY-4.0" }
+                  license_url: { type: string, format: uri }
+                  cite: { type: string, description: "The attribution to show when you reuse these figures." }
+        "429":
+          description: rate_limited
+        "503":
+          description: observatory_unavailable or temporarily_unavailable
+
   /api/v1/delivery/sellers.json:
     get:
       operationId: getDeliverySellersFeed
@@ -1911,6 +2123,7 @@ paths:
                     delivered_30d: 12
                     settled_not_delivered_30d: 0
                     last_attempt_at_30d: '2026-12-27T06:30:00.000Z'
+                    last_delivered_at: '2026-12-27T06:30:00.000Z'
                     last_delivered_at_30d: '2026-12-27T06:30:00.000Z'
                     last_delivered_network_30d: eip155:8453
                     last_delivered_pay_to_30d: '0x2222222222222222222222222222222222222222'
@@ -1955,6 +2168,11 @@ paths:
                         delivered_30d: { type: integer }
                         settled_not_delivered_30d: { type: integer }
                         last_attempt_at_30d: { type: string, format: date-time, nullable: true }
+                        last_delivered_at:
+                          type: string
+                          format: date-time
+                          nullable: true
+                          description: Same value as last_delivered_at_30d, under a name without the window. The latest delivery inside window_days, or null when vet402 recorded no delivery in the window. Null does not mean the listing never delivered.
                         last_delivered_at_30d: { type: string, format: date-time, nullable: true }
                         last_delivered_network_30d:
                           type: string
@@ -1988,6 +2206,7 @@ paths:
                         - delivered_30d
                         - settled_not_delivered_30d
                         - last_attempt_at_30d
+                        - last_delivered_at
                         - last_delivered_at_30d
                         - last_delivered_network_30d
                         - last_delivered_pay_to_30d
@@ -2549,6 +2768,71 @@ paths:
         "429": { description: Rate limited }
         "503": { description: Observatory unavailable }
 
+  /api/v1/observatory/anchors/signature:
+    get:
+      operationId: getLedgerAnchorDailySignature
+      tags: [Observatory]
+      summary: ML-DSA-65 signature over one sealed ledger day
+      description: |
+        The canonical JCS message and ML-DSA-65 (FIPS 204) signature of one UTC day
+        whose sealed bytes are already in ledger_anchors. The message binds day,
+        root_hash, prev_root, merkle_root, leaf_count, and whether merkle_root came
+        from the merkle-root line in the sealed payload. 30 requests per minute per IP.
+      security: []
+      parameters:
+        - name: day
+          in: query
+          required: true
+          schema: { type: string, pattern: "^\\d{4}-\\d{2}-\\d{2}$" }
+      responses:
+        "200":
+          description: The signed message and signature
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  day: { type: string, format: date }
+                  message: { type: string }
+                  alg: { type: string, example: ML-DSA-65 }
+                  kid: { type: string }
+                  signature: { type: string }
+                  signed_at: { type: string, format: date-time }
+                  public_key_url: { type: string }
+        "400": { description: invalid_day or unknown query parameter }
+        "404": { description: not_signed when the day has no ML-DSA signature yet }
+        "429": { description: Rate limited }
+        "503": { description: Observatory unavailable }
+
+  /.well-known/vet402-daily-record-keys.json:
+    get:
+      operationId: getVet402DailyRecordKeys
+      tags: [Observatory]
+      summary: ML-DSA-65 public keys for daily ledger record signatures
+      description: |
+        Public keys for GET /api/v1/observatory/anchors/signature. Separate from
+        /.well-known/vet402-keys.json (Ed25519 purchase receipt keys). When no key
+        is configured, keys is an empty array.
+      security: []
+      responses:
+        "200":
+          description: Public key set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        alg: { type: string, example: ML-DSA-65 }
+                        kid: { type: string }
+                        public_key: { type: string }
+                        valid_from: { type: string, format: date, nullable: true }
+                        valid_until: { type: string, format: date, nullable: true }
+
   /api/v1/observatory/blind/salts:
     get:
       operationId: getBlindPurchaseSaltsForDay
@@ -3031,7 +3315,9 @@ paths:
       security: []
       x-payment-info:
         price: { mode: fixed, currency: USD, amount: "0.002" }
-        protocols: [x402, mpp]
+        protocols:
+          - x402: {}
+          - mpp: { method: solana, intent: charge, currency: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" }
       parameters:
         - in: query
           name: url
@@ -3048,7 +3334,17 @@ paths:
           schema: { type: string, description: "base64 JSON PaymentPayload (x402 v2, EIP-3009)" }
       responses:
         "200":
-          description: "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, `unknown`, `unused_prepaid`, or `not_settled`. On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then. On `unused_prepaid`, the MPP refund row is open: send no new payment, and the body has `already_paid: true`, `detail` and `prepaid`. On `not_settled` for a landed MPP payment with no verdict, read `prepaid.status`. A no-record answer carries `charged: false`."
+          description: "The check document plus `history` (absent on a no-record answer, and when the history cannot be read within 1.5 seconds). X-Payment-Status is `settled`, `already_settled` on a resend, `unknown`, `unused_prepaid`, or `not_settled`. On `unknown`, send the same PAYMENT-SIGNATURE or Authorization again to read the result, and do not sign a new payment until then. On `unused_prepaid`, the MPP refund row is open: send no new payment, and the body has `already_paid: true`, `detail` and `prepaid`. On `not_settled` for a landed MPP payment with no verdict, read `prepaid.status`. A no-record answer carries `charged: false`. Body matches CheckSellerDocument plus optional history."
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/CheckSellerDocument"
+                  - type: object
+                    properties:
+                      history:
+                        type: object
+                        description: Past purchases behind the answer. Absent on a no-record answer and when it cannot be read within 1.5 seconds.
         "400":
           description: invalid_query, invalid_url or invalid_method (charged false)
         "401":
@@ -4213,232 +4509,7 @@ paths:
                 as_of: '2026-12-28T00:00:00.000Z'
                 license: CC-BY-4.0
                 limit: 2
-              schema:
-                type: object
-                required:
-                  - basis
-                  - input
-                  - query_terms
-                  - alternatives
-                  - rule
-                  - method_url
-                  - window_days
-                  - rate_formula
-                  - rules_version
-                  - as_of
-                  - license
-                properties:
-                  basis: { type: string, enum: [url, q] }
-                  input: { type: string }
-                  query_terms:
-                    type: array
-                    items: { type: string }
-                  searched_as:
-                    type: array
-                    items: { type: string }
-                    description: Uses searched when q names them in other words. Email verification is read as email check.
-                  searched_as_note: { type: string }
-                  more_sellers_note: { type: string }
-                  more_sellers_urls: { type: array, items: { type: string }, description: The next sellers without a verdict. }
-                  more_sellers: { type: boolean, description: "More sellers passed." }
-                  excluded_block:
-                    type: integer
-                    description: Listings left out for a BLOCK. Counts the candidates vet402 checked for this answer.
-                  checked_not_shown:
-                    type: object
-                    description: Checked listings that did not fit the limit.
-                    required: [allow, warn, no_verdict]
-                    properties:
-                      allow: { type: integer }
-                      warn: { type: integer }
-                      no_verdict: { type: integer }
-                  words_not_used:
-                    type: array
-                    items: { type: string }
-                    description: |
-                      Words in q that no use was read from and no row has. They leave no seller out. match on a row lists the words it has.
-                  query_terms_note: { type: string }
-                  closest_jobs: { type: array, items: { type: string } }
-                  untested:
-                    type: array
-                    items: { type: object }
-                    description: Listings that fit q and show no paid test now.
-                  untested_note: { type: string }
-                  words_not_used_note: { type: string, description: Says that a seller below may not cover those words. }
-                  how_to_use:
-                    type: string
-                    description: How to read call_with. It also names the fields to send to GET /api/v1/check. Present when alternatives has a row.
-                  no_match:
-                    type: object
-                    description: Present when alternatives is empty.
-                    required: [reason, message, closest_jobs]
-                    properties:
-                      reason:
-                        type: string
-                        enum: [no_use_read, no_delivered_seller, none_within_filters, blocked_by_check]
-                        description: |
-                          no_use_read: the job names no use vet402 knows. no_delivered_seller: the use was read and no
-                          seller for it meets the delivered bar. none_within_filters: a price, asset, call or discovery
-                          filter was sent and no row passed it. blocked_by_check: GET /api/v1/check answers BLOCK
-                          for each seller found.
-                      message: { type: string }
-                      closest_jobs:
-                        type: array
-                        items: { type: string }
-                        description: Uses that share a word with the job. Try one of them as q.
-                  known_jobs:
-                    type: array
-                    items: { type: string }
-                    description: |
-                      Uses a job can name. Present only when query_terms is empty.
-                  alternatives:
-                    type: array
-                    items:
-                      type: object
-                      required:
-                        - url
-                        - text_source
-                        - delivered_30d
-                        - paid_attempts_30d
-                        - record_url
-                        - rank
-                        - next
-                        - call_with
-                      properties:
-                        url: { type: string, format: uri }
-                        seller_description: { type: string, nullable: true }
-                        text_source: { type: string, enum: [seller] }
-                        price_usd:
-                          type: number
-                          nullable: true
-                          description: Listed price in USD. With pay_network, the price on that chain. null when vet402 cannot read the asset as dollars.
-                        price_note: { type: string }
-                        network: { type: string, nullable: true }
-                        delivered_on_pay_network_30d: { type: integer, description: "Delivered paid tests on the chain in pay_network. Present with pay_network." }
-                        delivered_30d: { type: integer, description: "Delivered paid tests on every chain." }
-                        delivered_by_network:
-                          type: object
-                          additionalProperties: { type: integer }
-                          description: delivered_30d per chain, as CAIP-2 ids. Left out when it could not be read.
-                        paid_attempts_30d: { type: integer }
-                        result_unseen_30d: { type: integer, description: "Settled paid requests whose result vet402 did not see. They answered 202 Accepted or gave no HTTP answer. Out of the delivered-rate denominator since rate_formula v1.1-wilson95." }
-                        delivered_rate: { type: string }
-                        delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent with one decimal." }
-                        last_paid_test_at: { type: string, format: date-time, nullable: true }
-                        last_delivered_at: { type: string, format: date-time, description: "The newest delivered paid test. Left out when it could not be read." }
-                        last_delivered_network: { type: string }
-                        record_url: { type: string, format: uri }
-                        check:
-                          type: object
-                          description: The GET /api/v1/check answer for this row. It is the one for this url, call_with.method and network, and the same decision code runs in both. On WARN, hold the payment and ask a person. Rows with WARN come after rows with ALLOW. With pay_network, rows that delivered on that network come first. checked_at is up to 5 minutes before as_of.
-                          required: [recommendation, reason_codes, checked_at]
-                          properties:
-                            recommendation: { type: string, nullable: true, enum: [ALLOW, WARN] }
-                            newest_delivery_network: { type: string, nullable: true }
-                            reason_codes:
-                              type: array
-                              items: { type: string }
-                            checked_at: { type: string, format: date-time, nullable: true }
-                        others_30d:
-                          type: object
-                          description: Payments to this one listing from other wallets. vet402, measuring services and wallets tied to the seller are left out. Some chains are not indexed, so 0 is no proof of no buyers. Not on GET /api/v1/paid/find.
-                          required: [payments, wallets]
-                          properties:
-                            payments: { type: integer }
-                            wallets: { type: integer }
-                        match: { type: array, items: { type: string }, description: "Words of q in the URL path or description of this row. not_matched has words of q that are in neither. url_adds has words the URL joins to a word of your job, such as leetspeak in leetspeak-translator. Not on GET /api/v1/paid/find." }
-                        match_note: { type: string }
-                        not_matched: { type: array, items: { type: string } }
-                        url_adds: { type: array, items: { type: string } }
-                        rank: { type: integer, description: "Call order, starting at 1." }
-                        next: { type: integer, nullable: true, description: "The rank to call when this seller does not deliver. Null on the last." }
-                        call_with: { $ref: "#/components/schemas/CallWith" }
-                        wilson_lower_bound:
-                          type: number
-                          description: Present on each alternative when the Protect ranking filters are on (off by default), including plain find with no discovery filter.
-                        protect_adjusted_lower_bound:
-                          type: number
-                          description: Present with wilson_lower_bound when the Protect ranking filters are on (off by default), including plain find with no discovery filter.
-                        protect_supported:
-                          type: boolean
-                          description: Whether the listing host and pay_to match the signed Protect registry.
-                        capability_tags:
-                          nullable: true
-                          type: array
-                          items: { type: string }
-                          description: Operator-assigned capability tags for the listing. Null when the Protect ranking filters are on and the tag table cannot be read. An empty array means the listing has no registered tags.
-                        capability_tags_reason:
-                          type: string
-                          enum: [capability_tags_unavailable]
-                          description: Present with a null capability_tags value when the tag table cannot be read.
-                        pay_with:
-                          type: object
-                          description: Present with pay_network.
-                          required: [accept, verdict, paid_attempts_on_asset_30d, delivered_on_asset_30d, last_delivered_on_asset_at, last_delivered_on_asset_tx_url]
-                          properties:
-                            accept:
-                              type: object
-                              description: The first matching entry of the listing's 402 accepts. It names that chain and that asset, as the seller published it. amount is in the base units of the asset.
-                              required: [network, asset, amount, pay_to, scheme]
-                              properties:
-                                network: { type: string }
-                                asset: { type: string }
-                                amount: { type: string, nullable: true }
-                                pay_to: { type: string, nullable: true }
-                                scheme: { type: string, nullable: true }
-                            verdict:
-                              type: string
-                              enum: [delivered_with_this_asset, paid_with_this_asset_not_delivered, delivered_with_other_payment_only]
-                            paid_attempts_on_asset_30d: { type: integer }
-                            delivered_on_asset_30d: { type: integer }
-                            last_delivered_on_asset_at: { type: string, format: date-time, nullable: true }
-                            last_delivered_on_asset_tx_url: { type: string, format: uri, nullable: true }
-                  rule:
-                    type: string
-                    description: How rows are chosen and ordered. One sentence. With explain=1, the full rule.
-                  rule_url: { type: string, format: uri, description: The page with the full rule. }
-                  method_url: { type: string, format: uri }
-                  window_days: { type: integer }
-                  rate_formula:
-                    type: string
-                    description: "Wilson 95% lower-bound formula version. v1.1-wilson95 (since rules 2026-12-08.1) uses paid_attempts_30d minus result_unseen_30d as the denominator. v1.0-wilson95 used paid_attempts_30d."
-                  rules_version:
-                    type: string
-                    description: "Decision rules version for the ranking cutoff."
-                  as_of: { type: string, format: date-time }
-                  license: { type: string }
-                  limit: { type: integer, minimum: 1, maximum: 10, description: The limit applied. Present only when limit was sent. }
-                  fewer_than_limit: { type: string, description: Why fewer rows than limit came back. }
-                  pay_with:
-                    type: object
-                    description: Present with pay_network. Listings that fit the job and meet the delivered bar. payable accept that asset on that chain, and not_payable do not.
-                    required: [network, asset, symbol, payable, not_payable, rule]
-                    properties:
-                      network: { type: string }
-                      asset: { type: string }
-                      symbol: { type: string, nullable: true }
-                      payable: { type: integer }
-                      not_payable: { type: integer }
-                      rule: { type: string }
-                      price_note: { type: string }
-                  call:
-                    type: string
-                    enum: [plain_get]
-                    description: Echoed when call=plain_get was sent.
-                  max_usd:
-                    type: string
-                    description: Echoed max_usd from the request.
-                  left_out:
-                    type: object
-                    description: Counts per reason for listings that fit the job, meet the delivered bar and accept the named asset, but have no row left after call=plain_get and max_usd. Omitted when max_usd is not sent. All zero on an early empty response.
-                    required: [not_get, input_required, unknown, bad_amount, over_max]
-                    properties:
-                      not_get: { type: integer }
-                      input_required: { type: integer }
-                      unknown: { type: integer }
-                      bad_amount: { type: integer }
-                      over_max: { type: integer }
-                  kept: { type: integer, description: Listings left after call and max_usd. Present with left_out. Not on GET /api/v1/paid/find. }
+              schema: { $ref: "#/components/schemas/FindDocument" }
         "400":
           description: invalid_query, invalid_url, invalid_pay_with or invalid_call_filter.
           content:
@@ -4506,7 +4577,8 @@ paths:
       security: []
       x-payment-info:
         price: { mode: fixed, currency: USD, amount: "0.002" }
-        protocols: [x402]
+        protocols:
+          - x402: {}
       parameters:
         - in: query
           name: q
@@ -4525,7 +4597,17 @@ paths:
           description: base64 JSON PaymentPayload (x402 v2, EIP-3009).
       responses:
         "200":
-          description: The find document. X-Payment-Status is settled when a payment was just taken, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). charged false when no seller matched and nothing was settled.
+          description: The find document (same shape as GET /api/v1/find). X-Payment-Status is settled when a payment was just taken, already_settled when the same authorization is sent again, or unknown when the payment service did not answer in time (send the same header again and do not sign a new one). charged false when no seller matched and nothing was settled.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/FindDocument"
+                  - type: object
+                    properties:
+                      charged:
+                        type: boolean
+                        description: false when no seller matched and nothing was settled.
         "400":
           description: invalid_query or invalid_url. Nothing was settled.
         "401":
@@ -5233,7 +5315,9 @@ paths:
         sha256(0x00 || digest), node = sha256(0x01 || min(a, b) || max(a, b)), an
         odd node is carried up. The proof is built from the sealed bytes, not from
         the receipts table. Days before the first day that carries the line, and
-        days sealed without it, answer 404 not_covered.
+        days sealed without it, answer 404 not_covered. A day before 2026-12-10 is
+        answered once it has a signature at /api/v1/observatory/anchors/signature,
+        with merkle_root from the signed message and merkle_root_in_payload false.
         npx tsx cli/verify-proof.ts <purchaseId> [--receipt-file <saved copy>]
         checks the signature with a key pinned in its source, rebuilds the day root
         itself, and reads the day's anchor transaction on Base (from
@@ -5281,6 +5365,8 @@ paths:
                   proof: { type: array, items: { type: string, pattern: "^[0-9a-f]{64}$" } }
                   merkle_root: { type: string, pattern: "^[0-9a-f]{64}$" }
                   leaf_count: { type: integer, minimum: 1 }
+                  merkle_root_in_payload: { type: boolean }
+                  daily_signature_url: { type: string, nullable: true }
                   anchor:
                     type: object
                     properties:
@@ -5297,7 +5383,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/QueryErrorResponse" }
-        "404": { description: "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)" }
+        "404": { description: "not_found (no receipt), not_covered (the sealed day payload has no merkle-root line and the day has no ML-DSA-65 signature that covers its receipts), or not_sealed_yet (day D is sealed at 10:30 UTC on D+1)" }
         "409": { description: "proof_unavailable: the sealed day payload does not match its own receipt lines (reported, never rebuilt)" }
         "429": { description: Rate limited }
 
@@ -5379,6 +5465,7 @@ paths:
       tags: [Trust]
       x-vet402-status: "off"
       summary: "[Off on vet402.com] Verify enterprise payment mandate"
+      security: []
       description: |
         Keyless. Off by default (same
         switch as MCP `verify_mandate`). Bodies over 64 KiB return 413.
@@ -5456,6 +5543,7 @@ paths:
       tags: [Trust, Protect]
       x-vet402-status: "off"
       summary: "[Off on vet402.com] Verify subcontract parentOrderRef"
+      security: []
       description: |
         Keyless. Off by default (same
         switch as MCP `verify_parent_order_ref`). Validates intermediary B EIP-712
@@ -5599,6 +5687,7 @@ paths:
       tags: [Trust]
       x-vet402-status: "off"
       summary: "[Off on vet402.com] Verify AgreedTerms dual signatures and capture bounds"
+      security: []
       description: |
         Keyless. Off by default (same
         switch as MCP `verify_agreed_terms`). Verifies EIP-712 Vet402AgreedTerms
@@ -6893,157 +6982,7 @@ paths:
           description: The reconstruction.
           content:
             application/json:
-              schema:
-                type: object
-                required: [address, chain_id, as_of, method_version, r1_status, scope, tokens, events_summary, realized_usd, realized_status, gaps, disclaimer]
-                properties:
-                  address: { type: string, description: EIP-55 }
-                  chain_id: { type: integer, enum: [4663] }
-                  as_of: { type: string, format: date-time }
-                  as_of_block: { type: integer }
-                  method_version: { type: string, example: rwa-recon-0.3 }
-                  identity_binding: { type: string, enum: [unknown, declared, bound] }
-                  r0: { type: string, enum: [present] }
-                  r1_status: { type: string, enum: [reconstructed, partial, unverified] }
-                  r2: { type: string, enum: [no_declaration] }
-                  tokens:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        symbol: { type: string }
-                        name: { type: string }
-                        token: { type: string }
-                        canonical: { type: boolean }
-                        raw: { type: string, description: uint256 as a decimal string }
-                        shares_ui: { type: string, description: "raw × uiMultiplier / 1e18, 8 decimals" }
-                        usd: { type: string, nullable: true, description: null while the feed is stale or when the token has no feed }
-                        usd_reason: { type: string, nullable: true, enum: [feed_stale, no_feed] }
-                        feed: { type: string, nullable: true }
-                        feed_answer: { type: string, nullable: true }
-                        feed_updated_at: { type: string, format: date-time, nullable: true }
-                        stale: { type: boolean, nullable: true }
-                        stale_reasons: { type: array, items: { type: string, enum: [age, paused] } }
-                        weekend: { type: boolean }
-                        replayed_raw: { type: string, description: What replaying this token's classified events leaves the address holding }
-                        realized_usd: { type: string, nullable: true }
-                        realized_status: { type: string, enum: [complete, partial, none] }
-                        events_summary: { type: object }
-                        corporate_actions:
-                          type: array
-                          description: |
-                            SPEC patch 022. Every UIMultiplierUpdated of this token from genesis to
-                            `as_of_block`, oldest first. Absent when the read failed (gap
-                            `corporate_actions_not_read`). Realized PnL is on raw amounts, so it does not move.
-                          items:
-                            type: object
-                            properties:
-                              block: { type: integer }
-                              time: { type: string, format: date-time }
-                              effective_at: { type: string, format: date-time }
-                              tx: { type: string }
-                              multiplier_before: { type: string, description: "uiMultiplier, 18 decimals, integer string" }
-                              multiplier_after: { type: string }
-                              ratio: { type: string, description: "multiplier_after / multiplier_before, a number and never a label" }
-                              held: { type: boolean, nullable: true, description: the wallet held the token right after the update; null when its history was not walked }
-                              wallet_raw_at: { type: string, nullable: true }
-                              wallet_shares_before: { type: string, nullable: true }
-                              wallet_shares_after: { type: string, nullable: true }
-                  events_summary:
-                    type: object
-                    properties:
-                      transfer: { type: integer }
-                      univ3: { type: integer }
-                      univ4: { type: integer }
-                      other_unparsed: { type: integer }
-                  scope:
-                    type: object
-                    properties:
-                      registry_taken_at: { type: string, format: date-time }
-                      registry_tokens: { type: integer, example: 195 }
-                      registry_source: { type: string }
-                      scanned: { type: array, items: { type: string }, description: tokens whose own transfer history was walked }
-                      history_not_walked: { type: array, items: { type: string }, description: tokens seen only inside walked transactions (gap history_not_walked) }
-                      rule: { type: string }
-                  realized_usd: { type: string, nullable: true, description: Sum over tokens of FIFO realized; null when no sale could be priced against a known cost }
-                  realized_status: { type: string, enum: [complete, partial, none] }
-                  unrealized_usd: { type: string, nullable: true, description: USD mark of everything held; null unless every held token has a fresh feed }
-                  mdd_usd: { type: string, nullable: true }
-                  gaps:
-                    type: array
-                    items:
-                      type: string
-                      enum:
-                        - alchemy_unavailable
-                        - balance_mismatch
-                        - corporate_actions_not_read
-                        - exited_positions_not_scanned
-                        - feed_stale
-                        - history_not_walked
-                        - incomplete_history
-                        - mdd_pending
-                        - multiplier_history_mismatch
-                        - no_feed
-                        - other_unparsed
-                        - unknown_cost_lots
-                  lookalikes:
-                    type: array
-                    description: SPEC patch 021. Tokens that copy a Stock Token or USDG, met in the wallet's transfers. Never counted.
-                    items:
-                      type: object
-                      properties:
-                        token: { type: string, description: EIP-55 }
-                        symbol_raw: { type: string, description: "on-chain symbol, non-ASCII shown as ⟨U+XXXX⟩" }
-                        name_raw: { type: string }
-                        imitates: { type: string, nullable: true, description: the canonical ticker or USDG it copies }
-                        reasons:
-                          type: array
-                          items:
-                            type: string
-                            enum:
-                              - symbol_copies_stock_token
-                              - symbol_disguises_stock_token
-                              - name_copies_stock_token
-                              - name_claims_robinhood_stock_token
-                              - imitates_usdg
-                              - hidden_characters
-                              - confusable_characters
-                              - code_hash_differs
-                              - reference_code_not_listed
-                              - mimics_counterparty
-                              - not_canonical_address
-                        needs_review: { type: boolean, description: "Stock Token proxy code outside Robinhood's list, left for a human" }
-                        direction: { type: string, enum: [received, sent] }
-                        counterparty: { type: string }
-                        mimics: { type: string, nullable: true }
-                        first_seen_block: { type: integer }
-                        tx: { type: string }
-                        amount_raw: { type: string }
-                        transfers_seen: { type: integer }
-                        counted: { type: boolean, enum: [false] }
-                        found_by: { type: string, enum: [alchemy, receipts, recent_logs, fixture] }
-                  lookalikes_scope:
-                    type: object
-                    properties:
-                      complete: { type: boolean, description: true only when every ERC-20 transfer to and from the wallet up to as_of_block was read }
-                      searched:
-                        type: array
-                        items:
-                          type: object
-                          properties:
-                            source: { type: string, enum: [alchemy, receipts, recent_logs, fixture] }
-                            from_block: { type: integer, nullable: true }
-                            to_block: { type: integer, nullable: true }
-                            detail: { type: string }
-                      not_scanned: { type: array, items: { type: string } }
-                      tokens_judged: { type: integer }
-                      tokens_not_judged: { type: integer }
-                  evidence:
-                    type: object
-                    properties:
-                      txs: { type: array, items: { type: string } }
-                      fixture_ids: { type: array, items: { type: string } }
-                  disclaimer: { type: string }
+              schema: { $ref: "#/components/schemas/RwaFactsDocument" }
           headers:
             X-Facts-Hash:
               description: Anchor hash of the body (SPEC patch 023). Hash material v2 for rwa-recon-0.3 and later.
@@ -7189,6 +7128,10 @@ paths:
         are not accepted. An EOA with an EIP-7702 delegation can pay when its own
         key signs and the delegate contract accepts that signature.
       security: []
+      x-payment-info:
+        price: { mode: fixed, currency: USD, amount: "0.01" }
+        protocols:
+          - x402: {}
       parameters:
         - in: path
           name: address
@@ -7205,6 +7148,9 @@ paths:
       responses:
         "200":
           description: The reconstruction (same body as getRwaFacts). X-Payment-Status is `settled` (with PAYMENT-RESPONSE and optional X-Bazaar-Status), `already_settled` on a resend, or `unknown`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RwaFactsDocument" }
         "202":
           description: payment_unconfirmed. The payment may have moved and the chain cannot tell yet. Send the same signature again after `Retry-After`. Do not pay again.
         "400":
@@ -10744,6 +10690,10 @@ paths:
       tags: [Watchlist]
       summary: Buy 30 days of Pro with one USDC payment and no API key
       security: []
+      x-payment-info:
+        price: { mode: fixed, currency: USD, amount: "49" }
+        protocols:
+          - x402: {}
       description: |
         No API key. No `PAYMENT-SIGNATURE` returns 402. Terms are x402 v2,
         scheme `exact`, network `eip155:8453`, asset USDC
@@ -10896,6 +10846,10 @@ paths:
       tags: [Watchlist]
       summary: Buy 30 days of the seller plan for one proven host
       security: []
+      x-payment-info:
+        price: { mode: dynamic, currency: USD, min: "29", max: "299" }
+        protocols:
+          - x402: {}
       description: |
         No API key. vet402 sets the price for 30 days from Base USDC paid to
         the host in the last 30 days. Under 500 USD the amount is `29000000`.
@@ -11176,7 +11130,7 @@ components:
             last_price: 0.01 USDC
             last_paid_to: '0x2222222222222222222222222222222222222222'
             last_delivered_at: '2026-12-27T06:30:00.000Z'
-        already_paid: Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay
+        already_paid: 'Already paid this URL? Do not pay again on this answer. First POST that payment''s network and hash to https://vet402.com/api/v1/after-pay. No hash: https://vet402.com/docs/after-payment.md'
         how_to_read: "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. settled: the money moved. delivered: content also came back. A 202 counts in result_unseen. Empty pay_to_flags: no match on the sanctions lists vet402 reads. Empty same_host_listings: looked up when a URL has no listing."
         evidence_age:
           last_delivered_at: '2026-12-27T06:30:00.000Z'
@@ -11268,7 +11222,7 @@ components:
             last_price: 0.01 USDC
             last_paid_to: '0x2222222222222222222222222222222222222222'
             last_delivered_at: '2026-12-27T06:30:00.000Z'
-        already_paid: Already paid this URL? Do not pay again on this answer. First POST the network and transaction hash of that payment to https://vet402.com/api/v1/after-pay
+        already_paid: 'Already paid this URL? Do not pay again on this answer. First POST that payment''s network and hash to https://vet402.com/api/v1/after-pay. No hash: https://vet402.com/docs/after-payment.md'
         how_to_read: "l0: the 402, read without paying. l1: a purchase by vet402. l2: its response against the declared output. settled: the money moved. delivered: content also came back. A 202 counts in result_unseen. Empty pay_to_flags: no match on the sanctions lists vet402 reads. Empty same_host_listings: looked up when a URL has no listing."
         evidence_age:
           last_delivered_at: '2026-12-27T06:30:00.000Z'
@@ -12710,6 +12664,383 @@ components:
             inputShapeHash means the same request fits both listings. null when the listing
             declares no readable input or no query/body field.
 
+    FindDocument:
+      type: object
+      required:
+        - basis
+        - input
+        - query_terms
+        - alternatives
+        - rule
+        - method_url
+        - window_days
+        - rate_formula
+        - rules_version
+        - as_of
+        - license
+      properties:
+        basis: { type: string, enum: [url, q] }
+        input: { type: string }
+        query_terms:
+          type: array
+          items: { type: string }
+        searched_as:
+          type: array
+          items: { type: string }
+          description: Uses searched when q names them in other words. Email verification is read as email check.
+        searched_as_note: { type: string }
+        more_sellers_note: { type: string }
+        more_sellers_urls: { type: array, items: { type: string }, description: The next sellers without a verdict. }
+        more_sellers: { type: boolean, description: "More sellers passed." }
+        excluded_block:
+          type: integer
+          description: Listings left out for a BLOCK. Counts the candidates vet402 checked for this answer.
+        checked_not_shown:
+          type: object
+          description: Checked listings that did not fit the limit.
+          required: [allow, warn, no_verdict]
+          properties:
+            allow: { type: integer }
+            warn: { type: integer }
+            no_verdict: { type: integer }
+        words_not_used:
+          type: array
+          items: { type: string }
+          description: |
+            Words in q that no use was read from and no row has. They leave no seller out. match on a row lists the words it has.
+        query_terms_note: { type: string }
+        closest_jobs: { type: array, items: { type: string } }
+        untested:
+          type: array
+          items: { type: object }
+          description: Listings that fit q and show no paid test now.
+        untested_note: { type: string }
+        words_not_used_note: { type: string, description: Says that a seller below may not cover those words. }
+        how_to_use:
+          type: string
+          description: How to read call_with. It also names the fields to send to GET /api/v1/check. Present when alternatives has a row.
+        no_match:
+          type: object
+          description: Present when alternatives is empty.
+          required: [reason, message, closest_jobs]
+          properties:
+            reason:
+              type: string
+              enum: [no_use_read, no_delivered_seller, none_within_filters, blocked_by_check]
+              description: |
+                no_use_read: the job names no use vet402 knows. no_delivered_seller: the use was read and no
+                seller for it meets the delivered bar. none_within_filters: a price, asset, call or discovery
+                filter was sent and no row passed it. blocked_by_check: GET /api/v1/check answers BLOCK
+                for each seller found.
+            message: { type: string }
+            closest_jobs:
+              type: array
+              items: { type: string }
+              description: Uses that share a word with the job. Try one of them as q.
+        known_jobs:
+          type: array
+          items: { type: string }
+          description: |
+            Uses a job can name. Present only when query_terms is empty.
+        alternatives:
+          type: array
+          items:
+            type: object
+            required:
+              - url
+              - text_source
+              - delivered_30d
+              - paid_attempts_30d
+              - record_url
+              - rank
+              - next
+              - call_with
+            properties:
+              url: { type: string, format: uri }
+              seller_description: { type: string, nullable: true }
+              text_source: { type: string, enum: [seller] }
+              price_usd:
+                type: number
+                nullable: true
+                description: Listed price in USD. With pay_network, the price on that chain. null when vet402 cannot read the asset as dollars.
+              price_note: { type: string }
+              network: { type: string, nullable: true }
+              delivered_on_pay_network_30d: { type: integer, description: "Delivered paid tests on the chain in pay_network. Present with pay_network." }
+              delivered_30d: { type: integer, description: "Delivered paid tests on every chain." }
+              delivered_by_network:
+                type: object
+                additionalProperties: { type: integer }
+                description: delivered_30d per chain, as CAIP-2 ids. Left out when it could not be read.
+              paid_attempts_30d: { type: integer }
+              result_unseen_30d: { type: integer, description: "Settled paid requests whose result vet402 did not see. They answered 202 Accepted or gave no HTTP answer. Out of the delivered-rate denominator since rate_formula v1.1-wilson95." }
+              delivered_rate: { type: string }
+              delivered_rate_pct: { type: number, nullable: true, description: "delivered_30d over paid_attempts_30d minus result_unseen_30d, in percent with one decimal." }
+              last_paid_test_at: { type: string, format: date-time, nullable: true }
+              last_delivered_at: { type: string, format: date-time, description: "The newest delivered paid test. Left out when it could not be read." }
+              last_delivered_network: { type: string }
+              record_url: { type: string, format: uri }
+              check:
+                type: object
+                description: The GET /api/v1/check answer for this row. It is the one for this url, call_with.method and network, and the same decision code runs in both. On WARN, hold the payment and ask a person. Rows with WARN come after rows with ALLOW. With pay_network, rows that delivered on that network come first. checked_at is up to 5 minutes before as_of.
+                required: [recommendation, reason_codes, checked_at]
+                properties:
+                  recommendation: { type: string, nullable: true, enum: [ALLOW, WARN] }
+                  newest_delivery_network: { type: string, nullable: true }
+                  reason_codes:
+                    type: array
+                    items: { type: string }
+                  checked_at: { type: string, format: date-time, nullable: true }
+              others_30d:
+                type: object
+                description: Payments to this one listing from other wallets. vet402, measuring services and wallets tied to the seller are left out. Some chains are not indexed, so 0 is no proof of no buyers. Not on GET /api/v1/paid/find.
+                required: [payments, wallets]
+                properties:
+                  payments: { type: integer }
+                  wallets: { type: integer }
+              match: { type: array, items: { type: string }, description: "Words of q in the URL path or description of this row. not_matched has words of q that are in neither. url_adds has words the URL joins to a word of your job, such as leetspeak in leetspeak-translator. Not on GET /api/v1/paid/find." }
+              match_note: { type: string }
+              not_matched: { type: array, items: { type: string } }
+              url_adds: { type: array, items: { type: string } }
+              rank: { type: integer, description: "Call order, starting at 1." }
+              next: { type: integer, nullable: true, description: "The rank to call when this seller does not deliver. Null on the last." }
+              call_with: { $ref: "#/components/schemas/CallWith" }
+              wilson_lower_bound:
+                type: number
+                description: Present on each alternative when the Protect ranking filters are on (off by default), including plain find with no discovery filter.
+              protect_adjusted_lower_bound:
+                type: number
+                description: Present with wilson_lower_bound when the Protect ranking filters are on (off by default), including plain find with no discovery filter.
+              protect_supported:
+                type: boolean
+                description: Whether the listing host and pay_to match the signed Protect registry.
+              capability_tags:
+                nullable: true
+                type: array
+                items: { type: string }
+                description: Operator-assigned capability tags for the listing. Null when the Protect ranking filters are on and the tag table cannot be read. An empty array means the listing has no registered tags.
+              capability_tags_reason:
+                type: string
+                enum: [capability_tags_unavailable]
+                description: Present with a null capability_tags value when the tag table cannot be read.
+              pay_with:
+                type: object
+                description: Present with pay_network.
+                required: [accept, verdict, paid_attempts_on_asset_30d, delivered_on_asset_30d, last_delivered_on_asset_at, last_delivered_on_asset_tx_url]
+                properties:
+                  accept:
+                    type: object
+                    description: The first matching entry of the listing's 402 accepts. It names that chain and that asset, as the seller published it. amount is in the base units of the asset.
+                    required: [network, asset, amount, pay_to, scheme]
+                    properties:
+                      network: { type: string }
+                      asset: { type: string }
+                      amount: { type: string, nullable: true }
+                      pay_to: { type: string, nullable: true }
+                      scheme: { type: string, nullable: true }
+                  verdict:
+                    type: string
+                    enum: [delivered_with_this_asset, paid_with_this_asset_not_delivered, delivered_with_other_payment_only]
+                  paid_attempts_on_asset_30d: { type: integer }
+                  delivered_on_asset_30d: { type: integer }
+                  last_delivered_on_asset_at: { type: string, format: date-time, nullable: true }
+                  last_delivered_on_asset_tx_url: { type: string, format: uri, nullable: true }
+        rule:
+          type: string
+          description: How rows are chosen and ordered. One sentence. With explain=1, the full rule.
+        rule_url: { type: string, format: uri, description: The page with the full rule. }
+        method_url: { type: string, format: uri }
+        window_days: { type: integer }
+        rate_formula:
+          type: string
+          description: "Wilson 95% lower-bound formula version. v1.1-wilson95 (since rules 2026-12-08.1) uses paid_attempts_30d minus result_unseen_30d as the denominator. v1.0-wilson95 used paid_attempts_30d."
+        rules_version:
+          type: string
+          description: "Decision rules version for the ranking cutoff."
+        as_of: { type: string, format: date-time }
+        license: { type: string }
+        limit: { type: integer, minimum: 1, maximum: 10, description: The limit applied. Present only when limit was sent. }
+        fewer_than_limit: { type: string, description: Why fewer rows than limit came back. }
+        pay_with:
+          type: object
+          description: Present with pay_network. Listings that fit the job and meet the delivered bar. payable accept that asset on that chain, and not_payable do not.
+          required: [network, asset, symbol, payable, not_payable, rule]
+          properties:
+            network: { type: string }
+            asset: { type: string }
+            symbol: { type: string, nullable: true }
+            payable: { type: integer }
+            not_payable: { type: integer }
+            rule: { type: string }
+            price_note: { type: string }
+        call:
+          type: string
+          enum: [plain_get]
+          description: Echoed when call=plain_get was sent.
+        max_usd:
+          type: string
+          description: Echoed max_usd from the request.
+        left_out:
+          type: object
+          description: Counts per reason for listings that fit the job, meet the delivered bar and accept the named asset, but have no row left after call=plain_get and max_usd. Omitted when max_usd is not sent. All zero on an early empty response.
+          required: [not_get, input_required, unknown, bad_amount, over_max]
+          properties:
+            not_get: { type: integer }
+            input_required: { type: integer }
+            unknown: { type: integer }
+            bad_amount: { type: integer }
+            over_max: { type: integer }
+        kept: { type: integer, description: Listings left after call and max_usd. Present with left_out. Not on GET /api/v1/paid/find. }
+    RwaFactsDocument:
+      type: object
+      required: [address, chain_id, as_of, method_version, r1_status, scope, tokens, events_summary, realized_usd, realized_status, gaps, disclaimer]
+      properties:
+        address: { type: string, description: EIP-55 }
+        chain_id: { type: integer, enum: [4663] }
+        as_of: { type: string, format: date-time }
+        as_of_block: { type: integer }
+        method_version: { type: string, example: rwa-recon-0.3 }
+        identity_binding: { type: string, enum: [unknown, declared, bound] }
+        r0: { type: string, enum: [present] }
+        r1_status: { type: string, enum: [reconstructed, partial, unverified] }
+        r2: { type: string, enum: [no_declaration] }
+        tokens:
+          type: array
+          items:
+            type: object
+            properties:
+              symbol: { type: string }
+              name: { type: string }
+              token: { type: string }
+              canonical: { type: boolean }
+              raw: { type: string, description: uint256 as a decimal string }
+              shares_ui: { type: string, description: "raw × uiMultiplier / 1e18, 8 decimals" }
+              usd: { type: string, nullable: true, description: null while the feed is stale or when the token has no feed }
+              usd_reason: { type: string, nullable: true, enum: [feed_stale, no_feed] }
+              feed: { type: string, nullable: true }
+              feed_answer: { type: string, nullable: true }
+              feed_updated_at: { type: string, format: date-time, nullable: true }
+              stale: { type: boolean, nullable: true }
+              stale_reasons: { type: array, items: { type: string, enum: [age, paused] } }
+              weekend: { type: boolean }
+              replayed_raw: { type: string, description: What replaying this token's classified events leaves the address holding }
+              realized_usd: { type: string, nullable: true }
+              realized_status: { type: string, enum: [complete, partial, none] }
+              events_summary: { type: object }
+              corporate_actions:
+                type: array
+                description: |
+                  SPEC patch 022. Every UIMultiplierUpdated of this token from genesis to
+                  `as_of_block`, oldest first. Absent when the read failed (gap
+                  `corporate_actions_not_read`). Realized PnL is on raw amounts, so it does not move.
+                items:
+                  type: object
+                  properties:
+                    block: { type: integer }
+                    time: { type: string, format: date-time }
+                    effective_at: { type: string, format: date-time }
+                    tx: { type: string }
+                    multiplier_before: { type: string, description: "uiMultiplier, 18 decimals, integer string" }
+                    multiplier_after: { type: string }
+                    ratio: { type: string, description: "multiplier_after / multiplier_before, a number and never a label" }
+                    held: { type: boolean, nullable: true, description: the wallet held the token right after the update; null when its history was not walked }
+                    wallet_raw_at: { type: string, nullable: true }
+                    wallet_shares_before: { type: string, nullable: true }
+                    wallet_shares_after: { type: string, nullable: true }
+        events_summary:
+          type: object
+          properties:
+            transfer: { type: integer }
+            univ3: { type: integer }
+            univ4: { type: integer }
+            other_unparsed: { type: integer }
+        scope:
+          type: object
+          properties:
+            registry_taken_at: { type: string, format: date-time }
+            registry_tokens: { type: integer, example: 195 }
+            registry_source: { type: string }
+            scanned: { type: array, items: { type: string }, description: tokens whose own transfer history was walked }
+            history_not_walked: { type: array, items: { type: string }, description: tokens seen only inside walked transactions (gap history_not_walked) }
+            rule: { type: string }
+        realized_usd: { type: string, nullable: true, description: Sum over tokens of FIFO realized; null when no sale could be priced against a known cost }
+        realized_status: { type: string, enum: [complete, partial, none] }
+        unrealized_usd: { type: string, nullable: true, description: USD mark of everything held; null unless every held token has a fresh feed }
+        mdd_usd: { type: string, nullable: true }
+        gaps:
+          type: array
+          items:
+            type: string
+            enum:
+              - alchemy_unavailable
+              - balance_mismatch
+              - corporate_actions_not_read
+              - exited_positions_not_scanned
+              - feed_stale
+              - history_not_walked
+              - incomplete_history
+              - mdd_pending
+              - multiplier_history_mismatch
+              - no_feed
+              - other_unparsed
+              - unknown_cost_lots
+        lookalikes:
+          type: array
+          description: SPEC patch 021. Tokens that copy a Stock Token or USDG, met in the wallet's transfers. Never counted.
+          items:
+            type: object
+            properties:
+              token: { type: string, description: EIP-55 }
+              symbol_raw: { type: string, description: "on-chain symbol, non-ASCII shown as ⟨U+XXXX⟩" }
+              name_raw: { type: string }
+              imitates: { type: string, nullable: true, description: the canonical ticker or USDG it copies }
+              reasons:
+                type: array
+                items:
+                  type: string
+                  enum:
+                    - symbol_copies_stock_token
+                    - symbol_disguises_stock_token
+                    - name_copies_stock_token
+                    - name_claims_robinhood_stock_token
+                    - imitates_usdg
+                    - hidden_characters
+                    - confusable_characters
+                    - code_hash_differs
+                    - reference_code_not_listed
+                    - mimics_counterparty
+                    - not_canonical_address
+              needs_review: { type: boolean, description: "Stock Token proxy code outside Robinhood's list, left for a human" }
+              direction: { type: string, enum: [received, sent] }
+              counterparty: { type: string }
+              mimics: { type: string, nullable: true }
+              first_seen_block: { type: integer }
+              tx: { type: string }
+              amount_raw: { type: string }
+              transfers_seen: { type: integer }
+              counted: { type: boolean, enum: [false] }
+              found_by: { type: string, enum: [alchemy, receipts, recent_logs, fixture] }
+        lookalikes_scope:
+          type: object
+          properties:
+            complete: { type: boolean, description: true only when every ERC-20 transfer to and from the wallet up to as_of_block was read }
+            searched:
+              type: array
+              items:
+                type: object
+                properties:
+                  source: { type: string, enum: [alchemy, receipts, recent_logs, fixture] }
+                  from_block: { type: integer, nullable: true }
+                  to_block: { type: integer, nullable: true }
+                  detail: { type: string }
+            not_scanned: { type: array, items: { type: string } }
+            tokens_judged: { type: integer }
+            tokens_not_judged: { type: integer }
+        evidence:
+          type: object
+          properties:
+            txs: { type: array, items: { type: string } }
+            fixture_ids: { type: array, items: { type: string } }
+        disclaimer: { type: string }
     CheckSellerDocument:
       type: object
       description: >-
@@ -13120,12 +13451,12 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-30.2. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-31.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
         it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).
-      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_example_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, network_not_delivered, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
+      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_example_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, network_not_delivered, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, pay_to_on_public_sanctions_list, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
       x-vet402-patterns: ["^l0_unverified_[a-z0-9_]{1,40}$", "^(settlements|funder_index|erc8004)_unavailable$"]
 
     IgnoredQuery:
@@ -13247,7 +13578,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-30.2 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-31.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -13385,10 +13716,13 @@ components:
             and listing_recommendation keeps the verdict on the record. In a
             seller search the network you name is pay_network. A request
             that names no network, or that passes allow_without_l1=true, is
-            not changed this way. A failure where no money moved is at most
-            a WARN (l1_never_delivered when nothing was ever delivered).
-            When no result came back and it is not yet known whether money
-            moved (an empty 2xx with no settlement linked, a receipt still
+            not changed this way. Since rules 2026-12-31.1, when
+            pay_to_flags is not empty, recommendation is BLOCK with
+            pay_to_on_public_sanctions_list. Delivery counts and the other
+            reason_codes stay. A failure where no money moved is at most a
+            WARN (l1_never_delivered when nothing was ever delivered). When
+            no result came back and it is not yet known whether money moved
+            (an empty 2xx with no settlement linked, a receipt still
             awaiting on-chain verification, or a signed attempt that failed
             less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes
             it a WARN, never an ALLOW, until it settles. l1_latest_failed
@@ -14922,6 +15256,7 @@ components:
             - invalid_purchase_id
             - not_enabled
             - not_covered
+            - not_signed
             - not_sealed_yet
             - proof_unavailable
             - feed_unavailable
