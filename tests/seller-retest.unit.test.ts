@@ -3,6 +3,27 @@
 // ============================================================
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { SellerRetestRequest } from "@/lib/observatory/seller-retest-requests";
+
+function retestRow(catalog: readonly SellerRetestRequest[], id: string): SellerRetestRequest {
+  const row = catalog.find((r) => r.id === id);
+  assert.ok(row, id);
+  return row;
+}
+
+function retestRowsFrom(catalog: readonly SellerRetestRequest[], startId: string, count: number): SellerRetestRequest[] {
+  const i = catalog.findIndex((r) => r.id === startId);
+  assert.ok(i >= 0, startId);
+  const rows = catalog.slice(i, i + count);
+  assert.equal(rows.length, count, startId);
+  return rows;
+}
+
+function assertRetestNext(catalog: readonly SellerRetestRequest[], id: string, nextId: string): void {
+  const i = catalog.findIndex((r) => r.id === id);
+  assert.ok(i >= 0, id);
+  assert.equal(catalog[i + 1]?.id, nextId);
+}
 
 test("validateSellerRequest402: payTo / network / cap", async () => {
   const { validateSellerRequest402 } = await import("@/lib/observatory/seller-retest");
@@ -769,7 +790,9 @@ test("Lone Star Oracle re-measure (2026-12-20): 8 one-time Base rebuys with the 
       r.id.startsWith("hurdlerz-") ||
       r.id.startsWith("bazaar-rank-") ||
       r.id.startsWith("turnstitch-") ||
-      r.id.startsWith("variant-tally-"),
+      r.id.startsWith("variant-tally-") ||
+      r.id.startsWith("packlens-") ||
+      r.id.startsWith("rowlens-"),
   ).length;
   assert.equal(lsoLast, SELLER_RETEST_REQUESTS.length - 1 - tailDec20SellerBlocks);
   assert.equal(SELLER_RETEST_REQUESTS[lsoLast + 1]?.id, "zaptoll-2026-12-20-token-verdict");
@@ -1037,14 +1060,17 @@ test("RelayRace re-measure (2026-12-20): 4 one-time Base POST rebuys with manife
     assert.deepEqual(sellerRequestAccepts([accept], gate), [accept], req.id);
   }
   assert.equal(total, 8_000n);
-  const rrFirst = SELLER_RETEST_REQUESTS.findIndex((r) => r.id === "relayrace-2026-12-20-crypto-price");
-  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(rrFirst, rrFirst + 4).map((r) => r.id), rows.map((r) => r.id));
-  assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 4]?.id, "scriptmasterlabs-2026-12-21-delivery-check-kit");
-  assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 5]?.id, "cartcheck-2026-12-14-cases");
-  assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 6]?.id, "cartcheck-2026-12-22-cases-r2");
-  assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 7]?.id, "agentguard-2026-12-21-celo-market-brief");
-  assert.equal(SELLER_RETEST_REQUESTS[rrFirst + 10]?.id, "zaptoll-2026-12-24-crypto-quote-a");
-  assert.equal(rrFirst + 55, SELLER_RETEST_REQUESTS.length - 1);
+  assert.deepEqual(
+    retestRowsFrom(SELLER_RETEST_REQUESTS, "relayrace-2026-12-20-crypto-price", 4).map((r) => r.id),
+    rows.map((r) => r.id),
+  );
+  assertRetestNext(SELLER_RETEST_REQUESTS, "relayrace-2026-12-20-geo-distance", "scriptmasterlabs-2026-12-21-delivery-check-kit");
+  assertRetestNext(SELLER_RETEST_REQUESTS, "scriptmasterlabs-2026-12-21-delivery-check-kit", "cartcheck-2026-12-14-cases");
+  assertRetestNext(SELLER_RETEST_REQUESTS, "cartcheck-2026-12-14-cases", "cartcheck-2026-12-22-cases-r2");
+  assertRetestNext(SELLER_RETEST_REQUESTS, "cartcheck-2026-12-22-cases-r2", "agentguard-2026-12-21-celo-market-brief");
+  assertRetestNext(SELLER_RETEST_REQUESTS, "agentguard-2026-12-21-celo-market-brief", "usebuy-2026-12-21-youtube-videos-search");
+  assertRetestNext(SELLER_RETEST_REQUESTS, "usebuy-2026-12-21-youtube-videos-search", "landingen24h-2026-12-21-celo-ar-dolar-casa-all");
+  assertRetestNext(SELLER_RETEST_REQUESTS, "landingen24h-2026-12-21-celo-ar-dolar-casa-all", "zaptoll-2026-12-24-crypto-quote-a");
 });
 
 const CELO_RETEST_1221 = [
@@ -1138,6 +1164,18 @@ test("Celo retest 2026-12-21: three vet402 rows sit after seller applications an
       "turnstitch-2026-12-30-joint-days",
       "hurdlerz-2026-12-30-schedule",
       "variant-tally-2026-12-30-catalog-tests",
+      "packlens-2026-12-30-withdrawals",
+      "packlens-2026-12-30-fee-bands",
+      "rowlens-2026-12-30-settlement-csv",
+      "hurdlerz-2026-12-31-split",
+      "bazaar-rank-2026-12-30-weather-api",
+      "bazaar-rank-2026-12-30-latest-block",
+      "bazaar-rank-2026-12-30-random-number",
+      "bazaar-rank-2026-12-30-exchange-rates",
+      "bazaar-rank-2026-12-30-read-web-page",
+      "bazaar-rank-2026-12-30-time-r2",
+      "bazaar-rank-2026-12-30-uuid-generator",
+      "bazaar-rank-2026-12-30-current-weather",
     ],
   );
   for (const c of CELO_RETEST_1221) {
@@ -1335,10 +1373,7 @@ test("approved re-measure 2026-12-24: ZapToll triple plus A-Identity Celo POST a
     assert.ok(row, id);
     return row!;
   });
-  assert.deepEqual(
-    SELLER_RETEST_REQUESTS.slice(-46, -40).map((r) => r.id),
-    [...ids],
-  );
+  assert.deepEqual(retestRowsFrom(SELLER_RETEST_REQUESTS, ids[0]!, ids.length).map((r) => r.id), [...ids]);
   const cryptoUrl = "https://zaptoll.com/x402/crypto-quote?symbols=BTC%2CETH%2CSOL";
   assert.equal(rows[0]!.url, cryptoUrl);
   assert.equal(rows[2]!.url, cryptoUrl);
@@ -1437,7 +1472,10 @@ test("seller requests 2026-12-23: RowMeridian and Manyshore, one Base GET each, 
       extra: { name: "USD Coin", version: "2", assetTransferMethod: "eip3009" },
     },
   ];
-  assert.deepEqual(SELLER_RETEST_REQUESTS.slice(-40, -38).map((r) => r.id), expected.map((e) => e.id));
+  assert.deepEqual(
+    retestRowsFrom(SELLER_RETEST_REQUESTS, expected[0]!.id, expected.length).map((r) => r.id),
+    expected.map((e) => e.id),
+  );
 
   let total = 0n;
   for (const e of expected) {
@@ -1481,8 +1519,7 @@ test("seller request 2026-12-24: Agenda Output Verification, one Base POST, 0.01
   const { BASE_CAIP2, BASE_USDC, parseChallenge } = await import("@/lib/observatory/x402-payer");
   const { isAddress } = await import("viem");
 
-  const req = SELLER_RETEST_REQUESTS.at(-38)!;
-  assert.equal(req.id, "agenda-2026-12-24-output-verification");
+  const req = retestRow(SELLER_RETEST_REQUESTS, "agenda-2026-12-24-output-verification");
   assert.equal(req.url, "https://output-verification.agendamcp.dpdns.org/v1/agent-output/verification");
   assert.equal(new URL(req.url).hostname, req.sellerDomain);
   assert.equal(req.method, "POST");
@@ -1518,9 +1555,8 @@ test("seller request 2026-12-24: Agenda Output Verification, one Base POST, 0.01
 
 test("seller request 2026-12-25: Agenda Output Verification again, the same purchase once after the seller's fix", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  const first = SELLER_RETEST_REQUESTS.at(-38)!;
-  const again = SELLER_RETEST_REQUESTS.at(-37)!;
-  assert.equal(first.id, "agenda-2026-12-24-output-verification");
+  const first = retestRow(SELLER_RETEST_REQUESTS, "agenda-2026-12-24-output-verification");
+  const again = retestRow(SELLER_RETEST_REQUESTS, "agenda-2026-12-25-output-verification-r2");
   assert.deepEqual(again, {
     ...first,
     id: "agenda-2026-12-25-output-verification-r2",
@@ -1532,7 +1568,7 @@ test("seller request 2026-12-25: Agenda Output Verification again, the same purc
 
 test("retest list: the two StableDomains requests keep the seller's own query", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  const [drops, valuation] = SELLER_RETEST_REQUESTS.slice(-36, -34);
+  const [drops, valuation] = retestRowsFrom(SELLER_RETEST_REQUESTS, "stabledomains-2026-12-25-drops-full", 2);
   const common = {
     requestedOn: "2026-12-25",
     sellerDomain: "stabledomains.net",
@@ -1559,13 +1595,16 @@ test("retest list: the two StableDomains requests keep the seller's own query", 
 test("retest list: the third Agenda row is the second row with a new id", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const second = SELLER_RETEST_REQUESTS.find((r) => r.id === "agenda-2026-12-25-output-verification-r2")!;
-  assert.deepEqual(SELLER_RETEST_REQUESTS.at(-34), { ...second, id: "agenda-2026-12-25-output-verification-r3" });
+  assert.deepEqual(retestRow(SELLER_RETEST_REQUESTS, "agenda-2026-12-25-output-verification-r3"), {
+    ...second,
+    id: "agenda-2026-12-25-output-verification-r3",
+  });
 });
 
 test("Legible Check の 2 行は交換の申し出で、Celo・0.02 USDC・書いた URL のまま 1 回ずつ（2026-12-26 承認の計 0.04）", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const rows = SELLER_RETEST_REQUESTS.filter((r) => r.requestedBy === "exchange");
-  assert.deepEqual(rows, SELLER_RETEST_REQUESTS.slice(-33, -31));
+  assert.deepEqual(rows, retestRowsFrom(SELLER_RETEST_REQUESTS, "exchange-2026-12-26-legible-check-seller-history", 2));
   assert.deepEqual(
     rows.map((r) => ({ url: r.url, method: r.method, network: r.network, payTo: r.payTo, amountUnits: r.amountUnits, sendDeclaredQuery: r.sendDeclaredQuery })),
     [
@@ -1585,7 +1624,7 @@ test("Legible Check の 2 行は交換の申し出で、Celo・0.02 USDC・書�
 
 test("402.com.tr の測り直しは、申し込みの例に出た口を Base で1回・0.002 USDC", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  assert.deepEqual(SELLER_RETEST_REQUESTS.at(-31), {
+  assert.deepEqual(retestRow(SELLER_RETEST_REQUESTS, "402comtr-2026-12-25-base-block"), {
     id: "402comtr-2026-12-25-base-block",
     requestedOn: "2026-12-25",
     sellerDomain: "402.com.tr",
@@ -1600,7 +1639,7 @@ test("402.com.tr の測り直しは、申し込みの例に出た口を Base で
 
 test("測り直し 2026-12-26: Tideglass と Routebench を Base で1回ずつ・計 0.04 USDC・申し込みの URL と本文のまま", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  const rows = SELLER_RETEST_REQUESTS.slice(-30, -28);
+  const rows = retestRowsFrom(SELLER_RETEST_REQUESTS, "tideglass-2026-12-26-batch-audit", 2);
   const common = { requestedOn: "2026-12-26", network: "eip155:8453", expiresOn: "2027-01-26" };
   assert.deepEqual(rows, [
     {
@@ -1632,7 +1671,7 @@ test("測り直し 2026-12-26: Tideglass と Routebench を Base で1回ずつ�
 
 test("測り直し 2026-12-27: Tensorust を Base で1回・0.05 USDC・申し込みの URL のまま（引数なし）", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  assert.deepEqual(SELLER_RETEST_REQUESTS.at(-28), {
+  assert.deepEqual(retestRow(SELLER_RETEST_REQUESTS, "tensorust-2026-12-27-rate-move"), {
     id: "tensorust-2026-12-27-rate-move",
     requestedOn: "2026-12-27",
     sellerDomain: "prices.tensorust.com",
@@ -1649,7 +1688,7 @@ test("測り直し 2026-12-27: Tensorust を Base で1回・0.05 USDC・申し�
 
 test("測り直し 2026-12-28: Tensorust をもう1回と ReceiptScope を1回・合計 0.06 USDC・申し込みの URL のまま", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
-  const rows = SELLER_RETEST_REQUESTS.slice(-27, -25);
+  const rows = retestRowsFrom(SELLER_RETEST_REQUESTS, "tensorust-2026-12-28-rate-move-r2", 2);
   const common = {
     requestedOn: "2026-12-28",
     method: "GET",
@@ -1682,7 +1721,7 @@ test("測り直し 2026-12-28: Tensorust をもう1回と ReceiptScope を1回�
 test("Celo 2026-12-30: four purchases vet402 chose, one each, 0.1115 USDC in total", async () => {
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const { isAddress } = await import("viem");
-  const rows = SELLER_RETEST_REQUESTS.slice(-25, -21);
+  const rows = retestRowsFrom(SELLER_RETEST_REQUESTS, "anon-2026-12-30-celo-index-report", 4);
   const common = { requestedBy: "vet402", requestedOn: "2026-12-30", network: "eip155:42220", expiresOn: "2027-01-06" };
   const get = { ...common, method: "GET", sendDeclaredQuery: false };
   assert.deepEqual(rows, [
@@ -1732,7 +1771,7 @@ test("測り直し 2026-12-29: Hurdlerz を1本と x402-bazaar-rank を12本・B
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
   const { isAddress } = await import("viem");
-  const rows = SELLER_RETEST_REQUESTS.slice(-21, -8);
+  const rows = retestRowsFrom(SELLER_RETEST_REQUESTS, "hurdlerz-2026-12-29-route", 13);
   const common = { requestedOn: "2026-12-29", method: "GET", network: "eip155:8453", expiresOn: "2027-01-29" };
   const host = "x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev";
   const rank = (id: string, path: string, amountUnits: string) => ({
@@ -1781,7 +1820,7 @@ test("Celo 2026-12-30: four listings that a Celo search returns, one purchase ea
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
   const { isAddress } = await import("viem");
-  const rows = SELLER_RETEST_REQUESTS.slice(-8, -4);
+  const rows = retestRowsFrom(SELLER_RETEST_REQUESTS, "webintel-2026-12-30-celo-reuters", 4);
   const row = (id: string, host: string, path: string, payTo: string, amountUnits: string) => ({
     id,
     requestedBy: "vet402",
@@ -1812,7 +1851,7 @@ test("Hurdlerz 2026-12-30: the same purchase once more after the seller's fix", 
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
   const first = SELLER_RETEST_REQUESTS.find((r) => r.id === "hurdlerz-2026-12-29-route")!;
-  const again = SELLER_RETEST_REQUESTS.at(-4)!;
+  const again = retestRow(SELLER_RETEST_REQUESTS, "hurdlerz-2026-12-30-route-r2");
   assert.deepEqual(again, { ...first, id: "hurdlerz-2026-12-30-route-r2", requestedOn: "2026-12-30", expiresOn: "2027-01-30" });
   assert.deepEqual(sellerRequestGateOf(again), { ...sellerRequestGateOf(first), id: "hurdlerz-2026-12-30-route-r2" });
 });
@@ -1821,7 +1860,7 @@ test("seller requests 2026-12-30: Turnstitch, Hurdlerz Schedule and Variant Tall
   const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
   const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
   const { isAddress } = await import("viem");
-  const rows = SELLER_RETEST_REQUESTS.slice(-3);
+  const rows = retestRowsFrom(SELLER_RETEST_REQUESTS, "turnstitch-2026-12-30-joint-days", 3);
   const row = (id: string, host: string, path: string, payTo: string, amountUnits: string) => ({
     id,
     requestedOn: "2026-12-30",
@@ -1845,4 +1884,101 @@ test("seller requests 2026-12-30: Turnstitch, Hurdlerz Schedule and Variant Tall
     assert.equal(sellerRequestGateOf(r).requestedBy, "seller");
   }
   assert.equal(rows.reduce((n, r) => n + sellerRequestGateOf(r).maxAmountUnits, 0n), 70_000n);
+  assertRetestNext(SELLER_RETEST_REQUESTS, "variant-tally-2026-12-30-catalog-tests", "packlens-2026-12-30-withdrawals");
+});
+
+test("seller requests retest-0101: twelve new Base rows (penny-evidence omitted), 0.128 USDC total", async () => {
+  const { SELLER_RETEST_REQUESTS } = await import("@/lib/observatory/seller-retest-requests");
+  const { sellerRequestGateOf } = await import("@/lib/observatory/seller-retest");
+  const { isAddress, getAddress } = await import("viem");
+  const host = "x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev";
+  const bazaarPayTo = "0xECa891e34b3E5873181Fb779672564E198C55354";
+  const packPayTo = "0x43D35C7F43aEB76bAD3B39cE556B0a9C724c33Ca";
+  const expected: SellerRetestRequest[] = [
+    {
+      id: "packlens-2026-12-30-withdrawals",
+      requestedOn: "2026-12-30",
+      sellerDomain: "packlens-swarm.run402.com",
+      url: "https://packlens-swarm.run402.com/v1/withdrawals",
+      method: "GET",
+      network: "eip155:8453",
+      payTo: packPayTo,
+      expiresOn: "2027-01-30",
+      amountUnits: "50000",
+      sendDeclaredQuery: false,
+    },
+    {
+      id: "packlens-2026-12-30-fee-bands",
+      requestedOn: "2026-12-30",
+      sellerDomain: "packlens-swarm.run402.com",
+      url: "https://packlens-swarm.run402.com/v1/fee-bands",
+      method: "GET",
+      network: "eip155:8453",
+      payTo: packPayTo,
+      expiresOn: "2027-01-30",
+      amountUnits: "10000",
+      sendDeclaredQuery: false,
+    },
+    {
+      id: "rowlens-2026-12-30-settlement-csv",
+      requestedOn: "2026-12-30",
+      sellerDomain: "rowlens-fixtures.worker.beacon.host",
+      url: "https://rowlens-fixtures.worker.beacon.host/v1/settlement-csv",
+      method: "GET",
+      network: "eip155:8453",
+      payTo: "0xE9Ebbb1d6F569C91d61B5B5a1C4c7eDC5B826C96",
+      expiresOn: "2027-01-30",
+      amountUnits: "10000",
+      sendDeclaredQuery: false,
+    },
+    {
+      id: "hurdlerz-2026-12-31-split",
+      requestedOn: "2026-12-31",
+      sellerDomain: "hurdlerz-route.worker.beacon.host",
+      url: "https://hurdlerz-route.worker.beacon.host/v1/split",
+      method: "GET",
+      network: "eip155:8453",
+      payTo: "0xeA7b6D643Fd3F7883936076F99938e23AC0406F6",
+      expiresOn: "2027-01-31",
+      amountUnits: "50000",
+      sendDeclaredQuery: false,
+    },
+    ...[
+      ["weather-api", "/weather-api"],
+      ["latest-block", "/latest-block"],
+      ["random-number", "/random-number"],
+      ["exchange-rates", "/exchange-rates"],
+      ["read-web-page", "/read-web-page"],
+      ["time-r2", "/time"],
+      ["uuid-generator", "/uuid-generator"],
+      ["current-weather", "/current-weather"],
+    ].map(([suffix, path]) => ({
+      id: `bazaar-rank-2026-12-30-${suffix}`,
+      requestedOn: "2026-12-30",
+      sellerDomain: host,
+      url: `https://${host}${path}`,
+      method: "GET" as const,
+      network: "eip155:8453",
+      payTo: bazaarPayTo,
+      expiresOn: "2027-01-30",
+      amountUnits: "1000",
+    })),
+  ];
+  const ids = expected.map((r) => r.id);
+  assert.deepEqual(retestRowsFrom(SELLER_RETEST_REQUESTS, ids[0]!, ids.length).map((r) => r.id), ids);
+  for (let i = 0; i < expected.length; i++) {
+    assert.deepEqual(retestRow(SELLER_RETEST_REQUESTS, expected[i]!.id), expected[i]);
+  }
+  const rows = ids.map((id) => retestRow(SELLER_RETEST_REQUESTS, id));
+  for (const r of rows) {
+    assert.equal(new URL(r.url).hostname, r.sellerDomain, r.id);
+    assert.ok(isAddress(r.payTo), r.id);
+    assert.equal(r.payTo, getAddress(r.payTo), r.id);
+    assert.equal(sellerRequestGateOf(r).requestedBy, "seller");
+    if (r.id.startsWith("bazaar-rank-2026-12-30-")) {
+      assert.equal(r.sendDeclaredQuery, undefined, r.id);
+    }
+  }
+  assert.equal(rows.reduce((n, r) => n + BigInt(r.amountUnits!), 0n), 128_000n);
+  assertRetestNext(SELLER_RETEST_REQUESTS, "bazaar-rank-2026-12-30-uuid-generator", "bazaar-rank-2026-12-30-current-weather");
 });

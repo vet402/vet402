@@ -62,14 +62,30 @@ test("the 2026-12-29 and 2026-12-30 requests are shown as the sellers' own", () 
   assert.deepEqual(
     publicRetestRequestsForHost("hurdlerz-route.worker.beacon.host").map((r) => [r.id, r.requestedOn, r.displayUrl]),
     [
+      ["hurdlerz-2026-12-31-split", "2026-12-31", "https://hurdlerz-route.worker.beacon.host/v1/split"],
       ["hurdlerz-2026-12-30-route-r2", "2026-12-30", "https://hurdlerz-route.worker.beacon.host/v1/route"],
       ["hurdlerz-2026-12-30-schedule", "2026-12-30", "https://hurdlerz-route.worker.beacon.host/v1/schedule"],
       ["hurdlerz-2026-12-29-route", "2026-12-29", "https://hurdlerz-route.worker.beacon.host/v1/route"],
     ],
   );
   const rank = publicRetestRequestsForHost("x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev");
-  assert.equal(rank.length, 12);
-  assert.ok(rank.every((r) => r.requestedOn === "2026-12-29" && r.id.startsWith("bazaar-rank-2026-12-29-")));
+  assert.equal(rank.length, 20);
+  assert.equal(rank.filter((r) => r.id.startsWith("bazaar-rank-2026-12-29-")).length, 12);
+  const rankDec30 = rank.filter((r) => r.id.startsWith("bazaar-rank-2026-12-30-"));
+  assert.equal(rankDec30.length, 8);
+  assert.deepEqual(
+    rankDec30.map((r) => r.id),
+    [
+      "bazaar-rank-2026-12-30-current-weather",
+      "bazaar-rank-2026-12-30-exchange-rates",
+      "bazaar-rank-2026-12-30-latest-block",
+      "bazaar-rank-2026-12-30-random-number",
+      "bazaar-rank-2026-12-30-read-web-page",
+      "bazaar-rank-2026-12-30-time-r2",
+      "bazaar-rank-2026-12-30-uuid-generator",
+      "bazaar-rank-2026-12-30-weather-api",
+    ],
+  );
 });
 
 test("one-off purchases vet402 chose itself are not shown as seller requests", () => {
