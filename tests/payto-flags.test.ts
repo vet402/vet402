@@ -20,8 +20,10 @@ import {
 } from "@/lib/payto-flags/ofac-sdn";
 import { buildDecision, type DecisionResult, type DecisionSubject } from "@/lib/decision/decide";
 import type { SellerFacts } from "@/lib/decision/types";
+import { compareAccepts, presignRecommendation } from "@/lib/api/presign-handler";
 import { checkSeller, type McpDeps } from "@/lib/mcp/tools";
 import { checkSellerOutput } from "@/lib/mcp/schemas";
+import { payOrRefuse } from "../packages/sdk/dist/pay-or-refuse.js";
 
 const LISTED = "0x" + "ab".repeat(20);
 const CLEAN = "0x" + "cd".repeat(20);
@@ -142,6 +144,14 @@ test("buildDecision: role=payer carries pay_to_flags and BLOCK on a hit, clean l
   assert.deepEqual(clean.pay_to_flags, []);
   assert.equal(hit.recommendation, "BLOCK");
   assert.ok(hit.reason_codes.includes("pay_to_on_public_sanctions_list"));
+  assert.deepEqual(
+    hit.reason_codes.filter((c) => c !== "pay_to_on_public_sanctions_list"),
+    clean.reason_codes,
+  );
+  assert.equal((hit.facts as SellerFacts).l1.n_delivered, (clean.facts as SellerFacts).l1.n_delivered);
+  assert.equal((hit.facts as SellerFacts).l1.n_attempts, (clean.facts as SellerFacts).l1.n_attempts);
+  assert.ok(hit.pay_to_flags.length >= 1);
+  assert.deepEqual(clean.pay_to_flags, []);
   assert.equal(clean.recommendation, "ALLOW");
   assert.ok(!clean.reason_codes.includes("pay_to_on_public_sanctions_list"));
   assert.equal(hit.degraded, clean.degraded);
@@ -186,6 +196,92 @@ test("check_x402_seller (GET /api/v1/check): copies pay_to_flags and passes the 
   const notFound = await checkSeller(deps(null), { url: "https://unknown.example.org/x" });
   assert.deepEqual(notFound.pay_to_flags, []);
   checkSellerOutput.parse(notFound);
+});
+
+test("compareAccepts: uncatalogued URL still BLOCK when readable 402 payTo matches SDN", () => {
+  const listed = compareAccepts(
+    [{ scheme: "exact", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "1000", payTo: REAL_LISTED }],
+    null,
+    new Map(),
+    new Map(),
+  );
+  assert.equal(listed[0].recommendation, "BLOCK");
+  assert.equal(listed[0].terms_match, false);
+  assert.deepEqual(listed[0].reason_codes, ["resource_uncatalogued", "pay_to_on_public_sanctions_list"]);
+  const clean = compareAccepts(
+    [{ scheme: "exact", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "1000", payTo: CLEAN }],
+    null,
+    new Map(),
+    new Map(),
+  );
+  assert.equal(clean[0].recommendation, undefined);
+  assert.deepEqual(clean[0].reason_codes, ["resource_uncatalogued"]);
+  const unread = compareAccepts([{ scheme: "exact", network: "eip155:8453" }], null, new Map(), new Map());
+  assert.equal(unread[0].recommendation, undefined);
+  assert.deepEqual(unread[0].reason_codes, ["evidence_unavailable"]);
+});
+
+test("presignRecommendation elevates response recommendation when any accept is sanctioned", () => {
+  assert.equal(presignRecommendation([{ reason_codes: ["pay_to_on_public_sanctions_list"] }], "ALLOW"), "BLOCK");
+  assert.equal(presignRecommendation([{ reason_codes: [] }], "ALLOW"), "ALLOW");
+});
+
+test("payOrRefuse refuses when /decision is BLOCK for SDN-listed payTo (signer never called)", async () => {
+  const answer = payer(REAL_LISTED);
+  assert.equal(answer.recommendation, "BLOCK");
+  assert.equal(answer.reason_codes.includes("pay_to_on_public_sanctions_list"), true);
+  const payTo = answer.verified_terms!.pay_to;
+  const resource = subject.canonical_url;
+  const rid = "r".repeat(64);
+  const signs = { n: 0 };
+  const account = {
+    address: "0xDB62BD202914609830fA656F87996b91be3Aa673",
+    signTypedData: async () => {
+      signs.n++;
+      return "0x" + "ab".repeat(65);
+    },
+  };
+  const accept = {
+    scheme: "exact",
+    network: "eip155:8453",
+    amount: answer.verified_terms!.amount,
+    asset: answer.verified_terms!.asset,
+    payTo,
+  };
+  const b64 = (o: unknown) => btoa(JSON.stringify(o));
+  const fetchFn = (async (url: unknown) => {
+    const u = String(url);
+    if (u.includes("/resolve")) {
+      return { ok: true, status: 200, json: async () => ({ resource: { resource_id: rid } }), headers: new Map() };
+    }
+    if (u.includes("/decision")) {
+      const now = Date.now();
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ...answer,
+          subject: { type: "resource", id: rid },
+          scoredAt: new Date(now).toISOString(),
+          cacheExpiresAt: new Date(now + 300_000).toISOString(),
+        }),
+        headers: new Map(),
+      };
+    }
+    if (u.startsWith(resource)) {
+      return {
+        ok: false,
+        status: 402,
+        json: async () => ({}),
+        headers: new Map([["payment-required", b64({ x402Version: 2, accepts: [accept] })]]),
+      };
+    }
+    throw new Error(`unexpected: ${u}`);
+  }) as unknown as typeof fetch;
+  const paid = await payOrRefuse({ payee: payTo, resource, resourceId: rid, amountUsd: 0.01, fetch: fetchFn, account: account as never });
+  assert.equal(signs.n, 0);
+  assert.notEqual(paid.status, "paid");
+  assert.equal(paid.decision.reason_codes.includes("payee_recommendation_block"), true);
 });
 
 test("bundled snapshot: a real read of the OFAC SDN list", () => {

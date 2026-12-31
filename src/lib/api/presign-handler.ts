@@ -312,6 +312,17 @@ export function resourceUrlOf(challenge: Record<string, unknown>, callerUrl: str
   return { url: null, source: null };
 }
 
+/** accept のどれかに制裁の語があれば、掲載の recommendation を上書きする（SDK は応答の recommendation を見る）。 */
+export function presignRecommendation<T extends string | null | undefined>(
+  rows: readonly { reason_codes?: readonly string[] }[],
+  base: T,
+): T | "BLOCK" {
+  for (const a of rows) {
+    if ((a.reason_codes ?? []).includes(PAY_TO_ON_PUBLIC_SANCTIONS_LIST)) return "BLOCK";
+  }
+  return base;
+}
+
 /** accept ごとに SDK と同じ照合をかける。decision が null（カタログに無い）なら照合しない。termsOn は、その網で買った記録がある網の条件。blockedOn は、その網の掲載が BLOCK の網と、その BLOCK の理由の語。 */
 export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDecision | null, termsOn: ReadonlyMap<string, CheckSellerOutput["verified_terms"]> = new Map(), blockedOn: ReadonlyMap<string, readonly string[]> = new Map()): PresignAcceptResult[] {
   return rawAccepts.map((raw, index) => {
@@ -319,13 +330,19 @@ export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDe
     const { scheme, network, asset, payTo } = offer.names;
     const amount = offer.accept?.amount ?? normalizeAccept(raw)?.amount ?? null;
     const row = { index, readable: offer.accept !== null, scheme, network, asset, amount, pay_to: payTo };
+    if (payTo && payToFlagsOf([payTo]).length > 0) {
+      const prior: string[] = [];
+      if (decision === null) {
+        prior.push(offer.accept ? "resource_uncatalogued" : "evidence_unavailable");
+      } else {
+        const netHit = network ? canonicalNetworkId(network) : "";
+        prior.push(...(matchOffer(termsOn.has(netHit) ? { ...decision, verified_terms: termsOn.get(netHit) } : decision, offer) ?? []));
+      }
+      if (!prior.includes(PAY_TO_ON_PUBLIC_SANCTIONS_LIST)) prior.push(PAY_TO_ON_PUBLIC_SANCTIONS_LIST);
+      return { ...row, terms_match: false, reason_codes: prior, recommendation: "BLOCK" as const };
+    }
     if (decision === null) return offer.accept ? { ...row, terms_match: null, reason_codes: ["resource_uncatalogued"] } : { ...row, terms_match: false, reason_codes: ["evidence_unavailable"] };
     const net = network ? canonicalNetworkId(network) : "";
-    if (payTo && payToFlagsOf([payTo]).length > 0) {
-      const mismatch = matchOffer(termsOn.has(net) ? { ...decision, verified_terms: termsOn.get(net) } : decision, offer);
-      const codes = [...(mismatch ?? []), PAY_TO_ON_PUBLIC_SANCTIONS_LIST];
-      return { ...row, terms_match: false, reason_codes: codes, recommendation: "BLOCK" as const };
-    }
     const mismatch = matchOffer(termsOn.has(net) ? { ...decision, verified_terms: termsOn.get(net) } : decision, offer);
     // BLOCK の網の offer は、条件が合っても合うと言わない。違う所（受取先・額）の語はそのまま残す。
     const why = blockedOn.get(net);
@@ -452,8 +469,20 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
         .filter(([network, own]) => (own ? own.recommendation === "BLOCK" : twins.some((r) => r.network === network && r.recommendation === "BLOCK")))
         .map(([network, own]) => [network, (own?.reasons ?? []).filter((r) => r.effect === "sets_block").map((r) => r.code)] as const),
     );
-    // その網の掲載が ALLOW で受取先に制裁の印が無い時だけ、その条件と合う offer を「合う」と言う。BLOCK の網の条件は、違う所の語を出すためだけに使う。
-    const termsOn = new Map([...ownOn].filter(([network, own]) => !blockedOn.has(network) || own?.verified_terms).map(([network, own]) => [network, own && (blockedOn.has(network) || own.recommendation === "ALLOW") ? own.verified_terms : null] as const));
+    // その網が BLOCK なら、違う所の語を出すためだけに verified_terms を使う。ALLOW は印が無いときだけ使う。
+    const termsOn = new Map(
+      [...ownOn]
+        .filter(([network, own]) => !blockedOn.has(network) || own?.verified_terms)
+        .map(
+          ([network, own]) =>
+            [
+              network,
+              own && (blockedOn.has(network) || (own.recommendation === "ALLOW" && (own.pay_to_flags ?? []).length === 0))
+                ? own.verified_terms
+                : null,
+            ] as const,
+        ),
+    );
     // その網の判定を check?network= からも same_resource_listings からも読めなかった網。termsOn が null なので、その offer は合わない。
     const unreadOn = new Set([...ownOn].filter(([network, own]) => !own && !twins.some((r) => r.network === network && r.recommendation !== null)).map(([network]) => network));
     const accepts = compareAccepts(parsed.challenge.accepts as unknown[], decision, termsOn, blockedOn);
@@ -462,7 +491,8 @@ export async function handlePresign(request: Request, deps: CheckSellerDeps): Pr
     // 網を名指しした時は、別の網の offer が合っても、名指しの網の答えにしない。
     const named = networkParsed.pickOpts.network ?? null;
     const judged = named && decision !== null ? acceptsForNetwork(accepts, named, out) : accepts;
-    const said = withOfferVerdict(out, offersFit(judged, out)); // 空は not_checked
+    const offerSaid = withOfferVerdict(out, offersFit(judged, out)); // 空は not_checked
+    const said = { ...offerSaid, recommendation: presignRecommendation(accepts, offerSaid.recommendation) };
     // 読めなかった網の offer に「聞いて」と足す。もう「払わない」と言う offer と、網を名指しした問いには足さない。
     const unreadNets = named || out.recommendation === "BLOCK" ? [] : [...unreadOn].filter((n) => acceptsOn(accepts, n).some((a) => offerFit(a, out) !== "mismatch"));
     const unreadText = unreadNets.map((n) => ` ${unreadTwinText(n)}`).join("");
