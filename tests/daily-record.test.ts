@@ -173,6 +173,11 @@ function withNodeVersion<T>(version: string, fn: () => T): T {
   }
 }
 
+/** 最後の1文字を、必ず元と違う文字に替える（固定の文字だと、元が同じ時に改ざんにならない）。 */
+function withOtherLastChar(signature: string): string {
+  return `${signature.slice(0, -1)}${signature.endsWith("x") ? "y" : "x"}`;
+}
+
 test("JCS message: receipts, no receipts, no sealed payload, merkle line mismatch", () => {
   const prev = shaHex("prev");
   const root = shaHex("root");
@@ -402,7 +407,7 @@ test("verifyAll: 日次まわりの改ざんで全体が mismatch", async () => 
   const tamperCases: { label: string; daily?: typeof daily; bundle?: ProofBundle; keys?: DailyRecordPinnedKey[] }[] = [
     {
       label: "signature char",
-      daily: { ...daily, signature: `${daily.signature.slice(0, -1)}x` },
+      daily: { ...daily, signature: withOtherLastChar(daily.signature) },
     },
     { label: "leaf_count in message", daily: { ...daily, message: daily.message.replace(`"leaf_count":2`, `"leaf_count":3`) } },
     {
@@ -534,7 +539,7 @@ test("12/10 より前: 鍵なしは covered_day が FAIL、正しい署名で通
     head,
     pinnedEd: w.pinnedEd,
     dailyKeys: [mldsa.pinned],
-    dailySignature: { ...daily, signature: `${daily.signature.slice(0, -1)}x` },
+    dailySignature: { ...daily, signature: withOtherLastChar(daily.signature) },
   });
   assert.equal(bad.verdict, "mismatch");
 });
