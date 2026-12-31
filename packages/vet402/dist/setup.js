@@ -9,11 +9,11 @@ import { homedir, hostname } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { printable } from "./init-note.js";
-import { APP_IDS, APP_NAMES, SERVER_NAME, byHand, changeApp, childEnv, detectApps, keysInSettings, kindOf, npxFolder, peek, serverEntry, shellWord, sweep, writeWhole, } from "./setup-apps.js";
+import { APP_IDS, APP_NAMES, SERVER_NAME, byHand, changeApp, childEnv, approvalLinkEnvForSetup, detectApps, keysInSettings, kindOf, npxFolder, peek, serverEntry, shellWord, sweep, writeWhole, } from "./setup-apps.js";
 // Both commands start in the home folder, also in every sentence that a user copies.
 const SETUP = "cd ~ && npx -y vet402@latest setup";
 const WALLET = "cd ~ && npx -y vet402@latest wallet";
-export const SETUP_USAGE = `usage: ${SETUP} [--yes | --dry-run] [--app <name>] [--per-payment <usd>] [--per-day <usd>]\n` +
+export const SETUP_USAGE = `usage: ${SETUP} [--yes | --dry-run] [--app <name>] [--per-payment <usd>] [--per-day <usd>] [--allow-host <host>] [--no-approval-link]\n` +
     `       ${SETUP} --remove [--yes | --dry-run] [--app <name>]\n       apps: ${APP_IDS.join(", ")}`;
 export const WALLET_USAGE = `usage: ${WALLET} [--json]\n       ${WALLET} backup\n       ${WALLET} restore`;
 const FIRST_LIMITS = { perPayment: "0.50", perDay: "2.00" };
@@ -27,10 +27,10 @@ const loadMaker = () => import("./wallet-cli.js");
 const typedName = (v) => (/^[a-z][a-z0-9 ._-]{0,23}$/i.test(v) ? `: ${v}` : "");
 /** null: not a use of this command. A text: what is wrong with it. */
 function parseFlags(argv) {
-    const f = { yes: false, dryRun: false, remove: false, help: false, apps: [] };
+    const f = { yes: false, dryRun: false, remove: false, help: false, apps: [], allowHosts: [], noApprovalLink: false };
     for (let i = 0; i < argv.length; i++) {
         const [name, inline] = argv[i].startsWith("--") && argv[i].includes("=") ? [argv[i].slice(0, argv[i].indexOf("=")), argv[i].slice(argv[i].indexOf("=") + 1)] : [argv[i]];
-        if (name === "--app" || name === "--per-payment" || name === "--per-day") {
+        if (name === "--app" || name === "--per-payment" || name === "--per-day" || name === "--allow-host") {
             const v = inline ?? argv[++i];
             if (v === undefined)
                 return null;
@@ -45,6 +45,8 @@ function parseFlags(argv) {
                 f.perPayment = v;
             else if (name === "--per-day" && f.perDay === undefined)
                 f.perDay = v;
+            else if (name === "--allow-host")
+                f.allowHosts.push(v);
             else
                 return null;
         }
@@ -56,6 +58,8 @@ function parseFlags(argv) {
             f.dryRun = true;
         else if (name === "--remove")
             f.remove = true;
+        else if (name === "--no-approval-link")
+            f.noApprovalLink = true;
         else if (name === "--help" || name === "-h")
             f.help = true;
         else
@@ -63,9 +67,25 @@ function parseFlags(argv) {
     }
     if (f.yes && f.dryRun)
         return null;
-    if (f.remove && (f.perPayment !== undefined || f.perDay !== undefined))
+    if (f.remove && (f.perPayment !== undefined || f.perDay !== undefined || f.allowHosts.length > 0 || f.noApprovalLink))
         return null;
     return f;
+}
+async function loadAllowHostEntryValid() {
+    const sdk = await import("@vet402/sdk");
+    return typeof sdk.isAllowHostEntryValid === "function" ? sdk.isAllowHostEntryValid : null;
+}
+async function assertAllowHostsValid(hosts, isValid) {
+    if (hosts.length === 0)
+        return;
+    if (isValid === null) {
+        throw new Error("This vet402 build cannot check --allow-host entries because @vet402/sdk here is too old. Upgrade vet402 on this computer and run setup again.");
+    }
+    for (const host of hosts) {
+        if (!isValid(host)) {
+            throw new Error(`--allow-host${typedName(host)} is not a valid hostname or wildcard. That value is not written to your limits. Use a hostname such as api.example.com or a wildcard such as *.example.com.`);
+        }
+    }
 }
 /** Dollars and cents as they are typed. Signs, exponents and more decimals are refused, so the screen shows what is written. */
 function readUsd(raw, flag, top) {
@@ -183,6 +203,36 @@ function readLimits(path) {
     throw new Error("the limits file ~/.vet402/spend-rules.json cannot be read. Repair it or move it away, then run setup again.");
 }
 const showLimits = (l) => `${l.perPayment === null ? "" : `$${l.perPayment} per payment, `}$${l.perDay} per 24 hours`;
+/** The seller list as a payment reads it. A file that a payment refuses is unreadable here too. */
+async function readAllowHosts(path) {
+    if (kindOf(path) === "none")
+        return { state: "no_file" };
+    const { loadSpendRulesFile } = await import("@vet402/sdk");
+    if (typeof loadSpendRulesFile !== "function")
+        return { state: "unreadable" };
+    const read = await loadSpendRulesFile(path);
+    if (!read.ok)
+        return { state: "unreadable" };
+    return read.rules.allowHosts === undefined ? { state: "any" } : { state: "list", hosts: read.rules.allowHosts };
+}
+function showAllowedSellers(read) {
+    if (read.state === "unreadable")
+        return "could not be read";
+    if (read.state === "no_file" || read.state === "any")
+        return "Any seller";
+    if (read.hosts.length === 0)
+        return "(none)";
+    return read.hosts.join(", ");
+}
+function rulesPathLabel(home, rulesFile) {
+    return rulesFile.startsWith(`${home}/`) ? `~${rulesFile.slice(home.length)}` : rulesFile;
+}
+/** Before consent: existing limits keep allowHosts; flags only apply on the first write. */
+function sayAllowHostsNotMerged(say, home, rulesFile, allowHosts) {
+    say(`     --allow-host does not change allowHosts in an existing limits file.`);
+    say(`     Add under "rules" in ${rulesPathLabel(home, rulesFile)}:`);
+    say(`       "allowHosts": ${JSON.stringify(allowHosts)}`);
+}
 /** What setup wrote. With it an older entry of setup can be told from one that the user changed. */
 function readWritten(path) {
     try {
@@ -408,9 +458,8 @@ export async function runSetup(argv, out, err, deps = {}) {
         hasWallet = () => kindOf(paths.dir) !== "none";
         const root = dirname(paths.rulesFile);
         assertRoot(root);
-        const entry = deps.entry ?? serverEntry(paths, env);
-        if (!entry)
-            throw new Error("npx was not found next to node. Install Node.js with npm.");
+        const allowHostIsValid = await loadAllowHostEntryValid();
+        await assertAllowHostsValid(flags.allowHosts, allowHostIsValid);
         const record = join(root, "setup.json");
         const written = readWritten(record);
         const saveWritten = () => writeWhole(record, `${JSON.stringify({ version: 1, ...written }, null, 2)}\n`, { replace: true, mode: 0o600 });
@@ -421,7 +470,16 @@ export async function runSetup(argv, out, err, deps = {}) {
                 written.files[app] = file;
             saveWritten();
         };
-        const ctx = { home, platform, env, entry, written: written.entries, files: written.files, remember, backupDir: join(root, "backup") };
+        const backupDir = join(root, "backup");
+        const bootEntry = deps.entry ?? serverEntry(paths, env, process.execPath, {});
+        if (!bootEntry)
+            throw new Error("npx was not found next to node. Install Node.js with npm.");
+        const bootCtx = { home, platform, env, entry: bootEntry, written: written.entries, files: written.files, remember, backupDir };
+        const serverExtra = approvalLinkEnvForSetup(bootCtx, flags.noApprovalLink);
+        const entry = deps.entry ?? serverEntry(paths, env, process.execPath, serverExtra);
+        if (!entry)
+            throw new Error("npx was not found next to node. Install Node.js with npm.");
+        const ctx = { home, platform, env, entry, written: written.entries, files: written.files, remember, backupDir };
         const agreed = (question) => consent(flags, interactive, question, say, deps.ask ?? askInTerminal);
         if (flags.remove) {
             const apps = flags.apps.length > 0 ? flags.apps : APP_IDS.filter((a) => peek(ctx, a) === "there");
@@ -471,13 +529,22 @@ export async function runSetup(argv, out, err, deps = {}) {
             throw new Error(`limits above ${showLimits(FIRST_LIMITS)} need a person who answers the question in a terminal. Run setup there without --yes.`);
         }
         const limitsBefore = readLimits(paths.rulesFile);
+        const rulesFileMissing = kindOf(paths.rulesFile) === "none";
+        const allowHostsBefore = await readAllowHosts(paths.rulesFile);
         const walletBefore = kindOf(paths.dir) !== "none";
         const apps = flags.apps.length > 0 ? flags.apps : detectApps(ctx);
         const seen = apps.map((app) => [app, peek(ctx, app)]);
         const pick = (what) => names(seen.filter(([, p]) => p === what).map(([app]) => app));
+        const sellersPreview = rulesFileMissing && flags.allowHosts.length > 0 ? flags.allowHosts.join(", ") : showAllowedSellers(allowHostsBefore);
+        const approvalLinksOff = approvalLinkEnvForSetup(bootCtx, flags.noApprovalLink).VET402_APPROVAL_LINK === "off";
         say("vet402 setup\n\nThis will:");
         say(walletBefore ? "  1. Keep the wallet on this computer: ~/.vet402/wallet" : "  1. Create a wallet on this computer: ~/.vet402/wallet");
         say(limitsBefore ? `  2. Keep the spending limits: ${showLimits(limitsBefore)}` : `  2. Set spending limits: ${showLimits(wanted)}`);
+        say(`     Allowed sellers: ${sellersPreview}`);
+        if (approvalLinksOff)
+            say("     Approval links: off in the entries that setup writes. An entry you changed by hand stays as it is.");
+        if (!rulesFileMissing && flags.allowHosts.length > 0)
+            sayAllowHostsNotMerged(say, home, paths.rulesFile, flags.allowHosts);
         if (apps.length === 0)
             say(`  3. Print the settings of the server "${SERVER_NAME}". No supported app was found.`);
         else {
@@ -496,6 +563,7 @@ export async function runSetup(argv, out, err, deps = {}) {
         const answer = await agreed("Set this up? [y/N] ");
         if (answer !== null)
             return answer;
+        let allowHostsConflict = false;
         begin(root);
         prepareNpxFolder(npxFolder(paths.rulesFile));
         for (const name of [basename(paths.rulesFile), basename(record)])
@@ -509,12 +577,27 @@ export async function runSetup(argv, out, err, deps = {}) {
             say(`Wallet found. Address ${wallet.address} was kept.`);
         await step("wallet");
         if (kindOf(paths.rulesFile) === "none") {
-            const rules = { version: 1, rules: { maxPerTxUsd: Number(wanted.perPayment), maxPerDayUsd: Number(wanted.perDay) } };
+            const rulesBody = {
+                maxPerTxUsd: Number(wanted.perPayment),
+                maxPerDayUsd: Number(wanted.perDay),
+            };
+            if (flags.allowHosts.length > 0)
+                rulesBody.allowHosts = flags.allowHosts;
+            const rules = { version: 1, rules: rulesBody };
             writeWhole(paths.rulesFile, `${JSON.stringify(rules, null, 2)}\n`, { replace: false, mode: 0o600 });
         }
-        else
-            say("Limits found. They were not changed.");
+        else {
+            if (flags.allowHosts.length > 0) {
+                allowHostsConflict = true;
+                say("Limits found. allowHosts was not added because the limits file already exists.");
+                say(`Add this under "rules" in ${rulesPathLabel(home, paths.rulesFile)}:`);
+                say(`  "allowHosts": ${JSON.stringify(flags.allowHosts)}`);
+            }
+            else
+                say("Limits found. They were not changed.");
+        }
         const limits = readLimits(paths.rulesFile) ?? wanted;
+        const allowHostsAfter = await readAllowHosts(paths.rulesFile);
         await step("limits");
         // Written before the apps, so that an entry is known as setup's own also after a stop in between.
         written.entries = [entry, ...written.entries.filter((e) => JSON.stringify(e) !== JSON.stringify(entry))];
@@ -536,11 +619,19 @@ export async function runSetup(argv, out, err, deps = {}) {
         say(`  Address   ${wallet.address}`);
         say("  Network   Base. Send USDC on Base only.");
         say(`  Limits    ${showLimits(limits)}`);
+        say(`  Sellers   ${showAllowedSellers(allowHostsAfter)}`);
         say(`  Apps      ${results.length === 0 ? "none found. Add the server by hand, see below." : results.map(([app, r]) => appLine(app, r)).join(" ")}`);
         say(`  Check     ${check.ok ? "The server started and read the wallet. Nothing was signed." : `${check.why} Nothing was signed.`}`);
         for (const [app, r] of results)
             if (r.state === "by_hand" || r.state === "failed" || r.state === "edited")
                 explain(ctx, app, r, false, say);
+        if (flags.noApprovalLink) {
+            for (const [app, r] of results) {
+                if (r.state === "edited" || r.state === "by_hand" || r.state === "failed") {
+                    say(`\n${APP_NAMES[app]}: approval links stay on because setup did not change the server entry. Add --env VET402_APPROVAL_LINK=off to the "${SERVER_NAME}" entry in that app's MCP settings.`);
+                }
+            }
+        }
         if (results.length === 0)
             explain(ctx, null, null, false, say);
         if (env["VOUCH_PAYER_PRIVATE_KEY"])
@@ -560,6 +651,8 @@ export async function runSetup(argv, out, err, deps = {}) {
             `${noApp ? "Ask your app" : "Restart your app and ask"}: "Use vet402 to get a quote for a weather API. Do not buy."`,
         ];
         next.forEach((line, i) => say(`  ${i + 1}. ${line}`));
+        if (allowHostsConflict)
+            return 3;
         return appsOk && !noApp ? 0 : 3;
     }
     catch (e) {
@@ -596,6 +689,8 @@ function repeat(f) {
         ...f.apps.flatMap((a) => ["--app", a]),
         ...(f.perPayment === undefined ? [] : ["--per-payment", f.perPayment]),
         ...(f.perDay === undefined ? [] : ["--per-day", f.perDay]),
+        ...f.allowHosts.flatMap((h) => ["--allow-host", h]),
+        ...(f.noApprovalLink ? ["--no-approval-link"] : []),
     ]
         .map((w) => ` ${shellWord(w)}`)
         .join("");

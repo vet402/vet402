@@ -54,7 +54,7 @@ export declare function serverEntry(paths: {
     keyFile: string;
     rulesFile: string;
     spendDir: string;
-}, env: Record<string, string | undefined>, execPath?: string): ServerEntry | null;
+}, env: Record<string, string | undefined>, execPath?: string, extraEnv?: Record<string, string>): ServerEntry | null;
 /** The same text with one more server. null when the text is not plain JSON or the name is taken. */
 export declare function withServer(text: string, value: Record<string, unknown>): string | null;
 /** The same text without the server. null when it is not there or the text is not plain JSON. */
@@ -76,6 +76,8 @@ export declare function writeWhole(path: string, data: string | Buffer, how: {
 export declare function sweep(dir: string, name: string): void;
 /** Installed: the command is on the PATH, or the settings folder that the app makes when it first runs is there. */
 export declare function detectApps(ctx: AppContext): AppId[];
+/** Keeps approval links off across setup runs unless the owner turns them back on by hand. */
+export declare function approvalLinkEnvForSetup(ctx: AppContext, noApprovalLink: boolean): Record<string, string>;
 /** Only the text of the settings is read here, so this is allowed before the user agrees. No app is started. */
 export declare function peek(ctx: AppContext, app: AppId): "there" | "other_name" | "not_there" | "by_hand";
 /** The apps that already start a server with a payer key in its settings, and the name of that setting. The value is not read out. */

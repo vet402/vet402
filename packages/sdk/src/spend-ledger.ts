@@ -9,6 +9,8 @@ import { balanceShortfall, type BalanceShortfall, type PayerBalance } from "./wa
 import { SOLANA_DEVNET_NETWORK } from "./solana-network-ids.js";
 import {
   evaluateSpendRules,
+  hostCapForSpendRules,
+  hostKey,
   type SpendIntent,
   type SpendRecord,
   type SpendRuleRefusal,
@@ -725,12 +727,7 @@ export function usdCapToMicros(capUsd: number): bigint {
 }
 
 function ledgerHostKey(host: string): string {
-  const trimmed = host.trim();
-  if (trimmed === "") return "";
-  const lower = trimmed.toLowerCase();
-  const colon = lower.lastIndexOf(":");
-  if (colon > 0 && /^\d+$/.test(lower.slice(colon + 1))) return lower.slice(0, colon);
-  return lower;
+  return hostKey(host);
 }
 
 function ledgerSamePayee(a: string, b: string): boolean {
@@ -831,7 +828,7 @@ function bigintSpendRulesRefusal(
     }
   }
   const host = intent.host;
-  const hostCap = host !== "" ? capsForRulesKey(rules.perHost, host, true) : undefined;
+  const hostCap = host !== "" ? hostCapForSpendRules(rules, host) : undefined;
   if (hostCap?.maxPerDayUsd !== undefined) {
     const sum = sumLedgerMicrosFiltered(rows, nowMs, DAY_MS, { host });
     if (sum === null) return "invalid_rules";

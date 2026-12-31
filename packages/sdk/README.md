@@ -658,6 +658,7 @@ console.log(formatWalletStatus(status));
 - The key file is one line, `0x` and 64 hex digits, with the permissions 600 or 400. Any other file is refused, and
   `readWalletStatus` then throws a `WalletFileError` with a `reason` such as `wallet_file_unsafe`.
 - A value that could not be read is `null` with a code in `problems`. It does not mean zero.
+- `allowed_sellers` is `null` for every seller and also when the rules file could not be read. Use `spend_rules_invalid` (or `spend_rules_unreadable` / `spend_rules_missing`) in `problems` to tell them apart. With `spend_rules_invalid` nothing can be paid. An empty array means that no seller can be paid.
 - `can_spend_usd` is the smaller of the balance and what the spending limits leave for the last 24 hours. Limits for one
   seller, host or resource are not part of it.
 - The balance is read from `rpcUrl`, or from a public RPC of Base. The operator of that RPC sees the address.
@@ -871,14 +872,32 @@ try {
 `evaluateSpendRules` answers from the rules you wrote, the one payment, your own
 record of payments, and the clock. A rule you leave out is not applied. The day
 is the last 24 hours and the hour is the last 60 minutes. A total that lands on
-the limit passes. Checks run in a fixed order: invalid rules, expiry, denied
-payee, per-payment cap, ALLOW requirement, delivery-rate floor, payee caps,
-`perHost` caps, `perResourceId` caps, then overall daily and hourly caps. Host
-caps use the URL hostname (a non-default port does not open a separate bucket)
-and match without case. `perResourceId` keys match the resource id exactly.
+the limit passes. Refusal order: invalid_rules → rules_expired → host_not_allowed →
+deny_pay_to → max_per_tx → require_allow → min_delivery_rate →
+payee_max_per_day → payee_max_count_per_hour → host_max_per_day →
+host_max_count_per_hour → resource_max_per_day → resource_max_count_per_hour →
+max_per_day → max_count_per_hour. Host caps use the URL hostname (a non-default
+port does not open a separate bucket) and match without case. `perResourceId`
+keys match the resource id exactly. Optional `allowHosts` is a list of seller
+hostnames (or `*.example.com` wildcards for subdomains only). When the field is
+missing, every host is allowed. An empty list allows none. A host that does not
+match refuses with `host_not_allowed`.
 
 ```ts
 evaluateSpendRules({ maxPerTxUsd: 0.1, requireAllow: true, minDeliveryRate: 0.9 }, { payTo: "0x" + "11".repeat(20), host: "api.example.org", resourceId: "r-1", amountUsd: 0.05, recommendation: "ALLOW", deliveryRate: 0.98 }, [], Date.now())
+```
+
+Pay only one seller hostname (`~/.vet402/spend-rules.json`):
+
+```json
+{
+  "version": 1,
+  "rules": {
+    "maxPerTxUsd": 0.5,
+    "maxPerDayUsd": 2,
+    "allowHosts": ["api.exa.ai"]
+  }
+}
 ```
 
 `payChecked` resolves the URL, reads the payer decision, applies those rules to

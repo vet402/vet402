@@ -65,6 +65,7 @@ test("the example of the design: figures and text", async () => {
     used_24h_usd: "1.10",
     can_spend_usd: "0.90",
     unconfirmed: { count: 1, usd: "0.50", protect_count: 1, older_than_24h_usd: "0.00" },
+    allowed_sellers: null,
     problems: [],
     notes: [],
   });
@@ -72,6 +73,7 @@ test("the example of the design: figures and text", async () => {
     `Address     ${ADDRESS}   (Base, USDC)`,
     "Balance     3.42 USDC",
     "Limits      $0.50 per payment, $2.00 per 24 hours",
+    "Sellers     Any seller",
     "Used        $1.10 in the last 24 hours",
     "Can spend   $0.90 now, up to $0.50 per payment",
     "Unconfirmed $0.50 in 1 payment (Protect: 1). It may be paid or returned.",
@@ -211,6 +213,8 @@ test("rules that could not be read make the limits and can_spend null", async ()
     assert.equal(s.used_24h_usd, "0.10", problem);
     assert.deepEqual(s.problems, [problem]);
     assert.match(formatWalletStatus(s), /^Limits: could not be read\.$/m);
+    assert.match(formatWalletStatus(s), /^Sellers: could not be read\. This does not mean zero\.$/m);
+    assert.equal(s.allowed_sellers, null, problem);
   }
   const p = home({ rows: [], rules: null, rulesSeen: false });
   const optional = { rulesPath: p.rulesFile, rulesOptional: true, spendDir: p.spendDir, fetch: rpc(), nowMs: () => NOW };
@@ -218,6 +222,7 @@ test("rules that could not be read make the limits and can_spend null", async ()
   const off = await readWalletStatusForAddress(ADDRESS, { ...optional, rulesPath: null, spendDir: null });
   assert.deepEqual(off.problems, ["spend_ledger_off", "spend_rules_off"]);
   assert.equal(off.can_spend_usd, null);
+  assert.match(formatWalletStatus(off), /^Sellers     Any seller$/m);
 });
 
 test("above 5 USDC, the amount that setup and the README name, the note is added, at 5 it is not", async () => {
