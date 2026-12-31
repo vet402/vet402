@@ -3383,9 +3383,9 @@ claims:
   - id: histor_post_three_purchases
     surface: src/lib/answers/histor.ts
     quote: "All three settled on Base, and all three returned an answer."
-    means: "histor-check の購入 3 件（2026-10-24・10-30・11-06 UTC）が Base で決済され、中身が返った。過去の決まった 3 件の話で、今後の約束ではない"
+    means: "histor-check の購入 3 件（2026-10-24・10-30・11-06 UTC）が Base で決済され、答えが返った。過去の決まった 3 件の話で、今後の約束ではない。2027-01-01 に確かめたのは、settled と、支払いを付けた呼び出しの http_status_paid が 200 であることまで。応答の中身は読んでいない"
     check: null
-    why_unverifiable: "日付の決まった過去の購入で、記録の頁 /observatory/e/9b20da03-8a1d-4d72-905a-2ae5bd9b54c4 に 1 件ずつ出る。2027-01-01 に台帳を読み、3 件とも settled、支払いを付けた呼び出しの答えが HTTP 200 だったことを確かめた"
+    why_unverifiable: "日付の決まった過去の購入で、記録の頁 /observatory/e/9b20da03-8a1d-4d72-905a-2ae5bd9b54c4 に 1 件ずつ出る。2027-01-01 に台帳を読み、3 件とも settled、支払いを付けた呼び出しの http_status_paid が 200 だったことを確かめた。応答の中身は読んでいない"
     verified_at: 2027-01-01
   - id: histor_post_eight_transfers
     surface: src/lib/answers/histor.ts
