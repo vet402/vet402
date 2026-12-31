@@ -70,6 +70,8 @@ export const REASON_TEXT: Readonly<Record<string, string>> = {
   dialect_mismatch: "The HTTP 402 speaks a different x402 version than the caller_dialect you sent.",
   data_thin: "Little data sits behind this answer, and the public route does not set this code today.",
   operator_blacklist: "The counterparty is on the caller's own block list for keyed calls.",
+  pay_to_on_public_sanctions_list:
+    "A recipient shown on this answer matches an entry on a public sanctions list vet402 reads (OFAC SDN digital currency addresses).",
   sybil_high:
     "The payer shares an owner with several agents and a funder with other payers.",
   retry_burst:

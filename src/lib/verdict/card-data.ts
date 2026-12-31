@@ -14,7 +14,7 @@ import { isPublicExplorerTxUrl, publicChainLabel, usdcAssetForNetwork } from "@/
 
 export type VerdictCardData = {
   recommendation: "ALLOW" | "WARN" | "BLOCK" | null;
-  /** pay_to_flags is not empty: a recipient on this record is on the public OFAC SDN list. The verdict word does not change. */
+  /** pay_to_flags is not empty: a recipient on this record is on the public OFAC SDN list (recommendation is BLOCK). */
   payToFlagged: boolean;
   checkedUrl: string;
   asOf: string | null;

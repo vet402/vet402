@@ -3,17 +3,19 @@
 // 入口: validateDashboardOrigin。
 // ============================================================
 import { getAppEnv } from "@/lib/config/env";
+import { requestOriginFromHeaders } from "@/lib/site-url";
 
 export function validateDashboardOrigin(request: Request): boolean {
   if (getAppEnv() === "development") return true;
 
   const origin = request.headers.get("origin");
-  const host = request.headers.get("host");
-  if (!origin || !host) return false;
+  if (!origin || origin === "null") return false;
 
   try {
-    const originHost = new URL(origin).host;
-    return originHost === host;
+    const originUrl = new URL(origin);
+    if (originUrl.protocol !== "http:" && originUrl.protocol !== "https:") return false;
+    const expected = new URL(requestOriginFromHeaders(request.headers));
+    return originUrl.origin === expected.origin;
   } catch {
     return false;
   }
