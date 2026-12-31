@@ -110,7 +110,8 @@ const SURFACES: { label: string; haystack: () => string | Promise<string> }[] = 
       const baseOverage = rails.base !== null;
       const solanaOverage = rails.solana !== null;
       const overageOffered = keylessDailyEnabled() && (baseOverage || solanaOverage);
-      return stripTags(
+      // 頁のほかの節（関係性など）も今までどおり見る。
+      return stripTags(read("src/app/legal/notice/page.tsx")) + " " + stripTags(
         renderToStaticMarkup(
           CommercialTransactionsDisclosure({
             locale: "en",
