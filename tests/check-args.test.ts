@@ -168,6 +168,7 @@ test("ほかの口: 断る時は not_read を持ち、call はその口の検査
     ["observatory/delivery-feed", "limit=zz&cb=1", null],
     ["observatory/delivery-feed", "after=zz&cb=1", null],
     ["observatory/delivery-feed", "delivery=zz&cb=1", null],
+    ["observatory/delivery-feed", "cursor=x", null],
     ["reliability", "cb=1", "reliability"],
     ["sellers/export.csv", "cb=1", "sellers/export.csv"],
     ["stats/public", "cb=1", "stats/public"],
