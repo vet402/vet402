@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadProtectTermsSnapshot, runProtectTermsFetch } from "@/lib/protect-terms/store";
+import { runProtectTermsFetch } from "@/lib/protect-terms/fetch";
+import { loadProtectTermsSnapshot } from "@/lib/protect-terms/store";
 
 test("FETCH off: snapshot load is null and cron fetch skips without calling URL", async () => {
   delete process.env.PROTECT_TERMS_FETCH_ENABLED;

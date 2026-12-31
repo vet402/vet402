@@ -4,6 +4,8 @@ import postgres from "postgres";
 
 /** 売り手枠の表（seller_plan_*）を触る試験が共有する鍵。 */
 export const SELLER_PLAN_PG_LOCK = 4_021_214;
+/** protect_terms_snapshot（1 行だけの表）を触る試験が共有する鍵。 */
+export const PROTECT_TERMS_PG_LOCK = 4_021_401;
 
 export async function holdPgFileLock(url: string, key: number): Promise<() => Promise<void>> {
   const client = postgres(url, { max: 1, idle_timeout: 0, onnotice: () => {} });

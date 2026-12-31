@@ -104,8 +104,10 @@ export async function readRecordPageCheck(
     });
     const out = await Promise.race([opts.method ? reader(listingUrl, opts.method) : reader(listingUrl), timeout]);
     if (!out) return null;
+    const { attachProtectTermsToCheck, protectCheckAttachInputOf } = await import("@/lib/protect-terms/attach");
+    const enriched = await attachProtectTermsToCheck(out, protectCheckAttachInputOf(out));
     // 停止中（spending_halted）や判定の無い本文は、ブラウザ側の読みと同じく扱う（カードがそのまま描く）。
-    return out;
+    return enriched;
   } catch (error) {
     logServerErrorSafe("record_page_check", error);
     return null;

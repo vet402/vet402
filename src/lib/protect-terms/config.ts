@@ -10,3 +10,8 @@ function envBool(name: string, defaultValue: boolean): boolean {
 export function protectTermsFetchEnabled(): boolean {
   return envBool("PROTECT_TERMS_FETCH_ENABLED", false);
 }
+
+/** Show Protect return terms on answers and filter find (default off). Does not turn fetch on. */
+export function protectTermsDisplayEnabled(): boolean {
+  return envBool("PROTECT_TERMS_ENABLED", false);
+}
