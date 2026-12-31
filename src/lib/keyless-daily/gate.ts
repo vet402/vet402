@@ -55,6 +55,7 @@ export async function keylessDailyHttpGate(
 
   const surface = LEDGER_ROUTE_SURFACE[ledgerRoute];
   const slot = await tryConsumeKeylessDailyFreeSlot(ipHash, "check", utcDay(), surface.usage);
+  // unavailable: 分あたりの枠が先に拒否する。日次枠の表だけ読めない小さい障害で、確認できる問いを全員止めない。
   if (slot === "unavailable") return null;
   if (slot === "exceeded") {
     // 2026-12-14（特命A 案1）: 支払いを求める前に答えを引く。分あたりの上限（publicRateLimit）はこの関数の前に route が掛ける。

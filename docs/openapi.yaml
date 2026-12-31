@@ -13481,12 +13481,12 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2026-12-30.2. The reason codes of `DecisionResult.reason_codes`:
+        Since 2026-12-31.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
         it: /docs/api#reason-codes (same source, src/lib/decision/reason-codes.ts).
-      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_example_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, network_not_delivered, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
+      enum: [l0_pass, l0_fail, l0_unverified, l0_unverified_single_fail, l0_unverified_no_recent_probe, l1_delivered, l1_not_attempted, l1_stale, l1_inconclusive, l1_never_delivered, l1_paid_not_delivered, l1_latest_failed, l1_empty_2xx_settlement_unknown, l1_paid_result_unseen, l1_not_counted_vet402_side, l1_not_counted_held, l1_not_counted_no_charge, l1_not_counted_unproven, l1_not_counted_unconfirmed, l1_waived_by_operator, seller_refunded_failures, l2_conform, l2_conform_no_required_keys, l2_conform_binary_media, l2_undeclared, l2_not_checked, l2_mismatch, l2_example_mismatch, l2_mismatch_unexplained, offer_drifting, payto_changed_unverified, payto_changed_declared, network_not_delivered, wash_dominated, dialect_mismatch, data_thin, operator_blacklist, pay_to_on_public_sanctions_list, sybil_high, retry_burst, thin_history, shared_funder, new_payer, erc8004_registered, history_ok]
       x-vet402-patterns: ["^l0_unverified_[a-z0-9_]{1,40}$", "^(settlements|funder_index|erc8004)_unavailable$"]
 
     IgnoredQuery:
@@ -13608,7 +13608,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2026-12-30.2 (rules_version). Each paid attempt (one L1
+            Rules 2026-12-31.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -13746,10 +13746,13 @@ components:
             and listing_recommendation keeps the verdict on the record. In a
             seller search the network you name is pay_network. A request
             that names no network, or that passes allow_without_l1=true, is
-            not changed this way. A failure where no money moved is at most
-            a WARN (l1_never_delivered when nothing was ever delivered).
-            When no result came back and it is not yet known whether money
-            moved (an empty 2xx with no settlement linked, a receipt still
+            not changed this way. Since rules 2026-12-31.1, when
+            pay_to_flags is not empty, recommendation is BLOCK with
+            pay_to_on_public_sanctions_list. Delivery counts and the other
+            reason_codes stay. A failure where no money moved is at most a
+            WARN (l1_never_delivered when nothing was ever delivered). When
+            no result came back and it is not yet known whether money moved
+            (an empty 2xx with no settlement linked, a receipt still
             awaiting on-chain verification, or a signed attempt that failed
             less than 90 minutes ago), l1_empty_2xx_settlement_unknown makes
             it a WARN, never an ALLOW, until it settles. l1_latest_failed

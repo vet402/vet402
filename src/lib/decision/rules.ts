@@ -511,7 +511,8 @@ export function decidePayer(f: SellerFacts, o: PayerOptions = {}): Decision {
 }
 
 /**
- * 応答の reason_codes のうち BLOCK を決めうるもの（decidePayer の block 式と 1 対 1・2026-09-29 監査 7 周目）。
+ * 応答の reason_codes のうち BLOCK を決めうるもの（decidePayer の block 式と 1 対 1・2026-09-29 監査 7 周目。
+ * 例外は pay_to_on_public_sanctions_list だけで、これは式の後に decide.ts が足す）。
  * 表示面（売り手頁の DecisionAnswer）はこれを読み、自分で規則を書かない。basis が無ければ l1_paid_not_delivered は
  * 決めうる側に倒す（BLOCK の理由を黙らない）。
  */
@@ -524,6 +525,8 @@ export function blockReasonCodes(
       case "l0_fail":
       case "wash_dominated":
       case "operator_blacklist":
+      // 2026-12-31.1: decide.ts が pay_to_flags を見て足す語（decidePayer の式の外）。
+      case "pay_to_on_public_sanctions_list":
         return true;
       case "l1_paid_not_delivered":
         return basis === null || basis.n_paid_undelivered_seller_side_since_last_delivery >= L1_PAID_UNDELIVERED_BLOCK;

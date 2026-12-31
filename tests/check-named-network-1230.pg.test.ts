@@ -1,5 +1,6 @@
 // 網か出品の id を指定した確認は、別の網の購入の日付・宛先・資産・値段を「合うべき条件」として返さない（2026-12-30）。
 // 1 つの 402 が 2 つの網を出し、片方の掲載の行に、もう片方の網の購入が付いている場面。TEST_DATABASE_URL 必須。
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { buildJudgment } from "@/lib/judgments/build";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -105,9 +106,9 @@ async function check(path: string, extra = ""): Promise<Body> {
   assert.equal(res.status, 200, await res.clone().text());
   return (await res.json()) as Body;
 }
-async function presign(path: string, nets: Net[], network?: string, amounts: Partial<Record<Net, string>> = {}, payTo?: string): Promise<Body> {
+async function presign(path: string, nets: Net[], network?: string, amounts: Partial<Record<Net, string>> = {}, payTo?: string | Partial<Record<Net, string>>): Promise<Body> {
   fresh();
-  const accepts = nets.map((n) => ({ scheme: "exact", network: n, asset: NET[n].asset, amount: amounts[n] ?? NET[n].amount, payTo: payTo ?? NET[n].payTo }));
+  const accepts = nets.map((n) => ({ scheme: "exact", network: n, asset: NET[n].asset, amount: amounts[n] ?? NET[n].amount, payTo: (typeof payTo === "string" ? payTo : payTo?.[n]) ?? NET[n].payTo }));
   const res = await handlePresign(
     new Request("https://vet402.com/api/v1/check/presign", { method: "POST", headers: { "Content-Type": "application/json", ...ip() }, body: JSON.stringify({ challenge: { x402Version: 2, accepts }, url: urlOf(path), method: "GET", ...(network ? { network } : {}) }) }),
     mcpDeps(),
@@ -438,7 +439,7 @@ test("規則 2026-12-30.2: 名指しの網に配達の無い ALLOW は、全部�
     fresh();
     const m = checkSellerOutput.parse(await checkSeller(mcpDeps(), { url: urlOf(path), ...(net ? { network: canonicalNetworkId(net) } : {}) })) as unknown as Body;
     for (const [mouth, x] of Object.entries({ check: c, decision: d, batch: b, mcp: m })) {
-      assert.deepEqual([x.recommendation, x.listing_recommendation, x.reason_codes.includes("network_not_delivered"), x.rules_version], [want, want === "WARN" ? "ALLOW" : undefined, want === "WARN", "2026-12-30.2"], `${mouth} ${path} ${net}`);
+      assert.deepEqual([x.recommendation, x.listing_recommendation, x.reason_codes.includes("network_not_delivered"), x.rules_version], [want, want === "WARN" ? "ALLOW" : undefined, want === "WARN", rulesVersionAt(new Date())], `${mouth} ${path} ${net}`);
     }
     if (want === "WARN") {
       assert.equal(c.summary.do, "ask_user");
@@ -496,12 +497,24 @@ test("presign（網の指定なし）: 同じ URL の Celo の掲載が BLOCK �
   assert.match(String(other.summary), /^vet402 answers BLOCK for this URL on Celo\. Do not pay accepts\[0\]\. For accepts\[1\]: Ask your user/);
   assert.doesNotMatch(JSON.stringify([other.summary, other.next_action]), SOFT);
   const own = await check("/other-flagged", "&network=celo");
-  assert.deepEqual([own.recommendation, (own.pay_to_flags as unknown[]).length], ["ALLOW", 1]);
+  assert.deepEqual([own.recommendation, (own.pay_to_flags as unknown[]).length], ["BLOCK", 1]);
+  // 判定の一貫性の検査（judge）を通り、名指しの網の答えも 200 の BLOCK のまま。止めた理由はこの語だけ。
+  assert.deepEqual((own.reasons as { code: string; effect: string }[]).filter((r) => r.effect === "sets_block").map((r) => r.code), ["pay_to_on_public_sanctions_list"]);
   const flagged = await presign("/other-flagged", [CELO], undefined, {}, LISTED);
-  assert.deepEqual([flagged.accepts[0]!.terms_match, flagged.recommendation], [false, "WARN"], "制裁の印のある受取先も、合うと言わない");
+  assert.deepEqual([flagged.accepts[0]!.terms_match, flagged.recommendation], [false, "BLOCK"], "制裁の印のある受取先も、合うと言わない");
   assert.deepEqual([(await check("/other-warn")).recommendation, (await check("/other-warn", "&network=celo")).recommendation], ["ALLOW", "WARN"]);
   const held = await presign("/other-warn", [CELO]);
   assert.deepEqual([held.accepts[0]!.terms_match, held.accepts[0]!.recommendation, held.recommendation], [false, undefined, "WARN"], "その網の掲載が WARN なら、合うと言わない。BLOCK とも言わない");
+  // 掲載は WARN のまま、402 の受取先だけが公開の一覧に在る時は、応答の判定も BLOCK。
+  const lifted = await presign("/other-warn", [CELO], undefined, {}, LISTED);
+  assert.deepEqual([lifted.accepts[0]!.recommendation, lifted.accepts[0]!.terms_match, lifted.recommendation], ["BLOCK", false, "BLOCK"]);
+  assert.ok(lifted.accepts[0]!.reason_codes.includes("pay_to_on_public_sanctions_list"));
+  // 払える offer と、一覧に在る受取先の offer が並ぶ 402。文も次の一手も「払わない」だけを言う。
+  const mixed = await presign("/both", [BASE, CELO], undefined, {}, { [CELO]: LISTED });
+  const stop = "Do not pay this 402. The recipient in accepts[1] matches an entry on a public sanctions list vet402 reads (OFAC SDN digital currency addresses).";
+  assert.deepEqual([mixed.accepts[0]!.terms_match, mixed.recommendation, mixed.listing_recommendation, mixed.summary, mixed.next_action], [true, "BLOCK", "ALLOW", stop, `${stop} Tell your user.`]);
+  assert.ok((mixed.reason_codes as string[]).includes("pay_to_on_public_sanctions_list"));
+  assert.deepEqual((mixed.reasons as { code: string }[]).map((r) => r.code).includes("pay_to_on_public_sanctions_list"), true);
   const good = await presign("/both", [CELO]);
   assert.deepEqual([good.accepts[0]!.terms_match, good.recommendation], [true, "ALLOW"], "その網の掲載が ALLOW なら、今までどおり合う");
 });
