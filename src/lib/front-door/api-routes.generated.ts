@@ -27,6 +27,8 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: "GET", path: "/api/v1/observatory/l0/export.csv", summary: "Latest public L0 verdict per endpoint (CSV)", key: false, needs: [] },
   { method: "GET", path: "/api/v1/kys", summary: "Public seller records for one host (JSON)", key: false, needs: ["host"] },
   { method: "GET", path: "/api/v1/sellers/export.csv", summary: "The /sellers classification, one row per active Base listing (CSV)", key: false, needs: [] },
+  { method: "GET", path: "/discovery/search", summary: "Bazaar discovery search over vet402 find rankings", key: false, needs: ["query"] },
+  { method: "GET", path: "/discovery/resources", summary: "Bazaar discovery list from the delivery feed row set", key: false, needs: [] },
   { method: "GET", path: "/api/v1/delivery/sellers.json", summary: "Delivery feed: one row per URL, method and chain vet402 paid on (JSON)", key: false, needs: [] },
   { method: "GET", path: "/api/v1/policy/pay-permissions.yml", summary: "Delivery-derived pay-permissions YAML for agents (draft)", key: false, needs: [] },
   { method: "GET", path: "/api/v1/policy/intent.json", summary: "Delivery-derived intent review JSON for agents (draft)", key: false, needs: [] },
