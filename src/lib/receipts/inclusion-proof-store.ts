@@ -78,16 +78,24 @@ export async function readInclusionProof(db: Exec, purchaseId: string, receiptSh
       SELECT root_hash, prev_root, anchored_tx, sealed_payload FROM ledger_anchors WHERE day = ${day}
     `),
   );
-  if (headRows.length === 0) return { status: "not_sealed_yet", day };
   const head = headRows[0];
-  if (head.sealed_payload === null) return { status: "inconsistent", day, reason: "no_sealed_payload" };
-
   const dailySigRow = await readDailyRecordSignature(db, day);
   const hasDailySig = dailySigRow !== null && dailySigRow !== "missing_table";
   const dailyUrl = hasDailySig ? dailySignatureUrl(day) : null;
+  if (!dayCarriesMerkleRoot(day) && !hasDailySig) {
+    return { status: "not_covered", day };
+  }
+  if (!head) {
+    return dayCarriesMerkleRoot(day)
+      ? { status: "not_sealed_yet", day }
+      : { status: "not_covered", day };
+  }
+  if (head.sealed_payload === null) {
+    return { status: "inconsistent", day, reason: "no_sealed_payload" };
+  }
 
   if (!dayCarriesMerkleRoot(day)) {
-    if (!hasDailySig) return { status: "not_covered", day };
+    if (dailySigRow === null || dailySigRow === "missing_table") return { status: "not_covered", day };
     const parsed = parseDailyRecordMessage(dailySigRow.message);
     if (!parsed || parsed.day !== day) return { status: "inconsistent", day, reason: "daily_record_mismatch" };
     const headRoot = String(head.root_hash);

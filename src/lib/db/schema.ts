@@ -1485,7 +1485,7 @@ export const dailyRecordSignatures = pgTable(
     signature: text("signature").notNull(),
     signedAt: timestamp("signed_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.day, t.kid], name: "daily_record_signatures_pkey" })],
+  (t) => [primaryKey({ columns: [t.day, t.alg], name: "daily_record_signatures_pkey" })],
 );
 
 /**

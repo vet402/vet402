@@ -1016,9 +1016,12 @@ export async function verifyAll(input: {
   const lines: string[] = [];
   const r = verifyProofBundle(input);
   for (const c of r.checks) lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
+  let dailyFailed = false;
   let bundleOk = r.ok;
   if (input.dailyKeys && input.dailyKeys.length > 0 && !nodeSupportsMldsa65()) {
     lines.push("SKIP daily_record_signature this Node cannot check ML-DSA-65 (24.7 or newer can)");
+    bundleOk = false;
+    dailyFailed = true;
   } else if (input.dailyKeys && input.dailyKeys.length > 0) {
     const payloadLines = input.dayPayload.split("\n");
     const receiptLines = payloadLines
@@ -1035,7 +1038,8 @@ export async function verifyAll(input: {
       rebuiltMerkle: rebuilt,
     });
     for (const c of dailyChecks) lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
-    bundleOk = bundleOk && dailyChecks.every((c) => c.pass);
+    dailyFailed = dailyChecks.some((c) => !c.pass);
+    bundleOk = bundleOk && !dailyFailed;
   }
   let anchor: BaseAnchorResult | null = null;
   let extraOk = true;
@@ -1087,7 +1091,7 @@ export async function verifyAll(input: {
   }
   // 封印の直後、/anchors の一覧が封印前のまま CDN に残り、その日の行が無い（head が null）。他の確かめが全部通り、
   // 一覧の最新日より後の日で、封印から STALE_LIST_AFTER_SEAL_HOURS 以内なら retry。過ぎれば従来どおり mismatch。
-  if (!bundleOk && input.head === null) {
+  if (!bundleOk && input.head === null && !dailyFailed) {
     const failed = r.checks.filter((c) => !c.pass).map((c) => c.name);
     const listMax = (input.anchors ?? []).reduce((m, a) => (a.day > m ? a.day : m), "");
     const sealMs = Date.parse(`${input.bundle.day}T00:00:00Z`) + 86_400_000 + SEAL_UTC_MINUTES * 60_000;
@@ -1225,8 +1229,9 @@ if (process.argv[1] && /verify-proof\.ts$/.test(process.argv[1])) {
     heldReceipt = { body: receiptFile ? loadHeldReceiptBody(receiptFile) : null, receiptSha256: receiptSha ? receiptSha.toLowerCase() : null };
   }
   if (keyFile) console.log(`INFO signing keys pinned from ${keyFile} (not from vet402)`);
-  if (dailyKeyFile && !nodeSupportsMldsa65()) {
-    console.error("--daily-key-file needs Node 24.7 or newer: this Node cannot check ML-DSA-65");
+  const resolvedDailyKeys = dailyKeyFile ? loadDailyRecordKeyFile(dailyKeyFile) : PINNED_DAILY_RECORD_KEYS;
+  if (resolvedDailyKeys.length > 0 && !nodeSupportsMldsa65()) {
+    console.error("this Node cannot check ML-DSA-65 (24.7 or newer). Not a pass.");
     process.exit(1);
   }
   if (dailyKeyFile) console.log(`INFO daily record keys pinned from ${dailyKeyFile} (not from vet402)`);
@@ -1234,7 +1239,7 @@ if (process.argv[1] && /verify-proof\.ts$/.test(process.argv[1])) {
     rpcBatch: fetchJsonRpcBatch(arg("rpc") ?? DEFAULT_BASE_RPC),
     requireOnchain: process.argv.includes("--require-onchain"),
     pinnedKeys: keyFile ? loadTrustedKeyFile(keyFile) : undefined,
-    dailyKeys: dailyKeyFile ? loadDailyRecordKeyFile(dailyKeyFile) : undefined,
+    dailyKeys: resolvedDailyKeys,
     heldReceipt,
     nonceCheckFromDay: nonceFrom ? parseNonceCheckFrom(nonceFrom) : undefined,
   })

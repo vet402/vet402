@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS daily_record_signatures (
   message text NOT NULL,
   signature text NOT NULL,
   signed_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (day, kid)
+  PRIMARY KEY (day, alg)
 );
 
 CREATE OR REPLACE FUNCTION daily_record_signatures_immutable() RETURNS trigger AS $$

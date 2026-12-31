@@ -1692,6 +1692,10 @@ export default async function ObservatoryMethodologyPage() {
           {MERKLE_ROOT_LINE_FROM_DAY}, a day with receipts ends with one more line,{" "}
           <code>{MERKLE_ROOT_LINE_PREFIX}&lt;root&gt;</code>, the Merkle root of that day&apos;s receipts.
         </p>
+        <p className="doc-p">
+          vet402 seals a UTC day at 10:30 UTC on the next day. Until then, a receipt of that day carries its Ed25519
+          signature alone.
+        </p>
         {dailyRecordKeys.length > 0 ? (
           <>
             <h3 className="doc-p font-semibold" id="daily-record-signature">
@@ -1704,9 +1708,7 @@ export default async function ObservatoryMethodologyPage() {
               <code>merkle_root</code>, <code>leaf_count</code>, and whether that root appeared on the{" "}
               sealed bytes. Public keys live at{" "}
               <code>/.well-known/vet402-daily-record-keys.json</code> (not mixed into{" "}
-              <code>/.well-known/vet402-keys.json</code>). vet402 seals a UTC
-              day at 10:30 UTC on the next day. Until then, a receipt of that day carries its Ed25519
-              signature alone.
+              <code>/.well-known/vet402-keys.json</code>).
               To check one receipt, fetch its proof, rebuild the day root from{" "}
               <code>/api/v1/observatory/anchors/day</code>, and verify the ML-DSA signature with{" "}
               <code>npx tsx cli/verify-proof.ts</code> and <code>--daily-key-file</code> (Node 24.7 or

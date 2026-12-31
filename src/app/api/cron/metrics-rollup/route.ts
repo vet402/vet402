@@ -87,12 +87,6 @@ export async function GET(request: NextRequest) {
     }
     const anchor = anchors[anchors.length - 1] ?? null;
     try {
-      const db = getDb();
-      if (db) await signMissingDailyRecordsFn(db);
-    } catch (error) {
-      logServerErrorSafe("cron.metrics-rollup.daily-record-signature", error);
-    }
-    try {
       const e6 = await sealTradeDisputeDayFn(shiftDay(utcDayString(), -1));
       if (e6.status === "conflict_frozen") {
         logServerErrorSafe(
@@ -122,6 +116,12 @@ export async function GET(request: NextRequest) {
       }
     } catch (error) {
       logServerErrorSafe("cron.metrics-rollup.monthly-freeze", error);
+    }
+    try {
+      const db = getDb();
+      if (db) await signMissingDailyRecordsFn(db);
+    } catch (error) {
+      logServerErrorSafe("cron.metrics-rollup.daily-record-signature", error);
     }
     return NextResponse.json({
       ok: true,

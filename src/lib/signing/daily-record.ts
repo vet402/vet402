@@ -6,9 +6,9 @@ import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sig
 import { sql } from "drizzle-orm";
 import type { getDb } from "@/lib/db/client";
 import { isMissingSchemaError } from "@/lib/db/pg-errors";
-import { buildReceiptMerkleTree, readMerkleLinesFromPayload } from "@/lib/receipts/inclusion-proof";
+import { buildReceiptMerkleTree, dayCarriesMerkleRoot, readMerkleLinesFromPayload } from "@/lib/receipts/inclusion-proof";
 import { jcsSerialize } from "@/lib/signing/jcs";
-import { keyCoversUtcDay, parseUtcDay } from "@/lib/signing/response-signature";
+import { parseUtcDay } from "@/lib/signing/response-signature";
 import { logServerWarnSafe } from "@/lib/util/log-safe";
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -120,14 +120,15 @@ export type MerkleFieldsResult =
   | { ok: false; reason: "merkle_line_mismatch" };
 
 /** 封印バイト列の purchase-receipt 行から木を作り、merkle-root 行があれば一致を要求する。 */
-export function merkleFieldsFromSealedPayload(sealedPayload: string): MerkleFieldsResult {
+export function merkleFieldsFromSealedPayload(sealedPayload: string, day: string): MerkleFieldsResult {
   const { receiptSha256s, merkleRoot } = readMerkleLinesFromPayload(sealedPayload);
   if (receiptSha256s.length === 0) {
     return { ok: true, merkle_root: null, leaf_count: 0, merkle_root_in_payload: false };
   }
   const tree = buildReceiptMerkleTree(receiptSha256s);
+  if (merkleRoot !== null && tree.root !== merkleRoot) return { ok: false, reason: "merkle_line_mismatch" };
+  if (dayCarriesMerkleRoot(day) && merkleRoot === null) return { ok: false, reason: "merkle_line_mismatch" };
   if (merkleRoot !== null) {
-    if (tree.root !== merkleRoot) return { ok: false, reason: "merkle_line_mismatch" };
     return { ok: true, merkle_root: merkleRoot, leaf_count: receiptSha256s.length, merkle_root_in_payload: true };
   }
   return {
@@ -207,7 +208,7 @@ export function prepareDailyRecordMessage(row: {
   if (row.sealed_payload === null) return { ok: false, reason: "no_sealed_payload" };
   const recomputed = rootHashOfSealedPayload(row.prev_root, row.sealed_payload);
   if (recomputed !== row.root_hash) return { ok: false, reason: "sealed_payload_root_mismatch" };
-  const merkle = merkleFieldsFromSealedPayload(row.sealed_payload);
+  const merkle = merkleFieldsFromSealedPayload(row.sealed_payload, day);
   if (!merkle.ok) return { ok: false, reason: merkle.reason };
   const message = buildDailyRecordMessage({
     day,
@@ -243,23 +244,38 @@ export type SignOneDailyRecordResult =
   | { status: "skipped"; reason: string }
   | { status: "unsigned"; reason: string };
 
+function signingKeyDayWindow(): { fromDay: string | null; untilDay: string | null } {
+  return {
+    fromDay: parseUtcDay(process.env.VET402_DAILY_RECORD_KEY_VALID_FROM)?.slice(0, 10) ?? null,
+    untilDay: parseUtcDay(process.env.VET402_DAILY_RECORD_KEY_VALID_UNTIL)?.slice(0, 10) ?? null,
+  };
+}
+
+function dayOutsideSigningKeyWindow(day: string): boolean {
+  const { fromDay, untilDay } = signingKeyDayWindow();
+  const d = String(day).slice(0, 10);
+  return (fromDay !== null && d < fromDay) || (untilDay !== null && d >= untilDay);
+}
+
 export async function signOneDailyRecord(
   db: Exec,
   row: { day: string; root_hash: string; prev_root: string | null; sealed_payload: string | null },
   key: LoadedDailyKey,
 ): Promise<SignOneDailyRecordResult> {
+  const day = String(row.day).slice(0, 10);
+  if (dayOutsideSigningKeyWindow(day)) return { status: "skipped", reason: "outside_key_window" };
   const prepared = prepareDailyRecordMessage(row);
   if (!prepared.ok) return { status: "unsigned", reason: prepared.reason };
-  const existing = rowsOf<{ message: string }>(
+  const existing = rowsOf<{ message: string; kid: string }>(
     await db.execute(sql`
-      SELECT message FROM daily_record_signatures WHERE day = ${row.day} AND kid = ${key.kid}
+      SELECT message, kid FROM daily_record_signatures WHERE day = ${row.day} AND alg = ${ALG}
     `),
   );
   if (existing.length > 0) {
     if (existing[0].message === prepared.message) return { status: "skipped", reason: "already_signed" };
     logServerWarnSafe(
       "daily_record_signing",
-      new Error(`daily record signature for ${row.day} conflicts with existing message for kid ${key.kid}`),
+      new Error(`daily record signature message conflict day=${day} kid=${existing[0].kid}`),
     );
     return { status: "skipped", reason: "message_conflict" };
   }
@@ -288,6 +304,9 @@ export async function signMissingDailyRecords(db: Exec, limit = 50): Promise<Sig
     }
     return { signed: [], skipped: [], unsigned: [] };
   }
+  const signBudget = Math.max(1, Math.min(Math.trunc(limit) || 1, 500));
+  const scanCap = Math.min(500, Math.max(signBudget * 20, signBudget));
+  const { fromDay, untilDay } = signingKeyDayWindow();
   let rows: { day: string; root_hash: string; prev_root: string | null; sealed_payload: string | null }[];
   try {
     rows = rowsOf(
@@ -297,10 +316,12 @@ export async function signMissingDailyRecords(db: Exec, limit = 50): Promise<Sig
         WHERE la.sealed_payload IS NOT NULL
           AND NOT EXISTS (
             SELECT 1 FROM daily_record_signatures drs
-            WHERE drs.day = la.day AND drs.kid = ${key.kid}
+            WHERE drs.day = la.day AND drs.alg = ${ALG}
           )
-        ORDER BY la.day ASC
-        LIMIT ${Math.max(1, Math.min(Math.trunc(limit) || 1, 500))}
+          AND (${fromDay}::text IS NULL OR la.day::text >= ${fromDay})
+          AND (${untilDay}::text IS NULL OR la.day::text < ${untilDay})
+        ORDER BY la.day DESC
+        LIMIT ${scanCap}
       `),
     );
   } catch (error) {
@@ -310,7 +331,9 @@ export async function signMissingDailyRecords(db: Exec, limit = 50): Promise<Sig
   const signed: string[] = [];
   const skipped: string[] = [];
   const unsigned: { day: string; reason: string }[] = [];
+  let signedBudgetUsed = 0;
   for (const row of rows) {
+    if (signedBudgetUsed >= signBudget) break;
     let r: SignOneDailyRecordResult;
     try {
       r = await signOneDailyRecord(db, row, key);
@@ -318,9 +341,13 @@ export async function signMissingDailyRecords(db: Exec, limit = 50): Promise<Sig
       logServerWarnSafe("daily_record_signing", error);
       r = { status: "unsigned", reason: "write_failed" };
     }
-    if (r.status === "signed") signed.push(r.day);
-    else if (r.status === "skipped") skipped.push(`${row.day}:${r.reason}`);
-    else unsigned.push({ day: row.day, reason: r.reason });
+    if (r.status === "signed") {
+      signed.push(r.day);
+      signedBudgetUsed += 1;
+    } else if (r.status === "skipped") {
+      skipped.push(`${row.day}:${r.reason}`);
+      if (r.reason === "already_signed") signedBudgetUsed += 1;
+    } else unsigned.push({ day: row.day, reason: r.reason });
   }
   if (unsigned.length > 0) {
     logServerWarnSafe(
@@ -339,18 +366,23 @@ export type DailyRecordPublicKey = {
   valid_until: string | null;
 };
 
+export const HISTORICAL_DAILY_RECORD_KEYS: readonly DailyRecordPublicKey[] = [];
+
 export function getDailyRecordPublicKeys(): DailyRecordPublicKey[] {
   const key = loadDailyRecordSigningKey();
-  if (!key) return [];
-  return [
-    {
-      alg: ALG,
-      kid: key.kid,
-      public_key: key.publicKeyRaw.toString("base64url"),
-      valid_from: parseUtcDay(process.env.VET402_DAILY_RECORD_KEY_VALID_FROM),
-      valid_until: parseUtcDay(process.env.VET402_DAILY_RECORD_KEY_VALID_UNTIL),
-    },
-  ];
+  const current = key
+    ? [
+        {
+          alg: ALG,
+          kid: key.kid,
+          public_key: key.publicKeyRaw.toString("base64url"),
+          valid_from: parseUtcDay(process.env.VET402_DAILY_RECORD_KEY_VALID_FROM),
+          valid_until: parseUtcDay(process.env.VET402_DAILY_RECORD_KEY_VALID_UNTIL),
+        },
+      ]
+    : [];
+  const seen = new Set(current.map((k) => k.kid));
+  return [...HISTORICAL_DAILY_RECORD_KEYS.filter((k) => !seen.has(k.kid)), ...current];
 }
 
 export function dailySignatureUrl(day: string): string {
@@ -372,8 +404,8 @@ export async function readDailyRecordSignature(db: Exec, day: string): Promise<D
     const rows = rowsOf<DailyRecordSignatureRow>(
       await db.execute(sql`
         SELECT day, alg, kid, message, signature, signed_at
-        FROM daily_record_signatures WHERE day = ${day}
-        ORDER BY signed_at ASC
+        FROM daily_record_signatures
+        WHERE day = ${day} AND alg = ${ALG}
         LIMIT 1
       `),
     );
@@ -422,5 +454,10 @@ export function verifyDailyRecordSignature(
 }
 
 export function dailyRecordKeyCoversDay(key: DailyRecordPublicKey, day: string): boolean {
-  return keyCoversUtcDay(key, day);
+  const d = String(day).slice(0, 10);
+  const fromDay = key.valid_from?.slice(0, 10) ?? null;
+  const untilDay = key.valid_until?.slice(0, 10) ?? null;
+  if (fromDay !== null && d < fromDay) return false;
+  if (untilDay !== null && d >= untilDay) return false;
+  return true;
 }

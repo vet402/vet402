@@ -95,7 +95,7 @@ export async function GET(request: NextRequest, context: { params: Promise<{ pur
           day_payload_url: `${SITE}/api/v1/observatory/anchors/day?day=${b.day}`,
           anchors_url: `${SITE}/api/v1/observatory/anchors`,
           jwks_url: PURCHASE_RECEIPT_JWKS_URL,
-          verify: `npx tsx cli/verify-proof.ts ${b.purchase_id}${b.merkle_root_in_payload ? "" : " --daily-key-file <saved /.well-known/vet402-daily-record-keys.json>"}`,
+          verify: `npx tsx cli/verify-proof.ts ${b.purchase_id}${b.daily_signature_url ? " --daily-key-file <saved /.well-known/vet402-daily-record-keys.json>" : ""}`,
           retrieved_at: new Date().toISOString(),
           license: PURCHASE_RECEIPT_LICENSE,
           documentation: PURCHASE_RECEIPT_DOCS,

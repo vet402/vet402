@@ -24,6 +24,7 @@ if (!TEST_DB) {
   applyDailyRecordSignaturesSql(TEST_DB);
 
   after(async () => {
+    applyDailyRecordSignaturesSql(TEST_DB);
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
     await getDb()!.execute(
@@ -119,7 +120,7 @@ if (!TEST_DB) {
 
   const today = () => new Date().toISOString().slice(0, 10);
 
-  async function seedTwoReceipts() {
+  async function seedTwoReceipts(opts?: { dailySigTableMissing?: boolean }) {
     const { privateKey } = generateKeyPairSync("ed25519");
     process.env.VET402_RESPONSE_SIGNING_KEY = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
     const { resetResponseSigningCacheForTests } = await import("@/lib/signing/response-signature");
@@ -129,7 +130,9 @@ if (!TEST_DB) {
     const { sql } = await import("drizzle-orm");
     const db = getDb()!;
     await db.execute(
-      sql`TRUNCATE daily_record_signatures, purchase_receipts, ledger_anchors, x402_l1_purchases, x402_endpoints, ip_rate_limits`,
+      opts?.dailySigTableMissing
+        ? sql`TRUNCATE purchase_receipts, ledger_anchors, x402_l1_purchases, x402_endpoints, ip_rate_limits`
+        : sql`TRUNCATE daily_record_signatures, purchase_receipts, ledger_anchors, x402_l1_purchases, x402_endpoints, ip_rate_limits`,
     );
     const [ep] = await db
       .insert(schema.x402Endpoints)
@@ -332,6 +335,124 @@ if (!TEST_DB) {
     await assert.rejects(async () => {
       await db.execute(sql`DELETE FROM daily_record_signatures WHERE day = '2026-12-13'`);
     });
+  });
+
+  test("表が無い DB: 2026-12-09 で sealed_payload NULL と行なしは not_covered", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    await db.execute(sql`DROP TABLE IF EXISTS daily_record_signatures CASCADE`);
+    const { setMerkleRootLineFromDayForTests } = await import("@/lib/receipts/inclusion-proof");
+    const { anchorDay } = await import("@/lib/observatory/anchors");
+    const { readInclusionProof } = await import("@/lib/receipts/inclusion-proof-store");
+    try {
+      setMerkleRootLineFromDayForTests("2099-01-01");
+      const { db: db1, purchaseId: pidPre, day: dayPre } = await seedTwoReceipts({ dailySigTableMissing: true });
+      await anchorDay(dayPre);
+      await db1.execute(sql`UPDATE ledger_anchors SET sealed_payload = NULL WHERE day = ${dayPre}`);
+      assert.deepEqual(await readInclusionProof(db1, pidPre), { status: "not_covered", day: dayPre });
+      await db1.execute(sql`DELETE FROM ledger_anchors WHERE day = ${dayPre}`);
+      assert.deepEqual(await readInclusionProof(db1, pidPre), { status: "not_covered", day: dayPre });
+
+      applyDailyRecordSignaturesSql(TEST_DB);
+      setMerkleRootLineFromDayForTests("2026-12-10");
+      const { db: db2, purchaseId: pidPost, day: dayPost } = await seedTwoReceipts();
+      await anchorDay(dayPost);
+      await db2.execute(sql`UPDATE ledger_anchors SET sealed_payload = NULL WHERE day = ${dayPost}`);
+      assert.deepEqual(await readInclusionProof(db2, pidPost), {
+        status: "inconsistent",
+        day: dayPost,
+        reason: "no_sealed_payload",
+      });
+    } finally {
+      setMerkleRootLineFromDayForTests(undefined);
+      applyDailyRecordSignaturesSql(TEST_DB);
+    }
+  });
+
+  test("signMissingDailyRecords: DESC・limit で壊れた古い日は枠を食わない", async () => {
+    if (!(await mldsaEnv())) assert.fail("ML-DSA-65 requires Node 24.7+");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    const { createHash } = await import("node:crypto");
+    await db.execute(sql`TRUNCATE daily_record_signatures, ledger_anchors`);
+    const days = ["2026-12-01", "2026-12-02", "2026-12-03"] as const;
+    let prev: string | null = null;
+    for (const day of days) {
+      const payload = `{"v":1,"day":"${day}"}`;
+      const root: string = createHash("sha256").update(prev ?? "genesis").update("\n").update(payload).digest("hex");
+      await db.execute(
+        sql`INSERT INTO ledger_anchors (day, root_hash, prev_root, entry_count, sealed_payload) VALUES (${day}, ${root}, ${prev}, 0, ${payload})`,
+      );
+      prev = root;
+    }
+    const badRoot = createHash("sha256").update("wrong").digest("hex");
+    await db.execute(sql`UPDATE ledger_anchors SET root_hash = ${badRoot} WHERE day = '2026-12-01'`);
+    const { signMissingDailyRecords } = await import("@/lib/signing/daily-record");
+    const first = await signMissingDailyRecords(db, 1);
+    assert.deepEqual(first.signed, ["2026-12-03"]);
+    const second = await signMissingDailyRecords(db, 1);
+    assert.deepEqual(second.signed, ["2026-12-02"]);
+  });
+
+  async function mldsaKeyPairFromEnv() {
+    const { createHash } = await import("node:crypto");
+    const { privateKey, publicKey } = generateKeyPairSync("ml-dsa-65");
+    process.env.VET402_DAILY_RECORD_MLDSA_KEY = privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+    const { resetDailyRecordSigningCacheForTests, loadDailyRecordSigningKey } = await import("@/lib/signing/daily-record");
+    resetDailyRecordSigningCacheForTests();
+    const loaded = loadDailyRecordSigningKey();
+    assert.ok(loaded);
+    const raw = Buffer.from((publicKey.export({ format: "jwk" }) as { pub: string }).pub, "base64url");
+    const kid = createHash("sha256").update(raw).digest("hex").slice(0, 16);
+    return { loaded: loaded!, kid };
+  }
+
+  test("同じ alg の2回目は増えず、期間外は signed に入らない", async () => {
+    if (!(await mldsaEnv())) assert.fail("ML-DSA-65 requires Node 24.7+");
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const db = getDb()!;
+    const { createHash } = await import("node:crypto");
+    const payload = '{"v":1,"day":"2026-12-09"}';
+    const root = createHash("sha256").update("genesis").update("\n").update(payload).digest("hex");
+    await db.execute(sql`TRUNCATE daily_record_signatures, ledger_anchors`);
+    await db.execute(
+      sql`INSERT INTO ledger_anchors (day, root_hash, prev_root, entry_count, sealed_payload) VALUES ('2026-12-09', ${root}, NULL, 0, ${payload})`,
+    );
+    const { resetDailyRecordSigningCacheForTests, signMissingDailyRecords, signOneDailyRecord } = await import(
+      "@/lib/signing/daily-record",
+    );
+    await mldsaKeyPairFromEnv();
+    assert.equal((await signMissingDailyRecords(db)).signed.length, 1);
+    assert.equal((await signMissingDailyRecords(db)).signed.length, 0);
+    const rows = await db.execute(sql`SELECT count(*)::int AS n FROM daily_record_signatures WHERE day = '2026-12-09'`);
+    const countRow = Array.isArray(rows) ? rows[0] : (rows as { rows: unknown[] }).rows[0];
+    const n = Number((countRow as { n: number }).n);
+    assert.equal(n, 1);
+
+    const payload2 = `${payload}\n`;
+    const root2 = createHash("sha256").update("genesis").update("\n").update(payload2).digest("hex");
+    await db.execute(sql`UPDATE ledger_anchors SET sealed_payload = ${payload2}, root_hash = ${root2} WHERE day = '2026-12-09'`);
+    const resignKey = await mldsaKeyPairFromEnv();
+    const conflict = await signOneDailyRecord(
+      db,
+      { day: "2026-12-09", root_hash: root2, prev_root: null, sealed_payload: payload2 },
+      resignKey.loaded,
+    );
+    assert.equal(conflict.status, "skipped");
+    assert.equal(conflict.status === "skipped" ? conflict.reason : "", "message_conflict");
+
+    await db.execute(sql`TRUNCATE daily_record_signatures`);
+    delete process.env.VET402_DAILY_RECORD_MLDSA_KEY;
+    resetDailyRecordSigningCacheForTests();
+    process.env.VET402_DAILY_RECORD_KEY_VALID_FROM = "2026-12-31";
+    await mldsaKeyPairFromEnv();
+    assert.equal((await signMissingDailyRecords(db)).signed.length, 0);
+    delete process.env.VET402_DAILY_RECORD_KEY_VALID_FROM;
+    delete process.env.VET402_DAILY_RECORD_MLDSA_KEY;
+    resetDailyRecordSigningCacheForTests();
   });
 
   test("metrics rollup cron は署名失敗でも 200 を返す", async () => {
