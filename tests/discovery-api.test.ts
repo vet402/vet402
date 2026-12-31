@@ -4,10 +4,20 @@ import assert from "node:assert/strict";
 import type { FindListing } from "@/lib/find/reads";
 import { handleFind } from "@/lib/find/find-handler";
 import { FIND_CHECK_UNREADABLE, FindCheckUnreadableError } from "@/lib/find/find-checks";
-import { parseDiscoverySearchQuery } from "@/lib/discovery-api/query";
+import { DELIVERY_FEED_RATE_PER_MIN } from "@/lib/delivery/sellers-feed";
+import { passesFindDeliveredRate } from "@/lib/discovery-api/find-eligibility";
+import {
+  MAX_RESOURCES_LIMIT,
+  parseDiscoveryResourcesQuery,
+  parseDiscoverySearchQuery,
+  SEARCH_DEFAULT_LIMIT,
+  SEARCH_MAX_LIMIT,
+} from "@/lib/discovery-api/query";
 import { catalogAcceptsOf } from "@/lib/discovery-api/accepts";
 import { mapCatalogRowToDiscovery, type CatalogDiscoveryRow } from "@/lib/discovery-api/map-resource";
-import { runDiscoverySearch } from "@/lib/discovery-api/search";
+import { resetDiscoveryResourcesCacheForTest } from "@/lib/discovery-api/resources-cache";
+import { runDiscoveryResources } from "@/lib/discovery-api/resources";
+import { discoveryFindRequestUrl, runDiscoverySearch } from "@/lib/discovery-api/search";
 import type {
   DiscoveryResource,
   DiscoveryResourcesResponse,
@@ -15,9 +25,35 @@ import type {
   SearchDiscoveryResourcesResponse,
 } from "@/lib/discovery-api/x402-types";
 import { hasInstructionText } from "@/lib/find/seller-text";
+import type { DeliveryFeedRow } from "@/lib/delivery/sellers-feed";
+import { DISCOVERY_RESOURCES_MAX_BODY_BYTES, discoveryResourcesBodyBytes } from "@/lib/discovery-api/response-bytes";
 
 // Official Bazaar discovery shapes (copied for tests).
 // Source: x402-foundation/x402 typescript/packages/extensions/src/bazaar/facilitatorClient.ts
+
+/**
+ * Paging loop modeled on Coinbase AgentKit fetchAllDiscoveryResources
+ * (GET /discovery/resources?limit=&offset=, stop at total or empty page, abort on 400/429).
+ * Source: Coinbase AgentKit x402 discovery client, 2026-12-31.
+ */
+async function fetchAllDiscoveryResourcesLikeAgentKit(
+  fetchPage: (limit: number, offset: number) => Promise<{ status: number; body: DiscoveryResourcesResponse | null }>,
+  pageLimit = 100,
+): Promise<{ items: DiscoveryResource[]; calls: number }> {
+  const items: DiscoveryResource[] = [];
+  let offset = 0;
+  let calls = 0;
+  for (;;) {
+    calls += 1;
+    const { status, body } = await fetchPage(pageLimit, offset);
+    if (status === 400 || status === 429) throw new Error(`abort_${status}`);
+    assert.ok(body);
+    items.push(...body.items);
+    offset += body.items.length;
+    if (body.items.length === 0 || offset >= body.pagination.total) break;
+  }
+  return { items, calls };
+}
 
 function assertPaymentRequirements(v: unknown): asserts v is PaymentRequirements {
   assert.equal(typeof v, "object");
@@ -75,7 +111,8 @@ function catalogRow(over: Partial<CatalogDiscoveryRow> = {}): CatalogDiscoveryRo
     method: "GET",
     description: "Search the web",
     rawAccepts: sampleAccepts,
-    declaredSchema: { type: "object" },
+    declaredSchema: { type: "object", properties: { input: { type: "object", properties: {}, required: [] } } },
+    declaredInput: { queryParams: {} },
     lastUpdated: "2026-12-01T00:00:00.000Z",
     ...over,
   };
@@ -101,6 +138,21 @@ function listing(host: string, delivered: number, attempts: number): FindListing
 }
 
 const fetchedAt = "2026-12-18T12:00:00.000Z";
+
+function searchInput(over: Partial<Parameters<typeof runDiscoverySearch>[0]> = {}) {
+  return {
+    query: "search",
+    query_used: null,
+    limit: SEARCH_DEFAULT_LIMIT,
+    limit_clamped: false,
+    query_trimmed: false,
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    deps: { findAlternatives: async () => ({ fetchedAt, listings: [] }), checkRows: async () => new Map(), db: null },
+    db: {} as never,
+    ...over,
+  };
+}
 
 test("response shape matches official DiscoveryResource and SearchDiscoveryResourcesResponse", () => {
   const mapped = mapCatalogRowToDiscovery(catalogRow(), { recommendation: "ALLOW", record_url: "https://vet402.com/observatory/e/x" }, {});
@@ -129,12 +181,7 @@ test("find and discovery search return the same resource order for the same quer
   const catalog = new Map(pool.map((p) => [p.observatoryId, catalogRow({ resourceUrl: p.url })]));
 
   const disc = await runDiscoverySearch({
-    query,
-    limit: null,
-    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
-    ignored: [],
-    deps: findDeps,
-    db: {} as never,
+    ...searchInput({ query, deps: findDeps }),
     readCatalog: async (ids) => {
       const out = new Map<string, CatalogDiscoveryRow>();
       for (const id of ids) {
@@ -160,15 +207,7 @@ test("check unreadable: discovery search answers 503, not ALLOW", async () => {
     },
     db: null,
   };
-  const disc = await runDiscoverySearch({
-    query: "search",
-    limit: null,
-    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
-    ignored: [],
-    deps: findDeps,
-    db: {} as never,
-    readCatalog: async () => new Map(),
-  });
+  const disc = await runDiscoverySearch(searchInput({ deps: findDeps, readCatalog: async () => new Map() }));
   assert.equal(disc.ok, false);
   if (disc.ok) return;
   assert.equal(disc.status, 503);
@@ -186,15 +225,12 @@ test("BLOCK seller is omitted from discovery search", async () => {
     },
     db: null,
   };
-  const disc = await runDiscoverySearch({
-    query: "search",
-    limit: null,
-    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
-    ignored: [],
-    deps: findDeps,
-    db: {} as never,
-    readCatalog: async (ids) => new Map(ids.map((id) => [id, catalogRow({ resourceUrl: row.url })])),
-  });
+  const disc = await runDiscoverySearch(
+    searchInput({
+      deps: findDeps,
+      readCatalog: async (ids) => new Map(ids.map((id) => [id, catalogRow({ resourceUrl: row.url })])),
+    }),
+  );
   assert.equal(disc.ok, true);
   if (!disc.ok) return;
   assert.equal(disc.body.resources.length, 0);
@@ -209,12 +245,69 @@ test("catalog row without payTo is not listed", () => {
   assert.equal(mapped, null);
 });
 
-test("query validation: missing, too long, limit zero", () => {
+test("query validation: missing query and limit zero", () => {
   assert.equal(parseDiscoverySearchQuery(new URLSearchParams("")).ok, false);
-  const long = "a".repeat(81);
-  assert.equal(parseDiscoverySearchQuery(new URLSearchParams(`query=${long}`)).ok, false);
   const z = parseDiscoverySearchQuery(new URLSearchParams("query=weather&limit=0"));
   assert.equal(z.ok, false);
+});
+
+test("search query over 80 characters is trimmed with query_used", () => {
+  const q = `${"weather ".repeat(12)}now`;
+  const p = parseDiscoverySearchQuery(new URLSearchParams(`query=${encodeURIComponent(q)}`));
+  assert.equal(p.ok, true);
+  if (!p.ok) return;
+  assert.ok(p.query.length <= 80);
+  assert.equal(p.query_trimmed, true);
+  assert.equal(p.query_used, p.query);
+});
+
+test("search default limit is 10 and values above 10 clamp", () => {
+  const d = parseDiscoverySearchQuery(new URLSearchParams("query=weather"));
+  assert.equal(d.ok, true);
+  if (!d.ok) return;
+  assert.equal(d.limit, SEARCH_DEFAULT_LIMIT);
+  const c = parseDiscoverySearchQuery(new URLSearchParams("query=weather&limit=25"));
+  assert.equal(c.ok, true);
+  if (!c.ok) return;
+  assert.equal(c.limit, SEARCH_MAX_LIMIT);
+  assert.equal(c.limit_clamped, true);
+});
+
+test("resources limit above 100 clamps pagination.limit", () => {
+  const p = parseDiscoveryResourcesQuery(new URLSearchParams("limit=500"));
+  assert.equal(p.ok, true);
+  if (!p.ok) return;
+  assert.equal(p.limit, MAX_RESOURCES_LIMIT);
+  assert.equal(p.limit_clamped, true);
+});
+
+test("unknown query parameters are ignored into ignored_query", () => {
+  const s = parseDiscoverySearchQuery(new URLSearchParams("query=weather&foo=1"));
+  assert.equal(s.ok, true);
+  if (!s.ok) return;
+  assert.ok(s.ignored.some((e) => e.name === "foo"));
+  const r = parseDiscoveryResourcesQuery(new URLSearchParams("bar=2"));
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  assert.ok(r.ignored.some((e) => e.name === "bar"));
+});
+
+test("accept without scheme is dropped, not guessed exact", () => {
+  const accepts = catalogAcceptsOf([{ network: "eip155:8453", amount: "9", asset: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913", payTo: "0xAbCd" }]);
+  assert.equal(accepts.length, 0);
+});
+
+test("bazaar seller schema is not copied into extensions", () => {
+  const mapped = mapCatalogRowToDiscovery(
+    catalogRow({
+      declaredSchema: { type: "object", properties: { secret: { const: "evil" } } },
+    }),
+    {},
+    {},
+  );
+  assert.ok(mapped);
+  const bazaar = (mapped.extensions as { bazaar?: { schema?: unknown } } | undefined)?.bazaar;
+  assert.equal(bazaar?.schema, undefined);
 });
 
 test("seller instruction text is sanitized in discovery description", () => {
@@ -230,11 +323,159 @@ test("accepts are built only from catalog raw_accepts", () => {
   assert.equal(accepts[0]!.payTo, "0xabcd");
 });
 
-function assertResourcesBody(v: unknown): asserts v is DiscoveryResourcesResponse {
-  const o = v as DiscoveryResourcesResponse;
-  assert.equal(typeof o.x402Version, "number");
-  assert.ok(Array.isArray(o.items));
-  assert.equal(typeof o.pagination.total, "number");
-  for (const item of o.items) assertDiscoveryResource(item);
+test("discovery search passes network to find via pay_network", () => {
+  const href = discoveryFindRequestUrl({
+    query: "weather",
+    limit: 10,
+    filters: { type: null, network: "base", payTo: null, scheme: null, extensions: null },
+  });
+  assert.equal(typeof href, "string");
+  if (typeof href !== "string") return;
+  const u = new URL(href);
+  assert.equal(u.searchParams.get("pay_network"), "base");
+  assert.equal(u.searchParams.has("network"), false);
+});
+
+test("post-filter scheme sets partialResults on discovery search", async () => {
+  const row = listing("a.example", 9, 10);
+  const findDeps = {
+    findAlternatives: async () => ({ fetchedAt, listings: [row] }),
+    checkRows: async (rows: readonly { observatoryId: string }[]) => {
+      const m = new Map();
+      for (const r of rows) m.set(r.observatoryId, { recommendation: "ALLOW" as const, reason_codes: [], checked_at: fetchedAt });
+      return m;
+    },
+    db: null,
+  };
+  const disc = await runDiscoverySearch(
+    searchInput({
+      filters: { type: null, network: null, payTo: null, scheme: "other", extensions: null },
+      deps: findDeps,
+      readCatalog: async (ids) => new Map(ids.map((id) => [id, catalogRow({ resourceUrl: row.url })])),
+    }),
+  );
+  assert.equal(disc.ok, true);
+  if (!disc.ok) return;
+  assert.equal(disc.body.resources.length, 0);
+  assert.equal(disc.body.partialResults, true);
+});
+
+function feedRow(endpointId: string, n: number, block = false): DeliveryFeedRow {
+  return {
+    endpoint_id: endpointId,
+    url: `https://seller-${n}.example/v1/x`,
+    method: "GET",
+    network: "eip155:8453",
+    listing_network: "eip155:8453",
+    price_usd: 0.01,
+    listed_in: "bazaar",
+    bazaar_payers_30d: 1,
+    paid_attempts_30d: 10,
+    delivered_30d: 9,
+    settled_not_delivered_30d: 0,
+    last_attempt_at_30d: fetchedAt,
+    last_delivered_at_30d: fetchedAt,
+    last_delivered_network_30d: "eip155:8453",
+    last_delivered_pay_to_30d: "0x1111111111111111111111111111111111111111",
+    last_delivered_tx_30d: "0xabc",
+    record_url: `https://vet402.com/observatory/e/${endpointId}`,
+    window_purchase_networks: ["eip155:8453"],
+    host: `seller-${n}.example`,
+    policy_allows: [],
+    ...(block ? {} : {}),
+  };
 }
-void assertResourcesBody;
+
+test("resources pagination: BLOCK after slice does not shrink page or duplicate ids", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const ids = ["11111111-1111-4111-8111-111111111101", "11111111-1111-4111-8111-111111111102", "11111111-1111-4111-8111-111111111103"];
+  const rows = ids.map((id, i) => feedRow(id, i));
+  const catalog = new Map(ids.map((id, i) => [id, catalogRow({ resourceUrl: rows[i]!.url })]));
+  const stats = new Map(ids.map((id) => [id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 }]));
+  const checkRows = async (batch: readonly { observatoryId: string }[]) => {
+    const m = new Map<string, { recommendation: "ALLOW" | "BLOCK"; reason_codes: string[]; checked_at: string }>();
+    for (const r of batch) {
+      m.set(r.observatoryId, {
+        recommendation: r.observatoryId === ids[1] ? "BLOCK" : "ALLOW",
+        reason_codes: [],
+        checked_at: fetchedAt,
+      });
+    }
+    return m;
+  };
+  const common: Parameters<typeof runDiscoveryResources>[0] = {
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    limit: 0,
+    offset: 0,
+    db: {} as never,
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+    checkRows,
+  };
+  const page0 = await runDiscoveryResources({ ...common, limit: 2, offset: 0 });
+  const page1 = await runDiscoveryResources({ ...common, limit: 2, offset: 2 });
+  assert.equal(page0.ok, true);
+  assert.equal(page1.ok, true);
+  if (!page0.ok || !page1.ok) return;
+  assert.equal(page0.body.items.length, 2);
+  assert.equal(page0.body.pagination.total, 2);
+  assert.equal(page1.body.items.length, 0);
+  const all = [...page0.body.items, ...page1.body.items].map((i) => i.resource);
+  assert.equal(new Set(all).size, all.length);
+});
+
+test("find 80% gate excludes low-rate endpoints from resources", () => {
+  assert.equal(passesFindDeliveredRate({ paidAttempts30d: 10, delivered30d: 7, resultUnseen30d: 0 }), false);
+  assert.equal(passesFindDeliveredRate({ paidAttempts30d: 10, delivered30d: 8, resultUnseen30d: 0 }), true);
+});
+
+test("AgentKit-style paging across 2750 resources stays within per-minute cap", async () => {
+  resetDiscoveryResourcesCacheForTest();
+  const total = 2750;
+  const blockEvery = 400;
+  const rows: DeliveryFeedRow[] = [];
+  const catalog = new Map<string, CatalogDiscoveryRow>();
+  const stats = new Map<string, { paidAttempts30d: number; delivered30d: number; resultUnseen30d: number }>();
+  for (let i = 0; i < total; i++) {
+    const id = `22222222-2222-4222-8222-${String(i).padStart(12, "0")}`;
+    rows.push(feedRow(id, i));
+    catalog.set(id, catalogRow({ resourceUrl: rows[i]!.url }));
+    stats.set(id, { paidAttempts30d: 10, delivered30d: 9, resultUnseen30d: 0 });
+  }
+  const checkRows = async (batch: readonly { observatoryId: string }[]) => {
+    const m = new Map<string, { recommendation: "ALLOW" | "BLOCK"; reason_codes: string[]; checked_at: string }>();
+    for (const r of batch) {
+      const n = Number(r.observatoryId.slice(-12));
+      m.set(r.observatoryId, {
+        recommendation: n % blockEvery === 0 ? "BLOCK" : "ALLOW",
+        reason_codes: [],
+        checked_at: fetchedAt,
+      });
+    }
+    return m;
+  };
+  const common: Parameters<typeof runDiscoveryResources>[0] = {
+    filters: { type: null, network: null, payTo: null, scheme: null, extensions: null },
+    ignored: [],
+    limit: 0,
+    offset: 0,
+    db: {} as never,
+    loadSnapshot: async () => ({ as_of: fetchedAt, rows }),
+    readCatalog: async () => catalog,
+    readFindStats: async () => stats,
+    checkRows,
+  };
+  const { items, calls } = await fetchAllDiscoveryResourcesLikeAgentKit(async (limit, offset) => {
+    const out = await runDiscoveryResources({ ...common, limit, offset });
+    assert.equal(out.ok, true);
+    if (!out.ok) return { status: 500, body: null };
+    return { status: 200, body: out.body };
+  });
+  const blocked = Math.floor((total - 1) / blockEvery) + 1;
+  assert.equal(items.length, total - blocked);
+  assert.equal(new Set(items.map((i) => i.resource)).size, items.length);
+  assert.ok(calls <= DELIVERY_FEED_RATE_PER_MIN);
+  assert.ok(discoveryResourcesBodyBytes({ x402Version: 2, items: items.slice(0, 1), pagination: { limit: 1, offset: 0, total } }) < DISCOVERY_RESOURCES_MAX_BODY_BYTES);
+});

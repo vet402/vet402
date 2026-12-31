@@ -22,6 +22,7 @@ export async function readCatalogDiscoveryRows(db: Db, observatoryIds: readonly 
            e.description AS description,
            e.raw_accepts AS raw_accepts,
            e.declared_schema AS declared_schema,
+           e.declared_input AS declared_input,
            to_char(e.last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS last_updated
     FROM x402_endpoints e
     WHERE e.id = ANY(${uuidArray(observatoryIds)})`);
@@ -34,6 +35,7 @@ export async function readCatalogDiscoveryRows(db: Db, observatoryIds: readonly 
       description: typeof r.description === "string" ? r.description : null,
       rawAccepts: r.raw_accepts,
       declaredSchema: r.declared_schema,
+      declaredInput: r.declared_input,
       lastUpdated: last,
     });
   }

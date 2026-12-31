@@ -1850,7 +1850,10 @@ paths:
         `GET /api/v1/find` for a job in plain words (`query` maps to `q`). Each resource is built
         from the catalog `raw_accepts` only; vet402 fields live under `extensions.vet402`.
         Key-less. Same per-IP rate limit and cache as `GET /api/v1/find`. Unknown query names
-        return 400 with `not_read` or `ignored_query` on success.
+        are ignored and listed in `ignored_query` on success. `network` is passed to find as `pay_network`.
+        `query` longer than 80 characters is trimmed at a word boundary (`query_used` carries the text used).
+        Default `limit` is 10; values above 10 are clamped (`partialResults` when clamped, trimmed or post-filtered).
+        Entries follow a catalog snapshot: read each seller's live 402 before you pay.
       security: []
       parameters:
         - in: query
@@ -1894,8 +1897,12 @@ paths:
       description: |
         x402 Bazaar-compatible resource list. Rows use the same eligibility as
         `GET /api/v1/delivery/sellers.json` with no filters, deduped by endpoint id, then
-        mapped to DiscoveryResource. Pagination uses `limit` (1 to 100, default 100) and
-        `offset`. Key-less. Same per-IP rate limit as the delivery feed (30 per minute).
+        mapped to DiscoveryResource. Only listings with the same 80% delivered-rate gate as
+        `GET /api/v1/find` are included (not every delivery-feed row). Pagination uses `limit`
+        (1 to 100, default 100; values above 100 are clamped to 100) and `offset`. Key-less.
+        Same per-IP rate limit as the delivery feed (30 per minute). Responses above 2 MiB
+        return fewer items so paging stays safe. Unknown query names are ignored (`ignored_query`).
+        Entries follow a catalog snapshot: read each seller's live 402 before you pay.
       security: []
       parameters:
         - in: query

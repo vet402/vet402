@@ -1,8 +1,22 @@
 import { canonicalNetworkId, isKnownNetworkFilterInput } from "@/lib/observatory/chains";
-import { FIND_LIMIT_MAX } from "@/lib/find/rank";
 import { ignoredQuery } from "@/lib/api/ignored-query";
+import { truncateDiscoverySearchQuery } from "./query-trim";
 
-export const SEARCH_ALLOWED = ["query", "type", "network", "payTo", "scheme", "extensions", "limit", "cursor"] as const;
+export const SEARCH_QUERY_MAX_LEN = 80;
+export const SEARCH_DEFAULT_LIMIT = 10;
+export const SEARCH_MAX_LIMIT = 10;
+
+export const SEARCH_ALLOWED = [
+  "query",
+  "type",
+  "network",
+  "pay_network",
+  "payTo",
+  "scheme",
+  "extensions",
+  "limit",
+  "cursor",
+] as const;
 export const RESOURCES_ALLOWED = ["type", "network", "payTo", "scheme", "extensions", "limit", "offset"] as const;
 
 export type DiscoveryFilters = {
@@ -14,15 +28,31 @@ export type DiscoveryFilters = {
 };
 
 export type SearchQuery =
-  | { ok: true; query: string; limit: number | null; filters: DiscoveryFilters; ignored: ReturnType<typeof ignoredQuery> }
+  | {
+      ok: true;
+      query: string;
+      query_used: string | null;
+      limit: number;
+      limit_clamped: boolean;
+      query_trimmed: boolean;
+      filters: DiscoveryFilters;
+      ignored: ReturnType<typeof ignoredQuery>;
+    }
   | { ok: false; status: 400; body: Record<string, unknown> }
   | { ok: false; status: 503; body: Record<string, unknown> };
 
 export type ResourcesQuery =
-  | { ok: true; limit: number; offset: number; filters: DiscoveryFilters; ignored: ReturnType<typeof ignoredQuery> }
+  | {
+      ok: true;
+      limit: number;
+      limit_clamped: boolean;
+      offset: number;
+      filters: DiscoveryFilters;
+      ignored: ReturnType<typeof ignoredQuery>;
+    }
   | { ok: false; status: 400; body: Record<string, unknown> };
 
-const MAX_RESOURCES_LIMIT = 100;
+export const MAX_RESOURCES_LIMIT = 100;
 
 function duplicateKeys(params: URLSearchParams): string | null {
   const seen = new Set<string>();
@@ -33,21 +63,23 @@ function duplicateKeys(params: URLSearchParams): string | null {
   return null;
 }
 
-function parseLimit(raw: string | null, label: "limit"): number | null | "invalid" | "zero" {
-  if (raw === null) return null;
+function parseSearchLimit(raw: string | null): number | "invalid" | "zero" | "clamped" {
+  if (raw === null) return SEARCH_DEFAULT_LIMIT;
   if (!/^\d+$/.test(raw)) return "invalid";
   const n = Number(raw);
   if (n === 0) return "zero";
-  if (n < 1 || n > FIND_LIMIT_MAX) return "invalid";
+  if (n < 1) return "invalid";
+  if (n > SEARCH_MAX_LIMIT) return "clamped";
   return n;
 }
 
-function parseResourcesLimit(raw: string | null): number | "invalid" | "zero" {
+function parseResourcesLimit(raw: string | null): number | "invalid" | "zero" | "clamped" {
   if (raw === null) return MAX_RESOURCES_LIMIT;
   if (!/^\d+$/.test(raw)) return "invalid";
   const n = Number(raw);
   if (n === 0) return "zero";
-  if (n < 1 || n > MAX_RESOURCES_LIMIT) return "invalid";
+  if (n < 1) return "invalid";
+  if (n > MAX_RESOURCES_LIMIT) return "clamped";
   return n;
 }
 
@@ -61,7 +93,7 @@ function parseFilters(params: URLSearchParams): DiscoveryFilters | "invalid" | "
     if (name === "type") {
       if (type !== null) return "invalid";
       type = value;
-    } else if (name === "network") {
+    } else if (name === "network" || name === "pay_network") {
       if (network !== null) return "invalid";
       if (!isKnownNetworkFilterInput(value)) return "invalid_network";
       network = canonicalNetworkId(value);
@@ -79,47 +111,54 @@ function parseFilters(params: URLSearchParams): DiscoveryFilters | "invalid" | "
   return { type, network, payTo, scheme, extensions };
 }
 
-function invalid(extra: Record<string, unknown> = {}): { ok: false; status: 400; body: Record<string, unknown> } {
+function invalidSearch(extra: Record<string, unknown> = {}): { ok: false; status: 400; body: Record<string, unknown> } {
   return { ok: false, status: 400, body: { error: "invalid_query", allowed: [...SEARCH_ALLOWED], ...extra } };
 }
 
 export function parseDiscoverySearchQuery(params: URLSearchParams): SearchQuery {
   const dup = duplicateKeys(params);
-  if (dup) return invalid({ message: `Query parameter ${dup} was sent more than once.` });
-
-  for (const name of params.keys()) {
-    if (!(SEARCH_ALLOWED as readonly string[]).includes(name)) {
-      return invalid({
-        not_read: ignoredQuery(params, SEARCH_ALLOWED).slice(0, 10),
-        message: "This route reads only the query parameters in allowed, each once.",
-      });
-    }
-  }
+  if (dup) return invalidSearch({ message: `Query parameter ${dup} was sent more than once.` });
 
   const filterParse = parseFilters(params);
-  if (filterParse === "invalid") return invalid();
+  if (filterParse === "invalid") return invalidSearch();
   if (filterParse === "invalid_network") {
     return { ok: false, status: 400, body: { error: "invalid_network" } };
   }
 
   const qRaw = params.get("query");
-  if (qRaw === null) return invalid({ expected: "query", message: "query is required." });
-  const query = qRaw.trim();
-  if (query.length < 3 || query.length > 80) return invalid({ expected: "query", message: "query must be 3 to 80 characters after trim." });
+  if (qRaw === null) return invalidSearch({ expected: "query", message: "query is required." });
+  const { query, trimmed: query_trimmed } = truncateDiscoverySearchQuery(qRaw);
+  if (query.length < 3) {
+    return invalidSearch({ expected: "query", message: "query must be at least 3 characters after trim." });
+  }
 
-  const limit = parseLimit(params.get("limit"), "limit");
-  if (limit === "invalid") {
-    return invalid({
+  const limitParse = parseSearchLimit(params.get("limit"));
+  if (limitParse === "invalid") {
+    return invalidSearch({
       expected: "limit",
-      message: `limit must be a whole number from 1 to ${FIND_LIMIT_MAX}, or left out.`,
+      message: `limit must be a whole number from 1 to ${SEARCH_MAX_LIMIT}, or left out for ${SEARCH_DEFAULT_LIMIT}.`,
     });
   }
-  if (limit === "zero") {
-    return invalid({ expected: "limit", message: `limit must be a whole number from 1 to ${FIND_LIMIT_MAX}, or left out.` });
+  if (limitParse === "zero") {
+    return invalidSearch({
+      expected: "limit",
+      message: `limit must be a whole number from 1 to ${SEARCH_MAX_LIMIT}, or left out for ${SEARCH_DEFAULT_LIMIT}.`,
+    });
   }
+  const limit_clamped = limitParse === "clamped";
+  const limit = limit_clamped ? SEARCH_MAX_LIMIT : limitParse;
 
   const ignored = ignoredQuery(params, SEARCH_ALLOWED);
-  return { ok: true, query, limit, filters: filterParse, ignored };
+  return {
+    ok: true,
+    query,
+    query_used: query_trimmed ? query : null,
+    limit,
+    limit_clamped,
+    query_trimmed,
+    filters: filterParse,
+    ignored,
+  };
 }
 
 export function parseDiscoveryResourcesQuery(params: URLSearchParams): ResourcesQuery {
@@ -130,21 +169,6 @@ export function parseDiscoveryResourcesQuery(params: URLSearchParams): Resources
       status: 400,
       body: { error: "invalid_query", allowed: [...RESOURCES_ALLOWED], message: `Query parameter ${dup} was sent more than once.` },
     };
-  }
-
-  for (const name of params.keys()) {
-    if (!(RESOURCES_ALLOWED as readonly string[]).includes(name)) {
-      return {
-        ok: false,
-        status: 400,
-        body: {
-          error: "invalid_query",
-          allowed: [...RESOURCES_ALLOWED],
-          not_read: ignoredQuery(params, RESOURCES_ALLOWED).slice(0, 10),
-          message: "This route reads only the query parameters in allowed, each once.",
-        },
-      };
-    }
   }
 
   const filterParse = parseFilters(params);
@@ -159,8 +183,8 @@ export function parseDiscoveryResourcesQuery(params: URLSearchParams): Resources
     return { ok: false, status: 400, body: { error: "invalid_network" } };
   }
 
-  const limit = parseResourcesLimit(params.get("limit"));
-  if (limit === "invalid") {
+  const limitParse = parseResourcesLimit(params.get("limit"));
+  if (limitParse === "invalid") {
     return {
       ok: false,
       status: 400,
@@ -172,7 +196,7 @@ export function parseDiscoveryResourcesQuery(params: URLSearchParams): Resources
       },
     };
   }
-  if (limit === "zero") {
+  if (limitParse === "zero") {
     return {
       ok: false,
       status: 400,
@@ -184,6 +208,8 @@ export function parseDiscoveryResourcesQuery(params: URLSearchParams): Resources
       },
     };
   }
+  const limit_clamped = limitParse === "clamped";
+  const limit = limit_clamped ? MAX_RESOURCES_LIMIT : limitParse;
 
   const offsetRaw = params.get("offset");
   let offset = 0;
@@ -199,5 +225,5 @@ export function parseDiscoveryResourcesQuery(params: URLSearchParams): Resources
   }
 
   const ignored = ignoredQuery(params, RESOURCES_ALLOWED);
-  return { ok: true, limit, offset, filters: filterParse, ignored };
+  return { ok: true, limit, limit_clamped, offset, filters: filterParse, ignored };
 }

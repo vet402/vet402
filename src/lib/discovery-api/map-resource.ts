@@ -1,5 +1,6 @@
 import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { sellerDescription } from "@/lib/find/seller-text";
+import { declaredCallOf } from "@/lib/find/declared-call";
 
 /** Same cap as GET /api/v1/find free seller_description (find-handler FREE_DESCRIPTION_CHARS). */
 const FIND_FREE_DESCRIPTION_CHARS = 240;
@@ -7,12 +8,21 @@ import { catalogAcceptsOf, resourceHasPayTo } from "./accepts";
 import type { DiscoveryResource, PaymentRequirements, Vet402DiscoveryExtension } from "./x402-types";
 import { DISCOVERY_X402_VERSION } from "./x402-types";
 
+const HTTP_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"]);
+
+function httpMethod(v: string | null): string | null {
+  if (!v) return null;
+  const m = v.trim().toUpperCase();
+  return HTTP_METHODS.has(m) ? m : null;
+}
+
 export type CatalogDiscoveryRow = {
   resourceUrl: string;
   method: string | null;
   description: string | null;
   rawAccepts: unknown;
   declaredSchema: unknown;
+  declaredInput: unknown;
   lastUpdated: string;
 };
 
@@ -46,17 +56,26 @@ function acceptMatchesFilters(accepts: readonly PaymentRequirements[], f: Resour
   return true;
 }
 
-function bazaarExtensions(method: string | null, declaredSchema: unknown): Record<string, unknown> | undefined {
-  const schema = declaredSchema;
-  if (schema === null || schema === undefined) {
-    if (!method) return undefined;
-  }
-  const bazaar: Record<string, unknown> = {};
-  if (schema !== null && schema !== undefined) bazaar.schema = schema;
-  if (method) {
-    bazaar.info = { input: { type: "http", method } };
-  }
-  return Object.keys(bazaar).length > 0 ? { bazaar } : undefined;
+/** Bazaar info.input from find's declaredCallOf; only when ready to send. */
+function bazaarInfoInput(row: CatalogDiscoveryRow): Record<string, unknown> | undefined {
+  const method = httpMethod(row.method);
+  if (!method) return undefined;
+  const call = declaredCallOf({
+    url: row.resourceUrl,
+    method,
+    declared: { declaredSchema: row.declaredSchema, declaredInput: row.declaredInput },
+  });
+  if (!call?.ready) return undefined;
+  const input: Record<string, unknown> = { method };
+  if (call.query && Object.keys(call.query).length > 0) input.queryParams = call.query;
+  if (call.body !== null && call.body !== undefined) input.body = call.body;
+  return input;
+}
+
+function bazaarExtensions(row: CatalogDiscoveryRow): Record<string, unknown> | undefined {
+  const input = bazaarInfoInput(row);
+  if (!input) return undefined;
+  return { bazaar: { info: { input } } };
 }
 
 export function mapCatalogRowToDiscovery(
@@ -71,7 +90,7 @@ export function mapCatalogRowToDiscovery(
   if (!acceptMatchesFilters(accepts, filters)) return null;
 
   const extensions: Record<string, unknown> = {};
-  const bazaar = bazaarExtensions(row.method, row.declaredSchema);
+  const bazaar = bazaarExtensions(row);
   if (bazaar) Object.assign(extensions, bazaar);
   const vet: Vet402DiscoveryExtension = {};
   if (vet402.recommendation) vet.recommendation = vet402.recommendation;
@@ -93,4 +112,9 @@ export function mapCatalogRowToDiscovery(
     ...(description ? { description } : {}),
     ...(Object.keys(extensions).length > 0 ? { extensions } : {}),
   };
+}
+
+/** Filters for discovery search after find (network is applied in find, not here). */
+export function searchPostFilters(filters: ResourceFilters): ResourceFilters {
+  return { ...filters, network: null };
 }

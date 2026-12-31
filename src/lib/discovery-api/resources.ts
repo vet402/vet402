@@ -1,9 +1,18 @@
 import type { DeliveryFeedRow } from "@/lib/delivery/sellers-feed";
 import { readDeliverySellersFeedSnapshot, type Db as FeedDb } from "@/lib/delivery/sellers-feed";
-import { checkFindRows, readChecks, FIND_CHECK_UNREADABLE, type FindRowsChecker } from "@/lib/find/find-checks";
+import {
+  checkFindRows,
+  readChecks,
+  FIND_CHECK_UNREADABLE,
+  FindCheckUnreadableError,
+  type FindRowsChecker,
+} from "@/lib/find/find-checks";
 import { readCatalogDiscoveryRows } from "./catalog-read";
+import { passesFindDeliveredRate, readEndpointFindDeliveryStats } from "./find-eligibility";
 import { mapCatalogRowToDiscovery } from "./map-resource";
 import type { DiscoveryFilters } from "./query";
+import { getDiscoveryResourcesIndexCached, type DiscoveryResourcesIndex } from "./resources-cache";
+import { fitDiscoveryResourcesPage } from "./response-bytes";
 import { DISCOVERY_X402_VERSION, type DiscoveryResourcesResponse } from "./x402-types";
 
 export type DiscoveryResourcesInput = {
@@ -15,16 +24,12 @@ export type DiscoveryResourcesInput = {
   readCatalog?: (ids: readonly string[]) => Promise<Map<string, import("./map-resource").CatalogDiscoveryRow>>;
   checkRows?: FindRowsChecker;
   loadSnapshot?: () => Promise<{ as_of: string; rows: DeliveryFeedRow[] }>;
+  readFindStats?: (ids: readonly string[]) => Promise<Map<string, import("./find-eligibility").EndpointFindDeliveryStats>>;
 };
 
 export type DiscoveryResourcesResult =
-  | { ok: true; body: DiscoveryResourcesResponse & { ignored_query?: DiscoveryResourcesInput["ignored"] } }
+  | { ok: true; body: DiscoveryResourcesResponse & { ignored_query?: DiscoveryResourcesInput["ignored"]; partialResults?: boolean } }
   | { ok: false; status: number; body: Record<string, unknown> };
-
-/** Same row set as GET /api/v1/delivery/sellers.json with no filters. */
-function deliveryFeedBaseRows(all: DeliveryFeedRow[]): DeliveryFeedRow[] {
-  return all;
-}
 
 function uniqueEndpoints(rows: DeliveryFeedRow[]): DeliveryFeedRow[] {
   const seen = new Set<string>();
@@ -37,17 +42,32 @@ function uniqueEndpoints(rows: DeliveryFeedRow[]): DeliveryFeedRow[] {
   return out;
 }
 
-export async function runDiscoveryResources(input: DiscoveryResourcesInput): Promise<DiscoveryResourcesResult> {
-  const snapshot = input.loadSnapshot ? await input.loadSnapshot() : await readDeliverySellersFeedSnapshot(input.db);
-  const base = uniqueEndpoints(deliveryFeedBaseRows(snapshot.rows));
-
+async function buildDiscoveryResourcesIndex(
+  input: DiscoveryResourcesInput,
+  snapshot: { as_of: string; rows: DeliveryFeedRow[] },
+): Promise<DiscoveryResourcesIndex> {
+  const base = uniqueEndpoints(snapshot.rows);
   const endpointIds = base.map((r) => r.endpoint_id);
-  const catalog = input.readCatalog
-    ? await input.readCatalog(endpointIds)
-    : await readCatalogDiscoveryRows(input.db, endpointIds);
+  const findStats = input.readFindStats
+    ? await input.readFindStats(endpointIds)
+    : await readEndpointFindDeliveryStats(input.db, endpointIds);
 
-  const candidates: { row: DeliveryFeedRow; catalogId: string }[] = [];
-  for (const feedRow of base) {
+  const eligibleRows: DeliveryFeedRow[] = [];
+  for (const row of base) {
+    const stats = findStats.get(row.endpoint_id);
+    if (!stats || !passesFindDeliveredRate(stats)) continue;
+    eligibleRows.push(row);
+  }
+
+  const catalog = input.readCatalog
+    ? await input.readCatalog(eligibleRows.map((r) => r.endpoint_id))
+    : await readCatalogDiscoveryRows(
+        input.db,
+        eligibleRows.map((r) => r.endpoint_id),
+      );
+
+  const mappedCandidates: { row: DeliveryFeedRow; catalogId: string }[] = [];
+  for (const feedRow of eligibleRows) {
     const cat = catalog.get(feedRow.endpoint_id);
     if (!cat) continue;
     const probe = mapCatalogRowToDiscovery(
@@ -60,13 +80,10 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
       },
       input.filters,
     );
-    if (probe) candidates.push({ row: feedRow, catalogId: feedRow.endpoint_id });
+    if (probe) mappedCandidates.push({ row: feedRow, catalogId: feedRow.endpoint_id });
   }
 
-  const total = candidates.length;
-  const pageRows = candidates.slice(input.offset, input.offset + input.limit);
-
-  const checkRows = pageRows.map(({ catalogId, row }) => ({
+  const checkRows = mappedCandidates.map(({ catalogId, row }) => ({
     observatoryId: catalogId,
     url: row.url,
     method: row.method,
@@ -86,11 +103,11 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
       }),
     );
   } catch {
-    return { ok: false, status: 503, body: { ...FIND_CHECK_UNREADABLE } };
+    throw new FindCheckUnreadableError();
   }
 
   const items = [];
-  for (const { row, catalogId } of pageRows) {
+  for (const { row, catalogId } of mappedCandidates) {
     const cat = catalog.get(catalogId);
     if (!cat) continue;
     const check = checks.get(catalogId);
@@ -110,11 +127,34 @@ export async function runDiscoveryResources(input: DiscoveryResourcesInput): Pro
     if (mapped) items.push(mapped);
   }
 
-  const body: DiscoveryResourcesResponse & { ignored_query?: typeof input.ignored } = {
-    x402Version: DISCOVERY_X402_VERSION,
-    items,
-    pagination: { limit: input.limit, offset: input.offset, total },
+  return { as_of: snapshot.as_of, items };
+}
+
+export async function runDiscoveryResources(input: DiscoveryResourcesInput): Promise<DiscoveryResourcesResult> {
+  const snapshot = input.loadSnapshot ? await input.loadSnapshot() : await readDeliverySellersFeedSnapshot(input.db);
+  let index: DiscoveryResourcesIndex;
+  try {
+    index = await getDiscoveryResourcesIndexCached(snapshot, (snap) => buildDiscoveryResourcesIndex(input, snap));
+  } catch (e) {
+    if (e instanceof FindCheckUnreadableError) {
+      return { ok: false, status: 503, body: { ...FIND_CHECK_UNREADABLE } };
+    }
+    throw e;
+  }
+
+  const total = index.items.length;
+  const pageSlice = index.items.slice(input.offset, input.offset + input.limit);
+  const pagination = { limit: input.limit, offset: input.offset, total };
+  const extra = {
     ...(input.ignored.length > 0 ? { ignored_query: input.ignored } : {}),
+  };
+  const fitted = fitDiscoveryResourcesPage([...pageSlice], pagination, extra);
+  const partialResults = fitted.items.length < pageSlice.length;
+
+  const body: DiscoveryResourcesResponse & { ignored_query?: typeof input.ignored; partialResults?: boolean } = {
+    ...fitted,
+    x402Version: DISCOVERY_X402_VERSION,
+    ...(partialResults ? { partialResults: true } : {}),
   };
   return { ok: true, body };
 }

@@ -37,7 +37,10 @@ export async function GET(request: NextRequest) {
 
   const out = await runDiscoverySearch({
     query: parsed.query,
+    query_used: parsed.query_used,
     limit: parsed.limit,
+    limit_clamped: parsed.limit_clamped,
+    query_trimmed: parsed.query_trimmed,
     filters: parsed.filters,
     ignored: parsed.ignored,
     deps: productionFindDeps(db),

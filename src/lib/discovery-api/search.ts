@@ -1,14 +1,18 @@
 import { handleFind, type FindDeps } from "@/lib/find/find-handler";
 import { FIND_CHECK_UNREADABLE } from "@/lib/find/find-checks";
+import { withNetworkAlias } from "@/lib/find/network-alias";
 import type { getDb } from "@/lib/db/client";
 import { readCatalogDiscoveryRows } from "./catalog-read";
-import { mapCatalogRowToDiscovery } from "./map-resource";
+import { mapCatalogRowToDiscovery, searchPostFilters } from "./map-resource";
 import type { DiscoveryFilters } from "./query";
 import { DISCOVERY_X402_VERSION, type SearchDiscoveryResourcesResponse } from "./x402-types";
 
 export type DiscoverySearchInput = {
   query: string;
-  limit: number | null;
+  query_used: string | null;
+  limit: number;
+  limit_clamped: boolean;
+  query_trimmed: boolean;
   filters: DiscoveryFilters;
   ignored: { name: string; did_you_mean: string | null }[];
   deps: FindDeps;
@@ -17,7 +21,13 @@ export type DiscoverySearchInput = {
 };
 
 export type DiscoverySearchResult =
-  | { ok: true; body: SearchDiscoveryResourcesResponse & { ignored_query?: DiscoverySearchInput["ignored"] } }
+  | {
+      ok: true;
+      body: SearchDiscoveryResourcesResponse & {
+        ignored_query?: DiscoverySearchInput["ignored"];
+        query_used?: string;
+      };
+    }
   | { ok: false; status: number; body: Record<string, unknown> };
 
 function observatoryIdFromRecordUrl(recordUrl: unknown): string | null {
@@ -26,10 +36,40 @@ function observatoryIdFromRecordUrl(recordUrl: unknown): string | null {
   return m ? m[1]! : null;
 }
 
+/** Test and docs: URL handed to handleFind for a discovery search request. */
+export function discoveryFindRequestUrl(input: Pick<DiscoverySearchInput, "query" | "limit" | "filters">): string | { conflict: string } {
+  const u = buildFindUrl({
+    ...input,
+    query_used: null,
+    limit_clamped: false,
+    query_trimmed: false,
+    ignored: [],
+    deps: { findAlternatives: async () => ({ fetchedAt: "", listings: [] }), checkRows: async () => new Map(), db: null },
+    db: {} as never,
+  });
+  if ("conflict" in u) return u;
+  return u.href;
+}
+
+function buildFindUrl(input: DiscoverySearchInput): URL | { conflict: string } {
+  const sent = new URLSearchParams();
+  sent.set("q", input.query);
+  sent.set("limit", String(input.limit));
+  if (input.filters.network) sent.set("network", input.filters.network);
+  const alias = withNetworkAlias(sent);
+  if ("conflict" in alias) return { conflict: alias.conflict };
+  return new URL(`https://vet402.com/api/v1/find?${alias.params.toString()}`);
+}
+
 export async function runDiscoverySearch(input: DiscoverySearchInput): Promise<DiscoverySearchResult> {
-  const findUrl = new URL("https://vet402.com/api/v1/find");
-  findUrl.searchParams.set("q", input.query);
-  if (input.limit !== null) findUrl.searchParams.set("limit", String(input.limit));
+  const findUrl = buildFindUrl(input);
+  if ("conflict" in findUrl) {
+    return {
+      ok: false,
+      status: 400,
+      body: { error: "invalid_query", message: findUrl.conflict, allowed: ["query", "network", "pay_network", "limit", "type", "payTo", "scheme", "extensions", "cursor"] },
+    };
+  }
 
   const findRes = await handleFind(new Request(findUrl), input.deps, { allowLimit: true, completeUrl: true, shortRule: true });
   const findBody = (await findRes.json()) as Record<string, unknown>;
@@ -50,7 +90,9 @@ export async function runDiscoverySearch(input: DiscoverySearchInput): Promise<D
     ? await input.readCatalog(observatoryIds)
     : await readCatalogDiscoveryRows(input.db, observatoryIds);
 
+  const postFilters = searchPostFilters(input.filters);
   const resources = [];
+  let postFilterCandidates = 0;
   for (const alt of alternatives) {
     const observatoryId = observatoryIdFromRecordUrl(alt.record_url);
     if (!observatoryId) continue;
@@ -59,6 +101,7 @@ export async function runDiscoverySearch(input: DiscoverySearchInput): Promise<D
     const check = alt.check as { recommendation?: "ALLOW" | "WARN" | "BLOCK" | null } | undefined;
     const rec = check?.recommendation ?? null;
     if (rec === "BLOCK") continue;
+    postFilterCandidates += 1;
     const recordUrl = typeof alt.record_url === "string" ? alt.record_url : undefined;
     const mapped = mapCatalogRowToDiscovery(
       row,
@@ -69,15 +112,20 @@ export async function runDiscoverySearch(input: DiscoverySearchInput): Promise<D
         last_delivered_at: typeof alt.last_delivered_at === "string" ? alt.last_delivered_at : null,
         record_url: recordUrl,
       },
-      input.filters,
+      postFilters,
     );
     if (mapped) resources.push(mapped);
   }
 
-  const body: SearchDiscoveryResourcesResponse & { ignored_query?: typeof input.ignored } = {
+  const filteredPartial = resources.length < postFilterCandidates;
+  const partialResults = input.limit_clamped || input.query_trimmed || filteredPartial;
+
+  const body: SearchDiscoveryResourcesResponse & { ignored_query?: typeof input.ignored; query_used?: string } = {
     x402Version: DISCOVERY_X402_VERSION,
     resources,
-    pagination: { limit: resources.length, cursor: null },
+    pagination: { limit: input.limit, cursor: null },
+    ...(partialResults ? { partialResults: true } : {}),
+    ...(input.query_used ? { query_used: input.query_used } : {}),
     ...(input.ignored.length > 0 ? { ignored_query: input.ignored } : {}),
   };
   return { ok: true, body };
