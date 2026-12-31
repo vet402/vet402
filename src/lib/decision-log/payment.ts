@@ -143,20 +143,16 @@ export function firstAcceptMatchField(
   }
   const pay = { to: payment.to, asset: payment.asset, amount: payment.amount };
   let payToHit = false;
-  let assetHit = false;
+  let payToAssetHit = false;
   for (const a of accepts) {
-    if (normalizeAddress(a.payTo) === normalizeAddress(pay.to)) {
-      payToHit = true;
-      if (a.asset !== null && normalizeAsset(a.asset) !== normalizeAsset(pay.asset)) {
-        assetHit = true;
-        continue;
-      }
-      if (amountsMatch(a.amount, pay.amount)) return { ok: true };
-      assetHit = true;
-    }
+    if (normalizeAddress(a.payTo) !== normalizeAddress(pay.to)) continue;
+    payToHit = true;
+    if (a.asset !== null && normalizeAsset(a.asset) !== normalizeAsset(pay.asset)) continue;
+    payToAssetHit = true;
+    if (amountsMatch(a.amount, pay.amount)) return { ok: true };
   }
   if (!payToHit) return { ok: false, field: "pay_to" };
-  if (assetHit) return { ok: false, field: "asset" };
+  if (!payToAssetHit) return { ok: false, field: "asset" };
   return { ok: false, field: "amount" };
 }
 
@@ -302,42 +298,6 @@ export function parseDecisionLogPaymentBody(
     ok: true,
     body: { network: DECISION_LOG_CHAIN, transaction: rec.transaction.trim(), txLower, sellerUrl, method },
   };
-}
-
-type EntryRow = {
-  id: string;
-  decided_at: string;
-  pay_to: string | null;
-  tx_hash: string | null;
-  seller_url: string;
-  api_key_id: string;
-};
-
-export function pickEntryCandidate(
-  rows: EntryRow[],
-  blockIso: string,
-  paymentPayTo: string,
-): EntryRow | null | "pay_to_mismatch" {
-  const blockMs = Date.parse(blockIso);
-  const eligible = rows.filter((r) => {
-    if (r.tx_hash !== null) return false;
-    const d = new Date(r.decided_at);
-    return blockTimeInDecisionWindow(d, blockIso);
-  });
-  if (eligible.length === 0) return null;
-  const payToNorm = normalizeAddress(paymentPayTo);
-  const withPayTo = eligible.filter((r) => {
-    if (!r.pay_to || r.pay_to.trim() === "") return true;
-    return normalizeAddress(r.pay_to) === payToNorm;
-  });
-  if (withPayTo.length === 0) return "pay_to_mismatch";
-  withPayTo.sort((a, b) => {
-    const ta = Date.parse(a.decided_at);
-    const tb = Date.parse(b.decided_at);
-    if (tb !== ta) return tb - ta;
-    return b.id.localeCompare(a.id);
-  });
-  return withPayTo[0]!;
 }
 
 function jsonError(
@@ -579,126 +539,212 @@ export async function handleDecisionLogPayment(
   }
 }
 
-type SqlExecutor = { execute: (q: string | SQLWrapper) => Promise<unknown> };
+function payToMatchesSql(payToColumn: unknown, paymentPayTo: string) {
+  return sql`(
+    ${payToColumn} IS NULL OR trim(${payToColumn}) = ''
+    OR lower(trim(${payToColumn})) = lower(trim(${paymentPayTo}))
+  )`;
+}
 
-async function runPaymentWrite(
-  executor: SqlExecutor,
+function decisionWindowSql(blockIso: string, decidedAtColumn: unknown) {
+  return sql`(
+    ${blockIso}::timestamptz >= date_trunc('second', ${decidedAtColumn})
+    AND ${blockIso}::timestamptz <= date_trunc('second', ${decidedAtColumn}) + interval '24 hours'
+  )`;
+}
+
+/** 本番 Neon batch と postgres-js transaction で同じ順の文を打つ。 */
+export function buildPaymentWriteStatements(
   apiKeyId: string,
   body: ParsedPaymentBody,
   paymentPayTo: string,
   blockIso: string,
-): Promise<Response> {
-  await executor.execute(sql`SET LOCAL lock_timeout = '3s'`);
-  await executor.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${body.txLower}, 0))`);
-
-  const consented = rowsOf<{ ok: number }>(
-    await executor.execute(sql`
+): SQLWrapper[] {
+  const lockTimeout = sql`SELECT set_config('lock_timeout', '3000', true)`;
+  const advisoryLock = sql`SELECT pg_advisory_xact_lock(hashtextextended(${body.txLower}, 0))`;
+  const update = sql`
+    WITH consent AS (
       SELECT 1 AS ok FROM decision_log_consents
       WHERE api_key_id = ${apiKeyId}::uuid AND chain = ${DECISION_LOG_CHAIN}
       FOR SHARE
-    `),
-  );
-  if (consented.length === 0) {
+    ),
+    candidate AS (
+      SELECT e.id
+      FROM decision_log_entries e
+      WHERE e.api_key_id = ${apiKeyId}::uuid
+        AND e.seller_url = ${body.sellerUrl}
+        AND e.chain = ${DECISION_LOG_CHAIN}
+        AND e.tx_hash IS NULL
+        AND ${decisionWindowSql(blockIso, sql`e.decided_at`)}
+        AND ${payToMatchesSql(sql`e.pay_to`, paymentPayTo)}
+        AND EXISTS (SELECT 1 FROM consent)
+        AND NOT EXISTS (
+          SELECT 1 FROM decision_log_entries x
+          WHERE lower(x.tx_hash) = ${body.txLower}
+        )
+      ORDER BY e.decided_at DESC, e.id DESC
+      LIMIT 1
+      FOR UPDATE OF e
+    )
+    UPDATE decision_log_entries d
+    SET tx_hash = ${body.txLower}
+    FROM candidate c
+    WHERE d.id = c.id AND d.tx_hash IS NULL
+    RETURNING d.decided_at::text AS decided_at`;
+  const outcome = sql`
+    SELECT
+      (SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM decision_log_consents c
+        WHERE c.api_key_id = ${apiKeyId}::uuid AND chain = ${DECISION_LOG_CHAIN}
+        FOR SHARE
+      ) THEN 1 ELSE 0 END)::int AS consent_count,
+      (SELECT e.decided_at::text FROM decision_log_entries e
+        WHERE lower(e.tx_hash) = ${body.txLower}
+        LIMIT 1) AS existing_decided_at,
+      (SELECT CASE
+        WHEN e.api_key_id = ${apiKeyId}::uuid AND e.seller_url = ${body.sellerUrl} THEN 1
+        ELSE 0 END
+       FROM decision_log_entries e
+       WHERE lower(e.tx_hash) = ${body.txLower}
+       LIMIT 1) AS existing_same,
+      (SELECT count(*)::int FROM decision_log_entries e
+        WHERE e.api_key_id = ${apiKeyId}::uuid
+          AND e.seller_url = ${body.sellerUrl}
+          AND e.chain = ${DECISION_LOG_CHAIN}
+          AND ${decisionWindowSql(blockIso, sql`e.decided_at`)}
+          AND e.tx_hash IS NOT NULL
+          AND ${payToMatchesSql(sql`e.pay_to`, paymentPayTo)}) AS window_filled,
+      (SELECT count(*)::int FROM decision_log_entries e
+        WHERE e.api_key_id = ${apiKeyId}::uuid
+          AND e.seller_url = ${body.sellerUrl}
+          AND e.chain = ${DECISION_LOG_CHAIN}
+          AND ${decisionWindowSql(blockIso, sql`e.decided_at`)}
+          AND e.tx_hash IS NULL
+          AND ${payToMatchesSql(sql`e.pay_to`, paymentPayTo)}) AS window_open,
+      (SELECT count(*)::int FROM decision_log_entries e
+        WHERE e.api_key_id = ${apiKeyId}::uuid
+          AND e.seller_url = ${body.sellerUrl}
+          AND e.chain = ${DECISION_LOG_CHAIN}
+          AND ${decisionWindowSql(blockIso, sql`e.decided_at`)}) AS window_any,
+      (SELECT count(*)::int FROM decision_log_entries e
+        WHERE e.api_key_id = ${apiKeyId}::uuid
+          AND e.seller_url = ${body.sellerUrl}
+          AND e.chain = ${DECISION_LOG_CHAIN}
+          AND ${decisionWindowSql(blockIso, sql`e.decided_at`)}
+          AND ${payToMatchesSql(sql`e.pay_to`, paymentPayTo)}) AS window_pay_match`;
+  return [lockTimeout, advisoryLock, update, outcome];
+}
+
+export type PaymentWriteOutcomeRow = {
+  consent_count: number;
+  existing_decided_at: string | null;
+  existing_same: number | null;
+  window_filled: number;
+  window_open: number;
+  window_any: number;
+  window_pay_match: number;
+};
+
+export function paymentWriteResponseFromResults(
+  body: ParsedPaymentBody,
+  updateRows: { decided_at: string }[],
+  outcome: PaymentWriteOutcomeRow,
+): Response {
+  if (Number(outcome.consent_count) === 0) {
     return jsonError(403, "no_agreement", DECISION_LOG_PAYMENT_MESSAGE.no_agreement);
   }
-
-  const again = rowsOf<{ id: string; api_key_id: string; seller_url: string; decided_at: string }>(
-    await executor.execute(sql`
-      SELECT id::text AS id, api_key_id::text AS api_key_id, seller_url, decided_at::text AS decided_at
-      FROM decision_log_entries
-      WHERE lower(tx_hash) = ${body.txLower}
-      LIMIT 1
-    `),
-  );
-  if (again.length > 0) {
-    const row = again[0]!;
-    if (row.api_key_id === apiKeyId && row.seller_url === body.sellerUrl) {
-      return successRecorded(row.decided_at, body.txLower);
-    }
+  if (Number(outcome.existing_same) === 1 && outcome.existing_decided_at) {
+    return successRecorded(outcome.existing_decided_at, body.txLower);
+  }
+  if (outcome.existing_decided_at && Number(outcome.existing_same) !== 1) {
     return jsonError(409, "transaction_already_used", DECISION_LOG_PAYMENT_MESSAGE.transaction_already_used);
   }
-
-  const candidates = rowsOf<EntryRow>(
-    await executor.execute(sql`
-      SELECT id::text AS id, decided_at::text AS decided_at, pay_to, tx_hash, seller_url, api_key_id::text AS api_key_id
-      FROM decision_log_entries
-      WHERE api_key_id = ${apiKeyId}::uuid
-        AND seller_url = ${body.sellerUrl}
-        AND chain = ${DECISION_LOG_CHAIN}
-      FOR UPDATE
-    `),
-  );
-
-  const picked = pickEntryCandidate(candidates, blockIso, paymentPayTo);
-  if (picked === "pay_to_mismatch") {
+  if (updateRows.length > 0) {
+    return successRecorded(updateRows[0]!.decided_at, body.txLower);
+  }
+  const filled = Number(outcome.window_filled);
+  const open = Number(outcome.window_open);
+  const any = Number(outcome.window_any);
+  const payMatch = Number(outcome.window_pay_match);
+  if (filled > 0 && open === 0) {
+    return jsonError(409, "decision_already_recorded", DECISION_LOG_PAYMENT_MESSAGE.decision_already_recorded);
+  }
+  if (open === 0 && any > 0 && filled === 0 && payMatch === 0) {
     return jsonError(422, "payment_not_matched", DECISION_LOG_PAYMENT_MESSAGE.payment_not_matched, {
       field: "pay_to",
     });
   }
-  if (picked === null) {
-    const windowRows = candidates.filter((r) => blockTimeInDecisionWindow(new Date(r.decided_at), blockIso));
-    const withPay = windowRows.filter((r) => {
-      if (!r.pay_to || r.pay_to.trim() === "") return true;
-      return normalizeAddress(r.pay_to) === normalizeAddress(paymentPayTo);
-    });
-    if (withPay.some((r) => r.tx_hash !== null)) {
-      return jsonError(409, "decision_already_recorded", DECISION_LOG_PAYMENT_MESSAGE.decision_already_recorded);
-    }
-    if (windowRows.length > 0 && withPay.length === 0) {
-      return jsonError(422, "payment_not_matched", DECISION_LOG_PAYMENT_MESSAGE.payment_not_matched, {
-        field: "pay_to",
-      });
-    }
-    return jsonError(404, "no_decision", DECISION_LOG_PAYMENT_MESSAGE.no_decision);
-  }
-
-  const updated = rowsOf<{ decided_at: string }>(
-    await executor.execute(sql`
-      UPDATE decision_log_entries
-      SET tx_hash = ${body.txLower}
-      WHERE id = ${picked.id}::uuid AND tx_hash IS NULL
-      RETURNING decided_at::text AS decided_at
-    `),
-  );
-  if (updated.length === 0) {
-    const reread = rowsOf<EntryRow>(
-      await executor.execute(sql`
-        SELECT id::text AS id, decided_at::text AS decided_at, pay_to, tx_hash, seller_url, api_key_id::text AS api_key_id
-        FROM decision_log_entries
-        WHERE api_key_id = ${apiKeyId}::uuid AND seller_url = ${body.sellerUrl}
-      `),
-    );
-    const retry = pickEntryCandidate(reread, blockIso, paymentPayTo);
-    if (reread.some((r) => blockTimeInDecisionWindow(new Date(r.decided_at), blockIso) && r.tx_hash)) {
-      return jsonError(409, "decision_already_recorded", DECISION_LOG_PAYMENT_MESSAGE.decision_already_recorded);
-    }
-    if (retry && retry !== "pay_to_mismatch") {
-      const u2 = rowsOf<{ decided_at: string }>(
-        await executor.execute(sql`
-          UPDATE decision_log_entries SET tx_hash = ${body.txLower}
-          WHERE id = ${retry.id}::uuid AND tx_hash IS NULL
-          RETURNING decided_at::text AS decided_at
-        `),
-      );
-      if (u2.length > 0) return successRecorded(u2[0]!.decided_at, body.txLower);
-    }
+  if (open > 0) {
     return jsonError(409, "decision_already_recorded", DECISION_LOG_PAYMENT_MESSAGE.decision_already_recorded);
   }
-  return successRecorded(updated[0]!.decided_at, body.txLower);
+  return jsonError(404, "no_decision", DECISION_LOG_PAYMENT_MESSAGE.no_decision);
 }
 
-async function recordPaymentTx(
-  db: NonNullable<ReturnType<typeof getDb>>,
+type PaymentWriteDb = NonNullable<ReturnType<typeof getDb>>;
+
+type BatchableSql = { __paymentWriteSql: SQLWrapper };
+
+/** 試験: postgres-js に Neon の db.batch と同じ 1 取引の順送りを足す（getDb 本体は書き換えない）。 */
+export function postgresJsWithBatch(db: PostgresJsDatabase<typeof schema>): PaymentWriteDb {
+  const runBatch = async (items: BatchableSql[]) =>
+    db.transaction(async (tx) => {
+      const out: unknown[] = [];
+      for (const item of items) {
+        out.push(await tx.execute(item.__paymentWriteSql));
+      }
+      return out;
+    });
+  return new Proxy(db, {
+    get(target, prop, receiver) {
+      if (prop === "execute") {
+        return (q: string | SQLWrapper): BatchableSql => ({ __paymentWriteSql: q as SQLWrapper });
+      }
+      if (prop === "batch") {
+        return runBatch;
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as PaymentWriteDb;
+}
+
+/** 書き込み取引（鎖・掲載の照合は済みの前提）。 */
+export async function recordPaymentTx(
+  db: PaymentWriteDb,
   apiKeyId: string,
   body: ParsedPaymentBody,
   paymentPayTo: string,
   blockIso: string,
 ): Promise<Response> {
-  const pg = db as PostgresJsDatabase<typeof schema>;
-  if (typeof pg.transaction === "function") {
-    return pg.transaction(async (tx) => runPaymentWrite(tx, apiKeyId, body, paymentPayTo, blockIso));
+  const stmts = buildPaymentWriteStatements(apiKeyId, body, paymentPayTo, blockIso);
+  let updateRaw: unknown;
+  let outcomeRaw: unknown;
+  if (typeof (db as { batch?: unknown }).batch === "function") {
+    const neon = db as NeonHttpDatabase<typeof schema>;
+    const results = await neon.batch([
+      neon.execute(stmts[0]!),
+      neon.execute(stmts[1]!),
+      neon.execute(stmts[2]!),
+      neon.execute(stmts[3]!),
+    ]);
+    updateRaw = results[2];
+    outcomeRaw = results[3];
+  } else {
+    const pg = db as PostgresJsDatabase<typeof schema>;
+    await pg.transaction(async (tx) => {
+      await tx.execute(stmts[0]!);
+      await tx.execute(stmts[1]!);
+      updateRaw = await tx.execute(stmts[2]!);
+      outcomeRaw = await tx.execute(stmts[3]!);
+    });
   }
-  return runPaymentWrite(db as NeonHttpDatabase<typeof schema>, apiKeyId, body, paymentPayTo, blockIso);
+  const updateRows = rowsOf<{ decided_at: string }>(updateRaw);
+  const outcomeRows = rowsOf<PaymentWriteOutcomeRow>(outcomeRaw);
+  const outcome = outcomeRows[0];
+  if (!outcome) {
+    throw new Error("payment_write_outcome_missing");
+  }
+  return paymentWriteResponseFromResults(body, updateRows, outcome);
 }
 
 /** 掲載行から Celo の accept だけを抜く（試験と本番 deps が共有）。 */

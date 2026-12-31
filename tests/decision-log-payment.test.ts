@@ -13,8 +13,10 @@ import {
   resolveCeloListingsForMethod,
   handleDecisionLogPayment,
   matchAcceptTriple,
+  paymentWriteResponseFromResults,
   type CeloListingRow,
   type DecisionLogPaymentDeps,
+  type PaymentWriteOutcomeRow,
 } from "@/lib/decision-log/payment";
 import { DECISION_LOG_CHAIN } from "@/lib/api/decision-log";
 
@@ -142,6 +144,144 @@ test("blockTimeInDecisionWindow is inclusive on 24h edge", () => {
 test("amountFromAcceptRaw requires string amount", () => {
   assert.equal(amountFromAcceptRaw({ amount: " 1000 " }), " 1000 ");
   assert.equal(amountFromAcceptRaw({ amount: 1 }), null);
+});
+
+test("paymentWriteResponseFromResults maps consent loss to 403", () => {
+  const body = {
+    network: DECISION_LOG_CHAIN,
+    transaction: TX,
+    txLower: TX,
+    sellerUrl: "https://shop.example/item",
+  };
+  const outcome: PaymentWriteOutcomeRow = {
+    consent_count: 0,
+    existing_decided_at: null,
+    existing_same: null,
+    window_filled: 0,
+    window_open: 0,
+    window_any: 0,
+    window_pay_match: 0,
+  };
+  const res = paymentWriteResponseFromResults(body, [], outcome);
+  assert.equal(res.status, 403);
+});
+
+test("paymentWriteResponseFromResults maps idempotent existing row to 200", () => {
+  const body = {
+    network: DECISION_LOG_CHAIN,
+    transaction: TX,
+    txLower: TX,
+    sellerUrl: "https://shop.example/item",
+  };
+  const outcome: PaymentWriteOutcomeRow = {
+    consent_count: 1,
+    existing_decided_at: "2027-01-01T12:00:00.000Z",
+    existing_same: 1,
+    window_filled: 0,
+    window_open: 0,
+    window_any: 0,
+    window_pay_match: 0,
+  };
+  const res = paymentWriteResponseFromResults(body, [], outcome);
+  assert.equal(res.status, 200);
+});
+
+const writeBody = {
+  network: DECISION_LOG_CHAIN,
+  transaction: TX,
+  txLower: TX,
+  sellerUrl: "https://shop.example/item",
+};
+
+function writeOutcome(overrides: Partial<PaymentWriteOutcomeRow>): PaymentWriteOutcomeRow {
+  return {
+    consent_count: 1,
+    existing_decided_at: null,
+    existing_same: null,
+    window_filled: 0,
+    window_open: 0,
+    window_any: 0,
+    window_pay_match: 0,
+    ...overrides,
+  };
+}
+
+test("paymentWriteResponseFromResults 404 when no rows in window", () => {
+  const res = paymentWriteResponseFromResults(writeBody, [], writeOutcome({}));
+  assert.equal(res.status, 404);
+});
+
+test("paymentWriteResponseFromResults 422 pay_to when window has only mismatched pay_to", async () => {
+  const res = paymentWriteResponseFromResults(
+    writeBody,
+    [],
+    writeOutcome({ window_any: 2, window_pay_match: 0, window_open: 0, window_filled: 0 }),
+  );
+  assert.equal(res.status, 422);
+  assert.equal((await res.json()).field, "pay_to");
+});
+
+test("paymentWriteResponseFromResults 409 decision_already_recorded when window filled", async () => {
+  const res = paymentWriteResponseFromResults(
+    writeBody,
+    [],
+    writeOutcome({ window_any: 1, window_filled: 1, window_open: 0, window_pay_match: 1 }),
+  );
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, "decision_already_recorded");
+});
+
+test("paymentWriteResponseFromResults 409 when open rows remain after failed update", async () => {
+  const res = paymentWriteResponseFromResults(
+    writeBody,
+    [],
+    writeOutcome({ window_any: 1, window_open: 1, window_pay_match: 1 }),
+  );
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, "decision_already_recorded");
+});
+
+test("paymentWriteResponseFromResults 409 transaction_already_used for other holder", async () => {
+  const res = paymentWriteResponseFromResults(
+    writeBody,
+    [],
+    writeOutcome({
+      existing_decided_at: "2027-01-01T12:00:00.000Z",
+      existing_same: 0,
+    }),
+  );
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, "transaction_already_used");
+});
+
+test("paymentWriteResponseFromResults 200 when update returned row", () => {
+  const res = paymentWriteResponseFromResults(
+    writeBody,
+    [{ decided_at: "2027-01-01T12:00:00.000Z" }],
+    writeOutcome({}),
+  );
+  assert.equal(res.status, 200);
+});
+
+test("parseDecisionLogPaymentBody rejects oversize body", () => {
+  const huge = "x".repeat(2100);
+  const r = parseDecisionLogPaymentBody(huge, {});
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.error, "invalid_body");
+});
+
+test("classifyChainMovement maps recipientUndecided to ambiguous field", () => {
+  const r = classifyChainMovement({
+    state: "confirmed",
+    block: "1",
+    from: null,
+    to: PAY_TO,
+    asset: ASSET,
+    amount: AMOUNT,
+    recipientUndecided: true,
+  });
+  assert.equal(r.ok, false);
+  if (!r.ok) assert.equal(r.field, "ambiguous");
 });
 
 test("handleDecisionLogPayment returns 503 when chain reader throws", async () => {
