@@ -27,8 +27,6 @@ export function validateAnchorSigners(list: readonly AnchorSignerRow[]): void {
       if (prev.lastDay === null) throw new Error(`anchor signer ${i - 1} lastDay must be set when another signer follows`);
       if (row.firstDay === null) throw new Error(`anchor signer ${i} firstDay is required after a bounded signer`);
       if (row.firstDay !== addDay(prev.lastDay)) throw new Error(`gap or overlap between anchor signers ${i - 1} and ${i}`);
-    } else if (row.firstDay !== null && !DAY_RE.test(row.firstDay)) {
-      throw new Error("anchor signer 0 firstDay is invalid");
     }
     if (i < list.length - 1 && row.lastDay === null) throw new Error(`anchor signer ${i} lastDay must be set before the last row`);
     if (i === list.length - 1 && row.lastDay !== null) throw new Error("the last anchor signer lastDay must be null");

@@ -197,6 +197,15 @@ test("重なり・隙間のある一覧は投げる", () => {
   );
 });
 
+test("1 日だけ重なる一覧も、画面側と CLI の両方が投げる", () => {
+  const list = [
+    { address: OLD, firstDay: null, lastDay: "2026-12-30", fromNonce: 117, fromBlock: null },
+    { address: NEW, firstDay: "2026-12-30", lastDay: null, fromNonce: 0, fromBlock: null },
+  ];
+  assert.throws(() => validateAnchorSigners(list), /gap or overlap/);
+  assert.throws(() => cliValidateAnchorSigners(list), /gap or overlap/);
+});
+
 test("行の中で始まりが終わりより後の一覧は、画面側も CLI も投げる", () => {
   const row = (address: string, firstDay: string | null, lastDay: string | null) => ({ address, firstDay, lastDay, fromNonce: 0, fromBlock: null });
   const gap = [row(OLD, "2026-12-30", "2026-12-01"), row(NEW, "2026-12-02", null)];
