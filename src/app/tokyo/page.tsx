@@ -146,7 +146,8 @@ export default async function TokyoPage({
         <p className="doc-p">
           The judge button signs with a delegated Sepolia key held on the server. On chain, that key holds one role on{" "}
           <code>seller-d.eth</code>&apos;s own resolver: writing <code>{KEY}</code>. The button can set two fixed
-          values, 10000 and 10001.
+          values, 10000 and 10001. The same key can write the same field on <code>seller-a.eth</code>&apos;s resolver;
+          the button signs against <code>seller-d.eth</code> addresses, not <code>seller-a.eth</code>.
         </p>
         <ul className="doc-p list-none pl-0 text-sm">
           <li>

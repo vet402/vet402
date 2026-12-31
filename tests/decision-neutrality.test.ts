@@ -16,6 +16,7 @@
 // names an input error counts on the seller's side (S1-1, fix-modes.ts isSettledSellerFixableInput). On other
 // networks the same row stays held. The reason is evidence, not the network: vet402 has the S1-1 evidence
 // (a) to (e) only for Base rows, and it is not extending the rule to other networks for now.
+import { withPayToSanctionsBlock } from "@/lib/decision/payto-sanctions-enforce";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -789,11 +790,12 @@ test("vet402's wallet check (c) depends on the network only through the Base wal
 // 4. decide.ts passes the recommendation through
 // ---------------------------------------------------------------------------------------------
 
-test("decide.ts returns the recommendation of decidePayer as is", () => {
+test("decide.ts returns the recommendation of decidePayer, and only the sanctions block can replace it", () => {
   const sf = parse("src/lib/decision/decide.ts");
   const problems: string[] = [];
   const dDecls: string[] = [];
   let fromPayer = 0;
+  let fromBlock = 0;
   const isAssign = (k: ts.SyntaxKind) => k >= ts.SyntaxKind.FirstAssignment && k <= ts.SyntaxKind.LastAssignment;
   const mentions = (n: ts.Node, name: string): boolean =>
     (ts.isIdentifier(n) && n.text === name) || n.getChildren(sf).some((c) => mentions(c, name));
@@ -804,6 +806,7 @@ test("decide.ts returns the recommendation of decidePayer as is", () => {
     if (ts.isPropertyAssignment(n) && n.name.getText(sf) === "recommendation") {
       const v = n.initializer.getText(sf);
       if (v === "d.recommendation") fromPayer++;
+      else if (v === "blocked.recommendation") fromBlock++;
       else if (v !== "s.recommendation") problems.push(`recommendation: ${v}`);
     }
     if (ts.isShorthandPropertyAssignment(n) && n.name.text === "recommendation") problems.push("shorthand recommendation");
@@ -829,5 +832,18 @@ test("decide.ts returns the recommendation of decidePayer as is", () => {
   assert.ok(sf.text.includes("const d = decidePayer(input.facts, options);"));
   assert.ok(sf.text.includes("const options: PayerOptions = { ...input.options, now: input.options.now ?? now };"));
   assert.ok(fromPayer >= 1, "the payer decision carries d.recommendation");
+  // Rules 2026-12-31.1: one answer reads `blocked`, and `blocked` is the payer decision passed through the sanctions block.
+  assert.equal(fromBlock, 1);
+  assert.equal(sf.text.match(/\bblocked\b(?=\s*=)/g)?.length, 1, "blocked is set once");
+  assert.match(
+    sf.text,
+    /const pay_to_flags = payToFlagsForPayer\(input\);\s*const blocked = withPayToSanctionsBlock\(\{\s*recommendation: d\.recommendation,\s*reason_codes: d\.reason_codes,\s*pay_to_flags,\s*\}\);/,
+  );
+  for (const recommendation of ["ALLOW", "WARN", "BLOCK"] as const) {
+    const plain = { recommendation, reason_codes: ["l0_pass"], pay_to_flags: [] };
+    assert.equal(withPayToSanctionsBlock(plain), plain, "no flag, no change");
+    const flagged = withPayToSanctionsBlock({ ...plain, pay_to_flags: [{}] });
+    assert.deepEqual([flagged.recommendation, flagged.reason_codes], ["BLOCK", ["l0_pass", "pay_to_on_public_sanctions_list"]]);
+  }
   assert.deepEqual(dDecls.sort(), ["const d = decidePayee", "const d = decidePayer"].sort(), "d is const and comes from the rules");
 });

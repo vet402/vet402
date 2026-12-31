@@ -34,7 +34,7 @@ export function verdictNextStep(
   return "Do not pay this URL on the current record.";
 }
 
-/** 受取先が公開の制裁の一覧に載る時の次の 1 手。recommendation は変えないので、判定の文より先に見る。 */
+/** 受取先が公開の制裁の一覧に載る時の次の 1 手（recommendation も BLOCK）。 */
 export const PAY_TO_FLAG_STEP = "Do not pay this URL. A recipient on this record is on the public OFAC SDN list." as const;
 
 /**

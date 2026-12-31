@@ -350,6 +350,15 @@ export const REASON_CODES: readonly ReasonCodeDoc[] = [
     forPayer: "Your own rule; vet402 applies it and keeps it out of facts.",
     sellerCanFix: "no",
   },
+  {
+    code: "pay_to_on_public_sanctions_list",
+    role: "payer",
+    effect: "BLOCK",
+    meaning:
+      "A recipient shown on this answer matches an entry on a public sanctions list (OFAC SDN digital currency addresses).",
+    forPayer: "Do not pay to that recipient. pay_to_flags names the entry and source URL.",
+    sellerCanFix: "no",
+  },
   // ---------------- role=payee: should the seller serve this payer? ----------------
   {
     code: "sybil_high",
