@@ -2671,7 +2671,7 @@ paths:
       tags: [Observatory]
       summary: ML-DSA-65 signature over one sealed ledger day
       description: |
-        The canonical JCS message and ML-DSA-65 (FIPS 204) signature for one UTC day
+        The canonical JCS message and ML-DSA-65 (FIPS 204) signature of one UTC day
         whose sealed bytes are already in ledger_anchors. The message binds day,
         root_hash, prev_root, merkle_root, leaf_count, and whether merkle_root came
         from the merkle-root line in the sealed payload. 30 requests per minute per IP.

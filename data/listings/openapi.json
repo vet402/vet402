@@ -14191,7 +14191,7 @@
     },
     "/api/v1/observatory/anchors/signature": {
       "get": {
-        "description": "The canonical JCS message and ML-DSA-65 (FIPS 204) signature for one UTC day\nwhose sealed bytes are already in ledger_anchors. The message binds day,\nroot_hash, prev_root, merkle_root, leaf_count, and whether merkle_root came\nfrom the merkle-root line in the sealed payload. 30 requests per minute per IP.\n",
+        "description": "The canonical JCS message and ML-DSA-65 (FIPS 204) signature of one UTC day\nwhose sealed bytes are already in ledger_anchors. The message binds day,\nroot_hash, prev_root, merkle_root, leaf_count, and whether merkle_root came\nfrom the merkle-root line in the sealed payload. 30 requests per minute per IP.\n",
         "operationId": "getLedgerAnchorDailySignature",
         "parameters": [
           {
