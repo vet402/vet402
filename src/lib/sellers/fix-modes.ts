@@ -561,8 +561,6 @@ export function fixMode(key: string): FixMode {
 
 /** 1 行の購入の事実（台帳の列と、そのエンドポイントの今の宣言）。 */
 export interface SellerRowFacts {
-  /** x402_l1_purchases.id（読み出し SQL に無い行は省略可） */
-  id?: string;
   endpointId: string;
   status: string;
   httpStatusPaid: number | null;

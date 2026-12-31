@@ -139,7 +139,6 @@ const EXAMPLE_INPUT = sql`(
 
 /** 列の共通部分: 分類に要る事実だけ（本文・応答の中身は読まない）。example_input を除く（下の ROW_COLUMNS が足す）。 */
 const ROW_COLUMNS_BASE = sql`
-  pu.id::text AS id,
   pu.endpoint_id::text AS endpoint_id,
   pu.status,
   pu.http_status_paid,
@@ -262,7 +261,6 @@ export function toRowFacts(r: Record<string, unknown>): SellerRowFacts {
   const authFromCol = str(r.auth_nonce);
   const authNonce = authFromCol ?? (r.has_auth_nonce === true || r.has_auth_nonce === "t" ? "1" : null);
   return {
-    id: String(r.id ?? r.row_id ?? ""),
     endpointId: String(r.endpoint_id),
     status: String(r.status),
     httpStatusPaid: toInt(r.http_status_paid),

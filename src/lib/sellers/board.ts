@@ -539,14 +539,8 @@ export function buildSellerDetail(
   const otherByEndpoint = new Map<string, OtherChainAttempt>();
   for (const a of otherAttempts) otherByEndpoint.set(a.endpointId, a);
   const listings: SellerListing[] = endpoints.map((e) => {
-    const own = (byEndpoint.get(e.endpointId) ?? [])
-      .slice()
-      .sort(
-        (a, b) =>
-          b.attemptedAt.localeCompare(a.attemptedAt) ||
-          String(a.txHash ?? "").localeCompare(String(b.txHash ?? "")) ||
-          String(a.id ?? "").localeCompare(String(b.id ?? "")),
-      );
+    // Rows of the same time keep the order of the reader, which ends on the purchase id.
+    const own = (byEndpoint.get(e.endpointId) ?? []).slice().sort((a, b) => b.attemptedAt.localeCompare(a.attemptedAt));
     const shown = own.slice(0, 1 + EARLIER_ROWS_SHOWN).map((r) => showRow(r, allDays.get(e.endpointId), now));
     for (const s of shown) {
       if (s.facts.selection === "census") selectedBy.census++;
