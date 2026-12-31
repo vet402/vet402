@@ -299,7 +299,7 @@ export async function signMissingDailyRecords(db: Exec, limit = 50): Promise<Sig
   const key = loadDailyRecordSigningKey();
   if (!key) {
     if (!process.env.VET402_DAILY_RECORD_MLDSA_KEY?.trim() && !warnedMissingKey) {
-      logServerWarnSafe("daily_record_signing", new Error("VET402_DAILY_RECORD_MLDSA_KEY is not configured"));
+      logServerWarnSafe("daily_record_signing", new Error(`VET402_DAILY_RECORD_MLDSA_KEY is not configured (node ${process.versions.node}, ml-dsa-65 ${mldsa65SupportedInNode() ? "supported" : "not supported"})`));
       warnedMissingKey = true;
     }
     return { signed: [], skipped: [], unsigned: [] };
