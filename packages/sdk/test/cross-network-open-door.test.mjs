@@ -77,6 +77,12 @@ async function setUp(sellers) {
   const journal = { ...disk.journal, put: async (key, record) => {
     w.events.push(`${record.state} ${names.get(key) ?? key}`);
     return disk.journal.put(key, record);
+  }, create: async (key, record, after) => {
+    w.events.push(`${record.state} ${names.get(key) ?? key}`);
+    return disk.journal.create(key, record, after);
+  }, swap: async (key, record, nonce) => {
+    w.events.push(`${record.state} ${names.get(key) ?? key}`);
+    return disk.journal.swap(key, record, nonce);
   } };
   const ledger = { ...disk.ledger,
     reservePayment: async (...args) => { w.events.push("reserve"); return disk.ledger.reservePayment(...args); },

@@ -2,7 +2,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "@/lib/db/schema";
 
 type Db = NodePgDatabase<typeof schema>;
-import { diagnoseLive } from "@/lib/diagnose/diagnose";
+import { diagnoseLive, type DiagnoseBody } from "@/lib/diagnose/diagnose";
 import type { CheckSellerDeps, CheckSellerFn } from "@/lib/mcp/check-seller-deps";
 import { parseListingNetworkQuery } from "@/lib/answer/network-query";
 import { approvalClientOnItsChain } from "./chain-client";
@@ -93,6 +93,36 @@ function methodOf(method: string | undefined): "GET" | "POST" {
   return method?.toUpperCase() === "POST" ? "POST" : "GET";
 }
 
+function diagnoseCheck(body: DiagnoseBody, id: string): string | undefined {
+  return body.checks.find((c) => c.id === id)?.status;
+}
+
+function refuseNoChainAccept(chain: ApprovalChain, liveBody: DiagnoseBody): RequestPaymentApprovalResult {
+  if (diagnoseCheck(liveBody, "header_body") === "fail") {
+    return {
+      ok: false,
+      refused: true,
+      reason:
+        "The live 402 PAYMENT-REQUIRED header and response body disagree, so payment approval cannot pick an offer.",
+      codes: ["live_402_header_body_mismatch"],
+    };
+  }
+  if (diagnoseCheck(liveBody, "resource_url") === "fail") {
+    return {
+      ok: false,
+      refused: true,
+      reason: "The live 402 resource URL points somewhere else than the URL you asked to approve.",
+      codes: ["live_402_resource_mismatch"],
+    };
+  }
+  return {
+    ok: false,
+    refused: true,
+    reason: `Live 402 has no ${chain.label} USDC accept at the verified price.`,
+    codes: [chain.noAcceptCode],
+  };
+}
+
 export async function requestPaymentApproval(
   db: Db,
   deps: CheckSellerDeps,
@@ -126,19 +156,14 @@ export async function requestPaymentApproval(
     return {
       ok: false,
       refused: true,
-      reason: `Live 402 did not yield payable ${chain.label} USDC terms.`,
+      reason: `The seller answered HTTP ${live.body.http_status}, so there is no 402 to approve. Check the method, the query parameters and the request body.`,
       codes: ["live_402_not_payable"],
     };
   }
 
   const payable = pickApprovalPayable(live.payableAccepts, chain);
   if (!payable) {
-    return {
-      ok: false,
-      refused: true,
-      reason: `Live 402 has no ${chain.label} USDC accept at the verified price.`,
-      codes: [chain.noAcceptCode],
-    };
+    return refuseNoChainAccept(chain, live.body);
   }
 
   const { accept, x402Version } = payable;

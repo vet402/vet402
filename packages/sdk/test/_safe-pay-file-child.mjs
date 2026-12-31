@@ -16,12 +16,13 @@ const journal =
   args.KILL_AFTER_FIRST_PUT === "1" || args.FAIL_FIRST_PUT === "1"
     ? {
         ...baseJournal,
-        put: async (key, record) => {
+        ...Object.fromEntries(["put", "create"].map((write) => [write, async (...input) => {
           puts += 1;
           if (args.FAIL_FIRST_PUT === "1" && puts === 1) throw new Error("disk full");
-          await baseJournal.put(key, record);
+          const written = await baseJournal[write](...input);
           if (args.KILL_AFTER_FIRST_PUT === "1" && puts === 1) process.kill(process.pid, "SIGKILL");
-        },
+          return written;
+        }])),
       }
     : baseJournal;
 let signed = 0;

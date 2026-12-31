@@ -9,21 +9,22 @@ import { jcsSerialize } from "@/lib/signing/jcs";
 import { ANCHOR_OPERATOR as RWA_ANCHOR_OPERATOR } from "../packages/rwa/addresses";
 import {
   ANCHOR_SIGNER,
+  ANCHOR_SIGNERS,
   PINNED_SIGNING_KEYS,
   NONCE_CHECK_FROM_NONCE,
   PENDING_LISTING_HOURS,
   batchFromRpc,
-  checkSignerHistory,
+  checkSignerHistory as checkSignerHistoryReal,
   verifyProofBundle,
   PROOF_FROM_DAY,
-  run,
+  run as runReal,
   checkCommitments,
   dayRootOf,
   finalVerdict,
   parseAnchorCalldata,
   pinnedKeyIsWellFormed,
-  verifyAll,
-  verifyBaseAnchor,
+  verifyAll as verifyAllReal,
+  verifyBaseAnchor as verifyBaseAnchorReal,
   type CommitmentsDoc,
   type DayHead,
   type HeldReceipt,
@@ -32,6 +33,13 @@ import {
   type PinnedKey,
   type ProofBundle,
 } from "../cli/verify-proof";
+
+// この試験の台は、財布が1つの頃の並び（nonce 117 から途切れない）で作ってある。財布の切り替えは anchor-signers-1231.test.ts が見る。
+const ONE = [{ ...ANCHOR_SIGNERS[0]!, lastDay: null }];
+const checkSignerHistory: typeof checkSignerHistoryReal = (i) => checkSignerHistoryReal({ signers: ONE, ...i });
+const verifyBaseAnchor: typeof verifyBaseAnchorReal = (i) => verifyBaseAnchorReal({ signers: ONE, ...i });
+const verifyAll: typeof verifyAllReal = (i) => verifyAllReal({ signers: ONE, ...i });
+const run: typeof runReal = (id, base, opts = {}) => runReal(id, base, { signers: ONE, ...opts });
 
 const DAY = "2026-12-10";
 const OTHER_DAY = "2026-12-09";
@@ -159,7 +167,8 @@ const DAY_END = Date.parse(`${DAY}T00:00:00Z`) + 86_400_000;
 const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
 
 test("固定の値: 刻む財布は /commitments の公開値（RwaAnchor の財布ではない）・固定の鍵は形が正しい", () => {
-  assert.equal(ANCHOR_SIGNER, COMMITMENTS_ANCHOR_SIGNER);
+  assert.equal(ANCHOR_SIGNER, ANCHOR_SIGNERS[0]!.address);
+  assert.equal(ANCHOR_SIGNERS.at(-1)!.address, COMMITMENTS_ANCHOR_SIGNER);
   assert.notEqual(ANCHOR_SIGNER.toLowerCase(), RWA_ANCHOR_OPERATOR.toLowerCase());
   assert.ok(PINNED_SIGNING_KEYS.length >= 1);
   for (const k of PINNED_SIGNING_KEYS) assert.ok(pinnedKeyIsWellFormed(k), k.kid);

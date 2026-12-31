@@ -79,7 +79,7 @@ async function ask(input: Partial<RequestPaymentApprovalInput>, accepts: Record<
   const io = {
     readLive: async () => {
       seen.live += 1;
-      return { ok: true, body: { http_status: 402 }, payableAccepts: accepts.map((a) => ({ x402Version: 2, asWritten: a, ...a })) };
+      return { ok: true, body: { http_status: 402, checks: [] }, payableAccepts: accepts.map((a) => ({ x402Version: 2, asWritten: a, ...a })) };
     },
     insert: async (_db: unknown, row: Record<string, unknown>) => void seen.inserted.push(row),
   } as unknown as RequestApprovalIo;
@@ -409,7 +409,9 @@ test("MCP entry: query on Celo passes the production reading of pay_network and 
   __setDbForTests({});
   try {
     const result = await rpc("tools/call", { name: "request_payment_approval", arguments: { query: "weather", network: "celo" } });
-    assert.notEqual(result.isError, true, result.content?.[0]?.text);
+    // 断りは isError。断りの中身が道具の答えであって、例外の文でない事を見る。
+    assert.equal(result.isError, true, result.content?.[0]?.text);
+    assert.deepEqual([result.structuredContent?.refused, result.structuredContent?.codes], [true, ["no_approvable_seller"]], result.content?.[0]?.text);
     assert.deepEqual(paid.map((p) => [p.network, p.asset]), [[CELO, CELO_USDC.toLowerCase()]], result.content?.[0]?.text);
     assert.deepEqual(asked.map((a) => [a.url, a.network]), [[URL_, CELO]], result.content?.[0]?.text);
     const describe = async () => {

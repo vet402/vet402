@@ -9,6 +9,10 @@ import {
   type FindRowsChecker,
 } from "@/lib/find/find-checks";
 import { readCatalogDiscoveryRows } from "./catalog-read";
+import {
+  readLastDeliveredL2SchemaForEndpoints,
+  type LastDeliveredL2Schema,
+} from "@/lib/delivery/last-delivered-l2-schema";
 import { passesFindDeliveredRate, readEndpointFindDeliveryStats } from "./find-eligibility";
 import { mapCatalogRowToDiscovery } from "./map-resource";
 import type { DiscoveryFilters } from "./query";
@@ -39,6 +43,9 @@ export type DiscoveryResourcesInput = {
   checkRows?: FindRowsChecker;
   loadSnapshot?: () => Promise<{ as_of: string; rows: DeliveryFeedRow[] }>;
   readFindStats?: (ids: readonly string[]) => Promise<Map<string, import("./find-eligibility").EndpointFindDeliveryStats>>;
+  readLastDeliveredL2?: (
+    wanted: readonly { endpointId: string; lastDeliveredAt: string }[],
+  ) => Promise<Map<string, LastDeliveredL2Schema>>;
   verdictsStore?: DiscoveryVerdictsStore;
   nowMs?: number;
 };
@@ -77,7 +84,7 @@ function newestLastDeliveredAt(rows: DeliveryFeedRow[], endpointId: string): str
 }
 
 export async function buildDiscoveryResourcesColumnEntries(
-  input: Pick<DiscoveryResourcesInput, "db" | "readCatalog" | "readFindStats" | "loadSnapshot">,
+  input: Pick<DiscoveryResourcesInput, "db" | "readCatalog" | "readFindStats" | "readLastDeliveredL2" | "loadSnapshot">,
   snapshot: { as_of: string; rows: DeliveryFeedRow[] },
 ): Promise<DiscoveryResourcesColumn> {
   const base = uniqueEndpoints(snapshot.rows);
@@ -92,6 +99,19 @@ export async function buildDiscoveryResourcesColumnEntries(
     if (!stats || !passesFindDeliveredRate(stats)) continue;
     eligible.push(row);
   }
+
+  const lastDeliveredAtByEndpoint = new Map<string, string | null>();
+  const wantedL2: { endpointId: string; lastDeliveredAt: string }[] = [];
+  for (const row of eligible) {
+    const lastDeliveredAt = newestLastDeliveredAt(snapshot.rows, row.endpoint_id);
+    lastDeliveredAtByEndpoint.set(row.endpoint_id, lastDeliveredAt);
+    if (lastDeliveredAt !== null) {
+      wantedL2.push({ endpointId: row.endpoint_id, lastDeliveredAt });
+    }
+  }
+  const l2ByEndpoint = input.readLastDeliveredL2
+    ? await input.readLastDeliveredL2(wantedL2)
+    : await readLastDeliveredL2SchemaForEndpoints(input.db, wantedL2);
 
   const catalog = input.readCatalog
     ? await input.readCatalog(eligible.map((r) => r.endpoint_id))
@@ -108,7 +128,8 @@ export async function buildDiscoveryResourcesColumnEntries(
     const vet402 = {
       delivered_30d: stats.delivered30d,
       paid_attempts_30d: stats.paidAttempts30d,
-      last_delivered_at: newestLastDeliveredAt(snapshot.rows, feedRow.endpoint_id),
+      last_delivered_at: lastDeliveredAtByEndpoint.get(feedRow.endpoint_id) ?? null,
+      last_delivered_l2_schema: l2ByEndpoint.get(feedRow.endpoint_id) ?? null,
       record_url: feedRow.record_url,
     };
     const preview = mapCatalogRowToDiscovery(cat, vet402, {});

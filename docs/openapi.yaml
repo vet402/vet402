@@ -2018,7 +2018,19 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [host, paid_attempts, result_unseen, delivered, delivery_rate_pct, chains, record_url]
+                      required:
+                        - host
+                        - paid_attempts
+                        - result_unseen
+                        - delivered
+                        - delivery_rate_pct
+                        - chains
+                        - record_url
+                        - paid_latency_median_ms
+                        - paid_latency_sample_count
+                        - l2_schema_match_count
+                        - l2_schema_compared_count
+                        - last_purchase_at
                       properties:
                         host: { type: string }
                         paid_attempts: { type: integer }
@@ -2027,6 +2039,24 @@ paths:
                         delivery_rate_pct: { type: number, nullable: true }
                         chains: { type: array, items: { type: string } }
                         record_url: { type: string, format: uri }
+                        paid_latency_median_ms:
+                          type: integer
+                          nullable: true
+                          description: Median latency_ms on settled purchases with a value in the window.
+                        paid_latency_sample_count:
+                          type: integer
+                          description: Count of settled purchases with latency_ms in the window.
+                        l2_schema_match_count:
+                          type: integer
+                          description: Purchases in the window whose l2_schema is match.
+                        l2_schema_compared_count:
+                          type: integer
+                          description: Purchases in the window whose l2_schema is match, mismatch or no_declaration.
+                        last_purchase_at:
+                          type: string
+                          format: date-time
+                          nullable: true
+                          description: Latest attempted_at among paid attempts in the window for this host.
                   hosts_below_threshold:
                     type: object
                     required: [host_count, paid_attempts, delivered]
@@ -5320,13 +5350,15 @@ paths:
         with merkle_root from the signed message and merkle_root_in_payload false.
         npx tsx cli/verify-proof.ts <purchaseId> [--receipt-file <saved copy>]
         checks the signature with a key pinned in its source, rebuilds the day root
-        itself, and reads the day's anchor transaction on Base (from
-        0xd9dEe7E9382a73b365845CC8A989DF26b2386354 to itself) to compare its day
-        and root. For days from 2026-12-07 it also requires each transaction
-        of that address from the 2026-12-07 anchor (nonce 117) to its current
-        nonce to be explained by the /anchors list it fetched, so a second anchor
+        itself, and reads the day's anchor transaction on Base to compare its day
+        and root. That transaction goes from the anchor address of the day to itself:
+        0xDCa32C99BD3706eDf7952a1A47385d9C008CDce9 from 2026-12-30,
+        0xd9dEe7E9382a73b365845CC8A989DF26b2386354 before. For days from
+        2026-12-07 it also requires each transaction of that address, from nonce
+        117 of the earlier address or nonce 0 of the later one to its current
+        nonce, to be explained by the /anchors list it fetched, so a second anchor
         of a day with another root is a mismatch. While /anchors shows no anchor
-        for the day, it still reads that address from nonce 117: an anchor of the
+        for the day, it still reads that address the same way: an anchor of the
         day on Base with another root is a mismatch, and with no anchor of the day
         on Base it prints ok (not yet anchored on Base). It fails when there is
         still no anchor 48 hours after the day ended. retry (exit 4) means Base

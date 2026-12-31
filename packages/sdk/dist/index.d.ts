@@ -20,7 +20,9 @@ export { judgeDelivery, readDeclaredOutput, decodePaymentRequired, contentTypeMa
 export { createVet402Fetch, MAX_REQUEST_BODY_BYTES, Vet402RefusedError, Vet402PayFailedError, type Vet402AbortError, } from "./vet402-fetch.js";
 export { sellerLint, sellerLintExitCode, sellerLintReasonCodes, SELLER_LINT_BODY_CAP_BYTES, SELLER_LINT_TIMEOUT_MS, type SellerLintOptions, type SellerLintDeclaration, type SellerLintResult, type SellerLintDialect, } from "./seller-lint.js";
 export { reclaimAuthCapture, readAuthCaptureState, outcomeFromState, AUTH_CAPTURE_SCHEME, AUTH_CAPTURE_ESCROW_V1_1, AUTH_CAPTURE_EIP3009_COLLECTOR_V1_1, AUTH_CAPTURE_SPEC_URL, MAX_CAPTURE_WINDOW_SECONDS, DEFAULT_DELIVERY_TIMEOUT_MS, type AuthCaptureOptions, type AuthCaptureReceipt, type AuthCaptureOutcome, type AuthCapturePaymentInfo, type AuthCaptureStateReader, type AuthCaptureDeliveryFailure, type AuthCaptureRecovery, } from "./auth-capture.js";
-export { evaluateSpendRules, SPEND_RULE_REFUSALS, type SpendRules, type SpendIntent, type SpendRecord, type SpendRuleDecision, type SpendRuleRefusal, } from "./spend-rules.js";
+/** Reads a rules file the way a payment does: the same shape and the same file permissions. */
+export { loadSpendRulesFile, type SpendRulesFileLoadResult } from "./spend-rules-file.js";
+export { evaluateSpendRules, isAllowHostEntryValid, SPEND_RULE_REFUSALS, type SpendRules, type SpendIntent, type SpendRecord, type SpendRuleDecision, type SpendRuleRefusal, } from "./spend-rules.js";
 export { payChecked, type PayCheckedInput, type PayCheckedResult } from "./pay-checked.js";
 export { exportLocalPurchaseCsv, LOCAL_PURCHASE_EXPORT_COLUMNS } from "./local-purchase-export.js";
 /**

@@ -272,11 +272,12 @@ test("a body longer than the cap is a warning, not an agreement", async () => {
   }
 });
 
-test("the approval payment still asks for the same offers in the header and the body", () => {
+test("the approval payment uses header offers when the body is a matching subset", () => {
   const pay = (accepts: unknown[]) =>
     challengeAcceptsForPay({ httpStatus: 402, headers: headerOf(challenge(TWO())), bodyText: challenge(accepts), requestedUrl: SELLER });
   assert.equal(pay(TWO()).length, 2);
-  assert.equal(pay([accept()]).length, 0);
+  assert.equal(pay([accept()]).length, 2);
+  assert.equal(pay([accept({ payTo: PAY_2 })]).length, 0);
 });
 
 test("header and body fail when the body carries accepts under an unreadable version", () => {

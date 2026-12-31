@@ -83,14 +83,14 @@ test("the list agrees with GET /api/v1/find at every limit", async () => {
   }
 });
 
-test("the box offers the listed jobs as buttons and as typing suggestions, within the chosen limit", () => {
+test("the box offers the listed jobs as links and as typing suggestions, within the chosen limit", () => {
   const s = new Proxy({}, { get: (_, k) => String(k) }) as Record<string, string>;
   const html = renderToStaticMarkup(
     createElement(HomeTryJob, { s, latest: null, jobs: [{ name: "news", from: "0.01" }, { name: "dns", from: "0.05" }, { name: "company", from: "0.25" }] }),
   );
   assert.match(html, /<summary>Jobs that find an API now, up to \$0\.05 \(2\)<\/summary>/);
   assert.match(html, /<option value="news">/);
-  assert.match(html, />dns<\/button>/);
+  assert.match(html, /<a [^>]*href="\/find\/dns"[^>]*>dns<\/a>/);
   assert.doesNotMatch(html, /company/);
 });
 

@@ -146,6 +146,7 @@ export async function readWalletStatusForAddress(address, input) {
         rules = { ...rules, maxPerTxUsd: Math.min(rules.maxPerTxUsd ?? input.perPaymentCeilingUsd, input.perPaymentCeilingUsd) };
     }
     let limits = { per_payment_usd: null, per_24h_usd: null };
+    let allowedSellers = null;
     let canSpend = null;
     let used = null;
     let unconfirmed = null;
@@ -177,6 +178,8 @@ export async function readWalletStatusForAddress(address, input) {
         catch {
             problems.push("spend_rules_invalid");
         }
+        if (rules.allowHosts !== undefined)
+            allowedSellers = rules.allowHosts;
         if (rules.expiresAt !== undefined && nowMs >= Date.parse(rules.expiresAt))
             notes.push(RULES_EXPIRED_NOTE);
     }
@@ -192,6 +195,7 @@ export async function readWalletStatusForAddress(address, input) {
             },
         ],
         limits,
+        allowed_sellers: allowedSellers,
         used_24h_usd: used === null ? null : decimal(used),
         can_spend_usd: canSpend === null ? null : decimal(canSpend),
         unconfirmed,
@@ -220,6 +224,18 @@ function limitsLine(status) {
     }
     return "Limits: could not be read.";
 }
+function allowedSellersLine(status) {
+    if (status.problems.includes("spend_rules_invalid") ||
+        status.problems.includes("spend_rules_unreadable") ||
+        status.problems.includes("spend_rules_missing")) {
+        return `Sellers: ${UNREAD}`;
+    }
+    if (status.allowed_sellers === null)
+        return "Sellers     Any seller";
+    if (status.allowed_sellers.length === 0)
+        return "Sellers     (none)";
+    return `Sellers     ${status.allowed_sellers.join(", ")}`;
+}
 function unconfirmedLine(open) {
     if (open === null)
         return `Unconfirmed: ${UNREAD}`;
@@ -241,6 +257,7 @@ export function formatWalletStatus(status) {
         `Address     ${status.address}   (Base, USDC)`,
         balance === null ? `Balance: ${UNREAD}` : `Balance     ${balance} USDC`,
         limitsLine(status),
+        allowedSellersLine(status),
         status.used_24h_usd === null ? `Used: ${UNREAD}` : `Used        $${status.used_24h_usd} in the last 24 hours`,
         status.can_spend_usd === null
             ? status.problems.includes("spend_ledger_busy")

@@ -101,6 +101,7 @@ export function mapCatalogRowToDiscovery(
   if (vet402.delivered_30d !== undefined) vet.delivered_30d = vet402.delivered_30d;
   if (vet402.paid_attempts_30d !== undefined) vet.paid_attempts_30d = vet402.paid_attempts_30d;
   if (vet402.last_delivered_at !== undefined) vet.last_delivered_at = vet402.last_delivered_at;
+  if (vet402.last_delivered_l2_schema !== undefined) vet.last_delivered_l2_schema = vet402.last_delivered_l2_schema;
   if (vet402.record_url) vet.record_url = vet402.record_url;
   if (Object.keys(vet).length > 0) extensions.vet402 = vet;
 

@@ -4,7 +4,7 @@
  * Nothing here talks to vet402, holds a key, or moves money.
  *
  * The order is fixed (the first hit wins):
- *   invalid_rules → rules_expired → deny_pay_to → max_per_tx → require_allow →
+ *   invalid_rules → rules_expired → host_not_allowed → deny_pay_to → max_per_tx → require_allow →
  *   min_delivery_rate → payee_max_per_day → payee_max_count_per_hour →
  *   host_max_per_day → host_max_count_per_hour → resource_max_per_day →
  *   resource_max_count_per_hour → max_per_day → max_count_per_hour.
@@ -18,6 +18,7 @@
 export const SPEND_RULE_REFUSALS = [
     "invalid_rules",
     "rules_expired",
+    "host_not_allowed",
     "deny_pay_to",
     "max_per_tx",
     "require_allow",
@@ -34,6 +35,17 @@ export const SPEND_RULE_REFUSALS = [
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const MICROS_PER_USD = 1_000_000;
+/** Tighter per-host or per-payee caps when the rules file lists the same host more than once. */
+function mergePayeeCaps(a, b) {
+    const out = {};
+    if (a.maxPerDayUsd !== undefined || b.maxPerDayUsd !== undefined) {
+        out.maxPerDayUsd = Math.min(a.maxPerDayUsd ?? Infinity, b.maxPerDayUsd ?? Infinity);
+    }
+    if (a.maxCountPerHour !== undefined || b.maxCountPerHour !== undefined) {
+        out.maxCountPerHour = Math.min(a.maxCountPerHour ?? Infinity, b.maxCountPerHour ?? Infinity);
+    }
+    return out;
+}
 function refuse(refusedBy) {
     return { allow: false, refusedBy };
 }
@@ -85,6 +97,9 @@ function normalizeRules(rules) {
         if (!Array.isArray(rules.denyPayTo) || rules.denyPayTo.some((item) => typeof item !== "string"))
             return null;
     }
+    const allowHosts = parseAllowHostsList(rules.allowHosts);
+    if (rules.allowHosts !== undefined && allowHosts === null)
+        return null;
     const parseCapsMap = (raw) => {
         if (!isPlainObject(raw))
             return null;
@@ -110,12 +125,18 @@ function normalizeRules(rules) {
             return null;
         perPayee = parsed;
     }
-    let perHost = {};
+    const perHost = {};
     if (rules.perHost !== undefined) {
         const parsed = parseCapsMap(rules.perHost);
         if (parsed === null)
             return null;
-        perHost = parsed;
+        for (const [key, caps] of Object.entries(parsed)) {
+            const normalized = hostKey(key);
+            if (normalized === "")
+                return null;
+            const prev = perHost[normalized];
+            perHost[normalized] = prev === undefined ? caps : mergePayeeCaps(prev, caps);
+        }
     }
     let perResourceId = {};
     if (rules.perResourceId !== undefined) {
@@ -132,6 +153,7 @@ function normalizeRules(rules) {
         requireAllow: rules.requireAllow === true,
         expiresAtMs,
         denyPayTo: Array.isArray(rules.denyPayTo) ? rules.denyPayTo.filter((item) => typeof item === "string") : [],
+        allowHosts,
         perPayee,
         perHost,
         perResourceId,
@@ -154,16 +176,107 @@ function exceeds(amountUsd, limitUsd) {
 function samePayee(a, b) {
     return a.toLowerCase() === b.toLowerCase();
 }
+const HOST_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+function isIpv4Literal(host) {
+    const parts = host.split(".");
+    if (parts.length !== 4)
+        return false;
+    for (const part of parts) {
+        if (!/^(0|[1-9]\d{0,2})$/.test(part))
+            return false;
+        if (Number(part) > 255)
+            return false;
+    }
+    return true;
+}
+/** ASCII hostname or IPv4 literal for allowHosts and per-host caps (no IPv6, no URL). */
+function isAsciiHostname(host) {
+    if (host === "" || host.includes(":"))
+        return false;
+    if (isIpv4Literal(host))
+        return true;
+    const labels = host.split(".");
+    if (labels.length === 0 || labels.some((label) => label === ""))
+        return false;
+    return labels.every((label) => HOST_LABEL.test(label));
+}
 /** Hostname for per-host caps: drops a trailing `:port` when the suffix is numeric. */
-function hostKey(host) {
+export function hostKey(host) {
     const trimmed = host.trim();
     if (trimmed === "")
         return "";
     const lower = trimmed.toLowerCase();
     const colon = lower.lastIndexOf(":");
-    if (colon > 0 && /^\d+$/.test(lower.slice(colon + 1)))
-        return lower.slice(0, colon);
-    return lower;
+    let core = colon > 0 && /^\d+$/.test(lower.slice(colon + 1)) ? lower.slice(0, colon) : lower;
+    while (core.endsWith("."))
+        core = core.slice(0, -1);
+    return core;
+}
+/** One allowHosts entry in the owner's rules file or setup flags. */
+export function isAllowHostEntryValid(entry) {
+    if (typeof entry !== "string")
+        return false;
+    if (entry !== entry.trim())
+        return false;
+    const raw = entry;
+    if (raw === "")
+        return false;
+    if (/\s/.test(raw))
+        return false;
+    if (raw.includes("/"))
+        return false;
+    if (/^https?:\/\//i.test(raw))
+        return false;
+    if (/[^\x00-\x7F]/.test(raw))
+        return false;
+    if (raw.includes("*") && !raw.startsWith("*."))
+        return false;
+    const keyed = hostKey(raw);
+    if (keyed === "")
+        return false;
+    if (keyed.startsWith("*.")) {
+        const after = keyed.slice(2);
+        if (after === "" || !after.includes("."))
+            return false;
+        if (after.includes("*"))
+            return false;
+        return isAsciiHostname(after);
+    }
+    if (keyed.includes("*"))
+        return false;
+    return isAsciiHostname(keyed);
+}
+function parseAllowHostsList(raw) {
+    if (raw === undefined)
+        return null;
+    if (!Array.isArray(raw) || raw.some((item) => typeof item !== "string"))
+        return null;
+    const out = [];
+    for (const item of raw) {
+        if (!isAllowHostEntryValid(item))
+            return null;
+        out.push(hostKey(item.trim()));
+    }
+    return out;
+}
+function hostMatchesAllowEntry(host, entry) {
+    if (entry.startsWith("*.")) {
+        const suffix = entry.slice(1);
+        const base = entry.slice(2);
+        if (host === base)
+            return false;
+        if (!host.endsWith(suffix))
+            return false;
+        const prefix = host.slice(0, host.length - suffix.length);
+        return prefix.length > 0 && !prefix.endsWith(".");
+    }
+    return host === hostKey(entry);
+}
+function hostAllowedByList(host, allowHosts) {
+    const key = hostKey(host);
+    if (key === "" || !isAsciiHostname(key))
+        return false;
+    return allowHosts.some((entry) => hostMatchesAllowEntry(key, entry));
 }
 function inWindow(row, nowMs, windowMs) {
     return typeof row.at === "number" && Number.isFinite(row.at) && row.at >= nowMs - windowMs;
@@ -196,6 +309,16 @@ function totalWouldExceed(rows, amountUsd, limitUsd) {
     }
     return total > toMicros(limitUsd, "down");
 }
+/** Host caps after normalization (hostKey merge and the tighter of duplicate keys). */
+export function hostCapForSpendRules(rules, host) {
+    const normalized = normalizeRules(rules);
+    if (normalized === null)
+        return undefined;
+    const key = hostKey(host);
+    if (key === "")
+        return undefined;
+    return capsForKey(normalized.perHost, key, true);
+}
 function capsForKey(map, key, caseInsensitive) {
     const needle = caseInsensitive ? key.toLowerCase() : key;
     for (const [entry, caps] of Object.entries(map)) {
@@ -216,6 +339,11 @@ export function evaluateSpendRules(rules, intent, history, nowMs) {
     }
     if (normalized.expiresAtMs !== null && nowMs >= normalized.expiresAtMs)
         return refuse("rules_expired");
+    if (normalized.allowHosts !== null) {
+        const hostForAllow = typeof intent?.host === "string" ? intent.host : "";
+        if (!hostAllowedByList(hostForAllow, normalized.allowHosts))
+            return refuse("host_not_allowed");
+    }
     const payTo = typeof intent?.payTo === "string" ? intent.payTo : "";
     if (payTo !== "" && normalized.denyPayTo.some((denied) => samePayee(denied, payTo)))
         return refuse("deny_pay_to");

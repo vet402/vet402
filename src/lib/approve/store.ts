@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { and, eq, getTableColumns, gt, isNotNull, lt, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, gt, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type * as schema from "@/lib/db/schema";
 import { paymentApprovalRequests } from "@/lib/db/schema";
-import { canonicalUrl, resourceUrlVariants } from "@/lib/ids/canonical";
 import { encodePaymentHeader } from "@/lib/observatory/x402-payer";
 import type { ChallengeAccept } from "@/lib/observatory/x402-payer";
 import { APPROVAL_EXPIRY_MARGIN_SEC, APPROVAL_LATEST_VALID_BEFORE_SEC } from "./authorization-use";
 import { APPROVAL_HEADER_TTL_MS, APPROVAL_TTL_MS } from "./constants";
+import { purchaseKey } from "./purchase-key";
 import { newActionToken, newEip3009Nonce, newRetrievalToken } from "./secrets";
 import type { ApprovalSignPayload } from "./verify-signature";
 
@@ -59,35 +59,42 @@ export async function issueApprovalActionToken(db: Db, id: string): Promise<stri
 const APPROVAL_LIVE_MS = (APPROVAL_LATEST_VALID_BEFORE_SEC + APPROVAL_EXPIRY_MARGIN_SEC) * 1000;
 const liveSince = (now: Date) => new Date(now.getTime() - APPROVAL_LIVE_MS).toISOString();
 
-/** 同じ店の同じ URL か。書き方の違い（末尾の /・host の大文字・:443・クエリの順・#）は同じと見る。 */
-const purchaseUrl = (url: string) => canonicalUrl(url)?.url ?? url;
-/** よくある書き方を全部並べる。UPDATE の1文の中では正規化できないので、並べた物と比べる。 */
-const spellingsOf = (url: string) => [...new Set([url, purchaseUrl(url), ...resourceUrlVariants(url)])];
-
-/** 同じ買い物（URL と method）の、別の網の承認。 */
+/** 別の網の承認のうち、同じ買い物（purchaseKey と method が同じ）の物。 */
 export type OtherChainApproval = {
   /** 同じ財布が承認済みで、その署名がまだ使えうる。 */
   live: boolean;
-  /** まだ署名の無い依頼の URL を、書かれたままで。UPDATE が錠にする相手に足す。 */
-  pendingUrls: string[];
+  /** 読んだ候補のうち、別の買い物と確かめた行の id。listing_url は変わらないので、この答えは後でも同じ。 */
+  differentIds: string[];
 };
 
-/** URL の host を、書き方の違いを落として取り出す SQL。候補を減らすだけで、同じ URL かは purchaseUrl が決める。 */
-const hostSql = (column: string) => sql.raw(`regexp_replace(lower(substring(${column} from '^[^:]+:/*([^/?#]+)')), '[.]?(:443)?$', '')`);
+/** URL の host（port つき）。C の照合順で、小文字にするのは ASCII だけ。 */
+const hostSql = (url: SQL) => sql`lower(substring(${url} from '^[^:]+:/*([^/?#]+)') COLLATE "C")`;
+/** 書かれたまま比べてよい host か。国際化ドメイン・%xx・末尾の点・先頭が 0 の port などは、別の書き方で同じ host になる。 */
+const plainHostSql = (url: SQL) =>
+  sql`coalesce(${hostSql(url)} ~ '^([a-z0-9-]+[.])*[a-z][a-z0-9-]*(:[1-9][0-9]*)?$' AND ${hostSql(url)} !~ 'xn--', false)`;
+
+/**
+ * 別の網の、同じ買い物かもしれない行（o）。候補を絞るだけで、同じかは purchaseKey が決める。
+ * まだ署名の無い依頼は、host が同じか、どちらかの host が書かれたまま比べられない物。
+ */
+const candidateSql = (mine: { url: SQL; method: SQL; network: SQL }, payer: string, since: string) => sql`(
+  o.method = ${mine.method} AND o.network <> ${mine.network}
+  AND ((o.status = 'approved' AND o.payer_address = ${payer.toLowerCase()} AND o.approved_at > ${since}::timestamptz)
+    OR (o.status = 'pending' AND o.expires_at > ${since}::timestamptz
+      AND (regexp_replace(${hostSql(sql`o.listing_url`)}, ':443$', '') = regexp_replace(${hostSql(mine.url)}, ':443$', '')
+        OR NOT ${plainHostSql(sql`o.listing_url`)} OR NOT ${plainHostSql(mine.url)}))))`;
 
 /** 行と、別の網の承認を、1回の読みで返す（Base の問い合わせの本数を増やさない）。 */
 export async function getApprovalForPayer(db: Db, id: string, payer: string): Promise<{ row: ApprovalRow; otherChain: OtherChainApproval } | null> {
   const since = liveSince(new Date());
-  type Candidate = { url: string; live: boolean };
+  type Candidate = { id: string; url: string; live: boolean };
+  const mine = { url: sql.raw("payment_approval_requests.listing_url"), method: sql.raw("payment_approval_requests.method"), network: sql.raw("payment_approval_requests.network") };
   const rows = await db
     .select({
       ...getTableColumns(paymentApprovalRequests),
       candidates: sql<Candidate[] | string | null>`(
-        SELECT json_agg(json_build_object('url', o.listing_url, 'live', o.status = 'approved'))
-        FROM payment_approval_requests o
-        WHERE o.method = payment_approval_requests.method AND o.network <> payment_approval_requests.network
-          AND ((o.status = 'approved' AND o.payer_address = ${payer.toLowerCase()} AND o.approved_at > ${since}::timestamptz)
-            OR (o.status = 'pending' AND o.expires_at > ${since}::timestamptz AND ${hostSql("o.listing_url")} = ${hostSql("payment_approval_requests.listing_url")})))`,
+        SELECT json_agg(json_build_object('id', o.id, 'url', o.listing_url, 'live', o.status = 'approved'))
+        FROM payment_approval_requests o WHERE ${candidateSql(mine, payer, since)})`,
     })
     .from(paymentApprovalRequests)
     .where(eq(paymentApprovalRequests.id, id))
@@ -97,8 +104,10 @@ export async function getApprovalForPayer(db: Db, id: string, payer: string): Pr
   const row = await settleRow(db, id, read);
   if (!row) return null;
   // drizzle の postgres-js は json を文字のまま返し、neon-http は読んで返す。
-  const all = (typeof candidates === "string" ? (JSON.parse(candidates) as Candidate[]) : (candidates ?? [])).filter((c) => purchaseUrl(c.url) === purchaseUrl(row.listingUrl));
-  return { row, otherChain: { live: all.some((c) => c.live), pendingUrls: all.filter((c) => !c.live).map((c) => c.url) } };
+  const all = typeof candidates === "string" ? (JSON.parse(candidates) as Candidate[]) : (candidates ?? []);
+  const key = purchaseKey(row.listingUrl);
+  const same = (c: Candidate) => purchaseKey(c.url) === key;
+  return { row, otherChain: { live: all.some((c) => c.live && same(c)), differentIds: all.filter((c) => !same(c)).map((c) => c.id) } };
 }
 
 export async function getApprovalById(db: Db, id: string): Promise<ApprovalRow | null> {
@@ -154,23 +163,23 @@ export async function rejectApproval(db: Db, id: string): Promise<"ok" | "gone">
  * 後から来た文は、待った後に錠を取った行の最新の値を読むので、先の承認が見える。
  * 錠を取る読みは CTE に置く。FROM の中の副問い合わせにすると、下の WHERE が錠の内側へ入り、まだ署名の無い行を錠にしなくなる（同時押しで2本とも通る）。
  * 承認済みの行は同じ財布の物だけを錠にする（ほかの人の行まで錠にすると、期限切れヘッダの掃除と行き詰まる）。
+ * 同じ買い物かは SQL では決めない。読んだ時に別の買い物と確かめた行（differentIds）だけを外し、残りは同じかもしれない物として扱う。
+ * 読んだ後に入った承認もここで止まるので、呼び手は読み直して、別の買い物だったらもう一度書く（handle-sign.ts）。
  * advisory lock では止まらない（文の見え方は、錠を待つ前に決まる。2026-12-30 実測で2本とも通った）。
  */
 function noLiveApprovalOnOtherChain(id: string, purchase: ApprovalPurchase, payer: string, now: Date) {
   const since = liveSince(now);
-  const urls = sql.join([...new Set([...spellingsOf(purchase.listingUrl), ...purchase.otherChainUrls])].map((u) => sql`${u}`), sql`, `);
+  const mine = { url: sql`${purchase.listingUrl}::text`, method: sql`${purchase.method}`, network: sql`${purchase.network}` };
   return sql`NOT EXISTS (
     WITH s AS MATERIALIZED (
       SELECT o.id, o.status, o.payer_address FROM payment_approval_requests o
-      WHERE (o.id = ${id} OR o.listing_url IN (${urls})) AND o.method = ${purchase.method}
-        AND (o.id = ${id} OR (o.network <> ${purchase.network}
-          AND ((o.status = 'pending' AND o.expires_at > ${since}::timestamptz)
-            OR (o.status = 'approved' AND o.payer_address = ${payer.toLowerCase()} AND o.approved_at > ${since}::timestamptz))))
+      WHERE o.id = ${id} OR (${candidateSql(mine, payer, since)}
+        AND o.id NOT IN (SELECT jsonb_array_elements_text(${JSON.stringify(purchase.differentIds)}::jsonb)))
       ORDER BY o.id FOR UPDATE
     ) SELECT 1 FROM s WHERE s.id <> ${id} AND s.status = 'approved' AND s.payer_address = ${payer.toLowerCase()})`;
 }
 
-export type ApprovalPurchase = { listingUrl: string; method: string; network: string; /** 別の網の、同じ買い物の依頼の URL（getApprovalForPayer の pendingUrls）。 */ otherChainUrls: string[] };
+export type ApprovalPurchase = { listingUrl: string; method: string; network: string; /** 別の買い物と確かめた、別の網の行（getApprovalForPayer）。 */ differentIds: string[] };
 
 export async function approveWithSignature(
   db: Db,

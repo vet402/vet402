@@ -12,6 +12,7 @@ import {
   RECEIPT_FIELDS,
   RECEIPT_PROVES,
 } from "@/lib/docs/receipts-page-text";
+import { ANCHOR_SIGNERS } from "@/lib/commitments/anchor-signers";
 import { COMMITMENTS_ANCHOR_SIGNER } from "@/lib/commitments/commitments-copy";
 import { PURCHASE_RECEIPT_PREFIX, PURCHASE_RECEIPTS_FROM } from "@/lib/receipts/purchase-receipt";
 import { pageMetadata } from "@/lib/seo";
@@ -245,11 +246,11 @@ export default function ReceiptsDocsPage() {
             <li>
               Which transaction to read. vet402 names it (anchoredTx on /api/v1/observatory/anchors). The CLI reads it
               through a Base RPC (default https://mainnet.base.org, --rpc for your own node) and requires chain 8453, a
-              successful transaction from {COMMITMENTS_ANCHOR_SIGNER} to itself with value 0 (the address is pinned in the
-              CLI), and calldata vet402-anchor:v1:&lt;day&gt;:&lt;root&gt; with the same day and the root it computed. A
+              successful transaction from the anchor address of that day to itself with value 0 ({COMMITMENTS_ANCHOR_SIGNER} from
+              2026-12-30, {ANCHOR_SIGNERS[0]!.address} before, both pinned in the CLI), and calldata vet402-anchor:v1:&lt;day&gt;:&lt;root&gt; with the same day and the root it computed. A
               commitments fingerprint in the calldata must be in the list /api/v1/commitments publishes. For days from
-              2026-12-07 the CLI also reads each transaction that address has sent from the 2026-12-07 anchor (nonce 117,
-              pinned in the CLI) up to its current nonce, found on Base by nonce, and requires the one /anchors list it fetched
+              2026-12-07 the CLI also reads each transaction those addresses have sent, from the 2026-12-07 anchor (nonce 117)
+              for the earlier one and nonce 0 for the later one (both pinned in the CLI) up to the current nonce, found on Base by nonce, and requires the one /anchors list it fetched
               to explain each of them: a successful anchor whose day and root match that day&apos;s row, a repeat of a listed
               day with the same root, or a failed transaction that carries anchor calldata (it records nothing). An anchor for
               a day after the list&apos;s last anchored day gives retry (exit 4) for up to four hours after its block time, and
@@ -257,7 +258,7 @@ export default function ReceiptsDocsPage() {
               its day, an anchor for a day the list leaves unanchored before its last anchored day, or a transaction that is
               not an anchor. So if vet402 anchored a day a second time with another root, no list vet402 can serve passes this
               check for a day from 2026-12-07 on: whichever of the two anchors the list names, the other is left over. This
-              rests on the RPC you use. vet402 uses this address for anchors alone, so any other transaction from it makes the
+              rests on the RPC you use. vet402 uses these addresses for anchors alone, so any other transaction from them makes the
               check fail. The CLI asks /anchors with from=2026-12-07 so the list reaches the first day; a list that does not
               reach it gives error. A receipt the RPC does not return is an error too, not a failed transaction. Days before
               2026-12-07 are not checked this way. --nonce-check-from with an earlier day starts the check at that day&apos;s

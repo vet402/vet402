@@ -12,6 +12,7 @@ export type DiscoveryColumnEntry = {
     delivered_30d: number;
     paid_attempts_30d: number;
     last_delivered_at: string | null;
+    last_delivered_l2_schema?: import("@/lib/discovery-api/x402-types").LastDeliveredL2Schema | null;
     record_url: string;
   };
 };

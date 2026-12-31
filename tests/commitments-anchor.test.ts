@@ -128,12 +128,12 @@ test("first anchor is the earliest verified tx that carries the fingerprint", as
     { day: "2026-12-06", rootHash: rootB, anchoredTx: txNew },
     { day: "2026-12-07", rootHash: rootC, anchoredTx: txLater },
   ];
-  const found = await findFirstCommitmentsAnchor(h, rows, rpc, SIGNER);
+  const found = await findFirstCommitmentsAnchor(h, rows, rpc, () => SIGNER);
   assert.deepEqual(found, { chainId: 8453, day: "2026-12-06", txHash: txNew, txUrl: `https://basescan.org/tx/${txNew}` });
-  assert.equal(await findFirstCommitmentsAnchor("f".repeat(64), rows, rpc, SIGNER), null);
+  assert.equal(await findFirstCommitmentsAnchor("f".repeat(64), rows, rpc, () => SIGNER), null);
   // 別の財布が送った取引は拾わない。
   const other = "0x2222222222222222222222222222222222222222" as Address;
-  assert.equal(await findFirstCommitmentsAnchor(h, rows, rpc, other), null);
+  assert.equal(await findFirstCommitmentsAnchor(h, rows, rpc, () => other), null);
   assert.equal((await verifyAnchorBaseTx(txNew as Hex, "2026-12-06", rootB, SIGNER, rpc)).ok, true);
   assert.equal(addUtcDays("2026-12-01", -2), "2026-11-29");
 });
@@ -151,7 +151,7 @@ test("an RPC that cannot read the anchor tx throws instead of returning not anch
       return null;
     },
   };
-  await assert.rejects(findFirstCommitmentsAnchor(h, rows, down, SIGNER), CommitmentsAnchorUnreadable);
+  await assert.rejects(findFirstCommitmentsAnchor(h, rows, down, () => SIGNER), CommitmentsAnchorUnreadable);
   // 取引は読めるが receipt が読めない（RPC が片方だけ落ちた）ときも投げる。
   const half: AnchorBaseRpc = {
     async getTransactionReceipt() {
@@ -161,7 +161,7 @@ test("an RPC that cannot read the anchor tx throws instead of returning not anch
       return { from: SIGNER, to: SIGNER, input: buildAnchorCalldata("2026-12-06", rootB, h), value: 0n };
     },
   };
-  await assert.rejects(findFirstCommitmentsAnchor(h, rows, half, SIGNER), CommitmentsAnchorUnreadable);
+  await assert.rejects(findFirstCommitmentsAnchor(h, rows, half, () => SIGNER), CommitmentsAnchorUnreadable);
 });
 
 const BANNED = /\b(we|our|us)\b|—|–|;|, not the\b/i;
@@ -209,4 +209,17 @@ test("the aggregator tier page renders its rules from the canon", () => {
   assert.match(page, /AGG_TIER_SETTINGS_CANON\.map/);
   assert.match(page, /AGG_TIER_SELECTION_CANON\.map/);
   assert.match(page, /freeCheckTargetIntervalMinutes/);
+});
+
+test("財布を替えた後も、前の財布が刻んだ指紋と今の財布が刻んだ指紋の両方を見つける（日で財布が決まる）", async () => {
+  const h = commitmentsHash();
+  const OLD = "0xd9dEe7E9382a73b365845CC8A989DF26b2386354" as Address;
+  const NOW = "0xDCa32C99BD3706eDf7952a1A47385d9C008CDce9" as Address;
+  const tx = `0x${"0a".repeat(32)}`;
+  const at = (day: string, from: Address) =>
+    findFirstCommitmentsAnchor(h, [{ day, rootHash: ROOT, anchoredTx: tx }], rpcWith({ [tx]: { from, to: from, input: buildAnchorCalldata(day, ROOT, h) } }));
+  assert.equal((await at("2026-12-29", OLD))?.txHash, tx);
+  assert.equal((await at("2026-12-30", NOW))?.txHash, tx);
+  assert.equal(await at("2026-12-29", NOW), null);
+  assert.equal(await at("2026-12-30", OLD), null);
 });
