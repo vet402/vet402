@@ -126,6 +126,7 @@ test("vet402 README Q&A: CLI subcommands and REST paths exist; setup limits matc
   assertVet402Commands(vet402Qa);
   const mcpLimits = `\`$${FIRST_LIMITS.perPayment}\` per payment and \`$${FIRST_LIMITS.perDay}\` per 24 hours`;
   assert.ok(mcpQa.includes(mcpLimits), "mcp-server README limits");
+  assert.ok(vet402Qa.includes(mcpLimits), "vet402 README prose limits");
   assert.ok(vet402Qa.includes(`$${FIRST_LIMITS.perPayment} per payment, $${FIRST_LIMITS.perDay} per 24 hours`));
   assert.match(vet402Qa, /### Is this x402 API safe to pay\?/);
   assert.match(vet402Qa, /### How do I cap what Claude or Cursor can spend on x402 APIs\?/);
@@ -149,6 +150,10 @@ test("sdk README: quick example before Install uses pay and maxUsd", () => {
   const beforeInstall = SDK_README.split("```bash")[0]!;
   assert.match(beforeInstall, /import \{ pay \} from "@vet402\/sdk"/);
   assert.match(beforeInstall, /maxUsd:/);
+  const sdkSource = readFileSync("packages/sdk/src/pay-or-refuse.ts", "utf8");
+  const sdkDefault = /export const DEFAULT_MAX_PER_TX_USD = ([0-9.]+);/.exec(sdkSource)?.[1];
+  assert.ok(sdkDefault, "SDK default limit");
+  assert.ok(beforeInstall.includes(`(\`maxUsd\` defaults to $${sdkDefault})`), "sdk README default limit");
   const lines = beforeInstall.match(/```typescript\n([\s\S]*?)```/)?.[1]?.trim().split("\n") ?? [];
   assert.ok(lines.length > 0 && lines.length <= 15, `typescript quick example lines: ${lines.length}`);
   assert.match(SDK_README, /^## Check a seller with vet402 before mppx signs/m);

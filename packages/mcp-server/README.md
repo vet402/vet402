@@ -33,7 +33,7 @@ Call `wallet_status` to read the address, USDC balance, spending limits, and wha
 }
 ```
 
-No wallet yet? Run `cd ~ && npx -y vet402@latest setup` in a terminal. It writes the limits to `~/.vet402/spend-rules.json`: `$0.50` per payment and `$2.00` per 24 hours, or your own with `--per-payment` and `--per-day`.
+No wallet yet? Run `cd ~ && npx -y vet402@latest setup` in a terminal. It asks before it writes anything. It writes the limits to `~/.vet402/spend-rules.json`: `$0.50` per payment and `$2.00` per 24 hours. Other limits: `cd ~ && npx -y vet402@latest setup --per-payment 0.20 --per-day 1`. The limits apply to the vet402 payment tools. Another program running as you can still read the key, so keep only a small amount in this wallet.
 
 ### How do I find an x402 API that has delivered?
 
