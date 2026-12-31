@@ -31,6 +31,8 @@ const CHAIN_ID = 8453;
 const HASH_RE = /^[0-9a-f]{64}$/;
 const ANCHOR_MESSAGE_RE = /^vet402-anchor:v1:(\d{4}-\d{2}-\d{2}):([0-9a-f]{64})(?::commitments:([0-9a-f]{64}))?$/;
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+/** 日次 root を刻んでいた前の財布（登録済みの刻印がこの送り主のとき、現行の財布は nonce 0 から探す）。 */
+const LEGACY_COMMITMENTS_ANCHOR_SIGNER = "0xd9dEe7E9382a73b365845CC8A989DF26b2386354";
 /** How many of the wallet's newest nonces to look back at when /anchors names no anchoredTx at all. */
 const RECOVER_MAX_SCAN = 16;
 /**
@@ -133,7 +135,16 @@ export function pendingOf(rows) {
  *   超えるときは読まずに止める（例外。呼び手は刻まずに exit 2）。
  *   起点が無ければ（登録済みの日が無い・この財布の tx でない）最新の maxScan 本。
  */
-export async function recoverScanStart({ client, signer, rows, nonceNow, maxScan = RECOVER_MAX_SCAN, maxSinceRegistered = RECOVER_MAX_SINCE_REGISTERED }) {
+export async function recoverScanStart({
+  client,
+  signer,
+  rows,
+  nonceNow,
+  maxScan = RECOVER_MAX_SCAN,
+  maxSinceRegistered = RECOVER_MAX_SINCE_REGISTERED,
+  walletFromNonce = 0,
+  legacySigners = [LEGACY_COMMITMENTS_ANCHOR_SIGNER],
+}) {
   const sig = signer.toLowerCase();
   const pendingDays = pendingOf(rows).map((r) => r.day);
   const firstPending = pendingDays[0] ?? null;
@@ -142,12 +153,22 @@ export async function recoverScanStart({ client, signer, rows, nonceNow, maxScan
     .sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))[0];
   if (ref) {
     const t = await client.getTransaction({ hash: ref.anchoredTx });
-    if (t && String(t.from).toLowerCase() === sig && t.blockNumber != null) {
-      const fromNonce = Number(t.nonce) + 1;
-      if (nonceNow - fromNonce > maxSinceRegistered) {
-        throw new Error(`${nonceNow - fromNonce} transactions since the last registered anchor (${ref.day}); more than ${maxSinceRegistered}, not scanning`);
+    if (t && t.blockNumber != null) {
+      const from = String(t.from).toLowerCase();
+      if (from === sig) {
+        const fromNonce = Number(t.nonce) + 1;
+        if (nonceNow - fromNonce > maxSinceRegistered) {
+          throw new Error(`${nonceNow - fromNonce} transactions since the last registered anchor (${ref.day}); more than ${maxSinceRegistered}, not scanning`);
+        }
+        return { fromNonce, lo: BigInt(t.blockNumber) };
       }
-      return { fromNonce, lo: BigInt(t.blockNumber) };
+      if (legacySigners.some((a) => a.toLowerCase() === from)) {
+        const fromNonce = walletFromNonce;
+        if (nonceNow - fromNonce > maxSinceRegistered) {
+          throw new Error(`${nonceNow - fromNonce} transactions since the last registered anchor (${ref.day}); more than ${maxSinceRegistered}, not scanning`);
+        }
+        return { fromNonce, lo: 0n };
+      }
     }
   }
   return { fromNonce: Math.max(0, nonceNow - maxScan), lo: 0n };
