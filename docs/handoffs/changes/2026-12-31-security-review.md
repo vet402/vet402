@@ -37,3 +37,9 @@
 | SDK payOrRefuse / before-payment | 402 payTo | /decision BLOCK | `tests/payto-flags.test.ts` payOrRefuse |
 | 画面 before-pay / approval | 判定文 | buildDecision | `tests/first-use-answers-1229.test.ts` |
 | paid/check・wallet/before | 掲載 | buildDecision | `tests/block-list.pg.test.ts` |
+### 全件の試験で見つけて直した物（12/31 17:20）
+
+- `pay_to_on_public_sanctions_list` が `blockReasonCodes` と層の表（`src/lib/answer/layers.ts`）に無く、判定の一貫性の検査 I1 に落ちていた。試験の環境では check が 503、本番の設定では記録を残して層を下げる動き。両方に足し、`tests/check-named-network-1230.pg.test.ts` が 200 の BLOCK と止めた理由を見る。
+- 版 2026-12-31.1 の発効は 2026-12-31T12:00Z。本番に出る前に発行した領収書の版と食い違わない時刻に置いた。BLOCK そのものは時刻で待たない（掲載中の受取先との一致は 12/31 の時点で 0 件）。
+- `tests/decision-neutrality.test.ts` は、判定を書き換えてよい所を制裁の1か所に限り、その呼び方と「印が無ければ同じ物を返す」事を見る。
+- ホームの短い理由の表にもこの語の1文を足した（`src/lib/home/short-reason.ts`）。

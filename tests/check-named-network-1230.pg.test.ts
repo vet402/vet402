@@ -1,5 +1,6 @@
 // 網か出品の id を指定した確認は、別の網の購入の日付・宛先・資産・値段を「合うべき条件」として返さない（2026-12-30）。
 // 1 つの 402 が 2 つの網を出し、片方の掲載の行に、もう片方の網の購入が付いている場面。TEST_DATABASE_URL 必須。
+import { rulesVersionAt } from "@/lib/decision/rules-version";
 import { buildJudgment } from "@/lib/judgments/build";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -438,7 +439,7 @@ test("規則 2026-12-30.2: 名指しの網に配達の無い ALLOW は、全部�
     fresh();
     const m = checkSellerOutput.parse(await checkSeller(mcpDeps(), { url: urlOf(path), ...(net ? { network: canonicalNetworkId(net) } : {}) })) as unknown as Body;
     for (const [mouth, x] of Object.entries({ check: c, decision: d, batch: b, mcp: m })) {
-      assert.deepEqual([x.recommendation, x.listing_recommendation, x.reason_codes.includes("network_not_delivered"), x.rules_version], [want, want === "WARN" ? "ALLOW" : undefined, want === "WARN", "2026-12-30.2"], `${mouth} ${path} ${net}`);
+      assert.deepEqual([x.recommendation, x.listing_recommendation, x.reason_codes.includes("network_not_delivered"), x.rules_version], [want, want === "WARN" ? "ALLOW" : undefined, want === "WARN", rulesVersionAt(new Date())], `${mouth} ${path} ${net}`);
     }
     if (want === "WARN") {
       assert.equal(c.summary.do, "ask_user");
@@ -497,6 +498,8 @@ test("presign（網の指定なし）: 同じ URL の Celo の掲載が BLOCK �
   assert.doesNotMatch(JSON.stringify([other.summary, other.next_action]), SOFT);
   const own = await check("/other-flagged", "&network=celo");
   assert.deepEqual([own.recommendation, (own.pay_to_flags as unknown[]).length], ["BLOCK", 1]);
+  // 判定の一貫性の検査（judge）を通り、名指しの網の答えも 200 の BLOCK のまま。止めた理由はこの語だけ。
+  assert.deepEqual((own.reasons as { code: string; effect: string }[]).filter((r) => r.effect === "sets_block").map((r) => r.code), ["pay_to_on_public_sanctions_list"]);
   const flagged = await presign("/other-flagged", [CELO], undefined, {}, LISTED);
   assert.deepEqual([flagged.accepts[0]!.terms_match, flagged.recommendation], [false, "BLOCK"], "制裁の印のある受取先も、合うと言わない");
   assert.deepEqual([(await check("/other-warn")).recommendation, (await check("/other-warn", "&network=celo")).recommendation], ["ALLOW", "WARN"]);
