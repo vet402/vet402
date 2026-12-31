@@ -432,6 +432,30 @@ if (!TEST_DB) {
     assert.equal(walked.length, 5);
   });
 
+  test("a server without a copy waits for the export slot, and stops waiting at the limit", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { acquireExportSlot } = await import("@/lib/api/export-guard");
+    const { DeliveryFeedExportBusy, getDeliveryFeedSnapshotWaiting, resetDeliveryFeedCacheForTest } = await import(
+      "@/lib/delivery/sellers-feed-cache"
+    );
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints, x402_l1_purchases, ip_rate_limits`);
+    resetDeliveryFeedCacheForTest();
+    const slot = await acquireExportSlot();
+    assert.ok(slot.ok);
+    await assert.rejects(getDeliveryFeedSnapshotWaiting(db, 900), (e: unknown) => e instanceof DeliveryFeedExportBusy && !e.unavailable);
+    const waiting = getDeliveryFeedSnapshotWaiting(db);
+    setTimeout(() => void slot.release(), 1_000);
+    const [a, b] = await Promise.all([waiting, getDeliveryFeedSnapshotWaiting(db)]);
+    assert.ok(Array.isArray(a.rows));
+    assert.equal(a.as_of, b.as_of);
+    const again = await acquireExportSlot();
+    assert.ok(again.ok, "the slot was given back");
+    await again.release();
+    resetDeliveryFeedCacheForTest();
+  });
+
   test("export busy returns stale snapshot with old as_of", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sql } = await import("drizzle-orm");
