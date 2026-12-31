@@ -7,11 +7,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { trackedMkdtempSync } from "./_vet402-tmp";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
 
@@ -222,7 +222,7 @@ if (!TEST_DB) {
     assert.deepEqual(jsonl.map((l) => l.receipt_sha256), receipts.map((r) => r.receipt_sha256));
     assert.equal(jsonl[0].checks.length, 3);
 
-    const dir = mkdtempSync(join(tmpdir(), "vt-receipt-"));
+    const dir = trackedMkdtempSync("vt-receipt-");
     writeFileSync(join(dir, "receipt.json"), JSON.stringify(jsonl[0]));
     writeFileSync(join(dir, "keys.json"), JSON.stringify(getResponseSigningJwks()));
     writeFileSync(join(dir, "day.txt"), inputs.currentPayload);

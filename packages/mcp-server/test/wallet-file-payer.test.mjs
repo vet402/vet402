@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // The wallet file as the payer (VET402_WALLET_FILE): the real server over stdio, a throwaway key and a throwaway folder.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -12,7 +13,7 @@ import { callMcpTool } from "./helpers/call-mcp-tool.mjs";
 import { resolveEvmPayer } from "../dist/payer.js";
 import { PAYEE, RESOURCE, RESOURCE_ID } from "../../sdk/test/_spend-ledger-pay-harness.mjs";
 
-const root = mkdtempSync(join(tmpdir(), "wallet-payer-"));
+const root = testMkdtemp("wallet-payer-");
 after(() => rmSync(root, { recursive: true, force: true }));
 const KEY = generatePrivateKey();
 const ADDRESS = privateKeyToAccount(KEY).address;

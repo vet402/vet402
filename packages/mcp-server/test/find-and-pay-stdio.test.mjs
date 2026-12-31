@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // find_and_pay acceptance via real stdio tools/call (§7 + §10).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -27,10 +28,10 @@ function paymentAuthorizationValue(headerB64) {
 }
 
 function spendEnv(extra = {}) {
-  const home = mkdtempSync(join(tmpdir(), "fap-stdio-"));
+  const home = testMkdtemp("fap-stdio-");
   const spendDir = join(home, "spend");
   mkdirSync(spendDir, { recursive: true });
-  const rulesDir = mkdtempSync(join(tmpdir(), "fap-rules-"));
+  const rulesDir = testMkdtemp("fap-rules-");
   const rulesPath = join(rulesDir, "spend-rules.json");
   const maxPerTxRule = Number(extra.VOUCH_MAX_PER_TX_USD ?? "5");
   const maxPerDayRule = Math.max(50, maxPerTxRule);
@@ -233,7 +234,7 @@ serialTest("stdio: a quote without a spend directory leaves no temporary directo
 });
 
 serialTest("§10 B dual process", () => {
-  const root = mkdtempSync(join(tmpdir(), "fap-stdio-mp-"));
+  const root = testMkdtemp("fap-stdio-mp-");
   const worker = join(dirname(fileURLToPath(import.meta.url)), "find-and-pay-dual-mp-worker.mjs");
   const out = spawnSync(process.execPath, [worker, root, String(B_ROUNDS)], {
     encoding: "utf8",
@@ -245,7 +246,7 @@ serialTest("§10 B dual process", () => {
 
 serialTest("§7 #11 stdio spend rule cap shows approval link field", async () => {
   const { env } = spendEnv();
-  const rulesDir = mkdtempSync(join(tmpdir(), "fap-cap-"));
+  const rulesDir = testMkdtemp("fap-cap-");
   const rulesPath = rulesCapPerTx(rulesDir, 0.04);
   const mock = await startMockPublicApprovalMcp(async () => okApprovalBody(mock, "fap_stdio_11"));
   try {
