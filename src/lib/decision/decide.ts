@@ -401,7 +401,7 @@ async function registryStatusFor(observatoryId: string): Promise<RegistryStatus>
     await timedDbExecute(() =>
       db.execute(sql`
       SELECT tx_hash, status FROM registry_writes WHERE endpoint_id = ${observatoryId}::uuid
-      ORDER BY created_at DESC LIMIT 1
+      ORDER BY created_at DESC, tx_hash DESC NULLS LAST, id DESC LIMIT 1
     `),
     ),
   );

@@ -16,6 +16,7 @@ import {
 } from "@/lib/lookalike/similarity";
 
 export type LookalikeCandidate = {
+  id: string;
   resource_url: string;
   first_seen_at: string;
   similarity: number;
@@ -42,12 +43,27 @@ const ISO = sql.raw(`'YYYY-MM-DD"T"HH24:MI:SS"Z"'`);
 const CANDIDATE_SQL_LIMIT = 500;
 
 type EndpointRow = {
+  id: string;
   resource_url: string;
   description: string | null;
   declared_schema: unknown;
   pay_to: string | null;
   first_seen_at: string;
 };
+
+export function compareLookalikeRows(
+  a: { similarity: number; first_seen_at: string; resource_url: string; id: string | number },
+  b: { similarity: number; first_seen_at: string; resource_url: string; id: string | number },
+): number {
+  const sa = Number.isFinite(a.similarity) ? a.similarity : 0;
+  const sb = Number.isFinite(b.similarity) ? b.similarity : 0;
+  if (sb !== sa) return sb - sa;
+  const seen = a.first_seen_at.localeCompare(b.first_seen_at);
+  if (seen !== 0) return seen;
+  const url = a.resource_url.localeCompare(b.resource_url);
+  if (url !== 0) return url;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
 
 function toEndpoint(r: EndpointRow): LookalikeEndpoint {
   return {
@@ -135,7 +151,7 @@ export async function readLookalikeCandidates(rawUrl: string): Promise<Lookalike
 
   const rows = rowsOf<EndpointRow>(
     await db.execute(sql`
-      SELECT e.resource_url, e.description, e.declared_schema, e.pay_to,
+      SELECT e.id::text AS id, e.resource_url, e.description, e.declared_schema, e.pay_to,
              to_char(e.first_seen_at AT TIME ZONE 'utc', ${ISO}) AS first_seen_at
       FROM x402_endpoints e
       WHERE e.status IS DISTINCT FROM 'delisted'
@@ -144,7 +160,7 @@ export async function readLookalikeCandidates(rawUrl: string): Promise<Lookalike
         AND ${REG} IS DISTINCT FROM ${subjectReg}
         AND e.first_seen_at < ${subjectSeen}::timestamptz
         AND (${pathMatch} OR ${descMatch})
-      ORDER BY e.first_seen_at ASC
+      ORDER BY e.first_seen_at ASC, e.id ASC
       LIMIT ${CANDIDATE_SQL_LIMIT}
     `),
   );
@@ -155,6 +171,7 @@ export async function readLookalikeCandidates(rawUrl: string): Promise<Lookalike
     if (!isLookalikePair(subject, other, config)) continue;
     const { similarity, parts } = lookalikeScore(subject, other, config.weights);
     scored.push({
+      id: String(row.id),
       resource_url: other.resource_url,
       first_seen_at: other.first_seen_at,
       similarity,
@@ -163,7 +180,7 @@ export async function readLookalikeCandidates(rawUrl: string): Promise<Lookalike
     });
   }
 
-  scored.sort((a, b) => b.similarity - a.similarity || a.first_seen_at.localeCompare(b.first_seen_at));
+  scored.sort(compareLookalikeRows);
   const top = scored.slice(0, config.maxCandidates);
 
   return {

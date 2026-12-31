@@ -411,7 +411,7 @@ export async function fetchAlchemyTransferWindow(
   return [...merged.values()]
     .sort((a, b) => {
       const delta = BigInt(b.blockNumber || "0") - BigInt(a.blockNumber || "0");
-      return delta > 0n ? 1 : delta < 0n ? -1 : 0;
+      return delta > 0n ? 1 : delta < 0n ? -1 : a.uniqueId.localeCompare(b.uniqueId);
     })
     .slice(0, limit)
     .map(({ hash, blockNumber, timeStamp, from, to, value }) => ({

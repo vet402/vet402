@@ -327,7 +327,7 @@ export default async function LeaderboardPage({
             {hidden.length} further {hidden.length === 1 ? "subject is" : "subjects are"} in the
             window and not shown above (
             {Object.entries(hiddenByVerdict)
-              .sort((a, b) => b[1] - a[1])
+              .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
               .map(([verdict, count]) => `${count} ${verdict}`)
               .join(", ")}
             ) because they score below the top {rows.length}, so what is visible here is the

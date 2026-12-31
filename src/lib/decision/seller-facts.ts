@@ -1107,6 +1107,8 @@ export function verifiedPayToByNetworkOf(
 ): VerifiedPayTo[] {
   const str = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v : null);
   const byKey = new Map<string, VerifiedPayTo>();
+  // The purchase id settles rows with the same delivery time. It stays out of the answer, and no chain name decides.
+  const idOf = new Map<VerifiedPayTo, string>();
   for (const r of rows) {
     const rawNetwork = str(r.network);
     const rawPayTo = str(r.pay_to);
@@ -1124,11 +1126,19 @@ export function verifiedPayToByNetworkOf(
       verified_at: at,
     };
     const key = `${network}\u0000${payTo}`;
+    idOf.set(row, str(r.purchase_row_id) ?? "");
     const prev = byKey.get(key);
     if (!prev || Date.parse(row.verified_at) > Date.parse(prev.verified_at)) byKey.set(key, row);
   }
   return [...byKey.values()]
-    .sort((a, b) => Date.parse(b.verified_at) - Date.parse(a.verified_at))
+    .sort((a, b) => {
+      const ta = Date.parse(a.verified_at);
+      const tb = Date.parse(b.verified_at);
+      const fa = Number.isFinite(ta) ? ta : 0;
+      const fb = Number.isFinite(tb) ? tb : 0;
+      if (fb !== fa) return fb - fa;
+      return (idOf.get(b) ?? "").localeCompare(idOf.get(a) ?? "") || a.pay_to.localeCompare(b.pay_to);
+    })
     .slice(0, max);
 }
 
@@ -1223,7 +1233,7 @@ async function loadL0ProbeMaterialForEndpoint(
              FROM jsonb_array_elements(raw_response_meta->'offered') o
            ) END AS offered_min
     FROM x402_l0_probes WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at > now() - interval '30 days'
-    ORDER BY probed_at DESC LIMIT 200
+    ORDER BY probed_at DESC, id DESC LIMIT 200
   `);
   const probes = rowsOf<Record<string, unknown>>(probeRowsRaw).map<ProbeInput & { rawMeta?: unknown }>((r) => ({
     probedAt: String(r.probed_at),
@@ -1247,7 +1257,7 @@ async function loadL0ProbeMaterialForEndpoint(
               SELECT verdict
               FROM x402_l0_probes
               WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at < ${probes[probes.length - 1]!.probedAt}::timestamptz
-              ORDER BY probed_at DESC LIMIT ${l0VerdictsNeeded}
+              ORDER BY probed_at DESC, id DESC LIMIT ${l0VerdictsNeeded}
             `)
             .then((raw) => rowsOf<{ verdict: string }>(raw).map((r) => String(r.verdict))),
       probes.length === 0
@@ -1436,7 +1446,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
              FROM jsonb_array_elements(raw_response_meta->'offered') o
            ) END AS offered_min
     FROM x402_l0_probes WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at > now() - interval '30 days'
-    ORDER BY probed_at DESC LIMIT 200
+    ORDER BY probed_at DESC, id DESC LIMIT 200
   `);
   const purchaseRowsP = fetchL1WindowPurchaseRows(db, purchaseEndpointIds, {
     siblingsDeliveredOnlyFor: ep.id,
@@ -1470,13 +1480,14 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
       SELECT attempted_at::text AS attempted_at, status
       FROM x402_l1_purchases WHERE ${purchaseEp("x402_l1_purchases")}
         AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
-      ORDER BY attempted_at DESC LIMIT 1
+      ORDER BY attempted_at DESC, id DESC LIMIT 1
     ) la ON true
   `);
   // 網ごとの最新を、新しい順に。先頭が verified_terms（網を問わない最新）。2026-12-30: 網を指定した問いは、その網の行を使う（network-terms.ts）。
   const verifiedTermsP = db.execute(sql`
     SELECT tx_hash, pay_to, asset, amount_units, network, attempted_at, endpoint_id, is_mpp FROM (
       SELECT DISTINCT ON (network)
+             id,
              tx_hash, pay_to, asset, amount_units, network, attempted_at::text AS attempted_at, attempted_at AS attempted_ts,
              endpoint_id::text AS endpoint_id,
              (raw_response_meta->>'protocol' = 'mpp' OR network = ${TEMPO_MAINNET_NETWORK}) AS is_mpp
@@ -1485,27 +1496,29 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
         AND ${sql.raw(DELIVERED_ROW_SQL)}
         AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
         AND pay_to IS NOT NULL AND asset IS NOT NULL AND amount_units IS NOT NULL AND network IS NOT NULL
-      ORDER BY network, attempted_at DESC
+      ORDER BY network, attempted_at DESC, id DESC
     ) latest
-    ORDER BY attempted_ts DESC
+    ORDER BY attempted_ts DESC, id DESC
   `);
   const listedPayToKey = ep.pay_to && /^0x/i.test(ep.pay_to) ? ep.pay_to.toLowerCase() : (ep.pay_to ?? null);
   const verifiedPayToP = db.execute(sql`
-    SELECT tx_hash, pay_to, network, attempted_at FROM (
+    SELECT id::text AS purchase_row_id,
+           tx_hash, pay_to, network, attempted_at FROM (
       SELECT DISTINCT ON (network, CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END)
+             id,
              tx_hash, pay_to, network, attempted_at::text AS attempted_at, attempted_at AS attempted_ts
       FROM x402_l1_purchases
       WHERE ${purchaseEp("x402_l1_purchases")}
         AND ${sql.raw(DELIVERED_ROW_SQL)}
         AND ${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}
         AND pay_to IS NOT NULL AND network IS NOT NULL
-      ORDER BY network, CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END, attempted_at DESC
+      ORDER BY network, CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END, attempted_at DESC, id DESC
     ) latest
     -- The listed payTo first, so the row limit cannot hide a delivery to it. The answer sorts by time again.
     ORDER BY (CASE WHEN pay_to ~* '^0x' THEN lower(pay_to) ELSE pay_to END) IS NOT DISTINCT FROM ${listedPayToKey}::text DESC,
              (network IN (${ep.network}::text, ${toCaip2(ep.network) ?? ep.network}::text)
-               AND row_number() OVER (PARTITION BY network ORDER BY attempted_ts DESC) = 1) IS TRUE DESC,
-             attempted_ts DESC LIMIT ${VERIFIED_PAY_TO_SQL_LIMIT}
+               AND row_number() OVER (PARTITION BY network ORDER BY attempted_ts DESC, id DESC) = 1) IS TRUE DESC,
+             attempted_ts DESC, id DESC LIMIT ${VERIFIED_PAY_TO_SQL_LIMIT}
   `);
   const settlements30dP = getSettlementWindowData({ endpointId: endpointUuid });
 
@@ -1554,7 +1567,7 @@ export async function loadSellerFacts(endpointUuid: string, opts: LoadSellerFact
               SELECT verdict
               FROM x402_l0_probes
               WHERE endpoint_id = ${endpointUuid}::uuid AND probed_at < ${ownProbes[ownProbes.length - 1]!.probedAt}::timestamptz
-              ORDER BY probed_at DESC LIMIT ${l0VerdictsNeeded}
+              ORDER BY probed_at DESC, id DESC LIMIT ${l0VerdictsNeeded}
             `)
             .then((raw) => rowsOf<{ verdict: string }>(raw).map((r) => String(r.verdict))),
       ownProbes.length === 0

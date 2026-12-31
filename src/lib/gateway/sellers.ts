@@ -63,7 +63,7 @@ export function gatewaySellersSql(limit = GATEWAY_SELLER_POOL) {
           ON o->>'network' = g.network AND lower(o->>'asset') = g.usdc
         WHERE o->>'scheme' = 'exact'
       )
-    ORDER BY l1.delivered_30d DESC, e.resource_url ASC
+    ORDER BY l1.delivered_30d DESC, e.resource_url ASC, e.id ASC
     LIMIT ${limit}::int`;
 }
 

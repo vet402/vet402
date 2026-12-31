@@ -128,7 +128,7 @@ export async function fetchBuyerKeyUsage(
     const byChain = rows
       .map((r) => ({ chain: r.chain, count: Number(r.count ?? 0) }))
       .filter((r) => r.count > 0)
-      .sort((a, b) => b.count - a.count);
+      .sort((a, b) => b.count - a.count || a.chain.localeCompare(b.chain));
     const total = byChain.reduce((n, r) => n + r.count, 0);
     return { total, byChain };
   } catch (error) {
@@ -302,7 +302,7 @@ export async function fetchSellerOpsFromDb(wallet: string): Promise<SellerOpsRaw
           sql`${sql.raw(publicPurchaseVisible("x402_l1_purchases"))}`,
         ),
       )
-      .orderBy(desc(x402L1Purchases.attemptedAt))
+      .orderBy(desc(x402L1Purchases.attemptedAt), desc(x402L1Purchases.id))
       .limit(purchaseFetchLimit);
     const purchaseTruncated = purchaseRowsRaw.length > disputeLimit;
     const purchaseRows = purchaseTruncated ? purchaseRowsRaw.slice(0, disputeLimit) : purchaseRowsRaw;
@@ -337,11 +337,11 @@ export async function fetchSellerOpsFromDb(wallet: string): Promise<SellerOpsRaw
                lp.verdicts AS verdicts
         FROM x402_endpoints e
         LEFT JOIN LATERAL (
-          SELECT array_agg(v.verdict ORDER BY v.probed_at DESC) AS verdicts
+          SELECT array_agg(v.verdict ORDER BY v.probed_at DESC, v.id DESC) AS verdicts
           FROM (
-            SELECT verdict, probed_at FROM x402_l0_probes p
+            SELECT verdict, probed_at, id FROM x402_l0_probes p
             WHERE p.endpoint_id = e.id
-            ORDER BY probed_at DESC
+            ORDER BY probed_at DESC, id DESC
             LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
           ) v
         ) lp ON true

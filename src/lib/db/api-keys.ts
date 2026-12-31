@@ -322,7 +322,7 @@ export async function listApiKeysForOwner(apiKeyId: string) {
     })
     .from(apiKeys)
     .where(eq(apiKeys.userId, userId))
-    .orderBy(desc(apiKeys.createdAt));
+    .orderBy(desc(apiKeys.createdAt), desc(apiKeys.id));
 
   return rows.map((row) => ({ ...row, plan: normalizePlan(row.plan) }));
 }

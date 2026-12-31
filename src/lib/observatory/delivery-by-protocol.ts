@@ -175,7 +175,7 @@ export async function readDeliveryByProtocol(): Promise<DeliveryByProtocol | nul
         WHERE p.endpoint_id = pu.endpoint_id
           AND p.dialect IS NOT NULL
           AND p.probed_at <= pu.attempted_at
-        ORDER BY p.probed_at DESC
+        ORDER BY p.probed_at DESC, p.id DESC
         LIMIT 1
       ) lb ON true
       LEFT JOIN LATERAL (
@@ -184,7 +184,7 @@ export async function readDeliveryByProtocol(): Promise<DeliveryByProtocol | nul
           AND p.endpoint_id = pu.endpoint_id
           AND p.dialect IS NOT NULL
           AND p.probed_at > pu.attempted_at
-        ORDER BY p.probed_at ASC
+        ORDER BY p.probed_at ASC, p.id ASC
         LIMIT 1
       ) la ON true
       CROSS JOIN LATERAL (SELECT coalesce(lb.dialect, la.dialect) AS dialect) ld
@@ -212,7 +212,7 @@ export async function readDeliveryByProtocol(): Promise<DeliveryByProtocol | nul
       LEFT JOIN LATERAL (
         SELECT p.dialect FROM x402_l0_probes p
         WHERE p.endpoint_id = e.id
-        ORDER BY p.probed_at DESC
+        ORDER BY p.probed_at DESC, p.id DESC
         LIMIT 1
       ) lp ON true
       WHERE ${operatorExclusionPredicate("e")}

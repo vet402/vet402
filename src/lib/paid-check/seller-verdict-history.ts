@@ -26,6 +26,7 @@ export const PAID_CHECK_SELLER_HISTORY_MAX_CHANGES = 20;
 export const PAID_CHECK_SELLER_HISTORY_DEDUP_WINDOW_MS = 60_000;
 
 export type PaidCheckSellerHistoryChange = {
+  id?: string;
   at: string;
   from: string;
   to: string;
@@ -49,6 +50,7 @@ function verdictWordFromJson(v: unknown): string | null {
 }
 
 function rowToHistoryChange(input: {
+  id: string;
   at: string;
   from: unknown;
   to: unknown;
@@ -58,7 +60,7 @@ function rowToHistoryChange(input: {
   const from = verdictWordFromJson(input.from);
   const to = verdictWordFromJson(input.to);
   if (!from || !to || from === to) return null;
-  const out: PaidCheckSellerHistoryChange = { at: input.at, from, to, reason: input.reason };
+  const out: PaidCheckSellerHistoryChange = { id: input.id, at: input.at, from, to, reason: input.reason };
   if (input.evidenceUrl) out.evidenceUrl = input.evidenceUrl;
   return out;
 }
@@ -104,6 +106,7 @@ async function listVerdictTransitionsForHost(host: string, limit: number): Promi
       });
       if (!change || change.type !== "seller.verdict_changed") continue;
       const mapped = rowToHistoryChange({
+        id: row.id,
         at: change.publishedAt,
         from: change.before,
         to: change.after,
@@ -145,6 +148,7 @@ async function listVerdictCorrectionsForHost(host: string, limit: number): Promi
     const out: PaidCheckSellerHistoryChange[] = [];
     for (const row of rows) {
       const mapped = rowToHistoryChange({
+        id: row.id,
         at: new Date(row.created_at).toISOString(),
         from: row.before,
         to: row.after,
@@ -179,7 +183,11 @@ export function dedupePaidCheckSellerHistoryChanges(
   const sorted = [...changes].sort((a, b) => {
     const t = b.at.localeCompare(a.at);
     if (t !== 0) return t;
-    return b.reason.localeCompare(a.reason);
+    const r = b.reason.localeCompare(a.reason);
+    if (r !== 0) return r;
+    const evidence = (b.evidenceUrl ?? "").localeCompare(a.evidenceUrl ?? "");
+    if (evidence !== 0) return evidence;
+    return String(a.id).localeCompare(String(b.id));
   });
   const kept: PaidCheckSellerHistoryChange[] = [];
   for (const row of sorted) {
@@ -223,7 +231,11 @@ export async function readPaidCheckSellerVerdictHistory(
     .sort((a, b) => {
       const t = b.at.localeCompare(a.at);
       if (t !== 0) return t;
-      return b.reason.localeCompare(a.reason);
+      const r = b.reason.localeCompare(a.reason);
+      if (r !== 0) return r;
+      const evidence = (b.evidenceUrl ?? "").localeCompare(a.evidenceUrl ?? "");
+      if (evidence !== 0) return evidence;
+      return String(a.id).localeCompare(String(b.id));
     })
     .slice(0, PAID_CHECK_SELLER_HISTORY_MAX_CHANGES);
 

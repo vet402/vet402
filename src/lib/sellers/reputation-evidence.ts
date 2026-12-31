@@ -98,7 +98,10 @@ export function newestDeliveredPurchase(
     candidates.push({ attemptedAt: other.attemptedAt, network: other.network });
   }
   if (candidates.length === 0) return null;
-  candidates.sort((a, b) => b.attemptedAt.localeCompare(a.attemptedAt));
+  candidates.sort(
+    (a, b) =>
+      b.attemptedAt.localeCompare(a.attemptedAt) || String(a.network ?? "").localeCompare(String(b.network ?? "")),
+  );
   return candidates[0]!;
 }
 

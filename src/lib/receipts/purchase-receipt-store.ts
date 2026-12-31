@@ -403,7 +403,9 @@ export async function listPurchaseReceiptsByPurchase(
 export function chainOrder(rows: readonly StoredRow[]): StoredRow[] {
   const bySha = new Map(rows.map((r) => [r.receipt_sha256, r]));
   const pointed = new Set(rows.map((r) => r.supersedes).filter((s): s is string => s !== null));
-  const heads = rows.filter((r) => !pointed.has(r.receipt_sha256));
+  const heads = rows
+    .filter((r) => !pointed.has(r.receipt_sha256))
+    .sort((a, b) => a.receipt_sha256.localeCompare(b.receipt_sha256));
   const out: StoredRow[] = [];
   const seen = new Set<string>();
   let cur: StoredRow | undefined = heads[0];
@@ -414,7 +416,11 @@ export function chainOrder(rows: readonly StoredRow[]): StoredRow[] {
   }
   const rest = rows
     .filter((r) => !seen.has(r.receipt_sha256))
-    .sort((a, b) => (a.issued_at === b.issued_at ? 0 : a.issued_at < b.issued_at ? 1 : -1));
+    .sort(
+      (a, b) =>
+        (a.issued_at === b.issued_at ? 0 : a.issued_at < b.issued_at ? 1 : -1) ||
+        a.receipt_sha256.localeCompare(b.receipt_sha256),
+    );
   return [...out, ...rest];
 }
 

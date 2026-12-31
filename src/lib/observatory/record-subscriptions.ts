@@ -199,7 +199,7 @@ async function readPublishedVerdict(db: Db, endpointId: string): Promise<Verdict
     FROM (
       SELECT verdict FROM x402_l0_probes
       WHERE endpoint_id = ${endpointId}::uuid
-      ORDER BY probed_at DESC
+      ORDER BY probed_at DESC, id DESC
       LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
     ) v
   `);
@@ -222,7 +222,7 @@ async function readPublishedVerdicts(
       FROM (
         SELECT verdict FROM x402_l0_probes p
         WHERE p.endpoint_id = e.id
-        ORDER BY probed_at DESC
+        ORDER BY probed_at DESC, id DESC
         LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
       ) v
     ) lp ON true

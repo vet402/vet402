@@ -322,7 +322,7 @@ SELECT
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (
      SELECT match_kind, agent_id::text AS agent_id, pay_to, purchases, settled
      FROM m
-     ORDER BY m.purchases DESC, m.pay_to COLLATE "C", m.agent_id
+     ORDER BY m.purchases DESC, m.pay_to COLLATE "C", m.agent_id, m.match_kind, m.settled DESC
      LIMIT ${MAX_LISTED}
    ) t) AS top,
   (SELECT count(*)::int FROM (
@@ -373,7 +373,7 @@ SELECT
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (
      SELECT match_kind, agent_id::text AS agent_id, pay_to, purchases, settled
      FROM m
-     ORDER BY m.purchases DESC, m.pay_to COLLATE "C", m.agent_id
+     ORDER BY m.purchases DESC, m.pay_to COLLATE "C", m.agent_id, m.match_kind, m.settled DESC
      LIMIT ${MAX_LISTED}
    ) t) AS top,
   (SELECT count(*)::int FROM (

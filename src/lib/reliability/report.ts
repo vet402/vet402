@@ -221,7 +221,12 @@ export async function readReliabilityReportUncached(
       entry.settledResultUnseen += slice.settledResultUnseen;
       folded.set(chainKey, entry);
     }
-    const byChain = [...folded.values()].sort((a, b) => b.attempts - a.attempts);
+    const byChain = [...folded.values()].sort((a, b) => {
+      const aa = Number.isFinite(a.attempts) ? a.attempts : 0;
+      const ab = Number.isFinite(b.attempts) ? b.attempts : 0;
+      if (ab !== aa) return ab - aa;
+      return a.chain.localeCompare(b.chain);
+    });
 
     return {
       status: "ok",

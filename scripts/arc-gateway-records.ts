@@ -41,13 +41,14 @@ type DayRow = {
   http_status_paid: number | null;
   circle_gateway: unknown;
   attempted_at: string;
+  purchase_id: string;
 };
 
 async function main(dayArg: string, outArg: string, databaseUrl: string): Promise<void> {
   const sql = postgres(databaseUrl, { max: 1 });
   try {
     const found = await sql<DayRow[]>`
-      SELECT e.resource_url, e.method, pu.http_status_paid,
+      SELECT pu.id::text AS purchase_id, e.resource_url, e.method, pu.http_status_paid,
              pu.raw_response_meta->'circleGateway' AS circle_gateway,
              to_char(pu.attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS attempted_at
       FROM x402_l1_purchases pu
@@ -59,6 +60,7 @@ async function main(dayArg: string, outArg: string, databaseUrl: string): Promis
       ORDER BY pu.attempted_at ASC, pu.id ASC
     `;
     const rows: GatewayDaySourceRow[] = found.map((r) => ({
+      id: r.purchase_id,
       attemptedAt: r.attempted_at,
       resourceUrl: r.resource_url,
       method: r.method,

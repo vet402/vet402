@@ -658,6 +658,6 @@ export async function listX402PaymentsForApiKey(
     })
     .from(x402Payments)
     .where(eq(x402Payments.apiKeyId, apiKeyId))
-    .orderBy(desc(x402Payments.createdAt))
+    .orderBy(desc(x402Payments.createdAt), desc(x402Payments.txHash), desc(x402Payments.id))
     .limit(safeLimit);
 }

@@ -197,7 +197,7 @@ export async function submitDispute(
     .select({ verdict: x402L0Probes.verdict })
     .from(x402L0Probes)
     .where(eq(x402L0Probes.endpointId, ep.id))
-    .orderBy(desc(x402L0Probes.probedAt))
+    .orderBy(desc(x402L0Probes.probedAt), desc(x402L0Probes.id))
     .limit(5);
   const before = publishedVerdict(priorVerdicts.map((r) => r.verdict));
 

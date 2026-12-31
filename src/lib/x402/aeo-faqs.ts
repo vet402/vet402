@@ -38,7 +38,14 @@ function verdictMeans(label: "ALLOW" | "WARN" | "BLOCK", doc: string): string {
 
 /** "Which blockchains support x402 payments" (Q8): chains where vet402 has a delivered purchase in this read. */
 function chainsWithDeliverySentence(rows: readonly L1ChainStats[], readAt: string): string | null {
-  const delivered = rows.filter((r) => r.delivered > 0 && !isTestnet(r.network)).sort((a, b) => b.delivered - a.delivered);
+  const delivered = rows
+    .filter((r) => r.delivered > 0 && !isTestnet(r.network))
+    .sort((a, b) => {
+      const da = Number.isFinite(a.delivered) ? a.delivered : 0;
+      const db = Number.isFinite(b.delivered) ? b.delivered : 0;
+      if (db !== da) return db - da;
+      return (a.chain || a.label || "").localeCompare(b.chain || b.label || "");
+    });
   if (delivered.length === 0) return null;
   const bits = delivered.map((r) => `${r.label || r.chain} (${fmt(r.delivered)})`);
   const list = bits.length <= 1 ? bits[0] : `${bits.slice(0, -1).join(", ")}, and ${bits[bits.length - 1]}`;

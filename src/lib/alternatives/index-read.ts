@@ -32,12 +32,20 @@ type Db = NonNullable<ReturnType<typeof getDb>>;
  */
 export const MAX_INDEX_ROWS = 10_000;
 
-/** Delivered count, then latest delivery, then URL (same order as rank.ts), cut at the memory guard. */
+/** Delivered count, then latest delivery, then URL, then endpointId (same order as rank.ts), cut at the memory guard. */
 export function capIndexRows(rows: VerdictAlternativesIndexRow[], max: number = MAX_INDEX_ROWS): VerdictAlternativesIndexRow[] {
   const sorted = [...rows].sort((a, b) => {
-    if (b.deliveredCount !== a.deliveredCount) return b.deliveredCount - a.deliveredCount;
-    if (a.lastDeliveredAt !== b.lastDeliveredAt) return a.lastDeliveredAt < b.lastDeliveredAt ? 1 : -1;
-    return a.resourceUrl.localeCompare(b.resourceUrl);
+    const ca = Number.isFinite(a.deliveredCount) ? a.deliveredCount : 0;
+    const cb = Number.isFinite(b.deliveredCount) ? b.deliveredCount : 0;
+    if (cb !== ca) return cb - ca;
+    const ta = Date.parse(a.lastDeliveredAt);
+    const tb = Date.parse(b.lastDeliveredAt);
+    const fa = Number.isFinite(ta) ? ta : 0;
+    const fb = Number.isFinite(tb) ? tb : 0;
+    if (fb !== fa) return fb - fa;
+    const url = a.resourceUrl.localeCompare(b.resourceUrl);
+    if (url !== 0) return url;
+    return a.endpointId.localeCompare(b.endpointId);
   });
   return sorted.slice(0, max);
 }
@@ -68,9 +76,9 @@ async function recentProbesByEndpoint(db: Db, endpointIds: string[]): Promise<Ma
   const idList = sql.join(endpointIds.map((id) => sql`${id}::uuid`), sql`, `);
   const raw = await db.execute(sql`
     WITH ranked AS (
-      SELECT endpoint_id::text AS endpoint_id, verdict, probed_at, dialect, fail_reason,
+      SELECT endpoint_id::text AS endpoint_id, id, verdict, probed_at, dialect, fail_reason,
              price_consistent, metadata_consistent,
-             row_number() OVER (PARTITION BY endpoint_id ORDER BY probed_at DESC) AS rn
+             row_number() OVER (PARTITION BY endpoint_id ORDER BY probed_at DESC, id DESC) AS rn
       FROM x402_l0_probes
       WHERE endpoint_id IN (${idList}) AND probed_at > now() - interval '30 days'
     )
@@ -78,7 +86,7 @@ async function recentProbesByEndpoint(db: Db, endpointIds: string[]): Promise<Ma
            dialect, fail_reason, price_consistent, metadata_consistent
     FROM ranked
     WHERE rn <= 2
-    ORDER BY endpoint_id, probed_at DESC
+    ORDER BY endpoint_id, probed_at DESC, id DESC
   `);
   for (const r of rowsOf(raw)) {
     const id = String(r.endpoint_id);

@@ -75,12 +75,12 @@ export function walletMonthReaders(db: Db): Pick<WalletMonthDeps, "settlements" 
       const perPayer = q.payerIds.map(
         (id) => sql`(SELECT ${ROW_COLUMNS} FROM settlements s
           WHERE s.payer_id = ${id} AND s.block_time >= ${f}::timestamptz AND s.block_time < ${t}::timestamptz
-          ORDER BY s.block_time DESC LIMIT ${n})`,
+          ORDER BY s.block_time DESC, purchase_id DESC NULLS LAST LIMIT ${n})`,
       );
       const nullBlock = sql`(SELECT ${ROW_COLUMNS} FROM settlements s
           WHERE s.payer_id IN (${idList(q.payerIds)}) AND s.block_time IS NULL
             AND s.observed_at >= ${f}::timestamptz AND s.observed_at < ${t}::timestamptz
-          ORDER BY s.observed_at DESC LIMIT ${n})`;
+          ORDER BY s.observed_at DESC, purchase_id DESC NULLS LAST LIMIT ${n})`;
       // 月の全件数は数えない: 払いの多い財布で count が 2 秒かかった（本番 EXPLAIN・12/08）。max + 1 行で「もっとある」だけを知る。
       const rows = await timedDbExecute(() =>
           db.execute(sql`

@@ -195,7 +195,7 @@ export function needsRuleChangeReprobeSql(e: string): SQL {
     FROM (
       SELECT q.verdict, q.fail_reason, q.method, q.http_status, q.raw_response_meta, q.probed_at
       FROM x402_l0_probes q WHERE q.endpoint_id = ${a}.id
-      ORDER BY q.probed_at DESC LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
+      ORDER BY q.probed_at DESC, q.id DESC LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
     ) r
   ), false)`;
 }
@@ -360,7 +360,7 @@ export async function readNewestProbeRows(db: Executor, endpointId: string): Pro
     FROM x402_l0_probes q
     JOIN x402_endpoints e ON e.id = q.endpoint_id
     WHERE q.endpoint_id = ${endpointId}::uuid
-    ORDER BY q.probed_at DESC LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
+    ORDER BY q.probed_at DESC, q.id DESC LIMIT ${MIN_CONSECUTIVE_FAILS_TO_PUBLISH}
   `);
   const rows = (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
   return rows.map((r) => ({
