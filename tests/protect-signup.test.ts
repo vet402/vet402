@@ -839,3 +839,20 @@ test("read-402 route: a body larger than its declared length is still capped", a
   assert.equal((JSON.parse(text) as { message?: string }).message, "Invalid JSON.");
   assert.equal(text.includes(marker), false);
 });
+
+test("signup copy: key changes go by email until the registry opens them, and the money lines sit by their fields", async () => {
+  const c = await import("@/lib/protect-signup/copy");
+  const { PROTECT_SELLER_KEY_CHANGES_OPEN } = await import("@/lib/protect-signup/config");
+  assert.equal(PROTECT_SELLER_KEY_CHANGES_OPEN, false);
+  assert.equal(c.protectSignupRotateRevokeLine(false), "To rotate or revoke a delivery key, email support@vet402.com.");
+  assert.match(c.protectSignupRotateRevokeLine(true), /run rotate or revoke from @vet402\/protect-seller, or email support@vet402\.com\.$/);
+  const flow = readFileSync("src/components/protect-signup/ProtectSignupFlow.tsx", "utf8");
+  const at = (needle: string) => {
+    const i = flow.lastIndexOf(needle);
+    assert.ok(i > 0, needle);
+    return i;
+  };
+  assert.ok(at("payTo (USDC on Base)") < at("{PROTECT_SIGNUP_PAY_TO_LINE}") && at("{PROTECT_SIGNUP_PAY_TO_LINE}") < at("{PROTECT_SIGNUP_PRICE_LINE}"));
+  assert.ok(at("Price (USD per call)") < at("{PROTECT_SIGNUP_PRICE_LINE}") && at("{PROTECT_SIGNUP_PRICE_LINE}") < at("Inner server URL (upstream)"));
+  assert.ok(flow.includes("protectSignupRotateRevokeLine(PROTECT_SELLER_KEY_CHANGES_OPEN)"));
+});

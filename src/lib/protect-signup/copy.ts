@@ -14,8 +14,18 @@ export const PROTECT_SIGNUP_GENERIC_ERROR = "vet402 could not complete this step
 
 export const PROTECT_SIGNUP_CLI_NOT_OPEN = "Protect seller signup is not open yet.";
 
-export const PROTECT_SIGNUP_ROTATE_REVOKE_LINE =
-  "To rotate or revoke a delivery key, run rotate or revoke from @vet402/protect-seller, or email support@vet402.com.";
+/** 鍵の交換・取り消しの口（登録 API）が開くまでは、email だけを案内する。 */
+export function protectSignupRotateRevokeLine(keyChangesOpen: boolean): string {
+  return keyChangesOpen
+    ? "To rotate or revoke a delivery key, run rotate or revoke from @vet402/protect-seller, or email support@vet402.com."
+    : "To rotate or revoke a delivery key, email support@vet402.com.";
+}
+
+export const PROTECT_SIGNUP_PAY_TO_LINE =
+  "Captured USDC goes to this address and cannot be called back. Use an address whose key you hold, and check every character.";
+
+export const PROTECT_SIGNUP_PRICE_LINE =
+  "From $0.50 to $2.00. A seller that vet402 has not measured yet can take at most $1.00 per order.";
 
 export const PROTECT_SIGNUP_NOT_ON_REGISTRY = "Not on the registry now.";
 
@@ -27,8 +37,8 @@ export const PROTECT_SIGNUP_UPSTREAM_QUERY_LINE =
 
 export const PROTECT_SIGNUP_OPEN_GUIDE = [
   "Save the JSON above as shop.json on the machine that will run the seller.",
-  "Set the BASE_RPC_URL environment variable to a Base RPC URL, then run the command.",
-  "Point your public seller paths and /.well-known/vet402-protect.json at 127.0.0.1:8787.",
+  "Install Node.js 22.13 or later. Set the BASE_RPC_URL environment variable to a Base mainnet RPC URL, then run the command.",
+  "While the command runs, point your public HTTPS origin, including /.well-known/vet402-protect.json, at 127.0.0.1:8787. The first run waits 5 minutes for that file. If it stops, run the same command again.",
   "Keep the inner server that upstream calls unreachable from the public internet.",
   "Keep the command running. A host that stays up and disk that persists are required. Serverless alone is not enough.",
   "Do not delete the vet402-seller folder. Back it up. It holds the delivery key and order records. If you lose the key you cannot replace it from this page.",

@@ -18,4 +18,7 @@ export function protectSellerSignupEnabled(): boolean {
  */
 export const PROTECT_SELLER_CLI_PACKAGE_VERSION: string | null = null;
 
+/** Protect の登録 API で鍵の交換・取り消しが開いたら true にする（Protect から「開いた」と連絡が来てから）。 */
+export const PROTECT_SELLER_KEY_CHANGES_OPEN = false;
+
 export const PROTECT_SIGNUP_PATH = "/sellers/protect";

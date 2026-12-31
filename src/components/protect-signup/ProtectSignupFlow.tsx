@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import { buildProtectOpenCommand } from "@/lib/protect-signup/command";
-import { PROTECT_SELLER_CLI_PACKAGE_VERSION } from "@/lib/protect-signup/config";
+import { PROTECT_SELLER_CLI_PACKAGE_VERSION, PROTECT_SELLER_KEY_CHANGES_OPEN } from "@/lib/protect-signup/config";
 import {
   PROTECT_SIGNUP_CLI_NOT_OPEN,
   PROTECT_SIGNUP_ERR_KEYS,
@@ -11,9 +11,11 @@ import {
   PROTECT_SIGNUP_NOT_ON_REGISTRY,
   PROTECT_SIGNUP_OPEN_GUIDE,
   PROTECT_SIGNUP_READ_402_HINT,
-  PROTECT_SIGNUP_ROTATE_REVOKE_LINE,
+  PROTECT_SIGNUP_PAY_TO_LINE,
+  PROTECT_SIGNUP_PRICE_LINE,
   PROTECT_SIGNUP_SUCCESS_REGISTERED,
   PROTECT_SIGNUP_UPSTREAM_QUERY_LINE,
+  protectSignupRotateRevokeLine,
 } from "@/lib/protect-signup/copy";
 import { parseProtectSignupApiResponse } from "@/lib/protect-signup/api-response";
 import { originFromApiUrl } from "@/lib/protect-signup/origin";
@@ -394,6 +396,7 @@ export function ProtectSignupFlow({ initialApiUrl }: { initialApiUrl: string }) 
             spellCheck={false}
           />
         </label>
+        <p className="mt-1 text-sm text-brand-deep">{PROTECT_SIGNUP_PAY_TO_LINE}</p>
         {payToError ? (
           <p className="mt-2 text-sm font-semibold text-brand-deep" role="alert">
             {payToError}
@@ -461,6 +464,7 @@ export function ProtectSignupFlow({ initialApiUrl }: { initialApiUrl: string }) 
                 spellCheck={false}
               />
             </label>
+            <p className="mt-1 text-sm text-brand-deep">{PROTECT_SIGNUP_PRICE_LINE}</p>
             <label className="mt-3 block text-sm">
               Inner server URL (upstream)
               <input
@@ -597,7 +601,7 @@ export function ProtectSignupFlow({ initialApiUrl }: { initialApiUrl: string }) 
             {checkStatus}
           </p>
         ) : null}
-        <p className="doc-p mt-3 text-sm">{PROTECT_SIGNUP_ROTATE_REVOKE_LINE}</p>
+        <p className="doc-p mt-3 text-sm">{protectSignupRotateRevokeLine(PROTECT_SELLER_KEY_CHANGES_OPEN)}</p>
       </section>
     </div>
   );
