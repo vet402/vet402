@@ -104,16 +104,13 @@ async function killThenRestart(tool, { spendDir = "" } = {}) {
   const tlsDir = testMkdtemp("ap-kill-tls-");
   const killHome = testMkdtemp("ap-kill-home-");
   const killer = join(import.meta.dirname, "answer-pending-kill-stall-child.mjs");
-  const killerArgs = [killer, tool, ANVIL_KEY, journalDir];
-  if (spendDir !== "") killerArgs.push(spendDir);
+  const killerArgs = [killer, tool, ANVIL_KEY, journalDir, spendDir, tlsDir, killHome];
   const killed = spawnSync(process.execPath, killerArgs, {
     encoding: "utf8",
     timeout: 120_000,
     env: {
       ...process.env,
       DATABASE_URL: undefined,
-      AP_KILL_TLS_DIR: tlsDir,
-      AP_KILL_HOME_DIR: killHome,
     },
   });
   assert.equal(killed.status, 0, killed.stderr || killed.stdout);

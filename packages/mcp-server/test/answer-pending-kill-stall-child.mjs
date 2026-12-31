@@ -19,10 +19,10 @@ const PUBLIC_SELLER = "https://stdio-find-seller.test";
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
 
-const tlsDir = process.env.AP_KILL_TLS_DIR;
-const home = process.env.AP_KILL_HOME_DIR;
-if (tlsDir === undefined || home === undefined) {
-  throw new Error("AP_KILL_TLS_DIR and AP_KILL_HOME_DIR are required");
+const tlsDir = process.argv[6];
+const home = process.argv[7];
+if (!tlsDir || !home) {
+  throw new Error("argv: tool key journalDir spendDir tlsDir homeDir");
 }
 execSync(
   `openssl req -x509 -newkey rsa:2048 -keyout "${tlsDir}/key.pem" -out "${tlsDir}/cert.pem" -days 1 -nodes -subj /CN=localhost`,
