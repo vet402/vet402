@@ -127,17 +127,21 @@
     "@tailwindcss/postcss": {
       "postcss": "^8.5.26"
     },
-    "axios": "^1.20.0",
+    "axios": "^1.22.0",
+    "@grpc/grpc-js": "^1.13.7",
+    "es-toolkit": "^1.53.1",
+    "hono": "^4.13.26",
     "source-map-js": "^1.2.2",
     "@esbuild-kit/core-utils": {
       "esbuild": "^0.25.12"
     },
     "jayson": "^5.0.0",
     "follow-redirects": "^1.16.2",
-    "minimatch": "^11.0.1",
-    "ws": "^8.23.2",
+    "minimatch": "^11.0.25",
+    "uuid": "^11.1.1",
+    "ws": "^8.23.4",
     "ethers": {
-      "ws": "^8.23.2"
+      "ws": "^8.23.4"
     },
     "cross-spawn": "^7.1.2",
     "semver": "^7.8.6",
