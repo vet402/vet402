@@ -458,6 +458,13 @@
   transition: transform 200ms var(--ease), border-color 160ms ease;
 }
 
+a.chip,
+a.chip:hover {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 .chip:hover,
 .pillBtn:hover {
   border-color: var(--line-strong);

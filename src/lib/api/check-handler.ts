@@ -1,6 +1,7 @@
 // ============================================================
 // GET /api/v1/check — MCP check_x402_seller と同じ答えを鍵なし REST で返す（2026-11-08）。
 // ============================================================
+import { doubleEncodedUrlCheck } from "@/lib/api/check-double-encoded-url";
 import { rejectUnknownQuery } from "@/lib/api/export-guard";
 import { correctCall, looksLikeHttpsUrl, type QueryRoute } from "@/lib/api/query-fault";
 import { DECISION_EXAMPLE_URL } from "@/lib/front-door/entry";
@@ -156,10 +157,30 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
     const call = route && agree ? correctCall(fixed, allowedQuery, route) : null;
     return { message: ENDPOINT_IS_AN_ID, ...(call ? { call } : {}) };
   };
+  const methodRaw = url.searchParams.get("method");
   const urlRaw = urlSent && options.completeUrl ? completeHttpsUrl(urlSent) : urlSent;
   const urlFault = urlRaw ? httpsUrlValidationError(urlRaw) : ABSOLUTE_URL_ERROR;
   const urlErr = urlFault === ABSOLUTE_URL_ERROR && options.completeUrl ? ERROR_TEXT.invalid_url : urlFault;
   if (!urlRaw || urlErr) {
+    const twice =
+      urlSent && options.completeUrl
+        ? doubleEncodedUrlCheck(urlSent, methodRaw && METHOD_RE.test(methodRaw) ? methodRaw : null)
+        : null;
+    if (twice) {
+      return refused(400, {
+        error: "invalid_url",
+        message: "url is encoded twice",
+        corrected_check_url: twice.checkUrl,
+        summary: {
+          answer: "url is encoded twice",
+          do: "do_not_pay",
+          next: `Send the url parameter once encoded, or open ${twice.checkUrl}.`,
+          record: { last_price: null, last_paid_to: null, last_delivered_at: null, tests: "vet402 did not read its purchases for this answer" },
+        },
+        ...hint,
+        documentation: CHECK_DOCS,
+      });
+    }
     return refused(
       400,
       {
@@ -171,8 +192,6 @@ export async function handleCheck(request: Request, deps: CheckSellerDeps, optio
       },
     );
   }
-
-  const methodRaw = url.searchParams.get("method");
   if (methodRaw !== null && !METHOD_RE.test(methodRaw)) {
     return refused(
       400,
