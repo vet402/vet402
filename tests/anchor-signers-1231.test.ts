@@ -26,8 +26,16 @@ const TWO_SIGNERS: readonly AnchorSignerRow[] = [
 
 test("CLI と src の一覧が一致する", () => {
   assert.deepEqual(ANCHOR_SIGNERS, SRC_ANCHOR_SIGNERS);
-  assert.equal(cliValidateAnchorSigners.length, validateAnchorSigners.length);
   assert.equal(anchorSignerFor("2026-12-10").address, srcAnchorSignerFor("2026-12-10").address);
+});
+
+test("壊れた住所・fromNonce・日は src と CLI の両方が断る", () => {
+  const bad = { address: "nope", firstDay: null, lastDay: null, fromNonce: -1, fromBlock: null };
+  assert.throws(() => validateAnchorSigners([bad]), /address is invalid/);
+  assert.throws(() => cliValidateAnchorSigners([bad]), /address is invalid/);
+  const badDay = { address: OLD, firstDay: "9999-99-99", lastDay: null, fromNonce: 0, fromBlock: null };
+  assert.throws(() => validateAnchorSigners([badDay]), /firstDay is invalid/);
+  assert.throws(() => cliValidateAnchorSigners([badDay]), /firstDay is invalid/);
 });
 
 const hexOf = (s: string) => `0x${Buffer.from(s, "utf8").toString("hex")}`;
@@ -270,10 +278,27 @@ test("recoverScanStart: 登録済みが前の財布の刻印なら現行財布�
     { day: "2026-12-28", rootHash: rootOf("2026-12-28"), anchoredTx: "0xabc" },
     { day: "2026-12-31", rootHash: rootOf("2026-12-31"), anchoredTx: null },
   ];
-  assert.deepEqual(await recoverScanStart({ client, signer: NEW, rows, nonceNow: 3, walletFromNonce: 0, legacySigners: [OLD] }), {
+  const args = { client, signer: NEW, rows, nonceNow: 3 } as const;
+  assert.deepEqual(await recoverScanStart({ ...args, walletFromNonce: 0, legacySigners: [OLD] }), {
     fromNonce: 0,
     lo: 0n,
   });
+  assert.deepEqual(await recoverScanStart(args), { fromNonce: 0, lo: 0n });
+});
+
+test("2 財布: 链上の root と一覧の rootHash が違えば mismatch", async () => {
+  const d = "2026-12-31";
+  const reach = anchor(OLD, "2026-12-07", 117, 800_000);
+  const onChain = anchor(NEW, d, 0, 1_100_000);
+  const { batch } = multiChain([reach, onChain]);
+  const wrongRoot = shaHex("other-root");
+  const L = [
+    reachRow(reach),
+    { day: d, rootHash: wrongRoot, prevRoot: null, anchoredTx: onChain.hash },
+  ];
+  const r = await checkSignerHistory({ fromDay: "2026-12-07", fromNonce: 117, anchors: L, batch, nowMs: NOW, signers: TWO_SIGNERS });
+  assert.equal(r.status, "mismatch");
+  assert.match(r.detail, /another root/);
 });
 test("始まりの刻印に届かない前の財布は、一覧に受け持つ日の刻印が無くても通さない", async () => {
   const { batch } = multiChain([anchor(NEW, "2026-12-31", 0, 1_100_000)]);

@@ -66,10 +66,21 @@ test("#8–#9 next start で /docs/mcp と registry-auth（build 済みのとき
     },
     stdio: "ignore",
   });
-  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  await wait(4000);
+  const waitForOk = async (url: string, init?: RequestInit) => {
+    const deadline = Date.now() + 60_000;
+    for (;;) {
+      const res = await fetch(url, init);
+      if (res.status === 200) return res;
+      if (Date.now() >= deadline) {
+        assert.equal(res.status, 200);
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  };
   try {
-    const mcp = await fetch(`http://127.0.0.1:${port}/docs/mcp`);
+    const mcp = await waitForOk(`http://127.0.0.1:${port}/docs/mcp`, {
+      headers: { accept: "text/html" },
+    });
     assert.equal(mcp.status, 200);
     const html = await mcp.text();
     assert.ok(html.includes('id="feed"'));
