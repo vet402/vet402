@@ -1,3 +1,4 @@
+import { trackMkdtempChild } from "./helpers/mkdtemp-track-child.mjs";
 // One paying tool call with stalled stdio send, then SIGKILL (answerPending stays set).
 import { createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
@@ -20,7 +21,7 @@ const PUBLIC_SELLER = "https://stdio-find-seller.test";
 const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
 
-const tlsDir = mkdtempSync(join(tmpdir(), "ap-kill-tls-"));
+const tlsDir = trackMkdtempChild(mkdtempSync(join(tmpdir(), "ap-kill-tls-")));
 execSync(
   `openssl req -x509 -newkey rsa:2048 -keyout "${tlsDir}/key.pem" -out "${tlsDir}/cert.pem" -days 1 -nodes -subj /CN=localhost`,
   { stdio: "ignore" },
@@ -103,7 +104,7 @@ await new Promise((resolve) =>
   }),
 );
 
-const home = mkdtempSync(join(tmpdir(), "ap-kill-home-"));
+const home = trackMkdtempChild(mkdtempSync(join(tmpdir(), "ap-kill-home-")));
 mkdirSync(home, { recursive: true });
 const env = {
   ...process.env,

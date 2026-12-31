@@ -69,9 +69,14 @@ export function countVet402TmpEntries(): number {
 
 /** New temp directory: `vet402-<name>-<random>/`. */
 export function vet402TmpDir(name: string): string {
+  return trackedMkdtempSync(`${VET402_TMP_PREFIX}${name}-`);
+}
+
+/** Any mkdtemp prefix under $TMPDIR; removed after the test process exits. */
+export function trackedMkdtempSync(prefix: string): string {
   ensureHooks();
   sweepStale();
-  const dir = mkdtempSync(join(tmpdir(), `${VET402_TMP_PREFIX}${name}-`));
+  const dir = mkdtempSync(join(tmpdir(), prefix));
   owned.add(dir);
   return dir;
 }

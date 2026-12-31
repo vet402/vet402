@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 /**
  * Mutation checks for find_and_pay MCP tool layer (s3-mcp-d). Run via heavy_slot:
  * python3 .../heavy_slot.py run -- node --test-concurrency=1 test/find-and-pay-mutations.mjs
@@ -15,7 +16,7 @@ const TEST_FILES = [
   join(ROOT, "test/find-and-pay-stdio.test.mjs"),
 ];
 const TIMEOUT_MS = 120_000;
-const OUT_DIR = mkdtempSync(join(tmpdir(), "fap-mut-out-"));
+const OUT_DIR = testMkdtemp("fap-mut-out-");
 
 const mutations = [
   {

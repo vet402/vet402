@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./mkdtemp-track.mjs";
 import { createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { spawn, execSync } from "node:child_process";
@@ -14,7 +15,7 @@ const PUBLIC_SELLER_PREFIX = "https://stdio-find-seller.test";
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
 
 function tlsSelfSigned() {
-  const dir = mkdtempSync(join(tmpdir(), "mcp-tls-"));
+  const dir = testMkdtemp("mcp-tls-");
   execSync(
     `openssl req -x509 -newkey rsa:2048 -keyout "${dir}/key.pem" -out "${dir}/cert.pem" -days 1 -nodes -subj /CN=localhost`,
     { stdio: "ignore" },
@@ -242,7 +243,7 @@ export function callMcpTool(
           ? `${PUBLIC_SELLER_PREFIX}->${sellerUrl.replace(/\/seller$/, "")}`
           : "";
       const findPayNodeArgs = remapPair !== "" ? ["--import", REMAP_HOOK] : [];
-      const tempHome = mkdtempSync(join(tmpdir(), "mcp-call-home-"));
+      const tempHome = testMkdtemp("mcp-call-home-");
       const defaultSpendDir = join(tempHome, "spend");
       mkdirSync(defaultSpendDir, { recursive: true });
       const pitResource =
@@ -610,7 +611,7 @@ export function callMcpToolSequence(
           ? `${PUBLIC_SELLER_PREFIX}->${sellerUrl.replace(/\/seller$/, "")}`
           : "";
       const findPayNodeArgs = remapPair !== "" ? ["--import", REMAP_HOOK] : [];
-      const tempHome = mkdtempSync(join(tmpdir(), "mcp-call-home-"));
+      const tempHome = testMkdtemp("mcp-call-home-");
       const defaultSpendDir = join(tempHome, "spend");
       mkdirSync(defaultSpendDir, { recursive: true });
       const env = {
