@@ -40,6 +40,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RwaFactsDocument"
+                }
+              }
+            },
             "description": "The reconstruction (same body as getRwaFacts). X-Payment-Status is `settled` (with PAYMENT-RESPONSE and optional X-Bazaar-Status), `already_settled` on a resend, or `unknown`."
           },
           "202": {

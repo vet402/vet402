@@ -5,7 +5,12 @@
 - `GET /api/v1/observatory/delivery-feed` から全体1本の export スロットを外し、`statement_timeout`（10秒）と IP 30回/分で DB を守る。
 - 応答に `next_url`（完全 URL、`limit`・`delivery` 継承）を追加。`next` は維持。
 - 余分なクエリ名の案内: `cursor` / `page_token` / `starting_after` / `next` → `after`、`page_size` / `per_page` → `limit`（`guess` on route）。
-- OpenAPI・`api-endpoints-data`・試験を同期。`info.contact.email`・`info.x-guidance`と、paid/check・paid/find の 200 の schema。
+- OpenAPI・`api-endpoints-data`・試験を同期。`info.contact.email`・`info.x-guidance`と、paid/check・paid/find・rwa/paid/base/facts の 200 の schema（無料の口と同じ `FindDocument`・`RwaFactsDocument` を参照）。
+
+## 鍵の宣言（`security` を書いていない操作は全体の既定 = 鍵が要る）
+
+route の実装と突き合わせた。鍵を読まないのに既定に頼っていたのは3つで、`security: []` を足した: `mandate/verify`・`parent-order-ref/verify`・`verify-agreed-terms`（どれも `publicRateLimit` だけ）。
+残りは `authenticateApiRequest` か `authorizeApiRequest` を呼ぶので既定のまま: agents score・history、wallets score、payees score・history-flags・verdict-fast、scores/batch、payments/x402、events outcome、webhooks、watchlist、graph/payto、observatory/watch。`billing/pro/usdc` は `src/lib/billing/pro-usdc-handler.ts` の中で鍵を読む。
 
 ## acquireExportSlot の分け方
 

@@ -309,7 +309,7 @@ if (!TEST_DB) {
       assert.ok(j.next_url?.includes("limit=7"));
       url = j.next_url;
     }
-    assert.ok(ids.length >= 25);
+    assert.equal(ids.length, 25);
   });
 
   test("delivery-feed: 壊れたカーソルは 400", async () => {
