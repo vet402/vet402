@@ -3,16 +3,9 @@ import {
   OPERATOR_IS_REGISTERED,
   OPERATOR_LEGAL_NAME_EN,
   OPERATOR_LEGAL_NAME_JA,
+  OPERATOR_REGISTERED_FACTS,
 } from "@/lib/operator";
-
-/** Facts filled in on the registration day (null until then). */
-export const OPERATOR_REGISTERED_FACTS = {
-  registeredOn: null as string | null,
-  representative: null as string | null,
-  address: null as string | null,
-  phone: null as string | null,
-  taxSentence: null as string | null,
-} as const;
+import { LEGAL_NOTICE_DISPLAY, LEGAL_TERMS_PRIVACY_DISPLAY } from "@/lib/legal/document-dates";
 
 export type OperatorRegisteredFacts = typeof OPERATOR_REGISTERED_FACTS;
 
@@ -36,7 +29,10 @@ export function assertOperatorRegistrationComplete(
   override?: OperatorLegalContext,
 ): void {
   const { registered, facts } = resolveContext(override);
-  if (registered && (!facts.registeredOn || !facts.taxSentence)) {
+  if (
+    registered &&
+    (!facts.registeredOn || !facts.taxSentenceEn || !facts.taxSentenceJa)
+  ) {
     throw new Error(
       "OPERATOR_IS_REGISTERED is true but registeredOn or taxSentence is null",
     );
@@ -53,13 +49,19 @@ const SOLE_PROP_TAX_PRICING_MIDDLE =
   "vet402 operates as a consumption-tax-exempt sole proprietorship in Japan and is not registered as a qualified invoice issuer.";
 
 /** Lead sentence of "How vet402 is operated" (English), without the trailing product sentence. */
-export function operatorHowOperatedIntro(override?: OperatorLegalContext): string {
+export function operatorHowOperatedIntro(
+  override?: OperatorLegalContext,
+  locale: "en" | "ja" = "en",
+): string {
   const { registered, facts } = resolveContext(override);
   assertOperatorRegistrationComplete(override);
   if (!registered) {
     return `vet402 (formerly known as Vouch) is developed and operated by ${OPERATOR_FORMER_NAME_EN}, a sole proprietorship established in Japan. The product was renamed in August 2026; the operator, the service, and these pages are otherwise unchanged.`;
   }
-  return `vet402 (formerly known as Vouch) is developed and operated by ${OPERATOR_LEGAL_NAME_EN} (${OPERATOR_LEGAL_NAME_JA}), a company established in Japan. Until ${facts.registeredOn}, vet402 was operated by ${OPERATOR_FORMER_NAME_EN}, a sole proprietorship in Japan. The product was renamed in August 2026; the operator, the service, and these pages are otherwise unchanged.`;
+  if (locale === "ja") {
+    return `vet402（旧称 Vouch）は ${OPERATOR_LEGAL_NAME_JA}（${OPERATOR_LEGAL_NAME_EN}）が開発・運営しています。${facts.registeredOn} までは、日本の個人事業である ${OPERATOR_FORMER_NAME_EN} が運営していました。製品名は 2026年8月に変わりました。`;
+  }
+  return `vet402 (formerly known as Vouch) is developed and operated by ${OPERATOR_LEGAL_NAME_EN}（${OPERATOR_LEGAL_NAME_JA}）, a company established in Japan. Until ${facts.registeredOn}, vet402 was operated by ${OPERATOR_FORMER_NAME_EN}, a sole proprietorship in Japan. The product was renamed in August 2026.`;
 }
 
 /** Seller line under Japan's Act on Specified Commercial Transactions (English). */
@@ -94,63 +96,67 @@ const ART11_TAIL_JA = "まで。理由の申告は不要です。返信もメー
 
 type ResponsibleLocale = "en" | "ja";
 
-/** Person responsible / address / phone block when facts are not published. */
-export function operatorResponsibleUsesArt11Proviso(
-  facts: OperatorRegisteredFacts,
-  registered: boolean,
-): boolean {
-  if (!registered) return true;
-  return !(facts.representative && facts.address && facts.phone);
-}
-
 export function operatorResponsibleLines(
   locale: ResponsibleLocale,
   override?: OperatorLegalContext,
 ): { lead: string; tail: string } | { disclosed: string } {
   const { registered, facts } = resolveContext(override);
   assertOperatorRegistrationComplete(override);
-  if (operatorResponsibleUsesArt11Proviso(facts, registered)) {
+  if (!registered || (!facts.representative && !facts.address && !facts.phone)) {
     return locale === "en"
       ? { lead: ART11_EN, tail: ART11_TAIL_EN }
       : { lead: ART11_JA, tail: ART11_TAIL_JA };
   }
-  const rep = facts.representative!;
-  const addr = facts.address!;
-  const phone = facts.phone!;
-  return locale === "en"
-    ? { disclosed: `${rep}, ${addr}, ${phone}` }
-    : { disclosed: `運営責任者: ${rep}、所在地: ${addr}、電話番号: ${phone}` };
-}
-
-function taxMiddle(registered: boolean, facts: OperatorRegisteredFacts): string {
-  if (!registered) return SOLE_PROP_TAX_MIDDLE;
-  return facts.taxSentence!;
-}
-
-function taxMiddleTerms(registered: boolean, facts: OperatorRegisteredFacts): string {
-  if (!registered) return SOLE_PROP_TAX_TERMS_MIDDLE;
-  return facts.taxSentence!;
-}
-
-function taxMiddlePricing(registered: boolean, facts: OperatorRegisteredFacts): string {
-  if (!registered) return SOLE_PROP_TAX_PRICING_MIDDLE;
-  return facts.taxSentence!;
+  const parts = [
+    facts.representative
+      ? locale === "en"
+        ? facts.representative
+        : `運営責任者: ${facts.representative}`
+      : null,
+    facts.address
+      ? locale === "en"
+        ? facts.address
+        : `所在地: ${facts.address}`
+      : null,
+    facts.phone
+      ? locale === "en"
+        ? facts.phone
+        : `電話番号: ${facts.phone}`
+      : null,
+  ].filter((part): part is string => part !== null);
+  const missing =
+    locale === "en"
+      ? "Any item not listed here is provided without delay on request (proviso to Article 11 of the Act)."
+      : "ここに無い項目は、請求があれば遅滞なく示します（特定商取引法第11条のただし書き）。";
+  const disclosed = `${parts.join(locale === "en" ? ", " : "、")}。${missing}`;
+  return { disclosed };
 }
 
 /** Tax paragraph in the Legal Notice price row. */
-export function operatorNoticePriceTaxParagraph(override?: OperatorLegalContext): string {
+export function operatorNoticePriceTaxParagraph(
+  override?: OperatorLegalContext,
+  locale: "en" | "ja" = "en",
+): string {
   const { registered, facts } = resolveContext(override);
   assertOperatorRegistrationComplete(override);
-  const middle = taxMiddle(registered, facts);
-  return `Prices are in US dollars. The listed price is the full amount charged each billing period; Japan consumption tax is not added on top at checkout. ${middle} The price that applies is the one shown on the Billing page when you pay.`;
+  if (!registered) {
+    return locale === "ja"
+      ? "表示価格は米ドルです。各請求期間に請求する額は、表示された全額です。日本の消費税はチェックアウトで上乗せしません。vet402 は日本の消費税の免税事業者として運営し、適格請求書発行事業者の登録は無いため、適格請求書は出せません。適用される価格は、支払う時に Billing の頁に出ている価格です。"
+      : `Prices are in US dollars. The listed price is the full amount charged each billing period; Japan consumption tax is not added on top at checkout. ${SOLE_PROP_TAX_MIDDLE} The price that applies is the one shown on the Billing page when you pay.`;
+  }
+  return locale === "ja"
+    ? `表示価格は米ドルです。各請求期間に請求する額は、表示された全額です。${facts.taxSentenceJa} 適用される価格は、支払う時に Billing の頁に出ている価格です。`
+    : `Prices are in US dollars. The listed price is the full amount charged each billing period. ${facts.taxSentenceEn} The price that applies is the one shown on the Billing page when you pay.`;
 }
 
 /** Tax paragraph in Terms section 16. */
 export function operatorTermsTaxParagraph(override?: OperatorLegalContext): string {
   const { registered, facts } = resolveContext(override);
   assertOperatorRegistrationComplete(override);
-  const middle = taxMiddleTerms(registered, facts);
-  return `Prices on Billing are quoted in US dollars. The amount charged at checkout is the full price; Japan consumption tax is not added on top. ${middle}`;
+  if (!registered) {
+    return `Prices on Billing are quoted in US dollars. The amount charged at checkout is the full price; Japan consumption tax is not added on top. ${SOLE_PROP_TAX_TERMS_MIDDLE}`;
+  }
+  return `Prices on Billing are quoted in US dollars. The amount charged at checkout is the full price. ${facts.taxSentenceEn}`;
 }
 
 /** Tax sentences on the Pricing page. */
@@ -160,15 +166,36 @@ export function operatorPricingTaxSentences(override?: OperatorLegalContext): {
 } {
   const { registered, facts } = resolveContext(override);
   assertOperatorRegistrationComplete(override);
-  const middle = taxMiddlePricing(registered, facts);
   if (!registered) {
     return {
-      beforeQualified: `Paid plans bill through Stripe in US dollars after an API key exists. The price shown on Billing when checkout completes is the full charge. Japan consumption tax is not added on checkout. ${middle}`,
+      beforeQualified: `Paid plans bill through Stripe in US dollars after an API key exists. The price shown on Billing when checkout completes is the full charge. Japan consumption tax is not added on checkout. ${SOLE_PROP_TAX_PRICING_MIDDLE}`,
       qualifiedInvoices: " Qualified invoices cannot be issued.",
     };
   }
   return {
-    beforeQualified: `Paid plans bill through Stripe in US dollars after an API key exists. The price shown on Billing when checkout completes is the full charge. Japan consumption tax is not added on checkout. ${middle}`,
+    beforeQualified: `Paid plans bill through Stripe in US dollars after an API key exists. The price shown on Billing when checkout completes is the full charge. ${facts.taxSentenceEn}`,
     qualifiedInvoices: "",
   };
+}
+
+export function operatorNoticeRevision(override?: OperatorLegalContext): string {
+  const { registered, facts } = resolveContext(override);
+  assertOperatorRegistrationComplete(override);
+  if (!registered) return LEGAL_NOTICE_DISPLAY;
+  return facts.registeredOn!;
+}
+
+export function operatorTermsRevision(override?: OperatorLegalContext): string {
+  const { registered, facts } = resolveContext(override);
+  assertOperatorRegistrationComplete(override);
+  if (!registered) return LEGAL_TERMS_PRIVACY_DISPLAY;
+  return facts.registeredOn!;
+}
+
+/** Migration sentence for legal notice and terms when registered; null before registration. */
+export function operatorTransitionSentence(override?: OperatorLegalContext): string | null {
+  const { registered, facts } = resolveContext(override);
+  assertOperatorRegistrationComplete(override);
+  if (!registered) return null;
+  return `Until ${facts.registeredOn}, vet402 was operated by ${OPERATOR_FORMER_NAME_EN}, a sole proprietorship in Japan. vet402 is operated by ${OPERATOR_LEGAL_NAME_EN}（${OPERATOR_LEGAL_NAME_JA}）.`;
 }

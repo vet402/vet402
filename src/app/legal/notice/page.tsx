@@ -24,12 +24,12 @@ import { prepaidConfigured } from "@/lib/billing/plans";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { CREDENTIALS } from "@/lib/about/credentials";
-import { LEGAL_NOTICE_DISPLAY } from "@/lib/legal/document-dates";
 import { keylessDailyEnabled } from "@/lib/keyless-daily/config";
 import { paidCheckRails } from "@/lib/paid-check/config";
 import {
   assertOperatorRegistrationComplete,
   operatorHowOperatedIntro,
+  operatorNoticeRevision,
   type OperatorLegalContext,
 } from "@/lib/operator-legal-copy";
 import { CommercialTransactionsDisclosure } from "@/components/legal/CommercialTransactionsDisclosure";
@@ -83,19 +83,19 @@ export async function LegalNoticePageContent(operatorCtx?: OperatorLegalContext)
             <span>Instrument: legal notice</span>
             <span>
               {/* この頁のシアン1点。改訂日という事実。 */}
-              Revision: <span className="text-signal">{LEGAL_NOTICE_DISPLAY}</span>
+              Revision: <span className="text-signal">{operatorNoticeRevision(operatorCtx)}</span>
             </span>
           </div>
           <div className="doc-head-col">
             <span>vet402</span>
             <span>x402 Economy</span>
-            <span>{LEGAL_NOTICE_DISPLAY}</span>
+            <span>{operatorNoticeRevision(operatorCtx)}</span>
           </div>
         </div>
         <div>
           <h1 className="doc-title mt-8">Legal Notice</h1>
           <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-          <p className="doc-note mt-3 text-center">Last updated: {LEGAL_NOTICE_DISPLAY}</p>
+          <p className="doc-note mt-3 text-center">Last updated: {operatorNoticeRevision(operatorCtx)}</p>
         </div>
 
         <section className="space-y-2">

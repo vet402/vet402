@@ -37,6 +37,14 @@ const PINNED: { file: string; includes: string }[] = [
     includes: "consumption-tax-exempt sole proprietorship",
   },
   {
+    file: "src/lib/operator-legal-copy.ts",
+    includes: "（日本における個人事業の屋号）",
+  },
+  {
+    file: "src/lib/operator-legal-copy.ts",
+    includes: "日本の個人事業である",
+  },
+  {
     file: "src/app/legal/terms/page.tsx",
     includes: "operatorTermsTaxParagraph",
   },

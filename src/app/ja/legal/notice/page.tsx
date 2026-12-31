@@ -6,12 +6,12 @@ import { OPERATOR_IS_REGISTERED } from "@/lib/operator";
 import {
   assertOperatorRegistrationComplete,
   operatorHowOperatedIntro,
+  operatorNoticeRevision,
   type OperatorLegalContext,
 } from "@/lib/operator-legal-copy";
 import { prepaidConfigured } from "@/lib/billing/plans";
 import { keylessDailyEnabled } from "@/lib/keyless-daily/config";
 import { paidCheckRails } from "@/lib/paid-check/config";
-import { LEGAL_NOTICE_DISPLAY } from "@/lib/legal/document-dates";
 import { pageMetadata, breadcrumbJsonLd } from "@/lib/seo";
 import { safeJsonLd } from "@/lib/util/json-ld";
 import { CommercialTransactionsDisclosure } from "@/components/legal/CommercialTransactionsDisclosure";
@@ -33,7 +33,8 @@ export function jaLegalNoticeMetadata(registered = OPERATOR_IS_REGISTERED): Meta
 
 export function generateMetadata(): Metadata {
   const meta = jaLegalNoticeMetadata();
-  return meta ?? { title: "Not found" };
+  if (!meta) notFound();
+  return meta;
 }
 
 export async function JaLegalNoticePageContent(operatorCtx?: OperatorLegalContext) {
@@ -69,13 +70,13 @@ export async function JaLegalNoticePageContent(operatorCtx?: OperatorLegalContex
           </p>
           <h1 className="doc-title mt-4">特定商取引法に基づく表記</h1>
           <div className="rule-double mx-auto mt-6 w-full max-w-[34ch]" />
-          <p className="doc-note mt-3 text-center">最終更新: {LEGAL_NOTICE_DISPLAY}</p>
+          <p className="doc-note mt-3 text-center">最終更新: {operatorNoticeRevision(operatorCtx)}</p>
         </div>
 
         <section className="space-y-2">
           <h2 className="sec-head">運営について</h2>
           <p>
-            {operatorHowOperatedIntro(operatorCtx)}{" "}
+            {operatorHowOperatedIntro(operatorCtx, "ja")}{" "}
             有料プランをダッシュボードから購入できるため、以下の表示は有料プランに適用されます。
           </p>
         </section>
@@ -88,6 +89,7 @@ export async function JaLegalNoticePageContent(operatorCtx?: OperatorLegalContex
           baseOverage={baseOverage}
           solanaOverage={solanaOverage}
           rails={rails}
+          showSectionHeading={false}
         />
       </article>
     </main>
@@ -98,15 +100,3 @@ export default async function JaLegalNoticePage() {
   if (!OPERATOR_IS_REGISTERED) notFound();
   return JaLegalNoticePageContent();
 }
-
-/** Test helper: sample facts for registered-state assertions without editing production constants. */
-export const SAMPLE_REGISTERED_OPERATOR_CTX: OperatorLegalContext = {
-  registered: true,
-  facts: {
-    registeredOn: "2026-12-31",
-    representative: null,
-    address: null,
-    phone: null,
-    taxSentence: "Consumption tax is included in the displayed US dollar prices.",
-  },
-};
