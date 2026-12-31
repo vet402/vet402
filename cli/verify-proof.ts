@@ -72,6 +72,49 @@ const ML_DSA_ALG = "ML-DSA-65";
  * 2026-11-23〜12-07 の台帳の刻印はすべてこの財布から出ている（2026-12-08 に Base で読んで確認）。
  */
 export const ANCHOR_SIGNER = "0xd9dEe7E9382a73b365845CC8A989DF26b2386354";
+
+export type AnchorSignerRow = {
+  readonly address: string;
+  readonly firstDay: string | null;
+  readonly lastDay: string | null;
+  readonly fromNonce: number;
+  readonly fromBlock: number | null;
+};
+
+const ANCHOR_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function anchorDayAfter(day: string): string {
+  return new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
+export function validateAnchorSigners(list: readonly AnchorSignerRow[]): void {
+  if (list.length === 0) throw new Error("anchor signer list is empty");
+  for (let i = 0; i < list.length; i += 1) {
+    const row = list[i]!;
+    if (row.firstDay !== null && row.lastDay !== null && row.firstDay > row.lastDay) throw new Error(`anchor signer ${i} firstDay is after lastDay`);
+    if (i > 0) {
+      const prev = list[i - 1]!;
+      if (prev.lastDay === null) throw new Error(`anchor signer ${i - 1} lastDay must be set when another signer follows`);
+      if (row.firstDay === null) throw new Error(`anchor signer ${i} firstDay is required after a bounded signer`);
+      if (row.firstDay !== anchorDayAfter(prev.lastDay)) throw new Error(`gap or overlap between anchor signers ${i - 1} and ${i}`);
+    }
+    if (i < list.length - 1 && row.lastDay === null) throw new Error(`anchor signer ${i} lastDay must be set before the last row`);
+    if (i === list.length - 1 && row.lastDay !== null) throw new Error("the last anchor signer lastDay must be null");
+  }
+}
+
+/** null は端が無い。 */
+const ownsAnchorDay = (day: string, row: AnchorSignerRow): boolean =>
+  (row.firstDay === null || day >= row.firstDay) && (row.lastDay === null || day <= row.lastDay);
+
+export function anchorSignerFor(day: string, list: readonly AnchorSignerRow[] = ANCHOR_SIGNERS): AnchorSignerRow {
+  validateAnchorSigners(list);
+  const row = list.find((r) => ownsAnchorDay(day, r));
+  if (list.length > 1 && !ANCHOR_DAY_RE.test(day)) throw new Error(`invalid day ${day}`);
+  if (row) return row;
+  throw new Error(`no anchor signer owns day ${day}`);
+}
+
 export const BASE_CHAIN_ID = "0x2105";
 /**
  * 刻む財布の全 tx を確かめ始める日と、その日の刻印の nonce・ブロック（2026-12-08 に Base で読んだ 12/07 の刻印
@@ -83,6 +126,18 @@ export const BASE_CHAIN_ID = "0x2105";
 export const NONCE_CHECK_FROM_DAY = "2026-12-07";
 export const NONCE_CHECK_FROM_NONCE = 117;
 export const NONCE_CHECK_FROM_BLOCK = 67_690_658;
+
+/** src/lib/commitments/anchor-signers.ts と同じ一覧（CLI は src を読まない）。 */
+export const ANCHOR_SIGNERS: readonly AnchorSignerRow[] = [
+  {
+    address: ANCHOR_SIGNER,
+    firstDay: null,
+    lastDay: null,
+    fromNonce: NONCE_CHECK_FROM_NONCE,
+    fromBlock: NONCE_CHECK_FROM_BLOCK,
+  },
+];
+
 /** 日の終わりからこれだけ経っても刻印が無ければ、ok を出さずに失敗にする（刻印は普段、封印の約 45 分後）。 */
 export const MAX_UNANCHORED_HOURS = 48;
 /**
@@ -519,9 +574,12 @@ export async function verifyBaseAnchor(input: {
   day: string;
   dayRoot: string;
   rpc: JsonRpc;
+  signers?: readonly AnchorSignerRow[];
 }): Promise<BaseAnchorResult> {
   const { txHash, day, dayRoot, rpc } = input;
+  const signers = input.signers ?? ANCHOR_SIGNERS;
   if (!txHash) return { status: "not_anchored", detail: `no anchoredTx for ${day} yet` };
+  const expectedSigner = anchorSignerFor(day, signers).address;
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) return { status: "mismatch", detail: `anchoredTx is not a tx hash: ${txHash}` };
   const chainId = String((await rpc("eth_chainId", [])) ?? "").toLowerCase();
   if (chainId !== BASE_CHAIN_ID) return { status: "mismatch", detail: `the RPC is on chain ${chainId}, not Base (${BASE_CHAIN_ID})` };
@@ -538,7 +596,7 @@ export async function verifyBaseAnchor(input: {
   if (!receipt) throw new RpcUnreadableError(`the RPC returned no receipt for ${txHash}`);
   if (receipt.status !== "0x1") return { status: "mismatch", detail: `tx ${txHash} did not succeed (status ${String(receipt.status)})` };
   const from = String(tx.from ?? "").toLowerCase();
-  if (from !== ANCHOR_SIGNER.toLowerCase()) return { status: "mismatch", detail: `from ${from} is not ${ANCHOR_SIGNER}` };
+  if (from !== expectedSigner.toLowerCase()) return { status: "mismatch", detail: `from ${from} is not ${expectedSigner}` };
   if (String(tx.to ?? "").toLowerCase() !== from) return { status: "mismatch", detail: `to ${String(tx.to)} is not the sender` };
   if (tx.value !== undefined && BigInt(tx.value) !== 0n) return { status: "mismatch", detail: `value ${tx.value} is not 0` };
   const parsed = parseAnchorCalldata(String(tx.input ?? ""));
@@ -552,7 +610,7 @@ export async function verifyBaseAnchor(input: {
   }
   return {
     status: "on_chain",
-    detail: `tx ${txHash} from ${ANCHOR_SIGNER} carries ${day}:${dayRoot}${anchoredAtMs ? ` (block time ${new Date(anchoredAtMs).toISOString()})` : ""}`,
+    detail: `tx ${txHash} from ${expectedSigner} carries ${day}:${dayRoot}${anchoredAtMs ? ` (block time ${new Date(anchoredAtMs).toISOString()})` : ""}`,
     commitments: parsed.commitments,
     anchoredAtMs,
     nonce: typeof tx.nonce === "string" ? Number(BigInt(tx.nonce)) : null,
@@ -646,13 +704,13 @@ type SignerTx = { hash: string; nonce: number; block: number; succeeded: boolean
 
 const hexNum = (v: unknown): number => Number(BigInt(String(v)));
 const hexOfNum = (n: number) => `0x${n.toString(16)}`;
-const isSigner = (a: unknown) => String(a ?? "").toLowerCase() === ANCHOR_SIGNER.toLowerCase();
+const isSignerAddr = (a: unknown, signer: string) => String(a ?? "").toLowerCase() === signer.toLowerCase();
 
-function signerTxOf(tx: RawTx, receipt: { status?: string } | null): SignerTx | null {
-  if (!tx.hash || typeof tx.nonce !== "string" || !tx.blockNumber || !isSigner(tx.from)) return null;
+function signerTxOf(tx: RawTx, receipt: { status?: string } | null, signer: string): SignerTx | null {
+  if (!tx.hash || typeof tx.nonce !== "string" || !tx.blockNumber || !isSignerAddr(tx.from, signer)) return null;
   // 受領（receipt）が null の取引を失敗として扱うと、成功した 2 本目を「隙間」に見せられる。読めなければ止める。
-  if (!receipt) throw new RpcUnreadableError(`the RPC returned no receipt for ${tx.hash} (nonce ${hexNum(tx.nonce)} of ${ANCHOR_SIGNER})`);
-  const shaped = isSigner(tx.to) && (tx.value === undefined || BigInt(tx.value) === 0n);
+  if (!receipt) throw new RpcUnreadableError(`the RPC returned no receipt for ${tx.hash} (nonce ${hexNum(tx.nonce)} of ${signer})`);
+  const shaped = isSignerAddr(tx.to, signer) && (tx.value === undefined || BigInt(tx.value) === 0n);
   const parsed = shaped ? parseAnchorCalldata(String(tx.input ?? "")) : null;
   return {
     hash: tx.hash.toLowerCase(),
@@ -668,6 +726,23 @@ export type HistoryResult = { status: "pass" | "mismatch" | "pending" | "error";
 
 /** 一覧に載っていない末尾の刻印を待つ長さ（その刻印のブロック時刻から）。一覧は CDN に最大 3 時間残る。過ぎれば失敗。 */
 export const PENDING_LISTING_HOURS = 4;
+
+/** 財布ごとの結果を 1 つにする。悪い方を取る（mismatch・error・pending・pass の順）。start は確かめている日を受け持つ財布の始まり。 */
+function mergeSignerHistoryResults(results: readonly HistoryResult[], owner: number): HistoryResult {
+  const pick = (status: HistoryResult["status"]) => results.find((r) => r.status === status);
+  const mismatch = pick("mismatch");
+  if (mismatch) return mismatch;
+  const error = pick("error");
+  if (error) return error;
+  const pending = pick("pending");
+  if (pending) return pending;
+  if (results.length === 1) return results[0]!;
+  const detail = results
+    .map((r) => r.detail)
+    .filter((d) => d.length > 0)
+    .join("; ");
+  return { status: "pass", detail, start: results[owner]?.start };
+}
 
 /**
  * 照合の始まる nonce（fromNonce と、一覧の fromDay の刻印の nonce の小さい方。fromNonce は固定の 117 で、後ろへはずらせない）から、
@@ -694,17 +769,30 @@ export async function checkSignerHistory(input: {
   /** 確かめている日と、日のバイト列から作り直した root。Base にその日の刻印が別の root であれば、一覧に関わらず mismatch。 */
   day?: string;
   dayRoot?: string;
+  signers?: readonly AnchorSignerRow[];
 }): Promise<HistoryResult> {
   try {
-    return await checkSignerHistoryInner(input);
+    const signers = input.signers ?? ANCHOR_SIGNERS;
+    validateAnchorSigners(signers);
+    const results: HistoryResult[] = [];
+    for (let i = 0; i < signers.length; i += 1) {
+      results.push(await checkSignerHistoryForWallet(input, signers[i]!, i, signers));
+    }
+    return mergeSignerHistoryResults(results, input.day === undefined ? 0 : signers.indexOf(anchorSignerFor(input.day, signers)));
   } catch (e) {
     if (e instanceof RpcUnreadableError) return { status: "error", detail: e.message };
     throw e;
   }
 }
 
-async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHistory>[0]): Promise<HistoryResult> {
+async function checkSignerHistoryForWallet(
+  input: Parameters<typeof checkSignerHistory>[0],
+  signerRow: AnchorSignerRow,
+  signerIndex: number,
+  signers: readonly AnchorSignerRow[],
+): Promise<HistoryResult> {
   const { fromDay, batch } = input;
+  const signer = signerRow.address;
   const bad = (detail: string): HistoryResult => ({ status: "mismatch", detail });
   const listed = new Map<string, { tx: string; root: string }>();
   for (const a of input.anchors) {
@@ -714,16 +802,28 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
   }
   const lastListedDay = [...listed.keys()].sort().pop() ?? null;
   // 一覧が照合の始まる日まで届いていなければ照合できない（届かない一覧で落とすと、正直な vet402 でも全員が失敗する）。
-  const oldestRow = input.anchors.map((a) => a.day).sort()[0] ?? null;
-  const reachDay = fromDay < NONCE_CHECK_FROM_DAY ? fromDay : NONCE_CHECK_FROM_DAY;
-  if (oldestRow === null || oldestRow > reachDay) {
-    return { status: "error", detail: `vet402's /anchors list does not reach back to ${reachDay} (oldest row: ${oldestRow ?? "none"}); ask with from=${reachDay}` };
+  if (signerIndex === 0) {
+    const oldestRow = input.anchors.map((a) => a.day).sort()[0] ?? null;
+    const reachDay = fromDay < NONCE_CHECK_FROM_DAY ? fromDay : NONCE_CHECK_FROM_DAY;
+    if (oldestRow === null || oldestRow > reachDay) {
+      return { status: "error", detail: `vet402's /anchors list does not reach back to ${reachDay} (oldest row: ${oldestRow ?? "none"}); ask with from=${reachDay}` };
+    }
   }
 
   const [latestHex] = await batch([{ method: "eth_blockNumber", params: [] }]);
   const latest = hexNum(latestHex ?? "0x0");
-  const [endHex] = await batch([{ method: "eth_getTransactionCount", params: [ANCHOR_SIGNER, hexOfNum(latest)] }]);
+  const [endHex] = await batch([{ method: "eth_getTransactionCount", params: [signer, hexOfNum(latest)] }]);
   const end = hexNum(endHex ?? "0x0");
+
+  // 後の財布は、まだ何も送っていない日がある。前の財布（始まりが過去の固定の nonce）には許さない。
+  if (signerIndex > 0 && end <= signerRow.fromNonce) {
+    for (const [d] of listed) {
+      if (ownsAnchorDay(d, signerRow)) {
+        return bad(`the anchor vet402 lists for ${d} (${listed.get(d)!.tx}) but ${signer} has sent no transactions from nonce ${signerRow.fromNonce} yet`);
+      }
+    }
+    return { status: "pass", detail: "", start: signerRow.fromNonce };
+  }
 
   // 一覧の tx（fromDay から後の日）を手がかりに読む。どれも範囲の中の、その日の成功した刻印でなければならない。
   const known = new Map<number, SignerTx>();
@@ -734,22 +834,27 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
   ]));
   const listedTx = new Map<string, SignerTx>();
   hinted.forEach(([d, v], i) => {
+    const owner = anchorSignerFor(d, signers).address;
     const raw = hintRes[2 * i] as RawTx | null;
-    const t = raw ? signerTxOf({ ...raw, hash: v.tx }, hintRes[2 * i + 1] as { status?: string } | null) : null;
+    const t = raw ? signerTxOf({ ...raw, hash: v.tx }, hintRes[2 * i + 1] as { status?: string } | null, owner) : null;
     if (t) listedTx.set(d, t);
   });
   for (const [d, v] of hinted) {
+    if (!ownsAnchorDay(d, signerRow)) continue;
+    const owner = anchorSignerFor(d, signers).address;
     const t = listedTx.get(d);
-    if (!t || !t.succeeded || t.anchor?.day !== d) return bad(`the anchor vet402 lists for ${d} (${v.tx}) is not a successful anchor of ${d} from ${ANCHOR_SIGNER}`);
+    if (!t || !t.succeeded || t.anchor?.day !== d) return bad(`the anchor vet402 lists for ${d} (${v.tx}) is not a successful anchor of ${d} from ${owner}`);
   }
   // 始まりは固定の nonce と一覧の fromDay の刻印の小さい方。一覧が始まりを後ろへずらして 2 本目を範囲の外へ出せない。
   // 一覧の fromDay の刻印で始まりを前へ広げられるのは、fromDay が NONCE_CHECK_FROM_DAY より前のときだけ。
   // 直接呼ばれても固定の nonce より後ろへはずらせない（確認役 5 回目 N3）。
-  const floor = Math.min(input.fromNonce ?? NONCE_CHECK_FROM_NONCE, NONCE_CHECK_FROM_NONCE);
-  const listedStart = fromDay < NONCE_CHECK_FROM_DAY ? listedTx.get(fromDay)?.nonce ?? null : null;
+  const floor =
+    signerIndex === 0 ? Math.min(input.fromNonce ?? signerRow.fromNonce, NONCE_CHECK_FROM_NONCE) : signerRow.fromNonce;
+  const listedStart = signerIndex === 0 && fromDay < NONCE_CHECK_FROM_DAY ? listedTx.get(fromDay)?.nonce ?? null : null;
   const start = listedStart === null ? floor : Math.min(floor, listedStart);
   if (end <= start) return bad(`the signer's nonce now is ${end}, not past the starting anchor (nonce ${start})`);
   for (const [d, t] of listedTx) {
+    if (!ownsAnchorDay(d, signerRow)) continue;
     if (t.nonce < start || t.nonce >= end) return bad(`the anchor vet402 lists for ${d} has nonce ${t.nonce}, outside the checked range ${start}..${end - 1}`);
     known.set(t.nonce, t);
   }
@@ -761,10 +866,10 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
   if (missing.length > 0) {
     const knownSorted = [...known.values()].sort((x, y) => x.nonce - y.nonce);
     const bounds = new Map<number, { lo: number; hi: number }>();
-    const hint = input.fromBlockHint ?? null;
+    const hint = signerIndex === 0 ? input.fromBlockHint ?? signerRow.fromBlock : signerRow.fromBlock;
     let hintOk = false;
     if (hint !== null && hint > 0) {
-      const [c] = await batch([{ method: "eth_getTransactionCount", params: [ANCHOR_SIGNER, hexOfNum(hint - 1)] }]);
+      const [c] = await batch([{ method: "eth_getTransactionCount", params: [signer, hexOfNum(hint - 1)] }]);
       hintOk = hexNum(c ?? "0x0") <= start;
     }
     for (const k of missing) {
@@ -777,7 +882,7 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
       const open = [...bounds.entries()].filter(([, b]) => b.hi - b.lo > 1);
       if (open.length === 0) break;
       const mids = [...new Set(open.map(([, b]) => Math.floor((b.lo + b.hi) / 2)))].filter((m) => !counts.has(m));
-      const res = await batch(mids.map((m) => ({ method: "eth_getTransactionCount", params: [ANCHOR_SIGNER, hexOfNum(m)] })));
+      const res = await batch(mids.map((m) => ({ method: "eth_getTransactionCount", params: [signer, hexOfNum(m)] })));
       mids.forEach((m, i) => counts.set(m, hexNum(res[i] ?? "0x0")));
       for (const [k, b] of open) {
         const mid = Math.floor((b.lo + b.hi) / 2);
@@ -791,13 +896,20 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
     for (const k of missing) {
       const b = bounds.get(k)!.hi;
       const txs = (blockRes[blocks.indexOf(b)] as { transactions?: unknown[] } | null)?.transactions ?? [];
-      const t = txs.find((x): x is RawTx => typeof x === "object" && x !== null && isSigner((x as RawTx).from) && typeof (x as RawTx).nonce === "string" && hexNum((x as RawTx).nonce) === k);
-      if (!t || !t.hash) throw new Error(`nonce ${k} of ${ANCHOR_SIGNER} not found in block ${b}`);
+      const t = txs.find(
+        (x): x is RawTx =>
+          typeof x === "object" &&
+          x !== null &&
+          isSignerAddr((x as RawTx).from, signer) &&
+          typeof (x as RawTx).nonce === "string" &&
+          hexNum((x as RawTx).nonce) === k,
+      );
+      if (!t || !t.hash) throw new Error(`nonce ${k} of ${signer} not found in block ${b}`);
       found.push({ ...t, blockNumber: t.blockNumber ?? hexOfNum(b) });
     }
     const receipts = await batch(found.map((t) => ({ method: "eth_getTransactionReceipt", params: [t.hash] })));
     found.forEach((t, i) => {
-      const s = signerTxOf(t, receipts[i] as { status?: string } | null);
+      const s = signerTxOf(t, receipts[i] as { status?: string } | null, signer);
       if (s) known.set(s.nonce, s);
     });
   }
@@ -819,7 +931,7 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
       { method: "eth_getTransactionReceipt", params: [tx] },
     ]);
     if (raw && rc === null) throw new RpcUnreadableError(`the RPC returned no receipt for ${tx}`);
-    const o = raw ? signerTxOf({ ...(raw as RawTx), hash: tx }, rc as { status?: string } | null) : null;
+    const o = raw ? signerTxOf({ ...(raw as RawTx), hash: tx }, rc as { status?: string } | null, signer) : null;
     originals.set(day, o);
     return o;
   };
@@ -829,8 +941,11 @@ async function checkSignerHistoryInner(input: Parameters<typeof checkSignerHisto
   const pending: SignerTx[] = [];
   for (let k = start; k < end; k += 1) {
     const t = known.get(k);
-    if (!t) return bad(`nonce ${k} of ${ANCHOR_SIGNER} not readable on Base`);
+    if (!t) return bad(`nonce ${k} of ${signer} not readable on Base`);
     if (!t.anchor) return bad(`${describe(t)} (the anchor wallet sends only anchors)`);
+    if (!ownsAnchorDay(t.anchor.day, signerRow)) {
+      return bad(`${describe(t)}, but ${signer} does not anchor days outside its assigned range`);
+    }
     if (!t.succeeded) {
       failedCount += 1;
       continue;
