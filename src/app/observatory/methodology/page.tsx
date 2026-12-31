@@ -1695,18 +1695,18 @@ export default async function ObservatoryMethodologyPage() {
         {dailyRecordKeys.length > 0 ? (
           <>
             <h3 className="doc-p font-semibold" id="daily-record-signature">
-              Daily ledger record signature (ML-DSA-65)
+              Signature over a sealed day (ML-DSA-65)
             </h3>
             <p className="doc-p">
-              After a UTC day is sealed, vet402 may publish one ML-DSA-65 signature (FIPS 204) per
-              day over a canonical JSON message at{" "}
+              After a UTC day is sealed, vet402 signs that day once with ML-DSA-65 (FIPS 204) over a canonical JSON message at{" "}
               <code>/api/v1/observatory/anchors/signature?day=YYYY-MM-DD</code>. The message binds{" "}
               <code>day</code>, <code>root_hash</code>, <code>prev_root</code>, the receipt Merkle{" "}
               <code>merkle_root</code>, <code>leaf_count</code>, and whether that root appeared on the{" "}
               sealed bytes. Public keys live at{" "}
               <code>/.well-known/vet402-daily-record-keys.json</code> (not mixed into{" "}
-              <code>/.well-known/vet402-keys.json</code>). For the UTC day still in progress, only the
-              Ed25519 signatures on purchase receipts apply until the next day is sealed at 10:30 UTC.
+              <code>/.well-known/vet402-keys.json</code>). vet402 seals a UTC
+              day at 10:30 UTC on the next day. Until then, a receipt of that day carries its Ed25519
+              signature alone.
               To check one receipt, fetch its proof, rebuild the day root from{" "}
               <code>/api/v1/observatory/anchors/day</code>, and verify the ML-DSA signature with{" "}
               <code>npx tsx cli/verify-proof.ts</code> and <code>--daily-key-file</code> (Node 24.7 or

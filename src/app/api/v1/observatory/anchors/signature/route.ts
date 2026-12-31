@@ -4,7 +4,7 @@ import { getClientIp } from "@/lib/api/client-ip";
 import { consumeIpRateLimit, ipRateLimitHeaders, sharedCacheRateLimitHeaders } from "@/lib/api/ip-rate-limit";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 import { getDb } from "@/lib/db/client";
-import { dailyRecordKeyCoversDay, getDailyRecordPublicKeys, readDailyRecordSignature } from "@/lib/signing/daily-record";
+import { readDailyRecordSignature } from "@/lib/signing/daily-record";
 import { signedJson } from "@/lib/signing/response-signature";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 
@@ -41,8 +41,6 @@ export async function GET(request: NextRequest) {
     if (row === null || row === "missing_table") {
       return signedJson(request, { error: "not_signed", day }, { status: 404, headers: { ...perCaller, "Cache-Control": "no-store" } });
     }
-    const pubKeys = getDailyRecordPublicKeys().filter((k) => k.kid === row.kid && dailyRecordKeyCoversDay(k, day));
-    const publicKeyUrl = pubKeys.length > 0 ? `${SITE}/.well-known/vet402-daily-record-keys.json` : `${SITE}/.well-known/vet402-daily-record-keys.json`;
     return signedJson(
       request,
       {
@@ -52,7 +50,7 @@ export async function GET(request: NextRequest) {
         kid: row.kid,
         signature: row.signature,
         signed_at: row.signed_at,
-        public_key_url: publicKeyUrl,
+        public_key_url: `${SITE}/.well-known/vet402-daily-record-keys.json`,
       },
       {
         status: 200,

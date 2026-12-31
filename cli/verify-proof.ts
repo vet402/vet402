@@ -249,6 +249,8 @@ export function verifyDailyRecordChecks(input: {
   head: DayHead | null;
   bundle: ProofBundle;
   receiptLineCount: number;
+  /** 封印したバイト列にある merkle-root の行の数（vet402 の答えの merkle_root_in_payload を信じない） */
+  rootLineCount: number;
   rebuiltMerkle: string | null;
 }): Check[] {
   const checks: Check[] = [];
@@ -256,10 +258,6 @@ export function verifyDailyRecordChecks(input: {
   if (input.dailyKeys.length === 0) return checks;
   if (!input.daily) {
     add("daily_record_signature", false, "no daily signature response to check");
-    return checks;
-  }
-  if (!nodeSupportsMldsa65()) {
-    add("daily_record_signature", false, "this Node cannot verify ML-DSA-65 (need 24.7 or newer)");
     return checks;
   }
   const key = input.dailyKeys.find((k) => k.kid === input.daily!.kid) ?? null;
@@ -279,7 +277,7 @@ export function verifyDailyRecordChecks(input: {
     parsed = null;
   }
   const head = input.head;
-  const merkleInPayload = input.bundle.merkle_root_in_payload !== false;
+  const merkleInPayload = input.rootLineCount > 0;
   const expectedMerkle = input.rebuiltMerkle;
   const expectedLeaf = input.receiptLineCount;
   const messageOk =
@@ -289,7 +287,7 @@ export function verifyDailyRecordChecks(input: {
     head !== null &&
     head.day === input.bundle.day &&
     parsed.root_hash === head.rootHash &&
-    (parsed.prev_root === head.prevRoot || (parsed.prev_root === null && head.prevRoot === null)) &&
+    parsed.prev_root === head.prevRoot &&
     parsed.merkle_root === expectedMerkle &&
     parsed.leaf_count === expectedLeaf &&
     parsed.merkle_root_in_payload === merkleInPayload;
@@ -341,6 +339,8 @@ export function verifyProofBundle(input: {
   pinnedKeys?: readonly PinnedKey[];
   /** 手元に保存した受領証の写し（本文か receipt_sha256）。あれば一致を必須にする。 */
   heldReceipt?: HeldReceipt | null;
+  /** 日次の署名の公開鍵。あれば、merkle-root の行が無い日も日次の署名で確かめる。 */
+  dailyKeys?: readonly DailyRecordPinnedKey[];
 }): { ok: boolean; checks: Check[]; dayRoot: string; heldChecked: boolean } {
   const { bundle, dayPayload, head } = input;
   const pinned = input.pinnedKeys ?? PINNED_SIGNING_KEYS;
@@ -424,15 +424,16 @@ export function verifyProofBundle(input: {
     }
   }
   const proofDay = proofFromDay();
-  const dailyCovered = typeof bundle.daily_signature_url === "string" && bundle.daily_signature_url.length > 0;
+  // 行の無い日は、日次の署名を手元の鍵で確かめられる時だけ扱う（vet402 が「署名がある」と言うだけでは足りない）。
+  const dailyCovered = (input.dailyKeys?.length ?? 0) > 0 && nodeSupportsMldsa65();
   add(
     "covered_day",
     bundle.day >= proofDay || dailyCovered,
     bundle.day >= proofDay || dailyCovered
       ? dailyCovered && bundle.day < proofDay
-        ? `${bundle.day} is before ${proofDay} but carries a daily ML-DSA signature`
+        ? `${bundle.day} is before ${proofDay}, so the daily ML-DSA signature below has to pass`
         : `${bundle.day} is on or after ${proofDay}`
-      : `vet402 serves no proofs for days before ${proofDay}`,
+      : `${bundle.day} is before ${proofDay}: pass --daily-key-file on Node 24.7 or newer to check it by the daily signature`,
   );
   add("signature", sigOk, key ? `checked with pinned kid ${key.kid}` : "no pinned key to check with");
 
@@ -444,7 +445,7 @@ export function verifyProofBundle(input: {
   const receiptLines = lines.filter((l) => l.startsWith(RECEIPT_LINE)).map((l) => l.slice(RECEIPT_LINE.length));
   const rootLines = lines.filter((l) => l.startsWith(ROOT_LINE));
   const ownLine = recomputed !== "" && receiptLines.filter((r) => r === recomputed).length === 1;
-  const merkleInPayload = bundle.merkle_root_in_payload !== false;
+  const merkleInPayload = bundle.day >= proofDay || bundle.merkle_root_in_payload !== false;
   const rootLineOk = merkleInPayload
     ? rootLines.length === 1 && lines[lines.length - 1] === ROOT_LINE + bundle.merkle_root
     : rootLines.length === 0;
@@ -1016,9 +1017,11 @@ export async function verifyAll(input: {
   const r = verifyProofBundle(input);
   for (const c of r.checks) lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
   let bundleOk = r.ok;
-  if (input.dailyKeys && input.dailyKeys.length > 0) {
-    const receiptLines = input.dayPayload
-      .split("\n")
+  if (input.dailyKeys && input.dailyKeys.length > 0 && !nodeSupportsMldsa65()) {
+    lines.push("SKIP daily_record_signature this Node cannot check ML-DSA-65 (24.7 or newer can)");
+  } else if (input.dailyKeys && input.dailyKeys.length > 0) {
+    const payloadLines = input.dayPayload.split("\n");
+    const receiptLines = payloadLines
       .filter((l) => l.startsWith(RECEIPT_LINE))
       .map((l) => l.slice(RECEIPT_LINE.length));
     const rebuilt = receiptLines.every((h) => HEX64.test(h)) ? merkleRootOf(receiptLines) : null;
@@ -1027,7 +1030,8 @@ export async function verifyAll(input: {
       dailyKeys: input.dailyKeys,
       head: input.head,
       bundle: input.bundle,
-      receiptLineCount: typeof input.bundle.leaf_count === "number" ? input.bundle.leaf_count : receiptLines.length,
+      receiptLineCount: receiptLines.length,
+      rootLineCount: payloadLines.filter((l) => l.startsWith(ROOT_LINE)).length,
       rebuiltMerkle: rebuilt,
     });
     for (const c of dailyChecks) lines.push(`${c.pass ? "PASS" : "FAIL"} ${c.name} ${c.detail}`);
@@ -1172,11 +1176,11 @@ export async function run(
   const dailyKeys = opts.dailyKeys ?? PINNED_DAILY_RECORD_KEYS;
   let dailySignature: DailySignatureDoc | null = null;
   if (dailyKeys.length > 0) {
-    const sigUrl =
-      (typeof bundle.daily_signature_url === "string" && bundle.daily_signature_url) ||
-      `${base}/api/v1/observatory/anchors/signature?day=${encodeURIComponent(bundle.day)}`;
+    // 答えの daily_signature_url は開かない（行き先を vet402 の答えに決めさせない）。
+    const sigUrl = `${base}/api/v1/observatory/anchors/signature?day=${encodeURIComponent(bundle.day)}`;
     const sigRes = await fetch(sigUrl);
     if (sigRes.ok) dailySignature = (await sigRes.json()) as DailySignatureDoc;
+    else if (sigRes.status !== 404) throw new Error(`HTTP ${sigRes.status} from ${sigUrl}`);
   }
   const out = await verifyAll({
     purchaseId,
@@ -1221,6 +1225,10 @@ if (process.argv[1] && /verify-proof\.ts$/.test(process.argv[1])) {
     heldReceipt = { body: receiptFile ? loadHeldReceiptBody(receiptFile) : null, receiptSha256: receiptSha ? receiptSha.toLowerCase() : null };
   }
   if (keyFile) console.log(`INFO signing keys pinned from ${keyFile} (not from vet402)`);
+  if (dailyKeyFile && !nodeSupportsMldsa65()) {
+    console.error("--daily-key-file needs Node 24.7 or newer: this Node cannot check ML-DSA-65");
+    process.exit(1);
+  }
   if (dailyKeyFile) console.log(`INFO daily record keys pinned from ${dailyKeyFile} (not from vet402)`);
   run(id, arg("base") ?? "https://vet402.com", {
     rpcBatch: fetchJsonRpcBatch(arg("rpc") ?? DEFAULT_BASE_RPC),

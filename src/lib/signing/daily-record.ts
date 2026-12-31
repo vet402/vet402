@@ -78,10 +78,6 @@ export function loadDailyRecordSigningKey(): LoadedDailyKey | null {
   if (cachedKey !== undefined) return cachedKey;
   const b64 = process.env.VET402_DAILY_RECORD_MLDSA_KEY?.trim();
   if (!b64) {
-    if (!warnedMissingKey) {
-      logServerWarnSafe("daily_record_signing", new Error("VET402_DAILY_RECORD_MLDSA_KEY is not configured"));
-      warnedMissingKey = true;
-    }
     cachedKey = null;
     return null;
   }
@@ -124,7 +120,7 @@ export type MerkleFieldsResult =
   | { ok: false; reason: "merkle_line_mismatch" };
 
 /** 封印バイト列の purchase-receipt 行から木を作り、merkle-root 行があれば一致を要求する。 */
-export function merkleFieldsFromSealedPayload(day: string, sealedPayload: string): MerkleFieldsResult {
+export function merkleFieldsFromSealedPayload(sealedPayload: string): MerkleFieldsResult {
   const { receiptSha256s, merkleRoot } = readMerkleLinesFromPayload(sealedPayload);
   if (receiptSha256s.length === 0) {
     return { ok: true, merkle_root: null, leaf_count: 0, merkle_root_in_payload: false };
@@ -134,7 +130,6 @@ export function merkleFieldsFromSealedPayload(day: string, sealedPayload: string
     if (tree.root !== merkleRoot) return { ok: false, reason: "merkle_line_mismatch" };
     return { ok: true, merkle_root: merkleRoot, leaf_count: receiptSha256s.length, merkle_root_in_payload: true };
   }
-  void day;
   return {
     ok: true,
     merkle_root: tree.root,
@@ -208,20 +203,11 @@ export function prepareDailyRecordMessage(row: {
   const day = String(row.day);
   if (!DAY_RE.test(day)) return { ok: false, reason: "invalid_day" };
   if (!SHA256_HEX.test(row.root_hash)) return { ok: false, reason: "invalid_root_hash" };
-  if (row.sealed_payload === null || row.sealed_payload === "") {
-    const message = buildDailyRecordMessage({
-      day,
-      root_hash: row.root_hash,
-      prev_root: row.prev_root,
-      merkle_root: null,
-      leaf_count: 0,
-      merkle_root_in_payload: false,
-    });
-    return { ok: true, message, merkle_root: null, leaf_count: 0, merkle_root_in_payload: false };
-  }
+  // 封印したバイト列を持っていない日は、領収書が何枚あったかを言えない。0 枚と署名しない。
+  if (row.sealed_payload === null) return { ok: false, reason: "no_sealed_payload" };
   const recomputed = rootHashOfSealedPayload(row.prev_root, row.sealed_payload);
   if (recomputed !== row.root_hash) return { ok: false, reason: "sealed_payload_root_mismatch" };
-  const merkle = merkleFieldsFromSealedPayload(day, row.sealed_payload);
+  const merkle = merkleFieldsFromSealedPayload(row.sealed_payload);
   if (!merkle.ok) return { ok: false, reason: merkle.reason };
   const message = buildDailyRecordMessage({
     day,
@@ -295,7 +281,13 @@ export type SignMissingDailyRecordsResult = { signed: string[]; skipped: string[
 
 export async function signMissingDailyRecords(db: Exec, limit = 50): Promise<SignMissingDailyRecordsResult> {
   const key = loadDailyRecordSigningKey();
-  if (!key) return { signed: [], skipped: [], unsigned: [] };
+  if (!key) {
+    if (!process.env.VET402_DAILY_RECORD_MLDSA_KEY?.trim() && !warnedMissingKey) {
+      logServerWarnSafe("daily_record_signing", new Error("VET402_DAILY_RECORD_MLDSA_KEY is not configured"));
+      warnedMissingKey = true;
+    }
+    return { signed: [], skipped: [], unsigned: [] };
+  }
   let rows: { day: string; root_hash: string; prev_root: string | null; sealed_payload: string | null }[];
   try {
     rows = rowsOf(
@@ -319,10 +311,22 @@ export async function signMissingDailyRecords(db: Exec, limit = 50): Promise<Sig
   const skipped: string[] = [];
   const unsigned: { day: string; reason: string }[] = [];
   for (const row of rows) {
-    const r = await signOneDailyRecord(db, row, key);
+    let r: SignOneDailyRecordResult;
+    try {
+      r = await signOneDailyRecord(db, row, key);
+    } catch (error) {
+      logServerWarnSafe("daily_record_signing", error);
+      r = { status: "unsigned", reason: "write_failed" };
+    }
     if (r.status === "signed") signed.push(r.day);
     else if (r.status === "skipped") skipped.push(`${row.day}:${r.reason}`);
     else unsigned.push({ day: row.day, reason: r.reason });
+  }
+  if (unsigned.length > 0) {
+    logServerWarnSafe(
+      "daily_record_signing",
+      new Error(`no daily signature for ${unsigned.map((u) => `${u.day} (${u.reason})`).join(", ")}`),
+    );
   }
   return { signed, skipped, unsigned };
 }
@@ -367,7 +371,7 @@ export async function readDailyRecordSignature(db: Exec, day: string): Promise<D
   try {
     const rows = rowsOf<DailyRecordSignatureRow>(
       await db.execute(sql`
-        SELECT day, alg, kid, message, signature, signed_at::text AS signed_at
+        SELECT day, alg, kid, message, signature, signed_at
         FROM daily_record_signatures WHERE day = ${day}
         ORDER BY signed_at ASC
         LIMIT 1
@@ -381,7 +385,7 @@ export async function readDailyRecordSignature(db: Exec, day: string): Promise<D
       kid: String(r.kid),
       message: String(r.message),
       signature: String(r.signature),
-      signed_at: String(r.signed_at),
+      signed_at: new Date(r.signed_at).toISOString(),
     };
   } catch (error) {
     if (isMissingSchemaError(error)) return "missing_table";

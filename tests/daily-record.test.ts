@@ -86,8 +86,7 @@ test("JCS message: receipts, no receipts, no sealed payload, merkle line mismatc
     prev_root: prev,
     sealed_payload: null,
   });
-  assert.equal(noPayload.ok, true);
-  assert.equal(parseDailyRecordMessage(noPayload.ok ? noPayload.message : "")?.leaf_count, 0);
+  assert.deepEqual(noPayload, { ok: false, reason: "no_sealed_payload" });
 
   const badLine =
     `{"v":1}\n` + rs.map((r) => `purchase-receipt:v1:${r}`).join("\n") + "\n" + merkleRootLine(shaHex("wrong"));
@@ -156,6 +155,7 @@ test("signature verifies and one-byte changes fail", { skip: !mldsa65SupportedIn
     head: { day: "2026-12-10", rootHash: shaHex("r"), prevRoot: null },
     bundle: { purchase_id: "p", day: "2026-12-10", receipt: { receipt: {}, receipt_sha256: shaHex("x"), signature: { alg: "ed25519", kid: "k", value: "v" } }, proof: [], merkle_root: shaHex("m"), leaf_count: 0, merkle_root_in_payload: false },
     receiptLineCount: 0,
+    rootLineCount: 0,
     rebuiltMerkle: null,
   });
   assert.ok(checks.every((c) => c.pass));
@@ -171,7 +171,7 @@ test("signature verifies and one-byte changes fail", { skip: !mldsa65SupportedIn
   assert.equal(cliMsg, message);
   assert.deepEqual(PINNED_DAILY_RECORD_KEYS, []);
   assert.ok(kidFromMldsaPublicKey(publicKey) === pinned.kid);
-  const fields = merkleFieldsFromSealedPayload("2026-12-09", `{"v":1}\npurchase-receipt:v1:${shas(1)[0]}`);
+  const fields = merkleFieldsFromSealedPayload(`{"v":1}\npurchase-receipt:v1:${shas(1)[0]}`);
   assert.equal(fields.ok, true);
   assert.equal(fields.ok && fields.merkle_root_in_payload, false);
 });
