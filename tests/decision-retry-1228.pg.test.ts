@@ -59,6 +59,22 @@ if (!TEST_DB) {
     assert.equal(await usage(), expected, label);
   };
 
+  /** 枠を数える試験は新しい鍵で行う。前の試験の答えの後に戻る枠が混ざらず、0 から数えられる。 */
+  const withFreshKey = async (run: () => Promise<void>) => {
+    const { db, sql } = await ctx();
+    const { createApiKey } = await import("@/lib/db/api-keys");
+    const shared = key;
+    key = await createApiKey({ name: "retry-1228-usage" });
+    try {
+      assert.equal(await usage(), 0);
+      await run();
+    } finally {
+      await db.execute(sql`DELETE FROM owner_usage WHERE user_id = ${key.id}`);
+      await db.execute(sql`DELETE FROM api_keys WHERE id = ${key.id}::uuid`);
+      key = shared;
+    }
+  };
+
   before(async () => {
     globalThis.fetch = async (_url, init) =>
       Response.json(
@@ -133,10 +149,9 @@ if (!TEST_DB) {
     assert.equal(next.body.recommendation, "BLOCK");
   });
 
-  test("名簿を読めない再送は保存した答えを返さず 503", async () => {
-    const before = await usage();
+  test("名簿を読めない再送は保存した答えを返さず 503", () => withFreshKey(async () => {
     await ask("role=payer", "unreadable-1228");
-    await usageBecomes(before + 1, "最初の答え");
+    await usageBecomes(1, "最初の答え");
     const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
     const original = ManualListLookupSession.prototype.ensurePolicies;
     ManualListLookupSession.prototype.ensurePolicies = async () => {
@@ -146,18 +161,18 @@ if (!TEST_DB) {
       const res = await ask("role=payer", "unreadable-1228");
       assert.equal(res.status, 503);
       assert.equal(res.replay, null);
-      // 503 の枠は応答の後に戻る。戻り切ってから次の試験へ進む。
-      await usageBecomes(before + 1, "503 の後");
+      // 503 で取った枠は応答の後に戻る。
+      await usageBecomes(1, "503 の後");
     } finally {
       ManualListLookupSession.prototype.ensurePolicies = original;
     }
-  });
+  }));
 
-  test("再送は枠を使わない。名簿の追加と削除の後も、2 回目の再送は計算し直した答えを返す", async () => {
+  test("再送は枠を使わない。名簿の追加と削除の後も、2 回目の再送は計算し直した答えを返す", () => withFreshKey(async () => {
     const { db, sql } = await ctx();
     const q = "role=payer&allow_without_l1=true";
     const idem = "usage-1228";
-    let used = await usage();
+    let used = 0;
     const step = async (label: string, blocked: boolean) => {
       const fresh = await ask(q, idem);
       assert.equal(fresh.replay, null, label);
@@ -176,7 +191,7 @@ if (!TEST_DB) {
     await step("登録の後", true);
     await db.execute(sql`TRUNCATE customer_lists`);
     await step("削除の後", false);
-  });
+  }));
 
   test("鍵が違う 401 と枠が尽きた 429 も private, no-store", async () => {
     const { db, sql } = await ctx();
