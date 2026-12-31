@@ -66,23 +66,8 @@ export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
       "On a miss the aggregates come from the same 5-minute data cache as the HTML pages, so a copy can be older by that much, or more once after a quiet spell. `retrievedAt` in the body is when the aggregates were read",
   },
   cc(
-    "`GET /api/v1/observatory/decisions`",
-    ["src/app/api/v1/observatory/decisions/route.ts"],
-    "public, s-maxage=900, stale-while-revalidate=1800",
-  ),
-  cc(
-    "`GET /api/v1/observatory/l0/export.csv`",
-    ["src/app/api/v1/observatory/l0/export.csv/route.ts"],
-    "public, s-maxage=900, stale-while-revalidate=1800",
-  ),
-  cc(
-    "`GET /api/v1/sellers/export.csv`",
-    ["src/app/api/v1/sellers/export.csv/route.ts"],
-    "public, s-maxage=900, stale-while-revalidate=1800",
-  ),
-  cc(
-    "`GET /api/v1/kys`",
-    ["src/app/api/v1/kys/route.ts"],
+    "`GET /api/v1/observatory/decisions`, `GET /api/v1/observatory/l0/export.csv`, `GET /api/v1/sellers/export.csv`, `GET /api/v1/kys`",
+    ["src/app/api/v1/observatory/decisions/route.ts", "src/app/api/v1/observatory/l0/export.csv/route.ts", "src/app/api/v1/sellers/export.csv/route.ts", "src/app/api/v1/kys/route.ts"],
     "public, s-maxage=900, stale-while-revalidate=1800",
   ),
   cc(
@@ -101,18 +86,8 @@ export const PUBLIC_FRESHNESS: readonly FreshnessRow[] = [
     "public, s-maxage=3600, stale-while-revalidate=7200",
   ),
   cc(
-    "`GET /api/v1/observatory/delivery-feed`",
-    ["src/app/api/v1/observatory/delivery-feed/route.ts"],
-    "public, s-maxage=300, stale-while-revalidate=600",
-  ),
-  cc(
-    "`GET /api/v1/track-record`",
-    ["src/app/api/v1/track-record/route.ts"],
-    "public, s-maxage=300, stale-while-revalidate=600",
-  ),
-  cc(
-    "`GET /api/v1/delivery/results.json`",
-    ["src/app/api/v1/delivery/results.json/route.ts"],
+    "`GET /api/v1/observatory/delivery-feed`, `GET /api/v1/track-record`, `GET /api/v1/delivery/results.json`",
+    ["src/app/api/v1/observatory/delivery-feed/route.ts", "src/app/api/v1/track-record/route.ts", "src/app/api/v1/delivery/results.json/route.ts"],
     "public, s-maxage=300, stale-while-revalidate=600",
   ),
   cc(

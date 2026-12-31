@@ -193,17 +193,12 @@ Every number on this site moves, so it is published with the schedule that moves
   - HTML pages that print observatory or /sellers aggregates (/, /observatory, /observatory/state, /sellers, /track-record, /delivery/results), /blog/which-x402-apis-actually-work and the pages under /errors/: rendered on every request, reading the aggregates through a 5-minute data cache (300 s). A read after the window is served the older copy once while the fresh one is computed, so after a quiet spell one page view can be older than 5 minutes.
   - `GET /api/v1/resources/{resourceId}/decision`: no `Cache-Control`. Each server instance reuses a decision it computed for up to 5 minutes, so a copy can be up to 5 minutes old.
   - `GET /api/v1/observatory/state`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old. On a miss the aggregates come from the same 5-minute data cache as the HTML pages, so a copy can be older by that much, or more once after a quiet spell. `retrievedAt` in the body is when the aggregates were read.
-  - `GET /api/v1/observatory/decisions`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
-  - `GET /api/v1/observatory/l0/export.csv`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
-  - `GET /api/v1/sellers/export.csv`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
-  - `GET /api/v1/kys`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
+  - `GET /api/v1/observatory/decisions`, `GET /api/v1/observatory/l0/export.csv`, `GET /api/v1/sellers/export.csv`, `GET /api/v1/kys`: `Cache-Control: public, s-maxage=900, stale-while-revalidate=1800`. A copy can be up to 45 minutes old.
   - `GET /api/v1/accuracy`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
   - `GET /api/v1/observatory/endpoints/{id}/purchases`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
-  - `GET /api/v1/track-record`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
-  - `GET /api/v1/delivery/results.json`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
+  - `GET /api/v1/observatory/delivery-feed`, `GET /api/v1/track-record`, `GET /api/v1/delivery/results.json`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
   - `GET /api/v1/observatory/purchases-by-day`: `Cache-Control: public, s-maxage=600, stale-while-revalidate=1200`. A copy can be up to 30 minutes old.
   - `GET /api/v1/observatory/delivery.csv`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.
-  - `GET /api/v1/observatory/delivery-feed`: `Cache-Control: public, s-maxage=300, stale-while-revalidate=600`. A copy can be up to 15 minutes old.
   - `GET /api/v1/observatory/export.csv`, `/history`, `/anchors`, `/traceable-by-chain`, `/backtest`, `/concentration`, `/delivery-by-protocol`: `Cache-Control: public, s-maxage=3600, stale-while-revalidate=7200`. A copy can be up to 3 hours old.
   - `GET /api/v1/census/summary`: `Cache-Control: public, max-age=300, s-maxage=300, stale-while-revalidate=3600`. A copy can be up to 65 minutes old.
   - key-less object reads (`/api/v1/resolve`, `/resources/{id}`, `/endpoints/{id}`, `/endpoints/{id}/payees`, `/payees/{address}/endpoints`, `/observatory/endpoints/{id}/facts`, `/observatory/corrections`): `Cache-Control: public, max-age=60, s-maxage=60, stale-while-revalidate=300`. A copy can be up to 6 minutes old.
