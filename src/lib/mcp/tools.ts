@@ -191,6 +191,12 @@ import {
   withPaymentProofNote,
 } from "./text";
 import { NO_RECORD_STEP, PAY_TO_FLAG_STEP, verdictNextStep } from "@/lib/decision/verdict-next-step";
+import {
+  applyPayToSanctionsToSellerAnswer,
+  mergePayToSanctionsReasons,
+  payToSanctionsBlocked,
+  withPayToSanctionsBlock,
+} from "@/lib/decision/payto-sanctions-enforce";
 import { validateCapabilityTagsInput } from "@/lib/discovery/capability-tags";
 import { capabilityTagsPublicFields, listingMatchesCapabilityTags } from "@/lib/discovery/infer-capability-tags";
 import { funnelOnlySafePayPlanBody } from "@/lib/mcp/safe-pay-plan-next";
@@ -1035,7 +1041,12 @@ export async function checkSellerBundle(
   // 目録の別の網の受取先は decide が見ていないので、答えに載せる前に同じ名簿で見る。
   const known = new Set((decision.pay_to_flags ?? []).map((f) => f.pay_to));
   const payToFlags = [...(decision.pay_to_flags ?? []), ...payToFlagsOf([listedTerms?.pay_to]).filter((f) => !known.has(f.pay_to))];
-  const flagged = payToFlags.length > 0;
+  const flagged = payToSanctionsBlocked(payToFlags);
+  const sanctions = withPayToSanctionsBlock({
+    recommendation: decision.recommendation,
+    reason_codes: [...decision.reason_codes],
+    pay_to_flags: payToFlags,
+  });
   // 名指しの網の額を比べられない時は、記録の網が何でも「合えば払う」と言わない（要約と同じ決まり）。
   const nextTerms = vt && input.network && amountUnreadable(input.network) ? { network: input.network } : vt ?? null;
   let funnelProtectAmountUsd: number | null | undefined = undefined;
@@ -1089,16 +1100,19 @@ export async function checkSellerBundle(
     canonical_url: resource.canonical_url,
     method: resource.method,
     not_in_catalog: false,
-    recommendation: decision.recommendation,
-    reason_codes: [...decision.reason_codes],
-    reasons: decision.reasons.map((r) => ({
-      code: r.code,
-      text: r.text,
-      effect: r.effect,
-      max_recommendation: r.max_recommendation,
-      evidence_status: r.evidence_status,
-      evidence: r.evidence.map((e) => ({ kind: e.kind, id: e.id, url: e.url })),
-    })),
+    recommendation: sanctions.recommendation,
+    reason_codes: sanctions.reason_codes,
+    reasons: mergePayToSanctionsReasons(
+      decision.reasons.map((r) => ({
+        code: r.code,
+        text: r.text,
+        effect: r.effect,
+        max_recommendation: r.max_recommendation,
+        evidence_status: r.evidence_status,
+        evidence: r.evidence.map((e) => ({ kind: e.kind, id: e.id, url: e.url })),
+      })),
+      sanctions.reason_codes,
+    ),
     delivery: {
       paid_attempts: facts.l1.n_attempts,
       delivered: facts.l1.n_delivered,
@@ -1166,12 +1180,12 @@ export async function checkSellerBundle(
     truncated: false,
     ...(listingRegistrationStatus ? { protect_registration: listingRegistrationStatus } : {}),
     ...checkNextFields({
-      recommendation: flagged ? "BLOCK" : decision.recommendation,
+      recommendation: sanctions.recommendation,
       notInCatalog: false,
       url: resource.canonical_url,
       protectSupported: protectSupportedSeller,
       listingRegistrationStatus,
-      legacyNext: flagged ? PAY_TO_FLAG_STEP : verdictNextStep(decision.recommendation, decision.reason_codes, nextTerms),
+      legacyNext: flagged ? PAY_TO_FLAG_STEP : verdictNextStep(sanctions.recommendation, sanctions.reason_codes, nextTerms),
       verifiedAmount: vt?.amount ?? null,
     }),
     rules_version: decision.rules_version,
@@ -1236,7 +1250,8 @@ export async function checkSellerBundle(
     { url: resource.canonical_url, method: resource.method },
     (await details)?.get(resource.observatory_id)?.declared,
   );
-  const answer = callWith ? ({ ...withProtect, call_with: { ...callWith, note: CALL_WITH_NOTE } } as unknown as CheckSellerOutput) : withProtect;
+  let answer = callWith ? ({ ...withProtect, call_with: { ...callWith, note: CALL_WITH_NOTE } } as unknown as CheckSellerOutput) : withProtect;
+  answer = applyPayToSanctionsToSellerAnswer(answer);
   return pack(withWatchHint(answer), listWallets, siblingWallets, alternativeListWallets);
 }
 

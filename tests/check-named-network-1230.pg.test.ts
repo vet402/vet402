@@ -496,9 +496,9 @@ test("presign（網の指定なし）: 同じ URL の Celo の掲載が BLOCK �
   assert.match(String(other.summary), /^vet402 answers BLOCK for this URL on Celo\. Do not pay accepts\[0\]\. For accepts\[1\]: Ask your user/);
   assert.doesNotMatch(JSON.stringify([other.summary, other.next_action]), SOFT);
   const own = await check("/other-flagged", "&network=celo");
-  assert.deepEqual([own.recommendation, (own.pay_to_flags as unknown[]).length], ["ALLOW", 1]);
+  assert.deepEqual([own.recommendation, (own.pay_to_flags as unknown[]).length], ["BLOCK", 1]);
   const flagged = await presign("/other-flagged", [CELO], undefined, {}, LISTED);
-  assert.deepEqual([flagged.accepts[0]!.terms_match, flagged.recommendation], [false, "WARN"], "制裁の印のある受取先も、合うと言わない");
+  assert.deepEqual([flagged.accepts[0]!.terms_match, flagged.recommendation], [false, "BLOCK"], "制裁の印のある受取先も、合うと言わない");
   assert.deepEqual([(await check("/other-warn")).recommendation, (await check("/other-warn", "&network=celo")).recommendation], ["ALLOW", "WARN"]);
   const held = await presign("/other-warn", [CELO]);
   assert.deepEqual([held.accepts[0]!.terms_match, held.accepts[0]!.recommendation, held.recommendation], [false, undefined, "WARN"], "その網の掲載が WARN なら、合うと言わない。BLOCK とも言わない");

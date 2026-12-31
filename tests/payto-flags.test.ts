@@ -3,8 +3,7 @@
 // list (digital currency addresses). Pinned here:
 //  1. The sdn.csv reader: quoted fields, several addresses in one row, EVM lowercased, duplicates once.
 //  2. payToFlagsOf: EVM case-insensitive, CAIP-10 payees, each payTo once, no hit gives [].
-//  3. buildDecision: role=payer carries the flags, role=payee always [], and recommendation / reason_codes are
-//     the same with and without a hit (the flags do not change the decision).
+//  3. buildDecision: role=payer carries the flags and BLOCK with pay_to_on_public_sanctions_list on a hit; role=payee always [].
 //  4. GET /api/v1/check (check_x402_seller) copies the flags and passes its strict output schema.
 //  5. The bundled snapshot is a real read of the list (source URL, date, a few hundred addresses).
 // ============================================================
@@ -135,15 +134,16 @@ function payer(payTo: string): DecisionResult {
   });
 }
 
-test("buildDecision: role=payer carries pay_to_flags, the decision is the same with and without a hit", () => {
+test("buildDecision: role=payer carries pay_to_flags and BLOCK on a hit, clean listings unchanged", () => {
   const hit = payer(REAL_LISTED);
   const clean = payer(CLEAN);
   assert.ok(hit.pay_to_flags.length >= 1, "a listed payTo gives at least one flag");
   assert.ok(hit.pay_to_flags.every((f) => f.pay_to === REAL_LISTED && f.list === "ofac_sdn"));
   assert.deepEqual(clean.pay_to_flags, []);
-  // Observe only: nothing in the decision moves because of the list.
-  assert.equal(hit.recommendation, clean.recommendation);
-  assert.deepEqual(hit.reason_codes, clean.reason_codes);
+  assert.equal(hit.recommendation, "BLOCK");
+  assert.ok(hit.reason_codes.includes("pay_to_on_public_sanctions_list"));
+  assert.equal(clean.recommendation, "ALLOW");
+  assert.ok(!clean.reason_codes.includes("pay_to_on_public_sanctions_list"));
   assert.equal(hit.degraded, clean.degraded);
   assert.deepEqual(
     payToFlagsForPayer({ verifiedTerms: null, facts: { payees: [`eip155:8453:${REAL_LISTED}`] } }).map((f) => f.pay_to),
