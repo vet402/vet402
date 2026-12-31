@@ -9751,7 +9751,19 @@
         "summary": "Buy 30 days of Pro with one USDC payment and no API key",
         "tags": [
           "Watchlist"
-        ]
+        ],
+        "x-payment-info": {
+          "price": {
+            "amount": "49",
+            "currency": "USD",
+            "mode": "fixed"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        }
       }
     },
     "/api/v1/billing/pro/keyless/recover": {
@@ -9923,7 +9935,20 @@
         "summary": "Buy 30 days of the seller plan for one proven host",
         "tags": [
           "Watchlist"
-        ]
+        ],
+        "x-payment-info": {
+          "price": {
+            "currency": "USD",
+            "max": "299",
+            "min": "29",
+            "mode": "dynamic"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        }
       }
     },
     "/api/v1/billing/seller-plan/proof": {
@@ -11439,6 +11464,10 @@
                     "below_threshold_note": {
                       "type": "string"
                     },
+                    "cite": {
+                      "description": "The attribution to show when you reuse these figures.",
+                      "type": "string"
+                    },
                     "delivered": {
                       "type": "integer"
                     },
@@ -11533,6 +11562,14 @@
                     "lead": {
                       "type": "string"
                     },
+                    "license": {
+                      "example": "CC-BY-4.0",
+                      "type": "string"
+                    },
+                    "license_url": {
+                      "format": "uri",
+                      "type": "string"
+                    },
                     "named_min_rate_pct": {
                       "type": "integer"
                     },
@@ -11578,7 +11615,10 @@
                     "named_min_rate_pct",
                     "hosts_below_named_rate",
                     "hosts_not_named_reason",
-                    "below_threshold_note"
+                    "below_threshold_note",
+                    "license",
+                    "license_url",
+                    "cite"
                   ],
                   "type": "object"
                 }
@@ -18003,8 +18043,16 @@
             "mode": "fixed"
           },
           "protocols": [
-            "x402",
-            "mpp"
+            {
+              "x402": {}
+            },
+            {
+              "mpp": {
+                "currency": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                "intent": "charge",
+                "method": "solana"
+              }
+            }
           ]
         }
       }
@@ -18083,7 +18131,9 @@
             "mode": "fixed"
           },
           "protocols": [
-            "x402"
+            {
+              "x402": {}
+            }
           ]
         }
       }
@@ -21533,7 +21583,19 @@
         "summary": "The same facts JSON, paid per call over x402 v2 in USDC on Base via CDP",
         "tags": [
           "RWA"
-        ]
+        ],
+        "x-payment-info": {
+          "price": {
+            "amount": "0.01",
+            "currency": "USD",
+            "mode": "fixed"
+          },
+          "protocols": [
+            {
+              "x402": {}
+            }
+          ]
+        }
       }
     },
     "/api/v1/rwa/paid/facts/{address}": {
