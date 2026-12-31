@@ -134,7 +134,9 @@ if (!TEST_DB) {
   });
 
   test("名簿を読めない再送は保存した答えを返さず 503", async () => {
+    const before = await usage();
     await ask("role=payer", "unreadable-1228");
+    await usageBecomes(before + 1, "最初の答え");
     const { ManualListLookupSession } = await import("@/lib/decision/manual-list-enforce");
     const original = ManualListLookupSession.prototype.ensurePolicies;
     ManualListLookupSession.prototype.ensurePolicies = async () => {
@@ -144,6 +146,8 @@ if (!TEST_DB) {
       const res = await ask("role=payer", "unreadable-1228");
       assert.equal(res.status, 503);
       assert.equal(res.replay, null);
+      // 503 の枠は応答の後に戻る。戻り切ってから次の試験へ進む。
+      await usageBecomes(before + 1, "503 の後");
     } finally {
       ManualListLookupSession.prototype.ensurePolicies = original;
     }

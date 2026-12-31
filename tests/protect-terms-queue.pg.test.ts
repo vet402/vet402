@@ -52,7 +52,8 @@ if (!TEST_DB) {
           },
         ])}::jsonb,
         as_of = 1,
-        valid_until = 9999999999
+        valid_until = 9999999999,
+        accepting_new = true
       WHERE id = 1
     `);
 
