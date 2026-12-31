@@ -1,3 +1,4 @@
+import { trackMkdtempChild } from "./helpers/mkdtemp-track-child.mjs";
 // One paying tool call with rejected stdio send (answerPending stays; answer saved to disk).
 import { createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
@@ -22,7 +23,7 @@ const PKG = join(dirname(fileURLToPath(import.meta.url)), "..");
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
 const ANSWER_SNIPPET = "seller-answer-for-reject-test";
 
-const tlsDir = mkdtempSync(join(tmpdir(), "ap-reject-tls-"));
+const tlsDir = trackMkdtempChild(mkdtempSync(join(tmpdir(), "ap-reject-tls-")));
 execSync(
   `openssl req -x509 -newkey rsa:2048 -keyout "${tlsDir}/key.pem" -out "${tlsDir}/cert.pem" -days 1 -nodes -subj /CN=localhost`,
   { stdio: "ignore" },
@@ -105,7 +106,7 @@ await new Promise((resolve) =>
   }),
 );
 
-const home = mkdtempSync(join(tmpdir(), "ap-reject-home-"));
+const home = trackMkdtempChild(mkdtempSync(join(tmpdir(), "ap-reject-home-")));
 mkdirSync(home, { recursive: true });
 const env = {
   ...process.env,

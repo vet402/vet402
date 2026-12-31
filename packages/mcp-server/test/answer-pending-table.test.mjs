@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // sdk-s2c design table (real stdio child processes).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -43,7 +44,7 @@ test.beforeEach(() => {
 });
 
 async function seqPair(tool, args) {
-  const home = mkdtempSync(join(tmpdir(), "ap-table-"));
+  const home = testMkdtemp("ap-table-");
   const env = journalEnv(home);
   const job = { name: tool, arguments: args };
   return callMcpToolSequence([job, job], env, {
@@ -69,10 +70,10 @@ test("pay_if_trusted: same request immediately after the first answer signs twic
 });
 
 test("find_and_pay: same job after the first answer matches ledger hold (stdio ยง10 A)", async () => {
-  const home = mkdtempSync(join(tmpdir(), "ap-fap-"));
+  const home = testMkdtemp("ap-fap-");
   const journalDir = join(home, "payments");
   mkdirSync(journalDir, { recursive: true });
-  const spendHome = mkdtempSync(join(tmpdir(), "ap-fap-spend-"));
+  const spendHome = testMkdtemp("ap-fap-spend-");
   const spendDir = join(spendHome, "spend");
   mkdirSync(spendDir, { recursive: true });
   const { rulesFile } = await import("../../sdk/test/_spend-ledger-pay-harness.mjs");
@@ -97,16 +98,20 @@ test("find_and_pay: same job after the first answer matches ledger hold (stdio ย
 });
 
 async function killThenRestart(tool, { spendDir = "" } = {}) {
-  const home = mkdtempSync(join(tmpdir(), "ap-restart-"));
+  const home = testMkdtemp("ap-restart-");
   const journalDir = join(home, "payments");
   mkdirSync(journalDir, { recursive: true });
+  const tlsDir = testMkdtemp("ap-kill-tls-");
+  const killHome = testMkdtemp("ap-kill-home-");
   const killer = join(import.meta.dirname, "answer-pending-kill-stall-child.mjs");
-  const killerArgs = [killer, tool, ANVIL_KEY, journalDir];
-  if (spendDir !== "") killerArgs.push(spendDir);
+  const killerArgs = [killer, tool, ANVIL_KEY, journalDir, spendDir, tlsDir, killHome];
   const killed = spawnSync(process.execPath, killerArgs, {
     encoding: "utf8",
     timeout: 120_000,
-    env: { ...process.env, DATABASE_URL: undefined },
+    env: {
+      ...process.env,
+      DATABASE_URL: undefined,
+    },
   });
   assert.equal(killed.status, 0, killed.stderr || killed.stdout);
   const first = JSON.parse(killed.stdout);
@@ -143,14 +148,14 @@ test("pay_if_trusted: stalled response then restart signs nothing on the same re
 });
 
 test("find_and_pay: stalled response then restart signs nothing on the same request", async () => {
-  const spendHome = mkdtempSync(join(tmpdir(), "ap-fap-kill-spend-"));
+  const spendHome = testMkdtemp("ap-fap-kill-spend-");
   const spendDir = join(spendHome, "spend");
   mkdirSync(spendDir, { recursive: true });
   await killThenRestart("find_and_pay", { spendDir });
 });
 
 async function rejectSendThenRetry(tool, { spendDir = "" } = {}) {
-  const home = mkdtempSync(join(tmpdir(), "ap-reject-"));
+  const home = testMkdtemp("ap-reject-");
   const journalDir = join(home, "payments");
   mkdirSync(journalDir, { recursive: true });
   const rejectChild = join(import.meta.dirname, "answer-pending-reject-child.mjs");
@@ -207,13 +212,13 @@ test("pay_if_trusted: rejected stdio send then same request keeps one signature 
 });
 
 test("find_and_pay: rejected stdio send then same request keeps one signature and saved_to file", async () => {
-  const spendHome = mkdtempSync(join(tmpdir(), "ap-fap-reject-spend-"));
+  const spendHome = testMkdtemp("ap-fap-reject-spend-");
   const spendDir = join(spendHome, "spend");
   await rejectSendThenRetry("find_and_pay", { spendDir });
 });
 
 function unpackPacked() {
-  const stage = mkdtempSync(join(tmpdir(), "pack-ap-"));
+  const stage = testMkdtemp("pack-ap-");
   packDirs.push(stage);
   const sdkTgz = execFileSync("npm", ["pack", "--pack-destination", stage], { cwd: SDK_ROOT, encoding: "utf8" })
     .trim()
@@ -226,12 +231,12 @@ function unpackPacked() {
   const siblings = ["middleware", "vet402"].map((dir) =>
     execFileSync("npm", ["pack", "--pack-destination", stage], { cwd: join(MCP_ROOT, "..", dir), encoding: "utf8" }).trim().split("\n").pop(),
   );
-  const unpackDir = mkdtempSync(join(stage, "u-"));
+  const unpackDir = trackMkdtemp(mkdtempSync(join(stage, "u-")));
   for (const [tgz, name] of [
     [sdkTgz, "sdk"],
     [mcpTgz, "mcp-server"],
   ]) {
-    const u = mkdtempSync(join(stage, "x-"));
+    const u = trackMkdtemp(mkdtempSync(join(stage, "x-")));
     execFileSync("tar", ["xzf", join(stage, tgz), "-C", u]);
     const vetDir = join(stage, "node_modules", "@vet402");
     mkdirSync(vetDir, { recursive: true });
@@ -248,7 +253,7 @@ function unpackPacked() {
 
 test("packed @vet402/mcp-server: same request after a full answer signs twice", async () => {
   const { stage, entry } = unpackPacked();
-  const home = mkdtempSync(join(tmpdir(), "pack-seq-"));
+  const home = testMkdtemp("pack-seq-");
   const journalDir = join(home, "payments");
   mkdirSync(journalDir, { recursive: true });
   const job = { name: "safe_pay", arguments: { maxUsd: 0.01 } };
@@ -267,7 +272,7 @@ test("packed @vet402/mcp-server: same request after a full answer signs twice", 
 });
 
 test("SDK 0.14.0 tarball: same request after a full answer signs twice", async () => {
-  const home = mkdtempSync(join(tmpdir(), "sdk014-"));
+  const home = testMkdtemp("sdk014-");
   const env = journalEnv(home);
   process.env.VET402_OLD_SDK_ROOT = sdk014Root();
   try {

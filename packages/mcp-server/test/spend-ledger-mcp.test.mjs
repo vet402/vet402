@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // MCP spend ledger: acceptance tests 14–20 (MCP side) and recording paths.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -233,7 +234,7 @@ function assertNoPaymentSecretsInSinks({ ledgerText, stderr, toolText }, { key, 
 }
 
 test("SL15 corrupt ledger without rules still pays and names spend_ledger_unreadable", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl15-"));
+  const spendDir = testMkdtemp("mcp-sl15-");
   writeFileSync(join(spendDir, "ledger-v1.json"), "{bad", { mode: 0o600 });
   const env = envBase(spendDir, { [SPEND_RULES_ENV]: "off" });
   const signs = [];
@@ -247,7 +248,7 @@ test("SL15 corrupt ledger without rules still pays and names spend_ledger_unread
 });
 
 test("SL record pay_if_trusted then safe_pay leaves two rows and matching micros total", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-rec-"));
+  const spendDir = testMkdtemp("mcp-rec-");
   const env = envBase(spendDir, { [SPEND_RULES_ENV]: "off" });
   const signsPit = [];
   const r1 = await callPayIfTrusted(env, spendDir, signsPit, RESOURCE, 0.06);
@@ -272,8 +273,8 @@ test("SL record pay_if_trusted then safe_pay leaves two rows and matching micros
 });
 
 test("SL20 two tools share maxPerDay 0.10: second $0.06 call refuses", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl20-"));
-  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl20r-"));
+  const spendDir = testMkdtemp("mcp-sl20-");
+  const rulesDir = testMkdtemp("mcp-sl20r-");
   const rulesPath = rulesFile(rulesDir, 0.1);
   const env = envBase(spendDir, { [SPEND_RULES_ENV]: rulesPath, VOUCH_SESSION_MAX_USD: "50" });
   const signs = [];
@@ -296,8 +297,8 @@ test("SL20 two tools share maxPerDay 0.10: second $0.06 call refuses", async () 
 });
 
 test("SL20 reverse order: safe_pay then pay_if_trusted with same cap", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl20b-"));
-  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl20br-"));
+  const spendDir = testMkdtemp("mcp-sl20b-");
+  const rulesDir = testMkdtemp("mcp-sl20br-");
   const rulesPath = rulesFile(rulesDir, 0.1);
   const env = envBase(spendDir, { [SPEND_RULES_ENV]: rulesPath });
   const w = world({
@@ -345,8 +346,8 @@ test("SL17 invalid rules file variants refuse before signing", async () => {
   ];
   const UNREADABLE = new Set(["unreadable", "not-json"]);
   for (const [label, mut] of cases) {
-    const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl17-"));
-    const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl17r-"));
+    const spendDir = testMkdtemp("mcp-sl17-");
+    const rulesDir = testMkdtemp("mcp-sl17r-");
     const rulesPath = join(rulesDir, "spend-rules.json");
     writeFileSync(rulesPath, JSON.stringify({ version: 1, rules: { maxPerDayUsd: 5 } }), { mode: 0o600 });
     mut(rulesPath);
@@ -374,7 +375,7 @@ test("SL17 invalid rules file variants refuse before signing", async () => {
 test("index: a default rules file under a folder that cannot be searched does not sign", async () => {
   if (process.getuid?.() === 0) return;
   for (const [tool, args] of BOTH_TOOLS_INDEX) {
-    const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-rulesdir-"));
+    const fakeHome = testMkdtemp("mcp-idx-rulesdir-");
     const locked = join(fakeHome, "locked");
     mkdirSync(join(locked, "spend"), { recursive: true });
     writeFileSync(join(locked, "spend-rules.json"), JSON.stringify({ version: 1, rules: { maxPerDayUsd: 0.01 } }), { mode: 0o600 });
@@ -397,7 +398,7 @@ test("index: a default rules file under a folder that cannot be searched does no
 test("index: spend dir off and rules unset, a rulesSeen true ledger without read permission pays and says spend_ledger_unreadable", async () => {
   if (process.getuid?.() === 0) return;
   if (process.getuid?.() === 0) return;
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-seenperm-"));
+  const fakeHome = testMkdtemp("mcp-idx-seenperm-");
   const ledgerPath = join(fakeHome, "spend", "ledger-v1.json");
   mkdirSync(join(fakeHome, "spend"), { recursive: true });
   writeFileSync(ledgerPath, JSON.stringify({ version: 1, rulesSeen: true, rows: [] }));
@@ -411,8 +412,8 @@ test("index: spend dir off and rules unset, a rulesSeen true ledger without read
 });
 
 test("SL18 lowering maxPerDayUsd takes effect on the next payment without ledger cache reset", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl18-"));
-  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl18r-"));
+  const spendDir = testMkdtemp("mcp-sl18-");
+  const rulesDir = testMkdtemp("mcp-sl18r-");
   const rulesPath = rulesFile(rulesDir, 5);
   const env = envBase(spendDir, { [SPEND_RULES_ENV]: rulesPath });
   const signs = [];
@@ -456,8 +457,8 @@ test("SL14 corrupt ledger variants refuse and never mutate bytes", async () => {
     ["bad-amount", JSON.stringify({ version: 1, rulesSeen: false, rows: [{ amountMicros: "x" }] })],
   ];
   for (const [label, body] of bodies) {
-    const spendDir = mkdtempSync(join(tmpdir(), `mcp-sl14-${label}-`));
-    const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl14r-"));
+    const spendDir = testMkdtemp(`mcp-sl14-${label}-`);
+    const rulesDir = testMkdtemp("mcp-sl14r-");
     const rulesPath = rulesFile(rulesDir, 5);
     const ledgerPath = join(spendDir, "ledger-v1.json");
     writeFileSync(ledgerPath, body, { mode: 0o600 });
@@ -473,9 +474,9 @@ test("SL14 corrupt ledger variants refuse and never mutate bytes", async () => {
 });
 
 test("SL16 unwritable spend dir with rules refuses", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl16-"));
+  const spendDir = testMkdtemp("mcp-sl16-");
   chmodSync(spendDir, 0o500);
-  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl16r-"));
+  const rulesDir = testMkdtemp("mcp-sl16r-");
   const rulesPath = rulesFile(rulesDir, 5);
   const env = envBase(spendDir, { [SPEND_RULES_ENV]: rulesPath });
   const signs = [];
@@ -486,8 +487,8 @@ test("SL16 unwritable spend dir with rules refuses", async () => {
 });
 
 test("SL16 ENOSPC on lock write refuses with rules", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl16b-"));
-  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl16br-"));
+  const spendDir = testMkdtemp("mcp-sl16b-");
+  const rulesDir = testMkdtemp("mcp-sl16br-");
   const rulesPath = rulesFile(rulesDir, 5);
   const { createFileSpendLedger } = await import("../../sdk/dist/file-spend-ledger.js");
   const ledger = createFileSpendLedger({
@@ -525,8 +526,8 @@ test("SL16 ENOSPC on lock write refuses with rules", async () => {
 });
 
 test("SL17 missing explicit rules path and rules deleted after rulesSeen refuse", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl17b-"));
-  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl17br-"));
+  const spendDir = testMkdtemp("mcp-sl17b-");
+  const rulesDir = testMkdtemp("mcp-sl17br-");
   const rulesPath = join(rulesDir, "missing-rules.json");
   const envMissing = envBase(spendDir, { [SPEND_RULES_ENV]: rulesPath });
   const signs0 = [];
@@ -548,7 +549,7 @@ test("SL17 missing explicit rules path and rules deleted after rulesSeen refuse"
 });
 
 test("SL17 default rules path: rulesSeen then file deleted refuses without cache reset", async () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-sl17c-home-"));
+  const fakeHome = testMkdtemp("mcp-sl17c-home-");
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
   const rulesPath = join(fakeHome, "spend-rules.json");
@@ -593,7 +594,7 @@ test("SL17 default rules path: rulesSeen then file deleted refuses without cache
 });
 
 test("SL17 never-used rules: unset env and no rules file still pays", async () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-sl17d-home-"));
+  const fakeHome = testMkdtemp("mcp-sl17d-home-");
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
   const env = envBase(spendDir, { [SPEND_TEST_HOME_ENV]: fakeHome });
@@ -604,8 +605,8 @@ test("SL17 never-used rules: unset env and no rules file still pays", async () =
 });
 
 test("SL17 off with rulesSeen on ledger still pays", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl17e-"));
-  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl17er-"));
+  const spendDir = testMkdtemp("mcp-sl17e-");
+  const rulesDir = testMkdtemp("mcp-sl17er-");
   const rulesPath = rulesFile(rulesDir, 5);
   const envRules = envBase(spendDir, { [SPEND_RULES_ENV]: rulesPath });
   const signs1 = [];
@@ -620,8 +621,8 @@ test("SL17 off with rulesSeen on ledger still pays", async () => {
 });
 
 test("SL max_per_tx rules message names rule file amount not env default", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl-cap-"));
-  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl-capr-"));
+  const spendDir = testMkdtemp("mcp-sl-cap-");
+  const rulesDir = testMkdtemp("mcp-sl-capr-");
   const rulesPath = join(rulesDir, "spend-rules.json");
   writeFileSync(
     rulesPath,
@@ -658,8 +659,8 @@ test("SL max_per_tx rules message names rule file amount not env default", async
 test("SL19 tool inputs cannot raise caps above rules and env", async () => {
   resetSpendLedgerEnvForTests();
   const homeBefore = lsHomeVet402();
-  const spendDirRule = mkdtempSync(join(tmpdir(), "mcp-sl19r-"));
-  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl19rr-"));
+  const spendDirRule = testMkdtemp("mcp-sl19r-");
+  const rulesDir = testMkdtemp("mcp-sl19rr-");
   const rulesPath = join(rulesDir, "spend-rules.json");
   writeFileSync(
     rulesPath,
@@ -691,7 +692,7 @@ test("SL19 tool inputs cannot raise caps above rules and env", async () => {
   assert.equal(spRule.signCount, 0);
 
   resetSessionSpendForTests();
-  const spendDirCeil = mkdtempSync(join(tmpdir(), "mcp-sl19c-"));
+  const spendDirCeil = testMkdtemp("mcp-sl19c-");
   const ceilMcpEnv = {
     [SPEND_DIR_ENV]: spendDirCeil,
     [SPEND_RULES_ENV]: "off",
@@ -716,7 +717,7 @@ test("SL19 tool inputs cannot raise caps above rules and env", async () => {
 });
 
 test("price_above_ceiling summary names tool maxPerTxUsd when it binds below env", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-cap-tool-"));
+  const spendDir = testMkdtemp("mcp-cap-tool-");
   const env = envBase(spendDir, { [SPEND_RULES_ENV]: "off", VOUCH_MAX_PER_TX_USD: "1" });
   const accept = { ...okAccept, amount: "400000" };
   const { fetch } = payFetch({ rpcUrl: RPC, accept, decision: allowDecision(PAYEE, "400000") });
@@ -752,7 +753,7 @@ test("doc: request identity follows the URL string", async () => {
 });
 
 test("doc: two processes same spend ledger same request sign at most once", { timeout: 60_000 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mcp-doc-conc-"));
+  const dir = testMkdtemp("mcp-doc-conc-");
   const label = `mcp-conc-${Date.now()}`;
   const pair = await runConcurrentLedgerWorkers(
     dir,
@@ -767,7 +768,7 @@ test("doc: two processes same spend ledger same request sign at most once", { ti
 });
 
 test("doc: after a delivered payment the same resource can be paid again", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-doc-redo-"));
+  const spendDir = testMkdtemp("mcp-doc-redo-");
   const env = envBase(spendDir, { [SPEND_RULES_ENV]: "off" });
   const signs = [];
   const r1 = await callPayIfTrusted(env, spendDir, signs);
@@ -778,7 +779,7 @@ test("doc: after a delivered payment the same resource can be paid again", async
 });
 
 test("openLedger: concurrent setup shares one ledger instance", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-open-race-"));
+  const spendDir = testMkdtemp("mcp-open-race-");
   const env = envBase(spendDir, { [SPEND_RULES_ENV]: "off" });
   resetSpendLedgerEnvForTests();
   const [a, b] = await Promise.all([ledgerSetup(env), ledgerSetup(env)]);
@@ -797,8 +798,8 @@ test("openLedger: failed open does not poison the next open in one process", asy
 });
 
 test("SL19 env per-tx default beats rules maxPerTx in summary", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl19b-"));
-  const rulesDir = mkdtempSync(join(tmpdir(), "mcp-sl19br-"));
+  const spendDir = testMkdtemp("mcp-sl19b-");
+  const rulesDir = testMkdtemp("mcp-sl19br-");
   const rulesPath = join(rulesDir, "spend-rules.json");
   writeFileSync(
     rulesPath,
@@ -832,7 +833,7 @@ test("SL19 env per-tx default beats rules maxPerTx in summary", async () => {
 });
 
 test("index safe_pay: spend dir off with rules active refuses before signing", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-idx-off-"));
+  const spendDir = testMkdtemp("mcp-idx-off-");
   const rulesPath = rulesFile(spendDir, 0.5);
   const { payload, stderr } = await callMcpTool(
     "safe_pay",
@@ -852,7 +853,7 @@ test("index safe_pay: spend dir off with rules active refuses before signing", a
 });
 
 test("index pay_if_trusted: spend dir off with rules active refuses", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-idx-off-pit-"));
+  const spendDir = testMkdtemp("mcp-idx-off-pit-");
   const rulesPath = rulesFile(spendDir, 0.5);
   const { payload, stderr } = await callMcpTool(
     "pay_if_trusted",
@@ -951,7 +952,7 @@ test("index safe_pay: false spend rules env refuses", async () => {
 });
 
 test("index: rulesSeen with spend dir off refuses when spend rules env unset", async () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-seen-"));
+  const fakeHome = testMkdtemp("mcp-idx-seen-");
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
   writeFileSync(
@@ -977,7 +978,7 @@ test("index: rulesSeen with spend dir off refuses when spend rules env unset", a
 });
 
 test("index: spend rules off with rulesSeen ledger and spend dir off still pays once", async () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-off-pay-"));
+  const fakeHome = testMkdtemp("mcp-idx-off-pay-");
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
   writeFileSync(
@@ -1011,7 +1012,7 @@ test("index: spend rules off with rulesSeen ledger and spend dir off still pays 
 });
 
 test("index: default ledger version 2 with spend dir off and rules unset still pays at tools/call", async () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-v2-"));
+  const fakeHome = testMkdtemp("mcp-idx-v2-");
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
   writeFileSync(
@@ -1043,7 +1044,7 @@ test("index: default ledger version 2 with spend dir off and rules unset still p
 });
 
 test("index: ledger rows that are not an array with spend dir off and rules unset still pays at tools/call", async () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-rows-"));
+  const fakeHome = testMkdtemp("mcp-idx-rows-");
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
   writeFileSync(join(spendDir, "ledger-v1.json"), JSON.stringify({ version: 1, rulesSeen: false, rows: {} }), { mode: 0o600 });
@@ -1066,7 +1067,7 @@ const BOTH_TOOLS_INDEX = [
 
 test("index: permission denied on default ledger with spend dir off pays once and says spend_ledger_unreadable", async () => {
   if (process.getuid?.() === 0) return;
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-eac-"));
+  const fakeHome = testMkdtemp("mcp-idx-eac-");
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
   const ledgerPath = join(spendDir, "ledger-v1.json");
@@ -1087,7 +1088,7 @@ test("index: permission denied on default ledger with spend dir off pays once an
 
 test("index: spend dir off and rules unset, a healthy or missing default ledger pays with no notice", async () => {
   for (const ledger of [JSON.stringify({ version: 1, rulesSeen: false, rows: [] }), null]) {
-    const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-quiet-"));
+    const fakeHome = testMkdtemp("mcp-idx-quiet-");
     mkdirSync(join(fakeHome, "spend"), { recursive: true });
     if (ledger) writeFileSync(join(fakeHome, "spend", "ledger-v1.json"), ledger, { mode: 0o600 });
     const env = { [SPEND_DIR_ENV]: "off", [SPEND_TEST_HOME_ENV]: fakeHome, VOUCH_PAYER_PRIVATE_KEY: ANVIL_KEY };
@@ -1101,7 +1102,7 @@ test("index: spend dir off and rules unset, a healthy or missing default ledger 
 
 test("index: spend dir off and rules unset, a bad row or a folder in place of the ledger pays and says spend_ledger_unreadable", async () => {
   for (const kind of ["bad-row", "folder"]) {
-    const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-badrow-"));
+    const fakeHome = testMkdtemp("mcp-idx-badrow-");
     const ledgerPath = join(fakeHome, "spend", "ledger-v1.json");
     mkdirSync(join(fakeHome, "spend"), { recursive: true });
     if (kind === "folder") mkdirSync(ledgerPath);
@@ -1116,7 +1117,7 @@ test("index: spend dir off and rules unset, a bad row or a folder in place of th
 });
 
 test("index: spend dir off and rules unset, a bad row under rulesSeen true does not sign and says spend_ledger_unreadable", async () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-badseen-"));
+  const fakeHome = testMkdtemp("mcp-idx-badseen-");
   mkdirSync(join(fakeHome, "spend"), { recursive: true });
   writeFileSync(
     join(fakeHome, "spend", "ledger-v1.json"),
@@ -1134,7 +1135,7 @@ test("index: spend dir off and rules unset, a bad row under rulesSeen true does 
 });
 
 test("index: spend dir off and rules unset, a default ledger that loops as a symlink refuses", async () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-loop-"));
+  const fakeHome = testMkdtemp("mcp-idx-loop-");
   mkdirSync(join(fakeHome, "spend"), { recursive: true });
   const ledgerPath = join(fakeHome, "spend", "ledger-v1.json");
   symlinkSync(ledgerPath, ledgerPath);
@@ -1147,7 +1148,7 @@ test("index: spend dir off and rules unset, a default ledger that loops as a sym
 });
 
 test("index: a spend-rules file added after the first payment applies to the next one in the same process", async () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-late-rules-"));
+  const fakeHome = testMkdtemp("mcp-idx-late-rules-");
   const spendDir = join(fakeHome, "spend");
   resetSpendLedgerEnvForTests();
   const env = envBase(spendDir, { [SPEND_TEST_HOME_ENV]: fakeHome });
@@ -1174,7 +1175,7 @@ test("index: a spend-rules file added after the first payment applies to the nex
 
 test("a settings folder that becomes unsearchable after the first payment stops the next one in the same process", async () => {
   if (process.getuid?.() === 0) return;
-  const home = mkdtempSync(join(tmpdir(), "mcp-late-lock-"));
+  const home = testMkdtemp("mcp-late-lock-");
   const locked = join(home, "locked");
   const spendDir = join(locked, "spend");
   mkdirSync(spendDir, { recursive: true });
@@ -1193,7 +1194,7 @@ test("a settings folder that becomes unsearchable after the first payment stops 
 
 test("a settings folder that becomes searchable again without a rules file lets the same process pay again", async () => {
   if (process.getuid?.() === 0) return;
-  const home = mkdtempSync(join(tmpdir(), "mcp-lock-unlock-"));
+  const home = testMkdtemp("mcp-lock-unlock-");
   const locked = join(home, "locked");
   const spendDir = join(home, "spend");
   mkdirSync(locked, { recursive: true });
@@ -1213,7 +1214,7 @@ test("a settings folder that becomes searchable again without a rules file lets 
 });
 
 test("index: broken default ledger with spend dir off and rules unset pays once and says spend_ledger_unreadable", async () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-bad-off-"));
+  const fakeHome = testMkdtemp("mcp-idx-bad-off-");
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
   writeFileSync(join(spendDir, "ledger-v1.json"), "{bad", { mode: 0o600 });
@@ -1230,7 +1231,7 @@ test("index: broken default ledger with spend dir off and rules unset pays once 
 });
 
 test("index: broken ledger with rulesSeen trace and spend dir off refuses at tools/call", async () => {
-  const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-seen-bad-"));
+  const fakeHome = testMkdtemp("mcp-idx-seen-bad-");
   const spendDir = join(fakeHome, "spend");
   mkdirSync(spendDir, { recursive: true });
   writeFileSync(join(spendDir, "ledger-v1.json"), '{"rulesSeen": true, "broken"', { mode: 0o600 });
@@ -1250,7 +1251,7 @@ test("index: rules never set and a broken ledger still pays once and says spend_
     ["safe_pay", { url: URL_A, maxUsd: 0.06 }],
   ];
   for (const [tool, args] of calls) {
-    const fakeHome = mkdtempSync(join(tmpdir(), "mcp-idx-broken-"));
+    const fakeHome = testMkdtemp("mcp-idx-broken-");
     const spendDir = join(fakeHome, "spend");
     mkdirSync(spendDir, { recursive: true });
     writeFileSync(join(spendDir, "ledger-v1.json"), "{bad", { mode: 0o600 });
@@ -1262,7 +1263,7 @@ test("index: rules never set and a broken ledger still pays once and says spend_
 });
 
 test("SL19 env default blocks tools/call when tool input tries to raise cap above env", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl19-raise-"));
+  const spendDir = testMkdtemp("mcp-sl19-raise-");
   const ceilMcpEnv = {
     [SPEND_DIR_ENV]: spendDir,
     [SPEND_RULES_ENV]: "off",
@@ -1294,7 +1295,7 @@ test("SL19 env default blocks tools/call when tool input tries to raise cap abov
 });
 
 test("index: unwritable spend dir without rules still pays once and names spend_ledger_unwritable", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-idx-nowr-unw-"));
+  const spendDir = testMkdtemp("mcp-idx-nowr-unw-");
   mkdirSync(spendDir, { recursive: true });
   chmodSync(spendDir, 0o500);
   const env = {
@@ -1317,7 +1318,7 @@ test("index: unwritable spend dir without rules still pays once and names spend_
 });
 
 test("index: live ledger lock busy without rules still pays once and names spend_ledger_busy", { timeout: 90_000 }, async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-busy-nowr-"));
+  const spendDir = testMkdtemp("mcp-busy-nowr-");
   const lockPath = join(spendDir, "ledger.lock");
   const holder = spawn(
     process.execPath,
@@ -1354,7 +1355,7 @@ test("index: live ledger lock busy without rules still pays once and names spend
 });
 
 test("index: live ledger lock busy lists lock path for both payment tools", { timeout: 90_000 }, async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-busy-"));
+  const spendDir = testMkdtemp("mcp-busy-");
   const rulesPath = rulesFile(spendDir, 50);
   const lockPath = join(spendDir, "ledger.lock");
   const holder = spawn(
@@ -1407,7 +1408,7 @@ test("index: live ledger lock busy lists lock path for both payment tools", { ti
 });
 
 test("index safe_pay: sdk too old when rules active", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-idx-sdk-sp-"));
+  const spendDir = testMkdtemp("mcp-idx-sdk-sp-");
   const rulesPath = rulesFile(spendDir, 0.5);
   const { payload } = await callMcpTool(
     "safe_pay",
@@ -1425,7 +1426,7 @@ test("index safe_pay: sdk too old when rules active", async () => {
 });
 
 test("index pay_if_trusted: sdk too old when rules active", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-idx-sdk-"));
+  const spendDir = testMkdtemp("mcp-idx-sdk-");
   const rulesPath = rulesFile(spendDir, 0.5);
   const { payload } = await callMcpTool(
     "pay_if_trusted",
@@ -1443,7 +1444,7 @@ test("index pay_if_trusted: sdk too old when rules active", async () => {
 });
 
 test("SL31 fake key and signature never appear in ledger, tool JSON, or stderr", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "mcp-sl31-"));
+  const spendDir = testMkdtemp("mcp-sl31-");
   const bodyMark = "sl31-body-marker-7e2c9a";
   const queryMark = "sl31q=7e2c9a";
   const queryUrl = `${URL_A}?${queryMark}`;

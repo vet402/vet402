@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // One earlier payment, one text: the summary names the state of that payment, whichever path stopped the call.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -43,7 +44,7 @@ async function startSeller(dir) {
 
 for (const [tool, args] of Object.entries(TOOLS)) {
   test(`${tool}: the text for an earlier payment is the same with and without a limit that stops the call`, async () => {
-    const dir = mkdtempSync(join(tmpdir(), "vet402-words-"));
+    const dir = testMkdtemp("vet402-words-");
     const rules = join(dir, "rules.json");
     writeFileSync(rules, JSON.stringify({ version: 1, rules: { maxPerDayUsd: 50, maxPerTxUsd: 50, requireAllow: false } }), { mode: 0o600 });
     const seller = await startSeller(dir);

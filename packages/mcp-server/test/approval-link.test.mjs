@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // S2 acceptance tests 27–31: approval links when spend rules block payment.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -70,8 +71,8 @@ test("MCP client: invalid approval MCP URL is connect_failed", async () => {
 });
 
 test("#36 timeout keeps hold and passes getNowMs into the MCP client", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-36-"));
-  const rulesPath = rulesFile(mkdtempSync(join(tmpdir(), "appr-36r-")), 0.05);
+  const spendDir = testMkdtemp("appr-36-");
+  const rulesPath = rulesFile(testMkdtemp("appr-36r-"), 0.05);
   const env = envWithRules(spendDir, rulesPath);
   const setup = await getSpendLedgerSetup(env);
   let t = HOLD_FACTS.nowMs;
@@ -128,8 +129,8 @@ test("MCP client: connection failure is unreachable; failed tool after connect i
 
 test("#27 approval request JSON carries only url, method, network, max_amount_usd", async () => {
   const seen = [];
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-27-"));
-  const rulesPath = rulesFile(mkdtempSync(join(tmpdir(), "appr-27r-")), 0.05);
+  const spendDir = testMkdtemp("appr-27-");
+  const rulesPath = rulesFile(testMkdtemp("appr-27r-"), 0.05);
   const env = envWithRules(spendDir, rulesPath);
   const setup = await getSpendLedgerSetup(env);
   const out = await offerApprovalOnSpendRefusal({
@@ -168,7 +169,7 @@ test("#27 approval request JSON carries only url, method, network, max_amount_us
 
 test("#28 rate limit, timeout, and seller refusal map to approval_error without signing", async () => {
   const base = {
-    env: envWithRules(mkdtempSync(join(tmpdir(), "appr-28-")), rulesFile(mkdtempSync(join(tmpdir(), "x")), 0.05)),
+    env: envWithRules(testMkdtemp("appr-28-"), rulesFile(testMkdtemp("x"), 0.05)),
   };
   const setup = await getSpendLedgerSetup(base.env);
   const common = {
@@ -199,8 +200,8 @@ test("#28 rate limit, timeout, and seller refusal map to approval_error without 
     callApprovalMcp: async () => ({ kind: "refused", reason: "no", codes: ["seller_refused"] }),
   });
   assert.equal(refused?.approval_error, "seller_refused");
-  const spendDirTimeout = mkdtempSync(join(tmpdir(), "appr-28t-"));
-  const envTimeout = envWithRules(spendDirTimeout, rulesFile(mkdtempSync(join(tmpdir(), "appr-28tr-")), 0.05));
+  const spendDirTimeout = testMkdtemp("appr-28t-");
+  const envTimeout = envWithRules(spendDirTimeout, rulesFile(testMkdtemp("appr-28tr-"), 0.05));
   const setupTimeout = await getSpendLedgerSetup(envTimeout);
   const timeout = await offerApprovalOnSpendRefusal({
     env: envTimeout,
@@ -226,8 +227,8 @@ test("#28 rate limit, timeout, and seller refusal map to approval_error without 
 });
 
 test("previous_payment_settled alone yields not_eligible without approval MCP on both tool shapes", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-pps-"));
-  const rulesPath = rulesFile(mkdtempSync(join(tmpdir(), "appr-pps-r-")), 50);
+  const spendDir = testMkdtemp("appr-pps-");
+  const rulesPath = rulesFile(testMkdtemp("appr-pps-r-"), 50);
   const env = envWithRules(spendDir, rulesPath);
   const setup = await getSpendLedgerSetup(env);
   const shared = {
@@ -265,8 +266,8 @@ test("previous_payment_settled alone yields not_eligible without approval MCP on
 });
 
 test("#29 concurrent same request returns approval_pending with the same link", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-29-"));
-  const rulesPath = rulesFile(mkdtempSync(join(tmpdir(), "appr-29r-")), 0.05);
+  const spendDir = testMkdtemp("appr-29-");
+  const rulesPath = rulesFile(testMkdtemp("appr-29r-"), 0.05);
   const env = envWithRules(spendDir, rulesPath);
   const setup = await getSpendLedgerSetup(env);
   let n = 0;
@@ -324,8 +325,8 @@ test("#29 concurrent same request returns approval_pending with the same link", 
 });
 
 test("#30 ineligible cases perform zero approval MCP calls", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-30-"));
-  const rulesPath = rulesFile(mkdtempSync(join(tmpdir(), "appr-30r-")), 0.05);
+  const spendDir = testMkdtemp("appr-30-");
+  const rulesPath = rulesFile(testMkdtemp("appr-30r-"), 0.05);
   const env = envWithRules(spendDir, rulesPath);
   const setup = await getSpendLedgerSetup(env);
   let calls = 0;
@@ -395,8 +396,8 @@ test("#30 ineligible cases perform zero approval MCP calls", async () => {
 });
 
 test("ledger finalize failure still returns link with ledger note", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-fin-"));
-  const rulesPath = rulesFile(mkdtempSync(join(tmpdir(), "appr-fin-r-")), 0.05);
+  const spendDir = testMkdtemp("appr-fin-");
+  const rulesPath = rulesFile(testMkdtemp("appr-fin-r-"), 0.05);
   const env = envWithRules(spendDir, rulesPath);
   const setup = await getSpendLedgerSetup(env);
   const out = await offerApprovalOnSpendRefusal({
@@ -435,8 +436,8 @@ test("ledger finalize failure still returns link with ledger note", async () => 
 });
 
 test("#31 ledger file never stores retrieval_token", async () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-31-"));
-  const rulesPath = rulesFile(mkdtempSync(join(tmpdir(), "appr-31r-")), 0.05);
+  const spendDir = testMkdtemp("appr-31-");
+  const rulesPath = rulesFile(testMkdtemp("appr-31r-"), 0.05);
   const env = envWithRules(spendDir, rulesPath);
   const setup = await getSpendLedgerSetup(env);
   await offerApprovalOnSpendRefusal({
@@ -475,7 +476,7 @@ test("#31 ledger file never stores retrieval_token", async () => {
 });
 
 test("VET402_APPROVAL_LINK=off and missing rules keep legacy behavior", () => {
-  const spendDir = mkdtempSync(join(tmpdir(), "appr-off-"));
+  const spendDir = testMkdtemp("appr-off-");
   const setupOff = { rulesActive: true, spendDirOffBlocksPay: false };
   assert.equal(approvalLinkFeatureEnabled({ VET402_APPROVAL_LINK: "off" }, setupOff), false);
   assert.equal(approvalLinkFeatureEnabled({}, { rulesActive: false }), false);
