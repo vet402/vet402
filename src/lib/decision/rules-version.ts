@@ -112,9 +112,9 @@ export const NAMED_NETWORK_RULES_ROW = { version: "2026-12-30.2", effectiveAtUtc
 /**
  * 2026-12-31.1  pay_to_flags が空でないとき、recommendation は BLOCK で pay_to_on_public_sanctions_list を足す。
  * 届いた数と元の reason_codes は変えない。公開の OFAC SDN の一致だけが根拠。
- * 発効は本番に出た後の時刻に置く（出る前に発行した領収書の版と食い違わないため）。BLOCK そのものは時刻で待たない。
+ * BLOCK そのものは時刻で待たない（12/31 の時点で、掲載中の受取先との一致は 0 件）。
  */
-export const PAY_TO_SANCTIONS_BLOCK_RULES_ROW = { version: "2026-12-31.1", effectiveAtUtc: "2026-12-31T12:00:00.000Z" } as const;
+export const PAY_TO_SANCTIONS_BLOCK_RULES_ROW = { version: "2026-12-31.1", effectiveAtUtc: "2026-12-31T08:30:00.000Z" } as const;
 
 /** l2ExampleMismatch の材料を decidePayer に渡す前の版の門。発効より前の時刻で計算する答えには渡さない。 */
 export function l2ExampleMismatchAt(material: boolean | undefined, now: Date): boolean {

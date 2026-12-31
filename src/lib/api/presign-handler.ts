@@ -323,7 +323,7 @@ export function presignRecommendation<T extends string | null | undefined>(
   return base;
 }
 
-/** accept ごとに SDK と同じ照合をかける。decision が null（カタログに無い）なら照合しない。termsOn は、その網で買った記録がある網の条件。blockedOn は、その網の掲載が BLOCK の網と、その BLOCK の理由の語。 */
+/** accept ごとに SDK と同じ照合をかける。payTo が公開の SDN と一致する時は、decision が null でも BLOCK と pay_to_on_public_sanctions_list を返す。一致しない時、decision が null（カタログに無い）なら照合しない。termsOn は、その網で買った記録がある網の条件。blockedOn は、その網の掲載が BLOCK の網と、その BLOCK の理由の語。 */
 export function compareAccepts(rawAccepts: readonly unknown[], decision: TermsDecision | null, termsOn: ReadonlyMap<string, CheckSellerOutput["verified_terms"]> = new Map(), blockedOn: ReadonlyMap<string, readonly string[]> = new Map()): PresignAcceptResult[] {
   return rawAccepts.map((raw, index) => {
     const offer = readOffer(raw);

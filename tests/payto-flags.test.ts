@@ -294,3 +294,21 @@ test("bundled snapshot: a real read of the OFAC SDN list", () => {
     if (a.address.startsWith("0x")) assert.match(a.address, /^0x[0-9a-f]{40}$/, "EVM addresses are lowercase");
   }
 });
+
+test("compareAccepts: 2件のうち2件目の payTo だけが SDN なら、応答の recommendation は BLOCK", () => {
+  const rows = compareAccepts(
+    [
+      { scheme: "exact", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "1000", payTo: CLEAN },
+      { scheme: "exact", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "1000", payTo: REAL_LISTED },
+    ],
+    null,
+    new Map(),
+    new Map(),
+  );
+  assert.equal(rows[0].recommendation, undefined);
+  assert.deepEqual(rows[0].reason_codes, ["resource_uncatalogued"]);
+  assert.equal(rows[1].recommendation, "BLOCK");
+  assert.deepEqual(rows[1].reason_codes, ["resource_uncatalogued", "pay_to_on_public_sanctions_list"]);
+  assert.equal(presignRecommendation(rows, "ALLOW"), "BLOCK");
+  assert.equal(presignRecommendation([rows[0]], "ALLOW"), "ALLOW");
+});

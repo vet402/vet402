@@ -505,6 +505,10 @@ test("presign（網の指定なし）: 同じ URL の Celo の掲載が BLOCK �
   assert.deepEqual([(await check("/other-warn")).recommendation, (await check("/other-warn", "&network=celo")).recommendation], ["ALLOW", "WARN"]);
   const held = await presign("/other-warn", [CELO]);
   assert.deepEqual([held.accepts[0]!.terms_match, held.accepts[0]!.recommendation, held.recommendation], [false, undefined, "WARN"], "その網の掲載が WARN なら、合うと言わない。BLOCK とも言わない");
+  // 掲載は WARN のまま、402 の受取先だけが公開の一覧に在る時は、応答の判定も BLOCK。
+  const lifted = await presign("/other-warn", [CELO], undefined, {}, LISTED);
+  assert.deepEqual([lifted.accepts[0]!.recommendation, lifted.accepts[0]!.terms_match, lifted.recommendation], ["BLOCK", false, "BLOCK"]);
+  assert.ok(lifted.accepts[0]!.reason_codes.includes("pay_to_on_public_sanctions_list"));
   const good = await presign("/both", [CELO]);
   assert.deepEqual([good.accepts[0]!.terms_match, good.recommendation], [true, "ALLOW"], "その網の掲載が ALLOW なら、今までどおり合う");
 });

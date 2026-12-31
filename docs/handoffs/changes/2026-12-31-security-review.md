@@ -1,4 +1,4 @@
-# 2026-12-31 外監査（security-1231）
+## 2026-12-31 外監査（security-1231）
 
 ## 1. OFAC SDN 一致で recommendation を BLOCK にそろえる
 
@@ -28,18 +28,18 @@
 
 | 入口 | 402 / payTo を呼び手が渡す | 目録外でも BLOCK | 試験 |
 |------|---------------------------|------------------|------|
-| GET check / MCP check_x402_seller | 目録の pay_to | 照合は目録側 | `tests/payto-flags.test.ts` buildDecision・check |
-| POST check/batch | 各 URL | 同上 | `tests/block-list.pg.test.ts` |
-| GET /decision | なし | buildDecision | `tests/payto-flags.test.ts` |
-| POST presign compareAccepts | accepts[].payTo | compareAccepts + presignRecommendation | `tests/payto-flags.test.ts` compareAccepts |
-| POST presign handlePresign | challenge accepts | 同上 | `tests/block-list.pg.test.ts`・`tests/check-named-network-1230.pg.test.ts` |
-| safe_pay_plan / find | 目録の pay_to | find は判定 BLOCK で除外 | `tests/block-list.pg.test.ts` |
-| SDK payOrRefuse / before-payment | 402 payTo | /decision BLOCK | `tests/payto-flags.test.ts` payOrRefuse |
+| GET check / MCP check_x402_seller | 目録の pay_to | 照合は目録側 | `tests/payto-flags.test.ts` の buildDecision。`tests/first-use-answers-1229.test.ts` の `out.recommendation === "BLOCK"` |
+| POST check/batch | 各 URL の目録 | 照合は目録側。batch は各 URL の `buildDecision` | `tests/payto-flags.test.ts` の buildDecision。`withPayToSanctionsBlock` を外すと `hit.recommendation` が落ちる |
+| GET /decision | なし | buildDecision | `tests/payto-flags.test.ts` の buildDecision |
+| POST presign compareAccepts | accepts[].payTo | compareAccepts | `tests/payto-flags.test.ts` の uncatalogued と、2件のうち2件目だけ SDN |
+| POST presign handlePresign | challenge accepts | presignRecommendation が応答を BLOCK に上げる | `tests/check-named-network-1230.pg.test.ts` の `/other-warn` に SDN の payTo を渡した応答が `BLOCK`。この行を外すと `WARN` のまま残り、試験が落ちる |
+| safe_pay_plan / find | 目録の pay_to | find は判定の BLOCK で除外 | `tests/first-use-answers-1229.test.ts` の `BLOCK` と `do_not_pay` |
+| SDK payOrRefuse / before-payment | 402 payTo | /decision が BLOCK のとき署名しない | `tests/payto-flags.test.ts` の payOrRefuse。`signs.n` が 0 |
 | 画面 before-pay / approval | 判定文 | buildDecision | `tests/first-use-answers-1229.test.ts` |
-| paid/check・wallet/before | 掲載 | buildDecision | `tests/block-list.pg.test.ts` |
+| paid/check・wallet/before | 掲載 | buildDecision | `tests/payto-flags.test.ts` の buildDecision |
 ### 全件の試験で見つけて直した物（12/31 17:20）
 
 - `pay_to_on_public_sanctions_list` が `blockReasonCodes` と層の表（`src/lib/answer/layers.ts`）に無く、判定の一貫性の検査 I1 に落ちていた。試験の環境では check が 503、本番の設定では記録を残して層を下げる動き。両方に足し、`tests/check-named-network-1230.pg.test.ts` が 200 の BLOCK と止めた理由を見る。
-- 版 2026-12-31.1 の発効は 2026-12-31T12:00Z。本番に出る前に発行した領収書の版と食い違わない時刻に置いた。BLOCK そのものは時刻で待たない（掲載中の受取先との一致は 12/31 の時点で 0 件）。
+- 版 2026-12-31.1 の発効は 2026-12-31T08:30Z。本番に出るまでの間に発行した領収書は、その時に動いていた版 2026-12-30.2 を署名の中に持つ。BLOCK そのものは時刻で待たない（掲載中の受取先との一致は 12/31 の時点で 0 件）。
 - `tests/decision-neutrality.test.ts` は、判定を書き換えてよい所を制裁の1か所に限り、その呼び方と「印が無ければ同じ物を返す」事を見る。
 - ホームの短い理由の表にもこの語の1文を足した（`src/lib/home/short-reason.ts`）。
