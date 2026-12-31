@@ -84,6 +84,8 @@ export type DiagnoseBody = {
   /** 購入の記録は読んでいないことと、その読み先。 */
   payment_record: string;
   verdict: Verdict;
+  /** true when the unpaid 402 format passed (verdict ALLOW). False for WARN and BLOCK. Not the purchase-record ALLOW. */
+  format_pass: boolean;
   /** verdict と同じ結果を、check の判定と違う語で。why は通らなかった検査と、402 のどの提示か。 */
   format: { result: "PASS" | "FIX"; why: string[] };
   recommended_accept: RecommendedAccept | null;
@@ -453,6 +455,7 @@ function bodyOf(
     what_this_checked: DIAGNOSE_WHAT_THIS_CHECKED,
     payment_record: diagnosePaymentRecordText(input.catalog),
     verdict,
+    format_pass: verdict === "ALLOW",
     format: { result: verdict === "ALLOW" ? "PASS" : "FIX", why: formatWhy(checks, notChecked, offers, purchase_note) },
     accept_note: note ? `${note}${many ? PICK_NETWORK_NOTE : ""}${shown.unsigned ? UNSIGNED_NOTE : ""}` : note,
     ...(many ? { offers_by_network: byNetwork } : {}),

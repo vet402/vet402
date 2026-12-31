@@ -5,7 +5,7 @@
 // ============================================================
 import { twinSentence } from "@/lib/decision/network-terms";
 import { withLowerAmount } from "@/lib/api/check-answer-notes";
-import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
+import { ALREADY_PAID_LINE, NO_HASH_WALLET_LOOKUP_PATH } from "@/lib/answer-summary/already-paid";
 import { amountText, amountUnreadable, ledgerAmountOf, offerAmountOf } from "@/lib/answer-summary/amount";
 import { otherMethodAnswer, otherMethodCheckNext } from "@/lib/answer-summary/other-methods";
 import { canonicalNetworkId, publicChainLabel } from "@/lib/observatory/chains";
@@ -134,6 +134,7 @@ export function urlPrefixAnswerText(check: CheckJson, url: string, dropped: bool
     `Record: ${check.record_url ?? "none yet"}`,
     `JSON: ${jsonUrl}`,
     ALREADY_PAID_LINE,
+    `Wallet: ${NO_HASH_WALLET_LOOKUP_PATH}`,
   ];
   if (check.not_in_catalog) {
     // 道具によっては、住所の ? から後ろを落として見せる。言葉でも使い方を言う。URL の語から用途は当てない（find に聞き手の言葉で渡す）。

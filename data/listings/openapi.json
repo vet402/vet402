@@ -12054,7 +12054,7 @@
     },
     "/api/v1/diagnose": {
       "get": {
-        "description": "Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once\nthrough its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest\npayable accept, and one fix line per check. verdict is about the format\nof the 402. ALLOW reads the 402 only and means its format passed. It is not a verdict that the URL is safe to\npay. what_this_checked and payment_record open the answer.\nsigning_params warns when an EIP-3009 exact offer on an EVM chain has no\nusable maxTimeoutSeconds, extra.name, or extra.version.\n20 requests a minute per IP, and 6 per seller host across callers. The fetch stops at 10 seconds and 64 KB.\nAddresses that are not public are refused with unsafe_target, and reason and message say more. A completed read may\nbe cached for 60 seconds. A failed one is not stored. A listed\nURL also points at GET /api/v1/check. This route does not pay.\n",
+        "description": "Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once\nthrough its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest\npayable accept, and one fix line per check. verdict is about the format\nof the 402. format_pass is true when verdict is ALLOW. ALLOW reads the 402 only and means its format passed. It is not a verdict that the URL is safe to\npay. what_this_checked and payment_record open the answer.\nsigning_params warns when an EIP-3009 exact offer on an EVM chain has no\nusable maxTimeoutSeconds, extra.name, or extra.version.\n20 requests a minute per IP, and 6 per seller host across callers. The fetch stops at 10 seconds and 64 KB.\nAddresses that are not public are refused with unsafe_target, and reason and message say more. A completed read may\nbe cached for 60 seconds. A failed one is not stored. A listed\nURL also points at GET /api/v1/check. This route does not pay.\n",
         "operationId": "diagnoseX402Url",
         "parameters": [
           {
@@ -12146,6 +12146,10 @@
                       ],
                       "type": "object"
                     },
+                    "format_pass": {
+                      "description": "True when verdict is ALLOW, meaning the unpaid 402 format passed. False for WARN and BLOCK. Not the purchase-record ALLOW on GET /api/v1/check.",
+                      "type": "boolean"
+                    },
                     "http_status": {
                       "nullable": true,
                       "type": "integer"
@@ -12196,6 +12200,7 @@
                     "what_this_checked",
                     "payment_record",
                     "verdict",
+                    "format_pass",
                     "recommended_accept",
                     "checks",
                     "checked",

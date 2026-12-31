@@ -4907,7 +4907,7 @@ paths:
         Keyless read of one unpaid 402. No wallet. vet402 fetches the URL once
         through its SSRF guard and returns ALLOW, WARN, or BLOCK, the cheapest
         payable accept, and one fix line per check. verdict is about the format
-        of the 402. ALLOW reads the 402 only and means its format passed. It is not a verdict that the URL is safe to
+        of the 402. format_pass is true when verdict is ALLOW. ALLOW reads the 402 only and means its format passed. It is not a verdict that the URL is safe to
         pay. what_this_checked and payment_record open the answer.
         signing_params warns when an EIP-3009 exact offer on an EVM chain has no
         usable maxTimeoutSeconds, extra.name, or extra.version.
@@ -4939,11 +4939,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [what_this_checked, payment_record, verdict, recommended_accept, checks, checked, not_checked, as_of, catalog, http_status]
+                required: [what_this_checked, payment_record, verdict, format_pass, recommended_accept, checks, checked, not_checked, as_of, catalog, http_status]
                 properties:
                   what_this_checked: { type: string, description: "What this answer read, and what its verdict words mean. The format of one unpaid 402 response." }
                   payment_record: { type: string, description: "For a listed URL, the verdict of the purchase record comes first, with where to read its reasons. When vet402 could not read it, this says so. It can differ from verdict, which reads the 402 and nothing else." }
                   verdict: { type: string, enum: [ALLOW, WARN, BLOCK], description: The result of the format checks. }
+                  format_pass: { type: boolean, description: "True when verdict is ALLOW, meaning the unpaid 402 format passed. False for WARN and BLOCK. Not the purchase-record ALLOW on GET /api/v1/check." }
                   format:
                     type: object
                     description: The same result in words that GET /api/v1/check does not use. PASS goes with verdict ALLOW, and FIX with WARN and BLOCK.
