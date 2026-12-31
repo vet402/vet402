@@ -1,3 +1,4 @@
+import { testMkdtemp, trackMkdtemp } from "./helpers/mkdtemp-track.mjs";
 // A real server whose wallet holds too little USDC: it says so before it signs, and the same call pays once USDC was added.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -20,7 +21,7 @@ const TOOLS = {
 };
 
 async function server(t, keyFrom) {
-  const home = mkdtempSync(join(tmpdir(), "balance-"));
+  const home = testMkdtemp("balance-");
   const client = new Client({ name: "balance", version: "0" });
   t.after(async () => { await client.close(); rmSync(home, { recursive: true, force: true }); });
   mkdirSync(join(home, "wallet"), { mode: 0o700 });
