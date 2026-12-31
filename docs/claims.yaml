@@ -907,21 +907,21 @@ claims:
     why_unverifiable: "動きの約束。tests/keyed-check-usage.pg.test.ts が鍵つきの 200 で api_usage 1、400 で戻ること、日の上限を越えた IP でも鍵つきは 200 で口座の 1 日の枠を使うことを固定し、tests/keyless-1000-1228.pg.test.ts が口座の 1,000 回目と 1,001 回目（月の枠）、Pro・Scale、両方空の 429 を固定し、tests/keyless-daily-e2e.pg.test.ts が鍵なしの 402 keyless_daily_limit を固定する"
     verified_at: 2026-12-28
   - id: notice_keyless_daily_overage_row
-    surface: src/app/legal/notice/page.tsx
+    surface: src/components/legal/CommercialTransactionsDisclosure.tsx
     quote: "Key-less check past the free daily limit"
     means: "特商法の表の行と返金の欄。鍵なしの /api/v1/check と decision の呼び出しは IP ごとに UTC 日 1,000 回まで無料で、その先は 1 回 0.002 USDC（overagePriceAtomic 2000）を x402 の Base（eip155:8453）で払う。x402 の支払いは判定のある 200 のときだけ settle し、200 以外・時間切れ・目録に無い・判定なしでは settle しない。支払いを求めるのは判定のある問いだけで、判定の無い問いは上限の先も無料の記録なし 200。MPP（decision だけ）は先払いで、判定を返せなかった支払いは申し出により返金する。判定を買った支払いは返金しない。旗 KEYLESS_DAILY_X402 が閉じていれば出さない"
     check: null
     why_unverifiable: "動きの約束。tests/keyless-daily-settle-only-verdict-1214.test.ts が /check と decision の両方で、判定なし・目録に無い・5xx・例外・時間切れのとき settle 0 回、判定のある 200 で 1 回を固定し、tests/keyless-daily-scope-1214.pg.test.ts が 1,001 回目の 402 の額 2000・network eip155:8453 と MPP を出さないことを固定する"
     verified_at: 2026-12-14
   - id: notice_keyless_daily_overage_payment_method
-    surface: src/app/legal/notice/page.tsx
+    surface: src/components/legal/CommercialTransactionsDisclosure.tsx
     quote: "/api/v1/check takes USDC on Base (eip155:8453) over x402"
     means: "上限を超えた 1 回払いの支払方法。/api/v1/check は x402 の Base だけ（402 に MPP を出さず、MPP の支払いは payment_rail_mismatch）。decision の 2 つの口は x402 の Base と、Solana のレールがあるときは MPP の Solana。/check のページは払わせない（鍵の案内を出す）"
     check: null
     why_unverifiable: "動きの約束。tests/keyless-daily-settle-only-verdict-1214.test.ts の #15 が /check の 402 に WWW-Authenticate が無く MPP の支払いが payment_rail_mismatch、decision の 402 には MPP があることを固定し、tests/keyless-daily-scope-1214.pg.test.ts の #8 がページは判定を読まず鍵の案内を出すことを固定する"
     verified_at: 2026-12-14
   - id: notice_keyless_daily_overage_mpp_prepaid_retry
-    surface: src/app/legal/notice/page.tsx
+    surface: src/components/legal/CommercialTransactionsDisclosure.tsx
     quote: "Over MPP the USDC is sent before the call"
     means: "decision の MPP（Solana）は先払い。支払いを求める（402）のは判定のある問いだけ（gate.ts が先に答えを引く）。判定を返せなかった支払い（5xx・時間切れ・判定なし・例外）は、署名の使い済みと mpp_unused_prepaid の 1 行を 1 文で書き、申し出により手で返金する（自動では送金しない）。返金の手続きに入る前（refunded_at が空）なら、同じ支払いで判定も受け取れ、その時は行を消して返金の対象から外す。表に書けないときは署名も使い済みにならず、同じ支払いで送り直せる。書けたかどうか読めないときは、本文は送り直しを言わず tx と返金の連絡先（refund: on_request）を返す。答えが例外を投げたときも行を残し、tx と返金の案内を含む 5xx の JSON を返す。判定を買った支払いは返金しない"
     check: null
@@ -2473,7 +2473,7 @@ claims:
     why_unverifiable: "公開 GET は申し込みの一覧を返さない（1 件の状態は id を知る人だけが GET ?id= で読む・件数は /api/v1/observatory/state の priorityRetestClosedUnmet）。tests/priority-retest-intake-gate.pg.test.ts が払う前に断る条件・読めない部品・売り手の上限の境と settle の回数を、tests/priority-retest.pg.test.ts と tests/priority-retest-window.pg.test.ts が毎時の回・L0 の記帳・done の根拠を固定する"
     verified_at: 2026-12-09
   - id: notice_priority_re_measure_refund_scope
-    surface: src/app/legal/notice/page.tsx
+    surface: src/components/legal/CommercialTransactionsDisclosure.tsx
     quote: "This no-refund rule covers the subscriptions and prepaid packs only"
     means: "特商法の表示の「返金しない」は Stripe のサブスクと前払いパックだけに当たる。有料の優先測り直しは terms §17 の返金（expired・refused は 7 日以内に払った財布へ同じ額）に従う"
     check: null
@@ -2517,7 +2517,7 @@ claims:
     why_unverifiable: "課金の仕組みの記述で、公開 GET が返す値ではない。根拠は src/lib/billing/stripe.ts の createCheckoutSession（mode: \"subscription\"）と plans.ts の月額表示"
     verified_at: 2026-09-29
   - id: legal_r4_notice_auto_renews_monthly
-    surface: src/app/legal/notice/page.tsx
+    surface: src/components/legal/CommercialTransactionsDisclosure.tsx
     quote: "The subscription then renews automatically every month and is charged in advance at the start of each monthly period until you cancel."
     means: "特商法の表示の「支払時期」。初月は Checkout 完了時、以後は各期の頭に前払いで自動更新"
     check: null
@@ -3015,7 +3015,7 @@ claims:
     why_unverifiable: "編集方針の宣言であって、公開 GET が数値で返す種類の主張ではない"
     verified_at: 2026-12-27
   - id: legal_notice_seller_plan_refund_blocks
-    surface: src/app/legal/notice/page.tsx
+    surface: src/components/legal/CommercialTransactionsDisclosure.tsx
     quote: "the dates of every other block stay as they are"
     means: "特商法の売り手プラン返金：有効にならなかった支払いを全額返すとき、ほかの 30 日ブロックの日付は動かさない（余分な支払いは、返してその 30 日を取り下げる別の決まり）"
     check: null

@@ -605,6 +605,8 @@ function publicSurfaces(): string[] {
   out.push(relative(ROOT, join(ROOT, "src/lib/api/check-seller-watch-hint.ts")));
   // 2026-11-21 UX4: /docs/api の Quickstart 以降（初回 HTML を軽くするため page から分離）。
   out.push(relative(ROOT, join(ROOT, "src/components/docs/ApiDocsRest.tsx")));
+  // 2026-12-31: /legal/notice と /ja/legal/notice の特商法表（登記切替）。
+  out.push(relative(ROOT, join(ROOT, "src/components/legal/CommercialTransactionsDisclosure.tsx")));
   // 2026-10-21: public/llms.txt は静的ファイルで、page.tsx の走査に入らない。
   // 機械が引用する正典なので、同じ関門に名指しで足す。
   out.push(relative(ROOT, join(ROOT, "public/llms.txt")));
@@ -780,8 +782,8 @@ const DETECTION_FLOOR: Record<string, number> = {
   // 2026-09-28: 14 → 13。meta description を 160 字に詰めた際に "at all"（語 all を拾っていた）を落とした。主張は減っていない。
   "src/app/observatory/state/page.tsx": 12, // 2026-09-29: 同上（every later root）
   "src/app/operator-log/page.tsx": 7,
-  // 2026-12-14: 特商法の表に鍵なしの日の枠を超えた 1 回ごとの判定の行を足し、検出が 5 に届いた。
-  "src/app/legal/notice/page.tsx": 5,
+  // 2026-12-31: 特商法の表は CommercialTransactionsDisclosure へ分離（登記切替と EN/JA 共有）。
+  "src/components/legal/CommercialTransactionsDisclosure.tsx": 5,
   // LP は床ちょうど（2026-09-20 実測 10・余白 0）。散文を触るときは、この床の更新差分を同じコミットに出す。
   // 2026-11-02: 10 → 8。L3 の "never mixed" と §3.2 の言い直し（断定語を外した）。文言監査 M3・M4。
   "src/app/memo/page.tsx": 8,

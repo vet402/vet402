@@ -10,6 +10,7 @@ import { l0ProbeScheduleLabel } from "@/lib/observatory/l0-schedule";
 import { LEGAL_TERMS_PRIVACY_DISPLAY } from "@/lib/legal/document-dates";
 import { ASYNC_RESULT_CONTENT_RULES_ROW, ASYNC_RESULT_RULES_ROW } from "@/lib/decision/rules-version";
 import { PRIORITY_RETEST_FREE_PATH, PRIORITY_RETEST_PAUSED, priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
+import { operatorTermsTaxParagraph } from "@/lib/operator-legal-copy";
 
 /**
  * Terms of Service.
@@ -709,11 +710,7 @@ export default async function TermsPage() {
             moment you pay, not a price quoted elsewhere.
           </p>
           <p>
-            <strong>Tax.</strong> Prices on Billing are quoted in US dollars. The amount charged at
-            checkout is the full price; Japan consumption tax is not added on top. vet402 is operated
-            as a consumption-tax-exempt sole proprietorship in Japan and is not registered as a
-            qualified invoice issuer under Japan&apos;s invoice system, so qualified invoices cannot be
-            issued.
+            <strong>Tax.</strong> {operatorTermsTaxParagraph()}
           </p>
           <p>
             <strong>Existing subscribers.</strong> If vet402 later changes the public price or monthly

@@ -4,12 +4,14 @@ import { MAX_OBSERVATORY_WATCH_CLAIMS_PER_KEY } from "@/lib/billing/key-feature-
 import { keylessDecisionPerMinute, keylessResolvePerMinute } from "@/lib/api/keyless-limits";
 import { KEYLESS_DAILY_CHECK_LIMIT_LABEL, KEYLESS_DAILY_MCP_LIMIT, keylessDailyEnabled, overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 import { paidCheckRails } from "@/lib/paid-check/config";
+import { operatorPricingTaxSentences } from "@/lib/operator-legal-copy";
 
 const PLAN_ORDER = ["free", "pro", "scale"] as const;
 const fmt = (n: number) => n.toLocaleString("en-US");
 
 export function PricingPageDetails() {
   const freeLimit = fmt(BILLING_PLANS.free.monthlyLimit);
+  const pricingTax = operatorPricingTaxSentences();
   return (
     <div className="mt-10 space-y-8 text-[0.8125rem] text-brand">
       <section className="space-y-2" aria-labelledby="pricing-quota">
@@ -182,9 +184,9 @@ export function PricingPageDetails() {
           mail. See <Link href="/docs/api#availability" className="doc-link">Availability</Link> in the API docs.
         </p>
         <p className="doc-p">
-          Paid plans bill through Stripe in US dollars after an API key exists. The price shown on Billing when checkout completes is
-          the full charge. Japan consumption tax is not added on checkout. vet402 operates as a consumption-tax-exempt sole
-          proprietorship in Japan and is not registered as a qualified invoice issuer. Qualified invoices cannot be issued.
+          {pricingTax.beforeQualified}
+          {pricingTax.qualifiedInvoices}
+          {" "}
           Subscriptions renew monthly in advance until cancelled. Unused score lookups and unused time on a cancelled period are not
           refunded except where the law requires it. Details are in{" "}
           <Link href="/legal/terms#paid-subscriptions" className="doc-link">
