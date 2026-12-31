@@ -342,7 +342,7 @@ if (!TEST_DB) {
         now = started + L1_PURCHASE_SELLER_PROBE_START_CUTOFF_MS + 1_000;
         return { endpointId, resourceUrl: "https://example.test/r", method: "GET" } as never;
       },
-      resolveProbeTarget: async (_row, base) => base,
+      resolveProbeTarget: (_row, base) => base,
       probe: async () => {
         hits++;
         return { verdict: "pass", latencyMs: 1, rawResponseMeta: {} } as never;
