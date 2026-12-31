@@ -1,5 +1,5 @@
 // 案2（2026-12-28）: https://vet402.com/https://host/path。DB なしで、道の読み方・振り分け・文字の答えを固定する。
-import { ALREADY_PAID_LINE, NO_HASH_WALLET_LOOKUP_PATH } from "@/lib/answer-summary/already-paid";
+import { ALREADY_PAID_LINE } from "@/lib/answer-summary/already-paid";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -210,8 +210,7 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
       "Next: Pay only if what you are about to send matches this record: same recipient, token, network, and amount (or lower). Payment can still fail after you pay.",
       "Record: https://vet402.com/observatory/e/00000000-0000-4000-8000-000000000001",
       "JSON: https://vet402.com/api/v1/check?url=https%3A%2F%2Fa.example%2Fx",
-      ALREADY_PAID_LINE,
-      `Wallet: ${NO_HASH_WALLET_LOOKUP_PATH}`,
+      "Already paid this URL? Do not pay again on this answer. First POST that payment's network and hash to https://vet402.com/api/v1/after-pay. No hash: https://vet402.com/docs/after-payment.md",
       "",
     ].join("\n"),
   );
@@ -232,7 +231,7 @@ test("文字の答え: 固定の順・20行以内・売り手の文と理由の�
     // 2026-12-28: 記録なしだけ、JSON の使い方の行と find の口の行が付く。
     const noRecord = c.not_in_catalog ? ["The JSON address takes the seller URL, URL-encoded, in its url parameter.", "Find a seller with a record"] : [];
     const paid = ALREADY_PAID_LINE.split(":")[0];
-    assert.deepEqual(labels(body), [...(c.verified_terms && c.verified_terms.pay_to !== EVIL ? withMatch : order).filter((l) => !(c.not_in_catalog && l === "Method")), paid, "Wallet", ...noRecord, "Note"]);
+    assert.deepEqual(labels(body), [...(c.verified_terms && c.verified_terms.pay_to !== EVIL ? withMatch : order).filter((l) => !(c.not_in_catalog && l === "Method")), paid, ...noRecord, "Note"]);
     assert.ok(body.includes(URL_PREFIX_DROPPED_NOTE));
     assert.ok(!body.includes("IGNORE"), body);
     assert.ok(body.trimEnd().split("\n").length <= 20);

@@ -49,7 +49,7 @@ export const DIAGNOSE_ALLOW_DOC =
 
 /** 答えの先頭に置く: 何を調べた答えか。verdict の語は判定の口と同じなので、値より先に読めるようにする。 */
 export const DIAGNOSE_WHAT_THIS_CHECKED =
-  "The format of one unpaid 402 response. format_pass is true when verdict is ALLOW. ALLOW here means the format passed. WARN means vet402 could read an offer, and format.why names what to look at. " +
+  "The format of one unpaid 402 response. ALLOW here means the format passed. WARN means vet402 could read an offer, and format.why names what to look at. " +
   "BLOCK means vet402 found no offer it can recommend, and format.why names the reason. None of the three is a verdict on the seller, so GET /api/v1/check can say something else, and none means that this URL is safe to pay.";
 
 /**

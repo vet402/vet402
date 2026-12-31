@@ -28,6 +28,6 @@ test("/errors の表で 500 を貼った人が、ハッシュの有無の両方�
 
 test("払った後の節は 500 も同じ場面と言い、答えの 1 行はハッシュの無い人の行き先を持つ", () => {
   assert.match(TIMED_OUT_TEXT.first, /HTTP 500/);
-  assert.ok(ALREADY_PAID_LINE.includes("https://vet402.com/docs/after-payment.md"));
+  assert.ok(ALREADY_PAID_LINE.endsWith("No hash: https://vet402.com/docs/after-payment.md"));
   assert.ok(existsSync("src/app/docs/after-payment/page.tsx"));
 });

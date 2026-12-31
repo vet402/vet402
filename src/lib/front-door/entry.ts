@@ -70,9 +70,9 @@ Whatever \`summary.do\` says, pay again only after your signed payment has expir
 ## Links
 Wallet: \`${WALLET_SETUP_COMMAND}\` /docs/wallet.md
 ${freeRangeSentence()}
-MCP: /mcp
-OpenAPI: /openapi-core.json
-API: /docs/api.md
+MCP: ${SITE_URL}/mcp
+OpenAPI: ${SITE_URL}/openapi-core.json
+API: ${SITE_URL}/docs/api.md
 SDK: /docs/sdk.md (Node), /docs/python.md
 Run an x402 API? ${SITE_URL}/docs/sellers.md
 `;

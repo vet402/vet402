@@ -414,6 +414,7 @@ export function HomeTryJob({
             <Link
               key={job}
               href={findJobPath(job)}
+              prefetch={false}
               className={s.chip}
               onClick={(e) => {
                 if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -478,6 +479,7 @@ function JobChips({
         <Link
           key={name}
           href={findJobPath(name)}
+          prefetch={false}
           className={s.chip}
           onClick={(e) => {
             if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
