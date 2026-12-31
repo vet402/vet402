@@ -36,7 +36,10 @@ test("privacy page: one sentence on per-host daily seller page visits", () => {
   const privacy = readFileSync(new URL("../src/app/legal/privacy/page.tsx", import.meta.url), "utf8");
   const start = privacy.indexOf("For a host on the seller list");
   assert.ok(start >= 0);
-  const sentence = privacy.slice(start, privacy.indexOf("</li>", start));
+  // その文の終わりまで。後ろに続く日次の合計の文は tests/privacy-usage-1231.test.ts が見る。
+  const end = privacy.indexOf("older than 400 days.", start);
+  assert.ok(end > start && end < privacy.indexOf("</li>", start));
+  const sentence = privacy.slice(start, end + "older than 400 days.".length);
   assert.match(sentence, /seller_page_views_daily/);
   assert.match(sentence, /400 days/);
   assert.doesNotMatch(sentence, /\b(we|our|us)\b/i);
