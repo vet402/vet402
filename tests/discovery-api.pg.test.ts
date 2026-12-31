@@ -1,5 +1,5 @@
 // createdb -T vouch_test cur_disc && env -u DATABASE_URL TEST_DATABASE_URL=postgres://localhost/cur_disc ./node_modules/.bin/tsx --test --test-concurrency=1 --test-force-exit tests/discovery-api.pg.test.ts
-import { test } from "node:test";
+import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { sql } from "drizzle-orm";
 import { GET } from "@/app/discovery/resources/route";
@@ -13,6 +13,11 @@ if (!TEST_DB) {
   test("discovery resources route (skipped: TEST_DATABASE_URL not set)", { skip: true }, () => {});
 } else {
   process.env.DATABASE_URL = TEST_DB;
+
+  beforeEach(async () => {
+    const { getDb } = await import("@/lib/db/client");
+    await getDb()!.execute(sql`TRUNCATE ip_rate_limits`); // 前の試験と前の実行の分を数えない
+  });
 
   test("GET /discovery/resources returns DiscoveryResourcesResponse on template DB", async () => {
     const req = new NextRequest("http://localhost/discovery/resources?limit=5&offset=0");
@@ -124,8 +129,6 @@ if (!TEST_DB) {
   });
 
   test("GET /discovery/resources answers 429 only after the per-minute limit", async () => {
-    const { getDb } = await import("@/lib/db/client");
-    await getDb()!.execute(sql`TRUNCATE ip_rate_limits`); // 前の試験の分を数えない
     const get = () => GET(new NextRequest("http://localhost/discovery/resources?limit=1"));
     // 分の境をまたぐと数え直しになるので、境まで 20 秒を切っていたら次の分を待つ。
     const left = 60_000 - (Date.now() % 60_000);
