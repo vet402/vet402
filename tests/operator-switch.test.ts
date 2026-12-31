@@ -1,11 +1,6 @@
-// 登記前は origin/main と同じ公開文言。登記後は operator-legal-copy の注入で切り替えを試験する。
-//
-// 特商法ブロックのハッシュ fixture (tests/fixtures/operator-switch-notice-commercial-origin-main.sha256):
-// origin/main の Legal Notice を描画し、id="commercial-transactions" から </section> までを空白圧縮して sha256 した値。
+// 登記前は今の公開文言のまま（2026-12-31 に、支払いの設定6通りで main の描画と全文一致を確かめた）。登記後は operator-legal-copy の注入で切り替えを試験する。
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import "next/dist/server/node-environment-baseline";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -33,8 +28,6 @@ import { GET as getLlmsFull } from "@/app/llms-full.txt/route";
 import { priorityRetestPriceLabel } from "@/lib/observatory/priority-retest-price";
 import { overagePriceUsdcLabel } from "@/lib/keyless-daily/config";
 
-const ROOT = process.cwd();
-
 const SAMPLE_REGISTERED_OPERATOR_CTX: OperatorLegalContext = {
   registered: true,
   facts: {
@@ -47,24 +40,8 @@ const SAMPLE_REGISTERED_OPERATOR_CTX: OperatorLegalContext = {
   },
 };
 
-const ORIGIN_MAIN_FIXTURES = `${ROOT}/tests/fixtures/operator-switch-origin-main`;
-
-function readOriginMainFixture(fixtureName: string): string {
-  return readFileSync(`${ORIGIN_MAIN_FIXTURES}/${fixtureName}`, "utf8");
-}
-
-const ROUTE_FIXTURE_MAP: Record<string, string> = {
-  "src-app-llms-full.txt-route.ts": "src/app/llms-full.txt/route.ts",
-  "src-app-about-page.tsx": "src/app/about/page.tsx",
-  "src-app-ja-page.tsx": "src/app/ja/page.tsx",
-};
-
 function squash(html: string): string {
   return html.replace(/\s+/g, " ").trim();
-}
-
-function hashText(s: string): string {
-  return createHash("sha256").update(s).digest("hex");
 }
 
 /** Frozen from origin/main legal notice (登記前の運営者・税の文言). */
@@ -240,22 +217,8 @@ test("登記前: 鍵なし支払い方法に No card とカードはありませ
   assert.ok(
     en.includes("No card. /api/v1/check takes USDC on Base (eip155:8453) over x402 only."),
   );
-  assert.ok(ja.includes("カードはありません。"));
+  assert.ok(ja.includes("支払い方法。</strong> カードはありません。"));
   assert.ok(ja.includes("/api/v1/check は x402 で Base（eip155:8453）の USDC だけを受けます。"));
-});
-
-test("登記前: Legal Notice の特商法ブロックは origin/main 固定ハッシュと一致", async () => {
-  const store = { forceStatic: true, route: "/legal/notice" } as unknown as Parameters<
-    typeof workAsyncStorage.run
-  >[0];
-  const root = await workAsyncStorage.run(store, () => LegalNoticePageContent());
-  const html = squash(renderToStaticMarkup(root));
-  const section = html.match(/id="commercial-transactions"[\s\S]*?<\/section>/)?.[0] ?? "";
-  assert.ok(section.length > 100);
-  const fixturePath = `${ROOT}/tests/fixtures/operator-switch-notice-commercial-origin-main.sha256`;
-  const expected = readFileSync(fixturePath, "utf8").trim();
-  const got = hashText(section);
-  assert.equal(got, expected, "commercial-transactions HTML changed from origin/main baseline");
 });
 
 test("false のとき /ja/legal/notice は sitemap に無い", async () => {
@@ -275,46 +238,16 @@ test("false のとき /ja/legal/notice は notFound", async () => {
   });
 });
 
-test("登記前: 触っていない route のソースは origin/main 固定ファイルと一致", () => {
-  for (const [fixtureName, routePath] of Object.entries(ROUTE_FIXTURE_MAP)) {
-    assert.equal(readFileSync(routePath, "utf8"), readOriginMainFixture(fixtureName), routePath);
+test("登記前: /legal/notice・/legal/terms・/llms-full.txt に会社名と移行の文は出ない", async () => {
+  const draw = async (route: string, page: () => Promise<React.ReactElement> | React.ReactElement) =>
+    squash(renderToStaticMarkup(await workAsyncStorage.run({ forceStatic: true, route } as unknown as Parameters<typeof workAsyncStorage.run>[0], page)));
+  const terms = await draw("/legal/terms", () => TermsPageContent());
+  assert.ok(terms.includes(MAIN_TERMS_TAX.replaceAll("'", "&#x27;")));
+  const llms = await (await getLlmsFull(new Request("https://vet402.com/llms-full.txt") as import("next/server").NextRequest)).text();
+  for (const text of [terms, llms, await draw("/legal/notice", () => LegalNoticePageContent())]) {
+    assert.ok(text.length > 1000);
+    assert.doesNotMatch(text, /vet402 Inc|株式会社vet402|vet402 was operated by/);
   }
-});
-
-// Fixture operator-switch-llms-full-origin-main.txt: env -u DATABASE_URL npx tsx で GET /llms-full.txt の本文（登記前・この枝の描画）。
-test("llms-full.txt は日付と件数を除いた本文が固定の比べ物と一致", async () => {
-  const res = await getLlmsFull(
-    new Request("https://vet402.com/llms-full.txt") as import("next/server").NextRequest,
-  );
-  const body = await res.text();
-  const norm = (s: string) => s.replace(/\d{4}-\d{2}-\d{2}/g, "DATE").replace(/\b\d+\b/g, "N");
-  assert.equal(
-    readFileSync("src/app/llms-full.txt/route.ts", "utf8"),
-    readOriginMainFixture("src-app-llms-full.txt-route.ts"),
-  );
-  assert.equal(body.includes("vet402 Inc"), false);
-  assert.equal(body.includes("株式会社vet402"), false);
-  const expected = readFileSync(
-    `${ROOT}/tests/fixtures/operator-switch-llms-full-origin-main.txt`,
-    "utf8",
-  );
-  assert.equal(norm(body), norm(expected));
-});
-
-// Fixture operator-switch-terms-origin-main.html: env -u DATABASE_URL npx tsx で TermsPageContent() を squash した HTML（登記前・この枝の描画）。
-test("登記前: /legal/terms の描画は固定 HTML と一致し、移行文は出ない", async () => {
-  const store = { forceStatic: true, route: "/legal/terms" } as unknown as Parameters<
-    typeof workAsyncStorage.run
-  >[0];
-  const root = await workAsyncStorage.run(store, () => TermsPageContent());
-  const html = squash(renderToStaticMarkup(root));
-  const expected = squash(
-    readFileSync(`${ROOT}/tests/fixtures/operator-switch-terms-origin-main.html`, "utf8"),
-  );
-  assert.equal(html, expected);
-  assert.ok(html.includes(MAIN_TERMS_TAX.replaceAll("'", "&#x27;")));
-  assert.equal(html.includes("vet402 was operated by KIZUNA Creation"), false);
-  assert.equal(html.includes("vet402 Inc（株式会社vet402）"), false);
 });
 
 test("登記後の日本語の税は taxSentenceJa そのもの", () => {

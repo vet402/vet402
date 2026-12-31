@@ -192,8 +192,9 @@ export function CommercialTransactionsDisclosure(props: {
     } else {
       s += "Payment in USDC on Solana over MPP is closed at the moment.";
     }
-  if (overageOffered) {
-      s += " A key-less check past the free limit is a separate purchase, and its payment methods are in its own row below.";
+    s += " ";
+    if (overageOffered) {
+      s += "A key-less check past the free limit is a separate purchase, and its payment methods are in its own row below.";
     }
     return s;
   };
@@ -515,7 +516,7 @@ export function CommercialTransactionsDisclosure(props: {
                   <strong>Price:</strong> seller check, {CALL_PRICE_USDC} USDC per call. Seller search, {CALL_PRICE_USDC} USDC per call. RWA facts record, {RWA_USDC} USDC per call. The 402 answer shows the price before you sign, and that price is the one that applies.
                 </p>
                 <p>
-                  <strong>Payment:</strong> USDC on Base over x402. {paidRailsNoteEn()}{" "}
+                  <strong>Payment:</strong> USDC on Base over x402. {paidRailsNoteEn()}
                 </p>
                 <p>
                   <strong>When the service is provided:</strong> the answer to the call is the service, and it comes back in the same response.
