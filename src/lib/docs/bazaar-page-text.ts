@@ -99,7 +99,7 @@ export const BAZAAR_VET402_FIELDS: DocTableData = {
     ["last_delivered_at", "ISO time of the latest delivered purchase, when known."],
     [
       "last_delivered_l2_schema",
-      "match, mismatch, no_declaration or not_checked on that last delivered purchase (shape check against the seller declaration).",
+      "Its shape check: match, mismatch, no_declaration or not_checked.",
     ],
     ["record_url", "Public page with the purchases behind these numbers."],
   ],
