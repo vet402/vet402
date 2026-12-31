@@ -4,6 +4,7 @@ import { authorizeCron } from "@/lib/cron/auth";
 import { acquireLeaseFailClosed } from "@/lib/cron/lease-fail-closed";
 import { resolveL1PurchaseLane } from "@/lib/observatory/l1-purchase-lane";
 import { runL1Batch } from "@/lib/observatory/l1-runner";
+import { probeRecentSellerRequests } from "@/lib/observatory/seller-request-probe";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-not-allowed";
 
@@ -17,6 +18,7 @@ import { exportDisallowedMethodHandlers, headFromGet } from "@/lib/api/method-no
 export const maxDuration = 300;
 
 export async function GET(request: NextRequest) {
+  const routeStartedAtMs = Date.now();
   if (!authorizeCron(request)) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
@@ -42,7 +44,12 @@ export async function GET(request: NextRequest) {
 
   try {
     const summary = await runL1Batch(laneMode === "own_chain" ? { onlyOwnChain: true } : {});
-    return NextResponse.json({ ok: true, ...summary });
+    // 購入は終わっている。この確認がどう失敗しても、購入の答えは変えない。
+    const sellerRequestProbes = await probeRecentSellerRequests({ routeStartedAtMs }).catch((error: unknown) => {
+      logServerErrorSafe("cron.l1-purchase.seller-request-probe", error);
+      return { skipped: "failed", probed: 0, failed: 0 };
+    });
+    return NextResponse.json({ ok: true, ...summary, sellerRequestProbes });
   } catch (error) {
     logServerErrorSafe("cron.l1-purchase", error);
     return NextResponse.json({ ok: false, error: "l1_failed" }, { status: 500 });

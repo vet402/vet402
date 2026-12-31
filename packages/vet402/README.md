@@ -4,6 +4,92 @@ Check an x402 seller before your agent pays: read vet402 purchase records and an
 
 To verify an x402 seller and read its reputation before paying, run `npx vet402 check <url>`: no key, no wallet, nothing is paid.
 
+## Which command do I need?
+
+### Is this x402 API safe to pay?
+
+Run a buyer check on the URL. vet402 reads its own purchase record and prints ALLOW, WARN, BLOCK or UNKNOWN.
+
+```bash
+npx vet402 check https://api.exa.ai/search
+```
+
+```
+ALLOW  https://api.exa.ai/search
+  reasons: l0_pass, l1_delivered, l2_conform
+  last delivered purchase: pay_to 0x6d6e695b09861467c7d462f5aaf31cf3540b9192 on eip155:8453, 7000 atomic (2026-12-28T15:50:15.413Z)
+  record: https://vet402.com/observatory/e/521e929e-5f89-4603-a964-d1812caf118f
+```
+
+Captured 2026-12-31 UTC from `npx vet402@0.2.0 check` in an empty folder with a temporary HOME.
+
+### How do I cap what Claude or Cursor can spend on x402 APIs?
+
+`setup` creates a small agent wallet and writes spending limits (`$0.50` per payment and `$2.00` per 24 hours by default) plus the vet402 MCP server entry in the AI apps it finds.
+
+```bash
+cd ~ && npx -y vet402@latest setup --dry-run
+```
+
+```
+vet402 setup
+
+This will:
+  1. Create a wallet on this computer: ~/.vet402/wallet
+  2. Set spending limits: $0.50 per payment, $2.00 per 24 hours
+…
+Dry run. Nothing was written.
+```
+
+Captured 2026-12-31 UTC. Run it without `--dry-run` to create the wallet. It asks before it writes anything. Add `--per-payment 0.20 --per-day 1` to set your own limits. The limits apply to the vet402 payment tools. Another program running as you can still read the key, so keep a small amount in this wallet.
+
+### How do I find an x402 API that has delivered?
+
+List sellers vet402 paid in the last 30 days with at least one delivery through the public find API (no key, no wallet).
+
+```bash
+curl -sLG 'https://vet402.com/api/v1/find' --data-urlencode 'q=weather' -d max_usd=0.05 -d pay_network=base -d limit=3
+```
+
+```
+{"basis":"q","input":"weather","query_terms":["weather"],"alternatives":[{"url":"https://x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev/weather",…
+  "delivered_rate":"1 of 1",…
+```
+
+Captured 2026-12-31 UTC. Pick a row, read its `url` once without paying, then run `npx vet402 check` on that URL.
+
+### I paid and got nothing back. What happened?
+
+Re-read the chain for your transaction hash and compare it with the seller URL. This needs no key and signs nothing.
+
+```bash
+curl -sL -X POST https://vet402.com/api/v1/after-pay \
+  -H 'content-type: application/json' \
+  -d '{"network":"eip155:8453","transaction":"0x97fafc5ea126080a970aeea2c4bbdf658e0d2518cca8e83c23a28e3341f4ce67","url":"https://api.exa.ai/search","method":"POST"}'
+```
+
+```
+{"summary":{"do":"find_your_hash","money":{"moved":"yes"},…
+```
+
+Captured 2026-12-31 UTC with the hash of one of vet402's own purchases, which is why it says `find_your_hash`. Put in your hash, URL and method. Do not pay again before you read `summary`.
+
+### Is my own x402 endpoint set up correctly?
+
+`lint` reads the 402 of your URL once. It pays nothing and publishes nothing.
+
+```bash
+npx vet402 lint https://specfleet.kopachelli.workers.dev/propublica-nonprofits/v1/search
+```
+
+```
+pass  https://specfleet.kopachelli.workers.dev/propublica-nonprofits/v1/search
+  reasons: l0_pass
+  http: 402
+```
+
+Captured 2026-12-31 UTC from `npx vet402@0.2.0 lint`.
+
 - **Your code already pays with `@x402/fetch` or `@x402/axios`:** add `vet402BeforeSign` from `vet402/buyer`, which asks vet402 before the wallet signs. Use it with a fetch that does not follow redirects.
 - **You want your AI app to pay x402 sellers from a small wallet with limits:** run `cd ~ && npx -y vet402@latest setup`.
 - **A coding agent works in your project:** run `npx vet402 init`, which leaves a note after you agree, so that its next conversations check an x402 URL before paying.

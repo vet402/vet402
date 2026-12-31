@@ -38,7 +38,7 @@
   "src/app/erc-8004/agents/[chain]/[agentId]/page.tsx": "2026-12-26",
   "src/app/erc-8004/page.tsx": "2026-12-28",
   "src/app/errors/[slug]/page.tsx": "2026-12-28",
-  "src/app/errors/page.tsx": "2026-12-29",
+  "src/app/errors/page.tsx": "2026-12-31",
   "src/app/errors/x402-keeps-returning-402-after-payment/page.tsx": "2026-12-30",
   "src/app/ethonline/page.tsx": "2026-11-26",
   "src/app/faq/page.tsx": "2026-12-09",

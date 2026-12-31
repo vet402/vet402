@@ -25,7 +25,7 @@ export const AGENT_PAYMENT_SAFETY_PAGE = {
     local: {
       title: "Checks the agent can make on its own",
       body:
-        "Refuse a 402 that arrived over plain http. Set a maximum amount per call and per day in the agent's own code, and refuse any 402 above it. Keep the payTo address the agent paid before for each URL, and stop when a 402 names a different one. These checks need no outside service.",
+        "Refuse a 402 that arrived over plain http. Set a maximum amount per call and per day in the agent's own code, and refuse any 402 above it. safePay in @vet402/sdk takes both: maxUsd for one call, and spendLedger with a file of limits for 24 hours. Keep the payTo address the agent paid before for each URL, and stop when a 402 names a different one. These checks need no outside service.",
     },
     record: {
       title: "Read the seller's delivery record",
