@@ -1868,6 +1868,44 @@ export const SELLER_RETEST_REQUESTS: readonly SellerRetestRequest[] = [
     amountUnits: "50000",
     sendDeclaredQuery: false,
   },
+  // 売り手の申し込み3件（2026-12-30 UTC・Base・合計 0.07 USDC）。402 は 2026-12-31 に未払いで1本1回読んだ（Base USDC の exact が1つ）。
+  // どれも必須の引数は無く、申し込みの URL だけを送る。amountUnits は 402 の額と同じ。
+  {
+    id: "turnstitch-2026-12-30-joint-days",
+    requestedOn: "2026-12-30",
+    sellerDomain: "turnstitch-days.worker.beacon.host",
+    url: "https://turnstitch-days.worker.beacon.host/v1/joint-days",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xEd15dcfc0FBD65445a78EF4258dbfA4626BB215F",
+    expiresOn: "2027-01-30",
+    amountUnits: "10000",
+    sendDeclaredQuery: false,
+  },
+  {
+    id: "hurdlerz-2026-12-30-schedule",
+    requestedOn: "2026-12-30",
+    sellerDomain: "hurdlerz-route.worker.beacon.host",
+    url: "https://hurdlerz-route.worker.beacon.host/v1/schedule",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xeA7b6D643Fd3F7883936076F99938e23AC0406F6",
+    expiresOn: "2027-01-30",
+    amountUnits: "10000",
+    sendDeclaredQuery: false,
+  },
+  {
+    id: "variant-tally-2026-12-30-catalog-tests",
+    requestedOn: "2026-12-30",
+    sellerDomain: "variant-tally.worker.beacon.host",
+    url: "https://variant-tally.worker.beacon.host/v1/catalog-tests",
+    method: "GET",
+    network: BASE_CAIP2,
+    payTo: "0xdF4354EBea12373E4D0F05a3644ae6fbDeEF7599",
+    expiresOn: "2027-01-30",
+    amountUnits: "50000",
+    sendDeclaredQuery: false,
+  },
 ];
 
 /** テスト専用の短いリスト（本番依頼と同じ規則・模擬ホスト・9 件）。 */

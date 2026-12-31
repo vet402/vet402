@@ -40,7 +40,7 @@ export const MONEY_CHECK = {
 /** 番号も見出しも無い時間切れ（/docs/after-payment の節）。結果の語は AUTHORIZATION_CHECK が出す 4 つ。 */
 export const TIMED_OUT_TEXT = {
   first:
-    "The paid call ended with no answer, no PAYMENT-RESPONSE header and no transaction hash. The signed payment can still settle until it expires, so do not sign another one yet.",
+    "The paid call ended with no answer, no PAYMENT-RESPONSE header and no transaction hash. An HTTP 500 or another error answer without that header leaves you in the same place. The signed payment can still settle until it expires, so do not sign another one yet.",
   order:
     "On USDC and other EIP-3009 tokens, sign again after two things, in this order. First validBefore passes. Then a finalized block dated after it shows authorizationState false for your address and the nonce. A false read before that says the payment is still open. The check below reads both from the same block.",
   results: [

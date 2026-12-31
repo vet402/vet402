@@ -84,6 +84,18 @@ function hasPhrase(tokens: readonly string[], phrases: readonly string[]): boole
 
 const DESCRIBES = new Map(Object.entries(USE_TOPICS).map(([key, t]) => [key, new RegExp(`\\b(?:${t.describes})`, "i")]));
 
+/** news summary の仕事で、説明が要約だと言う出品を同じ合い方の中で上にする。 */
+const NEWS_SUMMARIZE_SAYS = /\bnews\s+summar/i;
+
+function newsSummarizeBoost(listing: { description: string | null }, job: JobRoles): number {
+  const uses = job.uses ?? [];
+  if (!uses.some((u) => u.required && u.key === "news") || !uses.some((u) => u.key === "summarize")) return 0;
+  const said = (listing.description ?? "").replace(/"[^"]*"/g, " ");
+  if (NEWS_SUMMARIZE_SAYS.test(said)) return 2;
+  if (/\bnews\b/i.test(said) && /\bsummariz/i.test(said)) return 2;
+  return 0;
+}
+
 /** 道が用途を名指し、not_path の語が道に無く、売り手の説明も用途を名指す出品だけ。 */
 export function listingMatchesUse(listing: { url: string; description: string | null }, useKey: string): boolean {
   const topic = USE_TOPICS[useKey];
@@ -146,7 +158,8 @@ export function listingFit(
   const score =
     (job.actions.length > 0 ? (actionInPath ? 2 : actionHit ? 1 : 0) : 0) +
     (job.objects.length > 0 ? (objectInPath ? 2 : objectHit ? 1 : 0) : 0) +
-    uses.filter((u) => !u.required && listingMatchesUse(listing, u.key)).length;
+    uses.filter((u) => !u.required && listingMatchesUse(listing, u.key)).length +
+    newsSummarizeBoost(listing, job);
 
   if (uses.length > 0 && job.actions.length === 0 && job.objects.length === 0) return { kind: "full", score, exact: hasExactSegment(listing.url, job) };
   if (job.actions.length > 0 && job.objects.length > 0) {
