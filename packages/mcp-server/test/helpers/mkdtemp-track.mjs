@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,19 +13,17 @@ function ensureExitHook() {
       try {
         rmSync(d, { recursive: true, force: true });
       } catch {
-        /* race */
+        /* 下で権限を戻して再試行 */
+      }
+      try {
+        chmodSync(d, 0o700);
+        rmSync(d, { recursive: true, force: true });
+      } catch {
+        /* すでに無い */
       }
     }
   };
   process.on("exit", cleanup);
-  process.once("SIGINT", () => {
-    cleanup();
-    process.exit(130);
-  });
-  process.once("SIGTERM", () => {
-    cleanup();
-    process.exit(143);
-  });
 }
 
 /** mkdtemp under $TMPDIR; removed when this test process exits. */

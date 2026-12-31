@@ -142,7 +142,11 @@ for (const [where, code, opts] of parts) {
       else assert.equal(value.ok, true);
     } finally {
       process.chdir(home);
-      rmSync(cwdDir, { recursive: true, force: true });
+      try {
+        rmSync(cwdDir, { recursive: true, force: true });
+      } catch {
+        /* owned 側が終了時に消す */
+      }
     }
   });
 }

@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { chmodSync, rmSync } from "node:fs";
 
 const dirs = [];
 
@@ -12,17 +12,15 @@ function cleanup() {
     try {
       rmSync(d, { recursive: true, force: true });
     } catch {
-      /* race */
+      /* 下で権限を戻して再試行 */
+    }
+    try {
+      chmodSync(d, 0o700);
+      rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* すでに無い */
     }
   }
 }
 
 process.on("exit", cleanup);
-process.once("SIGINT", () => {
-  cleanup();
-  process.exit(130);
-});
-process.once("SIGTERM", () => {
-  cleanup();
-  process.exit(143);
-});

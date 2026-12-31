@@ -14,24 +14,6 @@ const EXCLUDE = [
   /\/mkdtemp-track-child\.mjs$/,
 ];
 
-const CLEANUP_SIGNAL = [
-  /from\s+["'][^"']*mkdtemp-track(?:-child)?\.mjs["']/,
-  /from\s+["'][^"']*_vet402-tmp["']/,
-  /\bvet402TmpDir\s*\(/,
-  /\btrackedMkdtempSync\s*\(/,
-  /\btestMkdtemp\s*\(/,
-  /\btrackMkdtemp\s*\(/,
-  /\btrackMkdtempChild\s*\(/,
-  /\brmSync\s*\([^)]*recursive/,
-  /\b__tmpRm\s*\([^)]*recursive/,
-  /\b__tmp\s*\(\s*mkdtemp/,
-  /\btmpDirs\.push/,
-  /\b__tmpDirs\.push/,
-  /\bt\.after\s*\(\s*\(\)\s*=>\s*[^)]*rmSync/,
-  /\bafter\s*\(\s*\(\)\s*=>\s*[^)]*rmSync/,
-  /cleanup:\s*\(\)\s*=>\s*rmSync/,
-];
-
 function listMkdtempTestFiles(): string[] {
   const out = execFileSync("git", ["grep", "-l", "mkdtemp", "--", "tests", "packages"], { encoding: "utf8" }).trim();
   if (!out) return [];
@@ -48,8 +30,22 @@ test("mkdtemp を使う試験は終了時に消す（例外一覧は空）", () 
   for (const file of listMkdtempTestFiles()) {
     if (EXCEPTIONS.has(file)) continue;
     const src = readFileSync(file, "utf8");
-    if (!/\bmkdtemp(Sync)?\s*\(/.test(src)) continue;
-    if (!CLEANUP_SIGNAL.some((re) => re.test(src))) missing.push(file);
+    const lines = src.split("\n");
+    const raw = lines.filter((line, i) => {
+      if (!/\bmkdtemp(?:Sync)?\s*\(/.test(line)) return false;
+      const near = lines.slice(Math.max(0, i - 1), i + 1).join("\n");
+      return !/(?:trackMkdtempChild|trackMkdtemp|trackedMkdtempSync|testMkdtemp)\s*\(/.test(near);
+    });
+    if (raw.length === 0) continue;
+    const legacy = [
+      /\brmSync\s*\([^)]*recursive/,
+      /\b__tmpRm\s*\([^)]*recursive/,
+      /\b__tmp\s*\(\s*mkdtemp/,
+      /\bt\.after\s*\(\s*\(\)\s*=>\s*[^)]*rmSync/,
+      /\bafter\s*\(\s*\(\)\s*=>\s*[^)]*rmSync/,
+      /cleanup:\s*\(\)\s*=>\s*rmSync/,
+    ];
+    if (!legacy.some((re) => re.test(src))) missing.push(`${file}: ${raw.join(" | ")}`);
   }
   assert.deepEqual(missing, [], `add cleanup or mkdtemp-track:\n${missing.join("\n")}`);
 });
