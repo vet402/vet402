@@ -443,3 +443,37 @@ test("a period that starts on a day that does not exist is period_unreadable", (
   body.periods = [{ startTime: "2027-02-30T06:00:00-06:00", endTime: "2027-03-02T18:00:00-06:00", isDaytime: true, temperature: 40, temperatureUnit: "F" }];
   assert.deepEqual(readTempMax({ body, station: STATION, date: "2027-03-02" }), { ok: false, problem: "period_unreadable" });
 });
+
+const nwsDay = (periods) => ({ coordinates: { latitude: 41.97972, longitude: -87.90444 }, periods });
+const nwsPeriod = (startTime, endTime, temperature, temperatureUnit = "F") => ({
+  startTime, endTime, isDaytime: true, temperature, temperatureUnit,
+});
+const readKord = (periods) => readTempMax({ body: nwsDay(periods), station: "KORD", date: "2027-01-15" });
+const SHORT = nwsPeriod("2027-01-15T06:00:00-06:00", "2027-01-15T07:00:00-06:00", 80);
+const LONG = nwsPeriod("2027-01-15T12:00:00-06:00", "2027-01-16T00:00:00-06:00", 10);
+
+test("R1: two daytime periods on the same day are refused, whatever their length or order", () => {
+  assert.equal(readKord([LONG]).ok, true);
+  for (const list of [[SHORT, LONG], [LONG, SHORT], [LONG, { ...SHORT, endTime: "bad" }], [LONG, { ...SHORT, temperature: "80" }]]) {
+    assert.deepEqual(readKord(list), { ok: false, problem: "date_duplicate" });
+  }
+});
+
+test("R2: one daytime period of an unusable length is unreadable", () => {
+  assert.deepEqual(readKord([SHORT]), { ok: false, problem: "period_unreadable" });
+});
+
+test("R3: another day's unusable end, unit or value does not hide this day", () => {
+  const other = nwsPeriod("2027-01-16T07:00:00-06:00", "2027-01-16T19:00:00", 99, "K");
+  assert.equal(readKord([other, LONG]).ok, true);
+  assert.equal(readKord([LONG, other]).ok, true);
+});
+
+test("R4: a start without an offset is refused, because its day is unknown", () => {
+  const unknownDay = { ...LONG, startTime: "2027-01-16T07:00:00" };
+  assert.deepEqual(readKord([LONG, unknownDay]), { ok: false, problem: "period_unreadable" });
+});
+
+test("R5: a unit outside the four is named as the unit", () => {
+  assert.deepEqual(readKord([{ ...LONG, temperatureUnit: "K" }]), { ok: false, problem: "unit_unsupported" });
+});

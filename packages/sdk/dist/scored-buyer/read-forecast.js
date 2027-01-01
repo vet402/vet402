@@ -41,8 +41,8 @@ function placeMatches(lat, lon, place) {
 function tempToDc(raw, unit) {
     if (typeof raw !== "number" || !Number.isFinite(raw))
         return null;
-    // "-0.0" is a reading shops do send. It is zero.
-    const value = raw === 0 ? 0 : raw;
+    const value = raw;
+    // celsiusToDc turns "-0.0", a reading shops do send, into zero.
     if (unit === "°C" || unit === "C")
         return celsiusToDc(value);
     if (unit === "°F" || unit === "F") {
@@ -52,6 +52,9 @@ function tempToDc(raw, unit) {
         return Object.is(dc, -0) ? 0 : dc;
     }
     return null;
+}
+function unitKnown(unit) {
+    return unit === "°C" || unit === "C" || unit === "°F" || unit === "F";
 }
 function inValueRange(value_dc) {
     return value_dc >= MIN_VALUE_DC && value_dc <= MAX_VALUE_DC;
@@ -171,6 +174,8 @@ function readDailyIndex(times, values, unit, date) {
     if (idx === -2)
         return fail("date_duplicate");
     const raw = values[idx];
+    if (!unitKnown(unit))
+        return fail("unit_unsupported");
     const value_dc = tempToDc(raw, unit);
     if (value_dc === null)
         return fail("value_missing");
@@ -302,38 +307,34 @@ function readNws(body, station, date) {
             return fail("shape_inconsistent");
         if (raw.isDaytime !== true)
             continue;
-        if (typeof raw.startTime !== "string" || typeof raw.endTime !== "string") {
+        // A start that cannot be read may belong to this day, so the whole answer is refused.
+        const start_ms = typeof raw.startTime === "string" ? parseOffsetIso(raw.startTime) : null;
+        if (start_ms === null)
             return fail("period_unreadable");
-        }
-        const start_ms = parseOffsetIso(raw.startTime);
-        const end_ms = parseOffsetIso(raw.endTime);
-        if (start_ms === null || end_ms === null)
-            return fail("period_unreadable");
-        if (!windowHoursOk(start_ms, end_ms))
-            continue;
         if (start_ms < dayWin.start_ms || start_ms >= dayWin.end_ms)
             continue;
-        const unit = raw.temperatureUnit;
-        if (typeof unit !== "string")
-            return fail("unit_missing");
-        const value_dc = tempToDc(raw.temperature, unit);
-        if (value_dc === null)
-            return fail("value_missing");
-        if (!inValueRange(value_dc))
-            return fail("value_out_of_range");
+        // Count every daytime period of the day before looking at its length or its value.
         if (chosen !== null)
             return fail("date_duplicate");
-        chosen = { start_ms, end_ms, value_dc };
+        const end_ms = typeof raw.endTime === "string" ? parseOffsetIso(raw.endTime) : null;
+        chosen = { start_ms, end_ms, raw };
     }
     if (chosen === null)
         return fail("date_missing");
-    return {
-        ok: true,
-        value_dc: chosen.value_dc,
-        period_start_ms: chosen.start_ms,
-        period_end_ms: chosen.end_ms,
-        shape: "nws_periods",
-    };
+    const { start_ms, end_ms, raw } = chosen;
+    if (end_ms === null || !windowHoursOk(start_ms, end_ms))
+        return fail("period_unreadable");
+    const unit = raw.temperatureUnit;
+    if (typeof unit !== "string")
+        return fail("unit_missing");
+    if (!unitKnown(unit))
+        return fail("unit_unsupported");
+    const value_dc = tempToDc(raw.temperature, unit);
+    if (value_dc === null)
+        return fail("value_missing");
+    if (!inValueRange(value_dc))
+        return fail("value_out_of_range");
+    return { ok: true, value_dc, period_start_ms: start_ms, period_end_ms: end_ms, shape: "nws_periods" };
 }
 export function readTempMax(input) {
     try {
