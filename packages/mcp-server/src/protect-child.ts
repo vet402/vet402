@@ -333,6 +333,9 @@ export async function startProtectChild(o: ProtectChildOptions): Promise<{ ok: t
   const list = asObject((await within(startMs, link.rpc("tools/list", {})))?.result)?.tools;
   const names = Array.isArray(list) ? list.map((t) => asObject(t)?.name) : [];
   if (!TOOLS.every((t) => names.includes(t))) return refuse("missing_tools");
+  // A version without this input would tell earlier payments by the clock.
+  const payTool = (list as unknown[]).map((t) => asObject(t)).find((t) => t?.name === "protect_pay");
+  if (!asObject(asObject(payTool?.inputSchema)?.properties)?.call_finished_ids) return refuse("missing_tools");
 
   const answerOf = (m: Obj | null): ProtectCallResult => {
     if (link.poisoned()) return failed("unreadable");

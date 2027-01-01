@@ -86,7 +86,7 @@ rl.on("line", (line) => {
   void (async () => {
     if (method === "initialize" && fake.mode === "swap") writeFileSync(payerKeyFile, "another wallet");
     if (method === "initialize" && fake.mode !== "mute") out(ok(id, { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "vet402-protect-buyer", version: fake.says ?? "9.9.9" } }));
-    if (method === "tools/list") out(ok(id, { tools: Object.keys(ANSWERS).filter((n) => n !== fake.without).map((name) => ({ name })) }));
+    if (method === "tools/list") out(ok(id, { tools: Object.keys(ANSWERS).filter((n) => n !== fake.without).map((name) => ({ name, inputSchema: { type: "object", properties: name === "protect_pay" && !fake.byTheClock ? { call_finished_ids: {} } : {} } })) }));
     if (method === "tools/call") await toolsCall(id, params);
   })().finally(() => { running--; leave(); });
 });

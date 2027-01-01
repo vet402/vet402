@@ -303,7 +303,7 @@ test("a line that is too long is dropped, and the next answer is read", async ()
 });
 
 test("a child that says another version, lacks a tool or does not answer gets no call and is left alone", async () => {
-  for (const [reason, fake] of [["wrong_version", { says: "9.9.8" }], ["missing_tools", { without: "protect_order" }], ["not_started", { mode: "mute" }]]) {
+  for (const [reason, fake] of [["wrong_version", { says: "9.9.8" }], ["missing_tools", { without: "protect_order" }], ["missing_tools", { byTheClock: true }], ["not_started", { mode: "mute" }]]) {
     const w = world(fake);
     assert.deepEqual(await startProtectChild({ ...w.options, startTimeoutMs: 1_500 }), { ok: false, reason });
     await until("it leaves by itself", () => w.events("exit").length === 1);
