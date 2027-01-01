@@ -545,17 +545,18 @@ function findNewerShadowSiblingForUncheckedOwn(
 ): PurchaseInput | null {
   const t0 = epoch(own.attemptedAt);
   if (!Number.isFinite(t0)) return null;
-  const newer = input.purchases
-    .filter((p) => {
-      const t = epoch(p.attemptedAt);
-      return p.siblingListing === true && l2ReadableSigned(p) && Number.isFinite(t) && t > t0;
-    });
+  const newer = input.purchases.filter((p) => {
+    const t = epoch(p.attemptedAt);
+    return p.siblingListing === true && Number.isFinite(t) && t > t0;
+  });
   if (newer.length === 0) return null;
   const latestT = Math.max(...newer.map((p) => epoch(p.attemptedAt)));
-  // 同じ時刻に複数あれば、全部が条件を満たす時だけ使う（並び順で答えが変わらない）。
+  // 一番新しい時刻の購入が全部条件を満たす時だけ使う。読めない購入が一番新しければ、それより古い合格へは降りない。
   const latest = newer.filter((p) => epoch(p.attemptedAt) === latestT);
   const usable = (p: PurchaseInput) =>
-    examplePaidThisListing(p, input.listingNetwork, input.listingPayTo) && shadowMatchForPurchase(p, input) === true;
+    l2ReadableSigned(p) &&
+    examplePaidThisListing(p, input.listingNetwork, input.listingPayTo) &&
+    shadowMatchForPurchase(p, input) === true;
   return latest.every(usable) ? latest[0]! : null;
 }
 

@@ -98,7 +98,7 @@ export const L2_EXAMPLE_QUERY_SIBLING_RULE_TEXT =
 
 /** 2027-01-02.1 で足す 1 文（買い直し兄弟）。発効より前の版の文には入れない。 */
 export const L2_OWN_UNCHECKED_SIBLING_RULE_TEXT =
-  `Since rules ${L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.version}, when this listing's own latest readable delivery was not checked against the current catalog declaration, a newer readable sibling purchase in the window whose stored comparison found every required output key of the current declaration can replace it for L2 and names that purchase in the evidence. `;
+  `Since rules ${L2_EXAMPLE_QUERY_SIBLING_RULES_ROW.version}, when this listing's own latest readable delivery was compared with no required output key (neither a match nor a mismatch), L2 can read a newer sibling purchase instead. vet402 looks only at the newest sibling purchase made after that delivery and inside the window. It counts when it is a readable, signed delivery on this listing's network to this listing's pay_to, and its stored comparison found every required output key of the current declaration. When several share that newest time, each one has to qualify. Otherwise the listing's own delivery stays and no older purchase is used. The evidence names the purchase L2 read. `;
 
 /** 2026-12-24.2 で足す 1 文。発効より前の版の文には入れない。 */
 export const L0_SIBLING_PROBE_RULE_TEXT =

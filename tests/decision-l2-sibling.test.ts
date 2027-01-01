@@ -1101,3 +1101,19 @@ test("(own-stale j) 同じ時刻の買い直しが 2 件で片方が不合格 �
     assert.equal(facts.l2.status, "not_checked");
   }
 });
+
+test("(own-stale k) 一番新しい買い直しが読めない → それより古い合格へ降りず own のまま", () => {
+  const own = ownNoDeclaration(OWN_OUTSIDE_H);
+  const older = repurchaseShadowMatch(3);
+  const unreadable = { ...repurchaseShadowMatch(2), httpStatusPaid: 500 };
+  const at = (rows: PurchaseInput[]) => decideInput(rows, {
+    lastDeliveryOutsideWindow: own,
+    lastDeliveredAt: own.attemptedAt,
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+  }).facts.l2.status;
+  assert.equal(at([older]), "conform");
+  assert.equal(at([older, unreadable]), "not_checked");
+  assert.equal(at([older, { ...unreadable, attemptedAt: older.attemptedAt }]), "not_checked");
+});
