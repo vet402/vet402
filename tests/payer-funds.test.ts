@@ -372,3 +372,19 @@ test("既定の読み手: Celo の RPC が答えなければ throw（読めな�
     else process.env.CELO_RPC_URL = saved;
   }
 });
+
+test("2027-01-01: 取り置きは普通の購入にだけ効き、依頼の購入は使える", async () => {
+  const f = createPayerFunds(async () => 10_000n);
+  f.setReserve("base", 7_000n);
+  assert.deepEqual(await f.check("base", "0xa", 3_000n), { ok: true });
+  assert.deepEqual(await f.check("base", "0xa", 3_001n), {
+    ok: false, reason: "insufficient", balanceUnits: "10000", committedUnits: "0", reservedUnits: "7000",
+  });
+  assert.deepEqual(await f.check("base", "0xa", 10_000n, { forRequest: true }), { ok: true });
+  assert.deepEqual(await f.check("celo", "0xa", 10_000n), { ok: true });
+  f.commit("base", "0xa", 2_000n);
+  assert.equal((await f.check("base", "0xa", 1_001n)).ok, false);
+  assert.equal((await f.check("base", "0xa", 1_000n)).ok, true);
+  f.setReserve("base", 0n);
+  assert.equal((await f.check("base", "0xa", 8_000n)).ok, true);
+});
