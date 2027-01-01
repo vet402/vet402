@@ -4,12 +4,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import {
   assembleSellerFacts,
   l1NotCountedOf,
   l1TimelineOf,
   l0UnverifiedCauseOf,
   sellerFactsFallbackOpts,
+  shouldReloadSellerFactsWithoutSiblings,
   type PurchaseInput,
   type SellerFactsInput,
 } from "@/lib/decision/seller-facts";
@@ -74,6 +76,7 @@ function siblingPurchase(over: Partial<PurchaseInput> = {}): PurchaseInput {
     l2Schema: "match",
     txHash: "0xabc",
     network: "eip155:8453",
+    payTo: "0xabc",
     contentType: "application/json",
     siblingListing: true,
     endpointId: SIB,
@@ -104,6 +107,8 @@ function decide(sib: PurchaseInput, over: Partial<SellerFactsInput> = {}) {
     catalogSiblingShadowEnabled: true,
     exampleQuerySiblingL2Enabled: true,
     siblingDeclaredSchemaByEndpointId: { [SIB]: null },
+    listingNetwork: "eip155:8453",
+    listingPayTo: "0xabc",
     ...over,
   };
   const l1Timeline = l1TimelineOf(input, NOW.getTime());
@@ -305,4 +310,95 @@ test("例クエリ兄弟: shadow mismatch → WARN", () => {
   });
   const { d } = decide(sib);
   assert.equal(d.recommendation, "WARN");
+});
+
+test("照合に失敗した記録は、完全な bodyHead があっても支えにしない", () => {
+  for (const catalogSibling of [
+    { declarationHash: null, status: "not_checked", reason: "catalog_read_failed" as const, missing: [] },
+    { declarationHash: catalogDeclarationHash(PACKLENS_CATALOG), status: "not_checked", reason: null, missing: [] },
+  ]) {
+    const { d } = decide(siblingPurchase({ bodyHead: PACKLENS_BODY, l2Detail: { ...siblingPurchase().l2Detail!, catalogSibling } }));
+    assert.equal(d.recommendation, "WARN");
+    assert.equal(d.reason_codes.includes("l2_conform"), false);
+  }
+});
+
+test("見本は stale mismatch の置き換え候補に入らない", () => {
+  const exHash = sha(EXAMPLE_ONLY);
+  const own: PurchaseInput = {
+    attemptedAt: hoursAgo(10),
+    status: "settled",
+    latencyMs: 100,
+    httpStatusPaid: 200,
+    payloadNonEmpty: true,
+    l2Schema: "mismatch",
+    txHash: "0xown",
+    network: "eip155:8453",
+    l2Detail: { missing: [], declarationHash: exHash, responseHash: "r-own", reason: null, liveOutputExample: null },
+  };
+  const binarySibling: PurchaseInput = {
+    attemptedAt: hoursAgo(5),
+    status: "settled",
+    latencyMs: 100,
+    httpStatusPaid: 200,
+    payloadNonEmpty: true,
+    l2Schema: "match",
+    txHash: "0xsib",
+    network: "eip155:8453",
+    siblingListing: true,
+    endpointId: SIB,
+    l2Detail: { missing: [], declarationHash: exHash, responseHash: "r-sib", reason: null, binary: true } as unknown as PurchaseInput["l2Detail"],
+  };
+  const exampleSibling: PurchaseInput = {
+    ...siblingPurchase({ attemptedAt: hoursAgo(1) }),
+    exampleQuerySibling: true,
+    endpointId: "22222222-2222-4222-8222-222222222222",
+    l2Detail: { ...siblingPurchase().l2Detail!, catalogSibling: undefined },
+  };
+  const baseInput: Partial<SellerFactsInput> = {
+    purchases: [own, binarySibling],
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+    listingNetwork: "eip155:8453",
+    listingPayTo: "0xabc",
+  };
+  const withExample: Partial<SellerFactsInput> = { ...baseInput, purchases: [own, binarySibling, exampleSibling] };
+  const run = (over: Partial<SellerFactsInput>) => {
+    const input: SellerFactsInput = {
+      probes: [passProbe],
+      purchases: over.purchases ?? [],
+      settlements30d: { raw: 1, real: 1, test: 0, uniquePayersReal: 1 },
+      payees: [],
+      declaredSchema: PACKLENS_CATALOG,
+      method: "GET",
+      declaredInput: null,
+      lastAttemptAt: own.attemptedAt,
+      lastSignedAttemptAt: own.attemptedAt,
+      lastDeliveredAt: own.attemptedAt,
+      catalogSiblingShadowEnabled: true,
+      exampleQuerySiblingL2Enabled: true,
+      siblingDeclaredSchemaByEndpointId: { [SIB]: null },
+      listingNetwork: "eip155:8453",
+      listingPayTo: "0xabc",
+      ...over,
+    };
+    const l1Timeline = l1TimelineOf(input, NOW.getTime());
+    const facts = assembleSellerFacts(input, { l1Timeline });
+    const d = decidePayer(facts, { l1NotCounted: l1NotCountedOf(input, NOW.getTime()), l0UnverifiedCause: l0UnverifiedCauseOf(input.probes), l1Timeline, now: NOW });
+    return { d, facts };
+  };
+  const without = run(baseInput);
+  const withEx = run(withExample);
+  assert.deepEqual(
+    { rec: withEx.d.recommendation, l2: withEx.facts.l2.status },
+    { rec: without.d.recommendation, l2: without.facts.l2.status },
+  );
+});
+
+test("sides が落ち続けても、読み直しは兄弟を外した1回で止まる", () => {
+  const src = readFileSync("src/lib/decision/seller-facts.ts", "utf8");
+  assert.match(src, /if \(shouldReloadSellerFactsWithoutSiblings\(sides, purchaseEndpointIds\.length\)\) \{\s*return loadSellerFacts\(endpointUuid, sellerFactsFallbackOpts\(opts\)\);/);
+  assert.equal(shouldReloadSellerFactsWithoutSiblings(null, 2), true);
+  assert.equal(shouldReloadSellerFactsWithoutSiblings(null, 1), false);
+  assert.equal(shouldReloadSellerFactsWithoutSiblings({}, 2), false);
 });

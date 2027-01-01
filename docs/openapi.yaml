@@ -2437,6 +2437,7 @@ paths:
         Bazaar discovery item (same shape the CDP Bazaar returns). At most 100 items. Body
         limit 2 MiB. Each returned item is the input object plus `delivery` (object or null).
         URL and method are taken from `resource` and `extensions.bazaar.info.input.method`.
+        An item without `resource` is read by its `url` field.
         An item without a method is looked up as GET, then as POST. When `delivery` is null,
         `delivery_reason` says why.
         Network disambiguation uses `accepts[0].network` when several feed rows share URL and method.
@@ -13483,7 +13484,7 @@ components:
     DecisionReasonCode:
       type: string
       description: >-
-        Since 2027-01-05.1. The reason codes of `DecisionResult.reason_codes`:
+        Since 2027-01-01.1. The reason codes of `DecisionResult.reason_codes`:
         the fixed words in `enum`, plus the families in `x-vet402-patterns`
         (l0_unverified_<cause>, <input>_unavailable). Meaning, effect on the
         verdict, what it means for the payer and whether the seller can fix
@@ -13610,7 +13611,7 @@ components:
             Machine-readable reasons. Every code, with its meaning, what it
             means for the payer and whether the seller can fix it, is in
             `DecisionReasonCode` and in the table at /docs/api#reason-codes.
-            Rules 2027-01-05.1 (rules_version). Each paid attempt (one L1
+            Rules 2027-01-01.1 (rules_version). Each paid attempt (one L1
             purchase row) is sorted by one function, the same one /sellers,
             /api/v1/sellers/export.csv and this decision read: whether money
             moved, whether it delivered, and whose side a failure is on.
@@ -13713,10 +13714,7 @@ components:
             recorded in every case. When no comparison was stored, or the
             declaration has changed since, vet402 compares the stored start
             of the body with the current declaration, and only when that
-            start is the complete JSON body. Since rules 2027-01-05.1, a
-            delivered purchase made with the listing's own declared example
-            query also counts for the content check when its body has every
-            output key the listing requires. Since rules 2026-12-24.2, when
+            start is the complete JSON body. Since rules 2026-12-24.2, when
             this listing has no L0 probe of its own and vet402 bought from
             this listing and it delivered in the last 30 days, the decision
             reads the L0 probes on the sibling listing whose latest probe is

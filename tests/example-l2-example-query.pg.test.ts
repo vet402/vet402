@@ -9,6 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { assertTestDatabaseIsNotProduction } from "./helpers/pg-test-guard";
+import { rowsOf } from "@/lib/settlements/upsert";
 import { BODY_HEAD_CHARS } from "@/lib/observatory/l2-check";
 
 const TEST_DB = process.env.TEST_DATABASE_URL;
@@ -420,6 +421,154 @@ if (!TEST_DB) {
       await db.execute(sql`DELETE FROM x402_l1_purchases WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_key = ${key})`);
       await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_key = ${key}`);
     });
+  });
+
+  async function seedShadowMatchPair(key: string, over: { payTo?: string; network?: string; retestMethod?: string } = {}) {
+    const { getDb } = await import("@/lib/db/client");
+    const schemaMod = await import("@/lib/db/schema");
+    const { sql } = await import("drizzle-orm");
+    const { attachCatalogSiblingL2ToDetail } = await import("@/lib/observatory/catalog-sibling-l2");
+    const db = getDb()!;
+    const catalogUrl = key;
+    const retestUrl = `${key}?tickers=NVDA%2CAAPL`;
+  await db.execute(sql`DELETE FROM x402_l1_purchases WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_key = ${key})`);
+    await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_key = ${key}`);
+    const [catalogEp] = await db
+      .insert(schemaMod.x402Endpoints)
+      .values({
+        resourceKey: key,
+        resourceUrl: catalogUrl,
+        canonicalUrl: catalogUrl,
+        resourceId: createHash("sha256").update(catalogUrl).digest("hex"),
+        source: "cdp_bazaar",
+        method: "GET",
+        network: NETWORK,
+        payTo: PAY,
+        declaredSchema: STOCK_CATALOG,
+        declaredInput: { query: "declared", body: "empty", queryParams: { tickers: "NVDA,AAPL" } },
+        status: "active",
+      } as never)
+      .returning();
+    const [retestEp] = await db
+      .insert(schemaMod.x402Endpoints)
+      .values({
+        resourceKey: key,
+        resourceUrl: retestUrl,
+        canonicalUrl: retestUrl,
+        resourceId: createHash("sha256").update(retestUrl).digest("hex"),
+        source: "seller_retest_request",
+        method: over.retestMethod ?? "GET",
+        network: over.network ?? NETWORK,
+        payTo: PAY,
+        status: "active",
+      } as never)
+      .returning();
+    for (const hr of [1, 3]) {
+      await db.insert(schemaMod.x402L0Probes).values({
+        endpointId: catalogEp.id,
+        probedAt: new Date(Date.now() - hr * 3_600_000),
+        verdict: "pass",
+        method: "GET",
+        dialect: "x402v2",
+        httpStatus: 402,
+        has402Challenge: true,
+        acceptsValid: true,
+        priceConsistent: true,
+        metadataConsistent: true,
+      } as never);
+    }
+    const exOnly = { symbol: "NVDA", price: 120 };
+    const l2Base = {
+      missing: [],
+      declarationHash: sha(exOnly),
+      responseHash: "rp",
+      reason: null,
+      liveOutputExample: { exampleHash: sha(exOnly) },
+    };
+    const l2Detail = (await attachCatalogSiblingL2ToDetail(
+      db,
+      retestEp.id,
+      BODY,
+      "application/json",
+      null,
+      l2Base,
+      { declaredSchema: null, liveOutputExample: exOnly, liveOutputSchema: null },
+    )) as Record<string, unknown>;
+    await db.insert(schemaMod.x402L1Purchases).values({
+      endpointId: retestEp.id,
+      attemptedAt: new Date(Date.now() - 2 * 3_600_000),
+      status: "settled",
+      httpStatusPaid: 200,
+      payloadNonEmpty: true,
+      txHash: `0x${String(key.length).padStart(64, "a")}`,
+      network: over.network ?? NETWORK,
+      payTo: over.payTo ?? PAY,
+      amountUnits: "1000",
+      l2Schema: "match",
+      rawResponseMeta: { contentType: "application/json", bodyHead: BODY, l2: l2Detail },
+    } as never);
+    return { db, key, catalogEp, retestEp };
+  }
+
+  test("見本購入の pay_to が違えば L2 に使わない", async (t) => {
+    const key = `https://zaptoll.test/x402/payto-mismatch-${Date.now()}`;
+    const { db, catalogEp } = await seedShadowMatchPair(key, { payTo: "0xdef" });
+    const { d } = await decideCatalog(catalogEp.id);
+    assert.equal(d.recommendation, "WARN");
+    assert.notEqual(d.reason_codes.includes("l2_conform"), true);
+    t.after(async () => {
+      const { sql } = await import("drizzle-orm");
+      await db.execute(sql`DELETE FROM x402_l1_purchases WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_key = ${key})`);
+      await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_key = ${key}`);
+    });
+  });
+
+  test("見本購入の network が違えば L2 に使わない", async (t) => {
+    const key = `https://zaptoll.test/x402/net-mismatch-${Date.now()}`;
+    const { db, catalogEp } = await seedShadowMatchPair(key, { network: "eip155:1" });
+    const { d } = await decideCatalog(catalogEp.id);
+    assert.equal(d.recommendation, "WARN");
+    t.after(async () => {
+      const { sql } = await import("drizzle-orm");
+      await db.execute(sql`DELETE FROM x402_l1_purchases WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_key = ${key})`);
+      await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_key = ${key}`);
+    });
+  });
+
+  test("見本 endpoint の method が違えば L2 に使わない", async (t) => {
+    const key = `https://zaptoll.test/x402/method-mismatch-${Date.now()}`;
+    const { db, catalogEp } = await seedShadowMatchPair(key, { retestMethod: "POST" });
+    const { d } = await decideCatalog(catalogEp.id);
+    assert.equal(d.recommendation, "WARN");
+    t.after(async () => {
+      const { sql } = await import("drizzle-orm");
+      await db.execute(sql`DELETE FROM x402_l1_purchases WHERE endpoint_id IN (SELECT id FROM x402_endpoints WHERE resource_key = ${key})`);
+      await db.execute(sql`DELETE FROM x402_endpoints WHERE resource_key = ${key}`);
+    });
+  });
+
+  test("例クエリ候補 SQL が購入表で Seq Scan にならない", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sql } = await import("drizzle-orm");
+    const { purchaseSiblingRowScopeSql } = await import("@/lib/decision/l1-window-purchases");
+    const db = getDb()!;
+    const scope = {
+      ownEndpointId: "11111111-1111-4111-8111-111111111111",
+      resourceIdSiblingIds: [],
+      crossNetworkSiblingIds: [],
+      exampleQuerySiblingIds: ["22222222-2222-4222-8222-222222222222"],
+      listingNetwork: NETWORK,
+      listingPayTo: PAY,
+      l2ExampleQuerySibling: true,
+    };
+    const where = purchaseSiblingRowScopeSql("p", scope);
+    const plan = rowsOf(
+      await db.execute(sql`EXPLAIN (FORMAT TEXT) SELECT 1 FROM x402_l1_purchases p WHERE ${where} LIMIT 1`),
+    )
+      .map((r) => String((r as { "QUERY PLAN"?: string })["QUERY PLAN"] ?? ""))
+      .join("\n");
+    assert.match(plan, /Index (Only )?Scan/i);
+    assert.doesNotMatch(plan, /Seq Scan on x402_l1_purchases/i);
   });
 
   test.after(() => {

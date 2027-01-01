@@ -48,7 +48,8 @@ const DECL_WEAK = {
   },
 };
 const SIB = "ffffffff-ffff-4fff-bfff-ffffffffffff";
-
+const EXAMPLE_EP = "22222222-2222-4222-8222-222222222222";
+const REGULAR_EP = "aaaaaaaa-aaaa-4aaa-baaa-aaaaaaaaaaaa";
 let seq = 0;
 const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v), "utf8").digest("hex");
 
@@ -68,6 +69,7 @@ const l2Row = (
     l2Schema,
     txHash: `0x${(++seq).toString(16).padStart(64, "0")}`,
     network: "eip155:8453",
+    payTo: "0xabc",
     l2Detail: { missing, declarationHash: declHash, responseHash: `r${seq}`, reason: l2Schema === "mismatch" ? "missing_keys" : null },
     requestMeta: {},
     contentType: "application/json",
@@ -89,6 +91,8 @@ function decideInput(purchases: PurchaseInput[], over: Partial<SellerFactsInput>
     lastSignedAttemptAt: sorted[0]?.attemptedAt ?? null,
     lastDeliveredAt: sorted.find((p) => p.httpStatusPaid === 200)?.attemptedAt ?? null,
     catalogSiblingShadowEnabled: true,
+    listingNetwork: "eip155:8453",
+    listingPayTo: "0xabc",
     ...over,
   };
   const l1Timeline = l1TimelineOf(input, NOW.getTime());
@@ -504,4 +508,366 @@ test("(r) 兄弟に目録があり、照合の宣言がどの目録とも違う�
   const { d } = decideInput([sib], { siblingDeclaredSchemaByEndpointId: { [SIB]: AGENTDATA_CATALOG } });
   assert.equal(d.recommendation, "WARN");
   assert.ok(d.reason_codes.includes("l2_not_checked"));
+});
+
+test("(e6) 照合できない見本の最新行は通常兄弟へ戻す（影なし match + 古い通常兄弟）", () => {
+  const catHash = sha(DECL);
+  const exampleOnly = { result: "ok" };
+  const exHash = sha(exampleOnly);
+  const newestExample: PurchaseInput = {
+    ...l2Row(2, "match", { declHash: exHash }),
+    siblingListing: true,
+    exampleQuerySibling: true,
+    endpointId: EXAMPLE_EP,
+    payTo: "0xabc",
+    bodyHead: "x".repeat(400),
+    l2Detail: {
+      missing: [],
+      declarationHash: exHash,
+      responseHash: "r-new",
+      reason: null,
+      liveOutputExample: { exampleHash: exHash },
+    },
+  };
+  const olderRegular: PurchaseInput = {
+    ...l2Row(8, "match"),
+    siblingListing: true,
+    endpointId: REGULAR_EP,
+    payTo: "0xabc",
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(DECL),
+      responseHash: "r-old",
+      reason: null,
+      liveOutputExample: { exampleHash: sha({ result: "ok" }) },
+      catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+    },
+  };
+  const { d, facts, out } = decideInput([newestExample, olderRegular], {
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL, [EXAMPLE_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+    listingNetwork: "eip155:8453",
+    listingPayTo: "0xabc",
+  });
+  assert.equal(d.recommendation, "ALLOW");
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(out.l2FromSibling, true);
+  assert.equal(out.l2SourceDelivery?.endpointId, REGULAR_EP);
+});
+
+test("(e6b) 見本の declarationHash 違いの影 match も通常兄弟へ戻す", () => {
+  const catHash = sha(DECL);
+  const exampleOnly = { result: "ok" };
+  const exHash = sha(exampleOnly);
+  const newestExample: PurchaseInput = {
+    ...l2Row(2, "match", { declHash: exHash }),
+    siblingListing: true,
+    exampleQuerySibling: true,
+    endpointId: EXAMPLE_EP,
+    l2Detail: {
+      missing: [],
+      declarationHash: exHash,
+      responseHash: "r-new",
+      reason: null,
+      liveOutputExample: { exampleHash: exHash },
+      catalogSibling: { declarationHash: "0".repeat(64), status: "match", reason: null, missing: [] },
+    },
+  };
+  const olderRegular: PurchaseInput = {
+    ...l2Row(8, "match"),
+    siblingListing: true,
+    endpointId: REGULAR_EP,
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(DECL),
+      responseHash: "r-old",
+      reason: null,
+      liveOutputExample: { exampleHash: sha({ result: "ok" }) },
+      catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+    },
+  };
+  const { d, out } = decideInput([newestExample, olderRegular], {
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+    listingNetwork: "eip155:8453",
+    listingPayTo: "0xabc",
+  });
+  assert.equal(d.recommendation, "ALLOW");
+  assert.equal(out.l2SourceDelivery?.endpointId, REGULAR_EP);
+});
+
+test("(e6c) 見本の hash 一致 mismatch は WARN のまま", () => {
+  const catHash = sha(DECL);
+  const newestExample: PurchaseInput = {
+    ...l2Row(2, "mismatch"),
+    siblingListing: true,
+    exampleQuerySibling: true,
+    endpointId: EXAMPLE_EP,
+    l2Detail: {
+      missing: ["result"],
+      declarationHash: sha(DECL),
+      responseHash: "r-m",
+      reason: "missing_keys",
+      liveOutputExample: { exampleHash: sha({ result: "ok" }) },
+      catalogSibling: { declarationHash: catHash, status: "mismatch", reason: "missing_keys", missing: ["result"] },
+    },
+  };
+  const olderRegular: PurchaseInput = {
+    ...l2Row(8, "match"),
+    siblingListing: true,
+    endpointId: REGULAR_EP,
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(DECL),
+      responseHash: "r-old",
+      reason: null,
+      liveOutputExample: { exampleHash: sha({ result: "ok" }) },
+      catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+    },
+  };
+  const { d, facts } = decideInput([newestExample, olderRegular], {
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+    listingNetwork: "eip155:8453",
+    listingPayTo: "0xabc",
+  });
+  assert.equal(facts.l2.status, "not_checked");
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("(e6d) 別 network の見本は使わない", () => {
+  const catHash = sha(DECL);
+  const exOnly = { result: "ok" };
+  const example: PurchaseInput = {
+    ...l2Row(2, "match", { declHash: sha(exOnly) }),
+    siblingListing: true,
+    exampleQuerySibling: true,
+    endpointId: EXAMPLE_EP,
+    network: "eip155:1",
+    payTo: "0xabc",
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(exOnly),
+      responseHash: "r-ex",
+      reason: null,
+      liveOutputExample: { exampleHash: sha(exOnly) },
+      catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+    },
+  };
+  const { d } = decideInput([example], {
+    siblingDeclaredSchemaByEndpointId: { [EXAMPLE_EP]: null },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+    listingNetwork: "eip155:8453",
+    listingPayTo: "0xabc",
+  });
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("(e6e) 窓外の見本（印付き・影なし）は catalogRequired 道に入らず WARN", () => {
+  const catHash = sha(DECL);
+  const exOnly = { result: "ok" };
+  const outside: PurchaseInput = {
+    ...l2Row(40, "match", { declHash: sha(exOnly) }),
+    siblingListing: true,
+    exampleQuerySibling: true,
+    endpointId: EXAMPLE_EP,
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(exOnly),
+      responseHash: "r-out",
+      reason: null,
+      liveOutputExample: { exampleHash: sha(exOnly) },
+    },
+  };
+  const { d } = decideInput([], {
+    lastExampleQueryL2Outside: outside,
+    siblingDeclaredSchemaByEndpointId: { [EXAMPLE_EP]: DECL },
+    catalogSiblingShadowEnabled: false,
+    exampleQuerySiblingL2Enabled: true,
+    listingNetwork: "eip155:8453",
+    listingPayTo: "0xabc",
+  });
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("(e6f) 窓外の見本・影 match は ALLOW", () => {
+  const catHash = sha(DECL);
+  const exOnly = { result: "ok" };
+  const inWindowL1: PurchaseInput = {
+    ...l2Row(5, "match"),
+    siblingListing: true,
+    endpointId: REGULAR_EP,
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(DECL),
+      responseHash: "r-in",
+      reason: null,
+      liveOutputExample: { exampleHash: sha({ result: "ok" }) },
+      catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+    },
+  };
+  const outside: PurchaseInput = {
+    ...l2Row(1, "match", { declHash: sha(exOnly) }),
+    siblingListing: true,
+    exampleQuerySibling: true,
+    endpointId: EXAMPLE_EP,
+    payTo: "0xabc",
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(exOnly),
+      responseHash: "r-out",
+      reason: null,
+      liveOutputExample: { exampleHash: sha(exOnly) },
+      catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+    },
+  };
+  const { d, facts, out } = decideInput([inWindowL1], {
+    lastExampleQueryL2Outside: outside,
+    siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL, [EXAMPLE_EP]: null },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+    listingNetwork: "eip155:8453",
+    listingPayTo: "0xabc",
+  });
+  assert.equal(facts.l2.status, "conform");
+  assert.equal(d.recommendation, "ALLOW");
+  assert.equal(out.l2SourceDelivery?.endpointId, EXAMPLE_EP);
+});
+
+test("(e6g) Solana payTo は大小文字を区別する", () => {
+  const catHash = sha(DECL);
+  const exOnly = { result: "ok" };
+  const listingPay = "AbCdEfGh";
+  const purchasePay = "abcdefgh";
+  const example: PurchaseInput = {
+    ...l2Row(2, "match", { declHash: sha(exOnly) }),
+    siblingListing: true,
+    exampleQuerySibling: true,
+    endpointId: EXAMPLE_EP,
+    network: "solana:mainnet",
+    payTo: purchasePay,
+    l2Detail: {
+      missing: [],
+      declarationHash: sha(exOnly),
+      responseHash: "r-sol",
+      reason: null,
+      liveOutputExample: { exampleHash: sha(exOnly) },
+      catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+    },
+  };
+  const { d } = decideInput([example], {
+    siblingDeclaredSchemaByEndpointId: { [EXAMPLE_EP]: null },
+    catalogSiblingShadowEnabled: true,
+    exampleQuerySiblingL2Enabled: true,
+    listingNetwork: "solana:mainnet",
+    listingPayTo: listingPay,
+  });
+  assert.equal(d.recommendation, "WARN");
+});
+
+test("(e6h) 見本追加で ALLOW→WARN になるのは hash 一致 mismatch が最新のときだけ（500+）", () => {
+  let seed = 0x12345678;
+  const rnd = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 0x1_0000_0000;
+  };
+  const catHash = sha(DECL);
+  const enabled = true;
+  for (let i = 0; i < 520; i++) {
+    const regulars: PurchaseInput[] = [];
+    const nReg = Math.floor(rnd() * 3);
+    for (let j = 0; j < nReg; j++) {
+      const h = 5 + Math.floor(rnd() * 20);
+      regulars.push({
+        ...l2Row(h, rnd() < 0.8 ? "match" : "mismatch"),
+        siblingListing: true,
+        endpointId: REGULAR_EP,
+        payTo: "0xabc",
+        l2Detail: {
+          missing: [],
+          declarationHash: sha(DECL),
+          responseHash: `r${j}`,
+          reason: null,
+          liveOutputExample: { exampleHash: sha({ result: "ok" }) },
+          catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+        },
+      });
+    }
+    const base = decideInput(regulars, {
+      siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL },
+      catalogSiblingShadowEnabled: true,
+      exampleQuerySiblingL2Enabled: enabled,
+      listingNetwork: "eip155:8453",
+      listingPayTo: "0xabc",
+    });
+    const kind = Math.floor(rnd() * 5);
+    const exOnly = { result: "ok" };
+    const exHash = sha(exOnly);
+    let example: PurchaseInput = {
+      ...l2Row(1, "match", { declHash: exHash }),
+      siblingListing: true,
+      exampleQuerySibling: true,
+      endpointId: EXAMPLE_EP,
+      payTo: "0xabc",
+      l2Detail: {
+        missing: [],
+        declarationHash: exHash,
+        responseHash: "r-ex",
+        reason: null,
+        liveOutputExample: { exampleHash: exHash },
+      },
+    };
+    let expectBlock = false;
+    if (kind === 0) {
+      example = {
+        ...example,
+        l2Schema: "mismatch",
+        l2Detail: {
+          ...example.l2Detail!,
+          missing: ["result"],
+          reason: "missing_keys",
+          catalogSibling: { declarationHash: catHash, status: "mismatch", reason: "missing_keys", missing: ["result"] },
+        },
+      };
+      expectBlock = true;
+    } else if (kind === 1) {
+      example = {
+        ...example,
+        l2Detail: {
+          ...example.l2Detail!,
+          catalogSibling: { declarationHash: "0".repeat(64), status: "match", reason: null, missing: [] },
+        },
+      };
+    } else if (kind === 2) {
+      const { catalogSibling: _c, ...rest } = example.l2Detail!;
+      example = { ...example, bodyHead: "trunc".repeat(80), l2Detail: rest };
+    } else if (kind === 3) {
+      example = { ...example, network: "eip155:1" };
+    } else {
+      example = {
+        ...example,
+        l2Detail: {
+          ...example.l2Detail!,
+          catalogSibling: { declarationHash: catHash, status: "match", reason: null, missing: [] },
+        },
+      };
+    }
+    const withEx = decideInput([example, ...regulars], {
+      siblingDeclaredSchemaByEndpointId: { [REGULAR_EP]: DECL, [EXAMPLE_EP]: DECL },
+      catalogSiblingShadowEnabled: true,
+      exampleQuerySiblingL2Enabled: enabled,
+      listingNetwork: "eip155:8453",
+      listingPayTo: "0xabc",
+    });
+    if (base.d.recommendation === "ALLOW" && withEx.d.recommendation === "WARN") {
+      assert.equal(expectBlock, true, `case ${i} kind=${kind} should only WARN-from-ALLOW on hash-mismatch block`);
+    }
+    if (!expectBlock && base.d.recommendation === "ALLOW") {
+      assert.equal(withEx.d.recommendation, "ALLOW", `case ${i} kind=${kind} should stay ALLOW`);
+    }
+  }
 });

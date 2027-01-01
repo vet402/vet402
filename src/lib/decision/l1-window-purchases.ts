@@ -19,6 +19,7 @@ import {
 import { envelopeDiffersFromChallengeSql } from "@/lib/observatory/envelope-mismatch-sql";
 import { resourceFromOtherRequestSql } from "@/lib/sellers/payment-shape-classification";
 import { purchaseBodyHeadSelectSql } from "@/lib/observatory/l2-check";
+import { canonicalNetworkId } from "@/lib/observatory/chains";
 import { L1_WINDOW_DAYS } from "./rules";
 import { parseL2Detail, type PurchaseInput, type SellerRowView } from "./purchase-input";
 
@@ -59,6 +60,7 @@ export function purchaseInputFromL1WindowRow(
     l2Schema: r.l2_schema === null || r.l2_schema === undefined ? null : String(r.l2_schema),
     txHash: r.tx_hash === null || r.tx_hash === undefined ? null : String(r.tx_hash),
     network: r.network === null || r.network === undefined ? null : String(r.network),
+    payTo: r.pay_to === null || r.pay_to === undefined ? null : String(r.pay_to),
     l2Detail: parseL2Detail(r.l2_detail),
     ...(r.live_output_example !== null && r.live_output_example !== undefined
       ? { live402Output: { outputNode: r.live_output_node ?? null, example: r.live_output_example } }
@@ -103,7 +105,7 @@ function liveOutputNodeSql(prefix: string): string {
 /** PurchaseInput を組むのに要る列（窓の読みと最後の配達の読みで同じ。テーブルの別名は p）。 */
 const PURCHASE_INPUT_COLUMNS = sql`
     attempted_at::text AS attempted_at, status, latency_ms, http_status_paid, payload_non_empty, l2_schema,
-    p.tx_hash, network,
+    p.tx_hash, network, p.pay_to,
            to_char(attempted_at AT TIME ZONE 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS attempted_at_utc,
            CASE WHEN jsonb_typeof(raw_response_meta) = 'object' THEN left(raw_response_meta->>'contentType', 60) END AS content_type,
            raw_response_meta->'l2' AS l2_detail,
@@ -159,6 +161,41 @@ type ListingNetworkPayTo = string | SQL;
 export function purchasePayToMatchesListingSql(alias: string, listingPayTo: ListingNetworkPayTo): SQL {
   return sql`${sql.raw(alias)}.pay_to IS NOT NULL AND (CASE WHEN ${sql.raw(alias)}.pay_to ~* '^0x' THEN lower(${sql.raw(alias)}.pay_to) ELSE ${sql.raw(alias)}.pay_to END)
     = (CASE WHEN ${listingPayTo} ~* '^0x' THEN lower(${listingPayTo}) ELSE ${listingPayTo} END)`;
+}
+
+export function purchasePayToMatchesListing(purchasePayTo: string | null, listingPayTo: string | null): boolean {
+  if (listingPayTo == null || purchasePayTo == null) return false;
+  const norm = (pt: string) => (/^0x/i.test(pt) ? pt.toLowerCase() : pt);
+  return norm(purchasePayTo) === norm(listingPayTo);
+}
+
+export function purchaseNetworkMatchesListing(purchaseNetwork: string | null, listingNetwork: string | null): boolean {
+  if (listingNetwork == null || purchaseNetwork == null) return false;
+  return canonicalNetworkId(purchaseNetwork) === canonicalNetworkId(listingNetwork);
+}
+
+/** 読み取り後の network / pay_to 照合（SQL の crossListingDeliveredVisiblePurchaseSql と同じ意図）。 */
+export function purchaseNetworkPayToMatchesListing(
+  purchaseNetwork: string | null,
+  purchasePayTo: string | null,
+  listingNetwork: string | null | undefined,
+  listingPayTo: string | null | undefined,
+): boolean {
+  if (listingNetwork == null || listingPayTo == null) return false;
+  return (
+    purchaseNetworkMatchesListing(purchaseNetwork, listingNetwork) &&
+    purchasePayToMatchesListing(purchasePayTo, listingPayTo)
+  );
+}
+
+export function rawPurchaseMatchesListing(
+  row: Record<string, unknown>,
+  listingNetwork: string | null | undefined,
+  listingPayTo: string | null | undefined,
+): boolean {
+  const network = row.network === null || row.network === undefined ? null : String(row.network);
+  const payTo = row.pay_to === null || row.pay_to === undefined ? null : String(row.pay_to);
+  return purchaseNetworkPayToMatchesListing(network, payTo, listingNetwork ?? null, listingPayTo ?? null);
 }
 
 /** 購入行の network と pay_to が、この掲載の network と pay_to と同じときだけ（2026-12-25・別チェーンの掲載に記録された購入）。 */
@@ -233,9 +270,18 @@ export function purchaseSiblingRowScopeSql(alias: string, scope: L1PurchaseEndpo
     );
   }
   if (scope.l2ExampleQuerySibling === true && scope.exampleQuerySiblingIds.length > 0) {
-    parts.push(
-      sql`(${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), scope.exampleQuerySiblingIds)} AND ${sql.raw(deliveredPredicate(alias))})`,
-    );
+    const listingNetwork = scope.listingNetwork;
+    const listingPayTo = scope.listingPayTo;
+    if (
+      typeof listingNetwork === "string" &&
+      listingNetwork !== "" &&
+      typeof listingPayTo === "string" &&
+      listingPayTo !== ""
+    ) {
+      parts.push(
+        sql`(${endpointIdInSql(sql.raw(`${alias}.endpoint_id`), scope.exampleQuerySiblingIds)} AND ${sql.raw(deliveredPredicate(alias))} AND ${crossListingDeliveredVisiblePurchaseSql(alias, listingNetwork, listingPayTo)})`,
+      );
+    }
   }
   if (parts.length === 0) return sql`false`;
   return sql`(${sql.join(parts, sql` OR `)})`;
