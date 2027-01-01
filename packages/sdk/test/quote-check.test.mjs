@@ -99,6 +99,40 @@ test("T4b: a sign, point or digit glued to a quote is a different number", () =>
   assert.equal(r.verdict, "mismatch");
 });
 
+test("T4c: signs of other alphabets and marks drawn over a quote are caught, and ordinary writing is not", () => {
+  const bodies = { a: '{"n":5,"s":"dry","e":"e\\u0301"}', b: '{"m":3}' };
+  const glued = [
+    "{{a#/n}}e\u207b{{b#/m}}", "{{a#/n}}e\u207a{{b#/m}}", "\u207b{{a#/n}}", "\u00b1{{a#/n}}", "\u221a{{a#/n}}",
+    "\u2796{{a#/n}}", "-\u0338{{a#/n}}", "\u30fc{{a#/n}}", "x \u30fc{{a#/n}}",
+    "{{a#/n}}\u0338", "{{a#/n}}\u20e0", "{{a#/s}}\u0338", `-${"\u0338".repeat(90)}{{a#/n}}`,
+  ];
+  for (const t of glued) {
+    const p = problemsOf(fill(t, bodies));
+    assert.ok(p.some((x) => x.startsWith("quote_glued_to_number")), `${JSON.stringify(t)} ${p}`);
+  }
+  const fine = [
+    "コーヒー{{a#/n}}杯", "気温が{{a#/n}}度", "気温か\u3099{{a#/n}}度", "| {{a#/n}} |{{b#/m}}|", "n={{a#/n}}", "{{b#/m}}〜{{a#/n}}",
+    "${{a#/n}}", "({{a#/n}})", "- {{a#/n}}", "{{a#/e}}", "{{a#/n}}%", "{{a#/n}}°C", "{{a#/n}}.",
+  ];
+  for (const t of fine) assert.equal(fill(t, bodies).ok, true, `${t} ${JSON.stringify(fill(t, bodies).problems)}`);
+  const one = { a: bodies.a };
+  assert.equal(edited(filled("{{a#/n}}", one), one, (x) => { x.text += "\u0338"; }).verdict, "mismatch");
+});
+
+test("T8b: long lists of other numbers are refused or read quickly", () => {
+  const bodies = { a: '{"n":0}' };
+  const t0 = performance.now();
+  const list = Array.from({ length: 9000 }, (_, i) => String(i + 1));
+  assert.equal(fill(`${[...list].reverse().join(" ")} {{a#/n}}`, bodies, list).ok, true);
+  assert.deepEqual(problemsOf(fill("{{a#/n}}", bodies, Array.from({ length: 10_001 }, () => "1"))), ["allow_numbers_invalid"]);
+  assert.deepEqual(problemsOf(fill(`${"1 ".repeat(10_001)}{{a#/n}}`, bodies, ["1"])), ["too_many_unquoted_numbers"]);
+  for (const n of [3, 5_000_000]) {
+    const answer = { ...filled("{{a#/n}}", bodies), unquoted_numbers: new Array(n) };
+    assert.equal(checkQuotes({ answer, bodies }).verdict, "unreadable");
+  }
+  assert.ok(performance.now() - t0 < 1000, `${performance.now() - t0} ms`);
+});
+
 test("T5: JSON Pointer follows RFC 6901", () => {
   const bodies = { s: '{"a/b":"slash","~x":"tilde","~1":"both","":"empty","o":{"":"inner"},"items":["p","q"],"__proto__":"own","~2":"bad","~":"bad"}' };
   for (const [p, v] of [
@@ -196,7 +230,7 @@ test("T8: size limits hold, nothing throws, and a large body is read once", () =
   const big = `{"pad":"${"x".repeat(900_000)}","a":"x"}`;
   const a = filled("{{s#/a}} ".repeat(1000), { s: big });
   assert.equal(checkQuotes({ answer: a, bodies: { s: big } }).verdict, "match");
-  assert.ok(performance.now() - t0 < 3000, `${performance.now() - t0} ms`);
+  assert.ok(performance.now() - t0 < 1000, `${performance.now() - t0} ms`);
   for (const input of [undefined, null, 1, {}, { template: "x" }, { template: "{{s#/a}}", sources: { s: null } }, { template: "{{s#/a}}", sources: [] }]) {
     assert.equal(fillQuotes(input).ok, false);
     assert.equal(checkQuotes(input).verdict, "unreadable");

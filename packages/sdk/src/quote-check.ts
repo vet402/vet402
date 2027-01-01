@@ -18,6 +18,7 @@ const MAX_QUOTES = 1000;
 const MAX_POINTER = 1024;
 const MAX_TEXT = 256 * 1024;
 const MAX_STRING_VALUE = 200;
+const MAX_UNQUOTED = 10_000;
 
 export type QuoteKind = "number" | "string" | "boolean";
 
@@ -101,15 +102,27 @@ function numbersOutside(text: string, quotes: readonly { start: number; end: num
 
 const STARTS_AS_NUMBER_RE = /^[-−－﹣+＋.．]?\p{N}/u;
 const ENDS_AS_NUMBER_RE = /\p{N}$/u;
+// Every dash, and the signs that change the value of the number after them. Not here on purpose: the wave dash
+// of a range, and characters that only separate, such as `=` and the bar of a table.
+const SIGN = String.raw`(?!\u301c|\u3030|\u30a0)\p{Pd}|[+＋−±∓⁺⁻₊₋➕➖√]`;
 /** A sign, a decimal point or a digit glued to the front makes a different number. */
-const GLUED_BEFORE_RE = /(?:[-−－﹣‐‑‒–—+＋.．]|\p{N}[,，:/'’_^eE]?|(?:\bminus|\bnegative|マイナス)\s*)$/iu;
-const GLUED_AFTER_RE = /^(?:\p{N}|[.．,，:/'’_^][-−+]?\p{N}|[eE][-−+]?\p{N})/u;
+const GLUED_BEFORE_RE = new RegExp(
+  String.raw`(?:${SIGN}|[.．]|(?<![\p{L}ー])ー|\p{N}[,，:/'’_^eE]?|(?:\bminus|\bnegative|マイナス)\s*)$`,
+  "iu",
+);
+const GLUED_AFTER_RE = new RegExp(String.raw`^(?:\p{N}|[.．,，:/'’_^](?:${SIGN})?\p{N}|[eE](?:${SIGN})?\p{N})`, "u");
+const MARK_RE = /\p{M}/u;
 
 function gluedToNumber(text: string, q: { start: number; end: number; value: string }): boolean {
-  if (STARTS_AS_NUMBER_RE.test(q.value) && GLUED_BEFORE_RE.test(text.slice(Math.max(0, q.start - 16), q.start))) {
-    return true;
+  // A combining mark right after a quote is drawn over its last character.
+  const after = text.slice(q.end, q.end + 8);
+  if (/^\p{M}/u.test(after)) return true;
+  if (STARTS_AS_NUMBER_RE.test(q.value)) {
+    let end = q.start;
+    while (end > 0 && MARK_RE.test(text[end - 1]!)) end--;
+    if (GLUED_BEFORE_RE.test(text.slice(Math.max(0, end - 64), end))) return true;
   }
-  return ENDS_AS_NUMBER_RE.test(q.value) && GLUED_AFTER_RE.test(text.slice(q.end, q.end + 4));
+  return ENDS_AS_NUMBER_RE.test(q.value) && GLUED_AFTER_RE.test(after);
 }
 
 type Scalar = { kind: QuoteKind; value: string };
@@ -165,6 +178,11 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
+function isNumberList(v: unknown): v is string[] {
+  // The length comes first, so a very long list costs nothing.
+  return Array.isArray(v) && v.length <= MAX_UNQUOTED && Array.from(v).every((n) => typeof n === "string");
+}
+
 function hasExactly(v: Record<string, unknown>, keys: readonly string[]): boolean {
   const own = Object.keys(v);
   return own.length === keys.length && keys.every((k) => Object.hasOwn(v, k));
@@ -182,7 +200,8 @@ export function fillQuotes(input: FillQuotesInput): FillQuotesResult {
     const names = Object.keys(sources);
     if (names.length > MAX_SOURCES) return fail("too_many_sources");
     const allowed = input.allow_numbers ?? [];
-    if (!Array.isArray(allowed) || allowed.some((n) => typeof n !== "string")) return fail("allow_numbers_invalid");
+    if (!isNumberList(allowed)) return fail("allow_numbers_invalid");
+    const allow = new Set<string>(allowed);
 
     const problems = new Set<string>();
     const bodies = new Map<string, Extract<ReadBody, { ok: true }>>();
@@ -229,7 +248,8 @@ export function fillQuotes(input: FillQuotesInput): FillQuotesResult {
     if (problems.size > 0) return fail(...problems);
 
     const unquoted_numbers = numbersOutside(text, quotes);
-    if (unquoted_numbers.some((n) => !allowed.includes(n))) return fail("extra_number");
+    if (unquoted_numbers.some((n) => !allow.has(n))) return fail("extra_number");
+    if (unquoted_numbers.length > MAX_UNQUOTED) return fail("too_many_unquoted_numbers");
     const used = [...new Set(quotes.map((q) => q.source))].sort();
     const answer: QuoteAnswer = {
       v: QUOTE_ANSWER_VERSION,
@@ -259,9 +279,7 @@ function readAnswer(raw: unknown): QuoteAnswer | string {
   if (HIDDEN_CHARS_RE.test(text)) return "answer_text_hidden_characters";
   if (!Array.isArray(quotes) || quotes.length === 0 || quotes.length > MAX_QUOTES) return "answer_quotes_invalid";
   if (!Array.isArray(sources) || sources.length > MAX_SOURCES) return "answer_sources_invalid";
-  if (!Array.isArray(unquoted_numbers) || unquoted_numbers.some((n) => typeof n !== "string")) {
-    return "answer_unquoted_invalid";
-  }
+  if (!isNumberList(unquoted_numbers)) return "answer_unquoted_invalid";
   const named = new Set<string>();
   for (const s of sources as unknown[]) {
     if (!isObject(s) || !hasExactly(s, ["name", "sha256"])) return "answer_sources_invalid";
