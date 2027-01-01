@@ -105,6 +105,7 @@ if (!TEST_DB) {
     await db.execute(sql`
       INSERT INTO x402_l0_probes (endpoint_id, method, verdict, raw_response_meta, probed_at)
       VALUES (${lone}::uuid, 'GET', 'pass', ${JSON.stringify({ resourceDescription: "From recent 402" })}::jsonb, now() - interval '5 days'),
+             (${lone}::uuid, 'GET', 'pass', ${JSON.stringify({ resourceDescription: 5 })}::jsonb, now() - interval '1 day'),
              (${lone}::uuid, 'GET', 'pass', ${JSON.stringify({ resourceDescription: "Too old" })}::jsonb, now() - interval '40 days')`);
 
     const l0fill = await readCatalogDiscoveryRows(db, [lone]);

@@ -26,13 +26,14 @@ export function listingDescriptionNeedsFill(raw: string | null | undefined): boo
   return sellerDescription(raw) === null;
 }
 
+/** The first text that passes the seller-text checks, as the checks return it: nothing past what they read is published. */
 export function pickFirstSellerDescription(candidates: readonly { description: unknown }[]): string | null {
   for (const c of candidates) {
     const raw = typeof c.description === "string" ? c.description : null;
     if (!raw || raw.trim() === "") continue;
     if (hasInstructionText(raw.slice(0, 8_000))) continue;
     const picked = sellerDescription(raw);
-    if (picked !== null) return raw;
+    if (picked !== null) return picked;
   }
   return null;
 }
@@ -42,7 +43,8 @@ export function pickFirstSellerDescriptionFromL0Meta(values: readonly { resource
     if (typeof c.resourceDescription !== "string") continue;
     const capped = capL0ResourceDescriptionForMeta(c.resourceDescription);
     if (!capped || hasInstructionText(capped)) continue;
-    if (sellerDescription(capped) !== null) return capped;
+    const picked = sellerDescription(capped);
+    if (picked !== null) return picked;
   }
   return null;
 }
@@ -81,7 +83,7 @@ async function readLatestL0ResourceDescriptions(db: Db, endpointIds: readonly st
     WHERE p.endpoint_id = ANY(${uuidArray(endpointIds)})
       AND p.probed_at >= now() - interval '30 days'
       AND jsonb_typeof(p.raw_response_meta) = 'object'
-      AND (p.raw_response_meta ? 'resourceDescription')
+      AND jsonb_typeof(p.raw_response_meta->'resourceDescription') = 'string'
       AND length(trim(coalesce(p.raw_response_meta->>'resourceDescription', ''))) > 0
     ORDER BY p.endpoint_id, p.probed_at DESC, p.id DESC`);
   for (const r of rowsOf(raw)) {
