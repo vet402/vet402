@@ -35,8 +35,14 @@ if (!loaded) {
   process.exit(1);
 }
 
-const http = new x402HTTPClient(new x402Client());
-const paymentRequired = http.getPaymentRequiredResponse((n) => loaded.headers.get(n), loaded.paymentRequired);
+let paymentRequired: import("@x402/fetch").PaymentRequired;
+const body = loaded.paymentRequired;
+if (body && typeof body === "object" && "x402Version" in body && (body as { x402Version: number }).x402Version === 2) {
+  paymentRequired = body as import("@x402/fetch").PaymentRequired;
+} else {
+  const http = new x402HTTPClient(new x402Client());
+  paymentRequired = http.getPaymentRequiredResponse((n) => loaded.headers.get(n), body);
+}
 const selectedRequirements = paymentRequired.accepts[0];
 if (selectedRequirements === undefined) {
   console.error("402 response has no payment accepts");
