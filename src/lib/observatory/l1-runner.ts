@@ -110,6 +110,7 @@ import { censusHostSql, RETEST_L2_STALE_SQL, RETEST_LISTINGS_SQL, RETEST_SELLERS
 import { sellerRequestAsSentMeta } from "./seller-request-as-sent";
 import { NO_DOMAIN_TRACK_RECORD_JSON, registeredDomainOf, registeredDomainSql } from "./registered-domain";
 import { isPathTemplate, notPathTemplateSql } from "./path-template";
+import { shouldSkipSampleIdRebuy } from "./sample-id-rebuy-skip";
 import {
   PRIORITY_SELLER_HOSTS,
   isPriorityResourceKey,
@@ -485,6 +486,8 @@ export type L1BatchSummary = {
    * gatewayPostBodyUnknownActive とは別（目録と 402 の食い違い）。
    */
   gatewayPostBodyUnknownSignSkipped: number;
+  /** Sample-id path URLs skipped after a prior 400/404 (before signing; no ledger row). */
+  sampleIdRebuySkipped: number;
   /** 必須入力が送れない／過去の入力 missing 422 で署名前に見送った件数（2026-12-16）。購入行は書かない。 */
   requiredInputSignSkipped: number;
   /** 上の見送りをホストごとに数えたもの（cron の応答・公開口には出さない）。 */
@@ -579,6 +582,7 @@ export type PublicL1BatchSummary = Omit<
   | "laneSkippedForTime"
   | "gatewayPostBodyUnknownActive"
   | "gatewayPostBodyUnknownSignSkipped"
+  | "sampleIdRebuySkipped"
   | "requiredInputSignSkipped"
   | "requiredInputSignSkippedByHost"
   | "requiredInputSignSkips"
@@ -636,6 +640,8 @@ type Candidate = {
   declaredSchema: unknown;
   /** x402_endpoints.source（2026-11-22）。'operator' の行だけ、402 が本文を宣言しないとき一覧の例の本文を送る。候補 SQL が持たない経路では undefined。 */
   source?: string | null;
+  /** この endpoint の直近の購入の HTTP 応答（候補 SQL・見本 ID の買い直し止め用）。 */
+  lastHttpStatusPaid?: number | null;
   isPriority: boolean;
   /** 成立が MATURE_SETTLED_MIN 件以上＝証拠が足りている（買い直しは 30 日間隔）。 */
   isMature: boolean;
@@ -2747,7 +2753,10 @@ export function l1TargetsSqlBuilders(ctx: L1TargetsSqlContext) {
               FROM jsonb_array_elements(CASE WHEN jsonb_typeof(e.raw_accepts) = 'array' THEN e.raw_accepts ELSE '[]'::jsonb END) sa
               WHERE sa->>'network' = ${STELLAR_PUBNET_CAIP2}
                 AND (sa->>'asset' = ${STELLAR_USDC_CLASSIC} OR sa->>'asset' = ${STELLAR_USDC_SAC})
-                AND sa->>'payTo' IS NOT NULL) AS stellar_declared_pay_tos`;
+                AND sa->>'payTo' IS NOT NULL) AS stellar_declared_pay_tos,
+           (SELECT p.http_status_paid FROM x402_l1_purchases p
+              WHERE p.endpoint_id = e.id AND p.http_status_paid IS NOT NULL
+              ORDER BY p.attempted_at DESC, CASE WHEN p.http_status_paid IN (400, 404) THEN 1 ELSE 0 END LIMIT 1) AS last_http_status_paid`;
   const coreWhereOf = (
     lane: { chain: CappedChain; networkLike: string; limit: number } | undefined,
     census: CensusSelection | undefined,
@@ -3535,6 +3544,7 @@ export async function runL1Batch(
     laneSkippedForTime: 0,
     gatewayPostBodyUnknownActive: null,
     gatewayPostBodyUnknownSignSkipped: 0,
+    sampleIdRebuySkipped: 0,
     ...emptyRequiredInputSkipSummary(),
     setupMs: null,
     pinnedActive: 0,
@@ -4688,6 +4698,17 @@ export async function runL1Batch(
       continue;
     }
     if (
+      shouldSkipSampleIdRebuy({
+        resourceUrl: candidate.resourceUrl,
+        lastHttpStatusPaid: candidate.lastHttpStatusPaid,
+        source: candidate.source,
+      })
+    ) {
+      summary.skipped++;
+      summary.sampleIdRebuySkipped++;
+      continue;
+    }
+    if (
       (candidate.payTo !== null && cappedPayTos.has(normalizedPayTo(candidate.payTo))) ||
       cappedHosts.has(censusHostOf(laneHostOf(candidate.resourceUrl))) ||
       cappedDomains.has(sellerDomainOf(candidate.resourceUrl))
@@ -5033,6 +5054,10 @@ function rowToCandidate(r: Record<string, unknown>): Candidate {
     network: (r.network as string | null) ?? null,
     declaredSchema: r.declared_schema ?? null,
     source: typeof r.source === "string" ? r.source : null,
+    lastHttpStatusPaid:
+      r.last_http_status_paid === null || r.last_http_status_paid === undefined
+        ? null
+        : Number(r.last_http_status_paid),
     isPriority: r.is_priority === true,
     isMature: r.is_mature === true,
     settledNetworks: parseTextArray(r.settled_networks),
