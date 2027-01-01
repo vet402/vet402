@@ -158,7 +158,7 @@ test("T7: checkSellerOutput に optional pay_to_hosts がある", () => {
   assert.ok(hosts);
 });
 
-test("listingPayToFromCheckAnswer: verified_terms を listed_terms より先に", () => {
+test("listingPayToFromCheckAnswer: listed_terms を verified_terms より先に", () => {
   assert.equal(
     listingPayToFromCheckAnswer({
       not_in_catalog: false,
@@ -175,7 +175,7 @@ test("listingPayToFromCheckAnswer: verified_terms を listed_terms より先に"
       },
       listed_terms: { about: "", network: "base", asset: null, amount: null, pay_to: "0xbbb" },
     }),
-    "0xaaa",
+    "0xbbb",
   );
 });
 
@@ -190,4 +190,15 @@ test("変異: EVM キーは小文字で引ける（大文字の問い合わせ�
   const upper = PAYTO.toUpperCase();
   seedPayToHostsCacheForTest({ as_of: "t", hostsByPayTo: new Map([[PAYTO, 2]]) }, 0);
   assert.equal(payToHostsFor(upper)?.hosts, 2);
+});
+
+test("控えの側の例外で check を落とさない", (t) => {
+  resetPayToHostsCacheForTest();
+  t.after(() => resetPayToHostsCacheForTest());
+  setPayToHostsClockForTest(() => {
+    throw new Error("clock");
+  });
+  const plain = baseCheck();
+  const out = withPayToHostsOnCheckSeller(plain);
+  assert.deepEqual(out, plain);
 });

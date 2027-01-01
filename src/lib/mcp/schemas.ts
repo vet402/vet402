@@ -1039,7 +1039,7 @@ export const checkSellerOutput = z
       ),
     pay_to_hosts: z
       .object({
-        hosts: z.number().int(),
+        hosts: z.number().int().min(2),
         as_of: z.string(),
       })
       .strict()

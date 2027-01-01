@@ -58,8 +58,17 @@ if (!TEST_DB) {
     await ins({ key: "gone.example/z", url: "https://gone.example/z", payTo: EVM, network: "eip155:8453", status: "delisted" });
     await ins({ key: "tunnel.trycloudflare.com/x", url: "https://tunnel.trycloudflare.com/x", payTo: EVM, network: "eip155:8453" });
     await db.execute(sql`UPDATE x402_endpoints SET on_temporary_host = TRUE WHERE resource_key = 'tunnel.trycloudflare.com/x'`);
+    // 大文字と小文字で1 host ずつ / 同じ host の port 違い
+    const MIX = `0x${"ab".repeat(20)}`;
+    const PORT = `0x${"cd".repeat(20)}`;
+    await ins({ key: "m1.example/a", url: "https://m1.example/a", payTo: MIX.toUpperCase(), network: "eip155:8453" });
+    await ins({ key: "m2.example/a", url: "https://m2.example/a", payTo: MIX, network: "eip155:42220" });
+    await ins({ key: "p.example/a", url: "https://p.example/a", payTo: PORT, network: "eip155:8453" });
+    await ins({ key: "p.example:8443/a", url: "https://p.example:8443/a", payTo: PORT, network: "eip155:8453" });
     const table = (await computePayToHostsTable(db))!;
     seedPayToHostsCacheForTest(table, 0);
+    assert.equal(payToHostsFor(MIX)?.hosts, 2);
+    assert.deepEqual([...table.hostsByPayTo.keys()].sort(), [EVM, MIX].sort());
     assert.deepEqual(payToHostsFor(EVM), { hosts: 3, as_of: table.as_of });
     assert.equal(payToHostsFor(EVM.toUpperCase())?.hosts, 3);
     assert.equal(payToHostsFor("0x" + "ff".repeat(20)), null);

@@ -1,11 +1,14 @@
 // ============================================================
 // 掲載の受取先が、何 host の有効掲載で使われているか（check の事実欄だけ。判定には使わない）。
-// 全体集計は重いのでプロセス内の表に載せ、読み取りは待たせない（alternatives/cache.ts と同型）。
+// 全体集計は重い（本番で約2秒）。全台で共有する控えに6時間置き、その写しをプロセス内に持つ。
+// check は集計を待たない。表がまだ無い間は欄を出さない。
 // ============================================================
-import { sql, type SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
+import { unstable_cache } from "next/cache";
 import { acquireExportSlot } from "@/lib/api/export-guard";
 import { getDb } from "@/lib/db/client";
 import { payToNormSql } from "@/lib/observatory/l1-priority";
+import { censusHostSql } from "@/lib/observatory/retest-sellers-sql";
 import { keepAliveUntilSettled } from "@/lib/util/after-response";
 import { logServerErrorSafe } from "@/lib/util/log-safe";
 import type { CheckSellerOutput } from "@/lib/mcp/schemas";
@@ -24,10 +27,6 @@ type PayToHostsTable = {
 };
 
 type Db = NonNullable<ReturnType<typeof getDb>>;
-
-/** resource_url の authority（小文字・ポート付きのまま）。 */
-export const resourceUrlHostSql = (urlCol: SQL) =>
-  sql`lower(split_part(split_part(${urlCol}, '://', 2), '/', 1))`;
 
 let cached: { at: number; data: PayToHostsTable } | null = null;
 let inflight: Promise<void> | null = null;
@@ -64,17 +63,16 @@ function rowsOf(raw: unknown): Record<string, unknown>[] {
   return (Array.isArray(raw) ? raw : ((raw as { rows?: unknown[] }).rows ?? [])) as Record<string, unknown>[];
 }
 
-export async function computePayToHostsTable(db: Db): Promise<PayToHostsTable | null> {
+export async function computePayToHostsTable(db: Db): Promise<PayToHostsTable> {
   const as_of = new Date().toISOString();
   const raw = await db.execute(sql`
     WITH act AS (
       SELECT ${payToNormSql(sql`e.pay_to`)} AS pay_to_key,
-             ${resourceUrlHostSql(sql`e.resource_url`)} AS host
+             ${censusHostSql(sql`e.resource_key`)} AS host
       FROM x402_endpoints e
       WHERE e.status = 'active'
         AND e.pay_to IS NOT NULL
         AND e.pay_to <> ''
-        AND lower(e.resource_url) LIKE 'https://%'
         AND (e.on_temporary_host IS DISTINCT FROM TRUE)
     ),
     by_payto AS (
@@ -89,22 +87,34 @@ export async function computePayToHostsTable(db: Db): Promise<PayToHostsTable | 
   const hostsByPayTo = new Map<string, number>();
   for (const r of rowsOf(raw)) {
     const key = r.pay_to_key;
-    const hosts = r.hosts;
-    if (typeof key === "string" && key.length > 0 && typeof hosts === "number" && Number.isInteger(hosts) && hosts >= 2) {
+    const hosts = Number(r.hosts);
+    if (typeof key === "string" && key.length > 0 && Number.isInteger(hosts) && hosts >= 2) {
       hostsByPayTo.set(key, hosts);
     }
   }
   return { as_of, hostsByPayTo };
 }
 
-async function load(db: Db): Promise<PayToHostsTable | null> {
-  const slot = await acquireExportSlot();
-  if (!slot.ok) return null;
-  try {
-    return await computePayToHostsTable(db);
-  } finally {
-    await slot.release();
-  }
+/** 枠が取れない時は投げる（空の答えを6時間の控えに残さない）。 */
+const readShared = unstable_cache(
+  async () => {
+    const db = getDb();
+    const slot = db ? await acquireExportSlot() : null;
+    if (!db || !slot?.ok) throw new Error("payto_hosts_unavailable");
+    try {
+      const table = await computePayToHostsTable(db);
+      return { as_of: table.as_of, rows: [...table.hostsByPayTo] };
+    } finally {
+      await slot.release();
+    }
+  },
+  ["observatory:payto-hosts:v1"],
+  { revalidate: PAYTO_HOSTS_CACHE_MS / 1000, tags: ["observatory"] },
+);
+
+async function load(): Promise<PayToHostsTable | null> {
+  const shared = await readShared();
+  return { as_of: shared.as_of, hostsByPayTo: new Map(shared.rows) };
 }
 
 function startRefresh(db: Db): void {
@@ -157,14 +167,20 @@ export function listingPayToFromCheckAnswer(
   if (out.not_in_catalog) return null;
   const listed = out.listed_terms?.pay_to;
   const verified = out.verified_terms?.pay_to;
-  if (typeof verified === "string" && verified.length > 0) return verified;
   if (typeof listed === "string" && listed.length > 0) return listed;
+  if (typeof verified === "string" && verified.length > 0) return verified;
   return null;
 }
 
 /** check の共通の組み立ての最後に 1 回だけ呼ぶ。 */
 export function withPayToHostsOnCheckSeller<T extends CheckSellerOutput>(seller: T): T {
-  ensurePayToHostsTable();
+  try {
+    ensurePayToHostsTable();
+  } catch (error: unknown) {
+    // 事実の欄の都合で check を落とさない。
+    logServerErrorSafe("payto_hosts.refresh", error);
+    return seller;
+  }
   const payTo = listingPayToFromCheckAnswer(seller);
   if (!payTo) return seller;
   const fact = payToHostsFor(payTo);
