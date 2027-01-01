@@ -1,6 +1,7 @@
 // GET /api/v1/delivery/sellers.json?window_days=90（route・DB なし）。
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { __setDbForTests } from "@/lib/db/client";
 import { ipRateLimits } from "@/lib/db/schema";
 
@@ -150,4 +151,12 @@ test("HEAD on window_days=90 succeeds", async () => {
     setDeliveryFeedCachedForTest(null);
     __setDbForTests(null);
   }
+});
+test("90 日の絞り込みは、届いた購入と公開してよい購入だけを見る", () => {
+  const src = readFileSync(new URL("../src/lib/delivery/sellers-feed-90d.ts", import.meta.url), "utf8");
+  const start = src.indexOf("AND EXISTS (");
+  assert.ok(start > 0);
+  const exists = src.slice(start, start + 700);
+  assert.match(exists, /deliveredPredicate\("pu"\)/);
+  assert.match(exists, /publicPurchaseVisible\("pu"\)/);
 });
