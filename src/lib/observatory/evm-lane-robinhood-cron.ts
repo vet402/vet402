@@ -151,6 +151,7 @@ export async function maxRobinhoodPurchaseDayUtc(
   const raw = await db.execute(sql`
     SELECT to_char(max(attempted_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS d
     FROM x402_l1_purchases WHERE network = ${ROBINHOOD_CAIP2}
+    -- blind-allow: lag check for the ingest cron, returns one UTC day and no row, not a public reader
   `);
   const row = (Array.isArray(raw) ? raw[0] : (raw as unknown as { rows: { d: string | null }[] }).rows[0]) as { d: string | null };
   return row?.d ?? null;

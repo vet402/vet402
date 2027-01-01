@@ -60,7 +60,7 @@ export async function handleIngestEvmLaneCron(
       logServerErrorSafe(
         LOG_TAG_EVM_LANE_INGEST_LAG,
         new Error(
-          `public roots through ${result.publicLatestDay} but purchases only through ${result.dbLatestDay ?? "none"}`,
+          `public roots through ${result.publicLatestDay} and purchases through ${result.dbLatestDay ?? "none"}`,
         ),
       );
       if (result.newestInvalidDay !== null) {
