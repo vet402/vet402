@@ -6,6 +6,8 @@ A payment that was created counts toward the caps, even if the seller never sett
 
 Save the following as `rules.json` with mode `0600`. The loader rejects the file when the group or others can write it, or when they can write the directory that contains it.
 
+Write each `perHost` key as the host alone in URL form, for example `seller.example` or `xn--bcher-kva.example`, and each `perResourceId` key as the full URL in the form `new URL(url).href` prints. The loader rejects the file when a key is spelled in a way no payment can match.
+
 ```bash
 cd examples/local-spend-rules
 npm install --ignore-scripts

@@ -526,3 +526,47 @@ test("group-writable rules directory blocks before signing", async () => {
     home.cleanup();
   }
 });
+
+const fileWith = (field: "perHost" | "perResourceId", key: string) =>
+  parseSpendRulesFileJson({ version: 1, rules: { maxPerDayUsd: 1, [field]: { [key]: { maxPerDayUsd: 0.01 } } } });
+
+test("a perHost key that no payment URL can produce refuses the file", () => {
+  for (const key of ["bücher.example", "seller.example:443", "user:pass@seller.example", "https://seller.example", "seller.example/api", "2130706433", "::1", "seller.example.", ""]) {
+    assert.equal(fileWith("perHost", key), null, key);
+  }
+  for (const key of ["xn--bcher-kva.example", "seller.example", "127.0.0.1", "[::1]"]) {
+    assert.notEqual(fileWith("perHost", key), null, key);
+  }
+});
+
+test("a perResourceId key that no payment URL can produce refuses the file", () => {
+  for (const key of ["https://Seller.example/api", "https://seller.example./api", "https://seller.example:443/api", "https://u:p@seller.example/api", "https://seller.example/api#x", "https://seller.example", "seller.example/api", "ftp://seller.example/api"]) {
+    assert.equal(fileWith("perResourceId", key), null, key);
+  }
+  for (const key of ["https://seller.example/", "https://seller.example/api?q=1", "https://seller.example:8443/api"]) {
+    assert.notEqual(fileWith("perResourceId", key), null, key);
+  }
+});
+
+const capCases: [string, "perHost" | "perResourceId", string, string, RegExp][] = [
+  ["unicode host", "perHost", "xn--bcher-kva.example", "https://bücher.example./api", /host_max_per_day/],
+  ["port and userinfo", "perHost", "seller.example", "https://user:pass@seller.example:444/api", /host_max_per_day/],
+  ["IPv6 host", "perHost", "[::1]", "http://[::1]:8080/api", /host_max_per_day/],
+  ["respelled resource url", "perResourceId", "https://seller.example/api", "https://u:p@Seller.Example.:443/api#top", /resource_max_per_day/],
+];
+for (const [name, field, key, url, reason] of capCases) {
+  test(`${name} still meets its cap`, async () => {
+    const home = tempSpendHome();
+    try {
+      writeRules(home.rulesFile, { maxPerDayUsd: 5, maxPerTxUsd: 1, [field]: { [key]: { maxPerDayUsd: 0.01 } } });
+      const { client, signed } = clientWithFakeScheme();
+      withSpendRules(client, { rulesFile: home.rulesFile, historyDir: home.historyDir, payer: PAYER });
+      await client.createPaymentPayload(makePaymentRequired({ resourceUrl: url, amount: "1000" }));
+      assert.deepEqual(signed, ["signed"]);
+      await assert.rejects(client.createPaymentPayload(makePaymentRequired({ resourceUrl: url, amount: "100000" })), reason);
+      assert.deepEqual(signed, ["signed"]);
+    } finally {
+      home.cleanup();
+    }
+  });
+}

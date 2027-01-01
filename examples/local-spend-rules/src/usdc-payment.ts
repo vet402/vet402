@@ -22,6 +22,30 @@ export function canonicalHostname(hostname: string): string {
   return hostname.replace(/\.+$/, "").toLowerCase();
 }
 
+/** The host a rules file key must spell: the same string the payment URL gives. null when it is no URL host. */
+export function hostKeyForm(key: string): string | null {
+  try {
+    return canonicalHostname(new URL(`http://${key}`).hostname);
+  } catch {
+    return null;
+  }
+}
+
+/** One spelling per resource URL: host as above, no userinfo, no fragment. null when it is not an http(s) URL. */
+export function canonicalResourceUrl(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    u.hostname = canonicalHostname(u.hostname);
+    u.username = "";
+    u.password = "";
+    u.hash = "";
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
 export function canonicalPayTo(network: string, payTo: string): string {
   if (network.startsWith("eip155:") && /^0x[0-9a-fA-F]{40}$/i.test(payTo)) return payTo.toLowerCase();
   return payTo;
@@ -85,7 +109,8 @@ export function parseUsdcPaymentFromRequirements(
   }
   const amountUsd = microsToUsd(micros);
   if (!Number.isFinite(amountUsd)) return { ok: false, reason: "payment amount is too large to score" };
-  const resourceId = url;
+  const resourceId = canonicalResourceUrl(url);
+  if (resourceId === null) return { ok: false, reason: "402 resource url is not http or https" };
   return {
     ok: true,
     network,
