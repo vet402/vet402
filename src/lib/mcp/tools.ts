@@ -1227,9 +1227,9 @@ export async function checkSellerBundle(
     ? await relatedAfterDecision(deps, await relatedDeliveredOnHost(deps, resource.canonical_url))
     : { related: [], siblingWallets: [] };
   withRelatedListings(out, [...(await sameResource).related, ...onHost.related.slice(0, 1)].slice(0, RELATED_LISTINGS_MAX));
-  emitUsageNetwork(deps, usageNetworkFromSellerVerdict(decision.verified_terms, purchases, listingNetwork));
+  emitUsageNetwork(deps, celoAcceptMaterialRow ? input.network : usageNetworkFromSellerVerdict(decision.verified_terms, purchases, listingNetwork));
   const { listWalletsForCatalogSeller } = await import("@/lib/decision/manual-list-enforce");
-  const listWallets = listWalletsForCatalogSeller(resource, decision, out);
+  const listWallets = [...listWalletsForCatalogSeller(resource, decision, out), ...(celoAcceptMaterialRow?.declaredPayTos ?? [])];
   const siblingWallets = [...(await sameResource).siblingWallets, ...onHost.siblingWallets];
   const alternativeListWallets = altBundle.alternativeListWallets;
   let withProtect = out as unknown as CheckSellerOutput;

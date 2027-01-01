@@ -727,4 +727,31 @@ if (!TEST_DB) {
       await db().execute(sql`ALTER TABLE x402_endpoints_absent RENAME TO x402_endpoints`);
     }
   });
+
+  test("T21: a listed second Celo recipient answers BLOCK with operator_blacklist, and a saved ALLOW is not replayed", async () => {
+    const offers = [baseAccept(), celoAccept(PAY), celoAccept(PAY_OLD)];
+    const s = await scene("t21", [{ network: CELO, daysAgo: 1 }], offers);
+    const restoreFetch = offlineFetch();
+    try {
+      const { createApiKey } = await import("@/lib/db/api-keys");
+      const { key } = await createApiKey({ plan: "pro", name: "celo0102-list", ownerRelation: "external" });
+      const keyed = async () => {
+        fresh();
+        const res = await decisionRes(s.rid, `role=payer&network=${encodeURIComponent(CELO)}`, { authorization: `Bearer ${key}`, "idempotency-key": `celo0102-list-${NOW_MS}` });
+        const body = (await res.json()) as Body;
+        return [res.status, body.recommendation, body.reason_codes.includes("operator_blacklist"), res.headers.get("Idempotent-Replay")];
+      };
+      assert.deepEqual(await keyed(), [200, "ALLOW", false, null]);
+      await db().insert(schema.customerLists).values({ apiKeyId: null, wallet: PAY_OLD, listType: "blacklist" });
+      assert.deepEqual(await keyed(), [200, "BLOCK", true, null]);
+      assert.deepEqual(await keyed(), [200, "BLOCK", true, "true"]);
+      const m = await fiveMouths(s, [celoAccept(PAY), celoAccept(PAY_OLD)]);
+      for (const [mouth, b] of Object.entries(m)) {
+        assert.deepEqual([b.recommendation, b.reason_codes.includes("operator_blacklist")], ["BLOCK", true], mouth);
+      }
+    } finally {
+      restoreFetch();
+      await db().execute(sql`DELETE FROM customer_lists WHERE wallet = ${PAY_OLD}`);
+    }
+  });
 }

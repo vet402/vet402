@@ -350,6 +350,7 @@ async function executeResourceDecisionGet(
   });
   // レシートは配る直前に付ける。保存するのは判定本体だけ（鍵が無いときは本文が増えない）。
   // NextResponse.json の引数に withCallerPolicy を置く（presentDecision を通してから配る、という既存の検査）。
+  let shownToCaller: DecisionResult | null = null;
   const jsonDecision = async (result: DecisionResult): Promise<NextResponse> => {
     // F19: alternatives never break the decision; any failure answers []. Unconfirmed candidates are decided
     // for at most ALTERNATIVE_CONFIRM_BUDGET_MS (2026-12-07: the first answer used to be [] every time).
@@ -398,6 +399,7 @@ async function executeResourceDecisionGet(
     }
     // inputShapeHash: a decision stored before 2026-12-06 has no key. null, never missing.
     const body: DecisionResult = { ...shown, alternatives, inputShapeHash: result.inputShapeHash ?? null };
+    shownToCaller = body;
     return NextResponse.json(
       withLead(await attachVerdictReceipt(withCallerPolicy(body), decisionReceiptSignInput(body, {
         resourceId,
@@ -423,6 +425,11 @@ async function executeResourceDecisionGet(
     }
   }
 
+  /** 判定の対象の掲載。名指しの網の行が無く、別の網の掲載の 402 が Celo を受け付けていれば、その掲載を Celo として読む。 */
+  const loadSubject = async () =>
+    (await getResourceWithNetwork(resourceId, namedNetworkPick)) ??
+    (celoDecisionPlan ? { ref: celoDecisionPlan.anchor, network: namedNetworkPick.network ?? null } : null);
+
   /**
    * 網を名指しした問いには、その網の購入の条件だけを渡す。保存するのは絞る前の判定（名簿の照合が全部の受取先を見る）。
    * 前の形で保存した判定の再送も、ここを通るので別の網の条件は出ない。
@@ -447,9 +454,9 @@ async function executeResourceDecisionGet(
    * 違えば再送せず計算し直す。名簿か出品を読めなければ投げる（呼び出し側が 503 にする）。
    */
   const savedMatchesManualLists = async (saved: DecisionResult): Promise<boolean> => {
-    const loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
+    const loaded = await loadSubject();
     if (!loaded) return false;
-    const wallets = sellerWalletsForManualList(loaded.ref, saved);
+    const wallets = [...sellerWalletsForManualList(loaded.ref, saved), ...(celoDecisionPlan?.declaredPayTos ?? [])];
     const payerWallet = payerId ? (parsePartyId(payerId)?.address ?? null) : null;
     if (payerWallet) wallets.push(payerWallet);
     const listed = await manualListSession.isSellerBlacklisted(apiKeyId, wallets);
@@ -489,10 +496,7 @@ async function executeResourceDecisionGet(
   }
 
   try {
-    let loaded = await getResourceWithNetwork(resourceId, networkParsed.pickOpts);
-    if (!loaded && celoDecisionPlan && networkParsed.pickOpts.network) {
-      loaded = { ref: celoDecisionPlan.anchor, network: networkParsed.pickOpts.network };
-    }
+    const loaded = await loadSubject();
     if (!loaded) {
       if (networkParsed.pickOpts.network && (await getResource(resourceId))) {
         // 判定が無い 200（not_found と同じ）。保存しない。枠は毎回戻す。再送は計算し直す。
@@ -543,7 +547,7 @@ async function executeResourceDecisionGet(
               callerMaterial,
               ...(caller.kind === "keyless" ? { skipScore: true } : {}),
             },
-            { apiKeyId, resource: ref, session: manualListSession },
+            { apiKeyId, resource: ref, session: manualListSession, declaredPayTos: celoDecisionPlan?.declaredPayTos },
           )
         : await decidePayeeWithManualList(
             decide,
@@ -585,22 +589,26 @@ async function executeResourceDecisionGet(
     else {
       const usageChain = usageChainOf(loaded.network);
       recordDecisionUsage(caller.ctx.apiKeyId, usageChain);
-      const logSpec = decisionLogFromResourceDecision(result, loaded.network ?? undefined);
-      const sellerUrl = decisionLogCanonicalSellerUrl(result) ?? decisionLogCanonicalSellerUrl({ canonical_url: ref.canonical_url });
+      // 2026-12-07: 鍵つきも鍵なしと同じ client の名前で client_usage_keyed_daily に足す（鍵の入口も初回だけ）。
+      recordKeyedClientUsage(request.headers, "decision", caller.ctx.apiKeyId);
+      recordRestHostLookup(request.headers, ref.canonical_url, true);
+    }
+    const res = finish(caller, await jsonDecision(result));
+    // 判定の記録には、呼び手に見せた判定を書く（名指しの網で下げた WARN・名簿で止めた BLOCK を、下げる前の ALLOW で残さない）。
+    if (caller.kind === "keyed") {
+      const given: DecisionResult = shownToCaller ?? result;
+      const logSpec = decisionLogFromResourceDecision(given, loaded.network ?? undefined);
+      const sellerUrl = decisionLogCanonicalSellerUrl(given) ?? decisionLogCanonicalSellerUrl({ canonical_url: ref.canonical_url });
       if (logSpec && sellerUrl) {
         recordDecisionLog({
           apiKeyId: caller.ctx.apiKeyId,
           sellerUrl,
           entry: "resource_decision",
           ...logSpec,
-          payTo: decisionLogPayTo(result, undefined),
+          payTo: decisionLogPayTo(given, undefined),
         });
       }
-      // 2026-12-07: 鍵つきも鍵なしと同じ client の名前で client_usage_keyed_daily に足す（鍵の入口も初回だけ）。
-      recordKeyedClientUsage(request.headers, "decision", caller.ctx.apiKeyId);
-      recordRestHostLookup(request.headers, ref.canonical_url, true);
     }
-    const res = finish(caller, await jsonDecision(result));
     res.headers.set("Server-Timing", `decision;dur=${(performance.now() - t0).toFixed(1)}`);
     return res;
   } catch (error) {

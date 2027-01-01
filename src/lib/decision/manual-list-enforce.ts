@@ -179,13 +179,15 @@ export async function decidePayerWithManualList(
     apiKeyId: string | undefined;
     resource: Pick<EndpointRef, "payee_id">;
     session?: ManualListLookupSession;
+    /** 掲載の 402 が聞かれた網で名指す受取先（掲載の行の受取先と違う事がある）。 */
+    declaredPayTos?: readonly string[];
   },
 ): Promise<DecisionResult | null> {
   const withoutList: PayerDecideBase = { ...req, operatorBlacklist: false };
   let result = await decide(withoutList);
   if (!result) return null;
   const session = listContext.session ?? new ManualListLookupSession();
-  const wallets = sellerWalletsForManualList(listContext.resource, result);
+  const wallets = [...sellerWalletsForManualList(listContext.resource, result), ...(listContext.declaredPayTos ?? [])];
   if (!(await session.isSellerBlacklisted(listContext.apiKeyId, wallets))) return result;
   result = await decide({ ...withoutList, operatorBlacklist: true });
   return result;
