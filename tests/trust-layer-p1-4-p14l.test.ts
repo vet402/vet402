@@ -42,6 +42,10 @@ function setEnv(key: string, value: string | undefined) {
 const PAY_TO = "0x1111111111111111111111111111111111111111";
 const RECEIVER = "0x2222222222222222222222222222222222222222";
 
+function isoDaysAgo(days: number): string {
+  return new Date(Date.now() - days * 86_400_000).toISOString();
+}
+
 function installRegistry(origins: string[]) {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
   const asOf = Math.floor(Date.now() / 1000);
@@ -71,7 +75,7 @@ function listing(host: string, delivered: number, attempts: number): FindListing
     delivered30d: delivered,
     paidAttempts30d: attempts,
     resultUnseen30d: 0,
-    lastAttemptAt: "2026-12-01T00:00:00.000Z",
+    lastAttemptAt: isoDaysAgo(5),
     payTo: PAY_TO,
     capabilityTags: ["web-search"],
   };
@@ -89,7 +93,7 @@ function outcomeRow(origin: string, verdict: "pass" | "fail", n: number) {
     reason_codes: verdict === "fail" ? ["other"] : [],
     capture_tx_hash: null,
     void_tx_hash: null,
-    decided_at: "2026-12-10T00:00:00.000Z",
+    decided_at: isoDaysAgo(5),
     affiliated: false,
     origin,
     receiver: RECEIVER,
