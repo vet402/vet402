@@ -90,6 +90,17 @@ if (!TEST_DB) {
     assert.equal(await sharedListingPayeeForEndpoint(db, c), false);
   });
 
+  test("終えた兄弟が上限を超えていても、active な同額の兄弟を見つける", async () => {
+    const { getDb } = await import("@/lib/db/client");
+    const { sharedListingPayeeForEndpoint } = await import("@/lib/decision/shared-listing-payee");
+    const db = getDb()!;
+    await db.execute(sql`TRUNCATE x402_endpoints`);
+    const a = await insertEndpoint(db, 5000);
+    for (let i = 1; i <= 501; i++) await insertEndpoint(db, 5000 + i, { status: "delisted" });
+    await insertEndpoint(db, 5600);
+    assert.equal(await sharedListingPayeeForEndpoint(db, a), true);
+  });
+
   test("payee_id が無い掲載は共有でない", async () => {
     const { getDb } = await import("@/lib/db/client");
     const { sharedListingPayeeForEndpoint } = await import("@/lib/decision/shared-listing-payee");
