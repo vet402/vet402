@@ -235,7 +235,7 @@ test("onchain_erc7710 revocation source is fail-closed", async () => {
     requires_refundability: true,
     revocation_source: { kind: "onchain_erc7710" as const, locator: "0xabc" },
     issued_at: "2026-01-01T00:00:00.000Z",
-    expires_at: "2027-01-01T00:00:00.000Z",
+    expires_at: "2099-01-01T00:00:00.000Z",
   };
   const mandate = await signMandateV1(base, issuer);
   const out = await verifyMandate({
