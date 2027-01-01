@@ -33,14 +33,15 @@ const PAYTO_LANE_AA = `0x${"00".repeat(19)}aa`;
 type LaneIngestDb = NonNullable<Awaited<ReturnType<typeof import("@/lib/db/client").getDb>>>;
 
 /** Neon HTTP ドライバは `batch` があると文ごとに確定する分岐に入る。 */
+/** 共有の client に batch を足さない（足すと、後の試験まで Neon の分岐に入る）。 */
 function asNeonHttpBranch(db: LaneIngestDb): LaneIngestDb {
-  return Object.assign(db, {
-    batch: async (queries: unknown) => {
-      const inner = (db as LaneIngestDb & { batch?: (q: unknown) => Promise<unknown> }).batch;
-      if (typeof inner === "function") return inner(queries);
-      return queries;
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === "batch") return async (queries: unknown) => queries;
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
     },
-  });
+  }) as LaneIngestDb;
 }
 
 function twoLeafFixture(order: "sep-dec" | "dec-sep"): EvmLaneRootsFile {
