@@ -603,13 +603,16 @@ export type SellerFacts = {
   availability_30d: number | null;
   offer_stability: OfferStability;
   payees: string[];
-  settlement_30d_real: number;
-  settlement_30d_raw: number;
-  /** raw のうち vet402 自身の測定購入（wash_flag test）。 */
-  settlement_30d_test: number;
-  /** raw のうち公開一覧の他社の測定・点検サービス（wash_flag measurement）。test とは別。 */
-  settlement_30d_measurement: number;
-  unique_payers_30d_real: number;
+  /** Omitted when the seller lists more than one URL with the same payTo and price. */
+  settlement_30d_real?: number;
+  /** Omitted when the seller lists more than one URL with the same payTo and price. */
+  settlement_30d_raw?: number;
+  /** raw のうち vet402 自身の測定購入（wash_flag test）。共有 payTo・価格の掲載では省略。 */
+  settlement_30d_test?: number;
+  /** raw のうち公開一覧の他社の測定・点検サービス（wash_flag measurement）。共有 payTo・価格の掲載では省略。 */
+  settlement_30d_measurement?: number;
+  /** 共有 payTo・価格の掲載では省略。 */
+  unique_payers_30d_real?: number;
   wash_dominated: boolean;
   demand_shape?: DemandShape | null;
 };

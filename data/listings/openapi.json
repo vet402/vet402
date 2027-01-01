@@ -7363,7 +7363,7 @@
                 "$ref": "#/components/schemas/DemandShape"
               }
             ],
-            "description": "Shape of real demand in the last 30 UTC days. The shape of demand, not a finding of fraud. It does not change the recommendation.",
+            "description": "Shape of real demand in the last 30 UTC days. The shape of demand, not a finding of fraud. It does not change the recommendation. Omitted when the seller lists more than one URL with the same payTo and price.",
             "nullable": true
           },
           "l0": {
@@ -7509,22 +7509,23 @@
             "type": "array"
           },
           "settlement_30d_measurement": {
-            "description": "Of raw, payers on the published measurement list (wash_flag measurement). Separate from settlement_30d_test. Left out of settlement_30d_real and out of the wash_dominated denominator.",
+            "description": "Of raw, payers on the published measurement list (wash_flag measurement). Separate from settlement_30d_test. Left out of settlement_30d_real and out of the wash_dominated denominator. Omitted when the seller lists more than one URL with the same payTo and price.",
             "type": "integer"
           },
           "settlement_30d_raw": {
-            "description": "Indexed 30-day settlements, including wash, test, and measurement.",
+            "description": "Indexed 30-day settlements, including wash, test, and measurement. Omitted when the seller lists more than one URL with the same payTo and price.",
             "type": "integer"
           },
           "settlement_30d_real": {
-            "description": "30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out.",
+            "description": "30-day settlements with wash_flag none. self_deal, circular, test, and measurement are left out. Omitted when the seller lists more than one URL with the same payTo and price, because a transfer does not name the URL.",
             "type": "integer"
           },
           "settlement_30d_test": {
-            "description": "Of raw, wallets vet402 pays from (wash_flag test). Left out of the wash_dominated denominator. Other measurement services are settlement_30d_measurement.",
+            "description": "Of raw, wallets vet402 pays from (wash_flag test). Left out of the wash_dominated denominator. Other measurement services are settlement_30d_measurement. Omitted when the seller lists more than one URL with the same payTo and price.",
             "type": "integer"
           },
           "unique_payers_30d_real": {
+            "description": "Distinct payers in settlement_30d_real. Omitted when the seller lists more than one URL with the same payTo and price.",
             "type": "integer"
           },
           "wash_dominated": {
@@ -7540,11 +7541,6 @@
           "availability_30d",
           "offer_stability",
           "payees",
-          "settlement_30d_real",
-          "settlement_30d_raw",
-          "settlement_30d_test",
-          "settlement_30d_measurement",
-          "unique_payers_30d_real",
           "wash_dominated"
         ],
         "type": "object"

@@ -7,6 +7,7 @@
 // 先に limit の数だけ読み、全部 ALLOW ならそこで終わる。違う物があれば予備を足す。上位に BLOCK があって入れ替わった時だけ、続けて読む（予備の後に 2 回まで）。同じ受取先の名簿は 1 回だけ引く。
 // 同じ出品を同時に判定している要求は、1 回の読みを分け合う。読みには上限時間があり、読めなければ候補を出さない。
 import { othersOf, type Others30d } from "@/lib/answer-summary/others";
+import { othersForPublic } from "@/lib/decision/per-listing-settlement-public";
 import { decide, type DecisionResult } from "@/lib/decision/decide";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
 import { applyManualListAfterCache, decidePayerWithManualList, listWalletsForCatalogSeller, ManualListLookupSession } from "@/lib/decision/manual-list-enforce";
@@ -103,7 +104,13 @@ export async function shareRead(key: string, read: () => Promise<FindCheck>, ms:
   return started;
 }
 
-const answerOf = (d: DecisionResult): FindCheck => ({ recommendation: d.recommendation, newest_delivery_network: recordNetworkOf(d), reason_codes: [...d.reason_codes], checked_at: d.scoredAt, others: othersOf(d.facts) });
+const answerOf = (d: DecisionResult): FindCheck => ({
+  recommendation: d.recommendation,
+  newest_delivery_network: recordNetworkOf(d),
+  reason_codes: [...d.reason_codes],
+  checked_at: d.scoredAt,
+  others: d.role === "payer" ? othersForPublic(d.facts as SellerFacts, d.shared_listing_payee ?? null) : othersOf(d.facts),
+});
 
 /** 行の掲載の判定を残す時。BLOCK は払う網の答えに関わらず残し（行ごと外れる）、WARN は払う網の ALLOW で上げない。 */
 const holdsRow = (own: FindCheck, there: FindCheck): boolean =>

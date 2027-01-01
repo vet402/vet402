@@ -73,6 +73,7 @@ import {
   FIND_LIMIT_MAX,
 } from "@/lib/find/rank";
 import { othersOf } from "@/lib/answer-summary/others";
+import { othersForPublic, SHARED_LISTING_OTHERS_MESSAGE } from "@/lib/decision/per-listing-settlement-public";
 import { CHECK_CALL_WITH_NOTE, CHECK_CALL_WITH_NOTE_PAY, PAY_NEXT_ACTION, withLowerAmount } from "@/lib/api/check-answer-notes";
 import { CALL_WITH_NOTE, callWithUnreadable, callWithFor, callWithFromDeclaration, callWithoutSellerText, namedUnmarked, type CallWith } from "@/lib/find/call-with";
 import { withProtectEvidence } from "@/lib/decision/check-protect";
@@ -1161,7 +1162,13 @@ export async function checkSellerBundle(
       fetched_at: f.fetched_at,
     })),
     spending_halted: decision.spending_halted,
-    ...(othersOf(facts) ? { others_30d: othersOf(facts)! } : {}),
+    ...(() => {
+      const shared = decision.shared_listing_payee ?? null;
+      const o = othersForPublic(facts, shared);
+      if (o) return { others_30d: o };
+      if (shared === true) return { shared_listing_others_note: SHARED_LISTING_OTHERS_MESSAGE };
+      return {};
+    })(),
     refunds: decision.refunds
       ? {
           ...decision.refunds,

@@ -35,6 +35,8 @@ import {
   type DecisionHostRefunds,
 } from "./seller-refunds";
 import type { RefundStats } from "@/lib/sellers/refunds";
+import { redactSellerFactsForPublic } from "@/lib/decision/per-listing-settlement-public";
+import { perListingSettlementReadable } from "@/lib/decision/shared-listing-payee";
 import { judge } from "@/lib/answer/judge";
 import { evidenceAgeOf, explainReasons, type EvidenceAge, type ReasonExplanation } from "./reason-explain";
 import { isSpendingHalted } from "@/lib/observatory/kill-switch";
@@ -171,6 +173,13 @@ export type DecisionResult = {
   l0_sibling_reading_note?: string | null;
   /** network で名指しされたチェーンに出品が無い 200 だけが true で持つ（/decision の route が作る）。decide() は付けない。 */
   network_unmatched?: boolean;
+  /**
+   * サーバ内部。presentDecision が落とす。true のときだけ掲載単位の外部決済件数を公開 facts に載せる。
+   * false またはキー無し（payee ロール）では載せない。
+   */
+  per_listing_settlement_readable?: boolean;
+  /** サーバ内部。presentDecision が落とす。true のとき共有掲載の説明文を出す。null は件数だけ出さない。 */
+  shared_listing_payee?: boolean | null;
 };
 
 export type { DecisionHostRefunds } from "./seller-refunds";
@@ -195,10 +204,20 @@ export function presentDecision<T extends DecisionResult>(result: T, opts: { inc
   const { catalog_pay_to: _catalog, terms_by_network: _byNetwork, ...withoutCatalog } = result;
   void _catalog;
   void _byNetwork;
-  if (opts.includeScore) return withoutCatalog as T;
-  const { score: _omit, ...rest } = withoutCatalog;
-  void _omit;
-  return rest as T;
+  let body: T = withoutCatalog as T;
+  if (!opts.includeScore) {
+    const { score: _omit, ...rest } = body;
+    void _omit;
+    body = rest as T;
+  }
+  const readable = body.per_listing_settlement_readable === true;
+  if (body.role === "payer" && !readable && body.facts && "settlement_30d_real" in body.facts) {
+    body = { ...body, facts: redactSellerFactsForPublic(body.facts as SellerFacts) };
+  }
+  const { per_listing_settlement_readable: _readable, shared_listing_payee: _shared, ...publicBody } = body;
+  void _readable;
+  void _shared;
+  return publicBody as T;
 }
 
 export type BuildInput =
@@ -603,7 +622,12 @@ export async function decide(req: DecideRequest): Promise<DecisionResult | null>
         req.missTiming.db_decide_refunds_wait = performance.now() - tRefundsWait;
       }
       return attachSellerRefundsToDecision(
-        { ...built, catalog_pay_to: catalogPayTo },
+        {
+          ...built,
+          catalog_pay_to: catalogPayTo,
+          per_listing_settlement_readable: perListingSettlementReadable(loaded.sharedListingPayee ?? null),
+          shared_listing_payee: loaded.sharedListingPayee ?? null,
+        },
         loaded.endpoint.canonicalUrl,
         undefined,
         refundsP,

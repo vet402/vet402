@@ -975,6 +975,12 @@ export const checkSellerOutput = z
     summary: answerSummarySchema.optional(),
     how_to_read: z.string().optional(),
     others_30d: others30dOut.optional(),
+    shared_listing_others_note: z
+      .string()
+      .optional()
+      .describe(
+        "Payments from other wallets cannot be tied to this listing, because the seller lists more than one URL with the same payTo and price.",
+      ),
     evidence_age: evidenceAgeSchema.nullable(),
     canonical_url: z.string().nullable(),
     method: z.string().nullable(),
@@ -1439,6 +1445,12 @@ export const findSellersOutput = z
             .optional()
             .describe("The check_x402_seller verdict for this row. newest_delivery_network is the chain of its newest delivery. Rows with WARN come after rows with ALLOW. With pay_network, rows that delivered on that network come first."),
           others_30d: others30dOut.optional(),
+    shared_listing_others_note: z
+      .string()
+      .optional()
+      .describe(
+        "Payments from other wallets cannot be tied to this listing, because the seller lists more than one URL with the same payTo and price.",
+      ),
           ...protectTermsRowOut,
           call_with: callWithOut
             .optional()
